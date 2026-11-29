@@ -1525,15 +1525,29 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   place. Only an Active Thread can call the tool.
 - **Messages between Threads** (off by default; Settings → Conversation →
   Threads can message each other): a Thread gets the `uam_send` tool
-  (`{id, message}`, a message up to 16 KiB with no control characters other
-  than newlines and tabs) when its conversation opens with the switch on; a
-  call while it is off is refused. The call returns at once. The message
-  waits in the other Thread's queue, behind the owner's prompts, and starts a
-  turn there with a `[uam] Message from thread ...` line naming the sender,
+  (`{id, message, reply_to?}`, a message up to 16 KiB with no control
+  characters other than newlines and tabs) when its conversation opens with
+  the switch on; a call while it is off is refused. The call returns at once.
+  The message waits in the other Thread's queue, behind the owner's prompts,
+  and starts a turn there with a `[uam] Message from thread ...` line naming the sender,
   then the message with each line quoted after `> ` so it cannot pass for
   that line; when that turn completes, its last main-agent reply goes back the same way
   into the sender's queue (`[uam] Reply from thread ...`). A turn a reply
   starts is not answered again. Both turns' user messages show who sent them.
+  A message or reply that arrives while the receiver's turn runs follows the
+  owner's Send default: with steer, and the queue not paused, it joins that
+  turn ahead of queued owner prompts (it waits in the queue instead when the
+  provider cannot steer or refuses). The owner's Send now on a queued peer
+  entry (`POST /api/sessions/{id}/queue/{request_id}/steer`, 204; 409 with
+  no running turn) does the same. A steered reply is answered at once. A
+  steered message cannot take the turn's final reply, which belongs to
+  someone else: its `[uam] Message <id> ... steered into your current turn`
+  line asks the agent to answer with `uam_send` `reply_to: <message id>`
+  before the turn ends. It shows as working ("steered into a running turn;
+  waiting for a uam_send reply"); the first `reply_to` sends the reply,
+  without a hold or limit check since the message reserved it, and a turn
+  or conversation that ends first stops it ("the turn ended without a
+  uam_send reply").
   The owner decides per pair of Threads: the first message of a pair is held
   until the owner allows or denies it (on either Thread, which shows it as
   needing the owner), and a pair where either Thread runs unattended (Allow all,
@@ -1544,8 +1558,11 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   both Threads active, and linked if either is unattended; a Deny, Reset,
   mode change or switch-off that came first stops it (it fails with the
   reason, nothing is sent), one after finds it sent. One allowance covers 6
-  deliveries, a message and its reply each counting one; the next message is
-  held for the owner to allow more. A message counts against the allowance
+  deliveries, a message and its reply each counting one, unless the owner
+  picks another even number from 2 to 40 on Allow (`limit` beside `link`)
+  or changes it while the pair is allowed (`POST
+  /api/message-pairs/{id}/limit {limit}`); the next message past it is held
+  for the owner to allow more. A message counts against the allowance
   it was sent under: one an earlier allowance covered gives nothing back to
   the next when it ends without a reply. The `uam` tool's `tasks` rows show
   each pair's last message, its status and reason. Turning the switch on

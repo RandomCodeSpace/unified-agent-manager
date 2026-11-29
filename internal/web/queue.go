@@ -1,12 +1,14 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -118,11 +120,21 @@ func (m *Manager) kickDrainLocked(s *webSession) {
 
 // drain sends the queue's head through the normal submit path, with its own
 // request ID, when no turn is running. The head leaves the queue before it is
-// sent: from then on it cannot be cancelled, and it is never resent.
+// sent: from then on it cannot be cancelled, and it is never resent. While a
+// turn runs and the owner's default is steer, it steers the first peer
+// prompt into that turn instead, ahead of the owner's.
 func (m *Manager) drain(s *webSession) {
 	s.op.Lock()
 	defer s.op.Unlock()
 	m.mu.Lock()
+	if reqID := m.steerablePeerLocked(s); reqID != "" {
+		m.mu.Unlock()
+		if err := m.steerQueued(s, reqID); err != nil {
+			// It stays queued for the next turn.
+			log.Debug("peer prompt not steered", "session", s.id, "error", err)
+		}
+		return
+	}
 	if m.closed || s.removed || len(s.queue) == 0 || s.queuePaused || s.queueSending != nil || busy(s.state()) || s.budget.Reached {
 		m.mu.Unlock()
 		return
@@ -196,6 +208,120 @@ func (m *Manager) drain(s *webSession) {
 			m.changedLocked(s, before)
 		}
 	}
+}
+
+// steerablePeerLocked is the request ID of the first peer prompt in s's
+// queue that the drain steers into the running turn, or "". The caller
+// holds mu.
+func (m *Manager) steerablePeerLocked(s *webSession) string {
+	if m.closed || s.removed || s.queueSending != nil || !m.steersPeersLocked(s) {
+		return ""
+	}
+	for _, q := range s.queue {
+		if isSteerablePeer(q.RequestID) && q.From != nil && m.peerBlockedLocked(s, q.From) == "" {
+			return q.RequestID
+		}
+	}
+	return ""
+}
+
+// isSteerablePeer reports a request ID of another Thread's message or reply.
+func isSteerablePeer(reqID string) bool {
+	return strings.HasPrefix(reqID, peerRequestPrefix) || strings.HasPrefix(reqID, replyRequestPrefix)
+}
+
+// SteerQueued steers the queued peer prompt reqID into s's running turn
+// (Send now).
+func (m *Manager) SteerQueued(id, reqID string) error {
+	if !isSteerablePeer(reqID) {
+		return newError(http.StatusBadRequest, "only a message from another thread can be sent now")
+	}
+	s, err := m.lookup(id)
+	if err != nil {
+		return err
+	}
+	s.op.Lock()
+	defer s.op.Unlock()
+	return m.steerQueued(s, reqID)
+}
+
+// steerQueued steers the queued peer prompt reqID into s's running turn. It
+// leaves the queue under mu, as the drain's head does, and mu is not held
+// across the provider call. A message gets the steered envelope and awaits a
+// uam_send reply_to reply; a reply is answered once steered. A rejected
+// steer puts it back at its place; an uncertain one counts as delivered. The
+// caller holds s.op.
+func (m *Manager) steerQueued(s *webSession, reqID string) error {
+	m.mu.Lock()
+	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
+	switch {
+	case m.closed:
+		m.mu.Unlock()
+		return errShuttingDown
+	case s.removed:
+		m.mu.Unlock()
+		return newError(http.StatusNotFound, msgSessionNotFound)
+	case s.stage != StageActive:
+		m.mu.Unlock()
+		return s.readOnlyLocked()
+	case i < 0 || s.queue[i].From == nil:
+		m.mu.Unlock()
+		return newError(http.StatusNotFound, "queued prompt not found")
+	case !turnRunning(s.state()) || s.conv == nil:
+		m.mu.Unlock()
+		return newError(http.StatusConflict, "no turn is running; it is sent next")
+	case s.budget.Reached:
+		m.mu.Unlock()
+		return errBudgetReached
+	}
+	q := s.queue[i]
+	if why := m.peerBlockedLocked(s, q.From); why != "" {
+		m.mu.Unlock()
+		return newError(http.StatusConflict, "%s", why)
+	}
+	text := q.Text
+	if !q.From.Reply {
+		text = m.steeredEnvelopeLocked(m.sessions[q.From.From], q.From.Message, q.body)
+	}
+	conv, before := s.conv, m.summaryLocked(s)
+	s.queueSending = &q
+	s.queue = slices.Delete(s.queue, i, i+1)
+	s.queueChanged = true
+	m.changedLocked(s, before)
+	m.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
+	err := conv.Steer(ctx, agentapi.Prompt{Text: text})
+	cancel()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	before = m.summaryLocked(s)
+	s.queueSending = nil
+	defer m.changedLocked(s, before)
+	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		if !s.removed {
+			s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
+			s.queueChanged = true
+		}
+		if errors.Is(err, agentapi.ErrUnsupported) {
+			return newError(http.StatusConflict, "this provider cannot steer a running turn")
+		}
+		return newError(http.StatusConflict, "the running turn did not take it: %s", shortError(err))
+	}
+	switch {
+	case q.From.Reply:
+		m.peerStatusLocked(q.From, peerReplied, "")
+	case !turnRunning(s.state()):
+		// The turn ended during the steer, before a reply could come.
+		m.peerEndLocked(q.From, peerStopped, "the turn ended without a uam_send reply")
+	default:
+		m.peerStatusLocked(q.From, peerWorking, "steered into a running turn; waiting for a uam_send reply")
+		s.peerSteered = append(s.peerSteered, q.From)
+	}
+	// The next peer prompt, if any, follows.
+	m.kickDrainLocked(s)
+	return nil
 }
 
 // CancelQueued removes one prompt from the queue before it is sent. It never

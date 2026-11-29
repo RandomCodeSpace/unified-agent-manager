@@ -35,7 +35,8 @@ needs, all in one step when it needs several:
 - `references/threads.md`: starting another Thread (`uam_create_task`), or a
   change outside your Thread's folder.
 - `references/messages.md`: messaging another Thread or answering one
-  (`uam_send`).
+  (`uam_send`). A message steered into your running turn is not answered by
+  your final reply: answer it with `uam_send` `reply_to` before the turn ends.
 - `references/git.md`: commits, pushes, branches and worktrees, and the git
   commands uam refuses.
 - `references/notes.md`: `uam trail:`, `uam memory:` and `uam read-once:`
