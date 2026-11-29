@@ -170,26 +170,35 @@ describe('the transcript', () => {
     expect(isSurfaceCall(call({ name: 'uam_chart', surface_id: 'board' }))).toBe(false);
   });
 
-  test('an action line reads as the chip, named from the card, its values on demand', async () => {
-    const user = userEvent.setup();
+  test('an action line reads as the chip, named from the card, with every value it sent in view', async () => {
     const line = '[uam_surface action] {"version":"1.0","action":{"name":"approve","surfaceId":"release-signoff-v0230","sourceComponentId":"approve-button","timestamp":"2026-11-13T18:00:00Z","context":{"releaseAt":"2026-11-20T10:00:00"}}}';
     const action = parseActionLine(line)!;
     expect(parseActionLine('[uam_surface action] not json')).toBeNull();
     const { rerender } = render(<SurfaceActionChip action={action} sessionId="s" />);
-    expect(screen.getByRole('button', { name: 'You: Pressed approve' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'You: Pressed approve' })).toBeTruthy();
     rememberSurface('s', build(realRelease.create));
     rerender(<SurfaceActionChip action={action} sessionId="s" />);
-    const chip = await screen.findByRole('button', { name: 'You: Pressed Approve · Release sign-off · v0.23.0' });
-    await user.click(chip);
-    const values = await screen.findByRole('dialog', { name: 'Sent to the agent' });
-    expect(within(values).getByText('releaseAt').nextElementSibling!.textContent).toBe('2026-11-20T10:00:00');
+    const chip = await screen.findByRole('group', { name: 'You: Pressed Approve · Release sign-off · v0.23.0' });
+    // An older line has no field labels: the context key names the value.
+    expect(within(chip).getByText('releaseAt').nextElementSibling!.textContent).toBe('2026-11-20T10:00:00');
+  });
+
+  test('a press names each value by the field that asked for it, and a press without values is one line', () => {
+    const line = '[uam_surface action] {"version":"1.0","action":{"name":"run","surfaceId":"load","sourceComponentId":"run","label":"Run","title":"Load test configuration","context":{"users":250,"env":["staging"],"traces":true},"fields":{"users":"Concurrent users","traces":"Record traces","env":" "}}}';
+    render(<SurfaceActionChip action={parseActionLine(line)!} sessionId="s3" />);
+    const chip = screen.getByRole('group', { name: 'You: Pressed Run · Load test configuration' });
+    const rows = [...chip.querySelectorAll('dt')].map((dt) => `${dt.textContent}=${dt.nextElementSibling!.textContent}`);
+    expect(rows).toEqual(['Concurrent users=250', 'env=staging', 'Record traces=true']);
+    const bare = '[uam_surface action] {"version":"1.0","action":{"name":"retry","surfaceId":"ci","sourceComponentId":"retry","label":"Retry","context":{}}}';
+    render(<SurfaceActionChip action={parseActionLine(bare)!} sessionId="s3" />);
+    expect(screen.getByRole('group', { name: 'You: Pressed Retry' }).querySelector('dl')).toBeNull();
   });
 
   test('the words uam froze in the action line at the press win over the card as it reads now', () => {
     const line = '[uam_surface action] {"version":"1.0","action":{"name":"approve","surfaceId":"release-signoff-v0230","sourceComponentId":"approve-button","label":"Ship it","title":"Release v0.23.0","context":{}}}';
     rememberSurface('s2', build(realRelease.create));
     render(<SurfaceActionChip action={parseActionLine(line)!} sessionId="s2" />);
-    expect(screen.getByRole('button', { name: 'You: Pressed Ship it · Release v0.23.0' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'You: Pressed Ship it · Release v0.23.0' })).toBeTruthy();
   });
 
   test('the Cards Thread: cards for creating calls only, a deleted card says so, and the action line copies as sent', async () => {
@@ -197,7 +206,7 @@ describe('the transcript', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-surface]')).toHaveLength(9), { timeout: 5000 });
     expect(screen.getAllByText('Removed by the agent')).toHaveLength(1);
     expect(screen.queryByText(/no longer kept/)).toBeNull();
-    const chip = await screen.findByRole('button', { name: 'You: Pressed Send decisions · Review of #863: 6 findings' }, { timeout: 5000 });
+    const chip = await screen.findByRole('group', { name: 'You: Pressed Send decisions · Review of #863: 6 findings' }, { timeout: 5000 });
     expect(screen.queryByText(/\[uam_surface action\]/)).toBeNull();
     const copy = vi.spyOn(navigator.clipboard, 'writeText');
     await user.click(within(chip.closest<HTMLElement>('[data-history-anchor]')!).getByRole('button', { name: 'Copy message' }));

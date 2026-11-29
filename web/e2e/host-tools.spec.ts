@@ -60,6 +60,37 @@ test('uam_surface draws a card; pressing its button reaches the model, which upd
   expect(press).toContain('"label":"Press me"');
 });
 
+test('a uam_surface press keeps what was asked and answered in view after the agent removes the card', async ({ page, project, model }) => {
+  const surface = (...messages: object[]) => ({ messages: messages.map((m) => ({ version: '1.0', ...m })) });
+  model.toolRound('draw the form card', [{
+    id: 'call_form_card', name: 'uam_surface', arguments: surface(
+      { createSurface: { surfaceId: 'load', catalogId: 'urn:uam:catalog:v1' } },
+      { updateComponents: { surfaceId: 'load', components: [
+        { id: 'root', component: 'Column', children: ['title', 'users', 'run'] },
+        { id: 'title', component: 'Text', text: 'Load test configuration', variant: 'title' },
+        { id: 'users', component: 'TextField', label: 'Concurrent users', value: { '@path': '/users' } },
+        { id: 'run', component: 'Button', child: 'run_label', variant: 'primary', action: { event: { name: 'run', context: { users: { '@path': '/users' } } } } },
+        { id: 'run_label', component: 'Text', text: 'Run' },
+      ] } },
+    ),
+  }], 'Card drawn.');
+  model.toolRound('[uam_surface action]', [{ id: 'call_form_gone', name: 'uam_surface', arguments: surface({ deleteSurface: { surfaceId: 'load' } }) }], 'Running it.');
+
+  await startThread(page, project, 'draw the form card');
+  const card = conversation(page).getByRole('region', { name: 'Load test configuration' });
+  await card.getByRole('textbox', { name: /^Concurrent users/ }).fill('250');
+  await card.getByRole('button', { name: 'Run' }).click();
+  await expect(conversation(page).getByText('Running it.')).toBeVisible();
+  await expect(conversation(page).getByText('Removed by the agent')).toBeVisible();
+
+  // The card is gone; the press still says what was asked and what was sent, without opening anything.
+  const press = conversation(page).getByRole('group', { name: 'You: Pressed Run · Load test configuration' });
+  await expect(press.getByText('Concurrent users')).toBeVisible();
+  await expect(press.getByText('250', { exact: true })).toBeVisible();
+  const sent = model.served().map((s) => lastUserText(s.request)).find((t) => t.includes('[uam_surface action] '));
+  expect(sent).toContain('"fields":{"users":"Concurrent users"}');
+});
+
 test('an invalid uam_form shows nothing, and the agent is told why', async ({ page, project, model }) => {
   model.toolRound('show a broken form', [{
     id: 'call_bad_form', name: 'uam_form', arguments: {

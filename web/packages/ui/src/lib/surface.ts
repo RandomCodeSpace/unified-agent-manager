@@ -222,7 +222,7 @@ export function useKnownSurface(sessionId: string | undefined, surfaceId: string
 
 export const ACTION_PREFIX = '[uam_surface action] ';
 /** The action line; uam adds the pressed Button's words (`label`) and the card's title (`title`) as they read at the press. */
-export interface SurfaceActionLine { name: string; surfaceId: string; sourceComponentId: string; timestamp?: string; label?: string; title?: string; context: Model }
+export interface SurfaceActionLine { name: string; surfaceId: string; sourceComponentId: string; timestamp?: string; label?: string; title?: string; context: Model; /** Each context key's input label, as it read at the press. */ fields: Record<string, string> }
 
 /** The action a user message carries when a card's Button sent it (the server's one line), or null for any other text. */
 export function parseActionLine(line: string): SurfaceActionLine | null {
@@ -232,7 +232,8 @@ export function parseActionLine(line: string): SurfaceActionLine | null {
     if (typeof action?.name !== 'string' || typeof action.surfaceId !== 'string') return null;
     const context = action.context && typeof action.context === 'object' && !Array.isArray(action.context) ? action.context : {};
     const words = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
-    return { name: action.name, surfaceId: action.surfaceId, sourceComponentId: String(action.sourceComponentId ?? ''), timestamp: action.timestamp, label: words(action.label), title: words(action.title), context };
+    const fields = Object.fromEntries(Object.entries(action.fields && typeof action.fields === 'object' ? action.fields : {}).filter((e): e is [string, string] => !!words(e[1])));
+    return { name: action.name, surfaceId: action.surfaceId, sourceComponentId: String(action.sourceComponentId ?? ''), timestamp: action.timestamp, label: words(action.label), title: words(action.title), context, fields };
   } catch {
     return null;
   }
