@@ -1607,14 +1607,15 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       custom_models: [{ name: 'openrouter', display_name: 'Qwen3 Coder', base_url: 'https://openrouter.ai/api/v1', model_id: 'qwen/qwen3-coder', api_key_env: 'UAM_BYOM_OPENROUTER', key_present: false }],
     },
     tasks, changes, commands, files, wholeTexts,
+    // Pairs on threads no other test opens, so their strip badges change no other view.
     messagePairs: [
       {
-        id: 'mp-t3', a: 't3', b: 't7', state: 'allowed', linked: true, used: 6, limit: 6, updated_at: ago(1),
-        held: { id: 'm8', from: 't3', to: 't7', text: 'Does the re-attach fix change what `uam doctor` should print for the terminal row? I am adding the dumb-terminal case.', reason: 'limit', at: ago(1) },
-        messages: [{ id: 'm7', from: 't3', to: 't7', status: 'replied', at: ago(20), updated_at: ago(18) }],
+        id: 'mp-t13', a: 't13', b: 't7', state: 'allowed', linked: true, used: 6, limit: 6, updated_at: ago(1),
+        held: { id: 'm8', from: 't13', to: 't7', text: 'Does the re-attach fix change what `uam doctor` should print for the terminal row? I am adding the dumb-terminal case.', reason: 'limit', at: ago(1) },
+        messages: [{ id: 'm7', from: 't13', to: 't7', status: 'replied', at: ago(20), updated_at: ago(18) }],
       },
       { id: 'mp-t20', a: 't20', b: 't7', state: 'allowed', used: 2, limit: 6, updated_at: ago(0.5), messages: [{ id: 'm9', from: 't20', to: 't7', status: 'queued', at: ago(0.5), updated_at: ago(0.5) }] },
-      { id: 'mp-t4', a: 't7', b: 't4', state: 'denied', used: 0, limit: 6, updated_at: ago(30), messages: [] },
+      { id: 'mp-t21', a: 't7', b: 't21', state: 'denied', used: 0, limit: 6, updated_at: ago(30), messages: [] },
     ],
     // t3's turn, in all four stages: one row blocked, one cut short in progress, one left for later, a subagent's row done.
     turnTodos: {
