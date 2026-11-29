@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api, readOnly } from '../../src/api';
+import { api, ApiError, readOnly } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { openSubagentIndex, openTask, renderApp, sidebar } from './render';
 
@@ -515,6 +515,20 @@ describe('task lifecycle', () => {
     } finally {
       fetch.mockRestore();
     }
+  });
+
+  test('Regenerate title replaces the name with the new title, is disabled while it is made, and a refusal is the notice line', async () => {
+    const { user } = renderApp('#task=t3');
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    const item = async () => within(await openMenu(user)).getByRole('menuitem', { name: 'Regenerate title' });
+    await user.click(await item());
+    // While the title is made the item waits: a second request would be refused.
+    expect((await item()).getAttribute('aria-disabled')).toBe('true');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(header().textContent).toBe('Regenerated title'), { timeout: 3000 });
+    vi.spyOn(api, 'regenerateTitle').mockRejectedValueOnce(new ApiError(422, 'no model can title this thread'));
+    await user.click(await item());
+    expect(await screen.findByText(/Could not regenerate the title: no model can title this thread/)).toBeTruthy();
   });
 
   test('a busy task cannot be settled and says why', async () => {

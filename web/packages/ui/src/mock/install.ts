@@ -1239,6 +1239,17 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       }
     }
 
+    // Regenerate title: the Utility model's new title replaces the name a moment later.
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/title$/)) && method === 'POST') {
+      const t = find(decodeURIComponent(r[1]));
+      if (!t) return fail(404, 'session not found');
+      if (t.stage === 'archived') return fail(409, 'the thread is archived');
+      if (t.title_pending) return fail(409, 'a title is already being made for this thread');
+      touch(t, { title_pending: true });
+      later(() => touch(t, { title_pending: false, name: '', title: 'Regenerated title' }), 500);
+      return json(200, summary(t));
+    }
+
     // Lifecycle: archived Tasks can be restored as Finished or deleted; busy Tasks cannot be put away.
     // GET .../archive is Archive's dry run: the same refusal, else 204, and nothing moves.
     if ((r = m(/^\/api\/sessions\/([^/]+)\/(settle|reopen|archive|unarchive)$/)) && (method === 'POST' || (method === 'GET' && r[2] === 'archive'))) {

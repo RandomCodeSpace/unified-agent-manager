@@ -756,3 +756,69 @@ func TestThreadModelTitlesWithoutAPricedModel(t *testing.T) {
 		t.Fatalf("logged call = %+v", c)
 	}
 }
+
+// Regenerate title asks again from the first message and the last reply
+// and replaces a typed name; a second request while one runs is refused,
+// and an unknown Thread is not found.
+func TestRegenerateTitleRoute(t *testing.T) {
+	m, prov, st, project := titleManager(t)
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	ts := &testServer{srv: srv, m: m, prov: prov}
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
+		if req.Reply == "" {
+			return "First title", nil
+		}
+		started <- struct{}{}
+		<-release
+		return "Regenerated title", nil
+	})
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "make the widget spin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv := prov.Last()
+	waitUntil(t, "the first title", func() bool { s := summaryOf(t, m, sum.ID); return s.Title == "First title" && !s.TitlePending })
+	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "make the widget spin"})
+	conv.EmitItem(agentapi.Item{ID: "r1", Kind: agentapi.ItemAssistant, Text: "The widget now spins."})
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	if _, err := m.Rename(sum.ID, "Hand name"); err != nil {
+		t.Fatal(err)
+	}
+	post := func(id string, want int) string {
+		t.Helper()
+		w := ts.do(http.MethodPost, "/api/sessions/"+id+"/title", "", withCookie(ts))
+		if w.Code != want {
+			t.Fatalf("POST title for %s = %d %s, want %d", id, w.Code, w.Body, want)
+		}
+		return w.Body.String()
+	}
+	post("no-such-thread", http.StatusNotFound)
+	if body := post(sum.ID, http.StatusOK); !strings.Contains(body, `"title_pending":true`) {
+		t.Fatalf("POST title = %s", body)
+	}
+	<-started
+	post(sum.ID, http.StatusConflict)
+	close(release)
+	waitUntil(t, "the regenerated title", func() bool {
+		s := summaryOf(t, m, sum.ID)
+		return s.Name == "" && s.Title == "Regenerated title" && !s.TitlePending
+	})
+	if reqs := prov.TitleRequests(); len(reqs) != 2 || reqs[1].Model != "a" || reqs[1].Text != "make the widget spin" || reqs[1].Reply != "The widget now spins." {
+		t.Fatalf("title requests = %+v", reqs)
+	}
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := cfg.Sessions[store.Key("fake", sum.ID)]; rec.Web == nil || rec.Web.Title != "Regenerated title" || rec.Name != "" {
+		t.Fatalf("stored record = %+v", rec)
+	}
+}
