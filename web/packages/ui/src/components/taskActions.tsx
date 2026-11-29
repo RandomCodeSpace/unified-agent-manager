@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Check, Cpu, Download, Pencil, PowerOff, RotateCw, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, Cpu, Download, Pencil, PowerOff, RotateCw, Sparkles, Trash2 } from 'lucide-react';
 import { createContext, useContext } from 'react';
 import { LIVE, needsYou, type Project, type SessionSummary } from '../api';
 import { putAwayWork } from '../lib/tasks';
@@ -23,6 +23,8 @@ export interface TaskActions {
   cancelRename: () => void;
   /** Saves the name (empty clears it so the provider's title shows again). */
   rename: (id: string, name: string) => Promise<void>;
+  /** Asks the Utility model for a new title, replacing the name; absent where the instance cannot. */
+  regenerateTitle?: (id: string) => void;
   settle: (id: string) => void;
   reopen: (id: string) => void;
   /** Restores an archived Task as Finished; absent on older instances. */
@@ -86,7 +88,7 @@ export function canRename(s: SessionSummary, a: TaskActions): boolean {
 }
 
 /**
- * The same items everywhere (T3 Code): Rename, Settle or Reopen, Archive, Delete; Close
+ * The same items everywhere (T3 Code): Rename, Regenerate title when App provides it, Settle or Reopen, Archive, Delete; Close
  * for an open conversation; Run again, Try with another model and Export as Markdown when
  * App provides them. Unarchive and Delete appear only for archived Tasks.
  */
@@ -97,6 +99,8 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
   const items: ActionItem[] = [
     { key: 'rename', label: 'Rename', icon: <Pencil />, disabled: !canRename(s, a), takesFocus: true, onSelect: () => a.startRename(s.id, place) },
   ];
+  const { regenerateTitle } = a;
+  if (regenerateTitle) items.push({ key: 'regenerate-title', label: 'Regenerate title', icon: <Sparkles />, disabled: !canRename(s, a) || !!s.title_pending, onSelect: () => regenerateTitle(s.id) });
   if (stage === 'active' && s.open) items.push({ key: 'close', label: 'Close conversation', icon: <PowerOff />, disabled: busy, onSelect: () => a.close(s.id) });
   const { runAgain, tryModel, exportMarkdown, unarchive } = a;
   if (runAgain) items.push({ key: 'run-again', label: 'Run again', icon: <RotateCw />, disabled: busy, onSelect: () => runAgain(s.id), separator: true });

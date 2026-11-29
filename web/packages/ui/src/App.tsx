@@ -424,6 +424,7 @@ export default function App() {
         if (!current || current.name === name) return;
         await runTask(id, () => api.rename(id, name), 'rename the thread').catch(() => {});
       },
+      regenerateTitle: (id) => void runTask(id, () => api.regenerateTitle(id), 'regenerate the title').catch(() => {}),
       settle: (id) => void putAway(id, 'settle').catch(() => {}),
       reopen: (id) => void runTask(id, () => api.stage(id, 'reopen'), 'reopen the thread').catch(() => {}),
       unarchive: meta?.capabilities?.includes('unarchive-v1') ? (id) => void runTask(id, async () => {

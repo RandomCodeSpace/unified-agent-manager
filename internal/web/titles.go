@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -322,6 +323,46 @@ func (m *Manager) titleAfterReplyLocked(s *webSession) {
 	}
 }
 
+// RegenerateTitle asks the Thread's Utility model for a new title from its
+// first message and the agent's last reply, in the background. The title
+// it makes replaces the one s has and its typed name; a rename made
+// meanwhile wins. It refuses while a title is made or waited for.
+func (m *Manager) RegenerateTitle(id string) (SessionSummary, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	if s == nil {
+		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
+	}
+	if s.stage == StageArchived {
+		return SessionSummary{}, s.readOnlyLocked()
+	}
+	if s.titling || s.titleWait != nil {
+		return SessionSummary{}, newError(http.StatusConflict, "a title is already being made for this thread")
+	}
+	model := m.threadUtilityModelLocked(s)
+	if m.titlerLocked(s.provider) == nil || model == "" || !m.runsLocked(s.provider, model) {
+		return SessionSummary{}, newError(http.StatusUnprocessableEntity, "no model can title this thread")
+	}
+	plan := &titlePlan{models: []titleCandidate{{model: model}}, renames: s.renames}
+	reply := ""
+	for _, it := range s.items {
+		if plan.text == "" && ownerMessage(it) {
+			plan.text = it.Text
+		}
+		if it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
+			reply = it.Text
+		}
+	}
+	before := m.summaryLocked(s)
+	m.startTitleLocked(s, plan, nil, reply)
+	if !s.titling {
+		return SessionSummary{}, newError(http.StatusUnprocessableEntity, "the thread has no text to title it from")
+	}
+	m.changedLocked(s, before)
+	return m.summaryLocked(s), nil
+}
+
 // title runs one title job and gives s the title it makes, over the one s
 // has. A rename made meanwhile wins; without a title the one s has stays.
 func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCandidate, blobs []agentapi.Blob, req agentapi.TitleRequest, call UtilityCall, renames uint64) {
@@ -343,7 +384,9 @@ func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCan
 		log.Info("task renamed while its title was generated; the name stays", "session", s.id)
 		title = ""
 	default:
-		s.title, s.titleFallback = title, false
+		// A first message is titled only without a name, and Rename counts
+		// in renames, so this clears only the name a regeneration replaces.
+		s.name, s.title, s.titleFallback = "", title, false
 	}
 	conv := s.conv
 	m.changedLocked(s, before)

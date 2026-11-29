@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
+import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
 
 test('a Project added with the folder picker gets its first Thread on the first Send', async ({ page, workdir, model }) => {
   const name = path.basename(workdir);
@@ -31,4 +31,29 @@ test('a Project added with the folder picker gets its first Thread on the first 
   await expect(row).toHaveCount(1);
   await expect(row).toContainText(name);
   await expect(page.getByRole('heading', { level: 1, name: 'Mock title for the first thread' })).toBeVisible();
+});
+
+test('Regenerate title asks the model again from the conversation and replaces a typed name, kept after a reload', async ({ page, project, model }) => {
+  // The regenerated request carries the reply, so its script goes first; the first title has only the message.
+  model.title('The widget now spins.', 'Spinning widget fix')
+    .reply('make the widget spin', 'The widget now spins.')
+    .title('make the widget spin', 'Widget spin request');
+  const heading = (name: string) => page.getByRole('heading', { level: 1, name });
+  const menu = async () => {
+    await page.getByRole('main').getByRole('button', { name: 'Thread actions' }).click();
+    return page.getByRole('menu');
+  };
+
+  await startThread(page, project, 'make the widget spin');
+  await expect(conversation(page).getByText('The widget now spins.')).toBeVisible();
+  await expect(heading('Widget spin request')).toBeVisible();
+  await (await menu()).getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByRole('main').getByRole('textbox', { name: 'Thread name' }).fill('My own name');
+  await page.keyboard.press('Enter');
+  await expect(heading('My own name')).toBeVisible();
+
+  await (await menu()).getByRole('menuitem', { name: 'Regenerate title' }).click();
+  await expect(heading('Spinning widget fix')).toBeVisible();
+  await page.reload();
+  await expect(heading('Spinning widget fix')).toBeVisible();
 });

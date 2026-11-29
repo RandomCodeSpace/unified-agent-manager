@@ -2619,6 +2619,8 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     }) => slow<SessionSummary>('/api/sessions', body),
 
     rename: (id: string, name: string) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, { name }),
+    /** Asks the Utility model for a new title from the conversation; it replaces the name too. 409 while a title is being made. */
+    regenerateTitle: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/title`),
     setModel: (id: string, model: string) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, { model }),
     settings: (id: string, body: { model?: string; effort?: string; context_size?: string; mode?: PermissionMode; agent?: string; budget?: { credits: number; quota_percent: number } }) =>
       call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, body),
