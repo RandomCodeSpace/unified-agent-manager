@@ -1537,7 +1537,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           return json(202, summary(t));
         }
         case 'close':
-          for (const s of t.subagents) setSubagent(t, s.id, s.status === 'idle' ? 'completed' : 'cancelled');
+          for (const s of t.subagents) setSubagent(t, s.id, s.status === 'idle' ? 'completed' : 'cancelled', s.status === 'idle' ? undefined : 'The session ended.');
           touch(t, { state: 'closed', open: false, pending: 0 });
           return json(200, summary(t));
       }
@@ -1749,7 +1749,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       const s = t?.subagents.find((x) => x.id === decodeURIComponent(r![2]));
       if (!t || !s) return fail(404, 'subagent not found');
       if (s.status !== 'running') return fail(409, `the subagent is ${s.status}`);
-      setSubagent(t, s.id, 'cancelled');
+      setSubagent(t, s.id, 'cancelled', 'Stopped by you.');
       return json(200, t.subagents.find((x) => x.id === s.id));
     }
     return fail(404, `mock: no route for ${method} ${path}`);

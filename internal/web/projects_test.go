@@ -898,7 +898,7 @@ func TestSubagentEventsStayOutOfTheMainTranscript(t *testing.T) {
 	if _, err := m.Close(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := m.Subagent(sum.ID, "agent-3"); got.Subagent.Status != agentapi.SubagentCancelled {
+	if got, _ := m.Subagent(sum.ID, "agent-3"); got.Subagent.Status != agentapi.SubagentCancelled || got.Subagent.Error != sessionEnded {
 		t.Fatalf("running subagent after close = %+v", got.Subagent)
 	}
 }

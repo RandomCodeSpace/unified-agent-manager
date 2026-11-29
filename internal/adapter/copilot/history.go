@@ -13,6 +13,7 @@ import (
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 )
 
 // ReadHistory reads the conversation's persisted journal through the
@@ -50,7 +51,7 @@ func (p *webProvider) readHistory(ctx context.Context, client sdkClient, req age
 	// subagent lifecycle events and the start of up to webReadResults tool
 	// outputs, a subagent's result when its parent tool call is not kept.
 	var drained [][]copilot.SessionEvent
-	results := map[string]string{}
+	results, failed := map[string]string{}, map[string]string{}
 	drain := func(evs []copilot.SessionEvent) {
 		var lifecycle []copilot.SessionEvent
 		for _, ev := range evs {
@@ -60,6 +61,9 @@ func (p *webProvider) readHistory(ctx context.Context, client sdkClient, req age
 			case *rpc.ToolExecutionCompleteData:
 				if d.Result != nil && len(results) < webReadResults {
 					results[d.ToolCallID] = clip(d.Result.Content, webResultBytes)
+				}
+				if !d.Success && d.Error != nil && len(failed) < webReadResults {
+					failed[d.ToolCallID] = clip(displaytext.Sanitize(d.Error.Message), maxErrorText)
 				}
 			}
 		}
@@ -133,6 +137,9 @@ func (p *webProvider) readHistory(ctx context.Context, client sdkClient, req age
 	for i := range recorded.Subagents {
 		sa := &recorded.Subagents[i]
 		sa.Result, parents[sa.ParentToolCallID] = results[sa.ParentToolCallID], sa
+		if sa.Error == "" && (sa.Status == agentapi.SubagentCancelled || sa.Status == agentapi.SubagentFailed) {
+			sa.Error = failed[sa.ParentToolCallID]
+		}
 	}
 	for _, it := range recorded.Items {
 		if sa := parents[it.ID]; sa != nil && it.Tool != nil {
@@ -271,8 +278,13 @@ func (f *subagentFold) add(ev copilot.SessionEvent) {
 		f.log.noteCall(d)
 		return
 	case *rpc.ToolExecutionCompleteData:
-		if parent := f.log.byCall[d.ToolCallID]; f.log.byID[parent] != nil && d.Result != nil {
-			f.change(parent, func(sa *agentapi.Subagent) { sa.Result = clip(d.Result.Content, webResultBytes) })
+		if parent := f.log.byCall[d.ToolCallID]; f.log.byID[parent] != nil {
+			f.change(parent, func(sa *agentapi.Subagent) {
+				if d.Result != nil {
+					sa.Result = clip(d.Result.Content, webResultBytes)
+				}
+				f.log.apply(ev)
+			})
 		}
 		return
 	case *rpc.SubagentStartedData, *rpc.SubagentConfiguredData:

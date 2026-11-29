@@ -898,6 +898,10 @@ func (m *Manager) publishSubagentLocked(s *webSession, sa *agentapi.Subagent) {
 	m.queueSubagentPreviewLocked(s, sa.ID, true)
 }
 
+// sessionEnded is the error of a subagent still running when its
+// conversation closed.
+const sessionEnded = "The session ended."
+
 // endSubagentsLocked marks every running subagent cancelled and every idle
 // one completed when its conversation ends: nothing of it runs once the
 // conversation is closed, and only a live provider says one takes follow-ups.
@@ -905,7 +909,7 @@ func (m *Manager) endSubagentsLocked(s *webSession) {
 	for _, sa := range s.subagents {
 		switch sa.Status {
 		case agentapi.SubagentRunning:
-			sa.Status, sa.EndedAt = agentapi.SubagentCancelled, m.now()
+			sa.Status, sa.EndedAt, sa.Error = agentapi.SubagentCancelled, m.now(), sessionEnded
 		case agentapi.SubagentIdle:
 			sa.Status = agentapi.SubagentCompleted
 		default:

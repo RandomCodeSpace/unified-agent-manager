@@ -586,8 +586,9 @@ describe('subagents', () => {
     refused.mockRestore();
     await user.click(within(bar()).getByRole('button', { name: 'Stop subagent Check contrast of the theme tokens' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop subagent' }));
-    // Stopped, it stays open where it was read; the bar has nothing left to stop.
-    expect(await transcript.findByText('Stopped before it finished.')).toBeTruthy();
+    // Stopped, it stays open where it was read and says why; the bar has nothing left to stop.
+    expect(await transcript.findByText('Stopped by you.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check contrast of the theme tokens, stopped, 2 runs: Stopped by you.' })).toBeTruthy();
     expect(within(bar()).queryByRole('button', { name: /^Stop subagent/ })).toBeNull();
   });
 

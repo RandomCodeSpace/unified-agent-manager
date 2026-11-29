@@ -1138,7 +1138,7 @@ function SubagentReader({ subagent: s, row, sheet, open, onClose, onClosed, onBa
   const result = (reads && item?.tool?.output) || s.result_summary || (finished ? caption : '');
   let outcome: ReactNode;
   if (s.status === 'failed') outcome = <p className="text-ui text-error">{s.error || 'Failed.'}</p>;
-  else if (s.status === 'cancelled') outcome = <Note>Stopped before it finished.</Note>;
+  else if (s.status === 'cancelled') outcome = <Note>{s.error || 'Stopped before it finished.'}</Note>;
   else if (s.status === 'running') outcome = <p className={cn('text-ui', needsYou(caption) ? 'text-warning' : 'text-body')}>{caption || 'Working…'}</p>;
   else if (result) outcome = <div className="text-ui text-body"><Markdown text={result} /></div>;
   else outcome = <Note>No result recorded.</Note>;
@@ -1502,7 +1502,7 @@ export function AgentTranscriptView({
   // Result: what went back, or how it ended without one; a failure's error is said here once, under Error.
   let outcome: ReactNode = null;
   if (subagent.status === 'failed') outcome = <p className="text-ui text-error">{subagent.error || 'Failed.'}</p>;
-  else if (subagent.status === 'cancelled') outcome = <Note>Stopped before it finished.</Note>;
+  else if (subagent.status === 'cancelled') outcome = <Note>{subagent.error || 'Stopped before it finished.'}</Note>;
   else if (result) outcome = <div className="text-ui text-body"><Markdown text={result} /></div>;
   // The notice belongs to a body on its way: a call never read (a background launch, a run not finished) has none.
   const parentNotice = detail.compact && readsParent && parentBody && <div ref={parentAttach}><BodyNotice body={parentBody} retry={parentRetry} /></div>;
