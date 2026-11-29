@@ -20,26 +20,11 @@ import (
 // one. So a main-agent model request that has heard nothing for
 // webStallAfter, with no tool running and nothing waiting on the user, is
 // aborted and the turn continued once with a note; a second stall in the
-// same turn ends it as stopped. Tests shorten the bound.
+// same turn ends it as stopped. The bound stays fixed: a healthy request
+// can be silent for over two minutes (the model reasoning, or writing a
+// long tool call), so a bound sized from a Thread's earlier quick answers
+// cut real answers and sent the model back to the start. Tests shorten it.
 var webStallAfter = 3 * time.Minute
-
-// webStallMin is the shortest bound stallBoundLocked adapts to: below it a
-// slow first token of a long prompt would read as a stall.
-var webStallMin = time.Minute
-
-// stallBoundLocked is how long the main agent's model request may stay
-// silent before it counts as stalled: webStallAfter until the conversation
-// has seen a request answered, then four times the longest silence an
-// answered request showed, within webStallMin and webStallAfter. A Thread
-// whose requests answer in seconds no longer waits three minutes. After a
-// stall uam retried, the turn's requests get webStallAfter again: the request
-// may have been slow and not stalled, and its answer then sizes the bound.
-func (c *conversation) stallBoundLocked() time.Duration {
-	if c.modelGapMax <= 0 || c.stall.retries > 0 {
-		return webStallAfter
-	}
-	return min(webStallAfter, max(webStallMin, 4*c.modelGapMax))
-}
 
 // stallSource marks uam's continuation of a stalled request on its user
 // message, live and in the CLI's record, so it reads as a note and never as
@@ -94,7 +79,7 @@ func (c *conversation) noteModelWaitLocked(ev copilot.SessionEvent) {
 	case *rpc.AssistantTurnStartData:
 		c.modelWaitAt = time.Now()
 		if c.stall.timer == nil {
-			c.stall.timer = time.AfterFunc(c.stallBoundLocked(), c.checkStall)
+			c.stall.timer = time.AfterFunc(webStallAfter, c.checkStall)
 		}
 	case *rpc.AssistantMessageData, *rpc.AssistantTurnEndData, *rpc.AssistantIdleData, *rpc.SessionIdleData, *rpc.AbortData:
 		c.modelWaitAt = time.Time{}
@@ -162,7 +147,7 @@ func (c *conversation) checkStall() {
 		}
 		return
 	}
-	bound := c.stallBoundLocked()
+	bound := webStallAfter
 	wait := bound - time.Since(c.lastEventAt)
 	// The phase's running tools, not the transcript's: a turn's end drops
 	// the calls whose end was never reported (endTurnPhaseLocked), so one

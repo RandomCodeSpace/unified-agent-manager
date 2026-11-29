@@ -98,10 +98,6 @@ type conversation struct {
 	// while none is; stall is the running turn's stall watch (stall.go).
 	modelWaitAt time.Time
 	stall       stallState
-	// modelGapMax is the longest silence a main-agent model request showed
-	// before an event answered it, over the conversation's life; the stall
-	// bound adapts to it (stallBoundLocked).
-	modelGapMax time.Duration
 	// modeOps counts execution mode choices (ensureExecutionMode), so a
 	// mode reset Stop deferred does not override a later one.
 	modeOps uint64
