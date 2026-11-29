@@ -354,7 +354,7 @@ jobs:
           test -s web/coverage/coverage-web-dom-4/lcov.info
 
       - name: Run SonarCloud scan and wait for quality gate
-        uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6.0.0
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         with:
           args: >-
             -Dsonar.javascript.lcov.reportPaths=web/coverage/coverage-web-unit/lcov.info,web/coverage/coverage-web-dom-1/lcov.info,web/coverage/coverage-web-dom-2/lcov.info,web/coverage/coverage-web-dom-3/lcov.info,web/coverage/coverage-web-dom-4/lcov.info
