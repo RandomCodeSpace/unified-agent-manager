@@ -554,6 +554,36 @@ func TestSurfaceActionOverHTTP(t *testing.T) {
 	}
 }
 
+// A press names each sent value by the label of the input it reads, so the
+// transcript can show what was asked beside the answer; a literal or an
+// unlabelled input adds no name.
+func TestSurfaceActionFieldLabels(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	card := surfaceCreate("load", `{"id":"root","component":"Column","children":["users","traces","bare","run"]},
+ {"id":"users","component":"TextField","label":"Concurrent users","value":{"@path":"/users"},"variant":"number"},
+ {"id":"traces","component":"CheckBox","label":{"@path":"/tracesLabel"},"value":{"@path":"/traces"}},
+ {"id":"bare","component":"TextField","label":"","value":{"@path":"/bare"}},
+ {"id":"run","component":"Button","child":"run_label","action":{"event":{"name":"run","context":{"users":{"@path":"/users"},"traces":{"@path":"/traces"},"bare":{"@path":"/bare"},"env":"staging"}}}},
+ {"id":"run_label","component":"Text","text":"Run"}`)
+	data := `{"version":"1.0","updateDataModel":{"surfaceId":"load","value":{"tracesLabel":"Record traces"}}}`
+	if res := callSurface(t, conv, "c1", string(surfaceArgs(card, data))); res.Failed {
+		t.Fatal(res.Text)
+	}
+	s, err := m.TaskSurface(sum.ID, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.surfaceAction(sum.ID, SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: s.Version,
+		Context: json.RawMessage(`{"users":250,"traces":true,"bare":"x","env":"staging"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	queue := detail(t, m, sum.ID).Queue
+	if len(queue) != 1 || !strings.Contains(queue[0].Text, `"fields":{"traces":"Record traces","users":"Concurrent users"}`) {
+		t.Fatalf("queued = %+v", queue)
+	}
+}
+
 // releaseCard is the mock's release notes card, which uses the six media,
 // icon, modal and date components, so the validator and the React mock agree.
 func releaseCard(t *testing.T) json.RawMessage {

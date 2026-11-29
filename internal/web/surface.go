@@ -670,6 +670,9 @@ func (m *Manager) surfaceAction(taskID string, a SurfaceAction) (Submission, err
 		// model and the transcript name the press.
 		Label string `json:"label,omitempty"`
 		Title string `json:"title,omitempty"`
+		// Fields names each sent value by the label of the input bound
+		// where its context reads, so the transcript shows what was asked.
+		Fields map[string]string `json:"fields,omitempty"`
 	}
 	parts := make(map[string]map[string]any, len(s.Components))
 	for _, c := range s.Components {
@@ -681,11 +684,38 @@ func (m *Manager) surfaceAction(taskID string, a SurfaceAction) (Submission, err
 	if title == "" {
 		title = surfaceText(parts, s.DataModel, "root", "", "")
 	}
+	bound := func(v any) string {
+		b, _ := v.(map[string]any)
+		if p, _ := b["@path"].(string); p != "" {
+			return surfaceAbsolute(p, a.BasePath)
+		}
+		return ""
+	}
+	var fields map[string]string
+	for k := range ctx {
+		p := bound(declared[k])
+		if p == "" {
+			continue
+		}
+		// shortcut: an input in another template item than the Button resolves against the Button's item; fine for forms, revisit for per-row inputs.
+		for _, c := range s.Components {
+			if bound(c["value"]) != p {
+				continue
+			}
+			if l := strings.TrimSpace(surfaceString(s.DataModel, c["label"], a.BasePath)); l != "" {
+				if fields == nil {
+					fields = map[string]string{}
+				}
+				fields[k] = clipRunes(l, maxSurfaceLabel-1)
+			}
+			break
+		}
+	}
 	line, err := json.Marshal(struct {
 		Version string     `json:"version"`
 		Action  actionLine `json:"action"`
 	}{"1.0", actionLine{a.Name, a.SurfaceID, a.SourceComponentID, m.now().UTC().Format(time.RFC3339), ctx,
-		clipRunes(surfaceText(parts, s.DataModel, child, a.BasePath, ""), maxSurfaceLabel-1), clipRunes(title, maxSurfaceTitle-1)}})
+		clipRunes(surfaceText(parts, s.DataModel, child, a.BasePath, ""), maxSurfaceLabel-1), clipRunes(title, maxSurfaceTitle-1), fields}})
 	if err != nil {
 		return Submission{}, err
 	}

@@ -58,7 +58,8 @@ A Button's `action` is `{"event": {"name": "retry", "context": {"job":
 {"@path": "name"}}}}`. A press arrives later as your next prompt, one line:
 `[uam_surface action] {"version":"1.0","action":{"name":"retry",
 "surfaceId":...,"sourceComponentId":...,"timestamp":...,"context":{...},
-"label":"Retry","title":"CI on main"}}`. It is the owner's click on your
+"label":"Retry","title":"CI on main","fields":{...}}}`, where `fields`
+names each context key by its input's label. It is the owner's click on your
 card and permits nothing the owner could not type.
 
 Once drawn, change state with `updateDataModel` at a path, not a redraw.
