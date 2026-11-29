@@ -228,7 +228,7 @@ func (c *conversation) cancelStalledSubagent(conv, agentID string) {
 	defer log.Recover("copilot stalled subagent cancel", &c.mu, &c.p.mu)
 	ctx, cancel := context.WithTimeout(context.Background(), webStopRPCWait)
 	defer cancel()
-	if err := c.CancelSubagent(ctx, agentID); err != nil {
+	if err := c.cancelSubagent(ctx, agentID, fmt.Sprintf(stopCauseStall, seconds(webStallAfter))); err != nil {
 		log.Warn("copilot stalled subagent not cancelled", "conversation", conv, "agent", agentID, "error", errText(err))
 	}
 }

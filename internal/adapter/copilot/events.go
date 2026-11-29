@@ -323,6 +323,11 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		if sa, ok := c.subs.count(ev); ok {
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
 		}
+	case *rpc.ToolExecutionCompleteData:
+		// Its item follows. A failed task call may say why its subagent ended.
+		if sa, ok := c.subs.apply(ev); ok {
+			c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
+		}
 	case *rpc.SessionIdleData:
 		if agentID == "" {
 			if c.unsettled != nil {

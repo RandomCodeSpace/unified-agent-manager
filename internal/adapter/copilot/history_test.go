@@ -255,6 +255,43 @@ func TestReadHistoryListsSubagentsBegunBeforeItsPart(t *testing.T) {
 	}
 }
 
+// A stopped subagent keeps the error of its task call, which Copilot records
+// before the subagent's end, in every read of the record.
+func TestReadHistoryKeepsAStoppedSubagentsCallError(t *testing.T) {
+	const why = "Agent completed but produced no response."
+	journal := []copilot.SessionEvent{
+		ev("e0", &rpc.ToolExecutionStartData{ToolCallID: "task-1", ToolName: "task"}),
+		agentEv("e1", "sa", &rpc.SubagentStartedData{ToolCallID: "task-1", AgentName: "general-purpose"}),
+		ev("e2", &rpc.ToolExecutionCompleteData{ToolCallID: "task-1", Error: &rpc.ToolExecutionCompleteError{Message: why}}),
+		agentEv("e3", "sa", &rpc.SubagentCompletedData{ToolCallID: "task-1", AgentName: "general-purpose", Cancelled: copilot.Bool(true)}),
+	}
+	check := func(name string, subs []agentapi.Subagent) {
+		t.Helper()
+		if len(subs) != 1 || subs[0].Status != agentapi.SubagentCancelled || subs[0].Error != why {
+			t.Fatalf("%s subagents = %+v", name, subs)
+		}
+	}
+	check("recorded", history(journal).Subagents)
+	read := agentapi.ReadRequest{ConversationID: "c1"}
+	w, err := readerProvider(&fakeClient{journal: journal, pageSize: 2}).ReadSubagents(context.Background(), agentapi.SubagentRequest{ReadRequest: read, AgentID: "sa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("window", w.Subagents)
+	// Its events before a truncated part are drained.
+	for i := range 6 {
+		journal = append(journal, ev(fmt.Sprint(i), userMessage(fmt.Sprint(i), rpc.UserMessageDeliveryIdle, strings.Repeat("x", 3<<20))))
+	}
+	h, err := readerProvider(&fakeClient{journal: journal, pageSize: 1}).ReadHistory(context.Background(), read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !h.Truncated {
+		t.Fatal("not truncated")
+	}
+	check("truncated", h.Subagents)
+}
+
 // windowJournal records n main-agent turns: a prompt, a bash call and an
 // answer, with a subagent's message between them. Turn 3's output is 100 KiB.
 func windowJournal(n int) []copilot.SessionEvent {

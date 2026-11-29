@@ -322,6 +322,9 @@ func (c *conversation) applyTasksLocked(tasks []rpc.TaskInfo) {
 			}
 		case t.Status == rpc.TaskStatusCancelled:
 			status = agentapi.SubagentCancelled
+			if cause := c.subs.cause[id]; cause != "" {
+				sa.Error = cause
+			}
 			c.expireSubagentLocked(id)
 		}
 		sa.Status = status

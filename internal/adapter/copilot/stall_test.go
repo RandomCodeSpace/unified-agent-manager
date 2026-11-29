@@ -205,6 +205,25 @@ func TestWebStalledSubagentIsCancelledOnce(t *testing.T) {
 	}
 }
 
+// A subagent uam stopped for silence says so, over its task call's error.
+func TestWebStalledSubagentSaysWhyItStopped(t *testing.T) {
+	shortStall(t)
+	h := openWeb(t)
+	subagentWaiting(t, h)
+	waitFor(t, "the accepted cancel", func() bool {
+		c := h.conv.(*conversation)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.stoppedSubagents["agent-1"]
+	})
+	h.fs.onEvent(ev("task-done", &rpc.ToolExecutionCompleteData{ToolCallID: "task-call", Error: &rpc.ToolExecutionCompleteError{Message: "Agent was cancelled."}}))
+	h.fs.onEvent(agentEv("sub-done", "agent-1", &rpc.SubagentCompletedData{ToolCallID: "task-call", Cancelled: copilot.Bool(true)}))
+	want := fmt.Sprintf(stopCauseStall, seconds(webStallAfter))
+	if sa := h.sink.subagent("agent-1"); sa == nil || sa.Status != agentapi.SubagentCancelled || sa.Error != want {
+		t.Fatalf("subagent = %+v, want error %q", sa, want)
+	}
+}
+
 // A subagent running a tool of its own is not stalled.
 func TestWebSubagentStallWatchLeavesRunningToolsAlone(t *testing.T) {
 	shortStall(t)
