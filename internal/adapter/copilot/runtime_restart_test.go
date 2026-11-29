@@ -62,4 +62,3 @@ func TestWebRestartRuntimeWithoutACLIDoesNothing(t *testing.T) {
 		t.Fatalf("CLI starts = %d", started)
 	}
 }
-
