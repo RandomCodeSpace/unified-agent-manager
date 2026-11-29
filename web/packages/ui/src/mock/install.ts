@@ -484,7 +484,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         return () => sources.delete(src);
       }
       // A Thread's stream is compact, as the service sends it: the representation, epoch and detail stream flag let the page keep recent Threads.
-      const emitSnapshot = () => src.emit('snapshot', { seq, ...(src.session ? { representation: 'compact-v1', epoch, detail_stream: true } : {}), projects: st.projects, settings: st.settings, usage: { quotas: [{ provider: 'copilot', type: 'ai_credits', used: 280, entitlement: 7000, remaining_percent: 96, unlimited: false, overage: 0 }], stale: false }, model_calls: modelCalls(), sessions: st.tasks.map(summary), session: t ? detail(t) : null });
+      const emitSnapshot = () => src.emit('snapshot', { seq, ...(src.session ? { representation: 'compact-v1', epoch, detail_stream: true } : {}), projects: st.projects, settings: st.settings, usage: { quotas: [{ provider: 'copilot', type: 'ai_credits', used: 280, entitlement: 7000, remaining_percent: 96, unlimited: false, overage: 0 }], stale: false }, model_calls: modelCalls(), message_pairs: st.messagePairs, sessions: st.tasks.map(summary), session: t ? detail(t) : null });
       if (slow) later(emitSnapshot, slow);
       else emitSnapshot();
       if (t && !started.has(t.id)) {
@@ -1295,6 +1295,33 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       broadcast('queue', { session_id: t.id, queue: t.queue ?? [], paused: false }, t.id);
       if (r[2] === 'resume') drain(t);
       return json(204);
+    }
+    // A queued prompt sent into the running turn now, as a steer.
+    if ((r = m(/^\/api\/sessions\/([^/]+)\/queue\/([^/]+)\/steer$/)) && method === 'POST') {
+      const t = find(decodeURIComponent(r[1]));
+      if (!t) return fail(404, 'session not found');
+      const q = t.queue?.find((x) => x.request_id === decodeURIComponent(r![2]));
+      if (!q) return fail(404, 'queued prompt not found');
+      if (!busy(t)) return fail(409, 'no turn is running');
+      t.queue = t.queue!.filter((x) => x !== q);
+      broadcast('queue', { session_id: t.id, queue: t.queue, paused: !!t.queue_paused }, t.id);
+      touch(t, { queued: t.queue.length });
+      pushItem(t, { id: nextId('u'), kind: 'user', delivery: 'steer', text: q.text, time: now() });
+      return json(204);
+    }
+    // Messages between Threads: allow (with how many deliveries), deny, reset, and a new limit.
+    if ((r = m(/^\/api\/message-pairs\/([^/]+)\/(allow|deny|reset|limit)$/)) && method === 'POST') {
+      const p = st.messagePairs.find((x) => x.id === decodeURIComponent(r![1]));
+      if (!p) return fail(404, 'message pair not found');
+      const limit = Number(body.limit ?? 6);
+      if (!(limit >= 2 && limit <= 40 && limit % 2 === 0)) return fail(400, 'limit must be an even number from 2 to 40');
+      if (r[2] === 'allow') Object.assign(p, { state: 'allowed', held: undefined, linked: p.linked || body.link === true, used: 2, limit });
+      if (r[2] === 'deny') Object.assign(p, { state: 'denied', held: undefined });
+      if (r[2] === 'reset') Object.assign(p, { state: 'pending', used: 0 });
+      if (r[2] === 'limit') p.limit = limit;
+      p.updated_at = now();
+      broadcast('message_pairs', { message_pairs: st.messagePairs });
+      return json(200, p);
     }
     if ((r = m(/^\/api\/sessions\/([^/]+)\/queue\/([^/]+)$/)) && method === 'DELETE') {
       const t = find(decodeURIComponent(r[1]));

@@ -280,6 +280,9 @@ type webSession struct {
 	// peerTurn the one the running turn answers, once the turn starts
 	// (messages.go).
 	peerArm, peerTurn *store.TurnPeer
+	// peerSteered are the messages uam steered into the running turn that
+	// await a uam_send reply_to reply; the turn's end stops them.
+	peerSteered []*store.TurnPeer
 	// routineID is the routine whose run created this Task. It never
 	// changes, and such a Task does not get uam_create_task either.
 	routineID string

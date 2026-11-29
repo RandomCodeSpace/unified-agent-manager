@@ -26,7 +26,7 @@ import { Collapse, EXIT_MS, usePresence } from './ui/collapse';
 import { Composer, type Answering, type FirstMessage } from './Composer';
 import { HistoryStatus } from './PreviousSessions';
 import { InteractionCard } from './Interactions';
-import { ThreadMessages } from './Messages';
+import { useLinks } from './Messages';
 import { SubagentScope } from './Subagents';
 import { SubagentBar, SubagentView } from './SubagentView';
 import { CommandOutputPanel, type CommandOutput } from './CommandOutput';
@@ -1101,8 +1101,9 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
   const labelled = working || state === 'working';
   const agentsSince = working ? undefined : session.subagents.filter((s) => s.status === 'running').map((s) => s.started_at ?? '').filter(Boolean).sort(byCodeUnit)[0];
   const line = statusLine(session, labelled, compacting, connected);
-  // The strip stays while the Thread has agents or commands, which it counts at its right end, or a todo list (live or kept) at its left.
-  const strip = !!line || stripHasAgents(session) || stripHasTodos(session);
+  // The strip stays while the Thread has agents or commands, or linked threads, which it counts at its right end, or a todo list (live or kept) at its left.
+  const links = useLinks(session.id);
+  const strip = !!line || stripHasAgents(session) || stripHasTodos(session) || links.count > 0;
   // A reply's plan ticks off from the live todo list, else (a closed Thread) from the kept list the strip shows.
   const [keptTodos, setKeptTodos] = useState<TodoView>();
   const todoView = session.turn_activity?.todos?.known ? session.turn_activity.todos : keptTodos;
@@ -1211,7 +1212,6 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
               {editError && <Note tone="error" role="alert">{editError}</Note>}
               {fork && active && connected && <ForkPicker session={session} userItemId={fork.userItemId} anchor={fork.anchor} onClose={() => setFork(null)} onForked={result => { setFork(null); onSessionUpdate(result); actions.select(result.id); }} />}
               {session.history_after && <output className="flex items-center gap-2 text-caption text-muted">{historyRequest?.direction === 'newer' && historyRequest.loading ? <><Spinner />Loading newer messages…</> : 'Scroll down for newer messages'}</output>}
-              <ThreadMessages session={session} />
               {cards.map((i) => (
                 <Collapse key={i.id} open={session.interactions.some((x) => x.id === i.id && carded(x))} className="-mt-4" inner="pt-4" onClosed={() => setLingering((l) => l.filter((x) => x.id !== i.id))}>
                   <InteractionCard session={session} interaction={i} onUpdate={(next) => onInteractionUpdate(session.id, next)} />

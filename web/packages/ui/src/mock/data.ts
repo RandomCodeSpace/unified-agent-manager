@@ -10,7 +10,7 @@ import surfaceRealRelease from './surfaces/real-release.json';
 import surfaceRealReview from './surfaces/real-review.json';
 import surfaceRelease from './surfaces/release.json';
 import surfaceReview from './surfaces/review.json';
-import type { Command, Fusion, Interaction, Item, Meta, PreviousSession, Project, SessionDetail, Settings, Subagent, ToolCall, TurnTodos } from '../api';
+import type { Command, Fusion, Interaction, Item, MessagePair, Meta, PreviousSession, Project, SessionDetail, Settings, Subagent, ToolCall, TurnTodos } from '../api';
 
 export interface MockTask extends SessionDetail {
   /** Subagent transcripts keyed by agent id (served by the subagent route). */
@@ -50,6 +50,8 @@ export interface MockState {
   wholeTexts: Record<string, string>;
   /** The todo lists uam kept when turns ended, by timing ID, for the turn route and the history route. */
   turnTodos: Record<string, TurnTodos>;
+  /** Pairs of Threads that message each other: t7's, one holding a message, one allowed with its message in t7's queue, one declined. */
+  messagePairs: MessagePair[];
 }
 
 const NOW = Date.now();
@@ -791,6 +793,9 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       compacting: true,
       // Compaction is a model call of the Thread's own, with the Thread's model.
       turn_activity: { todos: { known: false, touched: false, todos: [], counts: {} }, phase: { kind: 'model', by: 'compaction', since: ago(0.3), model: 'claude-haiku-4.5', calls: 1 } },
+      // t20's message waits here (pair mp-t20): the linked threads reader says where it stands.
+      queued: 1,
+      queue: [{ request_id: 'uam-peer-m9', text: 'Which terminals does the CPR probe treat as wide? I am writing the glyph section now.', queued_at: ago(0.5), from: { pair: 'mp-t20', message: 'm9', from: 't20', from_name: 'Replay focus events on re-attach', from_project: 'unified-agent-manager' } }],
       created_at: ago(0),
       updated_at: ago(0),
       items: [{ id: 'n0', kind: 'notice', time: ago(0), text: 'Compacted the conversation · freed 41,210 tokens.' }, { id: 'i1', kind: 'user', time: ago(0), text: 'Which of these aliases are never used? Check the zsh history file.\n\n```sh\nalias gs="git status"\nalias gl="git log --oneline"\nalias dcu="docker compose up"\nalias serve="python -m http.server"\n```' }],
@@ -1602,6 +1607,15 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       custom_models: [{ name: 'openrouter', display_name: 'Qwen3 Coder', base_url: 'https://openrouter.ai/api/v1', model_id: 'qwen/qwen3-coder', api_key_env: 'UAM_BYOM_OPENROUTER', key_present: false }],
     },
     tasks, changes, commands, files, wholeTexts,
+    messagePairs: [
+      {
+        id: 'mp-t3', a: 't3', b: 't7', state: 'allowed', linked: true, used: 6, limit: 6, updated_at: ago(1),
+        held: { id: 'm8', from: 't3', to: 't7', text: 'Does the re-attach fix change what `uam doctor` should print for the terminal row? I am adding the dumb-terminal case.', reason: 'limit', at: ago(1) },
+        messages: [{ id: 'm7', from: 't3', to: 't7', status: 'replied', at: ago(20), updated_at: ago(18) }],
+      },
+      { id: 'mp-t20', a: 't20', b: 't7', state: 'allowed', used: 2, limit: 6, updated_at: ago(0.5), messages: [{ id: 'm9', from: 't20', to: 't7', status: 'queued', at: ago(0.5), updated_at: ago(0.5) }] },
+      { id: 'mp-t4', a: 't7', b: 't4', state: 'denied', used: 0, limit: 6, updated_at: ago(30), messages: [] },
+    ],
     // t3's turn, in all four stages: one row blocked, one cut short in progress, one left for later, a subagent's row done.
     turnTodos: {
       'tt-t3': {

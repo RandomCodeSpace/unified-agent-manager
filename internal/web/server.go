@@ -303,6 +303,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/sessions/{id}/queue/resume", s.handleQueueResume)
 	mux.HandleFunc("POST /api/sessions/{id}/queue/clear", s.handleQueueClear)
 	mux.HandleFunc("DELETE /api/sessions/{id}/queue/{request_id}", s.handleQueueCancel)
+	mux.HandleFunc("POST /api/sessions/{id}/queue/{request_id}/steer", s.handleQueueSteer)
 	mux.HandleFunc("POST /api/sessions/{id}/cancel", s.handleCancel)
 	mux.HandleFunc("POST /api/sessions/{id}/close", s.handleClose)
 	mux.HandleFunc("POST /api/sessions/{id}/settle", s.handlePutAway((*Manager).Settle))
@@ -1366,6 +1367,10 @@ func (s *Server) handleQueueClear(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleQueueCancel(w http.ResponseWriter, r *http.Request) {
 	writeNoContent(w, s.m.CancelQueued(r.PathValue("id"), r.PathValue("request_id")))
+}
+
+func (s *Server) handleQueueSteer(w http.ResponseWriter, r *http.Request) {
+	writeNoContent(w, s.m.SteerQueued(r.PathValue("id"), r.PathValue("request_id")))
 }
 
 // writeNoContent answers 204, or err as a failure.

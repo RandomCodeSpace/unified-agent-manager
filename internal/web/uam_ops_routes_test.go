@@ -104,6 +104,7 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/sessions/{id}/queue/resume":                         "the owner's prompt queue",
 	"POST /api/sessions/{id}/queue/clear":                          "the owner's prompt queue",
 	"DELETE /api/sessions/{id}/queue/{request_id}":                 "the owner's prompt queue",
+	"POST /api/sessions/{id}/queue/{request_id}/steer":             "the owner's prompt queue",
 	"POST /api/sessions/{id}/attachments":                          "uploads",
 	"POST /api/sessions/{id}/file-grants":                          "shares files outside sign-in",
 	"DELETE /api/sessions/{id}/file-grants/{grant_id}":             "shares files outside sign-in",
