@@ -385,6 +385,7 @@ test('a subagent row summarises its current step, its error, or the first line o
   assert.equal(subagentSummary({ ...running, status: 'idle' }, [shell], report), 'Two templates changed.');
   assert.equal(subagentSummary({ ...running, status: 'cancelled' }, [shell], undefined), '');
   assert.equal(subagentSummary({ ...running, status: 'cancelled' }, [shell], { ...report, output: 'Stopped after step 2.' }), 'Stopped after step 2.');
+  assert.equal(subagentSummary({ ...running, status: 'cancelled', error: 'Stopped by you.' }, [shell], { ...report, output: 'other' }), 'Stopped by you.');
   assert.equal(subagentSummary({ ...running, status: 'failed', error: 'axe-core is not installed.' }, [shell], { ...report, status: 'failed', output: 'other' }), 'axe-core is not installed.');
   assert.equal(subagentSummary({ ...running, status: 'failed' }, [shell], { ...report, status: 'failed', output: 'npm ERR! could not determine executable to run\nstack…' }), 'npm ERR! could not determine executable to run');
   // A background launch's call output only acknowledges the launch: never its line.
@@ -417,7 +418,7 @@ test('a done subagent\'s line is its own result, never a generated summary an ol
   }
   assert.equal(subagentSummary({ ...child, status: 'running' }, undefined, undefined), 'Checking file references');
   assert.equal(subagentSummary({ ...child, status: 'failed' }, undefined, undefined), 'The check failed.');
-  assert.equal(subagentSummary({ ...child, status: 'cancelled' }, undefined, undefined), 'Existing report line.');
+  assert.equal(subagentSummary({ ...child, status: 'cancelled' }, undefined, undefined), 'The check failed.');
 });
 
 test('a cancelled elicitation counts and marks as cancelled, not declined', () => {

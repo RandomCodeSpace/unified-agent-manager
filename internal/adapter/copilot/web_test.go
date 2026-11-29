@@ -2906,7 +2906,7 @@ func TestWebCancelSubagentTargetsExactAgent(t *testing.T) {
 		}
 	}
 	h.fs.onEvent(agentEv("done", "agent-1", &rpc.SubagentCompletedData{ToolCallID: "parent-call-1", Cancelled: copilot.Bool(true)}))
-	if e := h.sink.last(); e.Subagent == nil || e.Subagent.Status != agentapi.SubagentCancelled {
+	if e := h.sink.last(); e.Subagent == nil || e.Subagent.Status != agentapi.SubagentCancelled || e.Subagent.Error != stopCauseUser {
 		t.Fatalf("cancel event = %+v", e)
 	}
 	if err := h.conv.CancelSubagent(ctx, "agent-1"); err != nil {
@@ -2914,6 +2914,12 @@ func TestWebCancelSubagentTargetsExactAgent(t *testing.T) {
 	}
 	if len(h.fs.subCancels) != 1 || len(h.fs.sent) != 0 {
 		t.Fatalf("repeat resent or prompted: cancels %v sends %v", h.fs.subCancels, h.fs.sent)
+	}
+	// One uam did not stop says what its failed task call said.
+	h.fs.onEvent(ev("call-2", &rpc.ToolExecutionCompleteData{ToolCallID: "parent-call-2", Error: &rpc.ToolExecutionCompleteError{Message: "Agent completed but produced no response."}}))
+	h.fs.onEvent(agentEv("done-2", "agent-2", &rpc.SubagentCompletedData{ToolCallID: "parent-call-2", Cancelled: copilot.Bool(true)}))
+	if sa := h.sink.subagent("agent-2"); sa == nil || sa.Status != agentapi.SubagentCancelled || sa.Error != "Agent completed but produced no response." {
+		t.Fatalf("agent-2 = %+v", sa)
 	}
 }
 

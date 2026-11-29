@@ -27,11 +27,21 @@ type subagentLog struct {
 	asked  map[string]string          // spawning tool call ID -> the call's description
 	prompt map[string]string          // spawning tool call ID -> the start of the call's prompt, until its start
 	tools  map[string]map[string]bool // agent ID -> tool call IDs counted live
-	order  []string
+	// callErr holds a failed task call's error until its subagent's end,
+	// which Copilot records after it.
+	callErr map[string]string
+	cause   map[string]string // agent ID -> why uam stopped it
+	order   []string
 }
 
+// The causes uam records for the subagents it stops.
+const (
+	stopCauseUser  = "Stopped by you."
+	stopCauseStall = "No answer from the model for %s; uam stopped it."
+)
+
 func newSubagentLog() *subagentLog {
-	return &subagentLog{byID: map[string]*agentapi.Subagent{}, byCall: map[string]string{}, asked: map[string]string{}, prompt: map[string]string{}, tools: map[string]map[string]bool{}}
+	return &subagentLog{byID: map[string]*agentapi.Subagent{}, byCall: map[string]string{}, asked: map[string]string{}, prompt: map[string]string{}, tools: map[string]map[string]bool{}, callErr: map[string]string{}, cause: map[string]string{}}
 }
 
 // noteCall keeps what a task call asked its subagent to do, in the call's own
@@ -112,6 +122,8 @@ func (l *subagentLog) apply(ev copilot.SessionEvent) (agentapi.Subagent, bool) {
 	case *rpc.ToolExecutionStartData:
 		l.noteCall(d)
 		return agentapi.Subagent{}, false
+	case *rpc.ToolExecutionCompleteData:
+		return l.callFailed(d)
 	default:
 		return agentapi.Subagent{}, false
 	}
@@ -137,6 +149,14 @@ func (l *subagentLog) apply(ev copilot.SessionEvent) (agentapi.Subagent, bool) {
 	if sa.Name == "" {
 		sa.Name = name
 	}
+	switch status {
+	case agentapi.SubagentCancelled:
+		// uam's own cause when it stopped it, else what its task call said.
+		errMsg = cmp.Or(l.cause[agentID], l.callErr[callID])
+	case agentapi.SubagentFailed:
+		errMsg = cmp.Or(errMsg, l.callErr[callID])
+	}
+	delete(l.callErr, callID)
 	sa.Status, sa.Error, sa.EndedAt = status, errMsg, ev.Timestamp
 	// The provider's totals replace the live counts.
 	if tokens != nil {
@@ -147,6 +167,24 @@ func (l *subagentLog) apply(ev copilot.SessionEvent) (agentapi.Subagent, bool) {
 	}
 	delete(l.tools, agentID)
 	return sa.Snapshot(), true
+}
+
+// callFailed keeps a failed task call's error for its subagent's end, or
+// gives it to a stopped or failed subagent that has none.
+func (l *subagentLog) callFailed(d *rpc.ToolExecutionCompleteData) (agentapi.Subagent, bool) {
+	sa := l.byID[l.byCall[d.ToolCallID]]
+	if sa == nil || d.Success || d.Error == nil || d.Error.Message == "" {
+		return agentapi.Subagent{}, false
+	}
+	text := clip(displaytext.Sanitize(d.Error.Message), maxErrorText)
+	switch {
+	case (sa.Status == agentapi.SubagentCancelled || sa.Status == agentapi.SubagentFailed) && sa.Error == "":
+		sa.Error = text
+		return sa.Snapshot(), true
+	case !sa.Status.Terminal():
+		l.callErr[d.ToolCallID] = text
+	}
+	return agentapi.Subagent{}, false
 }
 
 // count adds a running subagent's model call usage or tool call start to
@@ -214,6 +252,12 @@ func subagentName(display, name string) string {
 }
 
 func (c *conversation) CancelSubagent(ctx context.Context, agentID string) error {
+	return c.cancelSubagent(ctx, agentID, stopCauseUser)
+}
+
+// cancelSubagent stops agentID and records cause as its error: the end
+// event can arrive before the stop returns.
+func (c *conversation) cancelSubagent(ctx context.Context, agentID, cause string) error {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -223,14 +267,18 @@ func (c *conversation) CancelSubagent(ctx context.Context, agentID string) error
 		c.mu.Unlock()
 		return nil
 	}
+	c.subs.cause[agentID] = cause
 	c.mu.Unlock()
 	cancelled, err := c.sess.CancelSubagent(ctx, agentID)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err != nil || !cancelled {
+		delete(c.subs.cause, agentID)
+	}
 	if err != nil {
 		c.p.poke()
 		return fmt.Errorf("copilot cancel subagent: %s", errText(err))
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if !cancelled {
 		if sa := c.subs.byID[agentID]; sa != nil && sa.Status.Terminal() {
 			return nil
