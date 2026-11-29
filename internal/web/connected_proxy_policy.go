@@ -156,6 +156,7 @@ func connectedWorkloadPatternAllowed(pattern string) bool {
 		"POST /api/sessions/{id}/subagents/{agent_id}/prompt",
 		"POST /api/sessions/{id}/suggestions",
 		"POST /api/sessions/{id}/surface/action",
+		"POST /api/sessions/{id}/title",
 		"POST /api/sessions/{id}/unarchive",
 		"POST /api/settings/custom-models/discover",
 		"POST /api/worktrees/remove",
@@ -196,7 +197,8 @@ func connectedAccountGated(pattern string) bool {
 		"POST /api/sessions/{id}/rewind/release",
 		"POST /api/sessions/{id}/subagents/{agent_id}/prompt",
 		"POST /api/sessions/{id}/suggestions",
-		"POST /api/sessions/{id}/surface/action":
+		"POST /api/sessions/{id}/surface/action",
+		"POST /api/sessions/{id}/title":
 		return true
 	default:
 		return false
