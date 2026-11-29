@@ -666,6 +666,7 @@ type QueuedPrompt struct {
 	// Thread's message; it is sent with the Thread's current settings.
 	From *store.TurnPeer `json:"from,omitempty"`
 	// body is a peer message's own text, to wrap it again when it is steered.
+	// It is not saved, so a message queued before a restart is not steered.
 	body string
 }
 

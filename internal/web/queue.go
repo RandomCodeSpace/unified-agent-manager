@@ -218,7 +218,7 @@ func (m *Manager) steerablePeerLocked(s *webSession) string {
 		return ""
 	}
 	for _, q := range s.queue {
-		if isSteerablePeer(q.RequestID) && q.From != nil && m.peerBlockedLocked(s, q.From) == "" {
+		if isSteerablePeer(q.RequestID) && q.From != nil && (q.From.Reply || q.body != "") && m.peerBlockedLocked(s, q.From) == "" {
 			return q.RequestID
 		}
 	}
@@ -275,6 +275,12 @@ func (m *Manager) steerQueued(s *webSession, reqID string) error {
 		return errBudgetReached
 	}
 	q := s.queue[i]
+	if !q.From.Reply && q.body == "" {
+		// Queued before a restart: only the queued envelope survived, and it
+		// asks for a final reply, so it waits for its own turn.
+		m.mu.Unlock()
+		return newError(http.StatusConflict, "this message was queued before uam restarted; it is sent next")
+	}
 	if why := m.peerBlockedLocked(s, q.From); why != "" {
 		m.mu.Unlock()
 		return newError(http.StatusConflict, "%s", why)

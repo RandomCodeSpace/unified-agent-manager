@@ -1314,8 +1314,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       const p = st.messagePairs.find((x) => x.id === decodeURIComponent(r![1]));
       if (!p) return fail(404, 'message pair not found');
       const limit = Number(body.limit ?? 6);
-      if (r[2] === 'limit' && !(limit >= 2 && limit <= 40 && limit % 2 === 0)) return fail(400, 'limit must be an even number from 2 to 40');
-      if (r[2] === 'allow') Object.assign(p, { state: 'allowed', held: undefined, linked: p.linked || body.link === true, limit: p.used + limit });
+      if (!(limit >= 2 && limit <= 40 && limit % 2 === 0)) return fail(400, 'limit must be an even number from 2 to 40');
+      if (r[2] === 'allow') Object.assign(p, { state: 'allowed', held: undefined, linked: p.linked || body.link === true, used: 2, limit });
       if (r[2] === 'deny') Object.assign(p, { state: 'denied', held: undefined });
       if (r[2] === 'reset') Object.assign(p, { state: 'pending', used: 0 });
       if (r[2] === 'limit') p.limit = limit;

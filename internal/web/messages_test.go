@@ -1112,3 +1112,28 @@ func TestSendNowRoute(t *testing.T) {
 		t.Fatalf("pair = %+v", p)
 	}
 }
+
+// A message queued before a restart kept only its envelope, which asks for a
+// final reply, so Send now refuses it and it waits for its own turn.
+func TestSendNowRefusesAMessageQueuedBeforeARestart(t *testing.T) {
+	ts := newTestServer(t, ServerConfig{})
+	auth := withCookie(ts)
+	messagesOn(t, ts.m)
+	_, ca := createSession(t, ts.m, ts.prov)
+	b, cb := createSession(t, ts.m, ts.prov)
+	p := allowedQueued(t, ts.m, ca, b)
+	reqID := peerRequestPrefix + p.Messages[0].ID
+	ts.m.mu.Lock()
+	ts.m.sessions[b.ID].queue[0].body = ""
+	ts.m.mu.Unlock()
+	cb.EmitTurn(agentapi.TurnWorking, "")
+	if w := ts.do(http.MethodPost, "/api/sessions/"+b.ID+"/queue/"+reqID+"/steer", "", auth); w.Code != http.StatusConflict {
+		t.Fatalf("steer = %d %s", w.Code, w.Body)
+	}
+	if q := detail(t, ts.m, b.ID).Queue; len(q) != 1 || q[0].RequestID != reqID {
+		t.Fatalf("queue = %+v", q)
+	}
+	if s := cb.Steers(); len(s) != 0 {
+		t.Fatalf("steers = %q", s)
+	}
+}

@@ -223,5 +223,5 @@ test('the mock Thread with linked threads keeps them on the strip, not in the co
   // Allowed, the pair holds nothing: the reader's head no longer says one waits, and the pair is a row with its deliveries.
   await waitFor(() => expect(reader.queryByText('Message waiting')).toBeNull());
   expect(reader.getByText('3', { selector: 'span' })).toBeTruthy();
-  expect(reader.getByText('6 of')).toBeTruthy();
+  expect(reader.getAllByText('2 of')).toHaveLength(2);
 });
