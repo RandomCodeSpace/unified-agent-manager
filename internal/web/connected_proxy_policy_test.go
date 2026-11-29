@@ -126,9 +126,12 @@ func TestConnectedWorkloadPolicy(t *testing.T) {
 	if connectedAccountGated("GET /api/sessions/{id}/usage-metrics") {
 		t.Fatal("native Task usage is incorrectly account-gated")
 	}
-	// An aside runs a model on the instance's account.
+	// An aside runs a model on the instance's account, and so does a new title.
 	if !connectedAccountGated("POST /api/sessions/{id}/aside") {
 		t.Fatal("aside is not account-gated")
+	}
+	if !connectedWorkloadPatternAllowed("POST /api/sessions/{id}/title") || !connectedAccountGated("POST /api/sessions/{id}/title") {
+		t.Fatal("title regeneration is not proxied and account-gated")
 	}
 	// A new owner route remains private even when it exists in the router.
 	ts.srv.mux.HandleFunc("GET /api/secrets", func(http.ResponseWriter, *http.Request) {})
