@@ -10,12 +10,14 @@
 // jump arrow, while the reader is away from the bottom. Right, the Thread's subagents as blocks
 // (✗ failed, ● running, ✓ done, ○ stopped), there whenever the Thread has any; pressing them opens
 // one fixed sheet off the strip's right end (a bottom sheet on a phone), the one home of subagents.
+// Before them, the Thread's linked threads ("3 · 1 waiting"), whose reader is the one home of the
+// messages between Threads.
 // It sits in the dock's overlap, outside the scroller, so coming and going never moves the composer
 // or the transcript. The progress line's mark is the pane's one animated element; everything else
 // on the strip is still. A subagent's retry stands under its row instead (`SubagentRetry`).
 
 import { Popover as BasePopover } from '@base-ui/react/popover';
-import { ArrowDown, Ban, Check, Circle, CircleDot, CircleSmall, CircleStop, Clock as ClockIcon, History, ListChecks, Minus, Pause, RotateCw, ShieldQuestionMark, Workflow, X, type LucideProps } from 'lucide-react';
+import { ArrowDown, Ban, Check, Circle, CircleDot, CircleSmall, CircleStop, Clock as ClockIcon, History, ListChecks, MessagesSquare, Minus, Pause, RotateCw, ShieldQuestionMark, Workflow, X, type LucideProps } from 'lucide-react';
 import { forwardRef, useCallback, useEffect, useId, useRef, useState, type MouseEventHandler, type ReactNode, type RefObject } from 'react';
 import { ATTENTION, LIVE, describeError, readOnly, type Item, type Retry, type SessionDetail, type Subagent, type TodoHistory, type TodoView } from '../api';
 import { useApi } from '../ApiContext';
@@ -30,6 +32,7 @@ import { BreathingDot, Markdown, STATE_LABELS, WorkingMark, clockTime } from './
 import { useItemBody } from './Details';
 import { Key } from './InlinePicker';
 import { LiveOutput } from './LiveOutput';
+import { LinkedReader, useLinks } from './Messages';
 import { SubagentSheetBody, useSheetRequest, useStopConfirming, useSubagentIndex, type SheetTo } from './Subagents';
 import { Reader, type ReaderParts } from './Todos';
 import { Appear } from './ui/appear';
@@ -322,10 +325,13 @@ export function StatusLine({ line: given, session, since, hidden, hideTodos = fa
   const todoId = useId();
   const historyId = useId();
   const readerId = useId();
+  const linksId = useId();
+  const links = useLinks(session.id);
   const row = useRef<HTMLDivElement>(null);
   // Phone or not is chosen as a reader opens, so a resize does not remount it. The todo and history readers hang off their buttons.
   const [todoReader, setTodoReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(null);
   const [historyReader, setHistoryReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(null);
+  const [linksReader, setLinksReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(null);
   // The sheet: `opener` takes the focus back, `lift` is the strip button drawn above the dim, `to` where it opens;
   // `n` counts the openings, so a new one starts afresh; `leaving`: it closes for a jump into the conversation.
   const [reader, setReader] = useState<{ open: boolean; phone: boolean; opener: HTMLElement | null; lift: HTMLElement | null; to: SheetTo | null; n: number; leaving: boolean } | null>(null);
@@ -334,6 +340,7 @@ export function StatusLine({ line: given, session, since, hidden, hideTodos = fa
   if (reader && !listable) setReader(null);
   if (todoReader && !view) setTodoReader(null);
   if (historyReader && !turns.length) setHistoryReader(null);
+  if (linksReader && !links.count) setLinksReader(null);
   const sheetMode = () => window.matchMedia(PHONE).matches || hidden;
   // A subagent row or chip in the conversation opens the same sheet, on the subagent or the reply's list; a jump closes it.
   const request = useSheetRequest();
@@ -349,7 +356,7 @@ export function StatusLine({ line: given, session, since, hidden, hideTodos = fa
     if (!confirming) setReader((r) => r && { ...r, open: false });
   };
   const closed = () => setReader(null);
-  const rowShown = !!(shownLine || agents || (!hidden && (view || turns.length)));
+  const rowShown = !!(shownLine || agents || (!hidden && (view || turns.length || links.count)));
   const arrow = (
     <Appear show={jump} className={cn('shrink-0', !rowShown && 'ml-auto')}>
       <Tip label="Jump to bottom">
@@ -457,6 +464,24 @@ export function StatusLine({ line: given, session, since, hidden, hideTodos = fa
           )}
           <div className="flex min-w-0 flex-1 justify-center">{shownLine && <Progress line={shownLine} since={since} />}</div>
           {arrow}
+          {!hidden && links.count > 0 && (
+            <button
+              type="button"
+              onClick={(e) => setLinksReader({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget })}
+              aria-haspopup="dialog"
+              aria-expanded={linksReader?.open === true}
+              aria-controls={linksReader?.open ? linksId : undefined}
+              className={cn(STRIP, 'shrink-0 gap-2', links.waiting > 0 && 'bg-attention-wash text-attention hover:bg-attention-wash active:bg-attention-wash aria-expanded:bg-attention-wash')}
+            >
+              <MessagesSquare aria-hidden="true" className={cn('size-3.5 shrink-0', !links.waiting && 'text-muted')} />
+              {/* A phone keeps the glyph, the count and the tone. */}
+              <span aria-hidden="true" className="shrink-0 tabular-nums">
+                {links.count}
+                {links.waiting > 0 && <span className="max-sm:hidden">{` · ${links.waiting} waiting`}</span>}
+              </span>
+              <span className="sr-only">{`Linked threads, ${links.count}${links.waiting ? `, ${links.waiting} waiting` : ''}`}</span>
+            </button>
+          )}
           {agents && (
             <button
               id="subagents-link"
@@ -490,6 +515,9 @@ export function StatusLine({ line: given, session, since, hidden, hideTodos = fa
       )}
       {historyReader && (
         <Reader id={historyId} open={historyReader.open} phone={historyReader.phone} anchor={historyReader.anchor} side="top" label="Todo history" title="Todo history" parts={ledgerParts} onClose={() => setHistoryReader((r) => r && { ...r, open: false })} onClosed={() => setHistoryReader(null)} />
+      )}
+      {linksReader && (
+        <LinkedReader id={linksId} open={linksReader.open} phone={linksReader.phone} anchor={linksReader.anchor} session={session} onClose={() => setLinksReader((r) => r && { ...r, open: false })} onClosed={() => setLinksReader(null)} />
       )}
       {reader && (
         <StripReader id={readerId} open={reader.open} phone={reader.phone} row={row} lift={reader.lift} back={reader.leaving ? null : reader.opener} body={<SubagentSheetBody key={reader.n} to={reader.to} error={error} phone={reader.phone} />} onClose={close} onClosed={closed} />

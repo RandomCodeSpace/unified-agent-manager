@@ -2633,7 +2633,13 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     stage: (id: string, action: 'settle' | 'reopen' | 'archive' | 'unarchive', body?: { force: true }) => slow<SessionSummary>(`/api/sessions/${enc(id)}/${action}`, body),
     /** Archive's dry run: the 409 `unsaved_work` an unforced Archive would meet now (see `unsavedRefusal`), else nothing; nothing moves. */
     archiveCheck: (id: string) => call<void>('GET', `/api/sessions/${enc(id)}/archive`),
-    messagePair: (id: string, action: 'allow' | 'deny' | 'reset', link = false) => call<MessagePair | undefined>('POST', `/api/message-pairs/${enc(id)}/${action}`, action === 'allow' ? { link } : undefined),
+    /** `limit`: how many deliveries the allow covers (the service's default when absent). */
+    messagePair: (id: string, action: 'allow' | 'deny' | 'reset', link = false, limit?: number) =>
+      call<MessagePair | undefined>('POST', `/api/message-pairs/${enc(id)}/${action}`, action === 'allow' ? { link, ...(limit === undefined ? {} : { limit }) } : undefined),
+    /** Changes how many deliveries an allowed pair's allowance covers. */
+    messagePairLimit: (id: string, limit: number) => call<MessagePair | undefined>('POST', `/api/message-pairs/${enc(id)}/limit`, { limit }),
+    /** Sends a queued prompt into the running turn now, as a steer. */
+    steerQueued: (id: string, requestId: string) => call<void>('POST', `/api/sessions/${enc(id)}/queue/${enc(requestId)}/steer`),
     queueAction: (id: string, action: 'resume' | 'clear') => call<void>('POST', `/api/sessions/${enc(id)}/queue/${action}`),
     cancelQueued: (id: string, requestId: string) => call<void>('DELETE', `/api/sessions/${enc(id)}/queue/${enc(requestId)}`),
     cancelSubagent: (id: string, agentId: string) => call<Subagent>('POST', `/api/sessions/${enc(id)}/subagents/${enc(agentId)}/cancel`, undefined, true),

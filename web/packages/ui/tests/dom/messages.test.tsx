@@ -1,13 +1,15 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { api, needsYou, type Item, type MessagePair, type PeerMessage, type Project, type SessionSummary, type TurnTiming } from '../../src/api';
-import { MessageOutcomesContext, MessagePairsContext, ThreadMessages } from '../../src/components/Messages';
+import { api, needsYou, type Item, type MessagePair, type PeerMessage, type Project, type SessionDetail, type SessionSummary, type TurnTiming } from '../../src/api';
+import { MessageOutcomesContext, MessagePairsContext } from '../../src/components/Messages';
+import { StatusLine } from '../../src/components/StatusLine';
 import { peerText } from '../../src/lib/transcript';
 import { Transcript } from '../../src/components/Transcript';
 import { TaskList } from '../../src/components/taskActions';
 import { initialState, reducer } from '../../src/state';
+import { openTask } from './render';
 
 const thread = (id: string, name: string, extra: Partial<SessionSummary> = {}) => ({ id, name, mode: 'safe', ...extra }) as unknown as SessionSummary;
 const held: MessagePair = {
@@ -15,47 +17,130 @@ const held: MessagePair = {
   held: { id: 'm1', from: 'a', to: 'b', text: 'what is your folder?', reason: 'first', at: '2026-11-06T00:00:00Z' },
 };
 
-function renderPairs(pairs: MessagePair[], sessions: SessionSummary[], self: string) {
-  const messagePair = vi.fn().mockResolvedValue(undefined);
-  render(
-    <ApiContext.Provider value={{ ...api, messagePair } as typeof api}>
+/** The strip of Thread `self` (idle unless `detail` says otherwise) over the pairs and outcomes, with the API's message calls spied on. */
+function renderStrip(pairs: MessagePair[], sessions: SessionSummary[], self: string, { outcomes = [] as PeerMessage[], detail = {} as Partial<SessionDetail> } = {}) {
+  const calls = { messagePair: vi.fn().mockResolvedValue(undefined), messagePairLimit: vi.fn().mockResolvedValue(undefined), steerQueued: vi.fn().mockResolvedValue(undefined) };
+  const session = { ...sessions.find((s) => s.id === self)!, state: 'completed', items: [], interactions: [], subagents: [], ...detail } as SessionDetail;
+  const { unmount } = render(
+    <ApiContext.Provider value={{ ...api, ...calls } as typeof api}>
       <TaskList.Provider value={{ sessions, projects: [{ id: 'pa', name: 'Alpha' }, { id: 'pb', name: 'Beta' }] as Project[], openTask: () => {} }}>
         <MessagePairsContext.Provider value={pairs}>
-          <ThreadMessages session={sessions.find((s) => s.id === self)!} />
+          <MessageOutcomesContext.Provider value={outcomes}>
+            <StatusLine line={null} session={session} hidden={false} jump={false} onJump={() => {}} />
+          </MessageOutcomesContext.Provider>
         </MessagePairsContext.Provider>
       </TaskList.Provider>
     </ApiContext.Provider>,
   );
-  return messagePair;
+  return { ...calls, unmount };
 }
 
-test('a held message shows its text and both Projects on the receiving thread and allows it', async () => {
-  const call = renderPairs([held], [thread('a', 'Sender', { project_id: 'pa' }), thread('b', 'Receiver', { project_id: 'pb' })], 'b');
-  const card = within(screen.getByRole('group', { name: 'Sender (Alpha) to this thread (Beta)' }));
-  expect(card.getByText('what is your folder?')).toBeTruthy();
-  expect(card.getByText(/first message between these threads/)).toBeTruthy();
-  await userEvent.click(card.getByRole('button', { name: 'Allow' }));
-  expect(call).toHaveBeenCalledWith('p1', 'allow', false);
+/** Opens the linked threads reader from the strip's badge. */
+async function openLinks(name: string | RegExp = /^Linked threads, /) {
+  await userEvent.click(screen.getByRole('button', { name }));
+  return within(await screen.findByRole('dialog', { name: 'Linked threads' }));
+}
+
+test('the badge counts the pairs and undelivered messages, says how many wait, and shows on an idle strip', async () => {
+  const outcome: PeerMessage = { id: 'm5', from: 'b', to: 'c', status: 'undelivered', detail: '"Third" was settled', at: '', updated_at: '' };
+  const pending: MessagePair = { ...held, id: 'p3', b: 'd', held: undefined };
+  renderStrip([held, { ...held, id: 'p2', a: 'b', b: 'c', held: undefined, state: 'denied' }, pending], [thread('a', 'Sender', { project_id: 'pa' }), thread('b', 'Receiver'), thread('c', 'Third'), thread('d', 'Fourth')], 'b', { outcomes: [outcome] });
+  // The pending pair holding nothing is not counted; the outcome is.
+  const badge = screen.getByRole('button', { name: 'Linked threads, 3, 1 waiting' });
+  expect(badge.textContent).toContain('3 · 1 waiting');
+  const reader = await openLinks();
+  expect(reader.getByText('3 · 1 waiting')).toBeTruthy();
+  const waiting = within(reader.getByRole('listitem', { name: 'Message waiting from Sender' }));
+  expect(waiting.getByText('Message waiting')).toBeTruthy();
+  expect(waiting.getByText('(Alpha)')).toBeTruthy();
+  expect(waiting.getByText('what is your folder?')).toBeTruthy();
+  expect(waiting.getByText(/first message between these threads/)).toBeTruthy();
+  expect(reader.getAllByRole('listitem').at(-1)!.textContent).toBe('Message to Third · Not delivered: "Third" was settled');
+  expect(reader.getByText('A message and its reply each use one delivery.')).toBeTruthy();
+});
+
+test('no pairs and no outcomes: no badge and no strip', () => {
+  renderStrip([{ ...held, held: undefined }], [thread('a', 'Sender'), thread('b', 'Receiver')], 'b');
+  expect(screen.queryByRole('button', { name: /^Linked threads/ })).toBeNull();
+});
+
+test('Allow sends the chosen limit; the stepper keeps even numbers from 2 to 40', async () => {
+  const calls = renderStrip([held], [thread('a', 'Sender'), thread('b', 'Receiver')], 'b');
+  const reader = await openLinks('Linked threads, 1, 1 waiting');
+  const stepper = within(reader.getByRole('group', { name: 'Deliveries to allow' }));
+  const fewer = () => stepper.getByRole('button', { name: 'Fewer' }) as HTMLButtonElement;
+  const more = () => stepper.getByRole('button', { name: 'More' }) as HTMLButtonElement;
+  expect(stepper.getByText('6')).toBeTruthy();
+  while (!fewer().disabled) await userEvent.click(fewer());
+  expect(stepper.getByText('2')).toBeTruthy();
+  while (!more().disabled) await userEvent.click(more());
+  expect(stepper.getByText('40')).toBeTruthy();
+  await userEvent.click(fewer());
+  await userEvent.click(reader.getByRole('button', { name: 'Allow 38' }));
+  expect(calls.messagePair).toHaveBeenCalledWith('p1', 'allow', false, 38);
 });
 
 test('a pair with an unattended thread is allowed only with a link, after a confirmation', async () => {
-  const call = renderPairs([held], [thread('a', 'Sender'), thread('b', 'Receiver', { mode: 'yolo' } as Partial<SessionSummary>)], 'a');
-  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Link and allow' }));
+  const calls = renderStrip([held], [thread('a', 'Sender'), thread('b', 'Receiver', { mode: 'yolo' } as Partial<SessionSummary>)], 'a');
+  const reader = await openLinks();
+  expect(reader.queryByRole('button', { name: 'Allow 6' })).toBeNull();
+  await userEvent.click(reader.getByRole('button', { name: 'Link and allow 6' }));
   const dialog = within(await screen.findByRole('alertdialog', { name: 'Link these threads?' }));
   expect(dialog.getByText(/Sender \(an unknown project\) and Receiver \(an unknown project\) keep messaging/)).toBeTruthy();
   await userEvent.click(dialog.getByRole('button', { name: 'Link and allow' }));
-  expect(call).toHaveBeenCalledWith('p1', 'allow', true);
+  expect(calls.messagePair).toHaveBeenCalledWith('p1', 'allow', true, 6);
 });
 
-test('allowed and denied pairs read as one line with their action', async () => {
-  const allowed: MessagePair = { ...held, held: undefined, state: 'allowed', used: 2, messages: [{ id: 'm1', from: 'a', to: 'b', status: 'stopped', detail: 'the turn was stopped before it replied', at: '', updated_at: '' }] };
+test('an allowed pair shows its deliveries and status, changes its limit and is denied; a denied pair resets', async () => {
+  const allowed: MessagePair = { ...held, held: undefined, state: 'allowed', linked: true, used: 2, messages: [{ id: 'm1', from: 'a', to: 'b', status: 'stopped', detail: 'the turn was stopped before it replied', at: '', updated_at: '' }] };
   const denied: MessagePair = { ...held, id: 'p2', b: 'c', held: undefined, state: 'denied' };
-  const call = renderPairs([allowed, denied], [thread('a', 'Sender'), thread('b', 'Receiver'), thread('c', 'Third')], 'a');
-  expect(screen.getByText(/2 of 6 used · last stopped, no reply/)).toBeTruthy();
-  expect(screen.getByText(/declined/)).toBeTruthy();
-  await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
-  expect(call).toHaveBeenCalledWith('p2', 'reset', false);
+  const calls = renderStrip([allowed, denied], [thread('a', 'Sender'), thread('b', 'Receiver'), thread('c', 'Third')], 'a');
+  const reader = await openLinks('Linked threads, 2');
+  const row = within(reader.getByRole('button', { name: 'Receiver' }).closest('li')!);
+  expect(row.getByText('linked')).toBeTruthy();
+  expect(row.getByText('2 of')).toBeTruthy();
+  expect(row.getByText('stopped, no reply')).toBeTruthy();
+  expect(row.getByText('(the turn was stopped before it replied)')).toBeTruthy();
+  expect(row.queryByRole('button', { name: 'Send now' })).toBeNull();
+  await userEvent.click(within(row.getByRole('group', { name: 'Deliveries allowed' })).getByRole('button', { name: 'More' }));
+  expect(calls.messagePairLimit).toHaveBeenCalledWith('p1', 8);
+  await userEvent.click(row.getByRole('button', { name: 'Deny' }));
+  expect(calls.messagePair).toHaveBeenCalledWith('p1', 'deny');
+  const declined = within(reader.getByRole('button', { name: 'Third' }).closest('li')!);
+  expect(declined.getByText('declined')).toBeTruthy();
+  await userEvent.click(declined.getByRole('button', { name: 'Reset' }));
+  expect(calls.messagePair).toHaveBeenCalledWith('p2', 'reset');
+});
+
+test('a refused limit says why in its row', async () => {
+  const calls = renderStrip([{ ...held, held: undefined, state: 'allowed', used: 2 }], [thread('a', 'Sender'), thread('b', 'Receiver')], 'a');
+  calls.messagePairLimit.mockRejectedValue(new Error('limit must be an even number from 2 to 40'));
+  const reader = await openLinks();
+  await userEvent.click(within(reader.getByRole('group', { name: 'Deliveries allowed' })).getByRole('button', { name: 'Fewer' }));
+  expect((await reader.findByRole('alert')).textContent).toContain('limit must be an even number');
+});
+
+test('a message queued in this thread says its place, and Send now steers it only while a turn runs', async () => {
+  const queued: MessagePair = { ...held, held: undefined, state: 'allowed', used: 2, messages: [{ id: 'm9', from: 'a', to: 'b', status: 'queued', at: '', updated_at: '' }] };
+  const queue = [{ request_id: 'q-own', text: 'mine', queued_at: '' }, { request_id: 'uam-peer-m9', text: 'what is your folder?', queued_at: '' }];
+  const sessions = [thread('a', 'Sender'), thread('b', 'Receiver')];
+  const idle = renderStrip([queued], sessions, 'b', { detail: { queue } });
+  let reader = await openLinks();
+  expect(reader.getByText('queued · 2nd')).toBeTruthy();
+  expect(reader.queryByRole('button', { name: 'Send now' })).toBeNull();
+  idle.unmount();
+
+  const running = renderStrip([queued], sessions, 'b', { detail: { queue, state: 'working' } });
+  reader = await openLinks();
+  await userEvent.click(reader.getByRole('button', { name: 'Send now' }));
+  expect(running.steerQueued).toHaveBeenCalledWith('b', 'uam-peer-m9');
+  running.unmount();
+
+  // Queued in the other thread, not this one: no place, no Send now.
+  renderStrip([queued], sessions, 'a', { detail: { queue: [], state: 'working' } });
+  reader = await openLinks();
+  expect(reader.queryByText(/^queued ·/)).toBeNull();
+  expect(reader.queryByRole('button', { name: 'Send now' })).toBeNull();
 });
 
 test('a held message counts as needing the owner, and pairs follow the snapshot and frames', () => {
@@ -80,34 +165,63 @@ test("a turn another thread's message started names that thread instead of uam's
   expect(screen.getByText('what is your folder?')).toBeTruthy();
 });
 
-test('two threads of the same name in the same project are told apart by a short ID', () => {
-  renderPairs([{ ...held, a: 'aaaaaaaa-1', b: 'bbbbbbbb-2', held: { ...held.held!, from: 'aaaaaaaa-1', to: 'bbbbbbbb-2' } }], [thread('aaaaaaaa-1', 'Fix', { project_id: 'pa' }), thread('bbbbbbbb-2', 'Fix', { project_id: 'pa' })], 'bbbbbbbb-2');
-  expect(screen.getByRole('button', { name: 'Fix · aaaaaaaa' })).toBeTruthy();
+test('two threads of the same name in the same project are told apart by a short ID', async () => {
+  renderStrip([{ ...held, a: 'aaaaaaaa-1', b: 'bbbbbbbb-2', held: { ...held.held!, from: 'aaaaaaaa-1', to: 'bbbbbbbb-2' } }], [thread('aaaaaaaa-1', 'Fix', { project_id: 'pa' }), thread('bbbbbbbb-2', 'Fix', { project_id: 'pa' })], 'bbbbbbbb-2');
+  const reader = await openLinks();
+  expect(reader.getByRole('button', { name: 'Fix · aaaaaaaa' })).toBeTruthy();
 });
 
-test('a thread missing from the list does not force a link, and the limit comes from the pair', () => {
-  renderPairs([{ ...held, limit: 4, held: { ...held.held!, reason: 'limit' } }], [thread('b', 'Receiver')], 'b');
-  expect(screen.getByRole('button', { name: 'Allow' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Link and allow' })).toBeNull();
-  expect(screen.getByText(/Allow covers 4 more/)).toBeTruthy();
+test('a thread missing from the list does not force a link, and the reason counts what Allow covers', async () => {
+  renderStrip([{ ...held, limit: 4, held: { ...held.held!, reason: 'limit' } }], [thread('b', 'Receiver')], 'b');
+  const reader = await openLinks();
+  expect(reader.getByRole('button', { name: 'Allow 6' })).toBeTruthy();
+  expect(reader.queryByRole('button', { name: /^Link and allow/ })).toBeNull();
+  expect(reader.getByText(/Allow covers 6 more/)).toBeTruthy();
 });
 
-test('a message a settled pair left undelivered keeps its outcome on both threads and follows the snapshot and frames', () => {
+test('a message a settled pair left undelivered keeps its outcome on both threads and follows the snapshot and frames', async () => {
   const outcome: PeerMessage = { id: 'm1', from: 'a', to: 'b', status: 'undelivered', detail: '"Receiver" was settled', at: '', updated_at: '' };
   const sessions = [thread('a', 'Sender'), thread('b', 'Receiver', { stage: 'settled' } as Partial<SessionSummary>)];
   for (const [self, line] of [['a', 'Message to Receiver · Not delivered: "Receiver" was settled'], ['b', 'Message from Sender · Not delivered: "Receiver" was settled']]) {
-    const { unmount } = render(
-      <TaskList.Provider value={{ sessions, projects: [], openTask: () => {} }}>
-        <MessageOutcomesContext.Provider value={[outcome]}>
-          <ThreadMessages session={sessions.find((s) => s.id === self)!} />
-        </MessageOutcomesContext.Provider>
-      </TaskList.Provider>,
-    );
-    expect(screen.getByRole('status').textContent).toBe(line);
+    const { unmount } = renderStrip([], sessions, self, { outcomes: [outcome] });
+    const reader = await openLinks('Linked threads, 1');
+    expect(reader.getAllByRole('listitem').map((li) => li.textContent)).toEqual([line]);
     unmount();
   }
   const snap = reducer(initialState, { type: 'snapshot', data: { seq: 1, projects: [], sessions: [], session: null, message_pairs: [], message_outcomes: [outcome] } } as never);
   expect(snap.messageOutcomes).toEqual([outcome]);
   const next = reducer(snap, { type: 'update', data: { name: 'message_pairs', seq: 2, message_pairs: [], message_outcomes: [] } } as never);
   expect(next.messageOutcomes).toEqual([]);
+});
+
+test('the messages API sends the limit only when given, and steers a queued prompt by its request ID', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 204 }));
+  try {
+    await api.messagePair('p 1', 'allow', true, 10);
+    await api.messagePair('p1', 'allow');
+    await api.messagePairLimit('p1', 12);
+    await api.steerQueued('s1', 'uam-peer-m9');
+    expect(fetch.mock.calls.map(([url, init]) => [String(url), init?.body ?? null])).toEqual([
+      ['/api/message-pairs/p%201/allow', JSON.stringify({ link: true, limit: 10 })],
+      ['/api/message-pairs/p1/allow', JSON.stringify({ link: false })],
+      ['/api/message-pairs/p1/limit', JSON.stringify({ limit: 12 })],
+      ['/api/sessions/s1/queue/uam-peer-m9/steer', '{}'],
+    ]);
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+test('the mock Thread with linked threads keeps them on the strip, not in the conversation', async () => {
+  const { user } = await openTask('t7');
+  const badge = await screen.findByRole('button', { name: 'Linked threads, 3, 1 waiting' });
+  expect(screen.getByRole('log').textContent).not.toMatch(/Message waiting|Messages with/);
+  await user.click(badge);
+  const reader = within(await screen.findByRole('dialog', { name: 'Linked threads' }));
+  expect(reader.getByText('queued · 1st')).toBeTruthy();
+  await user.click(reader.getByRole('button', { name: 'Allow 6' }));
+  // Allowed, the pair holds nothing: the reader's head no longer says one waits, and the pair is a row with its deliveries.
+  await waitFor(() => expect(reader.queryByText('Message waiting')).toBeNull());
+  expect(reader.getByText('3', { selector: 'span' })).toBeTruthy();
+  expect(reader.getByText('6 of')).toBeTruthy();
 });
