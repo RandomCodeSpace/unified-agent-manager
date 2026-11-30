@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -261,12 +262,18 @@ func (c *conversation) applyShellTasksLocked(tasks []rpc.TaskInfo) {
 			// The CLI keeps a readable log only for a detached shell.
 			OutputUnreadable: shell.AttachmentMode == rpc.TaskShellInfoAttachmentModeAttached,
 			Sync:             shell.ExecutionMode != nil && *shell.ExecutionMode == rpc.TaskExecutionModeSync,
+			StopRefused:      c.stopRefused[shell.ID] && shell.Status == rpc.TaskStatusRunning,
 		}
 		if shell.CompletedAt != nil {
 			item.EndedAt = *shell.CompletedAt
 		}
 		snapshot.Tasks = append(snapshot.Tasks, item)
 	}
+	// A mark goes with its running shell: one that ended or left the list
+	// has none, and a shell that later takes its ID is not marked.
+	maps.DeleteFunc(c.stopRefused, func(id string, _ bool) bool {
+		return !slices.ContainsFunc(snapshot.Tasks, func(t agentapi.BackgroundTask) bool { return t.ID == id && t.StopRefused })
+	})
 	if c.backgroundTasks == nil && len(snapshot.Tasks) == 0 && !c.reportEmptyTasks {
 		return
 	}

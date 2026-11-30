@@ -105,6 +105,14 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 			s.base = web.Turn
 		}
 		s.detail, s.stopCode = web.Detail, web.StopReason
+		switch {
+		case web.OwnerStop != nil:
+			s.ownerStop = *web.OwnerStop
+		case s.base == StateCancelled && s.stopCode == stopOwner:
+			// Saved before the field existed: the state is all there is.
+			s.ownerStop = 1
+		}
+		s.stopSeq = s.ownerStop
 		if web.FailureKind != "" && s.base == StateFailed {
 			s.failKind = agentapi.ErrorKindOf(web.FailureKind)
 		}

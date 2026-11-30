@@ -44,8 +44,19 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 		m.mu.Unlock()
 		return agentapi.Interaction{}, err
 	}
+	// An approval or an answer lets a Thread the owner stopped work again. A
+	// Deny, a decline or a cancel does not, nor does an answer to a turn
+	// that is still being stopped. The Stop is lifted before the answer is
+	// given, so the work it starts is not taken for the provider's own; it
+	// is put back when the answer does not get through, and a Stop that
+	// comes meanwhile stands.
+	state, _ := resolution(ix.Interaction, answer)
+	lifts := state == agentapi.InteractionAnswered && !s.stopping()
 	if ix.reply != nil {
 		defer m.mu.Unlock()
+		if lifts {
+			m.releaseStopLocked(s)
+		}
 		return m.answerOwnLocked(s, ix, answer), nil
 	}
 	conv := s.conv
@@ -57,17 +68,28 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 		return agentapi.Interaction{}, newError(http.StatusGone, msgInteractionExpired)
 	}
 	ix.answering = true
+	var lift stopLift
+	if lifts {
+		lift = m.releaseStopLocked(s)
+	}
 	m.mu.Unlock()
 	if len(images) > 0 {
 		if answer.Images, err = m.readBlobs(s.id, images); err != nil {
 			m.mu.Lock()
 			ix.answering = false
+			m.restoreStopLocked(s, lift)
 			m.mu.Unlock()
 			return agentapi.Interaction{}, err
 		}
 		m.markUsed(s, images)
 	}
-	return m.respond(s, ix, conv, interactionID, answer)
+	out, err := m.respond(s, ix, conv, interactionID, answer)
+	if err != nil {
+		m.mu.Lock()
+		m.restoreStopLocked(s, lift)
+		m.mu.Unlock()
+	}
+	return out, err
 }
 
 // answerImagesLocked resolves an answer's image uploads against the limits

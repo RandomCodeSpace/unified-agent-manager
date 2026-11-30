@@ -379,14 +379,49 @@ func TestWebShellStopIsTypedAndKeepsForeground(t *testing.T) {
 	if _, err = controller.CancelBackgroundTask(context.Background(), "agent"); !errors.Is(err, agentapi.ErrBackgroundTaskNotFound) || len(h.fs.subCancels) != 1 {
 		t.Fatalf("subagent through shell route=%v", err)
 	}
+	// The CLI refuses and still lists the shell as running: it is marked,
+	// and no longer counts as running work.
 	h.fs.subCancelRejected = true
-	if _, err = controller.CancelBackgroundTask(context.Background(), "server"); !errors.Is(err, agentapi.ErrBackgroundTaskInactive) {
-		t.Fatalf("rejected cancel reported success: %v", err)
+	snapshot, err = controller.CancelBackgroundTask(context.Background(), "server")
+	if !errors.Is(err, agentapi.ErrBackgroundTaskStopRefused) || len(snapshot.Tasks) != 1 || !snapshot.Tasks[0].StopRefused || snapshot.Tasks[0].Running() {
+		t.Fatalf("refused cancel = %+v %v", snapshot, err)
 	}
+	if got := h.sink.last().BackgroundTasks; got == nil || len(got.Tasks) != 1 || !got.Tasks[0].StopRefused {
+		t.Fatalf("refused cancel not reported: %+v", got)
+	}
+	// It ended meanwhile: the mark goes with the running status.
+	shell.Status = rpc.TaskStatusCompleted
+	if snapshot, err = controller.CancelBackgroundTask(context.Background(), "server"); !errors.Is(err, agentapi.ErrBackgroundTaskInactive) || snapshot.Tasks[0].StopRefused {
+		t.Fatalf("ended shell = %+v %v", snapshot, err)
+	}
+	shell.Status = rpc.TaskStatusRunning
 	h.fs.tasksErr = errors.New("offline")
 	snapshot, err = controller.CancelBackgroundTask(context.Background(), "server")
 	if err == nil || snapshot.Known || len(snapshot.Tasks) != 1 {
 		t.Fatalf("failed refresh=%+v %v", snapshot, err)
+	}
+}
+
+// A refusal's mark goes with its running shell: once that shell ended, a
+// shell listed under its ID again is not marked, and can be stopped.
+func TestWebShellStopRefusalIsForgottenWithItsShell(t *testing.T) {
+	h := openWeb(t)
+	shell := &rpc.TaskShellInfo{ID: "server", Command: "server", Status: rpc.TaskStatusRunning}
+	h.fs.setTasks(shell)
+	controller := h.conv.(agentapi.BackgroundTaskController)
+	h.fs.subCancelRejected = true
+	if _, err := controller.CancelBackgroundTask(context.Background(), "server"); !errors.Is(err, agentapi.ErrBackgroundTaskStopRefused) {
+		t.Fatalf("refused cancel = %v", err)
+	}
+	shell.Status = rpc.TaskStatusCompleted
+	if _, err := controller.CancelBackgroundTask(context.Background(), "server"); !errors.Is(err, agentapi.ErrBackgroundTaskInactive) {
+		t.Fatalf("ended shell = %v", err)
+	}
+	shell.Status = rpc.TaskStatusRunning
+	h.fs.subCancelRejected = false
+	snapshot, err := controller.CancelBackgroundTask(context.Background(), "server")
+	if err != nil || len(snapshot.Tasks) != 1 || snapshot.Tasks[0].StopRefused {
+		t.Fatalf("the shell listed again = %+v %v", snapshot, err)
 	}
 }
 
@@ -952,5 +987,33 @@ func TestWebNoAutopilotSteerLeavesWhenIdle(t *testing.T) {
 	c.refreshExecution(ctx)
 	if err := h.conv.Steer(ctx, agentapi.Prompt{Text: "refused", NoAutopilot: true}); !errors.Is(err, errAutopilotOff) || len(h.fs.sent) != 3 {
 		t.Fatalf("steer that could not leave autopilot = %v, sent %v", err, h.fs.sent)
+	}
+}
+
+// A command's agent prompt is sent only once the caller's BeforeTurn let it
+// start a turn; a result that sends no prompt does not ask.
+func TestCommandPromptAsksBeforeItStartsATurn(t *testing.T) {
+	ctx := context.Background()
+	h, _ := runtimeHarness(t)
+	exec := h.conv.(agentapi.CommandExecutor)
+	var refusal error
+	asked, sentWhenAsked := 0, 0
+	args := agentapi.Prompt{BeforeTurn: func() error {
+		asked++
+		sentWhenAsked = len(h.fs.sent)
+		return refusal
+	}}
+	h.fs.invoke = &rpc.SlashCommandTextResult{Text: "nothing to review"}
+	if res, err := exec.ExecuteCommand(ctx, "review", args); err != nil || res == nil || asked != 0 {
+		t.Fatalf("text result = %+v, %v, asked %d times", res, err, asked)
+	}
+	h.fs.invoke = &rpc.SlashCommandAgentPromptResult{Prompt: "review it"}
+	refusal = errors.New("stopped first")
+	if _, err := exec.ExecuteCommand(ctx, "review", args); !errors.Is(err, refusal) || errors.Is(err, agentapi.ErrSubmissionUncertain) || asked != 1 || len(h.fs.sent) != 0 {
+		t.Fatalf("refused prompt = %v, asked %d times, sent %v", err, asked, h.fs.sent)
+	}
+	refusal = nil
+	if _, err := exec.ExecuteCommand(ctx, "review", args); err != nil || asked != 2 || sentWhenAsked != 0 || len(h.fs.sent) != 1 {
+		t.Fatalf("prompt = %v, asked %d times with %d sent, sent %v", err, asked, sentWhenAsked, h.fs.sent)
 	}
 }

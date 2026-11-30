@@ -132,6 +132,10 @@ type conversation struct {
 	// on or off, so the last switch applies the latest setting.
 	githubSwitch     sync.Mutex
 	reportEmptyTasks bool
+	// stopRefused holds the shells the CLI refused to stop while listing
+	// them as running. shortcut: kept in memory, so a reopened conversation
+	// lists such a shell as running until a stop is refused again.
+	stopRefused map[string]bool
 	// turnModel is the model of the turn's latest main-agent model call.
 	turnModel string
 	// act is the running turn's live activity (activity.go).

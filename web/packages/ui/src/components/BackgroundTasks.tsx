@@ -16,6 +16,7 @@ import { Tip } from './ui/tooltip';
  * terminal glyph, `accent` and how many run while any runs (else the glyph alone), and on a
  * click an anchored reader (a bottom sheet on a phone) listing each with its status in words, command, Output
  * (its output, in the command output panel; only on a shell whose output can be read) and Stop.
+ * A shell the provider refused to stop is not counted and has no Stop: its row says so.
  */
 /** The provider's task statuses in words; another reported word shows as it came. */
 const STATUS: Record<string, string> = { running: 'Running', idle: 'Idle', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled' };
@@ -33,7 +34,8 @@ export function BackgroundTasks({ sessionId, snapshot, locked, onOutput }: Reado
   const [requests, setRequests] = useState<Record<string, { pending?: boolean; requested?: boolean; error?: string }>>({});
   // A newer SSE observation wins over a cancellation response started from an older snapshot.
   const shown = response && response.source === snapshot ? response.snapshot : snapshot;
-  const running = shown?.tasks.filter((task) => task.status === 'running').length ?? 0;
+  // A shell the provider refused to stop is not counted: nothing here can act on it.
+  const running = shown?.tasks.filter((task) => task.status === 'running' && !task.stop_refused).length ?? 0;
   // A stop kills the shell, so it is confirmed first (DESIGN.md Confirmations).
   const stopConfirm = useConfirm<{ id: string; description: string; command: string }>();
   const id = useId();
@@ -53,7 +55,8 @@ export function BackgroundTasks({ sessionId, snapshot, locked, onOutput }: Reado
     }
   }
   const active = shown.known && running > 0;
-  const status = shown.known ? `${running} running` : 'Status unavailable';
+  const refused = shown.tasks.filter((task) => task.status === 'running' && task.stop_refused).length;
+  const status = shown.known ? `${running} running${refused ? ` · ${refused} UAM cannot stop` : ''}` : 'Status unavailable';
   const stopTarget = stopConfirm.target ? `“${stopConfirm.target.description}”` : 'this background task';
   return (
     <>
@@ -87,14 +90,16 @@ export function BackgroundTasks({ sessionId, snapshot, locked, onOutput }: Reado
                   }}>
                     Output
                   </Button>}
-                  {task.status === 'running' && <Tip label={stopTip(locked, shown.known)}>
+                  {task.status === 'running' && !task.stop_refused && <Tip label={stopTip(locked, shown.known)}>
                     <Button size="sm" variant="subtle" aria-label={`Stop background task: ${task.description || task.command}`} loading={!!requests[task.id]?.pending} disabled={locked || !shown.known || requests[task.id]?.requested} onClick={() => stopConfirm.ask({ id: task.id, description: task.description || 'Shell task', command: task.command })}>
                       {requests[task.id]?.requested ? 'Stop requested' : 'Stop'}
                     </Button>
                   </Tip>}
                 </div>
                 <code className="block truncate font-mono text-code-sm" title={task.command}>{task.command}</code>
-                {requests[task.id]?.error && <p role="alert" className="pt-1 text-error">{requests[task.id].error}</p>}
+                {task.stop_refused
+                  ? <p className="pt-1">UAM cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.</p>
+                  : requests[task.id]?.error && <p role="alert" className="pt-1 text-error">{requests[task.id].error}</p>}
               </li>
             ))}
           </ul>

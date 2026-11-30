@@ -192,6 +192,22 @@ type webSession struct {
 	// stopCode is why the last turn was cancelled (SessionSummary.StopReason),
 	// until the next turn starts.
 	stopCode string
+	// ownerStop is the stopSeq of the owner's Stop that still holds the
+	// Thread, 0 when none does: until an owner action lifts it (a message, a
+	// command that prompts, an approved request, Resume) no turn may start.
+	// An action taken before a newer Stop compares its own stopSeq against
+	// it and is not sent. Saved (store.WebState.OwnerStop). stopLifts counts
+	// the owner actions that lifted it or found none.
+	ownerStop, stopLifts uint64
+	// provTurn counts the turns the provider reported starting, provRunning
+	// is set while one runs in conversation provGen, and stopTurn is the
+	// last one the owner's Stop covers: a later one, while ownerStop holds,
+	// started without the owner.
+	provTurn, provGen, stopTurn uint64
+	provRunning                 bool
+	// sending is set while a prompt is with the provider: the turn that
+	// starts then is that prompt's.
+	sending bool
 	// failKind is the provider's category for the error in detail
 	// (SessionSummary.FailureKind); "" when the state has none.
 	failKind agentapi.ErrorKind
@@ -438,6 +454,13 @@ func newSession(id, provider, name, workdir, convID string, created time.Time) *
 		createdAt: created, updatedAt: created, base: StateIdle, mode: store.ModeSafe, activeTiming: -1,
 		itemIdx: map[string]int{}, ixIdx: map[string]*interaction{}, subIdx: map[string]*agentapi.Subagent{},
 	}
+}
+
+// stopping reports whether a turn the owner's Stop covers still runs: the
+// one it was for, or one stopped for starting under it. What the owner
+// answers or resumes meanwhile does not lift the Stop.
+func (s *webSession) stopping() bool {
+	return s.ownerStop != 0 && s.provRunning && s.provGen == s.gen && s.provTurn <= s.stopTurn
 }
 
 func (s *webSession) setBase(state, detail string) {

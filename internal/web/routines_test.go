@@ -154,6 +154,8 @@ type commandProvider struct {
 	fail error
 	// noAutopilot is each sent prompt's NoAutopilot, in order.
 	noAutopilot []bool
+	// during, when set, runs while a command is with the provider.
+	during func(*agenttest.Conversation)
 }
 
 type commandConversation struct {
@@ -170,6 +172,9 @@ func (p *commandProvider) Open(ctx context.Context, req agentapi.OpenRequest) (a
 }
 
 func (c *commandConversation) ExecuteCommand(_ context.Context, name string, prompt agentapi.Prompt) (*agentapi.CommandResult, error) {
+	if c.p.during != nil {
+		c.p.during(c.Conversation.(*agenttest.Conversation))
+	}
 	c.p.mu.Lock()
 	defer c.p.mu.Unlock()
 	c.p.commands = append(c.p.commands, name+" "+prompt.Text)
@@ -207,6 +212,31 @@ func newCommandRoutineManager(t *testing.T) (*Manager, *commandProvider, string)
 	prov.SetCommands([]agentapi.Command{{Name: "autopilot", AllowDuringTurn: true}}, nil)
 	m := startManager(t, openTestStore(t), prov)
 	return m, prov, addProject(t, m, t.TempDir())
+}
+
+// The owner's Stop of a routine's new Thread, made while the run still turns
+// autopilot on, is newer than the run: its first message is not sent, and
+// the Thread stays stopped.
+func TestStopDuringARoutinesSetupHoldsItsFirstPrompt(t *testing.T) {
+	shortStopWait(t)
+	m, prov, project := newCommandRoutineManager(t)
+	in := hourly("Unattended")
+	in.Autopilot = ptr(true)
+	r := mustRoutine(t, m, project, in)
+	prov.during = func(conv *agenttest.Conversation) {
+		conv.Emit(agentapi.Event{Kind: agentapi.EventExecution, Execution: &agentapi.ExecutionState{Known: true, Mode: "autopilot"}})
+		if _, err := m.Cancel(conv.Request().SessionID); err != nil {
+			t.Errorf("Stop during the setup = %v", err)
+		}
+	}
+	run := runNow(t, m, project, r.ID)
+	conv := taskConv(t, prov.Provider, run.TaskID)
+	if sends := conv.Sends(); len(sends) != 0 {
+		t.Fatalf("the stopped run sent %q", sends)
+	}
+	if !turnIsStopped(m, run.TaskID, conv) {
+		t.Fatal("the run's first message lifted the owner's Stop")
+	}
 }
 
 // Autopilot is a routine's own choice: a new routine has none unless asked,

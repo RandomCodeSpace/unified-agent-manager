@@ -658,6 +658,9 @@ type ToolVerdict struct {
 	Context, Deny string
 	Args          map[string]any
 	Ask           bool
+	// AskReason says, to the owner on the request and to the agent on a
+	// refusal, why Ask raised it.
+	AskReason string
 }
 
 // ToolHooks binds provider hook calls to their owning Task.
@@ -984,6 +987,11 @@ type Prompt struct {
 	// conversation still in autopilot leaves it before a new turn starts,
 	// and a command that would turn it on is refused.
 	NoAutopilot bool
+	// BeforeTurn, when set, is called by ExecuteCommand right before it
+	// sends the agent prompt a command resolved to: the command is about
+	// to start a turn. Its error refuses that: nothing is sent, and
+	// ExecuteCommand returns the error as it is.
+	BeforeTurn func() error `json:"-"`
 }
 
 // Blob is uploaded content sent inline. MIME is image/png, image/jpeg,
@@ -1463,6 +1471,9 @@ const (
 	ToolRunning   ToolStatus = "running"
 	ToolCompleted ToolStatus = "completed"
 	ToolFailed    ToolStatus = "failed"
+	// ToolStopped is a call that was open when its turn was stopped: it had
+	// no result when the turn stopped. A result reported later replaces it.
+	ToolStopped ToolStatus = "stopped"
 )
 
 // ToolCall describes one tool invocation. Input and Output are display text
@@ -1869,9 +1880,10 @@ type BackgroundTasks struct {
 }
 
 // Running reports whether the shell has not finished: running, or idle and
-// waiting for input. Work is counted and stopped by this one test.
+// waiting for input. Work is counted and stopped by this one test, so a shell
+// the provider refused to stop is not running here: nothing can act on it.
 func (t BackgroundTask) Running() bool {
-	return t.Status != "completed" && t.Status != "failed" && t.Status != "cancelled"
+	return !t.StopRefused && t.Status != "completed" && t.Status != "failed" && t.Status != "cancelled"
 }
 
 type BackgroundTask struct {
@@ -1888,6 +1900,9 @@ type BackgroundTask struct {
 	// Sync is true for a shell its agent waits on (a subagent's ordinary
 	// command): tracked by the provider, but not a background command.
 	Sync bool `json:"sync,omitempty"`
+	// StopRefused is true once the provider refused to stop this shell and
+	// still listed it as running: it runs until it ends by itself.
+	StopRefused bool `json:"stop_refused,omitempty"`
 }
 
 // TodoList is the todo list the agents keep in the conversation.
@@ -2008,6 +2023,9 @@ const BackgroundOutputLatest = "latest:"
 var (
 	ErrBackgroundTaskNotFound = errors.New("background shell task not found")
 	ErrBackgroundTaskInactive = errors.New("background shell task is not running")
+	// ErrBackgroundTaskStopRefused: the provider refused the stop and still
+	// lists the shell as running.
+	ErrBackgroundTaskStopRefused = errors.New("the provider refused to stop the background shell task")
 	// ErrBackgroundOutputUnavailable: the provider keeps no output to read
 	// for this shell, or no longer keeps it at this cursor.
 	ErrBackgroundOutputUnavailable = errors.New("background shell output is not available")

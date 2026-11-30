@@ -18,6 +18,10 @@ const retainedCommandRequests = 64
 // A durable uncertain reservation prevents a retry after a lost RPC response
 // from invoking the same mutating command again.
 func (m *Manager) executeCommand(s *webSession, req CommandRequest) (Submission, error) {
+	stopMark := req.stopMark
+	if !req.routine {
+		stopMark = m.stopMarkOf(s)
+	}
 	s.op.Lock()
 	defer s.op.Unlock()
 	m.mu.Lock()
@@ -59,7 +63,7 @@ func (m *Manager) executeCommand(s *webSession, req CommandRequest) (Submission,
 		if err := m.commandBudget(s, nil); err != nil {
 			return Submission{}, err
 		}
-		return m.send(s, turnInput{text: req.Arguments, command: req.Name, files: req.Files, attachments: req.Attachments}, req.RequestID)
+		return m.send(s, turnInput{text: req.Arguments, command: req.Name, files: req.Files, attachments: req.Attachments, stopMark: stopMark}, req.RequestID)
 	}
 	commands, err := m.listCommands(conv)
 	if err != nil {
@@ -120,11 +124,44 @@ func (m *Manager) executeCommand(s *webSession, req CommandRequest) (Submission,
 	if local {
 		result, err = m.taskCommand(s, req.Name, strings.TrimSpace(req.Arguments))
 	} else {
-		ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
-		// Read again, so a setting turned off since the check above counts.
-		noAutopilot = !req.routine && !m.autopilotOn()
-		result, err = executor.ExecuteCommand(ctx, req.Name, agentapi.Prompt{Text: req.Arguments, Files: files, Attachments: blobs, NoAutopilot: noAutopilot})
-		cancel()
+		var lift stopLift
+		lifted := false
+		// The owner's command that starts a turn lifts the owner's Stop, as
+		// a message does, unless a newer Stop overtook it: then it starts
+		// none.
+		startTurn := func() error {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if s.ownerStop > stopMark {
+				return errStoppedFirst
+			}
+			if !lifted {
+				lift, lifted = m.releaseStopLocked(s), true
+			}
+			return nil
+		}
+		if offered.Name == agentapi.AutopilotCommand && strings.TrimSpace(req.Arguments) != "" && agentapi.EntersAutopilot(req.Arguments) {
+			// In autopilot the provider starts turns by itself, with no
+			// prompt of the command's to tell by. Bare /autopilot shows a
+			// menu.
+			err = startTurn()
+		}
+		if err == nil {
+			ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
+			// Read again, so a setting turned off since the check above counts.
+			noAutopilot = !req.routine && !m.autopilotOn()
+			// Any other command starts a turn only with the prompt it
+			// resolves to: one that reads, shows a menu or changes a setting
+			// leaves the owner's Stop standing, whatever it is called.
+			result, err = executor.ExecuteCommand(ctx, req.Name, agentapi.Prompt{Text: req.Arguments, Files: files, Attachments: blobs, NoAutopilot: noAutopilot, BeforeTurn: startTurn})
+			cancel()
+		}
+		if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+			// The command was refused, so the owner's Stop still stands.
+			m.mu.Lock()
+			m.restoreStopLocked(s, lift)
+			m.mu.Unlock()
+		}
 	}
 	if err == nil && req.Name == "compact" {
 		m.count("manual_compactions")

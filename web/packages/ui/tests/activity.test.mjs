@@ -45,6 +45,8 @@ test('the turn line counts thoughts, and what the tools did by kind and distinct
   // Nor is a failed or unfinished one: the chip says how its subagent did.
   const spawned = (status) => call('t9', tool('task', '{"description":"d"}', { status }), at(20));
   for (const status of ['failed', 'running', 'completed']) assert.deepEqual(summarizeTurn(entries(spawned(status)), { live: false }), { parts: [], label: '', tone: 'muted', count: 0 });
+  // A call a stop cut is counted as stopped, not as one without a result.
+  assert.deepEqual(summarizeTurn(entries(call('s1', tool('bash', '{"command":"sleep 120"}', { status: 'stopped' }), at(21)), call('s2', tool('bash', '{"command":"ls"}', { status: 'running' }), at(22))), { live: false }).parts.map((p) => p.text), ['1 stopped', '1 without a result']);
   // Prose alone folds nothing: the head row stays a plain "Took".
   assert.deepEqual(summarizeTurn(entries(prose('m1', at(1))), { live: false }), { parts: [], label: '', tone: 'muted', count: 0 });
   // A thought without text or still streaming is not counted; two searches read "searches".

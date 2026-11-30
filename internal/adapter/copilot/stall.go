@@ -282,6 +282,17 @@ func (c *conversation) sendContinuation(sess sdkSession, bound time.Duration) {
 	defer cancel()
 	_, err := sess.Send(ctx, copilot.MessageOptions{Prompt: stallPrompt, DisplayPrompt: fmt.Sprintf(stallRetriedNote, seconds(bound)), Source: stallSource})
 	if err == nil {
+		c.mu.Lock()
+		stopped := c.stopPendingLocked()
+		c.mu.Unlock()
+		if !stopped {
+			return
+		}
+		// A Stop came while the continuation was on its way, and its abort
+		// reached the CLI first: abort what the continuation started.
+		if err := sess.Abort(ctx); err != nil {
+			log.Warn("copilot stop: aborting the stalled turn's continuation failed", "conversation", c.id, "error", errText(err))
+		}
 		return
 	}
 	c.mu.Lock()

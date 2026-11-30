@@ -3,6 +3,7 @@ package copilot
 import (
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -114,6 +115,10 @@ func (t *transcript) items(ev copilot.SessionEvent) []agentapi.Item {
 	}
 	if d, ok := ev.Data.(*rpc.UserMessageData); ok && agentOf(ev) == "" && (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation) && !stallContinuation(d) {
 		t.longest = 0
+	}
+	if _, ok := ev.Data.(*rpc.AbortData); ok && agentOf(ev) == "" {
+		// Recorded history: the live turn's end closes them (finishTurnLocked).
+		out = append(out, t.stopOpen(ev.Timestamp)...)
 	}
 	if it, ok := t.item(ev); ok {
 		if reply, ok := t.completionReply(ev, &it); ok {
@@ -463,6 +468,25 @@ func (t *transcript) images(r *rpc.ToolExecutionCompleteResult) []agentapi.Image
 				out = append(out, agentapi.Image{MIME: b.MIMEType, SHA256: strings.ToLower(digest)})
 			}
 		}
+	}
+	return out
+}
+
+// stopOpen marks the main agent's calls still open as stopped, when its turn
+// was aborted, and returns their items in ID order. The CLI reports no end
+// for a call an abort interrupted. They stay known, so an end reported late
+// still finds its call.
+// shortcut: a subagent's open calls are left as they are; close them with
+// the subagent if a stopped one ever leaves a call running.
+func (t *transcript) stopOpen(at time.Time) []agentapi.Item {
+	var out []agentapi.Item
+	for _, id := range slices.Sorted(maps.Keys(t.tools)) {
+		tc := t.tools[id]
+		if agent, started := t.toolAgents[id]; !started || agent != "" || tc.Status != agentapi.ToolRunning && tc.Status != agentapi.ToolPending {
+			continue
+		}
+		tc.Status, tc.Tail, tc.Progress = agentapi.ToolStopped, nil, ""
+		out = append(out, agentapi.Item{ID: id, Kind: agentapi.ItemTool, Tool: cloneTool(tc), Clipped: t.clippedInput[id], Time: at, EndedAt: at})
 	}
 	return out
 }

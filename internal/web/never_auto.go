@@ -116,8 +116,22 @@ func (m *Manager) setOwnAPI(listen string, origins []string) {
 // spells. The list is fixed here, not text a model reads. The caller holds
 // m.mu.
 func (m *Manager) neverAutoLocked(s *webSession, ix *interaction) bool {
+	return m.neverAutoWhyLocked(s, ix) != ""
+}
+
+// The kinds of never-automatic request, as neverAutoWhyLocked names them: the
+// owner reads one on the request, and the agent when the owner denies it.
+const (
+	neverAutoPrivateFile = "It names a credential file or a private folder of UAM or Copilot, so no mode runs it without the owner."
+	neverAutoOwnAPI      = "It calls UAM's own API or uses its token, so no mode runs it without the owner."
+	neverAutoUnread      = "UAM cannot read all of this command (an interactive shell, or text the shell computes), so no mode runs it without the owner."
+)
+
+// neverAutoWhyLocked is neverAutoLocked with the kind of the request, "" for
+// one a mode may allow. The caller holds m.mu.
+func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	if len(ix.Files) == 0 && len(ix.Paths) == 0 && len(ix.URLs) == 0 && ix.Command == "" {
-		return false
+		return ""
 	}
 	// uam's and Copilot's own folders are private, except what a Thread
 	// uses there by design: its uploads and its session folder, and the
@@ -236,7 +250,7 @@ func (m *Manager) neverAutoLocked(s *webSession, ix *interaction) bool {
 	}
 	if slices.ContainsFunc(ix.Files, func(f string) bool { return credential(s.workdir, f, !ix.FileWrite, false) }) ||
 		slices.ContainsFunc(ix.Paths, func(p string) bool { return credential(s.workdir, p, ix.PathAccess == "read", false) }) {
-		return true
+		return neverAutoPrivateFile
 	}
 	// The address a fetch names is read like a word of a command: its host
 	// and port alone, so what its path or query mentions does not count. One
@@ -249,15 +263,15 @@ func (m *Manager) neverAutoLocked(s *webSession, ix *interaction) bool {
 		}
 		return strings.Contains(u, computed) || m.callsOwnAPI([]shellWord{{text: u}})
 	}) {
-		return true
+		return neverAutoOwnAPI
 	}
 	if ix.Command == "" {
-		return false
+		return ""
 	}
 	// No command holds the character that stands for a computed part.
 	words, in, ok := shellWords(ix.Command, 2, vars)
 	if moved = moved || in.moved; !ok || strings.Contains(ix.Command, computed) {
-		return true
+		return neverAutoUnread
 	}
 	// folders are the folders the command can stand in, as its text gives
 	// them: the Thread's, the one the provider names, each one it changes
@@ -289,12 +303,12 @@ func (m *Manager) neverAutoLocked(s *webSession, ix *interaction) bool {
 	}
 	for _, target := range in.cd {
 		if stand(slices.Clone(folders), target); len(folders) > 32 {
-			return true
+			return neverAutoUnread
 		}
 	}
 	for n, i := len(folders), 0; i < len(in.at); i++ {
 		if stand(folders[:n:n], in.at[i]); len(folders) > 32 {
-			return true
+			return neverAutoUnread
 		}
 	}
 	// A word that starts with a computed part can start anywhere, so it
@@ -343,14 +357,17 @@ func (m *Manager) neverAutoLocked(s *webSession, ix *interaction) bool {
 			slices.ContainsFunc(folders, func(dir string) bool { return credential(dir, text, false, w.glob) })
 	}
 	if m.callsOwnAPI(words) {
-		return true
+		return neverAutoOwnAPI
 	}
 	// --env-file=.env and curl's name=@file name a file after the last =.
 	// A command does not say whether it reads or writes what it names.
-	return slices.ContainsFunc(words, func(w shellWord) bool {
+	if slices.ContainsFunc(words, func(w shellWord) bool {
 		value := strings.TrimPrefix(w.text[strings.LastIndexByte(w.text, '=')+1:], "@")
 		return named(w, w.text) || value != w.text && named(w, value)
-	})
+	}) {
+		return neverAutoPrivateFile
+	}
+	return ""
 }
 
 // neverAutoKeysLocked refuses the keys a write_bash call sends to a

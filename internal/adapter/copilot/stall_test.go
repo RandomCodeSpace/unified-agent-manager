@@ -403,3 +403,28 @@ func TestWebNextTurnIsCheckedAtItsOwnStallBound(t *testing.T) {
 	h.fs.onEvent(ev("ts-1", &rpc.AssistantTurnStartData{TurnID: "0"}))
 	waitFor(t, "the abort at the bound", func() bool { return h.fs.abortCount() == 1 })
 }
+
+// A Stop that comes while the continuation of a stalled turn is on its way
+// stops what the continuation starts: the Stop's own abort reached the CLI
+// before the continuation did.
+func TestWebStopOvertakingAStallContinuationAbortsIt(t *testing.T) {
+	shortStall(t)
+	h := openWeb(t)
+	startTurn(t, h)
+	h.fs.onEvent(ev("ts-1", &rpc.AssistantTurnStartData{TurnID: "0"}))
+	waitFor(t, "the abort of the stalled request", func() bool { return h.fs.abortCount() == 1 })
+	h.fs.mu.Lock()
+	h.fs.beforeReturn = func(string) {
+		if err := h.conv.Cancel(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}
+	h.fs.mu.Unlock()
+	abortedIdle(h, 1)
+	// The stalled request's abort, the Stop's, and the continuation's.
+	waitFor(t, "the abort of the continuation", func() bool { return h.fs.abortCount() == 3 })
+	abortedIdle(h, 2)
+	if turn := lastTurn(h.sink); turn == nil || turn.State != agentapi.TurnCancelled {
+		t.Fatalf("turn = %+v", turn)
+	}
+}

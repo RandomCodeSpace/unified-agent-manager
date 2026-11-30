@@ -169,6 +169,8 @@ func toolSummary(tc *agentapi.ToolCall, sa *agentapi.Subagent) string {
 	switch tc.Status {
 	case agentapi.ToolFailed:
 		status = " · failed"
+	case agentapi.ToolStopped:
+		status = " · stopped"
 	case agentapi.ToolRunning, agentapi.ToolPending:
 		status = " · no result"
 	}

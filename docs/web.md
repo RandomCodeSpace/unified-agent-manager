@@ -1569,7 +1569,8 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   opening, the call says so, and the Thread appears in the sidebar once it
   opens. If creation fails later, the creator receives a note with the reason. The Thread
   runs on its own. Each time its turn ends (completed, failed, stopped,
-  including at its spending limit), or it is settled or archived, the Thread
+  including at its spending limit; a stop by the owner says so), or it is
+  settled or archived, the Thread
   that started it gets a `uam thread:` note: its name and ID, how it ended,
   the files it changed when known, and its last reply cut to 600 bytes; a
   cut reply names the `uam` tool's `history` op, which reads the started
@@ -1585,7 +1586,7 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   prompts, that the note comes with; it is dropped if an earlier turn took
   the note first. Question and answer notes never wake it; the note then shows in that Thread's conversation as a uam
   notice of one line linking the Thread (an end note without its reply),
-  not as your message. Pending notes survive restart. A child interrupted by restart leaves one end note. A creator with a wake note can resume after startup, behind any owner prompts held in its paused queue. Settled and archived creators receive no further notes. The new Thread's header opens its trail with
+  not as your message. Pending notes survive restart. A child interrupted by restart leaves one end note. A creator with a wake note can resume after startup, behind any owner prompts held in its paused queue. A creator the owner stopped is not woken, and a turn that is being stopped there does not take its notes: they are kept and come with the owner's next message. Settled and archived creators receive no further notes. The new Thread's header opens its trail with
   the Thread that started it (a link back to it), and
   the API lists that Thread as `spawned_by`, which survives restarts. A Thread
   started this way does not get the tool itself. An agent can start a new
@@ -2135,7 +2136,10 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   too many to list. A command uam cannot read in full waits too. The
   Copilot CLI runs some shell commands (plain reads) without asking; uam
   checks every shell command before it runs and makes one on the list ask,
-  and the request that follows always waits for you, in every mode. Where
+  and the request that follows always waits for you, in every mode. Its
+  card says which kind it is (a credential file or private folder, uam's
+  own API or token, or a command uam cannot read in full), and the agent
+  reads the same line when you deny it. Where
   the CLI does not say which folder a shell command runs in, a relative
   name counts as if it could be under one of these places, so a word such
   as `gh/<name>` or `uam/<name>` waits too. Keys a `write_bash` call sends to a
@@ -2235,6 +2239,8 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   Stopping one shell does not stop the foreground turn.
   Stop requested means the provider accepted cancellation; the list waits for
   a reported terminal state. Unknown or read-only tasks cannot be stopped.
+  A shell Copilot refused to stop keeps its row, says so, and is no longer
+  counted as running (see Stop turn).
   When the list cannot be read, UAM reads it again every 15 seconds; until
   it can, a UAM restart waits for the Thread as for a running task.
   A running subagent's Stop sits in its peek and its transcript.
@@ -2775,7 +2781,12 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   if no turn is running. Removing a prompt or clearing the queue saves the cancellation before returning success.
 - If automatic permission approval fails, the transcript reports it. UAM retries once if the same request still qualifies and updates the notice when the retry succeeds. The owner can answer the pending request.
 - In an unattended Thread or routine, an unanswered Fusion fallback declines after ten minutes. A shorter provider reset sets the wait, with a minimum of two minutes. Ordinary questions continue to wait for the owner.
-- **Stop turn** cancels the running turn and leaves work detached by earlier turns running. Between turns, **Stop thread** stops running subagents and background shells. Both also stop running child Threads and prevent children still opening from sending their first prompt. Budget and routine limits apply to the Thread that reached the limit. The conversation stays open. A
+- **Stop turn** cancels the running turn. Copilot ends the shells the agent holds in the background with it, whichever turn started them; a shell started detached keeps running. Between turns, **Stop thread** stops running subagents and background shells. Both also stop running child Threads and prevent children still opening from sending their first prompt.
+  Once you have stopped a Thread, it stays stopped until you act on it again: send it a message, run a command in it that prompts the agent, approve or answer a request in it, send a follow-up to one of its subagents, or resume its paused queue. A Deny, a declined or cancelled request, a refused command and a command that only reads, shows a menu or changes a setting leave it stopped, and so does anything you answer or resume while the stopped turn is still ending. The Stop is saved with the Thread, so a restart keeps it, and does not bring back one you lifted.
+  A message, a command or a queued prompt that was on its way when you pressed Stop is not sent: the reply says you stopped the Thread first, and a prompt that had left the queue goes back to its front. If the provider already had it, the turn it starts is stopped.
+  A turn Copilot starts by itself in a stopped Thread (a background shell or a subagent it tracks finished) is stopped at once, with a notice in the conversation. Only that turn is stopped, never a turn you start after it; if it ended before UAM could stop it, the notice says that instead. A message from another Thread waits in the paused queue, and none joins the turn that is ending. A started Thread's note does not wake a stopped Thread: it is kept and comes with your next message. A wake that was already queued when you stopped waits in the paused queue.
+  When Copilot refuses to stop a shell and still lists it as running (seen with a shell started detached, once a turn was stopped while it ran), UAM says so and stops counting the shell as running work. It stays listed, without **Stop**, and keeps running until it ends; end it from a terminal if you need to.
+  A tool call that was open when its turn was stopped shows as stopped. Budget and routine limits apply to the Thread that reached the limit. The conversation stays open. A
   queue pauses instead of moving on, and steers the agent had not taken in
   yet are dropped, each with a notice.
 - **Close session** disconnects UAM from the provider conversation and keeps
@@ -3859,7 +3870,8 @@ private and rotate it if it leaks. See [Sign in](#sign-in).
   shell's process id as a decimal number (`3892667.0`), which the Copilot
   SDK (still in 1.0.34) cannot read, so it rejects the whole task list. UAM
   reads the list itself, one entry at a time, so detached shells are listed
-  and can be stopped like any other. An entry UAM still cannot read is left
+  and can be stopped like any other, until a turn is stopped while one
+  runs (see Stop turn). An entry UAM still cannot read is left
   out and the rest stay listed. Only when no entry can be read does the chip
   say Status unavailable and keep the shells reported before. Until the list
   reads again, a subagent's follow-up and an autopilot turn waiting on an

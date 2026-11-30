@@ -594,6 +594,34 @@ describe('background tasks', () => {
   });
 });
 
+describe('stopping', () => {
+  test('Stop says what it ends: the turn with the attached background shells, then the thread’s background work', async () => {
+    // Mock t1 runs a turn and has a background shell: once the turn is stopped, the same button stops the rest.
+    const { user } = await openTask('t1');
+    const stop = await screen.findByRole('button', { name: 'Stop turn' });
+    await user.hover(stop);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Stop the turn and the agent’s attached background shells, and hold the waiting messages');
+    await user.click(stop);
+    const rest = await screen.findByRole('button', { name: 'Stop thread' });
+    await user.unhover(rest);
+    await user.hover(rest);
+    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('Stop this thread’s background work and the threads it started'));
+  });
+
+  test('a shell the provider refused to stop is listed, not counted, and has no Stop', async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't1')!;
+    task.background_tasks = { known: true, tasks: task.background_tasks!.tasks.map((t) => (t.id === 'bg-watch' ? { ...t, stop_refused: true } : t)) };
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: 'Background tasks: 0 running · 1 UAM cannot stop' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
+    expect(dialog.getByText('UAM cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.')).toBeTruthy();
+    expect(dialog.queryByRole('button', { name: /Stop background task/ })).toBeNull();
+  });
+});
+
 describe('composer menus and notices', () => {
   test('a menu of choices opens on the current choice, headed by the provider, so Enter keeps the setting', async () => {
     const { user } = await openTask('t2');

@@ -676,6 +676,9 @@ type QueuedPrompt struct {
 	// body is a peer message's own text, to wrap it again when it is steered.
 	// It is not saved, so a message queued before a restart is not steered.
 	body string
+	// stopMark is the owner prompt's turnInput.stopMark; not saved, so after
+	// a restart a Thread the owner stopped holds its whole queue.
+	stopMark uint64
 }
 
 // PromptRequest is the POST /api/sessions/{id}/prompt body.
@@ -702,8 +705,10 @@ type CommandRequest struct {
 	Files       []string `json:"files"`
 	Attachments []string `json:"attachments"`
 	// routine marks a routine run turning on the autopilot its routine
-	// chose, which Settings → Autopilot does not gate; only a run sets it.
-	routine bool
+	// chose, which Settings → Autopilot does not gate; only a run sets it,
+	// with the stopMark its launch took (turnInput.stopMark).
+	routine  bool
+	stopMark uint64
 }
 
 // SubagentDetail is one subagent and its retained transcript.

@@ -31,6 +31,21 @@ type turnInput struct {
 	// routine marks a routine run's first message, which keeps the
 	// autopilot its routine turned on (autopilot.go).
 	routine bool
+	// stopMark is the Thread's stopSeq when the owner's action was taken
+	// (stopMarkOf): an owner's Stop after it is newer, and holds the prompt.
+	// Zero for what uam sends by itself, which no owner's Stop lets through.
+	stopMark uint64
+	// launch marks a new Thread's first prompt, whose stopMark its launch
+	// took before any setup: the owner's Stop during the setup holds it.
+	launch bool
+}
+
+// stopMarkOf reads s's stop sequence for an owner action, before the action
+// waits for s.op: a Stop that comes while it waits is newer.
+func (m *Manager) stopMarkOf(s *webSession) uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return s.stopSeq
 }
 
 // Submit sends one prompt in mode: ModeSend ("" too), ModeQueue or
@@ -78,6 +93,9 @@ func turnRunning(state string) bool {
 }
 
 func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (Submission, error) {
+	if !in.launch {
+		in.stopMark = m.stopMarkOf(s)
+	}
 	s.op.Lock()
 	defer s.op.Unlock()
 	m.mu.Lock()
@@ -270,6 +288,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 			s.setBase(StateCancelled, "")
 			s.stopCode = stopOwner
 		}
+		// It stays stopped, as a Thread stopped once it was open does.
+		s.stopSeq++
+		m.holdStopLocked(s)
 		m.changedLocked(s, before)
 		m.mu.Unlock()
 		return m.recordSubmission(s, reqID, SubmissionRejected, "stopped by the owner before sending", true), nil
@@ -293,6 +314,12 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 			return Submission{}, peerBlockedError(why)
 		}
 	}
+	// The owner's Stop since this prompt's action holds it: the open or the
+	// repository write it waited for gave the Stop time to come first.
+	if s.ownerStop > in.stopMark {
+		m.mu.Unlock()
+		return Submission{}, errStoppedFirst
+	}
 	before := m.summaryLocked(s)
 	prevBase, prevDetail, prevKind := s.base, s.detail, s.failKind
 	plan := m.titlePlanLocked(s, in, uploads)
@@ -315,6 +342,12 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.peerArm = in.peer
 	}
 	s.setBase(StateWorking, "")
+	// Only an owner's action newer than the Stop gets here while it holds,
+	// and lifts it. What uam sends by itself lifts nothing.
+	var lift stopLift
+	if in.stopMark != 0 {
+		lift = m.releaseStopLocked(s)
+	}
 	mark := s.turnSeq
 	// Read last, so a setting turned off while this send waited counts.
 	noAutopilot := !in.routine && !m.settings.Autopilot
@@ -324,6 +357,17 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	reserveErr := m.reservePrompt(s, reqID)
 	err = reserveErr
 	if err == nil {
+		// Saving the reservation gave a Stop time too. This is the last
+		// check before the provider has the prompt: a Stop after it finds
+		// sending set, and the turn that starts is stopped.
+		m.mu.Lock()
+		if s.ownerStop != 0 {
+			err = errStoppedFirst
+		}
+		s.sending = err == nil
+		m.mu.Unlock()
+	}
+	if err == nil {
 		ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
 		prompt := agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: noAutopilot}
 		if in.command == "" {
@@ -332,6 +376,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 			err = conv.RunCommand(ctx, in.command, prompt)
 		}
 		cancel()
+		m.mu.Lock()
+		s.sending = false
+		m.mu.Unlock()
 	}
 	if err == nil || errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		m.markUsed(s, uploads)
@@ -366,10 +413,23 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if s.turnSeq == mark {
 		s.base, s.detail, s.failKind = prevBase, prevDetail, prevKind
 	}
+	if !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		// Nothing was sent, so the owner's Stop stands: the one this prompt
+		// lifted, or a newer one.
+		m.restoreStopLocked(s, lift)
+	}
+	if errors.Is(err, errStoppedFirst) && s.stopBy == stopOwner && !busy(s.state()) {
+		// That Stop found the prompt on its way and no turn to end.
+		s.setBase(StateCancelled, "")
+		s.stopReason, s.stopBy, s.stopCode = "", "", stopOwner
+	}
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	log.Warn("web prompt submission failed", "session", s.id, "error", err)
 	switch {
+	case errors.Is(err, errStoppedFirst):
+		m.unreserve(s, reqID)
+		return Submission{}, err
 	case reserveErr != nil:
 		return Submission{}, errNotReserved(reserveErr)
 	case errors.Is(err, agentapi.ErrBusy):

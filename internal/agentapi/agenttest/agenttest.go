@@ -837,6 +837,18 @@ func (c *Conversation) RunCommand(ctx context.Context, name string, args agentap
 	return nil
 }
 
+// PromptCommand is an agentapi.CommandExecutor's ExecuteCommand for a
+// command whose result is an agent prompt: args.BeforeTurn may refuse it,
+// and it is sent as RunCommand sends.
+func (c *Conversation) PromptCommand(ctx context.Context, name string, args agentapi.Prompt) (*agentapi.CommandResult, error) {
+	if args.BeforeTurn != nil {
+		if err := args.BeforeTurn(); err != nil {
+			return nil, err
+		}
+	}
+	return nil, c.RunCommand(ctx, name, args)
+}
+
 func (c *Conversation) Steer(ctx context.Context, prompt agentapi.Prompt) error {
 	c.mu.Lock()
 	if c.closed {

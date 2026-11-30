@@ -603,6 +603,10 @@ type WebState struct {
 	// StopReason says why the last turn was cancelled (owner, time_limit,
 	// credit_limit, budget, remote or mcp); empty otherwise.
 	StopReason string `json:"stop_reason,omitempty"`
+	// OwnerStop is the sequence number of the owner's Stop that still holds
+	// the Thread (no turn starts in it until the owner lets one), 0 when
+	// none does; nil in a record written before the field existed.
+	OwnerStop *uint64 `json:"owner_stop,omitempty"`
 	// FailureKind is the provider's category for the error that failed the
 	// last turn (an agentapi.ErrorKind); empty otherwise.
 	FailureKind string `json:"failure_kind,omitempty"`
@@ -749,6 +753,7 @@ var knownWebStateFields = map[string]struct{}{
 	"unseen_end":          {},
 	"interrupted_at":      {},
 	"stop_reason":         {},
+	"owner_stop":          {},
 	"failure_kind":        {},
 	"budget":              {},
 	"mode_inherited":      {},

@@ -39,7 +39,9 @@ func TestStopReasonPrecedencePersistsAndClearsAtTheNextTurn(t *testing.T) {
 	}
 
 	// Without a stop of uam's, the provider's reason says why, with a
-	// sentence for older clients.
+	// sentence for older clients. The owner's message starts the next turn:
+	// one the provider started by itself would be stopped.
+	mustSubmit(t, m, sum.ID, "next", mustUUID(t), ModeSend, SubmissionAccepted)
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	if got := summary(); got.StopReason != "" {
 		t.Fatalf("a new turn kept the stop reason %q", got.StopReason)
@@ -139,6 +141,7 @@ func TestStopReasonOfAStopThatLostTheRaceIsDropped(t *testing.T) {
 			t.Fatal(err)
 		}
 		conv.EmitTurn(end, "")
+		mustSubmit(t, m, sum.ID, "next", mustUUID(t), ModeSend, SubmissionAccepted)
 		conv.EmitTurn(agentapi.TurnWorking, "")
 		conv.Emit(cancelledTurn("autopilot_credit_limit"))
 		if got, _ := m.Summary(sum.ID); got.StopReason != stopCreditLimit || got.StateDetail != "Autopilot stopped at its credit limit" {

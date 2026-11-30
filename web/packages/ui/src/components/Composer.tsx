@@ -2056,7 +2056,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         {cmd?.name === ASIDE_COMMAND && asideOK && <Chip tone="accent" className="mr-1">Aside · not sent to the agent</Chip>}
         {(busy === 'stop' || stopping) && <output className="mr-1 text-caption text-muted">Stopping…</output>}
         <Appear show={stopShown}>
-          <Tip label={!session.capabilities.cancel ? 'This provider cannot cancel a turn' : 'Stop the turn and hold the waiting messages'}>
+          <Tip label={!session.capabilities.cancel ? 'This provider cannot cancel a turn' : !live && backgroundRunning ? 'Stop this thread’s background work and the threads it started' : 'Stop the turn and the agent’s attached background shells, and hold the waiting messages'}>
             <Button ref={stopButton} size="icon-md" variant="ink" aria-label={!live && backgroundRunning ? "Stop thread" : autopilot ? "Stop autopilot" : "Stop turn"} className="rounded-full" loading={busy === 'stop'} disabled={!!busy || locked || !session.capabilities.cancel} onClick={() => void action('stop', async () => {
               // Marked at the press: the turn's end can arrive before the cancel request answers.
               stopRefocus.current = true;

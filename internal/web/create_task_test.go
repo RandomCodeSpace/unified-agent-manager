@@ -634,6 +634,7 @@ func TestChildEndNoteGoesToCreator(t *testing.T) {
 		{"completed", working, SessionSummary{State: StateCompleted, Diff: &DiffStat{Files: 3}}, "ended its turn: completed. Files changed: 3."},
 		{"failed", working, SessionSummary{State: StateFailed}, "ended its turn: failed."},
 		{"stopped", working, SessionSummary{State: StateCancelled}, "ended its turn: stopped."},
+		{"owner", working, SessionSummary{State: StateCancelled, StopReason: stopOwner}, "ended its turn: stopped by the owner."},
 		{"budget", working, SessionSummary{State: StateCancelled, Budget: &BudgetView{Reached: true}}, "ended its turn: stopped at its spending limit."},
 		{"settled", SessionSummary{State: StateCompleted}, SessionSummary{State: StateCompleted, Stage: StageSettled}, "was settled."},
 	} {

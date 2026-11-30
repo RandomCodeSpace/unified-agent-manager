@@ -365,9 +365,10 @@ func (m *Manager) enqueuePeerLocked(s *webSession, from *store.TurnPeer, text, b
 	return len(s.queue)
 }
 
-// Only a requested reply can join the foreground turn automatically.
+// Only a requested reply can join the foreground turn automatically, and
+// none joins a turn of a Thread the owner stopped: that turn is ending.
 func (m *Manager) steersPeersLocked(s *webSession) bool {
-	if m.settings.SendDefault != store.WebSendSteer || s.state() != StateWorking || s.queuePaused || s.budget.Reached ||
+	if m.settings.SendDefault != store.WebSendSteer || s.state() != StateWorking || s.ownerStop != 0 || s.queuePaused || s.budget.Reached ||
 		slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.From == nil }) {
 		return false
 	}
