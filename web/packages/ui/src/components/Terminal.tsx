@@ -142,27 +142,27 @@ function Screen({ projectId, taskId, onStatus, onNotice }: Readonly<{ projectId:
  * colours at 5:1 or more on `canvas`, taken from the signal and badge tokens where one fits.
  */
 const LIGHT: ITheme = {
-  background: '#ffffff', // canvas
-  foreground: '#1d1d1f', // ink, as is index.css's scrollbar slider
+  background: '#f3f1ec', // canvas
+  foreground: '#1f1e1c', // ink, as is index.css's scrollbar slider
   cursor: '#1d1d1f',
   cursorAccent: '#ffffff',
-  selectionBackground: '#d6d6db', // selection
-  black: '#1d1d1f', // ink
-  red: '#b22329', // error
-  green: '#137538', // success
-  yellow: '#8c5b00', // warning
+  selectionBackground: '#dad6cd', // selection
+  black: '#1f1e1c', // ink
+  red: '#912727', // error
+  green: '#445941', // success
+  yellow: '#6f4a03', // warning
   blue: '#2a55bd',
   magenta: '#8e3a9a',
-  cyan: '#0d6f88', // badge-cyan
-  white: '#3a3a3c', // body
-  brightBlack: '#5f5f62', // muted
+  cyan: '#0c677e', // badge-cyan
+  white: '#3b3a38', // body
+  brightBlack: '#535250', // muted
   brightRed: '#b42d2d', // badge-red
-  brightGreen: '#21743d', // badge-green
-  brightYellow: '#845f00', // badge-amber
-  brightBlue: '#0265c0', // badge-blue
-  brightMagenta: '#ad3479', // badge-pink
-  brightCyan: '#107267', // badge-teal
-  brightWhite: '#1d1d1f', // ink
+  brightGreen: '#206f3b', // badge-green
+  brightYellow: '#7f5b00', // badge-amber
+  brightBlue: '#3a4fd1', // badge-blue
+  brightMagenta: '#a63274', // badge-pink
+  brightCyan: '#0f6d63', // badge-teal
+  brightWhite: '#1f1e1c', // ink
 };
 const DARK: ITheme = {
   background: '#000000', // canvas
@@ -182,7 +182,7 @@ const DARK: ITheme = {
   brightRed: '#f2867c', // badge-red
   brightGreen: '#6fcf8f', // badge-green
   brightYellow: '#e3be5a', // badge-amber
-  brightBlue: '#54a2ff', // badge-blue
+  brightBlue: '#a5bbff', // badge-blue
   brightMagenta: '#f08cc4', // badge-pink
   brightCyan: '#4fd1bf', // badge-teal
   brightWhite: '#f5f5f7', // ink
