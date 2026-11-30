@@ -1610,7 +1610,31 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   `--delete --force` / `-df`, `git worktree remove -f` / `--force`,
   `git switch` in a Thread's own worktree, a force push without `--force-with-lease`, an unnamed or
   top-of-stack `git stash`, and `--no-verify` — naming the safe alternative
-  in each refusal.
+  in each refusal. Also refused: a push that deletes remote branches
+  (`--delete`, `-d`, `--mirror`, `--prune`, a `:branch` refspec),
+  `git checkout` or `git switch` with `-f` / `--force` /
+  `--discard-changes`, `git reset --merge`, `git branch -M` or
+  `-m --force`, `git update-ref -d`, and a command run through
+  `git -c alias.*`. A long option counts when shortened (`--forc`), and a
+  word is read as the shell reads it, with quotes joined and escaping
+  backslashes dropped. The guard reads the command behind `env`, `command`,
+  `builtin`, `exec`, `nice`, `ionice`, `nohup`, `setsid`, `stdbuf`, `sudo`,
+  `doas`, `time`, `timeout` and `xargs`, the command `find` runs after
+  `-exec`, the script of a literal `sh -c` or `bash -c` call, and the keys
+  a `write_bash` call sends to a running shell. The rule that
+  keeps a Thread started from another Thread's branch from pushing reads
+  the same forms, and `gh pr new` and `glab mr new` like `create`. In a
+  Thread's own worktree a `git checkout` that changes the branch is refused
+  like `git switch`. While another Thread that has not finished works in
+  the same repository, in any folder of it (neither has its own worktree),
+  uam also refuses `git commit -a`, `git add -u` without paths, a
+  `git stash` without paths after `--`, and `git switch` or a
+  branch-changing `git checkout`: they would commit or stash the other
+  Thread's edits, or move the branch under it. An option's own value is
+  not read as options: `git checkout -bfix` makes the branch `fix`.
+  The git guard is a seatbelt against common mistakes. It cannot interpret
+  every shell command. uam's approval rules apply when the provider asks for
+  permission.
 - **Edits stay in the Thread's folder**: uam refuses an `edit`, `create` or
   `apply_patch` call that writes outside the Thread's folder (its worktree
   for a Thread in one), its Copilot session folder or the temporary
@@ -1972,7 +1996,8 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   once". That includes requests from subagents. Shell commands, file writes,
   reads outside the project directory, and web fetches then run without a
   prompt. Questions from the agent still wait for you, and so does any request
-  your organization's Copilot policy says a person must approve. Threads start
+  your organization's Copilot policy says a person must approve, and any
+  request on the never-automatic list below. Threads start
   in safe mode. You can pick yolo when you create a Thread or switch it at any
   time, even during a turn. Switching to yolo also allows the request the Thread
   is waiting on; switching back to safe makes the next request ask again. Every
@@ -1992,6 +2017,39 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   repository contents to a host the request did not name. Nothing is refused
   automatically. A Copilot CLI too old to take these rules does not offer
   Assisted, and says why when you choose it.
+- **Never automatic**: a fixed list in uam's code, checked before Allow all
+  or an approving Assisted review answers a request. A request on it always
+  shows its card and waits for you, whatever the reviewer said. On the
+  list: a read, a write or a shell command that names a credential file or
+  folder, and a shell command or a web fetch that names uam's own web
+  address (the port it listens on, the host of a public origin, or this
+  machine with a port the command works out as it runs). A variable or a
+  wildcard in a command counts where it can lead into one of these places,
+  from any folder the command changes to. A wildcard in the Thread's own
+  folder counts by the files it matches there, and waits when there are
+  too many to list. A command uam cannot read in full waits too. Keys a
+  `write_bash` call sends to a running shell raise no request, so uam
+  refuses a command there that is on the list and says to run it as its
+  own command. Credential files and folders are:
+  - key and cloud sign-in folders: `.ssh`, `.gnupg`, `.aws` and `.kube`;
+  - the GitHub and GitLab command-line sign-ins: `~/.config/gh` and
+    `~/.config/glab-cli`;
+  - uam's own folder (`~/.config/uam`) and the Copilot folder
+    (`~/.copilot`), except the Thread's own uploads and session folder,
+    and reading the built-in skills and `~/.copilot/skills` with the file
+    tool;
+  - `.env` and `.env.*` files (not `.example`, `.sample`, `.template` or
+    `.dist`);
+  - key and certificate files: `*.pem`, `*.key`, `*.p12`, `*.pfx`,
+    `id_rsa*`, `id_ed25519*` and `id_ecdsa*`;
+  - token and sign-in files: `.token`, `*.token`, `credentials.json`,
+    `.netrc`, `.git-credentials`, `.pypirc`, `.npmrc` and `.pgpass`.
+
+  A Thread's own folder is no exception, so one started in the home folder
+  still asks. The git guard and this list are seatbelts against common
+  mistakes, not a sandbox: they read a command's text, not what it does
+  as it runs, so they cannot interpret every shell command. uam's approval rules apply when
+  the provider asks for permission.
 - **Commands**: type `/` at the start of a message to list supported provider
   commands and skills. Names and aliases are searchable. Known unsupported
   commands stay visible with their reason and cannot become ordinary prompts.

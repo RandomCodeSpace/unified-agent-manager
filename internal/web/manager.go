@@ -269,6 +269,8 @@ type Manager struct {
 	tokens             tokenLedger       // guarded by mu; persisted by the existing flush loop
 	harness            *harnessUsage     // optional local harness collector; snapshots guarded by mu
 	usageHome          string            // set by RunDaemon before Start; empty disables local discovery
+	ownPort            string            // guarded by mu; this service's port and public hosts (never_auto.go)
+	ownHosts           []string
 	// chartRuns bounds pinned chart refreshes (chart_pins.go).
 	chartRuns chartRuns
 	// routines is the routine scheduler (routines.go).

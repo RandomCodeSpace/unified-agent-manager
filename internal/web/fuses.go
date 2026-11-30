@@ -55,6 +55,11 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		scope = s.place.Worktree
 	}
 	mergeBranch, _ := m.mergesIntoCreatorLocked(s)
+	folder := ""
+	if s.place == nil || s.place.Worktree == "" {
+		folder = s.workdir
+	}
+	keys := m.neverAutoKeysLocked(s, use)
 	m.mu.Unlock()
 	if out.Deny == "" && mergeBranch != "" {
 		if out.Deny = noPushToolUse(use, mergeBranch); out.Deny != "" {
@@ -62,9 +67,19 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		}
 	}
 	if out.Deny == "" {
-		if out.Deny = gitGuardToolUse(use, scope); out.Deny != "" {
+		// Who else works in the folder is looked up only for a command that
+		// sharing it would refuse.
+		if out.Deny = gitGuardToolUse(use, scope, false); out.Deny == "" && folder != "" {
+			if deny := gitGuardToolUse(use, scope, true); deny != "" && m.sharesFolder(ctx, s, folder) {
+				out.Deny = deny
+			}
+		}
+		if out.Deny != "" {
 			m.count("git_guard")
 		}
+	}
+	if out.Deny == "" {
+		out.Deny = keys
 	}
 	if out.Deny == "" {
 		glab := m.glabPre(ctx, s, use)

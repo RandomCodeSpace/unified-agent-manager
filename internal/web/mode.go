@@ -77,13 +77,14 @@ func (m *Manager) syncAssisted(provider string) {
 // autoAllowLocked answers a pending permission request with the provider's
 // single-use allow option, through the same claim as a browser's answer:
 // any request of a yolo Task, and a request of an assisted Task that
-// assistedApprovalModel reviewed and approved. Questions, and requests
-// without that option (the provider's policy says a person must decide),
-// stay with the user. It reports whether it claimed ix.
+// assistedApprovalModel reviewed and approved. Questions, requests without
+// that option (the provider's policy says a person must decide) and the
+// never-automatic ones (neverAutoLocked) stay with the user. It reports
+// whether it claimed ix.
 func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
 	if s.mode != store.ModeYolo && !assisted || s.modeUnknown || m.closed || s.removed || s.conv == nil ||
-		ix.Kind != agentapi.InteractionPermission || ix.State != agentapi.InteractionPending || ix.answering || m.pathOutsideWorktreeLocked(s, ix) {
+		ix.Kind != agentapi.InteractionPermission || ix.State != agentapi.InteractionPending || ix.answering || m.pathOutsideWorktreeLocked(s, ix) || m.neverAutoLocked(s, ix) {
 		return false
 	}
 	i := slices.IndexFunc(ix.Options, func(o agentapi.Option) bool { return o.AllowOnce && !o.Reject })

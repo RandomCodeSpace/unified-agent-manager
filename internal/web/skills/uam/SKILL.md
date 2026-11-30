@@ -57,7 +57,11 @@ needs, all in one step when it needs several:
 - **Safe / Assisted / Allow all**: the permission policy. In Safe each permission
   request waits for the owner. In Assisted a reviewer model checks each
   request: the ones it approves run without waiting, the rest wait for the
-  owner.
+  owner. In every mode a request that touches a credential file or uam's
+  own web address always waits for the owner, and so does a shell command
+  uam cannot read in full. Keys sent to a
+  running shell cannot wait, so uam refuses such a command there: run it
+  as its own shell command. Read skill files with the file tool.
 - **Changes**: the owner's diff view of the files you or your subagents
   edited with an edit tool, compared with how they were when the Thread
   started, your commits included. Files written only by shell commands, or

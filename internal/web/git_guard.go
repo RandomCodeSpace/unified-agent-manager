@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"path"
 	"slices"
@@ -10,16 +11,37 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 )
 
 const gitGuardLead = "uam git guard: "
 
+// shellWrappers run the command named in their own arguments, find the one
+// after a findRuns option, and shellNames run the script after -c; the
+// guards read that command.
+var (
+	shellWrappers = []string{"env", "command", "builtin", "exec", "nice", "ionice", "nohup", "setsid", "stdbuf", "sudo", "doas", "time", "timeout", "xargs"}
+	shellNames    = []string{"sh", "bash", "dash", "zsh", "ksh"}
+	findRuns      = []string{"-exec", "-execdir", "-ok", "-okdir"}
+)
+
+// walkShellCalls gives fn each command of a shell call, and of the keys a
+// write_bash call sends to a running shell, until fn refuses one.
 func walkShellCalls(use agentapi.ToolUse, fn func(words []string, assigns []*syntax.Assign) string) string {
 	command, _ := use.Args["command"].(string)
-	if permissionToolKind(use.Tool) != "shell" || command == "" {
+	if use.Tool == "write_bash" {
+		input, _ := use.Args["input"].(string)
+		command = strings.ReplaceAll(input, "{enter}", "\n")
+	} else if permissionToolKind(use.Tool) != "shell" {
 		return ""
 	}
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
+	return walkShellScript(command, 2, fn)
+}
+
+// walkShellScript is walkShellCalls for one script; it follows the script
+// of a literal sh -c call depth levels down.
+func walkShellScript(script string, depth int, fn func(words []string, assigns []*syntax.Assign) string) string {
+	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
 	if err != nil {
 		return ""
 	}
@@ -30,31 +52,149 @@ func walkShellCalls(use agentapi.ToolUse, fn func(words []string, assigns []*syn
 			for i, w := range c.Args {
 				words[i] = glabLiteral(w.Parts)
 			}
-			deny = fn(words, c.Assigns)
+			words = unwrapShellCall(words)
+			if inner := shellScript(words); inner != "" && depth > 0 {
+				deny = walkShellScript(inner, depth-1, fn)
+			} else {
+				deny = fn(words, c.Assigns)
+			}
 		}
 		return deny == ""
 	})
 	return deny
 }
 
+// unwrapShellCall returns the command a wrapper such as timeout, env or
+// xargs runs, its words from the first git, gh, glab or shell on, and the
+// one find runs after -exec. A wrapped command that only names git in its
+// arguments is read as git too.
+func unwrapShellCall(words []string) []string {
+	if len(words) == 0 {
+		return words
+	}
+	reads := func(w string) bool {
+		b := path.Base(w)
+		return b == "git" || b == "gh" || b == "glab" || slices.Contains(shellNames, b)
+	}
+	find, wrapper := path.Base(words[0]) == "find", slices.Contains(shellWrappers, path.Base(words[0]))
+	for i := 1; i < len(words) && (find || wrapper); i++ {
+		switch {
+		case wrapper && reads(words[i]):
+			return words[i:]
+		case find && slices.Contains(findRuns, words[i-1]):
+			if inner := unwrapShellCall(words[i:]); reads(inner[0]) {
+				return inner
+			}
+		}
+	}
+	return words
+}
+
+// shellScriptAt is where the script of a literal sh -c <script> call
+// stands in words, else 0.
+func shellScriptAt(words []string) int {
+	if len(words) == 0 || !slices.Contains(shellNames, path.Base(words[0])) {
+		return 0
+	}
+	c := false
+	for i, w := range words[1:] {
+		switch {
+		case len(w) > 1 && w[0] == '-' && w[1] != '-':
+			c = c || strings.Contains(w, "c")
+		case c && !strings.HasPrefix(w, "-"):
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// shellScript returns the script of a literal sh -c <script> call, else "".
+func shellScript(words []string) string {
+	if i := shellScriptAt(words); i > 0 {
+		return words[i]
+	}
+	return ""
+}
+
 // gitGuardToolUse refuses a shell call whose git command loses work or skips
 // checks with no undo, and, with scope (a Thread's own worktree), one whose
-// -C, --git-dir or --work-tree points outside it. It is a seatbelt for
-// mistakes, not a sandbox: scripts, aliases, eval and non-literal words are
-// not read.
-func gitGuardToolUse(use agentapi.ToolUse, scope string) string {
+// -C, --git-dir or --work-tree points outside it. shared says another
+// unfinished Thread works in the same repository: commands that take in
+// its edits or move its branch are refused too. It is a seatbelt against
+// common mistakes, not a sandbox: it cannot interpret every shell command.
+func gitGuardToolUse(use agentapi.ToolUse, scope string, shared bool) string {
 	return walkShellCalls(use, func(words []string, assigns []*syntax.Assign) string {
+		sub, args := gitSubcommand(words)
 		if scope != "" {
 			if deny := gitScopeCall(words, assigns, use.Workdir, scope); deny != "" {
 				return deny
 			}
 			// A Thread's own worktree stays on the branch it was made on.
-			if sub, _ := gitSubcommand(words); sub == "switch" {
-				return gitGuardLead + "this thread's worktree stays on its own branch; commit there. For work on another branch, tell the owner."
+			if gitChangesBranch(sub, args) {
+				return gitGuardLead + "this thread's worktree stays on its own branch; commit there. For work on another branch, tell the owner. To bring a file back, use git restore <file>."
+			}
+		}
+		if shared {
+			if deny := gitSharedCall(sub, args); deny != "" {
+				return deny
 			}
 		}
 		return gitGuardCall(words)
 	})
+}
+
+// sharesFolder reports whether another Thread that has not finished works,
+// with no worktree of its own, in the repository that holds folder: they
+// share its index and its branch wherever in it each one runs. Without a
+// repository it is folder itself. A Thread in a repository nested in that
+// one counts as sharing too.
+func (m *Manager) sharesFolder(ctx context.Context, s *webSession, folder string) bool {
+	top := folder
+	if git, err := execpath.Resolve("git"); err == nil {
+		top = cmp.Or(repoTop(ctx, git, folder), folder)
+	}
+	return len(m.tasksIn(top, func(o *webSession) bool { return o != s && o.holdsFolderLocked() })) > 0
+}
+
+// gitChangesBranch reports a switch, or a checkout that git reads as one:
+// it makes a branch or detaches, or names one thing and no path after --.
+func gitChangesBranch(sub string, args []string) bool {
+	if sub != "checkout" {
+		return sub == "switch"
+	}
+	opts := gitOptions(args)
+	if len(opts) != len(args) || shortFlag(opts, 'p', "bB") || longOption(opts, "--patch") || longOption(opts, "--ours") || longOption(opts, "--theirs") {
+		return false
+	}
+	if shortOption(opts, 'b') || shortOption(opts, 'B') || longOption(opts, "--detach") || longOption(opts, "--orphan") {
+		return true
+	}
+	named := 0
+	for _, a := range opts {
+		if a == "-" || !strings.HasPrefix(a, "-") {
+			named++
+		}
+	}
+	return named == 1
+}
+
+// gitSharedCall refuses, in a folder another unfinished Thread works in, the
+// git commands that commit or stash its edits or move the branch under it.
+func gitSharedCall(sub string, args []string) string {
+	const lead = gitGuardLead + "another thread is working in this folder. "
+	opts := gitOptions(args)
+	// With paths, add -u stages only what they name.
+	paths := len(args) > len(opts)+1 || slices.ContainsFunc(opts, func(a string) bool { return !strings.HasPrefix(a, "-") })
+	switch {
+	case sub == "commit" && (shortFlag(opts, 'a', commitValued) || longOption(opts, "--all")),
+		sub == "add" && !paths && (shortOption(opts, 'u') || longOption(opts, "--update")):
+		return lead + "Commit only your own files: git add <file>..., then git commit without -a; -a and add -u take in its edits too."
+	case sub == "stash" && (len(args) == 0 || strings.HasPrefix(args[0], "-") || args[0] == "push" || args[0] == "save") && len(opts)+1 >= len(args):
+		return lead + "A stash without paths takes its edits too: use git stash push -m <unique tag> -- <file>..., or commit your own files."
+	case gitChangesBranch(sub, args):
+		return lead + "Changing the branch here moves it too: stay on this branch, or start a thread in its own worktree for another branch. To bring a file back, use git restore <file>."
+	}
+	return ""
 }
 
 // noPushToolUse refuses shell calls running git push, gh pr create or glab mr
@@ -80,11 +220,11 @@ func noPushCall(words []string, branch string) string {
 	}
 	switch path.Base(words[0]) {
 	case "gh":
-		if hasTwoSubcommands(words[1:], "pr", "create") {
+		if hasTwoSubcommands(words[1:], "pr", "create") || hasTwoSubcommands(words[1:], "pr", "new") {
 			return refuse()
 		}
 	case "glab":
-		if hasTwoSubcommands(words[1:], "mr", "create") {
+		if hasTwoSubcommands(words[1:], "mr", "create") || hasTwoSubcommands(words[1:], "mr", "new") {
 			return refuse()
 		}
 	}
@@ -135,6 +275,45 @@ func isBlanketPath(a string) bool {
 	return a == "." || a == "./" || a == "*" || a == ":/"
 }
 
+// gitOptions is the part of args before --, where git reads options.
+func gitOptions(args []string) []string {
+	if sep := slices.Index(args, "--"); sep >= 0 {
+		return args[:sep]
+	}
+	return args
+}
+
+// shortOption reports flag in a short option group of opts (-f, -fd).
+func shortOption(opts []string, flag byte) bool {
+	return slices.ContainsFunc(opts, func(a string) bool {
+		return len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.IndexByte(a[1:], flag) >= 0
+	})
+}
+
+// commitValued are the short options of git commit that take a value.
+const commitValued = "mCcFtuS"
+
+// shortFlag is shortOption for a command whose short options in valued take
+// a value: the text after one is that value (-m"fix a" has no -a, -bfix no
+// -f).
+func shortFlag(opts []string, flag byte, valued string) bool {
+	return slices.ContainsFunc(opts, func(a string) bool {
+		if i := strings.IndexAny(a, valued); i > 0 {
+			a = a[:i]
+		}
+		return shortOption([]string{a}, flag)
+	})
+}
+
+// longOption reports the long option name in opts, with or without a
+// value, or shortened: git takes any prefix that names one option.
+func longOption(opts []string, name string) bool {
+	return slices.ContainsFunc(opts, func(a string) bool {
+		a, _, _ = strings.Cut(a, "=")
+		return len(a) > 2 && strings.HasPrefix(name, a)
+	})
+}
+
 // gitGuardCall checks one parsed command; quoted text such as a commit
 // message is a single word, so it never matches.
 func gitGuardCall(words []string) string {
@@ -142,54 +321,66 @@ func gitGuardCall(words []string) string {
 	if sub == "" {
 		return ""
 	}
-	opts := args
-	if sep := slices.Index(args, "--"); sep >= 0 {
-		opts = args[:sep]
+	global := words[1 : len(words)-len(args)-1]
+	for i := 0; i+1 < len(global); i++ {
+		if global[i] == "-c" && strings.HasPrefix(strings.ToLower(global[i+1]), "alias.") {
+			return gitGuardLead + "run the git command itself, not an alias set with -c alias.*: uam cannot read what an alias runs."
+		}
 	}
-	short := func(flag rune) bool {
-		return slices.ContainsFunc(opts, func(a string) bool {
-			return len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.ContainsRune(a[1:], flag)
-		})
-	}
-	if slices.Contains(opts, "--no-verify") || sub == "commit" && slices.Contains(opts, "-n") {
+	opts := gitOptions(args)
+	short := func(flag byte) bool { return shortOption(opts, flag) }
+	long := func(name string) bool { return longOption(opts, name) }
+	if long("--no-verify") || sub == "commit" && shortFlag(opts, 'n', commitValued) {
 		return gitGuardLead + "--no-verify skips the checks the hooks run; fix what they report instead."
 	}
 	switch sub {
 	case "add":
-		if short('A') || slices.Contains(opts, "--all") || slices.ContainsFunc(args, isBlanketPath) {
+		if short('A') || long("--all") || slices.ContainsFunc(args, isBlanketPath) {
 			return gitGuardLead + "stage explicit paths (git add <file>...), not everything: blanket staging sweeps in unrelated and secret files."
 		}
 	case "reset":
-		if slices.Contains(opts, "--hard") {
-			return gitGuardLead + "git reset --hard discards uncommitted work, including other Threads' in a shared folder; use git restore <file> for your own files, or commit first."
+		if long("--hard") || long("--merge") {
+			return gitGuardLead + "git reset --hard or --merge discards uncommitted work, including other Threads' in a shared folder; use git restore <file> for your own files, or commit first."
 		}
 	case "clean":
-		if short('f') || slices.Contains(opts, "--force") {
+		if short('f') || long("--force") {
 			return gitGuardLead + "git clean with force deletes untracked files with no undo; run git clean -n to preview, then remove named files."
 		}
-	case "checkout":
-		if slices.ContainsFunc(args, isBlanketPath) {
+	case "checkout", "switch":
+		if shortFlag(opts, 'f', "bBcC") || long("--force") || sub == "switch" && long("--discard-changes") {
+			return gitGuardLead + "git " + sub + " with force discards uncommitted work; commit it first, or bring named files back with git restore <file>."
+		}
+		if sub == "checkout" && slices.ContainsFunc(args, isBlanketPath) {
 			return gitGuardLead + "git checkout with ., ./, :/ or * discards all uncommitted work; pass explicit paths (git restore <file>...) instead."
 		}
 	case "restore":
-		staged := short('S') || slices.Contains(opts, "--staged")
-		worktree := short('W') || slices.Contains(opts, "--worktree")
+		staged := short('S') || long("--staged")
+		worktree := short('W') || long("--worktree")
 		if (!staged || worktree) && slices.ContainsFunc(args, isBlanketPath) {
 			return gitGuardLead + "git restore with ., ./, :/ or * discards all uncommitted work; pass explicit paths (git restore <file>...) instead."
 		}
 	case "branch":
-		del := short('d') || slices.Contains(opts, "--delete")
-		force := short('f') || slices.Contains(opts, "--force")
-		if short('D') || del && force {
+		force := short('f') || long("--force")
+		if short('D') || (short('d') || long("--delete")) && force {
 			return gitGuardLead + "force-deleting a branch loses unmerged commits; use git branch -d <branch>, which refuses unmerged branches."
 		}
+		if short('M') || (short('m') || long("--move")) && force {
+			return gitGuardLead + "force-renaming a branch overwrites the branch that has the new name; use git branch -m, which refuses when it exists."
+		}
+	case "update-ref":
+		if short('d') {
+			return gitGuardLead + "git update-ref -d deletes a ref with no check; use git branch -d <branch>, which refuses unmerged branches."
+		}
 	case "worktree":
-		if len(opts) > 0 && opts[0] == "remove" && (short('f') || slices.Contains(opts[1:], "--force")) {
+		if len(opts) > 0 && opts[0] == "remove" && (short('f') || longOption(opts[1:], "--force")) {
 			return gitGuardLead + "worktrees are uam's to remove; settle the thread or let the owner remove it in Settings instead of git worktree remove --force."
 		}
 	case "push":
-		if short('f') || slices.Contains(opts, "--force") || slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "+") }) {
+		if short('f') || long("--force") || slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "+") }) {
 			return gitGuardLead + "use git push --force-with-lease, which refuses to overwrite commits you have not seen, not --force, -f or a +refspec."
+		}
+		if short('d') || long("--delete") || long("--mirror") || long("--prune") || slices.ContainsFunc(args, func(a string) bool { return len(a) > 1 && a[0] == ':' }) {
+			return gitGuardLead + "this push deletes branches on the remote (--delete, --mirror, --prune or a :branch refspec); push your own branch by name and leave removing remote branches to the owner."
 		}
 	case "stash":
 		if gitGuardStash(args) {

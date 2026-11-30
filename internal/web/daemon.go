@@ -437,6 +437,7 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 		_ = mgr.Shutdown(context.Background())
 		return fmt.Errorf("listen on %s: %w", listen, err)
 	}
+	mgr.setOwnAPI(ln.Addr().String(), origins)
 	state := DaemonState{
 		PID: os.Getpid(), StartTime: daemonruntime.ProcStartTime(os.Getpid()), Listen: ln.Addr().String(),
 		PublicOrigins: origins, LogHeaders: cfg.LogHeaders, Version: cfg.Version, StartedAt: time.Now().UTC(),

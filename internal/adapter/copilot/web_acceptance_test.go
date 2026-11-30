@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,47 @@ func TestWebPermissionDetailsAndSessionScope(t *testing.T) {
 				t.Fatalf("session scope = %#v, err %v; want %#v", decision, err, tc.approval)
 			}
 		})
+	}
+}
+
+// A request carries its command and the files and address it names to the
+// host's checks, from the request or from its prompt.
+func TestWebPermissionCarriesItsCommandAndFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		request rpc.PermissionRequest
+		prompt  rpc.PermissionPromptRequest
+		command string
+		files   []string
+		urls    []string
+	}{
+		{"shell", &rpc.PermissionRequestShell{FullCommandText: "cat notes"}, nil, "cat notes", nil, nil},
+		{"shell prompt only", nil, &rpc.PermissionPromptRequestCommands{FullCommandText: "cat notes"}, "cat notes", nil, nil},
+		{"shell asking for paths", &rpc.PermissionRequestShell{FullCommandText: "cat /outside/a"}, &rpc.PermissionPromptRequestPath{AccessKind: rpc.PermissionPromptRequestPathAccessKindShell, Paths: []string{"/outside/a"}}, "cat /outside/a", nil, nil},
+		{"read", &rpc.PermissionRequestRead{Path: "/work/config"}, nil, "", []string{"/work/config"}, nil},
+		{"read prompt only", nil, &rpc.PermissionPromptRequestRead{Path: "/work/config"}, "", []string{"/work/config"}, nil},
+		{"write", &rpc.PermissionRequestWrite{FileName: "app.go"}, nil, "", []string{"app.go"}, nil},
+		{"write prompt only", nil, &rpc.PermissionPromptRequestWrite{FileName: "app.go"}, "", []string{"app.go"}, nil},
+		{"write in both", &rpc.PermissionRequestWrite{FileName: "app.go"}, &rpc.PermissionPromptRequestWrite{FileName: "app.go"}, "", []string{"app.go"}, nil},
+		{"fetch", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, nil, "", nil, []string{"https://example.com/a"}},
+		{"fetch prompt only", nil, &rpc.PermissionPromptRequestURL{URL: "https://example.com/a"}, "", nil, []string{"https://example.com/a"}},
+		{"fetch in both", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, &rpc.PermissionPromptRequestURL{URL: "https://example.com/a"}, "", nil, []string{"https://example.com/a"}},
+		{"fetch prompt differs", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, &rpc.PermissionPromptRequestURL{URL: "https://example.com/b"}, "", nil, []string{"https://example.com/a", "https://example.com/b"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := openWeb(t)
+			h.fs.onEvent(ev("request", &rpc.PermissionRequestedData{RequestID: "permission", PermissionRequest: tc.request, PromptRequest: tc.prompt}))
+			ix := h.sink.interaction("permission")
+			if ix == nil || ix.Command != tc.command || !slices.Equal(ix.Files, tc.files) || !slices.Equal(ix.URLs, tc.urls) || ix.FileWrite != strings.HasPrefix(tc.name, "write") {
+				t.Fatalf("permission = %+v, want command %q files %q addresses %q", ix, tc.command, tc.files, tc.urls)
+			}
+		})
+	}
+	// A shell request says the folder its command runs in.
+	h, cwd := openWeb(t), "/work/sub"
+	h.fs.onEvent(ev("request", &rpc.PermissionRequestedData{RequestID: "permission", PermissionRequest: &rpc.PermissionRequestShell{FullCommandText: "ls", ResolvedWorkingDirectory: &cwd}}))
+	if ix := h.sink.interaction("permission"); ix == nil || ix.Cwd != cwd {
+		t.Fatalf("permission = %+v, want its folder %q", ix, cwd)
 	}
 }
 

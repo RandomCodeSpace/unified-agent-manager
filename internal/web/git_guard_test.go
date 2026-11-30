@@ -1,10 +1,13 @@
 package web
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 func TestGitGuard(t *testing.T) {
@@ -73,7 +76,7 @@ func TestGitGuard(t *testing.T) {
 		"for b in a b; do git push -f origin $b; done",
 	}
 	for _, command := range denied {
-		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, ""); !strings.HasPrefix(got, gitGuardLead) {
+		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, "", false); !strings.HasPrefix(got, gitGuardLead) {
 			t.Errorf("%q not refused", command)
 		}
 	}
@@ -117,11 +120,11 @@ func TestGitGuard(t *testing.T) {
 		"gh pr merge 12 --squash",
 	}
 	for _, command := range allowed {
-		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, ""); got != "" {
+		if got := gitGuardToolUse(agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}, "", false); got != "" {
 			t.Errorf("%q refused: %s", command, got)
 		}
 	}
-	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "edit", Args: map[string]any{"command": "git add -A"}}, ""); got != "" {
+	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "edit", Args: map[string]any{"command": "git add -A"}}, "", false); got != "" {
 		t.Errorf("non-shell tool refused: %s", got)
 	}
 
@@ -130,5 +133,372 @@ func TestGitGuard(t *testing.T) {
 	got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": "git reset --hard"}})
 	if !strings.HasPrefix(got.Deny, gitGuardLead) {
 		t.Fatalf("preToolUse did not refuse: %+v", got)
+	}
+}
+
+func shellUse(command string) agentapi.ToolUse {
+	return agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}
+}
+
+// The guard reads the git command behind a wrapper, inside a literal sh -c
+// script, and through quotes and backslashes the shell drops.
+func TestGitGuardReadsWrappedAndQuotedCommands(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		refused bool
+	}{
+		{"timeout 60 git push -f", true},
+		{"timeout -k 5 30s git reset --hard", true},
+		{"env GIT_TRACE=1 git push --force", true},
+		{"env -u X git clean -fd", true},
+		{"command git reset --hard", true},
+		{"builtin command git reset --hard", true},
+		{"exec git push -f origin HEAD", true},
+		{"nice -n 10 git clean -f", true},
+		{"ionice -c 3 git clean -f", true},
+		{"nohup git push -f &", true},
+		{"setsid git push -f", true},
+		{"stdbuf -oL git clean -fdx", true},
+		{"sudo -u dev git reset --hard", true},
+		{"doas git reset --hard", true},
+		{"echo a b | xargs git add -A", true},
+		{"xargs -n 1 -I {} git push -f origin {}", true},
+		{"/usr/bin/time -v git reset --hard", true},
+		{"time git push -f", true},
+		{"sudo env X=1 timeout 5 /usr/bin/git push -f", true},
+		{"sh -c 'git push -f'", true},
+		{`bash -c "git reset --hard origin/main"`, true},
+		{"bash -lc 'cd repo && git clean -fd'", true},
+		{"/bin/sh -ec 'git add -A'", true},
+		{"bash -o pipefail -c 'git push --force'", true},
+		{"timeout 30 bash -c 'git push --force'", true},
+		{`bash -c "sh -c 'git push -f'"`, true},
+		{`git push -f""`, true},
+		{`git push ""-f`, true},
+		{`git reset --hard""`, true},
+		{`git reset --h""ard`, true},
+		{`git reset "--hard"''`, true},
+		{`git add -A''`, true},
+		{`'git' push -f`, true},
+		{`"git" "push" "--force"`, true},
+		{`\git push -f`, true},
+		{`git push \-f`, true},
+		{`g\it reset --hard`, true},
+		{`git reset --ha\rd`, true},
+		{`git reset "--ha\rd"`, false}, // inside double quotes the backslash stays: not --hard
+		{`find . -name '*.orig' -exec git clean -f {} +`, true},
+		{`find . -type d -execdir git reset --hard \;`, true},
+		{`find . -name x -exec timeout 5 sh -c 'git push -f' \;`, true},
+		{`find . -name x -exec true \; -ok git add -A \;`, true},
+		{"git push $'--force'", true},
+		{`git reset $'--h\x61rd'`, true},
+		{`find . -name git -exec ls {} \;`, false},
+		{`find . -name '*.go' -exec git add {} +`, false},
+		{`git commit -m $'fix\n\ngit push -f is refused'`, false},
+		{"timeout 60 git push -u origin HEAD", false},
+		{"timeout 60 git push --force-with-lease origin HEAD", false},
+		{"env GIT_TRACE=1 git status", false},
+		{"command -v git", false},
+		{"sudo apt-get install -y git", false},
+		{"xargs git add < files.txt", false},
+		{"bash -c 'git status && git log --oneline -3'", false},
+		{"bash -c 'echo git push -f'", false},
+		{"sh -c 'go test ./...'", false},
+		{"bash script.sh 'git push -f'", false},
+		{"timeout 5 grep -rn 'git push -f' docs", false},
+		{`git commit -m "say \"git push -f\" is refused"`, false},
+		{`git log --grep="push -f"`, false},
+		{`git commit -m ""`, false},
+	} {
+		if got := gitGuardToolUse(shellUse(tc.command), "", false); (got != "") != tc.refused || tc.refused && !strings.HasPrefix(got, gitGuardLead) {
+			t.Errorf("%q: refused %q, want refused=%v", tc.command, got, tc.refused)
+		}
+	}
+}
+
+// Pushes that delete remote branches, forced checkouts, and the other forms
+// that lose work are refused; their everyday neighbours still run.
+func TestGitGuardRefusesMoreDestructiveForms(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		refused bool
+	}{
+		{"git push origin --delete feature-x", true},
+		{"git push origin -d feature-x", true},
+		{"git push -d origin feature-x", true},
+		{"git push origin :feature-x", true},
+		{"git push origin :refs/heads/feature-x", true},
+		{"git push origin main :feature-x", true},
+		{"git push --mirror", true},
+		{"git push --mirror origin", true},
+		{"git push --prune origin", true},
+		{"git push -fu origin HEAD", true},
+		{"git push --force-with-lease --force origin HEAD", true},
+		{"git push origin +main", true},
+		{"git push --mirr origin", true},
+		{"git push --del origin feature-x", true},
+		{"git push --forc origin HEAD", true},
+		{"git reset --har", true},
+		{"git clean --forc", true},
+		{"git add --al", true},
+		{"git commit --no-verif -m x", true},
+		{"git commit -nm x", true},
+		{"git commit -anm x", true},
+		{"git checkout -f main", true},
+		{"git checkout --force", true},
+		{"git checkout -fb feature", true},
+		{"git switch -fc feature", true},
+		{"git checkout -bfix", false},
+		{"git switch -Cfeature", false},
+		{"git switch -f main", true},
+		{"git switch --force main", true},
+		{"git switch --discard-changes main", true},
+		{"git reset --merge HEAD~1", true},
+		{"git branch -M main", true},
+		{"git branch -m -f old new", true},
+		{"git branch --move --force old new", true},
+		{"git update-ref -d refs/heads/feature", true},
+		{"git -c alias.p='push -f' p", true},
+		{"git -C repo -c ALIAS.wipe='reset --hard' wipe", true},
+		{"git push origin feature-x", false},
+		{"git push origin HEAD:refs/heads/feature-x", false},
+		{"git push origin HEAD:main", false},
+		{"git push --dry-run origin HEAD", false},
+		{"git push --follow-tags origin HEAD", false},
+		{"git push --force-with-lease --force-if-includes origin HEAD", false},
+		{"git push --porcelain -u origin HEAD", false},
+		{"git push --progress origin HEAD", false},
+		{"git push -o ci.skip origin HEAD", false},
+		{"git checkout main", false},
+		{"git checkout -b feature", false},
+		{"git switch main", false},
+		{"git switch -c feature", false},
+		{"git switch --detach HEAD~1", false},
+		{"git reset --keep HEAD~1", false},
+		{"git reset --mixed HEAD~1", false},
+		{"git branch -m old new", false},
+		{"git branch --merged", false},
+		{"git branch --format='%(refname)'", false},
+		{"git branch --show-current", false},
+		{"git update-ref refs/heads/x abc123", false},
+		{"git -c user.name=x commit -m y", false},
+		{"git -c core.pager=cat log -1", false},
+		{`git commit -m"no verify needed"`, false},
+		{"git commit -uno -m x", false},
+		{"git commit --amend --no-edit", false},
+		{"git commit --allow-empty -m x", false},
+		{"git commit -am x", false},
+		{"git add -u", false},
+	} {
+		if got := gitGuardToolUse(shellUse(tc.command), "", false); (got != "") != tc.refused || tc.refused && !strings.HasPrefix(got, gitGuardLead) {
+			t.Errorf("%q: refused %q, want refused=%v", tc.command, got, tc.refused)
+		}
+	}
+}
+
+// Keys sent to a running shell are read as a command when they are one.
+func TestGitGuardReadsKeysSentToARunningShell(t *testing.T) {
+	keys := func(input string) agentapi.ToolUse {
+		return agentapi.ToolUse{Tool: "write_bash", Args: map[string]any{"shellId": "1", "input": input}}
+	}
+	for input, refused := range map[string]bool{
+		"git push -f origin HEAD:main\n":     true,
+		"git reset --hard{enter}":            true,
+		"timeout 9 git clean -fd\n":          true,
+		"cd repo && git add -A\n":            true,
+		"git status\n":                       false,
+		"git push -u origin HEAD\n":          false,
+		"y\n":                                false,
+		"print('git push -f')\n":             false,
+		"":                                   false,
+		"{up}{enter}":                        false,
+		"git commit -m 'git push -f'{enter}": false,
+	} {
+		if got := gitGuardToolUse(keys(input), "", false); (got != "") != refused {
+			t.Errorf("%q: refused %q, want refused=%v", input, got, refused)
+		}
+	}
+	if got := noPushToolUse(keys("git push origin HEAD\n"), "uam/x"); got == "" {
+		t.Error("keys running git push were not refused for a Thread whose branch is merged by its creator")
+	}
+	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "read_bash", Args: map[string]any{"input": "git push -f"}}, "", false); got != "" {
+		t.Errorf("read_bash refused: %s", got)
+	}
+}
+
+// The no-push rule reads wrapped commands and the new spelling of create.
+func TestNoPushReadsWrappedCommands(t *testing.T) {
+	for command, refused := range map[string]bool{
+		"timeout 60 git push":               true,
+		"env GH_TOKEN=x gh pr create":       true,
+		"gh pr new --fill":                  true,
+		"gh -R org/repo pr new":             true,
+		"glab mr new --fill":                true,
+		"sudo -E glab mr create":            true,
+		"bash -c 'git push -u origin HEAD'": true,
+		"xargs gh pr create --title":        true,
+		"gh pr view 12":                     false,
+		"timeout 5 gh pr list":              false,
+		"glab mr list":                      false,
+		"bash -c 'git status'":              false,
+		"echo gh pr new":                    false,
+	} {
+		if got := noPushToolUse(shellUse(command), "uam/x"); (got != "") != refused {
+			t.Errorf("%q: refused %q, want refused=%v", command, got, refused)
+		}
+	}
+}
+
+// In a folder another unfinished Thread works in, commands that take in its
+// edits or move its branch are refused; path-scoped ones still run. Alone
+// in the folder, all of them run.
+func TestGitGuardInAFolderSharedWithAnotherThread(t *testing.T) {
+	cases := map[string]bool{
+		"git commit -am x":                 true,
+		"git commit -a -m x":               true,
+		"git commit --all -m x":            true,
+		"timeout 5 git commit -am x":       true,
+		"git add -u":                       true,
+		"git add --update":                 true,
+		"git stash push -m tag":            true,
+		"git stash -u -m tag":              true,
+		"git stash push -m tag --":         true,
+		"git stash save -m tag":            true,
+		"git switch main":                  true,
+		"git switch -c feature":            true,
+		"git checkout main":                true,
+		"git checkout -b feature":          true,
+		"git checkout -B feature origin/x": true,
+		"git checkout -":                   true,
+		"git checkout --detach HEAD~1":     true,
+		"git checkout -q main":             true,
+		"git checkout -bfix":               true, // a branch named fix, not -f
+		"git switch -cfix":                 true,
+		"git add -u --":                    true,
+		"git add -u -- web/a.ts":           false,
+		"git add -u web/a.ts":              false,
+		"git add --update -- web":          false,
+		"git add a.go b.go":                false,
+		"git commit -m x":                  false,
+		"git commit -m x a.go":             false,
+		`git commit -m"fix a"`:             false,
+		"git commit --amend -m x":          false,
+		"git stash push -m tag -- a.go":    false,
+		"git stash list":                   false,
+		"git stash apply stash@{1}":        false,
+		"git checkout -- a.go":             false,
+		"git checkout HEAD~1 -- a.go":      false,
+		"git checkout a.go b.go":           false,
+		"git checkout --theirs a.go":       false,
+		"git checkout -p a.go":             false,
+		"git restore a.go":                 false,
+		"git status":                       false,
+		"git push -u origin HEAD":          false,
+		"git log --all --oneline":          false,
+	}
+	for command, refused := range cases {
+		got := gitGuardToolUse(shellUse(command), "", true)
+		if (got != "") != refused || refused && !strings.HasPrefix(got, gitGuardLead+"another thread is working in this folder") {
+			t.Errorf("shared %q: refused %q, want refused=%v", command, got, refused)
+		}
+		if got := gitGuardToolUse(shellUse(command), "", false); got != "" {
+			t.Errorf("alone %q refused: %s", command, got)
+		}
+	}
+
+	// A Thread in its own worktree stays on its branch whichever command asks.
+	scope := t.TempDir()
+	for command, refused := range map[string]bool{
+		"git switch main":          true,
+		"git checkout main":        true,
+		"git checkout -b feature":  true,
+		"git checkout -bpatch":     true,
+		"git checkout -- a.go":     false,
+		"git checkout --ours a.go": false,
+		"git checkout a.go b.go":   false,
+		"git commit -am x":         false,
+	} {
+		use := shellUse(command)
+		use.Workdir = scope
+		if got := gitGuardToolUse(use, scope, false); (got != "") != refused {
+			t.Errorf("worktree %q: refused %q, want refused=%v", command, got, refused)
+		}
+	}
+}
+
+// The folder counts as shared while another Thread in it has not finished,
+// and never for a Thread in its own worktree.
+func TestGitGuardKnowsWhenAFolderIsShared(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	project := addProject(t, m, t.TempDir())
+	create := func() (SessionSummary, *webSession) {
+		sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: project})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum, budgetSession(t, m, sum.ID)
+	}
+	_, mine := create()
+	other, _ := create()
+	otherConv := prov.Last()
+	deny := func() string {
+		return m.preToolUse(t.Context(), mine, shellUse("git commit -am done")).Deny
+	}
+	if got := deny(); got != "" {
+		t.Fatalf("an idle Thread in the folder made it shared: %s", got)
+	}
+	mustSubmit(t, m, other.ID, "work", mustUUID(t), ModeSend, SubmissionAccepted)
+	otherConv.EmitTurn(agentapi.TurnWorking, "")
+	waitUntil(t, "the other Thread works", func() bool { return detail(t, m, other.ID).State == StateWorking })
+	if got := deny(); !strings.HasPrefix(got, gitGuardLead+"another thread is working in this folder") {
+		t.Fatalf("commit -a beside a working Thread: deny = %q", got)
+	}
+	if got := m.preToolUse(t.Context(), mine, shellUse("git add a.go && git commit -m done")).Deny; got != "" {
+		t.Fatalf("a path-scoped commit was refused: %s", got)
+	}
+	m.mu.Lock()
+	mine.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: mine.workdir}
+	m.mu.Unlock()
+	if got := deny(); got != "" {
+		t.Fatalf("a Thread in its own worktree was treated as sharing: %s", got)
+	}
+	m.mu.Lock()
+	mine.place = nil
+	m.mu.Unlock()
+	otherConv.EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the other Thread finishes", func() bool { return deny() == "" })
+}
+
+// Threads in two folders of one repository share its index and its branch,
+// so they share the folder; Threads in two repositories side by side do not.
+func TestGitGuardSeesThreadsElsewhereInTheRepository(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	root := t.TempDir()
+	thread := func(repo, folder string) *webSession {
+		dir := filepath.Join(root, repo, folder)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, filepath.Join(root, repo), "init", "-q", "-b", "main")
+		sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, dir)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return budgetSession(t, m, sum.ID)
+	}
+	mine, beside := thread("one", "web"), thread("two", "")
+	other := thread("one", "docs")
+	mustSubmit(t, m, other.id, "work", mustUUID(t), ModeSend, SubmissionAccepted)
+	prov.Last().EmitTurn(agentapi.TurnWorking, "")
+	waitUntil(t, "the other Thread works", func() bool { return detail(t, m, other.id).State == StateWorking })
+	const lead = gitGuardLead + "another thread is working in this folder"
+	if got := m.preToolUse(t.Context(), mine, shellUse("git commit -am done")).Deny; !strings.HasPrefix(got, lead) {
+		t.Errorf("commit -a beside a Thread working elsewhere in the repository: deny = %q", got)
+	}
+	if got := m.preToolUse(t.Context(), mine, shellUse("git add -u -- a.ts && git commit -m done")).Deny; got != "" {
+		t.Errorf("a path-scoped commit was refused: %s", got)
+	}
+	if got := m.preToolUse(t.Context(), beside, shellUse("git commit -am done")).Deny; got != "" {
+		t.Errorf("a Thread in another repository was treated as sharing: %s", got)
 	}
 }
