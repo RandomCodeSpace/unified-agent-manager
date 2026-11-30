@@ -1,6 +1,6 @@
 <div align="center">
 
-# Unified Agent Manager
+# UAM
 
 **A browser workspace for GitHub Copilot.**
 

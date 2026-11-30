@@ -2,7 +2,7 @@
   "id": "/",
   "name": "UAM",
   "short_name": "UAM",
-  "description": "Unified Agent Manager: run and steer coding agents from the browser.",
+  "description": "UAM: run and steer GitHub Copilot agents from the browser.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
