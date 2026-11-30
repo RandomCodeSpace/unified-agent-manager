@@ -200,6 +200,7 @@ func TestWebStopDetachesStalledTurnWithoutContinuation(t *testing.T) {
 	if turn := lastTurn(h.sink); turn.State != agentapi.TurnCancelled || turn.Error != stopUnconfirmed {
 		t.Fatalf("turn after detach = %+v", turn)
 	}
+	time.Sleep(3 * webStallAfter)
 	if n := len(h.fs.sentMessages()); n != 1 {
 		t.Fatalf("messages sent = %d, want only the owner's prompt", n)
 	}

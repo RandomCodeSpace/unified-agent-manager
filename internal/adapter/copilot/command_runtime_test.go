@@ -254,6 +254,26 @@ func TestWebAutopilotStoppedEndsTurn(t *testing.T) {
 	}
 }
 
+// A background timeout after the agent's accepted task_complete leaves the
+// task finished; a message after an error stop does not clear the failure.
+func TestWebAutopilotStoppedAfterCompletionOrMessage(t *testing.T) {
+	h := autopilotRun(t)
+	h.fs.onEvent(ev("done", &rpc.SessionTaskCompleteData{}))
+	h.fs.onEvent(ev("stopped", &rpc.SessionAutopilotStoppedData{Reason: "background_timeout"}))
+	h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{}))
+	if ended := endedTurns(h); len(ended) != 1 || ended[0].State != agentapi.TurnCompleted {
+		t.Fatalf("background timeout after task_complete: turn ends = %+v", ended)
+	}
+
+	h = autopilotRun(t)
+	h.fs.onEvent(ev("stopped", &rpc.SessionAutopilotStoppedData{Reason: "error"}))
+	h.fs.onEvent(completionEvent("after-stop", "start-stop", &rpc.AssistantMessageData{MessageID: "m", Content: "Stopping"}))
+	h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{}))
+	if ended := endedTurns(h); len(ended) != 1 || ended[0].State != agentapi.TurnFailed {
+		t.Fatalf("message after error stop: turn ends = %+v", ended)
+	}
+}
+
 func TestWebAutopilotStoppedKeepsSessionError(t *testing.T) {
 	h := autopilotRun(t)
 	h.fs.onEvent(ev("error", &rpc.SessionErrorData{ErrorType: "quota", Message: "quota exhausted"}))
