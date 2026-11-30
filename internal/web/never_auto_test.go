@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -685,9 +686,12 @@ func TestNeverAutomaticKeysSentToARunningShell(t *testing.T) {
 			t.Errorf("keys %q: refused = %q, want refused %v", input, got.Deny, refused)
 		}
 	}
-	// A shell command asks for permission, so it is not refused here.
-	if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": "cat ~/.ssh/id_rsa"}}); got.Deny != "" {
-		t.Errorf("a shell command was refused: %q", got.Deny)
+	// A shell command is not refused here: a never-automatic one asks, so
+	// the CLI raises a request even for a command it runs unasked.
+	for command, ask := range map[string]bool{"cat ~/.ssh/id_rsa": true, "cat .env": true, "cat README.md": false, "ls -la": false} {
+		if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}, ToolCallID: "call_row"}); got.Deny != "" || got.Ask != ask {
+			t.Errorf("shell command %q: refused %q, ask %v, want ask %v", command, got.Deny, got.Ask, ask)
+		}
 	}
 }
 
@@ -768,6 +772,70 @@ func TestNeverAutomaticRequestsWaitInEveryMode(t *testing.T) {
 					t.Errorf("%s = %+v, want waiting for the owner", id, ix)
 				}
 			}
+		})
+	}
+}
+
+// The request the CLI raises for a call preToolUse made ask waits for the
+// owner, even where judging it again would let it run.
+func TestAskedShellCallsWaitInEveryMode(t *testing.T) {
+	for _, mode := range []string{"yolo", "assisted"} {
+		t.Run(mode, func(t *testing.T) {
+			m, prov, _ := assistedManager(t)
+			var conv interface {
+				EmitInteraction(agentapi.Interaction)
+				EmitTurn(agentapi.TurnState, string)
+			}
+			s, _, _ := neverAutoThread(t, m, mode, func(mode string) SessionSummary {
+				sum, c := createTask(t, m, prov, mode)
+				conv = c
+				return sum
+			})
+			mustSubmit(t, m, s.id, "work", mustUUID(t), ModeSend, SubmissionAccepted)
+			conv.EmitTurn(agentapi.TurnWorking, "")
+			if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": "cat .env"}, ToolCallID: "call_env"}); !got.Ask {
+				t.Fatalf("cat .env did not ask: %+v", got)
+			}
+			// Refused calls raise no request, so they must not push the asked
+			// one out of the record.
+			for i := range maxAskedCalls {
+				got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": "git reset --hard HEAD~1; cat .env"}, ToolCallID: fmt.Sprint("denied", i)})
+				if got.Deny == "" {
+					t.Fatalf("a hard reset was not refused: %+v", got)
+				}
+			}
+			for id, call := range map[string]string{"asked": "call_env", "other": "call_ls"} {
+				ix := reviewed(id, "approve", assistedApprovalModel)
+				ix.Command, ix.ToolCallID = "cat README.md", call
+				conv.EmitInteraction(ix)
+			}
+			// A call whose request cannot be matched, or one past the bound,
+			// is refused rather than judged again later.
+			for _, id := range []string{"", "bad id"} {
+				if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": "cat .env"}, ToolCallID: id}); got.Ask && got.Deny == "" {
+					t.Errorf("unmatched call %q asked: %+v", id, got)
+				}
+			}
+			for i := range maxAskedCalls - 1 {
+				if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": "cat .env"}, ToolCallID: fmt.Sprint("fill", i)}); !got.Ask || got.Deny != "" {
+					t.Fatalf("call %d within the bound: %+v", i, got)
+				}
+			}
+			if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": "cat .env"}, ToolCallID: "past"}); got.Deny == "" {
+				t.Errorf("a call past the bound was not refused: %+v", got)
+			}
+			waitUntil(t, "other allowed", func() bool { return interactionOf(t, m, s.id, "other").State == agentapi.InteractionAnswered })
+			time.Sleep(30 * time.Millisecond)
+			if ix := interactionOf(t, m, s.id, "asked"); ix.State != agentapi.InteractionPending || ix.Auto {
+				t.Errorf("asked = %+v, want waiting for the owner", ix)
+			}
+			// When the turn ends, only calls whose request still waits stay.
+			conv.EmitTurn(agentapi.TurnCancelled, "")
+			waitUntil(t, "abandoned calls dropped", func() bool {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				return slices.Equal(s.askedCalls, []string{"call_env"})
+			})
 		})
 	}
 }

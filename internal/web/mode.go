@@ -79,12 +79,13 @@ func (m *Manager) syncAssisted(provider string) {
 // any request of a yolo Task, and a request of an assisted Task that
 // assistedApprovalModel reviewed and approved. Questions, requests without
 // that option (the provider's policy says a person must decide) and the
-// never-automatic ones (neverAutoLocked) stay with the user. It reports
+// never-automatic ones (neverAutoLocked, and those for a call preToolUse made
+// ask) stay with the user. It reports
 // whether it claimed ix.
 func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
 	if s.mode != store.ModeYolo && !assisted || s.modeUnknown || m.closed || s.removed || s.conv == nil ||
-		ix.Kind != agentapi.InteractionPermission || ix.State != agentapi.InteractionPending || ix.answering || m.pathOutsideWorktreeLocked(s, ix) || m.neverAutoLocked(s, ix) {
+		ix.Kind != agentapi.InteractionPermission || ix.State != agentapi.InteractionPending || ix.answering || ix.ToolCallID != "" && slices.Contains(s.askedCalls, ix.ToolCallID) || m.pathOutsideWorktreeLocked(s, ix) || m.neverAutoLocked(s, ix) {
 		return false
 	}
 	i := slices.IndexFunc(ix.Options, func(o agentapi.Option) bool { return o.AllowOnce && !o.Reject })

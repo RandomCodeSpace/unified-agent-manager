@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,9 @@ const fetchBlockTTL = 4 * 24 * time.Hour
 
 // maxFetchFuses bounds the shared refusals; the oldest goes first.
 const maxFetchFuses = 512
+
+// maxAskedCalls bounds a Thread's askedCalls; a call past it is refused.
+const maxAskedCalls = 64
 
 // fetchFuse is a web_fetch refusal shared by every Thread on this server, for
 // "host/first-segment", or "host/*" once two segments of the host refused.
@@ -60,6 +64,12 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		folder = s.workdir
 	}
 	keys := m.neverAutoKeysLocked(s, use)
+	// The CLI runs some shell commands without a request; a never-automatic
+	// one must raise one, which autoAllowLocked then holds for the owner
+	// without judging it again. No folder is passed: the hook's is the
+	// session's, and a shell can stand anywhere.
+	command, _ := use.Args["command"].(string)
+	out.Ask = permissionToolKind(use.Tool) == "shell" && m.neverAutoLocked(s, &interaction{Interaction: agentapi.Interaction{Command: command}})
 	m.mu.Unlock()
 	if out.Deny == "" && mergeBranch != "" {
 		if out.Deny = noPushToolUse(use, mergeBranch); out.Deny != "" {
@@ -93,6 +103,23 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		if args := m.stampGitLabCommit(ctx, s, use); args != nil {
 			out.Args = args
 		}
+	}
+	if out.Deny == "" && out.Ask {
+		// Only a call that goes on to a request is recorded: a refused one
+		// raises none, so it would never be cleared. A call whose request
+		// cannot be matched to it, or one past the bound, is refused rather
+		// than left to a second judgement.
+		m.mu.Lock()
+		switch id := use.ToolCallID; {
+		case id == "" || !validToolCallID(id):
+			out.Deny = "uam: this command needs the owner's approval, but its request could not be matched to it; run it again as its own command"
+		case slices.Contains(s.askedCalls, id):
+		case len(s.askedCalls) >= maxAskedCalls:
+			out.Deny = "uam: too many commands already wait for the owner; wait for an answer before running another"
+		default:
+			s.askedCalls = append(s.askedCalls, id)
+		}
+		m.mu.Unlock()
 	}
 	if out.Deny != "" {
 		m.count("tool_refusals")

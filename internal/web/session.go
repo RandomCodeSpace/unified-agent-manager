@@ -137,6 +137,9 @@ type webSession struct {
 
 	interactions []*interaction
 	ixIdx        map[string]*interaction
+	// askedCalls are the tool calls preToolUse made ask; their requests
+	// wait for the owner until answered; not persisted.
+	askedCalls []string
 	// ask is the summary's Ask, kept while unchanged (pendingAsk).
 	ask *Ask
 	// budgetView is the summary's Budget, kept while unchanged
