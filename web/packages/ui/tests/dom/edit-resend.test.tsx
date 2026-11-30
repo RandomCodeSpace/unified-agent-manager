@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, type Interaction, type ResendResult, type RewindPreview, type SnapshotData } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { composer, openTask, renderApp } from './render';
@@ -20,15 +20,19 @@ const sent: ResendResult = {
   submission: { request_id: 'p', status: 'accepted', time: new Date().toISOString() } as ResendResult['submission'],
 };
 
-/** Opens Edit and resend on the second turn (the prompt with attachments). */
+/** Edit on the second turn's message (the prompt with attachments). */
+const editButton = () => within(document.querySelector<HTMLElement>('[data-history-anchor="i5"]')!).getByRole('button', { name: 'Edit message' });
+
+/** Opens Edit and resend on that message. */
 async function startEdit() {
   const opened = await openTask('t3');
   await opened.user.type(composer(), 'My other draft');
-  await opened.user.click(screen.getAllByRole('button', { name: 'Turn actions' })[1]);
-  await opened.user.click(await screen.findByRole('menuitem', { name: 'Edit and resend…' }));
+  await opened.user.click(editButton());
   const strip = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
   await waitFor(() => expect(composer().value).toContain('Does it handle `TERM=dumb`?'));
-  await strip.findByText(/Removes this prompt and its reply · restores 1 file/);
+  // Conversation only until the owner chooses files; the files that choice would restore are named first.
+  await strip.findByText(/Removes this prompt and its reply · files stay as they are/);
+  expect(strip.getByText(/Conversation and files would restore/).textContent).toContain('cmd/doctor.go');
   return { ...opened, strip };
 }
 
@@ -44,8 +48,7 @@ describe('edit and resend', () => {
     await waitFor(() => expect(composer().value).toBe('My other draft'));
     expect(screen.queryByRole('group', { name: 'Editing a past prompt' })).toBeNull();
     // Escape in the box stops editing too.
-    await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[1]);
-    await user.click(await screen.findByRole('menuitem', { name: 'Edit and resend…' }));
+    await user.click(editButton());
     await waitFor(() => expect(composer().value).toContain('Does it handle'));
     composer().focus();
     await user.keyboard('{Escape}');
@@ -55,12 +58,54 @@ describe('edit and resend', () => {
     expect(mock.received.filter(r => r.route === 'prompt')).toHaveLength(0);
   });
 
+  test('a message of attachments alone keeps Edit and its time, with nothing to copy', async () => {
+    const { source } = fixture();
+    // The fixture's state stays the mock's seed until restored: the next test starts from a fresh one.
+    onTestFinished(() => vi.restoreAllMocks());
+    source.items.find(i => i.id === 'i5')!.text = '';
+    await openTask('t3');
+    const row = within(document.querySelector<HTMLElement>('[data-history-anchor="i5"]')!);
+    expect(row.getByRole('button', { name: 'Edit message' })).toBeTruthy();
+    expect(row.getByRole('time')).toBeTruthy();
+    expect(row.queryByRole('button', { name: 'Copy message' })).toBeNull();
+  });
+
+  test('an edit opened again on the same message starts on Conversation only', async () => {
+    fixture();
+    const { user, strip } = await startEdit();
+    await user.click(strip.getByRole('radio', { name: 'Conversation and files' }));
+    await strip.findByText(/restores 1 file/);
+    await user.click(strip.getByRole('button', { name: 'Stop editing' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Editing a past prompt' })).toBeNull());
+    await user.click(editButton());
+    const again = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
+    await again.findByText(/files stay as they are/);
+    expect(again.getByRole('radio', { name: 'Conversation only' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  test('an edit moved straight to another message and back starts on Conversation only', async () => {
+    fixture();
+    const { user, strip } = await startEdit();
+    await user.click(strip.getByRole('radio', { name: 'Conversation and files' }));
+    await strip.findByText(/restores 1 file/);
+    await user.click(within(document.querySelector<HTMLElement>('[data-history-anchor="i1"]')!).getByRole('button', { name: 'Edit message' }));
+    await waitFor(() => expect(composer().value).not.toContain('TERM=dumb'));
+    await user.click(editButton());
+    const again = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
+    await again.findByText(/files stay as they are/);
+    expect(again.getByRole('radio', { name: 'Conversation only' }).getAttribute('aria-checked')).toBe('true');
+  });
+
   test('send rewinds and sends the edit once, then the other draft comes back', async () => {
     fixture();
     const resend = vi.spyOn(api, 'resend').mockResolvedValue(sent);
-    const { user } = await startEdit();
+    const { user, strip } = await startEdit();
     await user.clear(composer());
     await user.type(composer(), 'Edited: handle TERM=dumb too');
+    // Files are restored only when chosen, and the strip then names them.
+    await user.click(strip.getByRole('radio', { name: 'Conversation and files' }));
+    await strip.findByText(/Removes this prompt and its reply · restores 1 file/);
+    expect(strip.getByText(/^Restores/).textContent).toContain('cmd/doctor.go');
     await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
     await waitFor(() => expect(composer().value).toBe('My other draft'));
     expect(resend).toHaveBeenCalledTimes(1);
@@ -153,8 +198,7 @@ describe('edit and resend', () => {
     try {
       await waitFor(() => expect(snapshot?.session?.id).toBe('t3'));
       await waitFor(() => expect(composer()?.disabled).toBe(false));
-      await opened.user.click(screen.getAllByRole('button', { name: 'Turn actions' })[1]);
-      await opened.user.click(await screen.findByRole('menuitem', { name: 'Edit and resend…' }));
+      await opened.user.click(editButton());
       await screen.findByRole('group', { name: 'Editing a past prompt' });
       const original = snapshot!;
       const plan: Interaction = { id: 'plan-review', kind: 'plan_review', title: 'Plan ready', state: 'pending', time: new Date().toISOString(), plan: { request_id: 'plan-review', summary: 'Keep data', revision: 1, content: '# Plan', actions: ['interactive'], recommended: 'interactive' } };

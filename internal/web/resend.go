@@ -77,7 +77,7 @@ func (m *Manager) Resend(id string, req ResendRequest) (ResendResult, error) {
 	return out, nil
 }
 
-// checkResendPrompt applies Submit's own prompt, sign-in, selection,
+// checkResendPrompt applies Submit's own prompt, sign-in, budget, selection,
 // attachment and file checks without sending anything.
 func (m *Manager) checkResendPrompt(id string, p PromptRequest) error {
 	if strings.TrimSpace(p.Text) == "" && len(p.Files) == 0 && len(p.Attachments) == 0 {
@@ -94,6 +94,11 @@ func (m *Manager) checkResendPrompt(id string, p PromptRequest) error {
 		return err
 	}
 	m.mu.Lock()
+	// A request already recorded is replayed by Submit; a new one past the budget is refused before the rewind.
+	if _, sent := s.findRequest(p.RequestID); !sent && s.budget.Reached {
+		m.mu.Unlock()
+		return errBudgetReached
+	}
 	workdir, model := s.workdir, s.model
 	if p.Settings != nil {
 		selection := *p.Settings

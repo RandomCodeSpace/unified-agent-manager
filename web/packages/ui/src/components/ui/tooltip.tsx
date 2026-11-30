@@ -20,7 +20,10 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
   const openAtPress = useRef(false);
   const [open, setOpen] = useState(false);
   const popupId = useId();
-  if (!label) return children;
+  if (!label) {
+    if (open) setOpen(false); // a label that comes back must not reopen a tip nobody points at
+    return children;
+  }
   const child = children as ReactElement<{ 'aria-label'?: string; 'aria-describedby'?: string }>;
   const own = child.props;
   // A trigger's own description wins; a tip that only repeats the name adds none.
@@ -28,7 +31,8 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
   return (
     <BaseTooltip.Root
       disabled={disabled}
-      open={openOnClick ? open : undefined}
+      // Always controlled: Base UI keeps the mode it started in, and `openOnClick` may change (a dimmed control).
+      open={open}
       onOpenChange={(open) => {
         shown.current = open;
         setOpen(open);

@@ -162,6 +162,7 @@ func connectedWorkloadPatternAllowed(pattern string) bool {
 		"POST /api/worktrees/remove",
 		"PUT /api/configuration/{kind}/{name}",
 		"PUT /api/mcp/servers/{name}",
+		"PUT /api/sessions/{id}/queue/{request_id}",
 		grantKeyRoute:
 		return true
 	default:

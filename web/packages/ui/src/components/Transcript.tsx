@@ -98,8 +98,10 @@ interface Props {
   onBranch?: BranchReply;
   /** Rewind to before the exact owner message of a finished reply. */
   onRewind?: BranchReply;
-  /** Edit that owner message in the composer, to rewind and send the edit. */
+  /** Edit an owner message in the composer, to rewind and send the edit: the Edit on every message of the owner's. */
   onEdit?: BranchReply;
+  /** Why no message can be edited now ('' when one can): Edit stays on each message, dimmed, and says this. */
+  editBlocked?: string;
 }
 
 type BranchReply = (userItemId: string, anchor: HTMLElement | null) => void;
@@ -141,7 +143,7 @@ function useArrivals(ids: string[], historyItemSeq?: Record<string, number>) {
  * are a chip on its turn line, and plain rows at the foot while one runs;
  * the chip and each row open the strip's sheet.
  */
-export const Transcript = memo(function Transcript({ sessionId, planVersion, planAvailable, planPath, agentId, items, identityItems = items, liveItems = items, historyItemSeq, turnTimings = [], interactions, subagents, live, working, connected = true, workdir, onOpenChanges, onOpenThreadChanges, readersActive = true, readerGeneration = '', changedLine = true, compacting = false, liveCard = false, onBranch, onRewind, onEdit }: Readonly<Props>) {
+export const Transcript = memo(function Transcript({ sessionId, planVersion, planAvailable, planPath, agentId, items, identityItems = items, liveItems = items, historyItemSeq, turnTimings = [], interactions, subagents, live, working, connected = true, workdir, onOpenChanges, onOpenThreadChanges, readersActive = true, readerGeneration = '', changedLine = true, compacting = false, liveCard = false, onBranch, onRewind, onEdit, editBlocked = '' }: Readonly<Props>) {
   const arrival = useArrivals([...items.map((i) => i.id), ...interactions.map((i) => i.id)], historyItemSeq);
   const byParent = parentMap(subagents);
   // Only the main transcript draws subagents; a subagent's own has none.
@@ -157,7 +159,7 @@ export const Transcript = memo(function Transcript({ sessionId, planVersion, pla
   const { linked, loose, questions } = linkInteractions(items, interactions, agentId);
   const groupItems = useIdentityEntries(identityItems, loose, questions);
   const turnIds = useGroupIdentities(groupItems);
-  const replyActions = useMemo(() => ({ threadChanges: onOpenThreadChanges, branch: agentId ? undefined : onBranch, rewind: agentId ? undefined : onRewind, edit: agentId ? undefined : onEdit, active: readersActive, generation: readerGeneration }), [onOpenThreadChanges, agentId, onBranch, onRewind, onEdit, readersActive, readerGeneration]);
+  const replyActions = useMemo(() => ({ threadChanges: onOpenThreadChanges, branch: agentId ? undefined : onBranch, rewind: agentId ? undefined : onRewind, active: readersActive, generation: readerGeneration }), [onOpenThreadChanges, agentId, onBranch, onRewind, readersActive, readerGeneration]);
   const stamps = new Map<string, Stamp[]>();
   const peers = new Map(turnTimings.flatMap((t) => (t.peer && t.user_item_id ? [[t.user_item_id, t.peer] as const] : [])));
   const gitlab = useContext(GitLabItemsContext);
@@ -247,7 +249,7 @@ export const Transcript = memo(function Transcript({ sessionId, planVersion, pla
     flush();
     userItemId = entry.item.id;
     ownMessage = true;
-    out.push(contained(entry.item, <UserBubble item={entry.item} sessionId={sessionId} className={arrival(entry.item.id)} asideTurn={!agentId && !replied.has(entry.item.id) ? entry.item.id : undefined} peer={agentId ? undefined : peers.get(entry.item.id)} />));
+    out.push(contained(entry.item, <UserBubble item={entry.item} sessionId={sessionId} className={arrival(entry.item.id)} asideTurn={!agentId && !replied.has(entry.item.id) ? entry.item.id : undefined} peer={agentId ? undefined : peers.get(entry.item.id)} onEdit={agentId ? undefined : onEdit} editBlocked={editBlocked} />));
   });
   flush(true);
   // Compact draws no live activity row, so the foot shows the current step itself, unfolded.
@@ -976,12 +978,10 @@ function useTurnOutcome({ reply, end, edits, gitlab, hide, replyActions, anchor 
   const at = (pick?: (userItemId: string, anchor: HTMLElement | null) => void) => (end?.userItemId && pick ? () => pick(end.userItemId, anchor.current?.querySelector<HTMLElement>('[data-fork-anchor]') ?? anchor.current) : undefined);
   const branch = at(replyActions?.branch);
   const rewind = at(replyActions?.rewind);
-  const edit = end?.userItemId && replyActions?.edit ? () => replyActions.edit!(end.userItemId, anchor.current) : undefined;
   const menu: ActionItem[] = end ? [
     ...(changes ? [{ key: 'turn-changes', label: "This turn's changes", icon: <FileDiff />, onSelect: showChanges, takesFocus: true }] : []),
     // The chip opens the captured changes; the files the turn's calls named stay one step away in Changes.
     ...(changes && openEdits ? [{ key: 'turn-files', label: "This turn's files in Changes", icon: <FileDiff />, onSelect: openEdits }] : []),
-    ...(edit ? [{ key: 'edit', label: 'Edit and resend…', icon: <Pencil />, takesFocus: true, onSelect: edit }] : []),
     ...(branch ? [{ key: 'branch', label: 'Branch from here', icon: <GitBranch />, takesFocus: true, onSelect: branch }] : []),
     ...(rewind ? [{ key: 'rewind', label: 'Rewind to before this prompt…', icon: <RotateCcw />, takesFocus: true, onSelect: rewind }] : []),
   ] : [];
@@ -1095,27 +1095,31 @@ function TurnStatus({ working = false, timing, empty = false }: Readonly<{ worki
   );
 }
 
-interface ReplyActions { threadChanges?: () => void; branch?: BranchReply; rewind?: BranchReply; edit?: BranchReply; active: boolean; generation: string }
+interface ReplyActions { threadChanges?: () => void; branch?: BranchReply; rewind?: BranchReply; active: boolean; generation: string }
 
 /** A hover copy button plus a right-click menu around any block of provider or user text; a reply that ends its turn has its copy in the turn card's head (DESIGN.md turn card). */
-function Copyable({ text, read, label, className, side = 'right', at, foot = true, children, extra = [], asideTurn }: Readonly<{ /** The turn whose asides chip this foot carries (AskAside). */ asideTurn?: string; text: string; /** Reads the text to copy when `text` is only part of it. */ read?: () => Promise<string>; label: string; className?: string; /** Where the button sits: over the block's top-right corner, or outside it to the left (the user bubble, so it never covers the text). */ side?: 'right' | 'left'; /** When the message began: the user's clock time in the foot under the block, the full date in its tooltip. */ at?: string; /** Whether the block has a foot at all; without one, copying is in the right-click menu alone. */ foot?: boolean; children: ReactNode; extra?: ActionItem[] }>) {
+function Copyable({ text, read, label, className, side = 'right', at, foot = true, children, extra = [], asideTurn, action }: Readonly<{ /** A second control in the foot, beside copy (the owner's Edit). */ action?: ReactNode; /** The turn whose asides chip this foot carries (AskAside). */ asideTurn?: string; text: string; /** Reads the text to copy when `text` is only part of it. */ read?: () => Promise<string>; label: string; className?: string; /** Where the button sits: over the block's top-right corner, or outside it to the left (the user bubble, so it never covers the text). */ side?: 'right' | 'left'; /** When the message began: the user's clock time in the foot under the block, the full date in its tooltip. */ at?: string; /** Whether the block has a foot at all; without one, copying is in the right-click menu alone. */ foot?: boolean; children: ReactNode; extra?: ActionItem[] }>) {
   const [copied, copy] = useCopied();
   const task = useContext(SessionContext) ?? '';
   const asides = useTurnHasAsides(task, foot ? asideTurn : undefined);
   const context = useLazyContextMenu();
   const run = () => { if (read) void read().then(copy, () => {}); else copy(text); };
-  const items: ActionItem[] = [{ key: 'copy', label, icon: <Copy />, onSelect: run }, ...extra];
+  // Without text there is nothing to copy: the foot keeps its other parts (the owner's Edit, the time).
+  const items: ActionItem[] = [...(text ? [{ key: 'copy', label, icon: <Copy />, onSelect: run }] : []), ...extra];
   return (
-    <div data-foot={foot ? '' : undefined} className={cn('group/copy relative flex flex-col', side === 'left' && 'items-end', foot && 'not-last:mb-3', className)} {...context.shell}>
+    <div data-foot={foot ? '' : undefined} className={cn('group/copy relative flex flex-col', side === 'left' && 'items-end', foot && 'not-last:mb-3', className)} {...(items.length ? context.shell : undefined)}>
       {children}
       {/* A message's foot: the copy glyph and the time under the block, at its start (the agent) or its end (the user). It keeps its row and fades in while the block is hovered or focused; a coarse pointer has no hover, so there it stays. */}
       {foot && (
         <div className={cn('absolute top-full z-[1] -mt-1 flex h-6 items-center gap-1 text-stamp tabular-nums text-muted opacity-0 transition-opacity duration-100 group-hover/copy:opacity-100 group-focus-within/copy:opacity-100 pointer-coarse:opacity-100', side === 'left' ? 'right-0 -mr-1 flex-row-reverse' : 'left-0 -ml-1', (copied || asides) && 'opacity-100')}>
-          <Tip label={copied ? 'Copied' : label}>
-            <Button size="icon-sm" variant="ghost" aria-label={copied ? 'Copied' : label} className={cn('text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink', copied && 'text-success')} onClick={run}>
-              {copied ? <Check /> : <Copy />}
-            </Button>
-          </Tip>
+          {action}
+          {text && (
+            <Tip label={copied ? 'Copied' : label}>
+              <Button size="icon-sm" variant="ghost" aria-label={copied ? 'Copied' : label} className={cn('text-faint transition-colors duration-100 hover:text-ink focus-visible:text-ink', copied && 'text-success')} onClick={run}>
+                {copied ? <Check /> : <Copy />}
+              </Button>
+            </Tip>
+          )}
           {at && (
             <time dateTime={at} title={dateTime(at)} className="whitespace-nowrap">
               {clockTime(at)}
@@ -1124,7 +1128,7 @@ function Copyable({ text, read, label, className, side = 'right', at, foot = tru
           {asides && <AsideChip task={task} turn={asideTurn!} />}
         </div>
       )}
-      {context.menu(<ContextMenu.Actions items={items} />)}
+      {items.length > 0 && context.menu(<ContextMenu.Actions items={items} />)}
     </div>
   );
 }
@@ -1208,10 +1212,24 @@ export function replyEnds(items: Item[], timings: TurnTiming[], working: boolean
 }
 
 /** The user's turn: a bubble with the text as typed, then its uploads. The item carries no list of its `@path` references, so those stay plain text. */
-const UserBubble = memo(function UserBubble({ item, sessionId, className, asideTurn, peer }: { item: Item; sessionId?: string; className?: string; /** Set while the message's turn has no reply foot: its asides chip goes in this one. */ asideTurn?: string; /** Set when another Thread's message, or the reply to this Thread's, started the turn. */ peer?: TurnPeer }) {
+const UserBubble = memo(function UserBubble({ item, sessionId, className, asideTurn, peer, onEdit, editBlocked = '' }: { item: Item; sessionId?: string; className?: string; /** Set while the message's turn has no reply foot: its asides chip goes in this one. */ asideTurn?: string; /** Set when another Thread's message, or the reply to this Thread's, started the turn. */ peer?: TurnPeer; /** Set on a message of the owner's that started a turn: its Edit. */ onEdit?: BranchReply; editBlocked?: string }) {
   if (peer) return userBubble({ item, text: peerText(item.text ?? ''), sessionId, className, asideTurn, peer });
-  return item.clipped ? <ClippedMessage item={item} sessionId={sessionId} className={className} asideTurn={asideTurn} /> : userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn });
+  // The owner's own words that started a turn: not a card's Button press, and an ID the rewind can name.
+  const edit = onEdit && item.id.length <= 256 && !parseActionLine(item.text ?? '') ? <EditMessage id={item.id} blocked={editBlocked} onEdit={onEdit} /> : undefined;
+  return item.clipped ? <ClippedMessage item={item} sessionId={sessionId} className={className} asideTurn={asideTurn} edit={edit} /> : userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn, edit });
 });
+
+/** Edit on the owner's own message, in its foot beside copy. It never leaves: when the message cannot be edited now it is dimmed and its tooltip says why (a tap shows it too). */
+function EditMessage({ id, blocked, onEdit }: Readonly<{ id: string; blocked: string; onEdit: BranchReply }>) {
+  const label = blocked ? `Edit message. ${blocked}` : 'Edit message';
+  return (
+    <Tip label={blocked || 'Edit message'} openOnClick={!!blocked}>
+      <Button size="icon-sm" variant="ghost" aria-label={label} aria-disabled={blocked ? true : undefined} className="text-faint transition-colors duration-100 not-aria-disabled:hover:text-ink focus-visible:text-ink" onClick={(e) => { if (!blocked) onEdit(id, e.currentTarget); }}>
+        <Pencil />
+      </Button>
+    </Tip>
+  );
+}
 
 /** Who sent a peer message: a button that opens that Thread. */
 function PeerCaption({ peer }: Readonly<{ peer: TurnPeer }>) {
@@ -1227,9 +1245,9 @@ function PeerCaption({ peer }: Readonly<{ peer: TurnPeer }>) {
 }
 
 /** A message row's parts: `text` is the item's, or a clipped item's shown part, with `whole` for its note and copy. Plain functions, so a row costs no extra component. */
-interface MessageParts { item: Item; text: string; sessionId?: string; streaming?: boolean; className?: string; whole?: WholeText; /** A process note: an ended turn's earlier reply of prose alone. */ note?: boolean; /** The reply's claims against its turn's record, when it ends the turn. */ stamps?: Stamp[]; /** Takes the slot for the turn's sign-off, when the reply ends the turn. */ signOff?: (slot: HTMLElement | null) => void; asideTurn?: string; peer?: TurnPeer }
+interface MessageParts { item: Item; text: string; sessionId?: string; streaming?: boolean; className?: string; whole?: WholeText; /** A process note: an ended turn's earlier reply of prose alone. */ note?: boolean; /** The reply's claims against its turn's record, when it ends the turn. */ stamps?: Stamp[]; /** Takes the slot for the turn's sign-off, when the reply ends the turn. */ signOff?: (slot: HTMLElement | null) => void; asideTurn?: string; peer?: TurnPeer; /** The owner's Edit, in the message's foot. */ edit?: ReactNode }
 
-function userBubble({ item, text, sessionId, className, whole, asideTurn, peer }: MessageParts) {
+function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, edit }: MessageParts) {
   const reviewRequest = gitLabReviewRequest(text);
   const attachments = item.attachments ?? [];
   const chips = attachments.length > 0 && !!sessionId;
@@ -1252,9 +1270,9 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer }
   );
   return (
     <div data-history-anchor={item.id} className={cn('flex justify-end', className)}>
-      {/* A message without text has nothing to copy: its chips alone. */}
-      {text ? (
-        <Copyable text={text} read={whole?.status === 'whole' ? undefined : whole?.read} label="Copy message" side="left" at={item.time} className={width} asideTurn={asideTurn}>
+      {/* A message without text has nothing to copy: its chips alone, with the foot only for the owner's Edit. */}
+      {text || edit ? (
+        <Copyable text={text} read={whole?.status === 'whole' ? undefined : whole?.read} label="Copy message" side="left" at={item.time} className={width} asideTurn={asideTurn} action={edit}>
           {bubble}
         </Copyable>
       ) : (
@@ -1385,9 +1403,9 @@ function UamNotes({ text, className }: Readonly<{ text: string; className?: stri
 const plainText = (text: string) => <PlainText text={text} />;
 
 /** A message the service holds shortened (`clipped`, a text over its memory bound): the part held, then the way to the whole text, read only on request. */
-function ClippedMessage({ item, sessionId, streaming, className, asideTurn }: Readonly<{ item: Item; sessionId?: string; streaming?: boolean; className?: string; asideTurn?: string }>) {
+function ClippedMessage({ item, sessionId, streaming, className, asideTurn, edit }: Readonly<{ item: Item; sessionId?: string; streaming?: boolean; className?: string; asideTurn?: string; edit?: ReactNode }>) {
   const whole = useWholeText(item);
-  const parts = { item, text: whole.text, sessionId, streaming, className, whole, asideTurn };
+  const parts = { item, text: whole.text, sessionId, streaming, className, whole, asideTurn, edit };
   if (item.kind === 'user') return userBubble(parts);
   if (item.kind === 'notice') return noticeRow(parts);
   return assistantMessage(parts);

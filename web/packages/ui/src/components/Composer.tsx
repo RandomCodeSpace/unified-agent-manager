@@ -1,10 +1,11 @@
 import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
 import { useApi } from '../ApiContext';
-import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, Cpu, Ellipsis, Gauge, ListEnd, Lock, Paperclip, RotateCcw, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, Square, Undo2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, Cpu, Ellipsis, Gauge, ListEnd, Lock, Paperclip, Pencil, RotateCcw, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, Square, Undo2, X } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ACCOUNT_NOT_LINKED, LIVE, SIGNED_OUT, describeError, errorCode, isStatus, modelCatalog, modelName, newRequestId, providerLabel, readOnly, taskName, type Command, type CommandResult, type FileEntry, type Interaction, type Item, type Model, type PermissionMode, type Project, type PromptMode, type PromptSettings, type Question, type RewindMode, type RewindPreview, type QueuedPrompt, type SessionDetail, type SessionSummary, type Subagent, type Submission, type TaskSettings, type ThreadPlace } from '../api';
 import { answerFromComposer, answerPlaceholder, canAnswer, initialChoice } from '../lib/answer';
+import { useArrivalGuard } from '../lib/arrivalGuard';
 import { LIMITS, acceptFor, checkUpload, fileKind, kindOf, mediaNote, type Kind } from '../lib/attachments';
 import { cn } from '../lib/cn';
 
@@ -45,6 +46,7 @@ import { Menu, type ActionItem } from './ui/menu';
 import { PanelHead, PanelSection } from './ui/panel';
 import { useTaskActions } from './taskActions';
 import { BottomSheet } from './ui/reader';
+import { Textarea } from './ui/textarea';
 import { Tip } from './ui/tooltip';
 
 /** How freely the agent acts, from permissions and execution together (DESIGN.md Permissions and execution): safest to riskiest. */
@@ -83,6 +85,9 @@ export function contextReason(model: Model | undefined, supported: boolean): str
   if (!supported) return 'Context size selection is unavailable for this provider.';
   return model?.context_sizes?.some((s) => s.id !== 'default') ? '' : 'Model default.';
 }
+
+/** Whether the owner queued it, so they can reword it: not another Thread's message, nor a turn uam queued itself (the service's `isPeerRequest`, which refuses those). */
+const ownQueued = (q: QueuedPrompt): boolean => !q.from && !/^uam-(peer|reply|wake)-/.test(q.request_id);
 
 /** A queued prompt's name: its text, or for one without text what it carries. */
 const queuedLabel = (q: QueuedPrompt): string => q.text || [...(q.attachments ?? []).map((a) => a.name), ...(q.files ?? [])].join(', ');
@@ -490,6 +495,9 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const [shownQueue, setShownQueue] = useState(queue);
   if (queue.length > 0 && queue !== shownQueue) setShownQueue(queue);
   const [queueAtMount] = useState(queue.length > 0);
+  // One waiting message's text, edited in its row; it ends when the message leaves the queue.
+  const [queueEdit, setQueueEdit] = useState<{ id: string; text: string } | null>(null);
+  if (queueEdit && !queue.some((q) => q.request_id === queueEdit.id)) setQueueEdit(null);
   const effort = selection.effort;
   const contextSize = selection.context_size;
   const sizes = selectedModel?.context_sizes ?? [];
@@ -861,10 +869,15 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   }
   // The edit strip's preview: read-only, again whenever it went stale.
   const [editPreview, setEditPreview] = useState<{ key: string; preview: RewindPreview | null; error: string }>({ key: '', preview: null, error: '' });
-  const [editMode, setEditMode] = useState<RewindMode>('conversation-and-files');
   const [editNote, setEditNote] = useState<{ tone: 'warn' | 'error' | 'muted'; text: string } | null>(null);
   const [editReads, setEditReads] = useState(0);
   const editTarget = editing?.userItemId ?? '';
+  // Every edit starts as Conversation only: files are restored only when the owner chose that for this prompt.
+  const [editChoice, setEditChoice] = useState<{ target: string; mode: RewindMode }>({ target: '', mode: 'conversation' });
+  const editMode = editChoice.target === editTarget ? editChoice.mode : 'conversation';
+  const setEditMode = (mode: RewindMode) => setEditChoice({ target: editTarget, mode });
+  // The choice lasts one edit: opening the same prompt again starts on Conversation only.
+  if (editChoice.target && editChoice.target !== editTarget) setEditChoice({ target: '', mode: 'conversation' });
   const editKey = `${editTarget}:${editReads}`;
   useEffect(() => {
     if (!editTarget) return;
@@ -872,7 +885,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     api.rewindPreview(session.id, editTarget, controller.signal).then((preview) => {
       if (controller.signal.aborted) return;
       setEditPreview({ key: editKey, preview, error: '' });
-      if (!preview.files_available) setEditMode('conversation');
+      if (!preview.files_available) setEditChoice({ target: editTarget, mode: 'conversation' });
     }, (e: unknown) => { if (!controller.signal.aborted) setEditPreview({ key: editKey, preview: null, error: Array.from(describeError(e).slice(0, 512)).join('') }); });
     return () => controller.abort();
   }, [api, session.id, editTarget, editKey]);
@@ -880,6 +893,10 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const shownPreview = editPreview.key === editKey ? editPreview : { key: editKey, preview: null, error: '' };
   // rewound: the rewind landed and this prompt was surely not sent, so a changed edit keeps the rewind and gets a new prompt ID.
   const editPending = useRef<{ key: string; rewindKey: string; rewind: string; prompt: string; rewound?: boolean } | null>(null);
+
+  // A request that arrives over what the owner was writing takes no Enter for a moment: that key was for their own
+  // message, not for an option staged before they could read it. A request arriving on an empty composer answers at once.
+  const answerGuard = useArrivalGuard(answeringId, !!(text.trim() || files.length || uploads.length));
 
   // A question arriving on a desktop is an invitation to answer: the composer takes focus when nothing
   // else holds it. Never on a touch screen, where the keyboard would rise over the conversation.
@@ -1533,6 +1550,8 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         e.preventDefault();
         void send(enter);
       }}
+      onKeyDownCapture={answerGuard}
+      onKeyUpCapture={answerGuard}
       onDragEnter={(e) => {
         if (locked || !hasFiles(e)) return;
         e.preventDefault();
@@ -1580,7 +1599,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         />
       )}
       {editing && (
-        <EditStrip editing={editing} preview={shownPreview.preview} error={shownPreview.error} mode={editMode} onMode={setEditMode} disabled={!!busy} note={editNote} />
+        <EditStrip workdir={session.workdir} editing={editing} preview={shownPreview.preview} error={shownPreview.error} mode={editMode} onMode={setEditMode} disabled={!!busy} note={editNote} />
       )}
       {answering?.kind === 'question' && (
         // Answer mode (DESIGN.md Composer): the question is the composer's extension, above what answers it.
@@ -1696,10 +1715,25 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
                 <span className="mt-0.5 w-4 shrink-0 text-right text-caption tabular-nums text-muted">{i + 1}</span>
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   {q.from && <span className="text-caption text-accent">{q.from.reply ? 'Reply from ' : 'From '}{q.from.from_name || 'another thread'}</span>}
-                  {q.text && <span className="truncate" title={q.text}>{q.from ? peerText(q.text) : q.text}</span>}
+                  {/* Edited where it waits: its place, files and settings stay; only the words change. */}
+                  {queueEdit?.id === q.request_id ? (
+                    <>
+                      {/* eslint-disable-next-line jsx-a11y/no-autofocus -- The owner just pressed Edit on this row. */}
+                      <Textarea autoFocus rows={2} aria-label="Edit waiting message" value={queueEdit.text} readOnly={!!busy} onChange={(e) => setQueueEdit({ id: q.request_id, text: e.target.value })} />
+                      <span className="flex justify-end gap-2">
+                        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setQueueEdit(null)}>Cancel edit</Button>
+                        <Button size="sm" variant="secondary" loading={busy === 'queue-edit'} disabled={!!busy || locked || (!queueEdit.text.trim() && !q.files?.length && !q.attachments?.length)} onClick={() => void action('queue-edit', async () => { await api.editQueued(session.id, q.request_id, queueEdit.text); setQueueEdit(null); })}>Save</Button>
+                      </span>
+                    </>
+                  ) : q.text && <span className="truncate" title={q.text}>{q.from ? peerText(q.text) : q.text}</span>}
                   {q.settings && !q.from && <span className="text-caption text-muted">{modelName(meta, session.provider, q.settings.model)} · {effortLabel(q.settings.effort)} effort · {sizeLabel(q.settings.context_size)} context</span>}
                   <QueuedExtras files={q.files} attachments={q.attachments} />
                 </span>
+                {ownQueued(q) && queueEdit?.id !== q.request_id && (
+                  <Button size="icon-sm" variant="subtle" className="text-muted" aria-label={`Edit waiting message: ${queuedLabel(q)}`} disabled={!!busy || locked} onClick={() => setQueueEdit({ id: q.request_id, text: q.text })}>
+                    <Pencil />
+                  </Button>
+                )}
                 <Button size="icon-sm" variant="subtle" className="text-muted" aria-label={`Cancel waiting message: ${queuedLabel(q)}`} disabled={!!busy || locked} onClick={() => discard.ask({ kind: 'one', id: q.request_id, text: q.text, label: queuedLabel(q) })}>
                   <X />
                 </Button>

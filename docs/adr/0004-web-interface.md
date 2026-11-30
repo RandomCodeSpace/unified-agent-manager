@@ -713,6 +713,7 @@ sending under the same call ID.
 |---|---|---|
 | `POST /api/sessions/{id}/prompt` | `{"text", "request_id", "mode"?}` | `mode` is `send` (default), `queue` or `steer`. While a turn runs, `send` is 409, `queue` is 202 `Submission` with `status: "queued"` (409 when the queue holds 20), and `steer` is 202 `Submission` `accepted`, `rejected` or `uncertain` (409 when the provider cannot steer). While no turn runs, `queue` and `steer` send like `send`, except that `queue` joins a queue that is about to drain. |
 | `DELETE /api/sessions/{id}/queue/{request_id}` | – | 204, also when already cancelled; 404 unknown; 409 already sent |
+| `PUT /api/sessions/{id}/queue/{request_id}` | `{"text"}` | 204, the owner's queued prompt keeps its place, files, attachments and settings with the new text; 400 empty with nothing attached; 404 unknown; 409 already sent or queued by another Thread; 413 too large |
 | `POST /api/sessions/{id}/queue/{request_id}/steer` | – | 204, a peer message or reply steered into the running turn; 400 not a peer entry; 404 not queued; 409 no running turn or the provider cannot steer |
 | `POST /api/sessions/{id}/queue/resume` | – | 204; sends the head at once when no turn runs |
 | `POST /api/sessions/{id}/queue/clear` | – | 204; cancels every queued prompt and unpauses |

@@ -52,7 +52,7 @@ export function RewindFiles({ result }: Readonly<{ result: RewindResult }>) {
   );
 }
 
-function inside(path: string, workdir: string) {
+export function inside(path: string, workdir: string) {
   const root = workdir.endsWith('/') ? workdir : `${workdir}/`;
   return !!workdir && path.startsWith(root);
 }

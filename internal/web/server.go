@@ -303,6 +303,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/sessions/{id}/queue/resume", s.handleQueueResume)
 	mux.HandleFunc("POST /api/sessions/{id}/queue/clear", s.handleQueueClear)
 	mux.HandleFunc("DELETE /api/sessions/{id}/queue/{request_id}", s.handleQueueCancel)
+	mux.HandleFunc("PUT /api/sessions/{id}/queue/{request_id}", s.handleQueueEdit)
 	mux.HandleFunc("POST /api/sessions/{id}/queue/{request_id}/steer", s.handleQueueSteer)
 	mux.HandleFunc("POST /api/sessions/{id}/cancel", s.handleCancel)
 	mux.HandleFunc("POST /api/sessions/{id}/close", s.handleClose)
@@ -1367,6 +1368,16 @@ func (s *Server) handleQueueClear(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleQueueCancel(w http.ResponseWriter, r *http.Request) {
 	writeNoContent(w, s.m.CancelQueued(r.PathValue("id"), r.PathValue("request_id")))
+}
+
+func (s *Server) handleQueueEdit(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Text string `json:"text"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	writeNoContent(w, s.m.EditQueued(r.PathValue("id"), r.PathValue("request_id"), req.Text))
 }
 
 func (s *Server) handleQueueSteer(w http.ResponseWriter, r *http.Request) {

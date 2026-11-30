@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { AlertDialog } from '../../src/components/ui/dialog';
 import { Tip, TooltipProvider } from '../../src/components/ui/tooltip';
 
@@ -46,6 +46,36 @@ test('a tip that only repeats the accessible name adds no description', async ()
   await userEvent.tab();
   await screen.findByRole('tooltip');
   expect(screen.getByRole('button', { name: 'Copy message' }).hasAttribute('aria-describedby')).toBe(false);
+});
+
+test('a tip whose press-to-open turns on and off keeps opening both ways', async () => {
+  const errors = vi.spyOn(console, 'error');
+  const tip = (blocked: boolean) => (
+    <TooltipProvider>
+      <Tip label={blocked ? 'Wait for the turn' : 'Edit message'} openOnClick={blocked}>
+        <button type="button" aria-label="Edit">E</button>
+      </Tip>
+    </TooltipProvider>
+  );
+  const { rerender } = render(tip(true));
+  // A press shows the reason, and a second press hides it.
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  expect((await screen.findByRole('tooltip')).textContent).toBe('Wait for the turn');
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  (document.activeElement as HTMLElement).blur();
+  rerender(tip(false));
+  await userEvent.tab();
+  expect((await screen.findByRole('tooltip')).textContent).toBe('Edit message');
+  (document.activeElement as HTMLElement).blur();
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  rerender(tip(true));
+  await userEvent.hover(screen.getByRole('button', { name: 'Edit' }));
+  expect((await screen.findByRole('tooltip')).textContent).toBe('Wait for the turn');
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  expect(errors.mock.calls.filter((c) => /controlled/.test(String(c[0])))).toEqual([]);
+  errors.mockRestore();
 });
 
 test('the anchored confirmation is a modal alert dialog', async () => {

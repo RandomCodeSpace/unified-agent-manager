@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState, type ComponentProps
 import { describeError, isStatus, modelDisplayName, type Answer, type Interaction, type Meta, type Option, type PlanReview, type Question, type SessionDetail } from '../api';
 import { cn } from '../lib/cn';
 import { fieldHint } from '../lib/answer';
+import { useArrivalGuard } from '../lib/arrivalGuard';
 import { shellRisk } from '../lib/shellRisk';
 import { approvalMark } from '../lib/transcript';
 import { Markdown, Note, useApp } from './common';
@@ -82,6 +83,8 @@ export function InteractionCard({ session, interaction, onUpdate }: Readonly<{ s
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const titleId = useId();
+  // A card that just appeared takes no Enter or Space: the key was pressed before it could be read.
+  const guard = useArrivalGuard(interaction.id);
   const pending = interaction.state === 'pending';
   const permission = interaction.kind === 'permission';
   const permitted = permission ? session.capabilities.permissions : session.capabilities.questions;
@@ -118,7 +121,7 @@ export function InteractionCard({ session, interaction, onUpdate }: Readonly<{ s
   if (!pending) return <DecidedRow interaction={interaction} />;
 
   return (
-    <section className="rounded-lg bg-raised px-4 py-3 shadow-float animate-rise" role="group" aria-labelledby={titleId}>
+    <section className="rounded-lg bg-raised px-4 py-3 shadow-float animate-rise" role="group" aria-labelledby={titleId} onKeyDownCapture={guard} onKeyUpCapture={guard}>
       <h3 id={titleId} className="flex items-start gap-2 text-title text-ink">
         <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-attention" />
         {interaction.title}
@@ -351,7 +354,8 @@ function ActionForm({ questions, actions, disabled, sending, onSubmit, onDismiss
     const active = document.activeElement;
     // Never from someone typing, nor from another form already holding it.
     if (((active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && active.value) || active?.closest('[data-uam-form]')) return;
-    formRef.current?.querySelector<HTMLElement>('input, textarea, button[type="submit"]')?.focus();
+    // A field only, never an action: a key already on its way must not press it.
+    formRef.current?.querySelector<HTMLElement>('input, textarea')?.focus();
   }, []);
 
   function submit(e: SubmitEvent<HTMLFormElement>) {

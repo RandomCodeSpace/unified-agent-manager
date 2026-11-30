@@ -42,6 +42,7 @@ import type { Editing } from './EditResend';
 import { CUT } from './Details';
 import { Schedules } from './Schedules';
 import { StatusLine, statusLine, stripHasAgents, stripHasTodos } from './StatusLine';
+import { WaitingLine } from './WaitingLine';
 import { FileReferencesProvider } from './FileReferences';
 import { registerRealWorkdir } from '../lib/markdown';
 import { FilePreview, useFilePreview } from './FilePreview';
@@ -1067,7 +1068,8 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
 
   // A decided card collapses in place (its last pending look, inert) instead of vanishing; it leaves once the collapse has run.
   // A request yolo mode is answering is never a card, nor is the question the composer answers.
-  const carded = (i: Interaction) => awaitsUser(i) && i.kind !== 'plan_review' && i.id !== question?.id;
+  // Only the request the composer shows is left out: while a plan review holds it, a question waiting too is a card.
+  const carded = (i: Interaction) => awaitsUser(i) && i.kind !== 'plan_review' && i.id !== answering?.interaction.id;
   const pendingIds = session.interactions.filter(carded).map((i) => i.id).join(',');
   const [seenPending, setSeenPending] = useState(pendingIds);
   const [lingering, setLingering] = useState<Interaction[]>([]);
@@ -1202,7 +1204,8 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
                 changedLine={!noGit}
                 onBranch={session.capabilities.fork && active && connected && !live && !session.pending && !session.queued && !session.subagents_running && !session.background_tasks_running ? chooseFork : undefined}
                 onRewind={session.capabilities.rewind && session.open && !readOnly(session) && !session.rewind && active && connected && !live && !session.pending && !session.queued && !session.subagents_running && !session.background_tasks_running ? chooseRewind : undefined}
-                onEdit={session.capabilities.rewind && session.open && !readOnly(session) && !session.rewind && !answering && active && connected && !live && !session.pending && !session.queued && !session.subagents_running && !session.background_tasks_running ? chooseEdit : undefined}
+                onEdit={chooseEdit}
+                editBlocked={editBlocked(session, { live, answering: !!answering, connected: active && connected })}
               />
               </SurfaceVersions>
               </Contained>
@@ -1264,6 +1267,8 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
               </Button>
             </div>
           )}
+          {/* A request out of view (a subagent fills the pane, or the conversation is scrolled away) still shows here; Show brings it back. */}
+          <WaitingLine waiting={viewed ? session.interactions.filter(awaitsUser) : jump ? session.interactions.filter(carded) : NO_WAITING} subagents={session.subagents} onShow={() => { if (viewed) backToThread(); scrollToBottom(); }} />
           <Composer key={session.id} session={session} onRename={renameInHeader} onSessionUpdate={onSessionUpdate} answering={viewed ? null : answering} onCommandOutput={showOutput} editing={editing?.sessionId === session.id && !viewed ? editing : null} subagent={viewed} onThread={backToThread} seed={seed} project={project} />
         </div>
       </div>
@@ -1286,6 +1291,27 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     </SessionContext.Provider>
     </FileReferencesProvider>
   );
+}
+
+const NO_WAITING: Interaction[] = [];
+
+/**
+ * Why the owner's messages cannot be edited now; '' when they can. Edit stays on every message of theirs and says
+ * this instead of leaving. The service checks each of these again before it rewinds anything.
+ */
+function editBlocked(session: SessionDetail, { live, answering, connected }: { live: boolean; answering: boolean; connected: boolean }): string {
+  if (!session.capabilities.rewind) return 'This conversation cannot be rewound, so its messages cannot be edited.';
+  if (readOnly(session)) return 'This thread is read-only. Reopen it to edit a message.';
+  if (!connected) return 'Edit when uam is connected again.';
+  if (session.rewind) return 'Edit when the rewind is settled.';
+  if (answering || session.pending) return 'Answer the waiting request first.';
+  if (live) return 'Edit when this turn ends, or stop it.';
+  if (session.subagents_running) return `Edit when ${session.subagents_running === 1 ? '1 subagent finishes' : `${session.subagents_running} subagents finish`}, or stop ${session.subagents_running === 1 ? 'it' : 'them'}.`;
+  if (session.background_tasks_running) return 'Edit when the background work finishes, or stop it.';
+  if (session.queued) return 'Edit when the waiting messages are sent, or clear them.';
+  if (session.budget?.reached) return 'The budget is reached. Raise or remove it in Tools → Usage to edit.';
+  if (!session.open) return 'The conversation is closed. Send a message to open it, then edit.';
+  return '';
 }
 
 /** The row under a new Thread's composer: where the Thread will run (PlacePicker). A Thread's branch and time split are on the composer's control row. */
