@@ -33,6 +33,7 @@ func TestWebPermissionDetailsAndSessionScope(t *testing.T) {
 		{"custom tool", "Run tool deploy", &rpc.PermissionPromptRequestCustomTool{ToolName: "deploy", Args: map[string]string{"environment": "staging"}}, []string{"environment", "staging"}, &rpc.PermissionDecisionApproveForSessionApprovalCustomTool{ToolName: "deploy"}},
 		{"memory", "Store memory", &rpc.PermissionPromptRequestMemory{Fact: "use Go 1.26.5"}, []string{"use Go 1.26.5"}, &rpc.PermissionDecisionApproveForSessionApprovalMemory{}},
 		{"hook", "Confirm deploy", &rpc.PermissionPromptRequestHook{ToolName: "deploy", HookMessage: option("Requires review"), ToolArgs: map[string]string{"target": "staging"}}, []string{"Requires review", "target", "staging"}, nil},
+		{"hook on a shell call", "Run shell command", &rpc.PermissionPromptRequestHook{ToolName: "bash", ToolArgs: map[string]any{"command": "cat .env", "description": "Read it"}}, []string{"cat .env"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := openWeb(t)
@@ -100,6 +101,8 @@ func TestWebPermissionCarriesItsCommandAndFiles(t *testing.T) {
 		{"fetch", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, nil, "", nil, []string{"https://example.com/a"}},
 		{"fetch prompt only", nil, &rpc.PermissionPromptRequestURL{URL: "https://example.com/a"}, "", nil, []string{"https://example.com/a"}},
 		{"fetch in both", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, &rpc.PermissionPromptRequestURL{URL: "https://example.com/a"}, "", nil, []string{"https://example.com/a"}},
+		{"hook on a shell call", &rpc.PermissionRequestHook{ToolName: "bash", ToolArgs: map[string]any{"command": "cat .env"}}, &rpc.PermissionPromptRequestHook{ToolName: "bash", ToolArgs: map[string]any{"command": "cat .env"}}, "cat .env", nil, nil},
+		{"hook on another tool", &rpc.PermissionRequestHook{ToolName: "deploy", ToolArgs: map[string]any{"command": "x"}}, nil, "", nil, nil},
 		{"fetch prompt differs", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, &rpc.PermissionPromptRequestURL{URL: "https://example.com/b"}, "", nil, []string{"https://example.com/a", "https://example.com/b"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -2070,10 +2070,16 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   wildcard in a command counts where it can lead into one of these places,
   from any folder the command changes to. A wildcard in the Thread's own
   folder counts by the files it matches there, and waits when there are
-  too many to list. A command uam cannot read in full waits too. Keys a
-  `write_bash` call sends to a running shell raise no request, so uam
-  refuses a command there that is on the list and says to run it as its
-  own command. Credential files and folders are:
+  too many to list. A command uam cannot read in full waits too. The
+  Copilot CLI runs some shell commands (plain reads) without asking; uam
+  checks every shell command before it runs and makes one on the list ask,
+  and the request that follows always waits for you, in every mode. Where
+  the CLI does not say which folder a shell command runs in, a relative
+  name counts as if it could be under one of these places, so a word such
+  as `gh/<name>` or `uam/<name>` waits too. Keys a `write_bash` call sends to a
+  running shell raise no request, so uam refuses a command there that is
+  on the list and says to run it as its own command. Credential files and
+  folders are:
   - key and cloud sign-in folders: `.ssh`, `.gnupg`, `.aws` and `.kube`;
   - the GitHub and GitLab command-line sign-ins: `~/.config/gh` and
     `~/.config/glab-cli`;

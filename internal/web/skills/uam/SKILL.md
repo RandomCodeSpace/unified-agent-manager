@@ -61,7 +61,11 @@ needs, all in one step when it needs several:
   request: the ones it approves run without waiting, the rest wait for the
   owner. In every mode a request that touches a credential file or uam's
   own web address always waits for the owner, and so does a shell command
-  uam cannot read in full. Keys sent to a
+  uam cannot read in full; this covers shell commands Copilot would run
+  without asking, such as `cat .env`. Where uam cannot tell which folder a
+  shell command runs in, a relative name counts as if it could be under a
+  private folder, so a word such as `gh/<name>` or `uam/<name>` waits too.
+  Keys sent to a
   running shell cannot wait, so uam refuses such a command there: run it
   as its own shell command. Read skill files with the file tool.
 - **Changes**: the owner's diff view of the files you or your subagents

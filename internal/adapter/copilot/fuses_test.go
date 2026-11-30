@@ -33,6 +33,34 @@ func TestFuseHookMappings(t *testing.T) {
 	}
 }
 
+// A host Ask makes the CLI raise a permission request; a Deny wins over it.
+func TestPreToolUseAskRaisesARequest(t *testing.T) {
+	h := openWeb(t)
+	c := h.conv.(*conversation)
+	for _, tc := range []struct {
+		verdict agentapi.ToolVerdict
+		want    string
+	}{
+		{agentapi.ToolVerdict{Ask: true}, "ask"},
+		{agentapi.ToolVerdict{Ask: true, Deny: "git guard"}, "deny"},
+		{agentapi.ToolVerdict{}, ""},
+	} {
+		callID := ""
+		c.hooks.Pre = func(_ context.Context, use agentapi.ToolUse) agentapi.ToolVerdict {
+			callID = use.ToolCallID
+			return tc.verdict
+		}
+		out, err := h.fc.create[0].Hooks.Handlers.OnPreToolUse(copilot.PreToolUseHookInput{ToolCallID: "call_env", ToolName: "bash", ToolArgs: map[string]any{"command": "cat .env"}}, copilot.HookInvocation{})
+		got := ""
+		if out != nil {
+			got = out.PermissionDecision
+		}
+		if err != nil || got != tc.want || callID != "call_env" {
+			t.Errorf("verdict %+v: decision %q error %v call %q, want %q", tc.verdict, got, err, callID, tc.want)
+		}
+	}
+}
+
 func TestFuseAutomaticPermissionFallbackExcludesOwnerAndCancellation(t *testing.T) {
 	for _, tc := range []struct {
 		name                             string

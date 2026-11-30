@@ -44,6 +44,8 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 		in.Files, in.FileWrite = []string{r.FileName}, true
 	case *rpc.PermissionRequestURL:
 		in.URLs = []string{r.URL}
+	case *rpc.PermissionRequestHook:
+		in.Command = hookShellCommand(r.ToolName, r.ToolArgs)
 	}
 	switch r := d.PromptRequest.(type) {
 	case *rpc.PermissionPromptRequestPath:
@@ -190,17 +192,31 @@ func describePermission(d *rpc.PermissionRequestedData) (title, detail string) {
 	case *rpc.PermissionPromptRequestMemory:
 		return "Store memory", r.Fact
 	case *rpc.PermissionPromptRequestHook:
-		detail = compactJSON(r.ToolArgs)
+		title, detail = "Confirm "+r.ToolName, compactJSON(r.ToolArgs)
+		if command := hookShellCommand(r.ToolName, r.ToolArgs); command != "" {
+			title, detail = "Run shell command", command
+		}
 		if r.HookMessage != nil {
 			detail = *r.HookMessage + "\n\n" + detail
 		}
-		return "Confirm " + r.ToolName, detail
+		return title, detail
 	}
 	kind := "unknown"
 	if d.PermissionRequest != nil {
 		kind = string(d.PermissionRequest.Kind())
 	}
 	return "Permission request: " + kind, compactJSON(d.PermissionRequest)
+}
+
+// hookShellCommand is the command of a shell call a preToolUse hook asked
+// about (uam asks for a never-automatic one); "" for any other call.
+func hookShellCommand(tool string, args any) string {
+	m, _ := args.(map[string]any)
+	command, _ := m["command"].(string)
+	if tool != "bash" && tool != "shell" && tool != "powershell" {
+		return ""
+	}
+	return command
 }
 
 // permissionIntention is the model's stated reason for a shell, write, read

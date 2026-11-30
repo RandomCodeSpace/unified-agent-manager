@@ -115,6 +115,7 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 	switch {
 	case err == nil:
 		m.countAnswer(ix.Interaction, answer)
+		s.askedCalls = slices.DeleteFunc(s.askedCalls, func(id string) bool { return id != "" && id == ix.ToolCallID })
 		if ix.Kind == agentapi.InteractionPermission && answer.Decision == "approve_session" {
 			s.fuses = nil
 		}

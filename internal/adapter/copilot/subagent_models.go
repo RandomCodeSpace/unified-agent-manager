@@ -67,8 +67,8 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 		if patch, ok := in.ToolArgs.(string); ok && in.ToolName == "apply_patch" {
 			args = map[string]any{"patch": patch}
 		}
-		verdict := c.hooks.Pre(context.Background(), agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory, PermissionKind: c.tools.permissionKind(in.ToolName), AgentID: in.AgentID})
-		if verdict.Context != "" || verdict.Deny != "" || verdict.Args != nil {
+		verdict := c.hooks.Pre(context.Background(), agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory, PermissionKind: c.tools.permissionKind(in.ToolName), AgentID: in.AgentID, ToolCallID: in.ToolCallID})
+		if verdict.Context != "" || verdict.Deny != "" || verdict.Args != nil || verdict.Ask {
 			if strings.HasPrefix(verdict.Context, "uam trail:") || strings.HasPrefix(verdict.Context, "uam thread:") || strings.HasPrefix(verdict.Context, "uam memory:") {
 				c.logNotice(verdict.Context)
 			}
@@ -78,6 +78,8 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 			}
 			if verdict.Deny != "" {
 				out.PermissionDecision, out.PermissionDecisionReason = "deny", verdict.Deny
+			} else if verdict.Ask {
+				out.PermissionDecision = "ask"
 			} else if skillRead {
 				out.PermissionDecision = "allow"
 			}

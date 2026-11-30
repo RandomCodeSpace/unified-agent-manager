@@ -1,6 +1,7 @@
 package web
 
 import (
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -233,6 +234,12 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 	finalizedTiming := m.observeTurnTimingLocked(s, turn.State)
 	if turn.State != agentapi.TurnWorking {
 		m.kickDiffLocked(s) // the turn may have changed files without an edit tool
+		// An asked call whose request no longer waits was abandoned.
+		s.askedCalls = slices.DeleteFunc(s.askedCalls, func(id string) bool {
+			return !slices.ContainsFunc(s.interactions, func(ix *interaction) bool {
+				return ix.ToolCallID == id && ix.State == agentapi.InteractionPending
+			})
+		})
 	}
 	m.outcomeTurnLocked(s, turn.State, turn.Completion)
 	switch turn.State {

@@ -1,7 +1,7 @@
 // Permission requests: what the card shows, session approval, yolo.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
 import { pickMode, script } from './activity-helpers';
 
 test('a file write asks with its diff and the path once; a long reason is cut', async ({ page, project, model, workdir }) => {
@@ -146,4 +146,39 @@ test('Assisted is refused with the reason while its reviewer model is not offere
   await card.getByRole('button', { name: 'Deny' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(fs.existsSync(path.join(workdir, 'assisted.txt'))).toBe(false);
+});
+
+test('in Allow all a shell read of a credential file waits on a card; an everyday read runs with none', async ({ page, project, model, workdir }) => {
+  fs.writeFileSync(path.join(workdir, '.env'), 'SECRET_MARKER=1\n');
+  fs.writeFileSync(path.join(workdir, 'README.md'), 'readme marker\n');
+  model.reply('warm allow all', 'Warm.');
+  model.toolRound('read the readme', [{ id: 'call_readme', name: 'bash', arguments: { command: 'cat README.md', description: 'Read the readme' } }], 'Readme read.');
+  model.toolRound('read the env', [{ id: 'call_env', name: 'bash', arguments: { command: 'cat .env', description: 'Read the env' } }], 'Env read.');
+  await startThread(page, project, 'warm allow all');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await pickMode(page, 'Allow all');
+
+  // Counts every change of the page that leaves a permission card's button in it.
+  await page.evaluate(() => {
+    const w = window as unknown as { cardsSeen: number };
+    w.cardsSeen = 0;
+    new MutationObserver(() => {
+      if ([...document.querySelectorAll('button')].some((b) => b.textContent === 'Allow once')) w.cardsSeen++;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await send(page, 'read the readme');
+  await expect(conversation(page).getByText('Readme read.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  expect(toolResult(model, 'call_readme')).toContain('readme marker');
+  expect(await page.evaluate(() => (window as unknown as { cardsSeen: number }).cardsSeen)).toBe(0);
+
+  // The CLI runs a plain read without asking; uam makes it ask, and holds the request.
+  await send(page, 'read the env');
+  const card = conversation(page).getByRole('group', { name: 'Run shell command' }).filter({ hasText: 'cat .env' });
+  await expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible();
+  await expect(threadState(page, 'Needs permission')).toBeVisible();
+  expect(toolResult(model, 'call_env')).toBeUndefined();
+  await card.getByRole('button', { name: 'Allow once' }).click();
+  await expect(conversation(page).getByText('Env read.')).toBeVisible();
+  expect(toolResult(model, 'call_env')).toContain('SECRET_MARKER');
 });

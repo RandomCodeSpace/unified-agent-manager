@@ -646,12 +646,17 @@ type ToolUse struct {
 	Workdir        string
 	// AgentID is the subagent making the call; "" for the main agent.
 	AgentID string
+	// ToolCallID is the provider's ID of the call; "" when it gives none.
+	ToolCallID string
 }
 
 // ToolVerdict adds host context, refuses a call, or replaces its arguments.
+// Ask makes the provider raise a permission request for the call, which the
+// host then answers or holds; Deny wins over it.
 type ToolVerdict struct {
 	Context, Deny string
 	Args          map[string]any
+	Ask           bool
 }
 
 // ToolHooks binds provider hook calls to their owning Task.
