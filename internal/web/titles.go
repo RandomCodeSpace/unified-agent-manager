@@ -326,6 +326,11 @@ func (m *Manager) startTitleLocked(s *webSession, plan *titlePlan, blobs []agent
 		return text
 	}
 	req := agentapi.TitleRequest{Workdir: s.workdir, Text: clip(plan.text), Reply: clip(reply)}
+	// A Thread's worktree may be removed once it settles, and the title
+	// session needs a folder that exists: the Project's serves.
+	if p := m.projects[s.projectID]; p != nil && s.place != nil && s.place.Worktree != "" {
+		req.Workdir = p.Dir
+	}
 	if req.Text == "" && req.Reply == "" && !slices.ContainsFunc(plan.models, func(c titleCandidate) bool { return c.images }) {
 		log.Info("task title not generated; the first message and reply had no text", "session", s.id)
 		return
@@ -358,34 +363,35 @@ func (m *Manager) titleAfterReplyLocked(s *webSession) {
 // RegenerateTitle asks the Thread's Utility model for a new title from its
 // first message and the agent's last reply, in the background. The title
 // it makes replaces the one s has and its typed name; a rename made
-// meanwhile wins. It refuses while a title is made or waited for.
+// meanwhile wins. It refuses while a title is made or waited for. A Thread
+// whose transcript is not in memory, such as one not viewed since uam
+// started, is titled from its provider record, read without opening it.
 func (m *Manager) RegenerateTitle(id string) (SessionSummary, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s := m.sessions[id]
-	if s == nil {
-		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
+	s, model, err := m.titleableLocked(id)
+	if err != nil {
+		return SessionSummary{}, err
 	}
-	if s.stage == StageArchived {
-		return SessionSummary{}, s.readOnlyLocked()
-	}
-	if s.titling || s.titleWait != nil {
-		return SessionSummary{}, newError(http.StatusConflict, "a title is already being made for this thread")
-	}
-	model := m.threadUtilityModelLocked(s)
-	if m.titlerLocked(s.provider) == nil || model == "" || !m.runsLocked(s.provider, model) {
-		return SessionSummary{}, newError(http.StatusUnprocessableEntity, "no model can title this thread")
-	}
-	plan := &titlePlan{models: []titleCandidate{{model: model}}, renames: s.renames}
-	reply := ""
-	for _, it := range s.items {
-		if plan.text == "" && ownerMessage(it) {
-			plan.text = it.Text
+	// A rename made while the record is read wins too.
+	renames := s.renames
+	text, reply := titleTexts(s.items)
+	if reader, _ := m.providers[s.provider].(agentapi.HistoryReader); text == "" && reply == "" && reader != nil && s.convID != "" {
+		convID, workdir := s.convID, s.workdir
+		m.mu.Unlock()
+		h, rerr := m.readHistory(m.ctx, reader, convID, workdir)
+		m.mu.Lock()
+		if werr := (*Error)(nil); errors.As(rerr, &werr) {
+			return SessionSummary{}, werr
+		} else if rerr != nil {
+			return SessionSummary{}, newError(http.StatusUnprocessableEntity, "%s", historyFailure(rerr, convID))
 		}
-		if it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
-			reply = it.Text
+		if s, model, err = m.titleableLocked(id); err != nil {
+			return SessionSummary{}, err
 		}
+		text, reply = titleTexts(h.Items)
 	}
+	plan := &titlePlan{models: []titleCandidate{{model: model}}, renames: renames, text: text}
 	before := m.summaryLocked(s)
 	m.startTitleLocked(s, plan, nil, reply)
 	if !s.titling {
@@ -393,6 +399,40 @@ func (m *Manager) RegenerateTitle(id string) (SessionSummary, error) {
 	}
 	m.changedLocked(s, before)
 	return m.summaryLocked(s), nil
+}
+
+// titleableLocked returns the Thread id names and the model that can title
+// it, or why it cannot be titled now. The caller holds mu.
+func (m *Manager) titleableLocked(id string) (*webSession, string, error) {
+	s := m.sessions[id]
+	if s == nil {
+		return nil, "", newError(http.StatusNotFound, msgSessionNotFound)
+	}
+	if s.stage == StageArchived {
+		return nil, "", s.readOnlyLocked()
+	}
+	if s.titling || s.titleWait != nil {
+		return nil, "", newError(http.StatusConflict, "a title is already being made for this thread")
+	}
+	model := m.threadUtilityModelLocked(s)
+	if m.titlerLocked(s.provider) == nil || model == "" || !m.runsLocked(s.provider, model) {
+		return nil, "", newError(http.StatusUnprocessableEntity, "no model can title this thread")
+	}
+	return s, model, nil
+}
+
+// titleTexts returns the owner's first message and the agent's last reply
+// in items.
+func titleTexts(items []agentapi.Item) (text, reply string) {
+	for _, it := range items {
+		if text == "" && ownerMessage(it) {
+			text = it.Text
+		}
+		if it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
+			reply = it.Text
+		}
+	}
+	return text, reply
 }
 
 // title runs one title job and gives s the title it makes, over the one s
