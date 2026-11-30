@@ -1105,7 +1105,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
   const line = statusLine(session, labelled, compacting, connected);
   // The strip stays while the Thread has agents or commands, or linked threads, which it counts at its right end, or a todo list (live or kept) at its left.
   const links = useLinks(session.id);
-  const strip = !!line || stripHasAgents(session) || stripHasTodos(session) || links.count > 0;
+  const strip = !!line || stripHasAgents(session) || stripHasTodos(session) || links.available;
   // A reply's plan ticks off from the live todo list, else (a closed Thread) from the kept list the strip shows.
   const [keptTodos, setKeptTodos] = useState<TodoView>();
   const todoView = session.turn_activity?.todos?.known ? session.turn_activity.todos : keptTodos;

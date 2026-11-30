@@ -1606,9 +1606,20 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   reaches an open conversation only after it reopens. The receiving
   Thread's spending limit, not the sender's, applies to the turn a message
   starts; the pair's approval is the control on moving work between
-  Threads. Deny holds for the
-  pair until the owner resets it. Settling or archiving either Thread ends
-  the pair's allowance (a denial stays); deleting a Thread drops its pairs. A
+  Threads. Choose **Unlink** in either Thread's Linked threads reader to end
+  its allowance. Either Thread's main agent can also call `uam` op `unlink`
+  with the other Thread's ID. If that Thread's message started the agent's
+  current turn, its final reply still goes back under the original allowance.
+  Other held messages, queued deliveries and outstanding replies end with a
+  reason. Both transcripts keep their turns. The next message needs fresh
+  approval, and Allow applies to the message shown on the card.
+  **Ended** shows outcomes across restarts within the pair's 20 most recent
+  messages. Once newer messages displace the ended exchange, its row disappears.
+  Reset forgets an ended pair. At the 32-pair limit, starting a new pair
+  forgets the least recently updated ended pair. If a pair is allowed again,
+  settling or archiving either Thread removes the pair and its ended history.
+  Deny holds until the owner resets the pair. Settling or archiving either Thread ends an active
+  allowance and keeps denials and ended pairs. Deleting a Thread drops its pairs. A
   message of that pair still held, queued or being answered then ends as
   not delivered, with the reason (`"<Thread>" was settled` or archived), and
   no agent is sent anything: both Threads show it as "Message to <Thread> ·

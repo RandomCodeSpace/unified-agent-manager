@@ -77,7 +77,7 @@ test('Allow sends the chosen limit; the stepper keeps even numbers from 2 to 40'
   expect(stepper.getByText('40')).toBeTruthy();
   await userEvent.click(fewer());
   await userEvent.click(reader.getByRole('button', { name: 'Allow 38' }));
-  expect(calls.messagePair).toHaveBeenCalledWith('p1', 'allow', false, 38);
+  expect(calls.messagePair).toHaveBeenCalledWith('p1', 'allow', false, 38, 'm1');
 });
 
 test('a pair with an unattended thread is allowed only with a link, after a confirmation', async () => {
@@ -88,7 +88,7 @@ test('a pair with an unattended thread is allowed only with a link, after a conf
   const dialog = within(await screen.findByRole('alertdialog', { name: 'Link these threads?' }));
   expect(dialog.getByText(/Sender \(an unknown project\) and Receiver \(an unknown project\) keep messaging/)).toBeTruthy();
   await userEvent.click(dialog.getByRole('button', { name: 'Link and allow' }));
-  expect(calls.messagePair).toHaveBeenCalledWith('p1', 'allow', true, 6);
+  expect(calls.messagePair).toHaveBeenCalledWith('p1', 'allow', true, 6, 'm1');
 });
 
 test('an allowed pair shows its deliveries and status, changes its limit and is denied; a denied pair resets', async () => {
@@ -110,6 +110,38 @@ test('an allowed pair shows its deliveries and status, changes its limit and is 
   expect(declined.getByText('declined')).toBeTruthy();
   await userEvent.click(declined.getByRole('button', { name: 'Reset' }));
   expect(calls.messagePair).toHaveBeenCalledWith('p2', 'reset');
+});
+
+test('Unlink is available on an allowed pair even while its next message waits', async () => {
+  for (const waiting of [undefined, held.held]) {
+    const calls = renderStrip([{ ...held, state: 'allowed', held: waiting }], [thread('a', 'Sender'), thread('b', 'Receiver')], 'a');
+    const reader = await openLinks();
+    await userEvent.click(reader.getByRole('button', { name: 'Unlink' }));
+    expect(calls.messagePair).toHaveBeenCalledWith('p1', 'unlink');
+    calls.unmount();
+  }
+});
+
+test('the ended history opens from a zero-count badge and stays readable during a new request', async () => {
+  const message: PeerMessage = { id: 'old', from: 'a', to: 'b', status: 'undelivered', detail: 'threads unlinked before delivery', at: '', updated_at: '' };
+  const ended: MessagePair = { ...held, held: undefined, state: 'unlinked', ended_through: message.id, messages: [message], limit: 0 };
+  for (const pair of [ended, { ...held, ended_through: message.id, messages: [message] }]) {
+    const calls = renderStrip([pair], [thread('a', 'Sender'), thread('b', 'Receiver')], 'a');
+    const reader = await openLinks(pair.held ? 'Linked threads, 1, 1 waiting' : 'Linked threads, 0');
+    const summary = reader.getByText('Ended');
+    expect(summary.closest('details')!.open).toBe(false);
+    await userEvent.click(summary);
+    expect(summary.closest('details')!.open).toBe(true);
+    expect(reader.getByText(/threads unlinked before delivery/).textContent).toContain('Sent · not delivered');
+    expect(reader.queryByRole('group', { name: 'Deliveries allowed' })).toBeNull();
+    if (pair.held) {
+      expect(reader.queryByRole('button', { name: 'Reset' })).toBeNull();
+    } else {
+      await userEvent.click(reader.getByRole('button', { name: 'Reset' }));
+      expect(calls.messagePair).toHaveBeenCalledWith('p1', 'reset');
+    }
+    calls.unmount();
+  }
 });
 
 test('a refused limit says why in its row', async () => {
@@ -224,4 +256,11 @@ test('the mock Thread with linked threads keeps them on the strip, not in the co
   await waitFor(() => expect(reader.queryByText('Message waiting')).toBeNull());
   expect(reader.getByText('3', { selector: 'span' })).toBeTruthy();
   expect(reader.getAllByText('2 of')).toHaveLength(2);
+  const queued = within(reader.getByText('queued · 1st').closest('li')!);
+  await user.click(queued.getByRole('button', { name: 'Unlink' }));
+  await user.click(await reader.findByText('Ended'));
+  expect(reader.getByText(/threads unlinked before delivery was confirmed/)).toBeTruthy();
+  const ended = within(reader.getByText('unlinked', { exact: true }).closest('li')!);
+  await user.click(ended.getByRole('button', { name: 'Reset' }));
+  await waitFor(() => expect(reader.queryByText('Ended')).toBeNull());
 });

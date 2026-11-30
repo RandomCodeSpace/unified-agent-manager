@@ -35,8 +35,9 @@ needs, all in one step when it needs several:
 - `references/threads.md`: starting another Thread (`uam_create_task`) when
   the owner asks for one; the owner confirms each on a card, and subagents
   cannot call it.
-- `references/messages.md`: messaging another Thread or answering one
-  (`uam_send`). A message steered into your running turn is not answered by
+- `references/messages.md`: ending a message pair with `uam` op `unlink`, or
+  messaging another Thread with `uam_send`. A message steered into your
+  running turn is not answered by
   your final reply: answer it with `uam_send` `reply_to` before the turn ends.
 - `references/git.md`: commits, pushes, branches and worktrees, and the git
   commands uam refuses.

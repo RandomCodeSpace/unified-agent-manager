@@ -10,6 +10,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 func (s *webSession) queueSnapshot() []QueuedPrompt {
@@ -197,6 +198,10 @@ func (m *Manager) drain(s *webSession) {
 		// stopping, or another client holds the conversation. The prompt waits
 		// at the front for the next completed turn, or, when the service is
 		// stopping, for its last save.
+		if head.From != nil && !m.peerExchangeCurrentLocked(head.From) {
+			m.kickDrainLocked(s)
+			return
+		}
 		if !s.removed {
 			before := m.summaryLocked(s)
 			s.queue = slices.Insert(s.queue, 0, head)
@@ -208,6 +213,13 @@ func (m *Manager) drain(s *webSession) {
 			m.changedLocked(s, before)
 		}
 	}
+}
+
+// A rejected dispatch can wait again only while its pair still exists
+// and no Unlink occurred during the provider call.
+func (m *Manager) peerExchangeCurrentLocked(from *store.TurnPeer) bool {
+	p, ok := m.pairs[from.Pair]
+	return ok && p.EndedThrough == from.AfterUnlink
 }
 
 // steerablePeerLocked is the request ID of the first peer prompt in s's
@@ -306,7 +318,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string) error {
 	s.queueSending = nil
 	defer m.changedLocked(s, before)
 	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
-		if !s.removed {
+		if !s.removed && m.peerExchangeCurrentLocked(q.From) {
 			s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
 			s.queueChanged = true
 		}

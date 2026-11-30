@@ -340,7 +340,7 @@ export function StatusLine({ line: given, session, since, hidden, hideTodos = fa
   if (reader && !listable) setReader(null);
   if (todoReader && !view) setTodoReader(null);
   if (historyReader && !turns.length) setHistoryReader(null);
-  if (linksReader && !links.count) setLinksReader(null);
+  if (linksReader && !links.available) setLinksReader(null);
   const sheetMode = () => window.matchMedia(PHONE).matches || hidden;
   // A subagent row or chip in the conversation opens the same sheet, on the subagent or the reply's list; a jump closes it.
   const request = useSheetRequest();
@@ -356,7 +356,7 @@ export function StatusLine({ line: given, session, since, hidden, hideTodos = fa
     if (!confirming) setReader((r) => r && { ...r, open: false });
   };
   const closed = () => setReader(null);
-  const rowShown = !!(shownLine || agents || (!hidden && (view || turns.length || links.count)));
+  const rowShown = !!(shownLine || agents || (!hidden && (view || turns.length || links.available)));
   const arrow = (
     <Appear show={jump} className={cn('shrink-0', !rowShown && 'ml-auto')}>
       <Tip label="Jump to bottom">
@@ -464,7 +464,7 @@ export function StatusLine({ line: given, session, since, hidden, hideTodos = fa
           )}
           <div className="flex min-w-0 flex-1 justify-center">{shownLine && <Progress line={shownLine} since={since} />}</div>
           {arrow}
-          {!hidden && links.count > 0 && (
+          {!hidden && links.available && (
             <button
               type="button"
               onClick={(e) => setLinksReader({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget })}

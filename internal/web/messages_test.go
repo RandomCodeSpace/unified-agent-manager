@@ -1137,3 +1137,377 @@ func TestSendNowRefusesAMessageQueuedBeforeARestart(t *testing.T) {
 		t.Fatalf("steers = %q", s)
 	}
 }
+
+func TestOwnerUnlinkKeepsHistoryAcrossRestart(t *testing.T) {
+	m, _, st, a, ca, b, cb := twoThreads(t)
+	sendTo(t, ca, "first", b.ID, "one")
+	p := onlyPair(t, m)
+	if _, err := m.MessagePairAction(p.ID, "allow", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitSends(t, cb, 1)
+	runTurn(cb, "reply", "done")
+	waitSends(t, ca, 1)
+	runTurn(ca, "read", "thanks")
+	m.mu.Lock()
+	m.sessions[b.ID].queuePaused = true
+	m.sessions[a.ID].queuePaused = true
+	m.mu.Unlock()
+	sendTo(t, ca, "second", b.ID, "queued")
+	sendTo(t, cb, "third", a.ID, "also queued")
+	sendTo(t, cb, "fourth", a.ID, "held")
+	p = onlyPair(t, m)
+	if p.Held == nil || p.Held.Reason != "limit" {
+		t.Fatalf("missing held delivery: %+v", p)
+	}
+	if _, err := m.MessagePairAction(p.ID, "unlink", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	ended := onlyPair(t, m)
+	if ended.ID != p.ID || ended.State != store.PairUnlinked || ended.Linked || ended.Used != 0 || ended.Limit != 0 || ended.Held != nil || len(ended.Messages) != 4 || ended.Messages[0].Status != peerReplied {
+		t.Fatalf("ended pair = %+v", ended)
+	}
+	if got := ended.Messages[3].Detail; got != "threads unlinked before the owner allowed it" {
+		t.Fatalf("held message ended with %q", got)
+	}
+	for _, msg := range ended.Messages[1:] {
+		if msg.Status != peerUndelivered || !strings.Contains(msg.Detail, "unlinked") {
+			t.Fatalf("delivery after unlink = %+v", msg)
+		}
+	}
+	for _, id := range []string{a.ID, b.ID} {
+		if d := detail(t, m, id); len(d.Queue) != 0 || d.MessagesHeld != 0 || d.TurnTimings[len(d.TurnTimings)-1].Peer == nil {
+			t.Fatalf("queue, held count or transcript attribution after unlink on %s", id)
+		}
+	}
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	m = startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	p = onlyPair(t, m)
+	if p.State != store.PairUnlinked || p.ID != ended.ID || p.EndedThrough != ended.Messages[3].ID || p.Linked || p.Held != nil || len(p.Messages) != 4 || lastStatus(p) != peerUndelivered {
+		t.Fatalf("on restart = %+v", p)
+	}
+	res := m.sendCall(t.Context(), a.ID, agentapi.HostToolCall{TaskID: a.ID, Arguments: fmt.Appendf(nil, `{"id":%q,"message":"again"}`, b.ID)})
+	p = onlyPair(t, m)
+	if res.Failed || p.State != store.PairPending || p.Held == nil || p.Held.Reason != "first" || p.Linked || len(p.Messages) != 5 || p.Messages[0].Status != peerReplied {
+		t.Fatalf("next message = %+v, pair = %+v", res, p)
+	}
+}
+
+func TestAgentUnlinkEitherThread(t *testing.T) {
+	for _, side := range []string{"sender", "receiver"} {
+		t.Run(side, func(t *testing.T) {
+			m, _, _, a, ca, b, cb := twoThreads(t)
+			sendTo(t, ca, "one", b.ID, "hello")
+			conv, other := ca, b.ID
+			if side == "receiver" {
+				conv, other = cb, a.ID
+			}
+			call := func(op, id, agent string) agentapi.HostToolResult {
+				t.Helper()
+				res, err := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: uamToolName, AgentID: agent, Arguments: fmt.Appendf(nil, `{"op":%q,"args":{"id":%q}}`, op, id)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return res
+			}
+			p := onlyPair(t, m)
+			if _, err := m.MessagePairAction(p.ID, "allow", true, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, op := range []string{"allow", "link"} {
+				if res := call(op, other, ""); !res.Failed {
+					t.Fatalf("agent %s = %+v", op, res)
+				}
+			}
+			if res := call("unlink", other, "helper"); !res.Failed || !strings.Contains(res.Text, "subagent") {
+				t.Fatalf("subagent = %+v", res)
+			}
+			if res := call("unlink", "unrelated", ""); !res.Failed || onlyPair(t, m).State != store.PairAllowed {
+				t.Fatalf("unrelated thread = %+v", res)
+			}
+			if res := call("unlink", other, ""); res.Failed || onlyPair(t, m).State != store.PairUnlinked {
+				t.Fatalf("participant = %+v", res)
+			}
+			sendTo(t, ca, "two", b.ID, "again")
+			p = onlyPair(t, m)
+			if _, err := m.MessagePairAction(p.ID, "deny", false, nil); err != nil {
+				t.Fatal(err)
+			}
+			if res := call("unlink", other, ""); !res.Failed || onlyPair(t, m).State != store.PairDenied {
+				t.Fatalf("unlink of denied pair = %+v", res)
+			}
+		})
+	}
+}
+
+func TestUnlinkBlocksOldReplyAfterFreshApproval(t *testing.T) {
+	m, _, _, a, ca, b, cb := twoThreads(t)
+	old := steeredMessage(t, m, ca, cb, b)
+	// Keep the new message queued while the old turn finishes.
+	m.mu.Lock()
+	m.sessions[b.ID].queuePaused = true
+	m.mu.Unlock()
+	id := onlyPair(t, m).ID
+	if _, err := m.MessagePairAction(id, "unlink", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	sendTo(t, ca, "new", b.ID, "new question")
+	if _, err := m.MessagePairAction(id, "allow", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if res := replyTo(t, cb, a.ID, old, "old reply"); !res.Failed || !strings.Contains(res.Text, "unlinked") {
+		t.Fatalf("late reply = %+v", res)
+	}
+	cb.EmitTurn(agentapi.TurnCompleted, "")
+	if p := onlyPair(t, m); p.Messages[0].Status != peerUndelivered || p.Used != 2 || len(ca.Sends()) != 0 {
+		t.Fatalf("old reply changed the new allowance or history: %+v", p)
+	}
+}
+
+func TestMessagePairCapEvictsOldestUnlinked(t *testing.T) {
+	m, _, _, a, ca, b, _ := twoThreads(t)
+	m.mu.Lock()
+	m.pairs = make(map[string]store.WebMessagePair)
+	for i := range store.MaxMessagePairs {
+		id := fmt.Sprintf("pair-%02d", i)
+		m.pairs[id] = store.WebMessagePair{ID: id, A: a.ID, B: id, State: store.PairDenied, Limit: pairLimit}
+	}
+	m.mu.Unlock()
+	if res := sendTo(t, ca, "first", b.ID, "hello"); !res.Failed || !strings.Contains(res.Text, "at most") {
+		t.Fatalf("cap without ended pairs = %+v", res)
+	}
+	m.mu.Lock()
+	for i, id := range []string{"pair-05", "pair-10", "pair-01"} {
+		p := m.pairs[id]
+		p.State, p.Limit, p.UpdatedAt = store.PairUnlinked, 0, time.Unix(int64(i+1), 0)
+		m.pairs[id] = p
+	}
+	// The oldest ended pair still waits for its final reply, so it stays.
+	live := m.pairs["pair-05"]
+	live.Messages = []store.WebPeerMessage{{ID: "m-live", From: a.ID, To: "pair-05", Status: peerWorking}}
+	m.pairs["pair-05"] = live
+	m.mu.Unlock()
+	sub, _, err := m.Subscribe("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Unsubscribe(sub)
+	if res := sendTo(t, ca, "second", b.ID, "hello"); res.Failed {
+		t.Fatalf("send at cap with ended pairs = %+v", res)
+	}
+	var pairs []store.WebMessagePair
+	decodeField(t, frameOf(t, sub, "message_pairs"), "message_pairs", &pairs)
+	if len(pairs) != store.MaxMessagePairs-1 || slices.ContainsFunc(pairs, func(p store.WebMessagePair) bool { return p.ID == "pair-10" }) {
+		t.Fatal("oldest ended pair was not published as removed")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, found := m.pairOfLocked(a.ID, b.ID)
+	if !found || p.Held == nil || len(m.pairs) != store.MaxMessagePairs || m.pairs["pair-01"].State != store.PairUnlinked || m.pairs["pair-05"].State != store.PairUnlinked {
+		t.Fatal("new request or newer ended pair missing at cap")
+	}
+}
+
+func TestAgentUnlinkDeliversItsTurnsFinalReply(t *testing.T) {
+	m, _, _, a, ca, b, cb := twoThreads(t)
+	if _, err := m.SetMode(b.ID, "yolo"); err != nil {
+		t.Fatal(err)
+	}
+	sendTo(t, ca, "first", b.ID, "question")
+	id := onlyPair(t, m).ID
+	if _, err := m.MessagePairAction(id, "allow", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitSends(t, cb, 1)
+	cb.EmitTurn(agentapi.TurnWorking, "")
+	sendTo(t, ca, "second", b.ID, "another question")
+	waitUntil(t, "the second message to be steered", func() bool { return lastStatus(onlyPair(t, m)) == peerWorking })
+	steered := onlyPair(t, m).Messages[1].ID
+	var result struct{ State, Deliveries string }
+	uamReadJSON(t, cb, fmt.Sprintf(`{"op":"unlink","args":{"id":%q}}`, a.ID), &result)
+	if result.State != store.PairUnlinked || !strings.Contains(result.Deliveries, "final reply") || !strings.Contains(result.Deliveries, "pending deliveries ended") {
+		t.Fatalf("unlink result = %+v", result)
+	}
+	if res := replyTo(t, cb, a.ID, steered, "late steer reply"); !res.Failed {
+		t.Fatalf("steer reply after unlink = %+v", res)
+	}
+	cb.EmitItem(agentapi.Item{ID: "answer", Kind: agentapi.ItemAssistant, Text: "final answer"})
+	cb.EmitTurn(agentapi.TurnCompleted, "")
+	if got := waitSends(t, ca, 1); len(got) != 1 || !strings.HasSuffix(got[0], "> final answer") {
+		t.Fatalf("closing reply = %q", got)
+	}
+	runTurn(ca, "read", "thanks")
+	p := onlyPair(t, m)
+	if p.State != store.PairUnlinked || p.Used != 0 || p.Messages[0].Status != peerReplied || p.Messages[1].Status != peerUndelivered {
+		t.Fatalf("ended outcomes = %+v", p)
+	}
+	if res := sendTo(t, cb, "next", a.ID, "new exchange"); res.Failed || onlyPair(t, m).Held == nil {
+		t.Fatalf("new exchange did not wait for approval: %+v", res)
+	}
+}
+
+func TestUnlinkedPairSurvivesSettleAndArchive(t *testing.T) {
+	for _, stage := range []string{"settle", "archive"} {
+		t.Run(stage, func(t *testing.T) {
+			m, prov, _, a, ca, b, _ := twoThreads(t)
+			p := allowedQueued(t, m, ca, b)
+			if _, err := m.MessagePairAction(p.ID, "unlink", false, nil); err != nil {
+				t.Fatal(err)
+			}
+			c, _ := createSession(t, m, prov)
+			sendTo(t, ca, "pending", c.ID, "another question")
+			move := m.Settle
+			if stage == "archive" {
+				move = m.Archive
+			}
+			if _, err := move(a.ID); err != nil {
+				t.Fatal(err)
+			}
+			if kept := onlyPair(t, m); kept.ID != p.ID || lastStatus(kept) != peerUndelivered {
+				t.Fatalf("ended history = %+v", kept)
+			}
+		})
+	}
+}
+
+func TestUnlinkedPairRefusesDeny(t *testing.T) {
+	m, _, _, _, ca, b, _ := twoThreads(t)
+	p := allowedQueued(t, m, ca, b)
+	if _, err := m.MessagePairAction(p.ID, "unlink", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.MessagePairAction(p.ID, "deny", false, nil); statusOf(err) != http.StatusConflict || onlyPair(t, m).State != store.PairUnlinked {
+		t.Fatalf("stale deny = %v", err)
+	}
+}
+
+func TestUnlinkDuringRejectedDispatch(t *testing.T) {
+	for _, mode := range []string{"drain", "steer", "drain-reset", "steer-reset"} {
+		t.Run(mode, func(t *testing.T) {
+			m, _, _, _, ca, b, cb := twoThreads(t)
+			p := allowedQueued(t, m, ca, b)
+			called := false
+			reject := func(context.Context, string) error {
+				called = true
+				if _, err := m.MessagePairAction(p.ID, "unlink", false, nil); err != nil {
+					t.Fatal(err)
+				}
+				if strings.HasSuffix(mode, "-reset") {
+					if _, err := m.MessagePairAction(p.ID, "reset", false, nil); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return agentapi.ErrBusy
+			}
+			if strings.HasPrefix(mode, "steer") {
+				cb.EmitTurn(agentapi.TurnWorking, "")
+				cb.SetSteerHook(reject)
+				if err := m.SteerQueued(b.ID, peerRequestPrefix+p.Messages[0].ID); statusOf(err) != http.StatusConflict {
+					t.Fatalf("rejected steer = %v", err)
+				}
+			} else {
+				cb.SetSendHook(reject)
+				m.mu.Lock()
+				s := m.sessions[b.ID]
+				s.queuePaused = false
+				m.mu.Unlock()
+				m.drain(s)
+			}
+			if n := len(detail(t, m, b.ID).Queue); !called || n != 0 {
+				t.Fatalf("provider called = %v, queue length after rejection = %d", called, n)
+			}
+		})
+	}
+}
+
+func TestUnlinkDuringAcceptedSteer(t *testing.T) {
+	for _, reply := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reply=%t", reply), func(t *testing.T) {
+			m, _, _, a, ca, b, cb := twoThreads(t)
+			p := allowedQueued(t, m, ca, b)
+			to, conv, req := b.ID, cb, peerRequestPrefix+p.Messages[0].ID
+			want := peerUndelivered
+			if reply {
+				m.mu.Lock()
+				m.sessions[a.ID].queuePaused = true
+				m.mu.Unlock()
+				if err := m.ResumeQueue(b.ID); err != nil {
+					t.Fatal(err)
+				}
+				waitSends(t, cb, 1)
+				runTurn(cb, "answer", "reply")
+				waitUntil(t, "the queued reply", func() bool { return len(detail(t, m, a.ID).Queue) == 1 })
+				to, conv, req = a.ID, ca, replyRequestPrefix+p.Messages[0].ID
+				want = peerReplied
+			}
+			conv.EmitTurn(agentapi.TurnWorking, "")
+			conv.SetSteerHook(func(context.Context, string) error {
+				_, err := m.MessagePairAction(p.ID, "unlink", false, nil)
+				return err
+			})
+			if err := m.SteerQueued(to, req); err != nil {
+				t.Fatal(err)
+			}
+			if got := lastStatus(onlyPair(t, m)); got != want {
+				t.Fatalf("accepted steer recorded %q, want %q", got, want)
+			}
+			conv.EmitTurn(agentapi.TurnCompleted, "")
+			if got := lastStatus(onlyPair(t, m)); got != want {
+				t.Fatalf("ended turn recorded %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestMessagePairAllowChecksDisplayedMessage(t *testing.T) {
+	ts := newTestServer(t, ServerConfig{})
+	messagesOn(t, ts.m)
+	_, ca := createSession(t, ts.m, ts.prov)
+	b, _ := createSession(t, ts.m, ts.prov)
+	p := allowedQueued(t, ts.m, ca, b)
+	if _, err := ts.m.MessagePairAction(p.ID, "limit", false, new(2)); err != nil {
+		t.Fatal(err)
+	}
+	sendTo(t, ca, "held", b.ID, "shown on the card")
+	shown := onlyPair(t, ts.m).Held.ID
+	if _, err := ts.m.MessagePairAction(p.ID, "unlink", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	sendTo(t, ca, "next", b.ID, "replacement")
+	next := onlyPair(t, ts.m).Held.ID
+	allow := func(id string) int {
+		return ts.do(http.MethodPost, "/api/message-pairs/"+p.ID+"/allow", fmt.Sprintf(`{"message_id":%q}`, id), withCookie(ts)).Code
+	}
+	if code := allow(shown); code != http.StatusConflict || onlyPair(t, ts.m).Held == nil {
+		t.Fatalf("allow for replaced message = %d", code)
+	}
+	if code := allow(next); code != http.StatusOK {
+		t.Fatalf("allow for current message = %d", code)
+	}
+}
+
+func TestUnlinkCancelledFinalReplyKeepsNewAllowance(t *testing.T) {
+	m, _, _, a, ca, b, cb := twoThreads(t)
+	sendTo(t, ca, "first", b.ID, "question")
+	id := onlyPair(t, m).ID
+	if _, err := m.MessagePairAction(id, "allow", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitSends(t, cb, 1)
+	cb.EmitTurn(agentapi.TurnWorking, "")
+	var result struct{ State string }
+	uamReadJSON(t, cb, fmt.Sprintf(`{"op":"unlink","args":{"id":%q}}`, a.ID), &result)
+	m.mu.Lock()
+	m.sessions[b.ID].queuePaused = true
+	m.mu.Unlock()
+	sendTo(t, ca, "next", b.ID, "new exchange")
+	if _, err := m.MessagePairAction(id, "allow", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	cb.EmitTurn(agentapi.TurnCancelled, "")
+	if p := onlyPair(t, m); p.Messages[0].Status != peerStopped || p.Used != 2 || lastStatus(p) != peerQueued {
+		t.Fatalf("old reply changed the new allowance: used %d, messages %+v", p.Used, p.Messages)
+	}
+}

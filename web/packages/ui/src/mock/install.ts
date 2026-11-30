@@ -1309,19 +1309,39 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       pushItem(t, { id: nextId('u'), kind: 'user', delivery: 'steer', text: q.text, time: now() });
       return json(204);
     }
-    // Messages between Threads: allow (with how many deliveries), deny, reset, and a new limit.
-    if ((r = m(/^\/api\/message-pairs\/([^/]+)\/(allow|deny|reset|limit)$/)) && method === 'POST') {
+    // Messages between Threads: allow (with how many deliveries), deny, unlink, reset, and a new limit.
+    if ((r = m(/^\/api\/message-pairs\/([^/]+)\/(allow|deny|unlink|reset|limit)$/)) && method === 'POST') {
       const p = st.messagePairs.find((x) => x.id === decodeURIComponent(r![1]));
       if (!p) return fail(404, 'message pair not found');
       const limit = Number(body.limit ?? 6);
       if (!(limit >= 2 && limit <= 40 && limit % 2 === 0)) return fail(400, 'limit must be an even number from 2 to 40');
+      if (r[2] === 'allow' && (!p.held || (body.message_id && body.message_id !== p.held.id))) return fail(409, 'the message waiting for approval has changed');
+      if (r[2] === 'unlink') {
+        if (p.state !== 'allowed' && p.state !== 'unlinked') return fail(409, 'only an allowed pair can be unlinked');
+        Object.assign(p, { state: 'unlinked', ended_through: p.messages.at(-1)?.id, held: undefined, linked: false, used: 0, limit: 0 });
+        for (const id of [p.a, p.b]) {
+          const t = find(id);
+          if (!t?.queue?.some((q) => q.from?.pair === p.id)) continue;
+          t.queue = t.queue.filter((q) => q.from?.pair !== p.id);
+          broadcast('queue', { session_id: id, queue: t.queue, paused: !!t.queue_paused }, id);
+          touch(t, { queued: t.queue.length });
+        }
+        for (const msg of p.messages) {
+          if (['held', 'queued', 'working', 'replying'].includes(msg.status)) {
+            msg.detail = msg.status === 'held' ? 'threads unlinked before the owner allowed it' : 'threads unlinked before delivery was confirmed';
+            msg.status = 'undelivered';
+            msg.updated_at = now();
+          }
+        }
+      }
+      if (r[2] === 'deny' && p.state === 'unlinked') return fail(409, 'these threads are already unlinked');
       if (r[2] === 'allow') Object.assign(p, { state: 'allowed', held: undefined, linked: p.linked || body.link === true, used: 2, limit });
       if (r[2] === 'deny') Object.assign(p, { state: 'denied', held: undefined });
-      if (r[2] === 'reset') Object.assign(p, { state: 'pending', used: 0 });
+      if (r[2] === 'reset') st.messagePairs = st.messagePairs.filter((pair) => pair.id !== p.id);
       if (r[2] === 'limit') p.limit = limit;
       p.updated_at = now();
       broadcast('message_pairs', { message_pairs: st.messagePairs });
-      return json(200, p);
+      return r[2] === 'reset' ? json(204) : json(200, p);
     }
     if ((r = m(/^\/api\/sessions\/([^/]+)\/queue\/([^/]+)$/)) && method === 'DELETE') {
       const t = find(decodeURIComponent(r[1]));
