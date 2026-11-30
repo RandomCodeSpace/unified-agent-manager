@@ -37,7 +37,7 @@ test('on a phone the trail folds the levels above into "…"', async () => {
   await transcript('Verify store callers');
   const trail = within(screen.getByRole('navigation', { name: 'Trail' }));
   await user.click(trail.getByRole('button', { name: 'Show the levels above' }));
-  expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['NSAccessibility pass on the post template', 'Check contrast of the theme tokens']);
+  expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Accessibility pass on the post template', 'Check contrast of the theme tokens']);
 });
 
 test('the strip keeps the subagents as in the Thread, without the Thread\'s todo list', async () => {

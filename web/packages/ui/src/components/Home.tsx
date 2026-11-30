@@ -151,7 +151,7 @@ function Rows({ rows, named, onOpen, line }: Readonly<{ rows: Row[]; named: bool
               className={cn(rowClass, 'grid grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-0.5 px-1 py-3 focus-visible:-outline-offset-2 min-[960px]:grid-cols-[24px_minmax(0,1fr)_58px] min-[960px]:items-center min-[960px]:p-2.5')}
               onClick={() => onOpen(machine, session.id)}
             >
-              <ProjectBadge badge={project.badge} className="size-6 text-[9px]" />
+              <ProjectBadge badge={project.badge} className="mt-2 justify-self-center min-[960px]:mt-0" />
               <span className="contents min-[960px]:block min-[960px]:min-w-0">
                 <span className="contents min-[960px]:flex min-[960px]:min-w-0 min-[960px]:items-baseline min-[960px]:gap-2.5">
                   <TaskTitle session={session} className="col-start-2 row-start-1 min-w-0 truncate text-ui leading-6 font-medium text-ink min-[960px]:leading-[1.4]" />

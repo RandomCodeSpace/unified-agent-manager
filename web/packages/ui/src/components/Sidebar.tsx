@@ -262,15 +262,13 @@ function readShelves(): Record<string, boolean> {
   }
 }
 
-/** Two-pane mark: the host's sessions side by side, in ink. */
+/** The u mark: a lowercase u in ink whose right stem ends in an accent dot, the agent. The app icons draw it on a graphite tile. */
 export function Brand({ className, markOnly = false }: Readonly<{ className?: string; markOnly?: boolean }>) {
   return (
     <span className={cn('inline-flex items-center gap-2', className)}>
-      <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4 shrink-0">
-        <rect x="1" y="1" width="18" height="18" rx="5" className="fill-ink" />
-        <rect x="4.5" y="5" width="4.5" height="10" rx="1.2" className="fill-raised" />
-        <rect x="11" y="5" width="4.5" height="6" rx="1.2" className="fill-raised" />
-        <rect x="11" y="12.5" width="4.5" height="2.5" rx="1" className="fill-raised opacity-60" />
+      <svg aria-hidden="true" viewBox="3 3 14 14" className="size-4 shrink-0">
+        <path d="M6 5.4V10.4A4 4 0 0 0 14 10.4V9.4" fill="none" strokeWidth="2.6" strokeLinecap="round" className="stroke-ink" />
+        <circle cx="14" cy="5.4" r="1.9" className="fill-accent" />
       </svg>
       {!markOnly && <span className="text-title font-semibold text-ink">UAM</span>}
     </span>
