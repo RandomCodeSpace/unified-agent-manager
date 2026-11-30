@@ -217,7 +217,9 @@ func TestTitleAlwaysDeletesItsSession(t *testing.T) {
 // did not answer, how long it waited and when its session was open, and
 // aborts the model request before its session goes.
 func TestUtilityTimeoutSaysWhichStageWaited(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	// Long enough for the fake CLI to start under -race, so the deadline
+	// lands while the model is answering.
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	p, fc := titleProvider(func(ctx context.Context, _ copilot.MessageOptions) (string, error) {
 		<-ctx.Done()
