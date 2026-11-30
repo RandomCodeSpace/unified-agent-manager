@@ -810,10 +810,11 @@ type WebProject struct {
 	unknown map[string]json.RawMessage
 }
 
-// WebChart is a chart pinned to a Project. Command, when set, is the shell
-// command the owner approved by pinning it: Refresh runs it again in the
-// Project directory and reads Format (csv or json) for the field X and the
-// fields Y. A chart without a Command is a snapshot of its rows.
+// WebChart is a chart pinned to a Project. Command, when set on a pin the
+// owner made (ByOwner), is the shell command the owner approved by pinning
+// it: the owner's Refresh runs it again in the Project directory and reads
+// Format (csv or json) for the field X and the fields Y. Any other chart,
+// including a pin made before ByOwner existed, is a snapshot of its rows.
 type WebChart struct {
 	ID       string    `json:"id"`
 	Title    string    `json:"title"`
@@ -828,6 +829,8 @@ type WebChart struct {
 	// TaskID and CallID name the Task's chart it was pinned from.
 	TaskID string `json:"task_id,omitempty"`
 	CallID string `json:"call_id,omitempty"`
+	// ByOwner is set when the owner's Pin button made the pin.
+	ByOwner bool `json:"by_owner,omitempty"`
 }
 
 // WebBadge is a Project's badge: Text is two uppercase ASCII letters or

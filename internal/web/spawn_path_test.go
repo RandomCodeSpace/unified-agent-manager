@@ -53,7 +53,7 @@ func TestEditScopeKeepsEditToolsInTheThreadFolder(t *testing.T) {
 			if got := v.Deny != ""; got != tc.deny {
 				t.Fatalf("deny = %q", v.Deny)
 			}
-			if tc.deny && (!strings.Contains(v.Deny, "uam scope:") || !strings.Contains(v.Deny, createTaskToolName)) {
+			if tc.deny && (!strings.Contains(v.Deny, "uam scope:") || !strings.Contains(v.Deny, "Tell the owner") || strings.Contains(v.Deny, createTaskToolName)) {
 				t.Fatalf("deny = %q", v.Deny)
 			}
 		})

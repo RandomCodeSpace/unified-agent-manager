@@ -68,7 +68,8 @@ func TestSubagentStartHookOnCreateAndResume(t *testing.T) {
 			t.Fatalf("%s subagent start = %+v, %v", name, out, err)
 		}
 	}
-	for _, rule := range []string{"Keep your own row in the session's `todos` table with the sql tool", "set it to done right when you finish", "not in Markdown files in the project"} {
+	for _, rule := range []string{"Keep your own row in the session's `todos` table with the sql tool", "set it to done right when you finish", "not in Markdown files in the project",
+		"Do the work yourself: do not start uam threads (uam_create_task)"} {
 		if !strings.Contains(subagentSystem, rule) {
 			t.Errorf("subagentSystem lacks %q", rule)
 		}

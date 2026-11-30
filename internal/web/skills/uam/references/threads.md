@@ -1,8 +1,14 @@
 # uam: Starting another Thread: uam_create_task
 
-`uam_create_task` starts a new Thread with your prompt as its first message.
-Use it when the owner asks for work to run as its own Thread, and for any
-change outside your own Thread's folder: uam refuses edit tools there
+`uam_create_task` starts a new top-level Thread, a separate conversation in
+the owner's sidebar, with your prompt as its first message. Use it only when
+the owner explicitly asks for a new Thread. To delegate, split or
+parallelize work, or when the owner says agents or subagents, start
+subagents with the task tool instead: they run inside this Thread.
+Delegate, parallel and agents never mean a new Thread.
+
+For a change outside your own Thread's folder, tell the owner, or ask
+whether to start a Thread there: uam refuses edit tools there
 (`uam scope:`), because such a change is tracked by no Thread. In your own
 worktree, uam also refuses `git -C`, `--git-dir` and `--work-tree` naming
 another folder, and asks the owner before a write outside it or a shell
@@ -30,9 +36,8 @@ not such a write.
   well-defined one: a cheaper model or less effort. Only enabled models are
   accepted. Without `model`, the owner's default for new Threads; without
   `effort`, the model's default. When the owner names a model, pass it.
-- `worktree`: by default the Thread starts on a new branch in its own git
-  worktree of the Project, so its changes stay apart from the Project's
-  folder until merged (a Project outside git runs in its folder). Pass
+- `worktree`: by default the Thread starts on a new branch in a git
+  worktree of the Project (a Project outside git runs in its folder). Pass
   `false` only when the owner asks for the Project's own folder. `base` is
   the branch or commit the new branch starts from. Without it, a Thread you
   start in your own Project starts from your branch when you work on one

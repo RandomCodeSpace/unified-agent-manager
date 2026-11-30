@@ -12,7 +12,6 @@ import (
 // uamCallerView is what the write ops read of the caller under mu.
 type uamCallerView struct {
 	project string
-	yolo    bool
 	spawned bool
 }
 
@@ -23,7 +22,7 @@ func (m *Manager) uamCallerView(ctx context.Context, id string) (uamCallerView, 
 	if err != nil {
 		return uamCallerView{}, err
 	}
-	return uamCallerView{project: caller.projectID, yolo: caller.mode == store.ModeYolo && !caller.modeUnknown,
+	return uamCallerView{project: caller.projectID,
 		spawned: caller.spawnedBy != "" || caller.routineID != ""}, nil
 }
 
@@ -88,15 +87,8 @@ func (m *Manager) uamWrite(ctx context.Context, id string, in uamRequest) (strin
 		if in.Op == "unpin_chart" {
 			return m.uamUnpin(id, caller.project, args.CallID)
 		}
-		c, err := m.TaskChart(id, args.CallID)
-		if err != nil {
-			return "", err
-		}
-		// A pinned chart's command reruns on refresh without a permission request, as uam_chart's does.
-		if c.Command != "" && !caller.yolo {
-			return "", errors.New("this chart runs a command, so pinning it needs Allow all")
-		}
-		pin, err := m.PinChart(id, args.CallID)
+		// An agent's pin is a snapshot: a command it kept would run later on the owner's Refresh, outside every guard.
+		pin, err := m.PinChart(id, args.CallID, false)
 		if err != nil {
 			return "", err
 		}

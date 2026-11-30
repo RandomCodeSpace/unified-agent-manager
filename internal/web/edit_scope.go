@@ -24,11 +24,7 @@ func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) strin
 		if m.writableLocked(s, path) {
 			continue
 		}
-		next := "Tell the owner; this thread cannot start threads."
-		if s.spawnedBy == "" && s.routineID == "" {
-			next = "To change it, start a thread there with " + createTaskToolName + " and path set to its folder; uam asks the owner before it adds a new project."
-		}
-		return fmt.Sprintf("uam scope: %s is outside this thread's folder %s, so the change would not be tracked here. Do not write it from this thread. %s", path, s.workdir, next)
+		return fmt.Sprintf("uam scope: %s is outside this thread's folder %s, so the change would not be tracked here. Do not write it from this thread. Tell the owner; a subagent reports it to the main agent instead.", path, s.workdir)
 	}
 	return ""
 }

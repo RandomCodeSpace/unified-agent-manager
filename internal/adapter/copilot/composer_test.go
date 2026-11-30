@@ -114,6 +114,9 @@ func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
 	for _, rule := range []string{
 		"folded away. Put what the owner needs in your reply",
 		"Load the uam skill before you show the owner a file, image, diagram or chart, start another Thread, or start subagents.",
+		// Delegation means subagents; a new Thread only on the owner's explicit ask.
+		"When the owner says delegate, parallelize, split the work or use agents, start Copilot subagents with the task tool: they run inside this Thread.",
+		"Start a new Thread with uam_create_task only when the owner explicitly asks for a new Thread.",
 		"uam turns these Markdown shapes into rich blocks",
 		"Write Markdown only, never HTML.",
 		"as its own entry in choices",

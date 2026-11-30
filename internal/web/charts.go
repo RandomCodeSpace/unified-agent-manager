@@ -26,15 +26,15 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // uam_chart is the host tool through which a Task shows the owner a line or
-// bar chart (docs/web.md "Charts"). The rows come inline or from a shell
-// command uam runs in the Task's directory, so they need not pass through
-// the model; the model gets a short summary. The chart, rows included, is
-// kept with the Task and the browser draws it. Pinning it to the Project
-// (chart_pins.go) approves its command for Refresh.
+// bar chart (docs/web.md "Charts"). The rows come inline: uam runs no
+// command for an agent, which runs its own with its shell tool, where every
+// guard applies. The model gets a short summary. The chart, rows included,
+// is kept with the Task and the browser draws it. A chart a Task drew before
+// may hold a command; only the owner's Pin keeps it for Refresh
+// (chart_pins.go).
 
 const (
 	chartToolName  = "uam_chart"
@@ -60,14 +60,12 @@ var chartTool = agentapi.HostTool{
 	Name: chartToolName,
 	Description: "Show the owner a chart in this conversation; their browser draws it. " +
 		"The card already contains the chart and its inspectable data. Give only a brief interpretation around it; do not emit a duplicate Markdown table before or after this call unless the owner explicitly requests a separate copy. " +
-		"Prefer `command`, even when the rows need computing: uam runs it in the thread's directory and reads its CSV or JSON output itself, " +
-		"so the rows never pass through you, and you get back only a short summary (row count, ranges). Pass the rows as `data` only when you have a few at hand. " +
+		"uam runs no command for a chart: compute the rows with your shell tool, aggregated to what the chart shows, and pass them as `data`; you get back a short summary (row count, ranges). " +
 		fmt.Sprintf("Line and bar charts take at most %d rows and %d series; x values must be unique, y values numbers. ", maxChartRows, maxChartSeries) +
-		"If uam refuses the command because the thread is in Safe mode, run it with your shell tool and pass its rows as `data`. " +
-		"Use line, bar, scatter, heatmap, pie/donut, boxplot, treemap or sankey charts. For charts beyond line/bar, use kind echarts with options, or a command printing one JSON option object with format json. " +
+		"Use line, bar, scatter, heatmap, pie/donut, boxplot, treemap or sankey charts. For charts beyond line/bar, use kind echarts with options. " +
 		"For tabular ECharts data, prefer one dataset.source with named dimensions and an explicit sourceHeader so the same data can be inspected as a sortable, filterable table. " +
 		"Do not pass x, y or data with echarts. Options are bounded JSON only: no JavaScript, external images, maps, custom series, toolbox or force layouts. " +
-		"Use Mermaid for graphs and trees. Animations are disabled. The owner can pin the chart to the project and refresh it later, which re-runs the command without you.",
+		"Use Mermaid for graphs and trees. Animations are disabled. The owner can pin the chart to the project as a snapshot of its rows.",
 	Parameters: toolSchema([]string{"title", "kind"}, map[string]any{
 		"title":   stringProp(fmt.Sprintf("What the chart shows, up to %d characters, e.g. \"Commits per day, September\".", maxChartTitle)),
 		"kind":    enumProp("line for a trend, bar to compare categories, echarts for other standard 2D chart families.", "line", "bar", "echarts"),
@@ -76,16 +74,15 @@ var chartTool = agentapi.HostTool{
 		"x":       stringProp("Required for line/bar: the field holding each row's x value, a CSV column or JSON object key. Rows keep their order."),
 		"y": listProp(fmt.Sprintf("Required for line/bar: the fields holding the numbers, one series each, 1 to %d.", maxChartSeries),
 			map[string]any{"type": "string"}),
-		"command": stringProp(fmt.Sprintf("A shell command, such as a pipeline or a short script, run in the thread's directory with a %s limit and %d KiB of output. "+
-			"For line/bar it prints CSV with a header row, or JSON rows. For echarts it prints one JSON option object. It must not depend on files you made, since a refresh runs it again later.", chartTimeout, maxChartOutput>>10)),
-		"format":  enumProp("The command's output: csv or json. Required with command.", "csv", "json"),
-		"data":    listProp("Rows instead of a command: objects holding the x and y fields.", map[string]any{"type": "object"}),
-		"options": map[string]any{"type": "object", "description": "For kind echarts only: an Apache ECharts option object with 1 to 32 series. Use line, bar, scatter, heatmap, pie (including donut), boxplot, treemap or sankey. Use Mermaid for graphs and trees. Prefer a command printing this object when computing the data. At most 1 MiB, 32 levels and 20000 JSON values. Use explicit axes/coordinates. No maps, custom series, external assets or JavaScript."},
+		"data": listProp("Required for line/bar: the rows, objects holding the x and y fields.", map[string]any{"type": "object"}),
+		"options": map[string]any{"type": "object", "description": "For kind echarts only: an Apache ECharts option object with 1 to 32 series. Use line, bar, scatter, heatmap, pie (including donut), boxplot, treemap or sankey. Use Mermaid for graphs and trees. " +
+			fmt.Sprintf("The whole call, options included, is at most %d KiB of JSON; at most 32 levels and 20000 JSON values. ", agentapi.MaxHostToolArguments>>10) + "Use explicit axes/coordinates. No maps, custom series, external assets or JavaScript."},
 	}),
 }
 
 // ChartSpec is what a chart shows and where its rows come from: Command,
-// when set, printed them in Format; X and Y name the fields read.
+// when set (a chart drawn before uam_chart dropped it, or a pin of one),
+// printed them in Format; X and Y name the fields read.
 type ChartSpec struct {
 	Title   string   `json:"title"`
 	Kind    string   `json:"kind"`
@@ -119,6 +116,8 @@ type Chart struct {
 	PinnedID string `json:"pinned_id,omitempty"`
 }
 
+// chartArgs are uam_chart's arguments. Command and Format are read only to
+// refuse them with how to chart instead.
 type chartArgs struct {
 	Title   string           `json:"title"`
 	Kind    string           `json:"kind"`
@@ -132,7 +131,7 @@ type chartArgs struct {
 	Options json.RawMessage  `json:"options"`
 }
 
-// chartInput holds one of the two inline forms; a command supplies its own data.
+// chartInput holds one of the two inline forms.
 type chartInput struct {
 	rows    []map[string]any
 	options json.RawMessage
@@ -215,25 +214,24 @@ func chartFromArgs(raw json.RawMessage) (ChartSpec, chartInput, error) {
 	if err := decodeToolArgs(raw, &in); err != nil {
 		return ChartSpec{}, chartInput{}, err
 	}
+	if in.Command != "" || in.Format != "" {
+		return ChartSpec{}, chartInput{}, errors.New("uam_chart runs no commands. Run the command with your shell tool, where the owner's rules apply, and pass its rows as data or its echarts option object as options")
+	}
 	spec := ChartSpec{Title: strings.TrimSpace(in.Title), Kind: in.Kind, XLabel: strings.TrimSpace(in.XLabel), YLabel: strings.TrimSpace(in.YLabel),
-		Command: strings.TrimSpace(in.Command), Format: in.Format, X: in.X, Y: in.Y}
+		X: in.X, Y: in.Y}
 	if spec.Kind == "echarts" {
 		switch {
 		case in.Data != nil:
 			return ChartSpec{}, chartInput{}, errors.New("echarts takes options, not data rows")
-		case spec.Command != "" && in.Options != nil:
-			return ChartSpec{}, chartInput{}, errors.New("pass either command or options, not both")
-		case spec.Command == "" && in.Options == nil:
-			return ChartSpec{}, chartInput{}, errors.New("pass a command that prints an option object, or inline options")
+		case in.Options == nil:
+			return ChartSpec{}, chartInput{}, errors.New("pass the echarts option object as options")
 		}
 	} else {
 		switch {
 		case in.Options != nil:
 			return ChartSpec{}, chartInput{}, errors.New("options requires kind echarts")
-		case spec.Command != "" && in.Data != nil:
-			return ChartSpec{}, chartInput{}, errors.New("pass either command or data, not both")
-		case spec.Command == "" && len(in.Data) == 0:
-			return ChartSpec{}, chartInput{}, errors.New("pass a command that prints the rows, or the rows as data")
+		case len(in.Data) == 0:
+			return ChartSpec{}, chartInput{}, errors.New("pass the rows as data")
 		}
 	}
 	if err := spec.check(); err != nil {
@@ -454,48 +452,41 @@ func runChartCommand(ctx context.Context, dir, command string) ([]byte, error) {
 	return stdout.buf.Bytes(), nil
 }
 
-// readChart reads the rows of spec: from its command, run in dir, or else
-// from inline. It returns them with how long the command took.
-func readChart(ctx context.Context, spec ChartSpec, dir string, inline chartInput) (ChartData, time.Duration, error) {
+// readChart reads the rows of spec: from its command, run in dir (a pinned
+// chart's Refresh), or else from inline.
+func readChart(ctx context.Context, spec ChartSpec, dir string, inline chartInput) (ChartData, error) {
 	rows, fields := inline.rows, []string(nil)
 	options := inline.options
-	var took time.Duration
 	if spec.Command != "" {
-		start := time.Now()
 		out, err := runChartCommand(ctx, dir, spec.Command)
-		took = time.Since(start)
 		if err != nil {
-			return ChartData{}, took, err
+			return ChartData{}, err
 		}
 		if spec.Kind == "echarts" {
 			options = out
 		} else if rows, fields, err = parseChartOutput(spec.Format, out); err != nil {
-			return ChartData{}, took, err
+			return ChartData{}, err
 		}
 	}
 	if spec.Kind == "echarts" {
 		checked, err := chartOptions(options)
 		if err != nil {
-			return ChartData{}, took, err
+			return ChartData{}, err
 		}
-		return ChartData{Labels: []string{}, Series: []ChartSeries{}, Options: checked, At: time.Now().UTC()}, took, nil
+		return ChartData{Labels: []string{}, Series: []ChartSeries{}, Options: checked, At: time.Now().UTC()}, nil
 	}
 	labels, series, err := chartRows(spec, rows, fields)
 	if err != nil {
-		return ChartData{}, took, err
+		return ChartData{}, err
 	}
-	return ChartData{Labels: labels, Series: series, At: time.Now().UTC()}, took, nil
+	return ChartData{Labels: labels, Series: series, At: time.Now().UTC()}, nil
 }
 
 // chartSummary is what the model gets back: the rows' extent, never the
 // rows.
-func chartSummary(spec ChartSpec, data ChartData, took time.Duration) string {
+func chartSummary(spec ChartSpec, data ChartData) string {
 	if spec.Kind == "echarts" {
-		pinned := "a snapshot"
-		if spec.Command != "" {
-			pinned = "the command for refresh"
-		}
-		return fmt.Sprintf("Charted %q (echarts) for the owner. The chart and its data are available in the conversation card; do not repeat the data as a Markdown table. Give only a brief interpretation unless the owner asks for a separate copy. Pinning keeps %s.", spec.Title, pinned)
+		return fmt.Sprintf("Charted %q (echarts) for the owner. The chart and its data are available in the conversation card; do not repeat the data as a Markdown table. Give only a brief interpretation unless the owner asks for a separate copy. Pinning keeps a snapshot.", spec.Title)
 	}
 	var b strings.Builder
 	noun := "rows"
@@ -503,9 +494,6 @@ func chartSummary(spec ChartSpec, data ChartData, took time.Duration) string {
 		noun = "row"
 	}
 	fmt.Fprintf(&b, "Charted %q (%s) for the owner from %d %s", spec.Title, spec.Kind, len(data.Labels), noun)
-	if spec.Command != "" {
-		fmt.Fprintf(&b, ", read from the command in %.1fs", took.Seconds())
-	}
 	if n := len(data.Labels); n > 1 {
 		fmt.Fprintf(&b, ". %s: %s … %s.", spec.X, data.Labels[0], data.Labels[n-1])
 	} else {
@@ -582,24 +570,11 @@ func (m *Manager) drawChart(ctx context.Context, taskID string, call agentapi.Ho
 	defer end()
 	m.mu.Lock()
 	s := m.sessions[taskID]
-	var mode store.Mode
-	var dir string
-	if s != nil {
-		mode, dir = s.mode, s.workdir
-	}
 	m.mu.Unlock()
 	if s == nil {
 		return "", newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	// A command runs without a permission request, so only where the owner
-	// allows every request without asking.
-	if spec.Command != "" && mode != store.ModeYolo {
-		return "", errors.New("this thread is in Safe mode, so uam does not run commands for it. Run the command with your shell tool, which asks the owner, and pass its rows as data or its echarts option object as options")
-	}
-	if spec.Command != "" {
-		call.ReportProgress("Running the chart's command")
-	}
-	data, took, err := readChart(ctx, spec, dir, inline)
+	data, err := readChart(ctx, spec, "", inline)
 	if err != nil {
 		return "", err
 	}
@@ -614,7 +589,7 @@ func (m *Manager) drawChart(ctx context.Context, taskID string, call agentapi.Ho
 		removeUploads(m.taskUploadDir(taskID))
 		return "", newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	return chartSummary(spec, data, took) + fmt.Sprintf(" Its call_id for uam op pin_chart is %q.", call.CallID), nil
+	return chartSummary(spec, data) + fmt.Sprintf(" Its call_id for uam op pin_chart is %q.", call.CallID), nil
 }
 
 // TaskChart returns the chart the Task id drew with the call callID, with

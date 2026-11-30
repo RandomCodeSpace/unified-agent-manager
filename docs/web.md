@@ -727,7 +727,9 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   uam also appends a system instruction asking
   the agent to put results in its reply, since tool calls are folded, to
   load the `uam` skill before it shows files, diagrams or charts, starts
-  another Thread or starts subagents, to give a question's options as separate
+  another Thread or starts subagents, to start subagents when you say
+  delegate, parallelize, split the work or use agents and a new Thread only
+  when you ask for one, to give a question's options as separate
   choices, with the recommended option first and marked "(Recommended)", and
   to follow the git rules of Settings → Agent toolkit → Instructions →
   **Commits & pull requests** (saved by UAM for every project, not per scope).
@@ -1457,14 +1459,20 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   agent may take, through the same Manager calls and checks as the routes:
   `rename` and `set_budget` on its own Thread (a budget it may add or
   tighten, never raise or remove), `pin_chart` and `unpin_chart` on its own
-  `uam_chart` charts (one with a command needs Allow all), and `settle` and
+  `uam_chart` charts (the agent's pin is always a snapshot), and `settle` and
   `archive` on the Threads it started, refused with unsaved work of their
   own (only the owner can force past that). Running a routine stays the
   owner's, because a run uses the routine's daily limit.
   `uam_ops_routes_test.go` fails when an owner write route has neither an
   agent op nor a listed reason to stay the owner's.
 - **Threads started by an agent**: the agent can call `uam_create_task` to
-  start a new Thread. It gives the Project's ID or exact name, or a `path`,
+  start a new Thread. The tool, the system instruction, the `uam` skill and
+  uam's scope refusals all tell the agent to do this only when you
+  explicitly ask for a new Thread: delegate, parallelize, split the work or
+  use agents mean Copilot subagents (the `task` tool) inside the Thread, and
+  for work outside its folder it tells you rather than starting a Thread.
+  Subagents are told to do their work themselves and not start Threads.
+  These are instructions; uam does not check your words. It gives the Project's ID or exact name, or a `path`,
   and the first message (up to 16 KiB, with no control characters
   other than newlines and tabs), and optionally a name (up to 120
   characters), a model and an effort (only models the owner left enabled in
@@ -1600,9 +1608,9 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   `apply_patch` call that writes outside the Thread's folder (its worktree
   for a Thread in one), its Copilot session folder or the temporary
   directory, judging links by their target; a patch's Add, Update, Delete
-  and Move to headers all count. The refusal tells the agent to
-  start a Thread there with `uam_create_task`, so the change is tracked in
-  that folder's Project. Shell commands are not checked: uam cannot tell
+  and Move to headers all count. The refusal tells the agent to tell you,
+  and to start a Thread there with `uam_create_task` only when you ask for
+  one, so the change is tracked in that folder's Project. Shell commands are not checked: uam cannot tell
   before they run where they write. A Thread in its own worktree also
   runs git only on it: `git -C`, `--git-dir` and `--work-tree` naming
   another folder are refused (literal words only, as the git guard reads
@@ -1637,13 +1645,10 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
 - **Charts**: ask a Thread a data question ("chart commits per day this
   month") and its agent can answer with a chart through the `uam_chart`
   tool: a line or bar chart of up to 500 rows and 4 series, drawn in your
-  browser with Apache ECharts. The agent either passes the rows or,
-  cheaper, gives a shell command that prints them as CSV or JSON. uam runs
-  that command itself in the Thread's folder (30 seconds at most, 1 MiB of
-  output), so the rows never pass through the model; the agent gets only a
-  summary. uam runs a chart's command only for a Thread in Allow all mode: in Safe
-  mode the agent must run the command with its own shell tool, which asks
-  you first, and pass the rows. The chart shows as a card in the
+  browser with Apache ECharts. The agent passes the rows; the tool takes no
+  command, in any mode. The agent computes the rows with its own shell tool,
+  where the permission policy, the git guard and the scope checks apply,
+  and gets back only a summary. The chart shows as a card in the
   conversation with **Table** (the rows), **Copy CSV** and **Pin to
   project**, and a footer saying where the rows came from and when. The rows are
   kept with the Thread, so the card survives a reload and a restart, and goes
@@ -1663,17 +1668,26 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   charts keep **Copy JSON**. Switching views uses the already fetched chart data.
   The tool tells the agent to explain the result without repeating a Markdown
   table, but UAM does not remove model-written tables from the transcript.
-  **Pin to project** shows the command that a refresh will run; pinning is
-  your approval of it. A chart made from rows the agent passed pins as a
-  snapshot and never refreshes. A Project keeps up to 12 pinned charts.
+  A chart pins as a snapshot of its rows and never refreshes. Only a chart
+  an earlier uam drew from a command still has one: **Pin to project** then
+  shows the command a refresh will run, and your pin is your approval of it.
+  The agent's `pin_chart` always pins a snapshot, and so does any pin stored
+  before uam recorded who pinned it: those keep their last rows and never run
+  their command. To get Refresh back on such a pin, first check that its
+  chart still exists in its Thread: unpinning deletes the pin's saved rows,
+  so if the Thread or its chart is gone, keep the snapshot. Otherwise unpin
+  it, reload the chart in its Thread so it offers **Pin to project** again,
+  and pin it. A Project keeps up to 12 pinned charts.
   Once it has any, the Thread header shows **Charts** with their count (on a
   phone, in the thread's actions menu); it opens a panel beside the
   conversation with each chart's latest value, a small chart (click it for
   a larger one), when it was refreshed, **Refresh** and unpin (×).
-  Refresh runs the saved command again in the Project folder and redraws,
-  with no agent and no model call; it works at most once a minute per
-  chart. Opening the panel refreshes each chart whose rows are more than an
-  hour old. A failed refresh keeps the last rows and shows why.
+  On a chart you pinned with a command, Refresh runs it again in the Project
+  folder and redraws, with no agent and no model call; it works at most once
+  a minute per chart. Other pins show **Snapshot** instead of Refresh, and
+  so does every pin of a connected instance running an older uam, which
+  does not say who made a pin. Opening the panel runs nothing. A failed refresh keeps
+  the last rows and shows why.
   Conversation charts have one **Chart tools** button in the header. Tap,
   click or hover to open Table/Data, Copy, Pin, and available zoom/reset controls.
   Range handles live in this menu too, with the selected category/date endpoints;
@@ -1689,8 +1703,7 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   falls off the card at any width. Charts with two grids, a side legend or a
   drawing of their own keep the layout they were given.
   For other chart families, `uam_chart` accepts `kind: "echarts"` with an
-  `options` JSON object, or a command with `format: "json"` that prints that
-  object. This supports pie/donut, scatter, radar, heatmap, candlestick,
+  `options` JSON object. This supports pie/donut, scatter, radar, heatmap, candlestick,
   boxplot, tree, treemap, sunburst, Sankey, graph, chord, funnel, gauge,
   parallel, pictorial bar, theme river, effect scatter and lines, alongside
   line and bar. These charts offer **Data** to inspect the saved specification and

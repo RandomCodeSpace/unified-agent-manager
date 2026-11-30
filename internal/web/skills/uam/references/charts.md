@@ -3,23 +3,17 @@
 When the owner asks a data question (counts over time, sizes per kind,
 durations), answer with a chart: call `uam_chart` with a `title` (up to 120
 characters) and a `kind`. The chart shows in your reply with a sortable
-table of its rows and Copy CSV, and the owner can pin it to the Project and
-refresh it later without you. When the owner asks you to pin it, use `uam`
-op `pin_chart` with the `call_id` the result names (`references/uam-tool.md`).
+table of its rows and Copy CSV, and the owner can pin it to the Project as a
+snapshot of its rows. When the owner asks you to pin it, use `uam` op
+`pin_chart` with the `call_id` the result names (`references/uam-tool.md`).
 
-- **Prefer `command`, even when the rows need computing.** Give a shell
-  command (a pipeline, or a short script such as a `python3` heredoc) that
-  prints the rows as CSV with a header row (`format: "csv"`), or as JSON objects
-  (`format: "json"`). uam runs it in the Thread's directory and reads the
-  output itself, so the rows cost you no tokens; you get back the row count
-  and each series' min, max, total and last value. It may run 30 s, print
-  1 MiB and be 4,000 bytes long. It must stand on its own (no files you made
-  earlier that may be gone), because Refresh runs it again later. Example:
-  commits per day this month:
-  `git log --since="$(date +%Y-%m-01)" --date=short --format=%ad | sort | uniq -c | awk 'BEGIN{print "day,commits"}{print $2","$1}'`.
-- **`data`** takes the rows inline as objects. Use it for a few rows you
-  already have. In Safe mode uam refuses to run a command: then run it with
-  your shell tool (the owner approves it) and pass its rows.
+- **`data`** takes the rows inline as objects. uam runs no command for a
+  chart, in any mode, and refuses `command`: compute the rows with your
+  shell tool, where the owner's rules apply, aggregate them to what the
+  chart shows, and pass them. You get back the row count and each series'
+  min, max, total and last value. Example: commits per day this month:
+  `git log --since="$(date +%Y-%m-01)" --date=short --format=%ad | sort | uniq -c`,
+  then pass one `{"day": ..., "commits": ...}` object per line.
 - **`line` and `bar`**: `line` for a trend over ordered x such as days, `bar`
   to compare categories. `x` names the field for the x axis (values must be
   unique; aggregate first), `y` one to 4 numeric fields, one series each;
@@ -27,8 +21,8 @@ op `pin_chart` with the `call_id` the result names (`references/uam-tool.md`).
   the last ones.
 - **`echarts`** draws line, bar, scatter, heatmap, pie/donut, boxplot,
   treemap and sankey charts, up to 32 series. Use Mermaid for graphs and
-  trees. Pass an Apache ECharts option object as `options`, or a
-  `command` that prints it with `format: "json"`, and no `x`, `y` or `data`.
+  trees. Pass an Apache ECharts option object as `options`, and no `x`, `y`
+  or `data`.
   Options are JSON only: no JavaScript, maps, custom series, external images
   or toolbox. Formatters are string templates (`"{b}: {c}"`); a
   `valueFormatter` may only be a `"{value}"` template such as `"${value}"`;

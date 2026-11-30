@@ -134,6 +134,28 @@ func namedProject(t *testing.T, m *Manager, name string) string {
 	return p.ID
 }
 
+// uam_create_task's description routes delegation to subagents and starts a
+// new Thread only when the owner explicitly asks for one; nothing in it
+// sells a Thread for keeping changes apart or for work outside the folder.
+func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
+	d := createTaskTool.Description
+	for _, want := range []string{
+		"Use it only when the owner explicitly asks for a new thread.",
+		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread.",
+		"Delegate, parallel and agents never mean a new thread.",
+		"For a change outside your own thread's folder, tell the owner, or ask whether to start a thread there.",
+	} {
+		if !strings.Contains(d, want) {
+			t.Errorf("description lacks %q", want)
+		}
+	}
+	for _, gone := range []string{"Use it for any change outside", "stay apart", "its own git worktree"} {
+		if strings.Contains(d, gone) {
+			t.Errorf("description still says %q", gone)
+		}
+	}
+}
+
 // A Task starts a Task in an existing Project, named by its ID or its exact
 // name: the prompt is its first message, it starts in safe mode whatever
 // the Task defaults say, and it records its creator but does not get the tool.
