@@ -63,12 +63,23 @@ func (m *Manager) CancelSubagent(id, agentID string) (agentapi.Subagent, error) 
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
+	return m.cancelSubagent(s, agentID, nil)
+}
+
+func (m *Manager) cancelSubagent(s *webSession, agentID string, expected agentapi.Conversation) (agentapi.Subagent, error) {
 	m.mu.Lock()
+	if expected != nil && s.conv != expected {
+		m.mu.Unlock()
+		return agentapi.Subagent{}, nil
+	}
 	sa := s.subIdx[agentID]
 	switch {
 	case s.removed:
 		m.mu.Unlock()
 		return agentapi.Subagent{}, newError(http.StatusNotFound, msgSessionNotFound)
+	case expected != nil && sa == nil:
+		m.mu.Unlock()
+		return agentapi.Subagent{}, nil
 	case sa == nil:
 		m.mu.Unlock()
 		return agentapi.Subagent{}, newError(http.StatusNotFound, msgSubagentNotFound)
@@ -83,14 +94,17 @@ func (m *Manager) CancelSubagent(id, agentID string) (agentapi.Subagent, error) 
 	conv := s.conv
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
-	err = conv.CancelSubagent(ctx, agentID)
+	err := conv.CancelSubagent(ctx, agentID)
 	cancel()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// Completion can race a provider rejection because the agent already
 	// finished. An accepted stop still expires its abandoned interactions.
-	if err != nil && sa.Status.Terminal() {
-		return *sa, nil
+	if expected != nil && (s.conv != conv || s.subIdx[agentID] == nil) {
+		return agentapi.Subagent{}, nil
+	}
+	if current := s.subIdx[agentID]; err != nil && current != nil && current.Status.Terminal() {
+		return *current, nil
 	}
 	switch {
 	case err == nil:

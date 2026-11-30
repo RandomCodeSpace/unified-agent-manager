@@ -64,6 +64,7 @@ interface Props {
   liveItems?: Item[];
   historyItemSeq?: Record<string, number>;
   turnTimings?: TurnTiming[];
+  steeredPeers?: { id: string; peer: TurnPeer }[];
   planVersion?: number;
   planAvailable?: boolean;
   /** The provider's scratch plan file; its edits are not the turn's changed files. */
@@ -143,7 +144,7 @@ function useArrivals(ids: string[], historyItemSeq?: Record<string, number>) {
  * are a chip on its turn line, and plain rows at the foot while one runs;
  * the chip and each row open the strip's sheet.
  */
-export const Transcript = memo(function Transcript({ sessionId, planVersion, planAvailable, planPath, agentId, items, identityItems = items, liveItems = items, historyItemSeq, turnTimings = [], interactions, subagents, live, working, connected = true, workdir, onOpenChanges, onOpenThreadChanges, readersActive = true, readerGeneration = '', changedLine = true, compacting = false, liveCard = false, onBranch, onRewind, onEdit, editBlocked = '' }: Readonly<Props>) {
+export const Transcript = memo(function Transcript({ sessionId, planVersion, planAvailable, planPath, agentId, items, identityItems = items, liveItems = items, historyItemSeq, turnTimings = [], steeredPeers = [], interactions, subagents, live, working, connected = true, workdir, onOpenChanges, onOpenThreadChanges, readersActive = true, readerGeneration = '', changedLine = true, compacting = false, liveCard = false, onBranch, onRewind, onEdit, editBlocked = '' }: Readonly<Props>) {
   const arrival = useArrivals([...items.map((i) => i.id), ...interactions.map((i) => i.id)], historyItemSeq);
   const byParent = parentMap(subagents);
   // Only the main transcript draws subagents; a subagent's own has none.
@@ -162,8 +163,9 @@ export const Transcript = memo(function Transcript({ sessionId, planVersion, pla
   const replyActions = useMemo(() => ({ threadChanges: onOpenThreadChanges, branch: agentId ? undefined : onBranch, rewind: agentId ? undefined : onRewind, active: readersActive, generation: readerGeneration }), [onOpenThreadChanges, agentId, onBranch, onRewind, readersActive, readerGeneration]);
   const stamps = new Map<string, Stamp[]>();
   const peers = new Map(turnTimings.flatMap((t) => (t.peer && t.user_item_id ? [[t.user_item_id, t.peer] as const] : [])));
+  for (const { id, peer } of steeredPeers) peers.set(id, peer);
   const gitlab = useContext(GitLabItemsContext);
-  const ctx: RenderContext = { replyActions, sessionId, planVersion, planAvailable, live, streamingId: working ? liveItems.at(-1)?.id : undefined, thoughtEnd: thoughtEnds(items), replyEnd: replyEnds(identityItems, turnTimings, working), receipts: stamps, arrival, approvals: linked, subagentOf: (item) => (inline ? byParent.get(item.id) : undefined) };
+  const ctx: RenderContext = { peers: agentId ? undefined : peers, replyActions, sessionId, planVersion, planAvailable, live, streamingId: working ? liveItems.at(-1)?.id : undefined, thoughtEnd: thoughtEnds(items), replyEnd: replyEnds(identityItems, turnTimings, working), receipts: stamps, arrival, approvals: linked, subagentOf: (item) => (inline ? byParent.get(item.id) : undefined) };
   const scratch = scratchPlan(planPath, workdir);
   // What a call produced for the person stands in the answer while the call folds like any
   // other: a chart or the images its result returned.
@@ -296,7 +298,7 @@ function renderCompact(entries: Entry[], ctx: RenderContext, special: (item: Ite
     }
     const item = entry.item;
     if (item.kind === 'user') {
-      push(contained(item, <UserBubble item={item} sessionId={ctx.sessionId} className={ctx.arrival(item.id)} />));
+      push(contained(item, <UserBubble item={item} peer={ctx.peers?.get(item.id)} sessionId={ctx.sessionId} className={ctx.arrival(item.id)} />));
       continue;
     }
     if (item.kind !== 'tool') {
@@ -1044,6 +1046,7 @@ function LiveStep({ item, live, sessionId, approvals }: Readonly<{ item: Item; l
 }
 
 interface RenderContext {
+  peers?: ReadonlyMap<string, TurnPeer>;
   planVersion?: number;
   planAvailable?: boolean;
   sessionId?: string;

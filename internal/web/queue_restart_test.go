@@ -279,3 +279,24 @@ func TestQueuedPromptReservedBeforeACrashIsNotSentAgain(t *testing.T) {
 		t.Fatalf("the reserved prompt was sent again: %d opens", len(opens))
 	}
 }
+
+func TestQueueRemovalSavesCancellationBeforeReturning(t *testing.T) {
+	m, prov, st, sum, a, b, _ := restartWithQueue(t)
+	for _, id := range []string{a, b} {
+		var err error
+		if id == a {
+			err = m.CancelQueued(sum.ID, id)
+		} else {
+			err = m.ClearQueue(sum.ID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec, _ := loadRecord(t, st, prov.Name(), sum.ID)
+		s := sessionFromRecord(rec)
+		sub, ok := s.findRequest(id)
+		if strings.Contains(string(rec.Web.Queue), id) || !ok || sub.Status != SubmissionCancelled {
+			t.Fatalf("cancelled %s: saved queue %s, receipt %+v", id, rec.Web.Queue, sub)
+		}
+	}
+}

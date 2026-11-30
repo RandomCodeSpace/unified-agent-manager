@@ -931,7 +931,7 @@ func (s *webSession) runningSubagents() int {
 }
 
 // runningBackgroundTasks counts the background shells of s's open
-// conversation last reported as not finished. A closed conversation runs
+// conversation last reported as running. A closed conversation runs
 // none, whatever its last snapshot said.
 func (s *webSession) runningBackgroundTasks() int {
 	if s.conv == nil || s.backgroundTasks == nil {
@@ -939,7 +939,7 @@ func (s *webSession) runningBackgroundTasks() int {
 	}
 	n := 0
 	for _, task := range s.backgroundTasks.Tasks {
-		if task.Status != "completed" && task.Status != "failed" && task.Status != "cancelled" {
+		if task.Running() {
 			n++
 		}
 	}

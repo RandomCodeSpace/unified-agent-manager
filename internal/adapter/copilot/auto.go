@@ -41,6 +41,23 @@ func (c *conversation) confirmAuto(req copilot.AutoModeSwitchRequest, inv copilo
 	c.pending[in.ID] = in
 	c.emitInteractionLocked(in)
 	c.mu.Unlock()
+	if c.hooks.Unattended != nil && c.hooks.Unattended() {
+		wait := 10 * time.Minute
+		if n := req.RetryAfterSeconds; n != nil && *n >= 0 && *n < wait.Seconds() {
+			wait = max(2*time.Minute, time.Duration(*n*float64(time.Second)))
+		}
+		timer := time.AfterFunc(wait, func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.pending[in.ID] == in {
+				delete(c.pending, in.ID)
+				in.State, in.Resolution = agentapi.InteractionExpired, "Declined after the unattended wait"
+				c.emitInteractionLocked(in)
+				in.reply <- userReply{err: errDeclined}
+			}
+		})
+		defer timer.Stop()
+	}
 	r := <-in.reply
 	c.mu.Lock()
 	current := !c.closed && in.State == agentapi.InteractionAnswered

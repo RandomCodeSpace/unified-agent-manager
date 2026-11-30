@@ -1188,6 +1188,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
                 liveItems={liveItems}
                 historyItemSeq={historyItemSeq}
                 turnTimings={session.turn_timings}
+                steeredPeers={session.steered_peers}
                 interactions={visibleInteractions}
                 subagents={session.subagents}
                 liveCard={!session.history_after}

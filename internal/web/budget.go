@@ -144,7 +144,7 @@ func (m *Manager) checkBudgetLocked(s *webSession) {
 		return
 	}
 	// A turn after the handoff (only an uncertain send starts one) stops.
-	if running || s.execution != nil && s.execution.Mode == "autopilot" {
+	if running || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.execution != nil && s.execution.Mode == "autopilot" {
 		m.budgetStopLocked(s, why)
 	}
 }
@@ -660,6 +660,9 @@ func (m *Manager) finishWrapLocked(s *webSession, replyID, noReply string) {
 		s.wrap, s.budget.WrapUp = nil, false
 		s.handoff = &store.WebHandoff{At: m.now(), ReplyID: replyID, NoReply: noReply, Facts: facts}
 		m.count("handoffs")
+		if s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 {
+			m.checkBudgetLocked(s)
+		}
 		m.changedLocked(s, before)
 	}()
 }

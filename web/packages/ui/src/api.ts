@@ -1632,6 +1632,7 @@ export interface SessionDetail extends SessionSummary, Representation {
   /** Client only: the latest `surface` event's version, by creating call id. */
   surface_versions?: Record<string, number>;
   turn_timings?: TurnTiming[];
+  steered_peers?: { id: string; peer: TurnPeer }[];
   seq?: number;
   history?: 'loaded' | 'loading' | 'unavailable';
   history_reason?: string;
@@ -1880,6 +1881,7 @@ export type UpdateData =
   | { name: 'interaction'; seq: number; session_id: string; interaction: Interaction }
   | { name: 'submission'; seq: number; session_id: string; submission: Submission }
   | { name: 'subagent'; seq: number; session_id: string; subagent: Subagent }
+  | { name: 'steered_peer'; seq: number; session_id: string; peer: { id: string; peer: TurnPeer }; evicted?: string }
   | { name: 'turn_timing'; seq: number; session_id: string; turn_timing: TurnTiming }
   | { name: 'background_tasks'; seq: number; session_id: string; background_tasks: BackgroundTasks }
   | { name: 'turn_activity'; seq: number; session_id: string; turn_activity: TurnActivity }
@@ -1910,6 +1912,7 @@ export const UPDATE_EVENTS = [
   'subagent',
   'background_tasks',
   'turn_timing',
+  'steered_peer',
   'turn_activity',
   'plan_version',
   'schedules',

@@ -216,8 +216,6 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 	switch {
 	case target.queuePaused:
 		where = "that thread's queue is paused, so delivery waits for the owner"
-	case m.steersPeersLocked(target):
-		where = "that thread is busy, so uam adds your message to its running turn"
 	case busy(target.state()) || n > 1:
 		where = fmt.Sprintf("that thread is busy; your message is number %d in its queue", n)
 	}
@@ -361,17 +359,24 @@ func (m *Manager) enqueuePeerLocked(s *webSession, from *store.TurnPeer, text, b
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}, From: from, body: body})
 	s.queueChanged = true
 	m.changedLocked(s, before)
-	if !busy(s.state()) || m.steersPeersLocked(s) {
+	if !busy(s.state()) || from.Reply && m.steersPeersLocked(s) {
 		m.kickDrainLocked(s)
 	}
 	return len(s.queue)
 }
 
-// steersPeersLocked reports whether the drain steers the peer prompts queued
-// in s into its running turn, as the owner's Enter does with steer as the
-// default. The caller holds mu.
+// Only a requested reply can join the foreground turn automatically.
 func (m *Manager) steersPeersLocked(s *webSession) bool {
-	return m.settings.SendDefault == store.WebSendSteer && turnRunning(s.state()) && !s.queuePaused && !s.budget.Reached
+	if m.settings.SendDefault != store.WebSendSteer || s.state() != StateWorking || s.queuePaused || s.budget.Reached ||
+		slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.From == nil }) {
+		return false
+	}
+	for _, a := range s.activity {
+		if a.agent == "" && a.shell && (a.status == agentapi.ToolRunning || a.status == agentapi.ToolPending) {
+			return false
+		}
+	}
+	return true
 }
 
 // peerBlockedLocked says why the peer prompt from, in the queue of its

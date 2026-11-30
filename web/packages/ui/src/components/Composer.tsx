@@ -2,7 +2,7 @@ import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
 import { useApi } from '../ApiContext';
 import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, Cpu, Ellipsis, Gauge, ListEnd, Lock, Paperclip, Pencil, RotateCcw, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, Square, Undo2, X } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ACCOUNT_NOT_LINKED, LIVE, SIGNED_OUT, describeError, errorCode, isStatus, modelCatalog, modelName, newRequestId, providerLabel, readOnly, taskName, type Command, type CommandResult, type FileEntry, type Interaction, type Item, type Model, type PermissionMode, type Project, type PromptMode, type PromptSettings, type Question, type RewindMode, type RewindPreview, type QueuedPrompt, type SessionDetail, type SessionSummary, type Subagent, type Submission, type TaskSettings, type ThreadPlace } from '../api';
 import { answerFromComposer, answerPlaceholder, canAnswer, initialChoice } from '../lib/answer';
 import { useArrivalGuard } from '../lib/arrivalGuard';
@@ -44,7 +44,7 @@ import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
 import { Collapse, usePresence } from './ui/collapse';
 import { Menu, type ActionItem } from './ui/menu';
 import { PanelHead, PanelSection } from './ui/panel';
-import { useTaskActions } from './taskActions';
+import { TaskList, useTaskActions } from './taskActions';
 import { BottomSheet } from './ui/reader';
 import { Textarea } from './ui/textarea';
 import { Tip } from './ui/tooltip';
@@ -908,16 +908,21 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
 
   // When Stop leaves with the turn it ended, focus nothing else took since goes back to the text box.
   // Never on a touch screen, where the keyboard would rise over the conversation.
-  const stopShown = !subagent && (live || session.execution?.objective?.status === 'active');
+  const { sessions } = useContext(TaskList);
+  const childrenRunning = sessions.some((s) => s.spawned_by === session.id && (LIVE.includes(s.state) || s.subagents_running > 0 || (s.background_tasks_running ?? 0) > 0 || s.execution?.mode === 'autopilot'));
+  const backgroundRunning = session.subagents_running > 0 || (session.background_tasks_running ?? 0) > 0 || childrenRunning;
+  const stopShown = !subagent && (live || backgroundRunning || session.execution?.objective?.status === 'active');
   const stopRefocus = useRef(false);
-  // The text box is disabled while the cancel request runs, so the mark waits for both the button and the request.
+  const stopButton = useRef<HTMLButtonElement>(null);
+  // The text box is disabled while the cancel request runs, so the mark waits for both the turn's end and the request.
+  // Stop can stay for background work (Stop thread); focus leaves it so a second press does not stop that too.
   useEffect(() => {
-    if (!stopRefocus.current || stopShown || busy) return;
+    if (!stopRefocus.current || live || busy) return;
     stopRefocus.current = false;
     const active = document.activeElement;
-    if (window.matchMedia(COARSE).matches || (active && active !== document.body && !active.closest('[inert]'))) return;
+    if (window.matchMedia(COARSE).matches || (active && active !== document.body && active !== stopButton.current && !active.closest('[inert]'))) return;
     textarea.current?.focus();
-  }, [stopShown, busy]);
+  }, [live, busy]);
 
   // The draft follows the text, the picked files and the finished uploads once typing pauses;
   // leaving the Task writes it at once. An accepted send clears it (see `send`).
@@ -2042,7 +2047,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         {(busy === 'stop' || stopping) && <output className="mr-1 text-caption text-muted">Stopping…</output>}
         <Appear show={stopShown}>
           <Tip label={!session.capabilities.cancel ? 'This provider cannot cancel a turn' : 'Stop the turn and hold the waiting messages'}>
-            <Button size="icon-md" variant="ink" aria-label={autopilot ? "Stop autopilot" : "Stop turn"} className="rounded-full" loading={busy === 'stop'} disabled={!!busy || locked || !session.capabilities.cancel} onClick={() => void action('stop', async () => {
+            <Button ref={stopButton} size="icon-md" variant="ink" aria-label={!live && backgroundRunning ? "Stop thread" : autopilot ? "Stop autopilot" : "Stop turn"} className="rounded-full" loading={busy === 'stop'} disabled={!!busy || locked || !session.capabilities.cancel} onClick={() => void action('stop', async () => {
               // Marked at the press: the turn's end can arrive before the cancel request answers.
               stopRefocus.current = true;
               try { onSessionUpdate(await api.cancel(session.id)); } catch (err) { stopRefocus.current = false; throw err; }

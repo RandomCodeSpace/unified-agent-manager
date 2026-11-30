@@ -294,17 +294,18 @@ type webSession struct {
 	// branchSeq counts this Thread's branch switches; a branch read taken
 	// before the latest one is not applied.
 	branchSeq uint64
-	// childNotes are the end notes of the Tasks this one created, and their
+	// childNotes are the pending end notes of the Tasks this one created, and their
 	// questions to the owner, waiting for its agent's next tool call or turn
 	// (create_task.go).
-	childNotes []childNote
+	childNotes []store.WebChildNote
 	// peerArm is the peer message a send is starting a turn with, and
 	// peerTurn the one the running turn answers, once the turn starts
 	// (messages.go).
 	peerArm, peerTurn *store.TurnPeer
 	// peerSteered are the messages uam steered into the running turn that
 	// await a uam_send reply_to reply; the turn's end stops them.
-	peerSteered []*store.TurnPeer
+	peerSteered  []*store.TurnPeer
+	steeredPeers []store.SteeredPeer
 	// routineID is the routine whose run created this Task. It never
 	// changes, and such a Task does not get uam_create_task either.
 	routineID string
@@ -393,6 +394,7 @@ type interaction struct {
 	// assisted is also set, claimed the interaction; it no longer waits for
 	// the user.
 	yolo, assisted bool
+	autoRetried    bool
 	// reply is set on a question uam itself asks (owner_confirm.go): the
 	// answer goes to it instead of the provider, and expiry closes it.
 	reply chan agentapi.Answer

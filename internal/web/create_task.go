@@ -239,11 +239,15 @@ func (m *Manager) createTask(ctx context.Context, taskID string, call agentapi.H
 	return agentapi.HostToolResult{Text: text}
 }
 
+type pendingSpawn struct {
+	creator string
+	stopped bool
+}
+
 // startSpawn checks a uam_create_task call as Create checks a request, then
 // creates the Task and waits up to spawnWait for it. A create that fails in
 // that time is refused with its error. Opening a conversation can take
-// longer: then the call says the Task is still opening, and a failure after
-// that is only logged.
+// longer. After the call returns, a creation error goes to the creator as a note.
 func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.HostToolCall) (string, error) {
 	if call.TaskID != taskID {
 		return "", errors.New("the call does not belong to this thread")
@@ -398,15 +402,17 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		return "", spawnCapError(n)
 	}
 	if m.spawns == nil {
-		m.spawns = map[string]string{}
+		m.spawns = map[string]*pendingSpawn{}
 	}
-	m.spawns[req.id] = taskID
+	m.spawns[req.id] = &pendingSpawn{creator: taskID}
 	if worktree {
 		call.ReportProgress("Creating the worktree and starting the thread")
 	} else {
 		call.ReportProgress("Starting the thread")
 	}
-	done := make(chan error, 1)
+	done := make(chan error)
+	returned := make(chan struct{})
+	defer close(returned)
 	m.wg.Add(1)
 	m.mu.Unlock()
 	go func() {
@@ -419,7 +425,18 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		if err != nil {
 			log.Warn("uam_create_task did not create its task", "session", taskID, "task", req.id, "error", err)
 		}
-		done <- err
+		select {
+		case done <- err:
+		case <-returned:
+			if err != nil {
+				m.mu.Lock()
+				if parent := m.sessions[taskID]; parent != nil && !parent.removed && parent.stage == StageActive {
+					m.addChildNoteLocked(parent, req.id, fmt.Sprintf("uam thread: the thread %s you started was not created: %s.", req.id, shortError(err)), in.Wake)
+					m.wakeCreatorLocked(parent)
+				}
+				m.mu.Unlock()
+			}
+		}
 	}()
 	task := fmt.Sprintf("thread %s", req.id)
 	if req.Name != "" {
@@ -621,8 +638,8 @@ func (m *Manager) spawnsLocked(caller string) int {
 			n++
 		}
 	}
-	for id, by := range m.spawns {
-		if by == caller && m.sessions[id] == nil {
+	for id, spawn := range m.spawns {
+		if spawn.creator == caller && m.sessions[id] == nil {
 			n++
 		}
 	}
@@ -694,15 +711,6 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 	}
 }
 
-// childNote is a note waiting for a creator. key names the child's
-// interaction an owner note is about, so its answer replaces it while it
-// waits; it is empty for end notes.
-type childNote struct {
-	key, text string
-	// wake is set on the end note of a Thread started with wake.
-	wake bool
-}
-
 // mergesIntoCreatorLocked returns the branch of s and its base when s works
 // in a worktree started from the branch of the Thread that started it, so
 // that Thread merges it back; "" otherwise. The caller holds mu.
@@ -731,17 +739,22 @@ func (m *Manager) queueChildNoteLocked(s *webSession, key, text string, wake boo
 	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return false
 	}
-	if i := slices.IndexFunc(parent.childNotes, func(n childNote) bool { return key != "" && n.key == key }); i >= 0 {
-		parent.childNotes[i].text = text
-		return true
+	m.addChildNoteLocked(parent, key, text, wake)
+	return true
+}
+
+func (m *Manager) addChildNoteLocked(parent *webSession, key, text string, wake bool) {
+	m.persistLocked(parent)
+	if i := slices.IndexFunc(parent.childNotes, func(n store.WebChildNote) bool { return key != "" && n.Key == key }); i >= 0 {
+		parent.childNotes[i].Text = text
+		return
 	}
 	// shortcut: the oldest notes go past maxChildNotes; key them by Thread if
 	// a creator ever needs every note of a long idle wait.
-	parent.childNotes = append(parent.childNotes, childNote{key, text, wake})
+	parent.childNotes = append(parent.childNotes, store.WebChildNote{Key: key, Text: text, Wake: wake})
 	if n := len(parent.childNotes); n > maxChildNotes {
 		parent.childNotes = parent.childNotes[n-maxChildNotes:]
 	}
-	return true
 }
 
 // childAskLocked tells the creator of s that s waits for the owner on ix, a
@@ -804,9 +817,12 @@ func (m *Manager) takeChildNotes(s *webSession) string {
 func (m *Manager) takeChildNotesLocked(s *webSession) string {
 	texts := make([]string, len(s.childNotes))
 	for i, n := range s.childNotes {
-		texts[i] = n.text
+		texts[i] = n.Text
 	}
-	s.childNotes = nil
+	if len(s.childNotes) > 0 {
+		s.childNotes = nil
+		m.persistLocked(s)
+	}
 	return strings.Join(texts, "\n\n")
 }
 
@@ -816,7 +832,7 @@ const wakePrompt = "[uam] A thread you started with wake ended a turn or was set
 	"It comes from uam, not from the owner. Carry on with the work you started it for."
 
 func hasWakeNote(s *webSession) bool {
-	return slices.ContainsFunc(s.childNotes, func(n childNote) bool { return n.wake })
+	return slices.ContainsFunc(s.childNotes, func(n store.WebChildNote) bool { return n.Wake })
 }
 
 // wakeCreatorLocked queues a turn in s when an end note of a Thread started

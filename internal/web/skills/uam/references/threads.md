@@ -75,6 +75,7 @@ when known and the start of its last reply (up to 600 bytes; `history {id}`
 reads the rest): with your next tool call, or as your next turn starts if you
 are idle. When it waits for the owner on a question or permission request,
 and when the owner answers, you get a note with the question and the answer.
+Pending notes survive a service restart. A child interrupted during restart or a Thread that fails to open after the call returns also sends a note. The owner's Stop stops the creator's running children and prevents a child still opening from sending its first prompt. A creator's budget and routine time limit apply only to its own work.
 Wait for these notes instead of polling the Thread with `uam`. Pass `wake: true`
 when you want to end your turn and carry on once it reports: when its turn ends,
 or it is settled, while you are not running, uam starts a turn here with the

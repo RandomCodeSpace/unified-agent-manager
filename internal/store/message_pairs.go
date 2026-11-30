@@ -72,6 +72,11 @@ type WebPeerMessage struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type SteeredPeer struct {
+	ID   string   `json:"id"`
+	Peer TurnPeer `json:"peer"`
+}
+
 // TurnPeer marks a turn another Thread's message started: Message is that
 // message's ID and From the sending Thread, with its name and Project as
 // they were. Reply is set for the automatic reply to a message this Thread

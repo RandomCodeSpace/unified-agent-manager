@@ -67,6 +67,7 @@ func (m *Manager) detailLocked(s *webSession) SessionDetail {
 		SessionSummary:   m.summaryLocked(s),
 		Seq:              m.seq,
 		TurnTimings:      timings,
+		SteeredPeers:     slices.Clone(s.steeredPeers),
 		Items:            s.agentItems(""),
 		Interactions:     make([]agentapi.Interaction, 0, len(s.interactions)),
 		Subagents:        s.subagentList(),

@@ -502,6 +502,12 @@ type WebContext struct {
 	Cached int64 `json:"cached,omitempty"`
 }
 
+type WebChildNote struct {
+	Key  string `json:"key,omitempty"`
+	Text string `json:"text"`
+	Wake bool   `json:"wake,omitempty"`
+}
+
 // WebState is the small durable part of a web session. Transcripts stay with
 // the provider; lifecycle metadata and request outcomes survive a service
 // restart.
@@ -568,7 +574,9 @@ type WebState struct {
 	// WakeCreator is set when that call asked uam to start a turn in its
 	// creator, when the creator is not running, to deliver this Task's end
 	// notes.
-	WakeCreator bool `json:"wake_creator,omitempty"`
+	WakeCreator  bool           `json:"wake_creator,omitempty"`
+	SteeredPeers []SteeredPeer  `json:"steered_peers,omitempty"`
+	ChildNotes   []WebChildNote `json:"child_notes,omitempty"`
 	// RoutineID is the routine whose run created this Task; empty
 	// otherwise.
 	RoutineID string `json:"routine_id,omitempty"`
@@ -706,6 +714,8 @@ var knownWebStateFields = map[string]struct{}{
 	"output_style":   {},
 	"skills":         {},
 	"turn":           {},
+	"steered_peers":  {},
+	"child_notes":    {},
 	"turn_timings":   {},
 	// Retired: the generated subagent summaries of older versions. Known, so
 	// it is not kept as a newer version's field and drops on the next save.

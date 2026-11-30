@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -415,5 +416,39 @@ func TestWebAutoModelSelectionComesOnlyFromMainConfirmedChange(t *testing.T) {
 	}
 	if len(h.fs.modelRequests) != 0 {
 		t.Fatal("confirmed event invoked SwitchModel")
+	}
+}
+
+func TestUnattendedFusionDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		seconds float64
+		wait    time.Duration
+	}{
+		{0, 2 * time.Minute}, {180, 3 * time.Minute}, {900, 10 * time.Minute},
+	} {
+		t.Run(fmt.Sprint(tc.seconds), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := openWeb(t)
+				h.conv.(*conversation).hooks.Unattended = func() bool { return true }
+				done := autoAsync(autoHandler(t, h), copilot.AutoModeSwitchRequest{RetryAfterSeconds: &tc.seconds}, "s-1")
+				synctest.Wait()
+				time.Sleep(tc.wait - time.Second)
+				select {
+				case <-done:
+					t.Fatal("declined before the owner deadline")
+				default:
+				}
+				time.Sleep(time.Second)
+				synctest.Wait()
+				select {
+				case r := <-done:
+					if r.err != nil || r.response != rpc.AutoModeSwitchResponseNo {
+						t.Fatalf("fallback %+v", r)
+					}
+				default:
+					t.Fatal("still pending at deadline")
+				}
+			})
+		})
 	}
 }

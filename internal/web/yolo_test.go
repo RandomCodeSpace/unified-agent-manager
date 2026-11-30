@@ -385,3 +385,31 @@ func TestYoloLeavesPathsOutsideTheWorktreeToTheOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedAutomaticAnswerReportsFailureAndRetriesOnce(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	sum, conv := createTask(t, m, prov, "yolo")
+	conv.SetRespondHook(func(context.Context, string, agentapi.Answer) error { return errors.New("provider unavailable") })
+	conv.EmitInteraction(onceRequest("retry", ""))
+	waitUntil(t, "one retry", func() bool { return len(conv.Responds()) == 2 })
+	waitUntil(t, "failed automatic answer visible", func() bool {
+		ix := interactionOf(t, m, sum.ID, "retry")
+		return ix.State == agentapi.InteractionPending && !ix.Auto && strings.Contains(ix.Resolution, "Automatic approval failed")
+	})
+}
+
+func TestAutomaticRetryUpdatesFailureNotice(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	root, conv := createTask(t, m, prov, "yolo")
+	conv.SetRespondHook(func(context.Context, string, agentapi.Answer) error {
+		conv.SetRespondHook(nil)
+		return errors.New("temporarily unavailable")
+	})
+	conv.EmitInteraction(onceRequest("retry", ""))
+	waitAllowed(t, m, root.ID, "retry")
+	for _, it := range detail(t, m, root.ID).Items {
+		if it.ID == "auto-answer-retry" && strings.Contains(it.Text, "Automatic approval failed") {
+			t.Fatalf("answered request still shows %q", it.Text)
+		}
+	}
+}

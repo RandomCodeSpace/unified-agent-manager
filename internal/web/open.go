@@ -82,6 +82,11 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 		defer log.Recover("glab gate", &m.mu)
 		m.glab.gate(m.ctx, dir)
 	}(req.Workdir)
+	req.Hooks.Unattended = func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return s.routineID != "" || unattended(s)
+	}
 	req.Hooks.Pre = func(ctx context.Context, use agentapi.ToolUse) agentapi.ToolVerdict { return m.preToolUse(ctx, s, use) }
 	req.Hooks.Failed = func(ctx context.Context, use agentapi.ToolUse, failure string) string {
 		return m.failedToolUse(ctx, s, use, failure)

@@ -150,6 +150,13 @@ type subagentEvent struct {
 	Subagent  agentapi.Subagent `json:"subagent"`
 }
 
+type steeredPeerEvent struct {
+	Seq       uint64            `json:"seq"`
+	SessionID string            `json:"session_id"`
+	Peer      store.SteeredPeer `json:"peer"`
+	Evicted   string            `json:"evicted,omitempty"`
+}
+
 type turnTimingEvent struct {
 	Seq        uint64     `json:"seq"`
 	SessionID  string     `json:"session_id"`

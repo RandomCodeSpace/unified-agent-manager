@@ -411,27 +411,32 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 	if s == nil {
 		return RunFailed, "the thread was deleted", false
 	}
-	switch state := s.state(); state {
-	case StateCompleted:
-		return RunFinished, "", false
-	case StateCancelled, StateClosed:
-		if run.limited {
-			return RunTimeLimit, limitReason, false
+	if !s.routineBusyLocked(run.limited) {
+		switch state := s.state(); state {
+		case StateCompleted:
+			if run.limited {
+				return RunTimeLimit, limitReason, false
+			}
+			return RunFinished, "", false
+		case StateCancelled, StateClosed:
+			if run.limited {
+				return RunTimeLimit, limitReason, false
+			}
+			return RunCancelled, "stopped in the thread", false
+		case StateInterrupted:
+			return m.failInterruptedLocked(s)
+		case StateFailed:
+			return RunFailed, cmp.Or(s.detail, "the turn failed"), false
+		case StateIdle:
+			if run.limited {
+				return RunTimeLimit, limitReason, false
+			}
+			reason := "the first message was not sent"
+			if s.last != nil && s.last.Error != "" {
+				reason = s.last.Error
+			}
+			return RunFailed, reason, false
 		}
-		return RunCancelled, "stopped in the thread", false
-	case StateInterrupted:
-		return m.failInterruptedLocked(s)
-	case StateFailed:
-		return RunFailed, cmp.Or(s.detail, "the turn failed"), false
-	case StateIdle:
-		if run.limited {
-			return RunTimeLimit, limitReason, false
-		}
-		reason := "the first message was not sent"
-		if s.last != nil && s.last.Error != "" {
-			reason = s.last.Error
-		}
-		return RunFailed, reason, false
 	}
 	if now.Sub(run.started) < limit || now.Before(run.cancelAt) {
 		return "", "", false
@@ -479,6 +484,23 @@ func (m *Manager) fireLocked(r *store.WebRoutine, trigger string, now time.Time)
 	return routineStart{routine: *r, run: run}, run.Outcome == RunRunning
 }
 
+// A paused queue waits for the owner. In particular, Stop pauses it at
+// the deadline; its presence alone must not keep a cancelled run open.
+func (s *webSession) routineBusyLocked(limited bool) bool {
+	// After the deadline, a failed provider list is no evidence of live
+	// shells. Keep waiting for work we can still observe.
+	if limited && s.backgroundTasks != nil && !s.backgroundTasks.Known {
+		return busy(s.state()) || s.runningSubagents() > 0 || s.asking ||
+			s.queueSending != nil || len(s.queue) > 0 && !s.queuePaused ||
+			slices.ContainsFunc(s.interactions, func(ix *interaction) bool { return ix.State == agentapi.InteractionPending }) ||
+			s.execution != nil && s.execution.Objective != nil && s.execution.Objective.Status == "active"
+	}
+	if s.queuePaused && !busy(s.state()) && s.runningSubagents() == 0 && s.runningBackgroundTasks() == 0 {
+		return false
+	}
+	return s.runsOrWaitsLocked()
+}
+
 // lastRunBusy reports whether the Task of r's latest run with one is still
 // working, for example on a follow-up the owner sent it.
 func (m *Manager) lastRunBusy(r *store.WebRoutine) bool {
@@ -489,7 +511,7 @@ func (m *Manager) lastRunBusy(r *store.WebRoutine) bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		s := m.sessions[r.Runs[i].TaskID]
-		return s != nil && busy(s.state())
+		return s != nil && s.routineBusyLocked(r.Runs[i].Outcome == RunTimeLimit)
 	}
 	return false
 }

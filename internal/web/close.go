@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -145,9 +144,7 @@ func (s *webSession) runsOrWaitsLocked() bool {
 		return true
 	}
 	// Without an open conversation the snapshot is stale: nothing of it runs.
-	if t := s.backgroundTasks; t != nil && s.conv != nil && (!t.Known || slices.ContainsFunc(t.Tasks, func(task agentapi.BackgroundTask) bool {
-		return task.Status != "completed" && task.Status != "failed" && task.Status != "cancelled"
-	})) {
+	if t := s.backgroundTasks; t != nil && s.conv != nil && !t.Known {
 		return true
 	}
 	return s.execution != nil && s.execution.Objective != nil && s.execution.Objective.Status == "active"
