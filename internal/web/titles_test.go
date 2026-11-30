@@ -876,3 +876,43 @@ func TestRegenerateTitleRoute(t *testing.T) {
 		t.Fatalf("stored record = %+v", rec)
 	}
 }
+
+// A Thread whose transcript is not in memory is titled from its record,
+// read without opening its conversation, and one whose worktree is gone in
+// its Project's folder.
+func TestRegenerateTitleReadsTheRecordOfAThreadNotViewed(t *testing.T) {
+	m, prov, _, project := titleManager(t)
+	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
+		return "From the record", nil
+	})
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prov.SetHistory(sum.ConversationID, agentapi.History{Items: []agentapi.Item{
+		{ID: "u1", Kind: agentapi.ItemUser, Text: "make the widget spin"},
+		{ID: "r1", Kind: agentapi.ItemAssistant, Text: "The widget now spins."},
+	}})
+	if _, err := m.Settle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	if d := detail(t, m, sum.ID); len(d.Items) != 0 || d.Open {
+		t.Fatalf("settled thread = open %v, %d items", d.Open, len(d.Items))
+	}
+	m.mu.Lock()
+	removed := filepath.Join(t.TempDir(), "removed-worktree")
+	m.sessions[sum.ID].workdir, m.sessions[sum.ID].place = removed, &store.WebPlace{Worktree: removed}
+	projectDir := m.projects[project].Dir
+	m.mu.Unlock()
+	opens := len(prov.Opens())
+	if _, err := m.RegenerateTitle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the title from the record", func() bool { return summaryOf(t, m, sum.ID).Title == "From the record" })
+	if reqs := prov.TitleRequests(); len(reqs) != 1 || reqs[0].Text != "make the widget spin" || reqs[0].Reply != "The widget now spins." || reqs[0].Workdir != projectDir {
+		t.Fatalf("title requests = %+v", reqs)
+	}
+	if len(prov.Opens()) != opens {
+		t.Fatal("regenerating the title opened the conversation")
+	}
+}

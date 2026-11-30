@@ -655,7 +655,8 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   menu, F2 on a row, or a double-click on the name; the name is edited in
   place. Renaming a Thread does not rename the conversation at the provider.
   Regenerate title in the same menus asks the Utility model again from the
-  first message and the agent's last reply (`POST /api/sessions/{id}/title`);
+  first message and the agent's last reply (`POST /api/sessions/{id}/title`),
+  read from the provider's record when the Thread is not open or viewed;
   the new title replaces the title and any typed name, unless you rename the
   Thread meanwhile. It waits while a title is being made (409), and a Thread
   with no model to title it or no text to title from is refused (422).
