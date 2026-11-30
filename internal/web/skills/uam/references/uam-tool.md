@@ -72,7 +72,7 @@ would be:
   set, never raise or remove it, and not at all once it is reached.
 - `pin_chart {call_id}` pins a chart your `uam_chart` call drew to the
   Project (its result names the `call_id`); `unpin_chart {call_id}` unpins
-  it. Only your own charts; one that runs a command needs Allow all.
+  it. Only your own charts; your pin is a snapshot of the chart's rows.
 - `settle {id}` and `archive {id}` put away a Thread you started
   (`uam_create_task`), never another. They are refused while it works, has
   queued prompts or waits for an answer, and while it has unsaved git work

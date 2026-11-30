@@ -4,7 +4,6 @@ import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
 import { expectPinned, pageErrors, yolo } from './transcript-helpers';
 import { systemText, useMockUtility } from './composer-helpers';
-import { startYoloThread } from './workspace-helpers';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
@@ -205,53 +204,22 @@ test('a reload restores a finished rich conversation: table, diagram, code, char
   await expectPinned(page);
 });
 
-test('a running uam_chart command shows its progress on the tool row until it ends', async ({ page, project, model, workdir }) => {
-  // The command waits for the spec to create "release", so the row is caught while it runs.
-  const command = "while [ ! -e release ]; do sleep 0.1; done; printf 'day,commits\\nMon,3\\n'";
-  model.toolRound('chart slowly', [{ id: 'call_slow', name: 'uam_chart', arguments: { title: 'Slow commits', kind: 'bar', x: 'day', y: ['commits'], format: 'csv', command } }], 'Slow chart drawn.');
-  await startYoloThread(page, project, 'chart slowly');
-  const conv = conversation(page);
-  const progress = conv.getByText("Running the chart's command");
-  await expect(progress).toBeVisible();
-  fs.writeFileSync(path.join(workdir, 'release'), '');
-  await expect(conv.getByText('Slow chart drawn.')).toBeVisible();
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(progress).toHaveCount(0);
-  await expect(conv.getByRole('figure', { name: 'Chart: Slow commits' })).toBeVisible();
-});
-
-test('a chart command runs in the Thread folder only in Yolo mode, and one printing over 1 MiB is refused', async ({ page, project, model, uam, workdir }) => {
+test('uam_chart runs no command in Safe or Yolo mode and tells the agent to use its shell tool', async ({ page, project, model, uam, workdir }) => {
   const chart = (id: string, title: string, command: string) => ({ id, name: 'uam_chart', arguments: { title, kind: 'bar', x: 'day', y: ['commits'], format: 'csv', command } });
-  const rows = "printf 'day,commits\\nMon,3\\nTue,5\\n'";
-  model.toolRound('chart in safe mode', [chart('call_safe', 'Safe commits', `touch ran-in-safe; ${rows}`)], 'Safe mode refused it.');
-  model.toolRound('chart in yolo mode', [chart('call_yolo', 'Yolo commits', `touch ran-in-yolo; ${rows}`)], 'Yolo drew it.');
-  model.toolRound('chart too much', [chart('call_big', 'Too much', 'head -c 1100000 /dev/zero | tr "\\0" a')], 'Too much output.');
+  const rows = "printf 'day,commits\\nMon,3\\n'";
+  model.toolRound('chart in safe mode', [chart('call_safe', 'Safe commits', `touch ran-in-safe; ${rows}`)], 'Safe refused it.');
+  model.toolRound('chart in yolo mode', [chart('call_yolo', 'Yolo commits', `touch ran-in-yolo; ${rows}`)], 'Yolo refused it.');
   await startThread(page, project, 'chart in safe mode');
   const conv = conversation(page);
-  await expect(conv.getByText('Safe mode refused it.')).toBeVisible();
+  await expect(conv.getByText('Safe refused it.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  // Safe: uam runs nothing, and tells the agent to run the command with its shell tool.
-  expect(toolResult(model, 'call_safe')).toContain('Safe mode, so uam does not run commands for it');
-  expect(fs.existsSync(path.join(workdir, 'ran-in-safe'))).toBe(false);
-  await expect(conv.getByRole('figure', { name: 'Chart: Safe commits' })).toHaveCount(0);
-
   await yolo(page, uam.api);
   await send(page, 'chart in yolo mode');
-  await expect(conv.getByText('Yolo drew it.')).toBeVisible();
+  await expect(conv.getByText('Yolo refused it.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  // Yolo: it ran in the Thread folder, and the card holds what it printed.
-  expect(fs.existsSync(path.join(workdir, 'ran-in-yolo'))).toBe(true);
-  const card = conv.getByRole('figure', { name: 'Chart: Yolo commits' });
-  await expect(card.locator('canvas, svg').first()).toBeVisible();
-  await card.getByRole('button', { name: 'Chart tools' }).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
-  const table = card.getByRole('region', { name: 'Rows of Yolo commits' });
-  await expect(table.getByRole('row', { name: /Mon\s*3/ })).toBeVisible();
-  await expect(table.getByRole('row', { name: /Tue\s*5/ })).toBeVisible();
-  await page.keyboard.press('Escape');
-
-  await send(page, 'chart too much');
-  await expect(conv.getByText('Too much output.')).toBeVisible();
-  expect(toolResult(model, 'call_big')).toContain('the command printed more than 1024 KiB');
-  await expect(conv.getByRole('figure', { name: 'Chart: Too much' })).toHaveCount(0);
+  for (const [id, file, title] of [['call_safe', 'ran-in-safe', 'Safe commits'], ['call_yolo', 'ran-in-yolo', 'Yolo commits']]) {
+    expect(toolResult(model, id)).toContain('uam_chart runs no commands. Run the command with your shell tool');
+    expect(fs.existsSync(path.join(workdir, file))).toBe(false);
+    await expect(conv.getByRole('figure', { name: `Chart: ${title}` })).toHaveCount(0);
+  }
 });

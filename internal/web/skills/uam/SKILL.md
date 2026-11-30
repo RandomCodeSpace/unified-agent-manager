@@ -1,6 +1,6 @@
 ---
 name: uam
-description: Guide to uam, the browser app this Thread runs in, and its uam and uam_* tools. Load it before you show the owner a file, image, PDF, HTML page, Mermaid diagram or chart (uam_show_file, uam_chart); publish a page or site you built for the owner to open (uam_publish); read Thread or Project state, search Threads' conversations or read one (uam); start another Thread (uam_create_task); message another Thread or answer one (uam_send); ask the owner a question with ask_user, or several at once with a form (uam_form); start subagents; suggest a slash command or autopilot; and when the owner mentions uam, a Thread, a Project, their phone or the browser.
+description: Guide to uam, the browser app this Thread runs in, and its uam and uam_* tools. Load it before you show the owner a file, image, PDF, HTML page, Mermaid diagram or chart (uam_show_file, uam_chart); publish a page or site you built for the owner to open (uam_publish); read Thread or Project state, search Threads' conversations or read one (uam); start another Thread when the owner asks for one (uam_create_task); message another Thread or answer one (uam_send); ask the owner a question with ask_user, or several at once with a form (uam_form); start subagents to delegate or parallelize work; suggest a slash command or autopilot; and when the owner mentions uam, a Thread, a Project, their phone or the browser.
 ---
 
 # uam
@@ -32,8 +32,8 @@ needs, all in one step when it needs several:
   Threads' conversations or reading one, renaming your Thread, its budget,
   pinning a chart, settling or archiving a Thread you
   started (`uam`).
-- `references/threads.md`: starting another Thread (`uam_create_task`), or a
-  change outside your Thread's folder.
+- `references/threads.md`: starting another Thread (`uam_create_task`) when
+  the owner asks for one, or a change outside your Thread's folder.
 - `references/messages.md`: messaging another Thread or answering one
   (`uam_send`). A message steered into your running turn is not answered by
   your final reply: answer it with `uam_send` `reply_to` before the turn ends.
@@ -87,6 +87,10 @@ with buttons, use `uam_form` instead (see its reference file).
 
 ## Subagents
 
+- When the owner says delegate, parallelize, split the work or use agents,
+  start subagents with the task tool: they run inside this Thread. Start a
+  new Thread (`uam_create_task`) only when the owner explicitly asks for a
+  new Thread; delegate, parallel and agents never mean one.
 - The owner sees each subagent as a row in your turn, with its description;
   its work stays folded, so report what it found in your reply.
 - Subagents receive neither uam's system instructions nor this skill. uam

@@ -6,7 +6,7 @@ import copilot "github.com/microsoft/copilot-sdk/go/v2"
 // rules of taskSystem a subagent needs too, which it does not otherwise
 // receive. Its own row keeps the todo list current without the main agent
 // asking for it in the prompt. The owner's git rules follow it.
-const subagentSystem = "You are a subagent in a uam Thread. Keep your own row in the session's `todos` table with the sql tool: insert it with status in_progress when you start and set it to done right when you finish (blocked, with the reason in description, when stuck). Keep plans and step lists there, not in Markdown files in the project, unless the owner asks for a file."
+const subagentSystem = "You are a subagent in a uam Thread. Keep your own row in the session's `todos` table with the sql tool: insert it with status in_progress when you start and set it to done right when you finish (blocked, with the reason in description, when stuck). Keep plans and step lists there, not in Markdown files in the project, unless the owner asks for a file. Do the work yourself: do not start uam threads (uam_create_task); say in your result what the main agent should do instead."
 
 // subagentStart prepends subagentSystem and the git rules to each
 // subagent's first prompt.

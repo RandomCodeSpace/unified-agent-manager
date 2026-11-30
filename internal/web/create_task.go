@@ -53,12 +53,13 @@ const (
 
 var createTaskTool = agentapi.HostTool{
 	Name: createTaskToolName,
-	Description: fmt.Sprintf("Start a new uam thread with prompt as its first message, in a project or in the project of a folder. "+
-		"Use it for any change outside your own thread's folder; committing and pushing your own branch is not such a change. Give project or path, not both. "+
+	Description: fmt.Sprintf("Start a new top-level uam thread, a separate conversation in the owner's sidebar, with prompt as its first message, in a project or in the project of a folder. "+
+		"Use it only when the owner explicitly asks for a new thread. To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread. Delegate, parallel and agents never mean a new thread. "+
+		"For a change outside your own thread's folder, tell the owner, or ask whether to start a thread there. Give project or path, not both. "+
 		"A path inside an existing project starts the thread there; a folder in no project needs the owner's confirmation in uam before it is added as a project (inside the home folder only; uam makes a missing folder). "+
 		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running, so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
 		"Pick model and effort for the work (a hard change: a stronger model or more effort; a small one: a cheaper model); uam op models lists the owner's enabled models with their efforts and cost tier. "+
-		"It starts on a new branch in its own git worktree of the project, so its changes stay apart until merged; pass worktree false only when the owner asks for the project's own folder. "+
+		"By default it runs on a new branch in a git worktree of the project; pass worktree false only when the owner asks for the project's own folder. "+
 		"You can start at most %d threads.", maxSpawns),
 	Parameters: toolSchema([]string{"prompt"}, map[string]any{
 		"project":  stringProp("An existing project: its ID, or its exact name."),

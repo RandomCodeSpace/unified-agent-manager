@@ -50,7 +50,7 @@ func gitGuardToolUse(use agentapi.ToolUse, scope string) string {
 			}
 			// A Thread's own worktree stays on the branch it was made on.
 			if sub, _ := gitSubcommand(words); sub == "switch" {
-				return gitGuardLead + "this thread's worktree stays on its own branch; commit there, and start another thread for work on another branch."
+				return gitGuardLead + "this thread's worktree stays on its own branch; commit there. For work on another branch, tell the owner."
 			}
 		}
 		return gitGuardCall(words)
@@ -234,7 +234,7 @@ func gitScopeCall(words []string, assigns []*syntax.Assign, dir, scope string) s
 				return ""
 			}
 		}
-		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree; to change another folder, start a thread there with %s.", flag, value, scope, createTaskToolName)
+		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree; to change another folder, tell the owner, and start a thread there with %s only when the owner asks for one.", flag, value, scope, createTaskToolName)
 	}
 	for _, a := range assigns {
 		if a.Name != nil && slices.Contains(gitScopeEnv, a.Name.Value) && a.Value != nil {

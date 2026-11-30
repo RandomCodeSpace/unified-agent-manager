@@ -17,18 +17,17 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// Pinned charts (docs/web.md "Charts"): the owner pins a Task's chart to
-// its Project. The spec, command included, is stored with the Project in
-// sessions.json; pinning is the owner's approval of the command. The rows
-// live in charts/<id>.json beside it. Refresh runs the command again in
-// the Project directory, without any model: on demand at most once a
-// minute, and when the owner opens the Project's charts at most once an
-// hour.
+// Pinned charts (docs/web.md "Charts"): the owner or the Task's agent pins
+// a Task's chart to its Project. The spec is stored with the Project in
+// sessions.json and the rows live in charts/<id>.json beside it. A command
+// is kept only on the owner's pin of a chart that has one, as the owner's
+// approval of it: the owner's Refresh runs it again in the Project
+// directory, without any model, at most once a minute. Any other pin is a
+// snapshot, and opening the Project's charts runs nothing.
 
 const (
 	maxPinnedCharts  = 12
 	chartManualEvery = time.Minute
-	chartAutoEvery   = time.Hour
 )
 
 // PinnedChart is a chart pinned to a Project with its latest rows. Error
@@ -50,8 +49,15 @@ type pinData struct {
 	ErrorAt time.Time `json:"error_at,omitzero"`
 }
 
+// pinSpec is the stored pin c's spec. Only the owner's pin keeps its
+// command: an agent's pin, or one stored before pins recorded who made
+// them, shows its last rows and never runs.
 func pinSpec(c store.WebChart) ChartSpec {
-	return ChartSpec{Title: c.Title, Kind: c.Kind, XLabel: c.XLabel, YLabel: c.YLabel, Command: c.Command, Format: c.Format, X: c.X, Y: c.Y}
+	spec := ChartSpec{Title: c.Title, Kind: c.Kind, XLabel: c.XLabel, YLabel: c.YLabel, X: c.X, Y: c.Y}
+	if c.ByOwner {
+		spec.Command, spec.Format = c.Command, c.Format
+	}
+	return spec
 }
 
 func (m *Manager) pinRoot() string { return filepath.Join(filepath.Dir(m.store.Path()), chartsDir) }
@@ -138,8 +144,8 @@ func (m *Manager) setPinCountLocked(id string, n int) {
 
 // PinChart pins the chart the Task taskID drew with the call callID to the
 // Task's Project, with its rows; a chart pinned already is returned as it
-// is.
-func (m *Manager) PinChart(taskID, callID string) (PinnedChart, error) {
+// is. byOwner is the owner's Pin button, the only pin that keeps a command.
+func (m *Manager) PinChart(taskID, callID string, byOwner bool) (PinnedChart, error) {
 	c, err := m.TaskChart(taskID, callID)
 	if err != nil {
 		return PinnedChart{}, err
@@ -155,7 +161,10 @@ func (m *Manager) PinChart(taskID, callID string) (PinnedChart, error) {
 		return PinnedChart{}, fmt.Errorf("generate chart id: %w", err)
 	}
 	rec := store.WebChart{ID: id, Title: c.Title, Kind: c.Kind, XLabel: c.XLabel, YLabel: c.YLabel, Command: c.Command, Format: c.Format,
-		X: c.X, Y: c.Y, PinnedAt: m.now().UTC(), TaskID: taskID, CallID: callID}
+		X: c.X, Y: c.Y, PinnedAt: m.now().UTC(), TaskID: taskID, CallID: callID, ByOwner: byOwner}
+	if !byOwner {
+		rec.Command, rec.Format = "", ""
+	}
 	m.projectMu.Lock()
 	defer m.projectMu.Unlock()
 	count, existing := 0, -1
@@ -230,14 +239,13 @@ func (m *Manager) UnpinChart(projectID, id string) error {
 
 var errChartNotFound = newError(http.StatusNotFound, "chart not found")
 
-// RefreshChart runs the command of the chart id pinned to the Project
-// projectID again in the Project directory and keeps the rows it reads, or
-// the reason it failed beside the last good rows. No model takes part.
-//
-// On demand (auto false) a chart refreshes at most once a minute: sooner,
-// or while it refreshes, the call is refused. auto is the refresh when the
-// owner opens the Project's charts: at most once an hour, and otherwise it
-// returns the chart as it is, as it does for a snapshot.
+// RefreshChart runs the command of the owner's chart id pinned to the
+// Project projectID again in the Project directory and keeps the rows it
+// reads, or the reason it failed beside the last good rows. No model takes
+// part. A chart refreshes at most once a minute: sooner, or while it
+// refreshes, the call is refused. auto, the browser opening the Project's
+// charts, returns the chart as it is: only the owner's Refresh runs a
+// command.
 func (m *Manager) RefreshChart(ctx context.Context, projectID, id string, auto bool) (PinnedChart, error) {
 	pins, err := m.storedPins(projectID)
 	if err != nil {
@@ -258,15 +266,11 @@ func (m *Manager) RefreshChart(ctx context.Context, projectID, id string, auto b
 		return PinnedChart{}, errProjectNotFound
 	}
 	cur := m.pinned(projectID, rec)
-	if rec.Command == "" {
-		if auto {
-			return cur, nil
-		}
-		return PinnedChart{}, newError(http.StatusConflict, "this chart is a snapshot of its rows; it has no command to run again")
-	}
-	every := chartManualEvery
 	if auto {
-		every = chartAutoEvery
+		return cur, nil
+	}
+	if cur.Command == "" {
+		return PinnedChart{}, newError(http.StatusConflict, "this chart is a snapshot of its rows; it has no command to run again")
 	}
 	now := m.now()
 	r := &m.chartRuns
@@ -277,10 +281,7 @@ func (m *Manager) RefreshChart(ctx context.Context, projectID, id string, auto b
 			last = t
 		}
 	}
-	switch wait := every - now.Sub(last); {
-	case auto && (r.running[id] || wait > 0):
-		r.mu.Unlock()
-		return cur, nil
+	switch wait := chartManualEvery - now.Sub(last); {
 	case r.running[id]:
 		r.mu.Unlock()
 		return PinnedChart{}, newError(http.StatusConflict, "this chart is refreshing already")
@@ -299,7 +300,7 @@ func (m *Manager) RefreshChart(ctx context.Context, projectID, id string, auto b
 		r.mu.Unlock()
 	}()
 
-	data, _, err := readChart(ctx, pinSpec(rec), dir, chartInput{})
+	data, err := readChart(ctx, pinSpec(rec), dir, chartInput{})
 	if ctx.Err() != nil {
 		return PinnedChart{}, context.Cause(ctx)
 	}
@@ -351,7 +352,7 @@ func (s *Server) chartRoutes(mux *http.ServeMux) {
 		if !decodeBody(w, r, &body) {
 			return
 		}
-		c, err := s.m.PinChart(r.PathValue("id"), body.CallID)
+		c, err := s.m.PinChart(r.PathValue("id"), body.CallID, true)
 		if err != nil {
 			writeFailure(w, err)
 			return

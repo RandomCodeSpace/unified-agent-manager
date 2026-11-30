@@ -137,7 +137,7 @@ func TestEChartsSafeModeInlineAndRoutes(t *testing.T) {
 	task, conv, dir := chartTask(t, ts.m, ts.prov, "safe")
 	marker := filepath.Join(dir, "command-ran")
 	res := chartCall(t, conv, "refused", fmt.Sprintf(`{"title":"Pie","kind":"echarts","command":"touch %s","format":"json"}`, marker))
-	if !res.Failed || !strings.Contains(res.Text, "Safe mode") {
+	if !res.Failed || !strings.Contains(res.Text, "runs no commands") {
 		t.Fatalf("safe command = %+v", res)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -168,6 +168,12 @@ func TestEChartsSafeModeInlineAndRoutes(t *testing.T) {
 	if _, err := ts.m.RefreshChart(context.Background(), task.ProjectID, pin.ID, false); statusOf(err) != http.StatusConflict {
 		t.Fatalf("snapshot refresh = %v", err)
 	}
+	// The Pin route is the owner's: it keeps the command of a chart an earlier uam drew from one.
+	storeChart(t, ts.m, task.ID, "earlier", Chart{ChartSpec: ChartSpec{Title: "Pie", Kind: "echarts", Command: "cat options.json", Format: "json"}, ChartData: got.ChartData})
+	w = ts.do(http.MethodPost, "/api/sessions/"+task.ID+"/chart/pin", `{"call_id":"earlier"}`, withCookie(ts))
+	if err := json.Unmarshal(w.Body.Bytes(), &pin); err != nil || w.Code != http.StatusOK || pin.Command != "cat options.json" {
+		t.Fatalf("owner pin of a command chart = %d %s, %v", w.Code, w.Body, err)
+	}
 }
 
 func TestEChartsCommandRefreshKeepsOptionsAndSkipsModel(t *testing.T) {
@@ -175,12 +181,9 @@ func TestEChartsCommandRefreshKeepsOptionsAndSkipsModel(t *testing.T) {
 	task, conv, dir := chartTask(t, m, prov, "yolo")
 	file := filepath.Join(dir, "options.json")
 	writeFile(t, file, `{"series":[{"type":"pie","data":[{"name":"initial","value":3}]}]}`)
-	res := chartCall(t, conv, "command", `{"title":"Pie","kind":"echarts","command":"cat options.json","format":"json"}`)
-	if res.Failed || strings.Contains(res.Text, "initial") {
-		t.Fatalf("command options = %+v", res)
-	}
+	storeChart(t, m, task.ID, "command", commandChart(t, ChartSpec{Title: "Pie", Kind: "echarts", Command: "cat options.json", Format: "json"}, dir))
 	sends := len(conv.Sends())
-	pin, err := m.PinChart(task.ID, "command")
+	pin, err := m.PinChart(task.ID, "command", true)
 	if err != nil || len(pin.Options) == 0 || pin.Command != "cat options.json" {
 		t.Fatalf("pin = %+v, %v", pin, err)
 	}
@@ -212,9 +215,9 @@ func TestEChartsArgumentForms(t *testing.T) {
 	for _, tc := range []struct{ args, want string }{
 		{`{"title":"t","kind":"echarts"}`, "option object"},
 		{`{"title":"t","kind":"echarts","options":{},"data":[]}`, "not data rows"},
-		{`{"title":"t","kind":"echarts","options":{},"command":"cat options.json","format":"json"}`, "not both"},
+		{`{"title":"t","kind":"echarts","options":{},"command":"cat options.json","format":"json"}`, "runs no commands"},
 		{`{"title":"t","kind":"echarts","options":{},"x":"x"}`, "do not pass x"},
-		{`{"title":"t","kind":"echarts","command":"echo","format":"csv"}`, "format must be json"},
+		{`{"title":"t","kind":"echarts","format":"json","options":{}}`, "runs no commands"},
 		{`{"title":"t","kind":"bar","options":{}}`, "requires kind echarts"},
 	} {
 		if _, _, err := chartFromArgs([]byte(tc.args)); err == nil || !strings.Contains(err.Error(), tc.want) {

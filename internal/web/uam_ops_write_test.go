@@ -1,8 +1,11 @@
 package web
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,7 +114,7 @@ func TestUAMPinChartOwnThread(t *testing.T) {
 	}
 	uamRefused(t, conv, `{"op":"pin_chart","args":{}}`, "call_id is required")
 	uamRefused(t, conv, `{"op":"pin_chart","args":{"call_id":"call-2"}}`, "chart not found")
-	if _, err := m.PinChart(sibling.ID, "call-2"); err != nil {
+	if _, err := m.PinChart(sibling.ID, "call-2", true); err != nil {
 		t.Fatal(err)
 	}
 	uamRefused(t, conv, `{"op":"unpin_chart","args":{"call_id":"call-2"}}`, "no chart of this thread")
@@ -124,15 +127,23 @@ func TestUAMPinChartOwnThread(t *testing.T) {
 		t.Fatalf("unpin = %+v, count %d", out, pinCount(m, task.ProjectID))
 	}
 
-	// A chart that runs a command, drawn in Yolo, cannot be pinned from Safe.
+	// The agent's pin of a chart an earlier uam drew from a command is a
+	// snapshot, in Allow all too: the owner's Refresh never runs that command.
 	setSession(m, task.ID, func(s *webSession) { s.mode = store.ModeYolo })
-	if res := chartCall(t, conv, "call-3", `{"title":"Echo","kind":"bar","x":"a","y":"b","command":"printf 'a,b\\nx,1\\n'","format":"csv"}`); res.Failed {
-		t.Fatalf("command chart = %+v", res)
-	}
-	setSession(m, task.ID, func(s *webSession) { s.mode = store.ModeSafe })
-	uamRefused(t, conv, `{"op":"pin_chart","args":{"call_id":"call-3"}}`, "needs Allow all")
-	setSession(m, task.ID, func(s *webSession) { s.mode = store.ModeYolo })
+	marker := filepath.Join(t.TempDir(), "ran")
+	storeChart(t, m, task.ID, "call-3", Chart{ChartSpec: ChartSpec{Title: "Echo", Kind: "bar", X: "a", Y: []string{"b"}, Command: "touch " + marker + "; printf 'a,b\\nx,1\\n'", Format: "csv"},
+		ChartData: ChartData{Labels: []string{"x"}, Series: []ChartSeries{{Name: "b", Values: []float64{1}}}}})
 	uamReadJSON(t, conv, `{"op":"pin_chart","args":{"call_id":"call-3"}}`, &pin)
+	id, _ := pin["pinned_id"].(string)
+	if cfg, err := m.store.Load(); err != nil || !slices.ContainsFunc(cfg.WebProjects[task.ProjectID].Charts, func(c store.WebChart) bool { return c.ID == id && c.Command == "" && !c.ByOwner }) {
+		t.Fatalf("stored pins = %+v, %v; want a snapshot", cfg.WebProjects[task.ProjectID].Charts, err)
+	}
+	if _, err := m.RefreshChart(context.Background(), task.ProjectID, id, false); statusOf(err) != 409 {
+		t.Fatalf("refresh of the agent's pin = %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("the agent's pinned command ran")
+	}
 }
 
 // An agent runs its Project's routines now, under uam_create_task's limits.
