@@ -16,7 +16,7 @@ aliases are accepted, including `goal`, `yolo`, and `models`.
 | Commands | Web behavior |
 | --- | --- |
 | Discovered skills; `init`, `review`, `blame`, `fleet`, `research`, `security-review` | Resolve the native prompt and submit it with the selected Thread model. Referenced files and attachments are supported. |
-| `autopilot` / `goal` | Invoke native autopilot, including its on/off, objective, and credit-limit arguments. Reconcile execution mode and report the native objective state. Autopilot does not change permissions. While Settings → Conversation → Autopilot is off (the default) it is not listed in the composer and every argument but `off` and `show` is refused. |
+| `autopilot` / `goal` | Invoke native autopilot, including its on/off, objective, and credit-limit arguments. Reconcile execution mode and report the native objective state. Autopilot does not change permissions. While Settings → Conversation → Autopilot is off (the default) it is not listed in the composer and every argument but `off` is refused (the CLI takes any other word, `show` included, as an objective). |
 | `allow-all` / `yolo` | Change the Thread's existing permission policy: `on` means Allow all, `off` means Safe, `show` reports it, and no argument toggles it. |
 | `permissions` | Open permission settings; `default`, `allow-all`, and `show` select Safe, select Allow all, or report the policy. |
 | `model` / `models` | Open model settings, or select one offered Thread model ID. Native global/repository and plan-model options are not accepted. |

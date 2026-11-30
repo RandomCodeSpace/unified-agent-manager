@@ -966,10 +966,10 @@ type RewindSkip struct {
 const AutopilotCommand = "autopilot"
 
 // EntersAutopilot reports whether AutopilotCommand with args turns autopilot
-// on or gives it an objective: every argument but off and show does.
+// on or gives it an objective: every argument but off does. The CLI takes
+// any other word, show included, as an objective.
 func EntersAutopilot(args string) bool {
-	arg := strings.ToLower(strings.TrimSpace(args))
-	return arg != "off" && arg != "show"
+	return !strings.EqualFold(strings.TrimSpace(args), "off")
 }
 
 // Prompt is one user message: the text as typed, plus project files and

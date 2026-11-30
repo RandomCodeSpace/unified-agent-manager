@@ -76,14 +76,14 @@ export function autopilotAction(action: PlanAction | undefined): boolean {
  * Whether a typed command would switch the Task into Yolo with autopilot, the riskiest pair,
  * from a state that is not both (docs/web-commands.md): `allow-all`/`yolo` with `on` or a
  * toggle from Safe, `permissions` with `on` or `allow-all`, or `autopilot`/`goal` with anything
- * but `off` or `show`. It is then confirmed first, as the toolbar menu does. While Autopilot is
+ * but `off`. It is then confirmed first, as the toolbar menu does. While Autopilot is
  * not `offered` the service refuses the autopilot command, so there is no pair to ask about.
  */
 export function entersRiskiest(name: string, args: string, state: { yolo: boolean; autopilot: boolean; offered?: boolean }): boolean {
   if (state.yolo && state.autopilot) return false;
   const arg = args.trim().toLowerCase();
   const yolo = name === 'allow-all' || name === 'yolo' ? arg === 'on' || (arg === '' && !state.yolo) : name === 'permissions' && (arg === 'on' || arg === 'allow-all');
-  const autopilot = state.offered !== false && (name === 'autopilot' || name === 'goal') && arg !== 'off' && arg !== 'show';
+  const autopilot = state.offered !== false && (name === 'autopilot' || name === 'goal') && arg !== 'off';
   return (yolo && state.autopilot) || (autopilot && state.yolo);
 }
 

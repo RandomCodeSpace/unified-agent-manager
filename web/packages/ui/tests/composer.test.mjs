@@ -190,6 +190,8 @@ test('a typed command that ends in Yolo with autopilot is caught before it is se
   assert.equal(entersRiskiest('autopilot', 'on', yoloInteractive), true);
   assert.equal(entersRiskiest('autopilot', 'Ship the release notes', yoloInteractive), true);
   assert.equal(entersRiskiest('autopilot', 'off', yoloInteractive), false);
+  // The CLI takes any word but off as an objective, show included.
+  assert.equal(entersRiskiest('goal', 'show', yoloInteractive), true);
   assert.equal(entersRiskiest('autopilot', 'on', { yolo: false, autopilot: false }), false);
   assert.equal(entersRiskiest('allow-all', 'on', { yolo: false, autopilot: false }), false);
   // Already there: nothing to switch into.

@@ -1455,9 +1455,9 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       // Mode switches apply at once, mid-turn too, and add no transcript line.
       if (name === 'autopilot' || name === 'allow-all') {
         const arg = String(body.arguments ?? '').trim().toLowerCase();
-        // As the service: while the setting is off, only leaving or reading autopilot runs.
-        if (name === 'autopilot' && !st.settings.autopilot && arg !== 'off' && arg !== 'show') return fail(403, 'Autopilot is off. Turn it on in Settings → Conversation → Autopilot.');
-        if (name === 'autopilot') { if (arg !== 'show') touch(t, { execution: { known: true, mode: arg === 'off' ? 'interactive' : 'autopilot' } }); }
+        // As the service: while the setting is off, only leaving autopilot runs; any other word is an objective.
+        if (name === 'autopilot' && !st.settings.autopilot && arg !== 'off') return fail(403, 'Autopilot is off. Turn it on in Settings → Conversation → Autopilot.');
+        if (name === 'autopilot') touch(t, { execution: { known: true, mode: arg === 'off' ? 'interactive' : 'autopilot' } });
         else touch(t, { mode: arg === 'on' || (!arg && t.mode !== 'yolo') ? 'yolo' : 'safe' });
         const sub: Submission = { request_id: String(body.request_id ?? ''), status: 'accepted', time: now() };
         t.last_submission = sub;
