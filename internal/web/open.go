@@ -91,6 +91,9 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	req.Hooks.SubagentModel = m.subagentModel
 	req.SkillDirectories = m.skillDirs
 	req.Instructions = m.placeInstructionsLocked(s)
+	if req.Instructions != "" {
+		s.toldBranch = s.branch // "" with noBranchNote
+	}
 	req.OutputStyle = m.outputStyleLocked(s)
 	req.Skills = s.skillChoice
 	s.openStyle = req.OutputStyle
@@ -164,7 +167,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	gen := s.gen
 	req := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode)}, s)
 	if s.branchNote == req.Instructions || req.Instructions == noBranchNote {
-		s.branchNote = "" // the new instructions already say it, or say where the folder is better
+		s.branchNote, s.branchNoteFor = "", "" // the new instructions already say it, or say where the folder is better
 	}
 	withHistory := m.infos[s.provider].Capabilities.History
 	model, effort, contextSize := s.model, s.effort, cmp.Or(s.contextSize, "default")

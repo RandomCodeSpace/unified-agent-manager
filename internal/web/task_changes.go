@@ -103,6 +103,10 @@ func (s *webSession) noteEdits(it agentapi.Item) bool {
 	return s.note(noteOf(it))
 }
 
+// inheritedOnly reports a branch (fork) of a Thread that has run no turn of
+// its own: every edit its record holds is its source's.
+func (s *webSession) inheritedOnly() bool { return s.fork != nil && len(s.turnTimings) == 0 }
+
 func (s *webSession) note(n itemNote) bool {
 	if n.key != "" {
 		s.noteActivity(n.key, n.activity)

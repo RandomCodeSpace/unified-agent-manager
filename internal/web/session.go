@@ -275,6 +275,10 @@ type webSession struct {
 	// branchNote is a pending uam place: note delivered before the next turn
 	// after this Thread's shared folder switched branch; not persisted.
 	branchNote string
+	// branchNoteFor is the branch branchNote says the folder is on ("" for
+	// noBranchNote); toldBranch is the one the agent's instructions or last
+	// delivered note named. Neither is persisted.
+	branchNoteFor, toldBranch string
 	// branchSeq counts this Thread's branch switches; a branch read taken
 	// before the latest one is not applied.
 	branchSeq uint64

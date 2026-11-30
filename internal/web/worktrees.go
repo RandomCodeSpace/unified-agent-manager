@@ -940,7 +940,7 @@ func (m *Manager) applyBranchLocked(s *webSession, branch string) {
 	}
 	if s.stage != StageArchived {
 		if note := branchSwitchNote(oldBranch, branch, oldPlace); note != "" {
-			s.branchNote = note
+			s.branchNote, s.branchNoteFor = note, branch
 		}
 	}
 	branchChanged := s.branch != branch
@@ -955,27 +955,42 @@ func (m *Manager) applyBranchLocked(s *webSession, branch string) {
 // background refresh lands) plus any waiting child notes.
 func (m *Manager) takePromptNotes(s *webSession) string {
 	m.mu.Lock()
-	checkLive := !s.removed && (s.place == nil || s.place.Worktree == "") && (s.branch != "" || s.checkout.Root != "" || s.branchNote != "" || s.place != nil && s.place.Mode == placeBranch)
+	checkLive := !s.removed && (s.place == nil || s.place.Worktree == "") && (s.branch != "" || s.checkout.Root != "" || s.branchNote != "" || s.toldBranch != "" || s.place != nil && s.place.Mode == placeBranch)
 	workdir, seq := s.workdir, s.branchSeq
 	m.mu.Unlock()
-	noBranch := false
+	live, branch := false, ""
 	if checkLive && workdir != "" {
-		branch, noGit := readBranch(m.ctx, workdir)
+		read, noGit := readBranch(m.ctx, workdir)
 		m.mu.Lock()
 		// A switch while git ran is newer than this read, and its note stands.
-		if s.branchSeq == seq {
-			noBranch = branch == ""
+		if live = s.branchSeq == seq; live {
+			branch = read
 			if noGit == "" {
 				m.applyBranchLocked(s, branch)
 			}
 		}
-		m.mu.Unlock()
+	} else {
+		m.mu.Lock()
 	}
-	m.mu.Lock()
-	note := s.branchNote
-	s.branchNote = ""
-	if note != "" && noBranch {
-		note = noBranchNote // a note names a branch only while the folder is on it
+	// A refresh can land between the live read and here: the note says
+	// where the live read found the folder, or is dropped when the agent was told that.
+	note, about := s.branchNote, s.branchNoteFor
+	switch {
+	case !live || note != "" && about == branch:
+	case branch == "":
+		if note != "" || s.toldBranch != "" {
+			note, about = noBranchNote, ""
+		}
+	case s.toldBranch == branch:
+		note = ""
+	case s.place != nil && s.place.Mode == placeBranch && s.place.Branch == branch:
+		note, about = m.placeInstructionsLocked(s), branch
+	default:
+		note, about = branchSwitchNote(s.toldBranch, branch, nil), branch
+	}
+	s.branchNote, s.branchNoteFor = "", ""
+	if note != "" {
+		s.toldBranch = about
 	}
 	m.mu.Unlock()
 	child := m.takeChildNotes(s)
@@ -1239,9 +1254,9 @@ func (m *Manager) SwitchBranch(ctx context.Context, id string, req PlaceRequest)
 	}
 	s.branch = newBranch
 	if place != nil {
-		s.branchNote = m.placeInstructionsLocked(s)
+		s.branchNote, s.branchNoteFor = m.placeInstructionsLocked(s), newBranch
 	} else if note := branchSwitchNote(oldBranch, newBranch, oldPlace); note != "" {
-		s.branchNote = note
+		s.branchNote, s.branchNoteFor = note, newBranch
 	}
 	m.changedLocked(s, before)
 	m.mu.Unlock()

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -153,22 +154,71 @@ func TestSharedFolderBranchPlaceSurvivesDetachedHead(t *testing.T) {
 		t.Fatal(err)
 	}
 	convA := ts.prov.Last()
-	check := func(when, branch string) {
+	check := func(when, branch string, noted func(string) bool) {
 		t.Helper()
 		ts.m.refreshBranches(t.Context(), true, project)
 		note := convA.Request().Hooks.Prompt(t.Context())
 		ts.m.mu.Lock()
 		place, got := ts.m.sessions[a.ID].place, ts.m.sessions[a.ID].branch
 		ts.m.mu.Unlock()
-		if place == nil || place.Branch != a.Branch || got != branch || note != "" {
-			t.Fatalf("%s: place=%+v branch=%q note=%q, want the place on %s, branch %q and no note", when, place, got, note, a.Branch, branch)
+		if place == nil || place.Branch != a.Branch || got != branch || !noted(note) {
+			t.Fatalf("%s: place=%+v branch=%q note=%q, want the place on %s and branch %q", when, place, got, note, a.Branch, branch)
+		}
+		if again := convA.Request().Hooks.Prompt(t.Context()); again != "" {
+			t.Fatalf("%s: the note repeats: %q", when, again)
 		}
 	}
-	// No branch name (a detached HEAD here; a git error or timeout reads the same) is not a switch.
+	// No branch name (a detached HEAD here; a git error or timeout reads the
+	// same) is not a switch, but the open conversation was told a branch.
 	gitIn(t, repo, "checkout", "-q", "--detach")
-	check("detached", "")
+	check("detached", "", func(note string) bool { return note == noBranchNote })
 	gitIn(t, repo, "switch", "-q", a.Branch)
-	check("back on the branch", a.Branch)
+	check("back on the branch", a.Branch, func(note string) bool {
+		return strings.HasPrefix(note, "uam place: you work in") && strings.Contains(note, a.Branch)
+	})
+}
+
+// A refresh that saw a detached HEAD between a queued note and the live read
+// leaves a note naming a branch the folder left; the live read replaces it.
+func TestPromptNoteFollowsLiveBranchRead(t *testing.T) {
+	ts := newTestServer(t, ServerConfig{})
+	repo, project := switchProject(t, ts)
+	b, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	convB := ts.prov.Last()
+	for _, branch := range []string{"feature", "main"} {
+		if _, err := ts.m.SwitchBranch(t.Context(), b.ID, PlaceRequest{Mode: placeSwitch, Branch: branch}); err != nil {
+			t.Fatal(err)
+		}
+		if note := convB.Request().Hooks.Prompt(t.Context()); !strings.Contains(note, "now on branch "+branch) {
+			t.Fatalf("B note after switching to %s = %q", branch, note)
+		}
+	}
+	refresh := func() {
+		t.Helper()
+		ts.m.refreshBranches(t.Context(), true, project)
+	}
+	// main -> feature queues "now on branch feature"; a detached refresh keeps it.
+	gitIn(t, repo, "switch", "-q", "feature")
+	refresh()
+	gitIn(t, repo, "checkout", "-q", "--detach")
+	refresh()
+	// Back on main, which B was told: nothing new.
+	gitIn(t, repo, "switch", "-q", "main")
+	if note := convB.Request().Hooks.Prompt(t.Context()); note != "" {
+		t.Fatalf("B note back on the branch it was told = %q", note)
+	}
+	// The same, landing on a third branch: the note names it.
+	gitIn(t, repo, "switch", "-q", "feature")
+	refresh()
+	gitIn(t, repo, "checkout", "-q", "--detach")
+	refresh()
+	gitIn(t, repo, "switch", "-q", "-c", "other")
+	if note, want := convB.Request().Hooks.Prompt(t.Context()), "uam place: the Project's folder is now on branch other (was main); check the branch before committing or pushing."; note != want {
+		t.Fatalf("B note on a third branch = %q, want %q", note, want)
+	}
 }
 
 func TestOwnBranchNoteNotRepeatedAfterReopen(t *testing.T) {
@@ -513,6 +563,98 @@ func TestRevertFileReadsSiblingEditsNotLoadedYet(t *testing.T) {
 		return agentapi.History{}, errors.New("record unreadable")
 	})
 	refused("B's record unreadable", "could not")
+}
+
+// A branch of a Thread that ran no turn of its own holds only its source's
+// edits: they do not block the source's whole-file revert. Its own turn does.
+func TestRevertFileIgnoresEditsAForkOnlyInherited(t *testing.T) {
+	dir := gitRepoFixture(t)
+	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})
+	m := startManager(t, openTestStore(t), prov)
+	project := addProject(t, m, dir)
+	a, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Thread A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now())
+	prov.Last().EmitItem(edit)
+	fork, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Branch of A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An unopened branch: its record is A's, copied.
+	prov.SetHistory(prov.Last().ID(), agentapi.History{Items: []agentapi.Item{edit}})
+	setSession(m, fork.ID, func(s *webSession) {
+		s.fork, s.edits, s.editsKnown, s.turnTimings = &store.ForkLineage{SourceTaskID: a.ID, UserItemID: "u1"}, nil, false, nil
+	})
+	file := filepath.Join(dir, "tracked.txt")
+	if err := os.WriteFile(file, []byte("one\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", ""); err != nil {
+		t.Fatalf("whole-file revert beside an unopened branch = %v", err)
+	}
+	// Viewing the branch reads its record too; still only A's edits.
+	setSession(m, fork.ID, func(s *webSession) { s.note(noteOf(edit)) })
+	if err := os.WriteFile(file, []byte("one\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", ""); err != nil {
+		t.Fatalf("whole-file revert beside a branch with only inherited edits = %v", err)
+	}
+	setSession(m, fork.ID, func(s *webSession) { s.turnTimings = []TurnTiming{{ID: "t1", StartedAt: time.Now()}} })
+	if err := os.WriteFile(file, []byte("one\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var refusal *Error
+	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", ""); !errors.As(err, &refusal) || refusal.Code != codeSharedFolder {
+		t.Fatalf("whole-file revert beside a branch that ran a turn = %v, want %s", err, codeSharedFolder)
+	}
+}
+
+// Reading the records of Threads in the folder holds the repository's write
+// gate, so all of it has one deadline; past it the revert is refused.
+func TestRevertFileSiblingReadsShareOneDeadline(t *testing.T) {
+	old := sharedEditsTimeout
+	sharedEditsTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { sharedEditsTimeout = old })
+	dir := gitRepoFixture(t)
+	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})
+	m := startManager(t, openTestStore(t), prov)
+	project := addProject(t, m, dir)
+	a, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Thread A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prov.Last().EmitItem(toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
+	for i := range 4 {
+		b, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: fmt.Sprintf("Sibling %d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		setSession(m, b.ID, func(s *webSession) { s.editsKnown = false })
+	}
+	// Each read is quick enough alone; together they pass the deadline.
+	prov.SetReadHook(func(ctx context.Context, _ agentapi.ReadRequest) (agentapi.History, error) {
+		select {
+		case <-time.After(150 * time.Millisecond):
+			return agentapi.History{}, nil
+		case <-ctx.Done():
+			return agentapi.History{}, ctx.Err()
+		}
+	})
+	if err := os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("one\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	var refusal *Error
+	err = m.RevertChange(t.Context(), a.ID, "tracked.txt", "")
+	if !errors.As(err, &refusal) || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, "could not") {
+		t.Fatalf("whole-file revert past the read deadline = %v, want %s", err, codeSharedFolder)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("revert took %s", took)
+	}
 }
 
 // A detached HEAD is not the Thread's branch: reopening says so neutrally,

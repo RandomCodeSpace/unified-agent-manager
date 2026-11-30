@@ -271,7 +271,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	// starts from it and the caller merges the child's branch back.
 	callerBranch := ""
 	if caller != nil && caller.projectID == req.ProjectID && caller.place != nil &&
-		(caller.place.Mode == placeWorktree || caller.place.Mode == placeBranch && (caller.branch == "" || caller.branch == caller.place.Branch)) {
+		(caller.place.Mode == placeWorktree || caller.place.Mode == placeBranch && caller.branch == caller.place.Branch) {
 		callerBranch = caller.place.Branch
 	}
 	if p := m.projects[req.ProjectID]; p != nil {
@@ -588,7 +588,8 @@ func (m *Manager) mergesIntoCreatorLocked(s *webSession) (branch, base string) {
 	if p == nil || p.Mode != placeWorktree || p.Branch == "" || p.Base == "" {
 		return "", ""
 	}
-	if c := m.sessions[s.spawnedBy]; c != nil && !c.removed && c.place != nil && c.place.Branch == p.Base {
+	// A creator sharing the Project folder merges only while it is read to be on its branch.
+	if c := m.sessions[s.spawnedBy]; c != nil && !c.removed && c.place != nil && c.place.Branch == p.Base && (c.place.Mode != placeBranch || c.branch == p.Base) {
 		return p.Branch, p.Base
 	}
 	return "", ""

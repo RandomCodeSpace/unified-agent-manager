@@ -2734,8 +2734,10 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   tracking**: the conversation saw it change (a shell command, say), which
   does not prove the Thread alone wrote it, so it offers no Revert. Whole-file
   Revert is refused when another non-archived Thread in the folder also edited
-  the file, or when uam cannot read the record of one whose edits it has not
-  loaded since a restart (hunk revert stays available). Without
+  the file, or when uam cannot read in time (20 seconds for all of them) the
+  record of one whose edits it has not loaded since a restart (hunk revert
+  stays available). A branch of a Thread that has not run a turn of its own
+  holds only its source's edits and does not count. Without
   session tracking, files written by shell commands are not attributed to
   the Thread. Below the Thread's files, **Also changed in this folder**
   lists, read-only, the folder's other uncommitted changes, which no Thread

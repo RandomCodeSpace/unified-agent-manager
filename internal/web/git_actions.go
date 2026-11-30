@@ -174,7 +174,8 @@ func (r *gitRepo) branchState(ctx context.Context, out *GitState) error {
 // taskFiles returns the repository paths the Task s's edit tools touched,
 // those other Tasks' touched, and whether s's edits are known in full. They
 // come from the Tasks' edit records, which outlive trimmed and evicted
-// transcripts; archived Tasks do not count.
+// transcripts; archived Tasks and branches that ran no turn of their own
+// (inheritedOnly) do not count as others.
 func (m *Manager) taskFiles(s *webSession, top string) (mine, others map[string]bool, known bool) {
 	type work struct {
 		dir   string
@@ -185,7 +186,7 @@ func (m *Manager) taskFiles(s *webSession, top string) (mine, others map[string]
 	m.mu.Lock()
 	known = s.editsKnown
 	for _, o := range m.sessions {
-		if o.removed || len(o.edits) == 0 || o != s && o.stage == StageArchived {
+		if o.removed || len(o.edits) == 0 || o != s && (o.stage == StageArchived || o.inheritedOnly()) {
 			continue
 		}
 		w := work{o.workdir, slices.Collect(maps.Keys(o.edits))}

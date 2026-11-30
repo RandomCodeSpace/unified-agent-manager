@@ -68,8 +68,12 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk string) error
 
 // loadSharedEdits reads the record of every other non-archived Thread in
 // top whose edits are not known yet (a restart forgets them until the Thread
-// is opened), so taskFiles sees them. False when one stays unknown.
+// is opened), so taskFiles sees them. False when one stays unknown, or the
+// reads take longer than sharedEditsTimeout.
 func (m *Manager) loadSharedEdits(ctx context.Context, s *webSession, top string) bool {
+	// One deadline for every read: the repository's write gate is held.
+	ctx, cancel := context.WithTimeout(ctx, sharedEditsTimeout)
+	defer cancel()
 	type want struct {
 		o               *webSession
 		reader          agentapi.HistoryReader
@@ -78,7 +82,7 @@ func (m *Manager) loadSharedEdits(ctx context.Context, s *webSession, top string
 	var wants []want
 	m.mu.Lock()
 	for _, o := range m.sessions {
-		if o != s && !o.removed && o.stage != StageArchived && !o.editsKnown {
+		if o != s && !o.removed && o.stage != StageArchived && !o.editsKnown && !o.inheritedOnly() {
 			reader, _ := m.providers[o.provider].(agentapi.HistoryReader)
 			wants = append(wants, want{o, reader, o.convID, o.workdir})
 		}
