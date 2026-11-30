@@ -50,7 +50,7 @@ func (m *Manager) spawnPathProject(ctx context.Context, taskID, callID, raw stri
 	case err == nil && !info.IsDir():
 		return "", "", fmt.Errorf("%s is a file, not a folder", path)
 	}
-	question := fmt.Sprintf("Add %s as a new project and start a thread there?", path)
+	question := fmt.Sprintf("Add %s as a new project? This adds the project only; uam asks next whether to start the new thread there.", path)
 	if missing {
 		question += " The folder does not exist yet; uam makes it."
 	}

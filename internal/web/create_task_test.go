@@ -30,9 +30,13 @@ func TestHostToolCallsOfAnotherThreadAreRefused(t *testing.T) {
 	}
 }
 
-// The stored records refuse a Thread past its creator's cap, naming both.
+// The stored records refuse a Thread past its creator's cap of active ones,
+// naming both; settled and archived records do not count.
 func TestSpawnRoomRefusesPastTheCap(t *testing.T) {
-	cfg := &store.Config{Sessions: map[string]store.SessionRecord{}}
+	cfg := &store.Config{Sessions: map[string]store.SessionRecord{
+		"settled":  {Web: &store.WebState{SpawnedBy: "parent", Stage: StageSettled}},
+		"archived": {Web: &store.WebState{SpawnedBy: "parent", Stage: StageArchived}},
+	}}
 	rec := store.SessionRecord{Web: &store.WebState{SpawnedBy: "parent"}}
 	for i := range maxSpawns {
 		if err := spawnRoom(cfg, rec); err != nil {
@@ -40,21 +44,61 @@ func TestSpawnRoomRefusesPastTheCap(t *testing.T) {
 		}
 		cfg.Sessions[fmt.Sprint(i)] = rec
 	}
-	want := fmt.Sprintf("thread parent has already started %d threads", maxSpawns)
+	want := fmt.Sprintf("thread parent already has %d active threads it started", maxSpawns)
 	if err := spawnRoom(cfg, rec); err == nil || err.Error() != want {
 		t.Fatalf("past the cap = %v", err)
 	}
 }
 
-// spawnCall calls uam_create_task from conv's Task as an adapter would.
-func spawnCall(t *testing.T, conv *agenttest.Conversation, call agentapi.HostToolCall) agentapi.HostToolResult {
+// spawnCall calls uam_create_task from conv's Task as an adapter would, and
+// starts the Thread on the owner's launch card when one shows.
+func spawnCall(t *testing.T, m *Manager, conv *agenttest.Conversation, call agentapi.HostToolCall) agentapi.HostToolResult {
+	t.Helper()
+	res, _ := launchAnswered(t, m, conv, call, launchStart)
+	return res
+}
+
+// launchAnswered calls uam_create_task from conv's Task, answers the launch
+// card with choice when it shows, and returns the result and the card ("" ID
+// when none showed).
+func launchAnswered(t *testing.T, m *Manager, conv *agenttest.Conversation, call agentapi.HostToolCall, choice string) (agentapi.HostToolResult, agentapi.Interaction) {
 	t.Helper()
 	call.Name = createTaskToolName
-	res, err := conv.CallTool(context.Background(), call)
-	if err != nil {
-		t.Fatal(err)
+	done := make(chan agentapi.HostToolResult, 1)
+	go func() {
+		res, err := conv.CallTool(context.Background(), call)
+		if err != nil {
+			res = agentapi.HostToolResult{Text: err.Error(), Failed: true}
+		}
+		done <- res
+	}()
+	id := conv.Request().SessionID
+	var card agentapi.Interaction
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case res := <-done:
+			return res, card
+		case <-deadline:
+			t.Fatalf("uam_create_task %s did not return", call.CallID)
+		case <-time.After(2 * time.Millisecond):
+		}
+		if card.ID != "" {
+			continue
+		}
+		m.mu.Lock()
+		for _, ix := range m.sessions[id].interactions {
+			if ix.ToolCallID == call.CallID && ix.Title == "Start a new thread" && ix.State == agentapi.InteractionPending {
+				card = ix.Interaction
+			}
+		}
+		m.mu.Unlock()
+		if card.ID != "" {
+			if _, err := m.Answer(id, card.ID, agentapi.Answer{Answers: [][]string{{choice}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	return res
 }
 
 func toolNames(tools []agentapi.HostTool) []string {
@@ -75,7 +119,7 @@ var startedTask = regexp.MustCompile(`^Started thread ([0-9a-f-]{36})\b`)
 // call, and returns that Task and its conversation.
 func spawnOK(t *testing.T, m *Manager, prov *agenttest.Provider, conv *agenttest.Conversation, callID, args string) (SessionSummary, *agenttest.Conversation) {
 	t.Helper()
-	res := spawnCall(t, conv, agentapi.HostToolCall{CallID: callID, Arguments: json.RawMessage(args)})
+	res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: callID, Arguments: json.RawMessage(args)})
 	match := startedTask.FindStringSubmatch(res.Text)
 	if res.Failed || match == nil || strings.Contains(res.Text, "still opening") || !strings.Contains(res.Text, "you get a 'uam thread:' note") {
 		t.Fatalf("uam_create_task %s = %+v", args, res)
@@ -105,7 +149,7 @@ func taskConv(t *testing.T, prov *agenttest.Provider, id string) *agenttest.Conv
 func spawnRefused(t *testing.T, m *Manager, prov *agenttest.Provider, conv *agenttest.Conversation, args, want string) {
 	t.Helper()
 	opens := len(prov.Opens())
-	res := spawnCall(t, conv, agentapi.HostToolCall{CallID: "refused", Arguments: json.RawMessage(args)})
+	res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: "refused", Arguments: json.RawMessage(args)})
 	if !res.Failed || !strings.Contains(res.Text, want) {
 		t.Fatalf("uam_create_task %s = %+v; want a refusal with %q", args, res, want)
 	}
@@ -138,8 +182,14 @@ func namedProject(t *testing.T, m *Manager, name string) string {
 // new Thread only when the owner explicitly asks for one; nothing in it
 // sells a Thread for keeping changes apart or for work outside the folder.
 func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
+	// Only the main agent may start or message Threads (the adapter refuses subagents).
+	if !createTaskTool.MainAgentOnly || !sendTool.MainAgentOnly {
+		t.Fatal("uam_create_task and uam_send must be main-agent-only")
+	}
 	d := createTaskTool.Description
 	for _, want := range []string{
+		"The owner confirms every new thread in uam",
+		"You can start a new thread only while fewer than 5 threads you started are active; settling or archiving one frees its place.",
 		"Use it only when the owner explicitly asks for a new thread.",
 		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread.",
 		"Delegate, parallel and agents never mean a new thread.",
@@ -228,7 +278,7 @@ func TestCreateTaskRefusals(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { spawnRefused(t, m, prov, conv, tc.args, tc.want) })
 	}
-	res := spawnCall(t, conv, agentapi.HostToolCall{CallID: "twin", Arguments: json.RawMessage(`{"project":"Twin","prompt":"p"}`)})
+	res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: "twin", Arguments: json.RawMessage(`{"project":"Twin","prompt":"p"}`)})
 	if !strings.Contains(res.Text, a) || !strings.Contains(res.Text, b) {
 		t.Fatalf("an ambiguous name does not list the matching ids: %q", res.Text)
 	}
@@ -256,8 +306,11 @@ func TestCreateTaskModel(t *testing.T) {
 	if _, err := m.UpdateSettings(SettingsPatch{HiddenModels: map[string][]string{"fake": {"good"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if sum, _ := spawnOK(t, m, prov, conv, "call-3", `{"project":"Target","prompt":"p"}`); sum.Model != "auto" {
-		t.Fatalf("model with the default hidden = %q", sum.Model)
+	// The hidden default is never swapped unsaid: the card and the result name it.
+	swap := "The default model for new threads, good, is hidden in Settings or not offered, so it runs on auto."
+	res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "call-3", Arguments: json.RawMessage(`{"project":"Target","prompt":"p"}`)}, launchStart)
+	if res.Failed || !strings.Contains(res.Text, " on auto ") || !strings.Contains(res.Text, swap) || !strings.Contains(card.Questions[0].Text, "on Auto? "+swap) {
+		t.Fatalf("model with the default hidden = %+v, card %+v", res, card)
 	}
 	// Unlike the browser's Create, an agent picks only from the models the owner enabled.
 	spawnRefused(t, m, prov, conv, `{"project":"Target","prompt":"p","model":"good"}`, `model "good" is not one the owner enabled; enabled: auto, other`)
@@ -303,38 +356,58 @@ func TestCreateTaskInNewWorktree(t *testing.T) {
 	}
 
 	plain := namedProject(t, ts.m, "Plain")
-	res := spawnCall(t, conv, agentapi.HostToolCall{CallID: "plain", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, plain))})
+	res := spawnCall(t, ts.m, conv, agentapi.HostToolCall{CallID: "plain", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, plain))})
 	if res.Failed || !strings.Contains(res.Text, "not a git repository, so no worktree") {
 		t.Fatalf("a project outside git = %+v", res)
 	}
 }
 
-// A Task starts at most maxSpawns Tasks, counted over the stored records:
-// archiving one keeps its place, deleting it frees it, and the count
-// survives a restart.
+// A Task has at most maxSpawns active Tasks it started, counted over the
+// stored records: a call past it is refused with no launch card, settling,
+// archiving or deleting one frees its place, and the count survives a
+// restart.
 func TestCreateTaskCap(t *testing.T) {
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	caller, conv := createSession(t, m, prov)
 	namedProject(t, m, "Target")
-	first, firstConv := spawnOK(t, m, prov, conv, "call-0", `{"project":"Target","prompt":"p"}`)
-	for i := 1; i < maxSpawns; i++ {
-		res := spawnCall(t, conv, agentapi.HostToolCall{CallID: fmt.Sprintf("call-%d", i), Arguments: json.RawMessage(`{"project":"Target","prompt":"p"}`)})
-		if res.Failed || !strings.Contains(res.Text, fmt.Sprintf("You can start %d more.", maxSpawns-1-i)) {
-			t.Fatalf("call %d = %+v", i, res)
+	const full = "already has 5 active threads it started"
+	refusedUnasked := func(callID string) {
+		t.Helper()
+		res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: callID, Arguments: json.RawMessage(`{"project":"Target","prompt":"p"}`)}, launchStart)
+		if !res.Failed || !strings.Contains(res.Text, full) || !strings.Contains(res.Text, "an agent can start a new thread only while fewer than 5 it started are active; settle or archive one") || card.ID != "" {
+			t.Fatalf("past the cap = %+v, card %+v", res, card)
 		}
+	}
+	first, firstConv := spawnOK(t, m, prov, conv, "call-0", `{"project":"Target","prompt":"p"}`)
+	var convs []*agenttest.Conversation
+	for i := 1; i < maxSpawns; i++ {
+		sum, child := spawnOK(t, m, prov, conv, fmt.Sprintf("call-%d", i), `{"project":"Target","prompt":"p"}`)
+		if sum.SpawnedBy != caller.ID {
+			t.Fatalf("call %d = %+v", i, sum)
+		}
+		convs = append(convs, child)
 	}
 	if first.SpawnedBy != caller.ID {
 		t.Fatalf("first created task = %+v", first)
 	}
-	spawnRefused(t, m, prov, conv, `{"project":"Target","prompt":"p"}`, "already started 5 threads")
+	refusedUnasked("full-1")
 
 	firstConv.EmitTurn(agentapi.TurnCompleted, "")
-	if _, err := m.Archive(first.ID); err != nil {
+	if _, err := m.Settle(first.ID); err != nil {
 		t.Fatal(err)
 	}
-	spawnRefused(t, m, prov, conv, `{"project":"Target","prompt":"p"}`, "already started 5 threads")
+	if res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: "after-settle", Arguments: json.RawMessage(`{"project":"Target","prompt":"p"}`)}); res.Failed || !strings.Contains(res.Text, "You can start 0 more.") {
+		t.Fatalf("after a settle = %+v", res)
+	}
+	refusedUnasked("full-2")
+	convs[0].EmitTurn(agentapi.TurnCompleted, "")
+	if _, err := m.Archive(convs[0].Request().SessionID); err != nil {
+		t.Fatal(err)
+	}
+	spawnOK(t, m, prov, conv, "after-archive", `{"project":"Target","prompt":"p"}`)
+	refusedUnasked("full-3")
 
 	if err := m.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
@@ -350,11 +423,78 @@ func TestCreateTaskCap(t *testing.T) {
 	if conv.Request().SessionID != caller.ID || !slices.Equal(toolNames(conv.Request().Tools), plainTaskTools) {
 		t.Fatalf("reopened caller = %+v", conv.Request())
 	}
-	spawnRefused(t, m, prov, conv, `{"project":"Target","prompt":"p"}`, "already started 5 threads")
-	if err := m.Delete(first.ID); err != nil {
+	spawnRefused(t, m, prov, conv, `{"project":"Target","prompt":"p"}`, full)
+}
+
+// Every uam_create_task call shows the owner a launch card, whatever the
+// caller's mode: it names the Project by name and folder (and that it is
+// another one), the new Thread's mode, model and first message. Use subagents
+// instead, the first choice, refuses it and starts nothing, sending the agent
+// to the task tool; Start thread starts it.
+func TestCreateTaskLaunchCardInEveryMode(t *testing.T) {
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.SetModels([]agentapi.Model{{ID: "auto", Name: "Auto"}, {ID: "good", Name: "Good"}}, nil)
+	m := startManager(t, openTestStore(t), prov)
+	caller, conv := createSession(t, m, prov)
+	namedProject(t, m, "Elsewhere")
+	for _, tc := range []struct {
+		name, mode, shows string
+		set               func(*webSession)
+	}{
+		{"safe", "safe", "in Safe mode", func(s *webSession) {}},
+		{"assisted", "safe", "in Safe mode", func(s *webSession) { s.mode = store.ModeAssisted }},
+		{"allow-all", "yolo", "in Allow all mode, taken from this thread", func(s *webSession) { s.mode = store.ModeYolo }},
+		{"autopilot", "yolo", "in Allow all mode", func(s *webSession) {
+			s.mode = store.ModeYolo
+			s.execution = &agentapi.ExecutionState{Known: true, Mode: "autopilot"}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setSession(m, caller.ID, func(s *webSession) { s.mode, s.execution = store.ModeSafe, nil; tc.set(s) })
+			opens := len(prov.Opens())
+			args := json.RawMessage(`{"project":"Elsewhere","prompt":"fix the\nflaky test","model":"good"}`)
+			res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "no-" + tc.name, Arguments: args}, launchSubagents)
+			if card.ID == "" || len(card.Questions) != 1 || !slices.Equal(card.Questions[0].Choices, []string{launchSubagents, launchStart}) {
+				t.Fatalf("card = %+v", card)
+			}
+			text := card.Questions[0].Text
+			for _, want := range []string{`project "Elsewhere" (`, "), not this thread's project", tc.shows, "on Good", "Its first message: fix the flaky test"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("card %q lacks %q", text, want)
+				}
+			}
+			if !res.Failed || !strings.Contains(res.Text, "the owner did not start a new thread") || !strings.Contains(res.Text, "the task tool") {
+				t.Fatalf("subagents instead = %+v", res)
+			}
+			waitSpawns(t, m)
+			if len(prov.Opens()) != opens {
+				t.Fatal("a refused launch opened a conversation")
+			}
+			sum, _ := spawnOK(t, m, prov, conv, "yes-"+tc.name, string(args))
+			if sum.Mode != tc.mode || sum.Model != "good" {
+				t.Fatalf("started = %+v", sum)
+			}
+		})
+	}
+	// Projects of the same name differ by their folder, the home folder as ~.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, "twin", "elsewhere")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	spawnOK(t, m, prov, conv, "after-delete", `{"project":"Target","prompt":"p"}`)
+	twin, err := m.AddProject(dir, "Elsewhere")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, twin.ID))
+	if res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "twin", Arguments: args}, launchSubagents); len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Text, `project "Elsewhere" (~/twin/elsewhere), not this thread's project`) {
+		t.Fatalf("twin project card %+v, result %+v", card, res)
+	}
+	setSession(m, caller.ID, func(s *webSession) { s.mode, s.execution = store.ModeSafe, nil })
+	if _, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "own", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID))}, launchStart); strings.Contains(card.Questions[0].Text, "not this thread's project") {
+		t.Fatalf("own project card %q", card.Questions[0].Text)
+	}
 }
 
 // A Task created by the tool keeps its creator and stays without the tool
@@ -396,7 +536,7 @@ func TestCreateTaskReturnsAFailedCreate(t *testing.T) {
 	prov.script(func(p *scriptedProvider) {
 		p.onOpen = func(agentapi.OpenRequest) error { return errors.New("the key variable is unset") }
 	})
-	res := spawnCall(t, conv, agentapi.HostToolCall{CallID: "call-1", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID))})
+	res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: "call-1", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID))})
 	if !res.Failed || !strings.Contains(res.Text, "the thread was not created") || !strings.Contains(res.Text, "the key variable is unset") {
 		t.Fatalf("failed create = %+v", res)
 	}
@@ -418,7 +558,7 @@ func TestCreateTaskStillOpening(t *testing.T) {
 	m.spawnWait = 10 * time.Millisecond
 	m.mu.Unlock()
 	release := blockSpawnOpens(prov)
-	res := spawnCall(t, conv, agentapi.HostToolCall{CallID: "call-1", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"later"}`, caller.ProjectID))})
+	res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: "call-1", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"later"}`, caller.ProjectID))})
 	match := startedTask.FindStringSubmatch(res.Text)
 	if res.Failed || match == nil || !strings.Contains(res.Text, "It is still opening") || !strings.Contains(res.Text, "You can start 4 more.") {
 		t.Fatalf("slow create = %+v", res)
@@ -440,7 +580,7 @@ func TestCreateTaskDuringShutdownWritesNoRecord(t *testing.T) {
 	m.spawnWait = 10 * time.Millisecond
 	m.mu.Unlock()
 	release := blockSpawnOpens(prov)
-	if res := spawnCall(t, conv, agentapi.HostToolCall{CallID: "call-1", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID))}); !strings.Contains(res.Text, "still opening") {
+	if res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: "call-1", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID))}); !strings.Contains(res.Text, "still opening") {
 		t.Fatalf("slow create = %+v", res)
 	}
 	stopped := make(chan error, 1)
@@ -701,7 +841,7 @@ func TestCreateTaskChildMergesIntoCreatorBranch(t *testing.T) {
 	conv := ts.prov.Last()
 	parent := caller.Worktree.Branch
 
-	res := spawnCall(t, conv, agentapi.HostToolCall{CallID: "child", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, project))})
+	res := spawnCall(t, ts.m, conv, agentapi.HostToolCall{CallID: "child", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, project))})
 	if res.Failed || !strings.Contains(res.Text, "Its branch starts from yours ("+parent+")") {
 		t.Fatalf("spawn = %+v", res)
 	}

@@ -190,6 +190,40 @@ describe('settings', () => {
     expect(screen.queryByRole('region', { name: 'Session', exact: true })).toBeNull();
   });
 
+  test('Background AI says which model it uses and why when it moved off the expected one', async () => {
+    install();
+    const fixture = seed();
+    const context: AppContextValue = { meta: fixture.meta, metaError: null, loaded: true, settings: fixture.settings, dispatch: vi.fn(), narrow: false, usage: null, refreshMeta: vi.fn() };
+    const note = 'GPT-6 Luna, the cheapest model, is hidden in Settings, so Background AI uses GPT-5 mini.';
+    context.meta!.providers.find((p) => p.name === 'copilot')!.utility_note = note;
+    render(<AppContext.Provider value={context}><SettingsView onClose={() => {}} /></AppContext.Provider>);
+    await userEvent.setup().click(page_('Background AI'));
+    const utility = await section('Utility model');
+    expect(utility.getByRole('status').textContent).toBe(note);
+  });
+
+  test('choosing a Utility model, or None, reloads the providers so the Background AI note follows', async () => {
+    install();
+    const fixture = seed();
+    const context: AppContextValue = { meta: fixture.meta, metaError: null, loaded: true, settings: fixture.settings, dispatch: vi.fn(), narrow: false, usage: null, refreshMeta: vi.fn() };
+    render(<AppContext.Provider value={context}><SettingsView onClose={() => {}} /></AppContext.Provider>);
+    const user = userEvent.setup();
+    await user.click(page_('Background AI'));
+    const utility = await section('Utility model');
+    const save = vi.spyOn(api, 'updateWebSettings').mockResolvedValue(context.settings);
+    try {
+      await user.click(utility.getByRole('combobox', { name: 'GitHub Copilot utility model' }));
+      await user.click(await screen.findByRole('option', { name: /^GPT-5 mini/ }));
+      await waitFor(() => expect(context.refreshMeta).toHaveBeenCalledTimes(1));
+      await user.click(utility.getByRole('combobox', { name: 'GitHub Copilot utility model' }));
+      await user.click(await screen.findByRole('option', { name: 'None (no utility AI)' }));
+      await waitFor(() => expect(context.refreshMeta).toHaveBeenCalledTimes(2));
+      expect(save).toHaveBeenLastCalledWith({ title_model: { copilot: 'none' } });
+    } finally {
+      save.mockRestore();
+    }
+  });
+
   async function customModelSettings(change?: (context: AppContextValue) => void) {
     install();
     const fixture = seed();

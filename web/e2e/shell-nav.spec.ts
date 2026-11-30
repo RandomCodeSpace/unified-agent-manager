@@ -126,6 +126,8 @@ test('a narrow header shrinks the parent Thread crumb instead of drawing it over
   model.toolRound('start a helper thread', [{ id: 'call_spawn', name: 'uam_create_task', arguments: { project: project.id, prompt: 'helper thread task', name: 'Helper', worktree: false } }], 'Helper started.');
   model.reply('helper thread task', 'Helper reply.');
   const url = await startThread(page, project, 'start a helper thread');
+  await page.getByRole('radio', { name: 'Start thread' }).check();
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
   await expect(conversation(page).getByText('Helper started.')).toBeVisible();
   // A long parent name, set by hand so the background title cannot replace it.
   const parent = 'Investigate the flaky arm64 runners and the export retries together';

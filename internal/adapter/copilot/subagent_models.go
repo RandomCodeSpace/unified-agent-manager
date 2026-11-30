@@ -42,6 +42,23 @@ func (p *webProvider) subagentModels() []string {
 // model argument, because the model the CLI would otherwise pick is not known
 // here; the call is refused when no allowed model is usable.
 func (c *conversation) preToolUse(in copilot.PreToolUseHookInput, _ copilot.HookInvocation) (*copilot.PreToolUseHookOutput, error) {
+	var (
+		out *copilot.PreToolUseHookOutput
+		err error
+	)
+	if deny := c.tools.mainAgentRefusal(in.ToolName, in.ToolCallID, in.AgentID); deny != "" {
+		out = &copilot.PreToolUseHookOutput{PermissionDecision: "deny", PermissionDecisionReason: deny}
+	} else {
+		out, err = c.checkToolUse(in)
+	}
+	// The last decision for a call ID wins: a deny drops the record an
+	// earlier allow kept.
+	c.tools.noteMainAgentCall(in.ToolName, in.ToolCallID, err == nil && (out == nil || out.PermissionDecision != "deny"))
+	return out, err
+}
+
+// checkToolUse is preToolUse's checks after the main-agent-only one.
+func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.PreToolUseHookOutput, error) {
 	var note string
 	// The skill's reference files are uam's own guide, read in every mode without asking.
 	skillRead := in.ToolName == "view" && skillFile(c.skillDirs, in.ToolArgs)

@@ -113,8 +113,10 @@ func TestCreateTaskPathInAProject(t *testing.T) {
 	if got.ProjectID != target.ID || got.Mode != "yolo" || child.Sends()[0] != "again" {
 		t.Fatalf("created by a yolo thread = %+v, sends %q", got, child.Sends())
 	}
-	if d := detail(t, m, caller.ID); len(d.Interactions) != 0 {
-		t.Fatalf("a path in a project asked: %+v", d.Interactions)
+	for _, ix := range detail(t, m, caller.ID).Interactions {
+		if ix.Title != "Start a new thread" {
+			t.Fatalf("a path in a project asked more than the launch card: %+v", ix)
+		}
 	}
 }
 
@@ -180,7 +182,24 @@ func TestCreateTaskPathAsksBeforeAddingAProject(t *testing.T) {
 
 	added := filepath.Join(home, "code", "app")
 	done, ix = ask("call-yes", "~/code/app")
+	if want := added + " as a new project? This adds the project only; uam asks next whether to start the new thread there."; !strings.Contains(ix.Questions[0].Text, want) {
+		t.Fatalf("question %q lacks %q", ix.Questions[0].Text, want)
+	}
 	answer(ix, "Add project")
+	// The launch card follows, as for every new Thread.
+	waitUntil(t, "the launch card", func() bool {
+		for _, i := range detail(t, m, caller.ID).Interactions {
+			if i.ToolCallID == "call-yes" && i.Title == "Start a new thread" && i.State == agentapi.InteractionPending {
+				ix = i
+				return true
+			}
+		}
+		return false
+	})
+	if !strings.Contains(ix.Questions[0].Text, `(~/code/app)`) {
+		t.Fatalf("launch card %q does not name ~/code/app", ix.Questions[0].Text)
+	}
+	answer(ix, launchStart)
 	res := <-done
 	if res.Failed || !strings.Contains(res.Text, "Started thread") {
 		t.Fatalf("added = %+v", res)

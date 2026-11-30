@@ -5,7 +5,8 @@ Thread, when the owner turned messages between Threads on in Settings;
 otherwise you do not have the tool. It returns at once. The other Thread
 answers in a turn of its own, and uam brings its final reply to you as a new
 message that starts a turn: `[uam] Reply from thread ...`. Do not wait, poll
-or send again for it.
+or send again for it. Only the main agent may call it: a subagent's call is
+refused.
 
 - The owner must allow the first message between two Threads, and link them
   when either runs unattended (Allow all, Assisted or autopilot). Until then the

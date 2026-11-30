@@ -761,6 +761,9 @@ type HostTool struct {
 	Name        string
 	Description string
 	Parameters  map[string]any
+	// MainAgentOnly refuses, before CallTool, a call a subagent made and a
+	// call the adapter cannot attribute to the main agent.
+	MainAgentOnly bool
 }
 
 // HostToolCall is one call of a HostTool.
