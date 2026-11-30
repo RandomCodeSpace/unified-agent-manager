@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clockText, describeSchedule, outcomeLabel, outcomeTone, placeLabel, routineMode, routineModeInput, routineModeLabel, scheduleOf, untilText } from '../src/lib/routines.ts';
+import { ROUTINE_MODES, autopilotHint, clockText, describeSchedule, outcomeLabel, outcomeTone, placeLabel, routineModeLabel, scheduleOf, untilText } from '../src/lib/routines.ts';
 
 test('a schedule reads in plain words', () => {
   assert.equal(describeSchedule({ kind: 'weekdays', time: '09:00' }, 'en-GB'), 'Every weekday at 09:00');
@@ -20,16 +20,15 @@ test('the form sends only the fields its kind takes', () => {
   assert.deepEqual(scheduleOf('weekdays', '07:15', 3, 6), { kind: 'weekdays', time: '07:15' });
 });
 
-test('a routine’s mode reads as the form offers it, and the form sends both fields', () => {
+test('a routine’s mode and its autopilot choice read together; the form offers the mode alone', () => {
   assert.equal(routineModeLabel({ mode: 'yolo', autopilot: true }), 'Allow all with autopilot');
   assert.equal(routineModeLabel({ mode: 'yolo', autopilot: false }), 'Allow all');
   assert.equal(routineModeLabel({ mode: 'safe', autopilot: false }), 'Safe');
   assert.equal(routineModeLabel({ mode: 'safe', autopilot: true }), 'Safe with autopilot');
-  assert.equal(routineMode({ mode: 'safe', autopilot: true }), 'safe');
-  assert.equal(routineMode({ mode: 'yolo', autopilot: true }), 'autopilot');
-  assert.deepEqual(routineModeInput('autopilot'), { mode: 'yolo', autopilot: true });
-  assert.deepEqual(routineModeInput('yolo'), { mode: 'yolo', autopilot: false });
-  assert.deepEqual(routineModeInput('safe'), { mode: 'safe', autopilot: false });
+  // Autopilot is a choice of its own, so no mode carries it.
+  assert.deepEqual(ROUTINE_MODES.map((m) => m.value), ['yolo', 'safe']);
+  assert.match(autopilotHint(false), /one turn/);
+  assert.match(autopilotHint(true), /turn after turn/);
 });
 
 test('a running run whose task waits for the owner says what it needs', () => {

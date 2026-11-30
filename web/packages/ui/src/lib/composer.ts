@@ -1,6 +1,6 @@
 // Pure text rules for the composer's `/` and `@` pickers. No DOM, so the unit tests run in node.
 
-import type { Command, PromptMode, SendDefault } from '../api';
+import type { Command, PlanAction, PromptMode, SendDefault } from '../api';
 import { effortLabel as modelEffortLabel } from './models.ts';
 
 /**
@@ -64,17 +64,26 @@ export function parseCommand(text: string, commands: readonly (Pick<Command, 'na
   return command ? { name: command.name, args: (m[3] ?? '').trim() } : null;
 }
 
+/** An instance with this capability offers Autopilot only while its Autopilot setting is on; an older one always offers it. */
+export const AUTOPILOT_SETTING = 'autopilot-setting-v1';
+
+/** Whether a plan action hands the plan to autopilot. */
+export function autopilotAction(action: PlanAction | undefined): boolean {
+  return action === 'autopilot' || action === 'autopilot_fleet';
+}
+
 /**
  * Whether a typed command would switch the Task into Yolo with autopilot, the riskiest pair,
  * from a state that is not both (docs/web-commands.md): `allow-all`/`yolo` with `on` or a
- * toggle from Safe, `permissions allow-all`, or `autopilot`/`goal` with anything but `off` or
- * `show`. It is then confirmed first, as the toolbar menu does.
+ * toggle from Safe, `permissions` with `on` or `allow-all`, or `autopilot`/`goal` with anything
+ * but `off` or `show`. It is then confirmed first, as the toolbar menu does. While Autopilot is
+ * not `offered` the service refuses the autopilot command, so there is no pair to ask about.
  */
-export function entersRiskiest(name: string, args: string, state: { yolo: boolean; autopilot: boolean }): boolean {
+export function entersRiskiest(name: string, args: string, state: { yolo: boolean; autopilot: boolean; offered?: boolean }): boolean {
   if (state.yolo && state.autopilot) return false;
   const arg = args.trim().toLowerCase();
-  const yolo = name === 'allow-all' || name === 'yolo' ? arg === 'on' || (arg === '' && !state.yolo) : name === 'permissions' && arg === 'allow-all';
-  const autopilot = (name === 'autopilot' || name === 'goal') && arg !== 'off' && arg !== 'show';
+  const yolo = name === 'allow-all' || name === 'yolo' ? arg === 'on' || (arg === '' && !state.yolo) : name === 'permissions' && (arg === 'on' || arg === 'allow-all');
+  const autopilot = state.offered !== false && (name === 'autopilot' || name === 'goal') && arg !== 'off' && arg !== 'show';
   return (yolo && state.autopilot) || (autopilot && state.yolo);
 }
 

@@ -5,6 +5,12 @@ import { conversation, expect, lastUserText, newThread, openHome, send, startThr
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import { pickMode, script, subagentAsked } from './activity-helpers';
 import { systemText, useMockUtility } from './composer-helpers';
+import { autopilotOn } from './settings-helpers';
+
+// The Autopilot cases here need Settings → Autopilot on; the worker's service is shared, so each case puts it back.
+let restoreAutopilot: (() => Promise<void>) | undefined;
+test.beforeEach(async ({ uam }) => { restoreAutopilot = await autopilotOn(uam); });
+test.afterEach(async () => { await restoreAutopilot?.(); });
 
 /** What the CLI sends the model between autopilot turns. */
 const CONTINUE = 'You have not yet marked the task as complete';

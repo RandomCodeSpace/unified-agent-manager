@@ -4,6 +4,12 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { SECOND_MODEL, useSecondModel } from './composer-helpers';
 import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { autopilotOn } from './settings-helpers';
+
+// The Autopilot cases here need Settings → Autopilot on; the worker's service is shared, so each case puts it back.
+let restoreAutopilot: (() => Promise<void>) | undefined;
+test.beforeEach(async ({ uam }) => { restoreAutopilot = await autopilotOn(uam); });
+test.afterEach(async () => { await restoreAutopilot?.(); });
 
 const create = (id: string, file: string) => ({ id, name: 'create', arguments: { path: file, file_text: `${id}\n` } });
 

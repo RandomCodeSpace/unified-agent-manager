@@ -28,6 +28,9 @@ type turnInput struct {
 	peer *store.TurnPeer
 	// wrap marks the wrap-up prompt, the one send a reached budget takes.
 	wrap bool
+	// routine marks a routine run's first message, which keeps the
+	// autopilot its routine turned on (autopilot.go).
+	routine bool
 }
 
 // Submit sends one prompt in mode: ModeSend ("" too), ModeQueue or
@@ -313,6 +316,8 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	s.setBase(StateWorking, "")
 	mark := s.turnSeq
+	// Read last, so a setting turned off while this send waited counts.
+	noAutopilot := !in.routine && !m.settings.Autopilot
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 
@@ -320,7 +325,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	err = reserveErr
 	if err == nil {
 		ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
-		prompt := agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs}
+		prompt := agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: noAutopilot}
 		if in.command == "" {
 			err = conv.Send(ctx, prompt)
 		} else {
@@ -407,7 +412,7 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 		return Submission{}, errNotReserved(err)
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
-	err = conv.Steer(ctx, agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs})
+	err = conv.Steer(ctx, agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: !m.autopilotOn()})
 	cancel()
 	if err == nil || errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		m.markUsed(s, uploads)

@@ -867,7 +867,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       return json(200, { models: ['deepseek-v3.1:671b', 'gemma3:27b', 'gpt-oss:120b', 'gpt-oss:20b', 'kimi-k2:1t', 'qwen3-coder:480b', 'qwen3.5:397b'], key_present: true });
     }
     if (path === '/api/settings' && method === 'PATCH') {
-      for (const key of Object.keys(body)) if (key !== 'default_project_dir' && key !== 'token_prices' && key !== 'send_default' && key !== 'custom_models' && key !== 'task_defaults' && key !== 'terminal' && key !== 'utility_daily_limit' && key !== 'utility_unlimited' && key !== 'suggest_replies' && key !== 'compact_threshold' && key !== 'github_mcp' && key !== 'thread_messages' && key !== 'gitlab_auto_investigate' && key !== 'gitlab_mr_prompt' && key !== 'commit_prompt' && key !== 'output_style' && key !== 'output_styles' && key !== 'coauthor' && key !== 'worktrees_dir') return fail(400, `unknown setting "${key}"`);
+      for (const key of Object.keys(body)) if (key !== 'default_project_dir' && key !== 'token_prices' && key !== 'send_default' && key !== 'custom_models' && key !== 'task_defaults' && key !== 'terminal' && key !== 'utility_daily_limit' && key !== 'utility_unlimited' && key !== 'suggest_replies' && key !== 'compact_threshold' && key !== 'github_mcp' && key !== 'thread_messages' && key !== 'autopilot' && key !== 'gitlab_auto_investigate' && key !== 'gitlab_mr_prompt' && key !== 'commit_prompt' && key !== 'output_style' && key !== 'output_styles' && key !== 'coauthor' && key !== 'worktrees_dir') return fail(400, `unknown setting "${key}"`);
       if (body.default_project_dir !== undefined) {
         if (typeof body.default_project_dir !== 'string') return fail(400, 'default_project_dir must be a string');
         const dir = cleanPath(body.default_project_dir);
@@ -916,6 +916,10 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       if (body.thread_messages !== undefined) {
         if (typeof body.thread_messages !== 'boolean') return fail(400, 'thread_messages must be true or false');
         st.settings = { ...st.settings, thread_messages: body.thread_messages };
+      }
+      if (body.autopilot !== undefined) {
+        if (typeof body.autopilot !== 'boolean') return fail(400, 'autopilot must be true or false');
+        st.settings = { ...st.settings, autopilot: body.autopilot };
       }
       if (body.github_mcp !== undefined) {
         if (typeof body.github_mcp !== 'boolean') return fail(400, 'github_mcp must be true or false');
@@ -1451,7 +1455,9 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       // Mode switches apply at once, mid-turn too, and add no transcript line.
       if (name === 'autopilot' || name === 'allow-all') {
         const arg = String(body.arguments ?? '').trim().toLowerCase();
-        if (name === 'autopilot') touch(t, { execution: { known: true, mode: arg === 'off' ? 'interactive' : 'autopilot' } });
+        // As the service: while the setting is off, only leaving or reading autopilot runs.
+        if (name === 'autopilot' && !st.settings.autopilot && arg !== 'off' && arg !== 'show') return fail(403, 'Autopilot is off. Turn it on in Settings → Conversation → Autopilot.');
+        if (name === 'autopilot') { if (arg !== 'show') touch(t, { execution: { known: true, mode: arg === 'off' ? 'interactive' : 'autopilot' } }); }
         else touch(t, { mode: arg === 'on' || (!arg && t.mode !== 'yolo') ? 'yolo' : 'safe' });
         const sub: Submission = { request_id: String(body.request_id ?? ''), status: 'accepted', time: now() };
         t.last_submission = sub;

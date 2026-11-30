@@ -795,6 +795,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "thread_messages must be true or false")
 				return
 			}
+		case "autopilot":
+			patch.Autopilot = new(bool)
+			if json.Unmarshal(raw, patch.Autopilot) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "autopilot must be true or false")
+				return
+			}
 		case "commit_prompt":
 			patch.CommitPrompt = new(string)
 			if json.Unmarshal(raw, patch.CommitPrompt) != nil || string(raw) == "null" {

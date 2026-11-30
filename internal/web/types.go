@@ -208,6 +208,9 @@ type Settings struct {
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go); omitted while off, the default.
 	ThreadMessages bool `json:"thread_messages,omitempty"`
+	// Autopilot lets the owner turn autopilot on in a Thread
+	// (autopilot.go); omitted while off, the default.
+	Autopilot bool `json:"autopilot,omitempty"`
 	// GitLabAutoInvestigate starts an investigation when a Task's own
 	// GitLab pipeline fails; omitted while off, the default.
 	GitLabAutoInvestigate bool `json:"gitlab_auto_investigate,omitempty"`
@@ -698,6 +701,9 @@ type CommandRequest struct {
 	Arguments   string   `json:"arguments"`
 	Files       []string `json:"files"`
 	Attachments []string `json:"attachments"`
+	// routine marks a routine run turning on the autopilot its routine
+	// chose, which Settings → Autopilot does not gate; only a run sets it.
+	routine bool
 }
 
 // SubagentDetail is one subagent and its retained transcript.

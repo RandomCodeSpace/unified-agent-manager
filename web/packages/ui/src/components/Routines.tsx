@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { describeError, modelCatalog, resolveTaskDefaults, type Project, type Routine, type RoutineInput, type RoutineRun, type SessionSummary, type ThreadPlace } from '../api';
 import { cn } from '../lib/cn';
 import { modelChoices } from '../lib/models';
-import { ROUTINE_MODES, SCHEDULE_KINDS, TRIGGER_LABEL, WEEKDAYS, clockText, describeSchedule, outcomeLabel, outcomeTone, placeLabel, routineMode, routineModeInput, routineModeLabel, runTime, scheduleOf, untilText, type OutcomeTone, type RoutineMode, type ScheduleKind } from '../lib/routines';
+import { ROUTINE_MODES, SCHEDULE_KINDS, TRIGGER_LABEL, WEEKDAYS, clockText, describeSchedule, outcomeLabel, outcomeTone, placeLabel, autopilotHint, routineModeLabel, runTime, scheduleOf, untilText, type OutcomeTone, type RoutineMode, type ScheduleKind } from '../lib/routines';
 import { BAR_BOX, Note, ProjectBadge, ScrollSentinel, Skeleton, VIEW_BAR, useApp, useMinuteTick, useScrolled } from './common';
 import { DraftPlaceFoot, ROUTINE_PLACE_CAPABILITY } from './PlacePicker';
 
@@ -19,6 +19,7 @@ import { AlertDialog, Dialog, useConfirm } from './ui/dialog';
 import { Input } from './ui/input';
 import { Segmented } from './ui/segmented';
 import { Select } from './ui/select';
+import { Switch } from './ui/switch';
 import { Textarea } from './ui/textarea';
 import { Tip } from './ui/tooltip';
 
@@ -187,6 +188,7 @@ export function RoutinesView({ leading, projects, scope, onScope, sessions, onOp
       </div>
       {editing && (
         <RoutineDialog
+          key={editing.routine?.id ?? `new:${editing.project?.id ?? ''}`}
           open={editOpen}
           projects={projects}
           project={editing.project}
@@ -246,7 +248,7 @@ function RoutineCard({ routine: r, heading: Heading, sessions, onChange, onEdit,
           {r.name}
         </Heading>
         {!r.enabled && <Chip fill="outline">Paused</Chip>}
-        {r.mode === 'yolo' && <Chip tone="warning" fill="well"><Zap className="size-3" />{routineModeLabel(r)}</Chip>}
+        {(r.mode === 'yolo' || r.autopilot) && <Chip tone="warning" fill="well"><Zap className="size-3" />{routineModeLabel(r)}</Chip>}
       </div>
       <dl className="grid gap-x-6 gap-y-1.5 text-ui sm:grid-cols-[max-content_minmax(0,1fr)] max-sm:gap-y-0 max-sm:[&>dt]:mt-2 max-sm:[&>dt]:text-caption max-sm:[&>dt:first-child]:mt-0">
         <dt className="text-muted">When</dt>
@@ -341,8 +343,9 @@ function RunLine({ run, sessions, onOpenTask, time = true }: Readonly<{ run: Rou
 }
 
 /**
- * Create or edit a routine. A new one runs with the model New task starts with, Yolo with autopilot (nobody watches
- * a run), until changed here; an existing one keeps the mode it was saved with. Where each run works is New thread's
+ * Create or edit a routine. A new one runs with the model New task starts with, in Allow all (nobody watches a run)
+ * and without Autopilot, until changed here: Autopilot is each routine's own choice, whatever Settings says of a
+ * Thread's. An existing one keeps the mode and the Autopilot choice it was saved with. Where each run works is New thread's
  * choice (`DraftPlaceFoot`): the Project folder, as before the choice existed, or a new worktree for every run.
  * Without a `project` (New routine over every Project) the form asks which one, while there are several.
  */
@@ -365,7 +368,8 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
   const [time, setTime] = useState(s && s.kind !== 'hours' ? s.time : '09:00');
   const [weekday, setWeekday] = useState(s?.kind === 'weekly' ? s.weekday : 1);
   const [hours, setHours] = useState(String(s?.kind === 'hours' ? s.hours : 6));
-  const [mode, setMode] = useState<RoutineMode>(routine ? routineMode(routine) : 'autopilot');
+  const [mode, setMode] = useState<RoutineMode>(routine?.mode ?? 'yolo');
+  const [autopilot, setAutopilot] = useState(routine?.autopilot ?? false);
   const modeHint = ROUTINE_MODES.find((m) => m.value === mode)?.hint;
   const [perDay, setPerDay] = useState(String(routine?.max_runs_per_day ?? 24));
   const [minutes, setMinutes] = useState(String(routine?.max_minutes ?? 30));
@@ -392,7 +396,8 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
       prompt,
       model,
       schedule: scheduleOf(kind, time, weekday, Number(hours)),
-      ...routineModeInput(mode),
+      mode,
+      autopilot,
       max_runs_per_day: Number(perDay),
       max_minutes: Number(minutes),
       ...(placeable ? { place } : {}),
@@ -498,6 +503,19 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
             <Note id="routine-mode-hint" tone="warn" role="status">
               {modeHint} It acts without asking while nobody is watching: the agent can run any command and change any file it can reach. Use it only for work you would let run unattended.
             </Note>
+          )}
+        </div>
+        <div className="flex flex-col gap-1">
+          <div className="flex min-h-8 items-center gap-2">
+            <span className="flex-1 text-caption text-muted">Autopilot</span>
+            <Switch aria-label="Autopilot" aria-describedby="routine-autopilot-hint" checked={autopilot} onCheckedChange={setAutopilot} />
+          </div>
+          {autopilot ? (
+            <Note id="routine-autopilot-hint" tone="warn" role="status">
+              High risk. {autopilotHint(true)} Nobody is there to stop it sooner{mode === 'yolo' ? ', and in Allow all nothing it does waits for you' : ''}.
+            </Note>
+          ) : (
+            <Note id="routine-autopilot-hint">{autopilotHint(false)}</Note>
           )}
         </div>
         {placeable && target && (

@@ -23,7 +23,7 @@ import { isPanelOutput, panelOutput, type CommandOutput } from './CommandOutput'
 import { ASIDE_COMMAND, TaskAsideReader, useAsides, withAside } from './AskAside';
 import { ComposerTools, type ToolsHandle } from './ComposerTools';
 import { PlaceFoot } from './PlacePicker';
-import { applyPick, argumentTrigger, commandPending, commandReason, effortLabel, enterActions, enterInPicker, entersRiskiest, filterCommands, parseCommand, pruneFiles, removeToken, triggerAt } from '../lib/composer';
+import { AUTOPILOT_SETTING, applyPick, argumentTrigger, autopilotAction, commandPending, commandReason, effortLabel, enterActions, enterInPicker, entersRiskiest, filterCommands, parseCommand, pruneFiles, removeToken, triggerAt } from '../lib/composer';
 import { changeSettings, draftKey, newTaskKey, parseDraft, serializeDraft, type Draft } from '../lib/drafts';
 import { historyEntries, historyKey, lastPrompt, type Browsing } from '../lib/history';
 import { failureWords } from '../lib/failure';
@@ -510,6 +510,8 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const tuningLabel = fixedTuning ? 'Default' : [noEffort ? '' : effortLabel(effort), noContext ? '' : contextLabel].filter(Boolean).join(' · ');
   const settingsLocked = !!busy || locked;
   const autopilot = session.execution?.mode === 'autopilot' || session.execution?.objective?.status === 'active';
+  // Autopilot is offered only while its setting is on (docs/web.md, Execution mode); an instance too old to have the setting always offers it.
+  const autopilotOffered = !api.supports(AUTOPILOT_SETTING) || !!appSettings.autopilot;
   const mode = session.mode ?? 'safe';
   const modeUnknown = !newTask && !!session.mode_unknown;
 
@@ -641,7 +643,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
       }));
     }
     if (trigger.kind === '/' || trigger.kind === '$') {
-      const matched = filterCommands((commands ?? []).filter((c) => trigger.kind !== '$' || c.kind === 'skill'), trigger.query);
+      const matched = filterCommands((commands ?? []).filter((c) => (trigger.kind !== '$' || c.kind === 'skill') && (autopilotOffered || c.name !== 'autopilot')), trigger.query);
       return [...matched.filter((c) => c.kind !== 'skill'), ...matched.filter((c) => c.kind === 'skill')].map((c) => ({
         key: c.name,
         group: c.kind === 'skill' ? 'Skills' : 'Commands',
@@ -651,7 +653,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
       }));
     }
     return (fileList?.files ?? []).map((f) => ({ key: f.path, label: `${f.type === 'directory' ? 'Directory' : 'File'} ${f.path}`, render: <FileRow f={f} /> }));
-  }, [trigger, argument, commands, fileList, live]);
+  }, [trigger, argument, commands, fileList, live, autopilotOffered]);
   const hi = Math.min(highlight, Math.max(0, items.length - 1));
   const filesLoading = fileQuery !== null && fileList?.q !== fileQuery;
   const commandsLoading = !!wantCommands && !commands && !commandsError;
@@ -1032,12 +1034,17 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   }
 
   /** Answer mode's send: the staged options or the typed text, and nothing else. */
-  async function sendAnswer() {
+  async function sendAnswer(confirmed = false) {
     if (!answering || cannotSubmit) return;
     const answer = answering.kind === 'plan'
       ? { plan: text.trim() ? { feedback: text.trim() } : { action: answering.plan.actions?.find((a) => staged.includes(a)) } }
       : { answers: answerFromComposer(answering.question, text, staged) ?? (answerImages && attachmentIds.length ? [[]] : undefined), ...(answerImages && attachmentIds.length ? { attachments: attachmentIds } : {}) };
     if (!answer.plan && !answer.answers) return;
+    // A plan approved into autopilot on an Allow all Thread lands on the riskiest pair: confirmed first, as every other way in.
+    if (!confirmed && answer.plan && 'action' in answer.plan && autopilotAction(answer.plan.action) && mode === 'yolo' && !autopilot) {
+      riskConfirm.ask({ run: () => void sendAnswer(true) });
+      return;
+    }
     refocus.current = true;
     setBusy('answer');
     setError(null);
@@ -1138,7 +1145,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     if (cannotSubmit || (!cmd && promptMode === 'send' && live)) return;
     if (cmd?.name === ASIDE_COMMAND && asideOK) return askAside(cmd.args);
     if (newTask) return sendFirst(t);
-    if (cmd && !confirmed && entersRiskiest(cmd.name, cmd.args, { yolo: mode === 'yolo', autopilot })) {
+    if (cmd && !confirmed && entersRiskiest(cmd.name, cmd.args, { yolo: mode === 'yolo', autopilot, offered: autopilotOffered })) {
       riskConfirm.ask({ run: () => void send(promptMode, true) });
       return;
     }
@@ -1402,10 +1409,13 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     </Menu.RadioGroup>
   );
   const executionSupported = !newTask && !!session.capabilities.execution_modes;
+  // The execution choice shows only while Autopilot is offered; a Thread still in Autopilot keeps it, to leave.
+  const executionChoice = executionSupported && (autopilotOffered || autopilot);
   const executionKnown = executionSupported && session.execution?.known === true && !!session.execution.mode;
   const executionMode = executionKnown ? session.execution!.mode! : '';
   const permission = modeUnknown ? 'Permissions unknown' : PERMISSION_LABEL[mode];
-  const execution = executionMode.charAt(0).toUpperCase() + executionMode.slice(1);
+  // A reading that is no longer current says so wherever the mode can be chosen: the glyph still rates the last reported mode, and the label must not read as plain permissions beside it.
+  const execution = executionChoice && session.execution && !executionKnown ? 'Execution unknown' : executionMode.charAt(0).toUpperCase() + executionMode.slice(1);
   const runLabel = [permission, execution].filter(Boolean).join(' · ');
   // The toolbar's folds shorten it to the permission, then to the glyph alone.
   const runFace = (
@@ -1997,10 +2007,10 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
               {riskLine}
               <Menu.Separator />
               {permissionItems}
-              {executionSupported && (
+              {executionChoice && (
                 <>
                   <Menu.Separator />
-                  <ExecutionItems execution={session.execution} reason={executionReason} busy={!!busy} onChange={chooseExecution} onRetry={commandsError ? () => setCommandVersion((v) => v + 1) : undefined} />
+                  <ExecutionItems execution={session.execution} autopilotOffered={autopilotOffered} reason={executionReason} busy={!!busy} onChange={chooseExecution} onRetry={commandsError ? () => setCommandVersion((v) => v + 1) : undefined} />
                 </>
               )}
             </Menu.Content>
@@ -2019,10 +2029,10 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
               <Menu.Separator />
               {riskLine}
               {permissionItems}
-              {executionSupported && (
+              {executionChoice && (
                 <>
                   <Menu.Separator />
-                  <ExecutionItems execution={session.execution} reason={executionReason} busy={!!busy} onChange={chooseExecution} onRetry={commandsError ? () => setCommandVersion((v) => v + 1) : undefined} />
+                  <ExecutionItems execution={session.execution} autopilotOffered={autopilotOffered} reason={executionReason} busy={!!busy} onChange={chooseExecution} onRetry={commandsError ? () => setCommandVersion((v) => v + 1) : undefined} />
                 </>
               )}
             </Menu.Content>

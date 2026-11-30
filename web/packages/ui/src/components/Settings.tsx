@@ -19,6 +19,7 @@ import { BAR_BOX, Note, Skeleton, Spinner, VIEW_BAR, useApp, useMedia, useScroll
 import { SETTINGS_PAGES, SettingsRail, isSettingsPage, pageMatches, type PageAttention, type SettingsPage, type SettingsScope } from './SettingsNav';
 import { cn } from '../lib/cn';
 import { byCodeUnit } from '../lib/order';
+import { AUTOPILOT_SETTING } from '../lib/composer';
 
 import { Field, FieldHelpProvider, ROW_GRID, Row, SectionAction, SectionActionSlot, TaskDefaultsFields, choiceLabel, useInlineForm } from './TaskDefaults';
 import { customProviders, matchingIds, withProvider, type CustomProvider } from '../lib/customModels';
@@ -501,13 +502,14 @@ function accountSummary(accounts: ProviderInfo[], cliUpdate: ProviderInfo['cli_u
 }
 
 /** The current values under each page's name in the phone's list. */
-function pageSummary({ settings, meta, taskDefaults, defaultModel, menuModels, utility, accounts, cliUpdate, configured, theme }: Readonly<{ settings: Settings; meta: Catalog; taskDefaults: ReturnType<typeof resolveTaskDefaults>; defaultModel: Model | null | undefined; menuModels: { owner: string; id: string }[]; utility: ProviderInfo | undefined; accounts: ProviderInfo[]; cliUpdate: ProviderInfo['cli_update']; configured: CustomProvider[]; theme: Theme }>): Partial<Record<SettingsPage, string>> {
+function pageSummary({ settings, autopilotSetting, meta, taskDefaults, defaultModel, menuModels, utility, accounts, cliUpdate, configured, theme }: Readonly<{ settings: Settings; autopilotSetting: boolean; meta: Catalog; taskDefaults: ReturnType<typeof resolveTaskDefaults>; defaultModel: Model | null | undefined; menuModels: { owner: string; id: string }[]; utility: ProviderInfo | undefined; accounts: ProviderInfo[]; cliUpdate: ProviderInfo['cli_update']; configured: CustomProvider[]; theme: Theme }>): Partial<Record<SettingsPage, string>> {
   const utilityChoice = utility ? settings.title_model?.[utility.name] ?? '' : '';
   const customCount = configured.reduce((n, p) => n + p.models.length, 0);
   const customNoun = customCount === 1 ? 'model' : 'models';
   return {
     'new-tasks': newThreadsSummary(taskDefaults, defaultModel),
-    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'}`,
+    // An instance too old to have the Autopilot setting has no value to show: its threads always offer Autopilot.
+    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'}${autopilotSetting ? ` · Autopilot ${settings.autopilot ? 'on' : 'off'}` : ''}`,
     models: meta ? `${menuModels.filter((m) => !settings.hidden_models?.[m.owner]?.includes(m.id)).length} of ${menuModels.length} in the menus` : undefined,
     'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
     copilot: accountSummary(accounts, cliUpdate),
@@ -744,7 +746,7 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
   const attention = pageAttention({ utilityPaused, pausedPurposes: pausedPurposes.purposes, repliesPaused, missingKeys, accounts, cliUpdate, restart, meta, motionNotice: motionDue && !visited.has('browser') });
   const defaultModel = taskDefaults && meta?.providers.find((p) => p.name === taskDefaults.provider)?.models.find((m) => m.id === taskDefaults.model);
   const menuModels = modelGroups.flatMap((g) => g.models.map((m) => ({ owner: g.owner, id: m.id })));
-  const summary = pageSummary({ settings, meta, taskDefaults, defaultModel, menuModels, utility: titled[0], accounts, cliUpdate, configured, theme });
+  const summary = pageSummary({ settings, autopilotSetting: api.supports(AUTOPILOT_SETTING), meta, taskDefaults, defaultModel, menuModels, utility: titled[0], accounts, cliUpdate, configured, theme });
   const pages = offeredPages(Boolean(connections), meta, accounts.length > 0);
   // On screen: the matches while searching on a wide screen (stacked), else the page shown.
   const matches = searching && wide ? pages.filter((p) => pageMatches(p, query, summary[p.id])) : [];
@@ -853,6 +855,14 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
         </Note>
       )}
     </Section>
+    {/* An instance too old to have the setting always offers Autopilot: nothing to switch there. */}
+    {api.supports(AUTOPILOT_SETTING) && (
+      <Section id="high-risk" title="High risk">
+        <Row id="autopilot" label="Autopilot" helpVisible help="Lets you put a thread in Autopilot: the agent keeps working, turn after turn, without waiting for you, and in Allow all nothing it does waits for you. While off, Autopilot is not offered in a thread and every way to turn it on is refused; a thread already in Autopilot finishes its run. A routine keeps its own Autopilot choice.">
+          <Switch aria-label="Autopilot" aria-describedby="autopilot-help" checked={!!settings.autopilot} disabled={saving} onCheckedChange={(autopilot) => void save({ autopilot })} />
+        </Row>
+      </Section>
+    )}
     </> : <PendingSection id="composer" title="Composer" label="Loading settings…" />,
     worktrees: api.supports('worktrees-v1') ? <WorktreesSettings projectFolder={projectFolder} /> : <>
       {projectFolder && <Section id="folders" title="Folders">{projectFolder}</Section>}

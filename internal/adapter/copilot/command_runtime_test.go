@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -19,6 +20,22 @@ type runtimeSession struct {
 	sets      []rpc.SessionMode
 	modeErr   error
 	readErr   error
+	// onInvoke runs as a command is invoked, for one that changes the mode itself.
+	onInvoke func()
+}
+
+func (s *runtimeSession) InvokeCommand(ctx context.Context, name, input string) (rpc.SlashCommandInvocationResult, error) {
+	if s.onInvoke != nil {
+		s.onInvoke()
+	}
+	return s.fakeSession.InvokeCommand(ctx, name, input)
+}
+
+// set replaces what the runtime reports and how its calls fail.
+func (s *runtimeSession) set(mode string, readErr, modeErr error) {
+	s.runtimeMu.Lock()
+	defer s.runtimeMu.Unlock()
+	s.state.Mode, s.readErr, s.modeErr, s.sets = mode, readErr, modeErr, nil
 }
 
 func (s *runtimeSession) Execution(context.Context) (*agentapi.ExecutionState, error) {
@@ -722,5 +739,218 @@ func TestWebCompactResultLeavesTheOutcomeToTheNotice(t *testing.T) {
 	result, err := h.conv.(agentapi.CommandExecutor).ExecuteCommand(context.Background(), "compact", agentapi.Prompt{})
 	if err != nil || result == nil || result.Kind != "completed" || result.Text != "" {
 		t.Fatalf("result=%+v err=%v", result, err)
+	}
+}
+
+// A prompt or command marked NoAutopilot stays out of autopilot: the
+// autopilot command is refused before it is invoked unless it leaves or
+// reads autopilot, another command's result that asks for autopilot is
+// refused without sending its prompt, and a conversation still in autopilot
+// leaves it before the next turn starts, or sends nothing when it cannot.
+func TestWebNoAutopilotRefusesAndLeaves(t *testing.T) {
+	h, runtime := runtimeHarness(t)
+	ctx := context.Background()
+	exec := h.conv.(agentapi.CommandExecutor)
+	autopilot := rpc.SessionModeAutopilot
+	h.fs.invoke = &rpc.SlashCommandCompletedResult{Mode: &autopilot}
+	for _, c := range [][2]string{{"autopilot", "on"}, {"goal", "ship it"}, {"autopilot", ""}} {
+		if _, err := exec.ExecuteCommand(ctx, c[0], agentapi.Prompt{Text: c[1], NoAutopilot: true}); !errors.Is(err, errAutopilotOff) {
+			t.Fatalf("/%s %q = %v", c[0], c[1], err)
+		}
+	}
+	if len(h.fs.invoked) != 0 || len(runtime.sets) != 0 {
+		t.Fatalf("refused commands invoked %v, set modes %v", h.fs.invoked, runtime.sets)
+	}
+	// Another command whose result asks for autopilot: nothing is applied or sent.
+	h.fs.invoke = &rpc.SlashCommandAgentPromptResult{Prompt: "review it all", Mode: &autopilot}
+	if _, err := exec.ExecuteCommand(ctx, "review", agentapi.Prompt{NoAutopilot: true}); !errors.Is(err, errAutopilotOff) || len(runtime.sets) != 0 || len(h.fs.sent) != 0 {
+		t.Fatalf("mode result = %v, set modes %v, sent %v", err, runtime.sets, h.fs.sent)
+	}
+	// Still in autopilot from before: leaving works, and a prompt leaves first.
+	runtime.runtimeMu.Lock()
+	runtime.state.Mode = "autopilot"
+	runtime.runtimeMu.Unlock()
+	h.conv.(*conversation).refreshExecution(ctx)
+	interactive := rpc.SessionModeInteractive
+	h.fs.invoke = &rpc.SlashCommandCompletedResult{Mode: &interactive}
+	if _, err := exec.ExecuteCommand(ctx, "autopilot", agentapi.Prompt{Text: "off", NoAutopilot: true}); err != nil || runtime.state.Mode != "interactive" {
+		t.Fatalf("/autopilot off = %v, mode %q", err, runtime.state.Mode)
+	}
+	runtime.runtimeMu.Lock()
+	runtime.state.Mode, runtime.sets = "autopilot", nil
+	runtime.modeErr = errors.New("mode refused")
+	runtime.runtimeMu.Unlock()
+	h.conv.(*conversation).refreshExecution(ctx)
+	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "next", NoAutopilot: true}); !errors.Is(err, errAutopilotOff) || errors.Is(err, agentapi.ErrSubmissionUncertain) || len(h.fs.sent) != 0 {
+		t.Fatalf("send that could not leave autopilot = %v, sent %v", err, h.fs.sent)
+	}
+	runtime.runtimeMu.Lock()
+	runtime.modeErr = nil
+	runtime.runtimeMu.Unlock()
+	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "next", NoAutopilot: true}); err != nil || runtime.state.Mode != "interactive" || len(h.fs.sent) != 1 {
+		t.Fatalf("send = %v, mode %q, sent %v", err, runtime.state.Mode, h.fs.sent)
+	}
+	// Unmarked, a prompt keeps the mode the conversation is in.
+	h.fs.onEvent(ev("done", &rpc.SessionIdleData{}))
+	runtime.runtimeMu.Lock()
+	runtime.state.Mode, runtime.sets = "autopilot", nil
+	runtime.runtimeMu.Unlock()
+	h.conv.(*conversation).refreshExecution(ctx)
+	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "keep going"}); err != nil || len(runtime.sets) != 0 {
+		t.Fatalf("unmarked send = %v, set modes %v", err, runtime.sets)
+	}
+}
+
+// A mode that was never read (the read at open failed) is read before a
+// prompt marked NoAutopilot goes, so a conversation the CLI kept in
+// autopilot still leaves it.
+func TestWebNoAutopilotReadsAnUnreadMode(t *testing.T) {
+	h, runtime := runtimeHarness(t)
+	c := h.conv.(*conversation)
+	runtime.runtimeMu.Lock()
+	runtime.state.Mode = "autopilot"
+	runtime.runtimeMu.Unlock()
+	c.mu.Lock()
+	c.execution = &agentapi.ExecutionState{}
+	c.mu.Unlock()
+	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "next", NoAutopilot: true}); err != nil || runtime.state.Mode != "interactive" || len(h.fs.sent) != 1 {
+		t.Fatalf("send = %v, mode %q, sent %v", err, runtime.state.Mode, h.fs.sent)
+	}
+}
+
+// A prompt marked NoAutopilot never goes while the mode is not known: a
+// reading that is stale or was never taken is taken again, and when that
+// fails the conversation is set to interactive, or nothing is sent.
+func TestWebNoAutopilotFailsClosedOnAnUnknownMode(t *testing.T) {
+	failed := errors.New("failed")
+	for _, tc := range []struct {
+		name             string
+		last             agentapi.ExecutionState
+		readErr, modeErr error
+		sent             bool
+	}{
+		{"a stale reading of another mode is read again", agentapi.ExecutionState{Mode: "interactive"}, nil, nil, true},
+		{"an unread mode whose read fails is set to interactive", agentapi.ExecutionState{}, failed, nil, true},
+		{"a stale reading whose read fails is set to interactive", agentapi.ExecutionState{Mode: "plan"}, failed, nil, true},
+		{"nothing is sent when the mode can be neither read nor set", agentapi.ExecutionState{}, failed, failed, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, runtime := runtimeHarness(t)
+			c := h.conv.(*conversation)
+			runtime.set("autopilot", tc.readErr, tc.modeErr)
+			c.mu.Lock()
+			c.execution = &tc.last
+			c.mu.Unlock()
+			err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "next", NoAutopilot: true})
+			if !tc.sent {
+				if !errors.Is(err, errAutopilotOff) || len(h.fs.sent) != 0 {
+					t.Fatalf("send = %v, sent %v", err, h.fs.sent)
+				}
+				return
+			}
+			if err != nil || runtime.mode() != "interactive" || len(h.fs.sent) != 1 {
+				t.Fatalf("send = %v, mode %q, sent %v", err, runtime.mode(), h.fs.sent)
+			}
+		})
+	}
+}
+
+// A command marked NoAutopilot starts no turn in autopilot and leaves no
+// conversation in it: any command's prompt leaves autopilot first, and a
+// command that switched the mode itself is switched back and refused. A run
+// already in autopilot keeps going.
+func TestWebNoAutopilotCommandsStayOut(t *testing.T) {
+	ctx := context.Background()
+	autopilot := rpc.SessionModeAutopilot
+	open := func(t *testing.T) (webHarness, *runtimeSession, agentapi.CommandExecutor) {
+		h, runtime := runtimeHarness(t)
+		h.fs.commands = append(h.fs.commands, rpc.SlashCommandInfo{Name: "plan", Kind: rpc.SlashCommandKindBuiltin, AllowDuringAgentExecution: true})
+		return h, runtime, h.conv.(agentapi.CommandExecutor)
+	}
+	t.Run("a prompt from any command leaves autopilot first", func(t *testing.T) {
+		h, runtime, exec := open(t)
+		runtime.set("autopilot", nil, nil)
+		h.conv.(*conversation).refreshExecution(ctx)
+		h.fs.invoke = &rpc.SlashCommandAgentPromptResult{Prompt: "plan it"}
+		if _, err := exec.ExecuteCommand(ctx, "plan", agentapi.Prompt{NoAutopilot: true}); err != nil || runtime.mode() != "interactive" || len(h.fs.sent) != 1 {
+			t.Fatalf("/plan = %v, mode %q, sent %v", err, runtime.mode(), h.fs.sent)
+		}
+	})
+	t.Run("its prompt is not sent when autopilot cannot be left", func(t *testing.T) {
+		h, runtime, exec := open(t)
+		runtime.set("autopilot", nil, errors.New("mode refused"))
+		h.conv.(*conversation).refreshExecution(ctx)
+		h.fs.invoke = &rpc.SlashCommandAgentPromptResult{Prompt: "plan it"}
+		if _, err := exec.ExecuteCommand(ctx, "plan", agentapi.Prompt{NoAutopilot: true}); !errors.Is(err, errAutopilotOff) || len(h.fs.sent) != 0 {
+			t.Fatalf("/plan = %v, sent %v", err, h.fs.sent)
+		}
+	})
+	for name, result := range map[string]rpc.SlashCommandInvocationResult{
+		"with no mode in its result": &rpc.SlashCommandCompletedResult{},
+		"with a text result":         &rpc.SlashCommandTextResult{Text: "done"},
+		"with autopilot as its mode": &rpc.SlashCommandCompletedResult{Mode: &autopilot},
+		"with a prompt to send":      &rpc.SlashCommandAgentPromptResult{Prompt: "plan it"},
+	} {
+		t.Run("a command that switched to autopilot itself is switched back and refused, "+name, func(t *testing.T) {
+			h, runtime, exec := open(t)
+			runtime.onInvoke = func() { runtime.set("autopilot", nil, nil) }
+			h.fs.invoke = result
+			if _, err := exec.ExecuteCommand(ctx, "plan", agentapi.Prompt{NoAutopilot: true}); !errors.Is(err, errAutopilotOff) || runtime.mode() != "interactive" || len(h.fs.sent) != 0 {
+				t.Fatalf("/plan = %v, mode %q, sent %v", err, runtime.mode(), h.fs.sent)
+			}
+		})
+	}
+	t.Run("a running turn whose mode could not be read is left to finish", func(t *testing.T) {
+		h, runtime, exec := open(t)
+		if err := h.conv.Send(ctx, agentapi.Prompt{Text: "go"}); err != nil {
+			t.Fatal(err)
+		}
+		runtime.set("autopilot", errors.New("read failed"), nil)
+		h.conv.(*conversation).refreshExecution(ctx)
+		runtime.onInvoke = func() { runtime.set("autopilot", nil, nil) }
+		h.fs.invoke = &rpc.SlashCommandTextResult{Text: "plan shown"}
+		if res, err := exec.ExecuteCommand(ctx, "plan", agentapi.Prompt{NoAutopilot: true}); err != nil || res.Text != "plan shown" || len(runtime.sets) != 0 {
+			t.Fatalf("/plan during a run = %+v, %v, set modes %v", res, err, runtime.sets)
+		}
+	})
+	t.Run("a run already in autopilot is left to finish", func(t *testing.T) {
+		h, runtime, exec := open(t)
+		runtime.set("autopilot", nil, nil)
+		h.conv.(*conversation).refreshExecution(ctx)
+		if err := h.conv.Send(ctx, agentapi.Prompt{Text: "go"}); err != nil {
+			t.Fatal(err)
+		}
+		h.fs.invoke = &rpc.SlashCommandTextResult{Text: "objective"}
+		if res, err := exec.ExecuteCommand(ctx, "autopilot", agentapi.Prompt{Text: "show", NoAutopilot: true}); err != nil || res.Text != "objective" || len(runtime.sets) != 0 {
+			t.Fatalf("/autopilot show = %+v, %v, set modes %v", res, err, runtime.sets)
+		}
+	})
+}
+
+// With no turn running the CLI starts a new turn with a steer, so one marked
+// NoAutopilot leaves autopilot first; a steer into a running turn changes
+// nothing.
+func TestWebNoAutopilotSteerLeavesWhenIdle(t *testing.T) {
+	h, runtime := runtimeHarness(t)
+	ctx := context.Background()
+	c := h.conv.(*conversation)
+	runtime.set("autopilot", nil, nil)
+	c.refreshExecution(ctx)
+	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "go"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.conv.Steer(ctx, agentapi.Prompt{Text: "during", NoAutopilot: true}); err != nil || len(runtime.sets) != 0 {
+		t.Fatalf("steer into a running turn = %v, set modes %v", err, runtime.sets)
+	}
+	c.mu.Lock()
+	c.finishTurnLocked(nil, time.Now())
+	c.mu.Unlock()
+	if err := h.conv.Steer(ctx, agentapi.Prompt{Text: "after", NoAutopilot: true}); err != nil || runtime.mode() != "interactive" || len(h.fs.sent) != 3 {
+		t.Fatalf("steer after the turn = %v, mode %q, sent %v", err, runtime.mode(), h.fs.sent)
+	}
+	runtime.set("autopilot", nil, errors.New("mode refused"))
+	c.refreshExecution(ctx)
+	if err := h.conv.Steer(ctx, agentapi.Prompt{Text: "refused", NoAutopilot: true}); !errors.Is(err, errAutopilotOff) || len(h.fs.sent) != 3 {
+		t.Fatalf("steer that could not leave autopilot = %v, sent %v", err, h.fs.sent)
 	}
 }

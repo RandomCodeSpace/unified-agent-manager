@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { UamApp } from '@uam/ui';
 import { install } from '../../src/mock/install';
+import * as data from '../../src/mock/data';
+import { composer, openMenu } from './render';
 import { createApiClient, type ConnectedInstance, type SessionSummary } from '../../src/api';
 
 // Which Tasks' sidebar rows rendered: each row builds its menu items once per render.
@@ -929,4 +931,46 @@ test('Add project without folder capabilities accepts a typed path and creates o
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a project' })).toBeNull());
   expect(calls.filter(call => call.path.startsWith('/api/fs') && call.owner === 'b')).toHaveLength(0);
   expect(calls.filter(call => call.path === '/api/projects' && call.method === 'POST').map(call => call.owner)).toEqual(['b']);
+});
+
+test('an instance too old to have the Autopilot setting shows no switch and no value for it, and its threads still offer Autopilot', async () => {
+  // As an older service answers: no `autopilot` in its settings, and no `autopilot-setting-v1` among its capabilities (the list above).
+  const seed = data.seed;
+  vi.spyOn(data, 'seed').mockImplementation(() => {
+    const state = seed();
+    delete state.settings.autopilot;
+    const task = state.tasks.find((t) => t.id === 't16')!;
+    task.capabilities.plan = true;
+    task.interactions = [{ id: 'plan-review', kind: 'plan_review', title: 'Plan ready', state: 'pending', time: new Date().toISOString(), plan: { request_id: 'plan-review', summary: 'Keep data', revision: 1, content: '# Plan', actions: ['autopilot', 'autopilot_fleet', 'interactive'], recommended: 'interactive' } }];
+    return state;
+  });
+  try {
+    const { user } = federated('#task=t1&home=home-a&instance=instance-b&connection=b&generation=1');
+    await screen.findByRole('region', { name: 'Conversation' });
+    const menu = await openMenu(user, 'Permissions and execution: Safe · Interactive');
+    const autopilot = await menu.findByRole('menuitemradio', { name: /^Autopilot/ });
+    await waitFor(() => expect(autopilot.hasAttribute('aria-disabled')).toBe(false));
+    expect(autopilot.textContent).toContain('Keeps working between turns');
+    await user.keyboard('{Escape}');
+    await user.click(await (await taskRows()).findByRole('button', { name: /Retry the flaky redraw test/, description: 'Workstation B' }));
+    await waitFor(() => expect(within(composer().form!).getByRole('radio', { name: 'Implement in autopilot' })).toBeTruthy());
+    expect(within(composer().form!).getByRole('radio', { name: 'Implement with subagents' })).toBeTruthy();
+
+    // The phone's Settings list says each page's current values under its name.
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => (query === '(min-width: 768px)' ? ({ matches: false, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList) : matchMedia(query)));
+    await user.click(screen.getByRole('button', { name: 'Settings', exact: true }));
+    await screen.findByRole('heading', { name: /^Settings · /, level: 1 });
+    const values = (row: HTMLElement) => document.getElementById(row.getAttribute('aria-describedby')!.split(' ')[0])?.textContent;
+    const row = () => within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('button', { name: 'Conversation' });
+    // Settings opens on the instance whose thread is open.
+    await waitFor(async () => expect((await settingsSwitcher()).getAttribute('aria-label')).toBe('Instance: Workstation B'));
+    await waitFor(() => expect(values(row())).toBe('Enter while running: Send now · Suggested replies on'));
+    await user.click(row());
+    await screen.findByRole('switch', { name: 'Suggest replies' });
+    expect(screen.queryByRole('region', { name: 'High risk' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Autopilot' })).toBeNull();
+  } finally {
+    vi.restoreAllMocks();
+  }
 });

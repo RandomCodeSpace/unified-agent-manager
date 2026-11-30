@@ -32,7 +32,22 @@ type steer struct {
 // with a one-space prompt: the CLI (1.0.115) sometimes queues an empty one and
 // drops it, starting no turn. It keeps the space out of what the model reads.
 func (c *conversation) Send(ctx context.Context, prompt agentapi.Prompt) error {
+	if err := c.keepOutOfAutopilot(ctx, prompt); err != nil {
+		return err
+	}
 	return c.send(ctx, copilot.MessageOptions{Prompt: cmp.Or(prompt.Text, " "), Attachments: attachments(prompt)})
+}
+
+// keepOutOfAutopilot leaves autopilot before a prompt marked NoAutopilot
+// starts a turn. Control is taken only when the last reading does not rule
+// autopilot out: a prompt does not wait for it otherwise.
+func (c *conversation) keepOutOfAutopilot(ctx context.Context, prompt agentapi.Prompt) error {
+	if !prompt.NoAutopilot || !c.mayStartInAutopilot() {
+		return nil
+	}
+	c.control.Lock()
+	defer c.control.Unlock()
+	return c.leaveAutopilot(ctx)
 }
 
 func (c *conversation) send(ctx context.Context, msg copilot.MessageOptions) error {
@@ -115,7 +130,15 @@ func (c *conversation) sendError(err error) error {
 // message ID the CLI returns links the steer to its user message: that
 // message is marked as a steer, and a steer a stopped or failed turn ends
 // without is reported as not delivered (the CLI drops unused steers on abort).
+//
+// With no turn running the CLI starts a new turn with it, so a steer marked
+// NoAutopilot leaves autopilot first, as a prompt does. A turn the CLI ends
+// between that check and the send is not seen here: its steer can still
+// start one turn in the mode that turn ran in.
 func (c *conversation) Steer(ctx context.Context, prompt agentapi.Prompt) error {
+	if err := c.keepOutOfAutopilot(ctx, prompt); err != nil {
+		return err
+	}
 	for _, attachment := range prompt.Attachments {
 		if strings.HasPrefix(attachment.MIME, "image/") {
 			if err := c.refreshCustomVision(ctx); err != nil {
