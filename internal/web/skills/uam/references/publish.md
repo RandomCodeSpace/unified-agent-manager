@@ -30,7 +30,8 @@ file you are still working on, or any other file, write its path or use
   fonts its style sheets name are inlined as `data:` URLs. Your files stay
   in the snapshot; the original page is kept as `<name>.uam-original.html`.
   The result says what was bundled and which pages were not, and why.
-- Imports must be relative (`./lib/chart.js`) and stay inside the folder:
+- Imports must be relative (`./lib/chart.js`), name one file each (not a
+  computed path like `import('./' + name + '.js')`) and stay inside the folder:
   package imports (`import React from 'react'`) are not bundled, since
   `node_modules` is left out. Copy the library's browser build into the
   folder and import it by a relative path, or publish your build tool's

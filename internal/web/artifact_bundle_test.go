@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/evanw/esbuild/pkg/api"
 )
 
 func publishedTree(t *testing.T, ts *testServer, taskID, text string, version int) string {
@@ -117,7 +119,7 @@ func TestPublishLeavesUnbundlablePagesWithAWarning(t *testing.T) {
 		`up.html: its module scripts are not bundled: "../secret.js" is not a relative path to a file in the published folder`,
 		`sub/deep.html: its module scripts are not bundled: sub/deep.html (inline module 1): "../../secret.js" is outside the published folder`,
 		`root.html: its module scripts are not bundled: "/main.js" is not a relative path`,
-		`broken.html: its module scripts are not bundled: broken.js:`,
+		`broken.html: its module scripts are not bundled: broken.html (module scripts): broken.js: Expected identifier`,
 		`image.html: its module scripts are not bundled: image.html (inline module 1): logo.png is not bundled`,
 		`clash.html: it is not bundled: clash.uam-bundle.js already exists`,
 	} {
@@ -156,5 +158,96 @@ func TestPublishBundlesWithinTheSnapshotCaps(t *testing.T) {
 	v := publishedTree(t, ts, sum.ID, res.Text, 1)
 	if _, err := os.Stat(filepath.Join(v, "index.uam-bundle.js")); !os.IsNotExist(err) {
 		t.Fatalf("bundle written: %v", err)
+	}
+}
+
+// An import with a computed path is never bundled, whether or not some
+// file would match it, and the result carries nothing from outside the
+// published folder.
+func TestPublishBundlesOnlyThePublishedFolder(t *testing.T) {
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	writeTree(t, cwd, map[string]string{
+		"outside.txt":   "OUTSIDESECRET",
+		"outside.js":    "export default 'OUTSIDESECRET'",
+		"package.json":  `{"name": OUTSIDESECRET}`,
+		"tsconfig.json": `{"compilerOptions": OUTSIDESECRET}`,
+	})
+	ts := newTestServer(t, ServerConfig{})
+	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
+	writeTree(t, dir, map[string]string{
+		"site/index.html": `<a href="match.html">match</a>`,
+		"site/match.html": `<script type="module" src="match.js"></script>`,
+		"site/match.js":   "const n = location.hash; import('./outside' + n + '.txt'); import('./' + n + '.js')",
+		"site/none.html":  `<script type="module">import('./nothing-' + location.hash + '.ts')</script>`,
+		"site/up.html":    `<script type="module">import('../../' + location.hash + '.js')</script>`,
+		"site/lazy.html":  `<script type="module">import('./lib.ts').then((m) => { document.title = m.word })</script>`,
+		"site/json.html":  `<script type="module">import data from './bad.json'; document.title = data</script>`,
+		"site/bad.json":   `{"word": BROKEN}`,
+		"site/lib.ts":     "export const word: string = 'LAZY-INSIDE'",
+	})
+	res := publishCall(t, conv, "c1", `{"path":"site","title":"Glob"}`)
+	if res.Failed || !strings.Contains(res.Text, "lazy.html (lazy.uam-bundle.js)") {
+		t.Fatalf("publish = %+v", res)
+	}
+	// Each page's whole warning: the computed import refused before esbuild
+	// sees it, and an error of esbuild's own (here bad JSON) in uam's words.
+	for _, want := range []string{
+		"match.html: its module scripts are not bundled: match.html (module scripts): " + errComputedImport.Error(),
+		"none.html: its module scripts are not bundled: none.html (module scripts): " + errComputedImport.Error(),
+		"up.html: its module scripts are not bundled: up.html (module scripts): " + errComputedImport.Error(),
+		"json.html: its module scripts are not bundled: esbuild could not bundle it",
+	} {
+		// The whole warning, ended where the next one starts or the list ends.
+		if i := strings.Index(res.Text, want); i < 0 || !strings.ContainsAny(res.Text[i+len(want):][:1], ";.") {
+			t.Errorf("result lacks %q: %s", want, res.Text)
+		}
+	}
+	if strings.Contains(res.Text, "OUTSIDESECRET") || strings.Contains(res.Text, cwd) {
+		t.Errorf("the result names something outside the published folder: %s", res.Text)
+	}
+	v := publishedTree(t, ts, sum.ID, res.Text, 1)
+	if got := readFileT(t, filepath.Join(v, "lazy.uam-bundle.js")); !strings.Contains(got, "LAZY-INSIDE") {
+		t.Errorf("lazy.uam-bundle.js = %s", got)
+	}
+	entries, err := os.ReadDir(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if got := readFileT(t, filepath.Join(v, e.Name())); strings.Contains(got, "OUTSIDESECRET") {
+			t.Errorf("%s holds a file from outside the published folder: %s", e.Name(), got)
+		}
+	}
+}
+
+// A computed import path is found however the code writes it; one plain
+// string is not computed.
+func TestComputedImport(t *testing.T) {
+	for code, want := range map[string]bool{
+		"import('./a.js')":                 false,
+		"import(\"./a.js\", { with: {} })": false,
+		"const x = require('./a.js')":      false,
+		"import x from './a.js'; x()":      false,
+		// Text that reads like a call counts too: the check errs on refusing.
+		"const s = 'import(' + 1":                         true,
+		"import('./' + n + '.js')":                        true,
+		"import(`./${n}.js`)":                             true,
+		"import(/* c */ ('./') + n)":                      true,
+		"import(\n  './'\n  + n)":                         true,
+		"require('../' + n)":                              true,
+		"import(n)":                                       true,
+		"import.defer('./' + n)":                          true,
+		"const f = async (n: string) => import(`./${n}`)": true,
+		// Code esbuild cannot read is refused, not left unchecked.
+		"export const = ;": true,
+	} {
+		loader := api.LoaderJS
+		if strings.Contains(code, ": string") {
+			loader = api.LoaderTS
+		}
+		if got := computedImport("m.js", code, loader) != nil; got != want {
+			t.Errorf("computedImport(%q) = %v, want %v", code, got, want)
+		}
 	}
 }

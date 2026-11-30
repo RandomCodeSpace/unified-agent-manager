@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -31,7 +32,10 @@ import (
 
 const (
 	bundleNamespace = "snapshot"
-	bundleSuffix    = ".uam-bundle"
+	// bundleResolveDir is the folder esbuild is told the snapshot's files
+	// sit in. It does not exist, so esbuild finds no file there by itself.
+	bundleResolveDir = "/uam-snapshot-has-no-folder"
+	bundleSuffix     = ".uam-bundle"
 	// maxBundleInput bounds the bytes one publish's bundles read, and so the
 	// memory esbuild uses for them.
 	maxBundleInput = 16 << 20
@@ -322,7 +326,9 @@ func (b *bundler) style(p, dir, name string, s pageTag) (pageEdit, *bundleFile) 
 }
 
 // build runs esbuild for one entry. Its plugin resolves and loads every
-// path, so esbuild reads no file itself: only the snapshot's, through root.
+// path, so a bundle holds only the snapshot's files, read through root.
+// An import with a computed path is never bundled, whatever it would match.
+// Only the plugin's own errors are passed on.
 func (b *bundler) build(build *bundleBuild) (api.BuildResult, error) {
 	res := api.Build(api.BuildOptions{
 		EntryPoints: []string{build.entry},
@@ -332,6 +338,7 @@ func (b *bundler) build(build *bundleBuild) (api.BuildResult, error) {
 		Platform:    api.PlatformBrowser,
 		Outfile:     "/" + bundleSuffix + ".js",
 		LogLevel:    api.LogLevelSilent,
+		LogOverride: map[string]api.LogLevel{"empty-glob": api.LogLevelError},
 		Plugins: []api.Plugin{{Name: "uam-snapshot", Setup: func(pb api.PluginBuild) {
 			pb.OnResolve(api.OnResolveOptions{Filter: ".*"}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				return b.resolve(build, args)
@@ -339,17 +346,29 @@ func (b *bundler) build(build *bundleBuild) (api.BuildResult, error) {
 			pb.OnLoad(api.OnLoadOptions{Filter: ".*", Namespace: bundleNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 				return b.load(build, args)
 			})
+			pb.OnLoad(api.OnLoadOptions{Filter: ".*"}, func(api.OnLoadArgs) (api.OnLoadResult, error) {
+				return api.OnLoadResult{}, errComputedImport
+			})
 		}}},
 	})
 	if len(res.Errors) > 0 {
 		e := res.Errors[0]
-		if e.Location != nil {
+		switch {
+		case e.ID == "empty-glob":
+			return res, errComputedImport
+		case e.PluginName != "uam-snapshot":
+			// Only the plugin's own words are passed on: they name snapshot
+			// files alone, and a syntax error was already caught by its check.
+			return res, errors.New("esbuild could not bundle it")
+		case e.Location != nil:
 			return res, fmt.Errorf("%s: %s", strings.TrimPrefix(e.Location.File, bundleNamespace+":"), e.Text)
 		}
 		return res, errors.New(e.Text)
 	}
 	return res, nil
 }
+
+var errComputedImport = errors.New("an import with a computed path is not bundled; import each file by its own relative path")
 
 func (b *bundler) resolve(build *bundleBuild, args api.OnResolveArgs) (api.OnResolveResult, error) {
 	if b.ctx.Err() != nil {
@@ -401,9 +420,43 @@ func (b *bundler) probe(p string) string {
 	return p
 }
 
+// importCall and plainPath read esbuild's own printing of a module: an
+// import() or require() whose argument is not one plain string computes its
+// path, and esbuild would look for files on disk to match it.
+var (
+	importCall = regexp.MustCompile(`\b(?:import(?:\.[A-Za-z_$][\w$]*)?|require)\(`)
+	plainPath  = regexp.MustCompile(`^\s*"(?:[^"\\\n]|\\.)*"\s*[,)]`)
+)
+
+// computedImport refuses a module, read by loader, that imports a path it
+// computes. Comments, parentheses and quoting cannot hide one, because the
+// check reads the code as esbuild prints it; code esbuild cannot read is
+// refused with its first error, so nothing unchecked reaches the build.
+func computedImport(name, text string, loader api.Loader) error {
+	switch loader {
+	case api.LoaderJS, api.LoaderJSX, api.LoaderTS, api.LoaderTSX:
+	default:
+		return nil
+	}
+	res := api.Transform(text, api.TransformOptions{Loader: loader, LogLevel: api.LogLevelSilent})
+	if len(res.Errors) > 0 {
+		return fmt.Errorf("%s: %s", name, res.Errors[0].Text)
+	}
+	code := string(res.Code)
+	for _, at := range importCall.FindAllStringIndex(code, -1) {
+		if !plainPath.MatchString(code[at[1]:]) {
+			return errComputedImport
+		}
+	}
+	return nil
+}
+
 func (b *bundler) load(build *bundleBuild, args api.OnLoadArgs) (api.OnLoadResult, error) {
 	if text, ok := build.virtual[args.Path]; ok {
-		return api.OnLoadResult{Contents: &text, Loader: api.LoaderJS}, nil
+		if err := computedImport(args.Path, text, api.LoaderJS); err != nil {
+			return api.OnLoadResult{}, err
+		}
+		return api.OnLoadResult{Contents: &text, Loader: api.LoaderJS, ResolveDir: bundleResolveDir}, nil
 	}
 	loader, ok := bundleLoaders[strings.ToLower(path.Ext(args.Path))]
 	if !ok {
@@ -435,7 +488,10 @@ func (b *bundler) load(build *bundleBuild, args api.OnLoadArgs) (api.OnLoadResul
 	}
 	b.mu.Unlock()
 	text := string(data)
-	return api.OnLoadResult{Contents: &text, Loader: loader}, nil
+	if err := computedImport(args.Path, text, loader); err != nil {
+		return api.OnLoadResult{}, err
+	}
+	return api.OnLoadResult{Contents: &text, Loader: loader, ResolveDir: bundleResolveDir}, nil
 }
 
 // commit writes a page's new files and then the rewritten page, within the

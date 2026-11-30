@@ -1457,9 +1457,10 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   CSS imports) into one classic `<name>.uam-bundle.js` (and
   `.uam-bundle.css`) beside it with esbuild, and rewrites the page to load
   it; a linked style sheet that names fonts gets a copy with them inlined
-  as `data:` URLs (up to 2 MiB each). esbuild reads only the snapshot's own
-  files: imports of packages, of files outside the folder and of other file
-  types leave that page as it was, and the tool result names it and why.
+  as `data:` URLs (up to 2 MiB each). A bundle holds only the snapshot's own
+  files: imports of packages, of files outside the folder, of other file
+  types and with a computed path (`import('./' + name + '.js')`) leave that
+  page as it was, and the tool result names it and why.
   The original files stay in the snapshot, the page as
   `<name>.uam-original.html`; bundles count toward its caps, and bundling
   reads at most 16 MiB and stops after 20 s. `fetch` of its own files,
