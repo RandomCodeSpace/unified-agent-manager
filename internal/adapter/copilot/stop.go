@@ -258,6 +258,7 @@ func (c *conversation) detach(w *stopWatch) {
 	// the Thread shows.
 	aborted := true
 	c.foregroundIdle = false
+	c.stall.aborting = false
 	c.stopNote = stopUnconfirmed
 	c.finishTurnLocked(&aborted, time.Now())
 	c.stopNote = ""

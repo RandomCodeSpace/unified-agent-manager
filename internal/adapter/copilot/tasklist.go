@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -227,13 +228,18 @@ func attachedShellRunning(tasks []rpc.TaskInfo) bool {
 // autopilotStoppedLocked notes the main agent's session.autopilot_stopped.
 // CLI 1.0.103 sends it before the run's assistant.idle and session.idle,
 // which then end the turn; an idle already withheld ends it here. Older CLIs
-// keep the task_complete and task-list paths.
+// keep the task_complete and task-list paths. A background timeout after an
+// accepted task_complete leaves the task finished, as the SDK reports it.
 func (c *conversation) autopilotStoppedLocked(d *rpc.SessionAutopilotStoppedData, at time.Time) {
 	requestID := ""
 	if d.RequestID != nil {
 		requestID = *d.RequestID
 	}
 	log.Info("copilot autopilot stopped", "conversation", c.id, "reason", d.Reason, "request_id", requestID)
+	if (c.turnRunning || c.sending > 0) && c.turnErr == "" && (d.Reason == "error" || d.Reason == "background_timeout" && !c.taskCompleted) {
+		c.turnErr = "Autopilot stopped: " + strings.ReplaceAll(d.Reason, "_", " ")
+		c.turnFailure = agentapi.TurnFailure{Kind: agentapi.ErrorOther}
+	}
 	c.autopilotStopped, c.taskCompleted = true, true
 	if c.idleUnresolved {
 		c.assistantIdleSeen = true

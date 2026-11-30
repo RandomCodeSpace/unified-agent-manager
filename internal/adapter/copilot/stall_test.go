@@ -186,6 +186,26 @@ func TestWebStopDuringAStallRetryEndsTheTurn(t *testing.T) {
 	}
 }
 
+func TestWebStopDetachesStalledTurnWithoutContinuation(t *testing.T) {
+	shortStall(t)
+	h := openWeb(t)
+	startTurn(t, h)
+	h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "0"}))
+	waitFor(t, "the stall abort", func() bool { return h.fs.abortCount() == 1 })
+	if err := h.conv.Cancel(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The CLI acknowledges both aborts but sends no idle.
+	waitFor(t, "the session detach", h.fs.isDisconnected)
+	if turn := lastTurn(h.sink); turn.State != agentapi.TurnCancelled || turn.Error != stopUnconfirmed {
+		t.Fatalf("turn after detach = %+v", turn)
+	}
+	time.Sleep(3 * webStallAfter)
+	if n := len(h.fs.sentMessages()); n != 1 {
+		t.Fatalf("messages sent = %d, want only the owner's prompt", n)
+	}
+}
+
 // A subagent's model request that hears nothing is cancelled through the
 // subagent, once; the main agent's request is left alone.
 func TestWebStalledSubagentIsCancelledOnce(t *testing.T) {

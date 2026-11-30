@@ -44,8 +44,8 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 	completionCtx, newCompletionEvent := c.tr.completions.observe(ev)
 	c.observeCompactionLocked(ev, agentID)
 	// The main agent went on after an error, so the error did not end the
-	// turn and must not fail it.
-	if agentID == "" && newCompletionEvent && c.turnErr != "" {
+	// turn and must not fail it. An autopilot stop has already ended the run.
+	if agentID == "" && newCompletionEvent && c.turnErr != "" && !c.autopilotStopped {
 		switch ev.Data.(type) {
 		case *rpc.AssistantTurnStartData, *rpc.AssistantMessageData, *rpc.ToolExecutionStartData:
 			c.turnErr = ""

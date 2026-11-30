@@ -232,8 +232,8 @@ func TestWebAutopilotStoppedEndsTurn(t *testing.T) {
 		want   agentapi.TurnState
 	}{
 		{"task_complete", agentapi.TurnCompleted},
-		{"background_timeout", agentapi.TurnCompleted},
-		{"error", agentapi.TurnCompleted},
+		{"background_timeout", agentapi.TurnFailed},
+		{"error", agentapi.TurnFailed},
 		{"aborted", agentapi.TurnCancelled},
 	} {
 		t.Run(tc.reason, func(t *testing.T) {
@@ -243,10 +243,45 @@ func TestWebAutopilotStoppedEndsTurn(t *testing.T) {
 				t.Fatalf("autopilot_stopped alone ended the turn: %+v", ended)
 			}
 			h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{Aborted: copilot.Bool(tc.reason == "aborted")}))
-			if ended := endedTurns(h); len(ended) != 1 || ended[0].State != tc.want {
+			ended := endedTurns(h)
+			if len(ended) != 1 || ended[0].State != tc.want {
 				t.Fatalf("turn ends = %+v, want one %s", ended, tc.want)
 			}
+			if tc.want == agentapi.TurnFailed && (ended[0].Error == "" || ended[0].Failure == nil || ended[0].Failure.Kind != agentapi.ErrorOther) {
+				t.Fatalf("missing autopilot failure detail: %+v", ended[0])
+			}
 		})
+	}
+}
+
+// A background timeout after the agent's accepted task_complete leaves the
+// task finished; a message after an error stop does not clear the failure.
+func TestWebAutopilotStoppedAfterCompletionOrMessage(t *testing.T) {
+	h := autopilotRun(t)
+	h.fs.onEvent(ev("done", &rpc.SessionTaskCompleteData{}))
+	h.fs.onEvent(ev("stopped", &rpc.SessionAutopilotStoppedData{Reason: "background_timeout"}))
+	h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{}))
+	if ended := endedTurns(h); len(ended) != 1 || ended[0].State != agentapi.TurnCompleted {
+		t.Fatalf("background timeout after task_complete: turn ends = %+v", ended)
+	}
+
+	h = autopilotRun(t)
+	h.fs.onEvent(ev("stopped", &rpc.SessionAutopilotStoppedData{Reason: "error"}))
+	h.fs.onEvent(completionEvent("after-stop", "start-stop", &rpc.AssistantMessageData{MessageID: "m", Content: "Stopping"}))
+	h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{}))
+	if ended := endedTurns(h); len(ended) != 1 || ended[0].State != agentapi.TurnFailed {
+		t.Fatalf("message after error stop: turn ends = %+v", ended)
+	}
+}
+
+func TestWebAutopilotStoppedKeepsSessionError(t *testing.T) {
+	h := autopilotRun(t)
+	h.fs.onEvent(ev("error", &rpc.SessionErrorData{ErrorType: "quota", Message: "quota exhausted"}))
+	h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{}))
+	h.fs.onEvent(ev("stopped", &rpc.SessionAutopilotStoppedData{Reason: "error"}))
+	ended := endedTurns(h)
+	if len(ended) != 1 || ended[0].State != agentapi.TurnFailed || ended[0].Error != "quota exhausted" || ended[0].Failure == nil || ended[0].Failure.Kind != agentapi.ErrorQuota {
+		t.Fatalf("turn ends = %+v", ended)
 	}
 }
 
