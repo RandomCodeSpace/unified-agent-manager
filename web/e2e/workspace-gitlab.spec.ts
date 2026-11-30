@@ -103,7 +103,7 @@ test('Settings → GitLab shows the glab instance, the account and the token, an
   }
 });
 
-test("agents' glab calls: api is refused with a replacement, lists get a page size, CI changes are linted before a push, and mr create gets a description", async ({ browser, uam, model, workdir }) => {
+test("agents' glab calls: api passes only as one read, lists get a page size, CI changes are linted before a push, and mr create gets a description", async ({ browser, uam, model, workdir }) => {
   // uam's notes on a call (a capped list, say) follow its result as a user message, so a follow-up is
   // matched on the call's result coming after the turn's prompt, the newest of these, rather than on the last message.
   const PROMPTS = ['hello gitlab', 'use glab', 'push the ci', 'open a merge request'];
@@ -119,7 +119,7 @@ test("agents' glab calls: api is refused with a replacement, lists get a page si
     model.on({ userMessage: prompt }, round(calls[0]), {}, `round 1 of ${prompt}`);
   };
   model.reply('hello gitlab', 'Hello from GitLab.');
-  turn('use glab', [bash('call_api', 'glab api projects'), bash('call_lists', 'glab mr list && glab issue list -P 50')], 'Used glab.');
+  turn('use glab', [bash('call_api', 'glab api graphql'), bash('call_read', 'glab api user'), bash('call_lists', 'glab mr list && glab issue list -P 50')], 'Used glab.');
   turn('push the ci', [bash('call_ci', `printf 'nothing: here\\n' > .gitlab-ci.yml && ${commit('ci: add pipeline', '.gitlab-ci.yml')}`), bash('call_push', 'git push -u origin HEAD')], 'Tried the push.');
   turn('open a merge request', [bash('call_mr', `git switch -q -c feat/d && echo d > d.txt && ${commit('feat: add d', 'd.txt')} && glab mr create --title 'Add d' -y`)], 'Opened it.');
   const own = await glabService(browser, uam.mock.url, workdir);
@@ -133,9 +133,12 @@ test("agents' glab calls: api is refused with a replacement, lists get a page si
 
     await send(page, 'use glab');
     await expect(conv.getByText('Used glab.')).toBeVisible();
-    expect(toolResult(model, 'call_api')).toContain('uam glab: use glab issue list, glab mr list, or glab ci get instead of glab api/search.');
+    expect(toolResult(model, 'call_api')).toContain('uam glab: GraphQL is refused; read one REST endpoint such as projects/:id/issues.');
     const ran = () => own.calls().map((c) => c.args.join(' '));
-    expect(ran()).not.toContain('api projects');
+    expect(ran()).not.toContain('api graphql');
+    // One GET of one REST endpoint runs, on the host uam names.
+    expect(ran()).toContain(`api --hostname ${HOST} user`);
+    expect(toolResult(model, 'call_read')).toContain('"username":"tester"');
     expect(ran()).toContain('mr list -P 10');
     expect(ran()).toContain('issue list -P 20');
 

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"os/exec"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,6 +24,8 @@ type glabEdit struct {
 	text       string
 }
 type glabShell struct {
+	// host is the checkout's GitLab host, the only one glab api may name.
+	host  string
 	edits []glabEdit
 	deny  string
 	push  bool
@@ -29,6 +33,8 @@ type glabShell struct {
 	workItems bool
 	// capped marks a list whose page size uam set or lowered.
 	capped bool
+	// apiCapped marks a glab api read whose per_page uam lowered.
+	apiCapped bool
 	// mr is the first statement-head glab mr create without a description.
 	mr *glabMRCreate
 }
@@ -75,7 +81,7 @@ func glabCommand(ctx context.Context, gate glabGate, command string, args map[st
 	if err != nil {
 		return agentapi.ToolVerdict{}
 	}
-	w := glabShell{}
+	w := glabShell{host: gate.Host}
 	for _, st := range f.Stmts {
 		w.stmt(st)
 	}
@@ -117,6 +123,9 @@ func glabCommand(ctx context.Context, gate glabGate, command string, args map[st
 		}
 		out.Context = strings.TrimSpace(out.Context + "\nuam capped this glab list: default 10, maximum 20; " + next + ".")
 	}
+	if w.apiCapped {
+		out.Context = strings.TrimSpace(out.Context + "\nuam capped this glab api read at per_page=20; add page=2 to the endpoint query for the next page.")
+	}
 	return out
 }
 
@@ -127,22 +136,42 @@ func (w *glabShell) stmt(st *syntax.Stmt) {
 	switch c := st.Cmd.(type) {
 	case *syntax.CallExpr:
 		w.call(c, true)
+		w.inside(st, c)
 	case *syntax.BinaryCmd:
 		w.stmt(c.X)
 		w.stmt(c.Y)
+		w.redirs(st)
 	case *syntax.Block:
 		for _, child := range c.Stmts {
 			w.stmt(child)
 		}
+		w.redirs(st)
 	default:
-		// Denials still apply inside loops/subshells, but their commands and
-		// execution count are not rewritten or used to trigger remote lint.
-		syntax.Walk(st, func(n syntax.Node) bool {
-			if c, ok := n.(*syntax.CallExpr); ok {
-				w.call(c, false)
-			}
-			return true
-		})
+		w.inside(st, nil)
+	}
+}
+
+// inside applies the denials to every command under n but skip: those in
+// loops, subshells, substitutions and redirections. Their commands and
+// execution count are not rewritten or used to trigger remote lint.
+func (w *glabShell) inside(n syntax.Node, skip *syntax.CallExpr) {
+	syntax.Walk(n, func(n syntax.Node) bool {
+		if c, ok := n.(*syntax.CallExpr); ok && c != skip {
+			w.call(c, false)
+		}
+		return true
+	})
+}
+
+func (w *glabShell) redirs(st *syntax.Stmt) {
+	for _, r := range st.Redirs {
+		w.inside(r, nil)
+	}
+}
+
+func (w *glabShell) refuse(reason string) {
+	if reason != "" && w.deny == "" {
+		w.deny = "uam glab: " + reason
 	}
 }
 
@@ -165,6 +194,11 @@ func (w *glabShell) call(c *syntax.CallExpr, rewrite bool) {
 		w.push = true
 	}
 	if words[start] != "glab" {
+		// A wrapper can add arguments uam cannot read, and a path may not be
+		// the glab uam checked, so glab api behind either is refused.
+		if glabBehind(words[start:]) {
+			w.refuse(glabAPIPlain)
+		}
 		return
 	}
 	base := start + 1
@@ -183,9 +217,23 @@ func (w *glabShell) call(c *syntax.CallExpr, rewrite bool) {
 		return
 	}
 	a := words[base:]
-	if deny := glabDeny(a); deny != "" && w.deny == "" {
-		w.deny = "uam glab: " + deny
+	if a[0] == "api" {
+		if base != start+1 || len(c.Assigns) != 0 {
+			w.refuse(glabAPIPlain)
+			return
+		}
+		w.refuse(w.api(c.Args[base:], a, rewrite))
+		return
 	}
+	if a[0] == "" {
+		w.refuse("write the glab subcommand first and literally; variables and substitutions go after it.")
+		return
+	}
+	if glabHiddenAPI(a) {
+		w.refuse(glabAPIPlain)
+		return
+	}
+	w.refuse(glabDeny(a))
 	if rewrite && w.mr == nil && base == start+1 && len(a) >= 2 && a[0] == "mr" && a[1] == "create" {
 		w.mr = glabMRCreateAt(c, words, base)
 	}
@@ -282,6 +330,184 @@ func shellUnescape(s, only string) string {
 	return b.String()
 }
 
+const (
+	glabAPIPlain   = "run glab api plainly as glab api <endpoint>: no wrapper command, path, environment prefix or flags before api."
+	glabAPILiteral = "write every glab api argument literally, without variables or substitutions."
+	glabAPIOne     = "glab api takes one endpoint and only --hostname, -i/--include, --silent or -X GET."
+	glabAPIPath    = "the glab api endpoint must be a relative REST path such as projects/:id/issues?state=opened, made of letters, digits and _.:%/?&=+,@- (percent-encode the rest)."
+	glabAPIGraphQL = "GraphQL is refused; read one REST endpoint such as projects/:id/issues."
+	glabAPINoHost  = "glab api is refused here: uam could not read this checkout's GitLab host."
+)
+
+// glabWrappers run their arguments as a command.
+var glabWrappers = []string{"builtin", "command", "doas", "env", "eval", "exec", "nice", "nohup", "setsid", "stdbuf", "sudo", "time", "timeout", "xargs"}
+
+// glabAPIEndpoint is text the shell leaves as it is (no braces, tilde, or
+// globs that could start a flag), so glab gets the word read here.
+var glabAPIEndpoint = regexp.MustCompile(`^[A-Za-z0-9_:%.][A-Za-z0-9_:%./?&=+,@-]*$`)
+
+// glabBehind reports whether rest, a command that is not plain glab, runs
+// glab api or could: through glab named by path, or through glab as the
+// command a wrapper runs, past the wrapper's NAME=value words and timeout's
+// duration. After a wrapper option or a computed word that command is
+// unknown, and glab before api anywhere counts.
+func glabBehind(rest []string) bool {
+	api := func(i int) bool {
+		return i >= 0 && i+1 < len(rest) && (slices.Contains(rest[i+1:], "api") || glabHiddenAPI(rest[i+1:]))
+	}
+	for len(rest) > 0 {
+		head := path.Base(rest[0])
+		if head == "glab" {
+			return api(0)
+		}
+		if !slices.Contains(glabWrappers, head) {
+			return false
+		}
+		rest = rest[1:]
+		for len(rest) > 0 && strings.Contains(rest[0], "=") && rest[0][0] != '-' {
+			rest = rest[1:]
+		}
+		if head == "timeout" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			rest = rest[1:]
+		}
+		if len(rest) > 0 && (rest[0] == "" || rest[0][0] == '-') {
+			return api(slices.IndexFunc(rest, func(s string) bool { return path.Base(s) == "glab" }))
+		}
+	}
+	return false
+}
+
+// glabUnquoted reports a ? in word that is neither quoted nor escaped: a
+// wildcard the shell would match against file names after uam read the word.
+func glabUnquoted(word *syntax.Word) bool {
+	for _, part := range word.Parts {
+		lit, ok := part.(*syntax.Lit)
+		for i := 0; ok && i < len(lit.Value); i++ {
+			switch lit.Value[i] {
+			case '\\':
+				i++
+			case '?':
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// glabHiddenAPI reports whether the words after glab could run glab api
+// without naming it first: a computed subcommand, or flags before one.
+func glabHiddenAPI(a []string) bool {
+	return a[0] == "" || strings.HasPrefix(a[0], "-") && (slices.Contains(a, "api") || slices.Contains(a, ""))
+}
+
+// api judges the words of a glab api call (a, from api on, with their shell
+// words in args): one GET of one REST page passes, with a per_page above 20
+// lowered to 20, and anything else returns its refusal. Flags are read as
+// glab reads them. A call that passes names the checkout's host, so glab does
+// not pick one from its folder, and quotes an endpoint holding a wildcard;
+// uam writes both where it rewrites and refuses a call lacking them elsewhere.
+func (w *glabShell) api(args []*syntax.Word, a []string, rewrite bool) string {
+	if w.host == "" {
+		return glabAPINoHost
+	}
+	endpoint, named := 0, false
+	for i := 1; i < len(a); i++ {
+		arg := a[i]
+		if len(arg) > 2 && arg[0] == '-' && arg[1] != '-' {
+			// A short group reads left to right: -i is one letter, and
+			// another flag takes the rest of the group as its value.
+			switch rest := strings.TrimLeft(arg[1:], "i"); {
+			case rest == "":
+				arg = "-i"
+			case rest[0] != '-':
+				arg = "-" + rest
+			}
+		}
+		name, value, ok := strings.Cut(arg, "=")
+		if len(arg) > 2 && arg[0] == '-' && arg[1] != '-' {
+			name, value, ok = arg[:2], strings.TrimPrefix(arg[2:], "="), true
+		} else if !ok && (name == "-X" || name == "--method" || name == "--hostname") && i+1 < len(a) {
+			i++
+			value, ok = a[i], true
+		}
+		switch {
+		case arg == "":
+			return glabAPILiteral
+		case !strings.HasPrefix(arg, "-"):
+			if endpoint != 0 {
+				return glabAPIOne
+			}
+			endpoint = i
+		case arg == "-i" || arg == "--include" || arg == "--silent":
+		case name == "--hostname" && ok && strings.EqualFold(value, w.host):
+			named = true
+		case (name == "-X" || name == "--method") && ok && strings.EqualFold(value, "GET"):
+		case name == "--hostname":
+			return "--hostname must be " + w.host + ", this checkout's GitLab host."
+		case name == "-X" || name == "--method":
+			return "glab api only reads (GET); use glab issue, glab mr or glab ci commands to change GitLab."
+		case name == "-f" || name == "-F" || name == "--field" || name == "--raw-field" || name == "--form" || name == "--input":
+			if endpoint != 0 && strings.EqualFold(a[endpoint], "graphql") {
+				return glabAPIGraphQL
+			}
+			return "glab api fields and bodies make a write; put filters in the endpoint query, such as projects/:id/issues?state=opened."
+		case name == "-H" || name == "--header":
+			return "glab api takes no request headers; read the endpoint with a plain GET."
+		case name == "--paginate":
+			return "read one page with page=<n> in the endpoint query instead of --paginate."
+		default:
+			return glabAPIOne
+		}
+	}
+	if endpoint == 0 {
+		return glabAPIOne
+	}
+	route, query, _ := strings.Cut(a[endpoint], "?")
+	decoded, err := url.PathUnescape(route)
+	if err != nil || !glabAPIEndpoint.MatchString(a[endpoint]) || strings.Contains(a[endpoint], "//") || strings.Contains(decoded, "..") || strings.Contains(decoded, "//") {
+		return glabAPIPath
+	}
+	if strings.EqualFold(strings.Trim(decoded, "/"), "graphql") {
+		return glabAPIGraphQL
+	}
+	pairs := strings.Split(query, "&")
+	capped := false
+	for i, pair := range pairs {
+		key, value, _ := strings.Cut(pair, "=")
+		key, _ = url.QueryUnescape(key)
+		value, _ = url.QueryUnescape(value)
+		// A per_page that is not a number is lowered too: GitLab may still read it as one.
+		if n, err := strconv.Atoi(value); key == "per_page" && (err != nil || n > 20) {
+			pairs[i], capped = "per_page=20", true
+		}
+	}
+	wild := glabUnquoted(args[endpoint])
+	switch {
+	case rewrite:
+	case capped:
+		return "use per_page=20 or less in the glab api endpoint query."
+	case wild:
+		return "quote the glab api endpoint: an unquoted ? is a shell wildcard."
+	case !named:
+		return "uam adds the host only to a plain statement; here write glab api --hostname " + w.host + " <endpoint>."
+	}
+	if !named {
+		host, err := quoteShellWord(w.host)
+		if err != nil {
+			return glabAPINoHost
+		}
+		pos := int(args[0].End().Offset())
+		w.edits = append(w.edits, glabEdit{pos, pos, " --hostname " + host})
+	}
+	if capped || wild {
+		word := args[endpoint]
+		// The endpoint text has no quote, so single quotes hold it whole.
+		w.edits = append(w.edits, glabEdit{int(word.Pos().Offset()), int(word.End().Offset()), "'" + route + "?" + strings.Join(pairs, "&") + "'"})
+		w.apiCapped = w.apiCapped || capped
+	}
+	return ""
+}
+
 func (w *glabShell) capWord(word *syntax.Word, value, prefix string) {
 	if n, err := strconv.Atoi(value); err == nil && n > 20 {
 		w.edits = append(w.edits, glabEdit{int(word.Pos().Offset()), int(word.End().Offset()), prefix + "20"})
@@ -308,8 +534,8 @@ func glabDeny(a []string) string {
 	if len(a) == 0 {
 		return ""
 	}
-	if a[0] == "api" || a[0] == "search" {
-		return "use glab issue list, glab mr list, or glab ci get instead of glab api/search."
+	if a[0] == "search" {
+		return "use glab issue list, glab mr list, or one glab api <endpoint> read instead of glab search."
 	}
 	if len(a) < 2 {
 		return ""
