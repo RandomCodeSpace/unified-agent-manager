@@ -9,13 +9,16 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
 // RevertChange puts back one change (hunk), or the whole of path, in a file
 // this Thread edited: the hunk as the task scope's patch shows it, applied in
 // reverse; the whole file as it was before the Thread changed it (HEAD, or
 // the session base when its commits changed the file), or removed when that
-// has no such file.
+// has no such file. Whole-file revert is refused when another non-archived
+// Thread in the folder also edited the file, or might have (loadSharedEdits).
 func (m *Manager) RevertChange(ctx context.Context, id, path, hunk string) error {
 	if path == "" {
 		return newError(http.StatusBadRequest, "path is required")
@@ -28,24 +31,25 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk string) error
 	m.mu.Lock()
 	err = t.session.readOnlyLocked()
 	since := t.session.changesSince()
-	edited := false
-	resolve := repoPaths(repo.top, t.workdir)
-	for p := range t.session.edits {
-		if rel, ok := resolve(p); ok && rel == path {
-			edited = true
-			break
-		}
-	}
 	m.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	if !edited {
+	mine, _, _ := m.taskFiles(t.session, repo.top)
+	if !mine[path] {
 		return newError(http.StatusBadRequest, "path is not among the files this thread edited")
 	}
 	if hunk != "" {
 		err = revertHunk(ctx, repo.top, path, hunk)
 	} else {
+		if !m.loadSharedEdits(ctx, t.session, repo.top) {
+			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
+				Message: "cannot revert the whole file because uam could not read what another thread in this folder edited; revert one hunk instead"}
+		}
+		if _, others, _ := m.taskFiles(t.session, repo.top); others[path] {
+			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
+				Message: "cannot revert the whole file because another thread in this folder also edited it; revert one hunk instead"}
+		}
 		source := "HEAD"
 		if base := repo.committedBase(ctx, since, path); base != "" {
 			source = base
@@ -60,6 +64,54 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk string) error
 	m.mu.Unlock()
 	m.refreshBranches(ctx, true, t.projectID)
 	return nil
+}
+
+// loadSharedEdits reads the record of every other non-archived Thread in
+// top whose edits are not known yet (a restart forgets them until the Thread
+// is opened), so taskFiles sees them. False when one stays unknown, or the
+// reads take longer than sharedEditsTimeout.
+func (m *Manager) loadSharedEdits(ctx context.Context, s *webSession, top string) bool {
+	// One deadline for every read: the repository's write gate is held.
+	ctx, cancel := context.WithTimeout(ctx, sharedEditsTimeout)
+	defer cancel()
+	type want struct {
+		o               *webSession
+		reader          agentapi.HistoryReader
+		convID, workdir string
+	}
+	var wants []want
+	m.mu.Lock()
+	for _, o := range m.sessions {
+		if o != s && !o.removed && o.stage != StageArchived && !o.editsKnown && !o.inheritedOnly() {
+			reader, _ := m.providers[o.provider].(agentapi.HistoryReader)
+			wants = append(wants, want{o, reader, o.convID, o.workdir})
+		}
+	}
+	m.mu.Unlock()
+	topReal := realPath(top)
+	for _, w := range wants {
+		if dir := realPath(w.workdir); w.workdir == "" || !inDir(topReal, dir) && !inDir(dir, topReal) {
+			continue
+		}
+		if w.reader == nil || w.convID == "" {
+			return false
+		}
+		h, err := m.readHistory(ctx, w.reader, w.convID, w.workdir)
+		if err != nil {
+			return false
+		}
+		notes := notesOf(h.Items)
+		m.mu.Lock()
+		if !w.o.removed {
+			m.noteHistoryLocked(w.o, h, notes, true)
+		}
+		known := w.o.removed || w.o.editsKnown
+		m.mu.Unlock()
+		if !known {
+			return false
+		}
+	}
+	return true
 }
 
 // revertHunk applies one hunk of path's diff against HEAD in reverse. The

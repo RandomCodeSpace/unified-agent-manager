@@ -1,6 +1,7 @@
 import { Pencil, X } from 'lucide-react';
 import type { Attachment, RewindMode, RewindPreview } from '../api';
 import { Note } from './common';
+import { UNAVAILABLE } from './Rewind';
 import { Button } from './ui/button';
 import { Segmented } from './ui/segmented';
 
@@ -48,7 +49,7 @@ export function EditStrip({ editing, preview, error, mode, onMode, disabled, not
         <Button size="icon-sm" aria-label="Stop editing" className="text-muted max-sm:ml-auto" disabled={disabled} onClick={editing.onDone}><X /></Button>
       </div>
       {error && <Note tone="error" role="alert">{error}</Note>}
-      {preview && !preview.files_available && !!preview.files.files && <Note>Files stay as they are: this conversation cannot restore them.</Note>}
+      {preview && !preview.files_available && !!preview.files.files && <Note>Files stay as they are. {UNAVAILABLE[preview.files_reason ?? ''] ?? 'This conversation cannot restore them.'}</Note>}
       {!!unsendable && <Note>{unsendable === 1 ? '1 attachment of the original prompt has no stored copy and' : `${unsendable} attachments of the original prompt have no stored copy and`} cannot be sent again.</Note>}
       {note && <Note tone={note.tone} role="alert">{note.text}</Note>}
       <Note>Nothing changes until you send. Your other draft comes back when you finish editing.</Note>

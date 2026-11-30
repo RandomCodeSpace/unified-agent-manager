@@ -251,13 +251,13 @@ func openRepo(ctx context.Context, workdir string) (*gitRepo, string, error) {
 	}
 	if code != 0 {
 		if strings.Contains(stderr, "not a git repository") {
-			return nil, "this directory is not in a Git working tree", nil
+			return nil, noWorkTree, nil
 		}
 		return nil, "git could not read this directory: " + gitMessage(stderr), nil
 	}
 	top := strings.TrimSpace(string(out))
 	if top == "" {
-		return nil, "this directory is not in a Git working tree", nil
+		return nil, noWorkTree, nil
 	}
 	_, code, _, err = runGit(ctx, git, top, 4096, "rev-parse", "--verify", "--quiet", "HEAD")
 	if err != nil {
@@ -572,6 +572,9 @@ const (
 	noGitRepository = "not_repository"
 )
 
+// noWorkTree is openRepo's reason when git says the folder is in no repository.
+const noWorkTree = "this directory is not in a Git working tree"
+
 // readBranch returns the branch checked out in the git work tree containing
 // dir, made safe to show, and why dir has no git views, if it has none. The
 // branch is empty when dir is not in a work tree, HEAD is detached, or git
@@ -641,11 +644,15 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 			folders[p.Dir] = true
 		}
 	}
+	// A Thread's read applies only if it did not switch branch, or start, meanwhile.
+	seqs := make(map[*webSession]uint64, len(m.sessions))
 	for _, s := range m.sessions {
+		seqs[s] = s.branchSeq
 		if _, ok := dirs[s.projectID]; ok && !s.removed {
 			folders[s.workdir] = true
 		}
 	}
+	hook := m.branchReadHook
 	m.mu.Unlock()
 	type read struct {
 		branch string
@@ -677,6 +684,9 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 	if ctx.Err() != nil {
 		return // the caller is gone; this says nothing about the branches
 	}
+	if hook != nil {
+		hook()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, dir := range dirs {
@@ -699,12 +709,10 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 		if r.branch == "" && s.place != nil && s.place.Worktree != "" {
 			r.branch = s.place.Branch // its worktree was removed; the branch is kept
 		}
-		if _, refreshed := dirs[s.projectID]; !refreshed || !read || s.removed || s.branch == r.branch {
+		if seq, ok := seqs[s]; !read || s.removed || !ok || seq != s.branchSeq {
 			continue
 		}
-		before := m.summaryLocked(s)
-		s.branch = r.branch
-		m.changedLocked(s, before)
+		m.applyBranchLocked(s, r.branch)
 	}
 }
 

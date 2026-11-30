@@ -782,3 +782,40 @@ func TestCreateTaskChildMergesIntoCreatorBranch(t *testing.T) {
 		}
 	}
 }
+
+// A creator on a branch uam made in the shared Project folder passes its
+// branch to a child, and merges it back, only while the folder is read to be
+// on that branch: a detached HEAD is not its branch.
+func TestCreateTaskChildBaseNeedsCreatorOnItsBranch(t *testing.T) {
+	ts := newTestServer(t, ServerConfig{})
+	repo, project := switchProject(t, ts)
+	caller, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Parent", Place: &PlaceRequest{Mode: placeBranch}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv := ts.prov.Last()
+	baseOf := func(id string) string {
+		ts.m.mu.Lock()
+		defer ts.m.mu.Unlock()
+		return ts.m.sessions[id].place.Base
+	}
+	merges := func(id string) bool {
+		ts.m.mu.Lock()
+		defer ts.m.mu.Unlock()
+		branch, _ := ts.m.mergesIntoCreatorLocked(ts.m.sessions[id])
+		return branch != ""
+	}
+	onBranch, _ := spawnOK(t, ts.m, ts.prov, conv, "on", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, project))
+	if baseOf(onBranch.ID) != caller.Branch || !merges(onBranch.ID) {
+		t.Fatalf("child of a creator on its branch: base %q, merges %v", baseOf(onBranch.ID), merges(onBranch.ID))
+	}
+	gitIn(t, repo, "checkout", "-q", "--detach")
+	ts.m.refreshBranches(t.Context(), true, project)
+	if merges(onBranch.ID) {
+		t.Fatal("the creator merges a child back while the folder is detached")
+	}
+	detached, _ := spawnOK(t, ts.m, ts.prov, conv, "detached", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, project))
+	if base := baseOf(detached.ID); base == caller.Branch || merges(detached.ID) {
+		t.Fatalf("child of a detached creator: base %q, merges %v", base, merges(detached.ID))
+	}
+}

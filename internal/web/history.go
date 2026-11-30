@@ -19,6 +19,9 @@ const (
 	historySlotTimeout    = 5 * time.Second
 )
 
+// sharedEditsTimeout bounds all record reads of one loadSharedEdits.
+var sharedEditsTimeout = 20 * time.Second
+
 // historyState is s's reported transcript state. Nothing asked for it yet
 // means its conversation is opening, and the open reads the record.
 func (s *webSession) historyState() string { return cmp.Or(s.history, HistoryLoading) }

@@ -112,6 +112,9 @@ type Manager struct {
 	// branchMu orders Project branch reads, so an older read never replaces
 	// a newer one. It is never taken while holding mu.
 	branchMu sync.Mutex
+	// branchReadHook, when set (under mu), runs after refreshBranches read
+	// git and before it applies the reads; tests interleave a switch there.
+	branchReadHook func()
 	// pendingMu orders unsaved git work reads the same way (git_pending.go).
 	pendingMu sync.Mutex
 	// settingsMu orders settings changes, so the stored and published

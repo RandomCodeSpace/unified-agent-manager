@@ -87,10 +87,13 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 		return m.failedToolUse(ctx, s, use, failure)
 	}
 	req.Hooks.Succeeded = func(ctx context.Context, use agentapi.ToolUse) { m.succeededToolUse(ctx, s, use) }
-	req.Hooks.Prompt = func(context.Context) string { return m.takeChildNotes(s) }
+	req.Hooks.Prompt = func(context.Context) string { return m.takePromptNotes(s) }
 	req.Hooks.SubagentModel = m.subagentModel
 	req.SkillDirectories = m.skillDirs
 	req.Instructions = m.placeInstructionsLocked(s)
+	if req.Instructions != "" {
+		s.toldBranch = s.branch // "" with noBranchNote
+	}
 	req.OutputStyle = m.outputStyleLocked(s)
 	req.Skills = s.skillChoice
 	s.openStyle = req.OutputStyle
@@ -109,6 +112,21 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 // autoOpenableLocked allows.
 func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	m.syncAssisted(s.provider)
+	// Refresh a shared-folder branch place against disk before building
+	// instructions, so reopening after a switch never tells the agent a stale branch.
+	m.mu.Lock()
+	checkPlaceBranch := !s.removed && s.place != nil && s.place.Mode == placeBranch
+	checkDir, seq := s.workdir, s.branchSeq
+	m.mu.Unlock()
+	if checkPlaceBranch && checkDir != "" {
+		// Any read but a branch name, a failed one included, is no branch.
+		branch, _ := readBranch(m.ctx, checkDir)
+		m.mu.Lock()
+		if s.branchSeq == seq {
+			m.applyBranchLocked(s, branch)
+		}
+		m.mu.Unlock()
+	}
 	m.mu.Lock()
 	if s.removed {
 		m.finishOpeningLocked(s)
@@ -148,6 +166,9 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	s.gen++
 	gen := s.gen
 	req := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode)}, s)
+	if s.branchNote == req.Instructions || req.Instructions == noBranchNote {
+		s.branchNote, s.branchNoteFor = "", "" // the new instructions already say it, or say where the folder is better
+	}
 	withHistory := m.infos[s.provider].Capabilities.History
 	model, effort, contextSize := s.model, s.effort, cmp.Or(s.contextSize, "default")
 	req.Model, req.Effort, req.ContextSize = model, effort, contextSize
