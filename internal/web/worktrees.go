@@ -853,22 +853,19 @@ func copyUntracked(src, dst *os.Root, name string) error {
 // where it works and how its work leaves: push its own branch and open the
 // pull or merge request into the base, as the Copilot CLI's own worktree
 // flow does, so it never has to ask which branch to push. "" elsewhere, or
-// when a shared folder is no longer on the recorded branch.
+// when a shared folder is on another branch; noBranchNote while it reads as
+// on none.
 func (m *Manager) placeInstructionsLocked(s *webSession) string {
 	p := s.place
 	if p == nil || p.Branch == "" || (p.Mode != placeWorktree && p.Mode != placeBranch) {
 		return ""
 	}
-	if p.Mode == placeBranch {
-		cur := s.branch
-		if cur == "" {
-			if project := m.projects[s.projectID]; project != nil {
-				cur = project.Branch
-			}
+	// A shared folder names the branch only while it is read to be on it.
+	if p.Mode == placeBranch && s.branch != p.Branch {
+		if s.branch == "" {
+			return noBranchNote
 		}
-		if cur != "" && cur != p.Branch {
-			return ""
-		}
+		return ""
 	}
 	where := "the Project's folder"
 	if p.Mode == placeWorktree {
@@ -896,6 +893,10 @@ func (m *Manager) placeInstructionsLocked(s *webSession) string {
 	return fmt.Sprintf("uam place: you work in %s on the branch %s%s, made for this Thread. Commit there. When the owner asks you to push, run `%s`: that pushes %s, never the base branch. When the owner asks for a pull or merge request, open it from %s into %s, following the git rules above. Do not push to %s, merge into it or switch branches unless the owner asks for exactly that, and do not ask which branch to push.",
 		where, p.Branch, base, push, p.Branch, p.Branch, into, into)
 }
+
+// noBranchNote replaces branch place instructions and notes while a shared
+// folder's branch reads as none: a detached HEAD, or git could not tell.
+const noBranchNote = "uam place: the Project's folder is not on a branch right now. Check the current branch with git before committing or pushing."
 
 // branchSwitchNote builds a uam place: note for a Thread whose shared Project
 // folder moved to newBranch from its recorded placeBranch, or else from
@@ -954,19 +955,28 @@ func (m *Manager) applyBranchLocked(s *webSession, branch string) {
 // background refresh lands) plus any waiting child notes.
 func (m *Manager) takePromptNotes(s *webSession) string {
 	m.mu.Lock()
-	checkLive := !s.removed && (s.place == nil || s.place.Worktree == "") && (s.branch != "" || s.checkout.Root != "" || s.place != nil && s.place.Mode == placeBranch)
-	workdir := s.workdir
+	checkLive := !s.removed && (s.place == nil || s.place.Worktree == "") && (s.branch != "" || s.checkout.Root != "" || s.branchNote != "" || s.place != nil && s.place.Mode == placeBranch)
+	workdir, seq := s.workdir, s.branchSeq
 	m.mu.Unlock()
+	noBranch := false
 	if checkLive && workdir != "" {
-		if branch, noGit := readBranch(m.ctx, workdir); noGit == "" {
-			m.mu.Lock()
-			m.applyBranchLocked(s, branch)
-			m.mu.Unlock()
+		branch, noGit := readBranch(m.ctx, workdir)
+		m.mu.Lock()
+		// A switch while git ran is newer than this read, and its note stands.
+		if s.branchSeq == seq {
+			noBranch = branch == ""
+			if noGit == "" {
+				m.applyBranchLocked(s, branch)
+			}
 		}
+		m.mu.Unlock()
 	}
 	m.mu.Lock()
 	note := s.branchNote
 	s.branchNote = ""
+	if note != "" && noBranch {
+		note = noBranchNote // a note names a branch only while the folder is on it
+	}
 	m.mu.Unlock()
 	child := m.takeChildNotes(s)
 	if note != "" && child != "" {
@@ -977,7 +987,7 @@ func (m *Manager) takePromptNotes(s *webSession) string {
 
 // sharedFolderThreads returns the sorted names of other active Threads that
 // share the folder or git checkout root top with s. An empty top fails closed.
-func (m *Manager) sharedFolderThreads(top string, isRepo bool, s *webSession) ([]string, error) {
+func (m *Manager) sharedFolderThreads(ctx context.Context, top string, isRepo bool, s *webSession) ([]string, error) {
 	if top == "" {
 		return nil, newError(http.StatusConflict, "could not determine the thread's folder")
 	}
@@ -988,6 +998,7 @@ func (m *Manager) sharedFolderThreads(top string, isRepo bool, s *webSession) ([
 		worktree string
 	}
 	m.mu.Lock()
+	own := s.workdir
 	cands := make([]candidate, 0, len(m.sessions))
 	for _, o := range m.sessions {
 		if o == s || o.removed || o.stage != StageActive {
@@ -1000,17 +1011,37 @@ func (m *Manager) sharedFolderThreads(top string, isRepo bool, s *webSession) ([
 		cands = append(cands, candidate{s: o, workdir: o.workdir, root: o.checkout.Root, worktree: wt})
 	}
 	m.mu.Unlock()
-	topReal := realPath(top)
+	topReal, ownReal := realPath(top), realPath(own)
 	var shared []*webSession
 	for _, c := range cands {
+		dirReal := ""
+		if c.workdir != "" {
+			dirReal = realPath(c.workdir)
+		}
 		var same bool
 		switch {
+		case dirReal != "" && dirReal == ownReal:
+			same = true
+		case isRepo && c.root == topReal:
+			same = true
 		case isRepo && c.root != "":
-			same = c.root == topReal
+			// A cached root inside top's tree may predate a subfolder
+			// becoming its own repository: read it again, failing closed.
+			if dirReal == "" || !inDir(topReal, dirReal) {
+				break
+			}
+			repo, reason, err := openRepo(ctx, c.workdir)
+			switch {
+			case err != nil:
+				return nil, err
+			case repo != nil:
+				same = realPath(repo.top) == topReal
+			case reason != noWorkTree:
+				return nil, errors.New(reason)
+			}
 		case isRepo && c.worktree != "":
 			same = realPath(c.worktree) == topReal
-		case c.workdir != "":
-			dirReal := realPath(c.workdir)
+		case dirReal != "":
 			same = inDir(topReal, dirReal) || inDir(dirReal, topReal)
 		}
 		if same {
@@ -1201,6 +1232,7 @@ func (m *Manager) SwitchBranch(ctx context.Context, id string, req PlaceRequest)
 	m.mu.Lock()
 	before := m.summaryLocked(s)
 	oldBranch, oldPlace := s.branch, s.place
+	s.branchSeq++
 	// A branch uam made for the Thread names it only while the Thread is on it.
 	if place != nil || s.place != nil && s.place.Mode == placeBranch {
 		s.place = place

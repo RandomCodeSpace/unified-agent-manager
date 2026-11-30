@@ -275,6 +275,9 @@ type webSession struct {
 	// branchNote is a pending uam place: note delivered before the next turn
 	// after this Thread's shared folder switched branch; not persisted.
 	branchNote string
+	// branchSeq counts this Thread's branch switches; a branch read taken
+	// before the latest one is not applied.
+	branchSeq uint64
 	// childNotes are the end notes of the Tasks this one created, and their
 	// questions to the owner, waiting for its agent's next tool call or turn
 	// (create_task.go).

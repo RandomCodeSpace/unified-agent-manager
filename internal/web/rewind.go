@@ -222,8 +222,8 @@ func fileState(path string) string {
 }
 
 // rewindFolder returns the folder or git checkout root that a file rewind of
-// workdir writes to. A missing workdir or an unreadable repository fails
-// closed.
+// workdir writes to. A missing workdir, or anything but git saying the
+// folder is in no repository (git missing included), fails closed.
 func rewindFolder(ctx context.Context, workdir string) (top string, isRepo bool, err error) {
 	if workdir == "" {
 		return "", false, errors.New("thread has no folder")
@@ -235,7 +235,7 @@ func rewindFolder(ctx context.Context, workdir string) (top string, isRepo bool,
 	if repo != nil {
 		return repo.top, true, nil
 	}
-	if strings.HasPrefix(reason, "git could not read") {
+	if reason != noWorkTree {
 		return "", false, errors.New(reason)
 	}
 	return workdir, false, nil
@@ -291,7 +291,7 @@ func (m *Manager) readRewind(s *webSession, user string) (rewindRead, error) {
 		var checkErr error
 		top, isRepo, checkErr = rewindFolder(ctx, workdir)
 		if checkErr == nil {
-			shared, checkErr = m.sharedFolderThreads(top, isRepo, s)
+			shared, checkErr = m.sharedFolderThreads(ctx, top, isRepo, s)
 		}
 		switch {
 		case checkErr != nil:
@@ -401,7 +401,9 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 			return RewindReceipt{}, err
 		}
 		releaseWrite = unlock
-		shared, checkErr := m.sharedFolderThreads(r.top, r.isRepo, s)
+		checkCtx, cancelCheck := context.WithTimeout(m.ctx, controlTimeout)
+		shared, checkErr := m.sharedFolderThreads(checkCtx, r.top, r.isRepo, s)
+		cancelCheck()
 		if checkErr != nil {
 			return RewindReceipt{}, rewindFilesUnavailableError(rewindReasonSharedCheckFailed, nil)
 		}

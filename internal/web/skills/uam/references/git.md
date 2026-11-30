@@ -15,6 +15,8 @@ shared Project folder), which pushes your branch, never the base; when
 asked for a pull or merge request, open it from your branch into the base.
 If a shared Project folder moves to a different branch, whoever switched it,
 uam delivers a `uam place:` update before your next turn naming the new branch.
+When it says the folder is not on a branch, run `git branch --show-current`
+before committing or pushing.
 Do not push to the base, merge into it or switch branches unless the owner
 asks for exactly that, and do not ask which branch to push. In a worktree
 on an existing branch the owner chose, `uam place:` says so: commit there,

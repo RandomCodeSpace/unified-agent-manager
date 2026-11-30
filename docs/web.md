@@ -553,7 +553,9 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
     Project folder moves to a different branch, UAM clears the branch place
     of the Threads whose branch it left and tells every Thread in that folder
     the new branch (`uam place:`) before its next turn. A detached HEAD
-    clears no place and sends no note. On an existing branch it says
+    (or a branch git cannot read) clears no place, and while it lasts the
+    Thread is told only that the folder is not on a branch and to check
+    before committing, never a branch name. On an existing branch it says
     the owner chose that branch, to commit there, push it with
     `git push -u origin HEAD`, open requests into the default branch, and
     not switch branches.
@@ -2732,7 +2734,8 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   tracking**: the conversation saw it change (a shell command, say), which
   does not prove the Thread alone wrote it, so it offers no Revert. Whole-file
   Revert is refused when another non-archived Thread in the folder also edited
-  the file (hunk revert stays available). Without
+  the file, or when uam cannot read the record of one whose edits it has not
+  loaded since a restart (hunk revert stays available). Without
   session tracking, files written by shell commands are not attributed to
   the Thread. Below the Thread's files, **Also changed in this folder**
   lists, read-only, the folder's other uncommitted changes, which no Thread

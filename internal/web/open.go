@@ -113,14 +113,16 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	// instructions, so reopening after a switch never tells the agent a stale branch.
 	m.mu.Lock()
 	checkPlaceBranch := !s.removed && s.place != nil && s.place.Mode == placeBranch
-	checkDir := s.workdir
+	checkDir, seq := s.workdir, s.branchSeq
 	m.mu.Unlock()
 	if checkPlaceBranch && checkDir != "" {
-		if branch, noGit := readBranch(m.ctx, checkDir); noGit == "" {
-			m.mu.Lock()
+		// Any read but a branch name, a failed one included, is no branch.
+		branch, _ := readBranch(m.ctx, checkDir)
+		m.mu.Lock()
+		if s.branchSeq == seq {
 			m.applyBranchLocked(s, branch)
-			m.mu.Unlock()
 		}
+		m.mu.Unlock()
 	}
 	m.mu.Lock()
 	if s.removed {
@@ -161,8 +163,8 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	s.gen++
 	gen := s.gen
 	req := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode)}, s)
-	if s.branchNote == req.Instructions {
-		s.branchNote = "" // the new instructions already say it
+	if s.branchNote == req.Instructions || req.Instructions == noBranchNote {
+		s.branchNote = "" // the new instructions already say it, or say where the folder is better
 	}
 	withHistory := m.infos[s.provider].Capabilities.History
 	model, effort, contextSize := s.model, s.effort, cmp.Or(s.contextSize, "default")

@@ -1,11 +1,14 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -464,5 +467,176 @@ func TestRevertFileRefusedWhenAnotherThreadEditedItAndAllowedInWorktree(t *testi
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "tracked.txt")); string(data) != "one\ntwo\n" {
 		t.Fatalf("tracked.txt after sole revert = %q", data)
+	}
+}
+
+// After a restart a Thread's edits are known only once its record is read. A
+// whole-file revert reads the record of every other Thread in the folder
+// first, and refuses when one cannot be read.
+func TestRevertFileReadsSiblingEditsNotLoadedYet(t *testing.T) {
+	dir := gitRepoFixture(t)
+	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})
+	m := startManager(t, openTestStore(t), prov)
+	project := addProject(t, m, dir)
+	a, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Thread A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prov.Last().EmitItem(toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
+	b, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Thread B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// B's edit is only in its record, as after a restart before B is opened.
+	prov.SetHistory(prov.Last().ID(), agentapi.History{Items: []agentapi.Item{toolEdit("e2", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now())}})
+	forget := func() { setSession(m, b.ID, func(s *webSession) { s.edits, s.editsKnown = nil, false }) }
+	file := filepath.Join(dir, "tracked.txt")
+	edited := "one\nthree\nfour\n"
+	if err := os.WriteFile(file, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when, want string) {
+		t.Helper()
+		var refusal *Error
+		err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "")
+		if !errors.As(err, &refusal) || refusal.Status != http.StatusConflict || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, want) {
+			t.Fatalf("%s: whole-file revert = %v, want 409 %s %q", when, err, codeSharedFolder, want)
+		}
+		if data, _ := os.ReadFile(file); string(data) != edited {
+			t.Fatalf("%s: tracked.txt = %q despite the refusal", when, data)
+		}
+	}
+	forget()
+	refused("B's edits in its record", "also edited")
+	forget()
+	prov.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
+		return agentapi.History{}, errors.New("record unreadable")
+	})
+	refused("B's record unreadable", "could not")
+}
+
+// A detached HEAD is not the Thread's branch: reopening says so neutrally,
+// and a queued "now on branch X" note is not delivered while it lasts.
+func TestDetachedHeadKeepsBranchInstructionsNeutral(t *testing.T) {
+	ts := newTestServer(t, ServerConfig{})
+	repo, project := switchProject(t, ts)
+	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Feature A", Place: &PlaceRequest{Mode: placeBranch}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.m.Close(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "checkout", "-q", "--detach")
+	opens := len(ts.prov.Opens())
+	if _, err := ts.m.Submit(a.ID, PromptRequest{Text: "push it", RequestID: mustUUID(t)}); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "A reopened", func() bool { return len(ts.prov.Opens()) > opens })
+	instr := ts.prov.Opens()[len(ts.prov.Opens())-1].Instructions
+	if strings.Contains(instr, "git push -u origin "+a.Branch) || !strings.Contains(instr, "not on a branch") {
+		t.Fatalf("instructions on a detached HEAD = %q", instr)
+	}
+	finishTurn(ts.prov.Last(), "push it", "checked")
+
+	gitIn(t, repo, "switch", "-q", a.Branch)
+	ts.m.refreshBranches(t.Context(), true, project)
+	b, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	convB := ts.prov.Last()
+	if _, err := ts.m.SwitchBranch(t.Context(), b.ID, PlaceRequest{Mode: placeSwitch, Branch: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "checkout", "-q", "--detach")
+	if note := convB.Request().Hooks.Prompt(t.Context()); strings.Contains(note, "now on branch") || !strings.Contains(note, "not on a branch") {
+		t.Fatalf("B note on a detached HEAD = %q", note)
+	}
+}
+
+// A branch read that started before the Thread switched branch does not
+// undo the switch when it lands afterwards.
+func TestOlderBranchReadKeepsNewerPlace(t *testing.T) {
+	ts := newTestServer(t, ServerConfig{})
+	_, project := switchProject(t, ts)
+	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fired atomic.Bool
+	done := make(chan error, 1)
+	ts.m.mu.Lock()
+	ts.m.branchReadHook = func() {
+		if !fired.CompareAndSwap(false, true) {
+			return
+		}
+		// The switch lands while this read waits; its own refresh waits for this one.
+		go func() {
+			_, err := ts.m.SwitchBranch(context.Background(), a.ID, PlaceRequest{Mode: placeBranch})
+			done <- err
+		}()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			ts.m.mu.Lock()
+			placed := ts.m.sessions[a.ID].place != nil
+			ts.m.mu.Unlock()
+			if placed {
+				return
+			}
+		}
+	}
+	ts.m.mu.Unlock()
+	ts.m.refreshBranches(t.Context(), true, project)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	ts.m.mu.Lock()
+	place, branch := ts.m.sessions[a.ID].place, ts.m.sessions[a.ID].branch
+	ts.m.mu.Unlock()
+	if place == nil || place.Branch != branch || !strings.HasPrefix(branch, branchPrefix) {
+		t.Fatalf("after an older read landed: place=%+v branch=%q, want the new branch place", place, branch)
+	}
+}
+
+// Threads in the same folder share it even when a subfolder became its own
+// repository after their checkout was located; a sibling whose checkout git
+// cannot read fails closed.
+func TestSharedFolderThreadsAfterSubfolderBecameRepository(t *testing.T) {
+	repo := gitRepoFixture(t)
+	sub, deeper := filepath.Join(repo, "sub"), filepath.Join(repo, "sub", "deeper")
+	if err := os.MkdirAll(deeper, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prov := agenttest.NewProvider("fake", agentapi.Capabilities{})
+	m := startManager(t, openTestStore(t), prov)
+	create := func(project, name string) string {
+		t.Helper()
+		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum.ID
+	}
+	subProject := addProject(t, m, sub)
+	a := create(subProject, "A")
+	create(subProject, "B")
+	create(addProject(t, m, deeper), "C")
+	gitIn(t, sub, "init", "-q")
+	m.mu.Lock()
+	s := m.sessions[a]
+	m.mu.Unlock()
+	top, isRepo, err := rewindFolder(t.Context(), sub)
+	if err != nil || !isRepo || realPath(top) != realPath(sub) {
+		t.Fatalf("rewindFolder = %q %v %v", top, isRepo, err)
+	}
+	shared, err := m.sharedFolderThreads(t.Context(), top, isRepo, s)
+	if err != nil || !slices.Equal(shared, []string{"B", "C"}) {
+		t.Fatalf("shared = %v %v, want B and C", shared, err)
+	}
+	if err := os.RemoveAll(deeper); err != nil {
+		t.Fatal(err)
+	}
+	if shared, err := m.sharedFolderThreads(t.Context(), top, isRepo, s); err == nil {
+		t.Fatalf("a sibling git cannot read = %v, want an error", shared)
 	}
 }
