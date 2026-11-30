@@ -121,16 +121,15 @@ func (m *Manager) kickDrainLocked(s *webSession) {
 
 // drain sends the queue's head through the normal submit path, with its own
 // request ID, when no turn is running. The head leaves the queue before it is
-// sent: from then on it cannot be cancelled, and it is never resent. While a
-// turn runs and the owner's default is steer, it steers the first peer
-// prompt into that turn instead, ahead of the owner's.
+// sent: from then on it cannot be cancelled, and it is never resent. A requested
+// peer reply may join a working turn while the owner has nothing queued.
 func (m *Manager) drain(s *webSession) {
 	s.op.Lock()
 	defer s.op.Unlock()
 	m.mu.Lock()
 	if reqID := m.steerablePeerLocked(s); reqID != "" {
 		m.mu.Unlock()
-		if err := m.steerQueued(s, reqID); err != nil {
+		if err := m.steerQueued(s, reqID, true); err != nil {
 			// It stays queued for the next turn.
 			log.Debug("peer prompt not steered", "session", s.id, "error", err)
 		}
@@ -230,7 +229,7 @@ func (m *Manager) steerablePeerLocked(s *webSession) string {
 		return ""
 	}
 	for _, q := range s.queue {
-		if isSteerablePeer(q.RequestID) && q.From != nil && (q.From.Reply || q.body != "") && m.peerBlockedLocked(s, q.From) == "" {
+		if isSteerablePeer(q.RequestID) && q.From != nil && q.From.Reply && m.peerBlockedLocked(s, q.From) == "" {
 			return q.RequestID
 		}
 	}
@@ -254,7 +253,7 @@ func (m *Manager) SteerQueued(id, reqID string) error {
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
-	return m.steerQueued(s, reqID)
+	return m.steerQueued(s, reqID, false)
 }
 
 // steerQueued steers the queued peer prompt reqID into s's running turn. It
@@ -263,7 +262,7 @@ func (m *Manager) SteerQueued(id, reqID string) error {
 // uam_send reply_to reply; a reply is answered once steered. A rejected
 // steer puts it back at its place; an uncertain one counts as delivered. The
 // caller holds s.op.
-func (m *Manager) steerQueued(s *webSession, reqID string) error {
+func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error {
 	m.mu.Lock()
 	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
 	switch {
@@ -285,6 +284,10 @@ func (m *Manager) steerQueued(s *webSession, reqID string) error {
 	case s.budget.Reached:
 		m.mu.Unlock()
 		return errBudgetReached
+	}
+	if automatic && m.steerablePeerLocked(s) != reqID {
+		m.mu.Unlock()
+		return nil
 	}
 	q := s.queue[i]
 	if !q.From.Reply && q.body == "" {
@@ -309,7 +312,22 @@ func (m *Manager) steerQueued(s *webSession, reqID string) error {
 	m.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
-	err := conv.Steer(ctx, agentapi.Prompt{Text: text})
+	err := conv.Steer(ctx, agentapi.Prompt{Text: text, SteerAccepted: func(id string) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if s.removed || s.conv != conv {
+			return
+		}
+		peer := store.SteeredPeer{ID: id, Peer: *q.From}
+		var evicted string
+		if len(s.steeredPeers) >= maxItems {
+			evicted = s.steeredPeers[0].ID
+			s.steeredPeers = s.steeredPeers[1:]
+		}
+		s.steeredPeers = append(s.steeredPeers, peer)
+		m.persistLocked(s)
+		m.broadcastLocked("steered_peer", s.id, func(seq uint64) any { return steeredPeerEvent{Seq: seq, SessionID: s.id, Peer: peer, Evicted: evicted} })
+	}})
 	cancel()
 
 	m.mu.Lock()
@@ -347,7 +365,18 @@ func (m *Manager) steerQueued(s *webSession, reqID string) error {
 // is refused with 409.
 func (m *Manager) CancelQueued(id, reqID string) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	err := m.cancelQueuedLocked(id, reqID)
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := m.saveState(); err != nil {
+		return newError(http.StatusServiceUnavailable, "could not save the queue: %s", shortError(err))
+	}
+	return nil
+}
+
+func (m *Manager) cancelQueuedLocked(id, reqID string) error {
 	s := m.sessions[id]
 	switch {
 	case s == nil:
@@ -362,7 +391,7 @@ func (m *Manager) CancelQueued(id, reqID string) error {
 		if s.queueSending != nil && s.queueSending.RequestID == reqID {
 			return newError(http.StatusConflict, "the prompt was already sent")
 		}
-		sub, ok := s.findSubmission(reqID)
+		sub, ok := s.findRequest(reqID)
 		switch {
 		case !ok:
 			return newError(http.StatusNotFound, "queued prompt not found")
@@ -462,7 +491,18 @@ func (m *Manager) setQueuedText(id, reqID, text string) (*webSession, string, er
 // ClearQueue removes every queued prompt, as CancelQueued does one.
 func (m *Manager) ClearQueue(id string) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	err := m.clearQueueLocked(id)
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := m.saveState(); err != nil {
+		return newError(http.StatusServiceUnavailable, "could not save the queue: %s", shortError(err))
+	}
+	return nil
+}
+
+func (m *Manager) clearQueueLocked(id string) error {
 	s := m.sessions[id]
 	switch {
 	case s == nil:

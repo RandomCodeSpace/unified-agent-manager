@@ -21,18 +21,31 @@ func (m *Manager) CancelBackgroundTask(id, taskID string) (BackgroundTaskCancell
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
+	return m.cancelBackgroundTask(s, taskID, nil)
+}
+
+func (m *Manager) cancelBackgroundTask(s *webSession, taskID string, expected agentapi.Conversation) (BackgroundTaskCancellation, error) {
 	m.mu.Lock()
-	if err = s.readOnlyLocked(); err == nil && (s.removed || m.closed || s.conv == nil || s.state() == StateStarting) {
+	if expected != nil && s.conv != expected {
+		m.mu.Unlock()
+		return BackgroundTaskCancellation{}, nil
+	}
+	err := s.readOnlyLocked()
+	if err == nil && (s.removed || m.closed || s.conv == nil || s.state() == StateStarting) {
 		err = newError(http.StatusConflict, "the Thread has no active provider conversation")
 	}
-	if err == nil && (s.backgroundTasks == nil || !s.backgroundTasks.Known) {
+	if err == nil && expected == nil && (s.backgroundTasks == nil || !s.backgroundTasks.Known) {
 		err = newError(http.StatusConflict, "background shell state is unknown; refresh before stopping")
 	}
-	if err == nil {
+	if err == nil && s.backgroundTasks != nil && s.backgroundTasks.Known {
 		index := slices.IndexFunc(s.backgroundTasks.Tasks, func(task agentapi.BackgroundTask) bool { return task.ID == taskID })
+		if expected != nil && (index < 0 || !s.backgroundTasks.Tasks[index].Running()) {
+			m.mu.Unlock()
+			return BackgroundTaskCancellation{}, nil
+		}
 		if index < 0 {
 			err = newError(http.StatusNotFound, "background shell task not found")
-		} else if s.backgroundTasks.Tasks[index].Status != "running" {
+		} else if !s.backgroundTasks.Tasks[index].Running() {
 			err = newError(http.StatusConflict, "background shell task is not running")
 		}
 	}
@@ -59,6 +72,10 @@ func (m *Manager) CancelBackgroundTask(id, taskID string) (BackgroundTaskCancell
 	}
 	m.mu.Unlock()
 	switch {
+	case expected != nil && (errors.Is(err, agentapi.ErrBackgroundTaskNotFound) || errors.Is(err, agentapi.ErrBackgroundTaskInactive)) &&
+		!slices.ContainsFunc(snapshot.Tasks, func(task agentapi.BackgroundTask) bool { return task.ID == taskID && task.Running() }):
+		// Already ended; a shell the provider still lists as running was not stopped.
+		return BackgroundTaskCancellation{BackgroundTasks: snapshot}, nil
 	case err == nil:
 		return BackgroundTaskCancellation{Accepted: true, BackgroundTasks: snapshot}, nil
 	case errors.Is(err, agentapi.ErrBackgroundTaskNotFound):

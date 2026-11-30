@@ -183,6 +183,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if sub, found, err := m.checkedPrompt(s, reqID); found || err != nil {
 		return sub, err
 	}
+	m.mu.Lock()
+	stopSeq, reopeningChild := s.stopSeq, s.conv == nil && s.spawnedBy != ""
+	m.mu.Unlock()
 	if err := m.openLocked(s, true); err != nil {
 		if errors.Is(err, errShuttingDown) {
 			return Submission{}, err
@@ -254,6 +257,19 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if s.conv != conv {
 		m.mu.Unlock()
 		return m.recordSubmission(s, reqID, SubmissionRejected, msgConversationNotOpen, true), nil
+	}
+	// Stop may have reached a spawned Thread while its first conversation
+	// was opening, or while this send reopened an existing child.
+	spawn := m.spawns[s.id]
+	if (spawn != nil && spawn.stopped && reqID == s.createReq) || (reopeningChild && s.stopSeq != stopSeq) {
+		before := m.summaryLocked(s)
+		if !busy(s.state()) {
+			s.setBase(StateCancelled, "")
+			s.stopCode = stopOwner
+		}
+		m.changedLocked(s, before)
+		m.mu.Unlock()
+		return m.recordSubmission(s, reqID, SubmissionRejected, "stopped by the owner before sending", true), nil
 	}
 	// Reopening can surface a turn or request the provider still has.
 	if busy(s.state()) {

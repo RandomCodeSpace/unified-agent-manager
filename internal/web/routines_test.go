@@ -961,3 +961,23 @@ func TestRoutinePlaceIsStoredAndEdited(t *testing.T) {
 		}
 	}
 }
+
+func TestRoutineWaitsForWorkBetweenTurns(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	now := m.now()
+	r := store.WebRoutine{MaxMinutes: 1, Runs: []store.WebRoutineRun{{TaskID: sum.ID}}}
+	run := activeRun{taskID: sum.ID, started: now}
+	if end, _, stop := m.runOutcome(&r, &run, now); end != "" || stop || !m.lastRunBusy(&r) {
+		t.Fatalf("ended with a running subagent: outcome=%q stop=%v", end, stop)
+	}
+	if end, _, stop := m.runOutcome(&r, &run, now.Add(time.Minute)); end != "" || !stop {
+		t.Fatalf("missed deadline: outcome=%q stop=%v", end, stop)
+	}
+	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentCancelled})
+	if end, _, _ := m.runOutcome(&r, &run, now.Add(time.Minute)); end != RunTimeLimit {
+		t.Fatalf("after deadline: outcome=%q", end)
+	}
+}

@@ -354,7 +354,7 @@ func TestSendDoesNotWaitForTheReceiver(t *testing.T) {
 	go func() { done <- sendTo(t, ca, "c2", b.ID, "two") }()
 	select {
 	case res := <-done:
-		if res.Failed || !strings.Contains(res.Text, "adds your message to its running turn") {
+		if res.Failed || !strings.Contains(res.Text, "your message is number 1 in its queue") || len(cb.Steers()) != 0 {
 			t.Fatalf("second send = %+v", res)
 		}
 	case <-time.After(2 * time.Second):
@@ -953,13 +953,16 @@ func steeredMessage(t *testing.T, m *Manager, ca, cb *agenttest.Conversation, b 
 	if _, err := m.MessagePairAction(onlyPair(t, m).ID, "allow", false, nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[0].ID); err != nil {
+		t.Fatal(err)
+	}
 	waitUntil(t, "the steer", func() bool { return lastStatus(onlyPair(t, m)) == peerWorking })
 	return onlyPair(t, m).Messages[0].ID
 }
 
-// With steer as the default, a message joins the receiver's running turn,
+// With Send now, a message joins the receiver's running turn,
 // whose agent answers it with reply_to; the reply then reaches the sender.
-func TestPeerMessageSteersIntoARunningTurn(t *testing.T) {
+func TestOwnerSteersPeerMessageIntoARunningTurn(t *testing.T) {
 	m, prov, _, a, ca, b, cb := twoThreads(t)
 	c, _ := createSession(t, m, prov)
 	msg := steeredMessage(t, m, ca, cb, b)
@@ -1040,7 +1043,9 @@ func TestPeerMessageQueuesWhenItCannotSteer(t *testing.T) {
 				t.Fatal(err)
 			}
 			if name == "unsupported" {
-				waitUntil(t, "the steer", func() bool { return len(cb.Steers()) == 1 })
+				if err := m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[0].ID); statusOf(err) != http.StatusConflict {
+					t.Fatalf("refused steer: %v", err)
+				}
 			}
 			waitUntil(t, "the drain", func() bool {
 				m.mu.Lock()
@@ -1323,6 +1328,9 @@ func TestAgentUnlinkDeliversItsTurnsFinalReply(t *testing.T) {
 	waitSends(t, cb, 1)
 	cb.EmitTurn(agentapi.TurnWorking, "")
 	sendTo(t, ca, "second", b.ID, "another question")
+	if err := m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[1].ID); err != nil {
+		t.Fatal(err)
+	}
 	waitUntil(t, "the second message to be steered", func() bool { return lastStatus(onlyPair(t, m)) == peerWorking })
 	steered := onlyPair(t, m).Messages[1].ID
 	var result struct{ State, Deliveries string }
@@ -1510,4 +1518,58 @@ func TestUnlinkCancelledFinalReplyKeepsNewAllowance(t *testing.T) {
 	if p := onlyPair(t, m); p.Messages[0].Status != peerStopped || p.Used != 2 || lastStatus(p) != peerQueued {
 		t.Fatalf("old reply changed the new allowance: used %d, messages %+v", p.Used, p.Messages)
 	}
+}
+
+func TestAutomaticPeerSteerKeepsOwnerTurnAndForegroundShell(t *testing.T) {
+	for _, kind := range []string{"message", "reply during shell", "reply behind owner", "reply awaiting answer"} {
+		t.Run(kind, func(t *testing.T) {
+			m, _, _, a, _, b, cb := twoThreads(t)
+			cb.EmitTurn(agentapi.TurnWorking, "")
+			if kind == "reply during shell" {
+				cb.EmitItem(agentapi.Item{ID: "build", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolRunning}})
+			}
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			s := m.sessions[b.ID]
+			p := store.WebMessagePair{ID: "pair", A: a.ID, B: b.ID, State: store.PairAllowed, Linked: true}
+			m.pairs[p.ID] = p
+			reply := kind != "message"
+			req := peerRequestPrefix + "one"
+			if reply {
+				req = replyRequestPrefix + "one"
+			}
+			s.queue = []QueuedPrompt{{RequestID: req, From: m.peerFromLocked(p.ID, "one", m.sessions[a.ID], reply), body: "hello"}}
+			if kind == "reply behind owner" {
+				s.queue = append(s.queue, QueuedPrompt{Text: "owner"})
+			}
+			if kind == "reply awaiting answer" {
+				s.base = StateAwaitingAnswer
+			}
+			if id := m.steerablePeerLocked(s); id != "" {
+				t.Fatalf("would automatically steer %s", id)
+			}
+		})
+	}
+}
+
+func TestAcceptedPeerSteerKeepsTheProviderItemSender(t *testing.T) {
+	m, prov, st, a, ca, b, cb := twoThreads(t)
+	steeredMessage(t, m, ca, cb, b)
+	p := cb.SteerPrompts()[0]
+	if p.SteerAccepted == nil {
+		t.Fatal("accepted peer steer has no item attribution")
+	}
+	p.SteerAccepted("provider-item")
+	check := func(m *Manager) {
+		t.Helper()
+		rows := detail(t, m, b.ID).SteeredPeers
+		if len(rows) != 1 || rows[0].ID != "provider-item" || rows[0].Peer.From != a.ID {
+			t.Fatalf("attributions %+v", rows)
+		}
+	}
+	check(m)
+	if err := m.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check(startManager(t, st, agenttest.NewProvider(prov.Name(), allCaps)))
 }

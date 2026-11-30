@@ -93,6 +93,7 @@ func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 		return false
 	}
 	conv, id, answer := s.conv, ix.ID, agentapi.Answer{Decision: ix.Options[i].ID, Auto: true}
+	mode, stopSeq, retried := s.mode, s.stopSeq, ix.autoRetried
 	ix.answering, ix.yolo, ix.assisted = true, true, assisted
 	m.wg.Add(1)
 	go func() {
@@ -100,6 +101,25 @@ func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 		defer m.wg.Done()
 		if _, err := m.respond(s, ix, conv, id, answer); err != nil {
 			log.Warn("web automatic approval failed", "session", s.id, "interaction", id, "error", err)
+			var failure *Error
+			if retried || !errors.As(err, &failure) || failure.Status != http.StatusBadGateway {
+				return
+			}
+			select {
+			case <-m.ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if s.conv == conv && s.mode == mode && s.stopSeq == stopSeq && s.ixIdx[id] == ix && !ix.autoRetried && !s.budget.Reached && s.stage == StageActive {
+				ix.autoRetried = true
+				before := m.summaryLocked(s)
+				if m.autoAllowLocked(s, ix) {
+					m.publishInteractionLocked(s, ix)
+					m.changedLocked(s, before)
+				}
+			}
 		}
 	}()
 	return true

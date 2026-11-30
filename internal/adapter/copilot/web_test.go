@@ -2134,14 +2134,18 @@ func TestWebSteerReceiptReconcilesByProviderMessageID(t *testing.T) {
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "start"})
 	before := len(h.sink.all())
+	var accepted []string
 	for i, text := range []string{"same text", "same text"} {
-		prompt := agentapi.Prompt{Text: text}
+		prompt := agentapi.Prompt{Text: text, SteerAccepted: func(id string) { accepted = append(accepted, id) }}
 		if i == 0 {
 			prompt.Attachments = []agentapi.Blob{{Name: "note.txt", MIME: "text/plain", Data: []byte("raw bytes")}}
 		}
 		if err := h.conv.Steer(ctx, prompt); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if !slices.Equal(accepted, []string{"msg-2", "msg-3"}) {
+		t.Fatalf("accepted item IDs = %v", accepted)
 	}
 	evs := h.sink.all()[before:]
 	if len(evs) != 2 {

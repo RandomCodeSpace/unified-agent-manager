@@ -643,7 +643,7 @@ func TestChildEndNoteGoesToCreator(t *testing.T) {
 				{ID: "r", Kind: agentapi.ItemAssistant, Text: "Fixed it."},
 				{ID: "s", Kind: agentapi.ItemAssistant, Text: "subagent", AgentID: "sub"},
 			}}
-			m := &Manager{now: time.Now, sessions: map[string]*webSession{parent.id: parent, child.id: child}}
+			m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent, child.id: child}}
 			m.childEndLocked(child, tc.before, tc.after)
 			want := `uam thread: Thread "Fix login" (child), which you started, ` + tc.want + " Its last reply:\nFixed it."
 			if got := m.preToolUse(t.Context(), parent, agentapi.ToolUse{Tool: "view", AgentID: "sub"}).Context; got != "" {
@@ -664,7 +664,7 @@ func TestChildEndNoteGoesToCreator(t *testing.T) {
 func TestChildEndNoteBoundsAndScope(t *testing.T) {
 	parent := &webSession{id: "parent"}
 	child := &webSession{id: "child", spawnedBy: parent.id, items: []agentapi.Item{{Kind: agentapi.ItemAssistant, Text: strings.Repeat("é", maxChildReply)}}}
-	m := &Manager{now: time.Now, sessions: map[string]*webSession{parent.id: parent, child.id: child}}
+	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent, child.id: child}}
 	working, done := SessionSummary{State: StateWorking}, SessionSummary{State: StateCompleted}
 	m.childEndLocked(child, working, done)
 	note := m.takeChildNotes(parent)
@@ -864,7 +864,7 @@ func TestCreateTaskChildMergesIntoCreatorBranch(t *testing.T) {
 		ts.m.mu.Lock()
 		defer ts.m.mu.Unlock()
 		if s := ts.m.sessions[caller.ID]; len(s.childNotes) > 0 {
-			note = s.childNotes[0].text
+			note = s.childNotes[0].Text
 		}
 		return note != ""
 	})
@@ -957,5 +957,116 @@ func TestCreateTaskChildBaseNeedsCreatorOnItsBranch(t *testing.T) {
 	detached, _ := spawnOK(t, ts.m, ts.prov, conv, "detached", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, project))
 	if base := baseOf(detached.ID); base == caller.Branch || merges(detached.ID) {
 		t.Fatalf("child of a detached creator: base %q, merges %v", base, merges(detached.ID))
+	}
+}
+
+func TestLateCreateFailureReachesCreator(t *testing.T) {
+	prov := newScripted("fake")
+	m := startManager(t, openTestStore(t), prov)
+	caller, conv := createSession(t, m, prov.Provider)
+	m.mu.Lock()
+	m.spawnWait = time.Millisecond
+	m.mu.Unlock()
+	release := blockSpawnOpens(prov)
+	res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: "slow", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true}`, caller.ProjectID))})
+	if !strings.Contains(res.Text, "still opening") {
+		t.Fatalf("result %+v", res)
+	}
+	release <- errors.New("could not open")
+	waitSends(t, conv, 1)
+	if note := conv.Request().Hooks.Prompt(t.Context()); !strings.Contains(note, "could not open") {
+		t.Fatalf("missing failure: %q", note)
+	}
+}
+
+func TestChildNotesSurviveRestart(t *testing.T) {
+	m, prov, st := newTestManager(t)
+	caller, conv := createSession(t, m, prov)
+	_, child := spawnOK(t, m, prov, conv, "child", fmt.Sprintf(`{"project":%q,"prompt":"go"}`, caller.ProjectID))
+	child.EmitTurn(agentapi.TurnWorking, "")
+	if err := m.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	m2 := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	note := m2.takeChildNotes(m2.sessions[caller.ID])
+	if strings.Count(note, "ended its turn: interrupted") != 1 {
+		t.Fatalf("restored notes %q", note)
+	}
+}
+
+func TestStartupWakesCreatorForInterruptedChild(t *testing.T) {
+	m, prov, st := newTestManager(t)
+	caller, conv := createSession(t, m, prov)
+	child, _ := spawnOK(t, m, prov, conv, "child", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true}`, caller.ProjectID))
+	if err := m.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Recreate the last durable records from before the service was lost.
+	if err := st.Update(func(cfg *store.Config) error {
+		c := cfg.Sessions[store.Key(prov.Name(), child.ID)]
+		c.Web.Turn = StateWorking
+		p := cfg.Sessions[store.Key(prov.Name(), caller.ID)]
+		p.Web.Turn = StateCompleted
+		p.Web.ChildNotes = nil
+		p.Web.Queue = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	prov2 := agenttest.NewProvider(prov.Name(), allCaps)
+	prov2.AddConversation(caller.ConversationID, nil)
+	startManager(t, st, prov2)
+	waitUntil(t, "wake turn after crash", func() bool { return prov2.Last() != nil && len(prov2.Last().Sends()) > 0 })
+	reopened := prov2.Last()
+	if !slices.Equal(reopened.Sends(), []string{wakePrompt}) {
+		t.Fatalf("sends %v", reopened.Sends())
+	}
+	if note := reopened.Request().Hooks.Prompt(t.Context()); strings.Count(note, "ended its turn: interrupted") != 1 {
+		t.Fatalf("wake note %q", note)
+	}
+}
+
+func TestRemovingWakeKeepsNotesWithoutRestartingTheCreator(t *testing.T) {
+	m, prov, st := newTestManager(t)
+	caller, conv := createSession(t, m, prov)
+	_, child := spawnOK(t, m, prov, conv, "child", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true}`, caller.ProjectID))
+	// Hold the queued wake until the owner can remove it.
+	m.mu.Lock()
+	parent := m.sessions[caller.ID]
+	parent.queuePaused = true
+	m.mu.Unlock()
+	child.EmitTurn(agentapi.TurnCompleted, "")
+	q := detail(t, m, caller.ID).Queue
+	if len(q) != 1 {
+		t.Fatalf("wake queue %+v", q)
+	}
+	if err := m.CancelQueued(caller.ID, q[0].RequestID); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := loadRecord(t, st, prov.Name(), caller.ID)
+	restored := sessionFromRecord(rec)
+	if len(restored.childNotes) != 1 || hasWakeNote(restored) {
+		t.Fatalf("saved notes %+v", restored.childNotes)
+	}
+}
+
+func TestOwnerStopWhileSpawnOpens(t *testing.T) {
+	prov := newScripted("fake")
+	m := startManager(t, openTestStore(t), prov)
+	parent, conv := createSession(t, m, prov.Provider)
+	m.mu.Lock()
+	m.spawnWait = time.Millisecond
+	m.mu.Unlock()
+	release := blockSpawnOpens(prov)
+	res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: "call", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"later"}`, parent.ProjectID))})
+	child := startedTask.FindStringSubmatch(res.Text)
+	_, err := m.Cancel(parent.ID)
+	release <- nil
+	waitSpawns(t, m)
+	if res.Failed || child == nil {
+		t.Fatalf("launch: %+v", res)
+	}
+	if sent := taskConv(t, prov.Provider, child[1]).Sends(); len(sent) != 0 || err != nil {
+		t.Fatalf("child sends %v, Stop returned %v", sent, err)
 	}
 }

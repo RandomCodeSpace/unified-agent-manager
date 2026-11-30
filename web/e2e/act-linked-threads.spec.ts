@@ -51,3 +51,52 @@ test('a held message shows on the strip badge; its reader allows it, then keeps 
     await restore();
   }
 });
+
+// Create on the fixture's explicit custom model so this works signed out.
+async function fixtureThread(api: (method: string, route: string, body?: unknown) => Promise<unknown>, project: string, name: string, prompt: string, mode = 'safe') {
+  const thread = await api('POST', '/api/sessions', { project_id: project, provider: 'copilot', model: 'mock/mock-1', name, prompt, mode });
+  return (thread as { id: string }).id;
+}
+
+test('Send now identifies the sending Thread in the receiver transcript after reload', async ({ page, project, model, uam }) => {
+  const restore = await keepSettings(uam, ['thread_messages', 'send_default']);
+  try {
+    await uam.api('PATCH', '/api/settings', { thread_messages: true, send_default: 'queue' });
+    model.toolRound('hold for a decision', [{ id: 'call_hold', name: 'ask_user', arguments: { question: 'Proceed?', choices: ['Yes', 'No'] } }], 'Decision recorded.');
+    const receiver = await fixtureThread(uam.api, project.id, 'Receiver', 'hold for a decision');
+    const receiverUrl = uam.url + '/#task=' + receiver;
+    await page.goto(receiverUrl);
+    await expect(threadState(page, 'Needs answer')).toBeVisible();
+    model.toolRound('send the status note', [{ id: 'call_note', name: 'uam_send', arguments: { id: receiver, message: 'The checks finished.' } }], 'Note sent.');
+    const sender = await fixtureThread(uam.api, project.id, 'Sender', 'send the status note');
+    const senderUrl = uam.url + '/#task=' + sender;
+    await page.goto(senderUrl);
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await page.goto(receiverUrl);
+    await page.getByRole('button', { name: 'Linked threads, 1, 1 waiting' }).click();
+    const reader = page.getByRole('dialog', { name: 'Linked threads' });
+    await reader.getByRole('button', { name: /^Allow \d+/ }).click();
+    await reader.getByRole('button', { name: 'Send now' }).click();
+    await reader.getByRole('button', { name: 'Close' }).click();
+    const log = page.getByRole('log');
+    await expect(log.getByText('The checks finished.', { exact: true })).toBeVisible();
+    const caption = log.getByRole('button', { name: 'Sender', exact: true });
+    await expect(caption).toBeVisible();
+    await page.reload();
+    await expect(caption).toBeVisible();
+    await caption.click();
+    await expect(page).toHaveURL(senderUrl);
+  } finally {
+    await restore();
+  }
+});
+
+test('Stop ends a background shell after the foreground turn finishes', async ({ page, project, model, uam }) => {
+  model.toolRound('start a background sleeper', [{ id: 'call_sleeper', name: 'bash', arguments: { command: 'sleep 120', description: 'Sleeper', mode: 'async', detach: true } }], 'Sleeper started.');
+  const id = await fixtureThread(uam.api, project.id, 'Background worker', 'start a background sleeper', 'yolo');
+  await page.goto(uam.url + '/#task=' + id);
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Background tasks: 1 running' })).toBeVisible();
+  await page.getByRole('button', { name: 'Stop thread' }).click();
+  await expect(page.getByRole('button', { name: 'Background tasks: 0 running' })).toBeVisible();
+});

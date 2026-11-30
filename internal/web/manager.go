@@ -252,7 +252,7 @@ type Manager struct {
 	// called it, until the create ends, and spawnWait bounds how long the
 	// call waits for it: viewWait, which tests shorten (create_task.go).
 	// Guarded by mu.
-	spawns    map[string]string
+	spawns    map[string]*pendingSpawn
 	spawnWait time.Duration
 	// pairs are the message pairs between Threads, keyed by pair ID, and
 	// pairsDirty is set when flush must write them (messages.go). Guarded
@@ -431,6 +431,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	if m.settings.SendDefault != store.WebSendQueue {
 		m.settings.SendDefault = store.WebSendSteer
 	}
+	var interrupted []*webSession
 	for _, rec := range cfg.Sessions {
 		if rec.Surface != store.SurfaceWeb || rec.ID == "" {
 			continue
@@ -439,6 +440,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		// A turn cannot survive the service that drove it: report it as
 		// interrupted, never resume or replay it. No page has seen that end.
 		if busy(s.base) {
+			interrupted = append(interrupted, s)
 			s.setBase(StateInterrupted, interruptedDetail)
 			s.updatedAt, s.unseenEnd = m.now(), true
 			m.dirty[s.id] = struct{}{}
@@ -486,6 +488,16 @@ func (m *Manager) Start(ctx context.Context) error {
 			_ = m.verifyAccount(name, true)
 		}
 	}
+	m.mu.Lock()
+	// Clean shutdown already records the interruption. Only synthesize a note
+	// for a child whose saved turn was still running when the service died.
+	for _, s := range interrupted {
+		m.childEndLocked(s, SessionSummary{Stage: StageActive, State: StateWorking}, m.summaryLocked(s))
+	}
+	for _, s := range loaded {
+		m.wakeCreatorLocked(s)
+	}
+	m.mu.Unlock()
 	m.wg.Add(5)
 	go m.supervise("gitlab loop", m.gitlabLoop)
 	go m.supervise("persist loop", m.persistLoop)

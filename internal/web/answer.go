@@ -127,6 +127,9 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 			}
 			m.publishInteractionLocked(s, ix)
 		}
+		if wasYolo && ix.autoRetried {
+			m.upsertItemLocked(s, agentapi.Item{ID: "auto-answer-" + ix.ID, Kind: agentapi.ItemNotice, Text: ix.Title + ": Automatically approved on retry.", Time: m.now()}, true)
+		}
 		if !wasYolo {
 			m.childAnswerLocked(s, ix, answer)
 		}
@@ -140,7 +143,9 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 		return agentapi.Interaction{}, newError(http.StatusGone, msgInteractionExpired)
 	default:
 		if wasYolo && ix.State == agentapi.InteractionPending {
-			m.publishInteractionLocked(s, ix) // the browser learns it waits for the user
+			ix.Resolution = "Automatic approval failed. You can answer this request."
+			m.upsertItemLocked(s, agentapi.Item{ID: "auto-answer-" + ix.ID, Kind: agentapi.ItemNotice, Text: ix.Title + ": " + ix.Resolution, Time: m.now()}, true)
+			m.publishInteractionLocked(s, ix)
 		}
 		m.changedLocked(s, before)
 		log.Warn("web interaction answer failed", "session", s.id, "error", err)

@@ -1566,7 +1566,7 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   sent the message, then returns the new Thread's ID. If the create fails in
   that time, the call fails with the reason. If the conversation is still
   opening, the call says so, and the Thread appears in the sidebar once it
-  opens; a failure after that is only written to the service log. The Thread
+  opens. If creation fails later, the creator receives a note with the reason. The Thread
   runs on its own. Each time its turn ends (completed, failed, stopped,
   including at its spending limit), or it is settled or archived, the Thread
   that started it gets a `uam thread:` note: its name and ID, how it ended,
@@ -1584,9 +1584,7 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   prompts, that the note comes with; it is dropped if an earlier turn took
   the note first. Question and answer notes never wake it; the note then shows in that Thread's conversation as a uam
   notice of one line linking the Thread (an end note without its reply),
-  not as your message. Notes wait only in memory, so a service
-  restart drops those not yet delivered, and nothing is sent to a Thread
-  that is settled or archived. The new Thread's header opens its trail with
+  not as your message. Pending notes survive restart. A child interrupted by restart leaves one end note. A creator with a wake note can resume after startup, behind any owner prompts held in its paused queue. Settled and archived creators receive no further notes. The new Thread's header opens its trail with
   the Thread that started it (a link back to it), and
   the API lists that Thread as `spawned_by`, which survives restarts. A Thread
   started this way does not get the tool itself. An agent can start a new
@@ -1606,10 +1604,10 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   that line; when that turn completes, its last main-agent reply goes back the same way
   into the sender's queue (`[uam] Reply from thread ...`). A turn a reply
   starts is not answered again. Both turns' user messages show who sent them.
-  A message or reply that arrives while the receiver's turn runs follows the
-  owner's Send default: with steer, and the queue not paused, it joins that
-  turn ahead of queued owner prompts (it waits in the queue instead when the
-  provider cannot steer or refuses). The owner's Send now on a queued peer
+  New peer messages wait in the queue. A requested reply can join the running
+  turn when the owner's Send default is steer, the receiver is working, no
+  owner prompts are queued and no foreground shell is running. A paused
+  queue or a reached budget holds delivery. The owner's Send now on a queued peer
   entry (`POST /api/sessions/{id}/queue/{request_id}/steer`, 204; 409 with
   no running turn) does the same. A steered reply is answered at once. A
   steered message cannot take the turn's final reply, which belongs to
@@ -2730,8 +2728,10 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   background timeout before the agent reports the task complete, fails the
   turn and pauses queued follow-ups. A paused queue
   sends nothing until you act on it. Resume sends the next message, at once
-  if no turn is running. Clear drops every queued message.
-- **Stop turn** cancels the running turn. The conversation stays open. A
+  if no turn is running. Removing a prompt or clearing the queue saves the cancellation before returning success.
+- If automatic permission approval fails, the transcript reports it. UAM retries once if the same request still qualifies and updates the notice when the retry succeeds. The owner can answer the pending request.
+- In an unattended Thread or routine, an unanswered Fusion fallback declines after ten minutes. A shorter provider reset sets the wait, with a minimum of two minutes. Ordinary questions continue to wait for the owner.
+- **Stop turn** cancels the running turn and leaves work detached by earlier turns running. Between turns, **Stop thread** stops running subagents and background shells. Both also stop running child Threads and prevent children still opening from sending their first prompt. Budget and routine limits apply to the Thread that reached the limit. The conversation stays open. A
   queue pauses instead of moving on, and steers the agent had not taken in
   yet are dropped, each with a notice.
 - **Close session** disconnects UAM from the provider conversation and keeps

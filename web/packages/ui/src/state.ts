@@ -391,6 +391,8 @@ export function reducer(state: State, action: Action): State {
           return { ...state, detail: { ...detail, last_submission: d.submission } };
         case 'subagent':
           return withAgentFrame(state, d.subagent.id, d);
+        case 'steered_peer':
+          return { ...state, detail: { ...detail, steered_peers: upsert((detail.steered_peers ?? []).filter((p) => p.id !== d.evicted), d.peer) } };
         case 'turn_timing':
           return { ...state, detail: { ...detail, turn_timings: upsert(detail.turn_timings ?? [], d.turn_timing) } };
         case 'background_tasks':

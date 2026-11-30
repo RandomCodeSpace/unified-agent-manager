@@ -741,3 +741,36 @@ func TestBudgetedThreadStreamsWithoutSummaryFrames(t *testing.T) {
 		t.Fatalf("summary after spending = %+v", got.Budget)
 	}
 }
+
+func TestStopBetweenTurnsStopsRunningWork(t *testing.T) {
+	m, prov, _, sum, conv, wrapped := commandManager(t)
+	child, childConv := busySession(t, m, prov)
+	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})
+	m.mu.Lock()
+	m.sessions[child.ID].spawnedBy = sum.ID
+	m.backgroundTasksLocked(m.sessions[sum.ID], agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "shell", Status: "running"}}})
+	m.mu.Unlock()
+	var shells []string
+	wrapped.shell = func(_ context.Context, id string) (agentapi.BackgroundTasks, error) {
+		shells = append(shells, id)
+		return agentapi.BackgroundTasks{Known: true}, nil
+	}
+	if _, err := m.Cancel(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	if conv.Cancels() != 0 || childConv.Cancels() != 1 || !slices.Equal(conv.SubagentCancels(), []string{"worker"}) || !slices.Equal(shells, []string{"shell"}) {
+		t.Fatalf("foreground %d, child %d, subagents %v, shells %v", conv.Cancels(), childConv.Cancels(), conv.SubagentCancels(), shells)
+	}
+}
+
+func TestBudgetStopsWorkAfterForegroundEnds(t *testing.T) {
+	m, prov := startUsageManager(t, nil, nil)
+	sum, conv := budgetThread(t, m, prov, t.TempDir())
+	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	reportUnits(conv, 8)
+	waitUntil(t, "budget stop for the subagent", func() bool { return len(conv.SubagentCancels()) == 1 })
+	if got := detail(t, m, sum.ID); !got.Budget.Reached || conv.Cancels() != 0 {
+		t.Fatalf("budget %+v, foreground stops %d", got.Budget, conv.Cancels())
+	}
+}

@@ -661,7 +661,9 @@ type ToolVerdict struct {
 
 // ToolHooks binds provider hook calls to their owning Task.
 type ToolHooks struct {
-	Pre func(context.Context, ToolUse) ToolVerdict
+	// Unattended reports whether a Fusion fallback should have a deadline.
+	Unattended func() bool
+	Pre        func(context.Context, ToolUse) ToolVerdict
 	// Succeeded observes completed tool calls without changing their result.
 	Succeeded func(context.Context, ToolUse)
 	// Failed also receives native automatic permission denials, with PermissionKind.
@@ -962,9 +964,11 @@ type RewindSkip struct {
 // Prompt is one user message: the text as typed, plus project files and
 // uploads the web service has already checked.
 type Prompt struct {
-	Text        string
-	Files       []File
-	Attachments []Blob
+	// SteerAccepted receives the provider item ID of an accepted immediate send.
+	SteerAccepted func(string) `json:"-"`
+	Text          string
+	Files         []File
+	Attachments   []Blob
 }
 
 // Blob is uploaded content sent inline. MIME is image/png, image/jpeg,
@@ -1847,6 +1851,12 @@ func CapSubagentRuns(runs []SubagentRun) []SubagentRun {
 type BackgroundTasks struct {
 	Known bool             `json:"known"`
 	Tasks []BackgroundTask `json:"tasks"`
+}
+
+// Running reports whether the shell has not finished: running, or idle and
+// waiting for input. Work is counted and stopped by this one test.
+func (t BackgroundTask) Running() bool {
+	return t.Status != "completed" && t.Status != "failed" && t.Status != "cancelled"
 }
 
 type BackgroundTask struct {

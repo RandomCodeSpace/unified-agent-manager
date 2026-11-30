@@ -145,6 +145,9 @@ func (c *conversation) Steer(ctx context.Context, prompt agentapi.Prompt) error 
 	}
 	var receiptAttachments []agentapi.Attachment
 	if err == nil {
+		if prompt.SteerAccepted != nil {
+			prompt.SteerAccepted(id)
+		}
 		receiptAttachments = blobAttachments(sentAttachments, nil, nil)
 		for i := range receiptAttachments {
 			// Native document delivery is known only from the provider echo.
