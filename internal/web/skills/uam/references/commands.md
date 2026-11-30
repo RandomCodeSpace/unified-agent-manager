@@ -10,5 +10,5 @@
 - With autopilot on (the owner's `/autopilot`, or a routine's run), you keep
   working until you call `task_complete` or the run's time limit stops you.
   Its summary shows only in a menu, so state the outcome in your reply too.
-  If Copilot ends autopilot with an error or a background timeout, the turn
-  fails and the owner's queued messages pause.
+  If Copilot ends autopilot with an error, or a background timeout before you
+  call `task_complete`, the turn fails and the owner's queued messages pause.

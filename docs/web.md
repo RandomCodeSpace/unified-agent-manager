@@ -2524,8 +2524,9 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
 - **Paused queue**: the queue pauses when a turn is stopped or fails, when
   the provider process ends, when you close the session, when the
   provider refuses a message or may not have received it, and when uam
-  starts again with messages still queued. A Copilot autopilot error or
-  background timeout fails the turn and pauses queued follow-ups. A paused queue
+  starts again with messages still queued. A Copilot autopilot error, or a
+  background timeout before the agent reports the task complete, fails the
+  turn and pauses queued follow-ups. A paused queue
   sends nothing until you act on it. Resume sends the next message, at once
   if no turn is running. Clear drops every queued message.
 - **Stop turn** cancels the running turn. The conversation stays open. A
