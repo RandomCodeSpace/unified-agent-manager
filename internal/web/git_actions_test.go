@@ -144,6 +144,12 @@ func TestGitWritesWaitForTasksMidTurn(t *testing.T) {
 	if st := g.state(); st.Busy != "" {
 		t.Fatalf("busy after the turn = %q", st.Busy)
 	}
+	if reply := g.revert("tracked.txt", http.StatusConflict); reply["code"] != codeSharedFolder {
+		t.Fatalf("revert while shared = %v", reply)
+	}
+	for _, id := range append(more, other.ID) {
+		setSession(g.m, id, func(s *webSession) { s.stage = StageSettled })
+	}
 	g.revert("tracked.txt", http.StatusOK)
 }
 

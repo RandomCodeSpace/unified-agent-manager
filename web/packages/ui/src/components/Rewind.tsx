@@ -21,9 +21,11 @@ const SKIP: Record<string, string> = {
   'user-modified': 'changed after Copilot’s last write; left as it is',
   'skipped-capture': 'no faithful copy was captured; left as it is',
 };
-const UNAVAILABLE: Record<string, string> = {
+export const UNAVAILABLE: Record<string, string> = {
   'file-change-tracking-disabled': 'This conversation does not track file changes.',
   'unsupported-remote-session': 'File restore is not supported for this conversation.',
+  'shared-folder': 'Another active thread shares this folder. Use a worktree or settle the other thread to rewind files.',
+  'shared-folder-check-failed': 'Could not check whether another active thread shares this folder.',
 };
 export const RELEASE_REWIND = 'The conversation could not be read back to settle this rewind. You can release the thread without knowing what the rewind did: the conversation may already be shortened and files may be partly restored. Check them before you continue; uam does not rewind again.';
 export const UNCERTAIN_REWIND = 'The rewind result was lost. The conversation and files may or may not have changed, and uam will not try again. Check the files, then reread the conversation.';

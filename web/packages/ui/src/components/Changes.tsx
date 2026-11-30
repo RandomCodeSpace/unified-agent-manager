@@ -383,7 +383,7 @@ export function ChangesSheet({
         {...confirm.props}
         className="max-w-88"
         title="Revert this file?"
-        description={confirm.target ? `${confirm.target.path} goes back to how it was before this thread changed it${confirm.target.status === 'untracked' || confirm.target.status === 'added' ? ': the new file is deleted' : ''}. Changes anything else made to it are lost too.` : undefined}
+        description={confirm.target ? `${confirm.target.path} goes back to how it was before this thread ${confirm.target.committed ? 'committed or changed' : 'changed'} it${confirm.target.status === 'untracked' || confirm.target.status === 'added' ? ': the new file is deleted' : ''}. Changes anything else made to it are lost too.` : undefined}
         confirmLabel="Revert file"
         busy={reverting}
         onConfirm={revertFile}

@@ -272,6 +272,9 @@ type webSession struct {
 	// wakeCreator is set when that call asked for a turn in its creator to
 	// deliver this Task's end notes when the creator is not running.
 	wakeCreator bool
+	// branchNote is a pending uam place: note delivered before the next turn
+	// after this Thread's shared folder switched branch; not persisted.
+	branchNote string
 	// childNotes are the end notes of the Tasks this one created, and their
 	// questions to the owner, waiting for its agent's next tool call or turn
 	// (create_task.go).

@@ -29,6 +29,9 @@ const (
 	rewindApplied   = "applied"
 	rewindUncertain = "uncertain"
 	rewindDone      = "done"
+
+	rewindReasonSharedFolder      = "shared-folder"
+	rewindReasonSharedCheckFailed = "shared-folder-check-failed"
 )
 
 // RewindPreview is the readonly effect of rewinding to before an owner
@@ -218,33 +221,102 @@ func fileState(path string) string {
 	return state + " " + hex.EncodeToString(h.Sum(nil))
 }
 
+// rewindFolder returns the folder or git checkout root that a file rewind of
+// workdir writes to. A missing workdir or an unreadable repository fails
+// closed.
+func rewindFolder(ctx context.Context, workdir string) (top string, isRepo bool, err error) {
+	if workdir == "" {
+		return "", false, errors.New("thread has no folder")
+	}
+	repo, reason, err := openRepo(ctx, workdir)
+	if err != nil {
+		return "", false, err
+	}
+	if repo != nil {
+		return repo.top, true, nil
+	}
+	if strings.HasPrefix(reason, "git could not read") {
+		return "", false, errors.New(reason)
+	}
+	return workdir, false, nil
+}
+
+func rewindFilesUnavailableError(reason string, shared []string) error {
+	switch reason {
+	case rewindReasonSharedFolder:
+		return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
+			Message: fmt.Sprintf("cannot rewind files while %s; choose conversation only, settle the other thread, or use a worktree", formatSharedThreads(shared))}
+	case rewindReasonSharedCheckFailed:
+		return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
+			Message: "cannot rewind files because uam could not verify whether another active thread shares this folder; choose conversation only"}
+	default:
+		return newError(http.StatusConflict, "file restore is unavailable for this conversation; choose conversation only")
+	}
+}
+
+type rewindRead struct {
+	rewinder agentapi.HistoryRewinder
+	preview  agentapi.RewindPreview
+	token    string
+	top      string
+	isRepo   bool
+	shared   []string
+}
+
 // readRewind previews under s.op and rechecks that the same conversation is
 // still current and idle afterwards.
-func (m *Manager) readRewind(s *webSession, user string) (agentapi.HistoryRewinder, agentapi.RewindPreview, string, error) {
+func (m *Manager) readRewind(s *webSession, user string) (rewindRead, error) {
 	m.mu.Lock()
 	rewinder, gen, err := m.rewindTargetLocked(s)
-	conv, convID := s.conv, s.convID
+	conv, convID, workdir := s.conv, s.convID, s.workdir
 	m.mu.Unlock()
 	if err != nil {
-		return nil, agentapi.RewindPreview{}, "", err
+		return rewindRead{}, err
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
 	defer cancel()
 	preview, err := rewinder.PreviewRewind(ctx, user)
 	if err != nil {
-		return nil, agentapi.RewindPreview{}, "", rewindReadError(err)
+		return rewindRead{}, rewindReadError(err)
+	}
+	var (
+		top    string
+		isRepo bool
+		shared []string
+	)
+	if preview.FilesAvailable {
+		var checkErr error
+		top, isRepo, checkErr = rewindFolder(ctx, workdir)
+		if checkErr == nil {
+			shared, checkErr = m.sharedFolderThreads(top, isRepo, s)
+		}
+		switch {
+		case checkErr != nil:
+			preview.FilesAvailable = false
+			preview.FilesReason = rewindReasonSharedCheckFailed
+		case len(shared) > 0:
+			preview.FilesAvailable = false
+			preview.FilesReason = rewindReasonSharedFolder
+		}
 	}
 	m.mu.Lock()
 	_, now, err := m.rewindTargetLocked(s)
 	changed := now != gen || s.conv != conv || s.convID != convID
 	m.mu.Unlock()
 	if err != nil {
-		return nil, agentapi.RewindPreview{}, "", err
+		return rewindRead{}, err
 	}
 	if changed {
-		return nil, agentapi.RewindPreview{}, "", errRewindStale
+		return rewindRead{}, errRewindStale
 	}
-	return rewinder, preview, rewindToken(gen, convID, user, preview, rewindDiskState(preview)), nil
+	return rewindRead{
+		rewinder: rewinder,
+		preview:  preview,
+		token:    rewindToken(gen, convID, user, preview, rewindDiskState(preview)),
+		top:      top,
+		isRepo:   isRepo,
+		shared:   shared,
+	}, nil
 }
 
 // PreviewRewind reads what rewinding to before the owner message user would
@@ -259,11 +331,12 @@ func (m *Manager) PreviewRewind(id, user string) (RewindPreview, error) {
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
-	_, p, token, err := m.readRewind(s, user)
+	r, err := m.readRewind(s, user)
 	if err != nil {
 		return RewindPreview{}, err
 	}
-	return RewindPreview{UserItemID: user, Token: token, Turns: p.Turns, FilesAvailable: p.FilesAvailable, FilesReason: p.FilesReason, Files: p.Files}, nil
+	p := r.preview
+	return RewindPreview{UserItemID: user, Token: r.token, Turns: p.Turns, FilesAvailable: p.FilesAvailable, FilesReason: p.FilesReason, Files: p.Files}, nil
 }
 
 // Rewind executes a confirmed preview once. The receipt is saved before the
@@ -296,15 +369,42 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 	if holderErr != nil {
 		return RewindReceipt{}, holderErr
 	}
-	rewinder, preview, token, err := m.readRewind(s, req.UserItemID)
+	r, err := m.readRewind(s, req.UserItemID)
 	if err != nil {
 		return RewindReceipt{}, err
+	}
+	rewinder, preview, token := r.rewinder, r.preview, r.token
+	if req.Mode == agentapi.RewindConversationAndFiles && !preview.FilesAvailable {
+		return RewindReceipt{}, rewindFilesUnavailableError(preview.FilesReason, r.shared)
 	}
 	if token != req.Token {
 		return RewindReceipt{}, errRewindStale
 	}
-	if req.Mode == agentapi.RewindConversationAndFiles && !preview.FilesAvailable {
-		return RewindReceipt{}, newError(http.StatusConflict, "file restore is unavailable for this conversation; choose conversation only")
+	var releaseWrite func()
+	unlockWrite := func() {
+		if releaseWrite != nil {
+			fn := releaseWrite
+			releaseWrite = nil
+			fn()
+		}
+	}
+	defer unlockWrite()
+	if req.Mode == agentapi.RewindConversationAndFiles {
+		if r.top == "" {
+			return RewindReceipt{}, rewindFilesUnavailableError(rewindReasonSharedCheckFailed, nil)
+		}
+		unlock, err := m.beginWrite(r.top)
+		if err != nil {
+			return RewindReceipt{}, err
+		}
+		releaseWrite = unlock
+		shared, checkErr := m.sharedFolderThreads(r.top, r.isRepo, s)
+		if checkErr != nil {
+			return RewindReceipt{}, rewindFilesUnavailableError(rewindReasonSharedCheckFailed, nil)
+		}
+		if len(shared) > 0 {
+			return RewindReceipt{}, rewindFilesUnavailableError(rewindReasonSharedFolder, shared)
+		}
 	}
 
 	m.mu.Lock()
@@ -348,6 +448,7 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 	ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
 	defer cancel()
 	result, err := rewinder.Rewind(ctx, preview.UserEventID, req.Mode)
+	unlockWrite()
 	state := rewindUncertain
 	switch {
 	case err == nil:

@@ -10,8 +10,11 @@ as the Copilot CLI places its own (its `worktreePathTemplate` setting, else
 `<repository>.worktrees/<branch>`). Other conversations do not share that
 worktree. The branch is named once and never renamed; your instructions
 (`uam place:`) name it and its base. Commit there; when asked to push, run
-`git push -u origin HEAD`, which pushes your branch, never the base; when
+`git push -u origin HEAD` in a worktree (or `git push -u origin <branch>` in a
+shared Project folder), which pushes your branch, never the base; when
 asked for a pull or merge request, open it from your branch into the base.
+If another Thread switches a shared Project folder to a different branch, uam
+delivers a `uam place:` update before your next turn naming the new branch.
 Do not push to the base, merge into it or switch branches unless the owner
 asks for exactly that, and do not ask which branch to push. In a worktree
 on an existing branch the owner chose, `uam place:` says so: commit there,

@@ -699,12 +699,10 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 		if r.branch == "" && s.place != nil && s.place.Worktree != "" {
 			r.branch = s.place.Branch // its worktree was removed; the branch is kept
 		}
-		if _, refreshed := dirs[s.projectID]; !refreshed || !read || s.removed || s.branch == r.branch {
+		if !read || s.removed {
 			continue
 		}
-		before := m.summaryLocked(s)
-		s.branch = r.branch
-		m.changedLocked(s, before)
+		m.applyBranchLocked(s, r.branch)
 	}
 }
 

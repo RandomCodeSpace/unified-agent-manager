@@ -195,7 +195,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 		s.branch = place.Branch
 	}
 	switched := req.Place != nil && req.samePlace == nil && (req.Place.Mode == placeSwitch || req.Place.Mode == placeBranch)
-	if switched && place == nil {
+	if (switched && place == nil) || (s.branch == "" && s.checkout.Root != "") {
 		s.branch, _ = readBranch(m.ctx, workdir)
 	}
 	s.effort, s.contextSize, s.agent, s.style, s.skillChoice = req.Effort, req.ContextSize, req.Agent, req.OutputStyle, req.Skills
@@ -257,6 +257,9 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	}
 	registered = true
 	log.Info("web session created", "session", id, "provider", prov.Name())
+	if switched {
+		m.syncFolderBranch(cmp.Or(s.checkout.Root, workdir), s, s.branch)
+	}
 	m.mu.Lock()
 	if switched {
 		// The Project and the Threads sharing its folder are on the new branch.

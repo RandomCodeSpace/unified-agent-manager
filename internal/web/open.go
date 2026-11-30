@@ -87,7 +87,7 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 		return m.failedToolUse(ctx, s, use, failure)
 	}
 	req.Hooks.Succeeded = func(ctx context.Context, use agentapi.ToolUse) { m.succeededToolUse(ctx, s, use) }
-	req.Hooks.Prompt = func(context.Context) string { return m.takeChildNotes(s) }
+	req.Hooks.Prompt = func(context.Context) string { return m.takePromptNotes(s) }
 	req.Hooks.SubagentModel = m.subagentModel
 	req.SkillDirectories = m.skillDirs
 	req.Instructions = m.placeInstructionsLocked(s)
@@ -109,6 +109,19 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 // autoOpenableLocked allows.
 func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	m.syncAssisted(s.provider)
+	// Refresh a shared-folder branch place against disk before building
+	// instructions, so reopening after a switch never tells the agent a stale branch.
+	m.mu.Lock()
+	checkPlaceBranch := !s.removed && s.place != nil && s.place.Mode == placeBranch
+	checkDir := s.workdir
+	m.mu.Unlock()
+	if checkPlaceBranch && checkDir != "" {
+		if branch, noGit := readBranch(m.ctx, checkDir); noGit == "" {
+			m.mu.Lock()
+			m.applyBranchLocked(s, branch)
+			m.mu.Unlock()
+		}
+	}
 	m.mu.Lock()
 	if s.removed {
 		m.finishOpeningLocked(s)

@@ -270,7 +270,8 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	// A caller on a branch uam made shares it with its child: the child
 	// starts from it and the caller merges the child's branch back.
 	callerBranch := ""
-	if caller != nil && caller.projectID == req.ProjectID && caller.place != nil && (caller.place.Mode == placeWorktree || caller.place.Mode == placeBranch) {
+	if caller != nil && caller.projectID == req.ProjectID && caller.place != nil &&
+		(caller.place.Mode == placeWorktree || caller.place.Mode == placeBranch && (caller.branch == "" || caller.branch == caller.place.Branch)) {
 		callerBranch = caller.place.Branch
 	}
 	if p := m.projects[req.ProjectID]; p != nil {

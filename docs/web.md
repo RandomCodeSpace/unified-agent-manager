@@ -547,8 +547,12 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
     digits added when a local or remote branch has that name, or the text
     leaves no slug) and never renamed. The agent's system message names the
     branch and its base (`uam place:`) and says to push with
-    `git push -u origin HEAD` and open pull or merge requests into the base,
-    so it never asks which branch to push. On an existing branch it says
+    `git push -u origin HEAD` in a worktree, or `git push -u origin <branch>`
+    on a branch in the shared Project folder, and open pull or merge requests
+    into the base, so it never asks which branch to push. When another Thread
+    switches a shared Project folder to a different branch, UAM clears any
+    stale branch place on the other Threads in that folder and delivers an
+    updated `uam place:` note before their next turn. On an existing branch it says
     the owner chose that branch, to commit there, push it with
     `git push -u origin HEAD`, open requests into the default branch, and
     not switch branches.
@@ -2194,7 +2198,11 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   the background, and never resumes a closed conversation. Its anchored
   preview names how many prompts go and, for **Conversation and files**, which
   captured files return as they were before (a deleted file reads
-  `+458 restored`); **Conversation only** leaves files as they are. Files
+  `+458 restored`); **Conversation only** leaves files as they are. When
+  another active Thread shares the folder, **Conversation and files** is
+  unavailable and refused with a reason (it keeps working in a Thread's own
+  worktree or once the other Thread is settled); **Conversation only** still
+  works. Files
   changed after Copilot's last write are never overwritten; the result lists
   them as kept. If the conversation or its files change before you confirm, the
   preview is read again. UAM records the request before Copilot runs it, sends
@@ -2721,7 +2729,10 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   including changes something else made to it; a file changed back drops
   out. A file only the session tracking lists is labelled **Session
   tracking**: the conversation saw it change (a shell command, say), which
-  does not prove the Thread alone wrote it, so it offers no Revert. Without
+  does not prove the Thread alone wrote it, so it offers no Revert. Whole-file
+  Revert is refused when another active Thread shares the folder or another
+  non-archived Thread in the folder also edited the file (hunk revert stays
+  available, and whole-file Revert keeps working in a Thread's own worktree). Without
   session tracking, files written by shell commands are not attributed to
   the Thread. Below the Thread's files, **Also changed in this folder**
   lists, read-only, the folder's other uncommitted changes, which no Thread
