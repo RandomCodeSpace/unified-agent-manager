@@ -154,13 +154,13 @@ test('a stale execution reading says so in the label, beside the glyph that stil
   expect(await screen.findByRole('button', { name: /^Permissions and execution: Allow all · Execution unknown/ })).toBeTruthy();
 });
 
-test('the mock, as the service, reads Autopilot without entering it', async () => {
-  fixture(true);
+test('the mock, as the service, takes any word but off as an objective: refused while the setting is off', async () => {
+  fixture(false);
   install();
   const run = (args: string) => fetch('/api/sessions/t1/command', { method: 'POST', body: JSON.stringify({ request_id: crypto.randomUUID(), name: 'autopilot', arguments: args }) });
   const mode = async () => ((await (await fetch('/api/sessions/t1')).json()) as SessionDetail).execution?.mode;
-  expect((await run('show')).status).toBe(202);
+  expect((await run('show')).status).toBe(403);
   expect(await mode()).toBe('interactive');
-  await run('on');
-  expect(await mode()).toBe('autopilot');
+  expect((await run('off')).status).toBe(202);
+  expect(await mode()).toBe('interactive');
 });

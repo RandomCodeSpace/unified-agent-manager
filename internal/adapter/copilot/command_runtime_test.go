@@ -743,8 +743,8 @@ func TestWebCompactResultLeavesTheOutcomeToTheNotice(t *testing.T) {
 }
 
 // A prompt or command marked NoAutopilot stays out of autopilot: the
-// autopilot command is refused before it is invoked unless it leaves or
-// reads autopilot, another command's result that asks for autopilot is
+// autopilot command is refused before it is invoked unless it leaves
+// autopilot, another command's result that asks for autopilot is
 // refused without sending its prompt, and a conversation still in autopilot
 // leaves it before the next turn starts, or sends nothing when it cannot.
 func TestWebNoAutopilotRefusesAndLeaves(t *testing.T) {
@@ -920,9 +920,9 @@ func TestWebNoAutopilotCommandsStayOut(t *testing.T) {
 		if err := h.conv.Send(ctx, agentapi.Prompt{Text: "go"}); err != nil {
 			t.Fatal(err)
 		}
-		h.fs.invoke = &rpc.SlashCommandTextResult{Text: "objective"}
-		if res, err := exec.ExecuteCommand(ctx, "autopilot", agentapi.Prompt{Text: "show", NoAutopilot: true}); err != nil || res.Text != "objective" || len(runtime.sets) != 0 {
-			t.Fatalf("/autopilot show = %+v, %v, set modes %v", res, err, runtime.sets)
+		h.fs.invoke = &rpc.SlashCommandTextResult{Text: "plan shown"}
+		if res, err := exec.ExecuteCommand(ctx, "plan", agentapi.Prompt{NoAutopilot: true}); err != nil || res.Text != "plan shown" || len(runtime.sets) != 0 {
+			t.Fatalf("/plan during the run = %+v, %v, set modes %v", res, err, runtime.sets)
 		}
 	})
 }

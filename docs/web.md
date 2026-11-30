@@ -2195,9 +2195,9 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   menu has no Execution mode group, `/autopilot` is not among the listed
   commands, and a plan has no autopilot action. The service refuses every
   way to turn it on, whoever asks and through a connected instance too:
-  the `autopilot` command under any alias with any argument but `off` and
-  `show` (403, before the provider is asked; no confirmation is asked
-  first), another command whose result asks for autopilot or that switched
+  the `autopilot` command under any alias with any argument but `off` (the
+  CLI takes any other word as an objective; 403, before the provider is
+  asked; no confirmation is asked first), another command whose result asks for autopilot or that switched
   the Thread to it on its own (the Thread is switched back), and a plan
   answer with an autopilot action (403).
   Nothing an agent does and no text in a prompt turns it on, and an agent

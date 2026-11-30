@@ -106,7 +106,8 @@ func TestAutopilotSetting(t *testing.T) {
 
 // While the setting is off the autopilot command is refused under every
 // name and for every argument that turns it on, before the provider is
-// asked; leaving and reading it still work, and every other command reaches
+// asked (the CLI takes any word but off, show included, as an objective);
+// leaving it still works, and every other command reaches
 // the provider marked to stay out of autopilot.
 func TestAutopilotOffRefusesTheCommand(t *testing.T) {
 	m, _, _, sum, _, wrapped := commandManager(t)
@@ -121,17 +122,17 @@ func TestAutopilotOffRefusesTheCommand(t *testing.T) {
 	run := func(name, args string) (Submission, error) {
 		return m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: name, Arguments: args})
 	}
-	for _, c := range [][2]string{{"autopilot", "on"}, {"autopilot", " ON "}, {"autopilot", ""}, {"goal", "ship the release"}, {"goal", "on"}} {
+	for _, c := range [][2]string{{"autopilot", "on"}, {"autopilot", " ON "}, {"autopilot", ""}, {"goal", "ship the release"}, {"goal", "on"}, {"goal", "show"}} {
 		if _, err := run(c[0], c[1]); statusOf(err) != http.StatusForbidden || !strings.Contains(err.Error(), "Settings") || len(ran) != 0 {
 			t.Fatalf("/%s %q with the setting off = %v, provider ran %q", c[0], c[1], err, ran)
 		}
 	}
-	for _, c := range [][2]string{{"autopilot", "off"}, {"goal", "show"}, {"review", ""}} {
+	for _, c := range [][2]string{{"autopilot", "off"}, {"goal", " OFF "}, {"review", ""}} {
 		if sub, err := run(c[0], c[1]); err != nil || sub.Status != SubmissionAccepted {
 			t.Fatalf("/%s %q with the setting off = %+v, %v", c[0], c[1], sub, err)
 		}
 	}
-	if !slices.Equal(ran, []string{"autopilot off", "autopilot show", "review"}) || !slices.Equal(marked, []bool{true, true, true}) {
+	if !slices.Equal(ran, []string{"autopilot off", "autopilot  OFF", "review"}) || !slices.Equal(marked, []bool{true, true, true}) {
 		t.Fatalf("provider ran %q, marked %v", ran, marked)
 	}
 	autopilotSetting(t, m, true)
