@@ -13,6 +13,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -222,26 +223,61 @@ func (w *glabShell) call(c *syntax.CallExpr, rewrite bool) {
 }
 
 // Only static shell words are interpreted; expansions stay with the shell.
+// The word is read as the shell reads it: quotes joined, an empty pair
+// adding nothing, and escaping backslashes dropped.
 func glabLiteral(parts []syntax.WordPart) string {
 	var b strings.Builder
 	for _, part := range parts {
 		switch p := part.(type) {
 		case *syntax.Lit:
-			b.WriteString(p.Value)
+			b.WriteString(shellUnescape(p.Value, ""))
 		case *syntax.SglQuoted:
-			if p.Dollar {
-				return ""
-			}
-			b.WriteString(p.Value)
+			b.WriteString(sglQuoted(p))
 		case *syntax.DblQuoted:
-			value := glabLiteral(p.Parts)
-			if value == "" {
-				return ""
+			for _, q := range p.Parts {
+				lit, ok := q.(*syntax.Lit)
+				if !ok {
+					return ""
+				}
+				b.WriteString(shellUnescape(lit.Value, "$`\"\\"))
 			}
-			b.WriteString(value)
 		default:
 			return ""
 		}
+	}
+	return b.String()
+}
+
+// sglQuoted is the text of a single-quoted part, the escapes of $'..' read
+// as the shell reads them.
+func sglQuoted(p *syntax.SglQuoted) string {
+	if !p.Dollar {
+		return p.Value
+	}
+	value, _, _ := expand.Format(nil, p.Value, nil)
+	value, _, _ = strings.Cut(value, "\x00")
+	return value
+}
+
+// shellUnescape drops the backslashes the shell drops from s: the one
+// before a character of only, or before any character when only is "", and
+// a backslash with the line break after it.
+func shellUnescape(s, only string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			if s[i+1] == '\n' {
+				i++
+				continue
+			}
+			if only == "" || strings.IndexByte(only, s[i+1]) >= 0 {
+				i++
+			}
+		}
+		b.WriteByte(s[i])
 	}
 	return b.String()
 }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,8 +30,39 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	if d.PermissionRequest != nil {
 		in.permissionUse.PermissionKind = string(d.PermissionRequest.Kind())
 	}
-	if r, ok := d.PromptRequest.(*rpc.PermissionPromptRequestPath); ok {
+	// The request and its prompt can differ in kind (a shell command asking
+	// for paths), so the host's checks get what either one names.
+	switch r := d.PermissionRequest.(type) {
+	case *rpc.PermissionRequestShell:
+		in.Command = r.FullCommandText
+		if r.ResolvedWorkingDirectory != nil {
+			in.Cwd = *r.ResolvedWorkingDirectory
+		}
+	case *rpc.PermissionRequestRead:
+		in.Files = []string{r.Path}
+	case *rpc.PermissionRequestWrite:
+		in.Files, in.FileWrite = []string{r.FileName}, true
+	case *rpc.PermissionRequestURL:
+		in.URLs = []string{r.URL}
+	}
+	switch r := d.PromptRequest.(type) {
+	case *rpc.PermissionPromptRequestPath:
 		in.PathAccess, in.Paths = string(r.AccessKind), r.Paths
+	case *rpc.PermissionPromptRequestCommands:
+		in.Command = cmp.Or(in.Command, r.FullCommandText)
+	case *rpc.PermissionPromptRequestRead:
+		if !slices.Contains(in.Files, r.Path) {
+			in.Files = append(in.Files, r.Path)
+		}
+	case *rpc.PermissionPromptRequestWrite:
+		in.FileWrite = true
+		if !slices.Contains(in.Files, r.FileName) {
+			in.Files = append(in.Files, r.FileName)
+		}
+	case *rpc.PermissionPromptRequestURL:
+		if !slices.Contains(in.URLs, r.URL) {
+			in.URLs = append(in.URLs, r.URL)
+		}
 	}
 	if tool := c.tr.tools[in.ToolCallID]; tool != nil {
 		in.permissionUse.Tool = tool.Name

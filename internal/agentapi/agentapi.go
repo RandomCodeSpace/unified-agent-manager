@@ -1645,6 +1645,15 @@ type Interaction struct {
 	// workspace: the access ("read", "write" or "shell") and the paths.
 	PathAccess string   `json:"-"`
 	Paths      []string `json:"-"`
+	// Command is the command text of a shell request and Cwd the folder it
+	// runs in, when the provider says; Files the file a read or write
+	// request names, FileWrite saying which, and URLs the address a fetch
+	// request names: for the web service's own checks.
+	Command   string   `json:"-"`
+	Cwd       string   `json:"-"`
+	Files     []string `json:"-"`
+	FileWrite bool     `json:"-"`
+	URLs      []string `json:"-"`
 }
 
 // Option is one permission decision.
