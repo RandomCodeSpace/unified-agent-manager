@@ -898,24 +898,16 @@ func (m *Manager) placeInstructionsLocked(s *webSession) string {
 }
 
 // branchSwitchNote builds a uam place: note for a Thread whose shared Project
-// folder switched away from oldBranch (or its recorded placeBranch) to
-// newBranch. "" when the folder did not leave a known branch.
+// folder moved to newBranch from its recorded placeBranch, or else from
+// oldBranch. "" when the folder did not leave a known branch.
 func branchSwitchNote(oldBranch, newBranch string, oldPlace *store.WebPlace) string {
 	if oldPlace != nil && oldPlace.Mode == placeBranch && oldPlace.Branch != "" && oldPlace.Branch != newBranch {
-		if newBranch != "" {
-			return fmt.Sprintf("uam place: the Project's folder was switched from %s to branch %s. You are no longer on %s; check the current branch before committing or pushing, and do not push %s unless the owner asks for exactly that.",
-				oldPlace.Branch, newBranch, oldPlace.Branch, newBranch)
-		}
-		return fmt.Sprintf("uam place: the Project's folder left branch %s and now has a detached HEAD. You are no longer on %s; check the current branch before committing or pushing.",
-			oldPlace.Branch, oldPlace.Branch)
+		return fmt.Sprintf("uam place: the Project's folder was switched from %s to branch %s. You are no longer on %s; check the current branch before committing or pushing, and do not push %s unless the owner asks for exactly that.",
+			oldPlace.Branch, newBranch, oldPlace.Branch, newBranch)
 	}
 	if oldBranch != "" && oldBranch != newBranch {
-		if newBranch != "" {
-			return fmt.Sprintf("uam place: the Project's folder was switched from %s to branch %s. Check the current branch before committing or pushing, and do not push %s unless the owner asks for exactly that.",
-				oldBranch, newBranch, newBranch)
-		}
-		return fmt.Sprintf("uam place: the Project's folder left branch %s and now has a detached HEAD. Check the current branch before committing or pushing.",
-			oldBranch)
+		// True whoever switched, this Thread's own agent included.
+		return fmt.Sprintf("uam place: the Project's folder is now on branch %s (was %s); check the branch before committing or pushing.", newBranch, oldBranch)
 	}
 	return ""
 }
@@ -927,7 +919,9 @@ func (m *Manager) applyBranchLocked(s *webSession, branch string) {
 	if s.removed {
 		return
 	}
-	if s.place != nil && s.place.Worktree != "" {
+	// No branch name is a detached HEAD, a git error or a timeout, not a
+	// switch: the place and its note stay for when the folder is back.
+	if branch == "" || s.place != nil && s.place.Worktree != "" {
 		if s.branch == branch {
 			return
 		}
@@ -955,26 +949,6 @@ func (m *Manager) applyBranchLocked(s *webSession, branch string) {
 	}
 }
 
-// syncFolderBranch updates every Thread sharing the folder or repository root
-// top (besides exclude, and excluding worktree Threads) to branch so their
-// stored place and next-turn uam place: note reflect the switch right away.
-func (m *Manager) syncFolderBranch(top string, exclude *webSession, branch string) {
-	if top == "" {
-		return
-	}
-	others := m.tasksIn(top, func(o *webSession) bool {
-		return o != exclude && (o.place == nil || o.place.Worktree == "")
-	})
-	if len(others) == 0 {
-		return
-	}
-	m.mu.Lock()
-	for _, o := range others {
-		m.applyBranchLocked(o, branch)
-	}
-	m.mu.Unlock()
-}
-
 // takePromptNotes returns the uam notes waiting for s's next turn: a live
 // branch check for shared-folder Threads (catching switches before the
 // background refresh lands) plus any waiting child notes.
@@ -991,16 +965,14 @@ func (m *Manager) takePromptNotes(s *webSession) string {
 		}
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	var parts []string
-	if s.branchNote != "" {
-		parts = append(parts, s.branchNote)
-		s.branchNote = ""
+	note := s.branchNote
+	s.branchNote = ""
+	m.mu.Unlock()
+	child := m.takeChildNotes(s)
+	if note != "" && child != "" {
+		return note + "\n\n" + child
 	}
-	if child := m.takeChildNotesLocked(s); child != "" {
-		parts = append(parts, child)
-	}
-	return strings.Join(parts, "\n\n")
+	return note + child
 }
 
 // sharedFolderThreads returns the sorted names of other active Threads that
@@ -1241,7 +1213,6 @@ func (m *Manager) SwitchBranch(ctx context.Context, id string, req PlaceRequest)
 	}
 	m.changedLocked(s, before)
 	m.mu.Unlock()
-	m.syncFolderBranch(repo.top, s, newBranch)
 	m.refreshBranches(ctx, true, project.ID)
 	return m.Summary(id)
 }

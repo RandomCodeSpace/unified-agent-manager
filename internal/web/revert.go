@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -16,9 +15,8 @@ import (
 // this Thread edited: the hunk as the task scope's patch shows it, applied in
 // reverse; the whole file as it was before the Thread changed it (HEAD, or
 // the session base when its commits changed the file), or removed when that
-// has no such file. Whole-file revert is refused when another active Thread
-// shares the folder or another non-archived Thread in the folder also edited
-// the file.
+// has no such file. Whole-file revert is refused when another non-archived
+// Thread in the folder also edited the file.
 func (m *Manager) RevertChange(ctx context.Context, id, path, hunk string) error {
 	if path == "" {
 		return newError(http.StatusBadRequest, "path is required")
@@ -42,15 +40,6 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk string) error
 	if hunk != "" {
 		err = revertHunk(ctx, repo.top, path, hunk)
 	} else {
-		shared, checkErr := m.sharedFolderThreads(repo.top, true, t.session)
-		if checkErr != nil {
-			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
-				Message: "cannot revert a whole file because uam could not verify whether another active thread shares this folder; revert one hunk instead"}
-		}
-		if len(shared) > 0 {
-			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
-				Message: fmt.Sprintf("cannot revert a whole file while %s; revert one hunk, settle the other thread, or use a worktree", formatSharedThreads(shared))}
-		}
 		if others[path] {
 			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
 				Message: "cannot revert the whole file because another thread in this folder also edited it; revert one hunk instead"}

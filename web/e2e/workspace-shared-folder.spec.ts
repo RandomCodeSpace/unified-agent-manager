@@ -1,17 +1,21 @@
-// Shared-folder refusals for Rewind with files and Revert file, while worktrees keep both working.
+// In a shared folder, Rewind with files is refused and Revert file is refused for a file another Thread also edited; worktrees keep both working.
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, send, test, threadState } from './harness';
 import { capturedTurn, changesPanel, startWorktreeThread, startYoloThread } from './workspace-helpers';
 
-test('shared folder refuses Rewind with files and whole-file Revert, while a worktree Thread keeps both working', async ({ page, project, model, workdir }) => {
+test('shared folder refuses Rewind with files and whole-file Revert of a file another Thread edited, while a worktree Thread keeps both working', async ({ page, project, model, workdir }) => {
   const readme = path.join(workdir, 'README.md');
+  const onlyA = path.join(workdir, 'only-a.txt');
   model.toolRound('edit shared readme', [
     { id: 'call_shared_edit', name: 'edit', arguments: { path: readme, old_str: '# Fixture', new_str: '# Shared edit' } },
+    { id: 'call_shared_create', name: 'create', arguments: { path: onlyA, file_text: 'only A\n' } },
   ], 'Shared folder edited.');
-  model.reply('second active thread in folder', 'Second thread ready.');
+  model.toolRound('second thread edits readme', [
+    { id: 'call_second_edit', name: 'edit', arguments: { path: readme, old_str: '# Shared edit', new_str: '# Both edited' } },
+  ], 'Second thread edited.');
 
-  // Start Thread A in the Project folder and edit README.md.
+  // Start Thread A in the Project folder: it edits README.md and creates only-a.txt.
   const threadA = await startYoloThread(page, project, 'edit shared readme');
   const conv = conversation(page);
   await expect(conv.getByText('Shared folder edited.')).toBeVisible();
@@ -19,10 +23,11 @@ test('shared folder refuses Rewind with files and whole-file Revert, while a wor
   expect(fs.readFileSync(readme, 'utf8')).toBe('# Shared edit\n');
   await capturedTurn(page, 0);
 
-  // Start a second active Thread B in the same Project folder.
-  await startYoloThread(page, project, 'second active thread in folder');
-  await expect(conv.getByText('Second thread ready.')).toBeVisible();
+  // A second active Thread B in the same Project folder also edits README.md.
+  await startYoloThread(page, project, 'second thread edits readme');
+  await expect(conv.getByText('Second thread edited.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
+  expect(fs.readFileSync(readme, 'utf8')).toBe('# Both edited\n');
 
   // Back in Thread A, Rewind disables "Conversation and files" and explains why.
   await page.goto(threadA);
@@ -35,15 +40,21 @@ test('shared folder refuses Rewind with files and whole-file Revert, while a wor
   await rewindPanel.getByRole('button', { name: 'Cancel' }).click();
   await expect(rewindPanel).toBeHidden();
 
-  // Whole-file Revert in Changes is also refused with a clear explanation, leaving README.md untouched.
-  await page.getByRole('button', { name: /^Open changes, 1 file/ }).click();
+  // Whole-file Revert of README.md, which Thread B also edited, is refused with the reason and leaves it untouched.
+  await page.getByRole('button', { name: /^Open changes, 2 files/ }).click();
   const panel = await changesPanel(page);
-  const card = panel.getByRole('region', { name: 'README.md', exact: true });
-  await card.getByRole('button', { name: 'Actions for README.md' }).click();
-  await page.getByRole('menuitem', { name: 'Revert file…' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Revert file' }).click();
-  await expect(panel.getByRole('alert')).toContainText('shares this folder');
-  expect(fs.readFileSync(readme, 'utf8')).toBe('# Shared edit\n');
+  const revertFile = async (name: string) => {
+    await panel.getByRole('region', { name, exact: true }).getByRole('button', { name: `Actions for ${name}` }).click();
+    await page.getByRole('menuitem', { name: 'Revert file…' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Revert file' }).click();
+  };
+  await revertFile('README.md');
+  await expect(panel.getByRole('alert')).toContainText('another thread in this folder also edited it');
+  expect(fs.readFileSync(readme, 'utf8')).toBe('# Both edited\n');
+
+  // The file only Thread A touched reverts, although Thread B shares the folder.
+  await revertFile('only-a.txt');
+  await expect.poll(() => fs.existsSync(onlyA)).toBe(false);
   await panel.getByRole('button', { name: 'Close changes' }).click();
 
   // A Thread in its own worktree keeps both whole-file Revert and Rewind with files working.
@@ -72,5 +83,5 @@ test('shared folder refuses Rewind with files and whole-file Revert, while a wor
   await expect(done.getByRole('status')).toHaveText('Rewound.');
   await done.getByRole('button', { name: 'Close' }).click();
   expect(fs.readFileSync(wtReadme, 'utf8')).toBe('# Fixture\n');
-  expect(fs.readFileSync(readme, 'utf8')).toBe('# Shared edit\n');
+  expect(fs.readFileSync(readme, 'utf8')).toBe('# Both edited\n');
 });

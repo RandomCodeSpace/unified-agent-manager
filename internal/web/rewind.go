@@ -279,6 +279,9 @@ func (m *Manager) readRewind(s *webSession, user string) (rewindRead, error) {
 	if err != nil {
 		return rewindRead{}, rewindReadError(err)
 	}
+	// The token binds what the conversation offers, not who shares the
+	// folder: Rewind rechecks that for the files mode under the write gate.
+	token := rewindToken(gen, convID, user, preview, rewindDiskState(preview))
 	var (
 		top    string
 		isRepo bool
@@ -312,7 +315,7 @@ func (m *Manager) readRewind(s *webSession, user string) (rewindRead, error) {
 	return rewindRead{
 		rewinder: rewinder,
 		preview:  preview,
-		token:    rewindToken(gen, convID, user, preview, rewindDiskState(preview)),
+		token:    token,
 		top:      top,
 		isRepo:   isRepo,
 		shared:   shared,
