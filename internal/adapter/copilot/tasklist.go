@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -234,6 +235,10 @@ func (c *conversation) autopilotStoppedLocked(d *rpc.SessionAutopilotStoppedData
 		requestID = *d.RequestID
 	}
 	log.Info("copilot autopilot stopped", "conversation", c.id, "reason", d.Reason, "request_id", requestID)
+	if (c.turnRunning || c.sending > 0) && c.turnErr == "" && (d.Reason == "error" || d.Reason == "background_timeout") {
+		c.turnErr = "Autopilot stopped: " + strings.ReplaceAll(d.Reason, "_", " ")
+		c.turnFailure = agentapi.TurnFailure{Kind: agentapi.ErrorOther}
+	}
 	c.autopilotStopped, c.taskCompleted = true, true
 	if c.idleUnresolved {
 		c.assistantIdleSeen = true

@@ -182,8 +182,8 @@ func TestQueuePausesUntilResumedOrCleared(t *testing.T) {
 	mustSubmit(t, m, sum.ID, "C", ridC, ModeQueue, SubmissionQueued)
 	mustSubmit(t, m, sum.ID, "D", mustUUID(t), ModeQueue, SubmissionQueued)
 	conv.EmitTurn(agentapi.TurnFailed, "boom")
-	if d := detail(t, m, sum.ID); !d.QueuePaused || queueTexts(d) != "C,D" {
-		t.Fatalf("after a failed turn: paused=%v queue=%s", d.QueuePaused, queueTexts(d))
+	if d := detail(t, m, sum.ID); d.State != StateFailed || !d.QueuePaused || queueTexts(d) != "C,D" || len(conv.Sends()) != 4 {
+		t.Fatalf("after a failed turn: state=%s paused=%v queue=%s sends=%q", d.State, d.QueuePaused, queueTexts(d), conv.Sends())
 	}
 	if err := m.ClearQueue(sum.ID); err != nil {
 		t.Fatal(err)
