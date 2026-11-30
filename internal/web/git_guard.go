@@ -234,7 +234,7 @@ func gitScopeCall(words []string, assigns []*syntax.Assign, dir, scope string) s
 				return ""
 			}
 		}
-		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree; to change another folder, tell the owner, and start a thread there with %s only when the owner asks for one.", flag, value, scope, createTaskToolName)
+		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree; to change another folder, tell the owner (a subagent reports it to the main agent instead).", flag, value, scope)
 	}
 	for _, a := range assigns {
 		if a.Name != nil && slices.Contains(gitScopeEnv, a.Name.Value) && a.Value != nil {

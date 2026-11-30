@@ -74,8 +74,9 @@ var chartTool = agentapi.HostTool{
 		"x":       stringProp("Required for line/bar: the field holding each row's x value, a CSV column or JSON object key. Rows keep their order."),
 		"y": listProp(fmt.Sprintf("Required for line/bar: the fields holding the numbers, one series each, 1 to %d.", maxChartSeries),
 			map[string]any{"type": "string"}),
-		"data":    listProp("Required for line/bar: the rows, objects holding the x and y fields.", map[string]any{"type": "object"}),
-		"options": map[string]any{"type": "object", "description": "For kind echarts only: an Apache ECharts option object with 1 to 32 series. Use line, bar, scatter, heatmap, pie (including donut), boxplot, treemap or sankey. Use Mermaid for graphs and trees. At most 1 MiB, 32 levels and 20000 JSON values. Use explicit axes/coordinates. No maps, custom series, external assets or JavaScript."},
+		"data": listProp("Required for line/bar: the rows, objects holding the x and y fields.", map[string]any{"type": "object"}),
+		"options": map[string]any{"type": "object", "description": "For kind echarts only: an Apache ECharts option object with 1 to 32 series. Use line, bar, scatter, heatmap, pie (including donut), boxplot, treemap or sankey. Use Mermaid for graphs and trees. " +
+			fmt.Sprintf("The whole call, options included, is at most %d KiB of JSON; at most 32 levels and 20000 JSON values. ", agentapi.MaxHostToolArguments>>10) + "Use explicit axes/coordinates. No maps, custom series, external assets or JavaScript."},
 	}),
 }
 

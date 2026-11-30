@@ -40,6 +40,9 @@ type PinnedChart struct {
 	ChartData
 	Error   string    `json:"error,omitempty"`
 	ErrorAt time.Time `json:"error_at,omitzero"`
+	// ByOwner tells the browser the owner's Pin made it, so Refresh may run
+	// its command; a peer that does not send it gets no Refresh button.
+	ByOwner bool `json:"by_owner,omitempty"`
 }
 
 // pinData is a pinned chart's file: its rows and its latest failure.
@@ -109,7 +112,7 @@ func shownPins(charts []store.WebChart) int {
 
 // pinned is the API view of c with the rows its file holds, if any.
 func (m *Manager) pinned(projectID string, c store.WebChart) PinnedChart {
-	out := PinnedChart{ID: c.ID, ProjectID: projectID, PinnedAt: c.PinnedAt, ChartSpec: pinSpec(c)}
+	out := PinnedChart{ID: c.ID, ProjectID: projectID, PinnedAt: c.PinnedAt, ChartSpec: pinSpec(c), ByOwner: c.ByOwner}
 	var d pinData
 	if data, err := os.ReadFile(m.pinFile(c.ID)); err == nil && json.Unmarshal(data, &d) == nil && len(d.Series) == len(c.Y) {
 		out.ChartData, out.Error, out.ErrorAt = d.ChartData, d.Error, d.ErrorAt

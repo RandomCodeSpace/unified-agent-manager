@@ -889,6 +889,8 @@ export interface PinnedChart extends Omit<Chart, 'pinned_id'> {
   pinned_at: string;
   error?: string;
   error_at?: string;
+  /** The owner's Pin made it, so Refresh may re-run its command. An older peer never sends it. */
+  by_owner?: boolean;
 }
 
 /** A Thread's handoff at its budget (SessionSummary.handoff). */
@@ -2757,7 +2759,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     pinChart: (id: string, callId: string) => call<PinnedChart>('POST', `/api/sessions/${enc(id)}/chart/pin`, { call_id: callId }),
     pinnedCharts: async (projectId: string, signal?: AbortSignal) => (await call<{ charts: PinnedChart[] }>('GET', `/api/projects/${enc(projectId)}/charts`, undefined, false, signal)).charts,
     /** Runs the chart's command again, no model involved: on demand at most once a minute (429 sooner); `auto` at most once an hour, else the chart as it is. */
-    refreshChart: (projectId: string, chartId: string, auto = false) => call<PinnedChart>('POST', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}/refresh`, { auto }),
+    refreshChart: (projectId: string, chartId: string) => call<PinnedChart>('POST', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}/refresh`, {}),
     unpinChart: (projectId: string, chartId: string) => call<void>('DELETE', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}`),
     mcpServers: () => call<McpServers>('GET', '/api/mcp'),
     addMcpServer: (body: McpServerInput) => call<McpServers>('POST', '/api/mcp/servers', body),

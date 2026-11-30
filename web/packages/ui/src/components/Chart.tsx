@@ -16,9 +16,6 @@ import { Button } from './ui/button';
 import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
 import { Popover } from './ui/popover';
 
-/** Pinned charts refresh on their own when the panel opens, at most this often (the service holds the same line). */
-const AUTO_EVERY = 60 * 60_000;
-
 type ChartRows = Pick<Chart, 'title' | 'kind' | 'x_label' | 'y_label' | 'x' | 'labels' | 'series' | 'options'>;
 
 /** Swatches in the order of SERIES_TOKENS (lib/chart), spelled out so the classes are generated. */
@@ -223,7 +220,8 @@ function PinnedCard({ chart, busy, notice, onRefresh, onUnpin }: Readonly<{ char
     <section aria-label={chart.title} className="flex flex-col gap-1 rounded-lg bg-raised p-3.5 shadow-raised">
       <div className="flex items-center gap-1">
         <h3 className="min-w-0 flex-1 truncate text-caption text-muted" title={chart.title}>{chart.title}</h3>
-        {chart.command ? (
+        {/* Only the owner's pin may re-run its command; a peer that does not say so gets none. */}
+        {chart.by_owner && chart.command ? (
           <Button size="sm" aria-label={`Refresh ${chart.title}, refreshed ${refreshed}`} disabled={busy} className="px-1.5 text-meta font-normal text-muted" onClick={onRefresh}>
             {busy ? <Spinner /> : <RefreshCw className="size-3!" />}
             {refreshed}
@@ -263,9 +261,9 @@ function PinnedCard({ chart, busy, notice, onRefresh, onUnpin }: Readonly<{ char
 }
 
 /**
- * The charts pinned to a Project, beside the conversation. Opening it refreshes each chart whose
- * rows are over an hour old; Refresh re-runs a chart's saved command on demand, at most once a
- * minute. Neither involves the agent or a model.
+ * The charts pinned to a Project, beside the conversation. Opening it runs nothing; Refresh re-runs
+ * the saved command of a chart the owner pinned, on demand, at most once a minute, with no agent
+ * or model.
  */
 export function PinnedChartsPanel({ project, inline, open, onClose, onClosed }: Readonly<{
   project: Project;
@@ -283,37 +281,31 @@ export function PinnedChartsPanel({ project, inline, open, onClose, onClosed }: 
   const projectId = project.id;
   const count = project.charts ?? 0;
 
-  const refresh = useCallback(async (chart: PinnedChart, auto: boolean) => {
+  const refresh = async (chart: PinnedChart) => {
     setBusy((b) => new Set(b).add(chart.id));
     setNotices((n) => Object.fromEntries(Object.entries(n).filter(([id]) => id !== chart.id)));
     try {
-      const next = await api.refreshChart(projectId, chart.id, auto);
+      const next = await api.refreshChart(projectId, chart.id);
       setCharts((list) => list?.map((c) => (c.id === next.id ? next : c)) ?? list);
     } catch (err) {
-      if (!auto) setNotices((n) => ({ ...n, [chart.id]: describeError(err) }));
+      setNotices((n) => ({ ...n, [chart.id]: describeError(err) }));
     } finally {
       setBusy((b) => { const n = new Set(b); n.delete(chart.id); return n; });
     }
-  }, [api, projectId]);
+  };
 
-  // Read again when the count changes (a pin from a transcript); stale ones refresh on their own.
+  // Read again when the count changes (a pin from a transcript). Opening runs no command.
   useEffect(() => {
     const controller = new AbortController();
     api.pinnedCharts(projectId, controller.signal).then(
       (list) => {
         setCharts(list);
         setError('');
-        void (async () => {
-          for (const c of list) {
-            const last = Math.max(Date.parse(c.at) || 0, Date.parse(c.error_at ?? '') || 0);
-            if (c.command && Date.now() - last > AUTO_EVERY && !controller.signal.aborted) await refresh(c, true);
-          }
-        })();
       },
       (err: unknown) => { if (!controller.signal.aborted) setError(describeError(err)); },
     );
     return () => controller.abort();
-  }, [projectId, count, refresh, api]);
+  }, [projectId, count, api]);
 
   // Inline, the panel is no dialog: Esc closes it unless a popup owns the key.
   useEffect(() => {
@@ -349,11 +341,11 @@ export function PinnedChartsPanel({ project, inline, open, onClose, onClosed }: 
         {error && <Note tone="error" role="alert">Could not load the pinned charts: {error}</Note>}
         {!charts && !error && <Skeleton label="Loading the pinned charts…" rows={4} />}
         {charts?.length === 0 && <Note>No charts are pinned to {project.name}. Pin one from a chart an agent drew in a thread.</Note>}
-        {charts?.map((c) => <PinnedCard key={c.id} chart={c} busy={busy.has(c.id)} notice={notices[c.id]} onRefresh={() => void refresh(c, false)} onUnpin={() => void unpin(c)} />)}
+        {charts?.map((c) => <PinnedCard key={c.id} chart={c} busy={busy.has(c.id)} notice={notices[c.id]} onRefresh={() => void refresh(c)} onUnpin={() => void unpin(c)} />)}
         <div className="rounded-md bg-sunken p-3 text-caption text-body">
           <p className="font-medium text-ink">What refreshing costs</p>
           <p className="mt-1">Refresh re-runs the saved command in the project folder and redraws. <b>No model call.</b> Only asking a thread a new question uses the agent.</p>
-          <p className="mt-2 text-muted">Charts refresh when you open this panel, at most once an hour.</p>
+          <p className="mt-2 text-muted">Opening this panel runs nothing. Only a chart you pinned with a command has Refresh; others are snapshots.</p>
         </div>
       </div>
     </SidePanel>

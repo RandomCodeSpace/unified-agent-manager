@@ -225,3 +225,12 @@ func TestEChartsArgumentForms(t *testing.T) {
 		}
 	}
 }
+
+// The options schema states the limit the adapter enforces on the whole
+// call, not the larger one a chart's saved options may reach.
+func TestChartOptionsSchemaStatesTheCallLimit(t *testing.T) {
+	desc := chartTool.Parameters["properties"].(map[string]any)["options"].(map[string]any)["description"].(string)
+	if !strings.Contains(desc, "The whole call, options included, is at most 64 KiB of JSON") || strings.Contains(desc, "MiB") {
+		t.Fatalf("options description = %q", desc)
+	}
+}

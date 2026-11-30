@@ -73,11 +73,11 @@ export const MOCK_CHARTS: Record<string, Chart> = {
 export function chartMock(projects: Project[], onProject: (p: Project) => void) {
   const pins: Record<string, PinnedChart[]> = {
     p1: [
-      { ...MOCK_CHARTS['call-chart-1'], id: 'pin-1', project_id: 'p1', pinned_at: ago(10), at: ago(10) },
+      { ...MOCK_CHARTS['call-chart-1'], id: 'pin-1', project_id: 'p1', pinned_at: ago(10), at: ago(10), by_owner: true },
       {
         title: 'Open pull requests', kind: 'bar', command: 'gh pr list --state open --json number,createdAt', format: 'json', x: 'week', y: ['open'],
         labels: ['W33', 'W34', 'W35', 'W36', 'W37', 'W38', 'W39', 'W40'], series: [{ name: 'open', values: [3, 5, 4, 6, 7, 5, 4, 4] }],
-        at: ago(190), id: 'pin-2', project_id: 'p1', pinned_at: ago(60 * 30),
+        at: ago(190), id: 'pin-2', project_id: 'p1', pinned_at: ago(60 * 30), by_owner: true,
       },
     ],
   };
@@ -105,7 +105,7 @@ export function chartMock(projects: Project[], onProject: (p: Project) => void) 
       const chart = MOCK_CHARTS[call];
       if (!chart) return reply(404, { error: 'chart not found' });
       const list = (pins.p1 ??= []);
-      const pin: PinnedChart = { ...chart, id: `pin-${call}`, project_id: 'p1', pinned_at: new Date().toISOString() };
+      const pin: PinnedChart = { ...chart, id: `pin-${call}`, project_id: 'p1', pinned_at: new Date().toISOString(), by_owner: true };
       if (!pinnedBy[call]) list.push(pin);
       pinnedBy[call] = pin.id;
       count('p1');

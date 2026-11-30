@@ -196,7 +196,7 @@ func TestOwnerPinOfACommandChartRunsOnlyOnRefresh(t *testing.T) {
 	}
 
 	pin, err := m.PinChart(task.ID, "call-1", true)
-	if err != nil || pin.Command != "cat rows.csv" || pin.ProjectID != task.ProjectID || !slices.Equal(pin.Labels, chart.Labels) {
+	if err != nil || pin.Command != "cat rows.csv" || !pin.ByOwner || pin.ProjectID != task.ProjectID || !slices.Equal(pin.Labels, chart.Labels) {
 		t.Fatalf("pin = %+v, %v", pin, err)
 	}
 	if again, err := m.PinChart(task.ID, "call-1", true); err != nil || again.ID != pin.ID {
@@ -270,7 +270,7 @@ func TestStoredPinNotByTheOwnerNeverRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, err := m.PinnedCharts(project)
-	if err != nil || len(list) != 1 || list[0].Command != "" || list[0].Format != "" || !slices.Equal(list[0].Labels, []string{"old"}) {
+	if err != nil || len(list) != 1 || list[0].Command != "" || list[0].Format != "" || list[0].ByOwner || !slices.Equal(list[0].Labels, []string{"old"}) {
 		t.Fatalf("pinned = %+v, %v", list, err)
 	}
 	if _, err := m.RefreshChart(context.Background(), project, id, false); statusOf(err) != 409 {

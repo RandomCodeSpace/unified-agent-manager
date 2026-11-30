@@ -33,7 +33,7 @@ needs, all in one step when it needs several:
   pinning a chart, settling or archiving a Thread you
   started (`uam`).
 - `references/threads.md`: starting another Thread (`uam_create_task`) when
-  the owner asks for one, or a change outside your Thread's folder.
+  the owner asks for one.
 - `references/messages.md`: messaging another Thread or answering one
   (`uam_send`). A message steered into your running turn is not answered by
   your final reply: answer it with `uam_send` `reply_to` before the turn ends.

@@ -1673,14 +1673,20 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   shows the command a refresh will run, and your pin is your approval of it.
   The agent's `pin_chart` always pins a snapshot, and so does any pin stored
   before uam recorded who pinned it: those keep their last rows and never run
-  their command. A Project keeps up to 12 pinned charts.
+  their command. To get Refresh back on such a pin, first check that its
+  chart still exists in its Thread: unpinning deletes the pin's saved rows,
+  so if the Thread or its chart is gone, keep the snapshot. Otherwise unpin
+  it, reload the chart in its Thread so it offers **Pin to project** again,
+  and pin it. A Project keeps up to 12 pinned charts.
   Once it has any, the Thread header shows **Charts** with their count (on a
   phone, in the thread's actions menu); it opens a panel beside the
   conversation with each chart's latest value, a small chart (click it for
   a larger one), when it was refreshed, **Refresh** and unpin (×).
   On a chart you pinned with a command, Refresh runs it again in the Project
   folder and redraws, with no agent and no model call; it works at most once
-  a minute per chart. Opening the panel runs nothing. A failed refresh keeps
+  a minute per chart. Other pins show **Snapshot** instead of Refresh, and
+  so does every pin of a connected instance running an older uam, which
+  does not say who made a pin. Opening the panel runs nothing. A failed refresh keeps
   the last rows and shows why.
   Conversation charts have one **Chart tools** button in the header. Tap,
   click or hover to open Table/Data, Copy, Pin, and available zoom/reset controls.
