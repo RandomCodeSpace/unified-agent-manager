@@ -1246,7 +1246,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       if (t.stage === 'archived') return fail(409, 'the thread is archived');
       if (t.title_pending) return fail(409, 'a title is already being made for this thread');
       touch(t, { title_pending: true });
-      later(() => touch(t, { title_pending: false, name: '', title: 'Regenerated title' }), 500);
+      later(() => touch(t, { title_pending: false, name: '', title: 'Regenerated title' }), 1500);
       return json(200, summary(t));
     }
 

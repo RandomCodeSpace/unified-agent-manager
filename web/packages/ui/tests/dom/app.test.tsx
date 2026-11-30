@@ -523,7 +523,7 @@ describe('task lifecycle', () => {
     const item = async () => within(await openMenu(user)).getByRole('menuitem', { name: 'Regenerate title' });
     await user.click(await item());
     // While the title is made the item waits: a second request would be refused.
-    expect((await item()).getAttribute('aria-disabled')).toBe('true');
+    await waitFor(async () => expect((await item()).getAttribute('aria-disabled')).toBe('true'));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(header().textContent).toBe('Regenerated title'), { timeout: 3000 });
     vi.spyOn(api, 'regenerateTitle').mockRejectedValueOnce(new ApiError(422, 'no model can title this thread'));
