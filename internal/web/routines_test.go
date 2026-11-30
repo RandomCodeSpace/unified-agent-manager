@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -149,6 +150,10 @@ type commandProvider struct {
 	*agenttest.Provider
 	mu       sync.Mutex
 	commands []string
+	// fail, when set, is what every command returns.
+	fail error
+	// noAutopilot is each sent prompt's NoAutopilot, in order.
+	noAutopilot []bool
 }
 
 type commandConversation struct {
@@ -168,7 +173,23 @@ func (c *commandConversation) ExecuteCommand(_ context.Context, name string, pro
 	c.p.mu.Lock()
 	defer c.p.mu.Unlock()
 	c.p.commands = append(c.p.commands, name+" "+prompt.Text)
+	if c.p.fail != nil {
+		return nil, c.p.fail
+	}
 	return &agentapi.CommandResult{Kind: "completed"}, nil
+}
+
+func (c *commandConversation) Send(ctx context.Context, prompt agentapi.Prompt) error {
+	c.p.mu.Lock()
+	c.p.noAutopilot = append(c.p.noAutopilot, prompt.NoAutopilot)
+	c.p.mu.Unlock()
+	return c.Conversation.Send(ctx, prompt)
+}
+
+func (p *commandProvider) sentNoAutopilot() []bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.noAutopilot)
 }
 
 func (p *commandProvider) ran() []string {
@@ -188,11 +209,26 @@ func newCommandRoutineManager(t *testing.T) (*Manager, *commandProvider, string)
 	return m, prov, addProject(t, m, t.TempDir())
 }
 
-// Nobody watches a run, so a new routine is Yolo with autopilot: its Task
-// turns autopilot on before the first message goes.
-func TestRoutineDefaultsToYoloWithAutopilot(t *testing.T) {
+// Autopilot is a routine's own choice: a new routine has none unless asked,
+// and one that asks runs with it whatever Settings → Autopilot says. Its
+// Task turns autopilot on before the first message goes, and that message
+// keeps it; a later message in the Thread is the owner's, and leaves it.
+func TestRoutineAutopilotIsByChoice(t *testing.T) {
 	m, prov, project := newCommandRoutineManager(t)
-	r := mustRoutine(t, m, project, hourly("Unattended"))
+	if m.Settings().Autopilot {
+		t.Fatal("the Autopilot setting is on by default")
+	}
+	plain := mustRoutine(t, m, project, hourly("One turn"))
+	if plain.Mode != "yolo" || plain.Autopilot {
+		t.Fatalf("created = %+v", plain)
+	}
+	runNow(t, m, project, plain.ID)
+	if got := prov.ran(); len(got) != 0 {
+		t.Fatalf("a routine that did not choose autopilot ran %q", got)
+	}
+	in := hourly("Unattended")
+	in.Autopilot = ptr(true)
+	r := mustRoutine(t, m, project, in)
 	if r.Mode != "yolo" || !r.Autopilot {
 		t.Fatalf("created = %+v", r)
 	}
@@ -207,8 +243,41 @@ func TestRoutineDefaultsToYoloWithAutopilot(t *testing.T) {
 	if got := prov.ran(); !slices.Equal(got, []string{"autopilot on"}) {
 		t.Fatalf("commands = %q", got)
 	}
-	if sends := taskConv(t, prov.Provider, sum.ID).Sends(); !slices.Equal(sends, []string{"check the dependencies"}) {
+	conv := taskConv(t, prov.Provider, sum.ID)
+	if sends := conv.Sends(); !slices.Equal(sends, []string{"check the dependencies"}) {
 		t.Fatalf("sends = %q", sends)
+	}
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	mustSubmit(t, m, sum.ID, "and the lock file", mustUUID(t), ModeSend, SubmissionAccepted)
+	// The plain run's message, this run's first message, then the owner's.
+	if got := prov.sentNoAutopilot(); !slices.Equal(got, []bool{true, false, true}) {
+		t.Fatalf("prompts sent with NoAutopilot = %v", got)
+	}
+	// An edit that says nothing of autopilot keeps the routine's choice.
+	if edited, err := m.UpdateRoutine(r.ID, RoutineInput{Name: ptr("Renamed")}); err != nil || !edited.Autopilot {
+		t.Fatalf("edit = %+v, %v", edited, err)
+	}
+}
+
+// A run whose autopilot cannot be turned on fails with the reason: it never
+// starts as one ordinary turn. Its Thread stays linked, with nothing sent.
+func TestRoutineRunFailsWhenAutopilotCannotStart(t *testing.T) {
+	m, prov, project := newCommandRoutineManager(t)
+	prov.fail = errors.New("the command catalogue is unavailable")
+	in := hourly("Unattended")
+	in.Autopilot = ptr(true)
+	r := mustRoutine(t, m, project, in)
+	run := runNow(t, m, project, r.ID)
+	if run.Outcome != RunFailed || !strings.Contains(run.Reason, "autopilot could not be turned on") || !strings.Contains(run.Reason, "catalogue is unavailable") || run.TaskID == "" {
+		t.Fatalf("run = %+v", run)
+	}
+	if sends := taskConv(t, prov.Provider, run.TaskID).Sends(); len(sends) != 0 {
+		t.Fatalf("the run started as an ordinary turn: sends = %q", sends)
+	}
+	// The failed run does not hold the next one back.
+	prov.fail = nil
+	if next := runNow(t, m, project, r.ID); next.Outcome != RunRunning || next.TaskID == "" {
+		t.Fatalf("next run = %+v", next)
 	}
 }
 
@@ -322,6 +391,7 @@ func TestRoutineTimeLimitCancelsTheTurn(t *testing.T) {
 	m, prov, project := newCommandRoutineManager(t)
 	in := hourly("Long one")
 	in.MaxMinutes = ptr(5)
+	in.Autopilot = ptr(true)
 	r := mustRoutine(t, m, project, in)
 	run := runNow(t, m, project, r.ID)
 	if got := prov.ran(); !slices.Equal(got, []string{"autopilot on"}) {

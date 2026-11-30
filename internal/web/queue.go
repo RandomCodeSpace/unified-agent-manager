@@ -305,6 +305,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 		text = m.steeredEnvelopeLocked(m.sessions[q.From.From], q.From.Message, q.body)
 	}
 	conv, before := s.conv, m.summaryLocked(s)
+	noAutopilot := !m.settings.Autopilot
 	s.queueSending = &q
 	s.queue = slices.Delete(s.queue, i, i+1)
 	s.queueChanged = true
@@ -312,7 +313,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	m.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
-	err := conv.Steer(ctx, agentapi.Prompt{Text: text, SteerAccepted: func(id string) {
+	err := conv.Steer(ctx, agentapi.Prompt{Text: text, NoAutopilot: noAutopilot, SteerAccepted: func(id string) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if s.removed || s.conv != conv {

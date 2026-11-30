@@ -79,6 +79,10 @@ func (m *Manager) executeCommand(s *webSession, req CommandRequest) (Submission,
 	if offered.DisabledReason != "" {
 		return Submission{}, newError(http.StatusConflict, "%s", offered.DisabledReason)
 	}
+	noAutopilot := !req.routine && !m.autopilotOn()
+	if noAutopilot && offered.Name == agentapi.AutopilotCommand && agentapi.EntersAutopilot(req.Arguments) {
+		return Submission{}, errAutopilotOff
+	}
 	if err := m.commandBudget(s, offered); err != nil {
 		return Submission{}, err
 	}
@@ -117,7 +121,9 @@ func (m *Manager) executeCommand(s *webSession, req CommandRequest) (Submission,
 		result, err = m.taskCommand(s, req.Name, strings.TrimSpace(req.Arguments))
 	} else {
 		ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
-		result, err = executor.ExecuteCommand(ctx, req.Name, agentapi.Prompt{Text: req.Arguments, Files: files, Attachments: blobs})
+		// Read again, so a setting turned off since the check above counts.
+		noAutopilot = !req.routine && !m.autopilotOn()
+		result, err = executor.ExecuteCommand(ctx, req.Name, agentapi.Prompt{Text: req.Arguments, Files: files, Attachments: blobs, NoAutopilot: noAutopilot})
 		cancel()
 	}
 	if err == nil && req.Name == "compact" {

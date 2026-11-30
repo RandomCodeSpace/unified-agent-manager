@@ -35,6 +35,10 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 		m.mu.Unlock()
 		return agentapi.Interaction{}, err
 	}
+	if p := answer.Plan; p != nil && (p.Action == agentapi.PlanAutopilot || p.Action == agentapi.PlanAutopilotFleet) && !m.settings.Autopilot {
+		m.mu.Unlock()
+		return agentapi.Interaction{}, errAutopilotOff
+	}
 	images, err := answerImagesLocked(s, ix.Interaction, answer.Attachments)
 	if err != nil {
 		m.mu.Unlock()

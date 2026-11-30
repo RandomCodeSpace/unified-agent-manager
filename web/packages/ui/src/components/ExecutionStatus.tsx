@@ -4,6 +4,8 @@ import { Menu } from './ui/menu';
 
 interface ExecutionProps {
   execution: ExecutionState | null | undefined;
+  /** False while the Autopilot setting is off: the group then only leaves Autopilot. */
+  autopilotOffered: boolean;
   reason: string;
   busy: boolean;
   onChange: (mode: 'interactive' | 'autopilot') => void;
@@ -11,7 +13,7 @@ interface ExecutionProps {
 }
 
 /** The mode radio group with its reason and objective, for the toolbar's permissions and execution menu and the phone's More menu. Selection follows runtime observations; changing a mode never submits the draft. */
-export function ExecutionItems({ execution, reason, busy, onChange, onRetry }: Readonly<ExecutionProps>) {
+export function ExecutionItems({ execution, autopilotOffered, reason, busy, onChange, onRetry }: Readonly<ExecutionProps>) {
   const objective = execution?.objective;
   const current = execution?.known === true;
   const mode = execution?.mode;
@@ -22,7 +24,7 @@ export function ExecutionItems({ execution, reason, busy, onChange, onRetry }: R
       }}>
         <Menu.Label>Execution mode</Menu.Label>
         <Menu.RadioItem value="interactive" disabled={!!reason || busy} description="Waits for each message">Interactive</Menu.RadioItem>
-        <Menu.RadioItem value="autopilot" disabled={!!reason || busy} description="Keeps working between turns">Autopilot</Menu.RadioItem>
+        <Menu.RadioItem value="autopilot" disabled={!!reason || busy || !autopilotOffered} description={autopilotOffered ? 'Keeps working between turns' : 'Off in Settings'}>Autopilot</Menu.RadioItem>
       </Menu.RadioGroup>
       {reason && <p className="px-2 py-1 text-caption text-muted" role="status">{reason}</p>}
       {onRetry && <Menu.Item closeOnClick={false} onClick={onRetry}>Retry commands</Menu.Item>}

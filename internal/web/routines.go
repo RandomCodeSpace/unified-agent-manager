@@ -579,6 +579,13 @@ func (m *Manager) startRun(start routineStart) {
 		log.Warn("routine run did not start its task", "routine", r.ID, "error", err)
 		_, msg := errorStatus(err)
 		endRun(held, run.runID, RunFailed, msg, m.now())
+		// A Thread made before the failure (autopilot that could not be
+		// turned on) stays linked to its run.
+		for i := range held.Runs {
+			if held.Runs[i].ID == run.runID {
+				held.Runs[i].TaskID = summary.ID
+			}
+		}
 		delete(rs.active, r.ID)
 	} else {
 		run.taskID = summary.ID
@@ -607,28 +614,27 @@ func (m *Manager) countRoutineRun(id string) {
 
 // startAutopilot turns autopilot on in a run's new Task before its first
 // message, as /autopilot on does: the Task then keeps working until the agent
-// calls task_complete, or the run's time limit stops it. When that fails the
-// first message still goes, and the Task works one turn as usual. A provider
-// without typed commands would take the command as a prompt: it is skipped.
-func (m *Manager) startAutopilot(s *webSession) {
+// calls task_complete, or the run's time limit stops it. It is the routine's
+// own choice, so Settings → Autopilot does not gate it. An error means
+// autopilot is not on, and the run must not start as an ordinary turn. A
+// provider without typed commands would take the command as a prompt: it is
+// refused.
+func (m *Manager) startAutopilot(s *webSession) error {
 	m.mu.Lock()
 	_, typed := s.conv.(agentapi.CommandExecutor)
 	m.mu.Unlock()
 	if !typed {
-		log.Warn("routine run left autopilot off: the provider has no autopilot command", "session", s.id)
-		return
+		return errors.New("the provider has no autopilot command")
 	}
 	reqID, err := newUUID()
-	if err == nil {
-		var sub Submission
-		sub, err = m.executeCommand(s, CommandRequest{RequestID: reqID, Name: "autopilot", Arguments: "on"})
-		if err == nil && sub.Status != SubmissionAccepted {
-			err = errors.New(sub.Error)
-		}
-	}
 	if err != nil {
-		log.Warn("routine run could not turn autopilot on", "session", s.id, "error", err)
+		return err
 	}
+	sub, err := m.executeCommand(s, CommandRequest{RequestID: reqID, Name: agentapi.AutopilotCommand, Arguments: "on", routine: true})
+	if err == nil && sub.Status != SubmissionAccepted {
+		err = errors.New(sub.Error)
+	}
+	return err
 }
 
 // Routines lists a Project's routines, oldest first.
@@ -781,8 +787,8 @@ func (m *Manager) failInterruptedLocked(s *webSession) (outcome, reason string, 
 
 // CreateRoutine adds a routine to a Project. Without a model it takes the one
 // New task starts with; it is enabled, with the default limits unless the
-// input says otherwise. Nobody watches a run, so it is Yolo with autopilot
-// unless the input says otherwise; autopilot defaults to on only in Yolo.
+// input says otherwise. Nobody watches a run, so it is Yolo unless the input
+// says otherwise; autopilot is on only when the input asks for it.
 func (m *Manager) CreateRoutine(projectID string, in RoutineInput) (Routine, error) {
 	if in.Name == nil || in.Prompt == nil || in.Schedule == nil {
 		return Routine{}, newError(http.StatusBadRequest, "name, prompt and schedule are required")
@@ -808,9 +814,6 @@ func (m *Manager) CreateRoutine(projectID string, in RoutineInput) (Routine, err
 	defer rs.mu.Unlock()
 	if err := m.applyRoutine(&r, in, true); err != nil {
 		return Routine{}, err
-	}
-	if in.Autopilot == nil {
-		r.Autopilot = r.Mode == store.ModeYolo
 	}
 	if r.Enabled {
 		r.NextRun = nextRun(r.Schedule, time.Time{}, now)

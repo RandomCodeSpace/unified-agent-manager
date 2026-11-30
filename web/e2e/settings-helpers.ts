@@ -25,7 +25,7 @@ export const readSettings = async (uam: Api) => (await uam.api('GET', '/api/sett
  * what a new Thread starts with when none is set (the mock, Safe).
  */
 const UNSET: Record<string, unknown> = {
-  send_default: 'steer', suggest_replies: true, thread_messages: false, terminal: false,
+  send_default: 'steer', suggest_replies: true, thread_messages: false, terminal: false, autopilot: false,
   compact_threshold: null, utility_daily_limit: null, utility_unlimited: false,
   task_defaults: { provider: 'copilot', model: 'mock/mock-1', effort: '', context_size: 'default', mode: 'safe' },
 };
@@ -62,6 +62,13 @@ export async function keepSettings(uam: Api, keys: string[]): Promise<() => Prom
 export async function quietBackground(uam: Api): Promise<() => Promise<void>> {
   const restore = await keepSettings(uam, ['title_model', 'suggest_replies']);
   await uam.api('PATCH', '/api/settings', { title_model: { copilot: 'none' }, suggest_replies: false });
+  return restore;
+}
+
+/** Turns Settings → Autopilot on, which a Thread needs to offer Autopilot, until the returned function puts the setting back. */
+export async function autopilotOn(uam: Api): Promise<() => Promise<void>> {
+  const restore = await keepSettings(uam, ['autopilot']);
+  await uam.api('PATCH', '/api/settings', { autopilot: true });
   return restore;
 }
 

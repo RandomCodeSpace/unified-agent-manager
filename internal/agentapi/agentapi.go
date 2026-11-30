@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -961,6 +962,16 @@ type RewindSkip struct {
 	Reason string `json:"reason"`
 }
 
+// AutopilotCommand is the provider command that controls autopilot.
+const AutopilotCommand = "autopilot"
+
+// EntersAutopilot reports whether AutopilotCommand with args turns autopilot
+// on or gives it an objective: every argument but off and show does.
+func EntersAutopilot(args string) bool {
+	arg := strings.ToLower(strings.TrimSpace(args))
+	return arg != "off" && arg != "show"
+}
+
 // Prompt is one user message: the text as typed, plus project files and
 // uploads the web service has already checked.
 type Prompt struct {
@@ -969,6 +980,10 @@ type Prompt struct {
 	Text          string
 	Files         []File
 	Attachments   []Blob
+	// NoAutopilot keeps this prompt or command out of autopilot: a
+	// conversation still in autopilot leaves it before a new turn starts,
+	// and a command that would turn it on is refused.
+	NoAutopilot bool
 }
 
 // Blob is uploaded content sent inline. MIME is image/png, image/jpeg,

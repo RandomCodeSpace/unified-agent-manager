@@ -951,6 +951,9 @@ type WebSettings struct {
 	// ThreadMessages lets Threads message each other (uam_send). Off when
 	// absent.
 	ThreadMessages bool `json:"thread_messages,omitempty"`
+	// Autopilot lets the owner turn autopilot on in a Thread. Off when
+	// absent; a routine's own choice does not depend on it.
+	Autopilot bool `json:"autopilot,omitempty"`
 	// GitLabAutoInvestigate starts an investigation when a Task's own
 	// GitLab pipeline fails. Off when absent.
 	GitLabAutoInvestigate bool `json:"gitlab_auto_investigate,omitempty"`
@@ -1218,6 +1221,7 @@ var knownWebSettingsFields = map[string]struct{}{
 	"compact_threshold":       {},
 	"github_mcp":              {},
 	"thread_messages":         {},
+	"autopilot":               {},
 	"gitlab_auto_investigate": {},
 	"gitlab_mr_prompt":        {},
 	"commit_prompt":           {},

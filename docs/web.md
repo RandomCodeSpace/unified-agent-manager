@@ -1883,19 +1883,28 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   two limits and an optional budget. A schedule is every day at a time, every weekday
   (Monday to Friday) at a time, every 1 to 24 hours, or once a week on a
   day at a time, in the local time of the host the service runs on. Nobody
-  watches a run, so a new routine is **Allow all with autopilot**: every
-  permission request is allowed, and the run's Thread turns autopilot on
-  (as `/autopilot on` does) before its first message, so it keeps working
-  until the agent calls `task_complete` or the time limit stops it.
-  **Allow all** allows every request for one turn: the run ends when the agent
-  first stops. **Safe** makes each permission request wait for you, and
-  the Thread shows as Needs permission. The form explains the chosen mode and, for
-  both Allow all modes, that the agent acts without asking while nobody is
-  watching. A routine saved before this choice existed keeps its mode
-  (Safe or Allow all, without autopilot), and each card shows its mode. The API
-  takes `mode` (`safe` or `yolo`) and `autopilot`; a create that leaves
-  them out is Allow all with autopilot, and one that sets only `mode: "safe"`
-  gets no autopilot. **Runs in** is New thread's place choice, for every
+  watches a run, so a new routine is **Allow all**: every permission
+  request is allowed. **Safe** makes each permission request wait for you,
+  and the Thread shows as Needs permission. The form explains the chosen
+  mode and, for Allow all, that the agent acts without asking while nobody
+  is watching. **Autopilot** is a switch of its own beside the mode, off
+  for a new routine: off, a run is one turn and ends when the agent first
+  stops; on, the run's Thread turns autopilot on (as `/autopilot on` does)
+  before its first message, so it keeps working until the agent calls
+  `task_complete` or the time limit stops it, and the form says "High
+  risk" with what that means. Autopilot is each routine's own choice,
+  with either mode, and does not depend on Settings → Conversation →
+  Autopilot, which is about your own Threads: a routine with Autopilot on
+  runs with it while that setting is off. A run whose autopilot cannot be
+  turned on is recorded as Failed with the reason and sends no message: it
+  never runs as one ordinary turn instead. Its Thread stays, linked from
+  the run. After a run, a message you send in its Thread is yours: with
+  the setting off it leaves autopilot first. A routine keeps the mode and
+  the Autopilot choice it was saved with, through an edit too, and each
+  card shows both. The API takes `mode` (`safe` or `yolo`) and
+  `autopilot`; a create that leaves them out is Allow all without
+  autopilot, and an edit that leaves one out keeps it. **Runs in** is
+  New thread's place choice, for every
   run: **Project folder** (the run works in the Project folder, on the
   branch it is on then; a routine saved before the choice existed runs
   there) or **New worktree** (each run gets its own new worktree and
@@ -2074,6 +2083,11 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   **Leave planning**); their reader uses the recorded
   review even after the Thread closes. A supported runtime may offer autopilot,
   subagents, interactive implementation, or leaving without implementation.
+  The two autopilot actions ("Implement in autopilot", "Implement with
+  subagents") are offered only while Settings → Conversation → Autopilot is
+  on; while it is off they are not rows, a recommended one stages nothing,
+  and the service refuses one sent to it (403). In an Allow all Thread,
+  approving one of them asks "Switch to Allow all with Autopilot?" first.
   Plan approval does not change Safe/Allow all permissions. During implementation,
   the status line labels current, touched SQL Todo progress **Plan**; an old
   or unavailable list is never treated as progress on the new plan. Only the
@@ -2164,10 +2178,39 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   them together ("Safe · Interactive"). Its icon and first line rate the pair:
   Safe · Interactive is the safest, Safe · Autopilot keeps working on its own
   but still asks, Allow all · Interactive is unsafe, and Allow all · Autopilot is highly
-  risky, so switching into it (from the menu or by a typed command) asks you
-  to confirm first. The composer shows the runtime's objective
+  risky, so every way into it asks you to confirm first: the menu, a typed
+  command (`/autopilot`, `/goal`, `/allow-all`, `/yolo`, `/permissions on`
+  or `allow-all`) and a plan approved with an autopilot action. The
+  composer shows the runtime's objective
   status and, on expansion, reported turns, credits, limits and pause or
-  completion details. Missing or stale observations say Status unavailable.
+  completion details. Missing or stale observations say Status unavailable
+  in the menu, and wherever the Execution mode group shows the label reads
+  "Execution unknown" in place of the mode ("Allow all · Execution
+  unknown"), beside the icon that still rates the last reported mode.
+- **Autopilot is a high-risk setting, off by default**: Settings →
+  Conversation → High risk → **Autopilot** (`autopilot` in
+  `PATCH /api/settings`; connected instances advertise
+  `autopilot-setting-v1`, and one that does not always offers Autopilot and
+  shows no switch and no Autopilot value in its Settings). While it is off a Thread does not offer Autopilot: the
+  menu has no Execution mode group, `/autopilot` is not among the listed
+  commands, and a plan has no autopilot action. The service refuses every
+  way to turn it on, whoever asks and through a connected instance too:
+  the `autopilot` command under any alias with any argument but `off` and
+  `show` (403, before the provider is asked; no confirmation is asked
+  first), another command whose result asks for autopilot or that switched
+  the Thread to it on its own (the Thread is switched back), and a plan
+  answer with an autopilot action (403).
+  Nothing an agent does and no text in a prompt turns it on, and an agent
+  cannot start a Thread in it. Turning the setting off leaves a Thread
+  that is in Autopilot to finish the run it is in; that Thread keeps the
+  Execution mode group, to leave it (Autopilot is disabled there, "Off in
+  Settings"), and leaves autopilot before its next message, steer or
+  command prompt starts a turn, so it cannot go on in it. A Thread whose
+  mode cannot be read is treated the same way: it is set to Interactive
+  first. If it cannot leave, that message is not sent and says why. A
+  steer that reaches the provider just as the run ends can still start one
+  turn in the run's mode. A routine's own
+  Autopilot choice does not depend on the setting (see Routines).
   Stop remains available between autopilot turns, disables continuation and
   pauses queued follow-ups through the existing cancellation operation. Partial
   cancellation failures remain errors rather than a claimed stopped state.

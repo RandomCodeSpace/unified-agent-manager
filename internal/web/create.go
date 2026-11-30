@@ -278,10 +278,16 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	}
 	m.mu.Unlock()
 	if req.autopilot {
-		m.startAutopilot(s)
+		if err := m.startAutopilot(s); err != nil {
+			// The routine chose autopilot: its run fails with the reason and
+			// never starts as one ordinary turn. The Thread stays, unsent.
+			log.Warn("routine run could not turn autopilot on", "session", id, "error", err)
+			summary, _ := m.Summary(id)
+			return summary, newError(http.StatusBadGateway, "autopilot could not be turned on, so the run did not start: %s", shortError(err))
+		}
 	}
 	if hasPrompt {
-		if _, err := m.submit(s, turnInput{text: req.Prompt}, reqID, ModeSend); err != nil {
+		if _, err := m.submit(s, turnInput{text: req.Prompt, routine: req.autopilot}, reqID, ModeSend); err != nil {
 			log.Warn("initial web prompt not submitted", "session", id, "error", err)
 		}
 	}

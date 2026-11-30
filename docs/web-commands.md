@@ -16,7 +16,7 @@ aliases are accepted, including `goal`, `yolo`, and `models`.
 | Commands | Web behavior |
 | --- | --- |
 | Discovered skills; `init`, `review`, `blame`, `fleet`, `research`, `security-review` | Resolve the native prompt and submit it with the selected Thread model. Referenced files and attachments are supported. |
-| `autopilot` / `goal` | Invoke native autopilot, including its on/off, objective, and credit-limit arguments. Reconcile execution mode and report the native objective state. Autopilot does not change permissions. |
+| `autopilot` / `goal` | Invoke native autopilot, including its on/off, objective, and credit-limit arguments. Reconcile execution mode and report the native objective state. Autopilot does not change permissions. While Settings → Conversation → Autopilot is off (the default) it is not listed in the composer and every argument but `off` and `show` is refused. |
 | `allow-all` / `yolo` | Change the Thread's existing permission policy: `on` means Allow all, `off` means Safe, `show` reports it, and no argument toggles it. |
 | `permissions` | Open permission settings; `default`, `allow-all`, and `show` select Safe, select Allow all, or report the policy. |
 | `model` / `models` | Open model settings, or select one offered Thread model ID. Native global/repository and plan-model options are not accepted. |
@@ -39,11 +39,17 @@ through an unsupported command to bypass Thread model settings.
 
 ## Autopilot and Stop
 
-Choose Interactive or Autopilot from the Permissions and execution menu beside
-the model control. Selecting a mode preserves the draft and attachments and
+Autopilot is a high-risk setting, off by default: turn it on in Settings →
+Conversation → High risk → Autopilot. While it is off the menu has no Execution
+mode group and the service refuses every way to turn autopilot on in a Thread
+(`web.md`, Execution mode); a routine's own Autopilot choice is separate.
+
+With the setting on, choose Interactive or Autopilot from the Permissions and
+execution menu beside the model control. Selecting a mode preserves the draft and attachments and
 does not send a message or change Safe/Allow all permissions. Entering Autopilot
-while in Allow all, or Allow all while Autopilot runs, including by a typed command, asks
-for confirmation first. Selecting Interactive
+while in Allow all, or Allow all while Autopilot runs, asks for confirmation
+first on every route: the menu, a typed command (`/permissions on` included)
+and a plan approved with an autopilot action. Selecting Interactive
 disables future continuation; use Stop to abort current work as well. Objective
 details appear inside the dropdown, without a separate execution banner.
 

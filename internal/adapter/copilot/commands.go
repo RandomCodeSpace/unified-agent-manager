@@ -254,14 +254,41 @@ func (c *conversation) ExecuteCommand(ctx context.Context, name string, args age
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	wasIn := false
+	if args.NoAutopilot {
+		if name == agentapi.AutopilotCommand && agentapi.EntersAutopilot(args.Text) {
+			return nil, errAutopilotOff
+		}
+		// A prompt command starts a turn: it leaves autopilot first, as a prompt does.
+		if promptCommand {
+			if err := c.leaveAutopilot(ctx); err != nil {
+				return nil, err
+			}
+		}
+		// What the command finds, to tell what it changes: a run already in
+		// autopilot is left to finish, and so is a running turn whose mode
+		// could not be read.
+		if in, out := c.autopilotReading(); !in && !out {
+			c.refreshExecution(ctx)
+		}
+		c.mu.Lock()
+		running := c.turnRunning
+		c.mu.Unlock()
+		in, out := c.autopilotReading()
+		wasIn = in || running && !out
+	}
 	res, err := c.sess.InvokeCommand(ctx, name, args.Text)
 	// Invocation can mutate settings before returning an error. Never describe
 	// a transport failure as a safe rejection or automatically retry it.
+	c.refreshExecution(ctx)
+	if args.NoAutopilot {
+		if refused := c.undoAutopilot(ctx, wasIn, res); refused != nil && err == nil {
+			return nil, refused
+		}
+	}
 	if err != nil {
-		c.refreshExecution(ctx)
 		return nil, fmt.Errorf("%w: command outcome unknown: %s", agentapi.ErrSubmissionUncertain, errText(err))
 	}
-	c.refreshExecution(ctx)
 	result := &agentapi.CommandResult{}
 	switch value := res.(type) {
 	case *rpc.SlashCommandAgentPromptResult:
@@ -270,6 +297,12 @@ func (c *conversation) ExecuteCommand(ctx context.Context, name string, args age
 		}
 		if value.Mode != nil {
 			if err := c.ensureExecutionMode(ctx, *value.Mode); err != nil {
+				return nil, err
+			}
+		}
+		// Any command's prompt starts a turn, whatever mode its result names.
+		if args.NoAutopilot {
+			if err := c.leaveAutopilot(ctx); err != nil {
 				return nil, err
 			}
 		}
@@ -314,6 +347,88 @@ func (c *conversation) ExecuteCommand(ctx context.Context, name string, args age
 		return nil, fmt.Errorf("%w: command returned an unsupported result", agentapi.ErrSubmissionUncertain)
 	}
 	return result, nil
+}
+
+// errAutopilotOff refuses a command that would turn autopilot on for a
+// prompt marked NoAutopilot.
+var errAutopilotOff = errors.New("autopilot is off in Settings")
+
+// autopilotReading is the last mode reading: in when it names autopilot, out
+// when it is current and names another mode, neither when there is nothing
+// current to go by.
+func (c *conversation) autopilotReading() (in, out bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.execution == nil {
+		return false, false
+	}
+	in = c.execution.Mode == string(rpc.SessionModeAutopilot)
+	return in, c.execution.Known && !in
+}
+
+// mayStartInAutopilot reports whether a turn started now could run in
+// autopilot: none is running, and the last reading does not rule it out. A
+// closed conversation starts none.
+func (c *conversation) mayStartInAutopilot() bool {
+	c.mu.Lock()
+	idle := !c.turnRunning && !c.closed
+	c.mu.Unlock()
+	_, out := c.autopilotReading()
+	return idle && !out
+}
+
+// leaveAutopilot makes sure the turn about to start does not run in
+// autopilot. A mode that is autopilot, stale or never read is read again,
+// and one still not known to be another mode is set to interactive. Nothing
+// is sent when that fails. The caller holds control.
+func (c *conversation) leaveAutopilot(ctx context.Context) error {
+	if !c.mayStartInAutopilot() {
+		return nil
+	}
+	c.refreshExecution(ctx)
+	if !c.mayStartInAutopilot() {
+		return nil
+	}
+	return c.setInteractive(ctx)
+}
+
+func (c *conversation) setInteractive(ctx context.Context) error {
+	runtime, ok := c.sess.(executionSession)
+	if !ok {
+		return nil
+	}
+	err := runtime.SetExecutionMode(ctx, rpc.SessionModeInteractive)
+	c.refreshExecution(ctx)
+	if err != nil {
+		return fmt.Errorf("%w, and this Thread could not leave it: %s", errAutopilotOff, errText(err))
+	}
+	return nil
+}
+
+// undoAutopilot refuses, for a command marked NoAutopilot, a result that
+// asks for autopilot and a command that left the conversation in it: a mode
+// the CLI may already have switched is switched back first. wasIn says the
+// conversation was in autopilot before the command, which it then keeps.
+// The caller holds control and has read the mode after the command.
+func (c *conversation) undoAutopilot(ctx context.Context, wasIn bool, res rpc.SlashCommandInvocationResult) error {
+	var mode *rpc.SessionMode
+	switch value := res.(type) {
+	case *rpc.SlashCommandAgentPromptResult:
+		mode = value.Mode
+	case *rpc.SlashCommandCompletedResult:
+		mode = value.Mode
+	}
+	asked := mode != nil && *mode == rpc.SessionModeAutopilot
+	in, out := c.autopilotReading()
+	if !asked && (wasIn || !in) {
+		return nil
+	}
+	if !wasIn && !out {
+		if err := c.setInteractive(ctx); err != nil {
+			return err
+		}
+	}
+	return errAutopilotOff
 }
 
 func (c *conversation) ensureExecutionMode(ctx context.Context, mode rpc.SessionMode) error {

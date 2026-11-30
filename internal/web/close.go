@@ -147,5 +147,5 @@ func (s *webSession) runsOrWaitsLocked() bool {
 	if t := s.backgroundTasks; t != nil && s.conv != nil && !t.Known {
 		return true
 	}
-	return s.execution != nil && s.execution.Objective != nil && s.execution.Objective.Status == "active"
+	return s.conv != nil && s.execution != nil && s.execution.Objective != nil && s.execution.Objective.Status == "active"
 }

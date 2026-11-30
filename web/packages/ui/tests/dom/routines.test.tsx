@@ -35,18 +35,24 @@ describe('routines', () => {
     expect(card.getAllByText('still running').length).toBeGreaterThan(1);
   });
 
-  test('a new routine is Yolo with autopilot unless chosen otherwise, with the risk spelled out', async () => {
+  test('a new routine is Allow all without Autopilot; Autopilot is a choice, with the risk spelled out', async () => {
     const { user } = renderApp('#routines=p1');
     await screen.findByRole('region', { name: 'Dependency check' });
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    expect((dialog.getByRole('radio', { name: 'Allow all with autopilot' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByText(/keeps working until the thread is done or the time limit stops it/)).toBeTruthy();
+    expect((dialog.getByRole('radio', { name: 'Allow all' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
     expect(dialog.getByText(/acts without asking while nobody is watching/)).toBeTruthy();
+    const autopilot = dialog.getByRole('switch', { name: 'Autopilot' });
+    expect(autopilot.getAttribute('aria-checked')).toBe('false');
+    expect(dialog.getByText(/one turn: it ends when the agent first stops/)).toBeTruthy();
+    expect(dialog.queryByText(/High risk/)).toBeNull();
     await user.click(dialog.getByRole('radio', { name: 'Safe' }));
     expect(dialog.getByText(/waits for you/)).toBeTruthy();
     expect(dialog.queryByText(/acts without asking/)).toBeNull();
-    await user.click(dialog.getByRole('radio', { name: 'Allow all with autopilot' }));
+    await user.click(dialog.getByRole('radio', { name: 'Allow all' }));
+    await user.click(autopilot);
+    expect(autopilot.getAttribute('aria-checked')).toBe('true');
+    expect(dialog.getByText(/High risk\. The run keeps working, turn after turn, until the thread is done or the time limit stops it\. Nobody is there to stop it sooner, and in Allow all nothing it does waits for you\./)).toBeTruthy();
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Nightly smoke');
     await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Run the smoke tests and report failures.');
     await user.click(dialog.getByRole('button', { name: 'Create routine' }));
@@ -119,7 +125,50 @@ describe('routines', () => {
     await user.click(yolo.getByRole('button', { name: 'Edit' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
     expect((dialog.getByRole('radio', { name: 'Allow all' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByText(/for one turn/)).toBeTruthy();
+    expect(dialog.getByRole('switch', { name: 'Autopilot' }).getAttribute('aria-checked')).toBe('false');
+    expect(dialog.getByText(/one turn/)).toBeTruthy();
+  });
+
+  // The form once read Safe with autopilot as Safe: saving an edit dropped the autopilot.
+  test('a Safe routine with Autopilot keeps both through an edit, on its card and in what Save sends', async () => {
+    const { user } = renderApp('#routines=p1');
+    await screen.findByRole('region', { name: 'Dependency check' });
+    await user.click(screen.getByRole('button', { name: 'New routine' }));
+    const created = within(await screen.findByRole('dialog', { name: 'New routine' }));
+    await user.click(created.getByRole('radio', { name: 'Safe' }));
+    await user.click(created.getByRole('switch', { name: 'Autopilot' }));
+    await user.type(created.getByRole('textbox', { name: 'Name' }), 'Watched sweep');
+    await user.type(created.getByRole('textbox', { name: 'What the agent should do' }), 'Sweep the flaky tests.');
+    await user.click(created.getByRole('button', { name: 'Create routine' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
+    const card = within(await screen.findByRole('region', { name: 'Watched sweep' }));
+    expect(card.getByText('Safe with autopilot')).toBeTruthy();
+    const update = vi.spyOn(api, 'updateRoutine');
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+    expect((dialog.getByRole('radio', { name: 'Safe' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
+    expect(dialog.getByRole('switch', { name: 'Autopilot' }).getAttribute('aria-checked')).toBe('true');
+    expect(dialog.getByText(/High risk\..*Nobody is there to stop it sooner\./)).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
+    expect(update.mock.calls.at(-1)![1]).toMatchObject({ mode: 'safe', autopilot: true });
+    expect(within(screen.getByRole('region', { name: 'Watched sweep' })).getByText('Safe with autopilot')).toBeTruthy();
+    update.mockRestore();
+  });
+
+  // The dialog stays mounted through its close animation: opened on another routine meanwhile, it must show that one.
+  test('Edit opened on another routine while the last one still closes shows the other routine', async () => {
+    const { user } = renderApp('#routines=p1');
+    const first = within(await screen.findByRole('region', { name: 'Dependency check' }));
+    await user.click(first.getByRole('button', { name: 'Edit' }));
+    const open = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+    expect((open.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Dependency check');
+    // No wait for the close: the other routine's Edit is pressed while the dialog is still there.
+    act(() => {
+      open.getByRole('button', { name: 'Cancel' }).click();
+      within(screen.getByRole('region', { name: 'Flaky test sweep', hidden: true })).getByRole('button', { name: 'Edit', hidden: true }).click();
+    });
+    await waitFor(() => expect((within(screen.getByRole('dialog', { name: 'Edit routine' })).getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Flaky test sweep'));
   });
 
   test('the sidebar’s Routines lists every project’s routines under its name, and closes again', async () => {

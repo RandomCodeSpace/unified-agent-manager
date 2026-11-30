@@ -34,6 +34,7 @@ func commandManager(t *testing.T) (*Manager, *agenttest.Provider, *store.Store, 
 	prov := agenttest.NewProvider(agentapi.ProviderCopilot, caps)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
+	autopilotSetting(t, m, true)
 	sum, conv := createSession(t, m, prov)
 	wrapped := &typedConversation{Conversation: conv}
 	m.mu.Lock()

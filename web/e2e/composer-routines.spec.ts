@@ -19,6 +19,8 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
   await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
   await dialog.getByRole('textbox', { name: 'What the agent should do' }).fill('check deps');
   await dialog.getByRole('spinbutton', { name: 'Daily run limit' }).fill('1');
+  // Autopilot is the routine's own choice, off until chosen.
+  await dialog.getByRole('switch', { name: 'Autopilot' }).click();
   await dialog.getByRole('button', { name: 'Create routine' }).click();
   await expect(dialog).toBeHidden();
   try {
@@ -62,6 +64,8 @@ test('a routine\'s budget for each run is on its card and in its form, and the T
   const budget = dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' });
   await expect(budget).toHaveValue('');
   await budget.fill('7.5');
+  // The scripted run ends with task_complete, which is autopilot's.
+  await dialog.getByRole('switch', { name: 'Autopilot' }).click();
   await dialog.getByRole('button', { name: 'Create routine' }).click();
   await expect(dialog).toBeHidden();
   try {

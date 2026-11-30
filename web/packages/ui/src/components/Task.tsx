@@ -18,6 +18,7 @@ import type { ChangesPlace, ChangesTurn } from './Changes';
 import { SetUpGitButton } from './SetUpGitButton';
 import { BAR_ROW, BAR_BOX, Dot, DOT_TONE, GitHubMark, GitLabMark, INTERRUPTED_TEXT, InlineName, InstanceName, Note, ProjectBadge, ReplyContext, SessionContext, Spinner, STATE_LABELS, StateLabel, Summary, type StatusWord, TaskTitle, TranscriptSkeleton, useApp, useMedia, WorkdirContext } from './common';
 import { byCodeUnit } from '../lib/order';
+import { AUTOPILOT_SETTING, autopilotAction } from '../lib/composer';
 import { mainCall, parentMap } from '../lib/subagents';
 import { PHONE } from './ui/dialog';
 import { Popover } from './ui/popover';
@@ -1064,7 +1065,9 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
   const question = session.capabilities.questions ? session.interactions.find((i) => awaitsUser(i) && i.kind === 'question' && i.questions?.length === 1 && !i.options?.length) : undefined;
   const plan = session.capabilities.plan ? session.interactions.find((i) => awaitsUser(i) && i.kind === 'plan_review' && i.plan) : undefined;
   const onAnswered = useCallback((i: Interaction) => onInteractionUpdate(session.id, i), [onInteractionUpdate, session.id]);
-  const answering = useMemo<Answering | null>(() => plan ? { kind: 'plan', interaction: plan, plan: plan.plan!, onAnswered } : question ? { kind: 'question', interaction: question, question: question.questions![0], onAnswered } : null, [question, plan, onAnswered]);
+  // While the Autopilot setting is off a plan offers no autopilot action (the service refuses one); a recommended one then recommends nothing.
+  const autopilotOffered = !api.supports(AUTOPILOT_SETTING) || !!settings.autopilot;
+  const answering = useMemo<Answering | null>(() => plan ? { kind: 'plan', interaction: plan, plan: autopilotOffered ? plan.plan! : { ...plan.plan!, actions: plan.plan!.actions?.filter((a) => !autopilotAction(a)) }, onAnswered } : question ? { kind: 'question', interaction: question, question: question.questions![0], onAnswered } : null, [question, plan, onAnswered, autopilotOffered]);
 
   // A decided card collapses in place (its last pending look, inert) instead of vanishing; it leaves once the collapse has run.
   // A request yolo mode is answering is never a card, nor is the question the composer answers.
