@@ -738,12 +738,12 @@ export interface TurnSummary {
  * The turn line's counts (DESIGN.md turn line), counts only (the durations are on the steps): finished thoughts, then
  * what the tools did by kind (commands, files changed and read by distinct path, searches,
  * other tools), the questions answered or declined and the requests decided, then what stays
- * explicit: failures, calls without a result, questions without an answer and images returned.
+ * explicit: failures, calls a stop cut, calls without a result, questions without an answer and images returned.
  * A call still running and thinking still streaming are not counted: the live foot line names
  * them. A subagent's `task` call is never counted, failed or not: the reply's subagent chip is.
  */
 export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSummary {
-  let count = 0, thoughts = 0, commands = 0, searches = 0, other = 0, failed = 0, noResult = 0, decided = 0, images = 0, budgetStopped = 0;
+  let count = 0, thoughts = 0, commands = 0, searches = 0, other = 0, failed = 0, noResult = 0, stopped = 0, decided = 0, images = 0, budgetStopped = 0;
   const changed = new Set<string>();
   const read = new Set<string>();
   const outcomes: AskedQuestion['outcome'][] = [];
@@ -778,6 +778,10 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
     if (t?.status === 'failed') {
       failed++;
       reason = firstErrorLine(t.output) || reason;
+      continue;
+    }
+    if (t?.status === 'stopped') {
+      stopped++;
       continue;
     }
     if (t?.status !== 'completed') {
@@ -819,6 +823,7 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
     quiet(asked('cancelled') && `${noun(asked('cancelled'), 'question')} cancelled`),
     quiet(decided && `${noun(decided, 'request')} decided`),
     failed && { text: `${failed} failed`, tone: 'error' as const, ...(reason && { reason }) },
+    quiet(stopped && `${stopped} stopped`),
     quiet(noResult && `${noResult} without a result`),
     quiet(budgetStopped && `${budgetStopped} ${BUDGET_STOPPED}`),
     quiet(asked('none') && `${noun(asked('none'), 'question')} not answered`),
@@ -1072,6 +1077,7 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   if (why) result.push({ text: why, tone: 'error' });
   const asked = n === ASK_TOOL ? questionOf(t, undefined, live)?.outcome : undefined;
   if (asked && asked !== 'pending') result.push({ text: asked === 'none' ? 'not answered' : asked, tone: 'attention' });
+  else if (t?.status === 'stopped') result.push({ text: 'stopped', tone: 'muted' });
   else if (!live && openCall(t?.status)) result.push({ text: 'no result', tone: 'muted' });
   const decided = approvals?.filter((ix) => ix.kind !== 'question' && ix.state !== 'pending').at(-1);
   const mark = decided && approvalMark(decided);

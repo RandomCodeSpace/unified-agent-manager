@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -173,8 +174,9 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 	}
 	foreground := conv != nil && state != StateStarting && (busy(state) || s.execution != nil && s.execution.Mode == "autopilot")
 	var agents, shells []string
-	// A live owner stop delegates the turn and its attached work to the
-	// provider. Detached work from earlier turns belongs to the Thread.
+	// A live owner stop leaves the turn's work to the provider's abort, which
+	// also kills the shells the agent holds attached, whichever turn started
+	// them. What the abort leaves running is stopped by a Stop between turns.
 	if conv != nil && (by != stopOwner || !turnRunning(state)) {
 		for _, sa := range s.subagents {
 			if sa.Status == agentapi.SubagentRunning {
@@ -195,6 +197,9 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 	}
 	s.stopSeq++
 	s.stopReason, s.stopBy = reason, by
+	if by == stopOwner {
+		m.holdStopLocked(s)
+	}
 	before := m.summaryLocked(s)
 	if !foreground && !busy(state) {
 		s.setBase(StateCancelled, reason)
@@ -224,6 +229,98 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 		}
 	}
 	return true, errors.Join(failures...)
+}
+
+// holdStopLocked makes the stop just counted in s.stopSeq the owner's Stop
+// that holds s. It covers the turns the provider reported so far. The caller
+// holds mu.
+func (m *Manager) holdStopLocked(s *webSession) {
+	s.ownerStop, s.stopTurn = s.stopSeq, s.provTurn
+	m.persistLocked(s)
+}
+
+// stopLift is the Stop an owner action lifted, and which lift it was.
+type stopLift struct{ held, n uint64 }
+
+// releaseStopLocked lifts the owner's Stop for an owner action and returns
+// what it lifted, for restoreStopLocked. Nothing uam does by itself calls
+// it. The caller holds mu.
+func (m *Manager) releaseStopLocked(s *webSession) stopLift {
+	s.stopLifts++
+	lift := stopLift{s.ownerStop, s.stopLifts}
+	if lift.held != 0 {
+		s.ownerStop = 0
+		m.persistLocked(s)
+	}
+	return lift
+}
+
+// restoreStopLocked puts back the Stop an owner action lifted when that
+// action did not go through. A newer Stop stands, and so does another owner
+// action's lift since. The caller holds mu.
+func (m *Manager) restoreStopLocked(s *webSession, lift stopLift) {
+	if lift.held > s.ownerStop && lift.n == s.stopLifts {
+		s.ownerStop = lift.held
+		m.persistLocked(s)
+	}
+}
+
+// errStoppedFirst refuses a prompt the owner's Stop overtook: nothing was
+// sent.
+var errStoppedFirst = newError(http.StatusConflict, "you stopped this thread before the message was sent, so it was not sent")
+
+// uninvitedStopDetail is the cancelled state's detail of a turn the provider
+// started by itself in a Thread the owner had stopped; uninvitedEndedNote
+// replaces its notice when that turn ended before uam could stop it.
+const (
+	uninvitedStopDetail = "Copilot started a turn by itself after you stopped this thread, so UAM stopped it. Send a message to continue."
+	uninvitedEndedNote  = "Copilot started a turn by itself after you stopped this thread. It ended before UAM could stop it."
+)
+
+// stopUninvitedLocked has the provider's turn s.provTurn stopped: it started
+// while the owner's Stop holds s, by the provider itself (a background shell
+// or subagent it tracks ended, a schedule fired) or, with own, from a prompt
+// the Stop overtook on its way. Only that turn is stopped, on a goroutine
+// that takes s.op: after an open still installing the conversation, and
+// before the owner's next prompt. The caller holds mu.
+func (m *Manager) stopUninvitedLocked(s *webSession, own bool) {
+	if m.closed {
+		return
+	}
+	turn, noticeID := s.provTurn, fmt.Sprintf("uninvited-turn-%d", s.stopSeq+1)
+	s.stopTurn = turn
+	if !own {
+		s.stopSeq++
+		s.stopBy, s.stopReason = stopOwner, uninvitedStopDetail
+		m.upsertItemLocked(s, agentapi.Item{ID: noticeID, Kind: agentapi.ItemNotice, Text: uninvitedStopDetail, Time: m.now()}, true)
+	}
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer log.Recover("stop uninvited turn", &m.mu)
+		if !own {
+			m.count("uninvited_turns_stopped")
+			log.Warn("web stops a turn the provider started in an owner-stopped thread", "session", s.id)
+		}
+		s.op.Lock()
+		defer s.op.Unlock()
+		m.mu.Lock()
+		conv := s.conv
+		ended := s.provTurn != turn || !s.provRunning
+		gone := m.closed || s.removed || conv == nil
+		if ended && !own && !gone {
+			before := m.summaryLocked(s)
+			m.upsertItemLocked(s, agentapi.Item{ID: noticeID, Kind: agentapi.ItemNotice, Text: uninvitedEndedNote, Time: m.now()}, true)
+			m.changedLocked(s, before)
+		}
+		m.mu.Unlock()
+		if ended || gone {
+			return
+		}
+		if err := m.stopForeground(conv); err != nil {
+			log.Warn("web could not stop a turn that started in an owner-stopped thread", "session", s.id, "error", err)
+		}
+	}()
 }
 
 func (m *Manager) stopForeground(conv agentapi.Conversation) error {

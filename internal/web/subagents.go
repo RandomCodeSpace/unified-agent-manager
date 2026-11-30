@@ -144,6 +144,7 @@ func (m *Manager) PromptSubagent(id, agentID, text, requestID string) (Submissio
 	if err != nil {
 		return Submission{}, err
 	}
+	stopMark := m.stopMarkOf(s)
 	s.op.Lock()
 	defer s.op.Unlock()
 	m.mu.Lock()
@@ -187,8 +188,15 @@ func (m *Manager) PromptSubagent(id, agentID, text, requestID string) (Submissio
 		err = newError(http.StatusConflict, "the subagent is still running; it takes a follow-up once it is idle")
 	case sa.Status != agentapi.SubagentIdle:
 		err = newError(http.StatusConflict, "the subagent does not take follow-ups (%s)", sa.Status)
+	case s.ownerStop > stopMark:
+		err = errStoppedFirst
 	}
 	conv := s.conv
+	var lift stopLift
+	if err == nil {
+		// The owner's message: its subagent may wake the main agent.
+		lift = m.releaseStopLocked(s)
+	}
 	m.mu.Unlock()
 	if err != nil {
 		return Submission{}, err
@@ -196,6 +204,12 @@ func (m *Manager) PromptSubagent(id, agentID, text, requestID string) (Submissio
 	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
 	err = conv.PromptSubagent(ctx, agentID, text)
 	cancel()
+	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		// Nothing was sent, so the owner's Stop still stands.
+		m.mu.Lock()
+		m.restoreStopLocked(s, lift)
+		m.mu.Unlock()
+	}
 	switch {
 	case err == nil:
 		return m.recordSubagentPrompt(s, requestID, SubmissionAccepted, ""), nil

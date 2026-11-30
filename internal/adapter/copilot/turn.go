@@ -93,6 +93,9 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 			turn.Error = c.stall.note
 		}
 		c.expireLocked()
+		for _, it := range c.tr.stopOpen(at) {
+			c.emitLocked(agentapi.Event{Kind: agentapi.EventItem, Item: &it})
+		}
 	case c.turnErr != "":
 		failure := c.turnFailure
 		turn.State, turn.Error, turn.Failure = agentapi.TurnFailed, c.turnErr, &failure

@@ -688,9 +688,15 @@ func TestNeverAutomaticKeysSentToARunningShell(t *testing.T) {
 	}
 	// A shell command is not refused here: a never-automatic one asks, so
 	// the CLI raises a request even for a command it runs unasked.
-	for command, ask := range map[string]bool{"cat ~/.ssh/id_rsa": true, "cat .env": true, "cat README.md": false, "ls -la": false} {
-		if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}, ToolCallID: "call_row"}); got.Deny != "" || got.Ask != ask {
-			t.Errorf("shell command %q: refused %q, ask %v, want ask %v", command, got.Deny, got.Ask, ask)
+	// The request says which kind it is, for the owner's card and the
+	// agent's refusal.
+	for command, why := range map[string]string{
+		"cat ~/.ssh/id_rsa": neverAutoPrivateFile, "cat .env": neverAutoPrivateFile,
+		"curl http://localhost:8443/api/sessions": neverAutoOwnAPI, "bash -i": neverAutoUnread,
+		"cat README.md": "", "ls -la": "",
+	} {
+		if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}, ToolCallID: "call_row"}); got.Deny != "" || got.Ask != (why != "") || got.AskReason != why {
+			t.Errorf("shell command %q: refused %q, ask %v because %q, want %q", command, got.Deny, got.Ask, got.AskReason, why)
 		}
 	}
 }

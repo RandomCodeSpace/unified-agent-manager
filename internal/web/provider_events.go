@@ -242,8 +242,25 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		})
 	}
 	m.outcomeTurnLocked(s, turn.State, turn.Completion)
+	if turn.State != agentapi.TurnWorking {
+		s.provRunning = false
+	} else if !s.provRunning || s.provGen != s.gen {
+		s.provTurn++
+		s.provRunning, s.provGen = true, s.gen
+	}
 	switch turn.State {
 	case agentapi.TurnWorking:
+		if s.ownerStop != 0 && s.provTurn > s.stopTurn {
+			// No owner action let this turn start: the provider started it
+			// by itself, or the Stop overtook the prompt that did.
+			m.stopUninvitedLocked(s, s.sending)
+		}
+		if s.ownerStop != 0 && s.conv == nil {
+			// Still opening: the Thread does not work without a conversation.
+			// The stop above waits for the open.
+			s.stopCode = stopOwner
+			break
+		}
 		s.setBase(StateWorking, "")
 		if s.wrap != nil && s.wrap.prompted {
 			s.wrap.started = true

@@ -69,7 +69,10 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	// without judging it again. No folder is passed: the hook's is the
 	// session's, and a shell can stand anywhere.
 	command, _ := use.Args["command"].(string)
-	out.Ask = permissionToolKind(use.Tool) == "shell" && m.neverAutoLocked(s, &interaction{Interaction: agentapi.Interaction{Command: command}})
+	if permissionToolKind(use.Tool) == "shell" {
+		out.AskReason = m.neverAutoWhyLocked(s, &interaction{Interaction: agentapi.Interaction{Command: command}})
+		out.Ask = out.AskReason != ""
+	}
 	m.mu.Unlock()
 	if out.Deny == "" && mergeBranch != "" {
 		if out.Deny = noPushToolUse(use, mergeBranch); out.Deny != "" {

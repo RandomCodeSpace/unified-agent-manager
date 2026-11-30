@@ -1040,7 +1040,8 @@ export interface BranchList {
 }
 
 export type ItemKind = 'user' | 'assistant' | 'reasoning' | 'tool' | 'notice';
-export type ToolStatus = 'pending' | 'running' | 'completed' | 'failed';
+/** `stopped`: the call was open when its turn was stopped, and reported no result. */
+export type ToolStatus = 'pending' | 'running' | 'completed' | 'failed' | 'stopped';
 
 /** Display metadata from a successful local file declaration; opening still checks the file. */
 export interface FileDeclaration {
@@ -1275,7 +1276,7 @@ export interface ModelCalls { threads: number; subagents: number; background: nu
 export interface BackgroundTasks {
   known: boolean;
   /** `output_unreadable`: the provider keeps no output for that shell, so it has no Output; absent from older servers. */
-  tasks: { id: string; description?: string; command: string; status: string; started_at?: string; ended_at?: string; output_unreadable?: boolean; /** A shell its agent waits on (a subagent's ordinary command), not a background command. */ sync?: boolean }[];
+  tasks: { id: string; description?: string; command: string; status: string; started_at?: string; ended_at?: string; output_unreadable?: boolean; /** A shell its agent waits on (a subagent's ordinary command), not a background command. */ sync?: boolean; /** The provider refused to stop it and still lists it as running: it is not counted as running, and has no Stop. */ stop_refused?: boolean }[];
 }
 
 /**

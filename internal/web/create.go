@@ -259,6 +259,9 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	if req.spawnedBy != "" {
 		check = func(cfg *store.Config) error { return spawnRoom(cfg, rec) }
 	}
+	// Once listed, the Thread can be stopped: the owner's Stop from here on
+	// is newer than this launch, and holds what it has yet to send.
+	stopMark := m.stopMarkOf(s)
 	if err := m.register(s, conv, rec, check); err != nil {
 		m.closeConversation(conv)
 		return SessionSummary{}, err
@@ -278,7 +281,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	}
 	m.mu.Unlock()
 	if req.autopilot {
-		if err := m.startAutopilot(s); err != nil {
+		if err := m.startAutopilot(s, stopMark); err != nil {
 			// The routine chose autopilot: its run fails with the reason and
 			// never starts as one ordinary turn. The Thread stays, unsent.
 			log.Warn("routine run could not turn autopilot on", "session", id, "error", err)
@@ -287,7 +290,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 		}
 	}
 	if hasPrompt {
-		if _, err := m.submit(s, turnInput{text: req.Prompt, routine: req.autopilot}, reqID, ModeSend); err != nil {
+		if _, err := m.submit(s, turnInput{text: req.Prompt, routine: req.autopilot, launch: true, stopMark: stopMark}, reqID, ModeSend); err != nil {
 			log.Warn("initial web prompt not submitted", "session", id, "error", err)
 		}
 	}

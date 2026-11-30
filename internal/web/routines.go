@@ -618,8 +618,8 @@ func (m *Manager) countRoutineRun(id string) {
 // own choice, so Settings → Autopilot does not gate it. An error means
 // autopilot is not on, and the run must not start as an ordinary turn. A
 // provider without typed commands would take the command as a prompt: it is
-// refused.
-func (m *Manager) startAutopilot(s *webSession) error {
+// refused. stopMark is the launch's: the owner's Stop since refuses it too.
+func (m *Manager) startAutopilot(s *webSession, stopMark uint64) error {
 	m.mu.Lock()
 	_, typed := s.conv.(agentapi.CommandExecutor)
 	m.mu.Unlock()
@@ -630,7 +630,7 @@ func (m *Manager) startAutopilot(s *webSession) error {
 	if err != nil {
 		return err
 	}
-	sub, err := m.executeCommand(s, CommandRequest{RequestID: reqID, Name: agentapi.AutopilotCommand, Arguments: "on", routine: true})
+	sub, err := m.executeCommand(s, CommandRequest{RequestID: reqID, Name: agentapi.AutopilotCommand, Arguments: "on", routine: true, stopMark: stopMark})
 	if err == nil && sub.Status != SubmissionAccepted {
 		err = errors.New(sub.Error)
 	}

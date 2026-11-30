@@ -62,7 +62,7 @@ func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, 
 		return Submission{}, newError(http.StatusConflict, "the queue is full (%d prompts)", maxQueue)
 	}
 	before := m.summaryLocked(s)
-	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings}
+	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, stopMark: in.stopMark}
 	s.queue = append(s.queue, q)
 	s.queueChanged = true
 	m.changedLocked(s, before)
@@ -140,6 +140,15 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	before := m.summaryLocked(s)
+	if s.ownerStop > s.queue[0].stopMark {
+		// The owner stopped the Thread: what was queued before that, and
+		// whatever uam or another Thread queued, waits, paused, until the
+		// owner resumes the queue.
+		s.queuePaused, s.queueChanged = true, true
+		m.changedLocked(s, before)
+		m.mu.Unlock()
+		return
+	}
 	if strings.HasPrefix(s.queue[0].RequestID, wakeRequestPrefix) && !hasWakeNote(s) {
 		// An earlier turn delivered the notes this wake turn was for.
 		s.queue = slices.Delete(s.queue, 0, 1)
@@ -155,7 +164,8 @@ func (m *Manager) drain(s *webSession) {
 	s.queueChanged = true
 	m.changedLocked(s, before)
 	m.mu.Unlock()
-	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings}
+	// Not held now. A Stop from here on holds it: send checks again.
+	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark}
 	for _, a := range head.Attachments {
 		in.attachments = append(in.attachments, a.ID)
 	}
@@ -205,8 +215,9 @@ func (m *Manager) drain(s *webSession) {
 			before := m.summaryLocked(s)
 			s.queue = slices.Insert(s.queue, 0, head)
 			s.queueChanged = true
-			// The in-use check refused it: the queue waits for the user.
-			if errors.Is(err, errHeldElsewhere) || errors.Is(err, errHolderUnknown) || s.base == StateClosed {
+			// The in-use check refused it, or the owner's Stop came first:
+			// the queue waits for the user.
+			if errors.Is(err, errHeldElsewhere) || errors.Is(err, errHolderUnknown) || errors.Is(err, errStoppedFirst) || s.base == StateClosed {
 				m.pauseQueueLocked(s)
 			}
 			m.changedLocked(s, before)
@@ -543,6 +554,15 @@ func (m *Manager) ResumeQueue(id string) error {
 		return s.readOnlyLocked()
 	}
 	if s.queuePaused {
+		if s.ownerStop != 0 && !s.stopping() {
+			// The owner lets the queue's messages through: each is the
+			// owner's now, and lifts the Stop when it is sent. One that is
+			// refused leaves it standing, and so does a newer Stop. While a
+			// turn is still being stopped, the Stop stands.
+			for i := range s.queue {
+				s.queue[i].stopMark = s.stopSeq
+			}
+		}
 		before := m.summaryLocked(s)
 		s.queuePaused = false
 		s.queueChanged = true

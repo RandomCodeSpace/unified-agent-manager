@@ -675,6 +675,8 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 		end = "was " + stageVerb(after.Stage)
 	case after.Stage != StageActive || !busy(before.State) || busy(after.State) || after.State == StateIdle || after.State == StateClosed:
 		return
+	case after.State == StateCancelled && after.StopReason == stopOwner:
+		end = "ended its turn: stopped by the owner"
 	case after.State == StateCancelled:
 		end = "ended its turn: stopped"
 	default:
@@ -815,6 +817,11 @@ func (m *Manager) takeChildNotes(s *webSession) string {
 }
 
 func (m *Manager) takeChildNotesLocked(s *webSession) string {
+	if s.ownerStop != 0 {
+		// A turn in a Thread the owner stopped is ending or being stopped:
+		// the notes it took would be lost. They wait for the owner's turn.
+		return ""
+	}
 	texts := make([]string, len(s.childNotes))
 	for i, n := range s.childNotes {
 		texts[i] = n.Text
@@ -841,7 +848,7 @@ func hasWakeNote(s *webSession) bool {
 // the turn if another turn took the notes first. The caller holds mu.
 func (m *Manager) wakeCreatorLocked(s *webSession) {
 	// A creator the owner stopped stays stopped: its notes wait for the owner's next message.
-	if s == nil || s.removed || s.stage != StageActive || busy(s.state()) || s.state() == StateCancelled || !hasWakeNote(s) || len(s.queue) >= maxQueue ||
+	if s == nil || s.removed || s.stage != StageActive || busy(s.state()) || s.state() == StateCancelled || s.ownerStop != 0 || !hasWakeNote(s) || len(s.queue) >= maxQueue ||
 		slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return strings.HasPrefix(q.RequestID, wakeRequestPrefix) }) {
 		return
 	}

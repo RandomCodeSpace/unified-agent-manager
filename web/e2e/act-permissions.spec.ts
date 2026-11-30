@@ -154,6 +154,7 @@ test('in Allow all a shell read of a credential file waits on a card; an everyda
   model.reply('warm allow all', 'Warm.');
   model.toolRound('read the readme', [{ id: 'call_readme', name: 'bash', arguments: { command: 'cat README.md', description: 'Read the readme' } }], 'Readme read.');
   model.toolRound('read the env', [{ id: 'call_env', name: 'bash', arguments: { command: 'cat .env', description: 'Read the env' } }], 'Env read.');
+  model.toolRound('read it once more', [{ id: 'call_env_again', name: 'bash', arguments: { command: 'cat .env', description: 'Read the env again' } }], 'Env not read.');
   await startThread(page, project, 'warm allow all');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Allow all');
@@ -177,8 +178,19 @@ test('in Allow all a shell read of a credential file waits on a card; an everyda
   const card = conversation(page).getByRole('group', { name: 'Run shell command' }).filter({ hasText: 'cat .env' });
   await expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(threadState(page, 'Needs permission')).toBeVisible();
+  // The card says why uam asks; it once read "No reason provided".
+  const why = 'It names a credential file or a private folder of UAM or Copilot, so no mode runs it without the owner.';
+  await expect(card).toContainText(why);
+  await expect(card).not.toContainText('No reason provided');
   expect(toolResult(model, 'call_env')).toBeUndefined();
   await card.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Env read.')).toBeVisible();
   expect(toolResult(model, 'call_env')).toContain('SECRET_MARKER');
+
+  // Denied, the agent reads the same reason.
+  await send(page, 'read it once more');
+  await conversation(page).getByRole('group', { name: 'Run shell command' }).filter({ hasText: 'cat .env' }).getByRole('button', { name: 'Deny' }).click();
+  await expect(conversation(page).getByText('Env not read.')).toBeVisible();
+  expect(toolResult(model, 'call_env_again')).toContain(why);
+  expect(toolResult(model, 'call_env_again')).not.toContain('SECRET_MARKER');
 });

@@ -35,12 +35,32 @@ func (c *conversation) CancelBackgroundTask(ctx context.Context, id string) (age
 	}
 	accepted, cancelErr := c.sess.CancelSubagent(ctx, id) // SDK tasks.cancel accepts either typed task.
 	fresh, readErr := c.sess.ListTasks(ctx)
+	// CLI 1.0.117 refuses to cancel a detached shell once a turn was aborted
+	// while it ran, and goes on listing it as running.
+	refused := cancelErr == nil && readErr == nil && !accepted && slices.ContainsFunc(fresh, func(task rpc.TaskInfo) bool {
+		shell, ok := task.(*rpc.TaskShellInfo)
+		return ok && shell.ID == id && shell.Status == rpc.TaskStatusRunning
+	})
+	c.mu.Lock()
+	switch {
+	case refused:
+		if c.stopRefused == nil {
+			c.stopRefused = map[string]bool{}
+		}
+		c.stopRefused[id] = true
+	case accepted:
+		delete(c.stopRefused, id) // it takes the stop after all
+	}
+	c.mu.Unlock()
 	snapshot := c.shellCancelSnapshot(fresh, readErr)
 	if cancelErr != nil {
 		return snapshot, fmt.Errorf("cancel shell task: %s", errText(cancelErr))
 	}
 	if readErr != nil {
 		return snapshot, fmt.Errorf("shell stop requested but refresh failed: %s", errText(readErr))
+	}
+	if refused {
+		return snapshot, agentapi.ErrBackgroundTaskStopRefused
 	}
 	if !accepted {
 		return snapshot, agentapi.ErrBackgroundTaskInactive

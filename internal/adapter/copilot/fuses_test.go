@@ -41,7 +41,7 @@ func TestPreToolUseAskRaisesARequest(t *testing.T) {
 		verdict agentapi.ToolVerdict
 		want    string
 	}{
-		{agentapi.ToolVerdict{Ask: true}, "ask"},
+		{agentapi.ToolVerdict{Ask: true, AskReason: "It names a credential file."}, "ask"},
 		{agentapi.ToolVerdict{Ask: true, Deny: "git guard"}, "deny"},
 		{agentapi.ToolVerdict{}, ""},
 	} {
@@ -57,6 +57,10 @@ func TestPreToolUseAskRaisesARequest(t *testing.T) {
 		}
 		if err != nil || got != tc.want || callID != "call_env" {
 			t.Errorf("verdict %+v: decision %q error %v call %q, want %q", tc.verdict, got, err, callID, tc.want)
+		}
+		// The request and a refusal say why uam asked.
+		if tc.want == "ask" && out.PermissionDecisionReason != tc.verdict.AskReason {
+			t.Errorf("ask reason = %q, want %q", out.PermissionDecisionReason, tc.verdict.AskReason)
 		}
 	}
 }

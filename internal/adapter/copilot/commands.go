@@ -306,6 +306,11 @@ func (c *conversation) ExecuteCommand(ctx context.Context, name string, args age
 				return nil, err
 			}
 		}
+		if args.BeforeTurn != nil {
+			if err := args.BeforeTurn(); err != nil {
+				return nil, err
+			}
+		}
 		display := strings.TrimSpace("/" + name + " " + args.Text)
 		if err := c.send(ctx, copilot.MessageOptions{Prompt: value.Prompt, DisplayPrompt: display, Attachments: attachments(args)}); err != nil {
 			return nil, fmt.Errorf("%w: command resolved but prompt submission failed: %s", agentapi.ErrSubmissionUncertain, errText(err))

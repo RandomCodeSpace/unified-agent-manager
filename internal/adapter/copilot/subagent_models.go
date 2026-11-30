@@ -79,7 +79,7 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 			if verdict.Deny != "" {
 				out.PermissionDecision, out.PermissionDecisionReason = "deny", verdict.Deny
 			} else if verdict.Ask {
-				out.PermissionDecision = "ask"
+				out.PermissionDecision, out.PermissionDecisionReason = "ask", verdict.AskReason
 			} else if skillRead {
 				out.PermissionDecision = "allow"
 			}
