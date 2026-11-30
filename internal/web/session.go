@@ -272,6 +272,15 @@ type webSession struct {
 	// spawnedBy is the Task whose uam_create_task call created this one. It
 	// never changes, and such a Task does not get the tool itself.
 	spawnedBy string
+	// modeInherited is set while such a Task still has the yolo mode it took
+	// from its creator: a creator that leaves yolo takes it to safe
+	// (safeChildrenLocked). The owner setting this Task's mode clears it.
+	modeInherited bool
+	// leftYolo counts the times this Task left yolo, and creatorLeftYolo is
+	// its creator's count when a Task being created took the creator's yolo:
+	// a count that moved before the Task is listed means the creator left
+	// yolo meanwhile, even if it is back in it (register).
+	leftYolo, creatorLeftYolo int
 	// wakeCreator is set when that call asked for a turn in its creator to
 	// deliver this Task's end notes when the creator is not running.
 	wakeCreator bool
@@ -403,6 +412,7 @@ type persistKey struct {
 	commandResult                                                                                                    *agentapi.CommandResult
 	turn, detail, name, convID, reqID, reqStatus, commandLedger, projectID, model, effort, contextSize, title, stage string
 	mode                                                                                                             store.Mode
+	modeInherited                                                                                                    bool
 	settledAt, archivedAt                                                                                            time.Time
 	settledBy                                                                                                        string
 	outcome                                                                                                          string
@@ -485,7 +495,7 @@ func (s *webSession) durableState() string {
 }
 
 func (s *webSession) key() persistKey {
-	k := persistKey{timingRevision: s.timingRevision, turn: s.durableState(), detail: s.detail, name: s.name, convID: s.convID, projectID: s.projectID, model: s.model, effort: s.effort, contextSize: s.contextSize, agent: s.agent, style: s.style, skills: skillsKey(s.skillChoice), title: s.title, mode: s.mode,
+	k := persistKey{timingRevision: s.timingRevision, turn: s.durableState(), detail: s.detail, name: s.name, convID: s.convID, projectID: s.projectID, model: s.model, effort: s.effort, contextSize: s.contextSize, agent: s.agent, style: s.style, skills: skillsKey(s.skillChoice), title: s.title, mode: s.mode, modeInherited: s.modeInherited,
 		stage: s.stage, settledAt: s.settledAt, archivedAt: s.archivedAt, settledBy: s.settledBy, outcome: s.outcome, stopReason: s.stopCode, failKind: s.failKind, budget: s.budget}
 	if s.handoff != nil {
 		k.handoff = *s.handoff

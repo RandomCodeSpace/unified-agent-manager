@@ -2138,6 +2138,8 @@ export interface RoutineInput {
   max_minutes: number;
   /** Where each run's Thread works (`routine-place-v1`): the Project folder when absent or `current`, or `worktree`, a new worktree for every run from `base`. */
   place?: ThreadPlace;
+  /** The budget each run's Thread starts with (`routine-budget-v1`), as a Thread's: AI credits and the account quota used, in percent. A limit an edit leaves out is kept; zero removes it. */
+  budget?: { credits?: number; quota_percent?: number };
 }
 
 /** Recurring work in a Project: each run starts a Task. `next_run` is absent while paused; `runs` is newest first. */

@@ -882,7 +882,9 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   a ring while it does, and closing the reader does not stop it. A failed
   aside, or one whose page left the Thread before the answer, is not kept.
   The conversation must be open to ask; until it is, the `/btw` entry says
-  so. Asides count toward your account's usage.
+  so. Asides count toward your account's usage. At a reached budget an
+  aside question is refused like a message: Send is disabled with the
+  reason, the draft is kept, and a bare `/btw` still opens the reader.
 
   `POST /api/sessions/{id}/aside` takes `question` (sent to the model) and
   `typed` (what you asked, kept and shown; `question` when empty), both at
@@ -1137,7 +1139,10 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   refuses it. Starting a subagent (`task`) is a tool call too and is denied
   the same way, and commands that call the model (skills, `/review`,
   `/research`, `/fleet`, `/init`, `/blame`, `/security-review`, `/compact`)
-  get 409 `budget_reached`; read-only and settings commands still run. The
+  get 409 `budget_reached`; read-only and settings commands still run. An
+  aside question (`/btw`) and a follow-up sent to a subagent are model calls
+  too: at a reached budget both get the same 409 before anything is asked,
+  and a bare `/btw` still lists the kept asides. The
   main agent's reply after it got the instruction (a denied call of its own,
   or uam's follow-up turn) is the handoff; a subagent's denied call does not
   count. uam adds its own facts, computed without a model, what to act on
@@ -1172,6 +1177,26 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   the composer's estimate below as `budget_estimate` (`prompt_credits`,
   `unit` "AI credits") while a credit budget is open. Connected instances
   advertise `thread-budget-v1`.
+  A budget counts one Thread: its own turns and its subagents' model calls,
+  as Copilot reports them on the conversation. It does not count UAM's own
+  background model calls for the Thread (titles, outcome lines, memory
+  notes and the other Utility jobs), which have their own daily limit in
+  Settings, and an aside asked before the limit is counted only as far as
+  Copilot reports it with the conversation's usage. A Thread the agent
+  starts would spend outside it, so a Thread with a budget starts one only
+  as your exception. While the budget has room, the launch card of its
+  `uam_create_task` call says the new Thread starts without a limit, and its
+  second choice reads **Start thread outside this thread's budget**; **Use
+  subagents instead** is still first and staged, and subagents count. The
+  exception is for that one call. A Start thread you gave on a card shown
+  before the budget was set is refused, and so is any answer once the budget
+  is reached. At a reached budget the call is refused before any card, the
+  Add project one included. Threads it started are Threads of their own,
+  with no budget unless you give them one. A routine gives each run's Thread
+  a budget with **Budget for each run** (see Routines). A message that was
+  taken under the budget and then had to wait (for the conversation to open,
+  or a git action in the folder) is not sent once the budget is reached
+  meanwhile: a queued one stays queued.
   Under a credit budget the composer warns when Copilot's estimate of a
   whole prompt on the current model (`GET
   /api/sessions/{id}/budget/prediction`) is more than is left. At the limit
@@ -1493,7 +1518,8 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   said outright when it is taken from the caller), its model and the start
   of its first message: **Use subagents instead**, the first choice and the
   one staged, refuses it and tells the agent to do the work in its Thread
-  with the task tool; **Start thread** starts it; and Stop, a rewind or closing the Thread withdraws the card and
+  with the task tool; **Start thread** starts it (on the card of a Thread with a budget it reads **Start thread
+  outside this thread's budget**, see Budget); and Stop, a rewind or closing the Thread withdraws the card and
   starts nothing. A routine's run never has the
   tool; if one did, it would wait on the same card. The agent gives the Project's ID or exact name, or a `path`,
   and the first message (up to 16 KiB, with no control characters
@@ -1527,7 +1553,16 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   context size stay at their defaults; when that default model is hidden in
   Settings or not offered, the card and the result say so and name the model
   used instead. The new Thread starts in yolo mode
-  when the calling Thread is in yolo, otherwise in safe mode. The call waits up to 15 seconds for the Thread to be created and
+  when the calling Thread is in yolo, otherwise in safe mode. It follows
+  the calling Thread out of yolo: when you set that Thread to Safe or
+  Assisted, the Threads it started that still have the Allow all they took
+  from it go to Safe, one still being created included, also when the
+  calling Thread is back in Allow all before it is listed, and one a restart
+  finds still marked under a calling Thread that left. A started Thread
+  whose mode you set yourself keeps it, and returning the calling Thread to
+  Allow all gives nothing back. A calling Thread with a budget needs your
+  exception on the card, and one at its budget is refused (see Budget). The
+  call waits up to 15 seconds for the Thread to be created and
   sent the message, then returns the new Thread's ID. If the create fails in
   that time, the call fails with the reason. If the conversation is still
   opening, the call says so, and the Thread appears in the sidebar once it
@@ -1846,8 +1881,8 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   routine is and offers New routine, which asks for the Project when there
   are several. `GET /api/routines` lists every Project's routines, oldest
   first. Each routine has a name, the first message its runs send, a
-  model (New thread's model unless you choose one), a schedule, a mode, and
-  two limits. A schedule is every day at a time, every weekday
+  model (New thread's model unless you choose one), a schedule, a mode,
+  two limits and an optional budget. A schedule is every day at a time, every weekday
   (Monday to Friday) at a time, every 1 to 24 hours, or once a week on a
   day at a time, in the local time of the host the service runs on. Nobody
   watches a run, so a new routine is **Allow all with autopilot**: every
@@ -1894,7 +1929,21 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   then reads "Stopped: time limit" in its header and status line, and
   "Stopped at the routine's time limit (N min)" in the sidebar and as its
   state's detail (`state_detail`), not "You stopped it", which only a Stop
-  of yours shows. Each run starts a normal Thread in the Project,
+  of yours shows. **Budget for each run** (AI credits; empty is no limit)
+  starts every run's Thread with that budget, as if you had set it in
+  Tools → Usage before its first message: at it the Thread wraps up with a
+  handoff and takes no more messages. Each card names the budget. The API
+  takes `budget` (`{"credits", "quota_percent"}`, as a Thread's) and lists
+  it when set: an edit changes the limits it gives, keeps one it leaves out
+  and removes one given as zero, and the form sends the credits only when
+  you changed them, so a quota limit set through the API stays. A run with a
+  quota limit is checked against a reading of the account made within the
+  last minute, read again when the cached one is older or stale: a run the
+  account is already past sends no first message and is recorded as Failed,
+  and a run whose quota cannot be read does not start, with that as its
+  reason. Connected instances
+  advertise `routine-budget-v1`, and the form leaves the field out on one
+  that does not. Each run starts a normal Thread in the Project,
   named "<routine name> · <date and time>", with the routine's prompt as
   its first message. It shows in the sidebar and Needs you like any Thread,
   begins with "Started by a routine.", and the API lists the routine as

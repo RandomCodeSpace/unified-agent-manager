@@ -94,7 +94,8 @@ type WebRoutineRun struct {
 // where each run's Task works: nil is the Project's folder; Mode "worktree"
 // is a new worktree and branch for every run, started from Base ("" starts
 // where a new Task's worktree does). Its Branch, Worktree and Named are a
-// made place's and stay empty.
+// made place's and stay empty. Budget is the budget each run's Task starts
+// with, its Credits and QuotaPercent only; nil is none.
 type WebRoutine struct {
 	ID            string          `json:"id"`
 	ProjectID     string          `json:"project_id"`
@@ -109,6 +110,7 @@ type WebRoutine struct {
 	MaxRunsPerDay int             `json:"max_runs_per_day"`
 	MaxMinutes    int             `json:"max_minutes"`
 	Place         *WebPlace       `json:"place,omitempty"`
+	Budget        *Budget         `json:"budget,omitempty"`
 	CreatedAt     time.Time       `json:"created_at"`
 	NextRun       time.Time       `json:"next_run,omitzero"`
 	Runs          []WebRoutineRun `json:"runs,omitempty"`
@@ -120,7 +122,7 @@ type webRoutineAlias WebRoutine
 
 var knownWebRoutineFields = map[string]struct{}{
 	"id": {}, "project_id": {}, "name": {}, "prompt": {}, "provider": {}, "model": {}, "schedule": {}, "enabled": {},
-	"mode": {}, "autopilot": {}, "max_runs_per_day": {}, "max_minutes": {}, "place": {}, "created_at": {}, "next_run": {}, "runs": {},
+	"mode": {}, "autopilot": {}, "max_runs_per_day": {}, "max_minutes": {}, "place": {}, "budget": {}, "created_at": {}, "next_run": {}, "runs": {},
 }
 
 func (r WebRoutine) MarshalJSON() ([]byte, error) {

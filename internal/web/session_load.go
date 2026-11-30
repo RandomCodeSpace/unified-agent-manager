@@ -112,6 +112,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.imported = web.Imported
 		s.nativeChanges = web.NativeChanges
 		s.spawnedBy, s.wakeCreator = web.SpawnedBy, web.WakeCreator
+		s.modeInherited = web.ModeInherited && s.spawnedBy != "" && s.mode == store.ModeYolo
 		s.routineID = web.RoutineID
 		s.rerunOf, s.outcome, s.suggestions = web.RerunOf, clipRunes(displaytext.Sanitize(web.Outcome), maxOutcomeRunes), loadSuggestions(web.Suggestions)
 		s.fork = web.Fork

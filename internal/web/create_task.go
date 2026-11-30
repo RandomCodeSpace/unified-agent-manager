@@ -27,8 +27,12 @@ import (
 // Project of a folder, which the owner confirms adding when it has none
 // (spawn_path.go). The owner confirms every new Task on a launch card
 // (confirmLaunch), in every mode, and only the main agent may call the tool.
-// The new Task starts in yolo mode when its creator is in
-// yolo, else in safe mode; it records its creator (spawnedBy), does not get
+// A Task at its budget cannot start one, and one with a budget that has
+// room starts one only when the owner chooses launchOutside on that card:
+// the new Task spends outside the budget (spawnBudget). The new Task starts
+// in yolo mode when its creator is in yolo, else in safe mode, and follows
+// its creator out of yolo (safeChildrenLocked); it records its creator
+// (spawnedBy), does not get
 // the tool, and one Task may have at most maxSpawns active. Each time its turn
 // ends, or it is settled or archived, its creator gets an end note
 // (childEndLocked), and a note when it waits for the owner and when the
@@ -64,6 +68,7 @@ var createTaskTool = agentapi.HostTool{
 		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running, so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
 		"Pick model and effort for the work (a hard change: a stronger model or more effort; a small one: a cheaper model); uam op models lists the owner's enabled models with their efforts and cost tier. "+
 		"By default it runs on a new branch in a git worktree of the project; pass worktree false only when the owner asks for the project's own folder. "+
+		"A new thread spends outside your thread's budget, and subagents count toward it: while your thread has a budget the owner is asked whether to start the thread outside it, and once the budget is reached the call is refused. "+
 		"You can start a new thread only while fewer than %d threads you started are active; settling or archiving one frees its place.", maxSpawns),
 	Parameters: toolSchema([]string{"prompt"}, map[string]any{
 		"project":  stringProp("An existing project: its ID, or its exact name."),
@@ -258,6 +263,13 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		return "", err
 	}
 	defer end()
+	// A reached budget refuses before any card, the Add project one too.
+	m.mu.Lock()
+	_, err = spawnBudget(m.sessions[taskID])
+	m.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
 	req := CreateRequest{Name: in.Name, Model: in.Model, Effort: in.Effort, Prompt: in.Prompt, Mode: string(store.ModeSafe), spawnedBy: taskID, wakeCreator: in.Wake}
 	var folder string
 	if in.Path != "" {
@@ -267,8 +279,13 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	}
 	m.mu.Lock()
 	caller := m.sessions[taskID]
+	budgeted, err := spawnBudget(caller)
+	if err != nil {
+		m.mu.Unlock()
+		return "", err
+	}
 	if caller != nil && caller.mode == store.ModeYolo && !caller.modeUnknown {
-		req.Mode = string(store.ModeYolo)
+		req.Mode, req.creatorLeftYolo = string(store.ModeYolo), caller.leftYolo
 	}
 	var projectName, projectDir string
 	req.ProjectID, projectName, err = m.spawnProjectLocked(in.Project)
@@ -350,8 +367,12 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if otherProject {
 		where += ", not this thread's project"
 	}
-	if err := m.confirmLaunch(ctx, taskID, call.CallID, fmt.Sprintf("Start a new thread in %s, in %s, on %s? %sIts first message: %s",
-		where, modeText, modelName, swapped, clipRunes(strings.Join(strings.Fields(req.Prompt), " "), maxLaunchPrompt))); err != nil {
+	start, outside := launchStart, ""
+	if budgeted {
+		start, outside = launchOutside, "This thread has a budget; the new thread starts without a limit, outside it. "
+	}
+	if err := m.confirmLaunch(ctx, taskID, call.CallID, start, fmt.Sprintf("Start a new thread in %s, in %s, on %s? %s%sIts first message: %s",
+		where, modeText, modelName, outside, swapped, clipRunes(strings.Join(strings.Fields(req.Prompt), " "), maxLaunchPrompt))); err != nil {
 		return "", err
 	}
 	if req.id, err = newUUID(); err != nil {
@@ -359,10 +380,19 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	}
 	m.mu.Lock()
 	n, wait := m.spawnsLocked(taskID), m.spawnWait
+	// The budget may have been set, or reached, while the card waited: the
+	// owner's Start thread was for a thread with no budget to spend outside.
+	late, reached := spawnBudget(m.sessions[taskID])
 	switch {
 	case m.closed:
 		m.mu.Unlock()
 		return "", errShuttingDown
+	case reached != nil:
+		m.mu.Unlock()
+		return "", reached
+	case late && !budgeted:
+		m.mu.Unlock()
+		return "", errors.New("this thread got a budget while the owner was asked, and a new thread would spend outside it: do this work in this thread, with subagents (the task tool), which count toward the budget")
 	case n >= maxSpawns:
 		m.mu.Unlock()
 		return "", spawnCapError(n)
@@ -435,27 +465,45 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		task, projectName, req.ProjectID, tail), nil
 }
 
+// spawnBudget is the budget's part of a uam_create_task call of caller. A
+// budget counts one Thread and its subagents, so a Thread it started would
+// spend outside it: at a reached budget the call is refused, and budgeted
+// reports a budget with room, which the owner's launch card names
+// (launchOutside). The caller holds mu.
+func spawnBudget(caller *webSession) (budgeted bool, err error) {
+	switch {
+	case caller == nil || caller.budget.Credits == 0 && caller.budget.QuotaPercent == 0:
+		return false, nil
+	case caller.budget.Reached:
+		return true, errors.New("this thread reached its budget, and a new thread would spend outside it: stop here and report what is done and what is left. Only the owner can start a thread beside it")
+	}
+	return true, nil
+}
+
 // The launch card's choices, and the most of the first message it shows, in
-// runes.
+// runes. launchOutside takes launchStart's place on the card of a caller
+// with a budget.
 const (
 	launchStart     = "Start thread"
+	launchOutside   = "Start thread outside this thread's budget"
 	launchSubagents = "Use subagents instead"
 	maxLaunchPrompt = 300
 )
 
 // confirmLaunch shows the owner the Thread a uam_create_task call of taskID
-// would start, text, and waits for their answer, in every mode: only
-// launchStart starts it. Any other answer is a refusal that sends the agent
-// to subagents, which the composer stages first.
-func (m *Manager) confirmLaunch(ctx context.Context, taskID, callID, text string) error {
+// would start, text, and waits for their answer, in every mode: only start
+// (launchStart, or launchOutside for a caller with a budget) starts it, and
+// it holds for this call alone. Any other answer is a refusal that sends
+// the agent to subagents, which the composer stages first.
+func (m *Manager) confirmLaunch(ctx context.Context, taskID, callID, start, text string) error {
 	answer, err := m.ask(ctx, taskID, "uam-confirm-", agentapi.Interaction{
 		Title: "Start a new thread", ToolCallID: callID,
-		Questions: []agentapi.Question{{Text: text, Choices: []string{launchSubagents, launchStart}}},
+		Questions: []agentapi.Question{{Text: text, Choices: []string{launchSubagents, start}}},
 	})
 	if err != nil {
 		return err
 	}
-	if !answer.Reject && len(answer.Answers) == 1 && slices.Equal(answer.Answers[0], []string{launchStart}) {
+	if !answer.Reject && len(answer.Answers) == 1 && slices.Equal(answer.Answers[0], []string{start}) {
 		return nil
 	}
 	return errors.New("the owner did not start a new thread: do this work in this thread, with subagents (the task tool) where it helps, and do not call uam_create_task again for it")

@@ -562,6 +562,9 @@ type WebState struct {
 	// SpawnedBy is the ID of the Task whose uam_create_task call created
 	// this one; empty for a Task the owner created or imported.
 	SpawnedBy string `json:"spawned_by,omitempty"`
+	// ModeInherited is set while such a Task still has the yolo mode it
+	// took from its creator; the owner setting its mode clears it.
+	ModeInherited bool `json:"mode_inherited,omitempty"`
 	// WakeCreator is set when that call asked uam to start a turn in its
 	// creator, when the creator is not running, to deliver this Task's end
 	// notes.
@@ -738,6 +741,7 @@ var knownWebStateFields = map[string]struct{}{
 	"stop_reason":         {},
 	"failure_kind":        {},
 	"budget":              {},
+	"mode_inherited":      {},
 	"handoff":             {},
 	"memory_notes":        {},
 	"place":               {},

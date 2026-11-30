@@ -47,6 +47,12 @@ type CreateRequest struct {
 	// run sets them.
 	routineID string
 	autopilot bool
+	// budget is the budget the Task starts with (its Credits and
+	// QuotaPercent); only a run sets it, from its routine.
+	budget store.Budget
+	// creatorLeftYolo is the creator's leftYolo when a spawned Task took its
+	// yolo mode.
+	creatorLeftYolo int
 	// rerunOf is the Task Rerun runs again.
 	rerunOf string
 	// samePlace and sameWorkdir are the worktree place and folder of that
@@ -205,7 +211,9 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	m.mu.Unlock()
 	s.createReq = reqID
 	s.spawnedBy, s.wakeCreator = req.spawnedBy, req.wakeCreator
+	s.modeInherited, s.creatorLeftYolo = req.spawnedBy != "" && mode == store.ModeYolo, req.creatorLeftYolo
 	s.routineID = req.routineID
+	s.budget = store.Budget{Credits: req.budget.Credits, QuotaPercent: req.budget.QuotaPercent}
 	s.rerunOf = req.rerunOf
 	s.nativeChanges = prov.Capabilities().SessionDiffNeedsTracking
 	// A new conversation has no earlier record: everything streams in.
@@ -245,7 +253,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	rec := store.SessionRecord{
 		ID: id, Agent: prov.Name(), Name: name, Mode: mode, Workdir: workdir,
 		CreatedAt: now, LastSeenAt: now, Status: store.StatusActive, Surface: store.SurfaceWeb,
-		ProviderSessionID: convID, Web: &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: req.ProjectID, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skillChoice, SpawnedBy: req.spawnedBy, WakeCreator: req.wakeCreator, RoutineID: req.routineID, RerunOf: req.rerunOf, NativeChanges: s.nativeChanges, Place: s.clonedPlace()},
+		ProviderSessionID: convID, Web: &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: req.ProjectID, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skillChoice, SpawnedBy: req.spawnedBy, ModeInherited: s.modeInherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, RerunOf: req.rerunOf, NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(s.budget)},
 	}
 	check := req.gitlabRegister
 	if req.spawnedBy != "" {
@@ -261,6 +269,12 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	if switched {
 		// The Project and the Threads sharing its folder are on the new branch.
 		m.kickBranchLocked(req.ProjectID)
+	}
+	if s.budget != (store.Budget{}) {
+		// A quota budget the account is already past refuses the first message.
+		before := m.summaryLocked(s)
+		m.checkBudgetLocked(s)
+		m.changedLocked(s, before)
 	}
 	m.mu.Unlock()
 	if req.autopilot {
@@ -319,6 +333,12 @@ func (m *Manager) register(s *webSession, conv agentapi.Conversation, rec store.
 	m.sessions[s.id] = s
 	if s.historyRead {
 		m.enforceHistoryBudgetLocked(s)
+	}
+	// A creator that left yolo while this Task was being created takes it
+	// along, as it does the Tasks already listed (safeChildrenLocked), also
+	// when it is back in yolo by now: returning there gives nothing back.
+	if p := m.sessions[s.spawnedBy]; s.modeInherited && (p == nil || p.mode != store.ModeYolo || p.modeUnknown || p.leftYolo != s.creatorLeftYolo) {
+		s.mode, s.modeInherited = store.ModeSafe, false
 	}
 	m.autoAllowPendingLocked(s)
 	// Announce the new session. Events that arrived during Open may have

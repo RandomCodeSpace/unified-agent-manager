@@ -165,6 +165,8 @@ func (m *Manager) PromptSubagent(id, agentID, text, requestID string) (Submissio
 		err = s.rewindHoldLocked()
 	case s.conv == nil:
 		err = newError(http.StatusConflict, msgConversationNotOpen)
+	case s.budget.Reached:
+		err = errBudgetReached
 	case busy(s.state()):
 		err = newError(http.StatusConflict, "the thread is running or waiting for input; a subagent takes a follow-up only while the thread is idle")
 	case sa.Status == agentapi.SubagentRunning:

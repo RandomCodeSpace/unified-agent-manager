@@ -113,6 +113,9 @@ func (m *Manager) AskAside(ctx context.Context, id, question, typed string) (*As
 		err = newError(http.StatusConflict, "this provider does not support aside questions")
 	case s.asking:
 		err = newError(http.StatusConflict, "an aside question is already waiting for its answer")
+	case s.budget.Reached:
+		// An aside is a model call of the Thread, as a send is.
+		err = errBudgetReached
 	}
 	if err != nil {
 		m.mu.Unlock()

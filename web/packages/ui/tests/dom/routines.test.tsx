@@ -57,6 +57,58 @@ describe('routines', () => {
     expect(card.getByText(/Every weekday at 09:00/)).toBeTruthy();
   });
 
+  test('a routine’s budget for each run is set in its form, shown on its card, and removed by emptying it', async () => {
+    const { user } = renderApp('#routines=p1');
+    await screen.findByRole('region', { name: 'Dependency check' });
+    await user.click(screen.getByRole('button', { name: 'New routine' }));
+    let dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+    const budget = dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }) as HTMLInputElement;
+    expect(budget.value).toBe('');
+    expect(budget.placeholder).toBe('No limit');
+    await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Capped sweep');
+    await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Sweep the flaky tests.');
+    await user.type(budget, '7.5');
+    await user.click(dialog.getByRole('button', { name: 'Create routine' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
+    const card = within(await screen.findByRole('region', { name: 'Capped sweep' }));
+    expect(card.getByText(/stopped after 30 min, budget 7\.5 AI credits a run/)).toBeTruthy();
+    // A routine without one says nothing about a budget.
+    expect(within(screen.getByRole('region', { name: 'Dependency check' })).queryByText(/budget/)).toBeNull();
+
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+    const saved = dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }) as HTMLInputElement;
+    expect(saved.value).toBe('7.5');
+    await user.clear(saved);
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Capped sweep' })).queryByText(/budget/)).toBeNull());
+  });
+
+  // A quota limit is set through the API only; the form's copy of it may be old, so the form never sends it.
+  test('saving a routine sends its budget only when the credit limit changed, and then the credits alone', async () => {
+    const { user } = renderApp('#routines=p1');
+    const card = within(await screen.findByRole('region', { name: 'Dependency check' }));
+    await api.updateRoutine('r1', { budget: { credits: 5, quota_percent: 80 } });
+    const update = vi.spyOn(api, 'updateRoutine');
+    const save = async (credits?: string) => {
+      await user.click(card.getByRole('button', { name: 'Edit' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+      if (credits !== undefined) {
+        await user.clear(dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }));
+        await user.type(dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }), credits);
+      }
+      await user.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
+      return update.mock.calls.at(-1)![1];
+    };
+    // The page still shows the routine without a budget: an untouched field sends none, and the newer limits stay.
+    expect(await save()).not.toHaveProperty('budget');
+    expect(await save('9')).toHaveProperty('budget', { credits: 9 });
+    await card.findByText(/budget 9 AI credits a run, stops at 80% of the account quota/);
+    update.mockRestore();
+  });
+
   test('a routine saved before autopilot keeps its mode, shown on its card and in its form', async () => {
     const { user } = renderApp('#routines=p1');
     const safe = within(await screen.findByRole('region', { name: 'Dependency check' }));

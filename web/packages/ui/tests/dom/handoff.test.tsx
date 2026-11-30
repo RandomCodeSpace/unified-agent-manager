@@ -89,3 +89,16 @@ test('a budget_reached refusal the client did not foresee keeps the draft and sh
   expect(screen.getByRole('button', { name: 'Send. The budget is reached' }).getAttribute('aria-disabled')).toBe('true');
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+test('at its budget an aside question is blocked like a message, with the draft kept and nothing asked', async () => {
+  const { user } = await openBudgetTask('t-handoff');
+  await screen.findByRole('region', { name: 'Handoff' });
+  const ask = vi.spyOn(api, 'askAside');
+  await user.type(composer(), '/btw what is left?');
+  const send = await screen.findByRole('button', { name: 'Ask aside. The budget is reached' });
+  expect(send.getAttribute('aria-disabled')).toBe('true');
+  await user.click(send);
+  await user.keyboard('{Enter}');
+  expect(ask).not.toHaveBeenCalled();
+  expect(composer().value).toBe('/btw what is left?');
+});

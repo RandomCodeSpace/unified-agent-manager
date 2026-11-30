@@ -138,7 +138,9 @@ func parseDefaultMode(mode string) (store.Mode, error) {
 // SetMode sets the Task's permission mode at any time, even while a turn
 // runs. It applies to permission requests raised afterwards; switching to yolo
 // also answers the ones already pending. Switching into or out of assisted
-// changes the open conversation's mode first (setAssistedMode).
+// changes the open conversation's mode first (setAssistedMode). Leaving yolo
+// also sets the Tasks it started that still have its yolo to safe
+// (safeChildrenLocked).
 func (m *Manager) SetMode(id, mode string) (SessionSummary, error) {
 	return m.setMode(id, mode, false)
 }
@@ -172,10 +174,33 @@ func (m *Manager) setMode(id, mode string, opHeld bool) (SessionSummary, error) 
 	if s.mode != md {
 		s.fuses = nil
 	}
-	s.mode = md
+	s.mode, s.modeInherited = md, false
 	m.autoAllowPendingLocked(s)
 	m.changedLocked(s, before)
+	m.safeChildrenLocked(s, before.Mode)
 	return m.summaryLocked(s), nil
+}
+
+// safeChildrenLocked runs after a change of s's mode from was. When s left
+// yolo, the Tasks it started that still have the yolo they took from it
+// (modeInherited, and in yolo now) go to safe, so ending the creator's free
+// run ends theirs. One whose mode the owner set keeps it, and one whose
+// mode is unknown allows nothing on its own until the owner sets it.
+func (m *Manager) safeChildrenLocked(s *webSession, was string) {
+	if was != string(store.ModeYolo) || s.mode == store.ModeYolo && !s.modeUnknown {
+		return
+	}
+	s.leftYolo++
+	for _, c := range m.sessions {
+		if c.spawnedBy != s.id || !c.modeInherited || c.removed || c.mode != store.ModeYolo {
+			continue
+		}
+		// A child whose runtime mode is unknown still records Safe, which
+		// its next open or mode change applies.
+		before := m.summaryLocked(c)
+		c.mode, c.modeInherited, c.fuses = store.ModeSafe, false, nil
+		m.changedLocked(c, before)
+	}
 }
 
 // setAssistedMode is SetMode into or out of assisted, or out of an unknown
@@ -228,9 +253,10 @@ func (m *Manager) setAssistedMode(s *webSession, md store.Mode) (SessionSummary,
 	if s.mode != md || s.modeUnknown {
 		s.fuses = nil
 	}
-	s.mode, s.modeUnknown = md, false
+	s.mode, s.modeUnknown, s.modeInherited = md, false, false
 	m.autoAllowPendingLocked(s)
 	m.changedLocked(s, before)
+	m.safeChildrenLocked(s, before.Mode)
 	return m.summaryLocked(s), nil
 }
 
@@ -262,7 +288,12 @@ func (m *Manager) assistedModeFailed(s *webSession, conv agentapi.Conversation, 
 		log.Warn("web permission mode read-back failed", "session", s.id, "error", readErr)
 		s.modeUnknown = true
 	default:
+		// The runtime's mode is known again; when it is the one asked for,
+		// the owner's choice stands as a confirmed change's does.
 		s.modeUnknown = false
+		if on == (md == store.ModeAssisted) {
+			s.modeInherited = false
+		}
 		switch {
 		case on:
 			s.mode = store.ModeAssisted
@@ -279,6 +310,7 @@ func (m *Manager) assistedModeFailed(s *webSession, conv agentapi.Conversation, 
 	}
 	m.autoAllowPendingLocked(s)
 	m.changedLocked(s, before)
+	m.safeChildrenLocked(s, before.Mode)
 	if uncertain && readErr == nil && on == (md == store.ModeAssisted) {
 		return m.summaryLocked(s), nil
 	}
