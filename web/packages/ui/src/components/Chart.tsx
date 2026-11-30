@@ -105,7 +105,7 @@ function PinButton({ sessionId, callId, chart, onPinned }: Readonly<{ sessionId:
         <Popover.Title>Pin to project</Popover.Title>
         {chart.command ? (
           <>
-            <Popover.Description>Refresh runs this command again in the project folder, with no agent and no model call:</Popover.Description>
+            <Popover.Description>Refresh runs this command again in the project folder, with no agent and no model call, where the instance records who pinned the chart:</Popover.Description>
             <pre translate="no" className="max-h-60 overflow-y-auto overflow-x-hidden rounded-xs bg-code-bg px-2 py-1 font-mono text-code-sm whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{chart.command}</pre>
           </>
         ) : (

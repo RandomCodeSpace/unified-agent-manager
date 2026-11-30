@@ -1,7 +1,9 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -138,6 +140,12 @@ func (s *Server) handleConnectedProxy(w http.ResponseWriter, r *http.Request) {
 	// remote key returned by B must not become a second browser auth channel.
 	if pattern == grantKeyRoute {
 		writeError(w, http.StatusNotFound, "use the connected file grant URL")
+		return
+	}
+	// A tab still running an older page sends "auto" when it opens Charts,
+	// and an older connected instance would then run a pin's command.
+	if pattern == "POST /api/projects/{id}/charts/{chart_id}/refresh" && autoChartRefresh(r) {
+		writeError(w, http.StatusConflict, "reload the page to refresh this chart")
 		return
 	}
 	s.proxyConnected(w, r, local, target, lifetime, pattern)
@@ -370,4 +378,21 @@ func connectedResourcePattern(pattern string) bool {
 	default:
 		return false
 	}
+}
+
+// autoChartRefresh reports a refresh body that asks for "auto", or one it
+// cannot read, and puts the bytes back for the proxy.
+func autoChartRefresh(r *http.Request) bool {
+	if r.Body == nil || r.Body == http.NoBody {
+		return false
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 4097))
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	if err != nil || len(body) > 4096 {
+		return true
+	}
+	var refresh struct {
+		Auto bool `json:"auto"`
+	}
+	return len(body) > 0 && json.Unmarshal(body, &refresh) == nil && refresh.Auto
 }

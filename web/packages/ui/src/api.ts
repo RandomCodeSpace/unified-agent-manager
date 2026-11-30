@@ -2758,7 +2758,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     surfaceAction: (id: string, body: SurfaceAction) => call<Submission>('POST', `/api/sessions/${enc(id)}/surface/action`, body).catch((err: unknown): undefined => { if (!(err instanceof SyntaxError)) throw err; }),
     pinChart: (id: string, callId: string) => call<PinnedChart>('POST', `/api/sessions/${enc(id)}/chart/pin`, { call_id: callId }),
     pinnedCharts: async (projectId: string, signal?: AbortSignal) => (await call<{ charts: PinnedChart[] }>('GET', `/api/projects/${enc(projectId)}/charts`, undefined, false, signal)).charts,
-    /** Runs the chart's command again, no model involved: on demand at most once a minute (429 sooner); `auto` at most once an hour, else the chart as it is. */
+    /** Runs an owner-pinned chart's command again, no model involved: at most once a minute (429 sooner). */
     refreshChart: (projectId: string, chartId: string) => call<PinnedChart>('POST', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}/refresh`, {}),
     unpinChart: (projectId: string, chartId: string) => call<void>('DELETE', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}`),
     mcpServers: () => call<McpServers>('GET', '/api/mcp'),

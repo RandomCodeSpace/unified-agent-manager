@@ -364,3 +364,25 @@ func TestConnectedProxyRejectsStaleGenerationBeforeForwarding(t *testing.T) {
 		t.Fatal("stale or ambiguous authorization reached the target")
 	}
 }
+
+// An older page asks for "auto" when Charts opens; an older instance would run
+// the pin's command, so the home refuses it and forwards the owner's Refresh.
+func TestConnectedProxyRefusesAutoChartRefresh(t *testing.T) {
+	var forwarded []string
+	f := newConnectedProxyFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		forwarded = append(forwarded, string(body))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	})
+	const route = "/api/projects/p1/charts/c1/refresh"
+	if response := f.request(t, "POST", route, `{"auto":true}`, nil); response.StatusCode != http.StatusConflict {
+		t.Fatalf("auto refresh status = %d, want 409", response.StatusCode)
+	}
+	if response := f.request(t, "POST", route, `{}`, nil); response.StatusCode != http.StatusOK {
+		t.Fatalf("owner refresh status = %d, want 200", response.StatusCode)
+	}
+	if len(forwarded) != 1 || forwarded[0] != `{}` {
+		t.Fatalf("forwarded bodies = %q, want only the owner's {}", forwarded)
+	}
+}
