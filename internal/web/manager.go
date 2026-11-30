@@ -232,6 +232,9 @@ type Manager struct {
 	// them until they end, and Shutdown waits for it.
 	terminals  map[*terminal]struct{}
 	terminalWG sync.WaitGroup
+	// utilityWhy is each provider's last logged reason its Utility model is
+	// not the one the owner chose (utilityModelLocked). Guarded by mu.
+	utilityWhy map[string]string
 	// hostTools, when set, returns the host tools the conversation of a Task
 	// registers, spawned when uam_create_task or a routine's run created the
 	// Task, and the CallTool bound to that Task. It runs with mu held, so it

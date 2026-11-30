@@ -154,7 +154,8 @@ func (m *Manager) Providers() []ProviderInfo {
 	out := make([]ProviderInfo, 0, len(m.order))
 	for _, name := range m.order {
 		info := m.infos[name]
-		info.CheapestModel = m.cheapestModelLocked(name)
+		info.CheapestModel = m.cheapestModelLocked(name, false)
+		_, info.UtilityNote = m.utilityChoiceLocked(name)
 		info.CLIUpdate = updates[name]
 		out = append(out, info)
 	}

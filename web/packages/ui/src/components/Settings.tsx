@@ -1,7 +1,7 @@
 import { useApi } from '../ApiContext';
 import { useFederation } from '../FederationContext';
 import { ChevronLeft, ChevronRight, FolderOpen, LogOut, X } from 'lucide-react';
-import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import { DEFAULT_COMPACT_THRESHOLD, describeError, resolveTaskDefaults, type ConfigurationKind, type CustomModel, type Model, type ProviderInfo, type SendDefault, type Settings } from '../api';
 import { ArchivedTasks } from './ArchivedTasks';
 import { BackgroundAI } from './BackgroundAI';
@@ -685,8 +685,8 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
         dispatch({ type: 'settings', settings: saved });
         if (patch.default_project_dir !== undefined) setProjectDir(null);
       }
-      // Hiding a model can change a provider's cheapest_model, which only the service computes.
-      if (patch.hidden_models) refreshMeta();
+      // Hiding a model or choosing the Utility model can change a provider's cheapest_model and utility_note, which only the service computes.
+      if (patch.hidden_models || patch.title_model) refreshMeta();
     } catch (e) {
       if (sequence === saveSequence.current) {
         dispatch({ type: 'settings', settings: before });
@@ -913,10 +913,14 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
     'background-ai': loaded && <>
       {/* One provider (the usual case): the card's title labels its select and the provider is the secondary line; several get a row each, named by provider. */}
       {catalogPending ? <PendingSection id="utility" title="Utility model" label="" /> : titled.length > 0 && <Section id="utility" title="Utility model" help={titled.length === 1 ? UTILITY_HELP : undefined} subtitle={titled.length === 1 ? titled[0].display_name : undefined} control={titled.length === 1 ? <UtilitySelect provider={titled[0]} settings={settings} saving={saving} describedBy="utility-help" onSave={(patch) => void save(patch)} /> : undefined}>
+        {titled.length === 1 && titled[0].utility_note && <Note tone="warn" role="status">{titled[0].utility_note}</Note>}
         {titled.length > 1 && titled.map((p) => (
-          <Row key={p.name} id={`utility-${p.name}`} label={p.display_name} help={UTILITY_HELP}>
-            <UtilitySelect provider={p} settings={settings} saving={saving} describedBy={`utility-${p.name}-help`} onSave={(patch) => void save(patch)} />
-          </Row>
+          <Fragment key={p.name}>
+            <Row id={`utility-${p.name}`} label={p.display_name} help={UTILITY_HELP}>
+              <UtilitySelect provider={p} settings={settings} saving={saving} describedBy={`utility-${p.name}-help`} onSave={(patch) => void save(patch)} />
+            </Row>
+            {p.utility_note && <Note tone="warn" role="status">{p.utility_note}</Note>}
+          </Fragment>
         ))}
       </Section>}
       <Section id="background-ai" title="Background AI" help="UAM's own AI calls on the Utility model: thread titles, suggested replies, and agent, skill and hook drafts. Each one costs AI credits. Every call is kept here for 30 days.">

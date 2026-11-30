@@ -1479,7 +1479,23 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   use agents mean Copilot subagents (the `task` tool) inside the Thread, and
   for work outside its folder it tells you rather than starting a Thread.
   Subagents are told to do their work themselves and not start Threads.
-  These are instructions; uam does not check your words. It gives the Project's ID or exact name, or a `path`,
+  uam does not read your words for this; it enforces it in two ways. Only
+  the main agent may call `uam_create_task` (and `uam_send`): a subagent's
+  call, or one uam cannot attribute to the main agent (the preToolUse hook
+  did not allow the main agent's call of that tool with that call ID), is
+  refused before it runs, before any earlier result of that call ID is
+  reused. Every other uam host tool gets the calling subagent's ID with the
+  call. And every
+  call, in every mode (Safe, Assisted, Allow all, autopilot), waits on a
+  **Start a new thread** card on the calling Thread naming the Project by
+  name and folder (the home folder as `~`, so Projects of the same name
+  differ, and that it is not the caller's), the new Thread's mode (Allow all
+  said outright when it is taken from the caller), its model and the start
+  of its first message: **Use subagents instead**, the first choice and the
+  one staged, refuses it and tells the agent to do the work in its Thread
+  with the task tool; **Start thread** starts it; and Stop, a rewind or closing the Thread withdraws the card and
+  starts nothing. A routine's run never has the
+  tool; if one did, it would wait on the same card. The agent gives the Project's ID or exact name, or a `path`,
   and the first message (up to 16 KiB, with no control characters
   other than newlines and tabs), and optionally a name (up to 120
   characters), a model and an effort (only models the owner left enabled in
@@ -1500,13 +1516,17 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   ("Work in the subfolder ... of your folder" in a worktree, else "Work in
   the folder ..."). A path in no Project must be inside the
   service's home folder, and is never added unasked: the call puts an
-  **Add a project** question on the calling Thread (Add project or Cancel)
-  and waits for the owner. Add project makes a missing folder (0750), adds it
-  as a Project and starts the Thread; Cancel, Stop, a rewind or closing the
+  **Add a project** question on the calling Thread (Add project or Cancel),
+  which says it adds the Project only and that the launch is asked next,
+  and waits for the owner. Add project makes a missing folder (0750) and adds
+  it as a Project, then the **Start a new thread** card asks about the
+  Thread; Cancel, Stop, a rewind or closing the
   Thread adds nothing. A
   model is checked as for New thread; without one, the Thread gets the model
   New thread would pick from the Thread defaults in Settings, and effort and
-  context size stay at their defaults. The new Thread starts in yolo mode
+  context size stay at their defaults; when that default model is hidden in
+  Settings or not offered, the card and the result say so and name the model
+  used instead. The new Thread starts in yolo mode
   when the calling Thread is in yolo, otherwise in safe mode. The call waits up to 15 seconds for the Thread to be created and
   sent the message, then returns the new Thread's ID. If the create fails in
   that time, the call fails with the reason. If the conversation is still
@@ -1534,10 +1554,12 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   that is settled or archived. The new Thread's header opens its trail with
   the Thread that started it (a link back to it), and
   the API lists that Thread as `spawned_by`, which survives restarts. A Thread
-  started this way does not get the tool itself. One Thread can start at
-  most 5 Threads, its subagents' calls included. Every Thread it started counts
-  while its record exists, archived ones too; deleting one frees its
-  place. Only an Active Thread can call the tool.
+  started this way does not get the tool itself. An agent can start a new
+  Thread only while fewer than 5 Threads it started are Active: settling,
+  archiving or deleting one frees its place, and a call past the limit is
+  refused without a card. The limit is on what an agent starts: the owner
+  reopening or unarchiving one is the owner's choice and is not refused.
+  Only an Active Thread can call the tool.
 - **Messages between Threads** (off by default; Settings → Conversation →
   Threads can message each other): a Thread gets the `uam_send` tool
   (`{id, message, reply_to?}`, a message up to 16 KiB with no control
@@ -2309,7 +2331,14 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   model, and the model must be in its current list.
   In Settings the **Utility model** section shows "Cheapest (currently
   GPT-6 Luna)", None, then each visible model
-  with its prices. UAM asks the model in a separate short Copilot session
+  with its prices. When Background AI does not run on the model the owner
+  would expect, a note under it says which one it uses and why ("GPT-6 Luna,
+  the cheapest model, is hidden in Settings, so Background AI uses Claude
+  Haiku 5.5.", or a chosen model that can no longer be used; with no other
+  model priced, it says a Thread's jobs run on that Thread's own model and
+  other jobs, such as configuration drafts, are skipped). Settings reloads it
+  after hiding a model or choosing the Utility model; the service log
+  records each such change once. UAM asks the model in a separate short Copilot session
   with no tools and no session store, and deletes that session afterwards.
   The model is asked for 2 to 6 words naming what the message asks, not
   answering it. A reply longer than 60 characters or 7 words, or one that

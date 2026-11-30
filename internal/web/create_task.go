@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -24,19 +25,21 @@ import (
 // uam_create_task is the host tool through which a Task starts another Task,
 // with a first message (docs/web.md): in an existing Project, or in the
 // Project of a folder, which the owner confirms adding when it has none
-// (spawn_path.go). The new Task starts in yolo mode when its creator is in
+// (spawn_path.go). The owner confirms every new Task on a launch card
+// (confirmLaunch), in every mode, and only the main agent may call the tool.
+// The new Task starts in yolo mode when its creator is in
 // yolo, else in safe mode; it records its creator (spawnedBy), does not get
-// the tool, and one Task may create at most maxSpawns. Each time its turn
+// the tool, and one Task may have at most maxSpawns active. Each time its turn
 // ends, or it is settled or archived, its creator gets an end note
 // (childEndLocked), and a note when it waits for the owner and when the
 // owner answers (childAskLocked, childAnswerLocked).
 
 const (
 	createTaskToolName = "uam_create_task"
-	// maxSpawns is how many Tasks one Task may create. It counts the stored
-	// records naming that Task as their creator, in every stage, and the
-	// creates still running: only deleting a Task, which removes its
-	// record, frees its place.
+	// maxSpawns is how many active Tasks one Task may have created. It
+	// counts the active records naming that Task as their creator and the
+	// creates still running: settling, archiving or deleting one frees its
+	// place. The owner's launch card bounds the churn.
 	maxSpawns = 5
 	// maxSpawnPrompt bounds a created Task's first message, in bytes.
 	maxSpawnPrompt = 16 << 10
@@ -55,12 +58,13 @@ var createTaskTool = agentapi.HostTool{
 	Name: createTaskToolName,
 	Description: fmt.Sprintf("Start a new top-level uam thread, a separate conversation in the owner's sidebar, with prompt as its first message, in a project or in the project of a folder. "+
 		"Use it only when the owner explicitly asks for a new thread. To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread. Delegate, parallel and agents never mean a new thread. "+
-		"For a change outside your own thread's folder, tell the owner, or ask whether to start a thread there. Give project or path, not both. "+
+		"For a change outside your own thread's folder, tell the owner, or ask whether to start a thread there. "+
+		"The owner confirms every new thread in uam, which shows its project, mode, model and prompt, and the call waits for the answer; when they choose subagents instead, do the work here with the task tool and do not call this again for it. Give project or path, not both. "+
 		"A path inside an existing project starts the thread there; a folder in no project needs the owner's confirmation in uam before it is added as a project (inside the home folder only; uam makes a missing folder). "+
 		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running, so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
 		"Pick model and effort for the work (a hard change: a stronger model or more effort; a small one: a cheaper model); uam op models lists the owner's enabled models with their efforts and cost tier. "+
 		"By default it runs on a new branch in a git worktree of the project; pass worktree false only when the owner asks for the project's own folder. "+
-		"You can start at most %d threads.", maxSpawns),
+		"You can start a new thread only while fewer than %d threads you started are active; settling or archiving one frees its place.", maxSpawns),
 	Parameters: toolSchema([]string{"prompt"}, map[string]any{
 		"project":  stringProp("An existing project: its ID, or its exact name."),
 		"path":     stringProp("A folder to work in: absolute, ~/..., or relative to your folder."),
@@ -72,6 +76,7 @@ var createTaskTool = agentapi.HostTool{
 		"base":     stringProp("For the worktree: the branch or commit its new branch starts from. Without one, your own branch when you work on one in that project (the thread then does not push; you merge its branch into yours), else the project's current branch."),
 		"wake":     map[string]any{"type": "boolean", "description": "Default false: its end notes wait for your next tool call or turn. true: when its turn ends or it is settled and you are not running, uam starts a turn here with the note."},
 	}),
+	MainAgentOnly: true,
 }
 
 type createTaskArgs struct {
@@ -277,8 +282,10 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if p := m.projects[req.ProjectID]; p != nil {
 		projectDir = p.Dir
 	}
+	otherProject := caller == nil || caller.projectID != req.ProjectID
 	var model string
 	req.Provider, model = m.newTaskSelectionLocked()
+	defaultModel := m.settings.TaskDefaults.Model
 	enabled := m.enabledModelsLocked(req.Provider)
 	m.mu.Unlock()
 	if err != nil {
@@ -321,6 +328,32 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		}
 		return "", err
 	}
+	// A default the owner hid, or the provider no longer offers, is named,
+	// never swapped for another model unsaid.
+	var swapped string
+	if in.Model == "" && defaultModel != "" && req.Model != defaultModel {
+		swapped = fmt.Sprintf("The default model for new threads, %s, is hidden in Settings or not offered, so it runs on %s. ", defaultModel, cmp.Or(req.Model, "the provider's default model"))
+	}
+	m.mu.Lock()
+	queued := m.spawnsLocked(taskID)
+	modelName := cmp.Or(m.modelLocked(req.Provider, req.Model).Name, req.Model, "the provider's default model")
+	m.mu.Unlock()
+	if queued >= maxSpawns {
+		return "", spawnCapError(queued)
+	}
+	modeText := "Safe mode"
+	if req.Mode == string(store.ModeYolo) {
+		modeText = "Allow all mode, taken from this thread: it edits and runs commands without asking"
+	}
+	// The folder tells apart Projects of the same name.
+	where := fmt.Sprintf("project %q (%s)", projectName, homeShort(projectDir))
+	if otherProject {
+		where += ", not this thread's project"
+	}
+	if err := m.confirmLaunch(ctx, taskID, call.CallID, fmt.Sprintf("Start a new thread in %s, in %s, on %s? %sIts first message: %s",
+		where, modeText, modelName, swapped, clipRunes(strings.Join(strings.Fields(req.Prompt), " "), maxLaunchPrompt))); err != nil {
+		return "", err
+	}
 	if req.id, err = newUUID(); err != nil {
 		return "", fmt.Errorf("generate task id: %w", err)
 	}
@@ -332,7 +365,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		return "", errShuttingDown
 	case n >= maxSpawns:
 		m.mu.Unlock()
-		return "", newError(http.StatusConflict, "this thread has already started %d threads, the most one thread may start", n)
+		return "", spawnCapError(n)
 	}
 	if m.spawns == nil {
 		m.spawns = map[string]string{}
@@ -379,7 +412,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	default:
 		task += " in the project's folder"
 	}
-	tail := fmt.Sprintf("It starts in %s mode and runs on its own: the owner sees it in the uam sidebar. When its turn ends, or it waits for the owner, you get a 'uam thread:' note. "+
+	tail := swapped + fmt.Sprintf("It starts in %s mode and runs on its own: the owner sees it in the uam sidebar. When its turn ends, or it waits for the owner, you get a 'uam thread:' note. "+
 		"You can start %d more.", req.Mode, maxSpawns-n-1)
 	if in.Wake {
 		tail += " When it ends a turn while you are not running, uam starts a turn here with its note."
@@ -400,6 +433,47 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	}
 	return fmt.Sprintf("Started %s in project %q (%s). It is still opening; it appears in the uam sidebar when ready, with your prompt as its first message. %s",
 		task, projectName, req.ProjectID, tail), nil
+}
+
+// The launch card's choices, and the most of the first message it shows, in
+// runes.
+const (
+	launchStart     = "Start thread"
+	launchSubagents = "Use subagents instead"
+	maxLaunchPrompt = 300
+)
+
+// confirmLaunch shows the owner the Thread a uam_create_task call of taskID
+// would start, text, and waits for their answer, in every mode: only
+// launchStart starts it. Any other answer is a refusal that sends the agent
+// to subagents, which the composer stages first.
+func (m *Manager) confirmLaunch(ctx context.Context, taskID, callID, text string) error {
+	answer, err := m.ask(ctx, taskID, "uam-confirm-", agentapi.Interaction{
+		Title: "Start a new thread", ToolCallID: callID,
+		Questions: []agentapi.Question{{Text: text, Choices: []string{launchSubagents, launchStart}}},
+	})
+	if err != nil {
+		return err
+	}
+	if !answer.Reject && len(answer.Answers) == 1 && slices.Equal(answer.Answers[0], []string{launchStart}) {
+		return nil
+	}
+	return errors.New("the owner did not start a new thread: do this work in this thread, with subagents (the task tool) where it helps, and do not call uam_create_task again for it")
+}
+
+// homeShort is dir with the home folder written as ~.
+func homeShort(dir string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || !withinDir(resolvedPath(home), dir) {
+		return dir
+	}
+	rel, _ := filepath.Rel(resolvedPath(home), dir) // withinDir checked it
+	return filepath.Join("~", rel)
+}
+
+// spawnCapError refuses a Thread past its creator's maxSpawns active ones.
+func spawnCapError(n int) error {
+	return newError(http.StatusConflict, "this thread already has %d active threads it started: an agent can start a new thread only while fewer than %d it started are active; settle or archive one first (uam op settle or archive, or ask the owner)", n, maxSpawns)
 }
 
 // checkSpawnPrompt refuses a first message that is blank, longer than
@@ -489,12 +563,13 @@ func (m *Manager) enabledModelsLocked(provider string) []agentapi.Model {
 	return out
 }
 
-// spawnsLocked counts the Tasks the Task caller created or is creating. The
-// caller holds mu.
+// spawnsLocked counts the active Tasks the Task caller created, and those it
+// is creating: settling or archiving one frees its place. The caller holds
+// mu.
 func (m *Manager) spawnsLocked(caller string) int {
 	n := 0
 	for _, s := range m.sessions {
-		if s.spawnedBy == caller {
+		if s.spawnedBy == caller && s.stage == StageActive && !s.removed {
 			n++
 		}
 	}
@@ -507,16 +582,16 @@ func (m *Manager) spawnsLocked(caller string) int {
 }
 
 // spawnRoom refuses to store rec, a Task uam_create_task creates, when the
-// stored records already name its creator maxSpawns times.
+// stored active records already name its creator maxSpawns times.
 func spawnRoom(cfg *store.Config, rec store.SessionRecord) error {
 	n := 0
 	for _, r := range cfg.Sessions {
-		if r.Web != nil && r.Web.SpawnedBy == rec.Web.SpawnedBy {
+		if r.Web != nil && r.Web.SpawnedBy == rec.Web.SpawnedBy && r.Web.Stage == StageActive {
 			n++
 		}
 	}
 	if n >= maxSpawns {
-		return fmt.Errorf("thread %s has already started %d threads", rec.Web.SpawnedBy, n)
+		return fmt.Errorf("thread %s already has %d active threads it started", rec.Web.SpawnedBy, n)
 	}
 	return nil
 }

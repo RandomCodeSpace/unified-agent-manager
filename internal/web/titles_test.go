@@ -496,6 +496,60 @@ func TestCheapestModel(t *testing.T) {
 	}
 }
 
+// Background AI moving off the model the owner would expect is said in
+// Settings: the cheapest model hidden, or a chosen one that can no longer be
+// used. A choice in use, or the cheapest of all, says nothing.
+func TestUtilityNoteSaysWhyBackgroundAIMoved(t *testing.T) {
+	prov := agenttest.NewProvider("fake", titleCaps)
+	luna, haiku := pricedModel("luna", 1, 1, 1e6), pricedModel("haiku", 5, 5, 1e6)
+	luna.Name, haiku.Name = "Luna", "Haiku"
+	visible := agentapi.Model{ID: "visible"}
+	prov.SetModels([]agentapi.Model{luna, haiku, visible}, nil)
+	m := startManager(t, openTestStore(t), prov)
+	note := func() string { return m.Providers()[0].UtilityNote }
+	if got := note(); got != "" {
+		t.Fatalf("nothing hidden: %q", got)
+	}
+	if _, err := m.UpdateSettings(SettingsPatch{HiddenModels: map[string][]string{"fake": {"luna"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := note(), "Luna, the cheapest model, is hidden in Settings, so Background AI uses Haiku."; got != want {
+		t.Fatalf("cheapest hidden: %q", got)
+	}
+	m.mu.Lock()
+	if got := m.utilityModelLocked("fake"); got != "haiku" || m.utilityWhy["fake"] == "" {
+		t.Fatalf("utility model = %q, logged %q", got, m.utilityWhy["fake"])
+	}
+	m.mu.Unlock()
+	if _, err := m.UpdateSettings(SettingsPatch{HiddenModels: map[string][]string{"fake": {"luna", "haiku"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := note(), "Luna, the cheapest model, is hidden in Settings, and no other priced model is shown, so Background AI runs a thread's jobs on that thread's own model and skips the others, such as configuration drafts."; got != want {
+		t.Fatalf("all hidden: %q", got)
+	}
+	if _, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "luna"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := note(); got != "" {
+		t.Fatalf("a chosen hidden model is used, yet: %q", got)
+	}
+	m.mu.Lock()
+	m.infos["fake"] = func() ProviderInfo { i := m.infos["fake"]; i.Models = []agentapi.Model{haiku, visible}; return i }()
+	m.mu.Unlock()
+	if got, want := note(), "luna can no longer be used, and no other priced model is shown, so Background AI runs a thread's jobs on that thread's own model and skips the others, such as configuration drafts."; got != want {
+		t.Fatalf("chosen gone: %q", got)
+	}
+	// Pinning another model, or None, clears it on the next read.
+	for _, pin := range []string{"haiku", store.WebTitleModelNone} {
+		if _, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": pin}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := note(); got != "" {
+			t.Fatalf("pinned %s: %q", pin, got)
+		}
+	}
+}
+
 // Unset, the Utility model is the cheapest priced model; a chosen model
 // replaces it, and the opt-out makes no title call and survives a restart.
 func TestUtilityModelDefaultsToCheapest(t *testing.T) {

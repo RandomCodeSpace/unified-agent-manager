@@ -393,6 +393,8 @@ export interface ProviderInfo {
   models: Model[];
   /** The cheapest priced model not hidden in Settings, the Utility model while `title_model` names none; omitted when none is priced. */
   cheapest_model?: string;
+  /** Which model Background AI uses and why, when it is not the chosen Utility model or, with Cheapest, the cheapest with no model hidden; omitted otherwise. */
+  utility_note?: string;
   /** The CLI release Settings can update to (`ProviderCLI.latest` while `update_available`); omitted otherwise. */
   cli_update?: string;
 }

@@ -7,6 +7,16 @@ parallelize work, or when the owner says agents or subagents, start
 subagents with the task tool instead: they run inside this Thread.
 Delegate, parallel and agents never mean a new Thread.
 
+Every call waits for the owner, in every mode, Allow all and autopilot
+included: uam shows a **Start a new thread** card naming the Project and
+its folder, the new Thread's mode and model and the start of your prompt.
+**Use subagents instead** (the first choice) refuses the call: do the work
+in this Thread, with subagents (the task tool) where it helps, and do not
+call `uam_create_task` again for it. **Start thread** starts it. Only the main agent may call
+`uam_create_task` or `uam_send`: a subagent's call is refused before it runs
+("uam: a subagent cannot start or message threads"). A subagent does the
+work itself, or says in its result what the main agent should do.
+
 For a change outside your own Thread's folder, tell the owner, or ask
 whether to start a Thread there: uam refuses edit tools there
 (`uam scope:`), because such a change is tracked by no Thread. In your own
@@ -34,7 +44,8 @@ not such a write.
   models the owner enabled, each with its efforts and cost tier, and the
   default. A hard or wide change: a stronger model or more effort; a small,
   well-defined one: a cheaper model or less effort. Only enabled models are
-  accepted. Without `model`, the owner's default for new Threads; without
+  accepted. Without `model`, the owner's default for new Threads (when it is
+  hidden, the card and the result name the model used instead); without
   `effort`, the model's default. When the owner names a model, pass it.
 - `worktree`: by default the Thread starts on a new branch in a git
   worktree of the Project (a Project outside git runs in its folder). Pass
@@ -61,7 +72,8 @@ when you want to end your turn and carry on once it reports: when its turn ends,
 or it is settled, while you are not running, uam starts a turn here with the
 note (a turn you or the owner already started gets it first). Once its
 work is saved, you may settle or archive it with `uam` op `settle` or
-`archive` (`references/uam-tool.md`). A Thread can start at most 5; deleting
-one frees its place. A Thread started this way, or by one of the owner's
+`archive` (`references/uam-tool.md`). You can start a new Thread only while
+fewer than 5 Threads you started are Active; settling or archiving one frees
+its place. A Thread started this way, or by one of the owner's
 routines (scheduled runs), does not have the tool: tell the owner what to
 start instead.

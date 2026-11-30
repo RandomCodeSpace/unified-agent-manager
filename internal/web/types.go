@@ -95,6 +95,10 @@ type ProviderInfo struct {
 	// CheapestModel is the cheapest priced model not hidden in Settings: the
 	// Utility model when Settings name none. Omitted when none is priced.
 	CheapestModel string `json:"cheapest_model,omitempty"`
+	// UtilityNote says which model Background AI uses and why, when it is
+	// not the Utility model Settings name or, with none named, the cheapest
+	// one were no model hidden. Omitted otherwise.
+	UtilityNote string `json:"utility_note,omitempty"`
 	// CLIUpdate is the newest release of the provider's CLI while an update
 	// to it is available (ProviderCLI.UpdateAvailable).
 	CLIUpdate string `json:"cli_update,omitempty"`

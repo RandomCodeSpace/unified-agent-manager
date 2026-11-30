@@ -62,6 +62,11 @@ type toolGate struct {
 	closed     bool
 
 	permissionKinds map[string]string // verified MCP names; invalidated with ready
+	// mainOnly names the host tools only the main agent may call, and
+	// mainCalls maps the call IDs the preToolUse hook allowed the main agent
+	// to make to their tool.
+	mainOnly  map[string]bool
+	mainCalls map[string]string
 	// changes counts the tool list changes seen. A proof holds only if none
 	// came while it ran. One seen before it started is part of what it
 	// reads: the CLI lists the server's tools again when the server reports

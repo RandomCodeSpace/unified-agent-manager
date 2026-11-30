@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -522,4 +523,164 @@ func TestHostToolReportsProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	agentapi.HostToolCall{}.ReportProgress("no provider")
+}
+
+// A main-agent-only tool runs only for a call the preToolUse hook saw the
+// main agent make: a subagent's call is denied at the hook and refused by the
+// handler, and a call without an ID, or one the hook never saw (a runtime
+// that does not attribute calls), is refused. The hook input is decoded from
+// the CLI's JSON shape.
+func TestHostToolMainAgentOnlyRefusesSubagentAndUnattributedCalls(t *testing.T) {
+	fc := &fakeClient{catalog: catalogOf("notes_get", "notes_send")}
+	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	calls := &hostCalls{}
+	defs := []agentapi.HostTool{{Name: "notes_get", Description: "Read"}, {Name: "notes_send", Description: "Send", MainAgentOnly: true}}
+	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "session", Workdir: t.TempDir(), Events: &recSink{}, Tools: defs, CallTool: calls.call})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstProof(conv)
+	c := conv.(*conversation)
+	get, send := fc.create[0].Tools.Definitions[0], fc.create[0].Tools.Definitions[1]
+	hook := func(raw string) *copilot.PreToolUseHookOutput {
+		t.Helper()
+		var in copilot.PreToolUseHookInput
+		if err := json.Unmarshal([]byte(raw), &in); err != nil {
+			t.Fatal(err)
+		}
+		out, err := c.preToolUse(in, copilot.HookInvocation{SessionID: "session"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	invoke := func(tool copilot.Tool, callID, agentID string) error {
+		_, err := refusal(tool.Handler(copilot.ToolInvocation{SessionID: "session", ToolCallID: callID, ToolName: tool.Name, AgentID: agentID, Arguments: map[string]any{}, TraceContext: context.Background()}))
+		return err
+	}
+	denied := func(out *copilot.PreToolUseHookOutput) string {
+		if out == nil || out.PermissionDecision != "deny" {
+			return ""
+		}
+		return out.PermissionDecisionReason
+	}
+
+	if why := denied(hook(`{"sessionId":"session","toolCallId":"main-1","toolName":"notes_send","toolArgs":{},"cwd":"/w","timestamp":1}`)); why != "" {
+		t.Fatalf("main agent denied: %s", why)
+	}
+	if err := invoke(send, "main-1", ""); err != nil {
+		t.Fatalf("main agent's call = %v", err)
+	}
+	if why := denied(hook(`{"sessionId":"session","toolCallId":"sub-1","agentId":"agent-7","agentType":"general-purpose","toolName":"notes_send","toolArgs":{},"cwd":"/w","timestamp":1}`)); why != subagentRefusal {
+		t.Fatalf("subagent hook = %q", why)
+	}
+	if err := invoke(send, "sub-1", "agent-7"); err == nil || err.Error() != subagentRefusal {
+		t.Fatalf("subagent's call = %v", err)
+	}
+	// The hook saw no agent, but the call says a subagent made it.
+	hook(`{"sessionId":"session","toolCallId":"mixed","toolName":"notes_send","toolArgs":{},"cwd":"/w","timestamp":1}`)
+	if err := invoke(send, "mixed", "agent-7"); err == nil || err.Error() != subagentRefusal {
+		t.Fatalf("subagent's call after a main-agent hook = %v", err)
+	}
+	if why := denied(hook(`{"sessionId":"session","toolName":"notes_send","toolArgs":{},"cwd":"/w","timestamp":1}`)); why != unattributedRefusal {
+		t.Fatalf("hook without a call ID = %q", why)
+	}
+	if err := invoke(send, "never-hooked", ""); err == nil || err.Error() != unattributedRefusal {
+		t.Fatalf("call the hook never saw = %v", err)
+	}
+	// Other host tools are not limited.
+	if why := denied(hook(`{"sessionId":"session","toolCallId":"get-1","agentId":"agent-7","toolName":"notes_get","toolArgs":{},"cwd":"/w","timestamp":1}`)); why != "" {
+		t.Fatalf("subagent's notes_get denied: %s", why)
+	}
+	if err := invoke(get, "get-1", "agent-7"); err != nil {
+		t.Fatalf("subagent's notes_get = %v", err)
+	}
+	if got := calls.recorded(); len(got) != 2 || got[0].CallID != "main-1" || got[1].CallID != "get-1" {
+		t.Fatalf("calls that reached CallTool = %+v", got)
+	}
+}
+
+// A main-agent-only call is recorded only once preToolUse allows it, for its
+// own tool: a call another check denies, or a record for another tool, does
+// not let it run, and a subagent repeating a call ID the main agent used gets
+// the refusal, not the cached result. Every host tool's call carries the
+// agent that made it.
+func TestHostToolMainAgentRecordFollowsTheFinalDecision(t *testing.T) {
+	fc := &fakeClient{catalog: catalogOf("notes_get", "notes_send", "notes_start")}
+	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	calls := &hostCalls{}
+	defs := []agentapi.HostTool{{Name: "notes_get", Description: "Read"}, {Name: "notes_send", Description: "Send", MainAgentOnly: true}, {Name: "notes_start", Description: "Start", MainAgentOnly: true}}
+	pre := func(_ context.Context, use agentapi.ToolUse) agentapi.ToolVerdict {
+		if use.Args["deny"] == true {
+			return agentapi.ToolVerdict{Deny: "a fuse"}
+		}
+		return agentapi.ToolVerdict{}
+	}
+	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "session", Workdir: t.TempDir(), Events: &recSink{}, Tools: defs, CallTool: calls.call, Hooks: agentapi.ToolHooks{Pre: pre}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstProof(conv)
+	c := conv.(*conversation)
+	get, send, start := fc.create[0].Tools.Definitions[0], fc.create[0].Tools.Definitions[1], fc.create[0].Tools.Definitions[2]
+	hook := func(tool, callID, agentID string, args map[string]any) string {
+		t.Helper()
+		out, err := c.preToolUse(copilot.PreToolUseHookInput{ToolCallID: callID, ToolName: tool, AgentID: agentID, ToolArgs: args}, copilot.HookInvocation{SessionID: "session"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out == nil || out.PermissionDecision != "deny" {
+			return ""
+		}
+		return out.PermissionDecisionReason
+	}
+	invoke := func(tool copilot.Tool, callID, agentID string, args map[string]any) (copilot.ToolResult, error) {
+		return refusal(tool.Handler(copilot.ToolInvocation{SessionID: "session", ToolCallID: callID, ToolName: tool.Name, AgentID: agentID, Arguments: args, TraceContext: context.Background()}))
+	}
+
+	denied := map[string]any{"deny": true}
+	if why := hook("notes_send", "denied", "", denied); why != "a fuse" {
+		t.Fatalf("hook = %q", why)
+	}
+	if _, err := invoke(send, "denied", "", denied); err == nil || err.Error() != unattributedRefusal {
+		t.Errorf("a call preToolUse denied = %v", err)
+	}
+	if why := hook("notes_send", "for-send", "", map[string]any{}); why != "" {
+		t.Fatalf("hook = %q", why)
+	}
+	if _, err := invoke(start, "for-send", "", map[string]any{}); err == nil || err.Error() != unattributedRefusal {
+		t.Errorf("notes_start on notes_send's record = %v", err)
+	}
+	// A later deny for a call ID drops the record an earlier allow kept.
+	hook("notes_send", "redecided", "", map[string]any{})
+	if why := hook("notes_send", "redecided", "", denied); why != "a fuse" {
+		t.Fatalf("hook = %q", why)
+	}
+	if _, err := invoke(send, "redecided", "", map[string]any{}); err == nil || err.Error() != unattributedRefusal {
+		t.Errorf("a call allowed, then denied = %v", err)
+	}
+	hook("notes_send", "then-sub", "", map[string]any{})
+	if why := hook("notes_send", "then-sub", "agent-7", map[string]any{}); why != subagentRefusal {
+		t.Fatalf("hook = %q", why)
+	}
+	if _, err := invoke(send, "then-sub", "", map[string]any{}); err == nil || err.Error() != unattributedRefusal {
+		t.Errorf("a call allowed, then denied as a subagent's = %v", err)
+	}
+	hook("notes_send", "main-1", "", map[string]any{})
+	if _, err := invoke(send, "main-1", "", map[string]any{}); err != nil {
+		t.Fatalf("main agent's call = %v", err)
+	}
+	if res, err := invoke(send, "main-1", "agent-7", map[string]any{}); err == nil || err.Error() != subagentRefusal {
+		t.Errorf("a subagent repeating the main agent's call = %+v, %v", res, err)
+	}
+	hook("notes_get", "get-1", "agent-7", map[string]any{})
+	if _, err := invoke(get, "get-1", "agent-7", map[string]any{}); err != nil {
+		t.Fatalf("subagent's notes_get = %v", err)
+	}
+	got := calls.recorded()
+	if len(got) != 2 || got[0].CallID != "main-1" || got[0].AgentID != "" || got[1].CallID != "get-1" || got[1].AgentID != "agent-7" {
+		t.Errorf("calls that reached CallTool = %+v", got)
+	}
 }

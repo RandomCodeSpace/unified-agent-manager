@@ -43,17 +43,49 @@ func (m *Manager) titlerLocked(name string) agentapi.Titler {
 // uses for its own small AI jobs: the one Settings name while it can be
 // used, else the cheapest priced model; "" when Settings opt the provider
 // out or none is usable or priced.
+// A change of the reason it is not the owner's choice is logged once.
 func (m *Manager) utilityModelLocked(provider string) string {
-	switch model := m.settings.TitleModel[provider]; {
-	case model == store.WebTitleModelNone:
-		return ""
+	model, why := m.utilityChoiceLocked(provider)
+	if why != m.utilityWhy[provider] {
+		if m.utilityWhy == nil {
+			m.utilityWhy = map[string]string{}
+		}
+		m.utilityWhy[provider] = why
+		if why != "" {
+			log.Info("background AI model", "provider", provider, "model", model, "why", why)
+		}
+	}
+	return model
+}
+
+// utilityChoiceLocked is utilityModelLocked's model, and why it is not the
+// model Settings name, or the cheapest one with no model hidden: "" when it
+// is.
+func (m *Manager) utilityChoiceLocked(provider string) (model, why string) {
+	name := func(id string) string { return cmp.Or(m.modelLocked(provider, id).Name, id) }
+	switch pinned := m.settings.TitleModel[provider]; {
+	case pinned == store.WebTitleModelNone:
+		return "", ""
 	// Until the provider lists its models, the Settings choice is trusted: a
 	// Thread's job must not fall to its own model while the list loads.
-	case model != "" && (len(m.infos[provider].Models) == 0 || m.modelLocked(provider, model).ID != "") && m.configurationModelKeyPresentLocked(model):
-		return model
+	case pinned != "" && (len(m.infos[provider].Models) == 0 || m.modelLocked(provider, pinned).ID != "") && m.configurationModelKeyPresentLocked(pinned):
+		return pinned, ""
+	case pinned != "":
+		why = name(pinned) + " can no longer be used"
 	default:
-		return m.cheapestModelLocked(provider)
+		if all := m.cheapestModelLocked(provider, true); all != m.cheapestModelLocked(provider, false) {
+			why = name(all) + ", the cheapest model, is hidden in Settings"
+		}
 	}
+	model = m.cheapestModelLocked(provider, false)
+	switch {
+	case why == "":
+	case model == "":
+		why += ", and no other priced model is shown, so Background AI runs a thread's jobs on that thread's own model and skips the others, such as configuration drafts."
+	default:
+		why += ", so Background AI uses " + name(model) + "."
+	}
+	return model, why
 }
 
 // threadUtilityModelLocked returns the Utility model for a job of s: the
@@ -68,10 +100,10 @@ func (m *Manager) threadUtilityModelLocked(s *webSession) string {
 
 // cheapestModelLocked returns the provider's cheapest priced model, or ""
 // when none is priced. A model is priced when it reports input and output
-// prices; auto and models hidden in Settings are skipped. The lowest
-// input+output price per token wins, then the lower input price, then the
-// lower ID.
-func (m *Manager) cheapestModelLocked(provider string) string {
+// prices; auto is skipped, and so are models hidden in Settings unless
+// withHidden. The lowest input+output price per token wins, then the lower
+// input price, then the lower ID.
+func (m *Manager) cheapestModelLocked(provider string, withHidden bool) string {
 	type candidate struct {
 		id           string
 		total, input float64
@@ -79,7 +111,7 @@ func (m *Manager) cheapestModelLocked(provider string) string {
 	var best *candidate
 	for _, mo := range m.infos[provider].Models {
 		p := mo.Prices
-		if mo.ID == "auto" || p == nil || p.Input == nil || p.Output == nil || slices.Contains(m.settings.HiddenModels[provider], mo.ID) {
+		if mo.ID == "auto" || p == nil || p.Input == nil || p.Output == nil || !withHidden && slices.Contains(m.settings.HiddenModels[provider], mo.ID) {
 			continue
 		}
 		batch := float64(cmp.Or(p.BatchSize, defaultPriceBatch))

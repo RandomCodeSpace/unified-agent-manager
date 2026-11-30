@@ -74,6 +74,7 @@ var sendTool = agentapi.HostTool{
 		"message":  stringProp(fmt.Sprintf("The message, up to %d bytes.", maxPeerMessage)),
 		"reply_to": stringProp("The ID of a message uam steered into your current turn from thread id: this call sends that message's reply."),
 	}),
+	MainAgentOnly: true,
 }
 
 // isPeerRequest reports a prompt uam sent for another agent, not the owner:
