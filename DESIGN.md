@@ -4,53 +4,53 @@ name: uam-web-workbench
 description: Design system for `uam web`, the browser workbench for running coding agents. A dense, calm, borderless tool used for hours at a time, on a laptop over SSH and at 420px on a phone. One neutral near-white canvas with a pure-black dark scheme on the same tokens, one ink ladder for every piece of chrome, elevation instead of drawn borders (surfaces float on soft ink shadows, seams fade out at their ends), a single blue accent for motion, colour only for state and identity labels (Project and subagent names in their tone), and one warm "needs you" colour (orange) that is the only thing allowed to shout. Figtree everywhere in the app; JetBrains Mono only for code in the conversation (code blocks, inline code, tool rows, commands in requests) and diffs. No serif, no gradients but the fades at seams and scroll edges; the only pills are the activity and tool rows. Everything is a row or a column of text; surfaces step by one shade and one shadow level, never by borders inside borders. Built with Tailwind v4 (this file's tokens are the `@theme`) and Base UI primitives (menus, context menus, dialogs, tooltips, selects) under a strict CSP.
 
 colors:
-  rail: "#f2f2f5"
-  canvas: "#ffffff"
-  surface: "#f2f2f5"
+  rail: "#edebe6"
+  canvas: "#f3f1ec"
+  surface: "#edebe6"
   raised: "#ffffff"
-  sunken: "#efeff0"
-  bubble-user: "#efeff0"
-  ink: "#1d1d1f"
-  body: "#3a3a3c"
-  muted: "#5f5f62"
-  faint: "#6e6e73"
-  hairline: "#e8e8ea"
-  hairline-strong: "#c6c6c8"
-  primary: "#1d1d1f"
+  sunken: "#e9e6e0"
+  bubble-user: "#e9e6e0"
+  ink: "#1f1e1c"
+  body: "#3b3a38"
+  muted: "#535250"
+  faint: "#6d6c69"
+  hairline: "#d9d7d2"
+  hairline-strong: "#bfbdb9"
+  primary: "#1f1e1c"
   on-primary: "#ffffff"
-  accent: "#0265c0"
+  accent: "#3a4fd1"
   on-accent: "#ffffff"
-  accent-wash: "#e2eefe"
-  focus: "#0265c0"
-  selection: "#d6d6db"
-  attention: "#ad3a0b"
-  attention-wash: "#fbe5d6"
-  success: "#137538"
-  success-wash: "#dcfce7"
-  warning: "#8c5b00"
-  warning-wash: "#fbefc6"
-  error: "#b22329"
-  error-wash: "#fde0e0"
-  info: "#1d1d1f"
-  info-wash: "#ececef"
-  code-bg: "#f2f2f5"
-  diff-add-bg: "#dcfce7"
-  diff-add-text: "#14532d"
-  diff-del-bg: "#fde0e0"
-  diff-del-text: "#7f1d1d"
+  accent-wash: "#e4ebfe"
+  focus: "#3a4fd1"
+  selection: "#dad6cd"
+  attention: "#8d2e1a"
+  attention-wash: "#ffe4de"
+  success: "#445941"
+  success-wash: "#def2db"
+  warning: "#6f4a03"
+  warning-wash: "#ffe7c7"
+  error: "#912727"
+  error-wash: "#ffe4e1"
+  info: "#1f1e1c"
+  info-wash: "#e9e6e0"
+  code-bg: "#edebe6"
+  diff-add-bg: "#def2db"
+  diff-add-text: "#2e402c"
+  diff-del-bg: "#ffe4e1"
+  diff-del-text: "#6d1216"
   backdrop: "rgba(17, 17, 17, 0.35)"
   scrim: "rgba(10, 10, 10, 0.8)"
-  tint-hover: "#e9e9ec"
-  tint-selected: "#e6e6e9"
-  tint-well: "#f5f5f7"
+  tint-hover: "#e6e3dc"
+  tint-selected: "#e2dfd8"
+  tint-well: "#f8f7f4"
   float: "#ffffff"
   fill-hover: "rgba(118, 118, 128, 0.08)"
   fill: "rgba(118, 118, 128, 0.12)"
   fill-strong: "rgba(118, 118, 128, 0.18)"
   fill-press: "rgba(118, 118, 128, 0.26)"
-  accent-fill: "#0265c0"
-  accent-fill-hover: "#0a70d0"
-  accent-fill-press: "#01549f"
+  accent-fill: "#3a4fd1"
+  accent-fill-hover: "#4458d6"
+  accent-fill-press: "#3245ac"
   on-accent-fill: "#ffffff"
   accent-tint: "rgba(2, 101, 192, 0.1)"
   accent-tint-hover: "rgba(2, 101, 192, 0.16)"
@@ -59,17 +59,17 @@ colors:
   error-tint-hover: "rgba(196, 38, 45, 0.16)"
   error-tint-press: "rgba(196, 38, 45, 0.22)"
   warning-tint: "rgba(214, 158, 0, 0.14)"
-  track: "#8a8a8f"
+  track: "#878683"
   badge-red: "#b42d2d"
-  badge-orange: "#a64b0e"
-  badge-amber: "#845f00"
-  badge-lime: "#4c7011"
-  badge-green: "#21743d"
-  badge-teal: "#107267"
-  badge-cyan: "#0d6f88"
-  badge-blue: "#0265c0"
-  badge-violet: "#6b4fc2"
-  badge-pink: "#ad3479"
+  badge-orange: "#9f480d"
+  badge-amber: "#7f5b00"
+  badge-lime: "#46680f"
+  badge-green: "#206f3b"
+  badge-teal: "#0f6d63"
+  badge-cyan: "#0c677e"
+  badge-blue: "#3a4fd1"
+  badge-violet: "#674cba"
+  badge-pink: "#a63274"
 
 typography:
   display-md:
@@ -583,11 +583,11 @@ The ViewTransition was removed later; Thread switches render at once.
 
 ### Theme
 Two schemes on one token set.
-**Light** (the values in this file's tables): Mono · Signal (owner, 2026-10-18), which supersedes the cool light direction of 2026-09-24: a neutral near-white canvas, pale grey rail and user bubbles, white raised controls, a blue accent, colour on labels only (state and identity).
-**Dark** (owner, 2026-10-02: "pure black, no extra colour"): `#000` canvas and rail, near-black raised controls (`raised` #161618, `float` #232326), the monochrome ink ladder inverted, a light blue accent (#54a2ff), a deeper blue `accent-fill` under the primary button's white text and no accent stripes; its values are the `:root[data-theme='dark']` block in `index.css`.
+**Light** (the values in this file's tables): Paper (owner, 2026-11-30), which supersedes Mono · Signal of 2026-10-18: a warm paper canvas (#f3f1ec), a one-step-darker paper rail and user bubbles, white raised controls, stone selection, graphite ink, an indigo accent, colour on labels only (state and identity). Its roles follow a ten-colour reference palette: Paper canvas, Stone surface, Graphite ink, Indigo primary, Coral `attention`, Amber `warning`, Sage `success`, Crimson `error`, each taken at the ramp step that holds AA here. `info` stays ink (one blue).
+**Dark** (owner, 2026-10-02: "pure black, no extra colour"): `#000` canvas and rail, near-black raised controls (`raised` #161618, `float` #232326), the monochrome ink ladder inverted, a light indigo accent (#a5bbff), a deeper indigo `accent-fill` under the primary button's white text and no accent stripes; its values are the `:root[data-theme='dark']` block in `index.css`.
 Every token has both values; every text pair keeps AA and `faint` keeps 3:1 in both schemes (`tests/theme.test.mjs` checks them).
 Semantic status colors retain their meaning in both.
-The blue is azure (owner, 2026-11-09, revamp mock 5 B: OKLCH hue 254), one value for `accent`, `link` and `badge-blue`.
+The blue is indigo (owner, 2026-11-30: OKLCH hue 270), one value for `accent`, `link` and `badge-blue`.
 In Dark the signal tones (`success` #70e093, `warning` #f0bb3b, `attention` #fe8f5b, `error` #ff8780) share one chroma (OKLCH 0.15) inside lightness 0.75–0.82, so none glares and none sits back; a new dark tone keeps both.
 The scheme is Settings → This browser → **Theme** (`Light` | `Dark` | `Match system`, Match system the default, kept per browser as `uam.theme`).
 It is `data-theme="light|dark"` on `<html>`, set before the first paint by `src/theme.js` (a file, for the CSP; the build names it by its content hash) and kept current by `lib/theme.ts`, which follows the OS while Match system is chosen, sets `color-scheme` so native controls follow, and points `theme-color` at the canvas.
@@ -599,15 +599,15 @@ Tailwind's own palette is removed (`--color-*: initial`), so nothing outside thi
 ### Surfaces
 | Role | Value | Use |
 |---|---|---|
-| `rail` | #f2f2f5 | Sidebar and drawer floor |
-| `canvas` | #ffffff | Main pane: header, transcript, panels, login, empty states; the loading veil at 70% |
-| `surface` | #f2f2f5 | Hover step on raised controls; a subagent's read-only composer |
+| `rail` | #edebe6 | Sidebar and drawer floor |
+| `canvas` | #f3f1ec | Main pane: header, transcript, panels, login, empty states; the loading veil at 70% |
+| `surface` | #edebe6 | Hover step on raised controls; a subagent's read-only composer |
 | `raised` | #ffffff | Composer, interaction cards, menus, dialogs, inputs |
-| `sunken` | #efeff0 | Wells: code blocks, thinking body, inline code, meter track |
-| `bubble-user` | #efeff0 | User message bubble |
-| `tint-well` | #f5f5f7 | One step below `canvas`: activity and tool-row pills, chips and uploads on the well, the settled question block and the finish card (`muted` text 5.84:1, `faint` glyphs 4.66:1) |
-| `code-bg` | #f2f2f5 | Neutral background for code |
-| `selection` | #d6d6db | `::selection` |
+| `sunken` | #e9e6e0 | Wells: code blocks, thinking body, inline code, meter track |
+| `bubble-user` | #e9e6e0 | User message bubble |
+| `tint-well` | #f8f7f4 | One step below `canvas`: activity and tool-row pills, chips and uploads on the well, the settled question block and the finish card (`muted` text 5.84:1, `faint` glyphs 4.66:1) |
+| `code-bg` | #edebe6 | Neutral background for code |
+| `selection` | #dad6cd | `::selection` |
 | `backdrop` | rgba(17,17,17,.35) | Behind dialogs, the drawer and overlay panels |
 | `scrim` | rgba(10,10,10,.8) | Behind the image lightbox |
 | `float` | #ffffff (dark #232326) | What floats: menus, popovers, selects' lists, dialogs |
@@ -615,21 +615,21 @@ Tailwind's own palette is removed (`--color-*: initial`), so nothing outside thi
 | `accent-tint` (`-hover`, `-press`) | rgba(2,101,192, .10 / .16 / .22) (dark rgba(80,160,255, .16 / .22 / .30)) | A tinted button and a question block's fill |
 | `error-tint` (`-hover`, `-press`) | rgba(196,38,45, .10 / .16 / .22) (dark rgba(255,132,125, .15 / .22 / .30)) | A destructive button at rest, hover and pressed |
 | `warning-tint` | rgba(214,158,0,.14) (dark rgba(240,187,59,.14)) | A warning block's fill |
-| `track` | #8a8a8f (dark #737378) | A switch's off track, 3:1 on every surface |
+| `track` | #878683 (dark #737378) | A switch's off track, 3:1 on every surface |
 
 ### Text
 | Role | Value | Use |
 |---|---|---|
-| `ink` | #1d1d1f | Titles, selected and needs-you rows, user bubble text, code |
-| `body` | #3a3a3c | Assistant prose, default UI text, rows at rest |
-| `muted` | #5f5f62 | Meta, captions, times, ledger rows, shelf headers, placeholders, thinking text |
-| `faint` | #6e6e73 | Glyphs only: chevrons, idle and closed marks, separators, version (≥3:1) |
+| `ink` | #1f1e1c | Titles, selected and needs-you rows, user bubble text, code |
+| `body` | #3b3a38 | Assistant prose, default UI text, rows at rest |
+| `muted` | #535250 | Meta, captions, times, ledger rows, shelf headers, placeholders, thinking text |
+| `faint` | #6d6c69 | Glyphs only: chevrons, idle and closed marks, separators, version (≥3:1) |
 
 ### Lines
 | Role | Value | Use |
 |---|---|---|
-| `hairline` | #e8e8ea | The sidebar's seam (`rail-edge`), markdown table rules and `hr` inside provider prose |
-| `hairline-strong` | #c6c6c8 | The centre of every fading rule (`fade-rule`, `fade-rule-y`), the scrollbar thumb |
+| `hairline` | #d9d7d2 | The sidebar's seam (`rail-edge`), markdown table rules and `hr` inside provider prose |
+| `hairline-strong` | #bfbdb9 | The centre of every fading rule (`fade-rule`, `fade-rule-y`), the scrollbar thumb |
 
 No chrome draws a full-width or full-height line, with one exception: the sidebar's seam (`rail-edge`) is a full-height 1px `hairline` (owner, 2026-11-09, revamp mock 3).
 Where a seam still needs a rule (menu groups, the shelf headers, the answer under a question block, the tool rows' indent, the thinking text's left edge, the Changes list's foot, a dialog's secondary actions, the panel handle) it is a 1px gradient that fades out over its first and last 18% (`.fade-rule` horizontal, `.fade-rule-y` vertical, in `index.css`).
@@ -638,22 +638,22 @@ Everywhere else separation is spacing, a surface step or an elevation level.
 ### Action and signal
 | Role | Value | Use |
 |---|---|---|
-| `primary` / `on-primary` | #1d1d1f / #ffffff (dark #f5f5f7 / #000000) | The ink fill: the `ink` button (the composer's Stop), tooltips, step marks. |
-| `accent-fill` / `on-accent-fill` | #0265c0 / #ffffff (dark #1269c8 / #ffffff) | The primary button (Tactile, owner 2026-11-22). Hover #0a70d0 (dark #1672d6), pressed #01549f (dark #0f5cb0); white text keeps AA on all three in both schemes. |
-| `accent` / `on-accent` | #0265c0 / #ffffff (dark #54a2ff / #000000) | Working dot and word, spinners, meters, switches when on, selected radio check, panel handle when active, caret |
-| `link` | #0265c0 (dark #54a2ff) | Web links in prose, the same blue as `accent` and `badge-blue` (owner, 2026-11-09: one blue; owner, 2026-10-18: links and file references must read apart from the text and from each other) |
+| `primary` / `on-primary` | #1f1e1c / #ffffff (dark #f5f5f7 / #000000) | The ink fill: the `ink` button (the composer's Stop), tooltips, step marks. |
+| `accent-fill` / `on-accent-fill` | #3a4fd1 / #ffffff (dark #4a5ed8 / #ffffff) | The primary button (Tactile, owner 2026-11-22). Hover #4458d6 (dark #5266dc), pressed #3245ac (dark #4357d2); white text keeps AA on all three in both schemes. |
+| `accent` / `on-accent` | #3a4fd1 / #ffffff (dark #a5bbff / #000000) | Working dot and word, spinners, meters, switches when on, selected radio check, panel handle when active, caret |
+| `link` | #3a4fd1 (dark #a5bbff) | Web links in prose, the same blue as `accent` and `badge-blue` (owner, 2026-11-09: one blue; owner, 2026-10-18: links and file references must read apart from the text and from each other) |
 | `file-link` | #0f6c62 (dark #4fd1bf) | A resolved file reference in prose: the file chip's name and glyph, on its `tint-well` chip |
-| `accent-wash` | #e2eefe (dark #0f2239) | Locate flash in the transcript, the Settled shelf header's flash |
-| `attention` / `attention-wash` | #ad3a0b / #fbe5d6 | "Needs you": permission and question states, the Needs permission / Needs answer row words, the glyph on a pending card's title, the composer question's chip, the yolo mode icon |
-| `success` / `success-wash` | #137538 / #dcfce7 | Completed mark and "Finished" row word, connected dot, diff `+` counts |
-| `warning` / `warning-wash` | #8c5b00 / #fbefc6 | Interrupted state, reconnecting banner, context meter at ≥90% |
-| `error` / `error-wash` | #b22329 / #fde0e0 | Failed state, Deny and Delete, error lines, offline banner, diff `−` counts |
+| `accent-wash` | #e4ebfe (dark #10175f) | Locate flash in the transcript, the Settled shelf header's flash |
+| `attention` / `attention-wash` | #8d2e1a / #ffe4de | "Needs you": permission and question states, the Needs permission / Needs answer row words, the glyph on a pending card's title, the composer question's chip, the yolo mode icon |
+| `success` / `success-wash` | #445941 / #def2db | Completed mark and "Finished" row word, connected dot, diff `+` counts |
+| `warning` / `warning-wash` | #6f4a03 / #ffe7c7 | Interrupted state, reconnecting banner, context meter at ≥90% |
+| `error` / `error-wash` | #912727 / #ffe4e1 | Failed state, Deny and Delete, error lines, offline banner, diff `−` counts |
 
 ### Diff
 | Role | Value |
 |---|---|
-| `diff-add-bg` / `diff-add-text` | #dcfce7 / #14532d |
-| `diff-del-bg` / `diff-del-text` | #fde0e0 / #7f1d1d |
+| `diff-add-bg` / `diff-add-text` | #def2db / #2e402c |
+| `diff-del-bg` / `diff-del-text` | #ffe4e1 / #6d1216 |
 
 ### Badges
 Each Project has a badge: two uppercase characters the service chooses from the name (unique among Projects, kept across renames) on one of ten tones, stored as the palette key.
@@ -662,25 +662,25 @@ They appear in sidebar Thread metadata (the Project name beside the badge is `mu
 
 | Token | Value | On `on-primary` text | Against `rail` | Against `canvas` |
 |---|---|---|---|---|
-| `badge-red` | #b42d2d | 6.26 | 5.60 | 6.26 |
-| `badge-orange` | #a64b0e | 5.78 | 5.17 | 5.78 |
-| `badge-amber` | #845f00 | 5.80 | 5.19 | 5.80 |
-| `badge-lime` | #4c7011 | 5.78 | 5.17 | 5.78 |
-| `badge-green` | #21743d | 5.78 | 5.18 | 5.78 |
-| `badge-teal` | #107267 | 5.79 | 5.19 | 5.79 |
-| `badge-cyan` | #0d6f88 | 5.76 | 5.15 | 5.76 |
-| `badge-blue` | #0265c0 | 5.79 | 5.18 | 5.79 |
-| `badge-violet` | #6b4fc2 | 5.96 | 5.34 | 5.96 |
-| `badge-pink` | #ad3479 | 5.93 | 5.30 | 5.93 |
+| `badge-red` | #b42d2d | 6.26 | 5.26 | 5.55 |
+| `badge-orange` | #9f480d | 6.16 | 5.17 | 5.46 |
+| `badge-amber` | #7f5b00 | 6.18 | 5.19 | 5.47 |
+| `badge-lime` | #46680f | 6.47 | 5.43 | 5.73 |
+| `badge-green` | #206f3b | 6.18 | 5.19 | 5.47 |
+| `badge-teal` | #0f6d63 | 6.20 | 5.20 | 5.49 |
+| `badge-cyan` | #0c677e | 6.45 | 5.41 | 5.71 |
+| `badge-blue` | #3a4fd1 | 6.52 | 5.48 | 5.78 |
+| `badge-violet` | #674cba | 6.33 | 5.31 | 5.60 |
+| `badge-pink` | #a63274 | 6.31 | 5.29 | 5.59 |
 
-Every tone clears AA for the text on it (≥4.5:1; the tightest is `cyan` at 5.76) and the 3:1 non-text minimum against the sidebar and the canvas.
+Every tone clears AA for the text on it (≥4.5:1; the tightest is `orange` at 6.16) and the 3:1 non-text minimum against the sidebar and the canvas.
 A new tone must keep both.
 
 ### Contrast (WCAG 2.x, computed)
 Every text colour clears AA (≥4.5:1) on every ground it can sit on; `faint` is glyph-only and held at ≥3:1.
-The Mono values (2026-10-18, `success` and `faint` darkened a step to hold this) are checked in both schemes by `tests/theme.test.mjs`; the tightest opaque pairs are `success`, `accent` and `warning` on `tint-selected` (4.65, 4.65, 4.67) and `faint` on `tint-selected` (4.07; in Dark 4.00).
+The Mono values (2026-10-18, `success` and `faint` darkened a step to hold this) are checked in both schemes by `tests/theme.test.mjs`; the tightest opaque pairs are `file-link`, `accent` and `link` on `tint-selected` (4.72, 4.90, 4.90) and `faint` on `tint-selected` (3.95; in Dark 4.00). Paper (2026-11-30) takes every token it can from the reference ramps; the in-between tints, eight badge tones (darkened a few percent for the warmer grounds) and the indigo button's hover and dark fill are the exceptions.
 The translucent fills are checked blended over `rail`, `canvas`, `surface`, `raised`, `float` and `sunken` (2026-11-23, when the text tones were nudged a step to hold this; the fills kept their values): `ink`, `body` and `muted` on `fill-hover`, `fill` and `fill-strong`, `error` on `error-tint` and `error-tint-hover`, and every coloured word and badge tone on a hovered or selected row (`fill-hover`, `fill`; not over `sunken`), all at 4.5:1; `faint` and `focus` at 3:1.
-The tightest are `badge-cyan` on `fill` over `rail` (4.50), `error` on `error-tint-hover` over `sunken` (4.51) and, in Dark, `accent` on `fill`, `error` on `error-tint-hover` and `muted` on `fill-strong` over `float` (4.51, 4.51, 4.52).
+The tightest are `badge-orange` on `fill` over `rail` (4.52) and, in Dark, `error` on `error-tint-hover` and `muted` on `fill-strong` over `float` (4.51, 4.52).
 A pressed step (`fill-press`, `error-tint-press`) lasts only while the pointer is down and is held at 3:1.
 `accent-tint` and `warning-tint` have no caller and are not checked; the test fails when one gains a caller, and its pairs are added then.
 Do not lighten them and do not darken the grounds.
