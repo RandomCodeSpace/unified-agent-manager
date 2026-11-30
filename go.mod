@@ -9,7 +9,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
 	github.com/dustin/go-humanize v1.1.0
-	github.com/evanw/esbuild v0.25.0
+	github.com/evanw/esbuild v0.28.2
 	github.com/google/uuid v1.6.0
 	github.com/microsoft/copilot-sdk/go/v2 v2.0.4
 	github.com/sourcegraph/go-diff v0.9.0
