@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Answer, ApiClient, Interaction, SessionDetail, ToolCall } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { InteractionCard } from '../../src/components/Interactions';
+import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { questionOf } from '../../src/lib/transcript';
 import * as data from '../../src/mock/data';
 import { composer, openTask } from './render';
@@ -107,7 +108,12 @@ describe('a uam form', () => {
 
   test('Enter in a line chooses the first action, and Dismiss cancels', async () => {
     const first = drawCard(release);
-    await first.user.type(first.card.getByRole('textbox', { name: /^Version/ }), '2.0{Enter}');
+    const version = first.card.getByRole('textbox', { name: /^Version/ });
+    // A card that just appeared takes no Enter: the key was pressed before it could be read.
+    await first.user.type(version, '2.0{Enter}');
+    expect(first.sent).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, ARRIVAL_GUARD_MS));
+    await first.user.type(version, '{Enter}');
     await waitFor(() => expect(first.sent).toEqual([{ decision: 'deploy', answers: [['2.0'], [], ['staging'], [], ['No']] }]));
   });
 

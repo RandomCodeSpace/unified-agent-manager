@@ -132,6 +132,11 @@ func TestResendValidatesThePromptBeforeTheRewind(t *testing.T) {
 		{"oversized prompt", func(_ *Manager, _ string, r *ResendRequest) { r.Prompt.Text = strings.Repeat("x", maxPromptBytes+1) }, http.StatusRequestEntityTooLarge},
 		{"missing attachment", func(_ *Manager, _ string, r *ResendRequest) { r.Prompt.Attachments = []string{"missing-upload"} }, http.StatusBadRequest},
 		{"file outside the project", func(_ *Manager, _ string, r *ResendRequest) { r.Prompt.Files = []string{"../outside.txt"} }, http.StatusBadRequest},
+		{"budget reached", func(m *Manager, id string, _ *ResendRequest) {
+			m.mu.Lock()
+			m.sessions[id].budget.Reached = true
+			m.mu.Unlock()
+		}, http.StatusConflict},
 		{"signed out", func(m *Manager, _ string, _ *ResendRequest) {
 			m.providers["fake"].(*taskForkProvider).SetCheckError(fmt.Errorf("not signed in: %w", agentapi.ErrSignedOut))
 			m.mu.Lock()

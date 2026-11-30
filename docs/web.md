@@ -1993,6 +1993,16 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   first." **Decline** (an ×)
   sits between Stop and **Answer** (an up arrow). What you had typed before the question
   arrived is kept and comes back once the question is settled.
+  A question or plan that arrives over what you were typing takes no Enter
+  for a moment (0.6 s): the key that was on its way to your own message does
+  not send the option picked for you. A card that has just appeared ignores
+  Enter and Space for the same moment, and a form card puts the cursor in its
+  first field, never on a button. A question that waits while a plan review
+  holds the message box is a card under the conversation.
+  A request that is out of view, because a subagent fills the pane or the
+  conversation is scrolled away from its foot, is named in one line above
+  the message box ("1 request": its kind, who asked, what is asked);
+  **Show** brings the request back into view, where it is answered.
 - **Native planning**: `/plan` in a Copilot Thread uses Copilot's own plan mode.
   When the plan is ready, **Plan ready** appears above the composer and the
   Thread moves to Needs answer. **Read plan** opens that reviewed snapshot, with
@@ -2168,7 +2178,12 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   - **After this turn** holds the message until the turn completes, then sends it as
     the next prompt. A Thread queues up to 20 messages and sends them one turn
     at a time, oldest first. You can cancel a queued message until it is
-    sent; to change one, cancel it and queue it again. Each queued message
+    sent, and change its words where it waits: the pencil on its row opens
+    the text, and **Save** keeps its place, files, attachments and settings
+    (`PUT /api/sessions/{id}/queue/{request_id}` with `{"text"}`; 409 once it
+    was sent, or for a message another Thread or UAM queued, which has no
+    pencil). The new words are saved before **Save** answers; if they cannot
+    be saved the message keeps its words (503). Each queued message
     retains its selected model, effort and context size. Changing the next
     draft or the Thread's settings does not change messages already queued.
     The waiting messages are listed above the message box ("2 waiting").
@@ -2298,13 +2313,23 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   outcome, **Release thread** clears the hold without touching the history: the
   conversation may already be shortened and files partly restored, and UAM
   records that the outcome stayed unknown. Recorded usage stays counted.
-- **Edit and resend**: the same menu puts that reply's prompt, read in full,
+- **Edit and resend**: every message of yours that started a turn has
+  **Edit** (a pencil) beside copy under it; a message of attachments alone
+  has Edit and its time, with nothing to copy. It never leaves: when the message
+  cannot be edited now (a request waits, a turn runs, subagents or background
+  work run, messages wait in the queue, the budget is reached, the Thread is
+  read-only or its conversation is closed, or the provider cannot rewind) it
+  is dimmed and its tooltip says why. Edit puts that prompt, read in full,
   into the composer with its stored attachments, under a flat strip that says
   what sending would rewind; the status line hides meanwhile. Any draft you had
   is set aside and comes back when you stop editing or the edit is sent.
+  Every edit starts on **Conversation only**, which leaves files as they are;
+  the strip names the files **Conversation and files** would restore (one
+  outside the project in full, marked), and restores them only when you
+  choose that.
   Nothing changes until you send. An edit the send would refuse (empty, too
-  large, a missing attachment or file, signed out) is refused before anything
-  is rewound. Sending rewinds to before the prompt, waits
+  large, a missing attachment or file, signed out, the budget reached) is
+  refused before anything is rewound. Sending rewinds to before the prompt, waits
   until the conversation is read again, then sends the edit once as an
   ordinary message. If the rewind is uncertain, partial or changes nothing, or
   the message is refused, the edit stays in the composer with the reason and

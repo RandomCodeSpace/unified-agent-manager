@@ -189,8 +189,7 @@ test('Edit and resend fills the past prompt and its upload under the editing str
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   await box.fill('a draft set aside');
-  await conv.getByRole('button', { name: 'Turn actions' }).nth(1).click();
-  await page.getByRole('menuitem', { name: 'Edit and resend…' }).click();
+  await conv.getByRole('button', { name: 'Edit message' }).nth(1).click();
   const strip = page.getByRole('group', { name: 'Editing a past prompt' });
   await expect(strip).toContainText('Editing your prompt from');
   await expect(strip).toContainText('Removes this prompt and its reply');
@@ -205,8 +204,7 @@ test('Edit and resend fills the past prompt and its upload under the editing str
   await expect(chip(page, 'context.txt')).toHaveCount(0);
   await expect(conv.getByText('Second answer.')).toBeVisible();
 
-  await conv.getByRole('button', { name: 'Turn actions' }).nth(1).click();
-  await page.getByRole('menuitem', { name: 'Edit and resend…' }).click();
+  await conv.getByRole('button', { name: 'Edit message' }).nth(1).click();
   await expect(box).toHaveValue('second question');
   await box.fill('second question, revised');
   await page.getByRole('button', { name: 'Rewind and send' }).click();

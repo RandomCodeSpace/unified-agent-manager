@@ -374,6 +374,79 @@ func (m *Manager) CancelQueued(id, reqID string) error {
 	return nil
 }
 
+// EditQueued replaces the text of one of the owner's queued prompts where it
+// waits: its place, files, attachments and settings stay. It never contacts
+// the provider. A prompt already sent, or one another Thread or uam queued,
+// is refused with 409. As a queued prompt is, the edit is saved before it is
+// reported, so a service that stops right after never sends the old words;
+// when the save fails the prompt keeps its words and the answer is 503.
+func (m *Manager) EditQueued(id, reqID, text string) error {
+	if strings.TrimSpace(text) == "" {
+		// As in Submit: a message of only files or uploads goes with no text.
+		text = ""
+	}
+	s, old, err := m.setQueuedText(id, reqID, text)
+	if err != nil {
+		return err
+	}
+	if err = m.saveState(); err == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
+	if i < 0 {
+		// Sent meanwhile, with the edit.
+		return nil
+	}
+	if s.queue[i].Text == text {
+		before := m.summaryLocked(s)
+		s.queue[i].Text = old
+		s.queueChanged = true
+		m.changedLocked(s, before)
+	}
+	return newError(http.StatusServiceUnavailable, "the message was not changed: uam could not save it: %s", shortError(err))
+}
+
+// setQueuedText is EditQueued's change in memory. It returns the Thread and
+// the text it replaced.
+func (m *Manager) setQueuedText(id, reqID, text string) (*webSession, string, error) {
+	if len(text) > maxPromptBytes {
+		return nil, "", newError(http.StatusRequestEntityTooLarge, msgPromptTooLarge)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	switch {
+	case s == nil:
+		return nil, "", newError(http.StatusNotFound, msgSessionNotFound)
+	case m.closed:
+		return nil, "", errShuttingDown
+	case s.stage != StageActive:
+		return nil, "", s.readOnlyLocked()
+	}
+	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
+	if i < 0 {
+		if _, ok := s.findRequest(reqID); ok || (s.queueSending != nil && s.queueSending.RequestID == reqID) {
+			return nil, "", newError(http.StatusConflict, "the prompt is no longer waiting")
+		}
+		return nil, "", newError(http.StatusNotFound, "queued prompt not found")
+	}
+	q := &s.queue[i]
+	if q.From != nil || isPeerRequest(reqID) {
+		return nil, "", newError(http.StatusConflict, "only your own waiting messages can be edited")
+	}
+	if text == "" && len(q.Files) == 0 && len(q.Attachments) == 0 {
+		return nil, "", newError(http.StatusBadRequest, "prompt text, a file or an attachment is required")
+	}
+	before := m.summaryLocked(s)
+	old := q.Text
+	q.Text = text
+	s.queueChanged = true
+	m.changedLocked(s, before)
+	return s, old, nil
+}
+
 // ClearQueue removes every queued prompt, as CancelQueued does one.
 func (m *Manager) ClearQueue(id string) error {
 	m.mu.Lock()

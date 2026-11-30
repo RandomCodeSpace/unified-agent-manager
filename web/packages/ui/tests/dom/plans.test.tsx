@@ -21,6 +21,18 @@ function fixture(overrides: Partial<PlanReview> = {}) {
 const box = () => within(composer().form!);
 
 describe('native plan review', () => {
+  test('a question that waits while the plan holds the composer is a card, not hidden', async () => {
+    const { task } = fixture();
+    task.capabilities.questions = true;
+    task.interactions.push({ id: 'question-beside-plan', kind: 'question', title: 'Which database?', state: 'pending', time: new Date().toISOString(), questions: [{ text: 'Which database?', custom: true, choices: ['Postgres', 'SQLite'] }] });
+    task.pending = 2;
+    await openTask('t16');
+    await box().findByText('Plan ready');
+    const card = within(log().getAllByRole('group', { name: 'Which database?' })[0]);
+    expect(card.getByRole('button', { name: 'Answer' })).toBeTruthy();
+    expect(card.getByRole('button', { name: 'Decline' })).toBeTruthy();
+  });
+
   test('a closed Task keeps the reviewed snapshot while its current draft is honestly unavailable', async () => {
     const plan: PlanReview = { request_id: 'review', content: '# Reviewed', revision: 1 };
     const draft = vi.spyOn(api, 'planDraft').mockResolvedValue({ exists: true, content: '# Reopened draft' });

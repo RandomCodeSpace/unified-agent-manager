@@ -125,6 +125,18 @@ describe('sending', () => {
     await waitFor(() => expect(document.activeElement).toBe(composer()));
   });
 
+  test("a turn uam queued itself has no Edit: only the owner's waiting messages are reworded", async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't1')!;
+    task.queue = [...(task.queue ?? []), { ...task.queue![0], request_id: 'uam-wake-1', text: '[uam] A thread you started ended a turn.' }];
+    const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => spy.mockRestore());
+    await openTask('t1');
+    expect(await screen.findByRole('button', { name: /^Edit waiting message: Then describe/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Cancel waiting message: \[uam\]/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Edit waiting message: \[uam\]/ })).toBeNull();
+  });
+
   test('clearing the queue and cancelling one prompt are confirmed first', async () => {
     const { user } = await openTask('t1');
     await user.click(screen.getByRole('button', { name: /^Cancel waiting message: Then describe/ }));
@@ -445,7 +457,9 @@ describe('attachments', () => {
     expect(sent[0].body.attachments).toHaveLength(1);
     // Chips only: no text, and no Copy for text it does not have.
     const bubble = (await log().findByTitle('Open build.log')).closest<HTMLElement>('[data-history-anchor]')!;
-    expect(bubble.textContent).toBe('You: build.log17 B');
+    expect(bubble.textContent).toMatch(/^You: build\.log17 B/);
+    // Its foot still has Edit, the only way to send it again changed.
+    expect(within(bubble).getByRole('button', { name: /^Edit message/ })).toBeTruthy();
     expect(within(bubble).queryByRole('button', { name: 'Copy message' })).toBeNull();
     await waitFor(() => expect(composer().value).toBe(''));
   });

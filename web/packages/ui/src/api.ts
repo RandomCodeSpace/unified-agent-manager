@@ -2645,6 +2645,8 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     /** Sends a queued prompt into the running turn now, as a steer. */
     steerQueued: (id: string, requestId: string) => call<void>('POST', `/api/sessions/${enc(id)}/queue/${enc(requestId)}/steer`),
     queueAction: (id: string, action: 'resume' | 'clear') => call<void>('POST', `/api/sessions/${enc(id)}/queue/${action}`),
+    /** Replaces the text of one of the owner's waiting messages where it waits. */
+    editQueued: (id: string, requestId: string, text: string) => call<void>('PUT', `/api/sessions/${enc(id)}/queue/${enc(requestId)}`, { text }),
     cancelQueued: (id: string, requestId: string) => call<void>('DELETE', `/api/sessions/${enc(id)}/queue/${enc(requestId)}`),
     cancelSubagent: (id: string, agentId: string) => call<Subagent>('POST', `/api/sessions/${enc(id)}/subagents/${enc(agentId)}/cancel`, undefined, true),
     deleteSession: (id: string) => call<void>('DELETE', `/api/sessions/${enc(id)}`),
