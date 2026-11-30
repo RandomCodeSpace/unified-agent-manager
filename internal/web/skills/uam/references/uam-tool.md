@@ -73,6 +73,10 @@ would be:
 - `pin_chart {call_id}` pins a chart your `uam_chart` call drew to the
   Project (its result names the `call_id`); `unpin_chart {call_id}` unpins
   it. Only your own charts; your pin is a snapshot of the chart's rows.
+- `unlink {id}` ends your allowed message pair with the other Thread. Either
+  main agent can unlink. If the other Thread’s message started this turn,
+  your final reply still goes back. Other pending deliveries end. The next
+  message needs fresh owner approval.
 - `settle {id}` and `archive {id}` put away a Thread you started
   (`uam_create_task`), never another. They are refused while it works, has
   queued prompts or waits for an answer, and while it has unsaved git work

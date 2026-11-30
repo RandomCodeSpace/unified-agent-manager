@@ -18,6 +18,7 @@ import (
 // op ("uam <op>") or host tool that does it, scoped to what the agent may
 // touch (its own Thread, the Threads it started, its Project's routines).
 var uamRouteOps = map[string][]string{
+	"POST /api/message-pairs/{id}/{action}":       {"uam unlink"}, // all other pair actions belong to the owner
 	"POST /api/sessions":                          {createTaskToolName},
 	"PATCH /api/sessions/{id}":                    {"uam rename", "uam set_budget"}, // model, effort, mode and agent stay the owner's
 	"POST /api/sessions/{id}/settle":              {"uam settle"},
@@ -89,7 +90,6 @@ var uamRouteExclusions = map[string]string{
 	"DELETE /api/federation/grants/{grant}":     "connected instances and their grants",
 	"DELETE /api/federation/grants/self":        "connected instances and their grants",
 	"POST /api/connected-notifications/viewing": "the owner's viewing presence",
-	"POST /api/message-pairs/{id}/{action}":     "the owner's control of messages between Threads",
 
 	"DELETE /api/sessions/{id}":                                    "destroys a Thread's record",
 	"POST /api/sessions/{id}/reopen":                               "brings back a Thread the owner put away",

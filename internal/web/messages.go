@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -151,8 +152,6 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 		}
 	}
 	switch {
-	case !found && len(m.pairs) >= store.MaxMessagePairs:
-		return "", fmt.Errorf("uam keeps at most %d pairs of threads that message each other; the owner must reset one first", store.MaxMessagePairs)
 	case p.State == store.PairDenied:
 		return "", errors.New("the owner declined messages between these threads")
 	case p.Held != nil:
@@ -166,12 +165,27 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 		if p.ID, err = newUUID(); err != nil {
 			return "", err
 		}
+		if len(m.pairs) >= store.MaxMessagePairs {
+			pairs := m.pairListLocked() // oldest update first
+			// An ended pair whose final reply is still on its way keeps its place.
+			i := slices.IndexFunc(pairs, func(p store.WebMessagePair) bool {
+				return p.State == store.PairUnlinked && !slices.ContainsFunc(p.Messages, func(msg store.WebPeerMessage) bool {
+					return msg.Status == peerQueued || msg.Status == peerWorking || msg.Status == peerReplying
+				})
+			})
+			if i < 0 {
+				return "", fmt.Errorf("uam keeps at most %d pairs of threads that message each other; the owner must reset one first", store.MaxMessagePairs)
+			}
+			oldest := pairs[i]
+			m.changePairsLocked([]string{oldest.A, oldest.B}, func() { delete(m.pairs, oldest.ID) })
+		}
 	}
 	now := m.now()
 	msg := store.WebPeerMessage{ID: msgID, From: taskID, To: in.ID, CallID: call.CallID, At: now, UpdatedAt: now}
 	reason := ""
 	switch {
-	case p.State == store.PairPending:
+	case p.State == store.PairPending || p.State == store.PairUnlinked:
+		p.State, p.Limit = store.PairPending, pairLimit
 		reason = "first"
 	case !p.Linked && (unattended(caller) || unattended(target)):
 		reason = "link"
@@ -220,7 +234,7 @@ func (m *Manager) replyToLocked(caller, target *webSession, msg, text string) (s
 		return "", fmt.Errorf("no message %s from thread %s was steered into this turn and awaits a reply; answer a message that started your turn in your final reply", msg, target.id)
 	}
 	t := caller.peerSteered[i]
-	if why := m.pairBlockedLocked(t.Pair, caller, target); why != "" {
+	if why := m.pairBlockedLocked(t, caller, target); why != "" {
 		return "", errors.New(why)
 	}
 	if len(target.queue) >= maxQueue {
@@ -291,7 +305,7 @@ func appendPeerMessage(list []store.WebPeerMessage, msg store.WebPeerMessage) []
 // peerFromLocked is the TurnPeer of a message (or reply) from s. The caller
 // holds mu.
 func (m *Manager) peerFromLocked(pair, msg string, s *webSession, reply bool) *store.TurnPeer {
-	return &store.TurnPeer{Pair: pair, Message: msg, From: s.id, FromName: peerName(s), FromProject: m.peerProjectLocked(s), Reply: reply}
+	return &store.TurnPeer{Pair: pair, AfterUnlink: m.pairs[pair].EndedThrough, Message: msg, From: s.id, FromName: peerName(s), FromProject: m.peerProjectLocked(s), Reply: reply}
 }
 
 func peerName(s *webSession) string {
@@ -367,16 +381,23 @@ func (m *Manager) steersPeersLocked(s *webSession) bool {
 // Thread of the pair turned unattended, settled or archived) stops the
 // message; one after it finds the message sent.
 func (m *Manager) peerBlockedLocked(s *webSession, from *store.TurnPeer) string {
-	return m.pairBlockedLocked(from.Pair, s, m.sessions[from.From])
+	return m.pairBlockedLocked(from, s, m.sessions[from.From])
 }
 
 // pairBlockedLocked says why the pair may not deliver between a and b now,
 // or "". The caller holds mu.
-func (m *Manager) pairBlockedLocked(pair string, a, b *webSession) string {
-	p, ok := m.pairs[pair]
+func (m *Manager) pairBlockedLocked(from *store.TurnPeer, a, b *webSession) string {
+	p, ok := m.pairs[from.Pair]
+	// This delivery keeps only its original permission, including the link
+	// decision for unattended Threads. Deny, Reset and a later Unlink still win.
+	if from.UnlinkReplyLinked != nil && ok && p.State != store.PairDenied {
+		p.State, p.Linked = store.PairAllowed, *from.UnlinkReplyLinked
+	}
 	switch {
 	case !m.settings.ThreadMessages:
 		return "the owner turned messages between threads off"
+	case ok && (p.State == store.PairUnlinked || p.EndedThrough != from.AfterUnlink):
+		return "the threads were unlinked"
 	case !ok || p.State != store.PairAllowed:
 		return "the owner ended messages between these threads"
 	case a == nil || b == nil || a.removed || b.removed || a.stage != StageActive || b.stage != StageActive:
@@ -423,7 +444,7 @@ func refund(p store.WebMessagePair, x store.WebPeerMessage) int {
 // message never sent, one for a reply that never came. The caller holds mu.
 func (m *Manager) peerEndLocked(from *store.TurnPeer, status, detail string) {
 	p, ok := m.pairs[from.Pair]
-	if !ok {
+	if !ok || p.EndedThrough != from.AfterUnlink {
 		return
 	}
 	i := slices.IndexFunc(p.Messages, func(x store.WebPeerMessage) bool { return x.ID == from.Message })
@@ -442,7 +463,9 @@ func (m *Manager) peerEndLocked(from *store.TurnPeer, status, detail string) {
 func (m *Manager) peerStatusLocked(from *store.TurnPeer, status, detail string) {
 	p, ok := m.pairs[from.Pair]
 	i := slices.IndexFunc(p.Messages, func(x store.WebPeerMessage) bool { return x.ID == from.Message })
-	if !ok || i < 0 {
+	// A reply already handed to the provider can start its turn after Unlink.
+	// Record that delivery, but never revive an old request awaiting a reply.
+	if !ok || i < 0 || (p.EndedThrough != from.AfterUnlink && status != peerReplied) {
 		return
 	}
 	p.Messages = slices.Clone(p.Messages)
@@ -505,7 +528,7 @@ func (m *Manager) peerSteeredEndLocked(s *webSession) {
 // message t started it. The caller holds mu.
 func (m *Manager) replyLocked(s *webSession, t *store.TurnPeer) {
 	sender := m.sessions[t.From]
-	why := m.pairBlockedLocked(t.Pair, sender, s)
+	why := m.pairBlockedLocked(t, sender, s)
 	if why == "" && len(sender.queue) >= maxQueue {
 		why = "the sending thread's queue is full"
 	}
@@ -514,7 +537,9 @@ func (m *Manager) replyLocked(s *webSession, t *store.TurnPeer) {
 		return
 	}
 	m.peerStatusLocked(t, peerReplying, "")
-	m.enqueuePeerLocked(sender, m.peerFromLocked(t.Pair, t.Message, s, true), m.replyEnvelopeLocked(s, t.Message, lastReply(s)), "")
+	reply := m.peerFromLocked(t.Pair, t.Message, s, true)
+	reply.UnlinkReplyLinked = t.UnlinkReplyLinked
+	m.enqueuePeerLocked(sender, reply, m.replyEnvelopeLocked(s, t.Message, lastReply(s)), "")
 }
 
 // lastReply is the main agent's last text in the turn that just ended in s,
@@ -584,15 +609,14 @@ func (m *Manager) changePairsLocked(ids []string, change func()) {
 }
 
 // dropPairsLocked removes the pairs of the Thread id: every one when all,
-// else the ones the owner did not deny, whose messages that had not ended
+// else the pending or allowed ones, whose messages that had not ended
 // stay on both Threads as not delivered. The caller holds mu and publishes
 // id's own summary.
 func (m *Manager) dropPairsLocked(id string, all bool) {
-	var ids []string
-	found := false
+	var ids, drop []string
 	for _, p := range m.pairs {
-		if (p.A == id || p.B == id) && (all || p.State != store.PairDenied) {
-			found = true
+		if (p.A == id || p.B == id) && (all || p.State != store.PairDenied && p.State != store.PairUnlinked) {
+			drop = append(drop, p.ID)
 			other := p.A
 			if other == id {
 				other = p.B
@@ -600,17 +624,15 @@ func (m *Manager) dropPairsLocked(id string, all bool) {
 			ids = append(ids, other)
 		}
 	}
-	if !found {
+	if len(drop) == 0 {
 		return
 	}
 	m.changePairsLocked(ids, func() {
-		for _, p := range m.pairs {
-			if (p.A == id || p.B == id) && (all || p.State != store.PairDenied) {
-				if !all {
-					m.keepUndeliveredLocked(id, p)
-				}
-				delete(m.pairs, p.ID)
+		for _, pairID := range drop {
+			if !all {
+				m.keepUndeliveredLocked(id, m.pairs[pairID])
 			}
+			delete(m.pairs, pairID)
 		}
 	})
 }
@@ -769,10 +791,109 @@ func (m *Manager) uamPairLocked(caller, s *webSession) *uamPairRow {
 	return row
 }
 
+func (m *Manager) uamUnlink(ctx context.Context, id string, raw json.RawMessage) (string, error) {
+	var args struct {
+		ID string `json:"id"`
+	}
+	if err := uamDecode(raw, &args); err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	caller, err := m.uamCallerLocked(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	p, ok := m.pairOfLocked(id, args.ID)
+	if !ok {
+		return "", errors.New("you have no message pair with that thread")
+	}
+	// Only the incoming message that started this very turn retains its reply.
+	slot := &caller.peerTurn
+	if *slot == nil {
+		slot = &caller.peerArm
+	}
+	turn := *slot
+	var final string
+	if turn != nil && !turn.Reply && turn.Pair == p.ID && turn.AfterUnlink == p.EndedThrough {
+		if turn.UnlinkReplyLinked == nil || p.State == store.PairUnlinked {
+			final = turn.Message
+		}
+	}
+	ended, err := m.unlinkPairLocked(p, final)
+	if err != nil {
+		return "", err
+	}
+	deliveries := "Held messages and pending deliveries ended. New messages need owner approval."
+	if final != "" {
+		deliveries = "When you finish this turn, your final reply goes back to the Thread that sent the message. Other pending deliveries ended. New messages need owner approval."
+		if p.State == store.PairAllowed {
+			// Turn timings can already reference turn. Keep their snapshot immutable.
+			t := *turn
+			t.AfterUnlink, t.UnlinkReplyLinked = ended.EndedThrough, new(p.Linked)
+			*slot = &t
+		}
+	}
+	return uamJSON(map[string]string{"state": store.PairUnlinked, "deliveries": deliveries})
+}
+
+// unlinkPairLocked ends the allowance and marks its last message. A delivery
+// from before that mark cannot use a later allowance or change its history.
+func (m *Manager) unlinkPairLocked(p store.WebMessagePair, final string) (store.WebMessagePair, error) {
+	if p.State == store.PairUnlinked {
+		return p, nil
+	}
+	if p.State != store.PairAllowed {
+		return store.WebMessagePair{}, newError(http.StatusConflict, "only an allowed pair can be unlinked")
+	}
+	p.State, p.Linked, p.Held = store.PairUnlinked, false, nil
+	p.Used, p.Limit = 0, 0
+	p.UpdatedAt = m.now()
+	p.Messages = slices.Clone(p.Messages)
+	if n := len(p.Messages); n > 0 {
+		p.EndedThrough = p.Messages[n-1].ID
+	}
+	for i := range p.Messages {
+		x := &p.Messages[i]
+		if x.ID == final {
+			continue
+		}
+		switch x.Status {
+		case peerHeld:
+			x.Detail = "threads unlinked before the owner allowed it"
+		case peerQueued:
+			x.Detail = "threads unlinked before delivery was confirmed"
+		case peerWorking, peerReplying:
+			x.Detail = "threads unlinked before the reply was delivered"
+		default:
+			continue
+		}
+		x.Status, x.UpdatedAt = peerUndelivered, p.UpdatedAt
+	}
+	m.changePairsLocked([]string{p.A, p.B}, func() {
+		m.pairs[p.ID] = p
+		for _, sid := range []string{p.A, p.B} {
+			s := m.sessions[sid]
+			n := len(s.queue)
+			s.queue = slices.DeleteFunc(s.queue, func(q QueuedPrompt) bool {
+				return q.From != nil && q.From.Pair == p.ID
+			})
+			if n != len(s.queue) {
+				s.queueChanged = true
+			}
+		}
+	})
+	return p, nil
+}
+
 // MessagePairAction is the owner's decision about a pair: allow (with
 // link, to link it too, and limit, the deliveries the allowance covers;
-// pairLimit when nil), limit (the current allowance's), deny or reset.
+// pairLimit when nil), limit (the current allowance's), deny, unlink or reset.
 func (m *Manager) MessagePairAction(id, action string, link bool, limit *int) (store.WebMessagePair, error) {
+	return m.messagePairAction(id, action, link, limit, "")
+}
+
+func (m *Manager) messagePairAction(id, action string, link bool, limit *int, messageID string) (store.WebMessagePair, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.pairs[id]
@@ -783,10 +904,15 @@ func (m *Manager) MessagePairAction(id, action string, link bool, limit *int) (s
 		return store.WebMessagePair{}, newError(http.StatusNotFound, "message pair not found")
 	}
 	switch action {
+	case "unlink":
+		return m.unlinkPairLocked(p, "")
 	case "reset":
 		m.changePairsLocked([]string{p.A, p.B}, func() { delete(m.pairs, id) })
 		return store.WebMessagePair{}, nil
 	case "deny":
+		if p.State == store.PairUnlinked {
+			return store.WebMessagePair{}, newError(http.StatusConflict, "these threads are already unlinked")
+		}
 		p.State = store.PairDenied
 		if p.Held != nil {
 			p.Messages = endHeld(p, peerDeclined, "the owner declined it", m.now())
@@ -805,7 +931,7 @@ func (m *Manager) MessagePairAction(id, action string, link bool, limit *int) (s
 			return store.WebMessagePair{}, newError(http.StatusConflict, "messages between threads are off in Settings; turn them on to allow one")
 		}
 	default:
-		return store.WebMessagePair{}, newError(http.StatusBadRequest, "action must be allow, limit, deny or reset")
+		return store.WebMessagePair{}, newError(http.StatusBadRequest, "action must be allow, limit, deny, unlink or reset")
 	}
 	if action == "limit" {
 		if p.State != store.PairAllowed {
@@ -819,6 +945,9 @@ func (m *Manager) MessagePairAction(id, action string, link bool, limit *int) (s
 	held := p.Held
 	if held == nil {
 		return store.WebMessagePair{}, newError(http.StatusConflict, "no message between these threads waits for the owner")
+	}
+	if messageID != "" && held.ID != messageID {
+		return store.WebMessagePair{}, newError(http.StatusConflict, "the message waiting for approval has changed")
 	}
 	from, to := m.sessions[held.From], m.sessions[held.To]
 	if from == nil || to == nil || from.removed || to.removed {
@@ -868,13 +997,14 @@ func endHeld(p store.WebMessagePair, status, detail string, now time.Time) []sto
 func (s *Server) messageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/message-pairs/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Link  bool `json:"link"`
-			Limit *int `json:"limit"`
+			Link      bool   `json:"link"`
+			Limit     *int   `json:"limit"`
+			MessageID string `json:"message_id"`
 		}
 		if r.ContentLength != 0 && !decodeBody(w, r, &body) {
 			return
 		}
-		p, err := s.m.MessagePairAction(r.PathValue("id"), r.PathValue("action"), body.Link, body.Limit)
+		p, err := s.m.messagePairAction(r.PathValue("id"), r.PathValue("action"), body.Link, body.Limit, body.MessageID)
 		if err != nil {
 			writeFailure(w, err)
 			return

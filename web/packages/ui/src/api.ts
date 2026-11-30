@@ -1474,7 +1474,8 @@ export interface MessagePair {
   id: string;
   a: string;
   b: string;
-  state: 'pending' | 'allowed' | 'denied';
+  state: 'pending' | 'allowed' | 'denied' | 'unlinked';
+  ended_through?: string;
   linked?: boolean;
   /** Numbers the owner's allows; each message counts against the one it was sent under. */
   allowance?: number;
@@ -2638,8 +2639,8 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     /** Archive's dry run: the 409 `unsaved_work` an unforced Archive would meet now (see `unsavedRefusal`), else nothing; nothing moves. */
     archiveCheck: (id: string) => call<void>('GET', `/api/sessions/${enc(id)}/archive`),
     /** `limit`: how many deliveries the allow covers (the service's default when absent). */
-    messagePair: (id: string, action: 'allow' | 'deny' | 'reset', link = false, limit?: number) =>
-      call<MessagePair | undefined>('POST', `/api/message-pairs/${enc(id)}/${action}`, action === 'allow' ? { link, ...(limit === undefined ? {} : { limit }) } : undefined),
+    messagePair: (id: string, action: 'allow' | 'deny' | 'reset' | 'unlink', link = false, limit?: number, messageId?: string) =>
+      call<MessagePair | undefined>('POST', `/api/message-pairs/${enc(id)}/${action}`, action === 'allow' ? { link, limit, message_id: messageId } : undefined),
     /** Changes how many deliveries an allowed pair's allowance covers. */
     messagePairLimit: (id: string, limit: number) => call<MessagePair | undefined>('POST', `/api/message-pairs/${enc(id)}/limit`, { limit }),
     /** Sends a queued prompt into the running turn now, as a steer. */

@@ -9,9 +9,10 @@ import (
 // Message pair states: the owner has not decided yet, allowed messages, or
 // declined them (sticky until the owner resets the pair).
 const (
-	PairPending = "pending"
-	PairAllowed = "allowed"
-	PairDenied  = "denied"
+	PairPending  = "pending"
+	PairAllowed  = "allowed"
+	PairDenied   = "denied"
+	PairUnlinked = "unlinked"
 )
 
 // Bounds of the stored message pairs.
@@ -38,6 +39,8 @@ type WebMessagePair struct {
 	Held      *WebHeldMessage  `json:"held,omitempty"`
 	Messages  []WebPeerMessage `json:"messages"`
 	UpdatedAt time.Time        `json:"updated_at"`
+	// EndedThrough marks the last retained message covered by an Unlink.
+	EndedThrough string `json:"ended_through,omitempty"`
 }
 
 // WebHeldMessage is a message waiting for the owner: Reason is "first" (the
@@ -80,6 +83,11 @@ type TurnPeer struct {
 	FromName    string `json:"from_name,omitempty"`
 	FromProject string `json:"from_project,omitempty"`
 	Reply       bool   `json:"reply,omitempty"`
+	// The pair's EndedThrough at enqueue time. Live deliveries never survive restart.
+	AfterUnlink string `json:"-"`
+	// Only the turn ending its own pair keeps its reserved final reply.
+	// When set, the value records whether the owner had linked the pair.
+	UnlinkReplyLinked *bool `json:"-"`
 }
 
 // dropInvalidMessagePairs removes pairs whose untrusted on-disk fields fail
@@ -92,9 +100,11 @@ func dropInvalidMessagePairs(cfg *Config) {
 			reason = "invalid id"
 		case p.A == "" || p.B == "" || p.A >= p.B || isUnsafeArgv(p.A) || isUnsafeArgv(p.B):
 			reason = "invalid threads"
-		case p.State != PairPending && p.State != PairAllowed && p.State != PairDenied:
+		case p.State != PairPending && p.State != PairAllowed && p.State != PairDenied && p.State != PairUnlinked:
 			reason = "invalid state"
-		case p.Limit < 1 || p.Used < 0:
+		case p.State == PairUnlinked && (p.Linked || p.Held != nil || p.Used != 0 || p.Limit != 0):
+			reason = "invalid unlinked pair"
+		case p.State != PairUnlinked && p.Limit < 1 || p.Used < 0:
 			reason = "invalid limits"
 		case p.Held != nil && (len(p.Held.Text) > MaxHeldMessageText || p.Held.From != p.A && p.Held.From != p.B):
 			reason = "invalid held message"

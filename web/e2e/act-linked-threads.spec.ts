@@ -2,7 +2,7 @@
 import { expect, startThread, test, threadState } from './harness';
 import { keepSettings } from './settings-helpers';
 
-test('a held message shows on the strip badge; its reader allows it with a raised limit', async ({ page, project, model, uam }) => {
+test('a held message shows on the strip badge; its reader allows it, then keeps its history after unlink', async ({ page, project, model, uam }) => {
   const restore = await keepSettings(uam, ['thread_messages']);
   try {
     await uam.api('PATCH', '/api/settings', { thread_messages: true });
@@ -27,13 +27,25 @@ test('a held message shows on the strip badge; its reader allows it with a raise
     await reader.getByRole('group', { name: 'Deliveries to allow' }).getByRole('button', { name: 'More' }).click();
     const allow = page.waitForRequest((r) => r.method() === 'POST' && /\/api\/message-pairs\/[^/]+\/allow$/.test(r.url()));
     await reader.getByRole('button', { name: 'Allow 8' }).click();
-    expect((await allow).postDataJSON()).toEqual({ link: false, limit: 8 });
+    expect((await allow).postDataJSON()).toEqual({ link: false, limit: 8, message_id: expect.any(String) });
 
     // Allowed: the pair is a row with its deliveries, and the badge no longer says one waits.
     await expect(reader.getByText('Message waiting')).toHaveCount(0);
     await expect(reader.getByRole('group', { name: 'Deliveries allowed' })).toBeVisible();
     await reader.getByRole('button', { name: 'Close' }).click();
     await expect(page.getByRole('button', { name: 'Linked threads, 1' })).toBeVisible();
+    await expect(page.getByRole('log').getByText('Thanks.')).toBeVisible();
+    await page.getByRole('button', { name: 'Linked threads, 1' }).click();
+    await reader.getByRole('button', { name: 'Unlink', exact: true }).click();
+    await reader.getByText('Ended', { exact: true }).click();
+    await expect(reader.getByText('replied', { exact: true })).toBeVisible();
+    await reader.getByRole('button', { name: 'Close' }).click();
+    await page.reload();
+    await page.getByRole('button', { name: 'Linked threads, 0' }).click();
+    await reader.getByText('Ended', { exact: true }).click();
+    await expect(reader.getByText('replied', { exact: true })).toBeVisible();
+    await reader.getByRole('button', { name: 'Reset' }).click();
+    await expect(page.getByRole('button', { name: /^Linked threads,/ })).toHaveCount(0);
     await expect(page.getByRole('log').getByText('Thanks.')).toBeVisible();
   } finally {
     await restore();

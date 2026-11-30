@@ -13,6 +13,11 @@ refused.
   message is held; the result says so. One allowance covers 6 deliveries
   unless the owner sets another limit (`limit` in `uam` op `tasks`), each
   message and each reply counting one; then the owner must allow more.
+- When you have finished exchanging messages, call `uam` with
+  `{"op":"unlink","args":{"id":"<other Thread ID>"}}`. Either Thread's main
+  agent can end an allowed pair. If its message started your current turn,
+  finish the turn with your final reply. That reply still goes back. Other
+  held messages, queued deliveries and unanswered steers end at unlink. The next message waits for the owner's approval again.
 - A refusal starts with `Not sent:` and says why (the owner declined, a
   message already waits for the owner, the other Thread is settled, its
   queue is full, ...). Do not retry a refusal in the same turn.
