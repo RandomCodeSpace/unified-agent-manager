@@ -31,7 +31,7 @@ const (
 
 // gitLabWorkItemQuery is the one GraphQL query the server runs, read-only,
 // for work items the REST API does not describe (epics, tasks). Agents never
-// run GraphQL; the shell rules refuse glab api.
+// run GraphQL; the shell rules refuse glab api graphql.
 const gitLabWorkItemQuery = `query($path: ID!, $iid: String!) { namespace(fullPath: $path) { workItem(iid: $iid) { iid title state webUrl createdAt author { name username } workItemType { name } widgets { type ... on WorkItemWidgetDescription { description } ... on WorkItemWidgetLabels { labels(first: 20) { nodes { title } } } ... on WorkItemWidgetAssignees { assignees(first: 10) { nodes { name username } } } ... on WorkItemWidgetMilestone { milestone { title } } ... on WorkItemWidgetHierarchy { parent { iid title state webUrl workItemType { name } namespace { fullPath } } children(first: 20) { count nodes { iid title state webUrl workItemType { name } namespace { fullPath } } } } } } } }`
 
 // GitLabItemSummary is one item's state word for the conversation's strip.

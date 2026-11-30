@@ -278,7 +278,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | WSP-49 | A failed job chip names the failure kind (**Tests failed · 2 tests**, **Runner failure · not your change**…) | none | spec: workspace-gitlab.spec.ts |
 | WSP-50 | Running items are reread every 20 s and open MRs every minute | none | spec: workspace-gitlab.spec.ts |
 | WSP-51 | MR review actions on the Thread's own MR: reply, resolve, draft reply, Investigate, Fix | none | planned (needs a fake GitLab that maps the Thread's own commit to its merge request and takes discussion writes) |
-| WSP-52 | Shell rules for agent glab calls: `glab api` and `search` are refused with a replacement, lists get `-P 10`, and… | glab_hooks_test.go | spec: workspace-gitlab.spec.ts |
+| WSP-52 | Shell rules for agent glab calls: `glab api` passes only as one GET of one REST page, `search` is refused with a replacement, lists get `-P 10`, and… | glab_hooks_test.go | spec: workspace-gitlab.spec.ts |
 | WSP-53 | Before `git push`, committed CI changes get `glab ci lint` | none | spec: workspace-gitlab.spec.ts |
 | WSP-54 | `glab mr create` without a description gets one from the Utility model through `--description-file` | none | spec: workspace-gitlab.spec.ts |
 | WSP-55 | Settling keeps a worktree holding git-ignored files outside regenerable folders; Settings counts them as not committed and Remove asks first | worktree_cleanup_test.go | spec: workspace-worktrees.spec.ts |

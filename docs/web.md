@@ -3249,11 +3249,33 @@ takes effect quickly. A cold or expired gate leaves the current call unchanged. 
 origins, missing glab and failed authentication leave these rules disabled.
 
 The rules recognize `glab`, `rtk glab` and `rtk proxy glab` command heads. They
-refuse raw API/search, pagination-all and interactive forms with a replacement
+refuse search, pagination-all and interactive forms with a replacement
 in the existing refused-tool row. Supported issue, incident, MR, CI and work
 item lists get `-P 10` by default; explicit page sizes above 20 become 20.
 Work item lists page with `--after <cursor>` instead of `-p <page>`. Other tool
-arguments are preserved. Loops and subshells are not rewritten.
+arguments are preserved. Loops, subshells and command substitutions are not
+rewritten; the refusals apply inside them.
+
+`glab api` passes only as one GET of one page of one REST endpoint:
+`glab api <endpoint>` with a relative endpoint and, at most, `-i`/`--include`,
+`--silent`, `-X`/`--method` `GET` and `--hostname` naming the origin's host
+(short flags may share a group, as in `-iXGET`). uam rewrites the call three
+ways: it adds `--hostname` with the origin's host when the call names none, so
+glab does not choose a host from the folder it runs in; it single-quotes an
+endpoint holding an unquoted `?`, which the shell would match against file
+names; and it lowers a `per_page` above 20 in the endpoint query to 20. Where
+commands are not rewritten (a loop, subshell, substitution or other compound
+command) the call is refused unless it already names the host, quotes its `?`
+and keeps `per_page` at 20 or less. Every other form is refused with
+its reason: another method, fields and bodies (`-f`, `-F`, `--form`,
+`--input`), headers, `--paginate`, `graphql`, a full URL or a path with `..`,
+an unknown flag, more than one endpoint, an argument or subcommand the shell
+computes (a variable or substitution), an environment prefix, flags before
+`api`, a glab named by path, and `glab api` behind a wrapper command such as
+`env`, `command` or `xargs` (a wrapper running another command that only
+names the words, as in `env printf '%s\n' glab api`, is left alone). The
+endpoint may hold letters, digits and `_.:%/?&=+,@-`; anything else is
+percent-encoded.
 
 A statement-head `glab mr create` without `-d`, `--description`,
 `--description-file` or `--template`, for the current branch and repository
@@ -3391,7 +3413,9 @@ GitLab**; the panel's header links the project. The views:
 - **Work item**: labels, assignees, milestone, description, parent and
   child items. Issues are read through the REST API; epics and tasks through
   one fixed, read-only GraphQL query the UAM server runs (agents cannot run
-  GraphQL: the shell rules refuse `glab api`).
+  GraphQL: the shell rules let `glab api` read one page of one REST endpoint
+  with GET, and refuse `graphql`, other methods, fields, headers and
+  `--paginate`).
 - **Pipeline** (also for a job): its ref and commit as links to GitLab, jobs by stage with their states, the failed
   job (or the job opened) selected, the last 60 lines of its log with error
   lines marked, and **Full log**. The log opens scrolled to its end, where
