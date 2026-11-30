@@ -237,13 +237,9 @@ export const BADGE_TEXT: Record<BadgeColor, string> = {
   pink: 'text-badge-pink',
 };
 
-/** A Project's badge: a 16px rounded square in its tone with the two characters. Decorative; the name beside it carries the meaning. */
+/** A Project's mark: an 8px dot in its tone, in a 16px slot. Decorative; the name beside it carries the meaning. */
 export function ProjectBadge({ badge, className }: Readonly<{ badge: Badge; className?: string }>) {
-  return (
-    <span aria-hidden="true" className={cn('inline-flex size-4 shrink-0 items-center justify-center rounded-xs text-badge font-bold text-on-primary shadow-highlight select-none', BADGE_BG[badge.color], className)}>
-      {badge.text}
-    </span>
-  );
+  return <span aria-hidden="true" className={cn('mx-1 inline-block size-2 shrink-0 rounded-full', BADGE_BG[badge.color], className)} />;
 }
 
 export const DOT_TONE: Record<BlockTone, Tone> = { success: 'success', accent: 'accent', warning: 'warning', error: 'error', attention: 'attention', none: 'muted' };

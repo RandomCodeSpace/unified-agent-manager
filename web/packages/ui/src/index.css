@@ -108,8 +108,6 @@
 
   /* Type scale: the DESIGN.md names, used as text-<name>. */
   --text-*: initial;
-  --text-badge: 8px;
-  --text-badge--line-height: 1;
   --text-eyebrow: 11px;
   --text-eyebrow--line-height: 1.2;
   --text-eyebrow--letter-spacing: 0.66px;

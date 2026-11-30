@@ -656,9 +656,9 @@ Everywhere else separation is spacing, a surface step or an elevation level.
 | `diff-del-bg` / `diff-del-text` | #ffe4e1 / #6d1216 |
 
 ### Badges
-Each Project has a badge: two uppercase characters the service chooses from the name (unique among Projects, kept across renames) on one of ten tones, stored as the palette key.
-The tones are fills under `on-primary` text, tuned to the same depth as the semantic tones so they sit quietly on paper.
-They appear in sidebar Thread metadata (the Project name beside the badge is `muted`), the Project filter, the Thread header and the Edit and Remove project dialogs; the Add project dialog says the badge is assigned when added, since available letters and colours can change before creation.
+Each Project has a badge: an 8px dot in one of ten tones, in a 16px slot (owner, 2026-11-30: the dot replaced two letters on a filled square, which were too small to read and outshouted the state pill). The service still picks two characters from the name (unique among Projects, kept across renames) and stores them with the palette key; the UI shows only the tone.
+The tones are tuned to the same depth as the semantic tones so they sit quietly on paper. The dot is decorative (`aria-hidden`): the Project name beside it carries the meaning, so colour is never the only cue.
+They appear in sidebar Thread metadata (the Project name beside the badge is `muted`), Home, the Project filter, the Thread header and the Edit and Remove project dialogs; the Add project dialog says the colour is assigned when added, since available colours can change before creation.
 
 | Token | Value | On `on-primary` text | Against `rail` | Against `canvas` |
 |---|---|---|---|---|
@@ -704,7 +704,6 @@ The scale is the `--text-*` theme in `index.css`; Tailwind's default sizes are r
 | `ui` (+ `font-medium`) | 13px | 500 | 1.4 | Buttons, selected and needs-you rows, project names, pickers |
 | `ui` | 13px | 400 | 1.4 | Rows at rest, menu items, meta lines, form controls |
 | `chat` / `chat-lg` | 14px / 16px | 400 | 1.7 / 1.6 | Conversation prose at 14px; composer input uses 16px on phones to prevent iOS input zoom; on iOS every other field is 16px for the same reason |
-| `badge` (+ `font-bold`) | 8px | 700 | 1 | The two characters of a Project badge |
 | `caption` | 12px | 400 | 1.4 | Times, row status words, shelf headers, counts, chips, notes, settings help |
 | `code` / `code-sm` | 13px / 12px | 400 | 1.55 / 1.5 | Code blocks / ledger rows, diff body (mono) |
 | `keycap` | 11px | 400–500 | 1 | Keyboard hints, version |

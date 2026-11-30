@@ -223,7 +223,7 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting,
           <Field id="add-name" label="Project name" hint="Leave empty to use the folder name.">
             <Input id="add-name" ref={first} placeholder="Defaults to the folder name" aria-describedby="add-name-hint" value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
           </Field>
-          <Note>Badge assigned when added. Its letters and colour are chosen from those still available.</Note>
+          <Note>Colour assigned when added, from those still available.</Note>
           {error && <Note tone="error" role="alert">{error}</Note>}
         </form>
       )}
