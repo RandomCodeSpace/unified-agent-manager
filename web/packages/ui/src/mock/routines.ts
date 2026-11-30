@@ -116,7 +116,9 @@ export function routinesMock(projectExists: (id: string) => boolean) {
         return json(202, routine);
       }
       if (method === 'PATCH') {
-        Object.assign(routine, body);
+        // As the service: a budget limit the request leaves out is kept, and zero removes it.
+        const budget = body.budget === undefined ? routine.budget : { ...routine.budget, ...(body.budget as Routine['budget']) };
+        Object.assign(routine, body, { budget: budget?.credits || budget?.quota_percent ? budget : undefined });
         routine.next_run = routine.enabled ? routine.next_run ?? ahead(60) : undefined;
         return json(200, routine);
       }

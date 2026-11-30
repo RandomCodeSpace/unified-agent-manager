@@ -450,6 +450,15 @@ func (m *Manager) Start(ctx context.Context) error {
 			m.finishWrapLocked(s, "", "uam restarted during the wrap-up")
 		}
 	}
+	// A stop between a creator's save and its started Task's can leave the
+	// Task marked as still having the creator's yolo: it follows the creator
+	// now, before anything runs. A record without the mark is left alone.
+	for _, s := range m.sessions {
+		if p := m.sessions[s.spawnedBy]; s.modeInherited && (p == nil || p.mode != store.ModeYolo) {
+			s.mode, s.modeInherited = store.ModeSafe, false
+			m.dirty[s.id] = struct{}{}
+		}
+	}
 	m.pairsDirty = m.loadPairsLocked(cfg.WebMessagePairs)
 	usage := m.usageProviderLocked()
 	cliNames := m.cliProvidersLocked()

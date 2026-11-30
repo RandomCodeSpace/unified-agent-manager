@@ -91,7 +91,8 @@ type activeRun struct {
 
 // Routine is a routine as the browser sees it; Runs is newest first. Place is
 // where each run's Task works: absent is the Project's folder, else a new
-// worktree for every run (mode worktree, with its base).
+// worktree for every run (mode worktree, with its base). Budget is the budget
+// each run's Task starts with (credits, quota_percent); absent is none.
 type Routine struct {
 	ID            string                `json:"id"`
 	ProjectID     string                `json:"project_id"`
@@ -106,15 +107,18 @@ type Routine struct {
 	MaxRunsPerDay int                   `json:"max_runs_per_day"`
 	MaxMinutes    int                   `json:"max_minutes"`
 	Place         *PlaceRequest         `json:"place,omitempty"`
+	Budget        *store.Budget         `json:"budget,omitempty"`
 	CreatedAt     time.Time             `json:"created_at"`
 	NextRun       time.Time             `json:"next_run,omitzero"`
 	Runs          []store.WebRoutineRun `json:"runs"`
 }
 
 // RoutineInput is the body of a routine's create (every field but Model,
-// Enabled, Mode, Autopilot, Place and the limits required) or edit (only the
-// fields given change). Place takes mode current (the Project's folder, also
-// when a create leaves it out) or worktree, with its base.
+// Enabled, Mode, Autopilot, Place, Budget and the limits required) or edit
+// (only the fields given change). Place takes mode current (the Project's
+// folder, also when a create leaves it out) or worktree, with its base.
+// Budget takes credits and quota_percent as a Thread's budget does: a limit
+// left out keeps its value (none in a create), zero removes it.
 type RoutineInput struct {
 	Name          *string                `json:"name"`
 	Prompt        *string                `json:"prompt"`
@@ -126,6 +130,14 @@ type RoutineInput struct {
 	MaxRunsPerDay *int                   `json:"max_runs_per_day"`
 	MaxMinutes    *int                   `json:"max_minutes"`
 	Place         *PlaceRequest          `json:"place"`
+	Budget        *RoutineBudget         `json:"budget"`
+}
+
+// RoutineBudget is the limits of a routine's budget a create or an edit
+// sets; one left out is unchanged.
+type RoutineBudget struct {
+	Credits      *float64 `json:"credits"`
+	QuotaPercent *float64 `json:"quota_percent"`
 }
 
 var errRoutineNotFound = newError(http.StatusNotFound, "routine not found")
@@ -137,7 +149,7 @@ func routineView(r *store.WebRoutine) Routine {
 		runs = []store.WebRoutineRun{}
 	}
 	return Routine{ID: r.ID, ProjectID: r.ProjectID, Name: r.Name, Prompt: r.Prompt, Provider: r.Provider, Model: r.Model, Schedule: r.Schedule,
-		Enabled: r.Enabled, Mode: string(r.Mode), Autopilot: r.Autopilot, MaxRunsPerDay: r.MaxRunsPerDay, MaxMinutes: r.MaxMinutes, Place: routinePlace(r.Place), CreatedAt: r.CreatedAt, NextRun: r.NextRun, Runs: runs}
+		Enabled: r.Enabled, Mode: string(r.Mode), Autopilot: r.Autopilot, MaxRunsPerDay: r.MaxRunsPerDay, MaxMinutes: r.MaxMinutes, Place: routinePlace(r.Place), Budget: r.Budget, CreatedAt: r.CreatedAt, NextRun: r.NextRun, Runs: runs}
 }
 
 // routinePlace is a routine's stored place as the place each run's Task is
@@ -516,10 +528,18 @@ func (m *Manager) startRun(start routineStart) {
 	defer m.wg.Done()
 	r := start.routine
 	req := CreateRequest{ProjectID: r.ProjectID, Provider: r.Provider, Model: r.Model, Name: routineTaskName(r.Name, start.run.At), Prompt: r.Prompt, Mode: string(r.Mode), Place: routinePlace(r.Place), routineID: r.ID, autopilot: r.Autopilot}
+	if r.Budget != nil {
+		req.budget = *r.Budget
+	}
 	summary, err := func() (SessionSummary, error) {
 		prov, workdir, mode, err := m.checkCreate(&req)
 		if err != nil {
 			return SessionSummary{}, err
+		}
+		// createChecked holds the Thread's first message when the cached
+		// quotas are past its limit: they must be a reading made now.
+		if req.budget.QuotaPercent > 0 && !m.currentQuota(prov.Name()) {
+			return SessionSummary{}, newError(http.StatusBadGateway, "the account quota could not be read, so the run's quota limit could not be checked")
 		}
 		return m.createChecked(req, prov, workdir, mode)
 	}()
@@ -687,6 +707,22 @@ func (m *Manager) applyRoutine(r *store.WebRoutine, in RoutineInput, create bool
 			// branch of the folder the Project's other Threads share.
 			return newError(http.StatusBadRequest, "a routine's place mode must be current or worktree")
 		}
+	}
+	if in.Budget != nil {
+		var b store.Budget
+		if r.Budget != nil {
+			b = store.Budget{Credits: r.Budget.Credits, QuotaPercent: r.Budget.QuotaPercent}
+		}
+		if in.Budget.Credits != nil {
+			b.Credits = *in.Budget.Credits
+		}
+		if in.Budget.QuotaPercent != nil {
+			b.QuotaPercent = *in.Budget.QuotaPercent
+		}
+		if err := checkBudgetLimits(b.Credits, b.QuotaPercent); err != nil {
+			return err
+		}
+		r.Budget = budgetRecord(b)
 	}
 	if !create && in.Model == nil {
 		return nil

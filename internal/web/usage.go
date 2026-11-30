@@ -26,7 +26,10 @@ const (
 type quotaCache struct {
 	quotas []Quota
 	at     time.Time
-	stale  bool
+	// from is when the read that last answered began: a read that began
+	// earlier and ends later does not replace it.
+	from  time.Time
+	stale bool
 }
 
 // usageProviderLocked reports whether an available provider has the usage
@@ -86,14 +89,46 @@ func (m *Manager) kickQuotaLocked(provider string) {
 
 // refreshQuota reads the quotas of every usage provider at once and sends a
 // usage frame when what browsers see changed. A failed read keeps that
-// provider's last quotas and marks them stale. Only the usage loop calls it,
-// so reads never overlap.
+// provider's last quotas and marks them stale. The usage loop calls it, so
+// its reads never overlap.
 func (m *Manager) refreshQuota() {
+	m.readQuotas("")
+}
+
+// currentQuota reports whether provider's cached quotas are a usable
+// reading at most quotaMaxAge old, reading them now when they are older,
+// stale, missing or give no share used: a run nobody watches is not admitted
+// on an old or empty reading. The read is the provider's, outside mu.
+func (m *Manager) currentQuota(provider string) bool {
 	m.mu.Lock()
-	m.quotaPolled = m.now()
+	current := m.quotaCurrentLocked(provider)
+	m.mu.Unlock()
+	if current {
+		return true
+	}
+	m.readQuotas(provider)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.quotaCurrentLocked(provider)
+}
+
+func (m *Manager) quotaCurrentLocked(provider string) bool {
+	c := m.quota[provider]
+	_, usable := m.quotaUsedLocked(provider)
+	return usable && c != nil && !c.stale && !c.at.IsZero() && m.now().Sub(c.at) < quotaMaxAge
+}
+
+// readQuotas is refreshQuota for the provider only, or for every usage
+// provider when only is empty.
+func (m *Manager) readQuotas(only string) {
+	m.mu.Lock()
+	started := m.now()
+	if only == "" {
+		m.quotaPolled = started
+	}
 	reporters := map[string]agentapi.QuotaReporter{}
 	for _, name := range m.order {
-		if qr := m.quotaReporterLocked(name); qr != nil {
+		if qr := m.quotaReporterLocked(name); qr != nil && (only == "" || name == only) {
 			reporters[name] = qr
 		}
 	}
@@ -137,12 +172,15 @@ func (m *Manager) refreshQuota() {
 			c = &quotaCache{}
 			m.quota[name] = c
 		}
+		if c.from.After(started) {
+			continue // a read that began later already answered
+		}
 		if r.err != nil {
 			log.Warn("read web provider quota failed", "provider", name, "error", r.err)
 			c.stale = true
 			continue
 		}
-		*c = quotaCache{quotas: r.quotas, at: m.now()}
+		*c = quotaCache{quotas: r.quotas, at: m.now(), from: started}
 	}
 	after := m.accountUsageLocked()
 	if after.Stale != before.Stale || !slices.EqualFunc(after.Quotas, before.Quotas, sameQuota) {

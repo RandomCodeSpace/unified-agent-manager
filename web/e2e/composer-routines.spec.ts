@@ -43,3 +43,63 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
     for (const r of routines.filter((x) => x.name === name)) await uam.api('DELETE', `/api/routines/${r.id}`);
   }
 });
+
+test('a routine\'s budget for each run is on its card and in its form, and the Thread a run starts has it from its first message', async ({ page, uam, project, model }) => {
+  model.on({ userMessage: 'sweep capped' }, { toolCalls: [{ id: 'call_done', name: 'task_complete', arguments: JSON.stringify({ summary: 'Swept within the budget.' }) }] }, {}, 'complete sweep capped');
+  const name = `Capped ${Math.random().toString(36).slice(2, 6)}`;
+  await openHome(page);
+  await page.getByRole('button', { name: 'Routines', exact: true }).click();
+  await page.getByRole('button', { name: 'New routine', exact: true }).click();
+  let dialog = page.getByRole('dialog');
+  const pick = dialog.getByRole('combobox', { name: 'Project' });
+  if (await pick.count()) {
+    await pick.click();
+    await page.getByRole('option', { name: project.name, exact: true }).click();
+    await expect(pick).toHaveText(project.name);
+  }
+  await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
+  await dialog.getByRole('textbox', { name: 'What the agent should do' }).fill('sweep capped');
+  const budget = dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' });
+  await expect(budget).toHaveValue('');
+  await budget.fill('7.5');
+  await dialog.getByRole('button', { name: 'Create routine' }).click();
+  await expect(dialog).toBeHidden();
+  try {
+    const card = page.getByRole('region', { name });
+    await expect(card).toContainText('budget 7.5 AI credits a run');
+    await card.getByRole('button', { name: 'Run now' }).click();
+    await expect(card).toContainText('Finished');
+    const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string; budget?: { credits?: number }; runs: { task_id?: string }[] }[] };
+    const routine = routines.find((r) => r.name === name)!;
+    expect(routine.budget).toEqual({ credits: 7.5 });
+    const thread = (await uam.api('GET', `/api/sessions/${routine.runs[0].task_id}`)) as { budget?: { credits?: number; spent: number; reached?: boolean } };
+    expect(thread.budget).toMatchObject({ credits: 7.5, spent: 0 });
+    expect(thread.budget?.reached).toBeFalsy();
+
+    // A quota limit comes through the API only, here after the page read the routine: the form, whose copy has none,
+    // changes the credits and leaves the quota limit as it is.
+    const budgetOf = async () => ((await uam.api('GET', '/api/routines')) as { routines: { name: string; budget?: unknown }[] }).routines.find((r) => r.name === name)!.budget;
+    await uam.api('PATCH', `/api/routines/${routine.id}`, { budget: { quota_percent: 80 } });
+    expect(await budgetOf()).toEqual({ credits: 7.5, quota_percent: 80 });
+    await card.getByRole('button', { name: 'Edit' }).click();
+    dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' })).toHaveValue('7.5');
+    await dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }).fill('9');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(card).toContainText('budget 9 AI credits a run, stops at 80% of the account quota');
+    expect(await budgetOf()).toEqual({ credits: 9, quota_percent: 80 });
+
+    // Emptying the field removes the credit limit, and only that.
+    await card.getByRole('button', { name: 'Edit' }).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }).fill('');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(card).not.toContainText('budget');
+    expect(await budgetOf()).toEqual({ quota_percent: 80 });
+  } finally {
+    const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string }[] };
+    for (const r of routines.filter((x) => x.name === name)) await uam.api('DELETE', `/api/routines/${r.id}`);
+  }
+});

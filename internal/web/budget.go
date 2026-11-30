@@ -214,11 +214,19 @@ func (m *Manager) SetBudget(id string, credits, quotaPercent float64) (SessionSu
 	return m.setBudget(id, credits, quotaPercent, nil)
 }
 
+// checkBudgetLimits refuses limits no budget can have.
+func checkBudgetLimits(credits, quotaPercent float64) error {
+	if !(credits >= 0 && credits <= maxBudgetCredits) || !(quotaPercent >= 0 && quotaPercent <= 100) {
+		return newError(http.StatusBadRequest, "budget credits must be 0 to %d and quota_percent 0 to 100", maxBudgetCredits)
+	}
+	return nil
+}
+
 // setBudget is SetBudget, refused when allow, given, refuses the Thread as
 // it is under mu.
 func (m *Manager) setBudget(id string, credits, quotaPercent float64, allow func(*webSession) error) (SessionSummary, error) {
-	if !(credits >= 0 && credits <= maxBudgetCredits) || !(quotaPercent >= 0 && quotaPercent <= 100) {
-		return SessionSummary{}, newError(http.StatusBadRequest, "budget credits must be 0 to %d and quota_percent 0 to 100", maxBudgetCredits)
+	if err := checkBudgetLimits(credits, quotaPercent); err != nil {
+		return SessionSummary{}, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -564,7 +572,7 @@ func (m *Manager) sendWrapPromptLocked(s *webSession, w *budgetWrap) {
 		if !live {
 			return
 		}
-		sub, err := m.send(s, turnInput{text: wrapPrompt}, reqID)
+		sub, err := m.send(s, turnInput{text: wrapPrompt, wrap: true}, reqID)
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if err == nil && sub.Status == SubmissionAccepted {

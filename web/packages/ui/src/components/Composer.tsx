@@ -972,7 +972,8 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const commandBlocked = commandReason(descriptor, live) || (descriptor?.input_required && !cmd?.args ? `/${descriptor.name} needs ${descriptor.input_hint || 'an argument'}.` : '');
   /** Why nothing can be sent now; empty when it can. */
   function describeBlocked(): string {
-    if (atBudget && !answering && !cmd) return 'The budget is reached';
+    // An aside is a model call too; a bare `/btw` only shows the kept ones.
+    if (atBudget && !answering && (!cmd || (cmd.name === ASIDE_COMMAND && !!cmd.args))) return 'The budget is reached';
     if (uploading) return 'Wait for the upload to finish';
     if (refused) return 'Remove the attachment that was refused';
     if (pendingCommand) return 'Wait for the command list to load';

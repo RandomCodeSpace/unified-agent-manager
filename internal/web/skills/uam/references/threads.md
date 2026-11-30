@@ -58,7 +58,15 @@ not such a write.
   `worktreeBaseRef` setting decides (the Project's current branch unless it
   says `defaultBranch`).
 
+A new Thread spends outside your Thread's budget; subagents count toward
+it. While your Thread has a budget, the owner's card says so and its second
+choice reads **Start thread outside this thread's budget**: prefer
+subagents, and call only when a separate Thread is really needed. Once the
+budget is reached the call is refused ("this thread reached its budget"):
+stop and report what is done and what is left.
+
 The new Thread starts in Allow all mode when you are in Allow all, else in Safe mode.
+When the owner takes your Thread out of Allow all, a Thread you started in it goes to Safe too.
 It runs on its own and shows in the owner's
 sidebar. The result names its Thread ID. Each time its turn ends (completed,
 failed, stopped, at its spending limit), or it is settled or archived, you get

@@ -321,6 +321,65 @@ test('/btw asks an aside: tagged as not sent to the agent, answered in a reader 
   expect(JSON.stringify(model.served().at(-1)!.request.messages)).not.toContain('The topic was the main one.');
 });
 
+/**
+ * Shows the page every Thread with a 50-credit budget as at that budget. The pack cannot reach one for real: its model
+ * spends no AI credits and its CLI reads no account quota. So the summaries are rewritten on their way to the page, in
+ * the answers to its requests and in the event stream alike; the service still holds the budget as unspent.
+ */
+async function showBudgetReached(page: Page) {
+  const reached = (text: string) => text.replaceAll('"budget":{"credits":50,"spent":0,"left":50', '"budget":{"credits":50,"spent":50,"left":0,"reached":true');
+  await page.route('**/api/sessions**', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, body: reached(await response.text()) });
+  });
+  // The stream's bytes, one byte a character (latin1), so a frame is rewritten without decoding it.
+  await page.routeWebSocket(/\/api\/events\/socket/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => ws.send(typeof m === 'string' ? m : Buffer.from(reached(m.toString('latin1')), 'latin1')));
+    ws.onMessage((m) => server.send(m));
+  });
+}
+
+test('at a reached budget /btw with a question is blocked with the reason and the draft kept; a bare /btw still shows the kept asides', async ({ page, uam, project, model }) => {
+  model.reply('main topic', 'The main answer.');
+  aside(uam, 'asked under the budget', 'Answered under the budget.');
+  const id = (await startThread(page, project, 'main topic')).split('#task=')[1];
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await uam.api('PATCH', `/api/sessions/${id}`, { budget: { credits: 50, quota_percent: 0 } });
+  // With room in the budget an aside is asked, and kept with the Thread.
+  const box = messageBox(page);
+  await box.fill('/btw asked under the budget');
+  await page.getByRole('button', { name: 'Ask aside', exact: true }).click();
+  const reader = page.getByRole('dialog', { name: 'Asides in this Thread' });
+  await expect(reader.getByText('Answered under the budget.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(reader).toBeHidden();
+
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/aside')) asked.push(r.postData() ?? '');
+  });
+  await showBudgetReached(page);
+  await page.reload();
+  await expect(page.getByRole('status').filter({ hasText: 'Budget reached. Your draft is kept; raise or remove the budget to send it.' })).toBeVisible();
+  await box.fill('/btw what is left?');
+  const ask = page.getByRole('button', { name: 'Ask aside. The budget is reached', exact: true });
+  await expect(ask).toHaveAttribute('aria-disabled', 'true');
+  await ask.click({ force: true });
+  await box.press('Enter');
+  await expect(box).toHaveValue('/btw what is left?');
+  await expect(reader).toBeHidden();
+  expect(asked).toEqual([]);
+
+  // A bare /btw asks nothing: it lists the asides kept so far.
+  await box.fill('/btw');
+  await page.getByRole('button', { name: 'Show asides', exact: true }).click();
+  await expect(reader.getByText('Answered under the budget.')).toBeVisible();
+  expect(asked).toEqual([]);
+  expect(model.served().map((s) => s.fixture)).toEqual(['reply main topic', 'aside asked under the budget']);
+});
+
 test('a command list that fails to load holds slash input and offers Retry commands', async ({ page, project, model }) => {
   model.reply('before the outage', 'Ready.');
   await startThread(page, project, 'before the outage');

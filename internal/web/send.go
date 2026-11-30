@@ -26,6 +26,8 @@ type turnInput struct {
 	settings           *PromptSettings
 	// peer is the peer message the prompt delivers (messages.go).
 	peer *store.TurnPeer
+	// wrap marks the wrap-up prompt, the one send a reached budget takes.
+	wrap bool
 }
 
 // Submit sends one prompt in mode: ModeSend ("" too), ModeQueue or
@@ -257,6 +259,12 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if busy(s.state()) {
 		m.mu.Unlock()
 		return Submission{}, errTurnRunning
+	}
+	// The budget may have been reached while this send waited for the open
+	// or the git action; nothing was sent, and a queued prompt stays queued.
+	if s.budget.Reached && !in.wrap {
+		m.mu.Unlock()
+		return Submission{}, errBudgetReached
 	}
 	if in.peer != nil {
 		// The delivery's commit point (peerBlockedLocked): the pair must
