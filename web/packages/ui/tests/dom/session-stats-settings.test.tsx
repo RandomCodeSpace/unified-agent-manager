@@ -1,5 +1,5 @@
 // Settings → Session stats: the server's key=value counts as charts (Work, Spend) and listed whole (Every counter).
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { renderApp } from './render';
 
@@ -45,5 +45,41 @@ describe('Settings → Session stats', () => {
     expect(written[0]).toContain('\nfriction.tool_failure_pct=8\n');
     expect(written[0]).toContain('\n7d.work.tool_calls=330\n');
     expect(written[0]).not.toContain('7d.scan.');
+  });
+
+  test('the page waits for a background scan, then shows its counts; Scan again asks the server for one', async () => {
+    const { user } = renderApp('#settings');
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    const mocked = window.fetch;
+    const asked: string[] = [];
+    let scanning = true;
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input), location.href);
+      if (url.pathname !== '/api/session-stats') return mocked(input, init);
+      asked.push(url.search);
+      // Nothing stored yet: until the scan ends the answer has no counts and says one is running.
+      if (scanning) return new Response(JSON.stringify({ path: '/p', stats: [], recent: [], scanning: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return mocked(input, init);
+    };
+    await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
+    expect(await screen.findByText('Reading every session…')).toBeTruthy();
+    // It asks again while the server scans.
+    const first = asked.length;
+    await waitFor(() => expect(asked.length).toBeGreaterThan(first), { timeout: 5000 });
+    scanning = false;
+    expect(await screen.findByRole('img', { name: '1,711 tool calls, 137 failed' }, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByText(/· read 6 of 214 sessions/)).toBeTruthy();
+    expect(asked.every((search) => search === '')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Scan again' }));
+    await waitFor(() => expect(asked.at(-1)).toBe('?scan=1'));
+
+    // Every counter opens over the whole screen with the same controls; closing it returns to the chart it was opened from.
+    await user.click(screen.getByRole('radio', { name: 'Every counter' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Session stats' }));
+    expect(sheet.getByRole('region', { name: 'sessions' }).parentElement!.className).toContain('[column-fill:auto]');
+    expect(sheet.getByRole('button', { name: 'Scan again' })).toBeTruthy();
+    await user.click(sheet.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('img', { name: '1,711 tool calls, 137 failed' })).toBeTruthy();
   });
 });
