@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -68,7 +69,7 @@ func TestRevertChange(t *testing.T) {
 func TestRevertKeepsWhatTheThreadDidNotWrite(t *testing.T) {
 	for _, tc := range []struct {
 		name, path, hunk, digest string
-		noCommit                 bool
+		noCommit, commit         bool
 		status                   int
 		want                     string // "" means the file is gone
 	}{
@@ -78,6 +79,9 @@ func TestRevertKeepsWhatTheThreadDidNotWrite(t *testing.T) {
 		{name: "its only hunk", path: "added.txt", hunk: "@@ -0,0 +1 @@\n+new\n", want: ""},
 		{name: "whole file changed since the diff was read", path: "tracked.txt", digest: "stale", status: http.StatusConflict, want: "one\nthree\nfour\n"},
 		{name: "whole file as the listing showed it", path: "tracked.txt", digest: "listed", want: "one\ntwo\n"},
+		// Once committed, git holds the content, so the revert is the Thread's to make.
+		{name: "whole file the owner had, committed since", path: "notes.txt", commit: true},
+		{name: "whole file a patch added, committed since", path: "added.txt", commit: true},
 		{name: "no commit: a file the owner had", path: "notes.txt", noCommit: true, status: http.StatusConflict, want: "mine\nand the thread's\n"},
 		{name: "no commit: a file the thread created", path: "added.txt", noCommit: true},
 	} {
@@ -103,6 +107,12 @@ func TestRevertKeepsWhatTheThreadDidNotWrite(t *testing.T) {
 			conv.EmitItem(toolEdit("e2", "edit", "notes.txt", agentapi.ToolCompleted, time.Now()))
 			conv.EmitItem(agentapi.Item{ID: "e3", Kind: agentapi.ItemTool, Time: time.Now(), Tool: &agentapi.ToolCall{Name: "apply_patch", Status: agentapi.ToolCompleted,
 				Input: `"*** Begin Patch\n*** Add File: added.txt\n+new\n*** End Patch\n"`}})
+			if tc.commit {
+				// Dated after the Thread started: commits are told apart by the second.
+				t.Setenv("GIT_COMMITTER_DATE", "@"+strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10))
+				gitIn(t, dir, "add", "--", "notes.txt", "added.txt")
+				gitIn(t, dir, "commit", "-q", "-m", "the thread's commit")
+			}
 			digest := tc.digest
 			if digest == "listed" {
 				list, err := m.Changes(t.Context(), sum.ID, ScopeTask)

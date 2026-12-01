@@ -23,10 +23,13 @@ test('the viewer marks and reverts only the file it has open, after asking, and 
   await expect(threadState(page, 'Finished')).toBeVisible();
   expect(fs.readFileSync(inner, 'utf8')).toBe('inner one\nINNER TWO\n');
 
-  // The unchanged index.ts opens with no change marks: a/index.ts, which ends the same way, is another file.
+  // The unchanged index.ts opens with no change marks: a/index.ts, which ends the same way, is another file. The
+  // viewer reads a file's diff once its text is there, so no such read within two seconds means it took none.
+  const diffRead = page.waitForRequest((r) => r.url().includes('/changes/file'), { timeout: 2000 }).then(() => true, () => false);
   await conv.getByRole('link', { name: 'Open index.ts', exact: true }).click();
   const viewer = page.getByRole('complementary', { name: 'Preview index.ts' });
   await expect(viewer).toContainText('root two');
+  expect(await diffRead).toBe(false);
   await expect(viewer.getByText(/^Change \d+ of \d+$/)).toHaveCount(0);
   await expect(viewer.getByRole('button', { name: 'Revert', exact: true })).toHaveCount(0);
   await viewer.getByRole('button', { name: 'Close preview' }).click();

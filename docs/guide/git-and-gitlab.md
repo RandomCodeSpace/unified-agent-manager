@@ -207,6 +207,8 @@ does not prove the Thread alone wrote it, so it offers no Revert. A file
 that no commit holds is reverted, one change or whole, only when the Thread
 created it (with its create tool or a patch that adds it): any other such
 file may hold what you wrote, so Revert is refused and nothing is removed.
+UAM records that for the path, so a file you write where the Thread once
+created and then deleted one still counts as the Thread's.
 Whole-file Revert is also refused when the file changed since the list was
 read; refresh and look again. Revert in the file viewer asks first. Whole-file
 Revert is refused when another non-archived Thread in the folder also edited

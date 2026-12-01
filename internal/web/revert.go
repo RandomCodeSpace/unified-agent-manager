@@ -22,10 +22,12 @@ import (
 // has no such file. Whole-file revert is refused when another non-archived
 // Thread in the folder also edited the file, or might have (loadSharedEdits),
 // and when digest (the listing's, "" to skip the check) is no longer the
-// file's: it changed since the diff was read. A file that source does not
-// have is only reverted when the Thread created it: the diff of any other is
-// the whole file, so either revert would remove content the Thread did not
-// write.
+// file's: it changed since the diff was read. A file that neither source nor
+// HEAD has is only reverted when the Thread created it: the diff of any other
+// is the whole file, so either revert would remove content the Thread did not
+// write and git cannot give back. The record is of the path: a file deleted
+// after the Thread created it and written again by someone else still counts
+// as created.
 func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest string) error {
 	if path == "" {
 		return newError(http.StatusBadRequest, "path is required")
@@ -50,15 +52,12 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest strin
 	if base := repo.committedBase(ctx, since, path); base != "" {
 		source = base
 	}
-	if !repo.has(ctx, source, path) && !m.created(t.session, repo.top, path) {
+	if !repo.has(ctx, source, path) && !repo.has(ctx, "HEAD", path) && !m.created(t.session, repo.top, path) {
 		return newError(http.StatusConflict, "cannot revert %s: it is in no commit and this thread did not create it, so reverting would remove content the thread did not write; edit or delete the file yourself", path)
 	}
 	if hunk != "" {
 		err = revertHunk(ctx, repo.top, path, hunk)
 	} else {
-		if digest != "" && digest != repo.digest(path) {
-			return newError(http.StatusConflict, "the file changed since this diff was read; refresh and try again")
-		}
 		if !m.loadSharedEdits(ctx, t.session, repo.top) {
 			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
 				Message: "cannot revert the whole file because uam could not read what another thread in this folder edited; revert one hunk instead"}
@@ -66,6 +65,10 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest strin
 		if _, others, _ := m.taskFiles(t.session, repo.top); others[path] {
 			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
 				Message: "cannot revert the whole file because another thread in this folder also edited it; revert one hunk instead"}
+		}
+		// Last, so nothing slow runs between this check and the write.
+		if digest != "" && digest != repo.digest(path) {
+			return newError(http.StatusConflict, "the file changed since this diff was read; refresh and try again")
 		}
 		err = revertFile(ctx, repo, path, source)
 	}
