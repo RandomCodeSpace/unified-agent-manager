@@ -1,4 +1,4 @@
-// ESLint flat config: TypeScript, React hooks and JSX accessibility. `npm run lint` runs
+// ESLint flat config: TypeScript, React hooks and JSX accessibility. `pnpm run lint` runs
 // as part of `prebuild`, so `make web` and CI enforce it.
 import js from '@eslint/js';
 import { defineConfig } from 'eslint/config';

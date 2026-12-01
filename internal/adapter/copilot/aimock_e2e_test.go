@@ -66,7 +66,7 @@ func requireAimockE2E(t *testing.T) {
 		}
 	}
 	if _, err := os.Stat(aimockCLI()); err != nil {
-		t.Fatalf("UAM_AIMOCK_E2E=1 needs aimock (npm --prefix web ci, or UAM_AIMOCK_CLI): %v", err)
+		t.Fatalf("UAM_AIMOCK_E2E=1 needs aimock (pnpm --dir web install, or UAM_AIMOCK_CLI): %v", err)
 	}
 	t.Setenv("HOME", t.TempDir())
 	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "COPILOT_HOME"} {

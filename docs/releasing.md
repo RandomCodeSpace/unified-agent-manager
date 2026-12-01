@@ -2,7 +2,7 @@
 
 Source branches track the frontend source and lockfile, not `internal/web/dist`.
 Release tags point to a child commit that adds only that generated directory.
-This lets a versioned Go install embed the UI without running npm or a generator.
+This lets a versioned Go install embed the UI without running pnpm or a generator.
 Do not merge the generated child back into a source branch.
 
 Use the Node version in `web/.node-version` and the Go toolchain in `go.mod`.
