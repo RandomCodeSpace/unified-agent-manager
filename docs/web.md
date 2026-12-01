@@ -2541,8 +2541,9 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   The model is asked for 2 to 6 words naming what the message asks, not
   answering it. A reply longer than 60 characters or 7 words, or one that
   reads as an answer (it opens like "Sure", "I will" or "It is", gives a
-  reason with "because", or holds two sentences), is no title, and the
-  first message stays the title. UAM
+  reason with "because", or holds two sentences), is no title: UAM asks
+  the same model once more, saying which reply was not used and why, and
+  when that reply is no title either, the first message stays the title. UAM
   then shows the title and writes it into the
   Copilot session, so `copilot --resume` shows it too. Only the first
   message counts: later messages, attachment-only ones included, commands,

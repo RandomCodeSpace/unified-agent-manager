@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -497,29 +498,21 @@ func (m *Manager) generateTitle(id, provider string, titler agentapi.Titler, mod
 	defer cancel()
 	deadline, _ := ctx.Deadline()
 	for i, c := range models {
-		req.Model, req.Images = c.model, nil
+		req.Model, req.Images, req.Rejected = c.model, nil, ""
 		if c.images {
 			req.Images = m.titleImages(provider, c.model, blobs)
 		}
-		call.Model = c.model
-		var title string
-		var invalid error
+		call.Model, call.Retry = c.model, false
 		attempt, stop := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(models)-i))
-		_, err := m.runUtilityChecked(attempt, call, req.Text+req.Reply, func(ctx context.Context, onUsage func(agentapi.UtilityUsage)) (string, error) {
-			req.OnUsage = onUsage
-			return titler.Title(ctx, req)
-		}, func(call *UtilityCall, reply string, err error) {
-			if err != nil {
-				return
-			}
-			if title, invalid = generatedTitle(reply); invalid != nil {
-				call.Reason = "invalid_answer"
-			}
-		})
-		stop()
-		if err == nil {
-			err = invalid
+		title, err := m.askTitle(attempt, titler, call, req)
+		if rejected := (*rejectedTitle)(nil); errors.As(err, &rejected) && attempt.Err() == nil {
+			// Asked for 2 to 6 words, a model often gives 8; told why, it
+			// usually keeps to the rules.
+			log.Info("task title rejected; asking again", "session", id, "model", req.Model, "error", err)
+			call.Retry, req.Rejected = true, rejected.feedback()
+			title, err = m.askTitle(attempt, titler, call, req)
 		}
+		stop()
 		if err == nil {
 			return title, c.model
 		}
@@ -530,6 +523,45 @@ func (m *Manager) generateTitle(id, provider string, titler agentapi.Titler, mod
 		}
 	}
 	return "", ""
+}
+
+// askTitle makes one title call to req.Model and returns the title in its
+// reply, or a *rejectedTitle when the reply holds none.
+func (m *Manager) askTitle(ctx context.Context, titler agentapi.Titler, call UtilityCall, req agentapi.TitleRequest) (string, error) {
+	var title string
+	var invalid error
+	_, err := m.runUtilityChecked(ctx, call, req.Text+req.Reply+req.Rejected, func(ctx context.Context, onUsage func(agentapi.UtilityUsage)) (string, error) {
+		req.OnUsage = onUsage
+		return titler.Title(ctx, req)
+	}, func(call *UtilityCall, reply string, err error) {
+		if err != nil {
+			return
+		}
+		var why error
+		if title, why = generatedTitle(reply); why != nil {
+			call.Reason = "invalid_answer"
+			invalid = &rejectedTitle{reply: reply, why: why}
+		}
+	})
+	if err != nil {
+		return "", err
+	}
+	return title, invalid
+}
+
+// rejectedTitle is a model's reply that holds no title, and why.
+type rejectedTitle struct {
+	reply string
+	why   error
+}
+
+func (r *rejectedTitle) Error() string { return r.why.Error() }
+
+// feedback tells the model which reply was not used and why.
+func (r *rejectedTitle) feedback() string {
+	shown := clipRunes(cmp.Or(titleLine(r.reply), strings.TrimSpace(r.reply)), 2*maxTitleRunes)
+	return fmt.Sprintf("%q was not used: it %s (%d words, %d characters).", shown,
+		strings.TrimPrefix(r.why.Error(), "the reply "), len(strings.Fields(shown)), utf8.RuneCountInString(shown))
 }
 
 var (

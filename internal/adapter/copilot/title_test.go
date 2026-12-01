@@ -74,7 +74,8 @@ func TestTitleRunsInAToollessThrowawaySessionItDeletes(t *testing.T) {
 }
 
 // A first message's images go as blobs with a note in the prompt, and the
-// agent's reply, when the title waited for it, follows the message.
+// agent's reply, when the title waited for it, follows the message, then a
+// rejected title when the request is asked again.
 func TestTitleSendsImagesAndTheReply(t *testing.T) {
 	var msgs []copilot.MessageOptions
 	p, _ := titleProvider(func(_ context.Context, msg copilot.MessageOptions) (string, error) {
@@ -92,10 +93,14 @@ func TestTitleSendsImagesAndTheReply(t *testing.T) {
 	if _, err := p.Title(context.Background(), agentapi.TitleRequest{Model: "gpt-6-luna", Reply: "Fixed the 500."}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := p.Title(context.Background(), agentapi.TitleRequest{Model: "gpt-6-luna", Text: "fix it", Rejected: `"Fix it now please today ok" was not used`}); err != nil {
+		t.Fatal(err)
+	}
 	for i, want := range []string{
 		"<user_message>\n[1 attached image]\n</user_message>",
 		"<user_message>\n[2 attached images]\nsee\n</user_message>\n<agent_reply>\nFixed the 500.\n</agent_reply>",
 		"<user_message>\n\n</user_message>\n<agent_reply>\nFixed the 500.\n</agent_reply>",
+		"<user_message>\nfix it\n</user_message>\n<rejected_title>\n\"Fix it now please today ok\" was not used\n</rejected_title>",
 	} {
 		if msgs[i].Prompt != want {
 			t.Fatalf("prompt %d = %q, want %q", i, msgs[i].Prompt, want)

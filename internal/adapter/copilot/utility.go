@@ -26,7 +26,8 @@ Rules:
 - A noun phrase or an imperative that names what the user asks about, e.g. "Why teams write changelogs" or "Fix flaky login test".
 - Never answer, explain or carry out the message: the title names the request, not its answer.
 - No quotes, no ending punctuation, no emoji.
-- Output only the title on one line.`
+- Output only the title on one line.
+When a rejected title follows the message, it was not used for the reason given: write a new title that follows the rules.`
 
 // Title asks req.Model for a title in a throwaway session with no tools,
 // no discovered configuration, no session store and a fixed system message.
@@ -51,6 +52,9 @@ func titlePrompt(req agentapi.TitleRequest) string {
 	prompt := "<user_message>\n" + text + "\n</user_message>"
 	if req.Reply != "" {
 		prompt += "\n<agent_reply>\n" + req.Reply + "\n</agent_reply>"
+	}
+	if req.Rejected != "" {
+		prompt += "\n<rejected_title>\n" + req.Rejected + "\n</rejected_title>"
 	}
 	return prompt
 }
