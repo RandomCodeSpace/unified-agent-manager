@@ -231,12 +231,17 @@ func TestTitleFailureKeepsTheProviderTitle(t *testing.T) {
 			}
 			conv := prov.Last()
 			conv.EmitTitle("fix the build")
-			waitUntil(t, "the title job", func() bool { return len(prov.TitleRequests()) == 1 })
+			// A reply that holds no title is asked once more; a failure is not.
+			want := 1
+			if name == "empty" {
+				want = 2
+			}
+			waitUntil(t, "the title job", func() bool { return len(prov.TitleRequests()) == want })
 			if err := m.Shutdown(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			if got := summaryOf(t, m, sum.ID); got.Title != "fix the build" || len(conv.Titles()) != 0 {
-				t.Fatalf("title %q, provider renames %v", got.Title, conv.Titles())
+			if got := summaryOf(t, m, sum.ID); got.Title != "fix the build" || len(conv.Titles()) != 0 || len(prov.TitleRequests()) != want {
+				t.Fatalf("title %q, provider renames %v, %d requests", got.Title, conv.Titles(), len(prov.TitleRequests()))
 			}
 		})
 	}
@@ -914,5 +919,31 @@ func TestRegenerateTitleReadsTheRecordOfAThreadNotViewed(t *testing.T) {
 	}
 	if len(prov.Opens()) != opens {
 		t.Fatal("regenerating the title opened the conversation")
+	}
+}
+
+// A reply that is no title is asked again once, told why; the title the
+// second reply holds is used, and the second call is logged as a retry.
+func TestRejectedTitleIsAskedAgainWithTheReason(t *testing.T) {
+	m, prov, _, project := titleManager(t)
+	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
+		if req.Rejected == "" {
+			return "Start a conversation about developing a new language", nil
+		}
+		return "Develop a communication language", nil
+	})
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "start a thread on a new language"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the title from the second reply", func() bool { return summaryOf(t, m, sum.ID).Title == "Develop a communication language" })
+	reqs := prov.TitleRequests()
+	if len(reqs) != 2 || reqs[0].Rejected != "" || reqs[1].Model != reqs[0].Model ||
+		reqs[1].Rejected != `"Start a conversation about developing a new language" was not used: it was longer than a title (8 words, 52 characters).` {
+		t.Fatalf("title requests = %+v", reqs)
+	}
+	calls := m.UtilityLog(0, utilityPage).Calls
+	if len(calls) != 2 || calls[0].Retry == calls[1].Retry {
+		t.Fatalf("logged calls = %+v", calls)
 	}
 }

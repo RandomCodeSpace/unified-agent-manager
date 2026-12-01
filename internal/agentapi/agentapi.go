@@ -379,6 +379,9 @@ type TitleRequest struct {
 	// Reply is the agent's reply to the first message, sanitized and
 	// clipped, set when the title waited for the first turn.
 	Reply string
+	// Rejected says which reply of the model's to this request was not used
+	// as a title and why, set when the request is asked again.
+	Rejected string
 	// OnUsage is as in UtilityRequest.
 	OnUsage func(UtilityUsage)
 }
