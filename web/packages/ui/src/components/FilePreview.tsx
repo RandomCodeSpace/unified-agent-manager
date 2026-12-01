@@ -12,11 +12,12 @@ import { FileMedia, IMAGE_FILE, Note, Spinner } from './common';
 import { CodeView } from './CodeView';
 import { FileIcon } from './FileIcon';
 import { lensChanges, runText, type Hunk, type LensChange } from '../lib/lens';
-import { turnFile } from '../lib/review';
+import { lensFile } from '../lib/review';
 import { useFileVersion } from './FileReferences';
 import { isMarkdown, MarkdownFile } from './MarkdownFile';
 import { PanelHeader, SidePanel } from './Subagents';
 import { Button, buttonVariants, rowClass } from './ui/button';
+import { AlertDialog, useConfirm } from './ui/dialog';
 import { Segmented } from './ui/segmented';
 
 interface Selection {
@@ -99,13 +100,16 @@ export function useFilePreview(sessionId: string, lifetime: string, active: bool
  * Lens: when the open file is one this Thread changed, its changes as marks on the file. The diff is read again when
  * the file's digest moves; `diff` loads with the first one, so the file viewer itself stays light.
  */
-function useLens(sessionId: string, path: string | undefined, changes: Changes | null | undefined, text: string | undefined) {
+function useLens(sessionId: string, workdir: string, path: string | undefined, changes: Changes | null | undefined, text: string | undefined) {
   const api = useApi();
   const listed = changes?.supported ? changes.files : [];
-  const changed = path ? turnFile(listed.map((f) => f.path), [path]) : null;
-  const digest = listed.find((f) => f.path === changed)?.digest ?? '';
+  const changed = path ? lensFile(listed.map((f) => f.path), changes?.prefix ?? '', workdir, path) : null;
+  const file = listed.find((f) => f.path === changed);
+  const digest = file?.digest ?? '';
   const key = changed && text !== undefined ? `${changed}\n${digest}\n${text.length}` : '';
   const [lens, setLens] = useState<{ key: string; path: string; hunks: Hunk[]; changes: LensChange[] } | null>(null);
+  // Session tracking does not prove who wrote a file, so only edit-tool changes revert (as in Changes).
+  const revertible = !file?.session_tracked;
   useEffect(() => {
     if (!key || !changed) return;
     const controller = new AbortController();
@@ -115,7 +119,7 @@ function useLens(sessionId: string, path: string | undefined, changes: Changes |
     }, () => {});
     return () => controller.abort();
   }, [api, sessionId, changed, key]);
-  return key && lens?.path === changed ? lens : null;
+  return key && lens?.path === changed ? { ...lens, revertible } : null;
 }
 
 /**
@@ -179,17 +183,21 @@ export function FilePreview({ selection, open, sessionId, workdir, inline, onClo
   const api = useApi();
   const closeButton = useRef<HTMLButtonElement>(null);
   const { target, file, error } = selection;
-  const lens = useLens(sessionId, target.path, changes, file?.kind === 'text' ? file.text : undefined);
+  const lens = useLens(sessionId, workdir, target.path, changes, file?.kind === 'text' ? file.text : undefined);
   const [focus, setFocus] = useState(0);
   const at = lens?.changes.length ? Math.min(focus, lens.changes.length - 1) : -1;
   const [reverting, setReverting] = useState(false);
   const [revertError, setRevertError] = useState('');
+  // A revert cannot be undone, so it is confirmed; the change asked about is the one reverted.
+  const confirm = useConfirm<{ path: string; hunk: string }>();
   const revert = () => {
-    const c = lens?.changes[at];
-    if (!lens || !c) return;
+    const asked = confirm.target;
+    if (!asked) return;
     setReverting(true);
     setRevertError('');
-    api.revertChange(sessionId, lens.path, runText(lens.hunks[c.hunk], c.run)).then(() => { onReload?.(); onReverted?.(); }, (e: unknown) => setRevertError(`Could not revert: ${describeError(e)}`)).finally(() => setReverting(false));
+    api.revertChange(sessionId, asked.path, asked.hunk)
+      .then(() => { onReload?.(); onReverted?.(); }, (e: unknown) => setRevertError(`Could not revert: ${describeError(e)}`))
+      .finally(() => { setReverting(false); confirm.close(); });
   };
   // The agent changed the open file, or for a page any file in its folder: read it again.
   const page = /\.html?$/i.test(target.path ?? '');
@@ -315,11 +323,20 @@ export function FilePreview({ selection, open, sessionId, workdir, inline, onClo
           <Button size="icon-sm" aria-label="Next change" className="text-muted" disabled={at >= lens.changes.length - 1} onClick={() => setFocus(at + 1)}><ChevronDown /></Button>
           <span className="flex-1" />
           {onComment && !readOnly && <Button size="sm" variant="subtle" onClick={() => onComment(lens.path, lens.changes[at].line)}><MessageSquarePlus />Comment</Button>}
-          {!readOnly && <Button size="sm" variant="subtle" loading={reverting} onClick={revert}><Undo2 />Revert</Button>}
+          {!readOnly && lens.revertible && <Button size="sm" variant="subtle" loading={reverting} onClick={() => { const c = lens.changes[at]; confirm.ask({ path: lens.path, hunk: runText(lens.hunks[c.hunk], c.run) }); }}><Undo2 />Revert</Button>}
           {revertError && <Note tone="error" role="alert" className="w-full">{revertError}</Note>}
         </div>
       )}
       <div className="flex shrink-0 flex-wrap gap-2 p-3">{actions}</div>
+      <AlertDialog
+        {...confirm.props}
+        className="max-w-88"
+        title="Revert this change?"
+        description={confirm.target ? `This change in ${confirm.target.path} goes back to how it was before this thread made it. It cannot be undone.` : undefined}
+        confirmLabel="Revert change"
+        busy={reverting}
+        onConfirm={revert}
+      />
     </SidePanel>
   );
 }

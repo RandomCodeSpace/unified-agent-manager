@@ -112,7 +112,8 @@ describe('changes', () => {
       menu = await openMenu(user, 'Actions for assets/theme.css');
       await user.click(menu.getByRole('menuitem', { name: 'Revert file…' }));
       await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Revert file' }));
-      await waitFor(() => expect(revert).toHaveBeenCalledWith('t8', 'assets/theme.css', undefined));
+      // The listed file's digest goes with it, so the service can refuse a file that changed since.
+      await waitFor(() => expect(revert).toHaveBeenCalledWith('t8', 'assets/theme.css', undefined, expect.stringMatching(/^\d+$/)));
       await waitFor(() => expect(sheet.queryByRole('region', { name: 'assets/theme.css' })).toBeNull());
     } finally {
       revert.mockRestore();

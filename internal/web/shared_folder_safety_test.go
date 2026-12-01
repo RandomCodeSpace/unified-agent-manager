@@ -454,7 +454,7 @@ func TestRevertFileRefusedWhenAnotherThreadEditedItAndAllowedInWorktree(t *testi
 	}
 
 	// An active Thread sharing the folder that never touched the file does not block whole-file revert.
-	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", ""); err != nil {
+	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "", ""); err != nil {
 		t.Fatalf("whole-file revert beside a Thread that did not edit the file = %v", err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "tracked.txt")); string(data) != "one\ntwo\n" {
@@ -465,7 +465,7 @@ func TestRevertFileRefusedWhenAnotherThreadEditedItAndAllowedInWorktree(t *testi
 	modify()
 	convB.EmitItem(toolEdit("e2", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
 	var refusal *Error
-	err = m.RevertChange(t.Context(), a.ID, "tracked.txt", "")
+	err = m.RevertChange(t.Context(), a.ID, "tracked.txt", "", "")
 	if !errors.As(err, &refusal) || refusal.Status != http.StatusConflict || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, "also edited") {
 		t.Fatalf("whole-file revert of a file another Thread edited = %v, want 409 %s", err, codeSharedFolder)
 	}
@@ -474,7 +474,7 @@ func TestRevertFileRefusedWhenAnotherThreadEditedItAndAllowedInWorktree(t *testi
 	}
 
 	// Hunk revert still works then.
-	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", hunk); err != nil {
+	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", hunk, ""); err != nil {
 		t.Fatalf("hunk revert of a file another Thread edited = %v", err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "tracked.txt")); string(data) != "one\ntwo\n" {
@@ -484,7 +484,7 @@ func TestRevertFileRefusedWhenAnotherThreadEditedItAndAllowedInWorktree(t *testi
 	// A settled Thread that edited the file still counts.
 	modify()
 	setSession(m, b.ID, func(s *webSession) { s.stage = StageSettled })
-	err = m.RevertChange(t.Context(), a.ID, "tracked.txt", "")
+	err = m.RevertChange(t.Context(), a.ID, "tracked.txt", "", "")
 	if !errors.As(err, &refusal) || refusal.Status != http.StatusConflict || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, "also edited") {
 		t.Fatalf("whole-file revert with settled overlapping editor = %v", err)
 	}
@@ -500,7 +500,7 @@ func TestRevertFileRefusedWhenAnotherThreadEditedItAndAllowedInWorktree(t *testi
 		t.Fatal(err)
 	}
 	convW.EmitItem(toolEdit("e3", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
-	if err := m.RevertChange(t.Context(), w.ID, "tracked.txt", ""); err != nil {
+	if err := m.RevertChange(t.Context(), w.ID, "tracked.txt", "", ""); err != nil {
 		t.Fatalf("whole-file revert in own worktree = %v", err)
 	}
 	if data, _ := os.ReadFile(wtFile); string(data) != "one\ntwo\n" {
@@ -512,7 +512,7 @@ func TestRevertFileRefusedWhenAnotherThreadEditedItAndAllowedInWorktree(t *testi
 
 	// Once B is archived (no other active Thread or non-archived co-editor), A's whole-file revert works.
 	setSession(m, b.ID, func(s *webSession) { s.stage = StageArchived })
-	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", ""); err != nil {
+	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "", ""); err != nil {
 		t.Fatalf("whole-file revert when sole non-archived editor = %v", err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "tracked.txt")); string(data) != "one\ntwo\n" {
@@ -548,7 +548,7 @@ func TestRevertFileReadsSiblingEditsNotLoadedYet(t *testing.T) {
 	refused := func(when, want string) {
 		t.Helper()
 		var refusal *Error
-		err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "")
+		err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "", "")
 		if !errors.As(err, &refusal) || refusal.Status != http.StatusConflict || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, want) {
 			t.Fatalf("%s: whole-file revert = %v, want 409 %s %q", when, err, codeSharedFolder, want)
 		}
@@ -591,7 +591,7 @@ func TestRevertFileIgnoresEditsAForkOnlyInherited(t *testing.T) {
 	if err := os.WriteFile(file, []byte("one\nthree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", ""); err != nil {
+	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "", ""); err != nil {
 		t.Fatalf("whole-file revert beside an unopened branch = %v", err)
 	}
 	// Viewing the branch reads its record too; still only A's edits.
@@ -599,7 +599,7 @@ func TestRevertFileIgnoresEditsAForkOnlyInherited(t *testing.T) {
 	if err := os.WriteFile(file, []byte("one\nthree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", ""); err != nil {
+	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "", ""); err != nil {
 		t.Fatalf("whole-file revert beside a branch with only inherited edits = %v", err)
 	}
 	setSession(m, fork.ID, func(s *webSession) { s.turnTimings = []TurnTiming{{ID: "t1", StartedAt: time.Now()}} })
@@ -607,7 +607,7 @@ func TestRevertFileIgnoresEditsAForkOnlyInherited(t *testing.T) {
 		t.Fatal(err)
 	}
 	var refusal *Error
-	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", ""); !errors.As(err, &refusal) || refusal.Code != codeSharedFolder {
+	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "", ""); !errors.As(err, &refusal) || refusal.Code != codeSharedFolder {
 		t.Fatalf("whole-file revert beside a branch that ran a turn = %v, want %s", err, codeSharedFolder)
 	}
 }
@@ -648,7 +648,7 @@ func TestRevertFileSiblingReadsShareOneDeadline(t *testing.T) {
 	}
 	start := time.Now()
 	var refusal *Error
-	err = m.RevertChange(t.Context(), a.ID, "tracked.txt", "")
+	err = m.RevertChange(t.Context(), a.ID, "tracked.txt", "", "")
 	if !errors.As(err, &refusal) || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, "could not") {
 		t.Fatalf("whole-file revert past the read deadline = %v, want %s", err, codeSharedFolder)
 	}

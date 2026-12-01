@@ -570,7 +570,7 @@ func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	s.interactions, s.ixIdx, s.ask = nil, map[string]*interaction{}, nil
 	s.outcome, s.suggestions = "", nil
 	s.turnActivity, s.todoBase, s.turnIntent = TurnActivity{}, TodoView{}, ""
-	s.edits, s.editsKnown, s.turnStart, s.activity, s.diff = nil, false, time.Time{}, nil, nil
+	s.edits, s.created, s.editsKnown, s.turnStart, s.activity, s.diff = nil, nil, false, time.Time{}, nil, nil
 	s.invalidateNativeDiff()
 	s.context = nil
 	m.viewHistoryLocked(s)

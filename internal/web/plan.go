@@ -292,6 +292,7 @@ func (m *Manager) notePlanPathLocked(s *webSession, path string) {
 	for edit := range s.edits {
 		if s.isPlanPath(edit) {
 			delete(s.edits, edit)
+			delete(s.created, edit)
 			changed = true
 		}
 	}

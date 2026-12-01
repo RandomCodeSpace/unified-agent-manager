@@ -284,7 +284,7 @@ func TestChangesListSessionTrackedFilesAndOthers(t *testing.T) {
 
 	// Session tracking does not prove who wrote the file: no revert.
 	var refusal *Error
-	if err := m.RevertChange(t.Context(), sum.ID, "regions.json", ""); !errors.As(err, &refusal) || refusal.Status != http.StatusBadRequest {
+	if err := m.RevertChange(t.Context(), sum.ID, "regions.json", "", ""); !errors.As(err, &refusal) || refusal.Status != http.StatusBadRequest {
 		t.Fatalf("revert of a session-tracked file = %v", err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(repo, "regions.json")); string(got) != "{}\n" {

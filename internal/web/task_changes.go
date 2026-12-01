@@ -70,6 +70,8 @@ type itemNote struct {
 	starts bool
 	at     time.Time
 	paths  []string
+	// created are the paths among them that the call created (createdPaths).
+	created []string
 }
 
 func noteOf(it agentapi.Item) itemNote {
@@ -80,7 +82,7 @@ func noteOf(it agentapi.Item) itemNote {
 	if n.starts || it.Tool == nil || it.Tool.Status != agentapi.ToolCompleted {
 		return n
 	}
-	n.paths = editedPaths(it.Tool)
+	n.paths, n.created = editedPaths(it.Tool), createdPaths(it.Tool)
 	if it.EndedAt.After(n.at) {
 		n.at = it.EndedAt
 	}
@@ -128,6 +130,14 @@ func (s *webSession) note(n itemNote) bool {
 				s.edits = map[string]time.Time{}
 			}
 			s.edits[p] = n.at
+		}
+	}
+	for _, p := range n.created {
+		if !s.isPlanPath(p) {
+			if s.created == nil {
+				s.created = map[string]bool{}
+			}
+			s.created[p] = true
 		}
 	}
 	return projectEdit
@@ -577,14 +587,20 @@ func digestFiles(top string, files []ChangedFile) {
 	}
 	defer func() { _ = root.Close() }()
 	for i := range files {
-		info, err := root.Lstat(files[i].Path)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			files[i].Digest = "gone"
-		case err == nil:
-			files[i].Digest = strconv.FormatInt(info.Size(), 36) + "-" + strconv.FormatInt(info.ModTime().UnixNano(), 36)
-		}
+		files[i].Digest = fileDigest(root, files[i].Path)
 	}
+}
+
+// fileDigest is path's digest in root, "" when it cannot be read.
+func fileDigest(root *os.Root, path string) string {
+	info, err := root.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "gone"
+	case err != nil:
+		return ""
+	}
+	return strconv.FormatInt(info.Size(), 36) + "-" + strconv.FormatInt(info.ModTime().UnixNano(), 36)
 }
 
 func joinReasons(a, b string) string {
@@ -609,6 +625,25 @@ func editedPaths(tool *agentapi.ToolCall) []string {
 	case "apply_patch":
 		return patchHeaderPaths(tool.Input)
 	case "edit", "create", "write":
+		if p := inputPath(tool.Input); p != "" {
+			return []string{p}
+		}
+	}
+	return nil
+}
+
+// createdPaths lists the files one completed call created: the path of a
+// create call and a patch's Add File headers. Both tools refuse a path that
+// exists (checked against Copilot CLI 1.0.116), so the file was not there
+// before the call. A write call may replace a file, so it proves nothing.
+func createdPaths(tool *agentapi.ToolCall) []string {
+	if tool == nil || tool.Status != agentapi.ToolCompleted {
+		return nil
+	}
+	switch strings.ToLower(tool.Name) {
+	case "apply_patch":
+		return patchPaths(tool.Input, "*** Add File: ")
+	case "create":
 		if p := inputPath(tool.Input); p != "" {
 			return []string{p}
 		}
@@ -650,6 +685,11 @@ func inputPath(input string) string {
 // the size limit has its escaped line breaks split and its cut last line
 // dropped.
 func patchHeaderPaths(input string) []string {
+	return patchPaths(input, "*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ")
+}
+
+// patchPaths lists the files the patch's headers with these prefixes name.
+func patchPaths(input string, prefixes ...string) []string {
 	patch := strings.TrimSpace(input)
 	switch {
 	case strings.HasPrefix(patch, `"`):
@@ -677,7 +717,7 @@ func patchHeaderPaths(input string) []string {
 	seen := map[string]bool{}
 	for _, line := range strings.Split(patch, "\n") {
 		line = strings.TrimSpace(line)
-		for _, prefix := range []string{"*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "} {
+		for _, prefix := range prefixes {
 			p, ok := strings.CutPrefix(line, prefix)
 			if p = strings.TrimSpace(p); ok && validResolvePath(p) && !seen[p] && len(paths) < maxChangedFiles {
 				seen[p] = true

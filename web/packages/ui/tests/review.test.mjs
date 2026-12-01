@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { byRisk, commentsMessage, parseReview, riskOf, turnFile, serializeReview, staleReviewKeys, statusLetter, viewState } from '../src/lib/review.ts';
+import { byRisk, commentsMessage, lensFile, parseReview, riskOf, turnFile, serializeReview, staleReviewKeys, statusLetter, viewState } from '../src/lib/review.ts';
 
 test('risky paths get a short reason; ordinary ones none', () => {
   const label = p => riskOf(p)?.label ?? null;
@@ -60,4 +60,21 @@ test('a turn\'s edits find their row in Changes, absolute or relative to a folde
   assert.equal(turnFile(listed, ['docs/terminal.md', 'web/src/a.ts']), 'web/src/a.ts');
   assert.equal(turnFile(listed, ['/elsewhere/other.go']), null);
   assert.equal(turnFile(listed, ['/a.ts']), null);
+});
+
+test('the viewer shows the changes of the file it has open, never of another file with the same ending', () => {
+  const listed = ['a/index.ts', 'index.ts', 'web/package.json', 'web/src/a.ts'];
+  const dir = '/home/u/p';
+  assert.equal(lensFile(listed, '', dir, 'index.ts'), 'index.ts');
+  assert.equal(lensFile(listed, '', dir, 'a/index.ts'), 'a/index.ts');
+  assert.equal(lensFile(listed, '', dir, './index.ts'), 'index.ts');
+  assert.equal(lensFile(listed, '', dir, '/home/u/p/a/index.ts'), 'a/index.ts');
+  // Not listed itself: a listed file that ends the same way is another file.
+  assert.equal(lensFile(listed, '', dir, 'package.json'), null);
+  assert.equal(lensFile(listed, '', dir, 'src/a.ts'), null);
+  assert.equal(lensFile(listed, '', dir, '/elsewhere/index.ts'), null);
+  // A Thread in a folder below the repository root: listed paths carry the folder.
+  assert.equal(lensFile(listed, 'web/', '/home/u/p/web', 'src/a.ts'), 'web/src/a.ts');
+  assert.equal(lensFile(listed, 'web/', '/home/u/p/web', 'package.json'), 'web/package.json');
+  assert.equal(lensFile(listed, 'web/', '/home/u/p/web', 'index.ts'), null);
 });

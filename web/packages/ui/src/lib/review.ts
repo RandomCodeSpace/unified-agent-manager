@@ -15,6 +15,17 @@ export function turnFile(listed: readonly string[], edited: readonly string[]): 
   return listed.find((p) => edited.some((e) => e === p || e.endsWith(`/${p}`) || (!e.startsWith('/') && p.endsWith(`/${e}`)))) ?? null;
 }
 
+/**
+ * The listed path (repository-relative) of the file open in the viewer, or null when it is not listed. `path` is in the
+ * Task's folder, or absolute inside it; `prefix` is that folder below the repository root. Exact, never by a shared
+ * ending: the viewer's marks and its Revert act on the file this names.
+ */
+export function lensFile(listed: readonly string[], prefix: string, workdir: string, path: string): string | null {
+  const rel = (path.startsWith(`${workdir}/`) ? path.slice(workdir.length + 1) : path).replace(/^\.\//, '');
+  if (rel.startsWith('/')) return null;
+  return listed.includes(prefix + rel) ? prefix + rel : null;
+}
+
 /** Past this many changed lines a review misses more; the panel says so. */
 export const LARGE_CHANGE = 400;
 
