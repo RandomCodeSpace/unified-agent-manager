@@ -3159,6 +3159,36 @@ func TestWindowFoldBoundsBytesAfterTheItem(t *testing.T) {
 	}
 }
 
+// One item over the byte bound is still kept whole on its side: the window
+// before the newest item then holds it, so paging older reaches the start.
+func TestWindowFoldKeepsOneOversizedItemOnEachSide(t *testing.T) {
+	big := strings.Repeat("x", webWindowBytes+1)
+	record := []agentapi.Item{{ID: "a"}, {ID: "big", Text: big}, {ID: "c"}}
+	fold := func(req agentapi.WindowRequest) agentapi.HistoryWindow {
+		f := newWindowFold(req)
+		for _, it := range record {
+			f.add(it)
+		}
+		w, err := f.window()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	if w := fold(agentapi.WindowRequest{Before: 10}); !slices.Equal(itemIDs(w.Items), []string{"c"}) || w.At != 1 || w.Start {
+		t.Fatalf("head = %v at %d, start %v", itemIDs(w.Items), w.At, w.Start)
+	}
+	if w := fold(agentapi.WindowRequest{ItemID: "c", Before: 10}); !slices.Equal(itemIDs(w.Items), []string{"big", "c"}) || w.At != 1 || w.Start {
+		t.Fatalf("before c = %v at %d, start %v", itemIDs(w.Items), w.At, w.Start)
+	}
+	if w := fold(agentapi.WindowRequest{ItemID: "big", Before: 10}); !slices.Equal(itemIDs(w.Items), []string{"a", "big"}) || w.At != 1 || !w.Start {
+		t.Fatalf("before big = %v at %d, start %v", itemIDs(w.Items), w.At, w.Start)
+	}
+	if w := fold(agentapi.WindowRequest{ItemID: "a", After: 10}); !slices.Equal(itemIDs(w.Items), []string{"a", "big"}) || w.Next != "c" {
+		t.Fatalf("after a = %v, next %q", itemIDs(w.Items), w.Next)
+	}
+}
+
 // Calls that need the CLI report one that cannot start; incomplete requests
 // are refused without starting it.
 func TestWebProviderCallsReportACLIThatCannotStart(t *testing.T) {

@@ -201,6 +201,39 @@ test('autopilot keeps working without a new message until the agent marks the ta
   expect(model.served().filter((s) => s.fixture === 'continue step 0')).toHaveLength(1);
 });
 
+test("autopilot's nudge reads as a note, and a completion summary shows whole under its line", async ({ page, project, model }) => {
+  // The reply is longer than the summary, so the summary stays with the receipt instead of becoming the reply.
+  const reply = `Both parts are written. ${'The draft covers every field in order. '.repeat(40)}`.trim();
+  const summary = ['## What changed', '', '> [!WARNING]', '> The example is a design draft.', '', ...Array.from({ length: 30 }, (_, i) => `- step ${i + 1} of the work is finished`), '', 'The last words of the summary.'].join('\n');
+  model.reply('warm the nudge', 'Ready.');
+  model.reply('write both parts', reply);
+  const continued = (req: ChatCompletionRequest) => lastUserText(req).includes(CONTINUE);
+  script(model, { predicate: continued }, [[{ id: 'call_done', name: 'task_complete', arguments: { summary } }], 'All done.'], {}, 'continue');
+  await startThread(page, project, 'warm the nudge');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await pickMode(page, 'Autopilot');
+  await expect(page.getByRole('button', { name: 'Permissions and execution: Safe · Autopilot' })).toBeVisible();
+  await send(page, 'write both parts');
+  await expect(conversation(page).getByText('Completion accepted', { exact: true })).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+
+  // As it arrived, then as the record reads after a reload.
+  for (const reloaded of [false, true]) {
+    if (reloaded) await page.reload();
+    const log = conversation(page);
+    // The CLI's nudge has no text of its own: no bubble of the owner saying "No text".
+    await expect(log.getByText('Autopilot continued.')).toBeVisible();
+    await expect(log.getByText('No text')).toHaveCount(0);
+    await expect(log.getByText('Completion accepted', { exact: true })).toBeVisible();
+    const heading = log.getByRole('heading', { name: 'What changed' });
+    await expect(heading).toBeHidden();
+    await log.getByText('Summary', { exact: true }).click();
+    await expect(heading).toBeVisible();
+    await expect(log.getByText('step 30 of the work is finished')).toBeVisible();
+    await expect(log.getByText('The last words of the summary.')).toBeVisible();
+  }
+});
+
 test('Stop between autopilot turns ends the run and turns continuation off', async ({ page, project, model }) => {
   model.reply('warm the loop', 'Ready.');
   model.reply('loop forever', 'Loop started.');

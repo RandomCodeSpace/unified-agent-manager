@@ -607,7 +607,8 @@ export function elapsedSince(start: string | undefined, now: number): string | n
  * The line under a subagent's name in its row. Running: its current step from its own latest
  * item, which the browser holds only once its transcript was opened ("Running: bash npm test",
  * "Thinking…"), else nothing. Failed or stopped: its error, when it has one. Otherwise the first
- * plain-text line of its own result: the provider report, never a generated summary.
+ * plain-text line of its own result: the provider report, never a generated summary; with no
+ * report, the completion receipt the service previews for it.
  */
 export function subagentSummary(subagent: Subagent, items: readonly Item[] | undefined, parent: ToolCall | undefined): string {
   if (subagent.status === 'running') {
@@ -623,8 +624,10 @@ export function subagentSummary(subagent: Subagent, items: readonly Item[] | und
   }
   // A background launch's call output only acknowledges the launch.
   const report = subagent.background ? undefined : parent?.output;
-  if (subagent.status === 'failed' || subagent.status === 'cancelled') return firstLine(subagent.error) || firstLine(subagent.result_summary) || firstLine(report);
-  return firstLine(subagent.result_summary) || firstLine(report);
+  // The service's preview of a stopped subagent may also be its last step ("Running: …"): only a receipt's line reports.
+  const receipt = subagent.preview?.startsWith('Completion ') ? subagent.preview : '';
+  if (subagent.status === 'failed' || subagent.status === 'cancelled') return firstLine(subagent.error) || firstLine(subagent.result_summary) || firstLine(report) || receipt;
+  return firstLine(subagent.result_summary) || firstLine(report) || receipt;
 }
 
 /** One leading heading, quote, bullet or ordered-list mark. */

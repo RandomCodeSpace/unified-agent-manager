@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 )
 
 func TestCompletionOutcomeUsesOnlyMatchingAcceptedSummary(t *testing.T) {
@@ -65,16 +66,16 @@ func TestCompletionOutcomeUsesOnlyMatchingAcceptedSummary(t *testing.T) {
 }
 
 func TestCompletionMetadataIsClonedBoundedAndAccounted(t *testing.T) {
-	c := &agentapi.TaskCompletion{Decision: agentapi.CompletionAccepted, UserItemID: strings.Repeat("u", 257), Summary: strings.Repeat("界", 300), Reason: strings.Repeat("r", 300), Blocker: &agentapi.CompletionBlocker{Kind: strings.Repeat("k", 100), Reason: strings.Repeat("b", 100), Resumable: true}}
+	c := &agentapi.TaskCompletion{Decision: agentapi.CompletionAccepted, UserItemID: strings.Repeat("u", 257), Summary: strings.Repeat("界", 300) + "\x1b[31m", Reason: strings.Repeat("r", 300), Blocker: &agentapi.CompletionBlocker{Kind: strings.Repeat("k", 100), Reason: strings.Repeat("b", 100), Resumable: true}}
 	input := agentapi.Item{ID: "receipt", Kind: agentapi.ItemNotice, Completion: c}
 	got := checkItem(input, time.Unix(1, 0))
 	if got.Completion == c || got.Completion.Blocker == c.Blocker {
 		t.Fatal("mutable completion aliases provider memory")
 	}
-	if got.Completion.UserItemID != "" || len(got.Completion.Summary) > 512 || len(got.Completion.Reason) > 256 || len(got.Completion.Blocker.Kind) > 64 || len(got.Completion.Blocker.Reason) > 64 {
+	if got.Completion.UserItemID != "" || got.Completion.Summary != strings.Repeat("界", 300) || len(got.Completion.Reason) > 256 || len(got.Completion.Blocker.Kind) > 64 || len(got.Completion.Blocker.Reason) > 64 {
 		t.Fatalf("unbounded metadata=%+v", got.Completion)
 	}
-	if c.UserItemID == "" || len(c.Summary) != 900 {
+	if c.UserItemID == "" || len(c.Summary) != 905 {
 		t.Fatal("provider metadata mutated")
 	}
 	n := len(got.ID) + len(got.Completion.Decision) + len(got.Completion.Summary) + len(got.Completion.Reason) + len(got.Completion.Blocker.Kind) + len(got.Completion.Blocker.Reason)
@@ -108,7 +109,7 @@ func TestCompletionBoundsReleaseOversizedBacking(t *testing.T) {
 			for _, field := range []struct {
 				text  string
 				limit int
-			}{{c.Summary, 512}, {c.Reason, 256}, {c.Blocker.Kind, 64}, {c.Blocker.Reason, 64}} {
+			}{{c.Summary, maxItemText}, {c.Reason, 256}, {c.Blocker.Kind, 64}, {c.Blocker.Reason, 64}} {
 				if !strings.HasPrefix(field.text, "fact") || len(field.text) > field.limit || !utf8.ValidString(field.text) {
 					t.Fatalf("bounded facts changed: length=%d limit=%d", len(field.text), field.limit)
 				}
@@ -116,7 +117,8 @@ func TestCompletionBoundsReleaseOversizedBacking(t *testing.T) {
 			runtime.KeepAlive(c)
 			retained := int64(after.HeapAlloc) - int64(before.HeapAlloc)
 			t.Logf("completion retained heap delta: %d bytes", retained)
-			if retained > 1<<20 {
+			// The summary is kept whole; the other three facts are not.
+			if retained > 2<<20 {
 				t.Fatalf("compact completion retained oversized backing: %d bytes", retained)
 			}
 		})
@@ -166,5 +168,86 @@ func TestCompletionPreviousUserCannotShortcutLatestTiming(t *testing.T) {
 	finish("message-2", "Second reply", old)
 	if got := summaryOf(t, m, sum.ID).Outcome; got != "Answered" {
 		t.Fatalf("latest outcome=%q", got)
+	}
+}
+
+// A receipt's summary is Markdown the owner reads whole: it keeps its lines
+// up to a reply's limit, and a cut says so.
+func TestCompletionSummaryKeepsItsLinesAndMarksACut(t *testing.T) {
+	summary := "## Done\n\n> [!WARNING]\n> A draft.\n\n" + strings.Repeat("- one more line\n", 100) + "The end."
+	got := checkItem(agentapi.Item{ID: "receipt", Kind: agentapi.ItemNotice, Completion: &agentapi.TaskCompletion{Decision: agentapi.CompletionAccepted, Summary: "\x1b[31m" + summary + "\r\n"}}, time.Unix(1, 0))
+	if got.Completion.Summary != summary {
+		t.Fatalf("summary=%q", got.Completion.Summary)
+	}
+	got = checkItem(agentapi.Item{ID: "receipt", Kind: agentapi.ItemNotice, Completion: &agentapi.TaskCompletion{Decision: agentapi.CompletionAccepted, Summary: strings.Repeat("界", maxItemText/3+1)}}, time.Unix(1, 0))
+	if s := got.Completion.Summary; len(s) > maxItemText+len(truncatedMarker) || !strings.HasSuffix(s, truncatedMarker) || !utf8.ValidString(s) {
+		t.Fatalf("cut summary: %d bytes, tail %q", len(s), s[len(s)-32:])
+	}
+}
+
+// An export carries a receipt's summary, which is no longer in its line.
+func TestExportCarriesTheCompletionSummary(t *testing.T) {
+	receipt := agentapi.Item{Kind: agentapi.ItemNotice, Text: "Completion accepted", Completion: &agentapi.TaskCompletion{Decision: agentapi.CompletionAccepted, Summary: "## Done\n\n- one\n- two"}}
+	body := string(renderExport(exportTask{items: []agentapi.Item{receipt}}, "", time.Now()))
+	if want := "> Completion accepted\n\n> **Summary**\n>\n> ## Done\n>\n> - one\n> - two\n\n"; !strings.Contains(body, want) {
+		t.Fatalf("export=%q", body)
+	}
+	// Raw HTML in a summary has no wrapper of the export's to close.
+	receipt.Completion.Summary = "</details>\n<script>"
+	body = string(renderExport(exportTask{items: []agentapi.Item{receipt}}, "", time.Now()))
+	if strings.Contains(body, "<details>") || !strings.Contains(body, "> **Summary**\n>\n> </details>\n> <script>\n\n") {
+		t.Fatalf("export=%q", body)
+	}
+	// A line keeps every byte: two trailing spaces are a Markdown hard break.
+	receipt.Completion.Summary = "first  \nsecond"
+	body = string(renderExport(exportTask{items: []agentapi.Item{receipt}}, "", time.Now()))
+	if !strings.Contains(body, "> **Summary**\n>\n> first  \n> second\n\n") {
+		t.Fatalf("export=%q", body)
+	}
+	// A reply, such as a promoted summary, keeps its first line's indentation.
+	reply := agentapi.Item{Kind: agentapi.ItemAssistant, Text: "    first()\n\nRan it."}
+	body = string(renderExport(exportTask{items: []agentapi.Item{reply}}, "", time.Now()))
+	if !strings.Contains(body, "\n\n    first()\n\nRan it.\n\n") {
+		t.Fatalf("export=%q", body)
+	}
+}
+
+// A record read that stops before the start without older items is not the
+// whole record: the export says so instead of passing a tail off as all.
+func TestExportRefusesARecordReadThatMakesNoProgress(t *testing.T) {
+	m := startManager(t, openTestStore(t), agenttest.NewPager("fake", agentapi.Capabilities{}))
+	_, err := m.readWholeRecord(context.Background(), stuckPager{}, agentapi.ReadRequest{})
+	if err == nil || !strings.Contains(err.Error(), "no older items") {
+		t.Fatalf("stuck read = %v", err)
+	}
+}
+
+type stuckPager struct{}
+
+func (stuckPager) ReadHistoryWindow(_ context.Context, req agentapi.WindowRequest) (agentapi.HistoryWindow, error) {
+	if req.ItemID == "" {
+		return agentapi.HistoryWindow{Items: []agentapi.Item{{ID: "last"}}, At: 1}, nil
+	}
+	return agentapi.HistoryWindow{Items: []agentapi.Item{{ID: "last"}}}, nil
+}
+
+// A summary's first line keeps the indentation Markdown reads as a code block.
+func TestCompletionSummaryKeepsItsFirstLineIndentation(t *testing.T) {
+	got := checkItem(agentapi.Item{ID: "receipt", Kind: agentapi.ItemNotice, Completion: &agentapi.TaskCompletion{Summary: " \n\n    go test ./...\n\nRan the tests.  \n"}}, time.Unix(1, 0))
+	if got.Completion.Summary != "    go test ./...\n\nRan the tests." {
+		t.Fatalf("summary=%q", got.Completion.Summary)
+	}
+}
+
+// A subagent whose latest item is a completion receipt previews its
+// summary's first line after the receipt's line.
+func TestItemPreviewNamesTheCompletionSummary(t *testing.T) {
+	it := agentapi.Item{Kind: agentapi.ItemNotice, Text: "Completion accepted", Completion: &agentapi.TaskCompletion{Summary: "\n  Fixed the build.\nDetails follow."}}
+	if got := itemPreview(it); got != "Completion accepted · Fixed the build." {
+		t.Fatalf("preview = %q", got)
+	}
+	it.Completion.Summary = ""
+	if got := itemPreview(it); got != "Completion accepted" {
+		t.Fatalf("preview without summary = %q", got)
 	}
 }

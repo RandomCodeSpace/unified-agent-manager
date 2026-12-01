@@ -11,7 +11,13 @@ import (
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
-const maxCompletionEvents = 1024
+const (
+	maxCompletionEvents = 1024
+	// maxCompletionSummary bounds a receipt's summary, cut once here: every
+	// window, replay and export then holds the same bounded text.
+	maxCompletionSummary = 64 << 10
+	summaryCutMarker     = "\n[truncated by uam]"
+)
 
 type completionContext struct {
 	generation uint64
@@ -125,7 +131,15 @@ func completionText(text *string, limit int) string {
 }
 
 func (t *transcript) completion(ev copilot.SessionEvent, d *rpc.SessionTaskCompleteData) *agentapi.TaskCompletion {
-	c := &agentapi.TaskCompletion{Decision: completionDecision(d), Summary: completionText(d.Summary, 512), Reason: completionText(d.Reason, 256)}
+	c := &agentapi.TaskCompletion{Decision: completionDecision(d), Reason: completionText(d.Reason, 256)}
+	if d.Summary != nil {
+		// Whole and with its lines, like the reply it may become (completionReply).
+		s := displaytext.TrimBlock(displaytext.SanitizeText(*d.Summary))
+		if len(s) > maxCompletionSummary {
+			s = clip(s, maxCompletionSummary) + summaryCutMarker
+		}
+		c.Summary = strings.Clone(s)
+	}
 	if b := d.Blocker; b != nil {
 		c.Blocker = &agentapi.CompletionBlocker{Kind: strings.Clone(clip(displaytext.Sanitize(string(b.Kind)), 64)), Reason: strings.Clone(clip(displaytext.Sanitize(string(b.Reason)), 64)), Resumable: b.Resumable}
 	}
@@ -157,10 +171,9 @@ func completionNotice(c *agentapi.TaskCompletion) string {
 		}
 		return fence + " " + text + " " + fence
 	}
+	// The summary is not in the line: it is Markdown of any length, shown
+	// from the receipt's facts.
 	parts := []string{label}
-	if c.Summary != "" {
-		parts = append(parts, "Summary: "+literal(c.Summary))
-	}
 	if c.Reason != "" {
 		parts = append(parts, "Reason: "+literal(c.Reason))
 	}

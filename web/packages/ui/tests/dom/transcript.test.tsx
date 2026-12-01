@@ -11,6 +11,12 @@ import { TaskActionsContext, type TaskActions } from '../../src/components/taskA
 import { VisualBoundary } from '../../src/components/VisualBoundary';
 import { composer, log, openMenu, openSubagentIndex, openTask, renderApp } from './render';
 
+/** Opens a <details> as a click on its summary does (jsdom fires no toggle of its own). */
+function openFold(fold: HTMLDetailsElement) {
+  fold.open = true;
+  fireEvent(fold, new Event('toggle'));
+}
+
 const conversation = () => screen.getByRole('region', { name: 'Conversation' });
 /** The sign-off of the turn `el` is in: after its last reply's last words, else at the turn's foot. */
 const headOf = (el: Element) => el.closest('[data-reply]')!.querySelector('[data-history-anchor^="turn-head-"]') as HTMLElement;
@@ -113,8 +119,16 @@ describe('messages', () => {
     const view = render(<Transcript sessionId="completion-task" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
     expect(view.getByText('Fixed the parser.')).toBeTruthy();
     const rows = items.slice(2).map((item, index) => {
-      const row = view.getByText(`Native summary ${index}`).closest('p')!;
-      expect(within(row).getByText(`Native summary ${index}`).tagName).toBe('CODE');
+      // A receipt of older uam also wrote the summary into its line: it shows once, under the line.
+      const row = view.getByText(`Exact native reason ${index}`).closest('p')!;
+      expect(row.textContent).not.toContain('Summary');
+      // Shut, the fold holds no parsed summary; opened, it is there once.
+      const fold = view.getAllByText('Summary')[index].closest('details')!;
+      expect(fold.open).toBe(false);
+      expect(within(fold).getByText('Summary').closest('summary')).toBeTruthy();
+      expect(view.queryByText(`Native summary ${index}`)).toBeNull();
+      openFold(fold);
+      expect(view.getByText(`Native summary ${index}`).tagName).toBe('P');
       expect(within(row).getByText(`Exact native reason ${index}`).tagName).toBe('CODE');
       expect(within(row).getByText('permission').tagName).toBe('CODE');
       expect(within(row).getByText('user_denied').tagName).toBe('CODE');
@@ -126,6 +140,57 @@ describe('messages', () => {
       expect(rows[index - 1].compareDocumentPosition(rows[index]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     expect(view.queryByText('Loading the full message…')).toBeNull();
+  });
+
+  test('an accepted completion shows its whole summary as Markdown, folded under the line', () => {
+    const summary = `## What changed\n\n> [!WARNING]\n> The example is a design draft.\n\n${Array.from({ length: 40 }, (_, i) => `- step ${i + 1} of the work`).join('\n')}\n\nThe last words of the summary.`;
+    const items: Item[] = [
+      { id: 'u', kind: 'user', text: 'Fix the parser', time: '2026-10-09T10:00:00Z' },
+      { id: 'a', kind: 'assistant', text: 'Fixed the parser.', time: '2026-10-09T10:00:01Z' },
+      { id: 'receipt', kind: 'notice', time: '2026-10-09T10:00:02Z', text: 'Completion accepted', completion: { decision: 'accepted', user_item_id: 'u', summary } },
+    ];
+    const view = render(<Transcript sessionId="completion-task" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    expect(view.getByText('Completion accepted')).toBeTruthy();
+    const fold = view.getByText('Summary').closest('details')!;
+    expect(fold.open).toBe(false);
+    // Nothing of the summary is parsed or mounted until the fold opens.
+    expect(within(fold).queryAllByRole('listitem')).toHaveLength(0);
+    expect(fold.children).toHaveLength(1);
+    openFold(fold);
+    expect(within(fold).getByRole('heading', { name: 'What changed' })).toBeTruthy();
+    expect(within(fold).getAllByRole('listitem')).toHaveLength(40);
+    expect(within(fold).getByText('The last words of the summary.').tagName).toBe('P');
+    expect(fold.querySelector('code')).toBeNull();
+  });
+
+  test('a receipt whose summary an older uam also sent as the reply shows it once', () => {
+    const items: Item[] = [
+      { id: 'u', kind: 'user', text: 'Fix the parser', time: '2026-10-09T10:00:00Z' },
+      { id: 'completion-reply:receipt', kind: 'assistant', text: 'Fixed the parser.', time: '2026-10-09T10:00:02Z' },
+      { id: 'receipt', kind: 'notice', time: '2026-10-09T10:00:02Z', text: 'Completion accepted · Summary: ` Fixed the parser. `', completion: { decision: 'accepted', user_item_id: 'u', summary: 'Fixed the parser.' } },
+    ];
+    const view = render(<Transcript sessionId="completion-task" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    expect(view.getByText('Completion accepted')).toBeTruthy();
+    expect(view.getAllByText('Fixed the parser.')).toHaveLength(1);
+    expect(view.queryByText('Summary')).toBeNull();
+  });
+
+  test('an empty autopilot continuation is a note, not an empty message of the owner', () => {
+    const items: Item[] = [
+      { id: 'u', kind: 'user', text: 'Two steps please', time: '2026-10-09T10:00:00Z' },
+      { id: 'a', kind: 'assistant', text: 'Step one done.', time: '2026-10-09T10:00:01Z' },
+      { id: 'auto', kind: 'user', delivery: 'autopilot', text: '', time: '2026-10-09T10:00:02Z' },
+      { id: 'b', kind: 'assistant', text: 'Step two done.', time: '2026-10-09T10:00:03Z' },
+      { id: 'auto-text', kind: 'user', delivery: 'autopilot', text: 'Keep going', time: '2026-10-09T10:00:04Z' },
+    ];
+    const view = render(<Transcript sessionId="autopilot-task" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    expect(view.queryByText('No text')).toBeNull();
+    const note = view.getByText('Autopilot continued.');
+    expect(note.closest('.text-muted')).toBeTruthy();
+    expect(note.closest('.bg-bubble')).toBeNull();
+    // A continuation that carries text keeps its bubble and caption.
+    expect(view.getByText('Keep going').closest('.bg-bubble')).toBeTruthy();
+    expect(within(view.getByText('Keep going').closest('.bg-bubble') as HTMLElement).getByText('Autopilot')).toBeTruthy();
   });
 
   test("a turn's last reply shows receipts only for claims its record proves wrong", () => {

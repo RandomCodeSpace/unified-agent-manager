@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -109,8 +110,12 @@ func (m *Manager) readWholeRecord(ctx context.Context, pager agentapi.HistoryPag
 		}
 		at := min(max(w.At, 0), len(w.Items))
 		out = append(slices.Clone(w.Items[:at]), out...)
-		if w.Start || at == 0 {
+		if w.Start {
 			return out, nil
+		}
+		if at == 0 {
+			// Not the start, yet nothing older came: the record is incomplete.
+			return nil, fmt.Errorf("read record: the window before %s holds no older items", boundary)
 		}
 		boundary = w.Items[0].ID
 	}
@@ -255,7 +260,7 @@ func renderExport(t exportTask, note string, now time.Time) []byte {
 				fmt.Fprintf(&b, "Attachments: %s\n\n", strings.Join(names, ", "))
 			}
 		case agentapi.ItemAssistant:
-			fmt.Fprintf(&b, "## Assistant%s\n\n%s\n\n", when, strings.TrimSpace(it.Text))
+			fmt.Fprintf(&b, "## Assistant%s\n\n%s\n\n", when, displaytext.TrimBlock(it.Text))
 		case agentapi.ItemReasoning:
 			if strings.TrimSpace(it.Text) == "" {
 				continue
@@ -265,6 +270,19 @@ func renderExport(t exportTask, note string, now time.Time) []byte {
 			b.WriteString("</details>\n\n")
 		case agentapi.ItemNotice:
 			fmt.Fprintf(&b, "> %s\n\n", oneLine(it.Text, 2000))
+			if c := it.Completion; c != nil && c.Summary != "" {
+				// A quote, not a <details>: raw HTML in the summary has no wrapper to close.
+				b.WriteString("> **Summary**\n>\n")
+				for line := range strings.Lines(c.Summary) {
+					// Every byte of a line stays: two trailing spaces are a hard break.
+					if line = strings.TrimRight(line, "\r\n"); line == "" {
+						b.WriteString(">\n")
+					} else {
+						b.WriteString("> " + line + "\n")
+					}
+				}
+				b.WriteString("\n")
+			}
 		case agentapi.ItemTool:
 			if it.Tool == nil {
 				continue
