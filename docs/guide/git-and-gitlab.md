@@ -344,8 +344,9 @@ glab errors, inaccessible includes and includes GitLab does not have yet (a miss
 nil stdin, a 20-second deadline and a 1 MiB output limit. Authentication output
 is discarded. This does not add a new setting or guarantee pipeline success.
 
-The gate uses the SDK session directory, not a shell `cd` destination. Shell
-aliases, computed command heads and other wrappers are not interpreted.
+The gate uses the Thread's folder (the SDK session directory), not a shell `cd`
+destination, so that folder's repository is the one checked. It is a guardrail
+against mistakes, not a security boundary.
 
 ## GitLab web addresses
 

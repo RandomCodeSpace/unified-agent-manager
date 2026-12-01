@@ -22,8 +22,7 @@ On the Linux host:
 On Windows: the built-in OpenSSH client (PowerShell) and a browser. Nothing is
 installed on Windows.
 
-The release build is pinned to Go 1.26.6. Earlier browser and provider validation used
-Copilot CLI 1.0.88 and Go 1.26.5 on Linux 6.8.
+The release build is pinned to Go 1.26.6.
 
 ## Start the service
 
@@ -32,7 +31,7 @@ uam web
 ```
 
 ```text
-uam web started (pid 258199)
+uam web started (pid 12345)
   URL:           http://127.0.0.1:8260/
   Listen:        127.0.0.1:8260
   Access token:  <64 hex characters>
@@ -174,10 +173,12 @@ browser.
 Protected API requests need a session cookie. The signed file-view route instead
 checks a thread-scoped file key. Over HTTPS the key also needs a companion cookie
 that the view route sets in the same browser (HttpOnly, limited to that Thread's
-file-key path), so a file view works only in the browser that opened it; over
-plain HTTP, where browsers refuse such a cookie, the key alone is checked. Keys
+file-key path), so a file view works only in the browser that opened it. Over
+plain HTTP there is no companion cookie and the signed link alone opens the file
+until it expires, so serve UAM over HTTPS for any access from another machine.
+Keys
 and companion cookies last 12 hours. Cookies and file keys are bound to the `Host`
-they were issued for, so the service accepts any `Host`: a website whose name
+they were issued for, so a website whose name
 resolves to this host holds no credential for that name and reaches only the
 sign-in page and static assets. The service rejects cross-origin state changes
 and sends no CORS headers.

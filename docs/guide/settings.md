@@ -72,8 +72,8 @@ Haiku 5.5.", or a chosen model that can no longer be used; with no other
 model priced, it says a Thread's jobs run on that Thread's own model and
 other jobs, such as configuration drafts, are skipped). Settings reloads it
 after hiding a model or choosing the Utility model; the service log
-records each such change once. UAM asks the model in a separate short Copilot session
-with no tools and no session store, and deletes that session afterwards.
+records each such change once. UAM asks the model apart from the Thread's
+conversation, with no tools.
 The model is asked for 2 to 6 words naming what the message asks, not
 answering it. A reply longer than 60 characters or 7 words, or one that
 reads as an answer (it opens like "Sure", "I will" or "It is", gives a
