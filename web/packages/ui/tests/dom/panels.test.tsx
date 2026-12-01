@@ -6,7 +6,15 @@ import { headerRoom } from '../../src/components/Task';
 import { composer, log, openMenu, openSubagentIndex, openTask, renderApp, sidebar, type User } from './render';
 
 describe('changes', () => {
-  test('the header count opens the Thread\'s changes as a stack of files, each with its diff', async () => {
+  type Sheet = ReturnType<typeof within>;
+  const row = (sheet: Sheet, path: string) => sheet.findByRole('button', { name: new RegExp(`^Go to ${path.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)},`) });
+  /** Opens one changed file from the list. */
+  const openFile = async (user: User, sheet: Sheet, path: string) => {
+    await user.click(await row(sheet, path));
+    return within(await sheet.findByRole('region', { name: path }));
+  };
+
+  test('the header count opens the Thread\'s changes as a list of files, and a file opens with its diff', async () => {
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: /^Open changes, 3 files$/ }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
@@ -16,14 +24,19 @@ describe('changes', () => {
     expect(sheet.queryByRole('region', { name: 'Commit' })).toBeNull();
     expect(sheet.getByRole('navigation', { name: 'Changed files' })).toBeTruthy();
     await user.click(sheet.getByRole('radio', { name: /^Committed/ }));
-    await waitFor(() => expect(sheet.queryByRole('region', { name: '.github/workflows/ci.yml' })).toBeNull());
-    expect(sheet.getByRole('region', { name: 'internal/vterm/redraw_test.go' })).toBeTruthy();
+    await waitFor(() => expect(sheet.queryByRole('button', { name: /^Go to \.github\/workflows\/ci\.yml,/ })).toBeNull());
+    expect(await row(sheet, 'internal/vterm/redraw_test.go')).toBeTruthy();
     expect(sheet.getByText('test(vterm): replay focus events on redraw')).toBeTruthy();
     await user.click(sheet.getByRole('radio', { name: /^All/ }));
     expect(sheet.getByText('CI workflow')).toBeTruthy();
-    expect(await sheet.findByText(/func TestRedrawReplaysFocusEvents/)).toBeTruthy();
-    await user.click(sheet.getByRole('button', { name: 'Refresh' }));
-    expect(await sheet.findByText(/func TestRedrawReplaysFocusEvents/)).toBeTruthy();
+    // The list draws no diff; a file opens in its place with its own.
+    expect(sheet.queryByText(/func TestRedrawReplaysFocusEvents/)).toBeNull();
+    const file = await openFile(user, sheet, 'internal/vterm/redraw_test.go');
+    expect(await file.findByText(/func TestRedrawReplaysFocusEvents/)).toBeTruthy();
+    expect(sheet.queryByRole('navigation', { name: 'Changed files' })).toBeNull();
+    await user.click(sheet.getByRole('button', { name: 'All changed files' }));
+    await user.click(await sheet.findByRole('button', { name: 'Refresh' }));
+    expect(await row(sheet, 'internal/vterm/redraw_test.go')).toBeTruthy();
     await user.click(sheet.getByRole('button', { name: 'Close changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
     await waitFor(() => expect(document.activeElement?.id).toBe('changes-link'));
@@ -41,20 +54,23 @@ describe('changes', () => {
     await waitFor(() => expect(reads()).toBe(1), { timeout: 3000 });
   });
 
-  test('the file map scrolls to a file smoothly, and at once when Motion matches a system asking for reduced motion', async () => {
-    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
-    const original = window.matchMedia.bind(window);
-    vi.spyOn(window, 'matchMedia').mockImplementation((query) => (query === '(prefers-reduced-motion: reduce)' ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList) : original(query)));
-    onTestFinished(() => { vi.restoreAllMocks(); delete document.documentElement.dataset.motion; });
+  test('Previous and Next step through the files in the list\'s order, and going back puts focus on the file\'s row', async () => {
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: /^Open changes, 3 files$/ }));
-    const map = within(within(await screen.findByRole('dialog', { name: 'Changes' })).getByRole('navigation', { name: 'Changed files' }));
-    const go = map.getByRole('button', { name: /^Go to internal\/vterm\/redraw_test\.go/ });
-    await user.click(go);
-    await waitFor(() => expect(scroll).toHaveBeenLastCalledWith({ block: 'start', behavior: 'smooth' }));
-    document.documentElement.dataset.motion = 'system';
-    await user.click(go);
-    await waitFor(() => expect(scroll).toHaveBeenLastCalledWith({ block: 'start', behavior: 'auto' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
+    const paths = within(await sheet.findByRole('navigation', { name: 'Changed files' })).getAllByRole('button').map((b) => /^Go to (.*?), /.exec(b.getAttribute('aria-label') ?? '')?.[1] ?? '');
+    expect(paths).toHaveLength(3);
+    await openFile(user, sheet, paths[0]);
+    expect(sheet.getByText('1 of 3')).toBeTruthy();
+    expect(sheet.getByRole('button', { name: 'Previous file' })).toHaveProperty('disabled', true);
+    await user.click(sheet.getByRole('button', { name: 'Next file' }));
+    expect(await sheet.findByRole('region', { name: paths[1] })).toBeTruthy();
+    expect(sheet.getByText('2 of 3')).toBeTruthy();
+    await user.click(sheet.getByRole('button', { name: 'Next file' }));
+    expect(await sheet.findByRole('region', { name: paths[2] })).toBeTruthy();
+    expect(sheet.getByRole('button', { name: 'Next file' })).toHaveProperty('disabled', true);
+    await user.click(sheet.getByRole('button', { name: 'All changed files' }));
+    await waitFor(async () => expect(document.activeElement).toBe(await row(sheet, paths[2])));
   });
 
   test('a shell write the session tracking lists is labelled, and other changes in the folder sit apart, read-only', async () => {
@@ -71,36 +87,41 @@ describe('changes', () => {
     await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     expect(await sheet.findByText(/^2 files by this thread/)).toBeTruthy();
-    expect(within(sheet.getByRole('region', { name: 'data/regions.json' })).getByText('Session tracking')).toBeTruthy();
-    expect(within(sheet.getByRole('region', { name: 'src/app.ts' })).queryByText('Session tracking')).toBeNull();
+    expect(within(await row(sheet, 'data/regions.json')).getByText('Session tracking')).toBeTruthy();
+    expect(within(await row(sheet, 'src/app.ts')).queryByText('Session tracking')).toBeNull();
+    // The folder's other files wait behind one line, and none of them opens.
     const others = within(sheet.getByRole('region', { name: 'Also changed in this folder' }));
+    expect(others.queryByText('notes.txt')).toBeNull();
+    await user.click(others.getByRole('button', { name: '1 other changed file in this folder, not by this thread' }));
     expect(others.getByText('notes.txt')).toBeTruthy();
-    expect(others.queryByRole('button')).toBeNull();
-    expect(sheet.queryByRole('region', { name: 'notes.txt' })).toBeNull();
+    expect(others.getAllByRole('button')).toHaveLength(1);
+    expect(sheet.queryByRole('button', { name: /^Go to notes\.txt,/ })).toBeNull();
+    await openFile(user, sheet, 'data/regions.json');
     const menu = await openMenu(user, 'Actions for data/regions.json');
     expect(menu.getByRole('menuitem', { name: /Revert file/ }).getAttribute('aria-disabled')).toBe('true');
     expect(menu.getByText('Recorded by session tracking; revert is only offered for edit-tool changes')).toBeTruthy();
   });
 
-  test('a card names its file in ink after its muted folder, and the header count wraps rather than clips', async () => {
+  test('the open file names its file in ink after its muted folder, its row carries the whole path, and the header count wraps rather than clips', async () => {
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
-    const card = within(await sheet.findByRole('region', { name: 'internal/vterm/redraw_test.go' }));
-    // Ink after a muted folder, one line, and the count wraps (css.test.mjs); the whole path in the tip.
-    const name = card.getByText('redraw_test.go');
-    expect(card.getByText('internal/vterm/').nextElementSibling).toBe(name);
-    expect(name.parentElement!.getAttribute('title')).toBe('internal/vterm/redraw_test.go');
+    // A row shows the name under its folder's head, with the whole path in the tip; the count wraps (css.test.mjs).
+    expect((await row(sheet, 'internal/vterm/redraw_test.go')).getAttribute('title')).toBe('internal/vterm/redraw_test.go');
+    expect(sheet.getAllByText('internal/vterm/').length).toBeGreaterThan(0);
     expect(sheet.getByText(/^\d+ of \d+ viewed$/)).toBeTruthy();
+    // Open, the path is whole: ink after a muted folder (css.test.mjs).
+    const card = await openFile(user, sheet, 'internal/vterm/redraw_test.go');
+    expect(card.getByText('redraw_test.go').parentElement!.textContent).toBe('internal/vterm/redraw_test.go');
   });
 
-  test('a card\'s menu copies its path and reverts the whole file only once confirmed', async () => {
+  test('the open file\'s menu copies its path and reverts the whole file only once confirmed; the list comes back once it is gone', async () => {
     const revert = vi.spyOn(api, 'revertChange');
     try {
       const { user } = await openTask('t8');
       await user.click(await screen.findByRole('button', { name: /^Open changes, 2 files$/ }));
       const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
-      expect(await sheet.findByRole('region', { name: 'assets/theme.css' })).toBeTruthy();
+      await openFile(user, sheet, 'assets/theme.css');
       let menu = await openMenu(user, 'Actions for assets/theme.css');
       expect(menu.getByRole('menuitem', { name: 'Copy path' })).toBeTruthy();
       await user.click(menu.getByRole('menuitem', { name: 'Revert file…' }));
@@ -115,6 +136,7 @@ describe('changes', () => {
       // The listed file's digest goes with it, so the service can refuse a file that changed since.
       await waitFor(() => expect(revert).toHaveBeenCalledWith('t8', 'assets/theme.css', undefined, expect.stringMatching(/^\d+$/)));
       await waitFor(() => expect(sheet.queryByRole('region', { name: 'assets/theme.css' })).toBeNull());
+      expect(await sheet.findByRole('navigation', { name: 'Changed files' })).toBeTruthy();
     } finally {
       revert.mockRestore();
     }
@@ -125,7 +147,7 @@ describe('changes', () => {
     try {
       const { user } = await openTask('t8');
       await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
-      const card = within(await within(await screen.findByRole('dialog', { name: 'Changes' })).findByRole('region', { name: 'templates/post.html' }));
+      const card = await openFile(user, within(await screen.findByRole('dialog', { name: 'Changes' })), 'templates/post.html');
       await user.click(await card.findByRole('button', { name: 'Revert' }));
       await waitFor(() => expect(revert).toHaveBeenCalledTimes(1));
       const [id, path, hunk] = revert.mock.calls[0];
@@ -144,7 +166,7 @@ describe('changes', () => {
     try {
       const { user } = await openTask('t8');
       await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
-      const card = within(await within(await screen.findByRole('dialog', { name: 'Changes' })).findByRole('region', { name: 'templates/post.html' }));
+      const card = await openFile(user, within(await screen.findByRole('dialog', { name: 'Changes' })), 'templates/post.html');
       expect(await card.findByText('Lines 1–2')).toBeTruthy();
       expect(card.getByText('1 unchanged line')).toBeTruthy();
     } finally {
@@ -157,8 +179,9 @@ describe('changes', () => {
     const latest = screen.getAllByRole('button', { name: /^Changed \d+ files?$/ }).at(-1)!;
     await user.click(latest);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
-    const card = within(await sheet.findByRole('region', { name: 'internal/vterm/redraw_test.go' }));
-    expect(card.getByRole('button', { name: /diff of internal\/vterm\/redraw_test.go$/ }).getAttribute('aria-expanded')).toBe('true');
+    // That file is open in the list's place.
+    expect(await sheet.findByRole('region', { name: 'internal/vterm/redraw.go' })).toBeTruthy();
+    expect(sheet.queryByRole('navigation', { name: 'Changed files' })).toBeNull();
     await user.click(sheet.getByRole('button', { name: 'Close changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Changes' })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(latest));

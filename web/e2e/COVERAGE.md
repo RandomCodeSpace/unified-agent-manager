@@ -234,7 +234,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | WSP-02 | While open on the active Thread, the panel rereads every 5 s and when the tab becomes visible again | changes.test.mjs | spec: workspace-changes-files.spec.ts |
 | WSP-03 | Files only Copilot's session tracking lists (shell writes) show a **Session tracking** label and have Revert disabled | none | spec: workspace-changes.spec.ts |
 | WSP-04 | Edits the Thread then committed stay in Changes | none | spec: workspace-changes.spec.ts |
-| WSP-05 | Unfolding a file card loads its diff | changes.test.mjs | spec: workspace-changes-files.spec.ts |
+| WSP-05 | The list reads no diff; opening a file reads its own | changes.test.mjs | spec: workspace-changes-files.spec.ts |
 | WSP-06 | A file renamed in the index (`git mv`) names its old path ("from old") and counts only the changed lines | none | spec: workspace-changes-files.spec.ts |
 | WSP-07 | A binary file, untracked included, reads `binary` in the list and "Binary file: no textual diff is available." in… | changes.test.mjs | spec: workspace-changes-files.spec.ts |
 | WSP-08 | A diff over 1 MiB (`maxDiffBytes`) shows "The diff exceeded its size limit and is unavailable." At most 1000 files… | changes.test.mjs | spec: workspace-changes-files.spec.ts |
@@ -242,7 +242,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | WSP-10 | The diff of a tracked file whose name contains glob characters (`*`, `[ab]`) shows only that file | none | spec: workspace-changes-files.spec.ts |
 | WSP-11 | **Revert** on a hunk reverts that hunk on disk | changes.test.mjs | spec: workspace-changes-files.spec.ts |
 | WSP-12 | **Viewed** marks and line comments are kept per Thread in this browser and survive a reload | changes.test.mjs | spec: workspace-changes-files.spec.ts |
-| WSP-13 | Files that deserve a closer look (CI workflows, lockfiles, Dockerfiles, migrations, secrets code) come first with a… | none | spec: workspace-changes-files.spec.ts |
+| WSP-13 | Files that deserve a closer look (CI workflows, lockfiles, Dockerfiles, migrations, secrets code) carry a short reason on their row | review.test.mjs | spec: workspace-changes-files.spec.ts |
 | WSP-14 | The panel's inner edge can be dragged to resize it (arrow keys work, double-click resets) and the width is kept per… | none | spec: workspace-changes-files.spec.ts |
 | WSP-15 | A turn's **Changed N files** chip and the reply menu's "This turn's changes" open a read-only reader with that… | none | spec: workspace-changes.spec.ts |
 | WSP-16 | Inline edit-tool diffs in the transcript (edit-diff-cache) render at most 400 rows until **Show all**, and a… | none | spec: workspace-changes-files.spec.ts |
@@ -293,6 +293,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | WSP-61 | GitLab links (reply, panel, item addresses, the Project's detected branch link) use the project's web address `glab repo view` reads, with its host, port and sub-path; without it they are built from the origin remote, and Edit project's **Detect from git remote** says which | glab_test.go, branch_link_test.go, gitlab-refs.test.mjs, branch-link.test.tsx | spec: workspace-gitlab.spec.ts |
 | WSP-62 | **New worktree** on an existing branch (Local, or Remote fetched and tracked) checks that branch out in the worktree: commits land on it, no `uam/` branch is made, Local/Remote hides, the composer shows **Worktree on** the branch, and settling, deleting or a failed create never delete it; one checked out elsewhere is refused by folder; routines offer New branch only | place-foot.test.tsx, routines.test.tsx, existing_branch_worktree_test.go | spec: workspace-worktrees.spec.ts |
 | WSP-63 | With another active Thread in the folder, the rewind preview offers no **Conversation and files** and says why; **Revert file** is refused only for a file another Thread also edited; a worktree Thread keeps both | shared_folder_safety_test.go | spec: workspace-shared-folder.spec.ts |
+| WSP-65 | Changes opens on the list of the Thread's files by folder; a file opens in the list's place, **Previous file** and **Next file** step through the rest, and the back arrow returns to the list with focus on that file's row; the folder's other changed files wait behind one line | changes.test.mjs, panels.test.tsx | spec: changes.spec.ts, workspace-changes-files.spec.ts, workspace-changes.spec.ts |
 | WSP-64 | The file viewer shows change marks and **Revert** only for the file it has open (never another file ending the same way) and asks before reverting; **Revert file** is refused, removing nothing, for a file no commit holds that the Thread did not create | revert_test.go, review.test.mjs | spec: workspace-revert-safety.spec.ts |
 | SET-01 | The sidebar gear opens Settings over the main pane with `#settings` in the URL; × or Esc closes it and the Thread… | settings.test.tsx | spec: settings-view.spec.ts |
 | SET-02 | The rail lists the pages by group; Find a setting filters pages by words and Enter opens the first; a page mounts on… | settings.test.tsx, settings-groups.test.tsx | spec: settings-nav.spec.ts |

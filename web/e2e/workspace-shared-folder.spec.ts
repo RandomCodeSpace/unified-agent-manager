@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, send, test, threadState } from './harness';
-import { capturedTurn, changesPanel, startWorktreeThread, startYoloThread } from './workspace-helpers';
+import { capturedTurn, changedFile, changesPanel, startWorktreeThread, startYoloThread } from './workspace-helpers';
 
 test('shared folder refuses Rewind with files and whole-file Revert of a file another Thread edited, while a worktree Thread keeps both working', async ({ page, project, model, workdir }) => {
   const readme = path.join(workdir, 'README.md');
@@ -44,7 +44,7 @@ test('shared folder refuses Rewind with files and whole-file Revert of a file an
   await page.getByRole('button', { name: /^Open changes, 2 files/ }).click();
   const panel = await changesPanel(page);
   const revertFile = async (name: string) => {
-    await panel.getByRole('region', { name, exact: true }).getByRole('button', { name: `Actions for ${name}` }).click();
+    await (await changedFile(panel, name)).getByRole('button', { name: `Actions for ${name}` }).click();
     await page.getByRole('menuitem', { name: 'Revert file…' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Revert file' }).click();
   };

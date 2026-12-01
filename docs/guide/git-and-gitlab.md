@@ -183,11 +183,14 @@ so an abandoned draft leaves nothing behind.
 ## Changes
 
 The "Changes" button in the Thread header shows how many
-files this Thread changed (the count on its sidebar row) and opens the
-changes beside the conversation with the diff (a
-full-screen sheet on a narrow window). Closed and opened again in the same
-Thread, it comes back at the scroll you left; a turn's
-View changes opens on that turn instead. There is one list, with no
+files this Thread changed (the count on its sidebar row) and opens
+Changes beside the conversation (a full-screen sheet on a narrow window):
+the list of those files by folder, one row each. Press a file to open its
+diff in the list's place; **Previous file** and **Next file** step through
+the files in the list's order, and the arrow at the top left goes back to
+the list, where you left it. Closed and opened again in the same
+Thread, the list comes back at the scroll you left; a turn's
+View changes opens that turn's first file instead. There is one list, with no
 scopes to choose: the files this Thread's agent or its subagents edited
 with an edit tool (create, write, edit or a patch; one that failed is
 left out) and, for a Copilot Thread, the files its session tracking lists
@@ -217,21 +220,21 @@ record of one whose edits it has not loaded since a restart (hunk revert
 stays available). A branch of a Thread that has not run a turn of its own
 holds only its source's edits and does not count. Without
 session tracking, files written by shell commands are not attributed to
-the Thread. Below the Thread's files, **Also changed in this folder**
-lists, read-only, the folder's other uncommitted changes, which no Thread
-is known to have made; they never count toward Settle in a folder Threads
+the Thread. Below the Thread's files, one line counts the folder's other
+uncommitted changes, which no Thread is known to have made; press it to
+list them, read-only. They never count toward Settle in a folder Threads
 share. Until a Thread's history
 has been read, edits from before it may be missing, and the panel says
-so. Each file shows its status and `+added −removed` lines; where its
-path does not fit, the folders above the file's own folder shorten first,
-so the file name stays whole (a phone included); a file
+so. Each row shows the file's status letter, its name under its folder's
+line and its `+added −removed` lines, and the open file shows its whole
+path; a file
 renamed in the index (`git mv`) names the path it came from and counts
-only the lines that changed, not a whole new file. Files that deserve a closer look come
-first with a short reason: CI workflows, lockfiles, Dockerfiles,
+only the lines that changed, not a whole new file. Files that deserve a closer look carry
+a short reason on their row: CI workflows, lockfiles, Dockerfiles,
 migrations, deploy files, and sign-in, security or secrets code. A note
 appears when the scope changes more than about 400 lines. Tick **Viewed**
 on a file (in the list or above its diff) to mark it reviewed; the mark
-clears and the row says "Changed since you viewed" when the file changes
+clears and the row says "Changed since viewed" when the file changes
 again. Select a diff line (or its line number) to add a comment; comments
 collect at the bottom of the panel, and **Send N comments to the thread**
 sends them as one message, at once to an idle Thread or after the running

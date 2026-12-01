@@ -1,6 +1,6 @@
 // Helpers for the workspace specs (changes, rewind, worktrees, git, terminal).
 import { execFileSync } from 'node:child_process';
-import { expect, type ElementHandle, type Page } from '@playwright/test';
+import { expect, type ElementHandle, type Locator, type Page } from '@playwright/test';
 import { pickMode } from './activity-helpers';
 import { conversation, newThread, openHome, send, type Model, type Project } from './harness';
 
@@ -59,6 +59,22 @@ export async function changesPanel(page: Page) {
   const panel = page.getByRole('complementary', { name: 'Changes' });
   await expect.poll(() => panel.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
   return panel;
+}
+
+/** A changed file's row in the list of the Changes panel. */
+export function changeRow(panel: Locator, name: string) {
+  return panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: new RegExp(`^Go to ${name.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}, `) });
+}
+
+/** Opens one changed file from the list of the Changes panel, going back to the list when another file is open, and returns its region. */
+export async function changedFile(panel: Locator, name: string) {
+  const file = panel.getByRole('region', { name, exact: true });
+  if (await file.isVisible()) return file;
+  const back = panel.getByRole('button', { name: 'All changed files' });
+  if (await back.isVisible()) await back.click();
+  await changeRow(panel, name).click();
+  await expect(file).toBeVisible();
+  return file;
 }
 
 /** The worktrees git lists for `repo` besides the repository itself. */

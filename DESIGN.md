@@ -2011,10 +2011,14 @@ Consequences:
 The Changes panel lists only the Thread's own files.
 Its summary ("3 files by this thread · +17 −1 · 1 committed · 0 of 3 viewed") wraps between its parts rather than truncating.
 When some files are wholly committed, they sit below the rest under their commits, and an All | Not committed | Committed switch narrows the list to one group.
-A file card's head truncates the path first; on a narrow column its trailing controls (Open file, "…", Viewed) wrap to a second row rather than leave the card.
+It opens on the list: files by folder under a `code-sm` `muted` folder line, the root's files first, one 32px row each with git's status letter in its tone (`success` added or untracked, `accent` modified, `error` deleted, `muted` otherwise), the name in `ink` 500 (`muted` once viewed), a risk reason in `error`, `meta` `muted` notes that shorten before the name does (the path a rename came from, Changed since viewed, Committed, Session tracking), an `accent` comment count, the line counts and the Viewed box.
+A row opens its file in the list's place: the header becomes a back arrow (All changed files), "2 of 9" and Previous file and Next file; under it the whole path in `code-sm` (`muted` folder, `ink` name, wrapping), one line of status, counts and notes with Viewed, Open file and "…" at its end, wrapping on a narrow column, then the diff on a `raised` surface.
+Going back restores the list's scroll and puts focus on that file's row; a file that leaves the list while open closes to the list.
+The finish evidence, the notes and the committed switch belong to the list and are not drawn over an open file; the comment batch stays under both.
+The folder's other changed files are one `caption` `muted` line under the list that opens to name them.
 On a touch screen the icon buttons' hit areas grow to 44px.
 The diff's code always wraps, breaking anywhere, so no line scrolls sideways (see Scrolling).
-A turn's **View changes** opens Changes scrolled to the first file that turn edited.
+A turn's **View changes** opens Changes on the first file that turn edited.
 
 
 ### Account allowance in Usage

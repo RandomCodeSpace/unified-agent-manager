@@ -1,8 +1,8 @@
-// How Changes shows each kind of file, and the review aids on its cards (docs/guide/git-and-gitlab.md, "Changes").
+// How Changes shows each kind of file, and the review aids on an open file (docs/guide/git-and-gitlab.md, "Changes").
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, test, threadState } from './harness';
-import { bash, chain, changesPanel, git, startYoloThread } from './workspace-helpers';
+import { bash, chain, changeRow, changedFile, changesPanel, git, startYoloThread } from './workspace-helpers';
 
 const commitFixtures = (dir: string, files: Record<string, string>) => {
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
@@ -43,46 +43,56 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
   await page.getByRole('button', { name: /^Open changes, 11 files/ }).click();
   const panel = await changesPanel(page);
   const files = panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button');
-  const card = (name: string) => panel.getByRole('region', { name, exact: true });
+  const row = (name: string) => changeRow(panel, name);
+  const card = (name: string) => changedFile(panel, name);
 
-  // Files that deserve a closer look come first, each with its reason.
+  // The list: files by folder, the ones at the root first; a file that deserves a closer look says why on its row.
   const risky = { '.github/workflows/ci.yml': 'CI workflow', 'Dockerfile': 'Docker', 'package-lock.json': 'Lockfile', 'db/migrations/001_init.sql': 'Migration', 'auth/token.go': 'Auth/security' };
   await expect(files).toHaveCount(11);
-  const order = await files.evaluateAll((bs) => bs.map((b) => /^Go to (.*?), /.exec(b.getAttribute('aria-label') ?? '')?.[1]));
-  expect(new Set(order.slice(0, 5))).toEqual(new Set(Object.keys(risky)));
-  for (const [name, label] of Object.entries(risky)) await expect(card(name).getByText(label, { exact: true })).toBeVisible();
-  for (const name of ['new.txt', 'fA.txt', 'f[AB].txt']) await expect(card(name).getByText(/^(CI workflow|Docker|Lockfile|Migration|Deploy|Auth\/security)$/)).toHaveCount(0);
+  const order = await files.evaluateAll((bs) => bs.map((b) => /^Go to (.*?), /.exec(b.getAttribute('aria-label') ?? '')?.[1] ?? ''));
+  expect(order.slice(-3)).toEqual(['.github/workflows/ci.yml', 'auth/token.go', 'db/migrations/001_init.sql']);
+  expect(order.slice(0, 8).every((name) => !name.includes('/'))).toBe(true);
+  for (const [name, label] of Object.entries(risky)) await expect(row(name).getByText(label, { exact: true })).toBeVisible();
+  for (const name of ['new.txt', 'fA.txt', 'f[AB].txt']) await expect(row(name).getByText(/^(CI workflow|Docker|Lockfile|Migration|Deploy|Auth\/security)$/)).toHaveCount(0);
+  // Each row counts its file: a rename only its changed line, a binary file none, a deleted file its removed lines.
+  await expect(panel.getByRole('button', { name: 'Go to new.txt, +1 −0', exact: true })).toContainText('from old.txt');
+  await expect(panel.getByRole('button', { name: 'Go to bin.dat, binary', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Go to gone.txt, +0 −2', exact: true })).toBeVisible();
+  // The list draws no diff.
+  await expect(panel.getByRole('row')).toHaveCount(0);
 
-  // A rename in the index names where it came from and counts only the changed line.
-  await expect(panel.getByRole('button', { name: 'Go to new.txt, +1 −0', exact: true })).toBeVisible();
-  await expect(card('new.txt')).toContainText('from old.txt');
-  await expect(card('new.txt').getByRole('row', { name: /\+ extra$/ })).toBeVisible();
-  await expect(card('new.txt')).toContainText('17 unchanged lines');
-  await expect(card('new.txt').getByRole('row', { name: /\+ line \d+$/ })).toHaveCount(0);
+  // A rename in the index names where it came from and shows only the changed line.
+  const renamed = await card('new.txt');
+  await expect(renamed).toContainText('from old.txt');
+  await expect(renamed.getByRole('row', { name: /\+ extra$/ })).toBeVisible();
+  await expect(renamed).toContainText('17 unchanged lines');
+  await expect(renamed.getByRole('row', { name: /\+ line \d+$/ })).toHaveCount(0);
+  await expect(renamed.getByRole('button', { name: 'Open new.txt' })).toBeEnabled();
 
   // An untracked binary file.
-  await expect(panel.getByRole('button', { name: 'Go to bin.dat, binary', exact: true })).toBeVisible();
-  await expect(card('bin.dat')).toContainText('binary');
-  await expect(card('bin.dat').getByText('Binary file: no textual diff is available.')).toBeVisible();
+  const binary = await card('bin.dat');
+  await expect(binary).toContainText('binary');
+  await expect(binary.getByText('Binary file: no textual diff is available.')).toBeVisible();
 
   // A diff over the size limit.
-  await expect(card('big.txt').getByText('The diff exceeded its size limit and is unavailable.')).toBeVisible();
-  await expect(card('big.txt').getByText(/Could not parse diff/)).toHaveCount(0);
+  const big = await card('big.txt');
+  await expect(big.getByText('The diff exceeded its size limit and is unavailable.')).toBeVisible();
+  await expect(big.getByText(/Could not parse diff/)).toHaveCount(0);
 
   // A deleted file: its removed lines, and nothing to open.
-  await expect(panel.getByRole('button', { name: 'Go to gone.txt, +0 −2', exact: true })).toBeVisible();
-  await expect(card('gone.txt').getByRole('button', { name: 'Open gone.txt' })).toBeDisabled();
-  await expect(card('gone.txt').getByRole('row', { name: /- bye 1$/ })).toBeVisible();
-  await expect(card('gone.txt').getByRole('row', { name: /- bye 2$/ })).toBeVisible();
-  await expect(card('new.txt').getByRole('button', { name: 'Open new.txt' })).toBeEnabled();
+  const gone = await card('gone.txt');
+  await expect(gone.getByRole('button', { name: 'Open gone.txt' })).toBeDisabled();
+  await expect(gone.getByRole('row', { name: /- bye 1$/ })).toBeVisible();
+  await expect(gone.getByRole('row', { name: /- bye 2$/ })).toBeVisible();
 
   // A tracked file named like a glob diffs itself alone.
-  await expect(card('f[AB].txt').getByRole('row', { name: /\+ more$/ })).toBeVisible();
-  await expect(card('f[AB].txt')).not.toContainText('more-a');
-  await expect(card('fA.txt').getByRole('row', { name: /\+ more-a$/ })).toBeVisible();
+  const glob = await card('f[AB].txt');
+  await expect(glob.getByRole('row', { name: /\+ more$/ })).toBeVisible();
+  await expect(glob).not.toContainText('more-a');
+  await expect((await card('fA.txt')).getByRole('row', { name: /\+ more-a$/ })).toBeVisible();
 });
 
-test('a card reverts one hunk, keeps Viewed and comments over a reload, loads its diff when unfolded, and the panel rereads and resizes', async ({ page, project, model, workdir }) => {
+test('an open file reverts one hunk, Viewed and comments last over a reload, a file reads its diff when it opens, and the panel rereads and resizes', async ({ page, project, model, workdir }) => {
   const file = path.join(workdir, 'file.txt');
   const notes = path.join(workdir, 'notes.txt');
   commitFixtures(workdir, { 'file.txt': Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n') + '\n' });
@@ -97,47 +107,50 @@ test('a card reverts one hunk, keeps Viewed and comments over a reload, loads it
   const open = page.getByRole('button', { name: /^Open changes, 2 files/ });
   await open.click();
   let panel = await changesPanel(page);
-  const card = (name: string) => panel.getByRole('region', { name, exact: true });
+  const card = (name: string) => changedFile(panel, name);
 
   // Revert on one hunk puts back that hunk alone.
-  const reverts = card('file.txt').getByRole('button', { name: 'Revert', exact: true });
+  let edited = await card('file.txt');
+  const reverts = edited.getByRole('button', { name: 'Revert', exact: true });
   await expect(reverts).toHaveCount(2);
   await reverts.nth(1).click();
   await expect.poll(() => fs.readFileSync(file, 'utf8').split('\n')[27]).toBe('line 28');
   expect(fs.readFileSync(file, 'utf8').split('\n')[1]).toBe('LINE 2');
   await expect(reverts).toHaveCount(1);
-  await expect(card('file.txt').getByRole('row', { name: /\+ LINE 28$/ })).toHaveCount(0);
+  await expect(edited.getByRole('row', { name: /\+ LINE 28$/ })).toHaveCount(0);
 
-  // Viewed folds the card; a line comment collects at the bottom.
-  await card('file.txt').getByRole('checkbox', { name: 'Viewed file.txt' }).click();
-  await expect(card('file.txt').getByRole('button', { name: 'Show the diff of file.txt' })).toHaveAttribute('aria-expanded', 'false');
-  await expect(card('file.txt').getByRole('row')).toHaveCount(0);
-  await card('notes.txt').getByRole('button', { name: 'Comment on line 1' }).click();
-  await card('notes.txt').getByRole('textbox', { name: 'Comment on line 1' }).fill('Reword this note.');
-  await card('notes.txt').getByRole('button', { name: 'Add comment' }).click();
+  // Viewed is ticked on the open file; a line comment collects at the bottom, and its file's row counts it.
+  await edited.getByRole('checkbox', { name: 'Viewed file.txt' }).click();
+  let noted = await card('notes.txt');
+  await noted.getByRole('button', { name: 'Comment on line 1' }).click();
+  await noted.getByRole('textbox', { name: 'Comment on line 1' }).fill('Reword this note.');
+  await noted.getByRole('button', { name: 'Add comment' }).click();
   await expect(panel.getByRole('region', { name: 'Review comments' }).getByRole('listitem')).toHaveText('notes.txt:1 Reword this note.');
 
   await page.reload();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await open.click();
   panel = await changesPanel(page);
-  await expect(card('file.txt').getByRole('checkbox', { name: 'Viewed file.txt' })).toBeChecked();
-  await expect(card('notes.txt').getByRole('checkbox', { name: 'Viewed notes.txt' })).not.toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Viewed file.txt' })).toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Viewed notes.txt' })).not.toBeChecked();
   await expect(panel.getByRole('region', { name: 'Review comments' }).getByRole('listitem')).toHaveText('notes.txt:1 Reword this note.');
-  await expect(card('notes.txt').getByText('Reword this note.')).toBeVisible();
   await expect(panel.getByText('1 of 2 viewed')).toBeVisible();
 
-  // A folded card has no diff until it is unfolded.
-  await expect(card('file.txt').getByRole('row')).toHaveCount(0);
+  // The list reads no diff; a file reads its own when it opens.
+  await expect(panel.getByRole('row')).toHaveCount(0);
   const diffRead = page.waitForRequest((r) => r.url().includes('/changes/file?') && new URL(r.url()).searchParams.get('path') === 'file.txt');
-  await card('file.txt').getByRole('button', { name: 'Show the diff of file.txt' }).click();
+  edited = await card('file.txt');
   await diffRead;
-  await expect(card('file.txt').getByRole('row', { name: /\+ LINE 2$/ })).toBeVisible();
+  await expect(edited.getByRole('row', { name: /\+ LINE 2$/ })).toBeVisible();
+  noted = await card('notes.txt');
+  await expect(noted.getByRole('row').filter({ hasText: 'Reword this note.' })).toBeVisible();
 
-  // Open on the visible Thread, the list is read again without Refresh.
+  // Open on the visible Thread, the list is read again without Refresh, and the open file's diff with it.
   fs.appendFileSync(notes, 'note two\n');
-  await expect(card('notes.txt').getByRole('row', { name: /\+ note two$/ })).toBeVisible();
+  await expect(noted.getByRole('row', { name: /\+ note two$/ })).toBeVisible();
+  await panel.getByRole('button', { name: 'All changed files' }).click();
   await expect(panel.getByRole('button', { name: 'Go to notes.txt, +2 −0', exact: true })).toBeVisible();
+  await expect(changeRow(panel, 'notes.txt')).toBeFocused();
   // And at once when the tab becomes visible again.
   const reads = await page.evaluate(() => {
     const doc = document as Document & { visibilityState: DocumentVisibilityState };
@@ -214,6 +227,7 @@ test('Changes lists at most 1000 changed files and says so', async ({ page, proj
   await page.getByRole('button', { name: /^Open changes/ }).click();
   const panel = await changesPanel(page);
   await expect(panel.getByText('Showing the first 1000 changed files.')).toBeVisible();
+  await panel.getByRole('region', { name: 'Also changed in this folder' }).getByRole('button', { name: /^1,?000 other changed files/ }).click();
   const other = panel.getByRole('region', { name: 'Also changed in this folder' }).getByRole('listitem');
   await expect(other).toHaveCount(1000);
   await expect(other.filter({ hasText: 'many/f2000.txt' })).toHaveCount(1);

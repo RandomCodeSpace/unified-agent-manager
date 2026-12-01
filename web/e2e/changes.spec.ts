@@ -32,6 +32,10 @@ test('the files the agent creates and edits are counted and listed in Changes, w
   await files.nth(0).click();
   await expect(readme.getByRole('row', { name: /- # Fixture$/ })).toBeVisible();
   await expect(readme.getByRole('row', { name: /\+ # Edited fixture$/ })).toBeVisible();
+  // One file at a time: Next opens the one after it.
+  await expect(panel.getByText('1 of 2')).toBeVisible();
+  await panel.getByRole('button', { name: 'Next file' }).click();
   const notes = panel.getByRole('region', { name: 'notes.txt' });
+  await expect(readme).toHaveCount(0);
   await expect(notes.getByRole('row', { name: /\+ second line$/ })).toBeVisible();
 });
