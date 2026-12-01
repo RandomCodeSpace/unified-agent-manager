@@ -1962,7 +1962,7 @@ Consequences:
 - **Mermaid runs in a sandboxed frame, not in the page.**
   It cannot render without a `<style>` element and `style` attributes, so it lives in `/diagram-frame.html`, embedded as `<iframe sandbox="allow-scripts">` (opaque origin: no cookies, no storage) and served with its own policy: `default-src 'none'; script-src 'sha256-…'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`.
   The page posts the source, gets the SVG string back and shows it only as a `data:` image, which `img-src` already allows.
-  The page's own policy is unchanged, and the frame's script is a classic script, since a module script from an opaque origin needs CORS, inline in the document and allowed by its hash, since the frame's own requests carry no cookie and a sign-in proxy would redirect a separate script to its login page (ADR 0004, "Diagrams in a sandboxed frame").
+  The page's own policy is unchanged, and the frame's script is a classic script, since a module script from an opaque origin needs CORS, inline in the document and allowed by its hash, since the frame's own requests carry no cookie and a sign-in proxy would redirect a separate script to its login page ([web design notes](docs/reference/web-design-notes.md#diagrams-in-a-sandboxed-frame), "Diagrams in a sandboxed frame").
 
 ## Do / Don't
 

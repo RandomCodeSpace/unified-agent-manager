@@ -6,7 +6,7 @@ Part of the [web guide](../web.md).
 
 When the provider asks for permission or asks a
 question, a card appears in the conversation and the Thread's row in the
-sidebar says it needs input; the row stays where it is (see Sidebar).
+sidebar says it needs input; the row stays where it is (see [Sidebar](threads.md#sidebar)).
 When the agent gave a reason for a command, file write or read, or URL
 fetch, the permission card shows it in grey under the request, cut at
 about 300 characters. A file write shows the proposed change as a diff,
@@ -201,7 +201,7 @@ mode cannot be read is treated the same way: it is set to Interactive
 first. If it cannot leave, that message is not sent and says why. A
 steer that reaches the provider just as the run ends can still start one
 turn in the run's mode. A routine's own
-Autopilot choice does not depend on the setting (see Routines).
+Autopilot choice does not depend on the setting (see [Routines](agents-and-automation.md#routines)).
 Stop remains available between autopilot turns, disables continuation and
 pauses queued follow-ups through the existing cancellation operation. Partial
 cancellation failures remain errors rather than a claimed stopped state.

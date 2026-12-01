@@ -148,7 +148,7 @@ transcript where uam's message to the agent went. A second stall in the
 same turn ends it as Stopped with "No answer from the model for 60 s, again
 after a retry. Send the message again to retry.", and Settings → GitHub
 Copilot then points at **Restart Copilot runtime** (see **Copilot CLI
-updates**), which gives Copilot new connections. A request stalled inside
+updates** under [GitHub Copilot sign-in](copilot.md#github-copilot-sign-in)), which gives Copilot new connections. A request stalled inside
 a subagent, with none of its tools running, is cancelled after 3 minutes;
 the main agent sees it cancelled.
 The running turn's intent and
@@ -180,7 +180,7 @@ a running tool, as its subagent reports its own. Compaction is a model
 call of the Thread's own, in a turn or between turns: from
 `session.compaction_start` to `session.compaction_complete`, failed or
 not, or to the main agent's abort, error or idle, or to its first progress
-in the background (above, Compacting), after which the phase shows the
+in the background (see [Compacting](usage-and-budgets.md#compacting)), after which the phase shows the
 turn's own work: when the compaction's call ends is not reported until the
 turn's end; its start names no
 model, so the pill shows **Model · compacting** with the Thread's model.
@@ -390,7 +390,7 @@ file references), with no text; blank text beside them is not sent. A
 message with no text and nothing attached cannot be sent. In the
 conversation, images show as thumbnails that open larger on click and
 other files as chips that open the stored copy, also after a reload. UAM
-keeps the files outside the project (see Settle, archive, and delete).
+keeps the files outside the project (see [Settle, archive, and delete](threads.md#settle-archive-and-delete)).
 
 ## Images from tools
 

@@ -71,7 +71,7 @@ Part of the [web guide](../web.md).
   SDK (still in 1.0.34) cannot read, so it rejects the whole task list. UAM
   reads the list itself, one entry at a time, so detached shells are listed
   and can be stopped like any other, until a turn is stopped while one
-  runs (see Stop turn). An entry UAM still cannot read is left
+  runs (see [Stop turn](threads.md#stop-turn)). An entry UAM still cannot read is left
   out and the rest stay listed. Only when no entry can be read does the chip
   say Status unavailable and keep the shells reported before. Until the list
   reads again, a subagent's follow-up and an autopilot turn waiting on an

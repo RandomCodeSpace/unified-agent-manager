@@ -147,7 +147,7 @@ so an abandoned draft leaves nothing behind.
   it"), since a new one would stand in for work that may not be merged;
   create the branch again and send the message again.
 - A Thread whose branch has landed on the default branch settles itself
-  and its `uam/…` branch is removed with the worktree (see Settle below).
+  and its `uam/…` branch is removed with the worktree (see [Settle](threads.md#settle-archive-and-delete)).
   Using that Thread again, or branching from it, starts the branch again
   from origin's default branch, which holds its work. Using it again does
   so only while the newest removal of that worktree in the removed list

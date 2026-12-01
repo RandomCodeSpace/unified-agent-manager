@@ -111,7 +111,7 @@ the sandboxed diagram document into the existing Go asset directory.
   tokens.
 - `packages/ui/src/lib/` — `cn` (clsx + tailwind-merge), clipboard helpers, the
   `useResizable` hook, flat sidebar filtering and lifecycle helpers, folder path and breadcrumb logic (`folders.ts`), `diagram.ts` (the frame
-  protocol, queue and theme; see ADR 0004) and `highlight.ts` (lowlight
+  protocol, queue and theme; see the [web design notes](../docs/reference/web-design-notes.md#diagrams-in-a-sandboxed-frame)) and `highlight.ts` (lowlight
   with the grammars, loaded on demand).
   `echarts.ts` registers the supported chart types and components in a
   separate lazy bundle. Chart options stay JSON data; no model-produced

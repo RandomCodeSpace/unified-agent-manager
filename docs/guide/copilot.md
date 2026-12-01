@@ -455,7 +455,7 @@ instance has its own setting, shown when that instance offers it.
 
 **Security.** A stdio server is a command run on this host as the uam user.
 Adding or editing one is therefore allowed only while Settings → Server →
-UAM and access → Access → Terminal is on (see Terminal), which
+UAM and access → Access → Terminal is on (see [Terminal](approvals-and-safety.md#terminal)), which
 already grants a shell to anyone signed in; with it off the form offers
 HTTP and SSE only and the service refuses a stdio add or edit (`403`).
 Turning a server on or off and removing it need no Terminal.

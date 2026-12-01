@@ -1,4 +1,4 @@
-// Upload rules mirrored from the service (ADR 0004, "Browser attachments"), so the obvious
+// Upload rules mirrored from the service (docs/reference/web-design-notes.md, "Browser attachments"), so the obvious
 // refusals are immediate. The server sniffs the bytes and decides; these use the name and
 // the browser's type only. No DOM, so the unit tests run in node.
 

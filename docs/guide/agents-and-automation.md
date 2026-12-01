@@ -62,7 +62,7 @@ said outright when it is taken from the caller), its model and the start
 of its first message: **Use subagents instead**, the first choice and the
 one staged, refuses it and tells the agent to do the work in its Thread
 with the task tool; **Start thread** starts it (on the card of a Thread with a budget it reads **Start thread
-outside this thread's budget**, see Budget); and Stop, a rewind or closing the Thread withdraws the card and
+outside this thread's budget**, see [Budget](usage-and-budgets.md#budget)); and Stop, a rewind or closing the Thread withdraws the card and
 starts nothing. A routine's run never has the
 tool; if one did, it would wait on the same card. The agent gives the Project's ID or exact name, or a `path`,
 and the first message (up to 16 KiB, with no control characters
@@ -504,7 +504,7 @@ page is served from its snapshot only: the key in its address opens that
 version's files and nothing else. `/api/sessions/<id>/artifacts/<artifact>/`
 always opens the latest version, `…/v/<n>/` that version; a deleted
 version's number is never reused. Pages run in the same opaque-origin
-sandbox as the file preview (see File previews), and load scripts, styles,
+sandbox as the file preview (see [File previews](conversation.md#file-previews)), and load scripts, styles,
 images and fonts only from uam itself, never from other hosts. Because
 that origin is opaque, a publish bundles each HTML file's module scripts
 (`src` or inline, with their relative JavaScript, TypeScript, JSX, JSON and

@@ -6,7 +6,7 @@ Design notes for the features built on [ADR 0004](../adr/0004-web-interface.md),
 
 - Date: 2026-09-24 (decided in issues #140 and #142)
 
-This section extends the contract above and replaces it where they differ.
+This section extends the [HTTP contract](http-api.md#http-contract) and replaces it where they differ.
 Only Copilot is registered. Providers share the contracts below, except for
 the explicitly advertised context-size capability.
 

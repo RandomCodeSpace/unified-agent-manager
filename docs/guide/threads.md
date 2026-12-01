@@ -64,7 +64,7 @@ its first message as its title the moment it is sent: the text on one
 line, cut at a word to 60 characters with an ellipsis; a command keeps its
 `/name`; a message of only images or files takes the first one's name.
 A model then titles the Thread from its first message a few seconds later
-(see **Utility model** below), and that title replaces it; a first
+(see **Utility model** in [Settings](settings.md)), and that title replaces it; a first
 message of only images or files is titled from its images, or once the
 agent replied. A Thread that still has no title when a turn ends takes
 its first message, else the first line of the agent's reply. A branch
@@ -317,7 +317,7 @@ activated (centred only on a phone), and shows the counts, the first three files
 **Open Changes** (the Thread's Changes), Cancel and
 **Settle anyway** or **Archive anyway**. A clean Thread settles at once.
 A Thread whose own worktree is not on its branch (a detached `HEAD` or
-another branch, see **Branches and worktrees**) is refused first, with a
+another branch, see [Branches and worktrees](git-and-gitlab.md#branches-and-worktrees)) is refused first, with a
 plain 409 that says where the worktree is and to switch it back; the
 notice shows it. `{"force": true}` settles or archives it anyway and its
 worktree is kept.
