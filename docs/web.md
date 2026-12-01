@@ -2220,6 +2220,19 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   Stop remains available between autopilot turns, disables continuation and
   pauses queued follow-ups through the existing cancellation operation. Partial
   cancellation failures remain errors rather than a claimed stopped state.
+  In the conversation, the nudge Copilot sends itself between autopilot
+  turns reads as the note "Autopilot continued." (one that carries text is
+  a message captioned "Autopilot"), never as a message of yours. The agent's
+  `task_complete` reads "Completion accepted" (or rejected or blocked, with
+  the reason), and its summary is folded under it as **Summary**: whole,
+  as Markdown with its line breaks. A summary longer than every reply of
+  the turn is the turn's reply instead and is not repeated. A summary over
+  64 KiB is cut there and ends with "[truncated by uam]". An export
+  carries the summary as a quote under the line, headed **Summary**. A
+  connected instance on an older UAM still sends the summary cut to 512
+  bytes on one line; it shows in the same place, except when that summary
+  is also the turn's reply, which is not repeated under the line. An older
+  UAM showing a newer instance's Thread shows the line without its summary.
   With Copilot CLI 1.0.103 or later, an autopilot turn ends when Copilot
   reports the run stopped (completed, stopped, timed out on background work
   or failed), even while a shell it started is still attached; older CLIs
@@ -2378,7 +2391,7 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   that run's result is unclear, and how many of its commands failed or
   exited non-zero. A turn with no edits or commands reads "Answered" (the
   Thread itself reads Finished; its detail drops that word). When
-  Copilot accepts the turn's native completion, its summary opens the line,
+  Copilot accepts the turn's native completion, the first line of its summary opens the line,
   as in "Fixed the flaky redraw test; 3 files changed; tests pass".
   A new turn clears the line, and a turn that is stopped or fails gets none.
   What the line reports is no state: a Thread whose turn says "tests fail" or

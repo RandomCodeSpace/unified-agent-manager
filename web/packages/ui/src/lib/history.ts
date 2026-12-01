@@ -7,6 +7,7 @@ export interface HistoryItem {
   kind: string;
   text?: string;
   agent_id?: string;
+  delivery?: string;
 }
 
 export interface HistoryQueued {
@@ -37,11 +38,11 @@ export function historyEntries(items: readonly HistoryItem[] | undefined, queue:
   return entries;
 }
 
-/** The newest top-level user message, whatever it holds (the one a failed, stopped or interrupted turn ran on), for Resend to put back what it can; null when there is none. */
+/** The owner's newest top-level message, whatever it holds (the one a failed, stopped or interrupted turn ran on), for Resend to put back what it can; null when there is none. Autopilot's own nudges are not the owner's. */
 export function lastPrompt<T extends HistoryItem>(items: readonly T[] | undefined): T | null {
   for (let i = (items?.length ?? 0) - 1; i >= 0; i--) {
     const it = items![i];
-    if (it.kind === 'user' && !it.agent_id) return it;
+    if (it.kind === 'user' && !it.agent_id && it.delivery !== 'autopilot') return it;
   }
   return null;
 }

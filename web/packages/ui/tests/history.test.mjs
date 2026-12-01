@@ -94,6 +94,8 @@ test('the last prompt is the newest top-level user message, whatever it holds; s
   const empty = { kind: 'user', text: '' };
   assert.equal(lastPrompt([{ kind: 'user', text: 'a' }, empty, { kind: 'tool' }]), empty);
   assert.equal(lastPrompt([{ kind: 'user', text: 'a' }, { kind: 'user', text: 'helper', agent_id: 'sub-1' }])?.text, 'a');
+  // Autopilot's nudge (an empty user item of older uam) is not the owner's prompt: Resend still has theirs.
+  assert.equal(lastPrompt([{ kind: 'user', text: 'a' }, { kind: 'assistant', text: 'x' }, { kind: 'user', text: '', delivery: 'autopilot' }])?.text, 'a');
   assert.equal(lastPrompt([{ kind: 'assistant', text: 'x' }]), null);
   assert.equal(lastPrompt(undefined), null);
   assert.equal(lastPrompt([]), null);

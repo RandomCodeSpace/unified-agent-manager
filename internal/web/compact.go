@@ -315,7 +315,18 @@ func (s *webSession) lastSubagentAssistant(id string) string {
 // "" when that item shows nothing.
 func itemPreview(it agentapi.Item) string {
 	switch it.Kind {
-	case agentapi.ItemAssistant, agentapi.ItemNotice:
+	case agentapi.ItemNotice:
+		// A completion receipt's summary is folded under its line; the
+		// preview names its first line.
+		if c := it.Completion; c != nil {
+			for line := range strings.Lines(c.Summary) {
+				if line = strings.TrimSpace(line); line != "" {
+					return it.Text + " · " + line
+				}
+			}
+		}
+		return it.Text
+	case agentapi.ItemAssistant:
 		return it.Text
 	case agentapi.ItemReasoning:
 		return "Thinking…"

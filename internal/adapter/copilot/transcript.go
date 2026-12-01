@@ -133,8 +133,8 @@ func (t *transcript) items(ev copilot.SessionEvent) []agentapi.Item {
 // reply when it is longer than every reply since the owner's prompt it
 // answers: autopilot agents often put their whole answer there, after short
 // progress notes at most. It is whole and Markdown like any reply, and the
-// receipt's notice then leaves the summary out. A summary of a reply above
-// stays in the notice. The same receipt delivered again yields the same
+// receipt then leaves the summary out. A summary of a reply above stays in
+// the receipt's facts. The same receipt delivered again yields the same
 // items.
 func (t *transcript) completionReply(ev copilot.SessionEvent, it *agentapi.Item) (agentapi.Item, bool) {
 	d, ok := ev.Data.(*rpc.SessionTaskCompleteData)
@@ -145,10 +145,13 @@ func (t *transcript) completionReply(ev copilot.SessionEvent, it *agentapi.Item)
 	if u := it.Completion.UserItemID; u == "" || u != t.completions.users[""] {
 		return agentapi.Item{}, false
 	}
-	text := strings.TrimSpace(displaytext.SanitizeText(*d.Summary))
+	text := it.Completion.Summary // bounded once, in completion
+	// Which reply is longer is judged on the whole summary: the cut and its
+	// marker must not change the turn's reply.
+	whole := len(displaytext.TrimBlock(displaytext.SanitizeText(*d.Summary)))
 	reply, seen := t.promoted[ev.ID]
 	if !seen {
-		reply = text != "" && len(text) > t.longest
+		reply = text != "" && whole > t.longest
 		if ev.ID != "" {
 			if t.promoted == nil || len(t.promoted) >= maxCompletionEvents {
 				t.promoted = map[string]bool{}
@@ -159,10 +162,8 @@ func (t *transcript) completionReply(ev copilot.SessionEvent, it *agentapi.Item)
 	if !reply {
 		return agentapi.Item{}, false
 	}
-	t.longest = max(t.longest, len(text))
-	notice := *it.Completion
-	notice.Summary = ""
-	it.Text = completionNotice(&notice)
+	t.longest = max(t.longest, whole)
+	it.Completion.Summary = "" // shown once, as the reply
 	return agentapi.Item{ID: "completion-reply:" + it.ID, Kind: agentapi.ItemAssistant, Text: text, Time: it.Time}, true
 }
 
@@ -242,6 +243,12 @@ func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 		if d.Delivery != nil && *d.Delivery == rpc.UserMessageDeliverySteering {
 			it.Delivery = agentapi.DeliverySteer
 		} else if d.IsAutopilotContinuation != nil && *d.IsAutopilotContinuation {
+			if it.Text == "" && len(it.Attachments) == 0 {
+				// The CLI's nudge shows no text of its own: a note, not an
+				// empty message from the owner.
+				it.Kind, it.Text = agentapi.ItemNotice, "Autopilot continued."
+				return it, true
+			}
 			it.Delivery = agentapi.DeliveryAutopilot
 		}
 	case *rpc.AssistantMessageData:

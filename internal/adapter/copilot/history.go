@@ -428,14 +428,17 @@ func (f *windowFold) side(pos int) int {
 }
 
 // trim drops the oldest items beyond the bounds before the requested item
-// and the newest beyond the bytes after it. The requested item stays.
+// and the newest beyond the bytes after it. The requested item stays, and
+// so does one item on each side whatever it holds.
 func (f *windowFold) trim() {
 	for {
 		before := len(f.items)
 		if f.at >= 0 {
 			before = f.at - f.dropped
 		}
-		if before == 0 || before <= f.req.Before && f.bytes[0] <= webWindowBytes {
+		// One item is kept whole whatever it holds: a window that drops
+		// its only item before the requested one cannot be paged past.
+		if before == 0 || before <= f.req.Before && (before == 1 || f.bytes[0] <= webWindowBytes) {
 			break
 		}
 		f.bytes[0] -= itemBytes(f.items[0])
@@ -443,7 +446,7 @@ func (f *windowFold) trim() {
 		f.items = f.items[1:]
 		f.dropped++
 	}
-	for f.at >= 0 && f.bytes[1] > webWindowBytes && f.dropped+len(f.items)-1 > f.at {
+	for f.at >= 0 && f.bytes[1] > webWindowBytes && f.dropped+len(f.items)-1 > f.at+1 {
 		last := f.items[len(f.items)-1]
 		f.bytes[1] -= itemBytes(last)
 		delete(f.index, last.ID)

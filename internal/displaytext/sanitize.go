@@ -3,6 +3,7 @@ package displaytext
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -130,4 +131,18 @@ func appendGround(r rune, b *strings.Builder, lines bool) parseState {
 	}
 	b.WriteRune(r)
 	return ground
+}
+
+// TrimBlock drops s's leading blank lines and trailing white space. The
+// first line keeps its indentation, which Markdown reads (an indented code
+// block). It is "" when s is blank.
+func TrimBlock(s string) string {
+	s = strings.TrimRightFunc(s, unicode.IsSpace)
+	for {
+		line, rest, more := strings.Cut(s, "\n")
+		if !more || strings.TrimSpace(line) != "" {
+			return s
+		}
+		s = rest
+	}
 }

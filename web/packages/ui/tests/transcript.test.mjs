@@ -388,6 +388,12 @@ test('a subagent row summarises its current step, its error, or the first line o
   assert.equal(subagentSummary({ ...running, status: 'cancelled', error: 'Stopped by you.' }, [shell], { ...report, output: 'other' }), 'Stopped by you.');
   assert.equal(subagentSummary({ ...running, status: 'failed', error: 'axe-core is not installed.' }, [shell], { ...report, status: 'failed', output: 'other' }), 'axe-core is not installed.');
   assert.equal(subagentSummary({ ...running, status: 'failed' }, [shell], { ...report, status: 'failed', output: 'npm ERR! could not determine executable to run\nstack…' }), 'npm ERR! could not determine executable to run');
+  // With no report, the completion receipt the service previews is the line; a stale step is not.
+  const receipt = 'Completion accepted · Fixed the build.';
+  assert.equal(subagentSummary({ ...running, status: 'completed', preview: receipt }, [shell], undefined), receipt);
+  assert.equal(subagentSummary({ ...running, status: 'failed', preview: receipt }, [shell], undefined), receipt);
+  assert.equal(subagentSummary({ ...running, status: 'completed', preview: receipt }, [shell], report), 'Two templates changed.');
+  assert.equal(subagentSummary({ ...running, status: 'completed', preview: 'Running: bash npm test' }, [shell], undefined), '');
   // A background launch's call output only acknowledges the launch: never its line.
   const ack = { ...report, output: 'Agent started in background with agent_id: a1.' };
   assert.equal(subagentSummary({ ...running, status: 'completed', background: true }, [shell], ack), '');

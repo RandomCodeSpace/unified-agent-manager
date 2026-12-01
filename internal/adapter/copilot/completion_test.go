@@ -71,7 +71,7 @@ func TestCompletionDecisionsPreserveTypedNativeFacts(t *testing.T) {
 			accepted := tc.want == agentapi.CompletionAccepted
 			if accepted {
 				// No reply since the prompt: the summary is the reply.
-				if len(got) != 2 || got[0].Kind != agentapi.ItemAssistant || got[0].ID != "completion-reply:receipt" || got[0].Text != "Native summary" || got[0].Time != native.Timestamp {
+				if len(got) != 2 || got[0].Kind != agentapi.ItemAssistant || got[0].ID != "completion-reply:receipt" || got[0].Text != "  Native summary" || got[0].Time != native.Timestamp {
 					t.Fatalf("reply=%+v", got)
 				}
 				got = got[1:]
@@ -80,11 +80,15 @@ func TestCompletionDecisionsPreserveTypedNativeFacts(t *testing.T) {
 				t.Fatalf("receipt=%+v", got)
 			}
 			c := got[0].Completion
-			if c == nil || c.Decision != tc.want || c.UserItemID != "user-message" || c.Summary != "Native summary" || c.Reason != "label-safe reason" || c.Blocker == nil || c.Blocker.Kind != "permission" || c.Blocker.Reason != "denied" || !c.Blocker.Resumable {
+			summary := "  Native summary" // a first line keeps its indentation
+			if accepted {
+				summary = "" // shown once, as the reply
+			}
+			if c == nil || c.Decision != tc.want || c.UserItemID != "user-message" || c.Summary != summary || c.Reason != "label-safe reason" || c.Blocker == nil || c.Blocker.Kind != "permission" || c.Blocker.Reason != "denied" || !c.Blocker.Resumable {
 				t.Fatalf("completion=%+v", c)
 			}
-			if accepted == strings.Contains(got[0].Text, "Summary:") {
-				t.Fatalf("notice summary with accepted=%v: %s", accepted, got[0].Text)
+			if strings.Contains(got[0].Text, "Summary") {
+				t.Fatalf("notice carries the summary: %s", got[0].Text)
 			}
 			for _, fact := range []string{"Reason: ` label-safe reason `", "Blocker kind: ` permission `", "Blocker reason: ` denied `", "Resumable: yes"} {
 				if !strings.Contains(got[0].Text, fact) {
@@ -120,11 +124,11 @@ func TestCompletionBoundsAndReplay(t *testing.T) {
 	}
 	for _, idx := range []int{4, 6} {
 		c := live[idx].Completion
-		want := "exact-message-id"
+		want, summary := "exact-message-id", "" // the main summary is the reply above
 		if idx == 4 {
-			want = "child-message"
+			want, summary = "child-message", strings.Repeat("界", 500)
 		}
-		if c == nil || c.UserItemID != want || len(c.Summary) > 512 || !utf8.ValidString(c.Summary) || len(c.Reason) > 256 || len(c.Blocker.Kind) > 64 || len(c.Blocker.Reason) > 64 {
+		if c == nil || c.UserItemID != want || c.Summary != summary || len(c.Reason) > 256 || len(c.Blocker.Kind) > 64 || len(c.Blocker.Reason) > 64 {
 			t.Fatalf("bounded receipt=%+v", c)
 		}
 	}
@@ -143,7 +147,7 @@ func TestCompletionBoundsAndReplay(t *testing.T) {
 		t.Fatalf("window=%+v %v", w, err)
 	}
 	for _, it := range w.Items {
-		if it.Completion != nil && len(it.Completion.Summary) > 512 {
+		if it.Completion != nil && len(it.Completion.Reason) > 256 {
 			t.Fatal("whole window escaped metadata bound")
 		}
 	}
@@ -181,7 +185,7 @@ func TestCompletionBoundsReleaseOversizedBacking(t *testing.T) {
 			for _, field := range []struct {
 				text  string
 				limit int
-			}{{c.Summary, 512}, {c.Reason, 256}, {c.Blocker.Kind, 64}, {c.Blocker.Reason, 64}} {
+			}{{c.Summary, maxCompletionSummary + len(summaryCutMarker)}, {c.Reason, 256}, {c.Blocker.Kind, 64}, {c.Blocker.Reason, 64}} {
 				if !strings.HasPrefix(field.text, "fact") || len(field.text) > field.limit || !utf8.ValidString(field.text) {
 					t.Fatalf("bounded facts changed: length=%d limit=%d", len(field.text), field.limit)
 				}
@@ -350,7 +354,7 @@ func TestCompletionCreateAndResumeLiveReceiptsReplayWithoutDuplicates(t *testing
 		}
 		fc.sessions[0].events = journal
 		got, err := conv.History(context.Background())
-		if err != nil || len(got.Items) != 5 || got.Items[1].Text != "First" || got.Items[3].Text != "Second" || got.Items[2].Completion == nil || got.Items[4].Completion == nil || got.Items[2].Completion.Summary != "First" || got.Items[4].Completion.Summary != "Second" {
+		if err != nil || len(got.Items) != 5 || got.Items[1].Text != "First" || got.Items[3].Text != "Second" || got.Items[2].Completion == nil || got.Items[4].Completion == nil || got.Items[2].Completion.Summary != "" || got.Items[4].Completion.Summary != "" {
 			t.Fatalf("create/resume=%v history=%+v %v", resumed, got.Items, err)
 		}
 		var receipts []agentapi.Item
@@ -394,7 +398,7 @@ func TestCompletionDelayedReceiptPreservesItsOriginalUserAnchor(t *testing.T) {
 		items = append(items, tr.items(e)...)
 	}
 	// The late receipt's turn had its reply; only the current one becomes one.
-	if len(items) != 6 || items[3].Completion.UserItemID != "message-1" || !strings.Contains(items[3].Text, "Old summary") || items[4].Text != "Current summary" || items[5].Completion.UserItemID != "message-2" {
+	if len(items) != 6 || items[3].Completion.UserItemID != "message-1" || items[3].Text != "Completion accepted" || items[3].Completion.Summary != "Old summary" || items[4].Text != "Current summary" || items[5].Completion.UserItemID != "message-2" {
 		t.Fatalf("anchors=%+v", items)
 	}
 }
@@ -437,7 +441,7 @@ func TestCompletionNoticeFactsAreLiteralAndBounded(t *testing.T) {
 	d.Reason = copilot.String("**reason**")
 	d.Blocker = &rpc.TaskBlocker{Kind: "permission", Reason: "denied", Resumable: false}
 	it := newTranscript().items(ev("receipt", d))[0]
-	if !strings.Contains(it.Text, "Summary: `` [summary](https://example.com) `code` ``") || !strings.Contains(it.Text, "Reason: ` **reason** `") || !strings.Contains(it.Text, "Blocker kind: ` permission ` · Blocker reason: ` denied ` · Resumable: no") {
+	if strings.Contains(it.Text, "summary") || it.Completion.Summary != "[summary](https://example.com) `code`" || !strings.Contains(it.Text, "Reason: ` **reason** `") || !strings.Contains(it.Text, "Blocker kind: ` permission ` · Blocker reason: ` denied ` · Resumable: no") {
 		t.Fatalf("literal facts=%q", it.Text)
 	}
 	d.Summary, d.Reason = copilot.String(strings.Repeat("`", 1000)), copilot.String(strings.Repeat("`", 1000))
@@ -543,7 +547,10 @@ func TestCompletionLiveStreamMatchesJournalReplay(t *testing.T) {
 			if got == nil || !reflect.DeepEqual(*got, *want) {
 				t.Fatalf("live receipt=%+v\ncold receipt=%+v", got, want)
 			}
-			if ended == nil || ended.State != agentapi.TurnCompleted || ended.Completion == nil || !reflect.DeepEqual(*ended.Completion, *want.Completion) {
+			// The receipt's summary is the reply; the turn's facts keep it.
+			turn := *want.Completion
+			turn.Summary = "Echoed the marker"
+			if ended == nil || ended.State != agentapi.TurnCompleted || ended.Completion == nil || !reflect.DeepEqual(*ended.Completion, turn) {
 				t.Fatalf("turn=%+v", ended)
 			}
 		})
@@ -560,7 +567,7 @@ func TestCompletionSummaryIsTheReplyWhenItHoldsTheAnswer(t *testing.T) {
 	}
 	tr.items(ev("u1", userMessage("m1", rpc.UserMessageDeliveryIdle, "first")))
 	tr.items(completionEvent("a1", "u1", &rpc.AssistantMessageData{MessageID: "r1", Content: "The answer."}))
-	if got := accepted("c1", "a1", "Done."); len(got) != 1 || got[0].Kind != agentapi.ItemNotice || !strings.Contains(got[0].Text, "Summary: ` Done. `") {
+	if got := accepted("c1", "a1", "Done."); len(got) != 1 || got[0].Kind != agentapi.ItemNotice || got[0].Text != "Completion accepted" || got[0].Completion.Summary != "Done." {
 		t.Fatalf("a turn with a reply = %+v", got)
 	}
 	tr.items(completionEvent("u2", "c1", userMessage("m2", rpc.UserMessageDeliveryIdle, "second")))
@@ -578,5 +585,80 @@ func TestCompletionSummaryIsTheReplyWhenItHoldsTheAnswer(t *testing.T) {
 	}
 	if later := accepted("c3", "c2", "More."); len(later) != 1 {
 		t.Fatalf("a second receipt in the turn = %+v", later)
+	}
+}
+
+// The CLI's autopilot nudge has no content of its own: it reads as a note
+// that autopilot continued, not as an empty message from the owner. One that
+// carries text stays a message.
+func TestEmptyAutopilotContinuationIsANotice(t *testing.T) {
+	tr := newTranscript()
+	d := userMessage("m1", rpc.UserMessageDeliveryIdle, "")
+	d.IsAutopilotContinuation = copilot.Bool(true)
+	if got := tr.items(ev("auto", d)); len(got) != 1 || got[0].Kind != agentapi.ItemNotice || got[0].Text != "Autopilot continued." || got[0].Delivery != "" || got[0].ID != "m1" {
+		t.Fatalf("empty continuation = %+v", got)
+	}
+	d = userMessage("m2", rpc.UserMessageDeliveryIdle, "keep going")
+	d.IsAutopilotContinuation = copilot.Bool(true)
+	if got := tr.items(ev("auto2", d)); len(got) != 1 || got[0].Kind != agentapi.ItemUser || got[0].Text != "keep going" || got[0].Delivery != agentapi.DeliveryAutopilot {
+		t.Fatalf("continuation with text = %+v", got)
+	}
+}
+
+// A receipt's summary under a longer reply stays whole and keeps its lines
+// in the receipt's facts; the notice names the decision alone.
+func TestCompletionSummaryIsWholeWithItsLines(t *testing.T) {
+	tr := newTranscript()
+	tr.items(ev("u1", userMessage("m1", rpc.UserMessageDeliveryIdle, "first")))
+	summary := "## Done\n\n> [!WARNING]\n> A draft.\n\n" + strings.Repeat("- one more line of the summary\n", 40) + "The end."
+	tr.items(completionEvent("a1", "u1", &rpc.AssistantMessageData{MessageID: "r1", Content: summary + " And the reply says more."}))
+	got := tr.items(completionEvent("c1", "a1", completeData(copilot.Bool(true), "completed", "\x1b[31m"+summary+"\r\n")))
+	if len(got) != 1 || got[0].Kind != agentapi.ItemNotice || got[0].Text != "Completion accepted" || got[0].Completion == nil || got[0].Completion.Summary != summary {
+		t.Fatalf("receipt = %+v", got)
+	}
+}
+
+// A summary is bounded once, here: a huge one ends at a whole rune with the
+// cut marked, as the receipt's fact and as the reply it becomes. Its first
+// line keeps the indentation Markdown reads as a code block.
+func TestCompletionSummaryIsBoundedAndKeepsItsIndentation(t *testing.T) {
+	tr := newTranscript()
+	tr.items(ev("u1", userMessage("m1", rpc.UserMessageDeliveryIdle, "first")))
+	got := tr.items(completionEvent("c1", "u1", completeData(copilot.Bool(true), "completed", strings.Repeat("界", 4<<20/3))))
+	if len(got) != 2 || got[0].Kind != agentapi.ItemAssistant || got[1].Completion.Summary != "" {
+		t.Fatalf("huge summary = %d items", len(got))
+	}
+	if s := got[0].Text; len(s) > maxCompletionSummary+len(summaryCutMarker) || len(s) < maxCompletionSummary || !strings.HasSuffix(s, summaryCutMarker) || !utf8.ValidString(s) {
+		t.Fatalf("cut reply: %d bytes, tail %q", len(s), s[max(0, len(s)-32):])
+	}
+	d := completeData(copilot.Bool(false), "continue", " \n\n    go test ./...\n\nRan the tests.  \n\n")
+	if c := tr.completion(ev("c2", d), d); c.Summary != "    go test ./...\n\nRan the tests." {
+		t.Fatalf("indented summary = %q", c.Summary)
+	}
+	d = completeData(copilot.Bool(false), "continue", " \n\t\n")
+	if c := tr.completion(ev("c3", d), d); c.Summary != "" {
+		t.Fatalf("blank summary = %q", c.Summary)
+	}
+}
+
+// Whether an accepted summary becomes the turn's reply is judged on its
+// whole length: the cut and its marker do not change the answer.
+func TestCompletionReplyIsJudgedOnTheWholeSummary(t *testing.T) {
+	for name, tc := range map[string]struct {
+		reply, summary int
+		promoted       bool
+	}{
+		"longer summary past the cut":          {70 << 10, 80 << 10, true},
+		"shorter summary the marker lengthens": {maxCompletionSummary + 10, maxCompletionSummary + 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr := newTranscript()
+			tr.items(ev("u1", userMessage("m1", rpc.UserMessageDeliveryIdle, "first")))
+			tr.items(ev("a1", &rpc.AssistantMessageData{MessageID: "a1", Content: strings.Repeat("r", tc.reply)}))
+			got := tr.items(completionEvent("c1", "u1", completeData(copilot.Bool(true), "completed", strings.Repeat("s", tc.summary))))
+			if promoted := len(got) == 2 && got[0].Kind == agentapi.ItemAssistant; promoted != tc.promoted {
+				t.Fatalf("promoted = %v (%d items), want %v", promoted, len(got), tc.promoted)
+			}
+		})
 	}
 }

@@ -189,7 +189,10 @@ func checkCompletion(in *agentapi.TaskCompletion) *agentapi.TaskCompletion {
 		}
 		return strings.Clone(s)
 	}
-	c.Summary, c.Reason = text(c.Summary, 512), text(c.Reason, 256)
+	// The summary is Markdown the owner reads whole: it keeps its lines up
+	// to a reply's limit, and a cut is marked.
+	c.Summary = strings.Clone(clampText(displaytext.TrimBlock(displaytext.SanitizeText(c.Summary)), maxItemText))
+	c.Reason = text(c.Reason, 256)
 	if c.Blocker != nil {
 		b := *c.Blocker
 		b.Kind, b.Reason = text(b.Kind, 64), text(b.Reason, 64)

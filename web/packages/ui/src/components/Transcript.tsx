@@ -308,7 +308,7 @@ function renderCompact(entries: Entry[], ctx: RenderContext, special: (item: Ite
         notes.push(contained(item, <Turn item={item} sessionId={ctx.sessionId} streaming={false} note />));
         continue;
       }
-      push(contained(item, <Turn item={item} sessionId={ctx.sessionId} planVersion={ctx.planVersion} planAvailable={ctx.planAvailable} streaming={item.id === ctx.streamingId && !!item.partial} endedAt={ctx.thoughtEnd.get(item.id)} stamps={ctx.receipts?.get(item.id)} ends={item.id === final} className={ctx.arrival(item.id)} />));
+      push(contained(item, <Turn item={item} sessionId={ctx.sessionId} planVersion={ctx.planVersion} planAvailable={ctx.planAvailable} streaming={item.id === ctx.streamingId && !!item.partial} endedAt={ctx.thoughtEnd.get(item.id)} stamps={ctx.receipts?.get(item.id)} ends={item.id === final} replied={!!item.completion?.summary && entries.some((e) => e.item?.id === `completion-reply:${item.id}`)} className={ctx.arrival(item.id)} />));
       continue;
     }
     const node = special(item);
@@ -1216,6 +1216,8 @@ export function replyEnds(items: Item[], timings: TurnTiming[], working: boolean
 
 /** The user's turn: a bubble with the text as typed, then its uploads. The item carries no list of its `@path` references, so those stay plain text. */
 const UserBubble = memo(function UserBubble({ item, sessionId, className, asideTurn, peer, onEdit, editBlocked = '' }: { item: Item; sessionId?: string; className?: string; /** Set while the message's turn has no reply foot: its asides chip goes in this one. */ asideTurn?: string; /** Set when another Thread's message, or the reply to this Thread's, started the turn. */ peer?: TurnPeer; /** Set on a message of the owner's that started a turn: its Edit. */ onEdit?: BranchReply; editBlocked?: string }) {
+  // The CLI's autopilot nudge shows no text of its own: a note (as uam now records it), not an empty message of the owner.
+  if (item.delivery === 'autopilot' && !item.text && !item.clipped && !item.attachments?.length) return noticeRow({ item, text: 'Autopilot continued.', className });
   if (peer) return userBubble({ item, text: peerText(item.text ?? ''), sessionId, className, asideTurn, peer });
   // The owner's own words that started a turn: not a card's Button press, and an ID the rewind can name.
   const edit = onEdit && item.id.length <= 256 && !parseActionLine(item.text ?? '') ? <EditMessage id={item.id} blocked={editBlocked} onEdit={onEdit} /> : undefined;
@@ -1248,7 +1250,7 @@ function PeerCaption({ peer }: Readonly<{ peer: TurnPeer }>) {
 }
 
 /** A message row's parts: `text` is the item's, or a clipped item's shown part, with `whole` for its note and copy. Plain functions, so a row costs no extra component. */
-interface MessageParts { item: Item; text: string; sessionId?: string; streaming?: boolean; className?: string; whole?: WholeText; /** A process note: an ended turn's earlier reply of prose alone. */ note?: boolean; /** The reply's claims against its turn's record, when it ends the turn. */ stamps?: Stamp[]; /** Takes the slot for the turn's sign-off, when the reply ends the turn. */ signOff?: (slot: HTMLElement | null) => void; asideTurn?: string; peer?: TurnPeer; /** The owner's Edit, in the message's foot. */ edit?: ReactNode }
+interface MessageParts { item: Item; text: string; sessionId?: string; streaming?: boolean; className?: string; whole?: WholeText; /** A process note: an ended turn's earlier reply of prose alone. */ note?: boolean; /** The reply's claims against its turn's record, when it ends the turn. */ stamps?: Stamp[]; /** Takes the slot for the turn's sign-off, when the reply ends the turn. */ signOff?: (slot: HTMLElement | null) => void; asideTurn?: string; peer?: TurnPeer; /** The owner's Edit, in the message's foot. */ edit?: ReactNode; /** A receipt whose summary is the reply above it (an older uam sends both): no fold repeats it. */ replied?: boolean }
 
 function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, edit }: MessageParts) {
   const reviewRequest = gitLabReviewRequest(text);
@@ -1306,11 +1308,35 @@ function assistantMessage({ item, text, sessionId, streaming = false, className,
   );
 }
 
-function noticeRow({ text, className, whole }: MessageParts) {
+/** The summary a completion receipt of older uam also wrote into its line, as a code span (completion.go's fence never occurs inside it). */
+const LINE_SUMMARY = / · Summary: (`+) [\s\S]*? \1(?= · |$)/;
+
+/** A receipt's summary, folded. Its Markdown is parsed and mounted only while open: it may be long, and most stay shut. */
+function SummaryFold({ summary }: Readonly<{ summary: string }>) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className={cn('flex min-h-8 items-center gap-2 text-caption text-muted', whole && 'flex-wrap', className)}>
-      {whole?.status === 'whole' ? plainText(text) : <Markdown text={text} className="[&_p]:m-0" />}
+    <details className="text-caption text-muted" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <Summary>Summary</Summary>
+      {open && <Markdown text={summary} className="mt-1 text-chat text-body" />}
+    </details>
+  );
+}
+
+function noticeRow({ item, text, className, whole, replied }: MessageParts) {
+  // A completion receipt's summary is the agent's Markdown, whole: folded under the line, not in it.
+  const summary = replied ? undefined : item.completion?.summary;
+  const line = item.completion?.summary ? text.replace(LINE_SUMMARY, '') : text;
+  const row = (
+    <div className={cn('flex min-h-8 items-center gap-2 text-caption text-muted', whole && 'flex-wrap', !summary && className)}>
+      {whole?.status === 'whole' ? plainText(line) : <Markdown text={line} className="[&_p]:m-0" />}
       {whole && <WholeNote whole={whole} />}
+    </div>
+  );
+  if (!summary) return row;
+  return (
+    <div className={className}>
+      {row}
+      <SummaryFold summary={summary} />
     </div>
   );
 }
@@ -1843,7 +1869,7 @@ function QuestionDetail({ asked }: Readonly<{ asked: AskedQuestion }>) {
 }
 
 /** One non-user item. Everything from the provider is markdown, rendered without raw HTML, also while it streams. */
-export const Turn = memo(function Turn({ item, sessionId, planVersion, planAvailable, streaming, endedAt, className, stamps, note, ends = false }: { /** Drawn as a process note (DESIGN.md process notes). */ note?: boolean; /** The reply ends its turn: it holds the turn's sign-off after its last words. */ ends?: boolean; item: Item; sessionId?: string; planVersion?: number; planAvailable?: boolean; streaming: boolean; endedAt?: string; /** The reply's receipts, when it ends its turn. */ stamps?: Stamp[]; className?: string }) {
+export const Turn = memo(function Turn({ item, sessionId, planVersion, planAvailable, streaming, endedAt, className, stamps, note, ends = false, replied }: { /** A receipt whose summary is the reply above it. */ replied?: boolean; /** Drawn as a process note (DESIGN.md process notes). */ note?: boolean; /** The reply ends its turn: it holds the turn's sign-off after its last words. */ ends?: boolean; item: Item; sessionId?: string; planVersion?: number; planAvailable?: boolean; streaming: boolean; endedAt?: string; /** The reply's receipts, when it ends its turn. */ stamps?: Stamp[]; className?: string }) {
   const signOff = useContext(SignOffSlotRef);
   switch (item.kind) {
     case 'user':
@@ -1854,7 +1880,7 @@ export const Turn = memo(function Turn({ item, sessionId, planVersion, planAvail
       if (item.clipped) return <ClippedMessage item={item} streaming={streaming} className={className} />;
       if (item.kind === 'notice' && UAM_NOTES.test(item.text ?? '')) return <UamNotes text={item.text ?? ''} className={className} />;
       if (item.kind === 'notice' && RESUME_WARNING.test(item.text ?? '')) return <ResumeWarning text={item.text ?? ''} className={className} />;
-      return item.kind === 'assistant' ? assistantMessage({ item, text: item.text ?? '', sessionId: ends ? sessionId : undefined, streaming, className, stamps, note, signOff: ends ? signOff : undefined }) : noticeRow({ item, text: item.text ?? '', className });
+      return item.kind === 'assistant' ? assistantMessage({ item, text: item.text ?? '', sessionId: ends ? sessionId : undefined, streaming, className, stamps, note, signOff: ends ? signOff : undefined }) : noticeRow({ item, text: item.text ?? '', className, replied });
     case 'reasoning':
       return <Thinking item={item} streaming={streaming} endedAt={endedAt} className={className} />;
     case 'tool':
