@@ -269,8 +269,8 @@ record on demand:
   to three times, when the snapshot expires because the journal was replaced.
   The service caches recent windows for all Tasks, at most 32 MiB of item
   data, and reads again once one is evicted. Measured with CLI 1.0.88: a cold
-  page (one pass) took 0.45 s on the largest local journal (8.0 MiB, 1,019
-  events) and 1.7 s on a synthetic 41.6 MiB one; cached pages took about 2 ms.
+  page (one pass) took 0.45 s on an 8.0 MiB journal of 1,019 events and 1.7 s on
+  a synthetic 41.6 MiB one; cached pages took about 2 ms.
   Backward and forward passes cost the same. Forward folds tool start and
   completion pairs in one streaming pass with bounded memory. A subagent
   read (`ReadSubagents`) is one forward pass too; it folds only lifecycle

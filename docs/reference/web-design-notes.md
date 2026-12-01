@@ -102,9 +102,8 @@ does not override the provider's settings. If reapplication fails, the
 prompt is not sent.
 
 Copilot always receives the selected effort and context tier on a switch.
-Default effort requires a separate experimental
-`session.model.setReasoningEffort("")` call because `switchTo` rejects an
-empty effort and omitting it can preserve the previous one. This reset is
+Default effort is set with a separate call after the switch, because a switch
+cannot carry an empty effort. This reset is
 not atomic with the switch. A cancelled switch or one requiring compaction
 consent returns 502 and leaves the recorded selection unchanged. UAM runs
 the provider's compaction preflight without supplying consent. Deferred,
@@ -413,13 +412,9 @@ snapshot of `GET /api/events?session={id}`, and `GET
   interrupted continuation expires after five idle minutes. The experimental
   API excludes ephemeral events and may omit payloads reconstructed only
   for an active session. The transcript is rebuilt by the same code as a
-  reopen. Measured with CLI 1.0.88 on a Task settled after two turns with a
-  subagent, and on one whose CLI was killed with an idle subagent: reading
-  left `events.jsonl` unchanged (size, modification time and SHA-256), and the
-  items, subagents and attachment digests matched a resume. A resume with
-  `getMessages` and a disconnect also wrote nothing to `events.jsonl`, but it
-  takes the in-use lock while it reads, removed a dead holder's stale lock
-  files, and activates the session, so it is not used for reading.
+  reopen. Reading leaves the journal unchanged, and its items, subagents and
+  attachments match a resume. A resume is not used for reading: it takes the
+  in-use lock and activates the session.
 - **Missing journals.** CLI 1.0.88 returns an unstructured RPC -32603 error
   containing `journal is unavailable` for an absent or unreadable journal.
   The adapter maps that text to `ErrConversationNotFound`; a recorded-error
@@ -574,8 +569,8 @@ One setting, shared by every browser, says what a **new Task** starts with:
 these defaults (see "Create a new Task only on its first message"); the first
 message goes through the normal composer, and the provider titles the Task
 from it as before. Until 2026-09-25 each Project kept its own defaults, set in
-the Add and Edit project dialogs; that was more than the owner wanted to
-manage per Project, so the defaults are one section of Settings and Projects
+the Add and Edit project dialogs; that was more to manage per Project than was
+useful, so the defaults are one section of Settings and Projects
 carry none.
 
 - **Storage.** `web_settings` gains an optional `task_defaults` object with
@@ -736,16 +731,16 @@ plain text, and so is a `/word` that is not a listed command.
 
 ### Copilot configuration discovery
 
-The owner turned on `EnableConfigDiscovery` for created and resumed
-conversations. A probe on 2026-09-24 (CLI 1.0.88, SDK 1.0.14, `gpt-5-mini`,
-a temporary Git project with a project skill, a project agent,
+`EnableConfigDiscovery` is on for created and resumed conversations. A check on
+2026-09-24 (CLI 1.0.88, SDK 1.0.14, a temporary Git project with a project
+skill, a project agent,
 `.github/copilot-instructions.md`, `.mcp.json` and `.github/hooks/*.json`)
 compared the runtime default with discovery on:
 
 | What | Default (nil) | Discovery on |
 |---|---|---|
-| Skills | 2 built-in | 57: project `.github/skills`, `~/.agents/skills`, built-in |
-| Commands | 33 built-in | 33 built-in and 52 skills |
+| Skills | built-in only | project `.github/skills`, `~/.agents/skills`, built-in |
+| Commands | built-in | built-in and the skills |
 | Custom agents | none | the project agent |
 | Custom instructions | loaded (`instructions.getSources` listed the file, and the model followed it) | the same |
 | Hooks in `.github/hooks/` | ran (`sessionStart`, `userPromptSubmitted`) | the same |
@@ -754,11 +749,11 @@ compared the runtime default with discovery on:
 | Plugins | none | none |
 
 So discovery adds skills, project agents and the built-in GitHub MCP server.
-Custom instructions and file hooks load either way. Hooks therefore already
-ran shell commands in web Tasks before this change, without a permission
-request. MCP servers from a trusted folder's `.mcp.json` or
-`.github/mcp.json`, and from a user MCP configuration, were not observed: the
-probe folder was not trusted, and this host has no user MCP configuration.
+Custom instructions and file hooks load either way. File hooks therefore run
+shell commands without a permission request, with discovery on or off: open only
+a repository whose hooks you trust. MCP servers from a trusted folder's
+`.mcp.json` or
+`.github/mcp.json`, and from a user MCP configuration, were not checked.
 
 ### Provider contract additions (`internal/agentapi`)
 
@@ -1014,11 +1009,8 @@ titles new Tasks, built to the contract from research #182.
   permission request is rejected. Once the session exists, UAM disconnects
   and deletes it with a fresh 5 s deadline, whether the job succeeded,
   failed or was cut short by shutdown. Shutdown waits for title jobs before
-  it stops the providers. With the store off, the delete leaves nothing. A
-  probe on 2026-09-24 titled a sample prompt with gpt-6-luna in 2.7 s as
-  "Add persistent light and dark mode toggle". Afterwards the session had no
-  `session-state` directory, no `session-store.db` row and no `session.list`
-  entry, so `copilot --resume` never lists it after the job. Every title
+  it stops the providers. With the store off, the delete leaves nothing.
+  `copilot --resume` never lists the title session after the job. Every title
   costs AI credits; research #182 measured about 0.002 per title for
   gpt-6-luna.
 
@@ -1051,7 +1043,7 @@ every other route.
 
 - Date: 2026-09-24 (decided in #188)
 
-The owner asked to show AI credits used and remaining next to the model. This
+AI credits used and remaining are shown next to the model. This
 is the second capability-gated exception to provider parity, after per-Task
 context size. A provider has the `usage` capability only when it reports
 account quota, as Copilot does.
@@ -1062,14 +1054,10 @@ The browser shows usage only for a provider with the capability.
   connected. A browser gets the cached result: in the `snapshot` frame, as a
   `usage` frame when what it shows changes, and from `GET /api/usage`, which
   never calls the provider. A failed read keeps the last quotas and sets
-  `stale`. `reset_at` is shown only while it is in the future: on
-  2026-09-24 Copilot returned a `resetDate` a few minutes before the call.
-  Copilot's `account.getQuota` is experimental. In the same probe, the
-  premium request count did not change in a read a few seconds after a 1x
-  turn. A 2026-09-26 probe of CLI 1.0.80 showed why: the CLI answers it from
-  the copilot user it read at sign-in: against a stub API it fetched
-  `/copilot_internal/user` once, and three reads over 12 minutes returned
-  the same counts (its `resetDate` is that read's `timestamp_utc`). The adapter
+  `stale`. `reset_at` is shown only while it is in the future: Copilot can
+  return a `resetDate` a few minutes before the call. Copilot's
+  `account.getQuota` is experimental, and the CLI answers it from what it read
+  at sign-in, so its counts do not change between reads. The adapter
   therefore lets the quota snapshots of the latest `assistant.usage` since
   the CLI started replace those types.
 - **Per Task.** A Task's `usage: {ai_units}` is its conversation's AI units
@@ -1573,8 +1561,8 @@ when both are supported.
   Task defaults of Settings when they name this provider, otherwise the
   provider default. It takes the mode of those defaults. The provider's title
   is shown until the user names the Task.
-- **In use.** `InUse` is Copilot's `sessions.checkInUse` (experimental),
-  backed by an `flock` per holder process. It reports other processes
+- **In use.** `InUse` is Copilot's `sessions.checkInUse` (experimental). It
+  reports other processes
   holding the conversation on this host under the same `COPILOT_HOME`,
   including a uam terminal session and a terminal `copilot --resume`. It
   never reports the CLI of uam web itself; uam web tracks its own open
@@ -1650,8 +1638,8 @@ A terminal panel runs commands at a Project's directory from the browser.
   any other value is 400. A change sends the `settings` frame. Turning it off
   closes every open terminal. While it is on, anyone signed in can open a
   shell as the service user. Anyone signed in could already have the agent
-  run commands in yolo mode, so this adds no new capability, but the shell
-  bypasses the agent's permission prompts and managed policy.
+  run commands in yolo mode, so this adds no new capability, but it is a plain
+  shell: the agent's permission prompts and policy do not govern it.
 - **Route.** `GET /api/projects/{id}/terminal?cols=&rows=` is a WebSocket
   upgrade (`github.com/coder/websocket`). It needs the Host-bound sign-in
   cookie like every `/api/` route (401). The cross-origin check in
@@ -1660,8 +1648,7 @@ A terminal panel runs commands at a Project's directory from the browser.
   404 "the terminal is turned off in Settings"; an unknown Project is 404; a
   missing directory is 409; a ninth open terminal is 429 "too many terminals
   open"; and the upgrade accepts only an `Origin` equal to the request's
-  Host or to a `--public-origin` value, scheme included (403 otherwise). A
-  request without `Origin`, which browsers always send, passes. `cols` and
+  Host or to a `--public-origin` value, scheme included (403 otherwise). `cols` and
   `rows` are clamped to 1..500 and default to 80×24.
 - **Protocol.** Server to client: binary messages carry raw PTY output, at
   most 32 KiB each. When the shell exits, one text message

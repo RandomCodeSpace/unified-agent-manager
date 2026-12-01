@@ -29,7 +29,7 @@ make test-aimock
 This runs the Copilot provider against the installed `copilot` CLI with the
 model replaced by aimock (`@copilotkit/aimock`, pinned in `web/package.json`),
 a local mock of the OpenAI API. Each test gets an empty `HOME` and no GitHub
-tokens, so it needs no sign-in and spends no AI credits. Without
+tokens, so it uses no Copilot account. Without
 `UAM_AIMOCK_E2E=1` the tests skip; with it, a missing `copilot`, `node` or
 aimock fails them. `UAM_AIMOCK_CLI` overrides the path of aimock's `cli.js`.
 
@@ -37,8 +37,8 @@ aimock fails them. `UAM_AIMOCK_CLI` overrides the path of aimock's `cli.js`.
 
 `web/e2e` is a Playwright pack that drives the real app in Chromium: the built
 `uam` serving its web interface, the real `copilot` CLI with no GitHub login,
-and aimock as the model, through a custom model named `mock`. It spends no AI
-credits, needs no secrets and uses only loopback. CI runs it as `test-ui`, in
+and aimock as the model, through a custom model named `mock`. It uses no Copilot
+account, needs no secrets and uses only loopback. CI runs it as `test-ui`, in
 four shards, in the merge queue and before a release; it is one of the jobs
 the required `ci` check waits for.
 
@@ -62,8 +62,8 @@ With a binary already built, `cd web && UAM_E2E_BIN=$PWD/../bin/uam pnpm
 exec playwright test -c e2e` runs the pack without rebuilding; add `--workers=1`,
 `--repeat-each=10` or `--headed` as needed. A missing or relative
 `UAM_E2E_BIN`, or no `copilot` on `PATH`, fails at once. A failed case keeps
-its trace and attaches `aimock-journal.json` (every model request the case's
-scripts answered, in full) and the part of `uam.log` it wrote; open the report
+its trace and attaches `aimock-journal.json` (the model requests the case's
+scripts answered) and the part of `uam.log` it wrote; open the report
 with `pnpm --dir web exec playwright show-report e2e/playwright-report`.
 
 Each Playwright worker starts its own aimock (in process) and its own service

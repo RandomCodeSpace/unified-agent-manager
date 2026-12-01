@@ -174,7 +174,7 @@ uam web --listen 0.0.0.0:8260
 ```
 
 ```text
-uam web started (pid 258199)
+uam web started (pid 12345)
   URL:           http://127.0.0.1:8260/
   Listen:        0.0.0.0:8260
   Access token:  <64 hex characters>

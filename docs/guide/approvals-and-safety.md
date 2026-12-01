@@ -126,18 +126,15 @@ machine with a port the command works out as it runs). A variable or a
 wildcard in a command counts where it can lead into one of these places,
 from any folder the command changes to. A wildcard in the Thread's own
 folder counts by the files it matches there, and waits when there are
-too many to list. A command uam cannot read in full waits too. The
-Copilot CLI runs some shell commands (plain reads) without asking; uam
-checks every shell command before it runs and makes one on the list ask,
+too many to list. A command uam cannot read in full waits too. uam checks every
+shell command before it runs and makes one on the list ask,
 and the request that follows always waits for you, in every mode. Its
 card says which kind it is (a credential file or private folder, uam's
 own API or token, or a command uam cannot read in full), and the agent
-reads the same line when you deny it. Where
-the CLI does not say which folder a shell command runs in, a relative
-name counts as if it could be under one of these places, so a word such
-as `gh/<name>` or `uam/<name>` waits too. Keys a `write_bash` call sends to a
-running shell raise no request, so uam refuses a command there that is
-on the list and says to run it as its own command. Credential files and
+reads the same line when you deny it. A relative name that could be under one of
+these places waits too, such as `gh/<name>` or `uam/<name>`. A command on the
+list that is typed into a running shell is refused, with a note to run it as its
+own command. Credential files and
 folders are:
 - key and cloud sign-in folders: `.ssh`, `.gnupg`, `.aws` and `.kube`;
 - the GitHub and GitLab command-line sign-ins: `~/.config/gh` and
@@ -239,13 +236,9 @@ in each refusal. Also refused: a push that deletes remote branches
 `git checkout` or `git switch` with `-f` / `--force` /
 `--discard-changes`, `git reset --merge`, `git branch -M` or
 `-m --force`, `git update-ref -d`, and a command run through
-`git -c alias.*`. A long option counts when shortened (`--forc`), and a
-word is read as the shell reads it, with quotes joined and escaping
-backslashes dropped. The guard reads the command behind `env`, `command`,
-`builtin`, `exec`, `nice`, `ionice`, `nohup`, `setsid`, `stdbuf`, `sudo`,
-`doas`, `time`, `timeout` and `xargs`, the command `find` runs after
-`-exec`, the script of a literal `sh -c` or `bash -c` call, and the keys
-a `write_bash` call sends to a running shell. The rule that
+`git -c alias.*`. The guard reads a command as the shell would, including behind
+common wrappers such as `env`, `sudo` and `xargs`, in the script of a literal
+`sh -c` call, and in keys sent to a running shell. The rule that
 keeps a Thread started from another Thread's branch from pushing reads
 the same forms, and `gh pr new` and `glab mr new` like `create`. In a
 Thread's own worktree a `git checkout` that changes the branch is refused
@@ -342,12 +335,11 @@ as `terminal` and can also be changed with `PATCH /api/settings`
 **Security warning.** While the setting is on, anyone who can sign in gets a
 shell on this host as the user running `uam web`, with that user's files and
 credentials. Anyone signed in could already have the agent run commands in
-yolo mode, so this adds no new capability, but the shell bypasses the
-agent's permission prompts and managed policy. Turn it on only if you would
+yolo mode, so this adds no new capability, but it is a plain shell: the agent's
+permission prompts and policy do not govern it. Turn it on only if you would
 hand every holder of the access token a shell. A connected instance acts with
-the access key it was paired with, so anyone who can sign in to an instance
-connected to this one can turn the setting on and open a shell here too; no
-further confirmation is asked.
+the access key it was paired with, so connect only an instance whose users you
+would trust with this setting and with a shell here.
 
 A terminal lives as long as its panel's connection. Closing the panel,
 reloading the page or losing the connection hangs up the shell and the

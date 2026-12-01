@@ -2,7 +2,7 @@
 
 Research date: 2026-10-04. Implementation baseline: `29ab70093cba185edec7dfa2e1b3dd85cc3ea3f9`.
 
-The user authorized autonomous phase-one implementation after research. This report records the resolved design. Implementation and acceptance evidence are tracked in [Unified hosted UAM instances with a private shared UI](https://github.com/RandomCodeSpace/unified-agent-manager/issues/360). Source inspection establishes feasibility; it does not establish production readiness or zero regressions.
+This report records the resolved design. Implementation and acceptance evidence are tracked in [Unified hosted UAM instances with a private shared UI](https://github.com/RandomCodeSpace/unified-agent-manager/issues/360). Source inspection establishes feasibility; it does not establish production readiness or zero regressions.
 
 ## Feasibility and starting point
 
@@ -63,7 +63,7 @@ Disabling B on A rejects new B commands and closes that connection's streams and
 
 ## Multiple GitHub Copilot accounts
 
-Phase one supports multiple accounts through separately configured UAM instances. A workstation can use a personal account, a work server a work account, and another server either account. The number of accounts need not equal the number of instances.
+Phase one supports multiple accounts through separately configured UAM instances. Each instance signs in with its own account. The number of accounts need not equal the number of instances.
 
 Within one current UAM runtime, changing Copilot sign-in affects that instance's tasks according to its existing account contract. This feature does not switch global CLI credentials per task and does not add simultaneous account profiles inside one runtime. Such profiles require persistent task-to-account binding and account-aware discovery, quotas, utility calls, history and resume handling. The SDK has documented per-session authentication, so that remains a feasible separate extension rather than a prerequisite. [GitHub SDK per-session authentication](https://docs.github.com/en/copilot/how-tos/copilot-sdk/setup/multi-tenancy#per-session-githubtoken).
 
@@ -180,12 +180,10 @@ warnings; the dependency, policy and external scrollbar fallback match baseline
 
 Actual page-closed OS push remains unverified. At completion of local acceptance,
 the implementation was uncommitted and had not been deployed or submitted to
-hosted CI. The user subsequently authorized a protected merge to `uam`, deployment
-and an alpha release; the tracker records that release process and its actual
-results. Platform push evidence remains outstanding. Passing automated and
+hosted CI. Platform push evidence remains outstanding. Passing automated and
 browser checks are not a zero-regression guarantee.
 
-The tracker contains the current implementation and combined verification results. Live Copilot identity/billing attribution, external deployment, supported maximum instance count, and platform push behavior are not established by this research. The subsequent release authorization covers deployment and an alpha release from `uam`. npm publication and connecting additional live accounts remain separate work.
+The tracker contains the current implementation and combined verification results. Live Copilot identity/billing attribution, external deployment, supported maximum instance count, and platform push behavior are not established by this research. npm publication and connecting additional live accounts remain separate work.
 
 ## Canonical decisions
 

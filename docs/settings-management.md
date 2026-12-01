@@ -83,7 +83,7 @@ See GitHub's [custom agent configuration](https://docs.github.com/en/copilot/ref
 and [hook reference](https://docs.github.com/en/copilot/reference/hooks-reference).
 For CLI-specific agent and skill fields, see the
 [CLI command reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference).
-The live Copilot 1.0.89 parser accepts agent fallback models as a `model`
+Copilot CLI 1.0.89 accepts agent fallback models as a `model`
 array, with `model-policy`, `reasoning-effort`, and
 `include-custom-instructions`. Fields intended for other environments are
 labelled accordingly. Prompt hooks are documented for new interactive CLI

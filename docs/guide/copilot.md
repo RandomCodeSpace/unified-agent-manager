@@ -25,7 +25,8 @@ restarting UAM.
   that fails because the sign-in was lost says so in place of that error.
   `GET /api/meta` lists the provider as `available: false` with
   `signed_out: true`, and its models are only the custom models.
-  Custom models ([Custom models](#custom-models-bring-your-own-model)) need no sign-in: a
+  Custom models ([Custom models](#custom-models-bring-your-own-model)) do not
+  use the Copilot account: a
   Thread on one is created, takes messages, resumes after a restart and
   switches to another custom model while signed out, and a failed turn on one
   keeps its own error. Utility jobs (titles, suggested replies) run signed out
@@ -46,10 +47,11 @@ the sign-in fails with **Try again**. A sign-in started in another tab or
 before a reload shows its code again when Settings opens. It signs in the
 whole server: every Thread uses the account. Copilot stores the sign-in in the
 system keychain. On a server with none, GitHub's first approval cannot be
-stored: UAM then turns on Copilot's `storeTokenPlaintext` setting in its
-`settings.json` (in `COPILOT_HOME`, else `~/.copilot`; its other settings are
-kept) and shows a second code with a notice. Approving it stores the sign-in
-in Copilot's own config file, which only the service user can read; later
+stored: UAM then sets Copilot to keep the sign-in in its own config file
+(Copilot's `storeTokenPlaintext` setting in its `settings.json`, in
+`COPILOT_HOME`, else `~/.copilot`; its other settings are kept) and shows a
+second code with a notice. Approving it stores the sign-in in that file, which
+only the service user can read; later
 sign-ins need one approval. Signing in restarts Copilot, so it is refused while
 Copilot Threads have open conversations; close them first. While signed in,
 **Use another token** replaces the sign-in.
@@ -397,9 +399,8 @@ the service sends one `GET {base_url}/models` with the key, follows no
 redirect, stops after 10 s or 1 MiB, and answers
 `{"models": [sorted IDs, at most 500], "truncated": true|omitted,
 "key_present": true}`, or an error with only the upstream status line.
-This is an authenticated request from the service to a URL the browser chose.
-A signed-in owner can make the service send this GET, with the key,
-to any host it can reach, including loopback and private addresses.
+The service sends this request, with the key, to the address entered, so check
+only an endpoint you trust.
 An environment key never passes through the browser or the API: the
 service reads the variable from its own environment when it opens a
 Copilot session. Export the variable where the service
@@ -409,11 +410,11 @@ interactive profile, so put `export UAM_BYOM_<NAME>=…` in `~/.bashrc`. A
 model whose variable is unset or empty fails when chosen, with the
 variable's name in the error; Copilot's models are unaffected. A Thread left
 failed that way opens again with its next message, once you switch it to
-another model or set the variable and restart the service. Custom models
-report no prices and cost no AI credits; the endpoint bills you directly.
+another model or set the variable and restart the service. Custom models report
+no prices: the endpoint bills you directly, not through Copilot.
 They work while Copilot is signed out (see
 [GitHub Copilot sign-in](#github-copilot-sign-in)).
-This uses the Copilot SDK's experimental multi-provider support.
+This uses the Copilot SDK's support for other providers, which is experimental.
 
 ## MCP servers
 

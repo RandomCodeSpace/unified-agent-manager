@@ -121,7 +121,7 @@ the sandboxed diagram document into the existing Go asset directory.
   `diagramFrame` plugin in `vite.config.ts` after the app.
 - `packages/ui/src/index.css` — Tailwind v4 entry: the DESIGN.md tokens as `@theme`
   (colours, type scale, radii, shadows, motion), base styles, and the
-  markdown and diff component styles. There is one cool light theme, matching the owner's screenshot references.
+  markdown and diff component styles. There is one cool light theme.
 - `packages/ui/src/mock/` — development-only fake service (see above).
 
 Fonts are self-hosted from `@fontsource-variable/figtree` and
