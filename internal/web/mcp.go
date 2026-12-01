@@ -22,7 +22,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
-// MCP servers (docs/web.md, MCP servers): the provider's user-wide
+// MCP servers (docs/guide/copilot.md, MCP servers): the provider's user-wide
 // configuration, edited only through its own API, and each open Task's
 // servers. Env and header values are write-only: no response carries them.
 

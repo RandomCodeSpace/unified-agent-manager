@@ -17,7 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// uam_send lets a Thread message another Thread (docs/web.md "Messages
+// uam_send lets a Thread message another Thread (docs/guide/agents-and-automation.md "Messages
 // between Threads"). The call returns at once. The message waits in the
 // receiving Thread's queue and starts a turn there; when that turn
 // completes, its final reply goes back the same way into the sender's queue.

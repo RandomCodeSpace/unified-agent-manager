@@ -1,4 +1,4 @@
-// The web terminal (docs/web.md, "Terminal"). It draws with WebGL, so its text is
+// The web terminal (docs/guide/approvals-and-safety.md, "Terminal"). It draws with WebGL, so its text is
 // not in the page: each case has the shell write files and reads them from disk.
 import fs from 'node:fs';
 import path from 'node:path';

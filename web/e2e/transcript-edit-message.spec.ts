@@ -1,4 +1,4 @@
-// Edit on the owner's own message, and a waiting message reworded where it waits (docs/web.md, "Edit and resend").
+// Edit on the owner's own message, and a waiting message reworded where it waits (docs/guide/conversation.md, "Edit and resend").
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState } from './harness';

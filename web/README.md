@@ -76,7 +76,7 @@ directly from source. No registry publication or separate library build is neede
 compiles Tailwind from the package source, copies `packages/ui/public` and builds
 the sandboxed diagram document into the existing Go asset directory.
 
-- `packages/ui/src/api.ts` — typed mirror of the HTTP/SSE contract (ADR 0004 plus the
+- `packages/ui/src/api.ts` — typed mirror of the HTTP/SSE contract (`docs/reference/http-api.md` plus the
   projects, model catalog, title and subagent additions), with immutable clients
   bound to an instance and connection generation.
 - `packages/ui/src/Federation.tsx` — home authentication, saved connections,

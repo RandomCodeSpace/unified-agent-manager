@@ -1,4 +1,4 @@
-// A Project folder that is not a git repository (docs/web.md, "No Git").
+// A Project folder that is not a git repository (docs/guide/git-and-gitlab.md, "No Git").
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, startThread, test, threadState, type Project } from './harness';

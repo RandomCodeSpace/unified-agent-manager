@@ -55,7 +55,7 @@ include terminal features that have since been retired.
 The service keeps working after its launching terminal or browser closes.
 Where a systemd user manager runs, `uam web` also enables a systemd user
 unit, without root, that starts the service at boot; see the
-[web guide](docs/web.md#boot-service).
+[web guide](docs/guide/getting-started.md#boot-service).
 For a remote host, use the printed SSH forwarding command or configure an
 authenticated deployment as described in the [web guide](docs/web.md).
 Authentication is required; there is no `--no-auth` mode.

@@ -1,5 +1,5 @@
 /**
- * Charts an agent draws with `uam_chart` (docs/web.md "Charts"). The rows come from the service;
+ * Charts an agent draws with `uam_chart` (docs/guide/agents-and-automation.md "Charts"). The rows come from the service;
  * this supplies ECharts options, CSV and a headline value for a pinned chart.
  */
 import type { EChartsOption } from 'echarts';

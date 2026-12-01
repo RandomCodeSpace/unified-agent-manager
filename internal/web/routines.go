@@ -19,7 +19,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// Routines are recurring work in a Project (docs/web.md): on its schedule, in
+// Routines are recurring work in a Project (docs/guide/agents-and-automation.md): on its schedule, in
 // the service's local time, a routine starts a normal Task with its prompt and
 // model. A run never overlaps the previous one, a day allows at most
 // MaxRunsPerDay runs, and a turn still running after MaxMinutes is cancelled.

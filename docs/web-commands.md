@@ -23,7 +23,7 @@ aliases are accepted, including `goal`, `yolo`, and `models`.
 | `rename` | Open rename, or rename this web Thread. |
 | `context`, `usage`, `list-dirs`, `env`, `skills` | Display native read-only output. Arguments are rejected before invocation. |
 | `compact` | Invoke native compaction, with optional focus instructions. The Thread shows Compacting while it runs; the outcome is a transcript notice, and the command result only says it completed. |
-| `plan` | Start Copilot's native plan mode. The plan is reviewed above the composer (see Native planning in `web.md`); nothing leaves plan mode without your decision. |
+| `plan` | Start Copilot's native plan mode. The plan is reviewed above the composer (see Native planning in `guide/approvals-and-safety.md`); nothing leaves plan mode without your decision. |
 | `every`, `after` | Disabled: web scheduling is not supported. |
 | `cwd`, `add-dir` | Disabled: these change directories outside Thread project settings. |
 | `share`, `remote` | Disabled: publishing and remote-session handlers are not implemented. |
@@ -42,7 +42,7 @@ through an unsupported command to bypass Thread model settings.
 Autopilot is a high-risk setting, off by default: turn it on in Settings →
 Conversation → High risk → Autopilot. While it is off the menu has no Execution
 mode group and the service refuses every way to turn autopilot on in a Thread
-(`web.md`, Execution mode); a routine's own Autopilot choice is separate.
+(`guide/approvals-and-safety.md`, Execution mode); a routine's own Autopilot choice is separate.
 
 With the setting on, choose Interactive or Autopilot from the Permissions and
 execution menu beside the model control. Selecting a mode preserves the draft and attachments and

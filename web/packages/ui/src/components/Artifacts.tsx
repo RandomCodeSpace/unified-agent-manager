@@ -1,5 +1,5 @@
 /**
- * Pages a Thread published with `uam_publish` (docs/web.md "Published pages"): a card on the call in the
+ * Pages a Thread published with `uam_publish` (docs/guide/agents-and-automation.md "Published pages"): a card on the call in the
  * conversation, and the Thread's list of them beside it, with their versions. Each version is an immutable
  * snapshot the service keeps; it opens in the file preview.
  */

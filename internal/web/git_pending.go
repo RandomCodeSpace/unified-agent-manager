@@ -15,7 +15,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
-// Unsaved git work (docs/web.md): for each repository holding a Task's
+// Unsaved git work (docs/guide/threads.md): for each repository holding a Task's
 // directory, one cached read of how many tracked files have changes not
 // committed (untracked files left out) and how many commits are on no
 // remote. Tasks in one repository share it: it is the folder's indicator;

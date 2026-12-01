@@ -1,4 +1,4 @@
-// What Changes attributes to a Thread, and a turn's own changes (docs/web.md, "Changes").
+// What Changes attributes to a Thread, and a turn's own changes (docs/guide/git-and-gitlab.md, "Changes").
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState } from './harness';

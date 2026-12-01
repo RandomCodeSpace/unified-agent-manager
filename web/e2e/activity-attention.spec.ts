@@ -61,7 +61,7 @@ test('Needs you: a Thread waiting on permission is flagged in the sidebar while 
   expect(fs.readFileSync(path.join(workdir, 'hi.txt'), 'utf8')).toBe('hi');
 });
 
-// Product bug: once allowed, the older Thread's row jumps above the newer one until a reload (docs/web.md: creation order, whatever their state).
+// Product bug: once allowed, the older Thread's row jumps above the newer one until a reload (docs/guide/threads.md: creation order, whatever their state).
 test.fixme('a sidebar row keeps its creation-order place when its Thread starts working again', async ({ page, project, model }) => {
   model.toolRound('older needs a permission', [{ id: 'call_older', name: 'bash', arguments: { command: 'printf hi > older.txt', description: 'Say hi' } }], 'Older done.')
     .title('older needs a permission', 'Older thread');

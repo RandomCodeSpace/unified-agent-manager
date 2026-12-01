@@ -1,4 +1,4 @@
-// Threads in their own git worktree (docs/web.md, "Branches and worktrees", "Settle, archive, and delete").
+// Threads in their own git worktree (docs/guide/git-and-gitlab.md, "Branches and worktrees"; docs/guide/threads.md, "Settle, archive, and delete").
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';

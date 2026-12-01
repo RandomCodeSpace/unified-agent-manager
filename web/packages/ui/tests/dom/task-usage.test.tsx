@@ -43,7 +43,7 @@ test('native usage reads on open, on pushed usage changes and on Refresh, preser
   expect(screen.getByText(/^Native AI credits 2\.0 · Premium request cost 0\.5 · Model API time 700 ms$/)).toBeTruthy();
   expect(screen.getAllByText('2.0').length).toBe(1); // the agent's row; the model's AI credits are not reported
   await userEvent.click(screen.getByText('By model'));
-  // The cost unit is the premium column's tip; the counter caveats live in docs/web.md.
+  // The cost unit is the premium column's tip; the counter caveats live in docs/guide/usage-and-budgets.md.
   expect(screen.getByRole('button', { name: 'About Premium request cost', description: 'A multiplier, not USD.' })).toBeTruthy();
   expect(screen.queryByText(/Do not add the two views together|not added to input or output here/)).toBeNull();
   expect(screen.getAllByText('Not reported').length).toBe(2); // the model's AI credits and its reasoning remain unknown

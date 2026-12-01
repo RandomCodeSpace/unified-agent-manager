@@ -14,7 +14,7 @@ import (
 )
 
 // uam_form is the host tool through which a Thread asks the owner several
-// things at once (docs/web.md "Forms"). It shows one form, waits for the
+// things at once (docs/guide/agents-and-automation.md "Forms"). It shows one form, waits for the
 // owner, and returns the chosen action and every field's value in one
 // result. The form is a question uam itself asks (owner_confirm.go), so it
 // blocks the turn, is answered from its card and is withdrawn like any

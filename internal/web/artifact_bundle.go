@@ -23,7 +23,7 @@ import (
 
 // A published page runs with an opaque origin, so the browser refuses its
 // module scripts and their imports, and the fonts its style sheets name:
-// those loads need CORS (docs/web.md "Published pages"). After a publish
+// those loads need CORS (docs/guide/agents-and-automation.md "Published pages"). After a publish
 // copies its snapshot, bundlePages bundles each HTML file's module scripts
 // into one classic script and inlines the fonts of its style sheets as
 // data: URLs, with esbuild reading only the snapshot's own files. The

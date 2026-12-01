@@ -23,7 +23,7 @@ import (
 )
 
 // uam_create_task is the host tool through which a Task starts another Task,
-// with a first message (docs/web.md): in an existing Project, or in the
+// with a first message (docs/guide/agents-and-automation.md): in an existing Project, or in the
 // Project of a folder, which the owner confirms adding when it has none
 // (spawn_path.go). The owner confirms every new Task on a launch card
 // (confirmLaunch), in every mode, and only the main agent may call the tool.
