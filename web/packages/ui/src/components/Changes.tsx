@@ -244,13 +244,18 @@ export function ChangesSheet({
   const [opened, setOpened] = useState<{ id: string; path: string } | null>(null);
   const at = opened?.id === session.id ? listed.findIndex(f => f.path === opened.path) : -1;
   const openFile = at >= 0 ? listed[at] : null;
+  // A file that left the list is closed for good: it does not take the panel back when it changes again.
+  if (opened && (opened.id !== session.id || (data && at < 0))) setOpened(null);
   const show = (path: string) => {
     if (!listed.some(f => f.path === path)) setFilter('all');
     setOpened({ id: session.id, path });
+    used();
   };
   // A turn's ask: its first listed file opens.
   const target = turn ? turnFile(files.map(f => f.path), turn.files) : null;
   const [shown, setShown] = useState<{ at: number; path: string } | null>(null);
+  // Leaving the file ends the ask: its comment box does not open again on the next visit.
+  const used = () => setShown(s => s && { ...s, path: '' });
   if (turn && target && shown?.at !== turn.at) {
     setShown({ at: turn.at, path: target });
     setFilter('all');
@@ -261,22 +266,38 @@ export function ChangesSheet({
   const [left] = useState(() => (turn ? null : memory?.current ?? null));
   const scrolled = useRef(left?.scrollTop ?? 0);
   useEffect(() => () => { if (memory) memory.current = { scrollTop: scrolled.current }; }, [memory]);
-  // Back on the list: it is where it was left, with focus on the row of the file just closed.
+  // Back on the list: it is where it was left. Focus the open file held goes to its row, or to the first row
+  // when the file is gone (reverted, say); focus elsewhere on the page stays where it is.
   const closed = useRef<string | null>(null);
+  const wasOpen = useRef(false);
   const listShown = !openFile;
   useLayoutEffect(() => {
+    if (!listShown) {
+      wasOpen.current = true;
+      return;
+    }
     const el = body.current;
-    if (!listShown || !el || !files.length) return;
-    const from = closed.current;
-    closed.current = null;
-    if (from) el.querySelector<HTMLElement>(`[data-change-file="${CSS.escape(from)}"]`)?.focus({ preventScroll: true });
-    return restoreScroll(el, scrolled.current);
+    if (!el) return;
+    if (wasOpen.current) {
+      wasOpen.current = false;
+      const from = closed.current;
+      closed.current = null;
+      const active = el.ownerDocument.activeElement;
+      if (!active || active === el.ownerDocument.body) {
+        const row = (from && el.querySelector<HTMLElement>(`[data-change-file="${CSS.escape(from)}"]`)) || el.querySelector<HTMLElement>('[data-change-file]');
+        (row ?? closeRef.current)?.focus({ preventScroll: true });
+      }
+    }
+    if (files.length) return restoreScroll(el, scrolled.current);
   }, [listShown, files.length]);
   useEffect(() => { if (!listShown) backRef.current?.focus({ preventScroll: true }); }, [listShown]);
   const toList = () => {
     closed.current = openFile?.path ?? null;
     setOpened(null);
+    used();
   };
+  // At an end of the list a step button reads disabled and keeps its tip and its focus.
+  const step = (by: number) => { if (listed[at + by]) show(listed[at + by].path); };
 
   const confirm = useConfirm<ChangeFile>();
   const [reverting, setReverting] = useState(false);
@@ -312,12 +333,12 @@ export function ChangesSheet({
           <span className="flex-1" />
           <span className="shrink-0 px-1 text-caption tabular-nums text-muted">{at + 1} of {listed.length}</span>
           <Tip label="Previous file">
-            <Button size="icon-md" aria-label="Previous file" className="text-muted" disabled={at === 0} onClick={() => show(listed[at - 1].path)}>
+            <Button size="icon-md" aria-label="Previous file" className="text-muted" aria-disabled={at === 0 || undefined} onClick={() => step(-1)}>
               <ChevronUp />
             </Button>
           </Tip>
           <Tip label="Next file">
-            <Button size="icon-md" aria-label="Next file" className="text-muted" disabled={at === listed.length - 1} onClick={() => show(listed[at + 1].path)}>
+            <Button size="icon-md" aria-label="Next file" className="text-muted" aria-disabled={at === listed.length - 1 || undefined} onClick={() => step(1)}>
               <ChevronDown />
             </Button>
           </Tip>
@@ -484,15 +505,17 @@ function FileRow({ file: f, viewed, comments, onOpen, onViewed }: Readonly<{
     viewed === 'changed' && 'Changed since viewed',
     f.committed && (f.committed === 'committed' ? 'Committed' : 'Partly committed'),
     f.session_tracked && 'Session tracking',
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean);
+  // The row's name says all the row shows: the label stands in for its content.
+  const label = [`Go to ${f.path}`, changeCounts(f), f.status, risk?.label, ...notes, comments > 0 && `${comments} ${comments === 1 ? 'comment' : 'comments'}`].filter(Boolean).join(', ');
   return (
     <li className="flex items-center">
-      <button type="button" data-change-file={f.path} aria-label={`Go to ${f.path}, ${changeCounts(f)}`} title={f.path} className={cn(rowClass, 'min-h-8 flex-1 pointer-coarse:min-h-11')} onClick={onOpen}>
+      <button type="button" data-change-file={f.path} aria-label={label} title={f.path} className={cn(rowClass, 'min-h-8 flex-1 pointer-coarse:min-h-11')} onClick={onOpen}>
         <StatusLetter status={f.status} />
         <span className={cn('min-w-0 truncate', viewed === 'viewed' ? 'text-muted' : 'font-medium text-ink')}>{splitPath(f.path).name}</span>
         {risk && <span className="inline-flex shrink-0 items-center gap-1 text-meta text-error" title={risk.detail}><ShieldAlert aria-hidden="true" className="size-3" />{risk.label}</span>}
         {/* The notes give way before the name does. */}
-        <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-muted">{notes}</span>
+        <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-muted">{notes.join(' · ')}</span>
         {comments > 0 && <span className="inline-flex shrink-0 items-center gap-1 text-meta font-medium text-accent tabular-nums"><MessageSquare aria-hidden="true" className="size-3" />{comments}</span>}
         <Counts file={f} />
       </button>

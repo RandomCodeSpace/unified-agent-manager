@@ -25,8 +25,8 @@ test('the files the agent creates and edits are counted and listed in Changes, w
   const panel = await changesPanel(page);
   const files = panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button');
   await expect(files).toHaveCount(2);
-  await expect(files.nth(0)).toHaveAccessibleName('Go to README.md, +1 −1');
-  await expect(files.nth(1)).toHaveAccessibleName('Go to notes.txt, +2 −0');
+  await expect(files.nth(0)).toHaveAccessibleName('Go to README.md, +1 −1, modified');
+  await expect(files.nth(1)).toHaveAccessibleName('Go to notes.txt, +2 −0, untracked');
 
   const readme = panel.getByRole('region', { name: 'README.md' });
   await files.nth(0).click();
@@ -37,5 +37,8 @@ test('the files the agent creates and edits are counted and listed in Changes, w
   await panel.getByRole('button', { name: 'Next file' }).click();
   const notes = panel.getByRole('region', { name: 'notes.txt' });
   await expect(readme).toHaveCount(0);
+  // At the last file Next reads disabled and keeps focus.
+  await expect(panel.getByRole('button', { name: 'Next file' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Next file' })).toBeFocused();
   await expect(notes.getByRole('row', { name: /\+ second line$/ })).toBeVisible();
 });

@@ -62,13 +62,17 @@ describe('changes', () => {
     expect(paths).toHaveLength(3);
     await openFile(user, sheet, paths[0]);
     expect(sheet.getByText('1 of 3')).toBeTruthy();
-    expect(sheet.getByRole('button', { name: 'Previous file' })).toHaveProperty('disabled', true);
+    expect(sheet.getByRole('button', { name: 'Previous file' }).getAttribute('aria-disabled')).toBe('true');
     await user.click(sheet.getByRole('button', { name: 'Next file' }));
     expect(await sheet.findByRole('region', { name: paths[1] })).toBeTruthy();
     expect(sheet.getByText('2 of 3')).toBeTruthy();
     await user.click(sheet.getByRole('button', { name: 'Next file' }));
     expect(await sheet.findByRole('region', { name: paths[2] })).toBeTruthy();
-    expect(sheet.getByRole('button', { name: 'Next file' })).toHaveProperty('disabled', true);
+    // At the end Next reads disabled, keeps focus, and a press does nothing.
+    expect(sheet.getByRole('button', { name: 'Next file' }).getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(sheet.getByRole('button', { name: 'Next file' }));
+    await user.click(sheet.getByRole('button', { name: 'Next file' }));
+    expect(sheet.getByText('3 of 3')).toBeTruthy();
     await user.click(sheet.getByRole('button', { name: 'All changed files' }));
     await waitFor(async () => expect(document.activeElement).toBe(await row(sheet, paths[2])));
   });
@@ -136,7 +140,9 @@ describe('changes', () => {
       // The listed file's digest goes with it, so the service can refuse a file that changed since.
       await waitFor(() => expect(revert).toHaveBeenCalledWith('t8', 'assets/theme.css', undefined, expect.stringMatching(/^\d+$/)));
       await waitFor(() => expect(sheet.queryByRole('region', { name: 'assets/theme.css' })).toBeNull());
-      expect(await sheet.findByRole('navigation', { name: 'Changed files' })).toBeTruthy();
+      // The list is back, and focus is on a row of it, not lost with the file.
+      const list = await sheet.findByRole('navigation', { name: 'Changed files' });
+      await waitFor(() => expect(list.contains(document.activeElement)).toBe(true));
     } finally {
       revert.mockRestore();
     }

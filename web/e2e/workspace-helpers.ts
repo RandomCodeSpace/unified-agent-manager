@@ -69,8 +69,10 @@ export function changeRow(panel: Locator, name: string) {
 /** Opens one changed file from the list of the Changes panel, going back to the list when another file is open, and returns its region. */
 export async function changedFile(panel: Locator, name: string) {
   const file = panel.getByRole('region', { name, exact: true });
-  if (await file.isVisible()) return file;
   const back = panel.getByRole('button', { name: 'All changed files' });
+  // Wait for the panel to show its list or a file before reading which: isVisible does not wait.
+  await expect(back.or(changeRow(panel, name)).first()).toBeVisible();
+  if (await file.isVisible()) return file;
   if (await back.isVisible()) await back.click();
   await changeRow(panel, name).click();
   await expect(file).toBeVisible();

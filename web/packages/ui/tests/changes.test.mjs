@@ -190,17 +190,38 @@ test('the list is the panel until a file opens in its place; Previous and Next s
   labelled(tree, 'Next file').props.onClick();
   tree = await sheet.flush();
   assert.equal(all(tree, OpenFile)[0].props.file.path, 'web/b.ts');
-  assert.equal(labelled(tree, 'Next file').props.disabled, true);
+  assert.equal(labelled(tree, 'Next file').props['aria-disabled'], true);
+  labelled(tree, 'Next file').props.onClick();
+  assert.equal(all(await sheet.flush(), OpenFile)[0].props.file.path, 'web/b.ts', 'Next at the end goes nowhere');
   labelled(tree, 'Previous file').props.onClick();
   labelled(await sheet.flush(), 'Previous file').props.onClick();
   tree = await sheet.flush();
   assert.equal(all(tree, OpenFile)[0].props.file.path, 'README.md');
-  assert.equal(labelled(tree, 'Previous file').props.disabled, true);
+  assert.equal(labelled(tree, 'Previous file').props['aria-disabled'], true);
   // The open file is reverted elsewhere: the list comes back.
   sheet.update({ ...props, changes: files('web/a.ts', 'web/b.ts') });
   tree = await sheet.flush();
   assert.equal(all(tree, OpenFile).length, 0);
   assert.equal(all(tree, FileRow).length, 2);
+  // Changed again later, it is a row like the rest: it does not take the panel back.
+  sheet.update(props);
+  tree = await sheet.flush();
+  assert.equal(all(tree, OpenFile).length, 0);
+  assert.equal(all(tree, FileRow).length, 3);
+  sheet.close();
+});
+
+test('a turn\'s ask opens its file with the comment box on its line, once: leaving the file ends the ask', async () => {
+  const listing = { supported: true, files: ['a.go', 'b.go'].map(path => ({ path, status: 'modified', additions: 1, deletions: 0, digest: path })) };
+  const { ChangesSheet, FileRow, OpenFile, mount } = await components({ changes: async () => listing }, environment());
+  const sheet = mount(ChangesSheet, { session, changes: listing, changesError: null, isDefaultPending: () => false, active: true, open: true, onChanges() {}, turn: { files: ['/repo/b.go'], latest: true, at: 1, line: 7 } });
+  let tree = await sheet.flush();
+  assert.equal(all(tree, FileRow).length, 0);
+  assert.deepEqual([all(tree, OpenFile)[0].props.file.path, all(tree, OpenFile)[0].props.draftLine], ['b.go', 7]);
+  labelled(tree, 'Previous file').props.onClick();
+  labelled(await sheet.flush(), 'Next file').props.onClick();
+  tree = await sheet.flush();
+  assert.deepEqual([all(tree, OpenFile)[0].props.file.path, all(tree, OpenFile)[0].props.draftLine], ['b.go', undefined]);
   sheet.close();
 });
 
