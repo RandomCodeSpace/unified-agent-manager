@@ -156,7 +156,7 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 		if wasYolo && ix.autoRetried {
 			m.upsertItemLocked(s, agentapi.Item{ID: "auto-answer-" + ix.ID, Kind: agentapi.ItemNotice, Text: ix.Title + ": Automatically approved on retry.", Time: m.now()}, true)
 		}
-		if !wasYolo {
+		if !wasYolo || ix.told {
 			m.childAnswerLocked(s, ix, answer)
 		}
 		m.changedLocked(s, before)
@@ -171,6 +171,12 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 		if wasYolo && ix.State == agentapi.InteractionPending {
 			ix.Resolution = "Automatic approval failed. You can answer this request."
 			m.upsertItemLocked(s, agentapi.Item{ID: "auto-answer-" + ix.ID, Kind: agentapi.ItemNotice, Text: ix.Title + ": " + ix.Resolution, Time: m.now()}, true)
+			// The request is the owner's now: the creator hears of it.
+			if !ix.told {
+				m.childAskLocked(s, ix)
+			} else {
+				m.childWaitingLocked(s)
+			}
 			m.publishInteractionLocked(s, ix)
 		}
 		m.changedLocked(s, before)

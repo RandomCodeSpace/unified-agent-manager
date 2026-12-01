@@ -676,7 +676,8 @@ func TestChildEndNoteBoundsAndScope(t *testing.T) {
 	for range maxChildNotes + 3 {
 		m.childEndLocked(child, working, done)
 	}
-	if got := strings.Count(m.takeChildNotes(parent), "uam thread:"); got != maxChildNotes {
+	// A newer end note replaces the waiting one.
+	if got := strings.Count(m.takeChildNotes(parent), "uam thread:"); got != 1 {
 		t.Fatalf("queued %d notes", got)
 	}
 	for _, tc := range []struct {
@@ -692,7 +693,7 @@ func TestChildEndNoteBoundsAndScope(t *testing.T) {
 		{"was not running", func() {}, done, done},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			child.spawnedBy, child.routineID, parent.stage = parent.id, "", StageActive
+			child.spawnedBy, child.routineID, parent.stage, child.turnRan = parent.id, "", StageActive, false
 			m.sessions[parent.id] = parent
 			tc.change()
 			m.childEndLocked(child, tc.before, tc.after)
@@ -730,7 +731,7 @@ func TestChildOwnerInteractionNotes(t *testing.T) {
 	if _, err := m.Answer(sum.ID, "q1", agentapi.Answer{Answers: [][]string{{"blue"}}}); err != nil {
 		t.Fatal(err)
 	}
-	want := head + `got the owner's answer to "Run rm -rf build?": Deny.` + "\n\n" + head + `got the owner's answer to "Which colour?": blue.`
+	want := head + "got the owner's answers to 2 questions.\n" + `"Run rm -rf build?" → Deny` + "\n" + `"Which colour?" → blue`
 	if got := conv.Request().Hooks.Prompt(t.Context()); got != want {
 		t.Fatalf("answer notes = %q\nwant %q", got, want)
 	}
@@ -993,6 +994,9 @@ func TestChildNotesSurviveRestart(t *testing.T) {
 	if strings.Count(note, "ended its turn: interrupted") != 1 {
 		t.Fatalf("restored notes %q", note)
 	}
+	if got := detail(t, m2, caller.ID).ChildThreads; len(got) != 1 || got[0].CallID != "child" || len(got[0].Events) != 2 || got[0].Events[0].Kind != "started" || got[0].Events[1].End != StateInterrupted {
+		t.Fatalf("restored card %+v", got)
+	}
 }
 
 func TestStartupWakesCreatorForInterruptedChild(t *testing.T) {
@@ -1069,5 +1073,382 @@ func TestOwnerStopWhileSpawnOpens(t *testing.T) {
 	}
 	if sent := taskConv(t, prov.Provider, child[1]).Sends(); len(sent) != 0 || err != nil {
 		t.Fatalf("child sends %v, Stop returned %v", sent, err)
+	}
+}
+
+// A started Thread has at most three notes waiting: the question it waits
+// on, one note of every answer not yet delivered, and its newest end note,
+// whose wake is the one that counts. Past the bound a waiting note goes
+// first, then an answers note, then an end note that wakes nothing: an end
+// note that wakes is the last to go.
+func TestChildNotesKeepEndNotes(t *testing.T) {
+	// A stopped creator is not woken, which this bare Manager could not do.
+	parent := &webSession{id: "parent", ownerStop: 1}
+	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent}}
+	working, done := SessionSummary{State: StateWorking}, SessionSummary{State: StateCompleted}
+	child := func(id string) *webSession {
+		c := &webSession{id: id, name: id, spawnedBy: parent.id, wakeCreator: true}
+		m.sessions[id] = c
+		m.childEventLocked(c, store.WebChildEvent{Kind: "started"}, nil)
+		return c
+	}
+	ask := func(c *webSession, id string) *interaction {
+		ix := &interaction{Interaction: agentapi.Interaction{ID: id, Kind: agentapi.InteractionQuestion, State: agentapi.InteractionPending, Questions: []agentapi.Question{{Text: "Q " + id}}}}
+		c.interactions = append(c.interactions, ix)
+		m.childAskLocked(c, ix)
+		return ix
+	}
+	answer := func(c *webSession, ix *interaction, a agentapi.Answer) {
+		ix.State = agentapi.InteractionAnswered
+		m.childAnswerLocked(c, ix, a)
+	}
+	count := func(match func(store.WebChildNote) bool) int {
+		n := 0
+		for _, note := range parent.childNotes {
+			if match(note) {
+				n++
+			}
+		}
+		return n
+	}
+	ends := func() int { return count(endChildNote) }
+	has := func(key string) bool { return count(func(n store.WebChildNote) bool { return n.Key == key }) == 1 }
+
+	others := []*webSession{child("b"), child("c"), child("d"), child("e")}
+	for _, c := range others {
+		m.childEndLocked(c, working, done)
+	}
+	a := child("a")
+	for i := range 20 {
+		answer(a, ask(a, fmt.Sprintf("q%d", i)), agentapi.Answer{Answers: [][]string{{fmt.Sprintf("yes %d", i)}}})
+	}
+	// Every answer is a line of the one note; the answered questions wait no more.
+	if count(func(n store.WebChildNote) bool { return n.Thread == "a" }) != 1 || !has("a/answers") || ends() != 4 {
+		t.Fatalf("after 20 answers: %+v", parent.childNotes)
+	}
+	answers := parent.childNotes[len(parent.childNotes)-1]
+	for i := range 20 {
+		if !strings.Contains(answers.Text, fmt.Sprintf("\n\"Q q%d\" → yes %d", i, i)) {
+			t.Fatalf("answer %d is missing: %q", i, answers.Text)
+		}
+	}
+	if !strings.Contains(answers.Text, "got the owner's answers to 20 questions.\n") || answers.Dropped != 0 {
+		t.Fatalf("answers note %q", answers.Text)
+	}
+
+	// A stop replaces the waiting completion note, and its wake.
+	m.childEndLocked(a, working, done)
+	m.childEndLocked(a, working, SessionSummary{State: StateCancelled, StopReason: stopOwner})
+	i := slices.IndexFunc(parent.childNotes, func(n store.WebChildNote) bool { return n.Key == "a/end" })
+	if ends() != 5 || i < 0 || parent.childNotes[i].Wake || parent.childNotes[i].End != "owner" ||
+		!strings.HasSuffix(parent.childNotes[i].Text, "stopped by the owner.") {
+		t.Fatalf("end notes %d, replaced note %+v", ends(), parent.childNotes)
+	}
+
+	// Five Threads with all three notes are within the bound.
+	for _, c := range others {
+		answer(c, ask(c, "q1"), agentapi.Answer{Answers: [][]string{{"yes"}}})
+		ask(c, "q2")
+		ask(c, "q3")
+	}
+	ask(a, "q20")
+	if len(parent.childNotes) != maxChildNotes || ends() != 5 || !has("b/ask") || !has("b/answers") || !has("a/ask") || !has("a/answers") {
+		t.Fatalf("full: %d notes, %d end notes: %+v", len(parent.childNotes), ends(), parent.childNotes)
+	}
+	if i := slices.IndexFunc(parent.childNotes, func(n store.WebChildNote) bool { return n.Key == "b/ask" }); !strings.Contains(parent.childNotes[i].Text, `"Q q3"`) {
+		t.Fatalf("the waiting note is not the newest question: %q", parent.childNotes[i].Text)
+	}
+	// Threads that left the active stage undelivered push out the waiting
+	// notes, then the answers notes, then the end note that wakes nothing.
+	more := 0
+	end := func() {
+		more++
+		m.childEndLocked(child(fmt.Sprintf("x%d", more)), working, done)
+	}
+	for range 5 {
+		end()
+	}
+	if len(parent.childNotes) != maxChildNotes || ends() != 10 || count(func(n store.WebChildNote) bool { return strings.HasSuffix(n.Key, "/ask") }) != 0 || !has("a/answers") {
+		t.Fatalf("waiting notes go first: %+v", parent.childNotes)
+	}
+	for range 5 {
+		end()
+	}
+	if len(parent.childNotes) != maxChildNotes || ends() != maxChildNotes || !has("a/end") {
+		t.Fatalf("answers notes go next: %+v", parent.childNotes)
+	}
+	// A Thread whose answers note went says so in its end note.
+	if i := slices.IndexFunc(parent.childNotes, func(n store.WebChildNote) bool { return n.Key == "a/end" }); !strings.Contains(parent.childNotes[i].Text, "questions were left out.") {
+		t.Fatalf("the end note does not say the answers were left out: %q", parent.childNotes[i].Text)
+	}
+	end()
+	if len(parent.childNotes) != maxChildNotes || has("a/end") || !has("b/end") || count(func(n store.WebChildNote) bool { return !n.Wake }) != 0 {
+		t.Fatalf("the end note that wakes nothing goes before one that wakes: %+v", parent.childNotes)
+	}
+
+	// The answers note is bounded: the oldest lines go, counted.
+	long := store.WebChildNote{Key: "a/answers"}
+	for i := range 40 {
+		long.Answers = append(long.Answers, fmt.Sprintf("%q → %s", fmt.Sprintf("Q%d", i), strings.Repeat("y", maxChildAsk)))
+		writeAnswers(&long, "head ")
+	}
+	if len(long.Text) > maxChildAnswers || long.Dropped == 0 || long.Dropped+len(long.Answers) != 40 || !strings.Contains(long.Text, `"Q39"`) || strings.Contains(long.Text, `"Q0"`) ||
+		!strings.Contains(long.Text, fmt.Sprintf("answers to 40 questions (the %d oldest are left out)", long.Dropped)) {
+		t.Fatalf("bounded answers: %d bytes, %d dropped, %d kept", len(long.Text), long.Dropped, len(long.Answers))
+	}
+}
+
+// The owner stopping a Thread started with wake does not wake its creator:
+// the note waits for the creator's next turn. Settling it still wakes.
+func TestOwnerStoppedChildDoesNotWakeCreator(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createSession(t, m, prov)
+	target := namedProject(t, m, "Target")
+	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true}`, target))
+	child.EmitTurn(agentapi.TurnWorking, "")
+	if _, err := m.Cancel(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	child.EmitTurn(agentapi.TurnCancelled, "")
+	waitUntil(t, "the stop note", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		notes := m.sessions[caller.ID].childNotes
+		return len(notes) == 1 && strings.Contains(notes[0].Text, "stopped by the owner") && !notes[0].Wake
+	})
+	if d := detail(t, m, caller.ID); len(d.Queue) != 0 || len(conv.Sends()) != 0 {
+		t.Fatalf("the creator was woken: queue %q, sends %q", queueTexts(d), conv.Sends())
+	}
+	if card := detail(t, m, caller.ID).ChildThreads; len(card) != 1 || card[0].Events[len(card[0].Events)-1].End != "owner" {
+		t.Fatalf("card = %+v", card)
+	}
+	// The owner's next message to the creator delivers it.
+	mustSubmit(t, m, caller.ID, "status?", mustUUID(t), ModeSend, SubmissionAccepted)
+	if note := conv.Request().Hooks.Prompt(t.Context()); !strings.Contains(note, "stopped by the owner") {
+		t.Fatalf("the owner's turn got %q", note)
+	}
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	if _, err := m.Settle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	if sends := waitSends(t, conv, 2); sends[1] != wakePrompt {
+		t.Fatalf("settling did not wake the creator: %q", sends)
+	}
+}
+
+// The turn uam starts to deliver a wake note names the started Thread on its
+// timing, so the page need not read the prompt's text.
+func TestWakeTurnNamesItsChild(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := busySession(t, m, prov)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	target := namedProject(t, m, "Target")
+	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true,"name":"Helper"}`, target))
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	last := func() TurnTiming {
+		tt := detail(t, m, caller.ID).TurnTimings
+		return tt[len(tt)-1]
+	}
+	if got := last(); got.Woke != nil {
+		t.Fatalf("the owner's turn has woke %+v", got.Woke)
+	}
+	wake := func(sends int, end string) {
+		t.Helper()
+		waitSends(t, conv, sends)
+		conv.Request().Hooks.Prompt(t.Context())
+		conv.EmitTurn(agentapi.TurnWorking, "")
+		if got, want := last().Woke, []store.TurnWoke{{Thread: sum.ID, Name: "Helper", End: end}}; !slices.Equal(got, want) {
+			t.Fatalf("woke = %+v, want %+v", got, want)
+		}
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+	}
+	child.EmitTurn(agentapi.TurnWorking, "")
+	child.EmitTurn(agentapi.TurnCompleted, "")
+	wake(2, "finished")
+	if _, err := m.Settle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	wake(3, StageSettled)
+	mustSubmit(t, m, caller.ID, "thanks", mustUUID(t), ModeSend, SubmissionAccepted)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	if got := last(); got.Woke != nil {
+		t.Fatalf("the owner's later turn has woke %+v", got.Woke)
+	}
+}
+
+// A creator keeps a bounded log of each Thread it started, for its card:
+// started, each question with the owner's answer, the owner's messages and
+// each end.
+func TestChildThreadLog(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createSession(t, m, prov)
+	target := namedProject(t, m, "Target")
+	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","name":"Helper"}`, target))
+	card := func() store.WebChildThread {
+		t.Helper()
+		got := detail(t, m, caller.ID).ChildThreads
+		if len(got) != 1 {
+			t.Fatalf("cards = %+v", got)
+		}
+		return got[0]
+	}
+	kinds := func() string {
+		var out []string
+		for _, e := range card().Events {
+			out = append(out, e.Kind)
+		}
+		return strings.Join(out, " ")
+	}
+	if c := card(); c.ID != sum.ID || c.CallID != "call-1" || c.Name != "Helper" || kinds() != "started" {
+		t.Fatalf("after the start: %+v", c)
+	}
+	child.EmitTurn(agentapi.TurnWorking, "")
+	child.EmitInteraction(agentapi.Interaction{ID: "q1", Kind: agentapi.InteractionQuestion, Questions: []agentapi.Question{{Text: "Which port?", Choices: []string{"8080", "9090"}}}})
+	waitUntil(t, "the question", func() bool { return kinds() == "started ask" })
+	if e := card().Events[1]; e.Ask != "Which port?" || e.Answer != "" || e.IX != "q1" {
+		t.Fatalf("ask event %+v", e)
+	}
+	if _, err := m.Answer(sum.ID, "q1", agentapi.Answer{Answers: [][]string{{"8080"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if c := card(); c.Answered != 1 || c.Events[1].Answer != "8080" || len(c.Events) != 2 {
+		t.Fatalf("after the answer: %+v", c)
+	}
+	child.EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the end", func() bool { return kinds() == "started ask end" })
+	if note := m.takeChildNotes(m.sessions[caller.ID]); !strings.Contains(note, `"Which port?" → 8080`) || strings.Contains(note, "history") {
+		t.Fatalf("end note %q", note)
+	}
+	carryOn := mustUUID(t)
+	mustSubmit(t, m, sum.ID, "carry on", carryOn, ModeSend, SubmissionAccepted)
+	// The same request again is the first one's answer, not a second message.
+	mustSubmit(t, m, sum.ID, "carry on", carryOn, ModeSend, SubmissionAccepted)
+	child.EmitTurn(agentapi.TurnWorking, "")
+	// A question the stop leaves unanswered is marked: nobody waits on it.
+	child.EmitInteraction(agentapi.Interaction{ID: "q2", Kind: agentapi.InteractionQuestion, Questions: []agentapi.Question{{Text: "Which host?"}}})
+	waitUntil(t, "the second question", func() bool { return kinds() == "started ask end message ask" })
+	if _, err := m.Cancel(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	child.EmitInteraction(agentapi.Interaction{ID: "q2", Kind: agentapi.InteractionQuestion, State: agentapi.InteractionExpired})
+	child.EmitTurn(agentapi.TurnCancelled, "")
+	waitUntil(t, "the stop", func() bool { return kinds() == "started ask end message ask end" })
+	if c := card(); c.Events[5].End != "owner" || !c.Events[4].Expired || c.Events[1].Expired || c.Answered != 1 {
+		t.Fatalf("after the stop: %+v", c)
+	}
+	// A message from another Thread, or a wake turn, is not the owner's.
+	m.mu.Lock()
+	c := m.sessions[sum.ID]
+	m.mu.Unlock()
+	if _, err := m.submit(c, turnInput{text: "from a peer", peer: &store.TurnPeer{}}, "", ModeSend); err == nil {
+		if kinds() != "started ask end message ask end" {
+			t.Fatalf("a peer prompt was logged: %s", kinds())
+		}
+	}
+
+	// Bounds: the first event and the newest stay; the oldest card goes.
+	m.mu.Lock()
+	for range maxChildEvents {
+		m.childEventLocked(c, store.WebChildEvent{Kind: "message"}, nil)
+	}
+	for i := range maxChildThreads {
+		m.childEventLocked(&webSession{id: fmt.Sprintf("other-%d", i), spawnedBy: caller.ID}, store.WebChildEvent{Kind: "started"}, nil)
+	}
+	m.mu.Unlock()
+	got := detail(t, m, caller.ID).ChildThreads
+	if len(got) != maxChildThreads || got[0].ID != "other-0" {
+		t.Fatalf("%d cards, first %s", len(got), got[0].ID)
+	}
+	m.mu.Lock()
+	m.sessions[caller.ID].childThreads = nil
+	m.childEventLocked(c, store.WebChildEvent{Kind: "started"}, nil)
+	for range maxChildEvents + 5 {
+		m.childEventLocked(c, store.WebChildEvent{Kind: "message"}, nil)
+	}
+	m.mu.Unlock()
+	if c := card(); len(c.Events) != maxChildEvents || c.Omitted != 6 || c.Events[0].Kind != "started" {
+		t.Fatalf("capped log: %d events, %d omitted, first %s", len(c.Events), c.Omitted, c.Events[0].Kind)
+	}
+}
+
+// A Thread with no started event in its creator's log (started before uam
+// kept logs, or its log went past maxChildThreads) gets no log from a later
+// event: the page has no card to draw for it, and its notes stay lines.
+func TestChildEventsNeedAStartedLog(t *testing.T) {
+	parent := &webSession{id: "parent", ownerStop: 1}
+	old := &webSession{id: "old", name: "old", spawnedBy: parent.id}
+	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent, old.id: old}}
+	ix := &interaction{Interaction: agentapi.Interaction{ID: "q", Kind: agentapi.InteractionQuestion, Questions: []agentapi.Question{{Text: "Q"}}}}
+	m.childAskLocked(old, ix)
+	m.childAnswerLocked(old, ix, agentapi.Answer{Answers: [][]string{{"yes"}}})
+	m.childEventLocked(old, store.WebChildEvent{Kind: "message"}, nil)
+	m.childEndLocked(old, SessionSummary{State: StateWorking}, SessionSummary{State: StateCompleted})
+	if len(parent.childThreads) != 0 {
+		t.Fatalf("a log without a start: %+v", parent.childThreads)
+	}
+	// Its notes still reach the creator, without a count no log kept.
+	if n := len(parent.childNotes); n != 2 || !strings.Contains(parent.childNotes[1].Text, "ended its turn: completed") || strings.Contains(parent.childNotes[1].Text, "The owner answered") {
+		t.Fatalf("notes %+v", parent.childNotes)
+	}
+
+	// A question uam expires is marked on the card of a Thread that has one.
+	m.childEventLocked(old, store.WebChildEvent{Kind: "started"}, nil)
+	m.childAskLocked(old, ix)
+	m.expireLocked(old, ix, "the session was closed")
+	if e := parent.childThreads[0].Events; len(e) != 2 || !e[1].Expired || parent.childThreads[0].Answered != 0 {
+		t.Fatalf("expired ask: %+v", e)
+	}
+
+	// A Thread that was not created has no Thread to name or open.
+	parent.childNotes = []store.WebChildNote{{Key: "gone", Text: "uam thread: the thread gone you started was not created: boom.", Wake: true, Thread: "gone", End: "not created"}}
+	if got, want := m.wokeLocked(parent), []store.TurnWoke{{End: "not created"}}; !slices.Equal(got, want) {
+		t.Fatalf("woke = %+v, want %+v", got, want)
+	}
+}
+
+// A send that started no turn is no turn's end on the creator's card, nor a
+// note; a turn that ends while the owner's message is sent is that
+// message's, so the message comes first.
+func TestChildCardFollowsTheOwnersSends(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createSession(t, m, prov)
+	target := namedProject(t, m, "Target")
+	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","name":"Helper"}`, target))
+	kinds := func() string {
+		t.Helper()
+		got := detail(t, m, caller.ID).ChildThreads
+		if len(got) != 1 {
+			t.Fatalf("cards = %+v", got)
+		}
+		var out []string
+		for _, e := range got[0].Events {
+			out = append(out, e.Kind)
+		}
+		return strings.Join(out, " ")
+	}
+	child.EmitTurn(agentapi.TurnWorking, "")
+	child.EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the end", func() bool { return kinds() == "started end" })
+	m.takeChildNotes(m.sessions[caller.ID])
+
+	child.SetSendHook(func(context.Context, string) error { return errors.New("quota reached") })
+	mustSubmit(t, m, sum.ID, "carry on", mustUUID(t), ModeSend, SubmissionRejected)
+	if k := kinds(); k != "started end" {
+		t.Fatalf("after a rejected send: %s", k)
+	}
+	if note := m.takeChildNotes(m.sessions[caller.ID]); note != "" {
+		t.Fatalf("a rejected send queued a note: %q", note)
+	}
+
+	child.SetSendHook(func(context.Context, string) error {
+		child.EmitTurn(agentapi.TurnWorking, "")
+		child.EmitTurn(agentapi.TurnCompleted, "")
+		waitUntil(t, "the turn's end during the send", func() bool { return kinds() == "started end message end" })
+		return nil
+	})
+	mustSubmit(t, m, sum.ID, "once more", mustUUID(t), ModeSend, SubmissionAccepted)
+	if k := kinds(); k != "started end message end" {
+		t.Fatalf("after a send whose turn ended first: %s", k)
 	}
 }

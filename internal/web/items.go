@@ -712,6 +712,9 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 			ix.Resolution = autoResolution(cur)
 		}
 		cur.Interaction = ix
+		if ix.State == agentapi.InteractionExpired {
+			m.childAskExpiredLocked(s, ix.ID)
+		}
 	} else {
 		cur = &interaction{Interaction: ix}
 		m.countAsked(ix)
@@ -764,6 +767,7 @@ func (m *Manager) expireLocked(s *webSession, ix *interaction, reason string) {
 		close(ix.reply)
 		ix.reply = nil
 	}
+	m.childAskExpiredLocked(s, ix.ID)
 	m.publishInteractionLocked(s, ix)
 }
 

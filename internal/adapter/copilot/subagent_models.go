@@ -120,7 +120,7 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 	}
 	model := c.p.subagentModel(allowed, requested, task)
 	if model == "" {
-		return &copilot.PreToolUseHookOutput{PermissionDecision: "deny", PermissionDecisionReason: "No model allowed for subagents in UAM Settings is usable: a custom model's API key is missing. Do the work without a subagent."}, nil
+		return &copilot.PreToolUseHookOutput{PermissionDecision: "deny", PermissionDecisionReason: "No model allowed for subagents in UAM Settings is usable: a custom model's API key is missing. Do the work without a subagent.", AdditionalContext: note}, nil
 	}
 	if c.hooks.SubagentModel != nil {
 		usable := slices.DeleteFunc(slices.Clone(allowed), func(id string) bool { return c.p.customKeyErr(id) != nil })

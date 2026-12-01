@@ -610,6 +610,10 @@ type SessionDetail struct {
 	PlanPath     string              `json:"plan_path,omitempty"`
 	TurnTimings  []TurnTiming        `json:"turn_timings"`
 	SteeredPeers []store.SteeredPeer `json:"steered_peers,omitempty"`
+	// ChildThreads is one entry for each Thread this one started: its card.
+	ChildThreads []store.WebChildThread `json:"child_threads,omitempty"`
+	// ForkWakes are the wake turns a branch inherited from its source.
+	ForkWakes []store.ForkWake `json:"fork_wakes,omitempty"`
 	SessionSummary
 	// Seq orders this snapshot against events on the same service.
 	Seq              uint64                    `json:"seq"`

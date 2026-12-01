@@ -78,6 +78,7 @@ func (m *Manager) answerOwnLocked(s *webSession, ix *interaction, answer agentap
 	ix.reply <- answer
 	ix.reply = nil
 	m.publishInteractionLocked(s, ix)
+	m.childAnswerLocked(s, ix, answer)
 	m.changedLocked(s, before)
 	return ix.Interaction
 }

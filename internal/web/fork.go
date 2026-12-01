@@ -141,6 +141,7 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 	m.mu.Lock()
 	changed := s.key() != key || s.gen != gen || s.stopSeq != stop || s.turnSeq != sequence
 	allowed := m.forkAllowedLocked(s)
+	wakes := s.forkWakes(req.UserItemID)
 	m.mu.Unlock()
 	if allowed != nil {
 		return SessionSummary{}, allowed
@@ -156,7 +157,7 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 		Place: place, Folder: folder, Start: start,
 		ID: targetID, Provider: prov.Name(), SourceConversationID: convID, ProjectID: create.ProjectID, Workdir: workdir,
 		Effort: create.Effort, ContextSize: create.ContextSize, Agent: create.Agent, Skills: create.Skills, Mode: mode, CreatedAt: m.now(), TailEventID: boundary.TailEventID,
-		Lineage: store.ForkLineage{SourceTaskID: id, UserItemID: req.UserItemID, UserEventID: boundary.UserEventID, ToEventID: boundary.ToEventID, RequestID: req.RequestID, Model: req.Model},
+		Lineage: store.ForkLineage{SourceTaskID: id, UserItemID: req.UserItemID, UserEventID: boundary.UserEventID, ToEventID: boundary.ToEventID, RequestID: req.RequestID, Model: req.Model, Wakes: wakes},
 	}
 	if err := m.store.Update(func(cfg *store.Config) error {
 		if m.isClosed() {
@@ -614,4 +615,34 @@ func (s *Server) handleFork(w http.ResponseWriter, r *http.Request) {
 	}
 	s.m.count("forks")
 	writeJSON(w, http.StatusCreated, result)
+}
+
+// forkWakes are the wake turns of s a branch at the message user inherits:
+// those s inherited itself and its own, up to that message.
+func (s *webSession) forkWakes(user string) []store.ForkWake {
+	var out []store.ForkWake
+	if s.fork != nil {
+		for _, w := range s.fork.Wakes {
+			out = append(out, w)
+			if w.UserItemID == user {
+				return out
+			}
+		}
+	}
+	for _, t := range s.turnTimings {
+		if len(t.Woke) > 0 && t.UserItemID != "" {
+			out = append(out, store.ForkWake{UserItemID: t.UserItemID, StartedAt: t.StartedAt, Woke: slices.Clone(t.Woke)})
+		}
+		if t.UserItemID == user {
+			return out
+		}
+	}
+	// user is a message with no timing here (one s inherited): a wake prompt
+	// after it in the loaded conversation is not in the branch.
+	if at := slices.IndexFunc(s.items, func(it agentapi.Item) bool { return it.ID == user }); at >= 0 {
+		out = slices.DeleteFunc(out, func(w store.ForkWake) bool {
+			return slices.IndexFunc(s.items, func(it agentapi.Item) bool { return it.ID == w.UserItemID }) > at
+		})
+	}
+	return out
 }

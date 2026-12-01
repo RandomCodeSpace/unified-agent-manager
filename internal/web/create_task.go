@@ -53,9 +53,19 @@ const (
 	// maxChildAsk bounds a question or its answer in a creator's note, in
 	// bytes.
 	maxChildAsk = 300
-	// maxChildNotes bounds the notes waiting for a creator: a turn end, a
-	// settle and a question to the owner of each Thread it may create.
+	// maxChildAnswers bounds one started Thread's answers note, in bytes:
+	// past it the oldest answers go, and the note says how many.
+	maxChildAnswers = 8 << 10
+	// maxChildNotes bounds the notes waiting for a creator: the three notes
+	// (the question it waits on, the owner's answers, its end) of each
+	// Thread it may have active. Past it a waiting note goes first, then an
+	// answers note, then an end note that wakes nothing (trimChildNotes).
 	maxChildNotes = 3 * maxSpawns
+	// maxChildEvents bounds one started Thread's events on its creator's
+	// card: the first and the newest ones stay.
+	maxChildEvents = 20
+	// maxChildThreads bounds the started Threads a creator keeps a card for.
+	maxChildThreads = 2 * maxSpawns
 )
 
 var createTaskTool = agentapi.HostTool{
@@ -65,7 +75,7 @@ var createTaskTool = agentapi.HostTool{
 		"For a change outside your own thread's folder, tell the owner, or ask whether to start a thread there. "+
 		"The owner confirms every new thread in uam, which shows its project, mode, model and prompt, and the call waits for the answer; when they choose subagents instead, do the work here with the task tool and do not call this again for it. Give project or path, not both. "+
 		"A path inside an existing project starts the thread there; a folder in no project needs the owner's confirmation in uam before it is added as a project (inside the home folder only; uam makes a missing folder). "+
-		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running, so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
+		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running (not when the owner stopped the thread: that note waits for your next turn), so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
 		"Pick model and effort for the work (a hard change: a stronger model or more effort; a small one: a cheaper model); uam op models lists the owner's enabled models with their efforts and cost tier. "+
 		"By default it runs on a new branch in a git worktree of the project; pass worktree false only when the owner asks for the project's own folder. "+
 		"A new thread spends outside your thread's budget, and subagents count toward it: while your thread has a budget the owner is asked whether to start the thread outside it, and once the budget is reached the call is refused. "+
@@ -79,7 +89,7 @@ var createTaskTool = agentapi.HostTool{
 		"effort":   stringProp("A reasoning effort the model offers (uam op models). Without one, the model's default."),
 		"worktree": map[string]any{"type": "boolean", "description": "Default true: the thread runs on a new branch in its own git worktree of the project (a project outside git runs in its folder). false only when the owner asks for the project's own folder."},
 		"base":     stringProp("For the worktree: the branch or commit its new branch starts from. Without one, your own branch when you work on one in that project (the thread then does not push; you merge its branch into yours), else the project's current branch."),
-		"wake":     map[string]any{"type": "boolean", "description": "Default false: its end notes wait for your next tool call or turn. true: when its turn ends or it is settled and you are not running, uam starts a turn here with the note."},
+		"wake":     map[string]any{"type": "boolean", "description": "Default false: its end notes wait for your next tool call or turn. true: when its turn ends or it is settled (not when the owner stopped it) and you are not running, uam starts a turn here with the note."},
 	}),
 	MainAgentOnly: true,
 }
@@ -274,7 +284,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if err != nil {
 		return "", err
 	}
-	req := CreateRequest{Name: in.Name, Model: in.Model, Effort: in.Effort, Prompt: in.Prompt, Mode: string(store.ModeSafe), spawnedBy: taskID, wakeCreator: in.Wake}
+	req := CreateRequest{Name: in.Name, Model: in.Model, Effort: in.Effort, Prompt: in.Prompt, Mode: string(store.ModeSafe), spawnedBy: taskID, spawnCall: call.CallID, wakeCreator: in.Wake}
 	var folder string
 	if in.Path != "" {
 		if in.Project, folder, err = m.spawnPathProject(ctx, taskID, call.CallID, in.Path); err != nil {
@@ -431,7 +441,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 			if err != nil {
 				m.mu.Lock()
 				if parent := m.sessions[taskID]; parent != nil && !parent.removed && parent.stage == StageActive {
-					m.addChildNoteLocked(parent, req.id, fmt.Sprintf("uam thread: the thread %s you started was not created: %s.", req.id, shortError(err)), in.Wake)
+					m.addChildNoteLocked(parent, store.WebChildNote{Key: req.id, Text: fmt.Sprintf("uam thread: the thread %s you started was not created: %s.", req.id, shortError(err)), Wake: in.Wake, Thread: req.id, End: "not created"})
 					m.wakeCreatorLocked(parent)
 				}
 				m.mu.Unlock()
@@ -462,7 +472,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	tail := swapped + fmt.Sprintf("It starts in %s mode and runs on its own: the owner sees it in the uam sidebar. When its turn ends, or it waits for the owner, you get a 'uam thread:' note. "+
 		"You can start %d more.", req.Mode, maxSpawns-n-1)
 	if in.Wake {
-		tail += " When it ends a turn while you are not running, uam starts a turn here with its note."
+		tail += " When it ends a turn while you are not running, uam starts a turn here with its note (not when the owner stopped it)."
 	}
 	if worktree && callerBranch != "" && req.Place.Base == callerBranch {
 		tail += fmt.Sprintf(" Its branch starts from yours (%s) and it does not push: when its work is done, merge its branch into yours (the note names it), then push yours when the owner asks.", callerBranch)
@@ -665,18 +675,30 @@ func spawnRoom(cfg *store.Config, rec store.SessionRecord) error {
 // for its creator when s's turn ends or s leaves the active stage. Nothing
 // is queued for a creator that is no longer active. The caller holds mu.
 func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
+	// A turn ends only when one ran since the last end: opening the
+	// conversation (starting) is no turn, so a reopen the provider refuses
+	// ends none, and neither does a send that was undone.
+	ran := s.turnRan || turnRunning(before.State)
+	s.turnRan = !s.sendUndone && (turnRunning(after.State) || ran && after.State == StateStarting)
 	parent := m.sessions[s.spawnedBy]
 	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return
 	}
+	// code is the end on the creator's card. A Thread the owner stopped does
+	// not wake its creator: its note waits for the creator's next turn.
 	var end string
+	code, wake := after.State, s.wakeCreator
 	switch {
+	case before.Stage == StageSettled && after.Stage == StageArchived:
+		// The creator has its note from the settle: the card follows the stage.
+		m.childEventLocked(s, store.WebChildEvent{Kind: "end", End: after.Stage, Files: diffFiles(after.Diff)}, nil)
+		return
 	case before.Stage == StageActive && after.Stage != StageActive:
-		end = "was " + stageVerb(after.Stage)
-	case after.Stage != StageActive || !busy(before.State) || busy(after.State) || after.State == StateIdle || after.State == StateClosed:
+		end, code = "was "+stageVerb(after.Stage), after.Stage
+	case s.sendUndone || after.Stage != StageActive || !ran || busy(after.State) || after.State == StateIdle || after.State == StateClosed:
 		return
 	case after.State == StateCancelled && after.StopReason == stopOwner:
-		end = "ended its turn: stopped by the owner"
+		end, code, wake = "ended its turn: stopped by the owner", "owner", false
 	case after.State == StateCancelled:
 		end = "ended its turn: stopped"
 	default:
@@ -689,6 +711,7 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 	if after.Diff != nil {
 		files = fmt.Sprintf(" Files changed: %d.", after.Diff.Files)
 	}
+	m.childEventLocked(s, store.WebChildEvent{Kind: "end", End: code, Files: diffFiles(after.Diff)}, nil)
 	var reply string
 	for i := len(s.items) - 1; i >= 0; i-- {
 		if it := s.items[i]; it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
@@ -707,10 +730,37 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 		// A settled Thread's transcript may already be out of memory.
 		text += " Its last reply:\n" + reply
 	}
-	if m.queueChildNoteLocked(s, "", text, s.wakeCreator) {
+	if m.queueChildNoteLocked(s, store.WebChildNote{Key: s.id + "/end", Text: text, Wake: wake, End: code}) {
 		m.count("child_end_notes")
 		m.wakeCreatorLocked(m.sessions[s.spawnedBy])
 	}
+}
+
+func diffFiles(d *DiffStat) int {
+	if d == nil {
+		return 0
+	}
+	return d.Files
+}
+
+// childFilesLocked puts a count of changed files that came after s's last
+// end on that end, while it is the newest event of s's card. The caller
+// holds mu.
+func (m *Manager) childFilesLocked(s *webSession, files int) {
+	parent := m.sessions[s.spawnedBy]
+	last := func(t *store.WebChildThread) *store.WebChildEvent {
+		if len(t.Events) == 0 {
+			return nil
+		}
+		if e := &t.Events[len(t.Events)-1]; e.Kind == "end" && e.Files != files {
+			return e
+		}
+		return nil
+	}
+	if s.spawnedBy == "" || parent == nil || !slices.ContainsFunc(parent.childThreads, func(t store.WebChildThread) bool { return t.ID == s.id && last(&t) != nil }) {
+		return
+	}
+	m.childEventLocked(s, store.WebChildEvent{}, func(t *store.WebChildThread) { last(t).Files = files })
 }
 
 // mergesIntoCreatorLocked returns the branch of s and its base when s works
@@ -732,39 +782,281 @@ func childNoteHead(s *webSession) string {
 	return fmt.Sprintf("uam thread: Thread %q (%s), which you started, ", firstNonEmpty(s.name, s.title, "New thread"), s.id)
 }
 
-// queueChildNoteLocked queues text for the active creator of s; nothing is
-// queued for a creator that is no longer active. A note with key replaces
-// the waiting one with the same key. It reports whether it queued text.
-// The caller holds mu.
-func (m *Manager) queueChildNoteLocked(s *webSession, key, text string, wake bool) bool {
+// queueChildNoteLocked queues n for the active creator of s; nothing is
+// queued for a creator that is no longer active. It reports whether it
+// queued n. The caller holds mu.
+func (m *Manager) queueChildNoteLocked(s *webSession, n store.WebChildNote) bool {
 	parent := m.sessions[s.spawnedBy]
 	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return false
 	}
-	m.addChildNoteLocked(parent, key, text, wake)
+	n.Thread = s.id
+	m.addChildNoteLocked(parent, n)
 	return true
 }
 
-func (m *Manager) addChildNoteLocked(parent *webSession, key, text string, wake bool) {
+// addChildNoteLocked adds n to the notes waiting for parent. A note replaces
+// the waiting one with its key, so a started Thread has at most three: the
+// question it waits on ("<thread>/ask"), the owner's answers
+// ("<thread>/answers") and its end ("<thread>/end"), the newest, whose wake
+// is the one that counts. The caller holds mu.
+func (m *Manager) addChildNoteLocked(parent *webSession, n store.WebChildNote) {
 	m.persistLocked(parent)
-	if i := slices.IndexFunc(parent.childNotes, func(n store.WebChildNote) bool { return key != "" && n.Key == key }); i >= 0 {
-		parent.childNotes[i].Text = text
+	if i := slices.IndexFunc(parent.childNotes, func(o store.WebChildNote) bool { return n.Key != "" && o.Key == n.Key }); i >= 0 {
+		if old := parent.childNotes[i]; endChildNote(n) && old.Dropped > 0 {
+			// A newer end still says the Thread's answers were left out.
+			leftOut(&n, old.Dropped)
+		}
+		parent.childNotes[i] = n
 		return
 	}
-	// shortcut: the oldest notes go past maxChildNotes; key them by Thread if
-	// a creator ever needs every note of a long idle wait.
-	parent.childNotes = append(parent.childNotes, store.WebChildNote{Key: key, Text: text, Wake: wake})
-	if n := len(parent.childNotes); n > maxChildNotes {
-		parent.childNotes = parent.childNotes[n-maxChildNotes:]
+	parent.childNotes = trimChildNotes(append(parent.childNotes, n))
+}
+
+// leftOut counts k more answers of an end note's Thread left out of the
+// notes, and says how many.
+func leftOut(n *store.WebChildNote, k int) {
+	say := func(left int) string {
+		if left == 0 {
+			return ""
+		}
+		return fmt.Sprintf(" The owner's %s left out.", plural(left, "answer to 1 of its questions was", fmt.Sprintf("answers to %d of its questions were", left)))
 	}
+	n.Text = strings.TrimSuffix(n.Text, say(n.Dropped)) + say(n.Dropped+k)
+	n.Dropped += k
+}
+
+// endChildNote reports whether n is an end note: a turn end, a stage change
+// or a Thread that was not created. Notes of an older uam had no End: their
+// question and answer notes are the ones keyed "<thread>/<interaction>".
+func endChildNote(n store.WebChildNote) bool {
+	return n.End != "" || !strings.Contains(n.Key, "/")
+}
+
+// trimChildNotes bounds the waiting notes: past maxChildNotes the oldest
+// waiting note goes, then the oldest answers note of a Thread whose end note
+// waits (which then counts the answers left out), then the oldest end note
+// that wakes nothing, then the oldest end note, then the oldest. The three
+// notes of each of maxSpawns Threads fit, so only notes of Threads that left
+// the active stage undelivered push one out.
+func trimChildNotes(notes []store.WebChildNote) []store.WebChildNote {
+	drop := func(match func(store.WebChildNote) bool) bool {
+		i := slices.IndexFunc(notes, match)
+		if i >= 0 {
+			notes = slices.Delete(notes, i, i+1)
+		}
+		return i >= 0
+	}
+	endOf := func(n store.WebChildNote) int {
+		thread, _, _ := strings.Cut(n.Key, "/")
+		return slices.IndexFunc(notes, func(o store.WebChildNote) bool { return o.Key == thread+"/end" })
+	}
+	for len(notes) > maxChildNotes {
+		if drop(func(o store.WebChildNote) bool { return !endChildNote(o) && len(o.Answers) == 0 }) {
+			continue
+		}
+		// An answers note goes only where its Thread's end note can say so.
+		if i := slices.IndexFunc(notes, func(o store.WebChildNote) bool { return !endChildNote(o) && endOf(o) >= 0 }); i >= 0 {
+			leftOut(&notes[endOf(notes[i])], len(notes[i].Answers)+notes[i].Dropped)
+			notes = slices.Delete(notes, i, i+1)
+			continue
+		}
+		// The owner's answers outlast the end notes of other Threads.
+		if !drop(func(o store.WebChildNote) bool { return endChildNote(o) && !o.Wake }) && !drop(endChildNote) {
+			notes = notes[1:]
+		}
+	}
+	return notes
+}
+
+// legacyAnswered is how an older uam's note of one answer went on after its
+// head: the quoted question, ": ", the answer and a full stop.
+const legacyAnswered = "got the owner's answer to "
+
+// loadChildNotes is the saved notes in today's shape, within their bounds.
+// An older uam kept a note for each question ("<thread>/<interaction>"): of
+// every Thread, its answers join its one answers note and its newest
+// question still waiting is its one waiting note.
+func loadChildNotes(in []store.WebChildNote) []store.WebChildNote {
+	var out []store.WebChildNote
+	put := func(n store.WebChildNote) {
+		if i := slices.IndexFunc(out, func(o store.WebChildNote) bool { return n.Key != "" && o.Key == n.Key }); i >= 0 {
+			out[i] = n
+			return
+		}
+		out = append(out, n)
+	}
+	for _, n := range in {
+		thread, _, _ := strings.Cut(n.Key, "/")
+		if !strings.Contains(n.Key, "/") && n.Thread != "" && n.End != "" {
+			// An older uam's end note had no key: a newer end replaces it.
+			n.Key = n.Thread + "/end"
+		}
+		if endChildNote(n) || len(n.Answers) > 0 {
+			put(n)
+			continue
+		}
+		// An older uam keyed a note by its question's ID, which may be "ask";
+		// its answer note says so right after the head, before any question.
+		at := strings.Index(n.Text, legacyAnswered)
+		if at < 0 || strings.Contains(n.Text[:at], "waits for the owner: ") {
+			n.Key = thread + "/ask"
+			put(n)
+			continue
+		}
+		head, rest := n.Text[:at], n.Text[at+len(legacyAnswered):]
+		line := rest
+		if q, err := strconv.QuotedPrefix(rest); err == nil {
+			line = q + " → " + strings.TrimSuffix(strings.TrimPrefix(rest[len(q):], ": "), ".")
+		}
+		a := store.WebChildNote{Key: thread + "/answers", Thread: n.Thread}
+		if i := slices.IndexFunc(out, func(o store.WebChildNote) bool { return o.Key == a.Key }); i >= 0 {
+			a = out[i]
+		}
+		a.Answers = append(slices.Clone(a.Answers), line)
+		writeAnswers(&a, head)
+		put(a)
+	}
+	return trimChildNotes(out)
+}
+
+// writeAnswers words the answers note n after head, within maxChildAnswers:
+// the oldest answers go first, counted.
+func writeAnswers(n *store.WebChildNote, head string) {
+	for {
+		total := len(n.Answers) + n.Dropped
+		n.Text = head + "got the owner's " + plural(total, "answer to 1 question", fmt.Sprintf("answers to %d questions", total))
+		if n.Dropped > 0 {
+			n.Text += fmt.Sprintf(" (the %d oldest are left out)", n.Dropped)
+		}
+		n.Text += ".\n" + strings.Join(n.Answers, "\n")
+		if len(n.Text) <= maxChildAnswers || len(n.Answers) <= 1 {
+			return
+		}
+		n.Answers, n.Dropped = n.Answers[1:], n.Dropped+1
+	}
+}
+
+// childEventLocked records ev (when it has a kind) of s, a Thread
+// uam_create_task created, in its active creator's log of that Thread, then
+// applies edit; the creator's page draws its started-Thread card from the
+// log. Only a started event opens a log: a Thread started before uam kept
+// logs, or whose log went past maxChildThreads, has no card to draw, and its
+// notes stay lines on the page. It returns the entry, nil without an active
+// creator or a log. The caller holds mu.
+func (m *Manager) childEventLocked(s *webSession, ev store.WebChildEvent, edit func(*store.WebChildThread)) *store.WebChildThread {
+	parent := m.sessions[s.spawnedBy]
+	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
+		return nil
+	}
+	i := slices.IndexFunc(parent.childThreads, func(t store.WebChildThread) bool { return t.ID == s.id })
+	evicted := ""
+	if i < 0 {
+		if ev.Kind != "started" {
+			return nil
+		}
+		if len(parent.childThreads) >= maxChildThreads {
+			evicted = parent.childThreads[0].ID
+			parent.childThreads = parent.childThreads[1:]
+		}
+		parent.childThreads = append(parent.childThreads, store.WebChildThread{ID: s.id})
+		i = len(parent.childThreads) - 1
+	}
+	t := &parent.childThreads[i]
+	t.Name = firstNonEmpty(s.name, s.title, "New thread")
+	if ev.Kind != "" {
+		if ev.At.IsZero() {
+			ev.At = m.now()
+		}
+		t.Events = append(t.Events, ev)
+		if len(t.Events) > maxChildEvents {
+			t.Events = slices.Delete(t.Events, 1, 2)
+			t.Omitted++
+		}
+	}
+	if edit != nil {
+		edit(t)
+	}
+	m.persistLocked(parent)
+	sent := cloneChildThreads(parent.childThreads[i : i+1])[0]
+	m.broadcastLocked("child_thread", parent.id, func(seq uint64) any {
+		return childThreadEvent{Seq: seq, SessionID: parent.id, Thread: sent, Evicted: evicted}
+	})
+	return t
+}
+
+// childMessageLocked logs the owner's message to s at now on its creator's
+// card, before the provider has it, so what the message starts comes after
+// it; undo takes the event back when the message was not taken. The caller
+// holds mu; undo takes it.
+// shortcut: on a card at maxChildEvents the event pushes the oldest kept one
+// out, and undo does not bring that one back; log without trimming and trim
+// once the message is taken if that ever shows.
+func (m *Manager) childMessageLocked(s *webSession) (undo func()) {
+	at := m.now()
+	if m.childEventLocked(s, store.WebChildEvent{Kind: "message", At: at}, nil) == nil {
+		return func() {}
+	}
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.childEventLocked(s, store.WebChildEvent{}, func(t *store.WebChildThread) {
+			for i := len(t.Events) - 1; i > 0; i-- {
+				if t.Events[i].Kind == "message" && t.Events[i].At.Equal(at) {
+					t.Events = slices.Delete(t.Events, i, i+1)
+					return
+				}
+			}
+		})
+	}
+}
+
+// cloneChildThreads gives a snapshot its own events.
+func cloneChildThreads(in []store.WebChildThread) []store.WebChildThread {
+	out := slices.Clone(in)
+	for i := range out {
+		out[i].Events = slices.Clone(out[i].Events)
+	}
+	return out
 }
 
 // childAskLocked tells the creator of s that s waits for the owner on ix, a
 // question or a permission request yolo mode did not claim. The caller
 // holds mu.
 func (m *Manager) childAskLocked(s *webSession, ix *interaction) {
-	if m.queueChildNoteLocked(s, s.id+"/"+ix.ID, childNoteHead(s)+"waits for the owner: "+childAsk(ix.Interaction)+".", false) {
-		m.count("child_owner_notes")
+	ix.told = true
+	m.childEventLocked(s, store.WebChildEvent{Kind: "ask", IX: ix.ID, Ask: askText(ix.Interaction)}, nil)
+	m.childWaitingLocked(s)
+}
+
+// childWaitingLocked keeps the creator of s told which question s waits on
+// for the owner: the newest one still open, when it is not the one the
+// creator was last told of; a waiting note not yet delivered goes once none
+// is open. Called on each question, answer and expiry. The caller holds mu.
+func (m *Manager) childWaitingLocked(s *webSession) {
+	parent := m.sessions[s.spawnedBy]
+	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
+		return
+	}
+	var open *interaction
+	for j := len(s.interactions) - 1; j >= 0 && open == nil; j-- {
+		if o := s.interactions[j]; o.told && o.State == agentapi.InteractionPending && !o.yolo {
+			open = o
+		}
+	}
+	switch {
+	case open == nil:
+		s.waitingOn = ""
+		if i := slices.IndexFunc(parent.childNotes, func(o store.WebChildNote) bool { return o.Key == s.id+"/ask" }); i >= 0 {
+			parent.childNotes = slices.Delete(parent.childNotes, i, i+1)
+			m.persistLocked(parent)
+		}
+	case open.ID != s.waitingOn:
+		s.waitingOn = open.ID
+		n := store.WebChildNote{Key: s.id + "/ask", Text: childNoteHead(s) + "waits for the owner: " + strconv.Quote(askText(open.Interaction)) + "."}
+		if m.queueChildNoteLocked(s, n) {
+			m.count("child_owner_notes")
+		}
 	}
 }
 
@@ -778,15 +1070,59 @@ func (m *Manager) childAnswerLocked(s *webSession, ix *interaction, answer agent
 			parts[i] = strings.Join(a, ", ")
 		}
 		got = strings.Join(parts, "; ")
+		// A form's chosen action goes with its fields.
+		if i := slices.IndexFunc(ix.Options, func(o agentapi.Option) bool { return o.ID != "" && o.ID == answer.Decision }); i >= 0 {
+			got = ix.Options[i].Label + ": " + got
+		}
 	}
-	if m.queueChildNoteLocked(s, s.id+"/"+ix.ID, childNoteHead(s)+"got the owner's answer to "+childAsk(ix.Interaction)+": "+clipLine(got)+".", false) {
+	got = clipLine(got)
+	m.childEventLocked(s, store.WebChildEvent{}, func(t *store.WebChildThread) {
+		t.Answered++
+		for i := range t.Events {
+			if t.Events[i].Kind == "ask" && t.Events[i].IX == ix.ID {
+				t.Events[i].Answer = got
+			}
+		}
+	})
+	parent := m.sessions[s.spawnedBy]
+	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
+		return
+	}
+	m.childWaitingLocked(s)
+	// Every answer not yet delivered is a line of the one answers note.
+	n := store.WebChildNote{Key: s.id + "/answers"}
+	if i := slices.IndexFunc(parent.childNotes, func(o store.WebChildNote) bool { return o.Key == n.Key }); i >= 0 {
+		n = parent.childNotes[i]
+	}
+	n.Answers = append(slices.Clone(n.Answers), strconv.Quote(askText(ix.Interaction))+" → "+got)
+	writeAnswers(&n, childNoteHead(s))
+	if m.queueChildNoteLocked(s, n) {
 		m.count("child_owner_notes")
 	}
 }
 
-// childAsk is what ix asks, on one line: its questions, else its title and
+// childAskExpiredLocked marks the question ix of s as expired on its
+// creator's card: nobody waits for that answer any more. The caller holds mu.
+func (m *Manager) childAskExpiredLocked(s *webSession, ix string) {
+	m.childWaitingLocked(s)
+	parent := m.sessions[s.spawnedBy]
+	if s.spawnedBy == "" || parent == nil || !slices.ContainsFunc(parent.childThreads, func(t store.WebChildThread) bool {
+		return t.ID == s.id && slices.ContainsFunc(t.Events, func(e store.WebChildEvent) bool { return e.IX == ix && e.Answer == "" && !e.Expired })
+	}) {
+		return
+	}
+	m.childEventLocked(s, store.WebChildEvent{}, func(t *store.WebChildThread) {
+		for i := range t.Events {
+			if t.Events[i].IX == ix && t.Events[i].Answer == "" {
+				t.Events[i].Expired = true
+			}
+		}
+	})
+}
+
+// askText is what ix asks, on one line: its questions, else its title and
 // detail.
-func childAsk(ix agentapi.Interaction) string {
+func askText(ix agentapi.Interaction) string {
 	what := ix.Title
 	if len(ix.Questions) > 0 {
 		qs := make([]string, len(ix.Questions))
@@ -797,7 +1133,7 @@ func childAsk(ix agentapi.Interaction) string {
 	} else if ix.Detail != "" {
 		what += ": " + ix.Detail
 	}
-	return strconv.Quote(clipLine(what))
+	return clipLine(what)
 }
 
 func clipLine(text string) string {
@@ -826,6 +1162,29 @@ func (m *Manager) takeChildNotesLocked(s *webSession) string {
 	for i, n := range s.childNotes {
 		texts[i] = n.Text
 	}
+	// A wake turn names the Threads whose notes it does deliver: one may
+	// have ended since the turn was queued.
+	if woke := m.wokeLocked(s); len(woke) > 0 {
+		add := func(to []store.TurnWoke) []store.TurnWoke {
+			to = slices.Clone(to)
+			for _, w := range woke {
+				if !slices.ContainsFunc(to, func(o store.TurnWoke) bool { return o.Thread == w.Thread }) {
+					to = append(to, w)
+				}
+			}
+			return to
+		}
+		if s.wokeArm != nil && !s.wokeTook {
+			s.wokeArm, s.wokeTook = woke, true
+		} else if s.wokeArm != nil {
+			s.wokeArm = add(s.wokeArm)
+		} else if s.activeTiming >= 0 && s.activeTiming < len(s.turnTimings) && s.turnTimings[s.activeTiming].Woke != nil {
+			timing := s.turnTimings[s.activeTiming]
+			timing.Woke = add(timing.Woke)
+			s.turnTimings[s.activeTiming] = timing
+			m.publishTurnTimingLocked(s, timing)
+		}
+	}
 	if len(s.childNotes) > 0 {
 		s.childNotes = nil
 		m.persistLocked(s)
@@ -837,6 +1196,29 @@ func (m *Manager) takeChildNotesLocked(s *webSession) string {
 // the waiting notes to it.
 const wakePrompt = "[uam] A thread you started with wake ended a turn or was settled, so uam started this turn to deliver its 'uam thread:' note. " +
 	"It comes from uam, not from the owner. Carry on with the work you started it for."
+
+// wokeLocked names the started Threads whose waiting notes wake s, for the
+// timing of the turn uam starts to deliver them. The caller holds mu.
+func (m *Manager) wokeLocked(s *webSession) []store.TurnWoke {
+	var out []store.TurnWoke
+	for _, n := range s.childNotes {
+		if !n.Wake {
+			continue
+		}
+		w := store.TurnWoke{Thread: n.Thread, End: "finished"}
+		if n.End == StageSettled || n.End == StageArchived {
+			w.End = n.End
+		}
+		if c := m.sessions[n.Thread]; c != nil {
+			w.Name = firstNonEmpty(c.name, c.title, "New thread")
+		} else if n.End == "not created" {
+			// No Thread has that ID: nothing to name or open.
+			w.Thread, w.End = "", n.End
+		}
+		out = append(out, w)
+	}
+	return out
+}
 
 func hasWakeNote(s *webSession) bool {
 	return slices.ContainsFunc(s.childNotes, func(n store.WebChildNote) bool { return n.Wake })

@@ -134,6 +134,14 @@ func TestPreToolUseDeniesWhenNoAllowedModelIsUsable(t *testing.T) {
 	if err != nil || out == nil || out.PermissionDecision != "deny" || out.PermissionDecisionReason == "" || out.ModifiedArgs != nil {
 		t.Fatalf("preToolUse = %+v, %v", out, err)
 	}
+	// uam's note (taken from its queue) still reaches the model with the refusal.
+	c.hooks.Pre = func(context.Context, agentapi.ToolUse) agentapi.ToolVerdict {
+		return agentapi.ToolVerdict{Context: "uam thread: Thread \"x\" ended its turn."}
+	}
+	out, err = c.preToolUse(taskCall(map[string]any{"model": "nokey/m"}), copilot.HookInvocation{})
+	if err != nil || out == nil || out.PermissionDecision != "deny" || out.AdditionalContext != "uam thread: Thread \"x\" ended its turn." {
+		t.Fatalf("refusal with a note = %+v, %v", out, err)
+	}
 }
 
 // uam's checks run on task calls too: a refusal (a reached budget) stops a

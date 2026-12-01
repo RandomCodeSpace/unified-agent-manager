@@ -42,6 +42,8 @@ type CreateRequest struct {
 	id, spawnedBy string
 	// wakeCreator is that call's wake argument.
 	wakeCreator bool
+	// spawnCall is that call's ID: its tool item in the creator's transcript.
+	spawnCall string
 	// routineID is the routine whose run creates this Task, and autopilot
 	// whether the run turns autopilot on before the first message; only a
 	// run sets them.
@@ -269,6 +271,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	registered = true
 	log.Info("web session created", "session", id, "provider", prov.Name())
 	m.mu.Lock()
+	m.childEventLocked(s, store.WebChildEvent{Kind: "started", At: now}, func(t *store.WebChildThread) { t.CallID = req.spawnCall })
 	if switched {
 		// The Project and the Threads sharing its folder are on the new branch.
 		m.kickBranchLocked(req.ProjectID)

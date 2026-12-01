@@ -123,7 +123,8 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.spawnedBy, s.wakeCreator = web.SpawnedBy, web.WakeCreator
 		s.modeInherited = web.ModeInherited && s.spawnedBy != "" && s.mode == store.ModeYolo
 		s.steeredPeers = slices.Clone(web.SteeredPeers[max(0, len(web.SteeredPeers)-maxItems):])
-		s.childNotes = slices.Clone(web.ChildNotes[max(0, len(web.ChildNotes)-maxChildNotes):])
+		s.childNotes = loadChildNotes(web.ChildNotes)
+		s.childThreads = cloneChildThreads(web.ChildThreads[max(0, len(web.ChildThreads)-maxChildThreads):])
 		s.routineID = web.RoutineID
 		s.rerunOf, s.outcome, s.suggestions = web.RerunOf, clipRunes(displaytext.Sanitize(web.Outcome), maxOutcomeRunes), loadSuggestions(web.Suggestions)
 		s.fork = web.Fork

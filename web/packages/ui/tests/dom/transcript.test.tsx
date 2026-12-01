@@ -2,12 +2,12 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { ApiError, api, type Item, type SessionDetail, type SnapshotData, type TurnTiming, type TurnTodos } from '../../src/api';
+import { ApiError, api, type ChildEvent, type ChildThread, type Item, type SessionDetail, type SessionSummary, type SnapshotData, type TurnTiming, type TurnTodos } from '../../src/api';
 import { Markdown } from '../../src/components/common';
 import { EChart } from '../../src/components/EChart';
 import { chartOption } from '../../src/lib/chart';
 import { ToolDetails, ToolRow, Transcript, replyEnds } from '../../src/components/Transcript';
-import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
+import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
 import { composer, log, openMenu, openSubagentIndex, openTask, renderApp } from './render';
 
@@ -522,6 +522,285 @@ describe('messages', () => {
     expect(log().queryByText(/Started by another thread/)).toBeNull();
     await user.click(crumb);
     expect(await screen.findByRole('heading', { level: 1, name: 'Doctor: add terminal line' })).toBeTruthy();
+  });
+});
+
+describe('started threads', () => {
+  const at = (clock: string) => `2026-12-01T${clock}Z`;
+  const head = (name: string, id: string) => `uam thread: Thread "${name}" (${id}), which you started, `;
+  const spawn = (id: string, time: string): Item => ({ id, kind: 'tool', time, tool: { name: 'uam_create_task', status: 'completed', input: '{"prompt":"go"}' } });
+  const asks: ChildEvent[] = Array.from({ length: 15 }, (_, i) => ({ at: at(`16:${String(3 + i).padStart(2, '0')}:00`), kind: 'ask', ix: `q${i}`, ask: `Question ${i + 1}?`, answer: `Answer ${i + 1}` }));
+  const language: ChildThread = {
+    id: 'child-1', name: 'Language', call_id: 'call-1', answered: 15,
+    events: [{ at: at('16:02:11'), kind: 'started' }, ...asks, { at: at('16:19:38'), kind: 'end', end: 'owner', files: 3 }, { at: at('16:32:50'), kind: 'message' }, { at: at('16:33:15'), kind: 'ask', ix: 'q15', ask: 'What should v1 do?' }],
+  };
+  const tokens: ChildThread = {
+    id: 'child-2', name: 'Tokens', call_id: 'call-2', answered: 2,
+    events: [{ at: at('16:02:12'), kind: 'started' }, { at: at('16:03:05'), kind: 'ask', ix: 'a', ask: 'Which test set?', answer: 'The 40 handoffs' }, { at: at('16:36:02'), kind: 'end', end: 'completed', files: 4 }],
+  };
+  const items: Item[] = [
+    { id: 'u', kind: 'user', time: at('16:02:00'), text: 'Start two threads' },
+    spawn('call-1', at('16:02:10')),
+    spawn('call-2', at('16:02:11')),
+    { id: 'a', kind: 'assistant', time: at('16:02:13'), text: 'Started both.' },
+    { id: 'n', kind: 'notice', time: at('16:03:01'), text: `${head('Language', 'child-1')}got the owner's answer to "Question 1?": Answer 1.` },
+    { id: 'w', kind: 'user', time: at('16:36:03'), text: '[uam] A thread you started with wake ended a turn or was settled, so uam started this turn to deliver its \'uam thread:\' note.' },
+    { id: 'n2', kind: 'notice', time: at('16:36:04'), text: `uam place: this folder is now on branch main.\n${head('Tokens', 'child-2')}ended its turn: completed. Files changed: 4. Its last reply:\nRaw child reply\nuam trail: Thread "Other" (other) edited a.go 3 min ago and is still running. Re-read it first.` },
+    { id: 'a2', kind: 'assistant', time: at('16:36:10'), text: 'The token thread finished.' },
+  ];
+  const timings: TurnTiming[] = [
+    { id: 't1', user_item_id: 'u', started_at: at('16:02:00'), ended_at: at('16:02:14'), state: 'completed' },
+    { id: 't2', user_item_id: 'w', started_at: at('16:36:03'), ended_at: at('16:36:11'), state: 'completed', woke: [{ thread: 'child-2', name: 'Tokens', end: 'finished' }] },
+  ];
+  const show = (props: Partial<Parameters<typeof Transcript>[0]> = {}) => {
+    const select = vi.fn();
+    const view = render(
+      <TaskActionsContext.Provider value={{ select } as unknown as TaskActions}>
+        <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={[language, tokens]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" onEdit={() => {}} {...props} />
+      </TaskActionsContext.Provider>,
+    );
+    return { view, select };
+  };
+
+  test('a thread that waits has one card with its question, its facts and its last events', async () => {
+    const { view, select } = show();
+    const card = within(view.getByRole('region', { name: 'Started thread Language' }));
+    expect(view.getAllByRole('region', { name: /^Started thread / })).toHaveLength(2);
+    // After the turn that started it, before the wake turn.
+    expect(view.getByText('Started both.').compareDocumentPosition(view.getByRole('region', { name: 'Started thread Language' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.getByText('Waiting for you')).toBeTruthy();
+    expect(card.getAllByText('What should v1 do?')).toHaveLength(2);
+    const answer = card.getByRole('button', { name: 'Answer in Language' });
+    // A phone gets it full width, 44px tall.
+    expect(answer.className).toContain('max-sm:w-full');
+    expect(answer.className).toContain('max-sm:h-11');
+    fireEvent.click(answer);
+    fireEvent.click(card.getByRole('button', { name: 'Language' }));
+    expect(select.mock.calls).toEqual([['child-1'], ['child-1']]);
+    expect(card.getByText('questions answered', { exact: false }).textContent).toBe('15 questions answered');
+    expect(card.getByText('Last turn stopped by you')).toBeTruthy();
+    expect(card.getByText('3 files changed')).toBeTruthy();
+    const fold = card.getByRole('button', { name: '19 events' });
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    const list = within(card.getByRole('list', { name: 'Events of Language' }));
+    expect(list.getByText('Started by this Thread')).toBeTruthy();
+    expect(list.getByRole('button', { name: '12 earlier events · Show all 19' })).toBeTruthy();
+    expect(list.queryByText('Question 12?', { exact: false })).toBeNull();
+    expect(list.getByText('Question 13?', { exact: false }).textContent).toBe('Question 13? · you answered Answer 13');
+    expect(list.getByText('Turn ended', { exact: false }).textContent).toBe('Turn ended · stopped by you · 3 files changed');
+    expect(list.getByText('· 13m idle')).toBeTruthy();
+    expect(list.getByText('You sent it a message')).toBeTruthy();
+    expect(list.getByText('What should v1 do?', { exact: false }).textContent).toBe('What should v1 do? · waiting for you');
+    // The first event, the cap's row, the last six and the idle gap among them.
+    expect(list.getAllByRole('listitem')).toHaveLength(9);
+    fireEvent.click(list.getByRole('button', { name: /Show all 19/ }));
+    expect(list.getAllByRole('listitem')).toHaveLength(20);
+    fireEvent.click(fold);
+    expect(card.queryByRole('list')).toBeNull();
+  });
+
+  test('a thread that ended has its end, no Answer, and its events folded', () => {
+    const { view } = show();
+    const card = within(view.getByRole('region', { name: 'Started thread Tokens' }));
+    expect(card.getByText('Completed')).toBeTruthy();
+    expect(card.queryByRole('button', { name: /^Answer/ })).toBeNull();
+    expect(card.queryByText(/Last turn/)).toBeNull();
+    expect(card.getByText('4 files changed')).toBeTruthy();
+    const fold = card.getByRole('button', { name: '3 events' });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(card.queryByRole('list')).toBeNull();
+    fireEvent.click(fold);
+    expect(within(card.getByRole('list')).getByText('Turn ended', { exact: false }).textContent).toBe('Turn ended · completed · 4 files changed');
+  });
+
+  test('the events open when the thread starts to wait and fold when it ends', () => {
+    const { view } = show({ childThreads: [tokens] });
+    const waiting = { ...tokens, events: [...tokens.events, { at: at('16:40:00'), kind: 'ask', ix: 'b', ask: 'Ship it?' } as ChildEvent] };
+    const again = (childThreads: ChildThread[]) => view.rerender(
+      <TaskActionsContext.Provider value={{ select: () => {} } as unknown as TaskActions}>
+        <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={childThreads} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />
+      </TaskActionsContext.Provider>,
+    );
+    again([waiting]);
+    expect(view.getByRole('button', { name: '4 events' }).getAttribute('aria-expanded')).toBe('true');
+    expect(view.getByText('Last turn completed')).toBeTruthy();
+    again([{ ...waiting, answered: 3, events: [...waiting.events.slice(0, -1), { ...waiting.events.at(-1)!, answer: 'Yes' }] }]);
+    expect(view.getByText('Working')).toBeTruthy();
+    expect(view.getByRole('button', { name: '4 events' }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('a carded thread\'s notes are no lines; other notes of the notice stay', () => {
+    const { view } = show();
+    expect(view.queryByText(/got the owner's answer|ended its turn|Raw child reply/)).toBeNull();
+    expect(view.getByText('uam place: this folder is now on branch main.')).toBeTruthy();
+    expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe('Thread Other edited a.go 3 min ago and is still running.');
+  });
+
+  test('without cards (an older instance) the notes stay lines and the wake prompt a message', () => {
+    const { view } = show({ childThreads: undefined, turnTimings: timings.map((t) => ({ ...t, woke: undefined })) });
+    expect(view.queryByRole('region', { name: /^Started thread / })).toBeNull();
+    expect(view.getByText('got the owner\'s answer to "Question 1?": Answer 1.', { exact: false })).toBeTruthy();
+    expect(view.getByText('ended its turn: completed. Files changed: 4.', { exact: false })).toBeTruthy();
+    expect(view.getByText(/^\[uam\] A thread you started with wake/)).toBeTruthy();
+    expect(view.queryByRole('note')).toBeNull();
+    expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(2);
+  });
+
+  test('a thread whose card cannot be drawn keeps its notes as lines', () => {
+    // No call recorded (started before uam kept cards), and a call outside the loaded items.
+    const { view } = show({ childThreads: [{ ...language, call_id: undefined }, { ...tokens, call_id: 'call-not-loaded' }] });
+    expect(view.queryByRole('region', { name: /^Started thread / })).toBeNull();
+    expect(view.getByText('got the owner\'s answer to "Question 1?": Answer 1.', { exact: false })).toBeTruthy();
+    expect(view.getByText('ended its turn: completed. Files changed: 4.', { exact: false })).toBeTruthy();
+  });
+
+  test('the state is the thread\'s own when this instance has it: working again after an end, waiting while any question is open', () => {
+    const summary = (id: string, more: Partial<SessionSummary>) => ({ id, name: '', title: '', state: 'completed', subagents_running: 0, ...more }) as SessionSummary;
+    const withList = (sessions: SessionSummary[], childThreads: ChildThread[]) => (
+      <TaskList.Provider value={{ sessions, projects: [], openTask: () => {} }}>
+        <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={childThreads} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />
+      </TaskList.Provider>
+    );
+    // Its last event is an end, and a message from its creator started it again.
+    const view = render(withList([summary('child-2', { state: 'working' })], [tokens]));
+    const card = within(view.getByRole('region', { name: 'Started thread Tokens' }));
+    expect(card.getByText('Working')).toBeTruthy();
+    expect(card.queryByText('Completed')).toBeNull();
+    expect(card.getByText('Last turn completed')).toBeTruthy();
+    // Two questions, the newer one answered first: it still waits on the older one.
+    const two: ChildThread = { ...tokens, events: [...tokens.events, { at: at('16:40:00'), kind: 'ask', ix: 'b', ask: 'Ship it?' }, { at: at('16:40:01'), kind: 'ask', ix: 'c', ask: 'Tag it?', answer: 'Yes' }] };
+    view.rerender(withList([summary('child-2', { state: 'awaiting_answer' })], [two]));
+    expect(card.getByText('Waiting for you')).toBeTruthy();
+    expect(card.getAllByText('Ship it?', { exact: false })).toHaveLength(2);
+    expect(card.getByRole('button', { name: 'Answer in Tokens' })).toBeTruthy();
+    // The same from the events alone, for a thread this instance does not list.
+    view.rerender(withList([], [two]));
+    expect(card.getByText('Waiting for you')).toBeTruthy();
+    // A question that expired waits on nobody.
+    const expired: ChildThread = { ...two, events: two.events.map((e) => (e.ix === 'b' ? { ...e, expired: true } : e)) };
+    view.rerender(withList([], [expired]));
+    expect(card.queryByText('Waiting for you')).toBeNull();
+    expect(card.queryByRole('button', { name: /^Answer/ })).toBeNull();
+    expect(card.getByText('Working')).toBeTruthy();
+    fireEvent.click(card.getByRole('button', { name: '5 events' }));
+    expect(card.getByText('Ship it?', { exact: false }).textContent).toBe('Ship it? · expired');
+    // A message started a turn after the last recorded end, and a restart left it interrupted: its own state tells.
+    const restarted: ChildThread = { ...tokens, events: [...tokens.events, { at: at('16:41:00'), kind: 'message' }] };
+    view.rerender(withList([summary('child-2', { state: 'interrupted' })], [restarted]));
+    expect(card.getByText('Interrupted')).toBeTruthy();
+    expect(card.queryByText('Completed')).toBeNull();
+  });
+
+  test('where the browser does not anchor the scroll, a card above the view changes only once it is in view', () => {
+    let seen: (entries: { isIntersecting: boolean }[]) => void = () => {};
+    vi.stubGlobal('IntersectionObserver', class { constructor(cb: typeof seen) { seen = cb; } observe() {} disconnect() {} });
+    vi.stubGlobal('CSS', { supports: () => false });
+    onTestFinished(() => vi.unstubAllGlobals());
+    const page = (childThreads: ChildThread[], sessions: SessionSummary[] = []) => (
+      <TaskList.Provider value={{ sessions, projects: [], openTask: () => {} }}>
+        <div aria-label="Conversation">
+          <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={childThreads} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />
+        </div>
+      </TaskList.Provider>
+    );
+    // The Thread was renamed meanwhile: the name the card shows is held with the rest.
+    const renamed = [{ id: 'child-2', name: 'Renamed', title: '', state: 'awaiting_answer', subagents_running: 0 } as SessionSummary];
+    const view = render(page([tokens]));
+    const region = view.getByRole('region', { name: 'Started thread Tokens' });
+    const card = within(region);
+    // The card is above the conversation's view.
+    region.getBoundingClientRect = () => ({ bottom: -10 }) as DOMRect;
+    const waiting = { ...tokens, events: [...tokens.events, { at: at('16:40:00'), kind: 'ask', ix: 'b', ask: 'Ship it?' } as ChildEvent] };
+    view.rerender(page([waiting], renamed));
+    expect(card.getByText('Completed')).toBeTruthy();
+    expect(card.queryByText('Waiting for you')).toBeNull();
+    expect(card.getByRole('button', { name: '3 events' }).getAttribute('aria-expanded')).toBe('false');
+    expect(region.getAttribute('aria-label')).toBe('Started thread Tokens');
+    expect(card.getByRole('button', { name: 'Tokens' })).toBeTruthy();
+    // It scrolls into view: the wait, its row, its open events and its new name arrive together.
+    act(() => seen([{ isIntersecting: true }]));
+    expect(card.getByText('Waiting for you')).toBeTruthy();
+    expect(region.getAttribute('aria-label')).toBe('Started thread Renamed');
+    expect(card.getByRole('button', { name: 'Renamed' })).toBeTruthy();
+    expect(card.getByRole('button', { name: 'Answer in Renamed' })).toBeTruthy();
+    expect(card.getByRole('button', { name: '4 events' }).getAttribute('aria-expanded')).toBe('true');
+    // With scroll anchoring nothing is held.
+    vi.stubGlobal('CSS', { supports: () => true });
+    view.rerender(page([tokens]));
+    expect(card.getByText('Completed')).toBeTruthy();
+    expect(card.getByRole('button', { name: '3 events' }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('the stage of a thread this instance lists is its state: archived after settled, and its own state once it is active again', () => {
+    const settled: ChildThread = { ...tokens, events: [...tokens.events, { at: at('16:50:00'), kind: 'end', end: 'settled' }] };
+    const listed = (more: Partial<SessionSummary>) => (
+      <TaskList.Provider value={{ sessions: [{ id: 'child-2', name: '', title: '', state: 'completed', subagents_running: 0, ...more } as SessionSummary], projects: [], openTask: () => {} }}>
+        <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={[settled]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />
+      </TaskList.Provider>
+    );
+    const view = render(listed({ stage: 'archived' }));
+    const card = within(view.getByRole('region', { name: 'Started thread Tokens' }));
+    expect(card.getByText('Archived')).toBeTruthy();
+    expect(card.queryByText('Settled')).toBeNull();
+    view.rerender(listed({ stage: 'settled' }));
+    expect(card.getByText('Settled')).toBeTruthy();
+    // Made active again: no longer settled, whatever its last event says.
+    view.rerender(listed({ stage: 'active' }));
+    expect(card.getByText('Completed')).toBeTruthy();
+    expect(card.queryByText('Settled')).toBeNull();
+  });
+
+  test('events the owner unfolded while the thread worked fold again when it ends', () => {
+    const running: ChildThread = { ...tokens, events: tokens.events.slice(0, 2) };
+    const { view } = show({ childThreads: [running] });
+    expect(view.getByText('Working')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: '2 events' }));
+    expect(view.getByRole('button', { name: '2 events' }).getAttribute('aria-expanded')).toBe('true');
+    view.rerender(
+      <TaskActionsContext.Provider value={{ select: () => {} } as unknown as TaskActions}>
+        <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={[tokens]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />
+      </TaskActionsContext.Provider>,
+    );
+    expect(view.getByText('Completed')).toBeTruthy();
+    expect(view.getByRole('button', { name: '3 events' }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('"Show all" moves the focus to the first event it revealed', () => {
+    const { view } = show();
+    const list = within(view.getByRole('list', { name: 'Events of Language' }));
+    const more = list.getByRole('button', { name: /Show all 19/ });
+    more.focus();
+    fireEvent.click(more);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.getAttribute('role')).toBe('listitem');
+    expect(document.activeElement?.textContent).toContain('Question 1? · you answered Answer 1');
+  });
+
+  test('a wake turn a branch inherited is a caption too: the branch has its prompt and no timing of it', () => {
+    const { view } = show({ turnTimings: [], childThreads: [], forkWakes: [{ user_item_id: 'w', started_at: at('16:36:03'), woke: [{ thread: 'child-2', name: 'Tokens', end: 'finished' }] }] });
+    expect(view.getByRole('note').textContent).toMatch(/^uam woke this Thread: Tokens finished · \d{1,2}:36/);
+    expect(view.queryByText(/^\[uam\] A thread you started/)).toBeNull();
+    expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
+  });
+
+  test('a thread that was not created wakes with plain words, no link', () => {
+    const { view } = show({ turnTimings: [timings[0], { ...timings[1], woke: [{ thread: '', end: 'not created' }] }] });
+    const caption = view.getByRole('note');
+    expect(caption.textContent).toMatch(/^uam woke this Thread: a thread it started was not created · /);
+    expect(within(caption).queryByRole('button')).toBeNull();
+  });
+
+  test('the wake turn is a uam caption, not the owner\'s message', () => {
+    const { view, select } = show();
+    const caption = view.getByRole('note');
+    expect(caption.textContent).toMatch(/^uam woke this Thread: Tokens finished · \d{1,2}:36/);
+    expect(view.queryByText(/^\[uam\] A thread you started/)).toBeNull();
+    expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
+    expect(view.getAllByText('You:', { exact: false })).toHaveLength(1);
+    fireEvent.click(within(caption).getByRole('button', { name: 'Tokens' }));
+    expect(select).toHaveBeenCalledWith('child-2');
+    // The reply still belongs to the wake turn.
+    expect(caption.compareDocumentPosition(view.getByText('The token thread finished.')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

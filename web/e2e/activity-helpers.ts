@@ -33,6 +33,11 @@ export function script(model: Model, match: FixtureMatch, steps: Step[], opts: F
   model.on(match, answer(steps[0]), opts, `${label} step 0`);
 }
 
+/** The model's uam_create_task call for a Thread in the Project's own folder. */
+export const spawn = (id: string, projectId: string, prompt: string, name: string, more: Record<string, unknown> = {}): Call[] => [{ id, name: 'uam_create_task', arguments: { project: projectId, prompt, name, worktree: false, ...more } }];
+/** The sidebar row of the Thread named `name` in the test's own Project. */
+export const row = (page: Page, projectName: string, name: string) => page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: new RegExp(`^${projectName} .*${name}`) });
+
 /** The prompt uam gives a subagent ends with the parent's `task` prompt. */
 export const subagentAsked = (prompt: string): FixtureMatch => ({
   predicate: (req) => {

@@ -253,7 +253,8 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		s.conv = conv
 		s.modeUnknown = false // the open applied the recorded mode
 		s.activeAt = m.now()
-		if s.base == StateClosed || s.base == StateFailed {
+		// A turn that failed while the conversation opened keeps its end.
+		if s.base == StateClosed || s.base == StateFailed && !s.turnRan {
 			s.setBase(StateIdle, "")
 		}
 		m.noteHistoryLocked(s, history, notes, withHistory && histErr == nil)

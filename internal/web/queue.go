@@ -159,13 +159,17 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	head := s.queue[0]
+	var woke []store.TurnWoke
+	if strings.HasPrefix(head.RequestID, wakeRequestPrefix) {
+		woke = m.wokeLocked(s)
+	}
 	s.queueSending = &head
 	s.queue = slices.Delete(s.queue, 0, 1)
 	s.queueChanged = true
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	// Not held now. A Stop from here on holds it: send checks again.
-	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark}
+	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke}
 	for _, a := range head.Attachments {
 		in.attachments = append(in.attachments, a.ID)
 	}
