@@ -95,6 +95,15 @@ type webSession struct {
 	// removed is set once the session was deleted; operations waiting on op
 	// must not act on it.
 	removed bool
+	// sendUndone is set while a failed send that started no turn puts the
+	// state back: no turn ended (childEndLocked). Under mu.
+	sendUndone bool
+	// turnRan is set while a turn that ran has no end yet on the card of
+	// the Thread that started this one (childEndLocked). Under mu.
+	turnRan bool
+	// waitingOn is the request the creator was last told this Thread waits
+	// on for the owner (childWaitingLocked). Under mu.
+	waitingOn string
 	// stage is StageActive, StageSettled or StageArchived.
 	stage                 string
 	settledAt, archivedAt time.Time
@@ -314,6 +323,15 @@ type webSession struct {
 	// questions to the owner, waiting for its agent's next tool call or turn
 	// (create_task.go).
 	childNotes []store.WebChildNote
+	// childThreads is what this Thread's page shows of each Thread it
+	// started: the log childEventLocked keeps.
+	childThreads []store.WebChildThread
+	// wokeArm names the started Threads a wake turn's send delivers the
+	// notes of, until that turn starts (turn_timing.go).
+	wokeArm []store.TurnWoke
+	// wokeTook is set once a delivery replaced wokeArm with the Threads it
+	// delivered: later ones before the turn starts add theirs.
+	wokeTook bool
 	// peerArm is the peer message a send is starting a turn with, and
 	// peerTurn the one the running turn answers, once the turn starts
 	// (messages.go).
@@ -411,6 +429,9 @@ type interaction struct {
 	// the user.
 	yolo, assisted bool
 	autoRetried    bool
+	// told is set once the creator of a started Thread was told the owner
+	// has this request (childAskLocked).
+	told bool
 	// reply is set on a question uam itself asks (owner_confirm.go): the
 	// answer goes to it instead of the provider, and expiry closes it.
 	reply chan agentapi.Answer

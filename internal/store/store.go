@@ -443,6 +443,16 @@ type TurnTiming struct {
 	// Peer is set when another Thread's message, or the reply to this
 	// Thread's message, started the turn.
 	Peer *TurnPeer `json:"peer,omitempty"`
+	// Woke is set when uam started the turn to deliver the end notes of
+	// Threads this one started with wake.
+	Woke []TurnWoke `json:"woke,omitempty"`
+}
+
+// TurnWoke names a started Thread whose end note a uam wake turn delivered.
+type TurnWoke struct {
+	Thread string `json:"thread"` // "" for a note written by an older uam
+	Name   string `json:"name,omitempty"`
+	End    string `json:"end"` // finished | settled | archived | not created (Thread is "")
 }
 
 // TurnChangeCounts retains no file rows or patches. Rows are read on demand
@@ -506,6 +516,37 @@ type WebChildNote struct {
 	Key  string `json:"key,omitempty"`
 	Text string `json:"text"`
 	Wake bool   `json:"wake,omitempty"`
+	// Thread is the started Thread the note is about, and End how it ended
+	// when the note is an end note; older notes have neither.
+	Thread string `json:"thread,omitempty"`
+	End    string `json:"end,omitempty"`
+	// Answers are the lines of an answers note ("question" → answer), the
+	// oldest first, and Dropped how many older lines its bound cut; on an
+	// end note, how many of its Thread's answers the notes' bound left out.
+	Answers []string `json:"answers,omitempty"`
+	Dropped int      `json:"dropped,omitempty"`
+}
+
+// WebChildThread is what a Thread knows of one Thread it started, for its card.
+type WebChildThread struct {
+	ID       string          `json:"id"`
+	Name     string          `json:"name,omitempty"`    // at the last event; the UI prefers the live name
+	CallID   string          `json:"call_id,omitempty"` // the uam_create_task tool item in the creator
+	Answered int             `json:"answered,omitempty"`
+	Omitted  int             `json:"omitted,omitempty"` // events cut between the first and the kept tail
+	Events   []WebChildEvent `json:"events"`
+}
+
+type WebChildEvent struct {
+	At     time.Time `json:"at"`
+	Kind   string    `json:"kind"`             // started | ask | end | message
+	IX     string    `json:"ix,omitempty"`     // ask: interaction ID
+	Ask    string    `json:"ask,omitempty"`    // ask: the question or permission title, clipped
+	Answer string    `json:"answer,omitempty"` // ask: the owner's answer, once given
+	// Expired marks an ask nobody waits on any more: it ended unanswered.
+	Expired bool   `json:"expired,omitempty"`
+	End     string `json:"end,omitempty"`   // end: completed|failed|cancelled|owner|settled|archived
+	Files   int    `json:"files,omitempty"` // end: files changed when known
 }
 
 // WebState is the small durable part of a web session. Transcripts stay with
@@ -574,9 +615,10 @@ type WebState struct {
 	// WakeCreator is set when that call asked uam to start a turn in its
 	// creator, when the creator is not running, to deliver this Task's end
 	// notes.
-	WakeCreator  bool           `json:"wake_creator,omitempty"`
-	SteeredPeers []SteeredPeer  `json:"steered_peers,omitempty"`
-	ChildNotes   []WebChildNote `json:"child_notes,omitempty"`
+	WakeCreator  bool             `json:"wake_creator,omitempty"`
+	SteeredPeers []SteeredPeer    `json:"steered_peers,omitempty"`
+	ChildNotes   []WebChildNote   `json:"child_notes,omitempty"`
+	ChildThreads []WebChildThread `json:"child_threads,omitempty"`
 	// RoutineID is the routine whose run created this Task; empty
 	// otherwise.
 	RoutineID string `json:"routine_id,omitempty"`
@@ -720,6 +762,7 @@ var knownWebStateFields = map[string]struct{}{
 	"turn":           {},
 	"steered_peers":  {},
 	"child_notes":    {},
+	"child_threads":  {},
 	"turn_timings":   {},
 	// Retired: the generated subagent summaries of older versions. Known, so
 	// it is not kept as a newer version's field and drops on the next save.

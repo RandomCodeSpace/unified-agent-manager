@@ -1577,17 +1577,72 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
   cut reply names the `uam` tool's `history` op, which reads the started
   Thread in any Project. When the started Thread waits for the owner on a
   question or permission request (not one yolo mode allows), the note says
-  what it asks, cut to 300 bytes; when the owner answers, a note gives the
-  question and the answer or decision, replacing the waiting note if it has
-  not been delivered yet. The agent gets the note with its next tool call, or as its next turn starts
+  what it asks, cut to 300 bytes; when the owner answers (a question uam
+  itself asks there, such as a form, counts too), the question and the answer
+  or decision become a line, `"question" → answer`, of the Thread's one
+  answers note. A started Thread has at most three notes waiting: the newest
+  question it still waits on (it goes once that question is answered), the
+  answers note with every answer not delivered yet (at most 8 KiB: past that
+  the oldest lines go and the note says how many), and one end note (a newer
+  one replaces it). At most 15 notes wait for a Thread, the three of each of
+  the five Threads it may have active; only notes of Threads settled or
+  archived before delivery can push one out, and then a waiting note goes
+  first, then an answers note of a Thread whose end note waits (that end
+  note then says how many answers were left out), then an end note that
+  wakes nothing, then any end note: the owner's answers outlast other
+  Threads' end notes. Notes an
+  older version saved, one for each question, are merged into this shape
+  when uam starts. The agent gets the notes with its next tool call, or as its next turn starts
   when it is idle. A call with `wake: true` (stored with the started Thread)
   also starts that turn: when an end note of the started Thread waits and the
   Thread that started it is not running, or once its running turn ends, uam
   queues a prompt there from uam (not the owner), behind the owner's queued
   prompts, that the note comes with; it is dropped if an earlier turn took
-  the note first. Question and answer notes never wake it; the note then shows in that Thread's conversation as a uam
-  notice of one line linking the Thread (an end note without its reply),
-  not as your message. Pending notes survive restart. A child interrupted by restart leaves one end note. A creator with a wake note can resume after startup, behind any owner prompts held in its paused queue. A creator the owner stopped is not woken, and a turn that is being stopped there does not take its notes: they are kept and come with the owner's next message. Settled and archived creators receive no further notes. The new Thread's header opens its trail with
+  the note first. Question and answer notes never wake it, and neither does a
+  started Thread you stopped: its "stopped by the owner" note waits for the
+  creator's next tool call or turn, and replaces an end note of that Thread
+  that had not woken the creator yet. A completed, failed, settled or archived
+  Thread still wakes it.
+  The creator's conversation shows one card for each Thread it started, after
+  the turn that started it, updated in place: the Thread's name (it opens the
+  Thread), its state (Working, Waiting for you, or how it ended: Completed,
+  Stopped by you, Stopped, Failed, Interrupted, Settled, Archived), the
+  question it waits on with **Answer** (it opens the Thread), "N questions
+  answered", "Last turn …" while it works or waits, "N files changed", and
+  "N events". The events are a timeline with clock times: Started by this
+  Thread, each question with "you answered …", each turn end, "You sent it a
+  message", the time between events from five minutes up, and the question
+  that waits. Above seven events it shows the first and the last six behind
+  "Show all"; uam keeps the first and the newest 19 events of a Thread and
+  the cards of the last 10 Threads. The events are open while the Thread
+  waits for you and folded otherwise; they fold again when the Thread ends,
+  also if you had unfolded them. "Show all" moves the keyboard focus to the
+  first event it reveals. The state is the Thread's own while this instance
+  lists it: Settled or Archived by its stage (archiving a settled Thread
+  shows on the card; the creator gets no second note), else its state, so it
+  is Working again when a message from its creator, a command or a wake
+  starts a turn in it, and Waiting for you while any question waits;
+  otherwise it comes from the events. A turn ends on the card only when one
+  ran: a message the Thread did not take (the provider refused to reopen its
+  conversation, the send failed) leaves no end, no "You sent it a message"
+  and no note. A count of changed files that arrives after the turn's end
+  updates that end while it is the card's newest event. A question that ended unanswered (the turn was stopped, the
+  conversation closed) shows "expired" and no longer counts as waiting. On a
+  browser that does not keep the reading position when content above it
+  changes height (iPhone and iPad), a card above the view changes, its name
+  included, when it scrolls into view. The notes themselves are for the agent
+  and are not drawn as lines while the Thread's card is on the page; a Thread
+  started before this version, one past the 10 kept cards, one whose starting
+  call is not in the loaded part of the conversation, or one on a
+  connected instance that runs an older version, has no card and keeps its notes
+  as one-line uam notices linking the Thread (an end note without its reply).
+  The turn uam starts shows as a caption, "uam woke this Thread: <Thread>
+  finished" (or "was settled", "was archived"; "a thread it started was not
+  created" when the start failed) with its time, not as your
+  message, and has no Edit; it names every Thread whose note the turn
+  delivered, also one that ended while the turn was starting, and a branch
+  made through a wake turn keeps the caption. A wake turn from before this
+  version still shows its prompt. Pending notes survive restart. A child interrupted by restart leaves one end note. A creator with a wake note can resume after startup, behind any owner prompts held in its paused queue. A creator the owner stopped is not woken, and a turn that is being stopped there does not take its notes: they are kept and come with the owner's next message. Settled and archived creators receive no further notes. The new Thread's header opens its trail with
   the Thread that started it (a link back to it), and
   the API lists that Thread as `spawned_by`, which survives restarts. A Thread
   started this way does not get the tool itself. An agent can start a new
@@ -2799,6 +2854,7 @@ need sign-in like other protected API routes. Sign-ins and sign-outs are logged 
 - **Stop turn** cancels the running turn. Copilot ends the shells the agent holds in the background with it, whichever turn started them; a shell started detached keeps running. Between turns, **Stop thread** stops running subagents and background shells. Both also stop running child Threads and prevent children still opening from sending their first prompt.
   Once you have stopped a Thread, it stays stopped until you act on it again: send it a message, run a command in it that prompts the agent, approve or answer a request in it, send a follow-up to one of its subagents, or resume its paused queue. A Deny, a declined or cancelled request, a refused command and a command that only reads, shows a menu or changes a setting leave it stopped, and so does anything you answer or resume while the stopped turn is still ending. The Stop is saved with the Thread, so a restart keeps it, and does not bring back one you lifted.
   A message, a command or a queued prompt that was on its way when you pressed Stop is not sent: the reply says you stopped the Thread first, and a prompt that had left the queue goes back to its front. If the provider already had it, the turn it starts is stopped.
+  Stopping a Thread that another Thread started does not wake that Thread; its note comes with that Thread's next turn.
   A turn Copilot starts by itself in a stopped Thread (a background shell or a subagent it tracks finished) is stopped at once, with a notice in the conversation. Only that turn is stopped, never a turn you start after it; if it ended before UAM could stop it, the notice says that instead. A message from another Thread waits in the paused queue, and none joins the turn that is ending. A started Thread's note does not wake a stopped Thread: it is kept and comes with your next message. A wake that was already queued when you stopped waits in the paused queue.
   When Copilot refuses to stop a shell and still lists it as running (seen with a shell started detached, once a turn was stopped while it ran), UAM says so and stops counting the shell as running work. It stays listed, without **Stop**, and keeps running until it ends; end it from a terminal if you need to.
   A tool call that was open when its turn was stopped shows as stopped. Budget and routine limits apply to the Thread that reached the limit. The conversation stays open. A

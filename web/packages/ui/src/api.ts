@@ -1579,8 +1579,41 @@ export interface TurnChanges {
   files: { path: string; kind: string; additions?: number; deletions?: number }[];
 }
 
+/** A Thread a wake turn delivered the end note of: `thread` is "" for a note an older uam wrote, and for a Thread that was not created. */
+export interface TurnWoke { thread: string; name?: string; end: 'finished' | 'settled' | 'archived' | 'not created' }
+/** A wake turn a branch inherited from its source: the branch has its prompt and no timing of it (store.ForkWake). */
+export interface ForkWake { user_item_id: string; started_at: string; woke: TurnWoke[] }
+
+/** One event of a Thread this one started (store.WebChildEvent). */
+export interface ChildEvent {
+  at: string;
+  kind: 'started' | 'ask' | 'end' | 'message';
+  ix?: string;
+  ask?: string;
+  answer?: string;
+  /** An ask that ended unanswered: nobody waits on it. */
+  expired?: boolean;
+  /** completed | failed | cancelled | interrupted | owner | settled | archived */
+  end?: string;
+  files?: number;
+}
+
+/** What a Thread knows of one Thread it started: its card in the conversation. */
+export interface ChildThread {
+  id: string;
+  name?: string;
+  /** The uam_create_task call's tool item. */
+  call_id?: string;
+  answered?: number;
+  /** Events cut between the first and the kept ones. */
+  omitted?: number;
+  events: ChildEvent[];
+}
+
 export interface TurnTiming {
   id: string;
+  /** Set when uam started the turn to deliver the end notes of Threads this one started with wake. */
+  woke?: TurnWoke[];
   user_item_id?: string;
   started_at: string;
   ended_at?: string;
@@ -1636,6 +1669,10 @@ export interface SessionDetail extends SessionSummary, Representation {
   surface_versions?: Record<string, number>;
   turn_timings?: TurnTiming[];
   steered_peers?: { id: string; peer: TurnPeer }[];
+  /** One entry per Thread this one started; absent on older instances. */
+  child_threads?: ChildThread[];
+  /** A branch's inherited wake turns. */
+  fork_wakes?: ForkWake[];
   seq?: number;
   history?: 'loaded' | 'loading' | 'unavailable';
   history_reason?: string;
@@ -1885,6 +1922,7 @@ export type UpdateData =
   | { name: 'submission'; seq: number; session_id: string; submission: Submission }
   | { name: 'subagent'; seq: number; session_id: string; subagent: Subagent }
   | { name: 'steered_peer'; seq: number; session_id: string; peer: { id: string; peer: TurnPeer }; evicted?: string }
+  | { name: 'child_thread'; seq: number; session_id: string; thread: ChildThread; evicted?: string }
   | { name: 'turn_timing'; seq: number; session_id: string; turn_timing: TurnTiming }
   | { name: 'background_tasks'; seq: number; session_id: string; background_tasks: BackgroundTasks }
   | { name: 'turn_activity'; seq: number; session_id: string; turn_activity: TurnActivity }
@@ -1916,6 +1954,7 @@ export const UPDATE_EVENTS = [
   'background_tasks',
   'turn_timing',
   'steered_peer',
+  'child_thread',
   'turn_activity',
   'plan_version',
   'schedules',

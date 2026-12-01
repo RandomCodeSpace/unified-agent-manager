@@ -204,12 +204,17 @@ func (m *Manager) recountDiff(s *webSession) {
 
 // setDiffLocked caches s's total and publishes the summary when it changed.
 func (m *Manager) setDiffLocked(s *webSession, d *DiffStat) {
-	if s.removed || (d == nil) == (s.diff == nil) && (d == nil || *d == *s.diff) {
+	if s.removed {
 		return
 	}
-	before := m.summaryLocked(s)
-	s.diff = d
-	m.changedLocked(s, before)
+	if (d == nil) != (s.diff == nil) || d != nil && *d != *s.diff {
+		before := m.summaryLocked(s)
+		s.diff = d
+		m.changedLocked(s, before)
+	}
+	// Also when the total is unchanged: after a restart the card keeps a
+	// count the empty cache does not.
+	m.childFilesLocked(s, diffFiles(d))
 }
 
 // taskListing is the working-tree listing with the task and turn subsets,

@@ -1,12 +1,7 @@
 // The launch card every uam_create_task call shows the owner, and the refusal a subagent gets from it.
 import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
-import type { Page } from '@playwright/test';
 import path from 'node:path';
-import { pickMode, script, subagentAsked } from './activity-helpers';
-
-const spawn = (id: string, projectId: string, prompt: string, name: string) => [{ id, name: 'uam_create_task', arguments: { project: projectId, prompt, name, worktree: false } }];
-/** The sidebar row of the Thread named `name` in the test's own Project. */
-const row = (page: Page, projectName: string, name: string) => page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: new RegExp(`^${projectName} .*${name}`) });
+import { pickMode, row, script, spawn, subagentAsked } from './activity-helpers';
 
 test('starting a Thread waits on the launch card, naming the Project and its folder, mode, model and prompt; Start thread starts it', async ({ page, project, model }) => {
   script(model, { userMessage: 'start a helper thread' }, [spawn('call_launch', project.id, 'helper thread task', 'Launched helper'), 'Helper started.']);

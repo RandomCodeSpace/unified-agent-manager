@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -47,14 +48,14 @@ func TestTurnTimingForegroundBoundarySurvivesBackgroundAndReload(t *testing.T) {
 	advance(time.Hour)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "server", Status: "completed"}}}})
 	conv.EmitTurn(agentapi.TurnCompleted, "") // Late duplicate cannot extend the interval.
-	if got := detail(t, m, sum.ID).TurnTimings; len(got) != 1 || got[0] != first[0] {
+	if got := detail(t, m, sum.ID).TurnTimings; len(got) != 1 || !reflect.DeepEqual(got[0], first[0]) {
 		t.Fatalf("background extended turn: %+v", got)
 	}
 	var live TurnTiming
 	for i := 0; i < 3; i++ {
 		decodeField(t, frameOf(t, sub, "turn_timing"), "turn_timing", &live)
 	}
-	if live != first[0] {
+	if !reflect.DeepEqual(live, first[0]) {
 		t.Fatalf("terminal SSE=%+v want %+v", live, first[0])
 	}
 	if err := m.flush(); err != nil {
@@ -64,14 +65,14 @@ func TestTurnTimingForegroundBoundarySurvivesBackgroundAndReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved := cfg.Sessions[store.Key(prov.Name(), sum.ID)].Web.TurnTimings; len(saved) != 1 || saved[0] != first[0] {
+	if saved := cfg.Sessions[store.Key(prov.Name(), sum.ID)].Web.TurnTimings; len(saved) != 1 || !reflect.DeepEqual(saved[0], first[0]) {
 		t.Fatalf("persisted interval=%+v", saved)
 	}
 	if err := m.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	restarted := startManager(t, st, agenttest.NewProvider("fake", allCaps))
-	if got := detail(t, restarted, sum.ID).TurnTimings; len(got) != 1 || got[0] != first[0] {
+	if got := detail(t, restarted, sum.ID).TurnTimings; len(got) != 1 || !reflect.DeepEqual(got[0], first[0]) {
 		t.Fatalf("reload interval=%+v", got)
 	}
 }
@@ -269,7 +270,7 @@ func TestTurnTimingPausesForManualRequestsAndSurvivesReload(t *testing.T) {
 	resumed := check(time.Time{}, 60_000)
 	var live TurnTiming
 	decodeField(t, frameOf(t, sub, "turn_timing"), "turn_timing", &live)
-	if live != resumed {
+	if !reflect.DeepEqual(live, resumed) {
 		t.Fatalf("resume SSE=%+v, want %+v", live, resumed)
 	}
 	advance(70 * time.Second)
@@ -285,7 +286,7 @@ func TestTurnTimingPausesForManualRequestsAndSurvivesReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted := startManager(t, st, agenttest.NewProvider("fake", allCaps))
-	if got := detail(t, restarted, sum.ID).TurnTimings[0]; got != ended {
+	if got := detail(t, restarted, sum.ID).TurnTimings[0]; !reflect.DeepEqual(got, ended) {
 		t.Fatalf("reload=%+v, want %+v", got, ended)
 	}
 }
@@ -363,7 +364,7 @@ func TestTurnTimingSumsModelCallUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := cfg.Sessions[store.Key(prov.Name(), sum.ID)].Web.TurnTimings
-	if len(saved) != 2 || saved[0] != got[0] || saved[1] != unpriced {
+	if len(saved) != 2 || !reflect.DeepEqual(saved[0], got[0]) || !reflect.DeepEqual(saved[1], unpriced) {
 		t.Fatalf("persisted waybills=%+v", saved)
 	}
 }

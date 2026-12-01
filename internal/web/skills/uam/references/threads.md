@@ -75,11 +75,16 @@ when known and the start of its last reply (up to 600 bytes; `history {id}`
 reads the rest): with your next tool call, or as your next turn starts if you
 are idle. When it waits for the owner on a question or permission request,
 and when the owner answers, you get a note with the question and the answer.
+At most three notes of a Thread wait at a time: the newest question it still
+waits on, one answers note with a `"question" → answer` line for every answer
+you have not been given yet, and one end note (a newer one replaces it).
 Pending notes survive a service restart. A child interrupted during restart or a Thread that fails to open after the call returns also sends a note. The owner's Stop stops the creator's running children and prevents a child still opening from sending its first prompt. A Thread the owner stopped stays stopped until the owner acts on it again (a message, an approved request): a background shell or subagent that finishes, a message from another Thread and a wake do not start a turn in it, and a turn that starts anyway is stopped. Notes for a stopped Thread are kept and come with the owner's next message. A note for a child the owner stopped reads "stopped by the owner": do not restart that work unless the owner asks. A creator's budget and routine time limit apply only to its own work.
 Wait for these notes instead of polling the Thread with `uam`. Pass `wake: true`
 when you want to end your turn and carry on once it reports: when its turn ends,
 or it is settled, while you are not running, uam starts a turn here with the
-note (a turn you or the owner already started gets it first). Once its
+note (a turn you or the owner already started gets it first). A Thread the
+owner stopped does not wake you: its "stopped by the owner" note waits for
+your next tool call or turn. Once its
 work is saved, you may settle or archive it with `uam` op `settle` or
 `archive` (`references/uam-tool.md`). You can start a new Thread only while
 fewer than 5 Threads you started are Active; settling or archiving one frees

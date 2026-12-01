@@ -491,3 +491,15 @@ test('every summary field a frame omits is cleared on the open Task, not only th
   // What only the detail carries stays.
   assert.deepEqual(state.detail.subagents.map((s) => s.id), ['helper']);
 });
+
+test('a started thread\'s card follows its events and leaves when uam drops it', () => {
+  const card = (id, events) => ({ id, call_id: `call-${id}`, events });
+  let state = { ...initialState, selectedId: 'task', connection: 'connected', detailSeq: 10, detail: { id: 'task', items: [], interactions: [], subagents: [] } };
+  state = update(state, { name: 'child_thread', seq: 11, session_id: 'task', thread: card('a', [{ at: '2026-12-01T16:02:11Z', kind: 'started' }]) });
+  state = update(state, { name: 'child_thread', seq: 12, session_id: 'task', thread: card('b', [{ at: '2026-12-01T16:02:12Z', kind: 'started' }]) });
+  const asked = card('a', [{ at: '2026-12-01T16:02:11Z', kind: 'started' }, { at: '2026-12-01T16:03:00Z', kind: 'ask', ix: 'q', ask: 'Which port?' }]);
+  state = update(state, { name: 'child_thread', seq: 13, session_id: 'task', thread: asked });
+  assert.deepEqual(state.detail.child_threads.map((t) => [t.id, t.events.length]), [['a', 2], ['b', 1]]);
+  state = update(state, { name: 'child_thread', seq: 14, session_id: 'task', thread: card('c', []), evicted: 'a' });
+  assert.deepEqual(state.detail.child_threads.map((t) => t.id), ['b', 'c']);
+});

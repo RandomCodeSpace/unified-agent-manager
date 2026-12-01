@@ -68,6 +68,7 @@ func (m *Manager) detailLocked(s *webSession) SessionDetail {
 		Seq:              m.seq,
 		TurnTimings:      timings,
 		SteeredPeers:     slices.Clone(s.steeredPeers),
+		ChildThreads:     cloneChildThreads(s.childThreads),
 		Items:            s.agentItems(""),
 		Interactions:     make([]agentapi.Interaction, 0, len(s.interactions)),
 		Subagents:        s.subagentList(),
@@ -76,6 +77,9 @@ func (m *Manager) detailLocked(s *webSession) SessionDetail {
 		QueuePaused:      s.queuePaused,
 		History:          s.historyState(),
 		HistoryReason:    s.historyReason,
+	}
+	if s.fork != nil {
+		d.ForkWakes = s.fork.Wakes
 	}
 	for _, ix := range s.interactions {
 		d.Interactions = append(d.Interactions, ix.public())

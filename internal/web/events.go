@@ -157,6 +157,13 @@ type steeredPeerEvent struct {
 	Evicted   string            `json:"evicted,omitempty"`
 }
 
+type childThreadEvent struct {
+	Seq       uint64               `json:"seq"`
+	SessionID string               `json:"session_id"`
+	Thread    store.WebChildThread `json:"thread"`
+	Evicted   string               `json:"evicted,omitempty"`
+}
+
 type turnTimingEvent struct {
 	Seq        uint64     `json:"seq"`
 	SessionID  string     `json:"session_id"`

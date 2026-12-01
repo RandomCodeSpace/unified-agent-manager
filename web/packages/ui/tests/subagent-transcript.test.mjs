@@ -14,6 +14,7 @@ import * as subagentsLib from '../src/lib/subagents.ts';
 import * as receiptsLib from '../src/lib/receipts.ts';
 import * as gitlabRefsLib from '../src/lib/gitlabRefs.ts';
 import * as turnStateLib from '../src/lib/turnState.ts';
+import * as tasksLib from '../src/lib/tasks.ts';
 
 // Render the real transcript component with local UI shells and no browser or data reads.
 const require = createRequire(import.meta.url);
@@ -45,6 +46,7 @@ const modules = {
   '../lib/cost': { formatCount: (n) => String(n) },
   '../lib/historyState': history,
   '../lib/turnState': turnStateLib,
+  '../lib/tasks': tasksLib,
   '../lib/subagents': subagentsLib,
   '../lib/receipts': receiptsLib,
   '../lib/gitlabRefs': gitlabRefsLib,

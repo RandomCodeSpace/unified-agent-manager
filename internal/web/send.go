@@ -26,6 +26,8 @@ type turnInput struct {
 	settings           *PromptSettings
 	// peer is the peer message the prompt delivers (messages.go).
 	peer *store.TurnPeer
+	// woke names the started Threads whose notes a wake turn delivers.
+	woke []store.TurnWoke
 	// wrap marks the wrap-up prompt, the one send a reached budget takes.
 	wrap bool
 	// routine marks a routine run's first message, which keeps the
@@ -38,6 +40,9 @@ type turnInput struct {
 	// launch marks a new Thread's first prompt, whose stopMark its launch
 	// took before any setup: the owner's Stop during the setup holds it.
 	launch bool
+	// owner marks a message Submit takes: the card of the Thread that
+	// started this one logs it (childMessageLocked).
+	owner bool
 }
 
 // stopMarkOf reads s's stop sequence for an owner action, before the action
@@ -81,7 +86,7 @@ func (m *Manager) Submit(id string, req PromptRequest) (Submission, error) {
 	if err := m.refuseSignedOut(s, req.Settings); err != nil {
 		return Submission{}, err
 	}
-	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings}, req.RequestID, mode)
+	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true}, req.RequestID, mode)
 }
 
 var errTurnRunning = newError(http.StatusConflict, "a turn is already running in this session")
@@ -92,7 +97,7 @@ func turnRunning(state string) bool {
 	return state == StateWorking || state == StateAwaitingPermission || state == StateAwaitingAnswer
 }
 
-func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (Submission, error) {
+func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub Submission, err error) {
 	if !in.launch {
 		in.stopMark = m.stopMarkOf(s)
 	}
@@ -162,6 +167,17 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (Submi
 	if err != nil {
 		m.mu.Unlock()
 		return Submission{}, err
+	}
+	if in.owner && (willQueue || mode == ModeSteer && turnRunning(state) || !busy(state) && s.queueSending == nil) {
+		// Here the request is new (s.op is held, and no outcome of it was
+		// found) and nothing of it has reached the provider. A message that
+		// was not taken leaves no event.
+		undo := m.childMessageLocked(s)
+		defer func() {
+			if err != nil || sub.Status != SubmissionAccepted && sub.Status != SubmissionQueued && sub.Status != SubmissionUncertain {
+				undo()
+			}
+		}()
 	}
 	switch {
 	// Behind queued prompts that are about to be sent, a queued prompt waits
@@ -341,6 +357,8 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		// Before the send: the turn's events can come before it returns.
 		s.peerArm = in.peer
 	}
+	// A wake send no turn started from leaves nothing armed for this one.
+	s.wokeArm, s.wokeTook = in.woke, false
 	s.setBase(StateWorking, "")
 	// Only an owner's action newer than the Stop gets here while it holds,
 	// and lifts it. What uam sends by itself lifts nothing.
@@ -403,6 +421,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if in.peer != nil && s.peerArm == in.peer && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.peerArm = nil
 	}
+	if in.woke != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		s.wokeArm = nil
+	}
 	if plan != nil && s.titleWait == plan {
 		s.titleWait = nil
 	}
@@ -423,7 +444,10 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.setBase(StateCancelled, "")
 		s.stopReason, s.stopBy, s.stopCode = "", "", stopOwner
 	}
+	// A state put back after a send that started no turn is no turn's end.
+	s.sendUndone = s.turnSeq == mark
 	m.changedLocked(s, before)
+	s.sendUndone = false
 	m.mu.Unlock()
 	log.Warn("web prompt submission failed", "session", s.id, "error", err)
 	switch {

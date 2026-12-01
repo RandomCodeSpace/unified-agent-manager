@@ -11,6 +11,18 @@ type ForkLineage struct {
 	ToEventID    string `json:"to_event_id,omitempty"`
 	RequestID    string `json:"request_id"`
 	Model        string `json:"model"`
+	// Wakes are the source's turns uam started to deliver a started
+	// Thread's note, up to the branch point: the branch has their prompts
+	// and no timing of its own to tell them from the owner's messages.
+	Wakes []ForkWake `json:"wakes,omitempty"`
+}
+
+// ForkWake is one inherited wake turn: its prompt's item, when it started
+// and the Threads it was for.
+type ForkWake struct {
+	UserItemID string     `json:"user_item_id"`
+	StartedAt  time.Time  `json:"started_at"`
+	Woke       []TurnWoke `json:"woke"`
 }
 
 // WebFork is the small durable reservation of a UAM target identity. Empty

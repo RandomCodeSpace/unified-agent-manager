@@ -26,6 +26,7 @@ type Provider struct {
 	mu           sync.Mutex
 	checkErr     error
 	openErr      error
+	openHook     func(*Conversation)
 	setModelErr  error
 	models       []agentapi.Model
 	modelsErr    error
@@ -230,6 +231,14 @@ func (p *Provider) SetOpenError(err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.openErr = err
+}
+
+// SetOpenHook runs hook on each conversation Open makes, before Open
+// returns: what it emits happens while the conversation opens.
+func (p *Provider) SetOpenHook(hook func(*Conversation)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.openHook = hook
 }
 
 // AddConversation registers an existing provider conversation that Open may
@@ -493,7 +502,11 @@ func (p *Provider) Open(_ context.Context, req agentapi.OpenRequest) (agentapi.C
 	}
 	c := &Conversation{id: id, req: req, sink: req.Events, history: history, provider: p, setModelErr: p.setModelErr}
 	p.convs = append(p.convs, c)
+	hook := p.openHook
 	p.mu.Unlock()
+	if hook != nil {
+		hook(c)
+	}
 	select {
 	case p.opened <- c:
 	default:
