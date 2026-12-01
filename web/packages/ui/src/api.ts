@@ -1,4 +1,4 @@
-// Typed mirror of docs/adr/0004-web-interface.md plus the additions decided in
+// Typed mirror of docs/reference/http-api.md plus the additions decided in
 // issue #142 (projects, model catalog, titles, subagents). Field names are the
 // wire names (snake_case). Paths keep the `sessions` name; the UI calls them
 // Tasks.

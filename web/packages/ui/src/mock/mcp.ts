@@ -1,4 +1,4 @@
-// The in-browser fake's MCP servers (docs/web.md, MCP servers): a user-wide list with a
+// The in-browser fake's MCP servers (docs/guide/copilot.md, MCP servers): a user-wide list with a
 // remote server, a command server and a built-in one, and each Task's view of them. A
 // command server needs Terminal on; values are never returned. Tasks start the built-in
 // GitHub server only while Settings turns it on, as the service does. Signing in to "tracker"

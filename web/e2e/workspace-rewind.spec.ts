@@ -1,4 +1,4 @@
-// Rewind to before a prompt, with the files (docs/web.md, "Rewind to before this prompt").
+// Rewind to before a prompt, with the files (docs/guide/conversation.md, "Rewind to before this prompt").
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState } from './harness';

@@ -510,7 +510,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const tuningLabel = fixedTuning ? 'Default' : [noEffort ? '' : effortLabel(effort), noContext ? '' : contextLabel].filter(Boolean).join(' · ');
   const settingsLocked = !!busy || locked;
   const autopilot = session.execution?.mode === 'autopilot' || session.execution?.objective?.status === 'active';
-  // Autopilot is offered only while its setting is on (docs/web.md, Execution mode); an instance too old to have the setting always offers it.
+  // Autopilot is offered only while its setting is on (docs/guide/approvals-and-safety.md, Execution mode); an instance too old to have the setting always offers it.
   const autopilotOffered = !api.supports(AUTOPILOT_SETTING) || !!appSettings.autopilot;
   const mode = session.mode ?? 'safe';
   const modeUnknown = !newTask && !!session.mode_unknown;

@@ -1,5 +1,5 @@
 /**
- * Diagram rendering (ADR 0004, "Diagrams in a sandboxed frame"). Mermaid runs only inside one
+ * Diagram rendering (docs/reference/web-design-notes.md, "Diagrams in a sandboxed frame"). Mermaid runs only inside one
  * hidden `<iframe sandbox="allow-scripts">` served from `/diagram-frame.html` with its own CSP.
  * The first part is the message protocol both sides share; the rest is the page side, which
  * never inlines what comes back: the SVG string is shown as a `data:` image.

@@ -76,7 +76,7 @@ directly from source. No registry publication or separate library build is neede
 compiles Tailwind from the package source, copies `packages/ui/public` and builds
 the sandboxed diagram document into the existing Go asset directory.
 
-- `packages/ui/src/api.ts` — typed mirror of the HTTP/SSE contract (ADR 0004 plus the
+- `packages/ui/src/api.ts` — typed mirror of the HTTP/SSE contract (`docs/reference/http-api.md` plus the
   projects, model catalog, title and subagent additions), with immutable clients
   bound to an instance and connection generation.
 - `packages/ui/src/Federation.tsx` — home authentication, saved connections,
@@ -111,7 +111,7 @@ the sandboxed diagram document into the existing Go asset directory.
   tokens.
 - `packages/ui/src/lib/` — `cn` (clsx + tailwind-merge), clipboard helpers, the
   `useResizable` hook, flat sidebar filtering and lifecycle helpers, folder path and breadcrumb logic (`folders.ts`), `diagram.ts` (the frame
-  protocol, queue and theme; see ADR 0004) and `highlight.ts` (lowlight
+  protocol, queue and theme; see the [web design notes](../docs/reference/web-design-notes.md#diagrams-in-a-sandboxed-frame)) and `highlight.ts` (lowlight
   with the grammars, loaded on demand).
   `echarts.ts` registers the supported chart types and components in a
   separate lazy bundle. Chart options stay JSON data; no model-produced

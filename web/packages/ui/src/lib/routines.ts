@@ -1,4 +1,4 @@
-// Routine wording (docs/web.md, Routines). Pure, so the unit tests run in node.
+// Routine wording (docs/guide/agents-and-automation.md, Routines). Pure, so the unit tests run in node.
 
 import type { Routine, RoutineOutcome, RoutineRun, RoutineSchedule, SessionState, ThreadPlace } from '../api';
 

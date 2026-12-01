@@ -16,7 +16,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// The assist features (docs/web.md): replies suggested after a turn, the
+// The assist features (docs/guide/conversation.md): replies suggested after a turn, the
 // outcome line of a completed turn, Run again and Export as Markdown. A
 // suggestion is written by one Utility model call per finished turn at most;
 // everything else is built from the transcript.

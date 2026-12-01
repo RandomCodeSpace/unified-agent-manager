@@ -41,7 +41,7 @@ const (
 	maxLoggedValue    = 512
 	contentSecurity   = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 	// frameDocument is the only response with another policy: the document
-	// Mermaid renders in (ADR 0004, "Diagrams in a sandboxed frame"). The page
+	// Mermaid renders in (docs/reference/web-design-notes.md, "Diagrams in a sandboxed frame"). The page
 	// embeds it with sandbox="allow-scripts" and no allow-same-origin, so its
 	// origin is opaque: it holds no cookie and, with connect-src 'none', can
 	// reach no route. Its requests carry no cookie either, so a sign-in proxy in

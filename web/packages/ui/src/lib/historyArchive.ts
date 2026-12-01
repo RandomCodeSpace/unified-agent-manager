@@ -3,7 +3,7 @@ import type { HistoryPage } from '../api';
 /**
  * The entry-chunk side of the archive page cache. Older history the service reads back from
  * Copilot's record comes in pages marked `archive: true`, requested with archive cursors: `a.`
- * then the item ID (docs/adr/0004-web-interface.md, Record paging). They never change, so this
+ * then the item ID (docs/reference/http-api.md, Record paging). They never change, so this
  * browser keeps them in IndexedDB (historyCache.ts). That module and its database load only when a
  * Task pages with an archive cursor; any other request goes straight to the network. A miss or any
  * storage error reads from the network, as without the cache.

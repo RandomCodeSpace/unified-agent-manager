@@ -1,4 +1,4 @@
-// How Changes shows each kind of file, and the review aids on its cards (docs/web.md, "Changes").
+// How Changes shows each kind of file, and the review aids on its cards (docs/guide/git-and-gitlab.md, "Changes").
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, test, threadState } from './harness';

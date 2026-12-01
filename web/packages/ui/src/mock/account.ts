@@ -1,4 +1,4 @@
-// The in-browser fake's Copilot sign-in (docs/web.md, GitHub Copilot sign-in). `?copilot=out` starts signed out,
+// The in-browser fake's Copilot sign-in (docs/guide/copilot.md, GitHub Copilot sign-in). `?copilot=out` starts signed out,
 // `?copilot=env` with a token in GH_TOKEN, `?copilot=gh` through the GitHub CLI; otherwise a stored sign-in.
 // A token starting github_pat_ signs in; any other is refused the way GitHub refuses a bad one.
 // Sign in with GitHub shows a code; a read 1.5 s after it started signs in. `?device=off` lacks the capability,

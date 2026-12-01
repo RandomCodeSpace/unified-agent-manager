@@ -17,7 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// Pinned charts (docs/web.md "Charts"): the owner or the Task's agent pins
+// Pinned charts (docs/guide/agents-and-automation.md "Charts"): the owner or the Task's agent pins
 // a Task's chart to its Project. The spec is stored with the Project in
 // sessions.json and the rows live in charts/<id>.json beside it. A command
 // is kept only on the owner's pin of a chart that has one, as the owner's

@@ -1,4 +1,4 @@
-// GitLab through glab (docs/web.md, "GitLab command bounds"). The pack has no GitLab, so each case runs a
+// GitLab through glab (docs/guide/git-and-gitlab.md, "GitLab command bounds"). The pack has no GitLab, so each case runs a
 // service of its own with a stand-in glab first on its PATH: it records every call and answers the few
 // reads these cases need, as a signed-in glab would.
 import fs from 'node:fs';

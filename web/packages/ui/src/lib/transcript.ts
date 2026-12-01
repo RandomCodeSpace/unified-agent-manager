@@ -1,4 +1,4 @@
-// Rules for the turn's rows (ADR 0004, "Tool calls, thinking and approvals in the turn"):
+// Rules for the turn's rows (docs/reference/web-design-notes.md, "Tool calls, thinking and approvals in the turn"):
 // what a tool row shows as its main argument, how a long run folds, which decided request
 // sits on which tool row, and what a question asked and got. No DOM, so the unit tests
 // run in node.

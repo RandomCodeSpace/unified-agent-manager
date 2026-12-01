@@ -29,7 +29,7 @@ import (
 )
 
 // uam_chart is the host tool through which a Task shows the owner a line or
-// bar chart (docs/web.md "Charts"). The rows come inline: uam runs no
+// bar chart (docs/guide/agents-and-automation.md "Charts"). The rows come inline: uam runs no
 // command for an agent, which runs its own with its shell tool, where every
 // guard applies. The model gets a short summary. The chart, rows included,
 // is kept with the Task and the browser draws it. A chart a Task drew before

@@ -1,4 +1,4 @@
-// The in-browser fake's routines (docs/web.md, Routines): an in-memory list per Project with
+// The in-browser fake's routines (docs/guide/agents-and-automation.md, Routines): an in-memory list per Project with
 // Run now, pause, edit and delete. Runs fire only through Run now; each is skipped while the
 // previous one runs, and finishes a few seconds later.
 

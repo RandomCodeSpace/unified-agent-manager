@@ -27,7 +27,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
-// uam_publish (docs/web.md "Published pages") publishes a file or folder of
+// uam_publish (docs/guide/agents-and-automation.md "Published pages") publishes a file or folder of
 // a Thread's directory as an artifact the owner opens from uam. Each publish
 // copies an immutable snapshot, v<N>, into the Thread's upload directory
 // beside its charts, so the page outlives later edits, goes with the Thread,

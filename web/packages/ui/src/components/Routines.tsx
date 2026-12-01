@@ -36,7 +36,7 @@ const TONE: Record<OutcomeTone, string> = {
 };
 
 /**
- * Routines (docs/web.md, Routines): a view in the main pane like Settings. `#routines` lists every
+ * Routines (docs/guide/agents-and-automation.md, Routines): a view in the main pane like Settings. `#routines` lists every
  * Project's routines under the Project's name; the header's Project filter narrows it to one,
  * `#routines=<project>`. Each routine is a card with its schedule, next run and last outcome, Run now,
  * Pause or Resume, Edit and Delete, and its run history on demand. Each run is a normal Task in the Project.

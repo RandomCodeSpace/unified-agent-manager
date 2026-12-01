@@ -1,4 +1,4 @@
-// A Thread's branch in the Project folder, and the git rules agents get (docs/web.md, "Branches and worktrees", "Commits & pull requests").
+// A Thread's branch in the Project folder, and the git rules agents get (docs/guide/git-and-gitlab.md "Branches and worktrees", docs/guide/copilot.md "Copilot configuration").
 import { type Page } from '@playwright/test';
 import { conversation, expect, newThread, openHome, send, test, threadState, type Model } from './harness';
 import { openSettings } from './settings-helpers';

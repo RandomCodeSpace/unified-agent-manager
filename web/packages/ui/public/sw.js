@@ -1,6 +1,6 @@
 // UAM's service worker: Web Push notices and notification clicks, nothing else. It has
 // no fetch handler and caches nothing, so the app, its assets and the API always come
-// from the service (src/lib/notify.ts registers it; docs/web.md, Notifications).
+// from the service (src/lib/notify.ts registers it; docs/guide/running-the-service.md, Notifications).
 
 // Every push is shown: a push without a notification makes Safari revoke the subscription
 // and Chrome show its own "updated in the background" notice. The service sends none for a

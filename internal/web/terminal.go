@@ -21,7 +21,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
-// The web terminal (ADR 0004, "Web terminal (opt-in)"): while Settings →
+// The web terminal (docs/reference/web-design-notes.md, "Web terminal (opt-in)"): while Settings →
 // Terminal is on, a WebSocket at a Project runs a login shell in its
 // directory on a PTY. The shell lives exactly as long as its socket; there
 // is no reattach.

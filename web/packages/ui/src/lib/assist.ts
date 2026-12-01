@@ -1,4 +1,4 @@
-// The assist features' pure parts (docs/web.md): when a Task's last turn may get a suggested
+// The assist features' pure parts (docs/guide/conversation.md): when a Task's last turn may get a suggested
 // reply, and saving a downloaded file. Pure, so the node tests run them.
 
 import type { Item, SessionSummary } from '../api';
