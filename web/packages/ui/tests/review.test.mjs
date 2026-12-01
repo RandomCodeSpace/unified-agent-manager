@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { byRisk, commentsMessage, lensFile, parseReview, riskOf, turnFile, serializeReview, staleReviewKeys, statusLetter, viewState } from '../src/lib/review.ts';
+import { commentsMessage, lensFile, parseReview, riskOf, turnFile, serializeReview, staleReviewKeys, statusLetter, viewState } from '../src/lib/review.ts';
 
 test('risky paths get a short reason; ordinary ones none', () => {
   const label = p => riskOf(p)?.label ?? null;
@@ -26,7 +26,6 @@ test('risky paths get a short reason; ordinary ones none', () => {
   assert.equal(label('.github/actions/setup/action.yml'), 'CI workflow');
   assert.equal(label('src/environment.ts'), null);
   assert.equal(label('README.md'), null);
-  assert.deepEqual(byRisk([{ path: 'a.go' }, { path: 'go.sum' }, { path: 'b.go' }]).map(f => f.path), ['go.sum', 'a.go', 'b.go']);
 });
 
 test('review state round-trips, drops malformed parts, and empties to no key', () => {

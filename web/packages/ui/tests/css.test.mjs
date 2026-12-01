@@ -130,7 +130,7 @@ const LOOKS = [
   ['components/StatusLine.tsx', /\{r\.removed && <span className="text-muted"> · removed from the list since<\/span>\}/, 'a row since removed says so in muted words'],
   ['components/Todos.tsx', /\{now && <span className="[^"]*\btext-accent">now<\/span>\}/, 'the row the work is at is marked "now" in accent'],
   ['components/Todos.tsx', /const CARD: Record<TodoStatus, string> = \{[^}]*\bblocked: 'border-warning'/, 'a blocked card on the board takes the warning border'],
-  ['components/Changes.tsx', /<span className="min-w-0 grow basis-32 truncate text-ui" title=\{f\.path\}>\s*<span className="text-muted">\{dir\}<\/span><span className="font-medium text-ink">\{name\}<\/span>/, 'a card names its file in ink after its muted folder, on one line'],
+  ['components/Changes.tsx', /<p className="[^"]*\bbreak-all\b[^"]*\btext-muted\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\btext-ink\b[^"]*">\{name\}<\/span>/, 'the open file names its file in ink after its muted folder, wrapping rather than clipping'],
   ['components/Changes.tsx', /<span className="line-clamp-2 (?![^"]*\btruncate\b)[^"]*">\s*<span className="whitespace-nowrap">\{files\.length\}[\s\S]*?<span className="whitespace-nowrap">\{viewedCount\} of \{files\.length\} viewed<\/span>/, 'the Changes head count wraps to two lines rather than clips, each fact whole'],
   ['components/Subagents.tsx', /<ul className="(?![^"]*\bcolumns-)[^"]*\bmax-w-2xl\b[^"]*">/, 'subagents at work are one column of rows, at most 2xl wide'],
   ['components/Subagents.tsx', /s\.status === 'failed' \? 'text-error' : needsYou\(text\) \? 'text-warning' : 'text-muted'/, 'a failed subagent\'s caption is its error, in the error tone'],

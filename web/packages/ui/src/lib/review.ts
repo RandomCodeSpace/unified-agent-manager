@@ -1,4 +1,4 @@
-// Review aids for the Changes panel: risky files first, per-file "Viewed" that clears when the
+// Review aids for the Changes panel: a reason on risky files, per-file "Viewed" that clears when the
 // file changes again, and line comments that go to the Task as one message. Kept per Task in
 // localStorage (`uam.review.<id>`) until sent or unticked. Pure rules; the panel owns storage.
 
@@ -121,11 +121,6 @@ export function riskOf(path: string): Risk | null {
   if (dirs.some((d) => DEPLOY_DIRS.test(d)) || DEPLOY_FILES.test(base)) return { label: 'Deploy', detail: 'Changes how or where the project is deployed.' };
   if (SECRET_FILES.test(base) || parts.some((p) => AUTH.test(p))) return { label: 'Auth/security', detail: 'Touches sign-in, permissions, secrets or cryptography.' };
   return null;
-}
-
-/** Risky files first, each group in the listing's order. */
-export function byRisk<T extends { path: string }>(files: readonly T[]): T[] {
-  return [...files.filter((f) => riskOf(f.path)), ...files.filter((f) => !riskOf(f.path))];
 }
 
 /** The letter for each status word, as git shows it; the Files tree and Changes both use it. */

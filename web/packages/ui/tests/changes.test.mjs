@@ -11,7 +11,7 @@ const ts = require('typescript');
 async function components(api, environment = {}) {
   const path = new URL('../src/components/Changes.tsx', import.meta.url);
   const source = ts.createSourceFile('Changes.tsx', await readFile(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const code = source.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(source)).join('\n') + '\nexport { FileView, FileCard, DiffRows, DiffSlice };';
+  const code = source.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(source)).join('\n') + '\nexport { FileView, FileRow, OpenFile, Counts, DiffRows, DiffSlice };';
   let current;
   const hooks = {
     useState(initial) {
@@ -39,7 +39,7 @@ async function components(api, environment = {}) {
   };
   const exports = {};
   const client = { cacheKey: id => id, ...api };
-  const names = ['ChevronDown', 'Copy', 'Ellipsis', 'Eye', 'FileDiff', 'MessageSquarePlus', 'RefreshCw', 'ShieldAlert', 'Undo2', 'X', 'FileIcon', 'InstanceName', 'LineCounts', 'Note', 'Skeleton', 'PanelHeader', 'SidePanel', 'Button', 'Checkbox', 'Menu', 'Textarea', 'Tip', 'AlertDialog'];
+  const names = ['ChevronDown', 'ChevronLeft', 'ChevronRight', 'ChevronUp', 'MessageSquare', 'Copy', 'Ellipsis', 'Eye', 'FileDiff', 'MessageSquarePlus', 'RefreshCw', 'ShieldAlert', 'Undo2', 'X', 'FileIcon', 'InstanceName', 'LineCounts', 'Note', 'Skeleton', 'PanelHeader', 'SidePanel', 'Button', 'Checkbox', 'Menu', 'Textarea', 'Tip', 'AlertDialog'];
   const lens = await import('../src/lib/lens.ts');
   const review = await import('../src/lib/review.ts');
   const { lineCountsText } = await import('../src/lib/cost.ts');
@@ -110,19 +110,21 @@ function deferred() { let resolve; const promise = new Promise(done => { resolve
 
 
 const session = { id: 'owned', state: 'idle', capabilities: { session_diff: false } };
-const cards = (tree, FileCard) => { const out = []; (function walk(n) { if (!n || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(walk); return; } if (n.type === FileCard) out.push(n); (n.props?.children ?? []).forEach?.(walk); })(tree); return out; };
+// Every node of one component type: the list's rows (FileRow), or the open file (OpenFile).
+const all = (tree, type) => { const out = []; (function walk(n) { if (!n || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(walk); return; } if (n.type === type) out.push(n); (n.props?.children ?? []).forEach?.(walk); })(tree); return out; };
+const labelled = (tree, label) => find(tree, node => node.props?.['aria-label'] === label);
 
-test('the stack reuses the Thread list, polls every five seconds without overlap, and stops when hidden or closed', async () => {
+test('the list reuses the Thread list, polls every five seconds without overlap, and stops when hidden or closed', async () => {
   const clock = environment();
   const listing = { supported: true, files: [{ path: 'sample.txt', additions: 1, deletions: 1, digest: 'a' }] };
   let hold;
   const lists = [];
   const api = { changes: async (id, scope, signal) => { lists.push({ scope, signal }); return hold ? hold.promise : { ...listing }; } };
-  const { ChangesSheet, FileCard, mount } = await components(api, clock);
+  const { ChangesSheet, FileRow, mount } = await components(api, clock);
   let props = { session, changes: listing, changesError: null, isDefaultPending: () => false, active: true, open: true,
     onChanges: changes => { props = { ...props, changes }; sheet.update(props); } };
   const sheet = mount(ChangesSheet, props);
-  assert.equal(cards(await sheet.flush(), FileCard).length, 1);
+  assert.equal(all(await sheet.flush(), FileRow).length, 1);
   assert.equal(lists.length, 0, 'opening reuses the accepted Thread list');
   for (let i = 0; i < 20; i++) { sheet.update({ ...props, session: { ...session, title: `token-${i}` } }); await sheet.flush(); }
   clock.advance(4999);
@@ -158,27 +160,80 @@ test('in a subfolder Project, Open strips the folder from repository paths and i
   const environmentClock = environment();
   const listing = { supported: true, prefix: 'sub/', files: [{ path: 'sub/a.go', additions: 1, deletions: 0, digest: 'a' }, { path: 'top.go', additions: 1, deletions: 0, digest: 'b' }] };
   const opened = [];
-  const { ChangesSheet, FileCard, mount } = await components({ changes: async () => listing }, environmentClock);
+  const { ChangesSheet, FileRow, OpenFile, mount } = await components({ changes: async () => listing }, environmentClock);
   const sheet = mount(ChangesSheet, { session, changes: listing, changesError: null, isDefaultPending: () => false, active: true, open: true, onChanges: () => {}, onOpenFile: (path) => opened.push(path) });
-  const [inside, outside] = cards(await sheet.flush(), FileCard);
-  inside.props.onOpenFile('opener');
+  const file = async (path) => {
+    all(await sheet.flush(), FileRow).find(r => r.props.file.path === path).props.onOpen();
+    const [shown] = all(await sheet.flush(), OpenFile);
+    labelled(await sheet.flush(), 'All changed files').props.onClick();
+    return shown;
+  };
+  (await file('sub/a.go')).props.onOpenFile('opener');
   assert.deepEqual(opened, ['a.go']);
-  assert.equal(outside.props.onOpenFile, undefined);
+  assert.equal((await file('top.go')).props.onOpenFile, undefined);
   sheet.close();
 });
 
-test('a card reads its diff once unfolded, again only when its digest moves, and keeps it through a failed reread', async () => {
+test('the list is the panel until a file opens in its place; Previous and Next step through the rest, and a file that leaves the list closes', async () => {
+  const files = (...paths) => ({ supported: true, files: paths.map(path => ({ path, status: 'modified', additions: 1, deletions: 0, digest: path })) });
+  const { ChangesSheet, FileRow, OpenFile, mount } = await components({ changes: async () => files() }, environment());
+  const props = { session, changes: files('web/b.ts', 'README.md', 'web/a.ts'), changesError: null, isDefaultPending: () => false, active: true, open: true, onChanges() {} };
+  const sheet = mount(ChangesSheet, props);
+  let tree = await sheet.flush();
+  assert.deepEqual(all(tree, FileRow).map(r => r.props.file.path), ['README.md', 'web/a.ts', 'web/b.ts'], 'by folder, then name');
+  assert.equal(all(tree, OpenFile).length, 0);
+  all(tree, FileRow)[1].props.onOpen();
+  tree = await sheet.flush();
+  assert.equal(all(tree, FileRow).length, 0, 'the file takes the list\'s place');
+  assert.equal(all(tree, OpenFile)[0].props.file.path, 'web/a.ts');
+  assert.match(JSON.stringify(tree), /\[2," of ",3\]/);
+  labelled(tree, 'Next file').props.onClick();
+  tree = await sheet.flush();
+  assert.equal(all(tree, OpenFile)[0].props.file.path, 'web/b.ts');
+  assert.equal(labelled(tree, 'Next file').props['aria-disabled'], true);
+  labelled(tree, 'Next file').props.onClick();
+  assert.equal(all(await sheet.flush(), OpenFile)[0].props.file.path, 'web/b.ts', 'Next at the end goes nowhere');
+  labelled(tree, 'Previous file').props.onClick();
+  labelled(await sheet.flush(), 'Previous file').props.onClick();
+  tree = await sheet.flush();
+  assert.equal(all(tree, OpenFile)[0].props.file.path, 'README.md');
+  assert.equal(labelled(tree, 'Previous file').props['aria-disabled'], true);
+  // The open file is reverted elsewhere: the list comes back.
+  sheet.update({ ...props, changes: files('web/a.ts', 'web/b.ts') });
+  tree = await sheet.flush();
+  assert.equal(all(tree, OpenFile).length, 0);
+  assert.equal(all(tree, FileRow).length, 2);
+  // Changed again later, it is a row like the rest: it does not take the panel back.
+  sheet.update(props);
+  tree = await sheet.flush();
+  assert.equal(all(tree, OpenFile).length, 0);
+  assert.equal(all(tree, FileRow).length, 3);
+  sheet.close();
+});
+
+test('a turn\'s ask opens its file with the comment box on its line, once: leaving the file ends the ask', async () => {
+  const listing = { supported: true, files: ['a.go', 'b.go'].map(path => ({ path, status: 'modified', additions: 1, deletions: 0, digest: path })) };
+  const { ChangesSheet, FileRow, OpenFile, mount } = await components({ changes: async () => listing }, environment());
+  const sheet = mount(ChangesSheet, { session, changes: listing, changesError: null, isDefaultPending: () => false, active: true, open: true, onChanges() {}, turn: { files: ['/repo/b.go'], latest: true, at: 1, line: 7 } });
+  let tree = await sheet.flush();
+  assert.equal(all(tree, FileRow).length, 0);
+  assert.deepEqual([all(tree, OpenFile)[0].props.file.path, all(tree, OpenFile)[0].props.draftLine], ['b.go', 7]);
+  labelled(tree, 'Previous file').props.onClick();
+  labelled(await sheet.flush(), 'Next file').props.onClick();
+  tree = await sheet.flush();
+  assert.deepEqual([all(tree, OpenFile)[0].props.file.path, all(tree, OpenFile)[0].props.draftLine], ['b.go', undefined]);
+  sheet.close();
+});
+
+test('an open file reads its diff once, again only when its digest moves, and keeps it through a failed reread', async () => {
   let content = 'first\n', fail = false;
   const reads = [];
   const api = { changeFile: async (id, scope, path) => { reads.push(scope); if (fail) throw new Error('diff read failed'); return { path, before: 'base\n', after: content }; } };
-  const { FileCard, FileView, mount } = await components(api);
+  const { OpenFile, FileView, mount } = await components(api);
   const file = digest => ({ path: 'sample.txt', status: 'modified', additions: 1, deletions: 1, digest });
-  let props = { sessionId: 'owned', file: file('a'), viewed: 'unviewed', folded: true, onFold() {}, onViewed() {}, onOpenFile() {}, comments: [], onRemoveComment() {} };
-  const card = mount(FileCard, props);
+  let props = { sessionId: 'owned', file: file('a'), viewed: 'unviewed', onViewed() {}, onOpenFile() {}, comments: [], onRemoveComment() {} };
+  const card = mount(OpenFile, props);
   const shown = async () => { const v = find(await card.flush(), n => n.type === FileView); return v ? JSON.stringify(await mount(FileView, v.props).flush()) : ''; };
-  assert.equal(await shown(), '', 'a folded card shows no diff');
-  assert.equal(reads.length, 0, 'and reads none');
-  props = { ...props, folded: false }; card.update(props);
   assert.match(await shown(), /first/);
   assert.deepEqual(reads, ['task']);
   for (let i = 0; i < 10; i++) { card.update({ ...props, file: { ...file('a') } }); await card.flush(); }
@@ -215,7 +270,7 @@ function memoryStorage(seed = {}) {
   return { data, getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)), removeItem: k => data.delete(k) };
 }
 
-test('viewed marks fold a card and clear when the file changes, and comments go out as one queued message', async () => {
+test('viewed marks hold on the list and clear when the file changes, and comments go out as one queued message', async () => {
   const storage = memoryStorage({ 'uam.review.owned': JSON.stringify({ viewed: {}, comments: [
     { id: 'c1', path: 'b.go', line: 7, side: 'new', code: 'x := 1', body: 'Name this better.' },
     { id: 'c2', path: 'a.go', line: 3, side: 'old', code: 'old()', body: 'Keep this call.' },
@@ -229,20 +284,19 @@ test('viewed marks fold a card and clear when the file changes, and comments go 
     changes: async () => listing('one'),
     prompt: async (id, text, requestId, mode) => { sent.push({ id, text, requestId, mode }); return { request_id: requestId, status: 'queued', time: '' }; },
   };
-  const { ChangesSheet, FileCard, mount } = await components(api, { ...environment(), localStorage: storage });
+  const { ChangesSheet, FileRow, mount } = await components(api, { ...environment(), localStorage: storage });
   const props = { session: { ...session, state: 'working' }, changes: listing('one'), changesError: null, isDefaultPending: () => false, open: true, active: true, onChanges: () => {} };
   const sheet = mount(ChangesSheet, props);
   let tree = await sheet.flush();
-  assert.deepEqual(cards(tree, FileCard).map(c => c.props.file.path), ['.github/workflows/ci.yml', 'a.go'], 'risky files first');
-  assert.deepEqual(cards(tree, FileCard).map(c => c.props.folded), [false, false]);
-  cards(tree, FileCard)[1].props.onViewed(true);
+  assert.deepEqual(all(tree, FileRow).map(r => r.props.file.path), ['a.go', '.github/workflows/ci.yml']);
+  assert.deepEqual(all(tree, FileRow).map(r => r.props.comments), [1, 0], 'a row counts its file\'s comments');
+  all(tree, FileRow)[0].props.onViewed(true);
   tree = await sheet.flush();
-  assert.equal(cards(tree, FileCard)[1].props.viewed, 'viewed');
-  assert.equal(cards(tree, FileCard)[1].props.folded, true, 'a viewed file folds');
+  assert.equal(all(tree, FileRow)[0].props.viewed, 'viewed');
   assert.equal(JSON.parse(storage.data.get('uam.review.owned')).viewed['a.go'], 'one');
   sheet.update({ ...props, changes: listing('two') });
   tree = await sheet.flush();
-  assert.equal(cards(tree, FileCard)[1].props.viewed, 'changed', 'a new digest clears the mark');
+  assert.equal(all(tree, FileRow)[0].props.viewed, 'changed', 'a new digest clears the mark');
 
   const batch = find(tree, node => node.type?.name === 'CommentBatch');
   assert.equal(batch.props.comments.length, 2);
@@ -258,11 +312,12 @@ test('viewed marks fold a card and clear when the file changes, and comments go 
 test('Revert sends one hunk as its patch text, and Revert file asks before it reverts the whole file', async () => {
   const reverts = [];
   const api = { revertChange: async (id, path, hunk) => { reverts.push({ path, hunk }); }, changes: async () => ({ supported: true, files: [] }) };
-  const { ChangesSheet, FileCard, FileView, DiffRows, DiffSlice, mount } = await components(api, environment());
+  const { ChangesSheet, FileRow, OpenFile, FileView, DiffRows, DiffSlice, mount } = await components(api, environment());
   const listing = { supported: true, files: [{ path: 'a.txt', status: 'modified', additions: 1, deletions: 1, digest: 'd' }] };
   const sheet = mount(ChangesSheet, { session, changes: listing, changesError: null, isDefaultPending: () => false, open: true, active: true, onChanges() {} });
+  all(await sheet.flush(), FileRow)[0].props.onOpen();
   let tree = await sheet.flush();
-  const card = cards(tree, FileCard)[0];
+  const card = all(tree, OpenFile)[0];
   await card.props.onRevert('@@ -1,1 +1,1 @@\n-a\n+b\n');
   assert.deepEqual(reverts, [{ path: 'a.txt', hunk: '@@ -1,1 +1,1 @@\n-a\n+b\n' }]);
   card.props.onRevertFile();
@@ -286,10 +341,10 @@ test('Revert sends one hunk as its patch text, and Revert file asks before it re
 });
 
 test('native binary and truncated changes do not claim zero line changes or an empty text diff', async () => {
-  const { FileView, FileCard, mount } = await components({ changeFile: async () => new Promise(() => {}) });
+  const { FileView, Counts, mount } = await components({ changeFile: async () => new Promise(() => {}) });
   for (const flags of [{ binary: true }, { truncated: true }]) {
     const file = { path: 'native.bin', status: 'modified', additions: 0, deletions: 0, counts_unknown: true, ...flags };
-    const card = mount(FileCard, { sessionId: 'owned', file, viewed: 'unviewed', folded: true, onFold() {}, onViewed() {}, onOpenFile() {}, comments: [], onRemoveComment() {} });
+    const card = mount(Counts, { file });
     const tree = await card.flush();
     assert.equal(JSON.stringify(tree).includes('+0'), false);
     assert.match(JSON.stringify(tree), flags.binary ? /"binary"/ : /"—"/);

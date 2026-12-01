@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState } from './harness';
-import { allowEach, bash, capturedTurn, chain, changesPanel, commit, git } from './workspace-helpers';
+import { allowEach, bash, capturedTurn, chain, changeRow, changedFile, changesPanel, commit, git } from './workspace-helpers';
 
 test("a turn's changes stay as that turn left them after a later turn", async ({ page, project, model, workdir }) => {
   const one = path.join(workdir, 'one.txt');
@@ -61,7 +61,9 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
   await page.getByRole('button', { name: /^Open changes, 2 files/ }).click();
   const panel = await changesPanel(page);
   await panel.getByRole('button', { name: 'Refresh' }).click();
-  const shell = panel.getByRole('region', { name: 'shell.txt', exact: true });
+  await expect(changeRow(panel, 'shell.txt')).toContainText('Session tracking');
+  await expect(changeRow(panel, 'README.md')).not.toContainText('Session tracking');
+  const shell = await changedFile(panel, 'shell.txt');
   await expect(shell.getByText('Session tracking', { exact: true })).toBeVisible();
   await shell.getByRole('button', { name: 'Actions for shell.txt' }).click();
   await expect(page.getByRole('menuitem', { name: 'Revert file…' })).toBeDisabled();
@@ -69,17 +71,21 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
   // The next menu must not open while this one closes, or it closes with it.
   await expect(page.getByRole('menu')).toBeHidden();
 
-  const readme = panel.getByRole('region', { name: 'README.md', exact: true });
+  const readme = await changedFile(panel, 'README.md');
   await expect(readme.getByText('Session tracking', { exact: true })).toHaveCount(0);
   await readme.getByRole('button', { name: 'Actions for README.md' }).click();
   await expect(page.getByRole('menuitem', { name: 'Revert file…' })).toBeEnabled();
   await page.keyboard.press('Escape');
 
+  // The folder's other changed files wait behind one line of the list, and none of them opens.
+  await panel.getByRole('button', { name: 'All changed files' }).click();
   const other = panel.getByRole('region', { name: 'Also changed in this folder' });
+  await expect(other.getByRole('listitem')).toHaveCount(0);
+  await other.getByRole('button', { name: '1 other changed file in this folder, not by this thread' }).click();
   await expect(other.getByRole('listitem')).toHaveCount(1);
   await expect(other.getByRole('listitem')).toContainText('outside.txt');
   await expect(other.getByRole('checkbox')).toHaveCount(0);
-  await expect(other.getByRole('button')).toHaveCount(0);
+  await expect(other.getByRole('button')).toHaveCount(1);
   await expect(panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /^Go to outside\.txt/ })).toHaveCount(0);
 });
 
@@ -105,15 +111,15 @@ test('a file the Thread committed stays in Changes, and the filters split commit
   await expect(panel.getByText('feat: add c1')).toBeVisible();
 
   await show.getByRole('radio', { name: /^Committed/ }).click();
-  await expect(panel.getByRole('region', { name: 'c1.txt', exact: true })).toBeVisible();
-  await expect(panel.getByRole('region', { name: 'c2.txt', exact: true })).toHaveCount(0);
+  await expect(changeRow(panel, 'c1.txt')).toBeVisible();
+  await expect(changeRow(panel, 'c2.txt')).toHaveCount(0);
   await expect(panel.getByText('feat: add c1')).toBeVisible();
 
   await show.getByRole('radio', { name: /^Not committed/ }).click();
-  await expect(panel.getByRole('region', { name: 'c2.txt', exact: true })).toBeVisible();
-  await expect(panel.getByRole('region', { name: 'c1.txt', exact: true })).toHaveCount(0);
+  await expect(changeRow(panel, 'c2.txt')).toBeVisible();
+  await expect(changeRow(panel, 'c1.txt')).toHaveCount(0);
 
   await show.getByRole('radio', { name: /^All/ }).click();
-  await expect(panel.getByRole('region', { name: 'c1.txt', exact: true })).toBeVisible();
-  await expect(panel.getByRole('region', { name: 'c2.txt', exact: true })).toBeVisible();
+  await expect(changeRow(panel, 'c1.txt')).toBeVisible();
+  await expect(changeRow(panel, 'c2.txt')).toBeVisible();
 });
