@@ -173,9 +173,10 @@ browser.
 Protected API requests need a session cookie. The signed file-view route instead
 checks a thread-scoped file key. Over HTTPS the key also needs a companion cookie
 that the view route sets in the same browser (HttpOnly, limited to that Thread's
-file-key path), so a file view works only in the browser that opened it.
-Browsers refuse that cookie over plain HTTP, so serve UAM over HTTPS for any
-access from another machine. Keys
+file-key path), so a file view works only in the browser that opened it. Over
+plain HTTP there is no companion cookie and the signed link alone opens the file
+until it expires, so serve UAM over HTTPS for any access from another machine.
+Keys
 and companion cookies last 12 hours. Cookies and file keys are bound to the `Host`
 they were issued for, so a website whose name
 resolves to this host holds no credential for that name and reaches only the

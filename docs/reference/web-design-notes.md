@@ -412,8 +412,9 @@ snapshot of `GET /api/events?session={id}`, and `GET
   interrupted continuation expires after five idle minutes. The experimental
   API excludes ephemeral events and may omit payloads reconstructed only
   for an active session. The transcript is rebuilt by the same code as a
-  reopen. Reading leaves the journal unchanged, and its items, subagents and
-  attachments match a resume. A resume is not used for reading: it takes the
+  reopen. When this was checked with CLI 1.0.88, reading left the journal
+  unchanged and showed the same items, subagents and attachments as a resume. A
+  resume is not used for reading: it takes the
   in-use lock and activates the session.
 - **Missing journals.** CLI 1.0.88 returns an unstructured RPC -32603 error
   containing `journal is unavailable` for an absent or unreadable journal.
@@ -569,8 +570,8 @@ One setting, shared by every browser, says what a **new Task** starts with:
 these defaults (see "Create a new Task only on its first message"); the first
 message goes through the normal composer, and the provider titles the Task
 from it as before. Until 2026-09-25 each Project kept its own defaults, set in
-the Add and Edit project dialogs; that was more to manage per Project than was
-useful, so the defaults are one section of Settings and Projects
+the Add and Edit project dialogs; that was more than the owner wanted to manage
+per Project, so the defaults are one section of Settings and Projects
 carry none.
 
 - **Storage.** `web_settings` gains an optional `task_defaults` object with
@@ -1010,7 +1011,7 @@ titles new Tasks, built to the contract from research #182.
   and deletes it with a fresh 5 s deadline, whether the job succeeded,
   failed or was cut short by shutdown. Shutdown waits for title jobs before
   it stops the providers. With the store off, the delete leaves nothing.
-  `copilot --resume` never lists the title session after the job. Every title
+  Once deleted, the title session is not listed by `copilot --resume`. Every title
   costs AI credits; research #182 measured about 0.002 per title for
   gpt-6-luna.
 
@@ -1043,7 +1044,7 @@ every other route.
 
 - Date: 2026-09-24 (decided in #188)
 
-AI credits used and remaining are shown next to the model. This
+The owner asked to show AI credits used and remaining next to the model. This
 is the second capability-gated exception to provider parity, after per-Task
 context size. A provider has the `usage` capability only when it reports
 account quota, as Copilot does.
@@ -1648,7 +1649,8 @@ A terminal panel runs commands at a Project's directory from the browser.
   404 "the terminal is turned off in Settings"; an unknown Project is 404; a
   missing directory is 409; a ninth open terminal is 429 "too many terminals
   open"; and the upgrade accepts only an `Origin` equal to the request's
-  Host or to a `--public-origin` value, scheme included (403 otherwise). `cols` and
+  Host or to a `--public-origin` value, scheme included (403 otherwise). A
+  request without `Origin`, which browsers always send, passes. `cols` and
   `rows` are clamped to 1..500 and default to 80×24.
 - **Protocol.** Server to client: binary messages carry raw PTY output, at
   most 32 KiB each. When the shell exits, one text message

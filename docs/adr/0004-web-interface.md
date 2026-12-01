@@ -85,8 +85,9 @@ token stored owner-only next to `sessions.json`, or a task-scoped signed file
 key on the file-view route. Over HTTPS the file key also needs its companion
 cookie, which the view route sets with the redirect (HttpOnly, Secure,
 `SameSite=None` so the sandboxed page's own requests carry it, and scoped to the
-Task's file-key path); plain HTTP cannot hold that cookie, so remote access
-should use HTTPS. Both credentials are bound to the request `Host`.
+Task's file-key path); plain HTTP cannot hold that cookie, so there the key
+alone is checked and remote access should use HTTPS. Both credentials are bound
+to the request `Host`.
 Any Host may reach the sign-in page and static assets. State-changing requests
 must pass `net/http.CrossOriginProtection` and use the route's required content
 type. There is no CORS and no supported anonymous mode.

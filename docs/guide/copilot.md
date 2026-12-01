@@ -47,11 +47,10 @@ the sign-in fails with **Try again**. A sign-in started in another tab or
 before a reload shows its code again when Settings opens. It signs in the
 whole server: every Thread uses the account. Copilot stores the sign-in in the
 system keychain. On a server with none, GitHub's first approval cannot be
-stored: UAM then sets Copilot to keep the sign-in in its own config file
-(Copilot's `storeTokenPlaintext` setting in its `settings.json`, in
-`COPILOT_HOME`, else `~/.copilot`; its other settings are kept) and shows a
-second code with a notice. Approving it stores the sign-in in that file, which
-only the service user can read; later
+stored: UAM then turns on Copilot's `storeTokenPlaintext` setting in its
+`settings.json` (in `COPILOT_HOME`, else `~/.copilot`; its other settings are
+kept) and shows a second code with a notice. Approving it stores the sign-in in
+Copilot's own config file, which only the service user can read; later
 sign-ins need one approval. Signing in restarts Copilot, so it is refused while
 Copilot Threads have open conversations; close them first. While signed in,
 **Use another token** replaces the sign-in.
@@ -399,8 +398,9 @@ the service sends one `GET {base_url}/models` with the key, follows no
 redirect, stops after 10 s or 1 MiB, and answers
 `{"models": [sorted IDs, at most 500], "truncated": true|omitted,
 "key_present": true}`, or an error with only the upstream status line.
-The service sends this request, with the key, to the address entered, so check
-only an endpoint you trust.
+The service sends this request, with the key, from its own host to the address
+entered, which may be one only the server can reach (loopback or a private
+network), so check only an endpoint you trust.
 An environment key never passes through the browser or the API: the
 service reads the variable from its own environment when it opens a
 Copilot session. Export the variable where the service
@@ -411,7 +411,7 @@ model whose variable is unset or empty fails when chosen, with the
 variable's name in the error; Copilot's models are unaffected. A Thread left
 failed that way opens again with its next message, once you switch it to
 another model or set the variable and restart the service. Custom models report
-no prices: the endpoint bills you directly, not through Copilot.
+no prices and are not billed through Copilot; any cost is the endpoint's.
 They work while Copilot is signed out (see
 [GitHub Copilot sign-in](#github-copilot-sign-in)).
 This uses the Copilot SDK's support for other providers, which is experimental.

@@ -236,9 +236,10 @@ in each refusal. Also refused: a push that deletes remote branches
 `git checkout` or `git switch` with `-f` / `--force` /
 `--discard-changes`, `git reset --merge`, `git branch -M` or
 `-m --force`, `git update-ref -d`, and a command run through
-`git -c alias.*`. The guard reads a command as the shell would, including behind
-common wrappers such as `env`, `sudo` and `xargs`, in the script of a literal
-`sh -c` call, and in keys sent to a running shell. The rule that
+`git -c alias.*`. A word is read as the shell reads it, with quotes joined. The
+guard also looks behind common wrappers such as `env`, `sudo` and `xargs`, in
+the script of a literal `sh -c` call, and in keys sent to a running shell. The
+rule that
 keeps a Thread started from another Thread's branch from pushing reads
 the same forms, and `gh pr new` and `glab mr new` like `create`. In a
 Thread's own worktree a `git checkout` that changes the branch is refused
@@ -338,8 +339,10 @@ credentials. Anyone signed in could already have the agent run commands in
 yolo mode, so this adds no new capability, but it is a plain shell: the agent's
 permission prompts and policy do not govern it. Turn it on only if you would
 hand every holder of the access token a shell. A connected instance acts with
-the access key it was paired with, so connect only an instance whose users you
-would trust with this setting and with a shell here.
+the access key it was paired with, so anyone who can sign in to an instance
+connected to this one can turn the setting on here and open a shell, with no
+further confirmation: connect only an instance whose users you would trust with
+that.
 
 A terminal lives as long as its panel's connection. Closing the panel,
 reloading the page or losing the connection hangs up the shell and the
