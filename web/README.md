@@ -8,14 +8,14 @@ and provider conversations (see `docs/adr/0004-web-interface.md`).
 
 ```sh
 cd web
-npm ci
-npm run build
+pnpm install --frozen-lockfile
+pnpm run build
 ```
 
-`npm test` runs the reducer, sidebar-grouping, composer, attachment and
+`pnpm test` runs the reducer, sidebar-grouping, composer, attachment and
 folder-path (`packages/ui/tests/folders.test.mjs`) regressions with Node's
-built-in test runner; `npm run lint` runs ESLint (typescript-eslint,
-react-hooks, jsx-a11y). `npm run build` runs both, type-checks
+built-in test runner; `pnpm run lint` runs ESLint (typescript-eslint,
+react-hooks, jsx-a11y). `pnpm run build` runs both, type-checks
 (`tsc --noEmit`) and writes the production bundle to `../internal/web/dist`,
 which the Go binary embeds. Node 22.12+ is
 required (`.node-version` pins the version used for CI and release preparation).
@@ -27,7 +27,7 @@ See [release preparation](../docs/releasing.md).
 ## Develop without the service
 
 ```sh
-npm run dev
+pnpm run dev
 ```
 
 Then open the printed URL with `?mock` appended (for example
@@ -68,7 +68,7 @@ for credential boundaries, notification limits and the deferred static host.
 
 ## Layout
 
-`web` is the private npm workspace root. `packages/ui` is the private `@uam/ui`
+`web` is the private pnpm workspace root (`pnpm-workspace.yaml`, which also holds the dependency overrides). `packages/ui` is the private `@uam/ui`
 package; both development and production resolve its public `UamApp` export
 directly from source. No registry publication or separate library build is needed.
 `src/main.tsx` mounts that application and loads the development mock only under

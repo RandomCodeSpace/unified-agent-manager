@@ -18,7 +18,7 @@ updates:
         patterns:
           - "golang.org/x/*"
 
-  # One grouped PR so the overrides in web/package.json are reviewed against
+  # One grouped PR so the overrides in web/pnpm-workspace.yaml are reviewed against
   # the whole lockfile at once.
   - package-ecosystem: npm
     directory: "/web"

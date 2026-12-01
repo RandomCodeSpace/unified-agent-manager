@@ -21,8 +21,8 @@ install: web
 # The web interface is a Vite build embedded into the binary from
 # internal/web/dist. Source builds need Node.js; release tags include the bundle.
 web:
-	npm --prefix web ci
-	npm --prefix web run build
+	pnpm --dir web install --frozen-lockfile
+	pnpm --dir web run build
 	$(MAKE) check-web
 
 # Tagged bundles must match the regenerated tree exactly, including extra files.
@@ -51,16 +51,16 @@ test-e2e: build
 	UAM_WEB_TEST_BIN=$(CURDIR)/bin/$(BINARY) go test ./internal/cli/ -run '^TestWebServiceOutlivesLauncherTerminal$$' -count=1 -v
 
 # Run the real Copilot CLI against aimock, a local mock model: no sign-in and
-# no AI credits. Needs node, copilot on PATH and npm --prefix web ci.
+# no AI credits. Needs node, copilot on PATH and pnpm --dir web install.
 test-aimock:
 	UAM_AIMOCK_E2E=1 go test ./internal/adapter/copilot/ -run '^TestAimock' -count=1 -v
 
 # The browser regression pack (web/e2e): Chromium drives bin/uam, the real
 # Copilot CLI and aimock. Needs copilot on PATH and Playwright's Chromium
-# (npx --prefix web playwright install chromium). ARGS goes to Playwright,
+# (pnpm --dir web exec playwright install chromium). ARGS goes to Playwright,
 # e.g. ARGS='e2e/activity.spec.ts -g Deny'.
 test-ui: build
-	cd web && UAM_E2E_BIN=$(CURDIR)/bin/$(BINARY) npx playwright test -c e2e $(ARGS)
+	cd web && UAM_E2E_BIN=$(CURDIR)/bin/$(BINARY) pnpm exec playwright test -c e2e $(ARGS)
 
 cover: web
 	go test -coverprofile=coverage.out ./... >/dev/null

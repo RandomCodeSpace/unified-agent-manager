@@ -12,12 +12,12 @@
     "test": "node --experimental-strip-types --test packages/ui/tests/*.test.mjs",
     "test:dom": "vitest run",
     "test:e2e": "playwright test -c e2e",
-    "prebuild": "npm run lint && npm test",
+    "prebuild": "pnpm run lint && pnpm test",
     "build": "tsc --noEmit && tsc --noEmit -p e2e && vite build && node scripts/precompress.mjs ../internal/web/dist",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@uam/ui": "0.0.0",
+    "@uam/ui": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -25,10 +25,12 @@
     "@copilotkit/aimock": "1.48.0",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.64.1",
+    "@tailwindcss/node": "4.3.3",
     "@tailwindcss/vite": "4.3.3",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.8",
+    "@types/node": "26.6.3",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
@@ -38,23 +40,12 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.13.0",
     "happy-dom": "21.0.4",
+    "katex": "0.18.2",
     "tailwindcss": "4.3.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1",
     "vite": "8.3.5",
     "vitest": "5.0.5"
   },
-  "overrides": {
-    "eslint-plugin-jsx-a11y": {
-      "eslint": "$eslint"
-    },
-    "katex": "0.18.2",
-    "dompurify": "3.4.17",
-    "zod": "4.6.7",
-    "lodash-es": "4.18.1",
-    "nanoid": "3.3.19"
-  },
-  "workspaces": [
-    "packages/ui"
-  ]
+  "packageManager": "pnpm@10.33.0"
 }

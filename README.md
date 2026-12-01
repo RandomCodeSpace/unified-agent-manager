@@ -111,8 +111,9 @@ make test-e2e
 make test-ui
 ```
 
-Source builds require Go 1.26.6 or newer and Node.js with npm. The tested Node
-version is in `web/.node-version`. `make build` and `make install` use the locked
+Source builds require Go 1.26.6 or newer, Node.js and pnpm. The tested Node
+version is in `web/.node-version`; `corepack enable` (or `npm install -g
+pnpm@10.33.0`) provides the pnpm version pinned in `web/package.json`. `make build` and `make install` use the locked
 frontend dependencies, build the UI, and embed it in the Go binary. Generated
 bundles are ignored on source branches. Without `make web`, a plain Go build
 can show help/version, but `uam web` reports that its UI has not been built.

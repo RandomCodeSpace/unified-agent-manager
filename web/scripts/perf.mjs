@@ -1,8 +1,8 @@
 // Performance acceptance on the mock's 2,000-item Thread (`?mock&perf=2000`, mock/data.ts perfTask), in the
 // local Chromium against the production React build. No model call and no service: the mock plays a ~65 s stream.
 //
-//   cd web && VITE_UAM_MOCK=1 npx vite build --outDir /tmp/uam-perf --emptyOutDir
-//   npx vite preview --outDir /tmp/uam-perf --port 5178 --strictPort   # in one shell, then
+//   cd web && VITE_UAM_MOCK=1 pnpm exec vite build --outDir /tmp/uam-perf --emptyOutDir
+//   pnpm exec vite preview --outDir /tmp/uam-perf --port 5178 --strictPort   # in one shell, then
 //   node scripts/perf.mjs http://127.0.0.1:5178 [items=2000]     # SCROLL_STEP=120 for a fling-speed stress run
 //
 // Prints p95 (and max) of: Thread switch (click to the target's transcript painted), scroll frames while

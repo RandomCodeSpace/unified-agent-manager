@@ -22,7 +22,7 @@ runtime directories, and tokens.
 ## Real Copilot CLI against a mock model
 
 ```sh
-npm --prefix web ci
+pnpm --dir web install --frozen-lockfile
 make test-aimock
 ```
 
@@ -53,18 +53,18 @@ review. A fix to Fusion's display lands with a component test under
 `internal/adapter/copilot`; its row in `COVERAGE.md` says "not feasible".
 
 ```sh
-npx --prefix web playwright install chromium   # once
-make test-ui                                    # builds bin/uam, runs the pack
-make test-ui ARGS='e2e/activity.spec.ts -g Deny'  # one case
+pnpm --dir web exec playwright install chromium  # once
+make test-ui                                     # builds bin/uam, runs the pack
+make test-ui ARGS='e2e/activity.spec.ts -g Deny'   # one case
 ```
 
-With a binary already built, `cd web && UAM_E2E_BIN=$PWD/../bin/uam npx
-playwright test -c e2e` runs the pack without rebuilding; add `--workers=1`,
+With a binary already built, `cd web && UAM_E2E_BIN=$PWD/../bin/uam pnpm
+exec playwright test -c e2e` runs the pack without rebuilding; add `--workers=1`,
 `--repeat-each=10` or `--headed` as needed. A missing or relative
 `UAM_E2E_BIN`, or no `copilot` on `PATH`, fails at once. A failed case keeps
 its trace and attaches `aimock-journal.json` (every model request the case's
 scripts answered, in full) and the part of `uam.log` it wrote; open the report
-with `npx --prefix web playwright show-report e2e/playwright-report`.
+with `pnpm --dir web exec playwright show-report e2e/playwright-report`.
 
 Each Playwright worker starts its own aimock (in process) and its own service
 (`uam __web`, the process `uam web` starts, so the harness owns it) on free

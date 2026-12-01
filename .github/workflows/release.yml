@@ -54,18 +54,23 @@ jobs:
           echo "result=${result}" >> "$GITHUB_OUTPUT"
           echo "CI for source ${source}: ${result}"
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: web/.node-version
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
 
       # The tagged bundle must equal a fresh build from the source, with no extra files.
       - name: Rebuild and compare the tagged web bundle
         run: |
-          npm --prefix web ci
-          npm --prefix web --ignore-scripts run build
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web --config.enable-pre-post-scripts=false run build
           make check-web
 
       - name: Set up Go
