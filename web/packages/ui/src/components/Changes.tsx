@@ -276,10 +276,10 @@ export function ChangesSheet({
   const confirm = useConfirm<ChangeFile>();
   const [reverting, setReverting] = useState(false);
   const [revertError, setRevertError] = useState<string | null>(null);
-  const revert = async (path: string, hunk?: string) => {
+  const revert = async (path: string, hunk?: string, digest?: string) => {
     setRevertError(null);
     try {
-      await api.revertChange(session.id, path, hunk);
+      await api.revertChange(session.id, path, hunk, digest);
       reread();
     } catch (e) {
       setRevertError(`Could not revert ${path}: ${describeError(e)}`);
@@ -290,7 +290,7 @@ export function ChangesSheet({
     const f = confirm.target;
     if (!f) return;
     setReverting(true);
-    revert(f.path).then(confirm.close, () => confirm.close()).finally(() => setReverting(false));
+    revert(f.path, undefined, f.digest).then(confirm.close, () => confirm.close()).finally(() => setReverting(false));
   };
 
   return (

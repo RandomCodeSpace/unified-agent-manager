@@ -382,7 +382,10 @@ type webSession struct {
 	trailTurn  time.Time
 	trailPaths map[string]bool
 	edits      map[string]time.Time
-	turnStart  time.Time
+	// created are the paths among edits that a call of the Task created,
+	// as the tool gave them: the only files a revert may remove.
+	created   map[string]bool
+	turnStart time.Time
 	// activity is what the turn evidence keeps of the main agent's items,
 	// by ID (turn_evidence.go). Closed and staged Tasks retain these bounded
 	// facts without item bodies; other evicted transcripts rebuild them.

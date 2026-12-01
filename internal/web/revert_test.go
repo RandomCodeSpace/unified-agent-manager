@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ func TestRevertChange(t *testing.T) {
 				m.sessions[sum.ID].stage = StageArchived
 				m.mu.Unlock()
 			}
-			err = m.RevertChange(t.Context(), sum.ID, tc.path, tc.hunk)
+			err = m.RevertChange(t.Context(), sum.ID, tc.path, tc.hunk, "")
 			if got := statusOf(err); tc.status == 0 && err != nil || tc.status != 0 && got != tc.status {
 				t.Fatalf("revert = %v (status %d), want status %d", err, got, tc.status)
 			}
@@ -58,6 +59,97 @@ func TestRevertChange(t *testing.T) {
 				t.Fatalf("%s = %q, %v; want %q", tc.file, data, err, tc.want)
 			}
 		})
+	}
+}
+
+// A revert never removes content the Thread did not write: a file no commit
+// holds is only reverted when a call of the Thread created it, and a whole
+// file only while it is as the listing showed it.
+func TestRevertKeepsWhatTheThreadDidNotWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, hunk, digest string
+		noCommit                 bool
+		status                   int
+		want                     string // "" means the file is gone
+	}{
+		{name: "whole file the owner had, edited by the thread", path: "notes.txt", status: http.StatusConflict, want: "mine\nand the thread's\n"},
+		{name: "its only hunk", path: "notes.txt", hunk: "@@ -0,0 +1,2 @@\n+mine\n+and the thread's\n", status: http.StatusConflict, want: "mine\nand the thread's\n"},
+		{name: "whole file a patch added", path: "added.txt"},
+		{name: "its only hunk", path: "added.txt", hunk: "@@ -0,0 +1 @@\n+new\n", want: ""},
+		{name: "whole file changed since the diff was read", path: "tracked.txt", digest: "stale", status: http.StatusConflict, want: "one\nthree\nfour\n"},
+		{name: "whole file as the listing showed it", path: "tracked.txt", digest: "listed", want: "one\ntwo\n"},
+		{name: "no commit: a file the owner had", path: "notes.txt", noCommit: true, status: http.StatusConflict, want: "mine\nand the thread's\n"},
+		{name: "no commit: a file the thread created", path: "added.txt", noCommit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := gitRepoFixture(t)
+			if tc.noCommit {
+				dir = t.TempDir()
+				gitIn(t, dir, "init", "-q")
+			}
+			for name, text := range map[string]string{"notes.txt": "mine\nand the thread's\n", "added.txt": "new\n"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
+			m := startManager(t, openTestStore(t), prov)
+			sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, dir)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			conv := prov.Last()
+			conv.EmitItem(toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
+			conv.EmitItem(toolEdit("e2", "edit", "notes.txt", agentapi.ToolCompleted, time.Now()))
+			conv.EmitItem(agentapi.Item{ID: "e3", Kind: agentapi.ItemTool, Time: time.Now(), Tool: &agentapi.ToolCall{Name: "apply_patch", Status: agentapi.ToolCompleted,
+				Input: `"*** Begin Patch\n*** Add File: added.txt\n+new\n*** End Patch\n"`}})
+			digest := tc.digest
+			if digest == "listed" {
+				list, err := m.Changes(t.Context(), sum.ID, ScopeTask)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, f := range list.Files {
+					if f.Path == tc.path {
+						digest = f.Digest
+					}
+				}
+			}
+			err = m.RevertChange(t.Context(), sum.ID, tc.path, tc.hunk, digest)
+			if got := statusOf(err); tc.status == 0 && err != nil || tc.status != 0 && got != tc.status {
+				t.Fatalf("revert = %v (status %d), want status %d", err, got, tc.status)
+			}
+			data, err := os.ReadFile(filepath.Join(dir, tc.path))
+			switch {
+			case tc.want == "" && tc.hunk == "" && !errors.Is(err, fs.ErrNotExist):
+				t.Fatalf("%s still exists: %q, %v", tc.path, data, err)
+			case (tc.want != "" || tc.hunk != "") && string(data) != tc.want:
+				t.Fatalf("%s = %q, %v; want %q", tc.path, data, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestCreatedPaths(t *testing.T) {
+	call := func(name, input string, status agentapi.ToolStatus) *agentapi.ToolCall {
+		return &agentapi.ToolCall{Name: name, Input: input, Status: status}
+	}
+	patch := `"*** Begin Patch\n*** Add File: a.txt\n+x\n*** Update File: b.txt\n@@\n-x\n+y\n*** Delete File: c.txt\n*** End Patch\n"`
+	for _, tc := range []struct {
+		name string
+		tool *agentapi.ToolCall
+		want []string
+	}{
+		{"create", call("create", `{"path":"a.txt"}`, agentapi.ToolCompleted), []string{"a.txt"}},
+		{"a patch's added files only", call("apply_patch", patch, agentapi.ToolCompleted), []string{"a.txt"}},
+		{"edit", call("edit", `{"path":"a.txt"}`, agentapi.ToolCompleted), nil},
+		{"write may replace a file", call("write", `{"path":"a.txt"}`, agentapi.ToolCompleted), nil},
+		{"a create that failed", call("create", `{"path":"a.txt"}`, agentapi.ToolFailed), nil},
+		{"a create still running", call("create", `{"path":"a.txt"}`, agentapi.ToolRunning), nil},
+	} {
+		if got := createdPaths(tc.tool); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: created = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

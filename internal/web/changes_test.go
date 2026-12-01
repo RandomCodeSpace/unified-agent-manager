@@ -899,7 +899,7 @@ func TestTaskChangesKeepCommittedEdits(t *testing.T) {
 	if err != nil || !strings.Contains(diff.Patch, "-two\n+three\n+four\n+five\n") {
 		t.Fatalf("diff = %q, %v; want the change since the Thread started", diff.Patch, err)
 	}
-	if err := m.RevertChange(t.Context(), sum.ID, "tracked.txt", ""); err != nil {
+	if err := m.RevertChange(t.Context(), sum.ID, "tracked.txt", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "tracked.txt")); string(data) != "one\ntwo\n" {

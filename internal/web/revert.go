@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,8 +20,13 @@ import (
 // reverse; the whole file as it was before the Thread changed it (HEAD, or
 // the session base when its commits changed the file), or removed when that
 // has no such file. Whole-file revert is refused when another non-archived
-// Thread in the folder also edited the file, or might have (loadSharedEdits).
-func (m *Manager) RevertChange(ctx context.Context, id, path, hunk string) error {
+// Thread in the folder also edited the file, or might have (loadSharedEdits),
+// and when digest (the listing's, "" to skip the check) is no longer the
+// file's: it changed since the diff was read. A file that source does not
+// have is only reverted when the Thread created it: the diff of any other is
+// the whole file, so either revert would remove content the Thread did not
+// write.
+func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest string) error {
 	if path == "" {
 		return newError(http.StatusBadRequest, "path is required")
 	}
@@ -39,9 +46,19 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk string) error
 	if !mine[path] {
 		return newError(http.StatusBadRequest, "path is not among the files this thread edited")
 	}
+	source := "HEAD"
+	if base := repo.committedBase(ctx, since, path); base != "" {
+		source = base
+	}
+	if !repo.has(ctx, source, path) && !m.created(t.session, repo.top, path) {
+		return newError(http.StatusConflict, "cannot revert %s: it is in no commit and this thread did not create it, so reverting would remove content the thread did not write; edit or delete the file yourself", path)
+	}
 	if hunk != "" {
 		err = revertHunk(ctx, repo.top, path, hunk)
 	} else {
+		if digest != "" && digest != repo.digest(path) {
+			return newError(http.StatusConflict, "the file changed since this diff was read; refresh and try again")
+		}
 		if !m.loadSharedEdits(ctx, t.session, repo.top) {
 			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
 				Message: "cannot revert the whole file because uam could not read what another thread in this folder edited; revert one hunk instead"}
@@ -49,10 +66,6 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk string) error
 		if _, others, _ := m.taskFiles(t.session, repo.top); others[path] {
 			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
 				Message: "cannot revert the whole file because another thread in this folder also edited it; revert one hunk instead"}
-		}
-		source := "HEAD"
-		if base := repo.committedBase(ctx, since, path); base != "" {
-			source = base
 		}
 		err = revertFile(ctx, repo, path, source)
 	}
@@ -64,6 +77,39 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk string) error
 	m.mu.Unlock()
 	m.refreshBranches(ctx, true, t.projectID)
 	return nil
+}
+
+// created reports whether a call of s created the repository path (the
+// record's paths are as the tools gave them).
+func (m *Manager) created(s *webSession, top, path string) bool {
+	m.mu.Lock()
+	dir, paths := s.workdir, slices.Collect(maps.Keys(s.created))
+	m.mu.Unlock()
+	resolve := repoPaths(top, dir)
+	return slices.ContainsFunc(paths, func(p string) bool {
+		rel, ok := resolve(p)
+		return ok && rel == path
+	})
+}
+
+// has reports whether the commit source holds path. A repository with no
+// commit holds nothing.
+func (r *gitRepo) has(ctx context.Context, source, path string) bool {
+	if !r.hasHead {
+		return false
+	}
+	_, err := runGitWrite(ctx, r.top, nil, "cat-file", "-e", source+":"+path)
+	return err == nil
+}
+
+// digest is path's digest as the listing gives it, "" when it cannot be read.
+func (r *gitRepo) digest(path string) string {
+	root, err := os.OpenRoot(r.top)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = root.Close() }()
+	return fileDigest(root, path)
 }
 
 // loadSharedEdits reads the record of every other non-archived Thread in
@@ -211,11 +257,13 @@ func (s *Server) handleRevertChange(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Path string `json:"path"`
 		Hunk string `json:"hunk"`
+		// Digest is the file's digest in the listing the diff came from.
+		Digest string `json:"digest"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if err := s.m.RevertChange(r.Context(), r.PathValue("id"), body.Path, body.Hunk); err != nil {
+	if err := s.m.RevertChange(r.Context(), r.PathValue("id"), body.Path, body.Hunk, body.Digest); err != nil {
 		writeFailure(w, err)
 		return
 	}

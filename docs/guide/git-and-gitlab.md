@@ -203,7 +203,12 @@ Changes. A file this Thread edited shows everything that differs,
 including changes something else made to it; a file changed back drops
 out. A file only the session tracking lists is labelled **Session
 tracking**: the conversation saw it change (a shell command, say), which
-does not prove the Thread alone wrote it, so it offers no Revert. Whole-file
+does not prove the Thread alone wrote it, so it offers no Revert. A file
+that no commit holds is reverted, one change or whole, only when the Thread
+created it (with its create tool or a patch that adds it): any other such
+file may hold what you wrote, so Revert is refused and nothing is removed.
+Whole-file Revert is also refused when the file changed since the list was
+read; refresh and look again. Revert in the file viewer asks first. Whole-file
 Revert is refused when another non-archived Thread in the folder also edited
 the file, or when uam cannot read in time (20 seconds for all of them) the
 record of one whose edits it has not loaded since a restart (hunk revert

@@ -2786,9 +2786,12 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     changes: (id: string, scope: Scope, signal?: AbortSignal) => call<Changes>('GET', `/api/sessions/${enc(id)}/changes?scope=${scope}`, undefined, false, signal),
     changeFile: (id: string, scope: Scope, path: string, signal?: AbortSignal) =>
       call<FileDiff>('GET', `/api/sessions/${enc(id)}/changes/file?scope=${scope}&path=${enc(path)}`, undefined, false, signal),
-    /** Puts back one hunk (as the task scope's patch shows it, from its @@ line), or without one the whole file; 409 when the file changed since. */
-    revertChange: (id: string, path: string, hunk?: string, signal?: AbortSignal) =>
-      call<void>('POST', `/api/sessions/${enc(id)}/changes/revert`, { path, hunk }, false, signal),
+    /**
+     * Puts back one hunk (as the task scope's patch shows it, from its @@ line), or without one the whole file, which `digest`
+     * (the listed file's) guards; 409 when the file changed since, or when no commit holds it and the Thread did not create it.
+     */
+    revertChange: (id: string, path: string, hunk?: string, digest?: string, signal?: AbortSignal) =>
+      call<void>('POST', `/api/sessions/${enc(id)}/changes/revert`, { path, hunk, digest }, false, signal),
     gitInit: (id: string) => slow<GitState>(`/api/sessions/${enc(id)}/git/init`),
     search: (q: string, signal?: AbortSignal) => call<SearchResults>('GET', `/api/search?q=${enc(q)}`, undefined, false, signal),
     subagent: (id: string, agentId: string, signal?: AbortSignal) =>
