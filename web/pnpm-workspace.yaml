@@ -10,7 +10,9 @@ overrides:
   zod: 4.6.7
   lodash-es: 4.18.1
   nanoid: 3.3.19
-  # Advisory: denial of service via globparts amplification below 11.0.1 (dev tooling only: eslint).
-  minimatch@>=7.0.0 <11.0.1: 11.0.1
+  # Advisories up to 11.0.7: globparts amplification, quadratic wildcard compile, escape() mismatch, pattern-cache growth (dev tooling only: eslint).
+  minimatch@>=7.0.0 <11.0.8: 11.0.8
   # Advisory GHSA-ghv9-86vm-4v8m below 7.1.0 (dev tooling only: eslint).
   cross-spawn@<7.1.0: 7.1.0
+  # Advisory GHSA-37g9-w4hg-h9qr below 8.23.0 (dev tooling only: happy-dom in DOM tests).
+  ws@>=8.0.0 <8.23.0: 8.23.0
