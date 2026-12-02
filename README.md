@@ -1,13 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/banner.svg" alt="UAM, a browser workspace for GitHub Copilot" width="100%">
-
+<img src="docs/assets/logo.svg" alt="UAM logo" width="96">
+<br>
+<br>
 <p>
   <a href="https://github.com/RandomCodeSpace/unified-agent-manager/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/RandomCodeSpace/unified-agent-manager/ci.yml?branch=main&label=ci&style=for-the-badge&logo=githubactions&logoColor=white"></a>
   <a href="https://github.com/RandomCodeSpace/unified-agent-manager/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/RandomCodeSpace/unified-agent-manager?style=for-the-badge&logo=github"></a>
   <a href="https://github.com/RandomCodeSpace/unified-agent-manager/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/RandomCodeSpace/unified-agent-manager/total?style=for-the-badge&logo=github&label=downloads"></a>
   <img alt="Linux and macOS" src="https://img.shields.io/badge/Linux%20%7C%20macOS-supported-0ea5e9?style=for-the-badge&logo=terminal&logoColor=white">
 </p>
+<br>
+<img src="docs/assets/banner.svg" alt="UAM, a browser workspace for GitHub Copilot" width="100%">
 
 </div>
 
@@ -25,19 +28,6 @@ and history.
   <sub><b>Needs you.</b> The home page collects every question and permission request from all your projects. The sidebar shows each Thread's state at a glance: Working, Needs answer, Needs permission or Finished.</sub>
 </p>
 
-## Why UAM
-
-- **Leave and come back.** Threads run on the machine where UAM is installed,
-  not in your browser. Close the laptop; the work and the conversation are
-  still there when you return.
-- **Many tasks, one place.** Group Threads by project, run them side by side,
-  and see which ones are waiting on you.
-- **You approve what matters.** Copilot asks before it runs commands or writes
-  files, unless you choose otherwise for a Thread.
-- **See every change.** Review the files a Thread touched before you commit.
-- **Use it anywhere.** Works on a desktop, a laptop over SSH, or your phone,
-  in light or dark.
-
 ## A tour
 
 ### Follow the work as it happens
@@ -48,14 +38,6 @@ and history.
 every command it runs. Here a Thread checks accessibility with five subagents
 while it asks how to install a missing tool.</sub>
 
-### Stay in control
-
-<img src="docs/assets/screenshots/permission.png" alt="A permission card asking to run a shell command outside the project, with Deny, Allow for this thread and Allow once buttons" width="100%">
-
-<sub>When Copilot wants to do something that needs your say, a card shows
-exactly what it will run. Allow it once, allow it for the rest of the Thread,
-or deny it. See [approvals and safety](docs/guide/approvals-and-safety.md).</sub>
-
 ### Review every change
 
 <img src="docs/assets/screenshots/changes.png" alt="The Changes panel listing uncommitted and committed files a Thread changed, beside the conversation" width="100%">
@@ -65,38 +47,19 @@ and not yet committed, so you can read each one before you ship it. Threads
 can also work on their own branch or git worktree. See
 [Git and GitLab](docs/guide/git-and-gitlab.md).</sub>
 
-### Charts and diagrams in the conversation
-
-<img src="docs/assets/screenshots/charts.png" alt="Diagrams rendered in the conversation and two pinned charts in a side panel" width="100%">
-
-<sub>Ask for a chart or a diagram and it is drawn in the reply. Pin charts to
-a project and refresh them later without spending a model call. See
-[charts](docs/guide/agents-and-automation.md#charts).</sub>
-
-### Make it yours
-
-<img src="docs/assets/screenshots/settings.png" alt="The Settings page with defaults for new Threads: model, effort, context size and mode" width="100%">
-
-<sub>Pick default models, effort and permission mode for new Threads. Add your
-own models (including Ollama), agents, skills, hooks, instructions and MCP
-servers. See [settings](docs/guide/settings.md) and
-[Copilot](docs/guide/copilot.md).</sub>
-
-### Light, dark, and on your phone
-
-<table>
-  <tr>
-    <td width="72%"><img src="docs/assets/screenshots/dark.png" alt="UAM in the dark theme"></td>
-    <td width="28%"><img src="docs/assets/screenshots/phone.png" alt="A Thread on a phone-sized screen"></td>
-  </tr>
-</table>
-
-<sub>Light, dark, or match your system. On a phone, add UAM to your home
-screen to get it as an app with notifications. See
-[install as an app](docs/guide/getting-started.md#install-as-an-app).</sub>
-
 ### And more
 
+- **Approvals** show exactly what Copilot wants to run; allow it once, for the
+  Thread, or deny it.
+  ([Approvals and safety](docs/guide/approvals-and-safety.md))
+- **Charts and diagrams** are drawn in the reply; pinned charts refresh
+  without a model call.
+  ([Charts](docs/guide/agents-and-automation.md#charts))
+- **Your own setup**: default models and modes, custom models (including
+  Ollama), agents, skills, hooks and MCP servers.
+  ([Settings](docs/guide/settings.md), [Copilot](docs/guide/copilot.md))
+- **Light, dark, or your phone**, installable as an app.
+  ([Install as an app](docs/guide/getting-started.md#install-as-an-app))
 - **Routines** run a prompt on a schedule.
   ([Routines](docs/guide/agents-and-automation.md#routines))
 - **Budgets** stop a Thread before it spends more than you set.
