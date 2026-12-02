@@ -253,8 +253,16 @@ journal under `COPILOT_HOME/session-state` (sessions, prompts, turns,
 tools, failures, stops, errors and permission outcomes), writes the counts
 as `key=value` lines to `session-stats.txt` beside uam's config, and shows
 them grouped by key prefix for a screenshot; Copy puts the same lines on
-the clipboard. Each visit and Scan again scans anew
-(`GET /api/session-stats`). Besides counts the journals give:
+the clipboard. The page shows the last scan as stored
+(`GET /api/session-stats`). When that scan is over an hour old, opening the
+page starts the next one in the background; Scan again starts one at any
+time (`?scan=1`). The answer's `scanning` is true while a scan runs, and
+the page asks again until the new counts are in. A scan reads only the
+journals that changed since the last one or have events in the last 7
+days; the other journals' counts come from `session-stats.cache` beside the
+config, and `scan.journals_read` of `scan.journals` says how many were
+read. Every counter fills the screen's height column by column and scrolls
+sideways. Besides counts the journals give:
 `approvals.*` (wait from request to answer, median, p90 and total
 seconds; requests that could offer session approval or carried an
 intention; repeats of a command already asked in the same session, and
@@ -270,8 +278,18 @@ rate-limit Auto switches), `model_calls.*`, `model_cost.*` and
 units, AI units), `main.*` (the main agent's model calls, per prompt
 median and p90 over prompts whose calls the journal recorded, those that
 asked for tools and the share asking for two or more at once, and its
-share of the tool calls), `main_tools.*` (the main agent's tool calls by
-tool), `web_fetch.*` (calls, failures by class: HTTP status, refused by
+share of the tool calls), `tools.*` and `main_tools.*` (calls of every
+tool, all agents' and the main agent's; every MCP server's tools count as
+the one row `mcp_tools`, and a uam tool a session listed but never called
+has a row of 0), `prefix.*` (the fixed part of a model call, the main
+agent's and a subagent's apart: median tool definition tokens, tool count
+and first-call input tokens; the system message's and its skills list's
+median size in characters and the skills that list describes; tool
+baselines, those with tool search on, and the median tools listed and
+deferred), `skills.*` (skill loads and how many different skills were
+loaded), `view_failures.*` (failed `view` calls by class: not found,
+directory, too large, bad range, not allowed, interrupted, denied,
+rejected or other), `web_fetch.*` (calls, failures by class: HTTP status, refused by
 the fuse, timeout or other; fetches of a host already blocked in the same
 session, by a 401, 403, 407 or 451, a fuse refusal or a timeout; blocked
 hosts, and those blocked in two sessions or more), `model_changes.*` (by source) and `activity.*` (active
@@ -296,10 +314,12 @@ invalid Decide answers too) over the days it keeps, and routine runs by
 outcome. Lines `config.*` are a snapshot: uam and CLI versions, Threads by
 mode, in worktrees and active, custom model and connected instance
 counts, the Utility daily limit, the compaction threshold, whether
-suggested replies and GitLab auto-investigate are on, and the folders
-where glab is ready. The file holds only counts, durations, percentages
-and model IDs: never a prompt, reply, command, path, URL, key or Thread
-name; command texts are compared by hash in memory only. Connected
+suggested replies and GitLab auto-investigate are on, the folders
+where glab is ready, and the skills Copilot lists and those switched on.
+The file holds only counts, durations, percentages, tool names
+and model IDs: never a prompt, reply, command, path, URL, key, skill, MCP
+tool or Thread name; command texts, hosts and skill names are compared by
+hash, and the cache holds those hashes and no text of them. Connected
 instances advertise `session-stats-v1`.
 
 ## Background AI

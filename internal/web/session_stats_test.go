@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -492,4 +494,240 @@ func countOf(m *Manager, name string) int {
 	m.counts.mu.Lock()
 	defer m.counts.mu.Unlock()
 	return m.counts.n[name]
+}
+
+// statsJournal writes one session's journal under home and returns its path.
+func statsJournal(t *testing.T, home, id string, lines ...string) string {
+	t.Helper()
+	dir := filepath.Join(home, "session-state", id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "events.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func statsMap(list []SessionStat) map[string]string {
+	out := map[string]string{}
+	for _, s := range list {
+		out[s.Key] = s.Value
+	}
+	return out
+}
+
+func TestSessionStatsPrefixToolSkillAndViewFailureCounts(t *testing.T) {
+	home := filepath.Join(t.TempDir(), ".copilot")
+	t.Setenv("COPILOT_HOME", home)
+	system := `intro <available_skills>\n<skill><name>alpha</name></skill>\n<skill><name>beta</name></skill>\n</available_skills> outro`
+	statsJournal(t, home, "a",
+		`{"type":"system.message","timestamp":"2026-10-01T10:00:00Z","data":{"role":"system","content":"`+system+`"}}`,
+		`{"type":"session.tool_baseline","timestamp":"2026-10-01T10:00:00Z","data":{"model":"m","surface":"responses:capi:search:agent=","tools":[{"name":"bash","deferred":false},{"name":"uam_show_file","deferred":false},{"name":"uam_chart","deferred":false},{"name":"extensions_manage","deferred":true}]}}`,
+		`{"type":"user.message","timestamp":"2026-10-01T10:00:01Z","data":{}}`,
+		`{"type":"session.usage_record","timestamp":"2026-10-01T10:00:02Z","data":{"usage":{"initiator":"user","inputTokens":20000,"toolTokenCount":9000,"availableToolCount":30}}}`,
+		`{"type":"session.usage_record","timestamp":"2026-10-01T10:00:03Z","data":{"usage":{"initiator":"agent","inputTokens":30000,"toolTokenCount":9000,"availableToolCount":30}}}`,
+		`{"type":"session.usage_record","timestamp":"2026-10-01T10:00:04Z","agentId":"s1","data":{"usage":{"initiator":"sub-agent","inputTokens":12000,"toolTokenCount":8000,"availableToolCount":28}}}`,
+		`{"type":"session.usage_record","timestamp":"2026-10-01T10:00:05Z","agentId":"s1","data":{"usage":{"initiator":"sub-agent","inputTokens":15000,"toolTokenCount":8000,"availableToolCount":28}}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-10-01T10:00:06Z","data":{"toolCallId":"c1","toolName":"uam_show_file"}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-10-01T10:00:07Z","data":{"toolCallId":"c2","toolName":"view"}}`,
+		`{"type":"tool.execution_complete","timestamp":"2026-10-01T10:00:08Z","data":{"toolCallId":"c2","success":false,"error":{"code":"failure","message":"Path does not exist"}}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-10-01T10:00:09Z","data":{"toolCallId":"c3","toolName":"view"}}`,
+		`{"type":"tool.execution_complete","timestamp":"2026-10-01T10:00:10Z","data":{"toolCallId":"c3","success":false,"error":{"code":"denied","message":"Permission denied"}}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-10-01T10:00:11Z","data":{"toolCallId":"c4","toolName":"jira-secret_tool","mcpServerName":"jira"}}`,
+		`{"type":"tool.execution_complete","timestamp":"2026-10-01T10:00:12Z","data":{"toolCallId":"c4","success":false,"error":{"code":404,"message":"gone"}}}`,
+		`{"type":"skill.invoked","timestamp":"2026-10-01T10:00:13Z","data":{"name":"alpha"}}`,
+		`{"type":"skill.invoked","timestamp":"2026-10-01T10:00:14Z","data":{"name":"alpha"}}`,
+		`{"type":"skill.invoked","timestamp":"2026-10-01T10:00:15Z","data":{"name":"beta"}}`,
+	)
+	m, _, _ := newTestManager(t)
+
+	got, err := m.SessionStats(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := statsMap(got.Stats)
+	for key, want := range map[string]string{
+		"scan.skipped":                            "0",
+		"prefix.main_tool_tokens_median":          "9000",
+		"prefix.main_tools_median":                "30",
+		"prefix.main_first_call_input_median":     "20000",
+		"prefix.subagent_tool_tokens_median":      "8000",
+		"prefix.subagent_tools_median":            "28",
+		"prefix.subagent_first_call_input_median": "12000",
+		"prefix.system_message_chars_median":      strconv.Itoa(len(strings.ReplaceAll(system, `\n`, "\n"))),
+		"prefix.skills_described_median":          "2",
+		"prefix.tool_baselines":                   "1",
+		"prefix.tool_search_baselines":            "1",
+		"prefix.tools_listed_median":              "4",
+		"prefix.tools_deferred_median":            "1",
+		"skills.loads":                            "3",
+		"skills.loaded_distinct":                  "2",
+		"view_failures.not_found":                 "1",
+		"view_failures.denied":                    "1",
+		"tools.view":                              "2",
+		"tools.uam_show_file":                     "1",
+		"tools.uam_chart":                         "0",
+		"tools.mcp_tools":                         "1",
+		"tool_failures.mcp_tools":                 "1",
+		"main_tools.uam_show_file":                "1",
+	} {
+		if stats[key] != want {
+			t.Errorf("%s = %q, want %q", key, stats[key], want)
+		}
+	}
+	// No MCP tool or skill name leaves the journals: not in the summary, not in the cache.
+	for _, file := range []string{sessionStatsFile, sessionStatsCacheFile} {
+		data, err := os.ReadFile(filepath.Join(filepath.Dir(got.Path), file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"jira", "secret_tool", "alpha", "beta"} {
+			if strings.Contains(string(data), name) {
+				t.Errorf("%s holds %q", file, name)
+			}
+		}
+	}
+}
+
+func TestSessionStatsReadsOnlyChangedJournals(t *testing.T) {
+	home := filepath.Join(t.TempDir(), ".copilot")
+	t.Setenv("COPILOT_HOME", home)
+	old := statsJournal(t, home, "old",
+		`{"type":"user.message","timestamp":"2026-01-01T10:00:00Z","data":{"content":"p"}}`,
+		`{"type":"permission.requested","timestamp":"2026-01-01T10:00:01Z","data":{"requestId":"r","permissionRequest":{"fullCommandText":"ls"}}}`,
+		`{"type":"tool.execution_start","timestamp":"2026-01-01T10:00:02Z","data":{"toolCallId":"c1","toolName":"bash","arguments":{"command":"ls"}}}`,
+		`{"type":"session.usage_record","timestamp":"2026-01-01T10:00:03Z","data":{"usage":{"model":"m","initiator":"user","inputTokens":10,"cost":1}}}`,
+	)
+	statsJournal(t, home, "older",
+		`{"type":"user.message","timestamp":"2025-12-01T10:00:00Z","data":{"content":"p"}}`,
+		`{"type":"permission.requested","timestamp":"2025-12-01T10:00:01Z","data":{"requestId":"r","permissionRequest":{"fullCommandText":"ls"}}}`,
+		`{"type":"session.usage_record","timestamp":"2025-12-01T10:00:03Z","data":{"usage":{"model":"m","initiator":"user","inputTokens":5,"cost":2}}}`,
+	)
+	m, _, _ := newTestManager(t)
+	scan := func() map[string]string {
+		t.Helper()
+		got, err := m.SessionStats(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return statsMap(got.Stats)
+	}
+	// counts is a scan without the rows that say when and how it was read.
+	counts := func(stats map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range stats {
+			if k != "scan.at" && k != "scan.journals_read" {
+				out[k] = v
+			}
+		}
+		return out
+	}
+
+	first := scan()
+	if first["scan.journals"] != "2" || first["scan.journals_read"] != "2" || first["sessions.first"] != "2025-12-01" || first["tokens.total_cost"] != "3.00" {
+		t.Fatalf("first scan = %v", first)
+	}
+	again := scan()
+	if again["scan.journals_read"] != "0" {
+		t.Fatalf("an unchanged journal was read again: %s read", again["scan.journals_read"])
+	}
+	if a, b := counts(first), counts(again); !maps.Equal(a, b) {
+		t.Fatalf("counts changed without a journal changing:\n%v\n%v", a, b)
+	}
+
+	f, err := os.OpenFile(old, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"type":"tool.execution_start","timestamp":"2026-01-01T10:00:04Z","data":{"toolCallId":"c2","toolName":"view"}}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	grown := scan()
+	if grown["scan.journals_read"] != "1" || grown["work.tool_calls"] != "2" || grown["tools.view"] != "1" || grown["approvals.repeats"] != "0" {
+		t.Fatalf("after a journal grew = %v", grown)
+	}
+
+	// A journal with events in the recent window is read every time: its recent counts move with the clock.
+	statsJournal(t, home, "new", `{"type":"user.message","timestamp":"`+time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)+`","data":{"content":"p"}}`)
+	for range 2 {
+		if recent := scan(); recent["scan.journals"] != "3" || recent["scan.journals_read"] != "1" || recent["work.prompts"] != "3" {
+			t.Fatalf("with a recent journal = %v", recent)
+		}
+	}
+
+	// Counting every journal afresh gives the cached scan's counts.
+	cached := scan()
+	if err := os.Remove(filepath.Join(filepath.Dir(m.store.Path()), sessionStatsCacheFile)); err != nil {
+		t.Fatal(err)
+	}
+	fresh := scan()
+	if fresh["scan.journals_read"] != "3" {
+		t.Fatalf("without a cache %s journals were read", fresh["scan.journals_read"])
+	}
+	if a, b := counts(cached), counts(fresh); !maps.Equal(a, b) {
+		t.Fatalf("cached counts differ from a fresh scan:\n%v\n%v", a, b)
+	}
+}
+
+func TestLastSessionStatsScansInTheBackgroundOnceAnHour(t *testing.T) {
+	home := filepath.Join(t.TempDir(), ".copilot")
+	t.Setenv("COPILOT_HOME", home)
+	statsJournal(t, home, "a", `{"type":"user.message","timestamp":"2026-01-01T10:00:00Z","data":{"content":"p"}}`)
+	m, _, _ := newTestManager(t)
+	// ahead moves the Manager's clock; a scan in the background reads it too.
+	var ahead atomic.Int64
+	m.now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	// settled waits for the scan a call started and returns the stored result.
+	settled := func() map[string]string {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			if got := m.LastSessionStats(false); !got.Scanning {
+				if got.Error != "" {
+					t.Fatalf("scan failed: %s", got.Error)
+				}
+				return statsMap(got.Stats)
+			}
+		}
+		t.Fatal("the scan never ended")
+		return nil
+	}
+
+	// Nothing stored yet: the call answers at once and scans behind it.
+	if got := m.LastSessionStats(false); !got.Scanning || got.Stats == nil || len(got.Stats) != 0 {
+		t.Fatalf("first call = %+v", got)
+	}
+	first := settled()
+	if first["work.prompts"] != "1" {
+		t.Fatalf("first scan = %v", first)
+	}
+
+	// Inside the hour the stored scan is served and no journal is read.
+	statsJournal(t, home, "b", `{"type":"user.message","timestamp":"2026-01-02T10:00:00Z","data":{"content":"p"}}`)
+	if got := m.LastSessionStats(false); got.Scanning || statsMap(got.Stats)["work.prompts"] != "1" {
+		t.Fatalf("inside the hour = scanning %v, %v", got.Scanning, statsMap(got.Stats))
+	}
+
+	// Asked for by hand, it scans again.
+	if got := m.LastSessionStats(true); !got.Scanning {
+		t.Fatal("Scan again started no scan")
+	}
+	if byHand := settled(); byHand["work.prompts"] != "2" {
+		t.Fatalf("scan by hand = %v", byHand)
+	}
+
+	// After the hour, opening the page starts the next scan.
+	statsJournal(t, home, "c", `{"type":"user.message","timestamp":"2026-01-03T10:00:00Z","data":{"content":"p"}}`)
+	ahead.Store(int64(sessionStatsFresh + time.Minute))
+	if got := m.LastSessionStats(false); !got.Scanning || statsMap(got.Stats)["work.prompts"] != "2" {
+		t.Fatalf("after the hour = scanning %v, %v", got.Scanning, statsMap(got.Stats))
+	}
+	ahead.Store(0)
+	if late := settled(); late["work.prompts"] != "3" {
+		t.Fatalf("scan after the hour = %v", late)
+	}
 }

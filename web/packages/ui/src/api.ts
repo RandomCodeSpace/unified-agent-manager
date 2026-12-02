@@ -526,12 +526,20 @@ export interface RemovedWorktree {
   at: string;
 }
 
-/** GET /api/session-stats: counts over every Copilot session journal, as written to `path`. Keys are `<group>.<name>`. */
+/**
+ * GET /api/session-stats: the last scan of every Copilot session journal, as written to `path`. Keys are `<group>.<name>`.
+ * The server scans again in the background when the last scan is over an hour old or `?scan=1` asks for one.
+ */
 export interface SessionStats {
   path: string;
+  /** Empty until the first scan has ended. */
   stats: { key: string; value: string }[];
   /** The journal counts over the last 7 days' events (no uam or config keys); absent from older servers. */
   recent?: { key: string; value: string }[];
+  /** A scan is running in the background: the counts are the last scan's until it ends. Absent from older servers, which scan on each request. */
+  scanning?: boolean;
+  /** Why the last background scan failed. */
+  error?: string;
 }
 
 /** GET /api/worktrees: biggest first, from every folder worktrees went in. */
@@ -2646,7 +2654,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     /** Removes a listed worktree, keeping its branch; one with changes needs `force` (409 `worktree_unsaved` without). */
     removeWorktree: (path: string, force: boolean) => slow<void>('/api/worktrees/remove', { path, force }),
     /** Settings → Session stats: scans every Copilot session journal on the server and rewrites its key=value file. */
-    sessionStats: () => call<SessionStats>('GET', '/api/session-stats'),
+    sessionStats: (scan = false) => call<SessionStats>('GET', scan ? '/api/session-stats?scan=1' : '/api/session-stats'),
     pushKey: () => call<{ public_key: string }>('GET', '/api/push'),
     pushSubscribe: (subscription: PushSubscriptionJSON) => call<void>('POST', '/api/push/subscribe', subscription),
     pushUnsubscribe: (endpoint: string) => call<void>('POST', '/api/push/unsubscribe', { endpoint }),

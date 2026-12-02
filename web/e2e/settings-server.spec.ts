@@ -117,7 +117,16 @@ test('UAM shows the running version; an installed binary that cannot be read giv
 test.describe('session stats', () => {
   test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
-  const prompts = async (uam: Api) => Number(((await uam.api('GET', '/api/session-stats')) as { stats: { key: string; value: string }[] }).stats.find((s) => s.key === 'work.prompts')!.value);
+  // The prompt count of a scan asked for now: the page itself is served the last scan for an hour.
+  const prompts = async (uam: Api) => {
+    type Stats = { stats: { key: string; value: string }[]; scanning: boolean };
+    let stats = (await uam.api('GET', '/api/session-stats?scan=1')) as Stats;
+    while (stats.scanning) {
+      await new Promise((r) => setTimeout(r, 100));
+      stats = (await uam.api('GET', '/api/session-stats')) as Stats;
+    }
+    return Number(stats.stats.find((s) => s.key === 'work.prompts')!.value);
+  };
 
   test('Session stats counts the journals by group, writes the counts to its file, counts again on Scan again and copies the lines', async ({ page, uam, project, model }) => {
     const quiet = await quietBackground(uam);
@@ -136,22 +145,26 @@ test.describe('session stats', () => {
       const file = path.join(uam.home, '..', 'config', 'session-stats.txt');
       await expect(section.getByText(path.resolve(file), { exact: true })).toBeVisible();
       await section.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name: 'Every counter' }).click();
+      // Every counter opens over the whole screen with the page's controls: its columns fill the height and run sideways.
+      const sheet = page.getByRole('dialog', { name: 'Session stats' });
       // One section per key prefix; a count is the value beside its name.
-      for (const group of ['sessions', 'work', 'friction', 'approvals', 'turns', 'tokens']) await expect(section.getByRole('region', { name: group, exact: true })).toBeVisible();
-      const counted = section.getByRole('region', { name: 'work', exact: true }).getByText('prompts', { exact: true }).locator('xpath=following-sibling::*[1]');
+      for (const group of ['sessions', 'work', 'friction', 'approvals', 'turns', 'tokens', 'prefix']) await expect(sheet.getByRole('region', { name: group, exact: true })).toBeAttached();
+      const columns = sheet.getByRole('region', { name: 'sessions', exact: true }).locator('xpath=..');
+      expect(await columns.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.clientWidth > window.innerWidth * 0.8)).toBe(true);
+      const counted = sheet.getByRole('region', { name: 'work', exact: true }).getByText('prompts', { exact: true }).locator('xpath=following-sibling::*[1]');
       await expect(counted).toHaveText(String(before + 1));
       expect(fs.readFileSync(file, 'utf8')).toContain(`\nwork.prompts=${before + 1}\n`);
 
-      // Another prompt is counted only once the page scans again.
+      // Another prompt is counted, and the stored scan moves on, but the page shows it only once it scans again.
       await uam.api('POST', `/api/sessions/${thread}/prompt`, { text: 'second counted prompt', request_id: crypto.randomUUID() });
       await expect.poll(() => prompts(uam)).toBe(before + 2);
       await expect(counted).toHaveText(String(before + 1));
-      await section.getByRole('button', { name: 'Scan again' }).click();
+      await sheet.getByRole('button', { name: 'Scan again' }).click();
       await expect(counted).toHaveText(String(before + 2));
       expect(fs.readFileSync(file, 'utf8')).toContain(`\nwork.prompts=${before + 2}\n`);
 
-      await section.getByRole('button', { name: 'Copy', exact: true }).click();
-      await expect(section.getByRole('button', { name: 'Copied' })).toBeVisible();
+      await sheet.getByRole('button', { name: 'Copy', exact: true }).click();
+      await expect(sheet.getByRole('button', { name: 'Copied' })).toBeVisible();
       const copied = await page.evaluate(() => navigator.clipboard.readText());
       expect(copied).toMatch(/^scan\.at=\d{4}-\d{2}-\d{2}T/);
       expect(copied).toContain(`\nwork.prompts=${before + 2}\n`);

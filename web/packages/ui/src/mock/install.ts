@@ -735,6 +735,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       stats: [
         { key: 'scan.at', value: '2026-10-16T09:00:00Z' },
         { key: 'scan.skipped', value: '0' },
+        { key: 'scan.journals', value: '214' },
+        { key: 'scan.journals_read', value: '6' },
         { key: 'sessions.total', value: '214' },
         { key: 'sessions.with_prompts', value: '201' },
         { key: 'sessions.first', value: '2026-08-02' },

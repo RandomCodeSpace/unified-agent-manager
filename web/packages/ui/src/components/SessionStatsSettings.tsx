@@ -5,7 +5,9 @@ import { describeError, type SessionStats } from '../api';
 import { useCopied } from '../lib/clipboard';
 import { formatCount } from '../lib/cost';
 import { Note, Skeleton } from './common';
+import { cn } from '../lib/cn';
 import { Button } from './ui/button';
+import { Dialog } from './ui/dialog';
 import { Segmented } from './ui/segmented';
 
 /** A key that may wrap after each `_` or `-` (wbr: copied text stays the key). */
@@ -321,19 +323,20 @@ function EveryCounter({ list, allTime }: Readonly<{ list: Stat[]; allTime: Set<s
     groups.set(group, [...(groups.get(group) ?? []), { name: key.slice(dot + 1), value }]);
   }
   return (
-    // Columns, not a grid: groups of different lengths pack without gaps.
-    <div className="columns-[10rem] gap-x-4">
+    // Columns, not a grid: each column fills the height it is given before the next starts, so the list spreads across
+    // the screen and scrolls sideways, never down. A group runs on into the next column; its heading stays with its rows.
+    <div className="min-h-64 flex-1 columns-[10rem] gap-x-4 overflow-x-auto overflow-y-hidden [column-fill:auto]">
       {[...groups].map(([group, rows]) => {
         const max = Math.max(0, ...rows.map((r) => Number(r.value) || 0));
         return (
-          <section key={group} aria-labelledby={`session-stats-${group}`} className="mb-3 flex min-w-0 break-inside-avoid flex-col">
-            <h3 id={`session-stats-${group}`} className="text-eyebrow uppercase text-muted">
+          <section key={group} aria-labelledby={`session-stats-${group}`} className="mb-3 flex min-w-0 flex-col">
+            <h3 id={`session-stats-${group}`} className="break-after-avoid text-eyebrow uppercase text-muted">
               {group}
               {allTime.has(group) && <span className="normal-case"> · all time</span>}
             </h3>
             <dl className="flex flex-col">
               {rows.map((row) => (
-                <div key={row.name} className="relative flex items-baseline gap-2 border-b border-hairline text-caption leading-[1.35] last:border-b-0">
+                <div key={row.name} className="relative flex break-inside-avoid items-baseline gap-2 border-b border-hairline text-caption leading-[1.35] last:border-b-0">
                   <dt className="min-w-0 flex-1 font-mono text-meta break-words text-body">{breakable(row.name)}</dt>
                   <dd className="font-medium text-ink tabular-nums">{row.value}</dd>
                   {max > 0 && Number(row.value) > 0 && <span aria-hidden="true" className="absolute -bottom-px left-0 h-0.5 bg-accent/45" style={{ width: `${(Number(row.value) * 100) / max}%` }} />}
@@ -349,35 +352,50 @@ function EveryCounter({ list, allTime }: Readonly<{ list: Stat[]; allTime: Set<s
 
 /**
  * Settings → Session stats: counts over every Copilot session journal on the server, drawn as charts on Work and Spend
- * and listed whole on Every counter; each view fits one 14-inch laptop screen for a screenshot. Last 7 days swaps in
- * the journal counts of that window; uam's own counts and the configuration have no window. Opening the page or Scan
- * again rescans and rewrites the key=value file.
+ * and listed whole on Every counter, which opens over the whole screen: its columns need the width the Settings page
+ * does not have. Work and Spend each fit one 14-inch laptop screen for a screenshot. Last 7 days swaps in
+ * the journal counts of that window; uam's own counts and the configuration have no window. The page shows the last
+ * scan as stored; the server scans again in the background when that is over an hour old or on Scan again, reading only
+ * the sessions that changed, and the page asks again until the new counts are in.
  */
 export function SessionStatsSettings() {
   const api = useApi();
   const [stats, setStats] = useState<SessionStats | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [scanning, setScanning] = useState(false);
   const [view, setView] = useState('work');
+  // Every counter is shown over the screen; closing it returns to the chart view it was opened from.
+  const [every, setEvery] = useState(false);
   const [range, setRange] = useState('all');
-  const scan = useCallback(() => api.sessionStats().then((s) => { setStats(s); setError(null); }, (e: unknown) => setError(describeError(e))).finally(() => setScanning(false)), [api]);
-  useEffect(() => { void scan(); }, [scan]);
+  const load = useCallback((scan = false) => api.sessionStats(scan).then((s) => { setStats(s); setError(s.error ?? null); }, (e: unknown) => setError(describeError(e))), [api]);
+  useEffect(() => { void load(); }, [load]);
+  const scanning = stats?.scanning ?? false;
+  // Each answer that still says scanning asks once more.
+  useEffect(() => {
+    if (!scanning) return;
+    const timer = setTimeout(() => void load(), 2000);
+    return () => clearTimeout(timer);
+  }, [scanning, stats, load]);
   const [copied, copy] = useCopied();
-  if (!stats) return error ? <Note tone="error" role="alert">Could not read the sessions: {error}</Note> : <Skeleton label="Reading every session…" rows={4} />;
+  if (!stats?.stats.length) return error && !scanning ? <Note tone="error" role="alert">Could not read the sessions: {error}</Note> : <Skeleton label="Reading every session…" rows={4} />;
   const all: Counts = new Map(stats.stats.map((s) => [s.key, s.value]));
   const recent = range === 'recent' && stats.recent ? stats.recent : null;
   const c: Counts = recent ? new Map(recent.map((s) => [s.key, s.value])) : all;
   // uam's counts and the configuration have no window: Every counter keeps their all-time rows.
   const allTime = new Set(['uam', 'config']);
   const list = recent ? [...recent.filter((s) => !s.key.startsWith('scan.')), ...stats.stats.filter((s) => allTime.has(s.key.slice(0, s.key.indexOf('.'))))] : stats.stats;
-  return (
-    <div className="flex flex-col gap-4">
+  const body = (
+    <div className={cn('flex flex-col gap-4', every && 'h-full')}>
       <div className="flex flex-wrap items-center gap-3">
         <span className="flex min-w-0 flex-1 flex-col text-caption text-muted">
           <span className="truncate font-mono">{stats.path}</span>
-          <span className="tabular-nums">Scanned {all.get('scan.at')?.replace('T', ' ').replace('Z', ' UTC')}{all.get('scan.skipped') !== '0' && ` · ${all.get('scan.skipped')} unreadable lines skipped`}</span>
+          <span className="tabular-nums">
+            Scanned {all.get('scan.at')?.replace('T', ' ').replace('Z', ' UTC')}
+            {all.has('scan.journals') && ` · read ${all.get('scan.journals_read')} of ${all.get('scan.journals')} sessions`}
+            {all.get('scan.skipped') !== '0' && ` · ${all.get('scan.skipped')} unreadable lines skipped`}
+            {scanning && ' · scanning again…'}
+          </span>
         </span>
-        <Button size="sm" variant="secondary" disabled={scanning} onClick={() => { setScanning(true); void scan(); }}>
+        <Button size="sm" variant="secondary" disabled={scanning} onClick={() => { setStats({ ...stats, scanning: true }); void load(true); }}>
           <RefreshCw aria-hidden="true" className={scanning ? 'animate-spin' : undefined} />
           Scan again
         </Button>
@@ -388,19 +406,25 @@ export function SessionStatsSettings() {
         </Button>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Segmented aria-label="View" value={view} onValueChange={setView} items={[{ value: 'work', label: 'Work' }, { value: 'spend', label: 'Spend' }, { value: 'every', label: 'Every counter' }]} className="w-80 max-w-full" />
+        <Segmented aria-label="View" value={every ? 'every' : view} onValueChange={(v) => { setEvery(v === 'every'); if (v !== 'every') setView(v); }} items={[{ value: 'work', label: 'Work' }, { value: 'spend', label: 'Spend' }, { value: 'every', label: 'Every counter' }]} className="w-80 max-w-full" />
         {stats.recent && <Segmented aria-label="Window" value={range} onValueChange={setRange} items={[{ value: 'recent', label: 'Last 7 days' }, { value: 'all', label: 'All time' }]} className="w-56" />}
       </div>
       {error && <Note tone="error" role="alert">{error}</Note>}
       {recent && !num(c, 'sessions.total') ? (
         <Note>No session has events from the last 7 days.</Note>
+      ) : every ? (
+        <EveryCounter list={list} allTime={recent ? allTime : new Set()} />
       ) : view === 'work' ? (
         <WorkView c={c} all={all} />
-      ) : view === 'spend' ? (
-        <SpendView c={c} all={all} />
       ) : (
-        <EveryCounter list={list} allTime={recent ? allTime : new Set()} />
+        <SpendView c={c} all={all} />
       )}
     </div>
+  );
+  if (!every) return body;
+  return (
+    <Dialog open onOpenChange={(open) => setEvery(open)} title="Session stats" className="h-[calc(var(--app-height,100dvh)-32px)] max-w-none">
+      {body}
+    </Dialog>
   );
 }
