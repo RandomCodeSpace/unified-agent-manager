@@ -6,4 +6,4 @@
 // dependency scanners report as GO-2026-5320 (CVE-2026-5160).
 package tools
 
-import _ "github.com/yuin/goldmark"
+import _ "github.com/yuin/goldmark" // keeps the v1.7.17 requirement through go mod tidy
