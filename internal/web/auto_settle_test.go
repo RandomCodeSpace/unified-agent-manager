@@ -423,12 +423,12 @@ func TestMergedWorkRemovesOnlyTheThreadsOwnBranch(t *testing.T) {
 		}
 	})
 	t.Run("moved since the proof", func(t *testing.T) {
-		_, repo, sum, _ := mergedThread(t)
+		ts, repo, sum, _ := mergedThread(t)
 		branch := sum.Worktree.Branch
-		if removeMergedBranch(t.Context(), repo, branch, gitOutput(t, repo, "rev-parse", "main")) || !branchExists(t, repo, branch) {
+		if ts.m.removeMergedBranch(t.Context(), repo, branch, gitOutput(t, repo, "rev-parse", "main")) || !branchExists(t, repo, branch) {
 			t.Fatal("removed a branch that is not at the proven commit")
 		}
-		if removeMergedBranch(t.Context(), repo, "main", gitOutput(t, repo, "rev-parse", "main")) || !branchExists(t, repo, "main") {
+		if ts.m.removeMergedBranch(t.Context(), repo, "main", gitOutput(t, repo, "rev-parse", "main")) || !branchExists(t, repo, "main") {
 			t.Fatal("removed a branch uam did not make")
 		}
 	})

@@ -118,12 +118,13 @@ func projectExists(id string) *Error {
 // UpdateProject renames a Project. An empty name resets it to the
 // directory's base name.
 func (m *Manager) UpdateProject(id, name string) (Project, error) {
-	return m.patchProject(id, &name, nil, nil, nil)
+	return m.patchProject(id, &name, nil, nil, nil, nil)
 }
 
-// patchProject sets the Project's name, branch link, output style and skill
-// list, each when given. An empty branch link turns the link off.
-func (m *Manager) patchProject(id string, name, branchLink, outputStyle *string, skills *skillsPatch) (Project, error) {
+// patchProject sets the Project's name, branch link, output style, skill
+// list and branch prefix, each when given. An empty branch link turns the
+// link off; an empty branch prefix uses the global one.
+func (m *Manager) patchProject(id string, name, branchLink, outputStyle *string, skills *skillsPatch, branchPrefix *string) (Project, error) {
 	m.projectMu.Lock()
 	defer m.projectMu.Unlock()
 	m.mu.Lock()
@@ -163,12 +164,17 @@ func (m *Manager) patchProject(id string, name, branchLink, outputStyle *string,
 			return Project{}, err
 		}
 	}
+	if branchPrefix != nil {
+		if next.BranchPrefix, err = cleanBranchPrefix(*branchPrefix); err != nil {
+			return Project{}, err
+		}
+	}
 	if err := m.store.Update(func(cfg *store.Config) error {
 		stored, ok := cfg.WebProjects[id]
 		if !ok {
 			return errProjectNotFound
 		}
-		stored.Name, stored.BranchLink, stored.OutputStyle, stored.Skills = next.Name, next.BranchLink, next.OutputStyle, next.Skills
+		stored.Name, stored.BranchLink, stored.OutputStyle, stored.Skills, stored.BranchPrefix = next.Name, next.BranchLink, next.OutputStyle, next.Skills, next.BranchPrefix
 		cfg.WebProjects[id] = stored
 		return nil
 	}); err != nil {
@@ -214,8 +220,9 @@ func (m *Manager) RemoveProject(id string) error {
 }
 
 // projectWorktrees are the worktrees on disk uam made for Project id: its
-// Threads' own and the uam/… ones of its repository no other Project's
-// Thread has. It waits for the removals archiving started.
+// Threads' own and those on branches uam made (madeBranch) in its
+// repository no other Project's Thread has. It waits for the removals
+// archiving started.
 func (m *Manager) projectWorktrees(id string) []string {
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
@@ -233,7 +240,7 @@ func (m *Manager) projectWorktrees(id string) []string {
 		}
 	}
 	m.mu.Unlock()
-	for _, path := range uamWorktrees(m.ctx, dir) {
+	for _, path := range m.uamWorktrees(m.ctx, dir) {
 		if !slices.Contains(others, resolvedPath(path)) {
 			own = append(own, path)
 		}

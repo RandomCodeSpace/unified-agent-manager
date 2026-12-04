@@ -157,6 +157,29 @@ describe('settings', () => {
     } finally { update.mockRestore(); }
   });
 
+  test('branch prefix saves the normalized prefix, keeps a refused draft, and empty means no prefix', async () => {
+    const { user } = await openSettings('Projects & worktrees', 'Branches');
+    const card = await section('Branches');
+    const input = card.getByRole('textbox', { name: 'Branch prefix' });
+    expect(input).toHaveProperty('value', 'uam/');
+    expect(card.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+    await user.clear(input);
+    await user.type(input, 'feat{Enter}');
+    await waitFor(() => expect(input).toHaveProperty('value', 'feat/'));
+    expect((await api.webSettings()).branch_prefix).toBe('feat/');
+    expect(card.getByText(/named like feat\/fix-login/)).toBeTruthy();
+    await user.clear(input);
+    await user.type(input, 'a..b');
+    await user.click(card.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('branch_prefix must be');
+    expect(input).toHaveProperty('value', 'a..b');
+    expect((await api.webSettings()).branch_prefix).toBe('feat/');
+    await user.clear(input);
+    await user.keyboard('{Enter}');
+    await waitFor(async () => expect((await api.webSettings()).branch_prefix).toBe(''));
+    expect(input).toHaveProperty('value', '');
+  });
+
   test('project location keeps a refused draft and the previously saved location', async () => {
     const { user } = await openSettings('Projects & worktrees', 'Folders');
     const folders = await section('Folders');

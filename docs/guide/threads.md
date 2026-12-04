@@ -338,7 +338,7 @@ starts the 7 days again. Threads the removed done-check settle moved keep
 
 A Thread in its own worktree whose work has landed on the Project's
 default branch settles without waiting the 7 days (`settled_by:
-"merged"`), and its worktree and its `uam/…` branch are removed; Settings
+"merged"`), and its worktree and the branch uam made for it are removed; Settings
 → Projects & worktrees lists the removal. The same hourly check does this,
 under the same rule for what it skips. It reads only the refs already on
 disk and fetches nothing: the default branch is origin's
@@ -355,8 +355,9 @@ reverted merge still passes, as the default branch's history keeps its
 commits. Everything is kept, and the Thread stays active, when the branch
 never got a commit of its own, the worktree is on another branch or has a
 changed or untracked file (ignored ones aside), a stash was made on the
-branch, or git fails or cannot tell. Only the local `uam/…` branch made
-for the Thread is removed, with `git branch -D` after the worktree is
+branch, or git fails or cannot tell. Only the local branch uam made for
+the Thread (one it recorded, or a legacy `uam/…` one; see
+[Branches and worktrees](git-and-gitlab.md#branches-and-worktrees)) is removed, with `git branch -D` after the worktree is
 gone and only while it is still at the proven commit; git refuses one
 checked out in another worktree, which then stays. Settling by hand keeps
 the branch as before.

@@ -54,8 +54,8 @@ func (m *Manager) autoSettle() {
 // settleMerged settles every active Thread nothing waits on (unattendedLocked)
 // whose own worktree holds work that has landed on its Project's default
 // branch (mergedTip), without waiting for its quiet week. Settling removes
-// the worktree and, on that proof alone, the uam/… branch made for the
-// Thread (kickWorktreeRemoveLocked). It runs in the hourly sweep, off every
+// the worktree and, on that proof alone, the branch uam made for the
+// Thread (madeBranch) (kickWorktreeRemoveLocked). It runs in the hourly sweep, off every
 // request path, and reads only the refs on disk: nothing is fetched, and a
 // Project whose default branch is not known is left alone.
 func (m *Manager) settleMerged() {
@@ -67,7 +67,7 @@ func (m *Manager) settleMerged() {
 	var due []candidate
 	for _, s := range m.sessions {
 		p := m.projects[s.projectID]
-		if p != nil && s.place != nil && s.place.Worktree != "" && !s.place.Existing && strings.HasPrefix(s.place.Branch, branchPrefix) && m.unattendedLocked(s) {
+		if p != nil && s.place != nil && s.place.Worktree != "" && !s.place.Existing && m.unattendedLocked(s) {
 			due = append(due, candidate{s, s.id, p.Dir, s.place.Worktree, s.place.Branch})
 		}
 	}
@@ -76,10 +76,19 @@ func (m *Manager) settleMerged() {
 		return
 	}
 	defaults := map[string]string{}
+	repos := map[string]string{}
 	merged := map[string]string{}
 	proven := map[*webSession]bool{}
 	var kept []string
 	for _, c := range due {
+		repo, ok := repos[c.dir]
+		if !ok {
+			repo = repoOf(m.ctx, c.dir)
+			repos[c.dir] = repo
+		}
+		if repo == "" || !m.madeBranch(repo, c.branch) {
+			continue
+		}
 		def, ok := defaults[c.dir]
 		if !ok {
 			def = readDefaultBranch(m.ctx, c.dir)

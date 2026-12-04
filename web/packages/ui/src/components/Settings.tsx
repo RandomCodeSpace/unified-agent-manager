@@ -2,7 +2,7 @@ import { useApi } from '../ApiContext';
 import { useFederation } from '../FederationContext';
 import { ChevronLeft, ChevronRight, FolderOpen, LogOut, X } from 'lucide-react';
 import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
-import { DEFAULT_COMPACT_THRESHOLD, describeError, resolveTaskDefaults, type ConfigurationKind, type CustomModel, type Model, type ProviderInfo, type SendDefault, type Settings } from '../api';
+import { DEFAULT_BRANCH_PREFIX, DEFAULT_COMPACT_THRESHOLD, describeError, resolveTaskDefaults, type ConfigurationKind, type CustomModel, type Model, type ProviderInfo, type SendDefault, type Settings } from '../api';
 import { ArchivedTasks } from './ArchivedTasks';
 import { BackgroundAI } from './BackgroundAI';
 import { CopilotAccount } from './CopilotAccount';
@@ -26,7 +26,7 @@ import { customProviders, matchingIds, withProvider, type CustomProvider } from 
 import { MODEL_PRICE_UNIT, modelCostLine } from '../lib/cost';
 import { TokenPricing } from './TokenPricing';
 import { SessionStatsSettings } from './SessionStatsSettings';
-import { WorktreesSettings } from './WorktreesSettings';
+import { BranchPrefixField, WorktreesSettings } from './WorktreesSettings';
 import { diskLowText, percentFree, sizeText } from '../lib/worktrees';
 import { purposeLabel, resumeText } from '../lib/utility';
 import { byModelName, cheapestLabel, effortLabel, modelChoices, UTILITY_NONE, visibleModels } from '../lib/models';
@@ -683,7 +683,8 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
     if (scrollArea.current) scrollArea.current.scrollTop = 0;
   }
 
-  async function save(patch: Partial<Settings>) {
+  /** Saves patch and says whether the service took it. */
+  async function save(patch: Partial<Settings>): Promise<boolean> {
     const sequence = ++saveSequence.current;
     const before = settings;
     dispatch({ type: 'settings', settings: { ...settings, ...patch } });
@@ -697,11 +698,13 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
       }
       // Hiding a model or choosing the Utility model can change a provider's cheapest_model and utility_note, which only the service computes.
       if (patch.hidden_models || patch.title_model) refreshMeta();
+      return true;
     } catch (e) {
       if (sequence === saveSequence.current) {
         dispatch({ type: 'settings', settings: before });
         setError(`Could not save the setting: ${describeError(e)}`);
       }
+      return false;
     } finally {
       if (sequence === saveSequence.current) setSaving(false);
     }
@@ -777,6 +780,9 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
   };
   const pageLine = (p: (typeof pages)[number]) => [!wide && p.blurb, scopeLine(p.group.scope)].filter(Boolean).join(' ');
   const current = pages.find((p) => p.id === shown);
+
+  const savedPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
+  const branchPrefix = loaded && api.supports('branch-prefix-v1') && <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />;
 
   // Where Add project starts browsing: the first field of Projects & worktrees' Folders card.
   const projectFolder = loaded && api.supports('project-location-v1') && (
@@ -875,7 +881,7 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
       </Section>
     )}
     </> : <PendingSection id="composer" title="Composer" label="Loading settings…" />,
-    worktrees: api.supports('worktrees-v1') ? <WorktreesSettings projectFolder={projectFolder} /> : <>
+    worktrees: api.supports('worktrees-v1') ? <WorktreesSettings projectFolder={projectFolder} branchPrefix={branchPrefix} /> : <>
       {projectFolder && <Section id="folders" title="Folders">{projectFolder}</Section>}
       <Section id="worktrees" title="Worktrees"><Unsupported what="worktrees" /></Section>
     </>,

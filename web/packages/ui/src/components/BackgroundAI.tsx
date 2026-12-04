@@ -57,7 +57,7 @@ function CallRow({ call }: Readonly<{ call: UtilityCall }>) {
  * starts collapsed and is read only while open (closed, a one-call page keeps today's count current). Older calls
  * load page by page, so every call kept stays reachable.
  */
-export function BackgroundAI({ limitSetting, unlimited = false, saving, onSaveLimit, onSaveUnlimited, onPaused, onPausedPurposes }: Readonly<{ limitSetting?: number; unlimited?: boolean; saving: boolean; onSaveLimit: (limit: number) => Promise<void>; onSaveUnlimited: (on: boolean) => Promise<void>; /** Today's calls are paused at the limit, as last read (Settings marks the page). */ onPaused?: (paused: boolean) => void; /** The purposes paused after unusable answers and when they resume, as last read. */ onPausedPurposes?: (purposes: string[], resetsAt: string) => void }>) {
+export function BackgroundAI({ limitSetting, unlimited = false, saving, onSaveLimit, onSaveUnlimited, onPaused, onPausedPurposes }: Readonly<{ limitSetting?: number; unlimited?: boolean; saving: boolean; onSaveLimit: (limit: number) => Promise<unknown>; onSaveUnlimited: (on: boolean) => Promise<unknown>; /** Today's calls are paused at the limit, as last read (Settings marks the page). */ onPaused?: (paused: boolean) => void; /** The purposes paused after unusable answers and when they resume, as last read. */ onPausedPurposes?: (purposes: string[], resetsAt: string) => void }>) {
   const api = useApi();
   const [log, setLog] = useState<UtilityLog | null>(null);
   const paused = !!log?.today.paused;

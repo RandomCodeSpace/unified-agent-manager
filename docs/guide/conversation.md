@@ -81,7 +81,7 @@ many and turns off the existing branches only. The choice applies with
 the first message. A started Thread in the Project folder shows **Current
 branch** and the same branch menu, which switches the folder at once; a
 Thread in its own worktree shows the worktree icon and the branch it
-started from as plain text (its own `uam/…` branch and the path on hover
+started from as plain text (its own branch and the path on hover
 or focus; a worktree on an existing branch shows that branch; one whose
 base is unknown shows `Worktree <branch>`). When the toolbar
 is narrow (side panels open, or a phone), its labels give way in order:

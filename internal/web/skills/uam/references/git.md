@@ -5,7 +5,8 @@ check the branch before you commit. uam has no commit, push or pull buttons:
 the owner asks you in the conversation, so commit and push only when asked.
 Write commit messages and pull or merge requests by the git rules in your
 instructions, which the owner sets in Settings. The owner may instead start
-a conversation on a new `uam/…` branch, or in its own git worktree, placed
+a conversation on a new branch (named with the owner's branch prefix, `uam/`
+by default), or in its own git worktree, placed
 as the Copilot CLI places its own (its `worktreePathTemplate` setting, else
 `<repository>.worktrees/<branch>`). Other conversations do not share that
 worktree. The branch is named once and never renamed; your instructions

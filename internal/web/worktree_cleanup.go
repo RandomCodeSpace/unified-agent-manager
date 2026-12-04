@@ -214,13 +214,13 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 }
 
 // allWorktreeDirs are the worktrees uam made that are on disk: the
-// Threads' own, those git lists for a Project's repository on a uam/…
-// branch, and the uam-… folders in the worktrees folders earlier versions
+// Threads' own, those git lists for a Project's repository on a branch uam
+// made (madeBranch), and the uam-… folders in the worktrees folders earlier versions
 // used.
 //
 // A folder holding a Project or the folder of a Thread not in its own
 // worktree is never one, whatever its branch: a Project may itself be a
-// linked worktree on a uam/… branch. Each worktree is listed once, by the
+// linked worktree on a branch uam made. Each worktree is listed once, by the
 // path its Thread knows it by: git lists resolved paths, a Thread keeps the
 // one it was made with.
 func (m *Manager) allWorktreeDirs(ctx context.Context) []string {
@@ -245,7 +245,7 @@ func (m *Manager) allWorktreeDirs(ctx context.Context) []string {
 		paths = append(paths, worktreeDirs(root)...)
 	}
 	for _, dir := range dirs {
-		paths = append(paths, uamWorktrees(ctx, dir)...)
+		paths = append(paths, m.uamWorktrees(ctx, dir)...)
 	}
 	for i, dir := range kept {
 		kept[i] = resolvedPath(dir)
@@ -266,14 +266,14 @@ func (m *Manager) allWorktreeDirs(ctx context.Context) []string {
 }
 
 // uamWorktrees are the linked worktrees git lists for the repository
-// holding dir that are on a branch uam made (uam/…); the main worktree is
-// the Project's own folder and never one of them.
-func uamWorktrees(ctx context.Context, dir string) []string {
-	git, err := lookGit()
-	if err != nil {
+// holding dir that are on a branch uam made (madeBranch); the main worktree
+// is the Project's own folder and never one of them.
+func (m *Manager) uamWorktrees(ctx context.Context, dir string) []string {
+	repo, _, err := openRepo(ctx, dir)
+	if err != nil || repo == nil {
 		return nil
 	}
-	raw, code, _, err := runGit(ctx, git, dir, maxStatusBytes, "worktree", "list", "--porcelain", "-z")
+	raw, code, _, err := runGit(ctx, repo.git, dir, maxStatusBytes, "worktree", "list", "--porcelain", "-z")
 	if err != nil || code != 0 {
 		return nil
 	}
@@ -282,7 +282,7 @@ func uamWorktrees(ctx context.Context, dir string) []string {
 	for field := range strings.SplitSeq(string(raw), "\x00") {
 		if p, ok := strings.CutPrefix(field, "worktree "); ok {
 			path, n = p, n+1
-		} else if strings.HasPrefix(field, "branch refs/heads/"+branchPrefix) && n > 1 {
+		} else if branch, ok := strings.CutPrefix(field, "branch refs/heads/"); ok && n > 1 && m.madeBranch(repo.common, branch) {
 			out = append(out, path)
 		}
 	}
@@ -301,7 +301,7 @@ func worktreeDirs(root string) []string {
 		}
 		trees, _ := os.ReadDir(filepath.Join(root, p.Name()))
 		for _, t := range trees {
-			if t.IsDir() && strings.HasPrefix(t.Name(), strings.ReplaceAll(branchPrefix, "/", "-")) {
+			if t.IsDir() && strings.HasPrefix(t.Name(), worktreeFolderPrefix) {
 				out = append(out, filepath.Join(root, p.Name(), t.Name()))
 			}
 		}
@@ -589,7 +589,7 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 		m.mu.Lock()
 		delete(m.worktrees.sizes, path)
 		m.mu.Unlock()
-		gone := merged != "" && removeMergedBranch(m.ctx, dir, branch, merged)
+		gone := merged != "" && m.removeMergedBranch(m.ctx, dir, branch, merged)
 		if gone {
 			m.count("merged_removed")
 			if repo, _, err := openRepo(m.ctx, dir); err == nil && repo != nil {
@@ -628,16 +628,16 @@ func (m *Manager) markBranchRemoved(top, branch string) {
 	}
 }
 
-// removeMergedBranch deletes branch, one uam made for a Thread, in the
-// repository at dir while it is still at tip, the commit proven merged
-// (mergedTip), and says whether it did. Only the local branch goes; git
-// refuses one checked out in another worktree.
-func removeMergedBranch(ctx context.Context, dir, branch, tip string) bool {
-	git, err := lookGit()
-	if err != nil || !strings.HasPrefix(branch, branchPrefix) {
+// removeMergedBranch deletes branch in the repository at dir, when uam made
+// it (madeBranch), while it is still at tip, the commit proven merged
+// (mergedTip), drops its record, and says whether it did. Only the local
+// branch goes; git refuses one checked out in another worktree.
+func (m *Manager) removeMergedBranch(ctx context.Context, dir, branch, tip string) bool {
+	repo, _, err := openRepo(ctx, dir)
+	if err != nil || repo == nil || !m.madeBranch(repo.common, branch) {
 		return false
 	}
-	out, code, _, err := runGit(ctx, git, dir, 4096, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
+	out, code, _, err := runGit(ctx, repo.git, dir, 4096, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
 	if at := strings.TrimSpace(string(out)); err != nil || code != 0 || at != tip {
 		log.Info("merged branch kept: it moved or could not be read", "branch", branch)
 		return false
@@ -646,11 +646,13 @@ func removeMergedBranch(ctx context.Context, dir, branch, tip string) bool {
 		log.Info("merged branch kept", "branch", branch, "error", err)
 		return false
 	}
+	m.forgetBranch(repo.common, branch)
 	log.Info("merged branch removed", "branch", branch, "commit", tip)
 	return true
 }
 
-// removeLandedBranches deletes the uam/… branches Threads left behind when
+// removeLandedBranches deletes the branches uam made (madeBranch: the
+// recorded ones and the legacy uam/… ones) that Threads left behind when
 // the owner settled, archived or deleted them: the merged-work sweep
 // removes a branch only for a Thread it settles itself. A branch goes only
 // while no worktree has it checked out, no active Thread, Thread with its
@@ -692,13 +694,27 @@ func (m *Manager) removeLandedBranches() {
 			continue
 		}
 		done[repo.top] = true
-		def := readDefaultBranch(m.ctx, repo.top)
-		if def == "" {
+		git := gitAnswer(m.ctx, repo)
+		recorded := m.madeBranches(repo.common)
+		patterns := []string{"refs/heads/" + legacyBranchPrefix}
+		for _, b := range recorded {
+			patterns = append(patterns, "refs/heads/"+b)
+		}
+		refs, code := git(append([]string{"for-each-ref", "--format=%(refname) %(objectname) %(worktreepath)"}, patterns...)...)
+		if code != 0 {
 			continue
 		}
-		git := gitAnswer(m.ctx, repo)
-		refs, code := git("for-each-ref", "--format=%(refname) %(objectname) %(worktreepath)", "refs/heads/"+branchPrefix)
-		if code != 0 || refs == "" {
+		// A recorded branch that is gone was deleted by someone else: its
+		// record must not make a later branch of that name uam's.
+		var gone []string
+		for _, b := range recorded {
+			if !strings.Contains("\n"+refs, "\nrefs/heads/"+b+" ") {
+				gone = append(gone, b)
+			}
+		}
+		m.forgetBranch(repo.common, gone...)
+		def := readDefaultBranch(m.ctx, repo.top)
+		if def == "" || refs == "" {
 			continue
 		}
 		target, code := git("rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+def+"^{commit}")
@@ -712,14 +728,14 @@ func (m *Manager) removeLandedBranches() {
 				continue
 			}
 			branch := strings.TrimPrefix(f[0], "refs/heads/")
-			if keep[branch] || branch == def {
+			if keep[branch] || branch == def || !m.madeBranch(repo.common, branch) {
 				continue
 			}
 			moves, code := git("reflog", "show", "--format=%H", f[0])
 			if code != 0 || !landed(git, strings.Fields(moves), f[1], target) {
 				continue
 			}
-			if removeMergedBranch(m.ctx, repo.top, branch, f[1]) {
+			if m.removeMergedBranch(m.ctx, repo.top, branch, f[1]) {
 				m.count("merged_removed")
 				m.markBranchRemoved(repo.top, branch)
 			}
@@ -761,7 +777,7 @@ func (m *Manager) kickForkWorktreesRemoveLocked(forks []store.WebFork) {
 				log.Info("branch request branch kept: it has commits since the fork or they could not be counted", "branch", branch, "commits", ahead)
 				return
 			}
-			if _, err := runGitWrite(m.ctx, dir, nil, "branch", "-D", branch); err != nil {
+			if err := m.deleteMadeBranch(m.ctx, dir, branch); err != nil {
 				log.Warn("branch request branch not removed", "branch", branch, "error", err)
 			}
 		}()
@@ -858,6 +874,7 @@ func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string
 	// A folder deleted by hand is still registered until pruned.
 	_, _ = runGitWrite(ctx, repo.top, nil, "worktree", "prune")
 	args := []string{"worktree", "add", path, branch}
+	made := false
 	if !refExists(ctx, repo, "refs/heads/"+branch) {
 		if existing {
 			return newError(http.StatusConflict, "the branch %s is gone, so its worktree cannot be recreated", clipRunes(displaytext.Sanitize(branch), maxDetailRunes))
@@ -867,10 +884,14 @@ func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string
 		}
 		if def := readDefaultBranch(ctx, repo.top); def != "" {
 			args = []string{"worktree", "add", "--no-track", "-b", branch, path, "refs/remotes/origin/" + def}
+			made = true
 		}
 	}
 	if _, err := runGitWrite(ctx, repo.top, nil, args...); err != nil {
 		return gitFailed("Could not recreate the worktree", err)
+	}
+	if made {
+		m.recordBranch(repo.common, branch)
 	}
 	log.Info("web thread worktree recreated", "path", path, "branch", branch)
 	return nil

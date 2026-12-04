@@ -128,7 +128,6 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.routineID = web.RoutineID
 		s.rerunOf, s.outcome, s.suggestions = web.RerunOf, clipRunes(displaytext.Sanitize(web.Outcome), maxOutcomeRunes), loadSuggestions(web.Suggestions)
 		s.fork = web.Fork
-		s.place = loadedPlace(web.Place)
 		s.rewind = loadedRewind(web.Rewind)
 		s.unseenEnd, s.interruptedAt = web.UnseenEnd, web.InterruptedAt
 		s.effort, s.contextSize = web.Effort, cmp.Or(web.ContextSize, "default")

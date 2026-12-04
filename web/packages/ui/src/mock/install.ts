@@ -3,7 +3,7 @@
 // for `/api/*` and window.EventSource, and plays scripted continuations so the
 // workspace feels alive. Not part of the production bundle.
 
-import { BADGE_COLORS, DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, LIVE, type Aside, type Ask, type Attachment, type CustomModel, type Badge, type Interaction, type Item, type ModelCalls, type Project, type QueuedPrompt, type SessionDetail, type SessionSummary, type Settings, type Subagent, type SubagentStatus, type Submission, type TaskDefaults } from '../api';
+import { BADGE_COLORS, DEFAULT_BRANCH_PREFIX, DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, LIVE, type Aside, type Ask, type Attachment, type CustomModel, type Badge, type Interaction, type Item, type ModelCalls, type Project, type QueuedPrompt, type SessionDetail, type SessionSummary, type Settings, type Subagent, type SubagentStatus, type Submission, type TaskDefaults } from '../api';
 import { itemCursor } from '../lib/historyWindow';
 import { gitMock } from './git';
 import { worktreesMock } from './worktrees';
@@ -38,6 +38,17 @@ type Json = Record<string, unknown>;
 
 /** The service's history page size, and how many of its newest items a compact Task's main transcript keeps in memory; subagents keep none (read on open). */
 const PAGE = 50;
+const BRANCH_PREFIX_RULE = "branch_prefix must be at most 40 characters of letters, digits, '.', '_', '-' and '/', with no segment starting with '.' or '-' or ending in .lock, and no ..";
+
+/** The server's branch prefix check (cleanBranchPrefix): the prefix trimmed, with a `/` added unless it ends in `/` or `-`; null when refused. */
+function cleanBranchPrefix(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const prefix = /[/-]$/.test(trimmed) ? trimmed : `${trimmed}/`;
+  const segments = prefix.split('/');
+  const ok = segments.every((seg, i) => (i === segments.length - 1 && seg === '') || (/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(seg) && (i === segments.length - 1 || !seg.endsWith('.lock'))));
+  return ok && prefix.length <= 40 && !prefix.includes('..') ? prefix : null;
+}
 const HELD = 200;
 /** Archive cursors are `a.` and the item cursor, as on the service. */
 const ARCHIVE_CURSOR = 'a.';
@@ -869,7 +880,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       return json(200, { models: ['deepseek-v3.1:671b', 'gemma3:27b', 'gpt-oss:120b', 'gpt-oss:20b', 'kimi-k2:1t', 'qwen3-coder:480b', 'qwen3.5:397b'], key_present: true });
     }
     if (path === '/api/settings' && method === 'PATCH') {
-      for (const key of Object.keys(body)) if (key !== 'default_project_dir' && key !== 'token_prices' && key !== 'send_default' && key !== 'custom_models' && key !== 'task_defaults' && key !== 'terminal' && key !== 'utility_daily_limit' && key !== 'utility_unlimited' && key !== 'suggest_replies' && key !== 'compact_threshold' && key !== 'github_mcp' && key !== 'thread_messages' && key !== 'autopilot' && key !== 'review_held' && key !== 'gitlab_auto_investigate' && key !== 'gitlab_mr_prompt' && key !== 'commit_prompt' && key !== 'output_style' && key !== 'output_styles' && key !== 'coauthor' && key !== 'worktrees_dir') return fail(400, `unknown setting "${key}"`);
+      for (const key of Object.keys(body)) if (key !== 'default_project_dir' && key !== 'token_prices' && key !== 'send_default' && key !== 'custom_models' && key !== 'task_defaults' && key !== 'terminal' && key !== 'utility_daily_limit' && key !== 'utility_unlimited' && key !== 'suggest_replies' && key !== 'compact_threshold' && key !== 'github_mcp' && key !== 'thread_messages' && key !== 'autopilot' && key !== 'review_held' && key !== 'gitlab_auto_investigate' && key !== 'gitlab_mr_prompt' && key !== 'commit_prompt' && key !== 'output_style' && key !== 'output_styles' && key !== 'coauthor' && key !== 'worktrees_dir' && key !== 'branch_prefix') return fail(400, `unknown setting "${key}"`);
       if (body.default_project_dir !== undefined) {
         if (typeof body.default_project_dir !== 'string') return fail(400, 'default_project_dir must be a string');
         const dir = cleanPath(body.default_project_dir);
@@ -884,6 +895,13 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         if (dir && !dir.startsWith('/')) return fail(400, 'worktrees_dir must be an absolute path');
         const { worktrees_dir: _, ...rest } = st.settings;
         st.settings = dir && dir !== '/home/user/.uam/worktrees' ? { ...rest, worktrees_dir: dir } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.branch_prefix !== undefined) {
+        const prefix = typeof body.branch_prefix === 'string' ? cleanBranchPrefix(body.branch_prefix) : null;
+        if (prefix === null) return fail(400, BRANCH_PREFIX_RULE);
+        const { branch_prefix: _, ...rest } = st.settings;
+        st.settings = prefix === DEFAULT_BRANCH_PREFIX ? rest : { ...rest, branch_prefix: prefix };
         broadcast('settings', { settings: st.settings });
       }
       if (body.token_prices !== undefined) st.settings = { ...st.settings, token_prices: body.token_prices as Settings['token_prices'] };
@@ -1039,7 +1057,10 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       const p = st.projects.find((x) => x.id === decodeURIComponent(r![1]));
       if (!p) return fail(404, 'project not found');
       if (method === 'PATCH') {
-        if (body.name === undefined && body.branch_link === undefined && body.output_style === undefined && body.skills === undefined) return fail(400, 'name, branch_link, output_style or skills is required');
+        if (body.name === undefined && body.branch_link === undefined && body.output_style === undefined && body.skills === undefined && body.branch_prefix === undefined) return fail(400, 'name, branch_link, output_style, skills or branch_prefix is required');
+        const prefix = body.branch_prefix === undefined ? p.branch_prefix ?? '' : typeof body.branch_prefix === 'string' ? cleanBranchPrefix(body.branch_prefix) : null;
+        if (prefix === null) return fail(400, BRANCH_PREFIX_RULE);
+        p.branch_prefix = prefix || undefined;
         if (body.skills !== undefined && body.skills !== null && !Array.isArray(body.skills)) return fail(400, 'skills must be a list of skill names or null');
         if (body.skills !== undefined) p.skills = body.skills === null ? undefined : [...new Set(body.skills as string[])].sort();
         if (unknownStyle(body.output_style)) return fail(400, `output style "${String(body.output_style)}" is not in the library`);
@@ -1143,7 +1164,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         const working = st.tasks.find((x) => x.project_id === p.id && x.workdir === p.dir && LIVE.includes(x.state) && (x.stage ?? 'active') === 'active');
         if (working) return fail(409, `“${working.name || working.title || 'A Thread'}” is working in this folder. Wait for it to finish.`, { code: 'branch_busy', refs: [working.id] });
         let branch = String(place.branch ?? '');
-        if (place.mode === 'branch') branch = `uam/${(0x7f3a9c21 + st.tasks.length).toString(16)}`;
+        if (place.mode === 'branch') branch = `${p.branch_prefix ?? st.settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX}${(0x7f3a9c21 + st.tasks.length).toString(16)}`;
         else if (place.remote) branch = branch.replace(/^[^/]+\//, '');
         if (!branch) return fail(400, 'branch must be a branch name');
         const next = { ...p, branch };
@@ -1157,8 +1178,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         const path = `/home/user/.uam/worktrees/${p.name}/${branch.replaceAll('/', '-')}`;
         where = { branch, worktree: { path, branch, existing: true }, workdir: path };
       } else if (place.mode === 'worktree') {
-        const branch = `uam/${(0x7f3a9c21 + st.tasks.length).toString(16)}`;
-        const path = `/home/user/.uam/worktrees/${p.name}/${branch.replace('/', '-')}`;
+        const branch = `${p.branch_prefix ?? st.settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX}${(0x7f3a9c21 + st.tasks.length).toString(16)}`;
+        const path = `/home/user/.uam/worktrees/${p.name}/uam-${branch.replace(/^uam\//, '').replaceAll('/', '-')}`;
         const base = String(place.base ?? p.branch ?? '');
         where = { branch, worktree: { path, branch, ...(base ? { base: place.remote ? base.replace(/^origin\//, '') : base } : {}) }, workdir: path };
       }

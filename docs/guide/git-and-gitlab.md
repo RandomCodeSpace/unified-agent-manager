@@ -31,8 +31,9 @@ new git worktree. The choice is made with the first message (`place` in
 `POST /api/sessions`: `{"mode": "current" | "branch" | "switch" |
 "worktree", "base": "<branch>", "branch": "<branch>", "remote": true}`),
 so an abandoned draft leaves nothing behind.
-- **New branch** runs `git switch -c uam/<8 hex digits>` in the Project's
-  folder; changes not committed move along to it.
+- **New branch** runs `git switch -c <prefix><slug>` in the Project's
+  folder (see the branch prefix below); changes not committed move along
+  to it.
 - **Switch** (`"mode": "switch"`) checks out an existing local branch
   in the Project's folder, or, with `"remote": true`, a remote branch
   (`origin/feat/x`) through a new local branch `feat/x` tracking it (an
@@ -64,7 +65,7 @@ so an abandoned draft leaves nothing behind.
   `uam_create_task`'s `base` still starts the new branch from another
   branch. Picking an existing branch works on that branch: the place is
   `{"mode": "worktree", "branch": …}`, `git worktree add <path> <branch>`
-  checks it out and commits land on it, with no `uam/` branch. A Remote
+  checks it out and commits land on it, with no new branch. A Remote
   row (`"remote": true`, `"origin/x"`) is fetched first and checked out
   with `git worktree add --track -b x <path> origin/x`; a local branch of
   that name is refused ("choose it under Local"). A branch checked out in
@@ -78,7 +79,10 @@ so an abandoned draft leaves nothing behind.
   `HEAD`). The worktree goes where the CLI puts its own: the owner's
   `worktreePathTemplate` (`{repoPath}`, `{repo}`, `{branch}`,
   `{branchSlug}`, leading `~`), else `<repository>.worktrees/<branch slug>`
-  beside the repository. `worktreeBaseRef` is read from the repository's
+  beside the repository. For a branch uam made, the branch slug is
+  `uam-` and the branch name without a leading `uam/`, `/` made `-`, so
+  `feat/fix-login` goes in `uam-feat-fix-login` and `uam/fix-login` in
+  `uam-fix-login`, whatever the prefix. `worktreeBaseRef` is read from the repository's
   `.github/copilot/settings.local.json`, its `settings.json`, then the
   user's `settings.json` in `COPILOT_HOME`; `worktreePathTemplate` from
   the user's file only, so a repository cannot choose where it is checked
@@ -86,9 +90,30 @@ so an abandoned draft leaves nothing behind.
   same folder of the worktree. Other Threads keep working in the Project's
   folder.
 - Neither new branch tracks an upstream. The branch is named once, when it is
-  made, as `uam/<slug of the Thread's name or first message>` (random hex
-  digits added when a local or remote branch has that name, or the text
-  leaves no slug) and never renamed. The agent's system message names the
+  made, as `<prefix><slug of the Thread's name or first message>` (random
+  hex digits added when a local or remote branch has that name, or the text
+  leaves no slug) and never renamed.
+- **The branch prefix** is `uam/` unless **Settings → Projects &
+  worktrees → Branch prefix** (`branch_prefix` in `PATCH /api/settings`)
+  sets another; **Edit project → Branch prefix** (`branch_prefix` in
+  `PATCH /api/projects/{id}`) sets one for a Project's Threads, and empty
+  there uses the global one. A prefix is empty (no prefix) or at most 40
+  characters: segments of letters, digits, `.`, `_` and `-` joined by `/`,
+  none starting with `.` or `-` or ending in `.lock`, with no `..`. One
+  not ending in `/` or `-` gets a `/` (`feat` saves as `feat/`). A new
+  prefix names only branches made afterwards; existing branches and their
+  Threads keep their names. A prefix that git cannot use beside an existing
+  branch (`feat/` while a branch `feat` exists) fails the create with
+  git's reason. Connected instances show these fields only when they
+  advertise `branch-prefix-v1`.
+- uam recognizes the branches it made by a record, not by their prefix:
+  each branch it makes is recorded with its repository, and the record
+  goes when uam deletes the branch, or when the hourly check finds it
+  gone. A branch counts as uam's when it is recorded, or when its name
+  starts with `uam/`, the namespace uam used before the prefix was a
+  setting. Only such branches are removed when merged, settle their
+  Threads by themselves, and list their worktrees here, so a branch of
+  yours that shares the prefix is never taken for uam's. The agent's system message names the
   branch and its base (`uam place:`) and says to push with
   `git push -u origin HEAD` in a worktree, or `git push -u origin <branch>`
   on a branch in the shared Project folder, and open pull or merge requests
@@ -147,12 +172,12 @@ so an abandoned draft leaves nothing behind.
   it"), since a new one would stand in for work that may not be merged;
   create the branch again and send the message again.
 - A Thread whose branch has landed on the default branch settles itself
-  and its `uam/…` branch is removed with the worktree (see [Settle](threads.md#settle-archive-and-delete)).
+  and the branch uam made for it is removed with the worktree (see [Settle](threads.md#settle-archive-and-delete)).
   Using that Thread again, or branching from it, starts the branch again
   from origin's default branch, which holds its work. Using it again does
   so only while the newest removal of that worktree in the removed list
   (the last 20) says uam removed the branch. The same hourly
-  check removes the `uam/…` branch of a Thread you settled, archived or
+  check removes the branch uam made for a Thread you settled, archived or
   deleted yourself, once its worktree is gone and the refs on disk prove
   its work is on origin's default branch; a branch without that proof, one
   checked out anywhere, and one an active Thread has are kept.
@@ -166,7 +191,7 @@ so an abandoned draft leaves nothing behind.
 - **Settings → Projects & worktrees** shows where new worktrees go, the disk
   holding the home folder (free space against a 10% line), every worktree
   uam made biggest first (from `git worktree list` of each Project's
-  repository, branches `uam/…`, and the earlier folders; never a folder
+  repository, on branches uam made, and the earlier `uam-…` folders; never a folder
   holding a Project or a Thread that is not in its own worktree, each
   listed once by the path its Thread knows)
   with its Thread,

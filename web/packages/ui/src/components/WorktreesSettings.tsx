@@ -5,10 +5,12 @@ import { ApiError, describeError, type DiskInfo, type WorktreeEntry, type Worktr
 import { cn } from '../lib/cn';
 import { percentFree, sizeText } from '../lib/worktrees';
 import { Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from './common';
+import { Field } from './TaskDefaults';
 import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { Chip } from './ui/chip';
 import { AlertDialog, useConfirm } from './ui/dialog';
+import { Input } from './ui/input';
 import { HelpTip } from './ui/tooltip';
 
 const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
@@ -22,9 +24,10 @@ const MEASURING_POLL_MS = 3000;
 /**
  * Settings → Projects & worktrees (mock C, "storage first"): the folders new projects and worktrees go in, the disk
  * with its 10% line, the Thread worktrees biggest first with what removing each would lose, and the ones settling
- * removed on its own. `projectFolder` is the default project location's field, shown first in Folders.
+ * removed on its own. `projectFolder` is the default project location's field, shown first in Folders; `branchPrefix` is
+ * the branch prefix field (BranchPrefixField), shown in Branches.
  */
-export function WorktreesSettings({ projectFolder }: Readonly<{ projectFolder?: ReactNode }>) {
+export function WorktreesSettings({ projectFolder, branchPrefix }: Readonly<{ projectFolder?: ReactNode; branchPrefix?: ReactNode }>) {
   const api = useApi();
   const [list, setList] = useState<Worktrees | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,11 +44,37 @@ export function WorktreesSettings({ projectFolder }: Readonly<{ projectFolder?: 
   return (
     <>
       {(projectFolder || api.supports('worktree-folder-v1')) && <FolderCard list={list} onChanged={load} projectFolder={projectFolder} />}
+      {branchPrefix && (
+        <section aria-labelledby="worktrees-branches-title" className={cn(card, 'gap-4')}>
+          <h2 id="worktrees-branches-title" className="text-title text-ink">Branches</h2>
+          {branchPrefix}
+        </section>
+      )}
       {list.disk && <DiskCard disk={list.disk} worktrees={total} />}
       <WorktreeList list={list} total={total} measuring={measuring} onChanged={load} />
       {list.removed.length > 0 && <RemovedCard list={list} />}
       {error && <Note tone="error" role="alert">{error}</Note>}
     </>
+  );
+}
+
+/** The prefix of the branches new Threads get: typed, saved with Save or Enter, '' for none. A refused draft stays for retry. */
+export function BranchPrefixField({ prefix, saving, onSave }: Readonly<{ prefix: string; saving: boolean; onSave: (prefix: string) => Promise<boolean> }>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? prefix;
+  const changed = value.trim() !== prefix;
+  return (
+    <form className="flex flex-col gap-2" onSubmit={(e) => {
+      e.preventDefault();
+      if (!saving && changed) void onSave(value.trim()).then((saved) => saved && setDraft(null));
+    }}>
+      <Field id="branch-prefix" label="Branch prefix" hintVisible hint={`New branches are named like ${prefix}fix-login. Leave empty for no prefix; a prefix not ending in / or - gets a /. A project can set its own in Edit project. Branches made before keep their names.`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input id="branch-prefix" className="min-w-0 flex-1 basis-48 font-mono text-code-sm" spellCheck={false} autoComplete="off" placeholder="No prefix" aria-describedby="branch-prefix-hint" value={value} readOnly={saving} onChange={(e) => setDraft(e.target.value)} />
+          <Button type="submit" variant="secondary" disabled={saving || !changed}>Save</Button>
+        </div>
+      </Field>
+    </form>
   );
 }
 

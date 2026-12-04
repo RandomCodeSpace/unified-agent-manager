@@ -79,6 +79,9 @@ type SettingsPatch struct {
 	// (worktreeRoots), "" for none; new worktrees do not go there. A
 	// leading ~ is the home folder.
 	WorktreesDir *string
+	// BranchPrefix sets the prefix of new Thread branches (cleanBranchPrefix);
+	// branches made before keep their names.
+	BranchPrefix *string
 }
 
 // UpdateSettings applies p. An invalid value is refused with 400 and changes
@@ -101,6 +104,13 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.WorktreesDir != nil && *p.WorktreesDir != "" {
 		var err error
 		if worktreesDir, err = m.checkWorktreesDir(*p.WorktreesDir); err != nil {
+			return Settings{}, err
+		}
+	}
+	var branchPrefix string
+	if p.BranchPrefix != nil {
+		var err error
+		if branchPrefix, err = cleanBranchPrefix(*p.BranchPrefix); err != nil {
 			return Settings{}, err
 		}
 	}
@@ -283,6 +293,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.WorktreesDir != nil {
 		next.WorktreesDir = worktreesDir
 	}
+	if p.BranchPrefix != nil {
+		next.BranchPrefix = storedBranchPrefix(branchPrefix)
+	}
 	if p.GitLabAutoInvestigate != nil {
 		next.GitLabAutoInvestigate = *p.GitLabAutoInvestigate
 	}
@@ -354,7 +367,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
 	subagentsChanged := !maps.EqualFunc(next.SubagentModels, current.SubagentModels, slices.Equal)
-	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.reviewOn() == current.reviewOn() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && !subagentsChanged && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && !thresholdChanged {
+	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.reviewOn() == current.reviewOn() && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && !subagentsChanged && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && !thresholdChanged {
 		return current, nil
 	}
 	var oldRoots []string
@@ -367,6 +380,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.WorktreesDir = next.WorktreesDir
 		oldRoots = keptWorktreeRoots(cfg.WebSettings.WorktreeRoots, current.WorktreesDir, next.WorktreesDir)
 		cfg.WebSettings.WorktreeRoots = oldRoots
+		cfg.WebSettings.BranchPrefix = next.BranchPrefix
 		cfg.WebSettings.Terminal = next.Terminal
 		cfg.WebSettings.GitHubMCP = next.GitHubMCP
 		cfg.WebSettings.ThreadMessages = next.ThreadMessages

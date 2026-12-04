@@ -18,7 +18,7 @@ actions below. Every Thread has it.
   (`session_tracked: true`; shell writes included), still changed since the
   Thread started, its commits included. A row with
   `settled_by: "auto"` settled itself after 7 days with no activity, one
-  with `settled_by: "merged"` settled itself once its `uam/…` branch was
+  with `settled_by: "merged"` settled itself once the branch uam made for it was
   merged into the default branch (its worktree and that branch are removed),
   and one with `settled_by: "reviewed"` was settled by an older uam after the
   owner saw it checked done. A Thread with unsaved git work of its own (files it

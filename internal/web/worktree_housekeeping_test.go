@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // A Project whose Threads' worktrees are still on disk is not removed: with
@@ -47,8 +49,8 @@ func TestWorktreeRefusedWhenTheProjectFolderIsNotOnTheBase(t *testing.T) {
 	if statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "the folder scratch is not on main") {
 		t.Fatalf("create = %v", err)
 	}
-	if left := worktreeDirs(root); len(left) != 0 || gitOutput(t, repo, "branch", "--list", branchPrefix+"*") != "" {
-		t.Fatalf("left behind: worktrees %v, branches %q", left, gitOutput(t, repo, "branch", "--list", branchPrefix+"*"))
+	if left := worktreeDirs(root); len(left) != 0 || gitOutput(t, repo, "branch", "--list", store.DefaultBranchPrefix+"*") != "" {
+		t.Fatalf("left behind: worktrees %v, branches %q", left, gitOutput(t, repo, "branch", "--list", store.DefaultBranchPrefix+"*"))
 	}
 }
 
