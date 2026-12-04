@@ -174,17 +174,33 @@ func writeFrame(w io.Writer, msg any) error {
 	return err
 }
 
-// startFakeSDK connects the SDK client adapter to rt.
-func startFakeSDK(t *testing.T, rt *fakeRuntime) sdkClientAdapter {
-	t.Helper()
+// newFakeSDK points the SDK client adapter at rt.
+func newFakeSDK(rt *fakeRuntime) sdkClientAdapter {
 	host, port, _ := net.SplitHostPort(rt.addr)
 	portNum, _ := strconv.Atoi(port)
-	a := sdkClientAdapter{c: copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{Host: host, Port: portNum}})}
+	return sdkClientAdapter{c: copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{Host: host, Port: portNum}})}
+}
+
+func startFakeSDK(t *testing.T, rt *fakeRuntime) sdkClientAdapter {
+	t.Helper()
+	a := newFakeSDK(rt)
 	if err := a.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	t.Cleanup(func() { rt.hangUp(); a.ForceStop() })
 	return a
+}
+
+func TestStartRejectsOldCLIWithCompatibleProtocol(t *testing.T) {
+	rt := startFakeRuntime(t)
+	rt.set("status.get", `{"version":"1.0.114"}`)
+	p := newWebProvider(func() (sdkClient, error) { return newFakeSDK(rt), nil }, time.Hour)
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	_, err := p.ensureStarted(context.Background())
+	var old cliTooOld
+	if !errors.As(err, &old) || old.installed != "1.0.114" {
+		t.Fatalf("start on 1.0.114 = %v, want too old", err)
+	}
 }
 
 // openFakeSDKSession creates session s-1 on rt through the adapters.
@@ -378,9 +394,11 @@ func TestSDKSessionAdapterRequests(t *testing.T) {
 	if ok, err := s.CancelSubagent(ctx, "agent-1"); ok || err == nil {
 		t.Fatalf("failed CancelSubagent = %v, %v", ok, err)
 	}
-	rt.set("session.tasks.list", `{"tasks":[{"type":"shell","id":"sh-1","command":"make","description":"build","status":"running","startedAt":"2026-09-01T00:00:00Z","attachmentMode":"detached"}]}`)
+	rt.set("session.tasks.list", `{"tasks":[{"type":"shell","id":"sh-1","command":"make","description":"build","status":"running","startedAt":"2026-09-01T00:00:00Z","attachmentMode":"detached","pid":42}]}`)
 	if tasks, err := s.ListTasks(ctx); err != nil || len(tasks) != 1 || tasks[0].Type() != rpc.TaskInfoTypeShell {
 		t.Fatalf("ListTasks = %+v, %v", tasks, err)
+	} else if pid := tasks[0].(*rpc.TaskShellInfo).Pid; pid == nil || *pid != 42 {
+		t.Fatalf("shell pid = %v, want 42", pid)
 	}
 	rt.fail("session.tasks.list", "unavailable")
 	if _, err := s.ListTasks(ctx); err == nil {
@@ -388,16 +406,16 @@ func TestSDKSessionAdapterRequests(t *testing.T) {
 	}
 
 	rt.set("session.tasks.readOutput", `{"text":"one\n","cursor":"shell-output:v1:4","exit":{"status":"completed","exitCode":0}}`)
-	if out, err := s.ReadTaskOutput(ctx, "sh-1", ""); err != nil || out.Text != "one\n" || out.Cursor != "shell-output:v1:4" || out.Exit == nil {
+	if out, err := s.ReadTaskOutput(ctx, "sh-1", "", 0); err != nil || out.Text != "one\n" || out.Cursor != "shell-output:v1:4" || out.Exit == nil {
 		t.Fatalf("ReadTaskOutput = %+v, %v", out, err)
 	} else if p := rt.last("session.tasks.readOutput"); p["id"] != "sh-1" || p["cursor"] != nil || p["waitMs"] != nil {
 		t.Fatalf("first read params %v", p)
 	}
-	if _, err := s.ReadTaskOutput(ctx, "sh-1", "shell-output:v1:4"); err != nil || rt.last("session.tasks.readOutput")["cursor"] != "shell-output:v1:4" {
+	if _, err := s.ReadTaskOutput(ctx, "sh-1", "shell-output:v1:4", 123); err != nil || rt.last("session.tasks.readOutput")["cursor"] != "shell-output:v1:4" || rt.last("session.tasks.readOutput")["waitMs"] != float64(123) {
 		t.Fatalf("continued read err %v, params %v", err, rt.last("session.tasks.readOutput"))
 	}
 	rt.fail("session.tasks.readOutput", "No detached shell task with id 'sh-1'")
-	if _, err := s.ReadTaskOutput(ctx, "sh-1", ""); !errors.As(err, &rejected) {
+	if _, err := s.ReadTaskOutput(ctx, "sh-1", "", 0); !errors.As(err, &rejected) {
 		t.Fatalf("refused ReadTaskOutput = %v, want a rejection", err)
 	}
 

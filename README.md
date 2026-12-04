@@ -74,7 +74,7 @@ can also work on their own branch or git worktree. See
 ## Get started
 
 You need Linux or macOS, Node.js, and
-[GitHub Copilot CLI](https://github.com/github/copilot-cli) 1.0.113 or newer,
+[GitHub Copilot CLI](https://github.com/github/copilot-cli) 1.0.115 or newer,
 signed in to your Copilot account.
 
 1. **Install UAM.** Download an archive from

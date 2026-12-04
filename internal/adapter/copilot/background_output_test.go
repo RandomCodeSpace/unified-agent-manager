@@ -14,15 +14,15 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
-func (s *fakeSession) ReadTaskOutput(_ context.Context, id, cursor string) (*rpc.TasksReadOutputResult, error) {
-	return s.readOutput(id, cursor)
+func (s *fakeSession) ReadTaskOutput(ctx context.Context, id, cursor string, waitMs int32) (*rpc.TasksReadOutputResult, error) {
+	return s.readOutput(ctx, id, cursor, waitMs)
 }
 
 // shellLog answers reads of text the way CLI 1.0.108 does: a byte-offset
 // cursor, at most perRead bytes a read ending at a line break, and the exit
 // once a read of an ended shell reaches the end.
-func shellLog(text *string, ended *bool, perRead int, reads *[]string) func(id, cursor string) (*rpc.TasksReadOutputResult, error) {
-	return func(id, cursor string) (*rpc.TasksReadOutputResult, error) {
+func shellLog(text *string, ended *bool, perRead int, reads *[]string) func(_ context.Context, id, cursor string, _ int32) (*rpc.TasksReadOutputResult, error) {
+	return func(_ context.Context, id, cursor string, _ int32) (*rpc.TasksReadOutputResult, error) {
 		*reads = append(*reads, id+"@"+cursor)
 		at := len(strings.TrimPrefix(cursor, "at:"))
 		if cursor != "" && !strings.HasPrefix(cursor, "at:") || at > len(*text) {
@@ -108,13 +108,13 @@ func TestWebBackgroundOutputFailures(t *testing.T) {
 			t.Fatalf("cursor %q = %v, want unavailable", cursor, err)
 		}
 	}
-	h.fs.readOutput = func(string, string) (*rpc.TasksReadOutputResult, error) {
+	h.fs.readOutput = func(context.Context, string, string, int32) (*rpc.TasksReadOutputResult, error) {
 		return nil, rejectedError{errors.New("JSON-RPC Error -32602: No detached shell task with id 'server'")}
 	}
 	if _, err := reader.ReadBackgroundOutput(ctx, "server", ""); !errors.Is(err, agentapi.ErrBackgroundOutputUnavailable) {
 		t.Fatalf("refused read = %v, want unavailable", err)
 	}
-	h.fs.readOutput = func(string, string) (*rpc.TasksReadOutputResult, error) {
+	h.fs.readOutput = func(context.Context, string, string, int32) (*rpc.TasksReadOutputResult, error) {
 		return nil, errors.New("pipe \x1b[31mclosed")
 	}
 	if _, err := reader.ReadBackgroundOutput(ctx, "server", ""); err == nil || errors.Is(err, agentapi.ErrBackgroundOutputUnavailable) || strings.ContainsRune(err.Error(), '\x1b') {
@@ -122,7 +122,7 @@ func TestWebBackgroundOutputFailures(t *testing.T) {
 	}
 	// The read holds no conversation lock: a blocked one leaves the conversation usable.
 	entered, release := make(chan struct{}), make(chan struct{})
-	h.fs.readOutput = func(string, string) (*rpc.TasksReadOutputResult, error) {
+	h.fs.readOutput = func(context.Context, string, string, int32) (*rpc.TasksReadOutputResult, error) {
 		close(entered)
 		<-release
 		return &rpc.TasksReadOutputResult{Cursor: "at:"}, nil
@@ -206,7 +206,7 @@ func TestWebBackgroundOutputJumpsToTheNewestChunk(t *testing.T) {
 		t.Fatalf("long line jump = %d bytes, done %v, %v", len(out.Text), out.Done, err)
 	}
 	// A failing read on the way is reported, not skipped over.
-	h.fs.readOutput = func(_, cursor string) (*rpc.TasksReadOutputResult, error) {
+	h.fs.readOutput = func(_ context.Context, _, cursor string, _ int32) (*rpc.TasksReadOutputResult, error) {
 		if cursor == "" {
 			return &rpc.TasksReadOutputResult{Text: "one\n", Cursor: "at:x"}, nil
 		}
@@ -229,13 +229,16 @@ func TestWebBackgroundOutputJumpStopsChasingAShellThatKeepsPrinting(t *testing.T
 	text, ended := strings.Repeat("line\n", 4000), false
 	var reads []string
 	log := shellLog(&text, &ended, 20000, &reads)
-	h.fs.readOutput = func(id, cursor string) (*rpc.TasksReadOutputResult, error) {
+	h.fs.readOutput = func(ctx context.Context, id, cursor string, waitMs int32) (*rpc.TasksReadOutputResult, error) {
+		if cursor != "" && waitMs > int32(backgroundJumpLimit.Milliseconds()) {
+			t.Fatalf("waitMs %d exceeds jump limit", waitMs)
+		}
 		if len(reads) > 2000 {
 			return nil, errors.New("the jump is still reading")
 		}
 		time.Sleep(time.Millisecond)
 		text += fmt.Sprintf("more %d\n", len(reads))
-		return log(id, cursor)
+		return log(ctx, id, cursor, waitMs)
 	}
 	out, err := reader.ReadBackgroundOutput(context.Background(), "server", agentapi.BackgroundOutputLatest)
 	if err != nil {
@@ -247,5 +250,42 @@ func TestWebBackgroundOutputJumpStopsChasingAShellThatKeepsPrinting(t *testing.T
 	next, err := reader.ReadBackgroundOutput(context.Background(), "server", out.Cursor)
 	if want := fmt.Sprintf("more %d\n", len(reads)-1); err != nil || next.Text != want {
 		t.Fatalf("after the jump = %+v, %v, want %q", next, err, want)
+	}
+}
+
+func TestBackgroundOutputLongPollDeadlineAndCancellation(t *testing.T) {
+	limit := backgroundJumpLimit
+	backgroundJumpLimit = 100 * time.Millisecond
+	t.Cleanup(func() { backgroundJumpLimit = limit })
+	for _, callerCancels := range []bool{false, true} {
+		t.Run(fmt.Sprintf("callerCancels=%v", callerCancels), func(t *testing.T) {
+			h := openWeb(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			h.fs.readOutput = func(readCtx context.Context, _, cursor string, waitMs int32) (*rpc.TasksReadOutputResult, error) {
+				if cursor == "" {
+					if waitMs != 0 {
+						t.Fatalf("initial read waitMs = %d", waitMs)
+					}
+					return &rpc.TasksReadOutputResult{Text: "one\n", Cursor: "next"}, nil
+				}
+				if _, ok := readCtx.Deadline(); !ok || cursor != "next" || waitMs <= 0 || time.Duration(waitMs)*time.Millisecond > backgroundJumpLimit {
+					t.Fatalf("follow read cursor=%q waitMs=%d deadline set=%t", cursor, waitMs, ok)
+				}
+				if callerCancels {
+					cancel()
+				}
+				<-readCtx.Done()
+				return nil, readCtx.Err()
+			}
+			out, err := h.conv.(agentapi.BackgroundOutputReader).ReadBackgroundOutput(ctx, "server", agentapi.BackgroundOutputLatest)
+			if callerCancels {
+				if err == nil || !strings.Contains(err.Error(), context.Canceled.Error()) {
+					t.Fatalf("canceled jump = %+v, %v", out, err)
+				}
+			} else if err != nil || out.Text != "one\n" || out.Cursor != "0:next" || out.Done || out.More {
+				t.Fatalf("jump at deadline = %+v, %v", out, err)
+			}
+		})
 	}
 }

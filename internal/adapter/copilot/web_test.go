@@ -276,7 +276,7 @@ type fakeSession struct {
 	tasks             []rpc.TaskInfo
 	taskLists         int
 	tasksErr          error
-	readOutput        func(id, cursor string) (*rpc.TasksReadOutputResult, error)
+	readOutput        func(ctx context.Context, id, cursor string, waitMs int32) (*rpc.TasksReadOutputResult, error)
 	todoRows          []rpc.PlanSQLTodosRow
 	todoDeps          []rpc.PlanSQLTodoDependency
 	todoReads         int
