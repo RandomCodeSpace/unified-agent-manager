@@ -3,12 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, startThread, test, threadState } from './harness';
 import { yolo } from './transcript-helpers';
+import { startYoloThread } from './workspace-helpers';
 
-test('the turn shows Working with a live clock, then signs off after the reply with its time and counts', async ({ page, project, model, uam }) => {
+test('the turn shows Working with a live clock, then signs off after the reply with its time and counts', async ({ page, project, model }) => {
   const reply = Array.from({ length: 20 }, (_, i) => `sign-off line ${i + 1}`).join('\n\n');
   model.toolRound('run then sign off', [{ id: 'call_sleep', name: 'bash', arguments: { command: 'sleep 3; echo slept', description: 'Wait three seconds' } }], reply);
-  await startThread(page, project, 'run then sign off');
-  await yolo(page, uam.api);
+  await startYoloThread(page, project, 'run then sign off');
   const conv = conversation(page);
   const working = conv.getByText('Working', { exact: true }).first();
   await expect(working).toBeVisible();
@@ -108,10 +108,9 @@ test('a file reference tag opens the preview at the cited line, and a Markdown l
   await expect(page.getByRole('complementary', { name: /^Preview / })).toHaveCount(1);
 });
 
-test('a background command\'s output opens in the Command output panel, and Jump to latest shows its end', async ({ page, project, model, uam }) => {
+test('a background command\'s output opens in the Command output panel, and Jump to latest shows its end', async ({ page, project, model }) => {
   model.toolRound('count in the background', [{ id: 'call_bg', name: 'bash', arguments: { command: 'seq 1 5000; sleep 20', description: 'Count to 5000', mode: 'async', detach: true } }], 'Started the count.');
-  await startThread(page, project, 'count in the background');
-  await yolo(page, uam.api);
+  await startYoloThread(page, project, 'count in the background');
   const conv = conversation(page);
   await expect(conv.getByText('Started the count.')).toBeVisible();
   await page.getByRole('button', { name: /^Background tasks: 1 running/ }).click();

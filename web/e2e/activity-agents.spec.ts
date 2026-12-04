@@ -6,6 +6,7 @@ import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import { pickMode, script, subagentAsked } from './activity-helpers';
 import { systemText, useMockUtility } from './composer-helpers';
 import { autopilotOn } from './settings-helpers';
+import { startYoloThread } from './workspace-helpers';
 
 // The Autopilot cases here need Settings → Autopilot on; the worker's service is shared, so each case puts it back.
 let restoreAutopilot: (() => Promise<void>) | undefined;
@@ -95,7 +96,7 @@ test('the todo list counts each stage live on the status line, and the turn keep
     sql('call_block', "UPDATE todos SET status='blocked', description='needs input' WHERE id='c';"),
     'Paused on the test.',
   ]);
-  await startThread(page, project, 'plan the steps');
+  await startYoloThread(page, project, 'plan the steps');
   await expect(page.getByRole('button', { name: /^Todo 0 of 3 done, 1 in progress, 2 to do/ })).toBeVisible();
   // The strip above the composer says the counts in one sentence, not glyph counts; rows to do are the rest of the total.
   await expect(page.getByRole('button', { name: /^Todo 1 of 3 done, 1 in progress, 1 to do/ })).toContainText('1 of 3 done · 1 in progress');

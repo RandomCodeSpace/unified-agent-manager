@@ -119,7 +119,7 @@ func (p *webProvider) RunUtility(ctx context.Context, req agentapi.UtilityReques
 		Events:                copilot.SessionEventOptions{OnEvent: observe, Streaming: copilot.Bool(false)},
 		EnableConfigDiscovery: copilot.Bool(false),
 		Instructions:          copilot.CreateSessionInstructionOptions{SkipCustomInstructions: copilot.Bool(true), OnDemandDiscovery: copilot.Bool(false)},
-		Hooks:                 copilot.SessionHookOptions{EnableRepositoryHooks: copilot.Bool(false)},
+		Hooks:                 copilot.SessionHookOptions{EnableRepositoryHooks: copilot.Bool(false), EnableHostHooks: copilot.Bool(false)},
 		Git:                   copilot.SessionGitOptions{EnableHostGitOperations: copilot.Bool(false)},
 		State: copilot.SessionStateOptions{
 			EnableCrossSessionStore: copilot.Bool(false),
