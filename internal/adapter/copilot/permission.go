@@ -24,7 +24,7 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	}
 	title, detail := describePermission(d)
 	in := &interaction{
-		Interaction: agentapi.Interaction{ID: d.RequestID, Kind: agentapi.InteractionPermission, Title: title, Detail: clip(detail, maxToolText), Intention: permissionIntention(d.PromptRequest), State: agentapi.InteractionPending, Time: at, AgentID: agentID, ToolCallID: permissionToolCallID(d.PermissionRequest), Assisted: assistedReview(d)},
+		Interaction: agentapi.Interaction{ID: d.RequestID, Kind: agentapi.InteractionPermission, Title: title, Detail: clip(detail, maxToolText), Intention: permissionIntention(d.PromptRequest), State: agentapi.InteractionPending, Time: at, AgentID: agentID, ToolCallID: permissionToolCallID(d.PermissionRequest), Assisted: assistedReview(d, c.assistedModel)},
 		decisions:   map[string]rpc.PermissionDecision{},
 	}
 	if d.PermissionRequest != nil {
@@ -219,67 +219,34 @@ func hookShellCommand(tool string, args any) string {
 	return command
 }
 
+// permissionFields are the fields permission kinds share. They are read
+// from a request's JSON, so a kind the SDK renames or cannot read still
+// yields them.
+type permissionFields struct {
+	ToolCallID       string `json:"toolCallId"`
+	Intention        string `json:"intention"`
+	AssistedApproval struct {
+		Model string `json:"model"`
+	} `json:"assistedApproval"`
+}
+
+func readPermissionFields(request any) (f permissionFields) {
+	raw, _ := json.Marshal(request)
+	_ = json.Unmarshal(raw, &f)
+	return f
+}
+
 // permissionIntention is the model's stated reason for a shell, write, read
 // or URL request, bounded for one line in the permission card.
 func permissionIntention(pr rpc.PermissionPromptRequest) string {
-	var s string
-	switch r := pr.(type) {
-	case *rpc.PermissionPromptRequestCommands:
-		s = r.Intention
-	case *rpc.PermissionPromptRequestWrite:
-		s = r.Intention
-	case *rpc.PermissionPromptRequestRead:
-		s = r.Intention
-	case *rpc.PermissionPromptRequestURL:
-		s = r.Intention
-	}
-	return clip(strings.TrimSpace(displaytext.Sanitize(s)), maxIntention)
+	return clip(strings.TrimSpace(displaytext.Sanitize(readPermissionFields(pr).Intention)), maxIntention)
 }
 
 // permissionToolCallID returns the tool call a permission request is for,
 // or "" when the request does not say. It is the ToolCallID of the tool
-// execution events, which the transcript uses as the tool item's ID. Every
-// request kind in SDK 1.0.17 has an optional toolCallId; a kind the SDK
-// cannot read keeps its raw JSON, which is read for the same field.
+// execution events, which the transcript uses as the tool item's ID.
 func permissionToolCallID(pr rpc.PermissionRequest) string {
-	var id *string
-	switch r := pr.(type) {
-	case *rpc.PermissionRequestShell:
-		id = r.ToolCallID
-	case *rpc.PermissionRequestWrite:
-		id = r.ToolCallID
-	case *rpc.PermissionRequestRead:
-		id = r.ToolCallID
-	case *rpc.PermissionRequestURL:
-		id = r.ToolCallID
-	case *rpc.PermissionRequestMCP:
-		id = r.ToolCallID
-	case *rpc.PermissionRequestCustomTool:
-		id = r.ToolCallID
-	case *rpc.PermissionRequestMemory:
-		id = r.ToolCallID
-	case *rpc.PermissionRequestHook:
-		id = r.ToolCallID
-	case *rpc.PermissionRequestWorkflow:
-		id = r.ToolCallID
-	case *rpc.PermissionRequestExtensionEnvAccess:
-		id = r.ToolCallID
-	case *rpc.PermissionRequestExtensionManagement:
-		id = r.ToolCallID
-	case *rpc.PermissionRequestExtensionLaunch:
-		id = r.ToolCallID
-	case *rpc.RawPermissionRequest:
-		var v struct {
-			ToolCallID *string `json:"toolCallId"`
-		}
-		if json.Unmarshal(r.Raw, &v) == nil {
-			id = v.ToolCallID
-		}
-	}
-	if id == nil {
-		return ""
-	}
-	return strings.TrimSpace(*id)
+	return strings.TrimSpace(readPermissionFields(pr).ToolCallID)
 }
 
 func sandboxBypass(requested *bool, reason *string) string {

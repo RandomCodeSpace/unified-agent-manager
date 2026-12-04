@@ -1,6 +1,7 @@
 package copilot
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -74,6 +75,9 @@ func (c *conversation) SetAssistedPermissions(ctx context.Context, approvalModel
 		}
 		return fmt.Errorf("the runtime did not apply permission mode %s (reports %q)", req.Mode, got)
 	}
+	c.mu.Lock()
+	c.assistedModel = approvalModel
+	c.mu.Unlock()
 	if approvalModel == "" {
 		return nil
 	}
@@ -143,47 +147,36 @@ func (c *conversation) AssistedPermissionsOn(ctx context.Context) (bool, error) 
 	return false, fmt.Errorf("the runtime reports permission mode %q", res.Mode)
 }
 
-// assistedReview returns the assisted review of a permission request the
-// runtime evaluated in assisted mode, else the zero review.
-func assistedReview(d *rpc.PermissionRequestedData) agentapi.AssistedReview {
+// reasonWords turns a runtime reason code such as "sandbox-bypass" or
+// "model_error" into words.
+var reasonWords = strings.NewReplacer("-", " ", "_", " ")
+
+// assistedReview returns the runtime's assessment of a permission request it
+// evaluated in assisted mode, else the zero review: one the reviewer did not
+// reach has none. The assessment names no reviewer: a verdict carries the
+// reviewer the prompt request reports, else model, the reviewer uam set for
+// the session, so a runtime that used another reviewer still fails the
+// web gate's model check.
+func assistedReview(d *rpc.PermissionRequestedData, model string) agentapi.AssistedReview {
 	if d.PermissionMode == nil || *d.PermissionMode != rpc.PermissionModeAssisted {
 		return agentapi.AssistedReview{}
 	}
-	var a *rpc.PermissionAssistedApproval
-	switch r := d.PromptRequest.(type) {
-	case *rpc.PermissionPromptRequestCommands:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestCustomTool:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestExtensionEnvAccess:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestExtensionManagement:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestExtensionLaunch:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestHook:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestMCP:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestMemory:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestPath:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestRead:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestURL:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestWorkflow:
-		a = r.AssistedApproval
-	case *rpc.PermissionPromptRequestWrite:
-		a = r.AssistedApproval
+	if reported := strings.TrimSpace(readPermissionFields(d.PromptRequest).AssistedApproval.Model); reported != "" {
+		model = reported
 	}
-	if a == nil || a.Recommendation == "" {
+	var r agentapi.AssistedReview
+	switch a := d.AssistedApprovalAssessment.(type) {
+	case *rpc.AssistedApprovalAssessmentCompleted:
+		r = agentapi.AssistedReview{Recommendation: string(a.Recommendation), Model: model, Reason: deref(a.Rationale)}
+	case *rpc.AssistedApprovalAssessmentExcluded:
+		r = agentapi.AssistedReview{Recommendation: "excluded", Reason: reasonWords.Replace(a.Reason)}
+	case *rpc.AssistedApprovalAssessmentFailed:
+		r = agentapi.AssistedReview{Recommendation: "error", Reason: cmp.Or(deref(a.Message), reasonWords.Replace(a.Reason))}
+	}
+	r.Recommendation = clip(displaytext.Sanitize(r.Recommendation), maxAssistedReason)
+	if r.Recommendation == "" {
 		return agentapi.AssistedReview{}
 	}
-	return agentapi.AssistedReview{
-		Recommendation: clip(displaytext.Sanitize(string(a.Recommendation)), maxAssistedReason),
-		Model:          clip(strings.TrimSpace(displaytext.Sanitize(deref(a.Model))), maxAssistedReason),
-		Reason:         clip(strings.TrimSpace(displaytext.Sanitize(deref(a.Reason))), maxAssistedReason),
-	}
+	r.Reason = clip(strings.TrimSpace(displaytext.Sanitize(r.Reason)), maxAssistedReason)
+	return r
 }
