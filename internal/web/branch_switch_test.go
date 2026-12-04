@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // switchProject is a Project at a worktreeRepo (on main, with a branch
@@ -181,7 +183,7 @@ func TestUncommittedFilesBlockOnlyAnExistingBranch(t *testing.T) {
 		t.Fatalf("HEAD = %q", got)
 	}
 	code, sum, no := createWithPlace(t, ts, project, `{"mode":"branch"}`)
-	if code != http.StatusCreated || !strings.HasPrefix(sum.Branch, branchPrefix) || headOf(t, repo) != sum.Branch {
+	if code != http.StatusCreated || !strings.HasPrefix(sum.Branch, store.DefaultBranchPrefix) || headOf(t, repo) != sum.Branch {
 		t.Fatalf("new branch = %d %+v %+v", code, sum, no)
 	}
 	if got := gitOutput(t, repo, "status", "--porcelain", "--untracked-files=no"); strings.Count(got, "\n")+1 != 2 {

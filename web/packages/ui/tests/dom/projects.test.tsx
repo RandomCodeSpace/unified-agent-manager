@@ -224,6 +224,23 @@ describe('edit project', () => {
     expect(side.getAllByRole('button', { name: /blog/ }).length).toBeGreaterThan(0);
   });
 
+  test('a project branch prefix overrides the global one, and clearing it uses the global one again', async () => {
+    const { user } = renderApp();
+    const saved = async () => (await api.projects()).find((p) => p.name === 'notes-site')?.branch_prefix;
+    let dialog = await editProjectDialog(user, 'notes-site');
+    const input = dialog.getByRole('textbox', { name: 'Branch prefix' });
+    expect(input.getAttribute('placeholder')).toBe('uam/');
+    await user.type(input, 'team');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => expect(await saved()).toBe('team/'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Edit project/ })).toBeNull());
+    dialog = await editProjectDialog(user, 'notes-site');
+    expect(dialog.getByRole('textbox', { name: 'Branch prefix' })).toHaveProperty('value', 'team/');
+    await user.clear(dialog.getByRole('textbox', { name: 'Branch prefix' }));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => expect(await saved()).toBeUndefined());
+  });
+
   test('a project with unarchived tasks cannot be removed', async () => {
     const { user } = renderApp();
     const dialog = await editProjectDialog(user, 'notes-site');

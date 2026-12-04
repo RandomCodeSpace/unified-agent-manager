@@ -32,8 +32,6 @@ const (
 	placeWorktree = "worktree"
 	// placeSwitch checks out an existing branch in the Project's folder.
 	placeSwitch = "switch"
-	// branchPrefix starts every branch uam makes for a Thread.
-	branchPrefix = "uam/"
 	// maxSlugBytes caps the title part of a branch name and a folder name.
 	maxSlugBytes = 48
 	// maxBranchRefs caps GET /api/projects/{id}/branches.
@@ -295,7 +293,7 @@ func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequ
 	if req.Mode == placeWorktree {
 		return m.makeNewWorktree(ctx, project, repo, hint, req.Base, req.Remote)
 	}
-	branch, err := freeBranch(ctx, repo, hint)
+	branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), hint)
 	if err != nil {
 		return "", nil, none, err
 	}
@@ -314,8 +312,9 @@ func (m *Manager) makeNewWorktree(ctx context.Context, project Project, repo *gi
 	none := func() {}
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
+	prefix := m.branchPrefix(project.ID)
 	for attempt := range 2 {
-		branch, err := freeBranch(ctx, repo, hint)
+		branch, err := freeBranch(ctx, repo, prefix, hint)
 		if err != nil {
 			return "", nil, none, err
 		}
@@ -339,20 +338,21 @@ func isBranchExistsError(err error) bool {
 }
 
 // freeBranch is a new branch name no local or remote branch has yet:
-// uam/<slug of hint>, with random hex digits added when that is taken or
-// hint leaves no slug. The name is final: uam never renames it, as the
-// Copilot CLI never renames the branches it makes for worktrees.
-func freeBranch(ctx context.Context, repo *gitRepo, hint string) (string, error) {
+// <prefix><slug of hint>, with random hex digits added when that is taken
+// or hint leaves no slug. The name is final: uam never renames it, as the
+// Copilot CLI never renames the branches it makes for worktrees, and a new
+// prefix setting leaves it as it is.
+func freeBranch(ctx context.Context, repo *gitRepo, prefix, hint string) (string, error) {
 	want := slug(hint)
-	if want != "" && branchFree(ctx, repo, branchPrefix+want) {
-		return branchPrefix + want, nil
+	if want != "" && branchFree(ctx, repo, prefix+want) {
+		return prefix + want, nil
 	}
 	for range 4 {
 		var b [4]byte
 		if _, err := rand.Read(b[:]); err != nil {
 			return "", fmt.Errorf("generate branch name: %w", err)
 		}
-		name := branchPrefix + strings.TrimPrefix(want+"-"+hex.EncodeToString(b[:]), "-")
+		name := prefix + strings.TrimPrefix(want+"-"+hex.EncodeToString(b[:]), "-")
 		if branchFree(ctx, repo, name) {
 			return name, nil
 		}
@@ -511,6 +511,7 @@ func (m *Manager) makeBranch(ctx context.Context, project Project, repo *gitRepo
 		return "", nil, none, gitFailed("Could not make the new branch", err)
 	}
 	log.Info("web thread branch made", "project", project.ID, "branch", branch)
+	m.recordBranch(repo.common, branch)
 	undo := func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), gitWriteTimeout)
 		defer cancel()
@@ -520,7 +521,7 @@ func (m *Manager) makeBranch(ctx context.Context, project Project, repo *gitRepo
 				return
 			}
 		}
-		_, _ = runGitWrite(ctx, repo.top, nil, "branch", "-D", branch)
+		_ = m.deleteMadeBranch(ctx, repo.top, branch)
 	}
 	return project.Dir, &store.WebPlace{Mode: placeBranch, Branch: branch, Base: previous}, undo, nil
 }
@@ -612,7 +613,7 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 	if code != 0 {
 		return "", nil, none, newError(http.StatusBadGateway, "git rev-parse failed: %s", gitMessage(stderr))
 	}
-	path, err := worktreePath(pathTemplate, repo.top, branch)
+	path, err := worktreePath(pathTemplate, repo.top, branch, !place.Existing)
 	if err != nil {
 		return "", nil, none, err
 	}
@@ -626,6 +627,9 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 		return "", nil, none, gitFailed("Could not make the worktree", err)
 	}
 	log.Info("web thread worktree made", "project", project.ID, "branch", branch)
+	if !place.Existing {
+		m.recordBranch(repo.common, branch)
+	}
 	undo := func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), gitWriteTimeout)
 		defer cancel()
@@ -634,7 +638,7 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 			return
 		}
 		if !place.Existing {
-			_, _ = runGitWrite(ctx, repo.top, nil, "branch", "-D", branch)
+			_ = m.deleteMadeBranch(ctx, repo.top, branch)
 		}
 	}
 	workdir := filepath.Join(path, filepath.FromSlash(strings.TrimSpace(string(prefix))))
@@ -1147,9 +1151,15 @@ func worktreeStart(ctx context.Context, repo *gitRepo, base, baseRef string) (st
 // worktreePath is where the worktree of branch goes, as the Copilot CLI
 // places its own: by the owner's worktreePathTemplate ({repoPath},
 // {repo}, {branch}, {branchSlug}, leading ~), else
-// <repository>.worktrees/<branchSlug> beside the repository.
-func worktreePath(template, top, branch string) (string, error) {
+// <repository>.worktrees/<branchSlug> beside the repository. For a branch
+// uam made (made), branchSlug is worktreeFolderPrefix and the branch without
+// legacyBranchPrefix, whatever the branch prefix, so uam/x keeps uam-x and
+// worktreeDirs finds every one.
+func worktreePath(template, top, branch string, made bool) (string, error) {
 	branchSlug := strings.ReplaceAll(branch, "/", "-")
+	if made {
+		branchSlug = worktreeFolderPrefix + strings.ReplaceAll(strings.TrimPrefix(branch, legacyBranchPrefix), "/", "-")
+	}
 	if template == "" {
 		return filepath.Join(top+".worktrees", branchSlug), nil
 	}
@@ -1235,7 +1245,7 @@ func (m *Manager) SwitchBranch(ctx context.Context, id string, req PlaceRequest)
 			return SessionSummary{}, err
 		}
 	} else {
-		branch, err := freeBranch(ctx, repo, hint)
+		branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), hint)
 		if err != nil {
 			return SessionSummary{}, err
 		}
@@ -1278,13 +1288,14 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 }
 
 // loadedPlace is a stored place, or nil when it is not one this version
-// can act on.
-func loadedPlace(p *store.WebPlace) *store.WebPlace {
+// can act on. It is read without its repository, so a branch uam recorded
+// in any repository counts as made.
+func (m *Manager) loadedPlace(p *store.WebPlace) *store.WebPlace {
 	if p == nil {
 		return nil
 	}
 	// A branch uam made, in either mode, or one the owner chose for a worktree.
-	made := strings.HasPrefix(p.Branch, branchPrefix)
+	made := m.madeBranch("", p.Branch)
 	if p.Mode == placeBranch && made || p.Mode == placeWorktree && (made || p.Existing) {
 		clone := *p
 		return &clone

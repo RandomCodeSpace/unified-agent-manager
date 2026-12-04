@@ -28,8 +28,8 @@ func TestSharedFolderBranchSwitchRefreshesPlaceNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	convA := ts.prov.Last()
-	if !strings.HasPrefix(a.Branch, branchPrefix) {
-		t.Fatalf("thread A branch = %q, want %s*", a.Branch, branchPrefix)
+	if !strings.HasPrefix(a.Branch, store.DefaultBranchPrefix) {
+		t.Fatalf("thread A branch = %q, want %s*", a.Branch, store.DefaultBranchPrefix)
 	}
 	instrA := convA.Request().Instructions
 	if !strings.Contains(instrA, "uam place:") || !strings.Contains(instrA, "`git push -u origin "+a.Branch+"`") || strings.Contains(instrA, "git push -u origin HEAD") {
@@ -735,7 +735,7 @@ func TestOlderBranchReadKeepsNewerPlace(t *testing.T) {
 	ts.m.mu.Lock()
 	place, branch := ts.m.sessions[a.ID].place, ts.m.sessions[a.ID].branch
 	ts.m.mu.Unlock()
-	if place == nil || place.Branch != branch || !strings.HasPrefix(branch, branchPrefix) {
+	if place == nil || place.Branch != branch || !strings.HasPrefix(branch, store.DefaultBranchPrefix) {
 		t.Fatalf("after an older read landed: place=%+v branch=%q, want the new branch place", place, branch)
 	}
 }

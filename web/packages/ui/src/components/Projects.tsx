@@ -2,7 +2,7 @@ import { ApiContext, useApi } from '../ApiContext';
 import type { Machine, MachineChoice } from '../FederationContext';
 import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState, type SubmitEvent } from 'react';
-import { describeError, isStatus, type BranchLinkDetection, type Project, type SessionSummary } from '../api';
+import { DEFAULT_BRANCH_PREFIX, describeError, isStatus, type BranchLinkDetection, type Project, type SessionSummary } from '../api';
 import { Loading, Note, ProjectBadge, useApp } from './common';
 import { cn } from '../lib/cn';
 import { cleanPath } from '../lib/folders';
@@ -245,6 +245,8 @@ export function EditProjectDialog({ open, onClose, onClosed, project, tasks, onU
   const [name, setName] = useState(project.name);
   const [link, setLink] = useState(project.branch_link ?? '');
   const [style, setStyle] = useState(project.output_style ?? '');
+  const [prefix, setPrefix] = useState(project.branch_prefix ?? '');
+  const globalPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
   const builtin = meta?.output_styles ?? [];
   const styled = api.supports('output-style-v1') && !!(settings.output_styles?.length || builtin.length);
   const [skills, setSkills] = useState(project.skills);
@@ -265,7 +267,7 @@ export function EditProjectDialog({ open, onClose, onClosed, project, tasks, onU
     try {
       // An untouched link is not sent, so a rename never turns off one still to be detected.
       const changed = link.trim() !== (project.branch_link ?? '');
-      onUpdated(await api.updateProject(project.id, { name: name.trim(), ...(changed && { branch_link: link.trim() }), ...(style !== (project.output_style ?? '') && { output_style: style }), ...(skillsChanged && { skills: skills ?? null }) }));
+      onUpdated(await api.updateProject(project.id, { name: name.trim(), ...(changed && { branch_link: link.trim() }), ...(style !== (project.output_style ?? '') && { output_style: style }), ...(skillsChanged && { skills: skills ?? null }), ...(prefix.trim() !== (project.branch_prefix ?? '') && { branch_prefix: prefix.trim() }) }));
       onClose();
     } catch (err) {
       setError(describeError(err));
@@ -328,6 +330,11 @@ export function EditProjectDialog({ open, onClose, onClosed, project, tasks, onU
         {styled && (
           <Field id="edit-output-style" label="Output style" hint="How agents in this Project's Threads write their replies; a Thread can pick its own in Tools." hintVisible>
             <Select id="edit-output-style" aria-describedby="edit-output-style-hint" value={style} items={styleItems(settings, project.output_style ?? '', builtin)} onValueChange={setStyle} />
+          </Field>
+        )}
+        {api.supports('branch-prefix-v1') && (
+          <Field id="edit-branch-prefix" label="Branch prefix" hint={`What this Project's new Thread branches start with. Leave empty to use the one in Settings${globalPrefix ? ` (${globalPrefix})` : ', no prefix'}.`} hintVisible>
+            <Input id="edit-branch-prefix" className="font-mono text-code-sm" spellCheck={false} autoComplete="off" aria-describedby="edit-branch-prefix-hint" placeholder={globalPrefix || 'No prefix'} value={prefix} onChange={(e) => setPrefix(e.target.value)} />
           </Field>
         )}
         {api.supports('thread-skills-v1') && (

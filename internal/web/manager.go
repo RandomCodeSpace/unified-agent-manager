@@ -109,6 +109,10 @@ type Manager struct {
 	// Project removal, each of which checks and then writes the store. It is
 	// taken before any session.op and never while holding mu.
 	projectMu sync.Mutex
+	// madeMu guards made, the branches uam made (madeBranch). No other lock
+	// is taken while holding it.
+	madeMu sync.Mutex
+	made   map[string][]string
 	// branchMu orders Project branch reads, so an older read never replaces
 	// a newer one. It is never taken while holding mu.
 	branchMu sync.Mutex
@@ -421,12 +425,18 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	for id, p := range cfg.WebProjects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills}
+		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, "")}
 	}
 	m.settings = Settings{TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, SubagentModels: cfg.WebSettings.SubagentModels, TitleModel: cfg.WebSettings.TitleModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
 		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), CompactionThreshold: cfg.WebSettings.CompactionThreshold, GitHubMCP: cfg.WebSettings.GitHubMCP, ThreadMessages: cfg.WebSettings.ThreadMessages, Autopilot: cfg.WebSettings.Autopilot, ReviewHeld: suggestSetting(cfg.WebSettings.ReviewHeld == nil || *cfg.WebSettings.ReviewHeld), GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir}
+	if p := cfg.WebSettings.BranchPrefix; p != nil {
+		m.settings.BranchPrefix = storedBranchPrefix(loadedBranchPrefix(*p, store.DefaultBranchPrefix))
+	}
+	m.madeMu.Lock()
+	m.made = cfg.WebBranches
+	m.madeMu.Unlock()
 	m.oldWorktreeRoots = slices.Clone(cfg.WebSettings.WorktreeRoots)
 	m.setGitRules(m.settings)
 	if m.settings.SendDefault != store.WebSendQueue {
@@ -438,6 +448,9 @@ func (m *Manager) Start(ctx context.Context) error {
 			continue
 		}
 		s := sessionFromRecord(rec)
+		if rec.Web != nil {
+			s.place = m.loadedPlace(rec.Web.Place)
+		}
 		// A turn cannot survive the service that drove it: report it as
 		// interrupted, never resume or replay it. No page has seen that end.
 		if busy(s.base) {

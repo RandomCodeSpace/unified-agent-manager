@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
 import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
-import { openSettings } from './settings-helpers';
+import { keepSettings, openSettings } from './settings-helpers';
 import { allowEach, bash, capturedTurn, commit, git, startWorktreeThread, worktrees } from './workspace-helpers';
 
 /** Settles the open Thread from its header menu. */
@@ -33,6 +33,20 @@ test("a Thread in a new worktree works on its own uam/ branch, and the Project f
   await expect(files).toHaveCount(2);
   await expect(files.nth(0)).toHaveAccessibleName(/^Go to b\.txt/);
   await expect(files.nth(1)).toHaveAccessibleName(/^Go to where\.txt/);
+});
+
+test('a new worktree takes its branch prefix from Settings, and its folder keeps the uam- name', async ({ page, project, model, uam }) => {
+  const restore = await keepSettings(uam, ['branch_prefix']);
+  try {
+    await uam.api('PATCH', '/api/settings', { branch_prefix: 'feat' });
+    model.reply('work on a prefixed branch', 'Done on the prefixed branch.');
+    const tree = await startWorktreeThread(page, project, 'work on a prefixed branch');
+    await expect(conversation(page).getByText('Done on the prefixed branch.')).toBeVisible();
+    expect(tree.branch).toMatch(/^feat\/[a-z0-9-]+$/);
+    expect(path.basename(tree.path)).toBe(`uam-${tree.branch.replaceAll('/', '-')}`);
+  } finally {
+    await restore();
+  }
 });
 
 test('New worktree on an existing branch checks that branch out: its commits land there, no uam/ branch is made, and settling keeps it', async ({ page, project, model, workdir }) => {

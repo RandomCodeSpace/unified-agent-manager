@@ -670,13 +670,14 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		BranchLink  *string `json:"branch_link"`
 		OutputStyle *string `json:"output_style"`
 		// Skills is a list of skill names, or null for every skill.
-		Skills json.RawMessage `json:"skills"`
+		Skills       json.RawMessage `json:"skills"`
+		BranchPrefix *string         `json:"branch_prefix"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil {
-		writeError(w, http.StatusBadRequest, "name, branch_link, output_style or skills is required")
+	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil {
+		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills or branch_prefix is required")
 		return
 	}
 	var skills *skillsPatch
@@ -687,7 +688,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p, err := s.m.patchProject(r.PathValue("id"), body.Name, body.BranchLink, body.OutputStyle, skills)
+	p, err := s.m.patchProject(r.PathValue("id"), body.Name, body.BranchLink, body.OutputStyle, skills, body.BranchPrefix)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -734,6 +735,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			patch.WorktreesDir = new(string)
 			if string(raw) == "null" || json.Unmarshal(raw, patch.WorktreesDir) != nil {
 				writeError(w, http.StatusBadRequest, "worktrees_dir must be a string")
+				return
+			}
+		case "branch_prefix":
+			patch.BranchPrefix = new(string)
+			if string(raw) == "null" || json.Unmarshal(raw, patch.BranchPrefix) != nil {
+				writeError(w, http.StatusBadRequest, "branch_prefix must be a string")
 				return
 			}
 		case "send_default":

@@ -93,6 +93,10 @@ type Config struct {
 	// WebMessagePairs holds the owner's decisions about messages between
 	// Threads, keyed by pair ID (message_pairs.go).
 	WebMessagePairs map[string]WebMessagePair `json:"web_message_pairs,omitempty"`
+	// WebBranches lists, by repository (the absolute path of its common git
+	// directory), the branches uam made for Threads and has not deleted,
+	// whatever their prefix. Only the service sets it.
+	WebBranches map[string][]string `json:"web_branches,omitempty"`
 
 	// unknown captures any top-level JSON fields written by a newer binary so
 	// they round-trip untouched instead of being silently dropped (F33). It is
@@ -173,6 +177,7 @@ type configAlias struct {
 	WebForks        map[string]WebFork         `json:"web_forks,omitempty"`
 	WebGitLab       map[string]WebGitLabCommit `json:"web_gitlab,omitempty"`
 	WebMessagePairs map[string]WebMessagePair  `json:"web_message_pairs,omitempty"`
+	WebBranches     map[string][]string        `json:"web_branches,omitempty"`
 }
 
 // knownConfigFields lists modeled keys and runtime-only keys that must never
@@ -191,6 +196,7 @@ var knownConfigFields = map[string]struct{}{
 	"web_forks":                   {},
 	"web_gitlab":                  {},
 	"web_message_pairs":           {},
+	"web_branches":                {},
 	"client_id":                   {},
 	"client_ids":                  {},
 	"client_role":                 {},
@@ -230,6 +236,7 @@ func (c Config) MarshalJSON() ([]byte, error) {
 		WebForks:        c.WebForks,
 		WebGitLab:       c.WebGitLab,
 		WebMessagePairs: c.WebMessagePairs,
+		WebBranches:     c.WebBranches,
 	}, c.unknown, knownConfigFields)
 }
 
@@ -251,6 +258,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	c.WebForks = alias.WebForks
 	c.WebGitLab = alias.WebGitLab
 	c.WebMessagePairs = alias.WebMessagePairs
+	c.WebBranches = alias.WebBranches
 	unknown, err := decodeUnknownJSON(data, knownConfigFields)
 	if err != nil {
 		return err
@@ -868,6 +876,9 @@ type WebProject struct {
 	// Skills is the skill list a new Thread of the Project starts with; nil
 	// offers every skill.
 	Skills *[]string `json:"skills,omitempty"`
+	// BranchPrefix starts the names of the branches uam makes for the
+	// Project's Threads; "" uses WebSettings.BranchPrefix.
+	BranchPrefix string `json:"branch_prefix,omitempty"`
 
 	unknown map[string]json.RawMessage
 }
@@ -917,16 +928,17 @@ type WebTaskDefaults struct {
 type webProjectAlias WebProject
 
 var knownWebProjectFields = map[string]struct{}{
-	"id":           {},
-	"name":         {},
-	"dir":          {},
-	"created_at":   {},
-	"defaults":     {},
-	"badge":        {},
-	"charts":       {},
-	"branch_link":  {},
-	"output_style": {},
-	"skills":       {},
+	"id":            {},
+	"name":          {},
+	"dir":           {},
+	"created_at":    {},
+	"defaults":      {},
+	"badge":         {},
+	"charts":        {},
+	"branch_link":   {},
+	"output_style":  {},
+	"skills":        {},
+	"branch_prefix": {},
 }
 
 func (p WebProject) MarshalJSON() ([]byte, error) {
@@ -1028,6 +1040,9 @@ type WebSettings struct {
 	// WorktreeRoots are the folders WorktreesDir named before it last
 	// changed; the worktrees left there are still listed.
 	WorktreeRoots []string `json:"worktree_roots,omitempty"`
+	// BranchPrefix starts the names of the branches uam makes for Threads;
+	// nil means DefaultBranchPrefix, "" no prefix.
+	BranchPrefix *string `json:"branch_prefix,omitempty"`
 
 	unknown map[string]json.RawMessage
 }
@@ -1283,6 +1298,7 @@ var knownWebSettingsFields = map[string]struct{}{
 	"coauthor":                {},
 	"worktrees_dir":           {},
 	"worktree_roots":          {},
+	"branch_prefix":           {},
 	// Retired: the removed planner's switch (ADR 0007) and the removed
 	// draw.io editor's setting. Known, so they drop on the next save.
 	"planner": {},
@@ -1572,6 +1588,7 @@ func (s *Store) loadNoLock() (Config, error) {
 	dropInvalidProjects(&cfg)
 	dropInvalidRoutines(&cfg)
 	dropInvalidMessagePairs(&cfg)
+	dropInvalidBranches(&cfg)
 	cleanHiddenModels(&cfg.WebSettings)
 	cleanSubagentModels(&cfg.WebSettings)
 	cleanTitleModels(&cfg.WebSettings)

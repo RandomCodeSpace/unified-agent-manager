@@ -26,7 +26,7 @@ export const readSettings = async (uam: Api) => (await uam.api('GET', '/api/sett
  */
 const UNSET: Record<string, unknown> = {
   send_default: 'steer', suggest_replies: true, thread_messages: false, terminal: false, autopilot: false,
-  compact_threshold: null, utility_daily_limit: null, utility_unlimited: false,
+  compact_threshold: null, utility_daily_limit: null, utility_unlimited: false, branch_prefix: 'uam/',
   task_defaults: { provider: 'copilot', model: 'mock/mock-1', effort: '', context_size: 'default', mode: 'safe' },
 };
 

@@ -138,6 +138,9 @@ type Project struct {
 	// Skills is the skill list its new Threads start with (skills_choice.go);
 	// nil offers every skill.
 	Skills *[]string `json:"skills,omitempty"`
+	// BranchPrefix starts the names of the branches uam makes for the
+	// Project's Threads; "" uses Settings.BranchPrefix.
+	BranchPrefix string `json:"branch_prefix,omitempty"`
 	// linkTried is set once this run tried to detect a nil BranchLink.
 	linkTried bool
 }
@@ -236,6 +239,9 @@ type Settings struct {
 	// WorktreesDir is a folder earlier versions put Thread worktrees in,
 	// still listed (worktreeRoots); new worktrees do not go there.
 	WorktreesDir string `json:"worktrees_dir,omitempty"`
+	// BranchPrefix starts the names of the branches uam makes for Threads
+	// (cleanBranchPrefix); nil is store.DefaultBranchPrefix, "" no prefix.
+	BranchPrefix *string `json:"branch_prefix,omitempty"`
 }
 
 // CustomModel is one custom model in Settings. APIKeyEnv names an environment

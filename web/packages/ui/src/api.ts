@@ -670,7 +670,12 @@ export interface Settings {
   output_style?: string;
   /** A folder servers with `worktree-folder-v1` put new Thread worktrees in; current servers only keep its worktrees listed and place new ones as the Copilot CLI does. PATCH `''` clears it; a leading `~` is the home folder. */
   worktrees_dir?: string;
+  /** What the names of new Thread branches start with (`branch-prefix-v1`): `''` for none; absent for `DEFAULT_BRANCH_PREFIX`. A prefix not ending in `/` or `-` gets a `/`. Existing branches keep their names. */
+  branch_prefix?: string;
 }
+
+/** The prefix of new Thread branches while `Settings.branch_prefix` is absent. */
+export const DEFAULT_BRANCH_PREFIX = 'uam/';
 
 /** The provider's own compaction threshold, in percent: where `Settings.compact_threshold` starts. */
 export const DEFAULT_COMPACT_THRESHOLD = 80;
@@ -864,6 +869,8 @@ export interface Project {
   output_style?: string;
   /** The skills its new Threads are offered (`thread-skills-v1`), besides uam's own; absent offers every skill. */
   skills?: string[];
+  /** What the names of its new Thread branches start with (`branch-prefix-v1`); absent uses `Settings.branch_prefix`. */
+  branch_prefix?: string;
 }
 
 /** One component of a surface: its `id`, its catalog name and the catalog's props for it. */
@@ -2614,7 +2621,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
 
     projects: async () => (await call<{ projects: Project[] }>('GET', '/api/projects')).projects,
     createProject: (body: { dir: string; name?: string }) => call<Project>('POST', '/api/projects', body),
-    updateProject: (id: string, body: { name: string; branch_link?: string; output_style?: string; skills?: string[] | null }) => call<Project>('PATCH', `/api/projects/${enc(id)}`, body),
+    updateProject: (id: string, body: { name: string; branch_link?: string; output_style?: string; skills?: string[] | null; branch_prefix?: string }) => call<Project>('PATCH', `/api/projects/${enc(id)}`, body),
     detectBranchLink: (id: string) => call<BranchLinkDetection>('POST', `/api/projects/${enc(id)}/branch-link/detect`),
     deleteProject: (id: string) => call<void>('DELETE', `/api/projects/${enc(id)}`),
     /** Subdirectories of an absolute directory; the service user's home without `path`. Dot-folders only with `hidden`; the 1,000 cap counts what is listed. */

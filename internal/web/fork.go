@@ -338,7 +338,7 @@ func (m *Manager) registerFork(fork store.WebFork) (SessionSummary, error) {
 	s.projectID, s.model, s.effort, s.contextSize, s.mode, s.agent = fork.ProjectID, fork.Lineage.Model, fork.Effort, fork.ContextSize, fork.Mode, fork.Agent
 	s.skillChoice = fork.Skills
 	s.base, s.fork = StateClosed, &fork.Lineage
-	if s.place = loadedPlace(fork.Place); s.place != nil {
+	if s.place = m.loadedPlace(fork.Place); s.place != nil {
 		s.branch = s.place.Branch
 	}
 	// The branch starts with its source's name or title as its title, marked

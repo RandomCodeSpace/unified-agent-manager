@@ -233,8 +233,11 @@ type statusEntry struct {
 }
 
 type gitRepo struct {
-	git     string
-	top     string
+	git string
+	top string
+	// common is the repository's common git directory, absolute: the same
+	// for each of its worktrees.
+	common  string
 	hasHead bool
 }
 
@@ -245,7 +248,7 @@ func openRepo(ctx context.Context, workdir string) (*gitRepo, string, error) {
 	if err != nil {
 		return nil, "git is not installed in a standard location", nil
 	}
-	out, code, stderr, err := runGit(ctx, git, workdir, 4096, "rev-parse", "--show-toplevel")
+	out, code, stderr, err := runGit(ctx, git, workdir, 8192, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
 	if err != nil {
 		return nil, "", err
 	}
@@ -255,7 +258,7 @@ func openRepo(ctx context.Context, workdir string) (*gitRepo, string, error) {
 		}
 		return nil, "git could not read this directory: " + gitMessage(stderr), nil
 	}
-	top := strings.TrimSpace(string(out))
+	top, common, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
 	if top == "" {
 		return nil, noWorkTree, nil
 	}
@@ -263,7 +266,7 @@ func openRepo(ctx context.Context, workdir string) (*gitRepo, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return &gitRepo{git: git, top: top, hasHead: code == 0}, "", nil
+	return &gitRepo{git: git, top: top, common: strings.TrimSpace(common), hasHead: code == 0}, "", nil
 }
 
 // workspaceListing is the working tree's changes compared with HEAD, with

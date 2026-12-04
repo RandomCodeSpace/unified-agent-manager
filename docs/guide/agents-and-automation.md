@@ -569,7 +569,7 @@ New thread's place choice, for every
 run: **Project folder** (the run works in the Project folder, on the
 branch it is on then; a routine saved before the choice existed runs
 there) or **New worktree** (each run gets its own new worktree and
-`uam/…` branch, named from the run's Thread, started from the source
+branch (with the branch prefix), named from the run's Thread, started from the source
 branch chosen beside it, or without one as a new Thread's worktree is,
 and removed when its Thread settles like any Thread's worktree). The
 Project folder's other choices, a new branch there or a switch to
