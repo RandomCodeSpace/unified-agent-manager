@@ -6,7 +6,7 @@ import { api, type ContextAttribution, type ContextBreakdown, type ContextInfo, 
 import { AppContext, type AppContextValue } from '../../src/components/common';
 import { ComposerTools } from '../../src/components/ComposerTools';
 
-beforeEach(() => { vi.spyOn(api, 'contextHeaviest').mockResolvedValue(null); });
+beforeEach(() => { vi.spyOn(api, 'contextHeaviest').mockResolvedValue(null); vi.spyOn(api, 'contextPrefix').mockResolvedValue(undefined); });
 afterEach(() => vi.restoreAllMocks());
 
 const session = { id: 'task-1', conversation_id: 'conv-1', provider: 'copilot', model: 'auto', open: true, context: { used: 50, limit: 200 }, capabilities: { context_breakdown: true } } as unknown as SessionDetail;
@@ -183,4 +183,42 @@ test('the largest messages read once per opening and Compact now runs /compact o
   command.mockResolvedValue({ request_id: 'r', status: 'rejected', error: 'compaction failed', time: '' });
   await userEvent.click(screen.getByRole('button', { name: 'Compact now' }));
   expect(await screen.findByText('compaction failed')).toBeTruthy();
+});
+
+test('the prompt prefix lists MCP tool cost by server and the loaded instruction files, and leaves out what the runtime cannot report', async () => {
+  vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
+  const prefix = vi.spyOn(api, 'contextPrefix').mockResolvedValue({
+    mcp_servers: [{ name: 'docs', tokens: 1200, tools: [{ name: 'search', tokens: 1200 }, { name: 'fetch', tokens: 0, deferred: true }] }, { name: 'tiny', tokens: 30, tools: [{ name: 'ping', tokens: 30 }] }],
+    instructions: [{ label: 'AGENTS.md', path: 'AGENTS.md', location: 'repository', chars: 2400 }, { label: 'go', path: '.github/instructions/go.instructions.md', location: 'future-place', chars: 80, conditional: true }],
+  });
+  const view = draw();
+  await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
+  const cost = await screen.findByRole('region', { name: 'MCP tool cost' });
+  expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Context', 'Capacity', 'Sources', 'MCP tool cost', 'Instruction files', 'Largest messages']);
+  expect([...cost.querySelectorAll('summary')].map((s) => s.textContent)).toEqual(['docs(2)1,200 tokens', 'tiny(1)30 tokens']);
+  expect(cost.querySelector('details')!.open).toBe(false);
+  await userEvent.click(screen.getByText('docs'));
+  expect([...screen.getByRole('list', { name: 'docs tools' }).querySelectorAll('li')].map((li) => li.textContent)).toEqual(['search1,200 tokens', 'fetchOn demand']);
+  const files = screen.getByRole('region', { name: 'Instruction files' });
+  expect([...files.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['AGENTS.mdRepository2,400 chars', '.github/instructions/go.instructions.mdfuture-place · only for matching files80 chars']);
+  // Read once per opening: token churn does not poll it.
+  view.select({ ...session, context: { used: 60, limit: 200 } } as SessionDetail);
+  expect(prefix).toHaveBeenCalledTimes(1);
+
+  // An older CLI reports one half only: the other section is absent, and an empty half says so.
+  const reopen = async (next: Awaited<ReturnType<typeof api.contextPrefix>>) => {
+    prefix.mockResolvedValue(next);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
+  };
+  await reopen({ mcp_servers: null, instructions: [] });
+  expect(await screen.findByText('No instruction files loaded.')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'MCP tool cost' })).toBeNull();
+  await reopen({ mcp_servers: [], instructions: null });
+  expect(await screen.findByText("No MCP tools in this Thread's tool set.")).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Instruction files' })).toBeNull();
+  await reopen(undefined);
+  await screen.findByRole('region', { name: 'Largest messages' });
+  expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Context', 'Capacity', 'Sources', 'Largest messages']);
 });

@@ -82,3 +82,43 @@ type ContextMessage struct {
 	Label  string `json:"label"`
 	Tokens int64  `json:"tokens"`
 }
+
+// ContextPrefixReader reads what fills the prompt prefix of an already-open
+// conversation: MCP tool definitions and loaded instruction files.
+type ContextPrefixReader interface {
+	ContextPrefix(context.Context) (*ContextPrefix, error)
+}
+
+// ContextPrefix is bounded display metadata, never instruction content. A nil
+// list means the runtime cannot report that half; an empty one means none.
+type ContextPrefix struct {
+	// MCPServers and each server's Tools are ordered most expensive first.
+	MCPServers []ContextMCPServer `json:"mcp_servers"`
+	// Instructions keeps the runtime's merge order.
+	Instructions []ContextInstruction `json:"instructions"`
+	Truncated    bool                 `json:"truncated,omitempty"`
+}
+
+// ContextMCPServer counts the server's tool definitions sent up front.
+type ContextMCPServer struct {
+	Name   string           `json:"name"`
+	Tokens int64            `json:"tokens"`
+	Tools  []ContextMCPTool `json:"tools"`
+}
+
+// ContextMCPTool costs no tokens up front while Deferred.
+type ContextMCPTool struct {
+	Name     string `json:"name"`
+	Tokens   int64  `json:"tokens"`
+	Deferred bool   `json:"deferred,omitempty"`
+}
+
+// ContextInstruction is one loaded instruction file. Conditional files apply
+// only to matching paths, so they are not part of every prompt.
+type ContextInstruction struct {
+	Label       string `json:"label"`
+	Path        string `json:"path"`
+	Location    string `json:"location"`
+	Chars       int64  `json:"chars"`
+	Conditional bool   `json:"conditional,omitempty"`
+}

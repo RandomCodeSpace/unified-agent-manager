@@ -13,6 +13,30 @@ import (
 type ContextBreakdown struct {
 	Info        *agentapi.ContextInfo        `json:"info,omitempty"`
 	Attribution *agentapi.ContextAttribution `json:"attribution,omitempty"`
+	Prefix      *agentapi.ContextPrefix      `json:"prefix,omitempty"`
+}
+
+// ContextPrefix reads what fills the prompt prefix under the same rules as
+// ContextBreakdown. Nil means the runtime reports none of it, which is not an
+// error: the reader leaves the section out.
+func (m *Manager) ContextPrefix(ctx context.Context, id string) (*agentapi.ContextPrefix, error) {
+	var out *agentapi.ContextPrefix
+	err := m.readContext(ctx, id, func(ctx context.Context, conv agentapi.Conversation) error {
+		reader, ok := conv.(agentapi.ContextPrefixReader)
+		if !ok {
+			return nil
+		}
+		prefix, err := reader.ContextPrefix(ctx)
+		if errors.Is(err, agentapi.ErrUnsupported) {
+			return nil
+		}
+		out = prefix
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // ContextHeaviest is the on-demand list of the largest messages in context,
@@ -103,9 +127,22 @@ func (m *Manager) readContext(ctx context.Context, id string, read func(context.
 }
 
 func (s *Server) handleContextBreakdown(w http.ResponseWriter, r *http.Request) {
-	attribution := r.URL.Query().Get("attribution")
+	attribution, prefix := r.URL.Query().Get("attribution"), r.URL.Query().Get("prefix")
 	if attribution != "" && attribution != "true" {
 		writeError(w, http.StatusBadRequest, "attribution must be true when specified")
+		return
+	}
+	if prefix != "" && (prefix != "true" || attribution != "") {
+		writeError(w, http.StatusBadRequest, "prefix must be true and alone when specified")
+		return
+	}
+	if prefix == "true" {
+		out, err := s.m.ContextPrefix(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeFailure(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, ContextBreakdown{Prefix: out})
 		return
 	}
 	out, err := s.m.ContextBreakdown(r.Context(), r.PathValue("id"), attribution == "true")

@@ -21,6 +21,13 @@ type contextConversation struct {
 	infoCalls, attributionCalls int
 	heaviestCalls               int
 	during                      func()
+	prefix                      *agentapi.ContextPrefix
+	prefixCalls                 int
+}
+
+func (c *contextConversation) ContextPrefix(context.Context) (*agentapi.ContextPrefix, error) {
+	c.prefixCalls++
+	return c.prefix, c.readErr
 }
 
 func (c *contextConversation) ContextHeaviestMessages(context.Context) (*agentapi.ContextHeaviest, error) {
@@ -211,5 +218,46 @@ func TestContextHeaviestRouteReadsOnDemandUnderTheBreakdownRules(t *testing.T) {
 	ts.m.mu.Unlock()
 	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); w.Code != http.StatusConflict {
 		t.Fatalf("unsupported provider = %d %s", w.Code, w.Body)
+	}
+}
+
+func TestContextPrefixRouteLeavesOutWhatTheRuntimeCannotReport(t *testing.T) {
+	ts := newTestServer(t, ServerConfig{})
+	sum, base := createSession(t, ts.m, ts.prov)
+	c := attachContextReader(ts.m, sum.ID, base)
+	c.prefix = &agentapi.ContextPrefix{MCPServers: []agentapi.ContextMCPServer{{Name: "docs", Tokens: 900, Tools: []agentapi.ContextMCPTool{{Name: "search", Tokens: 900}}}}}
+	path := "/api/sessions/" + sum.ID + "/context?prefix=true"
+	if w := ts.do(http.MethodGet, path, ""); w.Code != http.StatusUnauthorized || c.prefixCalls != 0 {
+		t.Fatalf("unauthenticated prefix = %d", w.Code)
+	}
+	w := ts.do(http.MethodGet, path, "", withCookie(ts))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"prefix":{"mcp_servers":[{"name":"docs","tokens":900,"tools":[{"name":"search","tokens":900}]}],"instructions":null}`) || c.prefixCalls != 1 || c.infoCalls != 0 || len(base.Sends()) != 0 {
+		t.Fatalf("prefix route = %d %s", w.Code, w.Body)
+	}
+	for _, query := range []string{"?prefix=all", "?prefix=true&attribution=true"} {
+		if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/context"+query, "", withCookie(ts)); w.Code != http.StatusBadRequest {
+			t.Fatalf("%s = %d", query, w.Code)
+		}
+	}
+	c.readErr = errors.New("private raw body")
+	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); w.Code != http.StatusBadGateway || strings.Contains(w.Body.String(), "private raw body") {
+		t.Fatalf("provider failure = %d %s", w.Code, w.Body)
+	}
+	// A CLI or provider without the reads is not an error: the body has no prefix.
+	c.readErr = agentapi.ErrUnsupported
+	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "{}" {
+		t.Fatalf("unsupported CLI = %d %s", w.Code, w.Body)
+	}
+	ts.m.mu.Lock()
+	ts.m.sessions[sum.ID].conv = base
+	ts.m.mu.Unlock()
+	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "{}" {
+		t.Fatalf("unsupported provider = %d %s", w.Code, w.Body)
+	}
+	if _, err := ts.m.Close(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); w.Code != http.StatusConflict {
+		t.Fatalf("closed Thread = %d %s", w.Code, w.Body)
 	}
 }

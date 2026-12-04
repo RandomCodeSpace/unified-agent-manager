@@ -5,7 +5,8 @@ import type { Page } from '@playwright/test';
 import { after } from './activity-helpers';
 import { systemText } from './composer-helpers';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
-import { openSettings, readSettings } from './settings-helpers';
+import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
+import { ownService } from './shell-helpers';
 
 const toolsButton = (page: Page) => page.getByRole('button', { name: /^Tools/ });
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Tools' });
@@ -102,6 +103,53 @@ test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; t
   await expect.poll(total).toBeGreaterThan(totalBefore + 3);
   await expect.poll(() => count('Messages')).toBeGreaterThan(messages + 3000);
   await closeTools(page);
+});
+
+test('the Context tab lists what fills the prompt prefix: MCP tool cost by server with its tools, and the loaded instruction files with their size', async ({ browser, uam, workdir, model }) => {
+  const instructions = `# Fixture rules\n\n${'Keep the fixture tidy. '.repeat(40)}\n`;
+  fs.writeFileSync(path.join(workdir, 'AGENTS.md'), instructions);
+  const mcp = await mockMcpServer([{ name: 'pack_echo', description: 'Echoes the pack.' }, { name: 'pack_manual', description: 'Explains the pack at length. '.repeat(60) }]);
+  const own = await ownService(browser, uam.mock.url, workdir);
+  try {
+    const copilotHome = path.join(own.root, 'home', '.copilot');
+    fs.mkdirSync(copilotHome, { recursive: true });
+    fs.writeFileSync(path.join(copilotHome, 'mcp-config.json'), JSON.stringify({ mcpServers: { packtools: { type: 'http', url: mcp.url, tools: ['*'] } } }));
+    model.reply('prefix please', 'Ready.');
+    const { page } = own;
+    await page.goto('/');
+    await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+    await newThread(page, own.project);
+    await send(page, 'prefix please');
+    await expect(conversation(page).getByText('Ready.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+
+    await openTools(page, 'Context');
+    const context = panel(page).getByRole('tabpanel', { name: 'Context' });
+    const count = (text: string) => Number(/([\d,]+) tokens/.exec(text)![1].replace(/,/g, ''));
+    const cost = context.getByRole('region', { name: 'MCP tool cost' });
+    const server = cost.getByRole('group').filter({ hasText: 'packtools' });
+    await expect(server.locator('summary')).toHaveText(/^packtools\(2\)[\d,]+ tokens$/);
+    const total = count(await server.locator('summary').innerText());
+    const tools = server.getByRole('list', { name: 'packtools tools' });
+    await expect(tools).toBeHidden();
+    await server.locator('summary').click();
+    // Most expensive first, and the tools add up to their server.
+    await expect(tools.getByRole('listitem')).toHaveText([/^pack_manual[\d,]+ tokens$/, /^pack_echo[\d,]+ tokens$/]);
+    const each = (await tools.getByRole('listitem').allInnerTexts()).map(count);
+    expect(each[0]).toBeGreaterThan(each[1]);
+    expect(each[0] + each[1]).toBe(total);
+
+    const files = context.getByRole('region', { name: 'Instruction files' }).getByRole('listitem');
+    await expect(files.filter({ hasText: 'AGENTS.md' })).toHaveText(`AGENTS.mdRepository${instructions.length.toLocaleString('en-US')} chars`);
+    // The model was sent that file and that server's tools: the listing is the prefix it paid for.
+    const served = model.served().find((s) => s.fixture === 'reply prefix please')!.request;
+    expect(systemText(served)).toContain('Keep the fixture tidy.');
+    expect(served.tools!.map((t) => t.function.name)).toEqual(expect.arrayContaining(['packtools-pack_echo', 'packtools-pack_manual']));
+    await closeTools(page);
+  } finally {
+    await own.stop();
+    await mcp.close();
+  }
 });
 
 test('a Thread\'s budget is set, shown with what is spent, kept over a reload and removed in Tools, Usage', async ({ page, uam, project, model }) => {
