@@ -99,12 +99,21 @@ test('New threads defaults (model and Yolo) are what the next new Thread starts 
 test('an Assisted New threads default opens a new Thread in Safe with the reason while the reviewer model is not offered', async ({ page, uam, project }) => {
   const restore = await keepSettings(uam, ['task_defaults']);
   try {
+    // Not offered while it cannot run.
     await openSettings(page, 'New threads');
     const threads = page.getByRole('region', { name: 'New threads' });
     await threads.getByRole('combobox', { name: 'Mode', exact: true }).click();
-    await page.getByRole('option', { name: 'Assisted' }).click();
+    await expect(page.getByRole('option', { name: 'Allow all' })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'Assisted' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // A default saved while it could run stays, says why, and starts new Threads in Safe.
+    const saved = (await readSettings(uam)).task_defaults;
+    const defaults = saved?.provider ? saved : { provider: 'copilot', model: 'mock/mock-1', effort: '', context_size: 'default' };
+    await uam.api('PATCH', '/api/settings', { task_defaults: { ...defaults, mode: 'assisted' } });
+    await page.reload();
+    await openSettings(page, 'New threads');
     await expect(threads.getByRole('combobox', { name: 'Mode', exact: true })).toHaveText('Assisted');
-    await expect.poll(async () => (await readSettings(uam)).task_defaults).toMatchObject({ mode: 'assisted' });
     await expect(threads.getByText(/^Assisted is unavailable now \(this account does not offer the gpt-6-luna reviewer model\): new threads start in Safe/)).toBeVisible();
 
     await page.reload();
