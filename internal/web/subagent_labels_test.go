@@ -19,15 +19,22 @@ func TestValidSubagentLabel(t *testing.T) {
 		{"  Restock  fix-check ", "Restock fix-check", true},
 		{"Docs summary's", "Docs summary's", true},
 		{"2FA review", "2FA review", true},
-		{"Inventory review for the bug", "", false},   // 4 words
-		{"Extraordinarily long subagents", "", false}, // 30 characters
-		{"Bug review!", "", false},                    // punctuation
-		{"Bug review: inventory", "", false},          // punctuation
-		{"", "", false},                               // empty
-		{"   ", "", false},                            // empty
-		{"inventory bug review", "", false},           // not sentence case
-		{"Bug review\nsecond line", "", false},        // two lines
-		{"Überprüfung", "Überprüfung", true},          // letters beyond ASCII
+		{"OAuth token refresh check", "OAuth token refresh check", true}, // 4 words
+		{"Inventory review for the bug", "", false},                      // 5 words
+		{"Extraordinarily long subagent names", "", false},               // 35 characters
+		// Names a Utility model gives coding tasks: code names keep their _ and .
+		{"Explore uam_send call sites", "Explore uam_send call sites", true},
+		{"Locating .env file reads", "Locating .env file reads", true},
+		{"uam_send callers", "uam_send callers", true},
+		{".env reads", ".env reads", true},
+		{"Review internal/web", "", false},     // a path's slash
+		{"Bug review!", "", false},             // punctuation
+		{"Bug review: inventory", "", false},   // punctuation
+		{"", "", false},                        // empty
+		{"   ", "", false},                     // empty
+		{"inventory bug review", "", false},    // not sentence case
+		{"Bug review\nsecond line", "", false}, // two lines
+		{"Überprüfung", "Überprüfung", true},   // letters beyond ASCII
 	} {
 		got, ok := validSubagentLabel(tc.in)
 		if got != tc.want || ok != tc.ok {
