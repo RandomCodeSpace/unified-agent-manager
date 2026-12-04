@@ -137,7 +137,8 @@ export function TaskDefaultsFields({ prefix, value, disabled, onChange }: Readon
   const sizes = model?.context_sizes ?? [];
   const api = useApi();
   // Assisted is listed where the service takes it as a default and the provider has it, or it is already chosen.
-  const assisted = value.mode === 'assisted' || (api.supports(ASSISTED_DEFAULT) && !!chosen?.capabilities.assisted_permissions);
+  // Offered only where it can run; a saved Assisted default stays listed so its warning shows.
+  const assisted = value.mode === 'assisted' || (api.supports(ASSISTED_DEFAULT) && !!chosen?.capabilities.assisted_permissions && !assistedUnavailable(chosen));
   const noAssisted = value.mode === 'assisted' ? assistedUnavailable(chosen) : '';
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-3 max-sm:grid-cols-1">

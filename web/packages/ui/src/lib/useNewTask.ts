@@ -79,6 +79,11 @@ export function useNewTask({ api, meta, projects, settings, select, setNotice, n
         throw new Error(`Could not start the thread: ${describeError(e)}`, { cause: e });
       }
       creating.current.delete(projectId);
+      // The service starts an Assisted Thread in Safe when the CLI refuses Assisted at the open.
+      if (first.settings.mode === 'assisted' && s.mode === 'safe') {
+        setNotice('Assisted is unavailable, so this thread starts in Safe.');
+        refreshMeta();
+      }
       sessionsUpdate(() => dispatch({ type: 'upsert_session', session: s }));
       const sent: DraftAttachment[] = [];
       let failed = '';

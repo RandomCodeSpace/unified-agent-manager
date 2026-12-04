@@ -575,8 +575,9 @@ func TestRefusedAssistedModeIsWithdrawnUntilTheRuntimeChanges(t *testing.T) {
 	prov := &refusingProvider{Provider: assistedProvider("gpt-6-luna", "other"), refuse: true}
 	m := startManager(t, openTestStore(t), prov)
 	project := addProject(t, m, t.TempDir())
-	if _, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Mode: "assisted"}); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), `"manual"`) {
-		t.Fatalf("refused create = %v", err)
+	// Refused at the open, the Thread starts in Safe, never more permissive.
+	if sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Mode: "assisted"}); err != nil || sum.Mode != "safe" {
+		t.Fatalf("refused create = %+v, %v; want a Safe thread", sum, err)
 	}
 	if caps := providerCaps(m, "fake"); caps.AssistedPermissions || !strings.Contains(caps.AssistedUnavailable, `"manual"`) {
 		t.Fatalf("after the refusal: assisted %t, reason %q", caps.AssistedPermissions, caps.AssistedUnavailable)

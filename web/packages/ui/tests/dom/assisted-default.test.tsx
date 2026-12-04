@@ -58,6 +58,13 @@ describe('Assisted as the New threads default', () => {
     expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Safe', 'Allow all']);
   });
 
+  test('a provider that cannot run Assisted does not offer it as a new default', async () => {
+    fixture('safe', { assisted_unavailable: 'this account does not offer the gpt-6-luna reviewer model' });
+    const { user, region } = await openSettings('New threads');
+    await user.click(region.getByRole('combobox', { name: 'Mode' }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Safe', 'Allow all']);
+  });
+
   test('an Assisted default the provider withdrew says new threads start in Safe', async () => {
     fixture('assisted', { assisted_unavailable: 'the policy does not enable it' });
     const { region } = await openSettings('New threads');
