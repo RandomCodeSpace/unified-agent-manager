@@ -54,6 +54,17 @@ func (s *fakeSession) GetPermissionMode(context.Context) (*rpc.PermissionsGetMod
 	return &rpc.PermissionsGetModeResult{Mode: mode}, nil
 }
 
+func (s *fakeSession) PermissionCapabilities(context.Context) (*rpc.PermissionsCapabilities, error) {
+	s.mu.Lock()
+	s.permCapReads++
+	hook := s.permCaps
+	s.mu.Unlock()
+	if hook != nil {
+		return hook()
+	}
+	return &rpc.PermissionsCapabilities{AssistedApproval: true}, nil
+}
+
 func openAssisted(t *testing.T, fc *fakeClient, model string) (agentapi.Conversation, error) {
 	t.Helper()
 	return openAssistedConversation(t, fc, "", model)
@@ -340,5 +351,56 @@ func TestRefusedAssistedModeIsWithdrawnUntilTheCLIRestarts(t *testing.T) {
 	}}
 	if _, err := openAssisted(t, failing, "gpt-6-luna"); err == nil || errors.Is(err, agentapi.ErrUnsupported) {
 		t.Fatalf("failed call = %v", err)
+	}
+}
+
+// The first open on a CLI reads its permission capabilities: a policy without
+// assisted approval withdraws Assisted before any Task asks, an assisted mode
+// that applies anyway restores it, and a CLI without the read leaves the offer
+// to setMode.
+func TestPermissionCapabilitiesInformTheAssistedOffer(t *testing.T) {
+	fc := &fakeClient{permCaps: func() (*rpc.PermissionsCapabilities, error) {
+		return &rpc.PermissionsCapabilities{AssistedApproval: false}, nil
+	}}
+	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	open := func(model string) error {
+		_, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", Workdir: "/work", Events: &recSink{}, AssistedApprovalModel: model})
+		return err
+	}
+	if err := open(""); err != nil {
+		t.Fatal(err)
+	}
+	if caps := p.Capabilities(); caps.AssistedPermissions || !strings.Contains(caps.AssistedUnavailable, "policy does not enable assisted approval") {
+		t.Fatalf("after a policy without assisted: assisted %t, reason %q", caps.AssistedPermissions, caps.AssistedUnavailable)
+	}
+	if err := open(""); err != nil || fc.sessions[1].permCapReads != 0 {
+		t.Fatalf("second open = %v, reads %d; want one read per CLI", err, fc.sessions[1].permCapReads)
+	}
+
+	// setMode is the authority: a mode that applies restores the offer.
+	p.mu.Lock()
+	p.assistedProbed = false
+	p.mu.Unlock()
+	if err := open("gpt-6-luna"); err != nil {
+		t.Fatal(err)
+	}
+	if caps := p.Capabilities(); !caps.AssistedPermissions || caps.AssistedUnavailable != "" {
+		t.Fatalf("after an applied mode: assisted %t, reason %q", caps.AssistedPermissions, caps.AssistedUnavailable)
+	}
+
+	for name, read := range map[string]func() (*rpc.PermissionsCapabilities, error){
+		"old CLI":     func() (*rpc.PermissionsCapabilities, error) { return nil, &copilot.RPCError{Code: -32601} },
+		"failed read": func() (*rpc.PermissionsCapabilities, error) { return nil, errors.New("timeout") },
+	} {
+		other := &fakeClient{permCaps: read}
+		op := newWebProvider(func() (sdkClient, error) { return other, nil }, time.Hour)
+		t.Cleanup(func() { _ = op.Shutdown(context.Background()) })
+		if _, err := op.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", Workdir: "/work", Events: &recSink{}}); err != nil {
+			t.Fatalf("%s: open = %v", name, err)
+		}
+		if caps := op.Capabilities(); !caps.AssistedPermissions {
+			t.Fatalf("%s withdrew assisted: %q", name, caps.AssistedUnavailable)
+		}
 	}
 }

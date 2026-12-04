@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch, type SetStateAction } from 'react';
-import { ACCOUNT_NOT_LINKED, SIGNED_OUT, describeError, errorCode, newRequestId, provider, resolveTaskDefaults, type ApiClient, type Meta, type Project, type SessionSummary, type Settings, type TaskDefaults } from '../api';
+import { ACCOUNT_NOT_LINKED, SIGNED_OUT, assistedUnavailable, describeError, errorCode, newRequestId, provider, resolveTaskDefaults, type ApiClient, type Meta, type Project, type SessionSummary, type Settings, type TaskDefaults } from '../api';
 import type { FirstMessage } from '../components/Composer';
 import type { Action } from '../state';
 import { kindOf } from './attachments';
@@ -41,7 +41,10 @@ export function useNewTask({ api, meta, projects, settings, select, setNotice, n
         return;
       }
       select(null);
-      setNewTask({ projectId, defaults, tick: ++newTaskTick.current });
+      // An Assisted default the provider cannot offer starts in Safe, never Allow all, and says so.
+      const why = defaults.mode === 'assisted' ? assistedUnavailable(provider(meta, defaults.provider)) : '';
+      setNewTask({ projectId, defaults: why ? { ...defaults, mode: 'safe' } : defaults, tick: ++newTaskTick.current });
+      if (why) setNotice(`Assisted is unavailable (${why}), so this thread starts in Safe.`);
     },
     [projects, settings.task_defaults, settings.hidden_models, meta, select, setNotice, setNewTask],
   );

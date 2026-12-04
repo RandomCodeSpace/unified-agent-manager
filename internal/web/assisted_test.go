@@ -378,7 +378,8 @@ func TestLeavingAssistedStopsReviewApprovalsFirst(t *testing.T) {
 
 // Assisted is a per-Task opt-in: the store keeps only safe or yolo for Task
 // defaults and routines and drops anything else on load.
-func TestAssistedIsRefusedForTaskDefaultsAndRoutines(t *testing.T) {
+// Routines refuse Assisted: nobody watches a run. Task defaults take it.
+func TestAssistedIsRefusedForRoutinesAndKeptInTaskDefaults(t *testing.T) {
 	m, _, st, project := newRoutineManager(t)
 	in := hourly("Reviewed")
 	in.Mode = ptr("assisted")
@@ -389,12 +390,64 @@ func TestAssistedIsRefusedForTaskDefaultsAndRoutines(t *testing.T) {
 	if _, err := m.UpdateRoutine(r.ID, RoutineInput{Mode: ptr("assisted")}); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("routine to assisted = %v, want 400", err)
 	}
-	if _, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &TaskDefaults{Provider: "fake", Model: "m1", Mode: "assisted"}}); statusOf(err) != http.StatusBadRequest {
-		t.Fatalf("assisted Task defaults = %v, want 400", err)
+	if _, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &TaskDefaults{Provider: "fake", Model: "m1", Mode: "auto"}}); statusOf(err) != http.StatusBadRequest {
+		t.Fatalf("unknown Task defaults mode = %v, want 400", err)
+	}
+	if _, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &TaskDefaults{Provider: "fake", Model: "m1", Mode: "assisted"}}); err != nil {
+		t.Fatalf("assisted Task defaults = %v", err)
 	}
 	cfg, err := st.Load()
-	if err != nil || len(cfg.WebRoutines) != 1 || cfg.WebRoutines[r.ID].Mode != store.ModeYolo {
-		t.Fatalf("stored routines = %+v, %v", cfg.WebRoutines, err)
+	if err != nil || len(cfg.WebRoutines) != 1 || cfg.WebRoutines[r.ID].Mode != store.ModeYolo || cfg.WebSettings.TaskDefaults.Mode != "assisted" {
+		t.Fatalf("stored routines = %+v, defaults %+v, %v", cfg.WebRoutines, cfg.WebSettings.TaskDefaults, err)
+	}
+}
+
+// An import takes an Assisted default only where the provider offers it, with
+// its reviewer; elsewhere it imports in Safe, never Allow all. The provider
+// list says why Assisted is missing before any Task asks for it.
+func TestAssistedDefaultFallsBackToSafe(t *testing.T) {
+	caps := assistedCaps
+	caps.Import = true
+	for name, tc := range map[string]struct {
+		caps   agentapi.Capabilities
+		models []string
+		mode   string
+		why    string
+	}{
+		"offered":           {caps, []string{"gpt-6-luna", "m1"}, "assisted", ""},
+		"no reviewer model": {caps, []string{"m1"}, "safe", "gpt-6-luna reviewer model"},
+		"refused": {func() agentapi.Capabilities {
+			c := caps
+			c.AssistedPermissions, c.AssistedUnavailable = false, "policy"
+			return c
+		}(), []string{"gpt-6-luna", "m1"}, "safe", "policy"},
+		"no capability": {func() agentapi.Capabilities { c := caps; c.AssistedPermissions = false; return c }(), []string{"gpt-6-luna", "m1"}, "safe", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			prov := agenttest.NewProvider("fake", tc.caps)
+			var list []agentapi.Model
+			for _, id := range tc.models {
+				list = append(list, agentapi.Model{ID: id, Name: id})
+			}
+			prov.SetModels(list, nil)
+			m := startManager(t, openTestStore(t), prov)
+			p, err := m.AddProject(t.TempDir(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &TaskDefaults{Provider: "fake", Model: "m1", Mode: "assisted"}}); err != nil {
+				t.Fatal(err)
+			}
+			if got := providerCaps(m, "fake").AssistedUnavailable; tc.why == "" && got != "" || !strings.Contains(got, tc.why) {
+				t.Fatalf("assisted unavailable = %q, want %q", got, tc.why)
+			}
+			prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA, Title: "earlier"}}, nil)
+			prov.SetHistory(prevA, agentapi.History{Model: "m1"})
+			sum, err := m.Import(context.Background(), p.ID, prevA)
+			if err != nil || sum.Mode != tc.mode {
+				t.Fatalf("imported mode = %q, %v, want %q", sum.Mode, err, tc.mode)
+			}
+		})
 	}
 }
 

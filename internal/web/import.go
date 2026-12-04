@@ -303,8 +303,17 @@ func (m *Manager) Import(ctx context.Context, projectID, convID string) (Session
 	}
 	m.mu.Unlock()
 	mode := store.ModeSafe
-	if defaults.Mode == string(store.ModeYolo) {
+	switch store.Mode(defaults.Mode) {
+	case store.ModeYolo:
 		mode = store.ModeYolo
+	case store.ModeAssisted:
+		// A provider that cannot offer Assisted imports in Safe, never Allow all.
+		m.syncAssisted(name)
+		m.mu.Lock()
+		if m.assistedSupportLocked(name) == nil {
+			mode = store.ModeAssisted
+		}
+		m.mu.Unlock()
 	}
 	id, err := newUUID()
 	if err != nil {

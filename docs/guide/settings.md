@@ -16,7 +16,9 @@ settings as `{"send_default": "steer", "terminal": false}` (see
 `{"send_default": "queue"}` changes them. An unknown key or value is
 refused and changes nothing. **New threads** holds what every new Thread
 starts with, in every Project: model, effort, context size (where the
-provider allows it) and Safe or Allow all mode, kept as `task_defaults`, e.g.
+provider allows it) and Safe, Assisted or Allow all mode (Assisted falls back
+to Safe when the provider cannot offer it, see
+[Assisted](approvals-and-safety.md#assisted)), kept as `task_defaults`, e.g.
 `{"task_defaults": {"provider": "copilot", "model": "gpt-5-mini",
 "effort": "high", "context_size": "default", "mode": "safe"}}`; the
 service checks them as it checks a Thread's selection. Until they are set,
@@ -37,7 +39,12 @@ names, and an empty list shows all of that provider's models again. At
 least one model the provider lists must stay visible, and a provider can
 hide at most 200 IDs of up to 128 bytes each. An ID the provider no longer
 lists is kept. Hiding is only a display preference: a Thread or Project
-already on a hidden model keeps it. **UAM** (Server → UAM and access)
+already on a hidden model keeps it. Under the GitHub Copilot models, a line
+names the decision model ("Decision API · …") that suggested replies and CI
+failure kinds ask, or says why there is none: the Copilot CLI has no
+decisions API, the account offers no decision model, or Copilot is signed
+out. Without it those two features do not run. A connected instance running
+an older UAM shows no line. **UAM** (Server → UAM and access)
 shows the version the service runs and, once another version is
 installed at the binary it started from, **Restart**; see
 [Restart onto a new version](running-the-service.md#restart-onto-a-new-version).

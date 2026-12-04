@@ -59,9 +59,9 @@ func (m *Manager) assistedSupportLocked(provider string) error {
 	return nil
 }
 
-// syncAssisted copies provider's current assisted-permission support into
-// its info: a runtime that refused assisted withdraws it until it changes.
-// The provider is asked without mu held.
+// syncAssisted copies provider's current assisted-permission and decision
+// support into its info: a runtime that refused either withdraws it until it
+// changes. The provider is asked without mu held.
 func (m *Manager) syncAssisted(provider string) {
 	m.mu.Lock()
 	prov := m.providers[provider]
@@ -77,6 +77,7 @@ func (m *Manager) syncAssisted(provider string) {
 		return
 	}
 	info.Capabilities.AssistedPermissions, info.Capabilities.AssistedUnavailable = caps.AssistedPermissions, caps.AssistedUnavailable
+	info.Capabilities.DecisionModel, info.Capabilities.DecisionUnavailable = caps.DecisionModel, caps.DecisionUnavailable
 	m.infos[provider] = info
 }
 
@@ -182,8 +183,8 @@ func parseMode(mode string) (store.Mode, error) {
 	return "", newError(http.StatusBadRequest, "mode must be safe, yolo or assisted")
 }
 
-// parseDefaultMode validates the mode of Task defaults and routines:
-// assisted is a per-Task opt-in, and the store keeps only safe or yolo there.
+// parseDefaultMode validates the mode of routines: nobody watches a run, so
+// assisted is not offered there.
 func parseDefaultMode(mode string) (store.Mode, error) {
 	switch store.Mode(mode) {
 	case store.ModeSafe, store.ModeYolo:

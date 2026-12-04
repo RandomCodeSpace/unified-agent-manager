@@ -256,6 +256,10 @@ func TestWebTaskDefaultsRoundTripAndLoadClean(t *testing.T) {
 	if cfg, err = s.Load(); err != nil || cfg.WebSettings.TaskDefaults != (WebTaskDefaults{Provider: "copilot", ContextSize: "default", Mode: "safe"}) {
 		t.Fatalf("unset context size after load = %+v, %v", cfg.WebSettings.TaskDefaults, err)
 	}
+	write(`{"task_defaults":{"provider":"copilot","model":"a","effort":"","context_size":"default","mode":"assisted"}}`)
+	if cfg, err = s.Load(); err != nil || cfg.WebSettings.TaskDefaults != (WebTaskDefaults{Provider: "copilot", Model: "a", ContextSize: "default", Mode: "assisted"}) {
+		t.Fatalf("assisted task defaults after load = %+v, %v", cfg.WebSettings.TaskDefaults, err)
+	}
 	for name, defaults := range map[string]string{
 		"noprovider": `{"provider":"","model":"a","effort":"","context_size":"default","mode":"safe"}`,
 		"badmodel":   `{"provider":"copilot","model":"a\u001b","effort":"","context_size":"default","mode":"safe"}`,

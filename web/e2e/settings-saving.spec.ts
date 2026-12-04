@@ -94,6 +94,29 @@ test('New threads defaults (model and Yolo) are what the next new Thread starts 
   }
 });
 
+// The pack runs signed out on the mock, so the gpt-6-luna reviewer is never
+// offered: an Assisted default opens a new Thread in Safe, never Allow all.
+test('an Assisted New threads default opens a new Thread in Safe with the reason while the reviewer model is not offered', async ({ page, uam, project }) => {
+  const restore = await keepSettings(uam, ['task_defaults']);
+  try {
+    await openSettings(page, 'New threads');
+    const threads = page.getByRole('region', { name: 'New threads' });
+    await threads.getByRole('combobox', { name: 'Mode', exact: true }).click();
+    await page.getByRole('option', { name: 'Assisted' }).click();
+    await expect(threads.getByRole('combobox', { name: 'Mode', exact: true })).toHaveText('Assisted');
+    await expect.poll(async () => (await readSettings(uam)).task_defaults).toMatchObject({ mode: 'assisted' });
+    await expect(threads.getByText(/^Assisted is unavailable now \(this account does not offer the gpt-6-luna reviewer model\): new threads start in Safe/)).toBeVisible();
+
+    await page.reload();
+    await openHome(page);
+    await newThread(page, project);
+    await expect(page.getByRole('button', { name: /^Permissions and execution: Safe/ })).toBeVisible();
+    await expect(page.getByText('Assisted is unavailable (this account does not offer the gpt-6-luna reviewer model), so this thread starts in Safe.')).toBeVisible();
+  } finally {
+    await restore();
+  }
+});
+
 test('a typed API key is never shown or returned again, is not stored in plain text, and an edit with the key left blank keeps it', async ({ page, uam, project, model }) => {
   const restore = await keepSettings(uam, ['custom_models']);
   try {

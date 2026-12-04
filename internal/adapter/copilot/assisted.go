@@ -9,6 +9,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
@@ -24,6 +25,43 @@ type permissionModeSession interface {
 	SetPermissionMode(ctx context.Context, req *rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error)
 	GetPermissionMode(ctx context.Context) (*rpc.PermissionsGetModeResult, error)
 	ConfigurePermissions(ctx context.Context, req *rpc.PermissionsConfigureParams) (*rpc.PermissionsConfigureResult, error)
+}
+
+type permissionCapabilitiesSession interface {
+	PermissionCapabilities(ctx context.Context) (*rpc.PermissionsCapabilities, error)
+}
+
+func (a sdkSessionAdapter) PermissionCapabilities(ctx context.Context) (*rpc.PermissionsCapabilities, error) {
+	return a.s.RPC.Permissions.GetCapabilities(ctx)
+}
+
+// readAssistedPolicy reads session.permissions.getCapabilities once per CLI,
+// at its first open, and withdraws Assisted when the session's feature or
+// managed policy does not enable it, before any Task asks for the mode. The
+// answer is per session, but the policy is the CLI's, so one read stands for
+// the CLI. A setMode refusal still decides: a CLI without the method, or a
+// failed read, leaves the offer to it.
+func (c *conversation) readAssistedPolicy(ctx context.Context) {
+	reader, ok := c.sess.(permissionCapabilitiesSession)
+	c.p.mu.Lock()
+	read := ok && c.p.client == c.client && !c.p.assistedProbed
+	c.p.mu.Unlock()
+	if !read {
+		return
+	}
+	res, err := reader.PermissionCapabilities(ctx)
+	if rpcErr, isRPC := errors.AsType[*copilot.RPCError](err); err != nil && (!isRPC || rpcErr.Code != -32601) {
+		log.Warn("read copilot permission capabilities failed", "error", errText(err))
+		return
+	}
+	c.p.mu.Lock()
+	if c.p.client == c.client {
+		c.p.assistedProbed = true
+	}
+	c.p.mu.Unlock()
+	if err == nil && res != nil && !res.AssistedApproval {
+		_ = c.refuseAssisted("the Copilot CLI's policy does not enable assisted approval" + autoApprovalHint)
+	}
 }
 
 func (a sdkSessionAdapter) ConfigurePermissions(ctx context.Context, req *rpc.PermissionsConfigureParams) (*rpc.PermissionsConfigureResult, error) {
@@ -99,6 +137,12 @@ func (c *conversation) SetAssistedPermissions(ctx context.Context, approvalModel
 	if cres == nil || !cres.Success {
 		return errors.New("the runtime did not apply the assisted approval instructions")
 	}
+	// The mode applied: an earlier policy read that withdrew it was stale.
+	c.p.mu.Lock()
+	if c.p.client == c.client {
+		c.p.assistedRefused.Store(nil)
+	}
+	c.p.mu.Unlock()
 	return nil
 }
 

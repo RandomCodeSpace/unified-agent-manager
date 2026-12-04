@@ -73,7 +73,14 @@ func (p *webProvider) RunDecision(ctx context.Context, req agentapi.DecisionRequ
 	})
 	if err != nil {
 		if rpcErr, ok := errors.AsType[*copilot.RPCError](err); ok && rpcErr.Code == -32601 {
-			return agentapi.DecisionAnswer{}, fmt.Errorf("%w: the Copilot CLI has no decisions API; update the Copilot CLI", agentapi.ErrUnsupported)
+			reason := "this Copilot CLI has no decisions API; update the Copilot CLI"
+			// Withdrawn while this CLI runs, as a refused Assisted mode is.
+			p.mu.Lock()
+			if p.client == client {
+				p.decisionRefused.Store(&reason)
+			}
+			p.mu.Unlock()
+			return agentapi.DecisionAnswer{}, fmt.Errorf("%w: %s", agentapi.ErrUnsupported, reason)
 		}
 		return agentapi.DecisionAnswer{}, fmt.Errorf("ask the decision model: %s", errText(err))
 	}

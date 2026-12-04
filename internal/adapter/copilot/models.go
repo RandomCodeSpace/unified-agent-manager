@@ -25,6 +25,7 @@ func (p *webProvider) Models(ctx context.Context) ([]agentapi.Model, error) {
 	}
 	list, err := client.ListModels(ctx)
 	if err != nil && p.signedOut(ctx) {
+		p.decisions.Store(&decisionStatus{why: "Copilot is signed out"})
 		return customCatalog(p.customModels()), nil
 	}
 	if err != nil {
@@ -34,6 +35,7 @@ func (p *webProvider) Models(ctx context.Context) ([]agentapi.Model, error) {
 	if list == nil {
 		list = &rpc.ModelList{}
 	}
+	p.decisions.Store(defaultDecisionModel(list.DecisionModels))
 	out := []agentapi.Model{}
 	for _, m := range list.Models {
 		if m.ID == "" || (m.Policy != nil && m.Policy.State != rpc.ModelPolicyStateEnabled) {
@@ -64,6 +66,24 @@ func (p *webProvider) Models(ctx context.Context) ([]agentapi.Model, error) {
 		out = append(out, mo)
 	}
 	return append(out, customCatalog(p.customModels())...), nil
+}
+
+// decisionStatus is the account's decision model, by name, or why it has
+// none.
+type decisionStatus struct{ model, why string }
+
+// defaultDecisionModel is the decision model decisions.ask uses without a
+// model: the one marked default, else the first listed.
+func defaultDecisionModel(models []rpc.DecisionModelInfo) *decisionStatus {
+	i := slices.IndexFunc(models, func(m rpc.DecisionModelInfo) bool { return m.IsDefault && m.ID != "" })
+	if i < 0 {
+		i = slices.IndexFunc(models, func(m rpc.DecisionModelInfo) bool { return m.ID != "" })
+	}
+	if i < 0 {
+		return &decisionStatus{why: "this account offers no decision model"}
+	}
+	name := strings.TrimSpace(displaytext.Sanitize(models[i].Name))
+	return &decisionStatus{model: clip(cmp.Or(name, models[i].ID), maxAssistedReason)}
 }
 
 // fusionModel is the catalog ID of Copilot Fusion; the CLI also accepts

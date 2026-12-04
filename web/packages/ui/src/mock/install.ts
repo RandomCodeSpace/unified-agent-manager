@@ -319,7 +319,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     const size = String(d.context_size || 'default');
     if (size !== 'default' && !(prov.capabilities.context_size && mo?.context_sizes?.some((s) => s.id === size))) return `context size ${size} is not offered by ${model || 'the default model'}`;
     const mode = d.mode ?? 'safe';
-    if (mode !== 'safe' && mode !== 'yolo') return 'mode must be safe or yolo';
+    if (mode !== 'safe' && mode !== 'yolo' && mode !== 'assisted') return 'mode must be safe, yolo or assisted';
     return { provider: prov.name, model, effort, context_size: size, mode };
   };
 
@@ -1124,7 +1124,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       if (again) return json(201, summary(again));
       const p = st.projects.find((x) => x.id === body.project_id);
       if (!p) return fail(400, 'unknown project_id');
-      // Assisted is a per-Task opt-in, never a Task default: checked here, not by checkSelection.
+      // Assisted needs the provider: checked here, not by checkSelection.
       const assisted = body.mode === 'assisted';
       if (assisted && !st.meta.providers.find((x) => x.name === body.provider)?.capabilities.assisted_permissions) return fail(409, 'this provider does not support assisted permissions');
       const sel = checkSelection(assisted ? { ...body, mode: 'safe' } : body);
