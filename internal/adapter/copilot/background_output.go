@@ -21,14 +21,19 @@ const backgroundOutputCap = int(toolOutputCap)
 
 // backgroundJumpLimit is how long a read behind
 // agentapi.BackgroundOutputLatest follows a shell that keeps printing before
-// it returns the newest chunk it has: a third of the 30 s a caller's request
-// is given, so one more slow CLI read still ends inside it. A var for tests.
+// it returns the newest chunk it has. A var for tests.
 var backgroundJumpLimit = 10 * time.Second
 
-func (a sdkSessionAdapter) ReadTaskOutput(ctx context.Context, id, cursor string) (*rpc.TasksReadOutputResult, error) {
+// Return the current tail promptly once a running shell goes quiet.
+const backgroundIdleWaitMs = 250
+
+func (a sdkSessionAdapter) ReadTaskOutput(ctx context.Context, id, cursor string, waitMs int32) (*rpc.TasksReadOutputResult, error) {
 	req := &rpc.TasksReadOutputRequest{ID: id}
 	if cursor != "" {
 		req.Cursor = &cursor
+	}
+	if waitMs > 0 {
+		req.WaitMs = &waitMs
 	}
 	result, err := a.s.RPC.Tasks.ReadOutput(ctx, req)
 	if err != nil && isRPCError(err) {
@@ -64,18 +69,34 @@ func (c *conversation) ReadBackgroundOutput(ctx context.Context, id, cursor stri
 		}
 		skip, from = used, rest
 	}
-	res, err := sess.ReadTaskOutput(ctx, id, from)
-	// A shell printing faster than this reads is followed for backgroundJumpLimit, then the newest chunk so far is returned.
-	for until := time.Now().Add(backgroundJumpLimit); jump && err == nil && res != nil && skip <= len(res.Text) && res.Text != "" && res.Exit == nil && time.Now().Before(until); {
-		next, nerr := sess.ReadTaskOutput(ctx, id, res.Cursor)
-		if nerr != nil || next == nil || next.Text == "" && next.Exit == nil {
-			err = nerr
-			break
+	res, err := sess.ReadTaskOutput(ctx, id, from, 0)
+	if jump && err == nil && res != nil && skip <= len(res.Text) {
+		follow, cancel := context.WithTimeout(ctx, backgroundJumpLimit)
+		defer cancel()
+		deadline, _ := follow.Deadline()
+		for res.Text != "" && res.Exit == nil {
+			remaining := time.Until(deadline).Milliseconds()
+			if remaining < 1 {
+				err = ctx.Err()
+				break
+			}
+			waitMs := int32(backgroundIdleWaitMs)
+			if remaining < backgroundIdleWaitMs {
+				waitMs = int32(remaining)
+			}
+			next, readErr := sess.ReadTaskOutput(follow, id, res.Cursor, waitMs)
+			if readErr != nil || next == nil || next.Text == "" && next.Exit == nil {
+				err = readErr
+				if errors.Is(readErr, context.DeadlineExceeded) && follow.Err() != nil {
+					err = ctx.Err() // Our own limit returns the tail already read.
+				}
+				break
+			}
+			// Keep enough of the previous read to fill a short final chunk.
+			kept := res.Text[skip:]
+			next.Text = kept[backgroundTail(kept):] + next.Text
+			res, skip = next, 0
 		}
-		// The newest chunk of the read before stays, so a short last read still fills one.
-		kept := res.Text[skip:]
-		next.Text = kept[backgroundTail(kept):] + next.Text
-		res, skip = next, 0
 	}
 	var rejected rejectedError
 	switch {

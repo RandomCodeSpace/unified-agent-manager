@@ -184,7 +184,7 @@ const (
 // mainAgentRefusal is the preToolUse refusal of a main-agent-only tool's
 // call a subagent made, or one without an ID; "" otherwise.
 //
-// Every Copilot CLI release uam drives (minCLIVersion 1.0.113 on) attributes
+// Every Copilot CLI release uam drives attributes
 // a subagent's calls, so an empty agent ID is the main agent's: 1.0.113,
 // 1.0.114 and 1.0.117 ship the same subagent bridge, which re-emits a
 // subagent's external_tool.requested on the parent session with its agentId

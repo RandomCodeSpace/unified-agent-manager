@@ -77,7 +77,7 @@ type sdkSession interface {
 	ListTasks(ctx context.Context) ([]rpc.TaskInfo, error)
 	// ReadTaskOutput reads a detached shell's output after cursor, from the
 	// start when cursor is empty (background_output.go).
-	ReadTaskOutput(ctx context.Context, id, cursor string) (*rpc.TasksReadOutputResult, error)
+	ReadTaskOutput(ctx context.Context, id, cursor string, waitMs int32) (*rpc.TasksReadOutputResult, error)
 	// ReadTodos reads the rows of the session's todo list (todos.go).
 	ReadTodos(ctx context.Context) (*rpc.PlanReadSQLTodosWithDependenciesResult, error)
 	// MessageSubagent sends a follow-up to one agent task.
@@ -112,7 +112,18 @@ func (a sdkClientAdapter) ImportSupported(ctx context.Context) bool {
 	return err == nil || strings.Contains(err.Error(), "journal is unavailable")
 }
 
-func (a sdkClientAdapter) Start(ctx context.Context) error { return a.c.Start(ctx) }
+// GetStatus starts the CLI and checks its release even when the protocol handshake succeeds.
+func (a sdkClientAdapter) Start(ctx context.Context) error {
+	status, err := a.c.GetStatus(ctx)
+	if err != nil {
+		return err
+	}
+	if belowMinimum(status.Version) {
+		return cliTooOld{status.Version}
+	}
+	return nil
+}
+
 func (a sdkClientAdapter) Stop() error {
 	err := a.c.Stop()
 	if err == nil {
@@ -232,12 +243,6 @@ func (a sdkSessionAdapter) CancelSubagent(ctx context.Context, agentID string) (
 }
 
 func (a sdkSessionAdapter) ListTasks(ctx context.Context) ([]rpc.TaskInfo, error) {
-	if raw, ok, err := listTasksRaw(ctx, a.s.RPC.Tasks, a.s.SessionID); ok {
-		if err != nil {
-			return nil, err
-		}
-		return decodeTaskList(raw)
-	}
 	result, err := a.s.RPC.Tasks.List(ctx)
 	if err != nil {
 		return nil, err

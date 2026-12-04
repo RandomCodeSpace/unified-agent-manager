@@ -38,9 +38,8 @@ const (
 	// checksum list.
 	maxReleaseBytes = 512 << 20
 	maxSumsBytes    = 64 << 10
-	// minCLIVersion is the oldest release this uam drives: the SDK speaks
-	// protocol 4 only, which 1.0.112 and older do not.
-	minCLIVersion = "1.0.113"
+	// minCLIVersion is the first release to send integer shell pids in tasks.list.
+	minCLIVersion = "1.0.115"
 )
 
 var (
@@ -121,15 +120,14 @@ func (p *webProvider) CLIRelease(ctx context.Context) (agentapi.CLIRelease, erro
 }
 
 // belowMinimum reports whether version is older than minCLIVersion. A
-// suffixed build of it (1.0.113-1) is not; a version that is not valid
+// suffixed build of it (1.0.115-1) is not; a version that is not valid
 // semver is never taken for too old.
 func belowMinimum(version string) bool {
 	v := "v" + version
 	return semver.IsValid(v) && semver.Compare(v, "v"+minCLIVersion+"-0") < 0
 }
 
-// cliTooOld is a CLI start the SDK refused because the installed CLI is
-// older than minCLIVersion.
+// cliTooOld reports an installed CLI older than minCLIVersion.
 type cliTooOld struct{ installed string }
 
 func (e cliTooOld) Error() string {
@@ -139,6 +137,10 @@ func (e cliTooOld) Error() string {
 // tooOldError is a CLI start the SDK refused, in words the owner can act on
 // when the installed CLI is older than minCLIVersion; else nil.
 func tooOldError(ctx context.Context, startErr error) error {
+	var old cliTooOld
+	if errors.As(startErr, &old) {
+		return old
+	}
 	if !strings.Contains(startErr.Error(), "protocol version mismatch") {
 		return nil
 	}
