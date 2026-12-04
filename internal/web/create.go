@@ -228,17 +228,23 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
 	conv, err := prov.Open(ctx, open)
 	cancel()
+	if err != nil && mode == store.ModeAssisted && errors.Is(err, agentapi.ErrUnsupported) {
+		m.syncAssisted(prov.Name())
+		m.mu.Lock()
+		refused := m.assistedSupportLocked(prov.Name())
+		m.mu.Unlock()
+		if refused != nil {
+			// Assisted refused at the open starts the Thread in Safe, never in a
+			// more permissive mode; the summary's mode tells the browser.
+			log.Warn("assisted refused at open; starting in safe", "provider", prov.Name(), "error", err)
+			mode, s.mode, open.AssistedApprovalModel = store.ModeSafe, store.ModeSafe, ""
+			ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
+			conv, err = prov.Open(ctx, open)
+			cancel()
+		}
+	}
 	if err != nil {
 		log.Warn("open web conversation failed", "provider", prov.Name(), "error", err)
-		if mode == store.ModeAssisted && errors.Is(err, agentapi.ErrUnsupported) {
-			m.syncAssisted(prov.Name())
-			m.mu.Lock()
-			refused := m.assistedSupportLocked(prov.Name())
-			m.mu.Unlock()
-			if refused != nil {
-				return SessionSummary{}, refused
-			}
-		}
 		status := http.StatusBadGateway
 		if errors.Is(err, agentapi.ErrAgentUnavailable) {
 			status = http.StatusConflict

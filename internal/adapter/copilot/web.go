@@ -77,6 +77,14 @@ type webProvider struct {
 	// assistedRefused says why the running CLI refused assisted
 	// permissions; a new CLI is asked again. Written under p.mu.
 	assistedRefused atomic.Pointer[string]
+	// assistedProbed: the running CLI's permission capabilities were read
+	// (readAssistedPolicy). Guarded by mu.
+	assistedProbed bool
+	// decisions is what the latest models.list said of the decision
+	// models; decisionRefused says why the running CLI refused
+	// decisions.ask, and outranks it until a new CLI starts.
+	decisions       atomic.Pointer[decisionStatus]
+	decisionRefused atomic.Pointer[string]
 	// updating is closed when a CLI update releases the install; starts
 	// wait for it meanwhile. nil while no update holds it.
 	updating chan struct{}
@@ -145,7 +153,13 @@ func (p *webProvider) Capabilities() agentapi.Capabilities {
 	if r := p.assistedRefused.Load(); r != nil {
 		refused = *r
 	}
-	return agentapi.Capabilities{Cancel: true, ExecutionModes: true, Permissions: true, Questions: true, Plan: true, History: true, Fork: !p.forkUnsupported.Load(), Rewind: !p.rewindUnsupported.Load(), SessionDiff: true, SessionDiffNeedsTracking: true, ContextSize: true, ContextBreakdown: true, Usage: true, Aside: true, UsageMetrics: true, Titles: true, Import: p.importSupported.Load(), HostTools: true, Account: true, DeviceSignIn: true, MCP: true, CLIUpdate: true, SubagentModels: true, GitHubMCP: true, CustomAgents: true, AssistedPermissions: refused == "", AssistedUnavailable: refused}
+	decisionModel, decisionWhy := "", ""
+	if r := p.decisionRefused.Load(); r != nil {
+		decisionWhy = *r
+	} else if d := p.decisions.Load(); d != nil {
+		decisionModel, decisionWhy = d.model, d.why
+	}
+	return agentapi.Capabilities{DecisionModel: decisionModel, DecisionUnavailable: decisionWhy, Cancel: true, ExecutionModes: true, Permissions: true, Questions: true, Plan: true, History: true, Fork: !p.forkUnsupported.Load(), Rewind: !p.rewindUnsupported.Load(), SessionDiff: true, SessionDiffNeedsTracking: true, ContextSize: true, ContextBreakdown: true, Usage: true, Aside: true, UsageMetrics: true, Titles: true, Import: p.importSupported.Load(), HostTools: true, Account: true, DeviceSignIn: true, MCP: true, CLIUpdate: true, SubagentModels: true, GitHubMCP: true, CustomAgents: true, AssistedPermissions: refused == "", AssistedUnavailable: refused}
 }
 
 func (p *webProvider) Check(ctx context.Context) error {

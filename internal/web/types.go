@@ -144,7 +144,8 @@ type Project struct {
 
 // TaskDefaults are the settings a new Task starts with (Settings). The
 // browser resolves them against the live models when it creates a Task.
-// ContextSize is "default" unless a tier is chosen; Mode is safe or yolo.
+// ContextSize is "default" unless a tier is chosen; Mode is safe, yolo or
+// assisted. A new Task whose provider cannot offer Assisted starts in Safe.
 type TaskDefaults struct {
 	Provider    string `json:"provider"`
 	Model       string `json:"model"`

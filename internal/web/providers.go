@@ -154,6 +154,10 @@ func (m *Manager) Providers() []ProviderInfo {
 	out := make([]ProviderInfo, 0, len(m.order))
 	for _, name := range m.order {
 		info := m.infos[name]
+		// Assisted is offered only with its reviewer: say so before a Task asks.
+		if c := &info.Capabilities; c.AssistedPermissions && c.AssistedUnavailable == "" && len(info.Models) > 0 && m.modelLocked(name, assistedApprovalModel).ID == "" {
+			c.AssistedUnavailable = "this account does not offer the " + assistedApprovalModel + " reviewer model"
+		}
 		info.CheapestModel = m.cheapestModelLocked(name, false)
 		_, info.UtilityNote = m.utilityChoiceLocked(name)
 		info.CLIUpdate = updates[name]

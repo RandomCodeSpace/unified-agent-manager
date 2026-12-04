@@ -198,7 +198,7 @@ func (m *Manager) taskDefaults(d TaskDefaults) (TaskDefaults, error) {
 	if selectionErr != nil {
 		return TaskDefaults{}, selectionErr
 	}
-	if _, err := parseDefaultMode(d.Mode); err != nil {
+	if _, err := parseMode(d.Mode); err != nil {
 		return TaskDefaults{}, err
 	}
 	return d, nil

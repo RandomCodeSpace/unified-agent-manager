@@ -89,6 +89,11 @@ type fakeClient struct {
 	wrap func(*fakeSession) sdkSession
 	// permMode answers SetPermissionMode on the sessions opened afterwards.
 	permMode func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error)
+	// permCaps answers PermissionCapabilities on the sessions opened
+	// afterwards; nil enables assisted approval.
+	permCaps func() (*rpc.PermissionsCapabilities, error)
+	// decisionModels is what ListModels lists beside the models.
+	decisionModels []rpc.DecisionModelInfo
 	// agents are the custom agents of the sessions opened afterwards, and
 	// switchErr their model switches' error.
 	agents    []rpc.AgentInfo
@@ -160,7 +165,7 @@ func (f *fakeClient) ListModels(context.Context) (*rpc.ModelList, error) {
 	if f.modelsErr != nil {
 		return nil, f.modelsErr
 	}
-	return &rpc.ModelList{Models: f.models, Auto: f.fusion}, nil
+	return &rpc.ModelList{Models: f.models, Auto: f.fusion, DecisionModels: f.decisionModels}, nil
 }
 
 func (f *fakeClient) Quota(context.Context) (map[string]rpc.AccountQuotaSnapshot, error) {
@@ -200,7 +205,7 @@ func (f *fakeClient) CreateSession(_ context.Context, cfg *copilot.CreateSession
 	if id == "" {
 		id = fmt.Sprintf("created-%d", len(f.sessions)+1)
 	}
-	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnElicitationRequest, perm: cfg.Permissions.OnRequest, reply: f.reply, catalog: f.catalog, catalogErr: f.catalogErr, catalogHook: f.catalogHook, toolCatalogs: f.toolCatalogs, setToolErrors: f.setToolErrors, permMode: f.permMode, agents: f.agents, modelErr: f.switchErr}
+	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnElicitationRequest, perm: cfg.Permissions.OnRequest, reply: f.reply, catalog: f.catalog, catalogErr: f.catalogErr, catalogHook: f.catalogHook, toolCatalogs: f.toolCatalogs, setToolErrors: f.setToolErrors, permMode: f.permMode, permCaps: f.permCaps, agents: f.agents, modelErr: f.switchErr}
 	f.create = append(f.create, cfg)
 	f.sessions = append(f.sessions, s)
 	if f.wrap != nil {
@@ -215,7 +220,7 @@ func (f *fakeClient) ResumeSession(_ context.Context, id string, cfg *copilot.Re
 	if f.resumeErr != nil {
 		return nil, f.resumeErr
 	}
-	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnElicitationRequest, perm: cfg.Permissions.OnRequest, catalog: f.catalog, catalogErr: f.catalogErr, toolCatalogs: f.toolCatalogs, setToolErrors: f.setToolErrors, todoRows: f.todos, permMode: f.permMode, agents: f.agents, modelErr: f.switchErr}
+	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnElicitationRequest, perm: cfg.Permissions.OnRequest, catalog: f.catalog, catalogErr: f.catalogErr, toolCatalogs: f.toolCatalogs, setToolErrors: f.setToolErrors, todoRows: f.todos, permMode: f.permMode, permCaps: f.permCaps, agents: f.agents, modelErr: f.switchErr}
 	f.resume = append(f.resume, cfg)
 	f.sessions = append(f.sessions, s)
 	if f.wrap != nil {
@@ -310,6 +315,8 @@ type fakeSession struct {
 	staleTools, held bool
 	permMode         func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error)
 	permModes        []*rpc.PermissionsSetModeRequest
+	permCaps         func() (*rpc.PermissionsCapabilities, error)
+	permCapReads     int
 	sentAtPermMode   int // sends before the first permission mode change
 	// configure answers ConfigurePermissions, nil succeeds; configures are
 	// the requests it got.

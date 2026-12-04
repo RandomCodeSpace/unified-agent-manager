@@ -107,9 +107,27 @@ func TestRunDecisionFailures(t *testing.T) {
 	if _, err := decisionProvider(t, &fakeClient{}).RunDecision(context.Background(), decisionRequest()); !errors.Is(err, agentapi.ErrUnsupported) {
 		t.Fatalf("no decision client = %v", err)
 	}
-	f := &decisionFake{fakeClient: &fakeClient{}, err: &copilot.RPCError{Code: -32601, Message: "method not found"}}
-	if _, err := decisionProvider(t, f).RunDecision(context.Background(), decisionRequest()); !errors.Is(err, agentapi.ErrUnsupported) {
+	f := &decisionFake{fakeClient: &fakeClient{decisionModels: []rpc.DecisionModelInfo{{ID: "d1", Name: "Decisions", IsDefault: true}}}, err: &copilot.RPCError{Code: -32601, Message: "method not found"}}
+	old := decisionProvider(t, f)
+	if _, err := old.Models(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.RunDecision(context.Background(), decisionRequest()); !errors.Is(err, agentapi.ErrUnsupported) {
 		t.Fatalf("old CLI = %v", err)
+	}
+	// A listed decision model does not outrank the CLI's refusal, until a new CLI starts.
+	if caps := old.Capabilities(); caps.DecisionModel != "" || !strings.Contains(caps.DecisionUnavailable, "no decisions API") {
+		t.Fatalf("after a refusal: model %q, reason %q", caps.DecisionModel, caps.DecisionUnavailable)
+	}
+	old.mu.Lock()
+	running := old.client
+	old.mu.Unlock()
+	old.fail(running, "restart")
+	if _, err := old.ensureStarted(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if caps := old.Capabilities(); caps.DecisionModel != "Decisions" || caps.DecisionUnavailable != "" {
+		t.Fatalf("after a restart: model %q, reason %q", caps.DecisionModel, caps.DecisionUnavailable)
 	}
 	f.err = &copilot.RPCError{Code: -32603, Message: "decisions are not enabled"}
 	if got, err := decisionProvider(t, f).RunDecision(context.Background(), decisionRequest()); err == nil || errors.Is(err, agentapi.ErrUnsupported) || !strings.Contains(err.Error(), "decisions are not enabled") || got != (agentapi.DecisionAnswer{}) {
@@ -118,5 +136,40 @@ func TestRunDecisionFailures(t *testing.T) {
 	f.err = nil
 	if _, err := decisionProvider(t, f).RunDecision(context.Background(), decisionRequest()); err == nil {
 		t.Fatal("a missing result was accepted")
+	}
+}
+
+// models.list names the default decision model, else the first; none listed,
+// or signed out, says why there is none. Nothing is known before a list.
+func TestModelsReportTheDecisionModel(t *testing.T) {
+	for name, tc := range map[string]struct {
+		list       []rpc.DecisionModelInfo
+		model, why string
+	}{
+		"default": {[]rpc.DecisionModelInfo{{ID: "d1", Name: "First"}, {ID: "d2", Name: "Second", IsDefault: true}}, "Second", ""},
+		"first":   {[]rpc.DecisionModelInfo{{ID: ""}, {ID: "d1"}, {ID: "d2", Name: "Second"}}, "d1", ""},
+		"none":    {nil, "", "this account offers no decision model"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fc := &fakeClient{decisionModels: tc.list}
+			p := decisionProvider(t, fc)
+			if caps := p.Capabilities(); caps.DecisionModel != "" || caps.DecisionUnavailable != "" {
+				t.Fatalf("before a list: %q, %q", caps.DecisionModel, caps.DecisionUnavailable)
+			}
+			if _, err := p.Models(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if caps := p.Capabilities(); caps.DecisionModel != tc.model || caps.DecisionUnavailable != tc.why {
+				t.Fatalf("decision model %q, reason %q; want %q, %q", caps.DecisionModel, caps.DecisionUnavailable, tc.model, tc.why)
+			}
+		})
+	}
+	p, fc := accountProvider(t, nil)
+	fc.modelsErr = errors.New("Not authenticated. Please authenticate first.")
+	if _, err := p.Models(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if caps := p.Capabilities(); caps.DecisionModel != "" || caps.DecisionUnavailable != "Copilot is signed out" {
+		t.Fatalf("signed out: %q, %q", caps.DecisionModel, caps.DecisionUnavailable)
 	}
 }

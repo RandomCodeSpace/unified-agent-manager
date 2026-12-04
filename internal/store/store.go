@@ -1778,13 +1778,13 @@ func dropInvalidProjects(cfg *Config) {
 
 // validTaskDefaults returns d with an empty context size made "default", and
 // whether it is usable: a provider, no control characters or oversized
-// values, a known context size and a safe or yolo mode. Defaults are
+// values, a known context size and a safe, yolo or assisted mode. Defaults are
 // lookups, never argv.
 func validTaskDefaults(d WebTaskDefaults) (WebTaskDefaults, bool) {
 	if d.ContextSize == "" {
 		d.ContextSize = "default"
 	}
-	if d.Provider == "" || hasControlChar(d.Provider) || len(d.Provider) > maxWebModelBytes || hasControlChar(d.Model) || len(d.Model) > maxWebModelBytes || hasControlChar(d.Effort) || len(d.Effort) > maxWebModelBytes || (d.ContextSize != "default" && d.ContextSize != "long_context") || (Mode(d.Mode) != ModeSafe && Mode(d.Mode) != ModeYolo) {
+	if d.Provider == "" || hasControlChar(d.Provider) || len(d.Provider) > maxWebModelBytes || hasControlChar(d.Model) || len(d.Model) > maxWebModelBytes || hasControlChar(d.Effort) || len(d.Effort) > maxWebModelBytes || (d.ContextSize != "default" && d.ContextSize != "long_context") || (Mode(d.Mode) != ModeSafe && Mode(d.Mode) != ModeYolo && Mode(d.Mode) != ModeAssisted) {
 		return WebTaskDefaults{}, false
 	}
 	return d, true

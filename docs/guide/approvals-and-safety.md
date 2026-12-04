@@ -115,6 +115,16 @@ repository contents to a host the request did not name. Nothing is refused
 automatically. A Copilot CLI too old to take these rules does not offer
 Assisted, and says why when you choose it.
 
+Assisted can be the mode every new Thread starts in (Settings → New threads →
+Mode). When a new Thread's provider cannot offer it at that moment (the
+Copilot CLI or its policy does not enable assisted approval, or the account
+does not offer the gpt-6-luna reviewer), the Thread starts in Safe and a
+notice says why; it never falls back to Allow all. The New threads card says
+so too while it lasts. UAM learns whether the CLI's policy enables Assisted
+when the first Thread opens on it; until then, a Thread whose open the CLI
+refuses Assisted for starts in Safe, with the same notice. An
+imported conversation follows the same rule. Routines never run in Assisted.
+
 ## Held requests a reviewer may approve
 
 In Allow all, two kinds of held request get one review by the decision

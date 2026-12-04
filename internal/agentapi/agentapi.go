@@ -128,6 +128,13 @@ type Capabilities struct {
 	// AssistedUnavailable says why a provider that has assisted
 	// permissions withdrew them: the running runtime refused the mode.
 	AssistedUnavailable string `json:"assisted_unavailable,omitempty"`
+	// DecisionModel names the decision model DecisionRunner asks: the
+	// account's default one. Empty while unknown or unavailable.
+	DecisionModel string `json:"decision_model,omitempty"`
+	// DecisionUnavailable says why DecisionRunner cannot run: the runtime
+	// has no decisions API, the account offers no decision model, or it is
+	// signed out. Empty while unknown or available.
+	DecisionUnavailable string `json:"decision_unavailable,omitempty"`
 	// CustomAgents is true when the provider implements
 	// ConfigurationDiscoverer, applies OpenRequest.Agent and its
 	// conversations implement AgentSelector.

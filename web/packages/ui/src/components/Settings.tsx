@@ -487,10 +487,18 @@ function utilityModelName(utility: ProviderInfo, choice: string): string {
   return cheapestLabel(utility);
 }
 
+/** A provider's decision API under its Models heading; nothing when the service does not say (an older one). */
+function DecisionLine({ info }: Readonly<{ info: ProviderInfo | undefined }>) {
+  const caps = info?.capabilities;
+  if (caps?.decision_model) return <Note className="-mt-1 mb-1">Decision API · {caps.decision_model}</Note>;
+  if (!caps?.decision_unavailable) return null;
+  return <Note tone="warn" className="-mt-1 mb-1">Decision API unavailable: {caps.decision_unavailable}. Suggested replies and CI failure kinds don't run without it.</Note>;
+}
+
 /** New threads' line: the default model, effort and mode, once the defaults resolve. */
 function newThreadsSummary(taskDefaults: ReturnType<typeof resolveTaskDefaults>, defaultModel: Model | null | undefined): string | undefined {
   if (!taskDefaults) return undefined;
-  const mode = taskDefaults.mode === 'yolo' ? 'Allow all' : 'Safe';
+  const mode = { safe: 'Safe', assisted: 'Assisted', yolo: 'Allow all' }[taskDefaults.mode];
   return [defaultModel?.name ?? 'Provider default', taskDefaults.effort && `${effortLabel(taskDefaults.effort)} effort`, mode].filter(Boolean).join(' · ');
 }
 
@@ -888,6 +896,7 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
           const hidden = settings.hidden_models?.[p.owner] ?? [];
           return <div key={p.key} role="group" aria-label={`${p.label} models`} className="flex flex-col gap-1">
             <h3 className="mb-1 flex flex-wrap items-baseline gap-x-2 text-ui font-medium">{p.label}{p.custom && <span className="text-meta font-normal text-muted">Custom provider</span>}{p.usage && <span className="text-meta font-normal text-muted">Prices in {MODEL_PRICE_UNIT}</span>}</h3>
+            {!p.custom && <DecisionLine info={meta?.providers.find((x) => x.name === p.owner)} />}
             {p.custom?.key_present === false && <Note tone="error">{p.custom.api_key_env ? `${p.custom.api_key_env} is not set in the service's environment.` : (p.custom.key_error ? `${p.custom.key_error}.` : 'The API key is missing.')} Check it in Custom providers.</Note>}
             <div className="grid grid-cols-1 gap-x-6 lg:grid-cols-2 xl:grid-cols-3">
             {[...p.models].sort(byModelName).map((m) => {

@@ -219,6 +219,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	if !p.track(c) {
 		return nil, errors.Join(agentapi.ErrClosed, c.Close(ctx))
 	}
+	c.readAssistedPolicy(ctx)
 	// Before anything is sent, so no request is decided under another mode.
 	if req.AssistedApprovalModel != "" {
 		if err := c.SetAssistedPermissions(ctx, req.AssistedApprovalModel); err != nil {

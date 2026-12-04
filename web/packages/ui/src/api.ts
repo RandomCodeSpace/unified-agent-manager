@@ -48,8 +48,12 @@ export interface Capabilities {
   aside?: boolean;
   /** Tasks may opt into the provider's assisted review of permission requests (`mode: 'assisted'`). */
   assisted_permissions?: boolean;
-  /** Why the running runtime withdrew assisted permissions after refusing the mode; set until it restarts or updates. */
+  /** Why Assisted is not offered now: the runtime refused the mode or its policy does not enable it (until it restarts or updates), or the reviewer model is missing. */
   assisted_unavailable?: string;
+  /** The decision model suggested replies and CI failure kinds ask; absent while unknown, unavailable, or from an older service. */
+  decision_model?: string;
+  /** Why the decision API cannot run; absent while unknown, available, or from an older service. */
+  decision_unavailable?: string;
   /** A chosen model can title the provider's new Tasks (#183). */
   titles?: boolean;
   /** The provider can run Utility AI jobs with host tools. */
@@ -585,14 +589,17 @@ export interface FileGrant {
   expires_at: string;
 }
 
-/** Settings a new Task starts with. `context_size` is `default` when unset; `effort` may be empty. */
+/** Settings a new Task starts with. `context_size` is `default` when unset; `effort` may be empty. Assisted needs `assisted-default-v1`. */
 export interface TaskDefaults {
   provider: string;
   model: string;
   effort: string;
   context_size: string;
-  mode: 'safe' | 'yolo';
+  mode: PermissionMode;
 }
+
+/** The service takes Assisted as the new-Thread default. */
+export const ASSISTED_DEFAULT = 'assisted-default-v1';
 
 export const BADGE_COLORS = ['red', 'orange', 'amber', 'lime', 'green', 'teal', 'cyan', 'blue', 'violet', 'pink'] as const;
 export type BadgeColor = (typeof BADGE_COLORS)[number];
@@ -1430,7 +1437,7 @@ export interface Interaction {
   elicitation?: Elicitation;
 }
 
-/** A Task's permission policy. Assisted is opt-in per Task; Task defaults and routines stay Safe or Yolo. */
+/** A Task's permission policy. Routines stay Safe or Yolo. */
 export type PermissionMode = 'safe' | 'yolo' | 'assisted';
 /** A new Task's settings: the defaults, with any permission mode chosen for this Task. */
 export type TaskSettings = Omit<TaskDefaults, 'mode'> & { mode: PermissionMode };
@@ -2904,6 +2911,12 @@ export function needsYou(s: SessionSummary): boolean {
 
 export function provider(meta: Meta | null, name: string): ProviderInfo | undefined {
   return meta?.providers.find((p) => p.name === name);
+}
+
+/** Why a new Thread on `info` cannot start in Assisted; '' when it can. */
+export function assistedUnavailable(info: ProviderInfo | undefined): string {
+  if (info?.capabilities.assisted_unavailable) return info.capabilities.assisted_unavailable;
+  return info?.capabilities.assisted_permissions ? '' : `${info?.display_name ?? 'This provider'} does not offer it`;
 }
 
 export function providerLabel(meta: Meta | null, name: string): string {
