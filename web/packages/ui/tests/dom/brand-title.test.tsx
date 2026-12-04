@@ -1,6 +1,7 @@
 // The UAM wordmark sits beside the brand mark, and the tab title says "UAM - <what the pane shows>".
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
+import { Markdown } from '../../src/components/common';
 import { Login } from '../../src/components/Login';
 import { renderApp, sidebar } from './render';
 
@@ -10,7 +11,7 @@ describe('the UAM wordmark', () => {
     const side = await sidebar();
     const hide = side.getByRole('button', { name: /^Hide sidebar/ });
     expect(hide.querySelector('svg')).toBeTruthy();
-    expect(within(hide).getByText('UAM')).toBeTruthy();
+    expect(hide.textContent).toContain('UAM');
     const home = within(await screen.findByRole('region', { name: 'Home' }));
     expect(home.getByRole('heading', { level: 1, name: /^Needs you/ })).toBeTruthy();
     expect(home.queryByText('UAM')).toBeNull();
@@ -58,5 +59,16 @@ describe('the tab title', () => {
     await waitFor(() => expect(document.title).toBe('(7) UAM'));
     await user.click(screen.getByRole('button', { name: 'Routines' }));
     await waitFor(() => expect(document.title).toBe('(7) UAM - Routines'));
+  });
+});
+
+describe('UAM named in the conversation', () => {
+  test('prose puts the mark before each UAM; code, links, tool names and other Markdown do not', () => {
+    const text = 'UAM cannot read this, so **ask UAM** again. `UAM` [UAM](https://example.dev) uam_send UAMX';
+    const { container, rerender } = render(<Markdown text={text} uam />);
+    expect(container.querySelectorAll('svg')).toHaveLength(2);
+    expect(container.textContent).toBe('UAM cannot read this, so ask UAM again. UAM UAM uam_send UAMX');
+    rerender(<Markdown text={text} />);
+    expect(container.querySelectorAll('svg')).toHaveLength(0);
   });
 });

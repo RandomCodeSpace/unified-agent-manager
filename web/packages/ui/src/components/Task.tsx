@@ -65,6 +65,7 @@ import { Blocks } from './ui/blocks';
 import { cn } from '../lib/cn';
 // Open surface cards refetch on the `surface` event's version.
 import { SurfaceVersions } from '../lib/surface';
+import { uamText } from './ui/uam';
 const NO_SURFACES: Readonly<Record<string, number>> = {};
 /** The Changes sheet brings the diff library: it loads with the first sheet opened, or in the idle time after a Task renders. */
 const ChangesSheet = lazy(() => import('./Changes').then((m) => { lazyShown.add('changes'); return { default: m.ChangesSheet }; }));
@@ -1228,7 +1229,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
               ))}
               {cutCall && !session.history_after ? (
                 <InterruptedCard lead={INTERRUPTED_TEXT} call={cutCall} onRunAgain={!readOnly(session) && !viewed ? async () => setSeed({ text: await rerunRequest(cutCall, loadCall) }) : undefined} onAskAgain={!readOnly(session) && !viewed ? async () => api.prompt(session.id, await rerunRequest(cutCall, loadCall), newRequestId(), 'send') : undefined} blocked={session.budget?.reached ? 'The budget is reached; raise it in Tools → Usage to ask again.' : ''} />
-              ) : session.state === 'interrupted' && <Note tone="warn">{INTERRUPTED_TEXT}</Note>}
+              ) : session.state === 'interrupted' && <Note tone="warn">{uamText(INTERRUPTED_TEXT)}</Note>}
               {session.handoff && !live && !session.history_after && (
                 <HandoffCard session={session} items={liveItems} onContinue={actions.continueFrom ? (text) => actions.continueFrom?.(session.project_id, text) : undefined} />
               )}

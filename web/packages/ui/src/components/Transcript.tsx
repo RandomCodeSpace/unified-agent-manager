@@ -1331,7 +1331,7 @@ function assistantMessage({ item, text, sessionId, streaming = false, className,
       <div data-history-anchor={item.id} data-note={note ? '' : undefined} className={note ? 'text-ui text-muted [&_:not(a)>code]:text-body [&_p:not(:last-child)]:mb-1' : 'text-chat text-body'}>
         {/* A reply that ends its turn: each number it cites opens the turn's references (`sessionId` is given only then). */}
         <ReferenceProse sessionId={sessionId} reply={item}>
-          {whole?.status === 'whole' ? plainText(text) : <Markdown text={text} streaming={streaming} after={after} />}
+          {whole?.status === 'whole' ? plainText(text) : <Markdown text={text} streaming={streaming} after={after} uam />}
         </ReferenceProse>
         {whole && <WholeNote whole={whole} />}
         {stamps && <Receipts stamps={stamps} />}
@@ -1350,7 +1350,7 @@ function SummaryFold({ summary }: Readonly<{ summary: string }>) {
   return (
     <details className="text-caption text-muted" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <Summary>Summary</Summary>
-      {open && <Markdown text={summary} className="mt-1 text-chat text-body" />}
+      {open && <Markdown text={summary} className="mt-1 text-chat text-body" uam />}
     </details>
   );
 }
@@ -1361,7 +1361,7 @@ function noticeRow({ item, text, className, whole, replied }: MessageParts) {
   const line = item.completion?.summary ? text.replace(LINE_SUMMARY, '') : text;
   const row = (
     <div className={cn('flex min-h-8 items-center gap-2 text-caption text-muted', whole && 'flex-wrap', !summary && className)}>
-      {whole?.status === 'whole' ? plainText(line) : <Markdown text={line} className="[&_p]:m-0" />}
+      {whole?.status === 'whole' ? plainText(line) : <Markdown text={line} className="[&_p]:m-0" uam />}
       {whole && <WholeNote whole={whole} />}
     </div>
   );
@@ -1416,7 +1416,7 @@ function ResumeWarning({ text, className }: Readonly<{ text: string; className?:
     <div className={cn('flex min-h-8 flex-col justify-center text-caption text-muted', className)}>
       <details>
         <Summary>{calls} tool {calls === '1' ? 'call' : 'calls'} had no result at resume</Summary>
-        <Markdown text={text} className="mt-1 [&_p]:m-0" />
+        <Markdown text={text} className="mt-1 [&_p]:m-0" uam />
       </details>
     </div>
   );
@@ -1461,7 +1461,7 @@ function UamNotes({ text, className }: Readonly<{ text: string; className?: stri
             </details>
           );
         }
-        return <Markdown key={index} text={part} className="[&_p]:m-0" />;
+        return <Markdown key={index} text={part} className="[&_p]:m-0" uam />;
       })}
     </div>
   );

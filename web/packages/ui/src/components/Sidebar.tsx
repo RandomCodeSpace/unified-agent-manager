@@ -17,6 +17,7 @@ import { Button, rowClass as baseRowClass } from './ui/button';
 import { Collapse, usePresence } from './ui/collapse';
 import { ContextMenu, useLazyContextMenu } from './ui/menu';
 import { Tip } from './ui/tooltip';
+import { Uam } from './ui/uam';
 import { UsageButton } from './UsageButton';
 import { restartNotice } from './UamService';
 import { BUILD_VERSION, shortVersion } from '../lib/update';
@@ -64,7 +65,7 @@ export function SidebarToggle({ id, open, onToggle, size = 'icon', wordmark = fa
       }
     >
       <Button id={id} size={wordmark ? 'md' : size} aria-label={label} aria-expanded={open} aria-keyshortcuts="Control+B Meta+B" className={cn('[&_svg]:size-4', wordmark && 'px-2', className)} onClick={onToggle}>
-        <Brand markOnly={!wordmark} />
+        {wordmark ? <span className="text-title font-semibold text-ink [&_svg]:size-[1em]!"><Uam /></span> : <Brand markOnly />}
         {count > 0 && (
           <span aria-hidden="true" className={cn('flex h-4 min-w-4 items-center justify-center rounded-full bg-attention px-1 text-meta font-semibold text-on-primary tabular-nums', !wordmark && 'absolute -top-0.5 -right-0.5 pointer-coarse:top-0.5 pointer-coarse:right-0.5')}>
             {count}

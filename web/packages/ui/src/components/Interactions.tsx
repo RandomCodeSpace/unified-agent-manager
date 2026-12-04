@@ -15,6 +15,7 @@ import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import { Tip } from './ui/tooltip';
 import { PLAN_ACTION_LABEL, ReadPlan } from './Plan';
+import { Uam } from './ui/uam';
 
 /** A touch screen, where focusing a field would raise the keyboard over the conversation. */
 const COARSE = '(pointer: coarse)';
@@ -156,7 +157,7 @@ export function InteractionCard({ session, interaction, onUpdate }: Readonly<{ s
           <a href={link} target="_blank" rel="noopener noreferrer" className="break-all text-accent underline underline-offset-2">
             {link}
           </a>
-          <p className="mt-1 text-caption text-muted">UAM does not open this link. Open it yourself, then choose Done.</p>
+          <p className="mt-1 text-caption text-muted"><Uam /> does not open this link. Open it yourself, then choose Done.</p>
         </div>
       )}
       {permission ? (
