@@ -121,6 +121,10 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 			out.Deny = "uam: too many commands already wait for the owner; wait for an answer before running another"
 		default:
 			s.askedCalls = append(s.askedCalls, id)
+			s.askedUnread = slices.DeleteFunc(s.askedUnread, func(id string) bool { return !slices.Contains(s.askedCalls, id) })
+			if out.AskReason == neverAutoUnread {
+				s.askedUnread = append(s.askedUnread, id)
+			}
 		}
 		m.mu.Unlock()
 	}

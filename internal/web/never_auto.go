@@ -268,11 +268,13 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	if ix.Command == "" {
 		return ""
 	}
-	// No command holds the character that stands for a computed part.
+	// No command holds the character that stands for a computed part. A
+	// command uam cannot read in full is still judged by the words it could
+	// read and by what its text mentions, so unread is the only kind it
+	// gets when nothing else is found.
 	words, in, ok := shellWords(ix.Command, 2, vars)
-	if moved = moved || in.moved; !ok || strings.Contains(ix.Command, computed) {
-		return neverAutoUnread
-	}
+	moved = moved || in.moved
+	unread := !ok || strings.Contains(ix.Command, computed)
 	// folders are the folders the command can stand in, as its text gives
 	// them: the Thread's, the one the provider names, each one it changes
 	// to, read from every folder before it, and each one a command names for
@@ -280,7 +282,7 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	// give. With more folders than are judged, the request waits.
 	// A shell keeps its folder between commands, so one the provider does not
 	// report can be any.
-	unknown, folders := in.unknown || !filepath.IsAbs(ix.Cwd), []string{s.workdir}
+	unknown, folders := unread || in.unknown || !filepath.IsAbs(ix.Cwd), []string{s.workdir}
 	stand := func(from []string, target string) {
 		if rest, tilde := strings.CutPrefix(target, "~"); tilde && home != "" && (rest == "" || rest[0] == '/') {
 			target = home + rest
@@ -301,15 +303,20 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	if filepath.IsAbs(ix.Cwd) {
 		stand(folders, ix.Cwd)
 	}
+	capped := false
 	for _, target := range in.cd {
 		if stand(slices.Clone(folders), target); len(folders) > 32 {
-			return neverAutoUnread
+			capped = true
+			break
 		}
 	}
-	for n, i := len(folders), 0; i < len(in.at); i++ {
+	for n, i := len(folders), 0; !capped && i < len(in.at); i++ {
 		if stand(folders[:n:n], in.at[i]); len(folders) > 32 {
-			return neverAutoUnread
+			capped = true
 		}
+	}
+	if capped {
+		unread, unknown, folders = true, true, folders[:32]
 	}
 	// A word that starts with a computed part can start anywhere, so it
 	// counts by how it goes on: the last names of a private folder, then a
@@ -367,7 +374,21 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	}) {
 		return neverAutoPrivateFile
 	}
-	return ""
+	if !unread {
+		return ""
+	}
+	// What uam cannot read counts by what its text mentions anywhere: this
+	// machine without a written port, this service's host or port, a
+	// private folder or a credential name.
+	lower := strings.ToLower(ix.Command)
+	if bare, open, _ := namesThisMachine(lower); bare || open || m.namesOwnAPI(lower) || m.ownPort != "" &&
+		slices.ContainsFunc(digits.FindAllString(lower, -1), func(d string) bool { return strings.TrimLeft(d, "0") == m.ownPort }) {
+		return neverAutoOwnAPI
+	}
+	if credentialMention.MatchString(lower) || slices.ContainsFunc(names, func(name string) bool { return strings.Contains(lower, name) }) {
+		return neverAutoPrivateFile
+	}
+	return neverAutoUnread
 }
 
 // neverAutoKeysLocked refuses the keys a write_bash call sends to a

@@ -861,6 +861,9 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
         <Row id="autopilot" label="Autopilot" helpVisible help="Lets you put a thread in Autopilot: the agent keeps working, turn after turn, without waiting for you, and in Allow all nothing it does waits for you. While off, Autopilot is not offered in a thread and every way to turn it on is refused; a thread already in Autopilot finishes its run. A routine keeps its own Autopilot choice.">
           <Switch aria-label="Autopilot" aria-describedby="autopilot-help" checked={!!settings.autopilot} disabled={saving} onCheckedChange={(autopilot) => void save({ autopilot })} />
         </Row>
+        {api.supports('review-held-v1') && <Row id="review-held" label="Review held requests in Allow all" helpVisible help="In Allow all, a few requests still wait for you: commands UAM cannot read in full and, in a Thread with its own worktree, requests outside that worktree. While on, a reviewer model approves the routine ones; the rest wait for you as before. Requests that name a credential file or UAM's own API always wait for you. Each review is a Background AI call.">
+          <Switch aria-label="Review held requests in Allow all" aria-describedby="review-held-help" checked={settings.review_held !== false} disabled={saving} onCheckedChange={(review_held) => void save({ review_held })} />
+        </Row>}
       </Section>
     )}
     </> : <PendingSection id="composer" title="Composer" label="Loading settings…" />,

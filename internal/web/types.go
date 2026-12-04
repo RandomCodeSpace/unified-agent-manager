@@ -211,6 +211,10 @@ type Settings struct {
 	// Autopilot lets the owner turn autopilot on in a Thread
 	// (autopilot.go); omitted while off, the default.
 	Autopilot bool `json:"autopilot,omitempty"`
+	// ReviewHeld is false when the held permission requests of an Allow
+	// all Thread get no review (held_review.go); omitted while they do, the
+	// default.
+	ReviewHeld *bool `json:"review_held,omitempty"`
 	// GitLabAutoInvestigate starts an investigation when a Task's own
 	// GitLab pipeline fails; omitted while off, the default.
 	GitLabAutoInvestigate bool `json:"gitlab_auto_investigate,omitempty"`

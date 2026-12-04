@@ -12,11 +12,14 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// yoloResolution and assistedResolution are the recorded resolutions of a
-// permission request that yolo mode or an approving assisted review allowed.
+// yoloResolution, assistedResolution and reviewedResolution are the
+// recorded resolutions of a permission request that yolo mode, an approving
+// assisted review or an approving review of a held request (held_review.go)
+// allowed.
 const (
 	yoloResolution     = "allowed (yolo)"
 	assistedResolution = "allowed (assisted review)"
+	reviewedResolution = "allowed (reviewed)"
 )
 
 // assistedApprovalModel is the only reviewer assisted Tasks use. A
@@ -24,8 +27,11 @@ const (
 const assistedApprovalModel = "gpt-6-luna"
 
 func autoResolution(ix *interaction) string {
-	if ix.assisted {
+	switch {
+	case ix.assisted:
 		return assistedResolution
+	case ix.reviewed:
+		return reviewedResolution
 	}
 	return yoloResolution
 }
@@ -80,21 +86,52 @@ func (m *Manager) syncAssisted(provider string) {
 // assistedApprovalModel reviewed and approved. Questions, requests without
 // that option (the provider's policy says a person must decide) and the
 // never-automatic ones (neverAutoLocked, and those for a call preToolUse made
-// ask) stay with the user. It reports
-// whether it claimed ix.
+// ask) stay with the user; in yolo, some of those held ones get a review
+// (reviewHeldLocked). It reports whether it claimed ix.
 func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
-	if s.mode != store.ModeYolo && !assisted || s.modeUnknown || m.closed || s.removed || s.conv == nil ||
-		ix.Kind != agentapi.InteractionPermission || ix.State != agentapi.InteractionPending || ix.answering || ix.ToolCallID != "" && slices.Contains(s.askedCalls, ix.ToolCallID) || m.pathOutsideWorktreeLocked(s, ix) || m.neverAutoLocked(s, ix) {
+	if s.mode != store.ModeYolo && !assisted || !m.autoAnswerableLocked(s, ix) {
 		return false
 	}
-	i := slices.IndexFunc(ix.Options, func(o agentapi.Option) bool { return o.AllowOnce && !o.Reject })
+	if why, outside := m.neverAutoWhyLocked(s, ix), m.pathOutsideWorktreeLocked(s, ix); why != "" || outside || s.askedLocked(ix) {
+		m.reviewHeldLocked(s, ix, why, outside)
+		return false
+	}
+	return m.allowOnceLocked(s, ix, assisted, false)
+}
+
+// autoAnswerableLocked reports whether uam may answer ix on its own at all:
+// a pending permission request of an open Thread whose mode is known, not
+// already being answered. The caller holds m.mu.
+func (m *Manager) autoAnswerableLocked(s *webSession, ix *interaction) bool {
+	return !s.modeUnknown && !m.closed && !s.removed && s.conv != nil && ix.Kind == agentapi.InteractionPermission &&
+		ix.State == agentapi.InteractionPending && !ix.answering
+}
+
+// askedLocked reports whether ix is the request of a call preToolUse made
+// ask. The caller holds m.mu.
+func (s *webSession) askedLocked(ix *interaction) bool {
+	return ix.ToolCallID != "" && slices.Contains(s.askedCalls, ix.ToolCallID)
+}
+
+// allowOnceOption is the index of ix's single-use allow option, -1 without
+// one: the provider's policy then says a person must decide.
+func allowOnceOption(ix *interaction) int {
+	return slices.IndexFunc(ix.Options, func(o agentapi.Option) bool { return o.AllowOnce && !o.Reject })
+}
+
+// allowOnceLocked claims ix and answers it with its single-use allow
+// option, recorded as allowed by an assisted review, a review of a held
+// request or yolo. It reports whether ix had that option. The caller holds
+// m.mu.
+func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, assisted, reviewed bool) bool {
+	i := allowOnceOption(ix)
 	if i < 0 {
 		return false
 	}
 	conv, id, answer := s.conv, ix.ID, agentapi.Answer{Decision: ix.Options[i].ID, Auto: true}
 	mode, stopSeq, retried := s.mode, s.stopSeq, ix.autoRetried
-	ix.answering, ix.yolo, ix.assisted = true, true, assisted
+	ix.answering, ix.yolo, ix.assisted, ix.reviewed = true, true, assisted, reviewed
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("automatic approval", &m.mu)

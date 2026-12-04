@@ -194,3 +194,43 @@ test('in Allow all a shell read of a credential file waits on a card; an everyda
   expect(toolResult(model, 'call_env_again')).toContain(why);
   expect(toolResult(model, 'call_env_again')).not.toContain('SECRET_MARKER');
 });
+
+test('in Allow all a command uam cannot read gets a review, and without a decision model its card keeps waiting', async ({ page, project, model, workdir, uam }) => {
+  // uam's own counts, read through a fresh scan; this worker's service keeps them across tests.
+  const count = async (key: string) => {
+    type Stats = { stats: { key: string; value: string }[]; scanning: boolean };
+    let stats = (await uam.api('GET', '/api/session-stats?scan=1')) as Stats;
+    while (stats.scanning) {
+      await new Promise((r) => setTimeout(r, 100));
+      stats = (await uam.api('GET', '/api/session-stats')) as Stats;
+    }
+    return Number(stats.stats.find((s) => s.key === `uam.${key}`)?.value ?? 0);
+  };
+  const outcomes = async () => {
+    const all = await Promise.all(['approved', 'asked_owner', 'abstained', 'failed'].map((o) => count(`held_review_unreadable_${o}`)));
+    return all.reduce((a, b) => a + b, 0);
+  };
+  const reviewed = await count('held_review_unreadable');
+  const ended = await outcomes();
+  const approved = await count('held_review_unreadable_approved');
+  model.reply('warm allow all for a review', 'Warm.');
+  model.toolRound('run the computed command', [{ id: 'call_computed', name: 'bash', arguments: { command: 'X=\'printf "held\\n" > held.txt\'; eval "$X"', description: 'Write a computed line' } }], 'Computed ran.');
+  await startThread(page, project, 'warm allow all for a review');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await pickMode(page, 'Allow all');
+
+  await send(page, 'run the computed command');
+  const card = conversation(page).getByRole('group', { name: 'Run shell command' }).filter({ hasText: 'held.txt' });
+  await expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible();
+  await expect(card).toContainText('UAM cannot read all of this command');
+  // The review ran once and ended without an approval: this pack has no decision model.
+  await expect.poll(() => count('held_review_unreadable')).toBe(reviewed + 1);
+  await expect.poll(outcomes).toBe(ended + 1);
+  expect(await count('held_review_unreadable_approved')).toBe(approved);
+  await expect(threadState(page, 'Needs permission')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible();
+  expect(fs.existsSync(path.join(workdir, 'held.txt'))).toBe(false);
+  await card.getByRole('button', { name: 'Allow once' }).click();
+  await expect(conversation(page).getByText('Computed ran.')).toBeVisible();
+  expect(fs.readFileSync(path.join(workdir, 'held.txt'), 'utf8')).toBe('held\n');
+});

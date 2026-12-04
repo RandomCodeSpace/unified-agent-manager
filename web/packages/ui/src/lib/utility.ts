@@ -18,6 +18,7 @@ const PURPOSES: Record<string, string> = {
   'decision-suggest-reply': 'Suggested replies',
   outcome: 'Outcome line',
   'decision-ci-failure-kind': 'CI failure kind',
+  'decision-held-request': 'Held request review',
   // Made only by older versions; their calls stay in the 30-day log.
   'done-check': 'Thread done check',
 };

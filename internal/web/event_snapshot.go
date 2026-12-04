@@ -40,6 +40,7 @@ func snapshotSettings(settings Settings) Settings {
 	settings.CustomModels = slices.Clone(settings.CustomModels)
 	settings.UtilityDailyLimit = snapshotValue(settings.UtilityDailyLimit)
 	settings.SuggestReplies = snapshotValue(settings.SuggestReplies)
+	settings.ReviewHeld = snapshotValue(settings.ReviewHeld)
 	settings.CompactionThreshold = snapshotValue(settings.CompactionThreshold)
 	return settings
 }

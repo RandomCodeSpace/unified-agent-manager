@@ -136,7 +136,7 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 	wasYolo := ix.yolo
 	if err != nil {
 		// Not answered: the request is the user's again.
-		ix.yolo, ix.assisted = false, false
+		ix.yolo, ix.assisted, ix.reviewed = false, false, false
 	}
 	switch {
 	case err == nil:
