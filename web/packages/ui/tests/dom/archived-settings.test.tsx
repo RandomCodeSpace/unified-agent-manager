@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { pageMatches, SETTINGS_PAGES } from '../../src/components/SettingsNav';
 import * as data from '../../src/mock/data';
-import { openMenu, renderApp, sidebar } from './render';
+import { openMenu, openSearch, renderApp, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -92,9 +92,10 @@ describe('Settings → Archived', () => {
     const side = await sidebar();
     expect(side.queryByRole('button', { name: /^Archived/ })).toBeNull();
     expect(side.queryByRole('button', { name: /Pin GitHub Actions to Node 24/ })).toBeNull();
-    await user.type(side.getByRole('searchbox', { name: 'Search threads' }), 'Node 24');
-    expect(await side.findByText('1 matching thread')).toBeTruthy();
-    await user.click(side.getByRole('button', { name: /Pin GitHub Actions to Node 24/ }));
+    const { box, dialog } = await openSearch(user);
+    await user.type(box, 'Node 24');
+    expect(await dialog.findByText('1 matching thread')).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: /Pin GitHub Actions to Node 24/ }));
     await waitFor(() => expect(window.location.hash).toBe('#task=t12'));
   });
 });

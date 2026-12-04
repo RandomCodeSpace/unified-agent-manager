@@ -60,17 +60,17 @@ test('Ctrl+B folds the sidebar to the rail, kept per browser, with the same Thre
   const title = page.getByRole('heading', { level: 1, name: 'Rail kept thread' });
   await expect(title).toBeVisible();
   const rail = page.getByRole('navigation', { name: 'Sidebar' });
-  await expect(threads(page).getByRole('searchbox', { name: 'Search threads' })).toBeVisible();
+  await expect(threads(page).getByRole('button', { name: 'Search threads' })).toBeVisible();
 
   await page.keyboard.press('Control+b');
   await expect(rail).toBeVisible();
-  await expect(threads(page).getByRole('searchbox', { name: 'Search threads' })).toBeHidden();
+  await expect(threads(page).getByRole('button', { name: 'Search threads' })).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`#task=${id}$`));
   await expect(title).toBeVisible();
   await page.reload();
   await expect(title).toBeVisible();
   await expect(rail).toBeVisible();
-  await expect(threads(page).getByRole('searchbox', { name: 'Search threads' })).toBeHidden();
+  await expect(threads(page).getByRole('button', { name: 'Search threads' })).toBeHidden();
 
   await rail.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
@@ -87,7 +87,7 @@ test('Ctrl+B folds the sidebar to the rail, kept per browser, with the same Thre
   await expect(rail).toBeHidden();
   await expect(threads(page).getByRole('button', { name: / Rail kept thread / })).toHaveAttribute('aria-current', 'true');
   await page.reload();
-  await expect(threads(page).getByRole('searchbox', { name: 'Search threads' })).toBeVisible();
+  await expect(threads(page).getByRole('button', { name: 'Search threads' })).toBeVisible();
   await expect(rail).toHaveCount(0);
 });
 

@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, readOnly } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { openSubagentIndex, openTask, renderApp, sidebar } from './render';
+import { openSubagentIndex, openTask, openSearch, renderApp, sidebar } from './render';
 
 const header = () => screen.getByRole('heading', { level: 1 });
 
@@ -265,18 +265,19 @@ describe('sidebar list keyboard', () => {
     expect(document.activeElement).toBe(side.getByRole('textbox', { name: 'Thread name' }));
   });
 
-  test('search counts its matches in words, and a search with none offers to clear it', async () => {
+  test('search opens on the sidebar\'s icon, counts its matches in words, opens the first with Enter, and starts empty again', async () => {
     const { user } = renderApp();
-    const side = await sidebar();
-    const box = side.getByRole('searchbox', { name: 'Search threads' });
-    await user.type(box, 'Doctor: add terminal');
-    expect(await side.findByText('1 matching thread')).toBeTruthy();
-    await user.clear(box);
-    await user.type(box, 'zzzz-no-such-task');
-    expect(side.getByText('No thread names match')).toBeTruthy();
-    await user.click(side.getByRole('button', { name: 'Clear search' }));
-    expect((box as HTMLInputElement).value).toBe('');
+    const { box, dialog } = await openSearch(user);
     expect(document.activeElement).toBe(box);
+    await user.type(box, 'zzzz-no-such-task');
+    expect(dialog.getByText('No thread names match')).toBeTruthy();
+    await user.clear(box);
+    await user.type(box, 'Doctor: add terminal');
+    expect(await dialog.findByText('1 matching thread')).toBeTruthy();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Doctor: add terminal line'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search threads' })).toBeNull());
+    expect((await openSearch(user)).box).toHaveProperty('value', '');
   });
 });
 

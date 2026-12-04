@@ -145,9 +145,12 @@ test('an archived Thread is found in Settings, unarchives as Finished without a 
   const turns = () => model.served().filter((s) => s.fixture.startsWith('reply ')).length;
   const served = turns();
 
-  await page.getByRole('searchbox', { name: 'Search threads' }).fill('Zeta');
-  await expect(page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: /Zeta thread/ })).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Search threads' }).fill('');
+  await page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: 'Search threads' }).click();
+  const search = page.getByRole('dialog', { name: 'Search threads' });
+  await search.getByRole('searchbox', { name: 'Search threads' }).fill('Zeta');
+  await expect(search.getByRole('button', { name: /Zeta thread/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeHidden();
 
   const archived = async () => {
     await page.goto('/#settings');

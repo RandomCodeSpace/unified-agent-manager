@@ -33,6 +33,7 @@ import { useFileDemand, useFileReference } from './FileReferences';
 import type { BlockTone } from './ui/blocks';
 import { Button, buttonVariants } from './ui/button';
 import { chipVariants } from './ui/chip';
+import { remarkUam } from './ui/uam';
 import { Input } from './ui/input';
 import { ContextMenu, useLazyContextMenu, type ActionItem } from './ui/menu';
 
@@ -78,8 +79,6 @@ const TONE_BG: Record<Tone, string> = {
  */
 export const BAR_ROW = 'relative z-10 flex h-header shrink-0 items-center px-1.5 sm:px-2';
 export const BAR_BOX = 'flex h-9 min-w-0 flex-1 items-center gap-1.5 pr-1 pl-1.5';
-/** A sidebar header button named in words (DESIGN.md Sidebar): the small button's 28px box, a 14px glyph and its name in `caption` `muted`. */
-export const BAR_LABELLED = 'gap-1 px-1.5 text-caption text-muted [&_svg]:size-3.5';
 /** The same bar as the header of a view that scrolls beneath it (Settings, Routines, a loading pane): `.pane-header` adds the canvas and the scroll fade. */
 export const VIEW_BAR = `pane-header ${BAR_ROW}`;
 
@@ -1386,7 +1385,7 @@ function scrollPane(element: HTMLElement): HTMLElement | null {
  * `breaks` keeps single newlines as line breaks, for text the owner typed; provider text stays CommonMark.
  */
 /** `tally`: false for text a person wrote (a user message, a GitLab comment), whose counts get no test tally. */
-export function Markdown({ text, streaming = false, breaks = false, tally = true, rehypePlugins, className, after }: Readonly<{ text: string; streaming?: boolean; breaks?: boolean; tally?: boolean; rehypePlugins?: Options['rehypePlugins']; className?: string; /** Inline content after the last block, on its last line when that block is a paragraph (a turn's sign-off). */ after?: ReactNode }>) {
+export function Markdown({ text, streaming = false, breaks = false, tally = true, uam = false, rehypePlugins, className, after }: Readonly<{ text: string; streaming?: boolean; breaks?: boolean; tally?: boolean; /** The conversation's prose: each "UAM" gets the mark. */ uam?: boolean; rehypePlugins?: Options['rehypePlugins']; className?: string; /** Inline content after the last block, on its last line when that block is a paragraph (a turn's sign-off). */ after?: ReactNode }>) {
   const [hasStreamed, setHasStreamed] = useState(streaming);
   if (streaming && !hasStreamed) setHasStreamed(true);
   const blocks = useMemo(() => hasStreamed ? splitBlocks(text) : [text], [text, hasStreamed]);
@@ -1422,7 +1421,7 @@ export function Markdown({ text, streaming = false, breaks = false, tally = true
       <div ref={attach} className={cn('md', className)} onPointerOver={echoOver} onPointerLeave={echoLeave}>
         {shown && shown.title === null && <div className="md-outline"><OutlineIndex sections={shown.sections} /></div>}
         {blocks.map((block, i) => (
-          <MarkdownBlock key={i} text={block} streaming={streaming && i === blocks.length - 1} first={i === 0} breaks={breaks} tally={tally} rehypePlugins={rehypePlugins} />
+          <MarkdownBlock key={i} text={block} streaming={streaming && i === blocks.length - 1} first={i === 0} breaks={breaks} tally={tally} uam={uam} rehypePlugins={rehypePlugins} />
         ))}
         {after}
       </div>
@@ -1460,7 +1459,7 @@ export function PlainText({ text, className }: Readonly<{ text: string; classNam
   return <p ref={fileDemand} className={cn('break-words whitespace-pre-wrap', className)}>{parts}</p>;
 }
 
-const MarkdownBlock = memo(function MarkdownBlock({ text, streaming, first, breaks, tally, rehypePlugins }: { text: string; streaming: boolean; first: boolean; breaks: boolean; tally: boolean; rehypePlugins?: Options['rehypePlugins'] }) {
+const MarkdownBlock = memo(function MarkdownBlock({ text, streaming, first, breaks, tally, uam, rehypePlugins }: { text: string; streaming: boolean; first: boolean; breaks: boolean; tally: boolean; uam: boolean; rehypePlugins?: Options['rehypePlugins'] }) {
   const source = useMemo(() => ({ text, streaming }), [text, streaming]);
   // With the Thread's GitLab project known, "MR !72" and "pipeline #123" in the text link to it.
   const origin = useContext(GitLabItemsContext)?.origin;
@@ -1471,8 +1470,9 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, streaming, first, brea
     // Rich blocks wait for the block to finish, so a half-written list never flips shape mid-stream.
     const rich: NonNullable<Options['remarkPlugins']> = streaming ? base : [...base, [remarkRich, { first, tally }]];
     const linked = origin ? [...rich, remarkGitLabRefs(origin)] : rich;
-    return cited && !streaming ? [...linked, remarkReferences(cited)] : linked;
-  }, [breaks, origin, streaming, first, tally, cited]);
+    const marked = uam ? [...linked, remarkUam] : linked;
+    return cited && !streaming ? [...marked, remarkReferences(cited)] : marked;
+  }, [breaks, origin, streaming, first, tally, cited, uam]);
   return (
     <MdContext.Provider value={source}>
       <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={mdComponents} urlTransform={mdUrl}>

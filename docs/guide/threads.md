@@ -101,9 +101,8 @@ browser counts as unread once it changes after your first visit. The open
 Thread is read only while the page is visible: what it does while the tab is
 in the background stays unread until you come back. Marks of deleted
 Threads are dropped.
-The header names its buttons in words: **New thread** beside Search, and
-in a row under it the Project filter ("All projects", or the Project the
-list is filtered to), **Routines** and **Add project**.
+The header keeps its buttons in one row of icons, each named in its tip:
+Search, the Project filter, Routines, Add project and New thread.
 A row first shows the Project badge, the Project name in muted text, the
 Thread's branch where it is not its Project folder's, the files this Thread
 changed, and a short status with an icon. The files are a pen glyph with
@@ -154,7 +153,9 @@ A Settled row shows the Project badge and title, faded until hovered or
 selected; its tooltip adds the Project name and directory and when the
 Thread was created and settled. A Thread the service settled says "Settled automatically after 7 quiet days" or
 "Settled after you reviewed it".
-A settled or archived Thread opens read-only. Search matches Thread names and
+A settled or archived Thread opens read-only. The Search icon opens a search
+dialog over the page; picking a result opens that Thread and closes the
+dialog, and the search starts empty each time it opens. Search matches Thread names and
 titles, Project names and branches within the chosen Project filter,
 archived Threads included. From 3 characters it also searches what was
 said: an **In conversations** group lists the Threads whose prompts or
@@ -193,7 +194,7 @@ filter below shows one Project's Threads.
   drawer that the button and the shortcut open and close; there is no rail.
   Its first rows are ready in the closed drawer once the page has loaded,
   so the first opening shows them at once and the rest a moment later;
-  from then on the drawer keeps its list, search and scroll position while
+  from then on the drawer keeps its list and scroll position while
   closed, so it opens at once. The drawer itself takes focus as it
   opens (Tab reaches its controls); Esc closes it every time and gives focus
   back to the button that opened it.
