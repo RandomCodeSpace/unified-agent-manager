@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -166,25 +167,75 @@ func TestOpenFailsWhenTheRuntimeDoesNotApplyAssistedPermissions(t *testing.T) {
 
 func TestPermissionRequestCarriesOnlyAnAssistedModeReview(t *testing.T) {
 	h := openWeb(t)
-	assisted, manual := rpc.PermissionModeAssisted, rpc.PermissionModeManual
-	review := &rpc.PermissionAssistedApproval{Recommendation: rpc.AssistedApprovalRecommendationApprove, Model: copilot.String("gpt-6-luna"), Reason: copilot.String("  writes \x1b[31mone file  ")}
-	write := func(id string, mode *rpc.PermissionMode) *rpc.PermissionRequestedData {
-		return &rpc.PermissionRequestedData{RequestID: id, PermissionMode: mode, PermissionRequest: &rpc.PermissionRequestWrite{FileName: "a.txt"}, PromptRequest: &rpc.PermissionPromptRequestWrite{FileName: "a.txt", AssistedApproval: review}}
+	setter := h.conv.(agentapi.AssistedPermissionSetter)
+	if err := setter.SetAssistedPermissions(context.Background(), "gpt-6-luna"); err != nil {
+		t.Fatal(err)
 	}
-	h.fs.onEvent(ev("e1", write("p1", &assisted)))
-	h.fs.onEvent(ev("e2", write("p2", &manual)))
-	h.fs.onEvent(ev("e3", write("p3", nil)))
-	got := map[string]agentapi.AssistedReview{}
-	for _, e := range h.sink.all() {
-		if e.Kind == agentapi.EventInteraction {
-			got[e.Interaction.ID] = e.Interaction.Assisted
+	assisted, manual := rpc.PermissionModeAssisted, rpc.PermissionModeManual
+	approve := &rpc.AssistedApprovalAssessmentCompleted{Recommendation: rpc.AssistedApprovalCompletedRecommendationApprove, Rationale: copilot.String("  writes \x1b[31mone file  ")}
+	// The per-kind review is no longer read: only the assessment counts.
+	legacy := &rpc.PermissionAssistedApproval{Recommendation: rpc.AssistedApprovalRecommendationApprove, Model: copilot.String("other-model")}
+	send := func(id string, mode *rpc.PermissionMode, a rpc.AssistedApprovalAssessment) agentapi.AssistedReview {
+		t.Helper()
+		h.fs.onEvent(ev("e-"+id, &rpc.PermissionRequestedData{RequestID: id, PermissionMode: mode, AssistedApprovalAssessment: a, PermissionRequest: &rpc.PermissionRequestWrite{FileName: "a.txt"}, PromptRequest: &rpc.PermissionPromptRequestWrite{FileName: "a.txt", AssistedApproval: legacy}}))
+		return h.sink.interaction(id).Assisted
+	}
+	for name, tc := range map[string]struct {
+		mode *rpc.PermissionMode
+		a    rpc.AssistedApprovalAssessment
+		want agentapi.AssistedReview
+	}{
+		"approve":         {&assisted, approve, agentapi.AssistedReview{Recommendation: "approve", Model: "gpt-6-luna", Reason: "writes one file"}},
+		"escalate":        {&assisted, &rpc.AssistedApprovalAssessmentCompleted{Recommendation: rpc.AssistedApprovalCompletedRecommendationRequireApproval}, agentapi.AssistedReview{Recommendation: "requireApproval", Model: "gpt-6-luna"}},
+		"long":            {&assisted, &rpc.AssistedApprovalAssessmentCompleted{Recommendation: rpc.AssistedApprovalCompletedRecommendationRequireApproval, Rationale: copilot.String(strings.Repeat("x", 2*maxAssistedReason))}, agentapi.AssistedReview{Recommendation: "requireApproval", Model: "gpt-6-luna", Reason: clip(strings.Repeat("x", 2*maxAssistedReason), maxAssistedReason)}},
+		"excluded":        {&assisted, &rpc.AssistedApprovalAssessmentExcluded{Reason: "sandbox-bypass"}, agentapi.AssistedReview{Recommendation: "excluded", Reason: "sandbox bypass"}},
+		"failed":          {&assisted, &rpc.AssistedApprovalAssessmentFailed{Reason: "model_error"}, agentapi.AssistedReview{Recommendation: "error", Reason: "model error"}},
+		"failed message":  {&assisted, &rpc.AssistedApprovalAssessmentFailed{Reason: "model_error", Message: copilot.String("the model is unavailable")}, agentapi.AssistedReview{Recommendation: "error", Reason: "the model is unavailable"}},
+		"no verdict":      {&assisted, &rpc.AssistedApprovalAssessmentCompleted{}, agentapi.AssistedReview{}},
+		"not run":         {&assisted, &rpc.AssistedApprovalAssessmentNotRun{Reason: "not-reached"}, agentapi.AssistedReview{}},
+		"unavailable":     {&assisted, &rpc.AssistedApprovalAssessmentUnavailable{}, agentapi.AssistedReview{}},
+		"future status":   {&assisted, &rpc.RawAssistedApprovalAssessment{Discriminator: "future", Raw: []byte(`{"status":"future","recommendation":"approve"}`)}, agentapi.AssistedReview{}},
+		"no assessment":   {&assisted, nil, agentapi.AssistedReview{}},
+		"manual":          {&manual, approve, agentapi.AssistedReview{}},
+		"historical mode": {nil, approve, agentapi.AssistedReview{}},
+	} {
+		if got := send(name, tc.mode, tc.a); got != tc.want {
+			t.Errorf("%s: review = %+v, want %+v", name, got, tc.want)
 		}
 	}
-	if r := got["p1"]; r.Recommendation != "approve" || r.Model != "gpt-6-luna" || r.Reason != "writes one file" {
-		t.Fatalf("assisted review = %+v", r)
+	// The reviewer is the one uam set: none once the session is manual again.
+	if err := setter.SetAssistedPermissions(context.Background(), ""); err != nil {
+		t.Fatal(err)
 	}
-	if got["p2"] != (agentapi.AssistedReview{}) || got["p3"] != (agentapi.AssistedReview{}) {
-		t.Fatalf("review outside assisted mode = %+v %+v", got["p2"], got["p3"])
+	if got := send("left", &assisted, approve); got != (agentapi.AssistedReview{Recommendation: "approve", Reason: "writes one file"}) {
+		t.Fatalf("review after leaving assisted = %+v", got)
+	}
+}
+
+// A permission kind this SDK does not know (a new one, or one the CLI
+// renamed) still yields its tool call, intention and assisted verdict.
+func TestUnknownPermissionKindKeepsToolCallIntentionAndAssistedVerdict(t *testing.T) {
+	h := openWeb(t)
+	if err := h.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), "gpt-6-luna"); err != nil {
+		t.Fatal(err)
+	}
+	var d rpc.PermissionRequestedData
+	if err := json.Unmarshal([]byte(`{"requestId":"future","permissionMode":"assisted",
+		"assistedApprovalAssessment":{"status":"completed","recommendation":"approve","rationale":"reads one file"},
+		"permissionRequest":{"kind":"future-kind","toolCallId":" call_future "},
+		"promptRequest":{"kind":"future-kind","toolCallId":"call_future","intention":" Read the notes "}}`), &d); err != nil {
+		t.Fatal(err)
+	}
+	if _, raw := d.PermissionRequest.(*rpc.RawPermissionRequest); !raw {
+		t.Fatalf("permission request decoded as %T, want an unknown kind", d.PermissionRequest)
+	}
+	if _, raw := d.PromptRequest.(*rpc.RawPermissionPromptRequest); !raw {
+		t.Fatalf("prompt request decoded as %T, want an unknown kind", d.PromptRequest)
+	}
+	h.fs.onEvent(ev("e1", &d))
+	got := h.sink.interaction("future")
+	if want := (agentapi.AssistedReview{Recommendation: "approve", Model: "gpt-6-luna", Reason: "reads one file"}); got.ToolCallID != "call_future" || got.Intention != "Read the notes" || got.Assisted != want {
+		t.Fatalf("unknown kind: tool call %q, intention %q, review %+v", got.ToolCallID, got.Intention, got.Assisted)
 	}
 }
 

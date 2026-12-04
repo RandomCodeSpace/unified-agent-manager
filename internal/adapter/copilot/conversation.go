@@ -42,6 +42,7 @@ type conversation struct {
 	elicits          elicitLinks // elicitation.requested events with elicitation callbacks
 	stoppedSubagents map[string]bool
 	approvedOnce     map[string]int // owner "Allow once" answers per session-option scope
+	assistedModel    string         // the reviewer of the assisted mode last applied, "" in manual
 	prompting        string         // the agent PromptSubagent is sending a follow-up to
 	tr               *transcript
 	subs             *subagentLog

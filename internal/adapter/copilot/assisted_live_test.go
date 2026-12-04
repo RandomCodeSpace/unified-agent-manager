@@ -59,7 +59,7 @@ func TestAssistedRulesLiveProbe(t *testing.T) {
 					defer mu.Unlock()
 					switch d := e.Data.(type) {
 					case *rpc.PermissionRequestedData:
-						r := assistedReview(d)
+						r := assistedReview(d, "gpt-6-luna")
 						reviews = append(reviews, r.Recommendation+": "+r.Reason)
 					case *rpc.PermissionCompletedData:
 						if d.Result != nil {
