@@ -801,6 +801,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "autopilot must be true or false")
 				return
 			}
+		case "review_held":
+			patch.ReviewHeld = new(bool)
+			if json.Unmarshal(raw, patch.ReviewHeld) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "review_held must be true or false")
+				return
+			}
 		case "commit_prompt":
 			patch.CommitPrompt = new(string)
 			if json.Unmarshal(raw, patch.CommitPrompt) != nil || string(raw) == "null" {

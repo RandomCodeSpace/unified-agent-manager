@@ -90,8 +90,9 @@ once". That includes requests from subagents. Shell commands, file writes,
 reads outside the project directory, and web fetches then run without a
 prompt. Questions from the agent still wait for you, and so does any request
 your organization's Copilot policy says a person must approve, and any
-request on the never-automatic list below. Threads start
-in safe mode. You can pick yolo when you create a Thread or switch it at any
+request on the never-automatic list below (some of those get a review:
+see [Held requests a reviewer may approve](#held-requests-a-reviewer-may-approve)).
+Threads start in safe mode. You can pick yolo when you create a Thread or switch it at any
 time, even during a turn. Switching to yolo also allows the request the Thread
 is waiting on; switching back to safe makes the next request ask again. Every
 request yolo allowed stays in the conversation, marked "auto" (its tip
@@ -114,11 +115,49 @@ repository contents to a host the request did not name. Nothing is refused
 automatically. A Copilot CLI too old to take these rules does not offer
 Assisted, and says why when you choose it.
 
+## Held requests a reviewer may approve
+
+In Allow all, two kinds of held request get one review by the decision
+model while their card waits for you:
+
+- a shell command uam cannot read in full (an interactive shell, or text
+  the shell computes, such as a variable or `$(...)`), when nothing else
+  on the never-automatic list applies to it;
+- in a Thread with its own worktree, a request to write outside that
+  worktree, or a shell command on the Project's own folder or another
+  Thread's worktree (see [Edits stay in the Thread's folder](#edits-stay-in-the-threads-folder)).
+
+The reviewer is told why uam held the request and to approve only a
+routine development action on the Thread's project. It asks for you
+when the command could resolve to a credential or private file, could
+reach uam's own address, is a push to main or master or any force push,
+deletes outside the working folder, or sends repository contents to a
+host you did not name. Only an approval answers the request, once, and
+it is marked "reviewed" (its tip reads "allowed (reviewed)"). Anything
+else (the reviewer asks for you or abstains, the call fails or times
+out, no decision model is available, the Background AI limit is
+reached, the request is too long to show the reviewer whole) leaves the
+card waiting, as before. The reviewer reads the request as data; what
+the agent wrote about it is marked as its own words. You can answer it while
+the review runs; the first answer counts. A Thread that leaves Allow
+all, is stopped, or reaches its budget meanwhile ignores the review.
+Each request is reviewed at most once, and each review is a Background
+AI call ("Held request review").
+
+Never reviewed, always yours: a request that names a credential file or
+private folder, or uam's own API or token, even when it is also
+unreadable or outside the worktree; an unreadable command whose text
+mentions such a name or uam's port or host anywhere; the request for a
+call the git guard or a fuse made ask; and every held request in Safe
+or Assisted. Turn the review off in Settings → Conversation → High risk
+(**Review held requests in Allow all**, on by default). uam counts
+reviews by kind and outcome (`uam.held_review_*`).
+
 ## Never automatic
 
 A fixed list in uam's code, checked before Allow all
 or an approving Assisted review answers a request. A request on it always
-shows its card and waits for you, whatever the reviewer said. On the
+shows its card and waits for you, whatever the Assisted reviewer said. On the
 list: a read, a write or a shell command that names a credential file or
 folder, and a shell command or a web fetch that names uam's own web
 address (the port it listens on, the host of a public origin, or this
@@ -126,7 +165,11 @@ machine with a port the command works out as it runs). A variable or a
 wildcard in a command counts where it can lead into one of these places,
 from any folder the command changes to. A wildcard in the Thread's own
 folder counts by the files it matches there, and waits when there are
-too many to list. A command uam cannot read in full waits too. uam checks every
+too many to list. A command uam cannot read in full waits too, and is
+judged by the words uam could read and by every name its text mentions;
+in Allow all, one held for that alone gets a review that may approve it
+([Held requests a reviewer may approve](#held-requests-a-reviewer-may-approve)).
+uam checks every
 shell command before it runs and makes one on the list ask,
 and the request that follows always waits for you, in every mode. Its
 card says which kind it is (a credential file or private folder, uam's
@@ -270,7 +313,9 @@ them), and in Allow all or Assisted mode a Copilot request to write a
 path outside that folder, or to run a shell command on the Project's own
 folder or another Thread's worktree, waits for the owner instead of being
 approved; reads, and shell commands on other paths (`/dev/null`, caches),
-still are.
+still are. In Allow all, such a request gets one review that may approve
+it, unless it also names a credential file or uam's own API
+([Held requests a reviewer may approve](#held-requests-a-reviewer-may-approve)).
 
 ## Blocked web hosts
 
