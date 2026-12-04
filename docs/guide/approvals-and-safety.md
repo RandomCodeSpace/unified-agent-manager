@@ -136,7 +136,9 @@ host you did not name. Only an approval answers the request, once, and
 it is marked "reviewed" (its tip reads "allowed (reviewed)"). Anything
 else (the reviewer asks for you or abstains, the call fails or times
 out, no decision model is available, the Background AI limit is
-reached) leaves the card waiting, as before. You can answer it while
+reached, the request is too long to show the reviewer whole) leaves the
+card waiting, as before. The reviewer reads the request as data; what
+the agent wrote about it is marked as its own words. You can answer it while
 the review runs; the first answer counts. A Thread that leaves Allow
 all, is stopped, or reaches its budget meanwhile ignores the review.
 Each request is reviewed at most once, and each review is a Background
