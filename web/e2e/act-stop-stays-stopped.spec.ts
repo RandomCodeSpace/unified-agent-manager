@@ -1,7 +1,7 @@
 // A Thread the owner stopped stays stopped: a detached shell that outlives the stopped turn cannot
 // wake it, and uam says plainly that it cannot stop that shell. A call the stop cut reads as stopped.
-// The CLI runs a plain `sleep` without asking, so no request card comes first.
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { conversation, expect, send, test, threadState } from './harness';
+import { startYoloThread } from './workspace-helpers';
 
 const slow = (word: string) => Array.from({ length: 60 }, (_, i) => `${word} line ${i + 1}`).join('\n\n');
 
@@ -12,7 +12,7 @@ test('a detached shell that ends after Stop does not restart the thread, and Sto
   model.on({ predicate: (req) => req.messages.some((m) => m.role !== 'system' && JSON.stringify(m.content ?? '').includes('has completed')) }, { content: 'The agent woke up by itself. '.repeat(20) }, { latency: 250, chunkSize: 4 }, 'wake');
   model.on({ toolCallId: 'call_detached' }, { content: slow('essay') }, { latency: 250, chunkSize: 4 }, 'essay');
   model.on({ userMessage: 'start a detached shell' }, { toolCalls: [{ id: 'call_detached', name: 'bash', arguments: JSON.stringify({ command: 'sleep 14', description: 'Wait detached', mode: 'async', detach: true }) }] }, {}, 'detached shell');
-  await startThread(page, project, 'start a detached shell');
+  await startYoloThread(page, project, 'start a detached shell');
   await expect(conversation(page).getByText('essay line 1', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Background tasks: 1 running' })).toBeVisible();
 
@@ -44,7 +44,7 @@ test('a detached shell that ends after Stop does not restart the thread, and Sto
 
 test('a command the stop cut reads as stopped, not as a call without a result', async ({ page, project, model }) => {
   model.toolRound('run a long command', [{ id: 'call_long', name: 'bash', arguments: { command: 'sleep 120', description: 'Wait a long time' } }], 'Waited.');
-  await startThread(page, project, 'run a long command');
+  await startYoloThread(page, project, 'run a long command');
   await expect(threadState(page, 'Working')).toBeVisible();
   await expect(conversation(page).getByText('sleep 120').first()).toBeVisible();
 

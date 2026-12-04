@@ -110,7 +110,7 @@ test('stopping a subagent ends its running tool call, and the Thread goes on', a
   await expect(threadState(page, 'Stopped')).toBeVisible();
   await expect(transcript.getByRole('region', { name: 'Result' })).toContainText('Stopped by you.');
   await transcript.getByRole('button', { name: '1 without a result. Show the activity of this turn' }).click();
-  await expect(transcript.getByRole('button', { name: /sleep 90 , no result$/ })).toBeVisible();
+  await expect(transcript.getByRole('button', { name: /sleep 90 , no result(?: , auto-approved)?$/ })).toBeVisible();
   await expect(transcript.getByRole('button', { name: /, running$/ })).toHaveCount(0);
 
   await page.goBack();

@@ -51,7 +51,7 @@ func TestTitleRunsInAToollessThrowawaySessionItDeletes(t *testing.T) {
 		t.Fatalf("available tools = %#v, want an empty list", cfg.Tools.AvailableTools)
 	}
 	if !off(cfg.EnableConfigDiscovery) || cfg.Instructions.SkipCustomInstructions == nil || !*cfg.Instructions.SkipCustomInstructions || !off(cfg.Instructions.OnDemandDiscovery) ||
-		!off(cfg.Hooks.EnableRepositoryHooks) || !off(cfg.Git.EnableHostGitOperations) || !off(cfg.State.EnableCrossSessionStore) || !off(cfg.Skills.Enabled) || !off(cfg.Events.Streaming) {
+		!off(cfg.Hooks.EnableRepositoryHooks) || !off(cfg.Hooks.EnableHostHooks) || !off(cfg.Git.EnableHostGitOperations) || !off(cfg.State.EnableCrossSessionStore) || !off(cfg.Skills.Enabled) || !off(cfg.Events.Streaming) {
 		t.Fatalf("discovery, store or streaming not off: %+v", cfg)
 	}
 	if cfg.Inference.ReasoningSummary != copilot.ReasoningSummaryNone || cfg.State.SkipEmbeddingRetrieval == nil || !*cfg.State.SkipEmbeddingRetrieval {
@@ -343,7 +343,7 @@ func TestUtilitySharesToollessSessionAndCleanup(t *testing.T) {
 			if cfg.Tools.AvailableTools == nil || len(cfg.Tools.AvailableTools) != 0 || len(cfg.Tools.Definitions) != 0 {
 				t.Fatal("utility session enabled tools")
 			}
-			if !off(cfg.EnableConfigDiscovery) || cfg.Instructions.SkipCustomInstructions == nil || !*cfg.Instructions.SkipCustomInstructions || !off(cfg.Instructions.OnDemandDiscovery) || !off(cfg.Hooks.EnableRepositoryHooks) || !off(cfg.Git.EnableHostGitOperations) || !off(cfg.State.EnableCrossSessionStore) || !off(cfg.Skills.Enabled) || !off(cfg.Events.Streaming) {
+			if !off(cfg.EnableConfigDiscovery) || cfg.Instructions.SkipCustomInstructions == nil || !*cfg.Instructions.SkipCustomInstructions || !off(cfg.Instructions.OnDemandDiscovery) || !off(cfg.Hooks.EnableRepositoryHooks) || !off(cfg.Hooks.EnableHostHooks) || !off(cfg.Git.EnableHostGitOperations) || !off(cfg.State.EnableCrossSessionStore) || !off(cfg.Skills.Enabled) || !off(cfg.Events.Streaming) {
 				t.Fatal("utility session enabled discovered configuration or persistence")
 			}
 			if cfg.State.InfiniteSessions == nil || !off(cfg.State.InfiniteSessions.Enabled) || cfg.State.Memory == nil || cfg.State.Memory.Enabled {
