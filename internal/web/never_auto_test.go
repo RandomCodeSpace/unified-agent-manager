@@ -523,6 +523,8 @@ func TestNeverAutomaticRequests(t *testing.T) {
 		"echo $?":                      false,
 		"git commit -m \"$(cat <<'EOF'\nfix the build\n\nIt broke on $HOME.\nEOF\n)\"": false,
 		"git commit -F - <<EOF\nfix $ISSUE\n\n* one\n* two\nEOF":                       false,
+		// The shell expands no braces in a heredoc: code there is one text.
+		"python3 - <<'EOF'\n" + strings.Repeat("d = {'a': 1, 'b': 2}\n", 8) + "EOF": false,
 		`for f in *.go; do gofmt -l "$f"; done`:                                        false,
 		`cd "$DIR" && go test ./...`:                                                   false,
 		"source .venv/bin/activate && pytest":                                          false,

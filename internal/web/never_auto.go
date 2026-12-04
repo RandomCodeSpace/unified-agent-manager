@@ -936,11 +936,14 @@ func readShell(script string, depth int, given map[string]string, in *shellFolde
 		case *syntax.Word:
 			// The braces are split in a copy: Walk goes on into the word as
 			// written, for the commands inside it, and does not know a
-			// split one. Text that is no file name takes no assigned value.
+			// split one. Text that is no file name takes no assigned value,
+			// and the shell expands no braces in it: a heredoc of code would
+			// otherwise read as more texts than are judged.
 			split, glob, held := *n, false, held
-			syntax.SplitBraces(&split)
 			if text[n] {
 				held = base
+			} else {
+				syntax.SplitBraces(&split)
 			}
 			for _, t := range texts(split.Parts, held, &glob) {
 				words = append(words, shellWord{t, glob && !text[n], owner[n]})
