@@ -109,14 +109,16 @@ test('on a phone the sidebar is a drawer: Esc closes it every time and a tap ope
       await expect(toggle).toBeFocused();
     }
 
+    // Search opens over the drawer; picking a match opens it and closes both.
     await toggle.tap();
-    await drawer.getByRole('searchbox', { name: 'Search threads' }).fill('Drawer');
-    await rows.or(drawer).getByRole('button', { name: / Drawer alpha / }).first().tap();
+    await drawer.getByRole('button', { name: 'Search threads' }).tap();
+    const search = page.getByRole('dialog', { name: 'Search threads' });
+    await search.getByRole('searchbox', { name: 'Search threads' }).fill('Drawer');
+    await search.getByRole('button', { name: / Drawer alpha / }).tap();
+    await expect(search).toBeHidden();
     await expect(drawer).toBeHidden();
     await expect(page).toHaveURL(alpha);
     await expect(conversation(page).getByText('Drawer alpha reply.')).toBeVisible();
-    await toggle.tap();
-    await expect(drawer.getByRole('searchbox', { name: 'Search threads' })).toHaveValue('Drawer');
   } finally {
     await context.close();
   }

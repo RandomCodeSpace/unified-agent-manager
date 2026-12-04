@@ -61,6 +61,13 @@ async function taskRows() {
   return within(await screen.findByRole('navigation', { name: 'Threads' }));
 }
 
+/** Opens the Thread search; its results show in the dialog. */
+async function openSearch(user: ReturnType<typeof userEvent.setup>) {
+  await user.click((await taskRows()).getByRole('button', { name: 'Search threads' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Search threads' }));
+  return { box: dialog.getByRole('searchbox', { name: 'Search threads' }), dialog };
+}
+
 test('combines colliding task IDs and sends a selected task reply only to its owning instance', async () => {
   const { user, owners, streams } = federated();
   const rows = await taskRows();
@@ -284,44 +291,47 @@ test.each(['', 'b'])('settle and reopen remain responsive with connected navigat
 
 test('Unarchive from a remote search result restores only its owner and opens it as Finished', async () => {
   const { user, calls, owners } = federated();
-  const rows = await taskRows();
-  await user.type(rows.getByRole('searchbox', { name: 'Search threads' }), 'Node 24');
-  const task = await rows.findByRole('button', { name: /Pin GitHub Actions to Node 24/, description: 'Workstation B' });
+  const { box, dialog } = await openSearch(user);
+  await user.type(box, 'Node 24');
+  const task = await dialog.findByRole('button', { name: /Pin GitHub Actions to Node 24/, description: 'Workstation B' });
   fireEvent.contextMenu(task);
   await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Unarchive' }));
   await waitFor(() => expect(window.location.hash).toContain('task=t12&home=home-a&instance=instance-b&connection=b&generation=1'));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search threads' })).toBeNull());
   const restoredRows = await taskRows();
   await restoredRows.findByRole('button', { name: /Finished.*Pin GitHub Actions to Node 24/, description: 'Workstation B' });
   expect(calls.filter(call => call.path.endsWith('/unarchive')).map(call => [call.owner, call.method])).toEqual([['b', 'POST']]);
   for (const owner of owners) expect(owner.mock.received).toHaveLength(0);
-  for (const label of ['Main Server', 'Workstation C']) expect(restoredRows.getByRole('button', { name: /Archived.*Pin GitHub Actions to Node 24/, description: label })).toBeTruthy();
+  const again = await openSearch(user);
+  await user.type(again.box, 'Node 24');
+  for (const label of ['Main Server', 'Workstation C']) expect(await again.dialog.findByRole('button', { name: /Archived.*Pin GitHub Actions to Node 24/, description: label })).toBeTruthy();
 });
 
 test('conversation search runs on this server only, never through a connected instance', async () => {
   const home = federated();
-  const rows = await taskRows();
-  await home.user.type(rows.getByRole('searchbox', { name: 'Search threads' }), 'Node 24');
-  await rows.findByRole('region', { name: 'In conversations' });
+  const found = await openSearch(home.user);
+  await home.user.type(found.box, 'Node 24');
+  await found.dialog.findByRole('region', { name: 'In conversations' });
   await waitFor(() => expect(home.calls.some(call => call.path.startsWith('/api/search') && call.owner === '')).toBe(true));
   cleanup();
   const remote = federated('#task=t3&home=home-a&instance=instance-b&connection=b&generation=1');
   await screen.findByRole('region', { name: 'Conversation' });
   await waitFor(() => expect(remote.calls.some(call => call.owner === 'b' && call.path.startsWith('/api/sessions/t3'))).toBe(true));
-  const nav = () => within(screen.getByRole('navigation', { name: 'Threads' }));
-  await remote.user.type(nav().getByRole('searchbox', { name: 'Search threads' }), 'Node 24');
-  await waitFor(() => expect(screen.getByRole('navigation', { name: 'Threads' }).textContent).toMatch(/Pin GitHub Actions to Node 24/));
+  const { box, dialog } = await openSearch(remote.user);
+  await remote.user.type(box, 'Node 24');
+  await waitFor(() => expect(dialog.getAllByRole('button', { name: /Pin GitHub Actions to Node 24/ }).length).toBeGreaterThan(0));
   // Past the conversation search's pause: it never fires through the connected instance.
   await new Promise(resolve => setTimeout(resolve, 400));
-  expect(nav().queryByRole('region', { name: 'In conversations' })).toBeNull();
+  expect(dialog.queryByRole('region', { name: 'In conversations' })).toBeNull();
   expect(remote.calls.some(call => call.path.startsWith('/api/search'))).toBe(false);
 });
 
 test('Unarchive is hidden for a connected instance that does not advertise it', async () => {
   const peer = { ...record('b', 'Older server'), capabilities: capabilities.filter(c => c !== 'unarchive-v1') };
   const { user, calls } = federated('', [peer]);
-  const rows = await taskRows();
-  await user.type(rows.getByRole('searchbox', { name: 'Search threads' }), 'Node 24');
-  fireEvent.contextMenu(await rows.findByRole('button', { name: /Pin GitHub Actions to Node 24/, description: 'Older server' }));
+  const { box, dialog } = await openSearch(user);
+  await user.type(box, 'Node 24');
+  fireEvent.contextMenu(await dialog.findByRole('button', { name: /Pin GitHub Actions to Node 24/, description: 'Older server' }));
   const menu = within(await screen.findByRole('menu'));
   expect(menu.queryByRole('menuitem', { name: 'Unarchive' })).toBeNull();
   expect(menu.getByRole('menuitem', { name: 'Delete' })).toBeTruthy();

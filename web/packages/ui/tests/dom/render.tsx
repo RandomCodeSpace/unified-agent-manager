@@ -28,6 +28,13 @@ export async function sidebar() {
   return aside;
 }
 
+/** Opens the Thread search from the sidebar's search icon: its box, and the dialog its results show in. */
+export async function openSearch(user: User) {
+  await user.click((await sidebar()).getByRole('button', { name: 'Search threads' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Search threads' }));
+  return { box: dialog.getByRole('searchbox', { name: 'Search threads' }), dialog };
+}
+
 /** Renders the app on one Task and waits until its conversation and composer are on screen. */
 export async function openTask(id: string) {
   const rendered = renderApp(`#task=${id}`);

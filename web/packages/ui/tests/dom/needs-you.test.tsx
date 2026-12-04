@@ -3,7 +3,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { renderApp, sidebar, type User } from './render';
+import { openSearch, renderApp, sidebar, type User } from './render';
 
 const row = (id: string) => within(document.querySelector<HTMLElement>(`[data-task-row="${id}"]`)!);
 
@@ -62,15 +62,13 @@ describe('the Task list', () => {
     expect(toggle.textContent).toBe('UAM');
   });
 
-  test('the header names New thread in its bar, and the Project filter, Routines and Add project in a second row', async () => {
+  test('the header keeps New thread, the Project filter, Routines and Add project in its bar as icons, named but not in words', async () => {
     renderApp();
     const side = await sidebar();
-    const named = (name: string) => side.getByRole('button', { name });
-    expect(named('New thread').textContent).toBe('New thread');
-    expect(named('New thread').closest('header')).toBeTruthy();
-    for (const [name, words] of [['Project filter: all projects', 'All projects'], ['Routines', 'Routines'], ['Add project', 'Add project']]) {
-      expect(named(name).textContent).toBe(words);
-      expect(named(name).closest('header')).toBeNull();
+    for (const name of ['New thread', 'Project filter: all projects', 'Routines', 'Add project']) {
+      const button = side.getByRole('button', { name });
+      expect(button.textContent).toBe('');
+      expect(button.closest('header')).toBeTruthy();
     }
   });
 
@@ -185,7 +183,7 @@ describe('the Task list', () => {
   });
 
   test('Alt+J and Alt+K walk the Tasks that need you, in list order, and wrap; a key that types in a field is left alone', async () => {
-    renderApp();
+    const { user } = renderApp();
     const side = await sidebar();
     const ids = Array.from(side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll('[data-task-row]'))
       .filter((el) => within(el as HTMLElement).queryByText(/^Needs (answer|permission)$/))
@@ -200,7 +198,7 @@ describe('the Task list', () => {
     press('KeyK');
     await waitFor(() => expect(window.location.hash).toBe(`#task=${ids.at(-1)}`));
     // macOS Option+J types "∆" in a text field: that stays the field's.
-    press('KeyJ', side.getByRole('searchbox', { name: 'Search threads' }), '∆');
+    press('KeyJ', (await openSearch(user)).box, '∆');
     await new Promise((r) => setTimeout(r, 50));
     expect(window.location.hash).toBe(`#task=${ids.at(-1)}`);
   });

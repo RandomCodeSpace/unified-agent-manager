@@ -120,7 +120,7 @@ describe('Task list quiet regrouping', () => {
       await act(async () => {});
       await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
       expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`)).not.toBeNull();
-      document.querySelector<HTMLInputElement>('input[aria-label="Search threads"]')!.focus();
+      document.querySelector<HTMLButtonElement>('button[aria-label="Search threads"]')!.focus();
       await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
       expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`)).not.toBeNull();
       await act(async () => { await vi.advanceTimersByTimeAsync(1); });
