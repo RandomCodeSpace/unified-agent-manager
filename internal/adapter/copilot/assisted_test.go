@@ -173,8 +173,9 @@ func TestPermissionRequestCarriesOnlyAnAssistedModeReview(t *testing.T) {
 	}
 	assisted, manual := rpc.PermissionModeAssisted, rpc.PermissionModeManual
 	approve := &rpc.AssistedApprovalAssessmentCompleted{Recommendation: rpc.AssistedApprovalCompletedRecommendationApprove, Rationale: copilot.String("  writes \x1b[31mone file  ")}
-	// The per-kind review is no longer read: only the assessment counts.
-	legacy := &rpc.PermissionAssistedApproval{Recommendation: rpc.AssistedApprovalRecommendationApprove, Model: copilot.String("other-model")}
+	// The per-kind verdict is no longer read: only the assessment counts. Its
+	// reported reviewer is (TestAssistedReviewKeepsTheReviewerTheRuntimeReports).
+	legacy := &rpc.PermissionAssistedApproval{Recommendation: rpc.AssistedApprovalRecommendationApprove}
 	send := func(id string, mode *rpc.PermissionMode, a rpc.AssistedApprovalAssessment) agentapi.AssistedReview {
 		t.Helper()
 		h.fs.onEvent(ev("e-"+id, &rpc.PermissionRequestedData{RequestID: id, PermissionMode: mode, AssistedApprovalAssessment: a, PermissionRequest: &rpc.PermissionRequestWrite{FileName: "a.txt"}, PromptRequest: &rpc.PermissionPromptRequestWrite{FileName: "a.txt", AssistedApproval: legacy}}))
@@ -236,6 +237,26 @@ func TestUnknownPermissionKindKeepsToolCallIntentionAndAssistedVerdict(t *testin
 	got := h.sink.interaction("future")
 	if want := (agentapi.AssistedReview{Recommendation: "approve", Model: "gpt-6-luna", Reason: "reads one file"}); got.ToolCallID != "call_future" || got.Intention != "Read the notes" || got.Assisted != want {
 		t.Fatalf("unknown kind: tool call %q, intention %q, review %+v", got.ToolCallID, got.Intention, got.Assisted)
+	}
+}
+
+// A reviewer the runtime reports wins over the one uam set, so the web
+// gate's model check still refuses a verdict from another reviewer.
+func TestAssistedReviewKeepsTheReviewerTheRuntimeReports(t *testing.T) {
+	h := openWeb(t)
+	if err := h.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), "gpt-6-luna"); err != nil {
+		t.Fatal(err)
+	}
+	var d rpc.PermissionRequestedData
+	if err := json.Unmarshal([]byte(`{"requestId":"other","permissionMode":"assisted",
+		"assistedApprovalAssessment":{"status":"completed","recommendation":"approve","rationale":"fine"},
+		"permissionRequest":{"kind":"shell","fullCommandText":"ls","toolCallId":"call_other"},
+		"promptRequest":{"kind":"commands","fullCommandText":"ls","toolCallId":"call_other","assistedApproval":{"recommendation":"approve","model":"other-model"}}}`), &d); err != nil {
+		t.Fatal(err)
+	}
+	h.fs.onEvent(ev("e1", &d))
+	if got := h.sink.interaction("other").Assisted.Model; got != "other-model" {
+		t.Fatalf("review model = %q, want the reported other-model", got)
 	}
 }
 

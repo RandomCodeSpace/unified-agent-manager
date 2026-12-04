@@ -223,8 +223,11 @@ func hookShellCommand(tool string, args any) string {
 // from a request's JSON, so a kind the SDK renames or cannot read still
 // yields them.
 type permissionFields struct {
-	ToolCallID string `json:"toolCallId"`
-	Intention  string `json:"intention"`
+	ToolCallID       string `json:"toolCallId"`
+	Intention        string `json:"intention"`
+	AssistedApproval struct {
+		Model string `json:"model"`
+	} `json:"assistedApproval"`
 }
 
 func readPermissionFields(request any) (f permissionFields) {

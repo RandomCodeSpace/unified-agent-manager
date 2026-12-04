@@ -153,11 +153,16 @@ var reasonWords = strings.NewReplacer("-", " ", "_", " ")
 
 // assistedReview returns the runtime's assessment of a permission request it
 // evaluated in assisted mode, else the zero review: one the reviewer did not
-// reach has none. The assessment names no reviewer, so a verdict carries
-// model, the reviewer uam set for the session.
+// reach has none. The assessment names no reviewer: a verdict carries the
+// reviewer the prompt request reports, else model, the reviewer uam set for
+// the session, so a runtime that used another reviewer still fails the
+// web gate's model check.
 func assistedReview(d *rpc.PermissionRequestedData, model string) agentapi.AssistedReview {
 	if d.PermissionMode == nil || *d.PermissionMode != rpc.PermissionModeAssisted {
 		return agentapi.AssistedReview{}
+	}
+	if reported := strings.TrimSpace(readPermissionFields(d.PromptRequest).AssistedApproval.Model); reported != "" {
+		model = reported
 	}
 	var r agentapi.AssistedReview
 	switch a := d.AssistedApprovalAssessment.(type) {
