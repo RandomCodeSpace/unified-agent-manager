@@ -50,16 +50,16 @@ var stringFormats = []string{agentapi.FormatEmail, agentapi.FormatURI, agentapi.
 func (c *conversation) elicit(req copilot.ElicitationContext) (copilot.ElicitationResult, error) {
 	now := time.Now()
 	ix, err := elicitationOf(req, now)
-	in := &interaction{Interaction: ix, elicitKey: elicitKey(req.Message, req.URL, req.ElicitationSource)}
+	in := &interaction{Interaction: ix, requestID: req.RequestID}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		return copilot.ElicitationResult{}, errNoUser
 	}
-	c.elicitAskedLocked(in, now)
+	c.linkedLocked(in, now)
 	if err != nil {
 		in.State, in.Resolution = agentapi.InteractionRejected, "declined: "+errText(err)
-		c.elicits.settled(in)
+		c.links.settled(in)
 		c.emitInteractionLocked(in)
 		c.mu.Unlock()
 		return copilot.ElicitationResult{Action: copilot.ElicitationActionDecline}, nil
@@ -95,7 +95,7 @@ func (c *conversation) answerElicitationLocked(in *interaction, ans agentapi.Ans
 		in.State, in.Resolution = agentapi.InteractionAnswered, elicitAccepted(in.Interaction)
 	}
 	delete(c.pending, in.ID)
-	c.elicits.settled(in)
+	c.links.settled(in)
 	c.emitInteractionLocked(in)
 	in.reply <- userReply{elicit: r}
 	return nil
@@ -463,21 +463,6 @@ func bounded(lo, hi *int) error {
 	return nil
 }
 
-// elicitLinks pairs each elicitation.requested event with the elicit
-// callback for the same request, as questionLinks does for ask_user: the
-// callback lacks the request ID, tool call and agent the event carries.
-// They pair by message, link and source in arrival order, whichever side
-// comes first. Each side is bounded; an unpaired event expires.
-type elicitLinks struct {
-	events  []elicitEvent  // events without a callback yet, oldest first
-	waiting []*interaction // pending elicitations without an event yet, oldest first
-}
-
-type elicitEvent struct {
-	key, requestID, toolCallID, agentID, title string
-	at                                         time.Time
-}
-
 // elicitTitle is the title a Connector-owned server's trusted display name
 // gives its form, "" without one. The name only labels; Source stays the
 // server's identity. The SDK reports it on the event, not to the callback.
@@ -488,67 +473,13 @@ func elicitTitle(d *rpc.ElicitationRequestedData) string {
 	return ""
 }
 
-func elicitKey(message string, link, source *string) string {
-	return message + "\x00" + deref(link) + "\x00" + strings.TrimSpace(deref(source))
-}
-
-func (l *elicitLinks) expire(now time.Time) {
-	l.events = slices.DeleteFunc(l.events, func(e elicitEvent) bool { return now.Sub(e.at) > questionLinkTTL })
-}
-
-// settled forgets an elicitation that ended.
-func (l *elicitLinks) settled(in *interaction) {
-	l.waiting = slices.DeleteFunc(l.waiting, func(w *interaction) bool { return w == in })
-}
-
-// elicitAskedLocked gives a new elicitation its event's request, tool call
-// and agent when the event came first; otherwise it waits for the event.
-func (c *conversation) elicitAskedLocked(in *interaction, now time.Time) {
-	l := &c.elicits
-	l.expire(now)
-	if i := slices.IndexFunc(l.events, func(e elicitEvent) bool { return e.key == in.elicitKey }); i >= 0 {
-		e := l.events[i]
-		l.events = slices.Delete(l.events, i, i+1)
-		in.requestID, in.ToolCallID, in.AgentID, in.Title = e.requestID, e.toolCallID, e.agentID, cmp.Or(e.title, in.Title)
-		return
-	}
-	if len(l.waiting) >= maxQuestionLinks {
-		l.waiting = l.waiting[1:]
-	}
-	l.waiting = append(l.waiting, in)
-}
-
-// elicitRequestedLocked handles an elicitation.requested event: it links the
-// oldest waiting elicitation with its key, which is emitted again with the
-// link, or keeps the event for its callback.
-func (c *conversation) elicitRequestedLocked(d *rpc.ElicitationRequestedData, agentID string, now time.Time) {
-	if d.RequestID == "" {
-		return
-	}
-	l := &c.elicits
-	l.expire(now)
-	key := elicitKey(d.Message, d.URL, d.ElicitationSource)
-	toolCallID := strings.TrimSpace(deref(d.ToolCallID))
-	if i := slices.IndexFunc(l.waiting, func(in *interaction) bool { return in.elicitKey == key }); i >= 0 {
-		in := l.waiting[i]
-		l.waiting = slices.Delete(l.waiting, i, i+1)
-		in.requestID, in.ToolCallID, in.AgentID, in.Title = d.RequestID, toolCallID, agentID, cmp.Or(elicitTitle(d), in.Title)
-		c.emitInteractionLocked(in)
-		return
-	}
-	if len(l.events) >= maxQuestionLinks {
-		l.events = l.events[1:]
-	}
-	l.events = append(l.events, elicitEvent{key: key, requestID: d.RequestID, toolCallID: toolCallID, agentID: agentID, title: elicitTitle(d), at: now})
-}
-
 // elicitCompletedLocked handles an elicitation.completed event. One this
 // client answered is already settled; one still pending was resolved
 // without it (the CLI or the server withdrew it), so it ends here too and
 // its handler is released without an answer.
 func (c *conversation) elicitCompletedLocked(d *rpc.ElicitationCompletedData) {
-	l := &c.elicits
-	l.events = slices.DeleteFunc(l.events, func(e elicitEvent) bool { return e.requestID == d.RequestID })
+	l := &c.links
+	l.events = slices.DeleteFunc(l.events, func(e requestEvent) bool { return e.requestID == d.RequestID })
 	for id, in := range c.pending {
 		if in.Elicitation == nil || in.requestID == "" || in.requestID != d.RequestID {
 			continue

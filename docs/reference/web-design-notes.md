@@ -1433,17 +1433,15 @@ it after the transcript.
   when it did not, is claimed by that block. Repeated questions with the same
   text match calls in time order. A pending question also keeps its action
   card, where the user answers it.
-- **Copilot questions.** The SDK's `ask_user` callback carries the question
-  and choices only. The `user_input.requested` event carries the same
-  question with its `toolCallId` and the envelope's agent ID, so the adapter
-  matches the two by question text in arrival order, whichever arrives first:
-  a pending question that has no tool call yet is emitted again with the link and its
-  agent; an event that arrives first is kept for the callback. Each queue is
-  capped at 16; unmatched events and answered-question markers expire after
-  30 seconds. A late event for an already answered question is consumed
-  before the next question with that text. An event without a tool call links
-  nothing. The callback has no agent ID, so identical concurrent questions
-  cannot be matched across agents more precisely than their arrival order.
+- **Copilot questions.** The SDK's `ask_user` callback carries the question,
+  its choices and the request ID. The `user_input.requested` event carries the
+  same request ID with its `toolCallId` and the envelope's agent ID, so the
+  adapter pairs the two by request ID, whichever arrives first: a pending
+  question that has no tool call yet is emitted again with the link and its
+  agent; an event that arrives first is kept for the callback. Elicitations
+  pair with `elicitation.requested` the same way. Each side is capped at 16;
+  an unmatched event expires after 30 seconds. An event without a tool call
+  links nothing, and a callback without a request ID shows without a link.
 - **Subagents.** The Subagents panel draws the same rows, blocks and marks,
   with the requests whose `agent_id` is the subagent's.
 

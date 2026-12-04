@@ -37,9 +37,9 @@ type conversation struct {
 	// callModels is the model of each model call in flight, by agent and
 	// turn (model_calls.go).
 	callModels map[string]callModel
-	// questions pairs user_input.requested events with ask_user callbacks.
-	questions        questionLinks
-	elicits          elicitLinks // elicitation.requested events with elicitation callbacks
+	// links pairs user_input.requested and elicitation.requested events
+	// with their callbacks by request ID.
+	links            requestLinks
 	stoppedSubagents map[string]bool
 	approvedOnce     map[string]int // owner "Allow once" answers per session-option scope
 	assistedModel    string         // the reviewer of the assisted mode last applied, "" in manual
