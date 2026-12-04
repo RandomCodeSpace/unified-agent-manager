@@ -78,7 +78,7 @@ func TestWebElicitationFormAccept(t *testing.T) {
 	}
 	// The SDK gives a Connector-owned server's display name on the event only.
 	h.fs.onEvent(ev("e0", &rpc.ElicitationRequestedData{RequestID: "r0", Message: "Configure the release", ElicitationSource: strp("github"), ElicitationSourceDisplayName: strp("GitHub")}))
-	done := elicitAsync(h.fs, copilot.ElicitationContext{Message: "Configure the release", RequestedSchema: schema, ElicitationSource: strp("github")})
+	done := elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r0", Message: "Configure the release", RequestedSchema: schema, ElicitationSource: strp("github")})
 	q := pendingElicitation(t, h)
 	var names []string
 	for _, x := range q.Questions {
@@ -222,7 +222,7 @@ func TestWebElicitationLinksAndCompletesElsewhere(t *testing.T) {
 	schema := &copilot.ElicitationSchema{Properties: map[string]any{"name": map[string]any{"type": "string"}}}
 	sub := "agent-1"
 
-	done := elicitAsync(h.fs, copilot.ElicitationContext{Message: "First", RequestedSchema: schema})
+	done := elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r1", Message: "First", RequestedSchema: schema})
 	first := pendingElicitation(t, h)
 	h.fs.onEvent(copilot.SessionEvent{ID: "e1", AgentID: &sub, Data: &rpc.ElicitationRequestedData{RequestID: "r1", Message: "First", ToolCallID: strp("call-1"), RequestedSchema: &rpc.ElicitationRequestedSchema{}, ElicitationSourceDisplayName: strp("Docs")}})
 	if got := h.sink.interaction(first.ID); got.ToolCallID != "call-1" || got.AgentID != sub || got.State != agentapi.InteractionPending || first.Title != "Form from Copilot" || got.Title != "Form from Docs" {
@@ -243,7 +243,7 @@ func TestWebElicitationLinksAndCompletesElsewhere(t *testing.T) {
 	// The event first: the elicitation arrives linked. Its own answer's
 	// completion event changes nothing.
 	h.fs.onEvent(ev("e3", &rpc.ElicitationRequestedData{RequestID: "r2", Message: "Second", ToolCallID: strp("call-2")}))
-	done = elicitAsync(h.fs, copilot.ElicitationContext{Message: "Second", RequestedSchema: schema})
+	done = elicitAsync(h.fs, copilot.ElicitationContext{RequestID: "r2", Message: "Second", RequestedSchema: schema})
 	second := pendingElicitation(t, h)
 	if second.ToolCallID != "call-2" {
 		t.Fatalf("linked before the callback = %+v", second)

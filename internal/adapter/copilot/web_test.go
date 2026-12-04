@@ -1564,9 +1564,11 @@ func TestWebHistoryRebuildsReasoningFromMessages(t *testing.T) {
 	}
 }
 
-// Two questions with the same text pair with their events in arrival order,
-// and a late event for an answered question links nothing.
-func TestWebQuestionLinksPairInOrder(t *testing.T) {
+// Questions pair with their events by request ID, never by text: two
+// identical questions asked at once each take their own event, whichever
+// order the events and callbacks come in, and a late event for an answered
+// question links nothing.
+func TestWebQuestionLinksPairByRequestID(t *testing.T) {
 	h := openWeb(t)
 	ctx := context.Background()
 	id := func(s string) *string { return &s }
@@ -1582,17 +1584,21 @@ func TestWebQuestionLinksPairInOrder(t *testing.T) {
 		}
 		return out
 	}
+	ask := func(requestID, text string) <-chan userReply {
+		return askAsync(h.fs, copilot.UserInputRequest{RequestID: requestID, Question: text, Choices: []string{"a"}})
+	}
 
-	// Callbacks first: main agent, then a subagent, same text. The events
-	// come in the same order and link the first waiting question each.
-	d1 := askAsync(h.fs, copilot.UserInputRequest{Question: "Colour?", Choices: []string{"a"}})
+	// Callbacks first, same text, main agent then a subagent. The events come
+	// in the other order and still link their own question.
+	d1 := ask("r1", "Colour?")
 	waitFor(t, "first question", func() bool { return len(questions()) == 1 })
-	d2 := askAsync(h.fs, copilot.UserInputRequest{Question: "Colour?", Choices: []string{"a"}})
+	d2 := ask("r2", "Colour?")
 	waitFor(t, "second question", func() bool { return len(questions()) == 2 })
-	h.fs.onEvent(ev("e1", &rpc.UserInputRequestedData{RequestID: "r1", Question: "Colour?", ToolCallID: id("call_main")}))
 	h.fs.onEvent(copilot.SessionEvent{ID: "e2", AgentID: &sub, Data: &rpc.UserInputRequestedData{RequestID: "r2", Question: "Colour?", ToolCallID: id("call_sub")}})
-	qs := questions()
-	if len(qs) != 2 || qs[0].ToolCallID != "call_main" || qs[0].AgentID != "" || qs[1].ToolCallID != "call_sub" || qs[1].AgentID != sub {
+	first, second := questions()[0].ID, questions()[1].ID
+	h.fs.onEvent(ev("e1", &rpc.UserInputRequestedData{RequestID: "r1", Question: "Colour?", ToolCallID: id("call_main")}))
+	qs := []*agentapi.Interaction{h.sink.interaction(first), h.sink.interaction(second)}
+	if qs[0].ToolCallID != "call_main" || qs[0].AgentID != "" || qs[1].ToolCallID != "call_sub" || qs[1].AgentID != sub {
 		t.Fatalf("paired questions = %+v %+v", qs[0], qs[1])
 	}
 	for i, d := range []<-chan userReply{d1, d2} {
@@ -1602,33 +1608,34 @@ func TestWebQuestionLinksPairInOrder(t *testing.T) {
 		<-d
 	}
 
-	// Events first, two of them: the callbacks take them oldest first.
+	// Events first, same text: the callbacks come in the other order and
+	// each takes its own event.
 	h.fs.onEvent(ev("e3", &rpc.UserInputRequestedData{RequestID: "r3", Question: "Size?", ToolCallID: id("call_s1")}))
 	h.fs.onEvent(ev("e4", &rpc.UserInputRequestedData{RequestID: "r4", Question: "Size?", ToolCallID: id("call_s2")}))
-	d3 := askAsync(h.fs, copilot.UserInputRequest{Question: "Size?", Choices: []string{"a"}})
+	d4 := ask("r4", "Size?")
 	waitFor(t, "third question", func() bool { return len(questions()) == 3 })
-	d4 := askAsync(h.fs, copilot.UserInputRequest{Question: "Size?", Choices: []string{"a"}})
+	d3 := ask("r3", "Size?")
 	waitFor(t, "fourth question", func() bool { return len(questions()) == 4 })
 	qs = questions()
-	if qs[2].ToolCallID != "call_s1" || qs[3].ToolCallID != "call_s2" {
+	if qs[2].ToolCallID != "call_s2" || qs[3].ToolCallID != "call_s1" {
 		t.Fatalf("event-first questions = %+v %+v", qs[2], qs[3])
 	}
-	for i, d := range []<-chan userReply{d3, d4} {
+	for i, d := range []<-chan userReply{d4, d3} {
 		if err := h.conv.Respond(ctx, qs[2+i].ID, agentapi.Answer{Answers: [][]string{{"a"}}}); err != nil {
 			t.Fatalf("Respond %d: %v", i, err)
 		}
 		<-d
 	}
 
-	// A question answered before its event: the late event is dropped, and
-	// the next question with that text waits for its own.
-	d5 := askAsync(h.fs, copilot.UserInputRequest{Question: "Shape?", Choices: []string{"a"}})
+	// A question answered before its event: the late event links nothing,
+	// and the next question with that text waits for its own.
+	d5 := ask("r5", "Shape?")
 	waitFor(t, "fifth question", func() bool { return len(questions()) == 5 })
 	if err := h.conv.Respond(ctx, questions()[4].ID, agentapi.Answer{Reject: true}); err != nil {
 		t.Fatalf("reject: %v", err)
 	}
 	<-d5
-	d6 := askAsync(h.fs, copilot.UserInputRequest{Question: "Shape?", Choices: []string{"a"}})
+	d6 := ask("r6", "Shape?")
 	waitFor(t, "sixth question", func() bool { return len(questions()) == 6 })
 	h.fs.onEvent(ev("e5", &rpc.UserInputRequestedData{RequestID: "r5", Question: "Shape?", ToolCallID: id("call_late")}))
 	if q := questions()[5]; q.ToolCallID != "" {
@@ -1660,7 +1667,7 @@ func TestWebQuestionNamesItsToolCall(t *testing.T) {
 
 	// Event first: the callback picks the link up.
 	h.fs.onEvent(ev("q0", &rpc.UserInputRequestedData{RequestID: "r0", Question: "Colour?", Choices: []string{"a", "b"}, ToolCallID: id(" call_ask0 ")}))
-	done := askAsync(h.fs, copilot.UserInputRequest{Question: "Colour?", Choices: []string{"a", "b"}})
+	done := askAsync(h.fs, copilot.UserInputRequest{RequestID: "r0", Question: "Colour?", Choices: []string{"a", "b"}})
 	waitFor(t, "question", func() bool { return h.sink.question() != nil })
 	if q := h.sink.question(); q.ToolCallID != "call_ask0" || q.AgentID != "" {
 		t.Fatalf("event-first question = %+v, want tool call call_ask0", q)
@@ -1668,7 +1675,7 @@ func TestWebQuestionNamesItsToolCall(t *testing.T) {
 	answer(h.sink.question(), done)
 
 	// Callback first: the event re-emits the pending question with the link and the agent.
-	done = askAsync(h.fs, copilot.UserInputRequest{Question: "Size?", Choices: []string{"a"}})
+	done = askAsync(h.fs, copilot.UserInputRequest{RequestID: "r1", Question: "Size?", Choices: []string{"a"}})
 	waitFor(t, "second question", func() bool { q := h.sink.question(); return q != nil && q.Questions[0].Text == "Size?" })
 	if q := h.sink.question(); q.ToolCallID != "" {
 		t.Fatalf("question before its event = %+v", q)
@@ -1683,58 +1690,10 @@ func TestWebQuestionNamesItsToolCall(t *testing.T) {
 
 	// No tool call on the event: nothing to link.
 	h.fs.onEvent(ev("q2", &rpc.UserInputRequestedData{RequestID: "r2", Question: "Shape?", Choices: []string{"a"}}))
-	done = askAsync(h.fs, copilot.UserInputRequest{Question: "Shape?", Choices: []string{"a"}})
+	done = askAsync(h.fs, copilot.UserInputRequest{RequestID: "r2", Question: "Shape?", Choices: []string{"a"}})
 	waitFor(t, "third question", func() bool { q := h.sink.question(); return q != nil && q.Questions[0].Text == "Shape?" })
 	if q := h.sink.question(); q.ToolCallID != "" || q.AgentID != "" {
 		t.Fatalf("unlinked question = %+v", q)
-	}
-	answer(h.sink.question(), done)
-}
-
-// The event carries the agent's text, marker included; the owner's question
-// leaves the marker out. A multiple-choice question still links in either order.
-func TestWebMultipleChoiceQuestionNamesItsToolCall(t *testing.T) {
-	h := openWeb(t)
-	ctx := context.Background()
-	id := func(s string) *string { return &s }
-	text := "Which letters? (Choose any that apply)"
-	answer := func(q *agentapi.Interaction, done <-chan userReply) {
-		t.Helper()
-		if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Answers: [][]string{{"A", "C"}}}); err != nil {
-			t.Fatalf("Respond: %v", err)
-		}
-		<-done
-	}
-
-	// Callback first: the event links the waiting question.
-	done := askAsync(h.fs, copilot.UserInputRequest{Question: text, Choices: []string{"A", "B", "C"}})
-	waitFor(t, "question", func() bool { return h.sink.question() != nil })
-	h.fs.onEvent(ev("q0", &rpc.UserInputRequestedData{RequestID: "r0", Question: text, Choices: []string{"A", "B", "C"}, ToolCallID: id("call_ask0")}))
-	if q := h.sink.question(); q.ToolCallID != "call_ask0" || !q.Questions[0].Multiple {
-		t.Fatalf("callback-first question = %+v, want tool call call_ask0", q)
-	}
-	answer(h.sink.question(), done)
-
-	// Event first: the callback picks the link up.
-	h.fs.onEvent(ev("q1", &rpc.UserInputRequestedData{RequestID: "r1", Question: text, Choices: []string{"A", "B", "C"}, ToolCallID: id("call_ask1")}))
-	done = askAsync(h.fs, copilot.UserInputRequest{Question: text, Choices: []string{"A", "B", "C"}})
-	waitFor(t, "second question", func() bool { q := h.sink.question(); return q != nil && q.State == agentapi.InteractionPending })
-	if q := h.sink.question(); q.ToolCallID != "call_ask1" {
-		t.Fatalf("event-first question = %+v, want tool call call_ask1", q)
-	}
-	answer(h.sink.question(), done)
-
-	// Answered before its event: the late event links nothing, and the next
-	// question with that text gets its own.
-	done = askAsync(h.fs, copilot.UserInputRequest{Question: text, Choices: []string{"A", "B", "C"}})
-	waitFor(t, "third question", func() bool { q := h.sink.question(); return q != nil && q.State == agentapi.InteractionPending })
-	answer(h.sink.question(), done)
-	h.fs.onEvent(ev("q2", &rpc.UserInputRequestedData{RequestID: "r2", Question: text, Choices: []string{"A", "B", "C"}, ToolCallID: id("call_late")}))
-	done = askAsync(h.fs, copilot.UserInputRequest{Question: text, Choices: []string{"A", "B", "C"}})
-	waitFor(t, "fourth question", func() bool { q := h.sink.question(); return q != nil && q.State == agentapi.InteractionPending })
-	h.fs.onEvent(ev("q3", &rpc.UserInputRequestedData{RequestID: "r3", Question: text, Choices: []string{"A", "B", "C"}, ToolCallID: id("call_ask3")}))
-	if q := h.sink.question(); q.ToolCallID != "call_ask3" {
-		t.Fatalf("question after a late event = %+v, want tool call call_ask3", q)
 	}
 	answer(h.sink.question(), done)
 }
@@ -3057,84 +3016,70 @@ func TestWebStepTimesComeFromTheRecord(t *testing.T) {
 	check("live", live)
 }
 
-// Unmatched question events, waiting questions and spent counts each stay
-// within maxQuestionLinks, the oldest giving way, and expire.
-func TestWebQuestionLinksStayBounded(t *testing.T) {
+// Unmatched events and waiting callbacks each stay within maxRequestLinks,
+// the oldest giving way; an event without a request ID is ignored, a callback
+// without one never waits, and unmatched events expire.
+func TestWebRequestLinksStayBounded(t *testing.T) {
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	q := &c.questions
+	l := &c.links
 	now := time.Now()
 	at := func(i int) time.Time { return now.Add(time.Duration(i) * time.Millisecond) }
-	link := func(text, call string, i int) {
-		c.linkQuestionLocked(&rpc.UserInputRequestedData{Question: text, ToolCallID: &call}, "", at(i))
+	event := func(requestID string, i int) {
+		c.requestedLocked(requestEvent{requestID: requestID, toolCallID: "call-" + requestID, at: at(i)})
 	}
-	question := func(text string) *interaction {
-		return &interaction{Interaction: agentapi.Interaction{Questions: []agentapi.Question{{Text: text}}}}
-	}
-
-	link("blank", " ", 0)
-	link("q0", "c0", 0)
-	link("q0", "c0b", 1)
-	for i := 1; i < maxQuestionLinks; i++ {
-		link(fmt.Sprintf("q%d", i), fmt.Sprintf("c%d", i), i+1)
-	}
-	if q.count() != maxQuestionLinks || len(q.events["q0"]) != 1 || q.events["q0"][0].toolCallID != "c0b" || q.events["blank"] != nil {
-		t.Fatalf("events past the bound = %+v", q.events)
-	}
-	link("q16", "c16", maxQuestionLinks+1)
-	if q.count() != maxQuestionLinks || q.events["q0"] != nil {
-		t.Fatalf("oldest event kept = %+v", q.events)
+	callback := func(requestID string, i int) *interaction {
+		in := &interaction{requestID: requestID}
+		c.linkedLocked(in, at(i))
+		return in
 	}
 
+	event("", 0)
+	for i := range maxRequestLinks + 1 {
+		event(fmt.Sprintf("e%d", i), i)
+	}
+	if len(l.events) != maxRequestLinks || l.events[0].requestID != "e1" {
+		t.Fatalf("events past the bound = %+v", l.events)
+	}
+	if in := callback("e0", 20); in.ToolCallID != "" || !slices.Contains(l.waiting, in) {
+		t.Fatalf("callback for a dropped event = %+v", in.Interaction)
+	}
+	if in := callback("e5", 20); in.ToolCallID != "call-e5" || slices.Contains(l.waiting, in) || len(l.events) != maxRequestLinks-1 {
+		t.Fatalf("callback for a kept event = %+v", in.Interaction)
+	}
+	if in := callback("", 20); in.ToolCallID != "" || slices.Contains(l.waiting, in) {
+		t.Fatalf("callback without a request ID = %+v", in.Interaction)
+	}
+
+	clear(l.waiting)
+	l.waiting = l.waiting[:0]
 	var asked []*interaction
-	for i := 0; i <= maxQuestionLinks; i++ {
-		in := question(fmt.Sprintf("w%d", i))
-		asked = append(asked, in)
-		c.askedLocked(in, at(20))
+	for i := range maxRequestLinks + 1 {
+		asked = append(asked, callback(fmt.Sprintf("w%d", i), 21))
 	}
-	if len(q.waiting) != maxQuestionLinks || q.waiting[0] != asked[1] {
-		t.Fatalf("waiting past the bound = %d, first %+v", len(q.waiting), q.waiting[0].Questions)
+	if len(l.waiting) != maxRequestLinks || l.waiting[0] != asked[1] {
+		t.Fatalf("waiting past the bound = %d, first %q", len(l.waiting), l.waiting[0].requestID)
 	}
-	// An event links the waiting question with its text, past the others.
-	link(fmt.Sprintf("w%d", maxQuestionLinks), "cw", 21)
-	if last := asked[maxQuestionLinks]; last.ToolCallID != "cw" || slices.Contains(q.waiting, last) {
-		t.Fatalf("linked question = %+v", last.Interaction)
+	event(fmt.Sprintf("w%d", maxRequestLinks), 22)
+	if last := asked[maxRequestLinks]; last.ToolCallID != fmt.Sprintf("call-w%d", maxRequestLinks) || slices.Contains(l.waiting, last) {
+		t.Fatalf("linked callback = %+v", last.Interaction)
 	}
-
-	// Two same-text questions answered before their events: each late
-	// event is spent on one of them, not kept for the next question.
-	dup1, dup2 := question("dup"), question("dup")
-	c.askedLocked(dup1, at(22))
-	c.askedLocked(dup2, at(22))
-	c.settledLocked(dup1, at(23))
-	c.settledLocked(dup2, at(23))
-	link("dup", "late1", 24)
-	if q.spent["dup"].n != 1 || q.events["dup"] != nil {
-		t.Fatalf("after one late event: spent %+v, events %+v", q.spent, q.events["dup"])
-	}
-	link("dup", "late2", 25)
-	if _, ok := q.spent["dup"]; ok || q.events["dup"] != nil {
-		t.Fatalf("after both late events: spent %+v, events %+v", q.spent, q.events["dup"])
+	l.settled(asked[1])
+	if slices.Contains(l.waiting, asked[1]) {
+		t.Fatal("settled callback still waits")
 	}
 
-	// Spent counts past the bound start over.
-	for _, in := range slices.Clone(q.waiting) {
-		c.settledLocked(in, at(26))
+	// Expiry, past requestLinkTTL: a callback finds no stale event, and a new
+	// event clears the stale ones.
+	if in := callback("e6", int((requestLinkTTL+time.Second)/time.Millisecond)); in.ToolCallID != "" || len(l.events) != 0 {
+		t.Fatalf("after expiry: callback %+v, events %+v", in.Interaction, l.events)
 	}
-	for i := range maxQuestionLinks - len(q.spent) + 1 {
-		in := question(fmt.Sprintf("x%d", i))
-		c.askedLocked(in, at(27))
-		c.settledLocked(in, at(27))
-	}
-	if len(q.spent) != 1 {
-		t.Fatalf("spent past the bound = %d: %+v", len(q.spent), q.spent)
-	}
-
-	q.expire(now.Add(questionLinkTTL + time.Second))
-	if len(q.events) != 0 || len(q.spent) != 0 {
-		t.Fatalf("after expiry: events %+v, spent %+v", q.events, q.spent)
+	event("x0", 0)
+	event("x1", int((requestLinkTTL+time.Second)/time.Millisecond))
+	if len(l.events) != 1 || l.events[0].requestID != "x1" {
+		t.Fatalf("events after expiry = %+v", l.events)
 	}
 }
 

@@ -175,9 +175,9 @@ func planAction(raw string) agentapi.PlanAction {
 	return ""
 }
 
-// reviewPlan is the sole response owner for the SDK's native review. The
-// callback has no native request ID or deferred result, so it waits like
-// askUser; requested/completed events never answer this callback a second time.
+// reviewPlan is the sole response owner for the SDK's native review. It
+// answers by returning, so it waits like askUser rather than answering out of
+// band by request ID; requested/completed events never answer it a second time.
 func (c *conversation) reviewPlan(req copilot.ExitPlanModeRequest, _ copilot.ExitPlanModeInvocation) (copilot.ExitPlanModeResult, error) {
 	if len(req.PlanContent) > maxPlanContent {
 		return copilot.ExitPlanModeResult{Feedback: "The plan is too large for web review. Shorten it before requesting approval."}, nil

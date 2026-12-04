@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -25,9 +24,7 @@ type interaction struct {
 	answering bool                              // a permission answer is in flight
 	auto      bool                              // Auto fallback needs a person's explicit Yes
 	onceKey   string                            // permissions: the session option's scope, "" without one
-	// Elicitations only: the CLI's request ID once its event is linked, and
-	// the key that links it.
-	requestID, elicitKey string
+	requestID string                            // questions and elicitations: the CLI's request ID from the callback
 }
 
 type userReply struct {
@@ -148,7 +145,7 @@ func (c *conversation) answerLocked(in *interaction, ans agentapi.Answer) error 
 		in.State = agentapi.InteractionAnswered
 	}
 	delete(c.pending, in.ID)
-	c.settledLocked(in, time.Now())
+	c.links.settled(in)
 	c.emitInteractionLocked(in)
 	in.reply <- r
 	return nil
@@ -184,8 +181,7 @@ func (c *conversation) expireSubagentLocked(agentID string) {
 		in.State, in.Resolution = agentapi.InteractionExpired, "the subagent was stopped"
 		c.emitInteractionLocked(in)
 		if in.reply != nil {
-			c.settledLocked(in, time.Now())
-			c.elicits.settled(in)
+			c.links.settled(in)
 			in.reply <- userReply{err: errNoUser}
 		}
 	}
@@ -208,8 +204,7 @@ func (c *conversation) expireLocked() []string {
 		in.State = agentapi.InteractionExpired
 		c.emitInteractionLocked(in)
 		if in.reply != nil {
-			c.settledLocked(in, time.Now())
-			c.elicits.settled(in)
+			c.links.settled(in)
 			in.reply <- userReply{err: errNoUser}
 		} else {
 			perms = append(perms, id)

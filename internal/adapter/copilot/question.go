@@ -1,6 +1,7 @@
 package copilot
 
 import (
+	"cmp"
 	"crypto/rand"
 	"regexp"
 	"slices"
@@ -8,174 +9,83 @@ import (
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
-	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
-// questionLinks pairs each user_input.requested event with the ask_user
-// callback for the same question. The callback carries the question and
-// choices only; the event carries the same question with its tool call and
-// agent. Neither names the other, so they pair by question text in arrival
-// order, whichever side comes first. Every entry is bounded and expires:
-// the two sides of one question arrive within moments of each other.
-type questionLinks struct {
-	// events are the events without a callback yet, by question text,
-	// oldest first.
-	events map[string][]questionEvent
-	// waiting are the pending questions without an event yet, oldest first.
-	waiting []*interaction
-	// spent counts, by question text, the questions that were answered
-	// before their event came, with the time of the newest, so a late event
-	// is dropped rather than attached to the next question with that text.
-	spent map[string]spentQuestions
+// requestLinks pairs each ask_user or elicitation callback with its
+// user_input.requested or elicitation.requested event by the request ID both
+// carry. The event adds what the callback lacks: the tool call, the agent and,
+// for a Connector-owned server, a form title. Whichever side comes first waits
+// for the other. Each side is bounded; an unpaired event expires.
+type requestLinks struct {
+	events  []requestEvent // events without a callback yet, oldest first
+	waiting []*interaction // pending callbacks without an event yet, oldest first
 }
 
-type questionEvent struct {
-	toolCallID, agentID string
-	at                  time.Time
+type requestEvent struct {
+	requestID, toolCallID, agentID, title string
+	at                                    time.Time
 }
 
-type spentQuestions struct {
-	n  int
-	at time.Time
-}
-
-// maxQuestionLinks bounds each side of questionLinks; questionLinkTTL is how
-// long one side waits for the other. A question past either shows without
-// its tool call.
+// maxRequestLinks bounds each side of requestLinks; requestLinkTTL is how long
+// an event waits for its callback. A callback past either shows without the
+// event's tool call and agent.
 const (
-	maxQuestionLinks = 16
-	questionLinkTTL  = 30 * time.Second
+	maxRequestLinks = 16
+	requestLinkTTL  = 30 * time.Second
 )
 
-// linkQuestionLocked handles a user_input.requested event: it links the
-// oldest waiting question with that text, which is emitted again with the
-// link and its agent, or is dropped when that question was already answered,
-// or waits for its callback.
-func (c *conversation) linkQuestionLocked(d *rpc.UserInputRequestedData, agentID string, now time.Time) {
-	if d.ToolCallID == nil {
+// linkedLocked gives a new callback its event's tool call, agent and title
+// when the event came first; otherwise it waits for the event. A callback
+// without a request ID (no supported CLI sends one) shows without them.
+func (c *conversation) linkedLocked(in *interaction, now time.Time) {
+	l := &c.links
+	l.events = slices.DeleteFunc(l.events, func(e requestEvent) bool { return now.Sub(e.at) > requestLinkTTL })
+	if in.requestID == "" {
 		return
 	}
-	id := strings.TrimSpace(*d.ToolCallID)
-	if id == "" {
+	if i := slices.IndexFunc(l.events, func(e requestEvent) bool { return e.requestID == in.requestID }); i >= 0 {
+		in.link(l.events[i])
+		l.events = slices.Delete(l.events, i, i+1)
 		return
 	}
-	q := &c.questions
-	q.expire(now)
-	// Questions are matched by the text the owner reads, without the marker.
-	text, _ := questionText(d.Question)
-	// An older callback may already be answered while the next same-text
-	// question waits. Consume that older event before matching a waiter.
-	if sp, ok := q.spent[text]; ok {
-		if sp.n--; sp.n == 0 {
-			delete(q.spent, text)
-		} else {
-			q.spent[text] = sp
-		}
+	if len(l.waiting) >= maxRequestLinks {
+		l.waiting = l.waiting[1:]
+	}
+	l.waiting = append(l.waiting, in)
+}
+
+// requestedLocked handles a user_input.requested or elicitation.requested
+// event: it links the waiting callback with its request ID, which is emitted
+// again with the link, or keeps the event for its callback.
+func (c *conversation) requestedLocked(e requestEvent) {
+	if e.requestID == "" {
 		return
 	}
-	for i, in := range q.waiting {
-		if in.Questions[0].Text != text {
-			continue
-		}
-		q.waiting = slices.Delete(q.waiting, i, i+1)
-		in.ToolCallID = id
-		if in.AgentID == "" {
-			in.AgentID = agentID
-		}
+	l := &c.links
+	l.events = slices.DeleteFunc(l.events, func(old requestEvent) bool { return e.at.Sub(old.at) > requestLinkTTL })
+	if i := slices.IndexFunc(l.waiting, func(in *interaction) bool { return in.requestID == e.requestID }); i >= 0 {
+		in := l.waiting[i]
+		l.waiting = slices.Delete(l.waiting, i, i+1)
+		in.link(e)
 		c.emitInteractionLocked(in)
 		return
 	}
-	if q.events == nil {
-		q.events = map[string][]questionEvent{}
+	if len(l.events) >= maxRequestLinks {
+		l.events = l.events[1:]
 	}
-	if q.count() >= maxQuestionLinks {
-		q.dropOldestEvent()
-	}
-	q.events[text] = append(q.events[text], questionEvent{toolCallID: id, agentID: agentID, at: now})
+	l.events = append(l.events, e)
 }
 
-// askedLocked gives a new question its event's tool call and agent when the
-// event came first; otherwise the question waits for it.
-func (c *conversation) askedLocked(in *interaction, now time.Time) {
-	q := &c.questions
-	q.expire(now)
-	text := in.Questions[0].Text
-	if evs := q.events[text]; len(evs) > 0 {
-		in.ToolCallID, in.AgentID = evs[0].toolCallID, evs[0].agentID
-		if len(evs) == 1 {
-			delete(q.events, text)
-		} else {
-			q.events[text] = evs[1:]
-		}
-		return
-	}
-	if len(q.waiting) >= maxQuestionLinks {
-		q.waiting = q.waiting[1:]
-	}
-	q.waiting = append(q.waiting, in)
+func (in *interaction) link(e requestEvent) {
+	in.ToolCallID, in.AgentID, in.Title = e.toolCallID, e.agentID, cmp.Or(e.title, in.Title)
 }
 
-// settledLocked forgets a question that ended. One still waiting for its
-// event is counted as spent, so that event links nothing when it comes.
-func (c *conversation) settledLocked(in *interaction, now time.Time) {
-	q := &c.questions
-	i := slices.Index(q.waiting, in)
-	if i < 0 {
-		return
-	}
-	q.waiting = slices.Delete(q.waiting, i, i+1)
-	if q.spent == nil {
-		q.spent = map[string]spentQuestions{}
-	}
-	if len(q.spent) >= maxQuestionLinks {
-		clear(q.spent)
-	}
-	sp := q.spent[in.Questions[0].Text]
-	q.spent[in.Questions[0].Text] = spentQuestions{n: sp.n + 1, at: now}
-}
-
-func (q *questionLinks) count() int {
-	n := 0
-	for _, evs := range q.events {
-		n += len(evs)
-	}
-	return n
-}
-
-func (q *questionLinks) dropOldestEvent() {
-	var oldest string
-	var at time.Time
-	for text, evs := range q.events {
-		if oldest == "" || evs[0].at.Before(at) {
-			oldest, at = text, evs[0].at
-		}
-	}
-	if len(q.events[oldest]) == 1 {
-		delete(q.events, oldest)
-	} else {
-		q.events[oldest] = q.events[oldest][1:]
-	}
-}
-
-// expire drops the events and spent counts older than questionLinkTTL. A
-// waiting question stays as long as it is pending: the user may take long
-// to answer, and its event, if it comes at all, comes at once.
-func (q *questionLinks) expire(now time.Time) {
-	for text, evs := range q.events {
-		evs = slices.DeleteFunc(evs, func(e questionEvent) bool { return now.Sub(e.at) > questionLinkTTL })
-		if len(evs) == 0 {
-			delete(q.events, text)
-		} else {
-			q.events[text] = evs
-		}
-	}
-	for text, sp := range q.spent {
-		if now.Sub(sp.at) > questionLinkTTL {
-			delete(q.spent, text)
-		}
-	}
+// settled forgets a callback that ended. Its event, if it comes later, links
+// nothing: no other callback has its request ID.
+func (l *requestLinks) settled(in *interaction) {
+	l.waiting = slices.DeleteFunc(l.waiting, func(w *interaction) bool { return w == in })
 }
 
 // multipleChoice marks a question whose options may be chosen together: the agent ends
@@ -217,14 +127,15 @@ func (c *conversation) askUser(req copilot.UserInputRequest, _ copilot.UserInput
 			State:     agentapi.InteractionPending,
 			Time:      time.Now(),
 		},
-		reply: make(chan userReply, 1),
+		reply:     make(chan userReply, 1),
+		requestID: req.RequestID,
 	}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		return copilot.AttributedUserInputResponse{}, errNoUser
 	}
-	c.askedLocked(in, time.Now())
+	c.linkedLocked(in, time.Now())
 	c.pending[in.ID] = in
 	c.emitInteractionLocked(in)
 	c.mu.Unlock()

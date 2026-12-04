@@ -191,10 +191,13 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		c.checkTasksLocked()
 		return
 	case *rpc.UserInputRequestedData:
-		c.linkQuestionLocked(d, agentID, time.Now())
+		// A question event without a tool call adds nothing to its question.
+		if call := strings.TrimSpace(deref(d.ToolCallID)); call != "" {
+			c.requestedLocked(requestEvent{requestID: d.RequestID, toolCallID: call, agentID: agentID, at: time.Now()})
+		}
 		return
 	case *rpc.ElicitationRequestedData:
-		c.elicitRequestedLocked(d, agentID, time.Now())
+		c.requestedLocked(requestEvent{requestID: d.RequestID, toolCallID: strings.TrimSpace(deref(d.ToolCallID)), agentID: agentID, title: elicitTitle(d), at: time.Now()})
 		return
 	case *rpc.ElicitationCompletedData:
 		c.elicitCompletedLocked(d)
