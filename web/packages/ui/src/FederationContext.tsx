@@ -41,7 +41,6 @@ export interface MachineIntent {
 
 /** Shell state that outlives a switch of the instance on screen. */
 export interface CarriedShell {
-  query: string;
   scroll: number;
   /** The Settings section on screen, and the one the next Settings view opens on (set while switching). */
   section: string;

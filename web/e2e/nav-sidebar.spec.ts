@@ -58,8 +58,8 @@ test('one flat list across Projects, latest activity first whatever the state; t
   await expect(rowOf(page, 'Newest idle row')).toBeVisible();
 
   // Search: a name, a title, a Project name, a branch, and an archived Thread.
-  const search = threads(page).getByRole('searchbox', { name: 'Search threads' });
-  const found = (title: string) => threads(page).getByRole('button', { name: new RegExp(` ${title} `) });
+  const { dialog, search } = await openSearch(page);
+  const found = (title: string) => dialog.getByRole('button', { name: new RegExp(` ${title} `) });
   await search.fill('Newest idle');
   await expect(found('Newest idle row')).toBeVisible();
   await expect(found('Middle idle row')).toHaveCount(0);
@@ -75,10 +75,18 @@ test('one flat list across Projects, latest activity first whatever the state; t
   await uam.api('POST', `/api/sessions/${newest}/archive`, {});
   await search.fill('Newest idle');
   await expect(found('Newest idle row')).toBeVisible();
-  await search.fill('');
+  // Closed, the search starts empty, and the list shows no archived Thread.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
   await expect(rowOf(page, 'Newest idle row')).toHaveCount(0);
   await uam.api('POST', `/api/sessions/${middle}/archive`, {});
 });
+
+/** Opens the Thread search from the sidebar's search icon: its box and the dialog its results show in. */
+function openSearch(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Search threads' });
+  return threads(page).getByRole('button', { name: 'Search threads' }).click().then(() => ({ dialog, search: dialog.getByRole('searchbox', { name: 'Search threads' }) }));
+}
 
 /** Shows only `project`'s Threads, so the list holds no other test's rows. */
 async function filterTo(page: Page, project: Project) {
@@ -284,7 +292,7 @@ test('Settled: settling while it is closed flashes its header; open, it lists th
   await expect(shelfRow(names[0])).toBeInViewport();
   await expect(shelfRow(names[10])).not.toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  await expect(threads(page).getByRole('searchbox', { name: 'Search threads' })).toBeInViewport();
+  await expect(threads(page).getByRole('button', { name: 'Search threads' })).toBeInViewport();
 
   await header.click();
   await expect(header).toHaveAttribute('aria-expanded', 'false');
@@ -300,13 +308,13 @@ test('from 3 characters search also lists the Threads whose conversation holds e
   await uam.api('PATCH', `/api/sessions/${url.split('#task=')[1]}`, { name: 'Fruit chat' });
   await openHome(page);
 
-  const search = threads(page).getByRole('searchbox', { name: 'Search threads' });
-  const found = threads(page).getByRole('region', { name: 'In conversations' });
+  const { dialog, search } = await openSearch(page);
+  const found = dialog.getByRole('region', { name: 'In conversations' });
   await search.fill('qu');
-  await expect(threads(page).getByRole('status').filter({ hasText: /matching thread|No thread names match/ })).toBeVisible();
+  await expect(dialog.getByRole('status').filter({ hasText: /matching thread|No thread names match/ })).toBeVisible();
   await expect(found).toHaveCount(0);
   await search.fill('quuxberry hills');
-  await expect(threads(page).getByText('No thread names match')).toBeVisible();
+  await expect(dialog.getByText('No thread names match')).toBeVisible();
   const hit = found.getByRole('button', { name: /^Fruit chat/ });
   await expect(hit).toBeVisible();
   await expect(hit.locator('mark').filter({ hasText: 'quuxberry' })).toBeVisible();
@@ -317,6 +325,7 @@ test('from 3 characters search also lists the Threads whose conversation holds e
   await hit.click();
   await expect(page).toHaveURL(url);
   await expect(page.getByRole('heading', { level: 1, name: 'Fruit chat' })).toBeVisible();
+  await expect(dialog).toBeHidden();
 });
 
 test('the draft picks where the Thread runs; a Thread in its own worktree shows the worktree\'s branch in its row, one on the folder\'s branch shows none', async ({ page, uam, project, model, workdir }) => {
@@ -345,34 +354,40 @@ test('the draft picks where the Thread runs; a Thread in its own worktree shows 
   await expect(page.getByRole('tooltip')).toContainText('main');
 });
 
-test('the header names its buttons in words: New thread in the bar; the Project filter, Routines and Add project in a row under it, in the phone\'s drawer too', async ({ page, uam, project }) => {
+test('the header keeps its buttons as icons, each named in its tip: Search, the Project filter, Routines, Add project and New thread, in the phone\'s drawer too', async ({ page, uam, project }) => {
   // An empty workspace opens on the collapsed rail: one Thread keeps the sidebar open.
   await idleThread(uam.api, project, 'Header thread');
   await openHome(page);
   const named = (name: string) => threads(page).getByRole('button', { name, exact: true });
+  const tips: [string, string][] = [['Search threads', 'Search'], ['Project filter: all projects', 'All projects'], ['Routines', 'Routines'], ['Add project', 'Add project'], ['New thread', 'New thread']];
   const check = async () => {
-    await expect(named('New thread')).toHaveText('New thread');
-    await expect(named('Project filter: all projects')).toHaveText('All projects');
-    await expect(named('Routines')).toHaveText('Routines');
-    await expect(named('Add project')).toHaveText('Add project');
-    // One row under the bar, inside the sidebar's width.
-    const [bar, ...row] = await Promise.all(['New thread', 'Project filter: all projects', 'Routines', 'Add project'].map(async (name) => (await named(name).boundingBox())!));
+    const boxes = await Promise.all(tips.map(async ([name]) => {
+      await expect(named(name)).toHaveText('');
+      return (await named(name).boundingBox())!;
+    }));
     const side = (await threads(page).boundingBox())!;
-    for (const box of row) {
-      expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height);
-      expect(box.y).toBe(row[0].y);
+    // One row inside the sidebar's width, in this order.
+    for (const [i, box] of boxes.entries()) {
+      expect(Math.abs(box.y - boxes[0].y)).toBeLessThanOrEqual(1);
       expect(box.x + box.width).toBeLessThanOrEqual(side.x + side.width);
+      if (i > 0) expect(box.x).toBeGreaterThan(boxes[i - 1].x);
     }
+    // No search box in the sidebar: it opens in a dialog.
+    await expect(threads(page).getByRole('searchbox')).toHaveCount(0);
   };
   await check();
-  // The filter's button names the chosen Project, after its badge.
+  for (const [name, tip] of tips) {
+    await named(name).hover();
+    await expect(page.getByRole('tooltip')).toContainText(tip);
+  }
+  // The filter's icon is the chosen Project's badge; its name is in the tip.
   await filterTo(page, project);
-  await expect(named(`Project filter: ${project.name}`)).toContainText(project.name);
+  await named(`Project filter: ${project.name}`).hover();
+  await expect(page.getByRole('tooltip')).toContainText(project.name);
   await named(`Project filter: ${project.name}`).click();
   await page.getByRole('option', { name: 'All projects' }).click();
   await named('Routines').click();
   await expect(page).toHaveURL(/#routines$/);
-
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: /^Show sidebar/ }).click();
   await check();

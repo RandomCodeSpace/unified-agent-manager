@@ -807,12 +807,10 @@ Hover is one surface step; press adds `ink`.
 ### Sidebar
 Sits on `rail`, 384px, no border to the main pane: the `rail` → `canvas` step is the seam, with a full-height 1px `hairline` rule at the column's right edge (`rail-edge`; it no longer fades at its ends).
 
-**Header (44px bar and a 32px row of named buttons; the bar is two rows below 481px).**
+**Header (one 44px bar; two rows below 481px).**
 The row keeps its 44px box and its controls sit flat on `rail`, with no bar card, in the same 36px box as the Thread header's card (see Thread header): 4px from the row's top and bottom and 8px from its sides (6px on a phone), so the two top rows line up.
-In it, the compact 16px UAM mark with the `title` wordmark "UAM" beside it (one button) sits in the top-left corner, followed by local Search and **New thread**, the one tonal button (`fill`, 28px, a pen and the words in `caption` `ink`; Alt+N in its tip).
-Under the bar a second row, 32px (44px on a coarse pointer), names the rest in words (a name beside each glyph, not in a tip): the Project filter ("All projects" or the chosen Project, with a chevron), **Routines** and **Add project**, small ghost buttons (28px, a 14px glyph and the name in `caption` `muted`), their glyphs over the Thread rows' badges.
-Named in words, Routines and Add project have no tip.
-Search takes the spare toolbar width; below 481px it occupies a full-width second row so its text stays visible, and New thread keeps the bar's right end.
+In it, the compact 16px UAM mark with the `title` wordmark "UAM" beside it (one button) sits in the top-left corner, followed, at the bar's right, by Search, the Project filter, **Routines** and **Add project** as icon buttons (`muted` glyphs, each named in its tip and its accessible name), and **New thread**, the one tonal icon button (`fill`, 28px, a pen; "New thread" and Alt+N in its tip).
+Search opens a centred search dialog (the command-palette surface, 12dvh from the top): a box that takes focus, then the results under it; Down moves into them, Enter opens the first, choosing one opens its Thread and closes the dialog, and the box starts empty each time. The sidebar's list never filters.
 The mark stays in the same position when the sidebar opens or closes.
 The UAM mark collapses the sidebar to its rail without changing the selected Thread or URL, retaining Ctrl/Cmd+B and focus restoration (focus on the sidebar moves to the rail's mark, and back).
 
@@ -827,7 +825,7 @@ Results include active, settled and archived Threads; clearing Search restores t
 No backend search or PR lookups.
 
 **Project filter.**
-The first button of the header's second row is the filter: the filtered Project's badge and name, or a `Layers` glyph and "All projects" in `muted` for all of them, then a chevron; a long name truncates.
+The header's filter icon is the filtered Project's badge, or a `Layers` glyph for all Projects; its tip says "All projects", or "Project filter" with the chosen Project's name.
 It opens a 352px Base UI popover below it, the level 2 surface: a "Search projects…" box that takes focus (name and directory, every word), an **All projects** row, then one 30px row per Project: the option (its badge and name, named by the Project alone) and, beside it at the right, the Routines and gear ("Edit <project>") buttons, separate controls the Tab key reaches, each acting once the popover has closed, so focus lands back on the button.
 The current choice carries an `accent` check.
 The box keeps focus: arrows move the highlight (`aria-activedescendant` over `role="option"` rows), Enter chooses, Esc closes, a pointer over a row takes the highlight.
@@ -879,7 +877,7 @@ The action is a sibling of the row button, so settling never opens the Thread.
 On touch a tap anywhere on the row, the status included, opens the Thread; touch Settle is in the long-press menu and the Thread header menu.
 The original status stays in the row tooltip and accessible name.
 All lifecycle/context menu actions, F2/double-click rename, keyboard navigation and the pinned selected Thread remain available.
-Search results are one flat list of the same rows and label settled/archived state, under a count ("1 matching thread", "3 matching threads"); no name match says "No thread names match", what Search looks at, and offers **Clear search**, which empties the box and keeps focus in it.
+Search results are one flat list of the same rows and label settled/archived state, under a count ("1 matching thread", "3 matching threads"); no name match says "No thread names match" and what Search looks at. Past 50 name matches the count adds "the latest 50 shown".
 From 3 characters, an **In conversations** group follows: the Threads whose prompts or replies hold every word (the last one also as a prefix), best first, one entry each, its name in `ui` `ink` and the matching passage in `caption` `muted` with the words in medium `ink`; choosing one opens the Thread.
 It searches the conversations Copilot keeps, read-only (`GET /api/search`), once typing pauses for 250ms, cancelling the previous read; uam keeps no index of its own.
 When that index is missing or unreadable, the group says so in words.
@@ -920,7 +918,7 @@ Without connections none of this shows.
 With connections, an icon button in the sidebar's top toolbar, between Search and the Project filter, shows a network glyph for All instances or the selected machine's coloured text initials.
 An attention dot indicates Threads need you; the tooltip and accessible name give the machine scope and count.
 The full-width row under the header is removed.
-Below 481px, the sidebar toggle keeps the UAM icon and hides its wordmark so Search retains usable width.
+Below 481px, the sidebar toggle keeps the UAM icon and hides its wordmark so the icons keep one row.
 Pressing it, or Alt+I from anywhere but a menu, a dialog or the terminal, opens an anchored reader below it (352px, `lg`, the modal shadow; the toolbar button lifts to `raised` while it is open; a bottom sheet on a phone): the head "Instances" with a `caption` `muted` line of counts (instances, offline, Needs you), then **All instances**, then **Main Server** and **Connected** under `eyebrow` headings.
 Each row has the same coloured text initials in a transparent 36px slot, a connection-status dot, the full name and a `caption` `muted` facts line (status, version, open and working Threads), the Needs you pill and a check on the current one (`tint-selected`, `aria-current`); a disabled connection is listed, unavailable, with why.
 **Connect another instance** opens this server's Settings at Connected instances.

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import { RemoveProjectDialog } from '../../src/components/Projects';
-import { renderApp, sidebar, type User } from './render';
+import { openSearch, renderApp, sidebar, type User } from './render';
 
 async function addProjectDialog(user: User) {
   const side = await sidebar();
@@ -320,11 +320,14 @@ describe('project filter', () => {
     expect(await side.findByRole('button', { name: `Project filter: ${options[1].querySelector('.truncate')!.textContent}` })).toBeTruthy();
   });
 
-  test('the task search narrows the list', async () => {
+  test('the task search lists only the matching Threads, and leaves the list as it is', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await user.type(side.getByRole('searchbox', { name: 'Search threads' }), 'zsh');
-    await waitFor(() => expect(side.queryByRole('button', { name: /Fix re-attach redraw regression/ })).toBeNull());
-    expect(side.getByRole('button', { name: /Tidy zsh startup/ })).toBeTruthy();
+    const { box, dialog } = await openSearch(user);
+    await user.type(box, 'zsh');
+    expect(await dialog.findByRole('button', { name: /Tidy zsh startup/ })).toBeTruthy();
+    expect(dialog.queryByRole('button', { name: /Fix re-attach redraw regression/ })).toBeNull();
+    // The list behind the dialog keeps every Thread.
+    expect(side.getByRole('button', { name: /Fix re-attach redraw regression/, hidden: true })).toBeTruthy();
   });
 });

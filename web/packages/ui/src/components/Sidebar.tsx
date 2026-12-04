@@ -9,12 +9,13 @@ import { MOTION_NOTICE, motionNoticeDue } from '../lib/motion';
 import { encodeEntity } from '../lib/instanceIdentity';
 import { byActivity, filteredProject, groupTasks, needsYouNow, putAwayWork, sidebarTasks, taskStatus, type Unread } from '../lib/tasks';
 import type { Connection } from '../state';
-import { BAR_LABELLED, BAR_ROW, Dot, InlineName, ProjectBadge, Skeleton, StateLabel, TaskTitle, dateTime, relTime, useApp, useMinuteTick } from './common';
+import { BAR_ROW, Dot, InlineName, ProjectBadge, Skeleton, StateLabel, TaskTitle, dateTime, relTime, useApp, useMinuteTick } from './common';
 import { lineCountsText } from '../lib/cost';
 import { ProjectFilterPicker, type ProjectGroup } from './ProjectPicker';
 import { TaskActionsContext, canRename, taskMenuItems, useTaskActions, type TaskActions } from './taskActions';
 import { Button, rowClass as baseRowClass } from './ui/button';
 import { Collapse, usePresence } from './ui/collapse';
+import { CommandDialog } from './ui/dialog';
 import { ContextMenu, useLazyContextMenu } from './ui/menu';
 import { Tip } from './ui/tooltip';
 import { UsageButton } from './UsageButton';
@@ -80,7 +81,8 @@ type TipSide = 'top' | 'right';
 /* ---------- Header and footer controls (the sidebar's, and the collapsed rail's) ---------- */
 
 /** `labelled`: named in words beside its glyph (the sidebar's header); the collapsed rail keeps the glyph alone, its name in a tip. */
-function NewTaskButton({ actions, id, side, labelled = false }: Readonly<{ actions: WorkspaceActions; id?: string; side?: TipSide; labelled?: boolean }>) {
+/** New thread, named in its tip; `tonal` (the sidebar header's) keeps the fill that marks it the main action. */
+function NewTaskButton({ actions, id, side, tonal = false }: Readonly<{ actions: WorkspaceActions; id?: string; side?: TipSide; tonal?: boolean }>) {
   return (
     <Tip
       side={side}
@@ -90,23 +92,21 @@ function NewTaskButton({ actions, id, side, labelled = false }: Readonly<{ actio
         </>
       }
     >
-      <Button id={id} variant={labelled ? 'secondary' : 'ghost'} size={labelled ? 'sm' : 'icon'} aria-label="New thread" aria-keyshortcuts="Alt+N" className={labelled ? 'gap-1 text-caption max-sm:ml-auto [&_svg]:size-3.5' : 'text-muted'} onClick={actions.onNewTask}>
+      <Button id={id} variant={tonal ? 'secondary' : 'ghost'} size="icon" aria-label="New thread" aria-keyshortcuts="Alt+N" className={tonal ? 'max-sm:ml-auto' : 'text-muted'} onClick={actions.onNewTask}>
         <SquarePen />
-        {labelled && 'New thread'}
       </Button>
     </Tip>
   );
 }
 
-function AddProjectButton({ actions, side, labelled = false }: Readonly<{ actions: WorkspaceActions; side?: TipSide; labelled?: boolean }>) {
-  const button = (
-    <Button size={labelled ? 'sm' : 'icon'} aria-label="Add project" className={labelled ? BAR_LABELLED : 'text-muted'} onClick={actions.onAddProject}>
-      <FolderPlus />
-      {labelled && 'Add project'}
-    </Button>
+function AddProjectButton({ actions, side }: Readonly<{ actions: WorkspaceActions; side?: TipSide }>) {
+  return (
+    <Tip label="Add project" side={side}>
+      <Button size="icon" aria-label="Add project" className="text-muted" onClick={actions.onAddProject}>
+        <FolderPlus />
+      </Button>
+    </Tip>
   );
-  // Named in words, it needs no tip.
-  return labelled ? button : <Tip label="Add project" side={side}>{button}</Tip>;
 }
 
 function FilterButton({ projects, actions, side }: Readonly<{ projects: Project[]; actions: WorkspaceActions; side?: TipSide }>) {
@@ -140,14 +140,14 @@ function useAnyProject(projects: Project[]): boolean {
   return projects.length > 0 || !!machines?.some((m) => !m.active && m.state.projects.length > 0);
 }
 
-function RoutinesButton({ actions, side, labelled = false }: Readonly<{ actions: WorkspaceActions; side?: TipSide; labelled?: boolean }>) {
-  const button = (
-    <Button size={labelled ? 'sm' : 'icon'} aria-label="Routines" aria-pressed={actions.routinesOpen} className={labelled ? BAR_LABELLED : 'text-muted'} onClick={actions.onAllRoutines}>
-      <Clock />
-      {labelled && 'Routines'}
-    </Button>
+function RoutinesButton({ actions, side }: Readonly<{ actions: WorkspaceActions; side?: TipSide }>) {
+  return (
+    <Tip label="Routines" side={side}>
+      <Button size="icon" aria-label="Routines" aria-pressed={actions.routinesOpen} className="text-muted" onClick={actions.onAllRoutines}>
+        <Clock />
+      </Button>
+    </Tip>
   );
-  return labelled ? button : <Tip label="Routines" side={side}>{button}</Tip>;
 }
 
 /**
@@ -414,6 +414,9 @@ function TipMachine({ label }: Readonly<{ label: string }>) {
  * its tip holds the full detail (what a waiting row waits on, a finished turn's outcome).
  * `tabStop`: the row holds the list's one tab stop.
  */
+/** The name matches the search shows; the status line counts the rest. */
+const SPOTLIGHT_CAP = 50;
+
 /** Words shorter than this search names only: a prefix that short matches nearly every conversation. */
 const CONVERSATION_QUERY = 3;
 
@@ -456,7 +459,7 @@ function ConversationHits({ query, sessions }: Readonly<{ query: string; session
             const s = byId.get(h.thread_id)!;
             return (
               <li key={h.thread_id}>
-                <button type="button" onClick={() => a.select(s.id)} className={cn(baseRowClass, 'flex-col items-stretch gap-0.5 px-2.5 py-2 text-caption focus-visible:-outline-offset-2')}>
+                <button type="button" data-hit="" onClick={() => a.select(s.id)} className={cn(baseRowClass, 'flex-col items-stretch gap-0.5 px-2.5 py-2 text-caption focus-visible:-outline-offset-2')}>
                   <span className="truncate text-ui text-ink">{taskName(s)}</span>
                   <span className="line-clamp-2 text-muted">
                     {h.snippet.map((p, i) => (p.match ? <mark key={i} className="bg-transparent font-medium text-ink">{p.text}</mark> : <span key={i}>{p.text}</span>))}
@@ -794,11 +797,8 @@ export const Sidebar = memo(function Sidebar({
   const machines = federation?.machines;
   const carry = machines ? federation.carry : undefined;
   const minute = useMinuteTick();
-  const [query, setQueryState] = useState(() => carry?.read().query ?? '');
-  const setQuery = (value: string) => {
-    setQueryState(value);
-    carry?.write({ query: value });
-  };
+  // The search lives in its dialog: closed, or the instance on screen switched, it starts empty.
+  const [query, setQuery] = useState('');
   const [shelves, setShelves] = useState<Record<string, boolean>>(readShelves);
   const list = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -807,18 +807,25 @@ export const Sidebar = memo(function Sidebar({
   const machineFilter = machines ? federation.filter ?? null : null;
   const filterMachine = scopedMachine(federation);
   const chosen = machines ? filteredProject(filterMachine ? (filterMachine.active ? projects : filterMachine.state.projects) : [], machineFilter?.project ?? null) : filteredProject(projects, actions.filter);
-  const rows = useMemo<ListRow[]>(() => {
+  // The Tasks matching q, every machine's under federation: the list's (no q) and the search's.
+  const rowsFor = useCallback((q: string): ListRow[] => {
     if (!machines) {
       const projectMap = new Map(projects.map((project) => [project.id, project]));
-      return sidebarTasks(projects, sessions, actions.filter, query).map((task) => ({ key: task.id, task, project: projectMap.get(task.project_id)! }));
+      return sidebarTasks(projects, sessions, actions.filter, q).map((task) => ({ key: task.id, task, project: projectMap.get(task.project_id)! }));
     }
     return machines.flatMap((m) => {
       if (filterMachine && filterMachine !== m) return [];
       const own = m.active ? { projects, sessions } : m.state;
       const projectMap = new Map(own.projects.map((project) => [project.id, project]));
-      return sidebarTasks(own.projects, own.sessions, chosen ? chosen.id : null, query).map((task) => ({ key: encodeEntity(m.id || null, task.id), task, project: projectMap.get(task.project_id)!, machine: m }));
+      return sidebarTasks(own.projects, own.sessions, chosen ? chosen.id : null, q).map((task) => ({ key: encodeEntity(m.id || null, task.id), task, project: projectMap.get(task.project_id)!, machine: m }));
     }).sort((a, b) => byActivity(a.task, b.task));
-  }, [machines, projects, sessions, actions.filter, query, chosen, filterMachine]);
+  }, [machines, projects, sessions, actions.filter, chosen, filterMachine]);
+  const rows = useMemo(() => rowsFor(''), [rowsFor]);
+  const [spotlight, setSpotlight] = useState(false);
+  // A pick moves focus to the Thread it opens, not back to the search button.
+  const picked = useRef(false);
+  const searching = !!query.trim();
+  const matches = useMemo(() => (spotlight && searching ? rowsFor(query) : []), [spotlight, searching, rowsFor, query]);
   const { active, settled } = useSidebarGroups(rows, list);
   // Latest activity first, whatever their state; only the shelf placement waits for a quiet list.
   const unsettled = active;
@@ -842,8 +849,7 @@ export const Sidebar = memo(function Sidebar({
   // A progressive list first mounts the rows that fill the drawer, then a batch per frame while it is on screen: each
   // row's menu and tip set themselves up as it mounts, and the whole list at once is a long task on a phone. Rows
   // mounted in the closed drawer would all be styled and laid out at once when it first opens. Mounted rows stay.
-  const searching = !!query.trim();
-  const listed = searching ? rows : unsettled;
+  const listed = unsettled;
   const listShown = actions.sidebarOpen;
   const [mountedRows, setMountedRows] = useState(progressive ? ROW_BATCH : Infinity);
   const moreRows = listed.length > mountedRows;
@@ -854,7 +860,7 @@ export const Sidebar = memo(function Sidebar({
   }, [moreRows, mountedRows, listShown]);
   // The row holding the list's one tab stop: the last focused while it is on screen, else the open Task's, else the first.
   const [focused, setFocused] = useState<string | null>(null);
-  const keys = searching ? rows.map((r) => r.key) : [...unsettled.map((r) => r.key), ...shelfKeys('Settled', settled, settledOpen, selectedKey, settledAll)];
+  const keys = [...unsettled.map((r) => r.key), ...shelfKeys('Settled', settled, settledOpen, selectedKey, settledAll)];
   const tabStop = [focused, selectedKey].find((key) => key && keys.includes(key)) ?? keys[0];
   const anyProject = useAnyProject(projects);
   const oneInstance = new Set(rows.map((r) => r.machine?.id)).size < 2;
@@ -903,23 +909,6 @@ export const Sidebar = memo(function Sidebar({
         </Button>
       </div>
     );
-  } else if (searching) {
-    body = (
-      <>
-        <p className="px-2 py-2 text-caption text-muted" role="status">{rows.length === 0 ? 'No thread names match' : `${rows.length} matching ${rows.length === 1 ? 'thread' : 'threads'}`}</p>
-        {rows.length === 0 && (
-          <div className="flex flex-col items-start gap-2 px-2">
-            <p className="text-caption text-muted">{`Searches names, projects, folders, branches${chosen ? ` in ${chosen.name}` : ''}.`}</p>
-            <Button variant="secondary" size="sm" onClick={() => { setQuery(''); search.current?.focus(); }}>
-              Clear search
-            </Button>
-          </div>
-        )}
-        <ul className="flex flex-col gap-0.5 animate-fade-in">{rows.slice(0, mountedRows).map((r) => renderRow(r))}</ul>
-        {/* The index is this server's own: a connected instance's Threads are not searched there. */}
-        {!here?.id && <ConversationHits query={query} sessions={sessions} />}
-      </>
-    );
   } else {
     body = (
       <>
@@ -937,27 +926,82 @@ export const Sidebar = memo(function Sidebar({
     );
   }
 
+  // The search, spotlight-style: the names that match (cut at SPOTLIGHT_CAP), then the conversations that hold the words.
+  const spotlightBody = searching && (
+    <>
+      <p className="px-2 py-2 text-caption text-muted" role="status">{matches.length === 0 ? 'No thread names match' : `${matches.length} matching ${matches.length === 1 ? 'thread' : 'threads'}${matches.length > SPOTLIGHT_CAP ? `, the latest ${SPOTLIGHT_CAP} shown` : ''}`}</p>
+      {matches.length === 0 && <p className="px-2 text-caption text-muted">{`Searches names, projects, folders, branches${chosen ? ` in ${chosen.name}` : ''}.`}</p>}
+      <ul aria-label="Matching threads" className="flex flex-col gap-0.5">{matches.slice(0, SPOTLIGHT_CAP).map((r) => renderRow(r))}</ul>
+      {/* The index is this server's own: a connected instance's Threads are not searched there. */}
+      {!here?.id && <ConversationHits query={query} sessions={sessions} />}
+    </>
+  );
+  const firstResult = (from: HTMLElement) => from.closest('[data-popup]')?.querySelector<HTMLElement>(`${NAV}, [data-hit]`);
+
   return (
     <nav aria-label="Threads" className="flex h-full min-h-0 flex-col bg-rail text-body">
       {/* Flat on the rail, in the same 44px row and 36px box as the Thread header's bar (common BAR_ROW), so the two top rows line up. */}
       <header className={cn(BAR_ROW, 'max-sm:h-auto max-sm:py-1')}>
         <div className="flex h-9 min-w-0 flex-1 items-center gap-0.5 pr-1 pl-1.5 max-sm:h-auto max-sm:flex-wrap max-sm:py-1">
           <SidebarToggle id="sidebar-hide" wordmark open={actions.sidebarOpen} count={count} onToggle={actions.onToggleSidebar} className={machines ? "max-sm:[&>span>span]:hidden" : undefined} />
-          {/* Search uses the spare header width, or its own full row on a phone. */}
-          <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 text-muted max-sm:order-last max-sm:basis-full">
-            <Search aria-hidden="true" className="size-3.5 shrink-0" />
-            <input ref={search} type="search" aria-label="Search threads" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} className="h-8 min-w-0 w-full bg-transparent text-ui outline-none placeholder:text-muted pointer-coarse:h-11" />
-          </label>
+          <span className="flex-1" />
+          <Tip label="Search">
+            <Button size="icon" aria-label="Search threads" aria-haspopup="dialog" className="text-muted" onClick={() => setSpotlight(true)}>
+              <Search />
+            </Button>
+          </Tip>
           {machines && <InstanceSwitcher place="sidebar" live={{ sessions, hasNews }} settingsOpen={actions.settingsOpen} onConnect={() => actions.onSettings('connections')} />}
-          {anyProject && <NewTaskButton actions={actions} id="new-task" labelled />}
+          {anyProject && <FilterButton projects={projects} actions={actions} />}
+          {projects.length > 0 && <RoutinesButton actions={actions} />}
+          <AddProjectButton actions={actions} />
+          {anyProject && <NewTaskButton actions={actions} id="new-task" tonal />}
         </div>
       </header>
-      {/* The header's second row, 32px: the Project filter, Routines and Add project, each named in words, their glyphs over the rows' badges. A coarse pointer gets the 44px row their hit areas need. */}
-      <div className="flex h-8 shrink-0 items-start gap-0.5 pr-2 pl-3 pointer-coarse:h-11 pointer-coarse:items-center">
-        {anyProject && <FilterButton projects={projects} actions={actions} />}
-        {projects.length > 0 && <RoutinesButton actions={actions} labelled />}
-        <AddProjectButton actions={actions} labelled />
-      </div>
+      <CommandDialog
+        open={spotlight}
+        onOpenChange={(o) => {
+          if (o) picked.current = false;
+          setSpotlight(o);
+        }}
+        onClosed={() => setQuery('')}
+        initialFocus={search}
+        finalFocus={() => !picked.current}
+        label="Search threads"
+      >
+        <label className="flex items-center gap-2 border-b border-hairline px-3 text-muted">
+          <Search aria-hidden="true" className="size-4 shrink-0" />
+          <input
+            ref={search}
+            type="search"
+            aria-label="Search threads"
+            placeholder="Search threads and conversations"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Down enters the results; Enter opens the first.
+              const first = (e.key === 'ArrowDown' || e.key === 'Enter') && firstResult(e.currentTarget);
+              if (!first) return;
+              e.preventDefault();
+              if (e.key === 'ArrowDown') first.focus();
+              else first.click();
+            }}
+            className="h-11 min-w-0 w-full bg-transparent text-ui text-ink outline-none placeholder:text-muted"
+          />
+        </label>
+        {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this relays arrow keys and closes the search once one opens its Thread. */}
+        <div
+          className="max-h-[min(60dvh,32rem)] overflow-y-auto overscroll-contain p-2 empty:hidden"
+          onKeyDown={(e) => onListKeyDown(e)}
+          // On bubble, after the row's own click: closed in capture, the dialog can unmount before the row hears it.
+          onClick={(e) => {
+            if (!(e.target as Element).closest('[data-nav], [data-hit]')) return;
+            picked.current = true;
+            setSpotlight(false);
+          }}
+        >
+          {spotlightBody}
+        </div>
+      </CommandDialog>
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this only relays arrow keys between them. */}
       <div ref={list} className="flex min-h-0 flex-1 flex-col" aria-busy={!loaded || undefined} onKeyDown={(e) => onListKeyDown(e)} onFocus={(e) => { const key = (e.target as HTMLElement).dataset.nav; if (key) setFocused(key); }}>
         <div ref={scroller} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pt-1 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" onScroll={carry && ((e) => carry.write({ scroll: e.currentTarget.scrollTop }))}>
