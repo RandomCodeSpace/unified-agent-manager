@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
-import { LIVE, describeError, newRequestId, ranModelName, type ContextAttribution, type ContextBreakdown, type ContextHeaviest, type SessionDetail } from '../api';
+import { LIVE, describeError, newRequestId, ranModelName, type ContextAttribution, type ContextBreakdown, type ContextHeaviest, type ContextPrefix, type SessionDetail } from '../api';
 import { formatCount } from '../lib/cost';
 import { Num, Summary, useApp } from './common';
 import { contextLabel } from './ComposerUsage';
@@ -59,6 +59,48 @@ function Heaviest({ session, version }: Readonly<{ session: SessionDetail; versi
     <span className="min-w-0 break-words text-ui">{message.label || message.role || 'Message'}</span>
     <span className="shrink-0 text-caption tabular-nums">{tokens(message.tokens)}</span>
   </li>)}</ul>;
+}
+
+const LOCATIONS: Record<string, string> = { repository: 'Repository', user: 'User', 'working-directory': 'Working directory', plugin: 'Plugin' };
+
+/**
+ * What every model call carries before the conversation: MCP tool definitions per server and the loaded instruction
+ * files. Read once per opening (a model change closes the panel); a half the runtime cannot report is left out, not shown as an error.
+ */
+function Prefix({ session }: Readonly<{ session: SessionDetail }>) {
+  const api = useApi();
+  const [data, setData] = useState<ContextPrefix>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    api.contextPrefix(session.id, controller.signal).then(
+      (next) => { if (!controller.signal.aborted) { setData(next); setError(''); } },
+      (err: unknown) => { if (!controller.signal.aborted) setError(describeError(err)); },
+    );
+    return () => controller.abort();
+  }, [api, session.id]);
+  if (error) return <PanelSection label="Prompt prefix"><p role="status" className="text-caption text-muted">{error}</p></PanelSection>;
+  if (!data) return null;
+  const { mcp_servers: servers, instructions } = data;
+  return <>
+    {servers && <PanelSection label="MCP tool cost">
+      <p className="text-caption text-muted">{servers.length ? 'Tool definitions sent with every model call, by server.' : "No MCP tools in this Thread's tool set."}</p>
+      {servers.map((server) => <details key={server.name} className="py-1">
+        <Summary className="text-ui text-ink"><span className="min-w-0 break-words">{server.name}</span><span className="text-caption text-muted">({server.tools.length})</span><span className="flex-1" /><span className="shrink-0 text-caption tabular-nums">{tokens(server.tokens)}</span></Summary>
+        <ul aria-label={`${server.name} tools`} className="mt-2 space-y-2 pl-5.5">{server.tools.map((tool) => <li key={tool.name} className="flex items-start justify-between gap-4">
+          <span className="min-w-0 break-words text-ui">{tool.name}</span>
+          <span className="shrink-0 text-caption tabular-nums">{tool.deferred ? 'On demand' : tokens(tool.tokens)}</span>
+        </li>)}</ul>
+      </details>)}
+    </PanelSection>}
+    {instructions && <PanelSection label="Instruction files">
+      {instructions.length ? <ul className="space-y-2">{instructions.map((file, i) => <li key={`${file.path}\u0000${i}`} className="flex items-start justify-between gap-4">
+        <span className="min-w-0 break-words text-ui">{file.path || file.label || 'Instructions'}<span className="block text-caption text-muted">{LOCATIONS[file.location] ?? file.location}{file.conditional && ' · only for matching files'}</span></span>
+        <span className="shrink-0 text-caption tabular-nums"><Num value={file.chars} /> chars</span>
+      </li>)}</ul> : <p className="text-caption text-muted">No instruction files loaded.</p>}
+    </PanelSection>}
+    {data.truncated && <p className="text-caption text-muted">Some prompt prefix entries are not shown.</p>}
+  </>;
 }
 
 /** Runs the Thread's own `/compact` command (the CLI's command calls the same history.compact RPC). */
@@ -149,6 +191,7 @@ function Breakdown({ session, children }: Readonly<{ session: SessionDetail; chi
       <PanelSection label="Sources">
         {attribution ? <Sources attribution={attribution} /> : sources ? <p role="status" className="text-caption text-muted">Loading context sources…</p> : <Button size="sm" variant="subtle" onClick={() => setSources(true)}>Show sources</Button>}
       </PanelSection>
+      <Prefix session={session} />
       <PanelSection label="Largest messages"><Heaviest session={session} version={compacted} /></PanelSection>
     </>}
   </>;

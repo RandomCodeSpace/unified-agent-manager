@@ -15,6 +15,16 @@ route chose it; the raw id is the tooltip); an Auto Thread uses its resolved
 model as an approximation.
 Free space and the reserved buffer under Capacity are capacity, not
 occupied tokens, and the output and compaction reservations can overlap.
+Where the Copilot CLI reports them, the Context tab also shows what every
+model call carries before the conversation. **MCP tool cost** lists each MCP
+server with the tokens its tool definitions cost, most expensive first; open a
+server for its tools ("On demand" marks a tool that is loaded only when
+needed and costs nothing up front). **Instruction files** lists the
+instruction files loaded for the Thread with their location and size in
+characters; "only for matching files" marks one that applies to some paths
+only. Turn off an MCP server for the Thread (… → MCP servers…) or trim a file
+to make the prefix smaller. An older CLI that reports neither shows neither
+section.
 A tick on the bar, and a line
 on the Context tab ("Compacts at 80% (218K tokens)"), show where Copilot starts
 compacting the conversation: the threshold it opened with, reported as

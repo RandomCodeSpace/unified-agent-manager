@@ -156,6 +156,17 @@ export interface ContextHeaviest {
 export interface ContextBreakdown {
   info?: ContextInfo;
   attribution?: ContextAttribution;
+  prefix?: ContextPrefix;
+}
+
+/**
+ * What fills the prompt prefix. A null list is a half the runtime cannot report; servers and their tools come most
+ * expensive first, instruction files in the runtime's merge order.
+ */
+export interface ContextPrefix {
+  mcp_servers: { name: string; tokens: number; tools: { name: string; tokens: number; deferred?: boolean }[] }[] | null;
+  instructions: { label: string; path: string; location: string; chars: number; conditional?: boolean }[] | null;
+  truncated?: boolean;
 }
 
 /** One account quota of a provider with the `usage` capability. */
@@ -2787,6 +2798,8 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     /** The provider's estimate of one prompt's AI credits on a credit-budget Thread's model; no `credits` without one. */
     budgetPrediction: (id: string, signal?: AbortSignal) => call<{ credits?: number }>('GET', `/api/sessions/${enc(id)}/budget/prediction`, undefined, false, signal),
     contextBreakdown: (id: string, attribution = false, signal?: AbortSignal) => call<ContextBreakdown>('GET', `/api/sessions/${enc(id)}/context${attribution ? '?attribution=true' : ''}`, undefined, false, signal),
+    /** Undefined where the runtime (or an older connected instance) reports no prompt prefix. */
+    contextPrefix: async (id: string, signal?: AbortSignal) => (await call<ContextBreakdown>('GET', `/api/sessions/${enc(id)}/context?prefix=true`, undefined, false, signal)).prefix,
     /** Null until the conversation has initialized its context. */
     contextHeaviest: async (id: string, signal?: AbortSignal) => (await call<{ heaviest: ContextHeaviest | null }>('GET', `/api/sessions/${enc(id)}/context/heaviest`, undefined, false, signal)).heaviest,
     evidence: (id: string, look?: { since: string; until: string }, signal?: AbortSignal) =>

@@ -176,3 +176,86 @@ func TestContextHeaviestMessagesBoundsRowsAndLabels(t *testing.T) {
 		t.Fatalf("unsupported session = %v", err)
 	}
 }
+
+type fakePrefixSession struct {
+	*fakeSession
+	tools                *rpc.MCPToolTokenBreakdownResult
+	sources              *rpc.InstructionsGetSourcesResult
+	toolsErr, sourcesErr error
+}
+
+func (f *fakePrefixSession) MCPToolTokenBreakdown(context.Context) (*rpc.MCPToolTokenBreakdownResult, error) {
+	return f.tools, f.toolsErr
+}
+
+func (f *fakePrefixSession) InstructionSources(context.Context) (*rpc.InstructionsGetSourcesResult, error) {
+	return f.sources, f.sourcesErr
+}
+
+func TestContextPrefixOrdersToolCostsAndKeepsInstructionContentOut(t *testing.T) {
+	h := openWeb(t)
+	reader := &fakePrefixSession{fakeSession: h.fs,
+		tools: &rpc.MCPToolTokenBreakdownResult{Servers: []rpc.MCPServerToolTokenBreakdown{
+			{ServerName: "small", TotalTokens: 40, Tools: []rpc.MCPToolTokenCount{{MCPToolName: "only", Name: "small-only", Tokens: 40}}},
+			{ServerName: "big\x1b[31m", TotalTokens: 900, Tools: []rpc.MCPToolTokenCount{
+				{MCPToolName: "later", Name: "big-later", Deferred: true},
+				{MCPToolName: "light", Name: "big-light", Tokens: 100},
+				{Name: "big-heavy", Tokens: 800},
+				{MCPToolName: "bad", Tokens: -1},
+			}},
+			{ServerName: "negative", TotalTokens: -1},
+		}},
+		sources: &rpc.InstructionsGetSourcesResult{Sources: []rpc.InstructionSource{
+			{ID: "a", Label: "AGENTS.md", SourcePath: "AGENTS.md", Location: rpc.InstructionSourceLocationRepository, Content: "héllo secret body"},
+			{ID: "b", Label: "go rules", SourcePath: ".github/instructions/go.instructions.md", Location: rpc.InstructionSourceLocationRepository, Content: "x", ApplyTo: []string{"**/*.go"}},
+		}},
+	}
+	c := h.conv.(*conversation)
+	c.sess = reader
+	got, err := c.ContextPrefix(context.Background())
+	if err != nil || len(got.MCPServers) != 2 || !got.Truncated {
+		t.Fatalf("prefix = %+v, %v", got, err)
+	}
+	big := got.MCPServers[0]
+	if big.Name != "big" || big.Tokens != 900 || got.MCPServers[1].Name != "small" || len(big.Tools) != 3 ||
+		big.Tools[0] != (agentapi.ContextMCPTool{Name: "big-heavy", Tokens: 800}) || big.Tools[1].Name != "light" || big.Tools[2] != (agentapi.ContextMCPTool{Name: "later", Deferred: true}) {
+		t.Fatalf("servers = %+v", got.MCPServers)
+	}
+	if len(got.Instructions) != 2 || got.Instructions[0] != (agentapi.ContextInstruction{Label: "AGENTS.md", Path: "AGENTS.md", Location: "repository", Chars: 17}) || !got.Instructions[1].Conditional {
+		t.Fatalf("instructions = %+v", got.Instructions)
+	}
+	if wire, _ := json.Marshal(got); strings.Contains(string(wire), "secret body") {
+		t.Fatalf("instruction content left the adapter: %s", wire)
+	}
+	if len(h.fs.sent) != 0 || len(h.sink.all()) != 0 {
+		t.Fatal("metadata read ran a turn or emitted transcript data")
+	}
+
+	// An older CLI lacks a method: that half is nil, and with neither the read is unsupported.
+	missing := &copilot.RPCError{Code: -32601}
+	reader.toolsErr = missing
+	if got, err = c.ContextPrefix(context.Background()); err != nil || got.MCPServers != nil || len(got.Instructions) != 2 {
+		t.Fatalf("without tool breakdown = %+v, %v", got, err)
+	}
+	reader.toolsErr, reader.sourcesErr = nil, missing
+	if got, err = c.ContextPrefix(context.Background()); err != nil || len(got.MCPServers) != 2 || got.Instructions != nil {
+		t.Fatalf("without sources = %+v, %v", got, err)
+	}
+	reader.toolsErr = missing
+	if _, err = c.ContextPrefix(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {
+		t.Fatalf("missing methods = %v", err)
+	}
+	reader.sourcesErr = errors.New("boom")
+	if _, err = c.ContextPrefix(context.Background()); err == nil || errors.Is(err, agentapi.ErrUnsupported) {
+		t.Fatalf("provider failure = %v", err)
+	}
+	c.sess = h.fs
+	if _, err = c.ContextPrefix(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {
+		t.Fatalf("unsupported session = %v", err)
+	}
+	// Neither computed nor configured: empty lists, not unsupported.
+	c.sess = &fakePrefixSession{fakeSession: h.fs, tools: &rpc.MCPToolTokenBreakdownResult{}, sources: &rpc.InstructionsGetSourcesResult{}}
+	if got, err = c.ContextPrefix(context.Background()); err != nil || got.MCPServers == nil || got.Instructions == nil || len(got.MCPServers)+len(got.Instructions) != 0 {
+		t.Fatalf("empty prefix = %+v, %v", got, err)
+	}
+}
