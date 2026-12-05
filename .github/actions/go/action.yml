@@ -43,13 +43,21 @@ runs:
           echo EOF
         } >> "$GITHUB_OUTPUT"
 
-    # A go.sum change misses the key but still restores the last cache of the
-    # flavour: entries are content-addressed, so stale ones are only unused.
+    # A key lasts one ISO week, so main saves a flavour again at least weekly and
+    # the repository's own packages stay mostly compiled. A new week or a go.sum
+    # change misses the key but still restores the newest cache of the flavour:
+    # entries are content-addressed, so stale ones are only unused.
+    - name: Name the cache week
+      id: week
+      shell: bash
+      run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
     - name: Restore Go caches
       id: restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.paths.outputs.path }}
-        key: go-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+        key: go-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.week.outputs.week }}
         restore-keys: |
+          go-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
           go-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-

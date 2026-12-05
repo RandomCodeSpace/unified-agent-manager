@@ -25,7 +25,7 @@ env:
   GOTOOLCHAIN: local
   # Go caches are saved only where later runs can read them: main (pushes, the
   # weekly schedule, manual runs). Merge-queue and pull-request refs restore only.
-  GO_CACHE_SAVE: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/perf/ci-round-2' }}
+  GO_CACHE_SAVE: ${{ github.ref == 'refs/heads/main' }}
   # The Copilot CLI that test-aimock and test-ui run against.
   COPILOT_CLI_VERSION: 1.0.120
 
