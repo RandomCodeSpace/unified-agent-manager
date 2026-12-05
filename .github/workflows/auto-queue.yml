@@ -32,4 +32,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: gh pr merge "$PR_NUMBER" --auto --squash || gh pr merge "$PR_NUMBER" --squash
+        run: |
+          # GITHUB_TOKEN cannot merge PRs that modify .github/workflows/*; skip them
+          # so auto-merge is not left stuck owned by github-actions[bot].
+          if gh pr view "$PR_NUMBER" --json files --jq '.files[].path' | grep -q '^\.github/workflows/'; then
+            echo "Skipping auto-merge: PR modifies .github/workflows/ (requires user token)."
+            exit 0
+          fi
+          gh pr merge "$PR_NUMBER" --auto --squash || gh pr merge "$PR_NUMBER" --squash
