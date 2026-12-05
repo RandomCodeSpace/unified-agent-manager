@@ -201,8 +201,8 @@ describe('answering from the composer', () => {
     const { user } = await openTask('t16');
     expect(composer().value).toBe('');
     await user.type(composer(), 'Once is enough');
-    // Typing pauses longer than the draft delay: the stored draft is still the task's, not the answer.
-    await new Promise((r) => setTimeout(r, 400));
+    // Typing pauses longer than both the draft delay and the arrival guard (the question arrived over a saved draft).
+    await new Promise((r) => setTimeout(r, ARRIVAL_GUARD_MS + 50));
     expect(localStorage.getItem('uam.draft.t16')).toContain('half a thought');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByText('Pick a bound for the retry, or describe one')).toBeNull());
