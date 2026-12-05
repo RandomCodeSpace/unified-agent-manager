@@ -21,6 +21,19 @@ func shortStall(t *testing.T) {
 	t.Cleanup(func() { webStallAfter = after })
 }
 
+// The browser regression pack's hook takes a positive Go duration; anything else keeps the bound.
+func TestStallAfterTakesOnlyAPositiveDuration(t *testing.T) {
+	def := 3 * time.Minute
+	for v, want := range map[string]time.Duration{
+		"20s": 20 * time.Second, "1m30s": 90 * time.Second,
+		"": def, "20": def, "0s": def, "-5s": def, "soon": def,
+	} {
+		if got := stallAfter(v, def); got != want {
+			t.Errorf("stallAfter(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
+
 func (s *fakeSession) abortCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
