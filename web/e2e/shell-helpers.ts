@@ -12,10 +12,11 @@ import { binary, expect, MOCK_MODEL, startService, stopService, type Project } f
  * test's `model` scripts answer it; `dir` is registered as its Project. `root`
  * holds its HOME, config (sessions.json), session and cache directories.
  * `bin` is the program it starts, the built binary unless a case wraps it.
+ * `env` adds variables to the service's environment.
  */
 export type OwnService = { url: string; root: string; context: BrowserContext; page: Page; project: Project; restart: () => Promise<void>; stop: () => Promise<void> };
 
-export async function ownService(browser: Browser, mockURL: string, dir: string, bin = binary()): Promise<OwnService> {
+export async function ownService(browser: Browser, mockURL: string, dir: string, bin = binary(), env: Record<string, string> = {}): Promise<OwnService> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-own-'));
   let proc: ChildProcess | undefined;
   let context: BrowserContext | undefined;
@@ -25,7 +26,7 @@ export async function ownService(browser: Browser, mockURL: string, dir: string,
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   };
   try {
-    const started = await startService(bin, root);
+    const started = await startService(bin, root, '127.0.0.1:0', env);
     proc = started.proc;
     const url = started.url;
     const token = fs.readFileSync(path.join(root, 'config', 'web-token'), 'utf8').trim();
@@ -44,7 +45,7 @@ export async function ownService(browser: Browser, mockURL: string, dir: string,
     // Stops the service and starts it again on the same address with the same state.
     const restart = async () => {
       await stopService(proc!);
-      proc = (await startService(bin, root, new URL(url).host)).proc;
+      proc = (await startService(bin, root, new URL(url).host, env)).proc;
     };
     return { url, root, context, page, project, restart, stop };
   } catch (err) {

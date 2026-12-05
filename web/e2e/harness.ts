@@ -141,15 +141,18 @@ export function binary(): string {
   return bin;
 }
 
-/** Starts `uam __web`, the service process `uam web` spawns, so the harness owns its PID, its process group and its readiness report. */
-export async function startService(bin: string, root: string, listen = '127.0.0.1:0'): Promise<{ proc: ChildProcess; url: string }> {
+/**
+ * Starts `uam __web`, the service process `uam web` spawns, so the harness owns its PID, its process group and its readiness report.
+ * `extraEnv` adds variables to its environment (a case's own test hooks).
+ */
+export async function startService(bin: string, root: string, listen = '127.0.0.1:0', extraEnv: Record<string, string> = {}): Promise<{ proc: ChildProcess; url: string }> {
   const dirs = { home: path.join(root, 'home'), config: path.join(root, 'config'), run: path.join(root, 'run'), cache: path.join(root, 'cache') };
   for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   // Keeps uam from installing a systemd unit for this service.
   fs.writeFileSync(path.join(dirs.config, 'boot-service-removed'), '');
   const out = fs.openSync(path.join(root, 'stdout.log'), 'a');
   // No GH_*, GITHUB_*, COPILOT_* or XDG_* variable: the CLI stays signed out and touches nothing of the developer's.
-  const env = { PATH: process.env.PATH ?? '', HOME: dirs.home, LANG: 'C.UTF-8', UAM_CONFIG_DIR: dirs.config, UAM_SESSION_DIR: dirs.run, UAM_CACHE_DIR: dirs.cache, UAM_WEB_READY_FD: '3' };
+  const env = { PATH: process.env.PATH ?? '', HOME: dirs.home, LANG: 'C.UTF-8', UAM_CONFIG_DIR: dirs.config, UAM_SESSION_DIR: dirs.run, UAM_CACHE_DIR: dirs.cache, UAM_WEB_READY_FD: '3', ...extraEnv };
   const proc = spawn(bin, ['__web', '--listen', listen], { cwd: dirs.home, env, stdio: ['ignore', out, out, 'pipe'], detached: true });
   fs.closeSync(out);
   const ready = proc.stdio[3] as NodeJS.ReadableStream;
