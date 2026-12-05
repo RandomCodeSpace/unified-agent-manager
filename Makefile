@@ -44,9 +44,9 @@ run: build
 test: web
 	CGO_ENABLED=0 go test ./...
 
-# Same command as the CI test-race job.
+# Same command as the CI test-race job: internal/web split across processes.
 test-race: web
-	go test -race -count=1 ./...
+	scripts/go-test-split race
 
 # Exercise the authenticated daemon lifecycle with the built binary. Test
 # directories and tokens are disposable; no provider model calls are made.
@@ -65,8 +65,9 @@ test-aimock:
 test-ui: build
 	cd web && UAM_E2E_BIN=$(CURDIR)/bin/$(BINARY) pnpm exec playwright test -c e2e $(ARGS)
 
+# Same command as the CI coverage job, so the total matches what Sonar reads.
 cover: web
-	CGO_ENABLED=0 go test -coverprofile=coverage.out ./... >/dev/null
+	CGO_ENABLED=0 scripts/go-test-split cover coverage.out >/dev/null
 	go tool cover -func=coverage.out | tail -1
 	@echo "per-package: go tool cover -func=coverage.out"
 
