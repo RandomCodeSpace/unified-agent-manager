@@ -7,7 +7,7 @@ GOBIN ?= $(shell go env GOPATH)/bin
 VERSION ?= $(shell scripts/version 2>/dev/null || echo dev)
 LDFLAGS := -X $(MODULE)/internal/version.Override=$(VERSION)
 
-.PHONY: all build install run test test-race test-e2e test-aimock test-ui cover lint tidy clean web check-web
+.PHONY: all build install run test test-race test-e2e test-aimock test-ui cover cover-web lint cpd tidy clean web check-web
 
 all: build
 
@@ -65,14 +65,26 @@ test-aimock:
 test-ui: build
 	cd web && UAM_E2E_BIN=$(CURDIR)/bin/$(BINARY) pnpm exec playwright test -c e2e $(ARGS)
 
-# Same command as the CI coverage job, so the total matches what Sonar reads.
+# Same command as the CI coverage job.
 cover: web
 	CGO_ENABLED=0 scripts/go-test-split cover coverage.out >/dev/null
 	go tool cover -func=coverage.out | tail -1
 	@echo "per-package: go tool cover -func=coverage.out"
 
+# Web unit + DOM merged line coverage with the same 85% floor as CI quality-gate.
+cover-web: web/node_modules/.modules.yaml
+	mkdir -p web/coverage
+	node --experimental-strip-types --test --experimental-test-coverage \
+		--test-reporter=lcov --test-reporter-destination=web/coverage/lcov.info \
+		web/packages/ui/tests/*.test.mjs >/dev/null
+	pnpm --dir web run test:dom --coverage
+	node web/scripts/coverage-gate.mjs --lcov web/coverage/dom/lcov.info --unit-lcov web/coverage/lcov.info
+
 lint:
 	golangci-lint run ./...
+
+cpd: web/node_modules/.modules.yaml
+	pnpm --dir web exec jscpd --config ../.jscpd.json --fail-on-empty --no-tips ..
 
 tidy:
 	go mod tidy

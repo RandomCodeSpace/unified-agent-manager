@@ -1,0 +1,17 @@
+{
+  "minLines": 10,
+  "minTokens": 70,
+  "threshold": 3,
+  "format": ["go", "typescript", "tsx"],
+  "reporters": ["console"],
+  "ignore": [
+    "**/*_test.go",
+    "**/testdata/**",
+    "internal/agentapi/agenttest/**",
+    "web/packages/ui/tests/**",
+    "web/e2e/**",
+    "web/vitest.config.ts",
+    "web/packages/ui/src/mock/**",
+    "web/packages/ui/src/components/SettingsNav.tsx"
+  ]
+}

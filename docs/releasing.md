@@ -74,27 +74,29 @@ security, the distro matrix, the macOS smoke and the GoReleaser snapshot. A newe
 push to the same pull request cancels the older run; queue, main, manual and
 release runs keep separate concurrency groups.
 
-A pull request runs only the quick jobs: `web`, `lint`, `govulncheck`, `gosec`
-and `dependency-review`. The tests, coverage, Sonar, the builds, the distro
-matrix, the macOS smoke and the snapshot are skipped there and run once, in the
-merge queue, against the `main` they will land on. A failure in one of them
-removes the pull request from the queue; run the tests locally before queueing. A push to
-`main` is the commit the queue already tested, so it runs only `web`, `web-tests`,
-`coverage`, Sonar and the quick checks; the release looks for a passing merge
-queue, scheduled or manual run of its source commit and otherwise runs the whole CI.
+A pull request runs only the quick jobs: `web` (including `jscpd` duplication check),
+`lint`, `govulncheck`, `gosec` and `dependency-review`. The tests, coverage,
+`quality-gate`, the builds, the distro matrix, the macOS smoke and the snapshot
+are skipped there and run once, in the merge queue, against the `main` they will
+land on. A failure in one of them removes the pull request from the queue; run
+the tests locally before queueing. A push to `main` is the commit the queue
+already tested, so it runs only `web`, `web-tests`, `coverage`, `quality-gate`
+and the quick checks; the release looks for a passing merge queue, scheduled or
+manual run of its source commit and otherwise runs the whole CI.
 
-The web job typechecks and builds the bundle once; every Go job, the macOS smoke
-and the snapshot embed that artifact instead of rebuilding it. Component tests run
-with coverage in six parallel shards; the first shard also lints and runs the web
-unit tests with coverage. Go tests run twice in parallel: `test-race` with the race
-detector, and `coverage` without it, which produces the coverage report and checks
-the 85% floor. Sonar imports the coverage reports without rerunning tests and fails
-when either input job failed. Missing coverage reports or Sonar credentials fail the
-check. Sonar does not run on a pull request: a fork's change is first scanned in
-the merge queue, after a maintainer has reviewed and queued it. `test-aimock` runs
-the real Copilot CLI, at the version the workflow pins, against aimock, a local mock
-model, with no sign-in or secrets, and `test-ui` drives the web interface in
-Chromium against the same CLI and mock (see `docs/testing.md`).
+The web job checks copy-paste duplication (`make cpd` / `jscpd`), typechecks and
+builds the bundle once; every Go job, the macOS smoke and the snapshot embed that
+artifact instead of rebuilding it. Component tests run with coverage in six
+parallel shards; the first shard also lints and runs the web unit tests with
+coverage. Go tests run twice in parallel: `test-race` with the race detector, and
+`coverage` without it, which produces the coverage report and checks the 85%
+floor. `quality-gate` (`web/scripts/coverage-gate.mjs`) merges the Go and sharded
+Web coverage reports without rerunning tests, enforces the 85% floor for Go, Web
+and combined complete-code coverage, and fails when either input job failed or a
+coverage report is missing. `test-aimock` runs the real Copilot CLI, at the
+version the workflow pins, against aimock, a local mock model, with no sign-in or
+secrets, and `test-ui` drives the web interface in Chromium against the same CLI
+and mock (see `docs/testing.md`).
 
 The snapshot job always cross-builds and checks the four release archives. It
 rehearses the release scripts (`scripts/test-release-packaging`,
@@ -107,7 +109,7 @@ A release tag does not rerun CI when its source commit already has a passing CI
 run that was not a pull request run: the release verify job checks the tag and ancestry, validates the GoReleaser
 configuration, rebuilds and compares the tagged bundle, and runs govulncheck. A
 source commit without a passing CI run (one still running, or an unmerged alpha or
-beta source) runs the whole CI first. Sonar does not scan release tags.
+beta source) runs the whole CI first.
 
 Require the `ci` job alongside CodeQL in branch protection. It needs every other
 job and fails when one failed or was cancelled; in the merge queue it also fails
