@@ -420,14 +420,57 @@ jobs:
           test -s web/coverage/coverage-web-dom-3/lcov.info
           test -s web/coverage/coverage-web-dom-4/lcov.info
 
+      # Reuse the runner's preinstalled Java 21 and Node.js so the scanner does not
+      # download a JRE or unpack its embedded Node runtime on every run.
+      - name: Configure Sonar runtime and cache key
+        id: sonar-env
+        run: |
+          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+          if [ -n "${JAVA_HOME_21_X64:-}" ] && [ -x "${JAVA_HOME_21_X64}/bin/java" ]; then
+            echo "JAVA_HOME=${JAVA_HOME_21_X64}" >> "$GITHUB_ENV"
+            echo "${JAVA_HOME_21_X64}/bin" >> "$GITHUB_PATH"
+            echo "jre_arg=-Dsonar.scanner.skipJreProvisioning=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "jre_arg=" >> "$GITHUB_OUTPUT"
+          fi
+          if node_bin="$(command -v node)" && [ -x "$node_bin" ]; then
+            echo "node_arg=-Dsonar.nodejs.executable=${node_bin}" >> "$GITHUB_OUTPUT"
+          else
+            echo "node_arg=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore Sonar scanner and plugin cache
+        id: sonar-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.sonar/cache
+            ${{ runner.tool_cache }}/sonar-scanner-cli
+          key: sonar-${{ runner.os }}-${{ runner.arch }}-8.5.1-${{ steps.sonar-env.outputs.week }}
+          restore-keys: |
+            sonar-${{ runner.os }}-${{ runner.arch }}-8.5.1-
+            sonar-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Run SonarCloud scan and wait for quality gate
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         with:
           args: >-
             -Dsonar.javascript.lcov.reportPaths=web/coverage/coverage-web-unit/lcov.info,web/coverage/coverage-web-dom-1/lcov.info,web/coverage/coverage-web-dom-2/lcov.info,web/coverage/coverage-web-dom-3/lcov.info,web/coverage/coverage-web-dom-4/lcov.info
+            ${{ steps.sonar-env.outputs.jre_arg }}
+            ${{ steps.sonar-env.outputs.node_arg }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_SCANNER_JAVA_OPTS: "-Xms1g -Xmx4g"
+
+      - name: Save Sonar scanner and plugin cache
+        if: github.ref == 'refs/heads/main' && steps.sonar-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.sonar/cache
+            ${{ runner.tool_cache }}/sonar-scanner-cli
+          key: ${{ steps.sonar-cache.outputs.cache-primary-key }}
 
   # Static binaries for the distro matrix. Also the module and whole-tree build check.
   build-artifacts:
