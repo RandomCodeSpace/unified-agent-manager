@@ -1,17 +1,26 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { runInNewContext } from 'node:vm';
 import test from 'node:test';
+import { parse, runModule } from './oxc.mjs';
 const require = createRequire(import.meta.url);
-const ts = require('typescript');
 
 // Execute the real sheet and selected-file component with a small effect runner.
 // No DOM or network is required; browser interaction remains a separate check.
 async function components(api, environment = {}) {
   const path = new URL('../src/components/Changes.tsx', import.meta.url);
-  const source = ts.createSourceFile('Changes.tsx', await readFile(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const code = source.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(source)).join('\n') + '\nexport { FileView, FileRow, OpenFile, Counts, DiffRows, DiffSlice };';
+  // The module without its imports (the names they bound are answered below), exporting the
+  // components under test alongside what it exports itself.
+  const { program, text } = parse('Changes.tsx', await readFile(path, 'utf8'));
+  const exported = new Set(['FileView', 'FileRow', 'OpenFile', 'Counts', 'DiffRows', 'DiffSlice']);
+  const statements = program.body.filter(node => node.type !== 'ImportDeclaration').map(node => {
+    if (node.type !== 'ExportNamedDeclaration' || !node.declaration) return text(node);
+    const declaration = node.declaration;
+    if (declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') exported.add(declaration.id.name);
+    if (declaration.type === 'VariableDeclaration') for (const d of declaration.declarations) if (d.id.type === 'Identifier') exported.add(d.id.name);
+    return text(declaration);
+  });
+  const code = `${statements.join('\n')}\nexport { ${[...exported].join(', ')} };`;
   let current;
   const hooks = {
     useState(initial) {
@@ -37,19 +46,18 @@ async function components(api, environment = {}) {
       return holder.event;
     },
   };
-  const exports = {};
   const client = { cacheKey: id => id, ...api };
   const names = ['ChevronDown', 'ChevronLeft', 'ChevronRight', 'ChevronUp', 'MessageSquare', 'Copy', 'Ellipsis', 'Eye', 'FileDiff', 'MessageSquarePlus', 'RefreshCw', 'ShieldAlert', 'Undo2', 'X', 'FileIcon', 'InstanceName', 'LineCounts', 'Note', 'Skeleton', 'PanelHeader', 'SidePanel', 'Button', 'Checkbox', 'Menu', 'Textarea', 'Tip', 'AlertDialog'];
   const lens = await import('../src/lib/lens.ts');
   const review = await import('../src/lib/review.ts');
   const { lineCountsText } = await import('../src/lib/cost.ts');
-  runInNewContext(ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, jsxFactory: 'jsxNode', jsxFragmentFactory: 'Fragment' } }).outputText, {
-    exports, ...hooks, lineCountsText, api: client, useApi: () => client, AbortController, ...review, ...lens, CSS: { escape: String }, requestAnimationFrame: () => 0,
+  const exports = await runModule(code, 'Changes.tsx', { jsx: { runtime: 'classic', pragma: 'jsxNode', pragmaFrag: 'Fragment' }, context: {
+    ...hooks, lineCountsText, api: client, useApi: () => client, AbortController, ...review, ...lens, CSS: { escape: String }, requestAnimationFrame: () => 0,
     useConfirm: () => { const [state, set] = hooks.useState({ target: null, open: false }); return { target: state.target, ask: (t) => set({ target: t, open: true }), close: () => set({ target: state.target, open: false }), props: { open: state.open } }; },
     useCopied: () => [false, () => {}], LIVE: ['starting', 'working'], readOnly: () => false, newRequestId: () => 'request', cn: (...c) => c.filter(Boolean).join(' '), rowClass: '', ...environment, ...Object.fromEntries(names.map(name => [name, name])), Fragment: 'fragment',
     jsxNode: (type, props, ...children) => ({ type, key: props?.key, props: { ...props, children } }),
     useLazyContextMenu: () => ({ shell: {}, menu: () => null }), describeError: String, structuredPatch: require('diff').structuredPatch, parsePatch: require('diff').parsePatch, diffWordsWithSpace: require('diff').diffWordsWithSpace,
-  });
+  } });
   function mount(Component, props) {
     const owner = { slots: [], effects: [], props, dirty: true, cursor: 0, tree: null };
     return {

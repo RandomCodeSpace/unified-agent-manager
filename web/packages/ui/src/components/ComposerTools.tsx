@@ -188,6 +188,7 @@ function SubagentTab({ subagent: s, tab, onRun }: Readonly<{ subagent: Subagent;
       </PanelSection>}
     </>;
   }
+  // eslint-disable-next-line react/purity -- A running subagent's time is measured to now, on each render.
   const took = s.started_at ? duration(s.started_at, s.ended_at ?? new Date().toISOString()) : '';
   return (
     <PanelSection label="This subagent">

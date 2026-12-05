@@ -256,9 +256,10 @@ func TestGitScopeKeepsAWorktreeThreadInItsWorktree(t *testing.T) {
 	s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
 	m.mu.Unlock()
 	for command, deny := range map[string]bool{
-		"git status":                                 false,
-		"git -C sub status":                          false,
-		"git -C sub -C .. log":                       false,
+		"git status":           false,
+		"git -C sub status":    false,
+		"git -C sub -C .. log": false,
+
 		"git -C " + s.workdir + " commit -m 'a b'":   false,
 		"cd " + main + " && git status":              false, // shell is not followed
 		"git -C " + main + " status":                 true,
