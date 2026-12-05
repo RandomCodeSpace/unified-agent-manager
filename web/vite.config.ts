@@ -112,6 +112,10 @@ function diagramFrame(): Plugin {
                 const unsafe = /<\/?script|[\r\0]/i.exec(entry.code);
                 if (unsafe) throw new Error(`diagram frame: cannot inline the script, it contains ${JSON.stringify(unsafe[0])}`);
                 delete bundle[entry.fileName];
+                // The sub-build writes nothing (write: false); only the inlined script reaches the
+                // document, so any other file it made (a stylesheet, an image) would be lost.
+                const extra = Object.keys(bundle);
+                if (extra.length) throw new Error(`diagram frame: the frame build also made ${extra.join(', ')}, which the inline document would drop`);
                 html = frameHtml(`<script>${entry.code}</script>`);
               },
             },
@@ -120,6 +124,9 @@ function diagramFrame(): Plugin {
         if (!html) throw new Error('diagram frame: no document produced');
         return html;
       })();
+      // generateBundle awaits it and reports the failure; this only keeps a failure from being an
+      // unhandled rejection when the app build stops first and generateBundle never runs.
+      framePromise.catch(() => {});
     },
     async generateBundle() {
       if (!framePromise) return;
