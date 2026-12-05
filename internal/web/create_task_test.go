@@ -20,6 +20,7 @@ import (
 
 // A host tool call made for another Thread is refused before anything runs.
 func TestHostToolCallsOfAnotherThreadAreRefused(t *testing.T) {
+	t.Parallel()
 	m := &Manager{}
 	call := agentapi.HostToolCall{TaskID: "other", CallID: "c"}
 	if _, err := m.startSpawn(t.Context(), "mine", call); err == nil || err.Error() != "the call does not belong to this thread" {
@@ -33,6 +34,7 @@ func TestHostToolCallsOfAnotherThreadAreRefused(t *testing.T) {
 // The stored records refuse a Thread past its creator's cap of active ones,
 // naming both; settled and archived records do not count.
 func TestSpawnRoomRefusesPastTheCap(t *testing.T) {
+	t.Parallel()
 	cfg := &store.Config{Sessions: map[string]store.SessionRecord{
 		"settled":  {Web: &store.WebState{SpawnedBy: "parent", Stage: StageSettled}},
 		"archived": {Web: &store.WebState{SpawnedBy: "parent", Stage: StageArchived}},
@@ -182,6 +184,7 @@ func namedProject(t *testing.T, m *Manager, name string) string {
 // new Thread only when the owner explicitly asks for one; nothing in it
 // sells a Thread for keeping changes apart or for work outside the folder.
 func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
+	t.Parallel()
 	// Only the main agent may start or message Threads (the adapter refuses subagents).
 	if !createTaskTool.MainAgentOnly || !sendTool.MainAgentOnly {
 		t.Fatal("uam_create_task and uam_send must be main-agent-only")
@@ -210,6 +213,7 @@ func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
 // name: the prompt is its first message, it starts in safe mode whatever
 // the Task defaults say, and it records its creator but does not get the tool.
 func TestCreateTaskStartsATaskInAnExistingProject(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	if got := toolNames(conv.Request().Tools); !slices.Equal(got, plainTaskTools) {
@@ -252,6 +256,7 @@ func TestCreateTaskStartsATaskInAnExistingProject(t *testing.T) {
 // The Project must exist and be named unambiguously; no path is taken, and
 // the prompt and name are checked before anything starts.
 func TestCreateTaskRefusals(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	_, conv := createSession(t, m, prov)
 	a, b := namedProject(t, m, "Twin"), namedProject(t, m, "Twin")
@@ -288,6 +293,7 @@ func TestCreateTaskRefusals(t *testing.T) {
 // the model the browser's New task picks: the Task defaults' model unless
 // it is hidden, else auto.
 func TestCreateTaskModel(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels([]agentapi.Model{{ID: "auto", Name: "Auto"}, {ID: "good", Name: "Good", Efforts: []string{"low", "high"}}, {ID: "other", Name: "Other"}}, nil)
 	m := startManager(t, openTestStore(t), prov)
@@ -367,6 +373,7 @@ func TestCreateTaskInNewWorktree(t *testing.T) {
 // archiving or deleting one frees its place, and the count survives a
 // restart.
 func TestCreateTaskCap(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
@@ -500,6 +507,7 @@ func TestCreateTaskLaunchCardInEveryMode(t *testing.T) {
 // A Task created by the tool keeps its creator and stays without the tool
 // across a restart.
 func TestCreateTaskSpawnedBySurvivesARestart(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
@@ -530,6 +538,7 @@ func blockSpawnOpens(prov *scriptedProvider) chan error {
 // A create that fails within the call is refused with its error, and holds
 // no place in the cap.
 func TestCreateTaskReturnsAFailedCreate(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	m := startManager(t, openTestStore(t), prov)
 	caller, conv := createSession(t, m, prov.Provider)
@@ -551,6 +560,7 @@ func TestCreateTaskReturnsAFailedCreate(t *testing.T) {
 // A create still opening when the wait ends is reported by its ID, and the
 // Task appears with its prompt once it opens.
 func TestCreateTaskStillOpening(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	m := startManager(t, openTestStore(t), prov)
 	caller, conv := createSession(t, m, prov.Provider)
@@ -572,6 +582,7 @@ func TestCreateTaskStillOpening(t *testing.T) {
 
 // A create that finishes while the service shuts down writes no record.
 func TestCreateTaskDuringShutdownWritesNoRecord(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
@@ -603,6 +614,7 @@ func TestCreateTaskDuringShutdownWritesNoRecord(t *testing.T) {
 
 // Only an active Task may start one.
 func TestCreateTaskRefusedWhenTheCallerIsNotActive(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	if _, err := m.Settle(caller.ID); err != nil {
@@ -625,6 +637,7 @@ func TestCreateTaskRefusedWhenTheCallerIsNotActive(t *testing.T) {
 // ends or it is settled; the creator's main agent gets it once, with its
 // next tool call or turn.
 func TestChildEndNoteGoesToCreator(t *testing.T) {
+	t.Parallel()
 	working := SessionSummary{State: StateWorking}
 	for _, tc := range []struct {
 		name          string
@@ -663,6 +676,7 @@ func TestChildEndNoteGoesToCreator(t *testing.T) {
 // The end note bounds the reply, waits for an idle creator's next turn, and
 // is not made for other Threads, other changes or an inactive creator.
 func TestChildEndNoteBoundsAndScope(t *testing.T) {
+	t.Parallel()
 	parent := &webSession{id: "parent"}
 	child := &webSession{id: "child", spawnedBy: parent.id, items: []agentapi.Item{{Kind: agentapi.ItemAssistant, Text: strings.Repeat("é", maxChildReply)}}}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent, child.id: child}}
@@ -709,6 +723,7 @@ func TestChildEndNoteBoundsAndScope(t *testing.T) {
 // delivered; the creator may read the started Thread's history outside its
 // Project.
 func TestChildOwnerInteractionNotes(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	_, conv := createSession(t, m, prov)
 	target := namedProject(t, m, "Target")
@@ -750,6 +765,7 @@ func TestChildOwnerInteractionNotes(t *testing.T) {
 // end note; without wake the note waits. A busy creator is woken when its turn
 // ends, and a wake turn whose notes an earlier turn took is dropped.
 func TestChildWakesIdleCreator(t *testing.T) {
+	t.Parallel()
 	t.Run("idle creator", func(t *testing.T) {
 		m, prov, _ := newTestManager(t)
 		_, conv := createSession(t, m, prov)
@@ -963,6 +979,7 @@ func TestCreateTaskChildBaseNeedsCreatorOnItsBranch(t *testing.T) {
 }
 
 func TestLateCreateFailureReachesCreator(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	m := startManager(t, openTestStore(t), prov)
 	caller, conv := createSession(t, m, prov.Provider)
@@ -982,6 +999,7 @@ func TestLateCreateFailureReachesCreator(t *testing.T) {
 }
 
 func TestChildNotesSurviveRestart(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	_, child := spawnOK(t, m, prov, conv, "child", fmt.Sprintf(`{"project":%q,"prompt":"go"}`, caller.ProjectID))
@@ -1000,6 +1018,7 @@ func TestChildNotesSurviveRestart(t *testing.T) {
 }
 
 func TestStartupWakesCreatorForInterruptedChild(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	child, _ := spawnOK(t, m, prov, conv, "child", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true}`, caller.ProjectID))
@@ -1032,6 +1051,7 @@ func TestStartupWakesCreatorForInterruptedChild(t *testing.T) {
 }
 
 func TestRemovingWakeKeepsNotesWithoutRestartingTheCreator(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	_, child := spawnOK(t, m, prov, conv, "child", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true}`, caller.ProjectID))
@@ -1056,6 +1076,7 @@ func TestRemovingWakeKeepsNotesWithoutRestartingTheCreator(t *testing.T) {
 }
 
 func TestOwnerStopWhileSpawnOpens(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	m := startManager(t, openTestStore(t), prov)
 	parent, conv := createSession(t, m, prov.Provider)
@@ -1082,6 +1103,7 @@ func TestOwnerStopWhileSpawnOpens(t *testing.T) {
 // first, then an answers note, then an end note that wakes nothing: an end
 // note that wakes is the last to go.
 func TestChildNotesKeepEndNotes(t *testing.T) {
+	t.Parallel()
 	// A stopped creator is not woken, which this bare Manager could not do.
 	parent := &webSession{id: "parent", ownerStop: 1}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent}}
@@ -1201,6 +1223,7 @@ func TestChildNotesKeepEndNotes(t *testing.T) {
 // The owner stopping a Thread started with wake does not wake its creator:
 // the note waits for the creator's next turn. Settling it still wakes.
 func TestOwnerStoppedChildDoesNotWakeCreator(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	target := namedProject(t, m, "Target")
@@ -1240,6 +1263,7 @@ func TestOwnerStoppedChildDoesNotWakeCreator(t *testing.T) {
 // The turn uam starts to deliver a wake note names the started Thread on its
 // timing, so the page need not read the prompt's text.
 func TestWakeTurnNamesItsChild(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := busySession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -1281,6 +1305,7 @@ func TestWakeTurnNamesItsChild(t *testing.T) {
 // started, each question with the owner's answer, the owner's messages and
 // each end.
 func TestChildThreadLog(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	target := namedProject(t, m, "Target")
@@ -1376,6 +1401,7 @@ func TestChildThreadLog(t *testing.T) {
 // kept logs, or its log went past maxChildThreads) gets no log from a later
 // event: the page has no card to draw for it, and its notes stay lines.
 func TestChildEventsNeedAStartedLog(t *testing.T) {
+	t.Parallel()
 	parent := &webSession{id: "parent", ownerStop: 1}
 	old := &webSession{id: "old", name: "old", spawnedBy: parent.id}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent, old.id: old}}
@@ -1411,6 +1437,7 @@ func TestChildEventsNeedAStartedLog(t *testing.T) {
 // note; a turn that ends while the owner's message is sent is that
 // message's, so the message comes first.
 func TestChildCardFollowsTheOwnersSends(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	target := namedProject(t, m, "Target")

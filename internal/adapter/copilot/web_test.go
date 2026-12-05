@@ -746,6 +746,7 @@ func openWeb(t *testing.T) webHarness {
 }
 
 func TestWebOpenCreatesStreamingSessionWithoutApproveAll(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	cfg := h.fc.create[0]
 	if h.conv.ID() != "s-1" || cfg.SessionID != "s-1" || cfg.WorkingDirectory != "/work" || cfg.Events.Streaming == nil || !*cfg.Events.Streaming {
@@ -767,6 +768,7 @@ func TestWebOpenCreatesStreamingSessionWithoutApproveAll(t *testing.T) {
 }
 
 func TestWebDeltasAndFinalMessageShareOneItem(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(ev("e1", &rpc.AssistantMessageDeltaData{MessageID: "m1", DeltaContent: "Hel"}))
 	h.fs.onEvent(ev("e2", &rpc.AssistantMessageDeltaData{MessageID: "m1", DeltaContent: "lo"}))
@@ -786,6 +788,7 @@ func TestWebDeltasAndFinalMessageShareOneItem(t *testing.T) {
 }
 
 func TestWebSkillLoadsOnCreateAndResume(t *testing.T) {
+	t.Parallel()
 	for _, resume := range []bool{false, true} {
 		t.Run(fmt.Sprintf("resume=%v", resume), func(t *testing.T) {
 			fc := &fakeClient{}
@@ -858,6 +861,7 @@ func TestWebSkillLoadsOnCreateAndResume(t *testing.T) {
 }
 
 func TestWebSkillLoadsAreBoundedDisplayText(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, want string }{
 		{"\x1b[31m uam\x1b[0m\nreview\x00\t", "uam review"},
 		{"  \n\t\x00", ""},
@@ -882,6 +886,7 @@ func TestWebSkillLoadsAreBoundedDisplayText(t *testing.T) {
 }
 
 func TestWebToolEventsUpsertOneItem(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(ev("e1", &rpc.ToolExecutionStartData{ToolCallID: "t1", ToolName: "bash", Arguments: map[string]any{"command": "ls"}}))
 	h.fs.onEvent(ev("e2", &rpc.ToolShellOutputData{ToolCallID: "t1", Sequence: 0, Text: "a\n"}))
@@ -917,6 +922,7 @@ func TestWebToolEventsUpsertOneItem(t *testing.T) {
 // sequence is dropped, and past maxToolText the output stays its head while
 // the tail keeps following the newest lines. The completion clears the tail.
 func TestWebShellOutputAppendsAndTailFollows(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(ev("start", &rpc.ToolExecutionStartData{ToolCallID: "t1", ToolName: "bash"}))
 	shell := func(seq int64, text string) {
@@ -962,6 +968,7 @@ func TestWebShellOutputAppendsAndTailFollows(t *testing.T) {
 // not. Each stream keeps its own unfinished line until a chunk ends it, and a
 // line is cut at maxTailLine bytes.
 func TestWebShellOutputTailStreamsAndSplitLines(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(ev("start", &rpc.ToolExecutionStartData{ToolCallID: "t1", ToolName: "bash"}))
 	stream := func(s rpc.ToolShellOutputStream) *rpc.ToolShellOutputStream { return &s }
@@ -987,6 +994,7 @@ func TestWebShellOutputTailStreamsAndSplitLines(t *testing.T) {
 }
 
 func TestWebTurnStates(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	turn := func() agentapi.Turn {
@@ -1027,6 +1035,7 @@ func TestWebTurnStates(t *testing.T) {
 // An error the main agent goes on after did not end the turn: its next model
 // call, message or tool call shows that, and the turn ends as completed.
 func TestWebErrorTheTurnRecoversFromDoesNotFailIt(t *testing.T) {
+	t.Parallel()
 	for name, progress := range map[string]rpc.SessionEventData{
 		"model call": &rpc.AssistantTurnStartData{TurnID: "1"},
 		"message":    &rpc.AssistantMessageData{MessageID: "m1", Content: "done"},
@@ -1060,6 +1069,7 @@ func TestWebErrorTheTurnRecoversFromDoesNotFailIt(t *testing.T) {
 // A failed turn carries the error's category, code, status and remediation;
 // a category the SDK does not document, or none, is "other".
 func TestWebFailedTurnCarriesTheErrorKind(t *testing.T) {
+	t.Parallel()
 	kinds := map[string]agentapi.ErrorKind{"": agentapi.ErrorOther, "brand_new": agentapi.ErrorOther, "other": agentapi.ErrorOther}
 	for _, k := range agentapi.ErrorKinds {
 		kinds[string(k)] = k
@@ -1092,6 +1102,7 @@ func TestWebFailedTurnCarriesTheErrorKind(t *testing.T) {
 
 // An error while no turn runs is a notice only: it fails no later turn.
 func TestWebErrorBetweenTurnsFailsNoTurn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	startTurn(t, h)
 	h.fs.onEvent(ev("i1", &rpc.SessionIdleData{}))
@@ -1110,6 +1121,7 @@ func TestWebErrorBetweenTurnsFailsNoTurn(t *testing.T) {
 // An error that arrives while the prompt is still on its way to the CLI
 // belongs to the turn that prompt starts.
 func TestWebErrorWhileThePromptIsSentFailsItsTurn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.beforeReturn = func(string) {
 		h.fs.onEvent(ev("err1", &rpc.SessionErrorData{ErrorType: "quota", Message: "no quota"}))
@@ -1126,6 +1138,7 @@ func TestWebErrorWhileThePromptIsSentFailsItsTurn(t *testing.T) {
 // arrive before the prompt's send returns. The idle ends that turn as failed:
 // the send must not start it afterwards and leave it working for good.
 func TestWebErrorAndIdleBeforeTheSendReturnsFailTheTurn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	startTurn(t, h)
 	h.fs.onEvent(ev("i1", &rpc.AssistantIdleData{}))
@@ -1160,6 +1173,7 @@ func (s erringSendSession) Send(context.Context, copilot.MessageOptions) (string
 // An error that arrives during a send that then fails started no turn: it
 // fails no later one.
 func TestWebErrorOfAFailedSendFailsNoLaterTurn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	useSession(h.conv, erringSendSession{h.fs})
 	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "lost"}); err == nil {
@@ -1178,6 +1192,7 @@ func TestWebErrorOfAFailedSendFailsNoLaterTurn(t *testing.T) {
 // starts, so they do not pile up; a late end before that still finds its
 // call, and a running subagent's call stays.
 func TestWebUnendedToolCallsAreForgottenAtTheNextTurn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	subagentWaiting(t, h)
 	h.fs.onEvent(agentEv("sub-tool", "agent-1", &rpc.ToolExecutionStartData{ToolCallID: "sub-call", ToolName: "bash"}))
@@ -1205,6 +1220,7 @@ func TestWebUnendedToolCallsAreForgottenAtTheNextTurn(t *testing.T) {
 
 // Skill calls whose end was never reported are forgotten the same way.
 func TestWebUnendedSkillCallsAreForgottenAtTheNextTurn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	subagentWaiting(t, h)
 	h.fs.onEvent(agentEv("sub-skill", "agent-1", &rpc.ToolExecutionStartData{ToolCallID: "sub-skill-call", ToolName: skillTool}))
@@ -1220,6 +1236,7 @@ func TestWebUnendedSkillCallsAreForgottenAtTheNextTurn(t *testing.T) {
 }
 
 func TestWebSendFailureClassification(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.sendErr = rejectedError{errors.New("JSON-RPC Error -32603: invalid")}
 	err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "p"})
@@ -1253,6 +1270,7 @@ func shellRequest(id string) *rpc.PermissionRequestedData {
 // Only approve_once is marked for yolo, and only when no managed policy says
 // a person must decide.
 func TestWebAllowOnceMarkerFollowsManagedPolicy(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(ev("e1", shellRequest("plain")))
 	managed := shellRequest("managed")
@@ -1280,6 +1298,7 @@ func TestWebAllowOnceMarkerFollowsManagedPolicy(t *testing.T) {
 // The model's stated reason reaches the interaction, sanitized and bounded;
 // a kind without one carries none.
 func TestWebPermissionCarriesIntention(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	shell := shellRequest("shell")
 	shell.PromptRequest.(*rpc.PermissionPromptRequestCommands).Intention = "  Remove the build folder\x1b[31m  "
@@ -1302,6 +1321,7 @@ func TestWebPermissionCarriesIntention(t *testing.T) {
 // A permission request names the tool call it is for, whatever its kind, and
 // that name is the ID of the call's tool item.
 func TestWebPermissionNamesItsToolCall(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(ev("e0", &rpc.ToolExecutionStartData{ToolCallID: "call_shell", ToolName: "bash"}))
 	id := func(s string) *string { return &s }
@@ -1347,6 +1367,7 @@ func TestWebPermissionNamesItsToolCall(t *testing.T) {
 // Only a person's approve_once is reported as approved interactively; an
 // automatic (yolo) approval leaves the flag off.
 func TestWebApproveOnceReportsWhetherAPersonApproved(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	h.fs.onEvent(ev("e1", shellRequest("human")))
@@ -1366,6 +1387,7 @@ func TestWebApproveOnceReportsWhetherAPersonApproved(t *testing.T) {
 }
 
 func TestWebPermissionWaitsForRespond(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	h.fs.onEvent(ev("e1", shellRequest("p1")))
@@ -1445,6 +1467,7 @@ func optionIDs(in *agentapi.Interaction) string {
 // After two owner "Allow once" answers for the same scope, the third request
 // offers "Allow for this session" first; another scope keeps today's order.
 func TestWebRepeatedApprovalOffersSessionFirst(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	for i, id := range []string{"r1", "r2", "r3"} {
@@ -1476,6 +1499,7 @@ func TestWebRepeatedApprovalOffersSessionFirst(t *testing.T) {
 
 // Automatic (yolo) approvals and session answers never count toward the reorder.
 func TestWebAutoApprovalsDoNotCount(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	answers := []agentapi.Answer{{Decision: "approve_once", Auto: true}, {Decision: "approve_once", Auto: true}, {Decision: "approve_session"}, {Decision: "approve_once"}}
@@ -1505,6 +1529,7 @@ func askAsync(fs *fakeSession, req copilot.UserInputRequest) <-chan userReply {
 // not record assistant.reasoning events. The transcript rebuilds a reasoning
 // item from it, before the message, and never beside a live one.
 func TestWebHistoryRebuildsReasoningFromMessages(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("testdata", "reasoning_history.jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -1576,6 +1601,7 @@ func TestWebHistoryRebuildsReasoningFromMessages(t *testing.T) {
 // order the events and callbacks come in, and a late event for an answered
 // question links nothing.
 func TestWebQuestionLinksPairByRequestID(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	id := func(s string) *string { return &s }
@@ -1661,6 +1687,7 @@ func TestWebQuestionLinksPairByRequestID(t *testing.T) {
 // The ask_user callback carries no tool call or agent; the user_input.requested
 // event does, and links the question whichever of the two arrives first.
 func TestWebQuestionNamesItsToolCall(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	id := func(s string) *string { return &s }
@@ -1706,6 +1733,7 @@ func TestWebQuestionNamesItsToolCall(t *testing.T) {
 }
 
 func TestWebQuestionAnswers(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	cases := []struct {
@@ -1753,6 +1781,7 @@ func TestWebQuestionAnswers(t *testing.T) {
 }
 
 func TestWebCloseReleasesPendingInteractions(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	h.fs.onEvent(ev("e1", shellRequest("p1")))
@@ -1788,6 +1817,7 @@ func TestWebCloseReleasesPendingInteractions(t *testing.T) {
 }
 
 func TestWebWatchdogFailureEndsConversationsAndResetsClient(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var clients []*fakeClient
 	p := newWebProvider(func() (sdkClient, error) {
@@ -1850,6 +1880,7 @@ func TestWebWatchdogFailureEndsConversationsAndResetsClient(t *testing.T) {
 }
 
 func TestWebWatchdogToleratesPingTimeoutsBelowTheLimit(t *testing.T) {
+	t.Parallel()
 	timeout := context.DeadlineExceeded
 	fc := &fakeClient{pingScript: []error{timeout, timeout, nil, timeout, timeout, nil}}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Millisecond)
@@ -1989,6 +2020,7 @@ func TestNativeCopilotRunsThePlatformBinary(t *testing.T) {
 }
 
 func TestWebReopen(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{resumeErr: errors.New("failed to resume session: JSON-RPC Error -32603: Request session.resume failed with message: Failed to load session events: Session not found: gone")}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -2018,6 +2050,7 @@ func TestWebReopen(t *testing.T) {
 }
 
 func TestWebHistory(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	eph := func(e copilot.SessionEvent) copilot.SessionEvent { e.Ephemeral = copilot.Bool(true); return e }
 	msgID := "u1"
@@ -2070,6 +2103,7 @@ func notices(evs []agentapi.Event) []string {
 }
 
 func TestWebSendOmitsModeAndSteerInterjects(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "start"}); err != nil {
@@ -2096,6 +2130,7 @@ func TestWebSendOmitsModeAndSteerInterjects(t *testing.T) {
 }
 
 func TestWebSteerReceiptReconcilesByProviderMessageID(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "start"})
@@ -2147,6 +2182,7 @@ func TestWebSteerReceiptReconcilesByProviderMessageID(t *testing.T) {
 }
 
 func TestWebSteerWithoutMessageIDHasUncertainOutcome(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "start"})
 	empty := ""
@@ -2161,6 +2197,7 @@ func TestWebSteerWithoutMessageIDHasUncertainOutcome(t *testing.T) {
 }
 
 func TestWebSteerDeliveredIsMarked(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "start"}) // msg-1
@@ -2182,6 +2219,7 @@ func TestWebSteerDeliveredIsMarked(t *testing.T) {
 }
 
 func TestWebSteerTheTurnDidNotUseIsReportedOnce(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "start"})
@@ -2220,6 +2258,7 @@ func TestWebSteerTheTurnDidNotUseIsReportedOnce(t *testing.T) {
 // A steer moves a running shell to the background: the call completes, and
 // the shell's later output arrives under the same ID.
 func TestWebBackgroundedShellOutputKeepsTheCallCompleted(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(ev("e1", &rpc.ToolExecutionStartData{ToolCallID: "t1", ToolName: "bash"}))
 	h.fs.onEvent(ev("e2", &rpc.ToolExecutionCompleteData{ToolCallID: "t1", Success: true, Result: &rpc.ToolExecutionCompleteResult{Content: "moved to background"}}))
@@ -2233,6 +2272,7 @@ func TestWebBackgroundedShellOutputKeepsTheCallCompleted(t *testing.T) {
 // A steer that reaches the CLI after its idle starts a new turn there, which
 // reports the steer's user message with delivery "idle".
 func TestWebSteerDeliveredAfterIdleStartsATurn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "start"})                     // msg-1
@@ -2264,6 +2304,7 @@ func TestWebSteerDeliveredAfterIdleStartsATurn(t *testing.T) {
 }
 
 func TestWebToolStartReusingAnEndedIDStreamsItsOutput(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(ev("e1", &rpc.ToolExecutionStartData{ToolCallID: "t1", ToolName: "bash"}))
 	h.fs.onEvent(ev("e2", &rpc.ToolExecutionCompleteData{ToolCallID: "t1", Success: true}))
@@ -2277,6 +2318,7 @@ func TestWebToolStartReusingAnEndedIDStreamsItsOutput(t *testing.T) {
 
 // The CLI can use a steer before the Send that carried it returns its ID.
 func TestWebSteerUsedBeforeSendReturns(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "start"})
@@ -2304,6 +2346,7 @@ func TestWebSteerUsedBeforeSendReturns(t *testing.T) {
 }
 
 func TestWebSteerIdleBeforeSendReturns(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		failed bool
@@ -2363,6 +2406,7 @@ func TestWebSteerIdleBeforeSendReturns(t *testing.T) {
 }
 
 func TestWebSteerConcurrentSendsBeforeAbortedIdle(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "start"}); err != nil {
@@ -2409,6 +2453,7 @@ func TestWebSteerConcurrentSendsBeforeAbortedIdle(t *testing.T) {
 }
 
 func TestWebHistoryMarksSteers(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.events = []copilot.SessionEvent{
 		ev("e1", userMessage("u1", rpc.UserMessageDeliveryIdle, "start")),
@@ -2429,6 +2474,7 @@ func TestWebHistoryMarksSteers(t *testing.T) {
 }
 
 func TestWebModelsKeepOnlySelectableEntries(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{models: []rpc.Model{
 		{ID: "auto", Name: "Auto"},
 		{ID: "claude-haiku-4.5", Name: "Claude Haiku 4.5", Policy: &rpc.ModelPolicy{State: rpc.ModelPolicyStateEnabled}},
@@ -2454,6 +2500,7 @@ func TestWebModelsKeepOnlySelectableEntries(t *testing.T) {
 }
 
 func TestWebModelOnCreateOnlyAndSetModel(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -2494,6 +2541,7 @@ func agentEv(id, agentID string, data rpc.SessionEventData) copilot.SessionEvent
 }
 
 func TestWebTitleAndTurnModel(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	h.fs.onEvent(ev("t1", &rpc.SessionTitleChangedData{Title: "Fix the build"}))
@@ -2517,6 +2565,7 @@ func TestWebTitleAndTurnModel(t *testing.T) {
 }
 
 func TestWebSubagentEventsNeverEnterTheMainTranscript(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "delegate"})
@@ -2582,6 +2631,7 @@ func TestWebSubagentEventsNeverEnterTheMainTranscript(t *testing.T) {
 }
 
 func TestWebHistorySeparatesSubagents(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	msgID, subID := "u1", "u2"
 	h.fs.events = []copilot.SessionEvent{
@@ -2623,6 +2673,7 @@ func digest(data []byte) string {
 func b64(data []byte) string { return base64.StdEncoding.EncodeToString(data) }
 
 func TestWebToolImagesFromALiveResult(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	shot, view, sub := []byte("\x89PNG shot"), []byte("\x89PNG view"), []byte("GIF89a sub")
 	h.fs.onEvent(ev("e1", &rpc.ToolExecutionStartData{ToolCallID: "t1", ToolName: "screenshot"}))
@@ -2670,6 +2721,7 @@ func TestWebToolImagesFromALiveResult(t *testing.T) {
 // wrote for a view of a png (2026-09-24): the bytes sit in a
 // session.binary_asset event, and the completion names them by asset ID.
 func TestWebToolImagesFromHistory(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	img, gone := []byte("\x89PNG recorded"), []byte("\x89PNG forgotten")
 	asset := "sha256:" + digest(img)
@@ -2853,6 +2905,7 @@ func cliProcesses(t *testing.T) []int {
 }
 
 func TestExitTextDropsWrapperStderr(t *testing.T) {
+	t.Parallel()
 	err := errors.New("CLI process exited: signal: killed\nstderr: Error: no platform package found. Reinstall")
 	if got := exitText(err); got != "CLI process exited: signal: killed" {
 		t.Fatalf("exitText = %q", got)
@@ -2860,6 +2913,7 @@ func TestExitTextDropsWrapperStderr(t *testing.T) {
 }
 
 func TestWebCancelSubagentTargetsExactAgent(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	h.fs.onEvent(agentEv("s1", "agent-1", &rpc.SubagentStartedData{ToolCallID: "parent-call-1"}))
@@ -2894,6 +2948,7 @@ func TestWebCancelSubagentTargetsExactAgent(t *testing.T) {
 }
 
 func TestWebCancelledSubagentPermissionsStayExpired(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"response", "event", "history"} {
 		t.Run(source, func(t *testing.T) {
 			h := openWeb(t)
@@ -2941,6 +2996,7 @@ func TestWebCancelledSubagentPermissionsStayExpired(t *testing.T) {
 }
 
 func TestWebCancelSubagentFailureKeepsPermissionForRetry(t *testing.T) {
+	t.Parallel()
 	for _, transport := range []bool{false, true} {
 		t.Run(strconv.FormatBool(transport), func(t *testing.T) {
 			h := openWeb(t)
@@ -2971,6 +3027,7 @@ func TestWebCancelSubagentFailureKeepsPermissionForRetry(t *testing.T) {
 }
 
 func TestWebStepTimesComeFromTheRecord(t *testing.T) {
+	t.Parallel()
 	at := func(id string, sec int64, data rpc.SessionEventData) copilot.SessionEvent {
 		return copilot.SessionEvent{ID: id, Timestamp: time.Unix(sec, 0), Data: data}
 	}
@@ -3027,6 +3084,7 @@ func TestWebStepTimesComeFromTheRecord(t *testing.T) {
 // the oldest giving way; an event without a request ID is ignored, a callback
 // without one never waits, and unmatched events expire.
 func TestWebRequestLinksStayBounded(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.mu.Lock()
@@ -3093,6 +3151,7 @@ func TestWebRequestLinksStayBounded(t *testing.T) {
 // A window keeps at most webWindowBytes after its item; the item that would
 // pass the bound is where the next read starts.
 func TestWindowFoldBoundsBytesAfterTheItem(t *testing.T) {
+	t.Parallel()
 	f := newWindowFold(agentapi.WindowRequest{ItemID: "b", Before: 10, After: 10})
 	for _, it := range []agentapi.Item{
 		{ID: "a"}, {ID: "b"},
@@ -3114,6 +3173,7 @@ func TestWindowFoldBoundsBytesAfterTheItem(t *testing.T) {
 // One item over the byte bound is still kept whole on its side: the window
 // before the newest item then holds it, so paging older reaches the start.
 func TestWindowFoldKeepsOneOversizedItemOnEachSide(t *testing.T) {
+	t.Parallel()
 	big := strings.Repeat("x", webWindowBytes+1)
 	record := []agentapi.Item{{ID: "a"}, {ID: "big", Text: big}, {ID: "c"}}
 	fold := func(req agentapi.WindowRequest) agentapi.HistoryWindow {
@@ -3144,6 +3204,7 @@ func TestWindowFoldKeepsOneOversizedItemOnEachSide(t *testing.T) {
 // Calls that need the CLI report one that cannot start; incomplete requests
 // are refused without starting it.
 func TestWebProviderCallsReportACLIThatCannotStart(t *testing.T) {
+	t.Parallel()
 	var starts atomic.Int32
 	p := newWebProvider(func() (sdkClient, error) {
 		starts.Add(1)
@@ -3200,6 +3261,7 @@ func TestWebProviderCallsReportACLIThatCannotStart(t *testing.T) {
 }
 
 func TestCostTierMapsTheCatalogTiers(t *testing.T) {
+	t.Parallel()
 	for tier, want := range map[rpc.ModelPickerPriceCategory]string{
 		rpc.ModelPickerPriceCategoryLow:      agentapi.CostLow,
 		rpc.ModelPickerPriceCategoryMedium:   agentapi.CostMedium,
@@ -3228,6 +3290,7 @@ func (s *stopStub) Stop() error { return s.stop() }
 // does not stop in time is killed, and a conversation that does not
 // disconnect in time is left.
 func TestWebShutdownReportsStopFailures(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fc := &fakeClient{}
 	p := newWebProvider(func() (sdkClient, error) {
@@ -3262,6 +3325,7 @@ func TestWebShutdownReportsStopFailures(t *testing.T) {
 
 // A failure reported for a CLI the provider no longer runs ends nothing.
 func TestWebStaleClientFailureKeepsConversations(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.p.fail(&fakeClient{}, "stale watchdog")
 	if h.conv.(*conversation).isClosed() {
@@ -3276,6 +3340,7 @@ func TestWebStaleClientFailureKeepsConversations(t *testing.T) {
 // it and leaves the text, and the chosen labels reach the CLI joined, as free-form text.
 // Any other question still takes exactly one.
 func TestWebAskUserMultipleChoice(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	question := func(text string) *agentapi.Interaction {
@@ -3321,6 +3386,7 @@ func TestWebAskUserMultipleChoice(t *testing.T) {
 // owner, and an answer's images reach the CLI as base64 attachments, with or
 // without text. A request without constraints (an older CLI) takes no images.
 func TestWebAskUserImages(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	question := func(text string) *agentapi.Interaction {
@@ -3378,6 +3444,7 @@ func TestWebAskUserImages(t *testing.T) {
 }
 
 func TestWebSubagentDescriptionIsWhatItsCallAsked(t *testing.T) {
+	t.Parallel()
 	// A predefined agent reports the same description on every spawn; the task call's own words say what this one does.
 	events := []copilot.SessionEvent{
 		ev("c1", &rpc.ToolExecutionStartData{ToolCallID: "call_1", ToolName: "task", Arguments: map[string]any{"description": "Verify RTK installed", "agent_type": "task"}}),
@@ -3432,6 +3499,7 @@ func (h hangingStartClient) Start(ctx context.Context) error {
 // Capabilities answers while a CLI start hangs: web asks for it under its
 // own lock, so waiting behind the start would stall every handler.
 func TestCapabilitiesDoNotWaitForACLIStart(t *testing.T) {
+	t.Parallel()
 	h := hangingStartClient{fakeClient: &fakeClient{}, started: make(chan struct{}), release: make(chan struct{})}
 	p := newWebProvider(func() (sdkClient, error) { return h, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -3577,6 +3645,7 @@ func TestRestartWaitsForACLIStartInFlight(t *testing.T) {
 }
 
 func TestIsRPCErrorFindsTheSDKErrorAnywhereInTheChain(t *testing.T) {
+	t.Parallel()
 	rpcErr := &copilot.RPCError{Code: -32602, Message: "invalid params"}
 	for _, err := range []error{rpcErr, fmt.Errorf("send: %w", rpcErr), errors.Join(errors.New("detach failed"), rpcErr)} {
 		if !isRPCError(err) {

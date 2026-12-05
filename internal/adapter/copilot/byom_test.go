@@ -72,6 +72,7 @@ func TestWebCustomModelsReachEverySession(t *testing.T) {
 // Models lists the account's models, then the custom ones by selection ID
 // with no price, cost tier, effort or context size; images are opt-in.
 func TestWebModelsAppendCustomModels(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{models: []rpc.Model{{ID: "gpt-6-luna", Name: "GPT-6 Luna"}}}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -216,6 +217,7 @@ func TestWebCustomModelVisionEditFailureDoesNotSend(t *testing.T) {
 // A BYOK model call reports the provider-local model; the turn names the
 // selection ID so it does not look routed to another model.
 func TestWebCustomModelTurnKeepsSelectionID(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.p.SetCustomModels(testCustom)
 	c := h.conv.(*conversation)

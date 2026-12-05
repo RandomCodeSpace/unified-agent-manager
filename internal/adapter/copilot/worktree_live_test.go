@@ -20,6 +20,7 @@ import (
 // in its Project's folder does: no folder-trust request, the repository's
 // skills and MCP servers discovered, and bash running in the worktree.
 func TestWorktreeLiveProbe(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("UAM_WORKTREE_LIVE_PROBE") != "1" {
 		t.Skip("set UAM_WORKTREE_LIVE_PROBE=1 for the gpt-6-luna worktree probe")
 	}

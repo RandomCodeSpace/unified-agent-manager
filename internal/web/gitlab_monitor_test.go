@@ -261,6 +261,7 @@ func TestGitLabInvestigationReservationSurvivesFailedOpen(t *testing.T) {
 }
 
 func TestGitLabAutoSettingRoutesAndRestart(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	for _, body := range []string{`{"gitlab_auto_investigate":null}`, `{"gitlab_auto_investigate":"true"}`, `{"gitlab_auto_investigate":1}`, `{"gitlab_auto_investigate":{}}`} {
 		if w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts)); w.Code != http.StatusBadRequest {
@@ -662,6 +663,7 @@ func TestGitLabMonitorStopsOnSettledPipelinesAndPrunesDeletedThreads(t *testing.
 }
 
 func TestGitLabSettled(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
 	for _, tc := range []struct {

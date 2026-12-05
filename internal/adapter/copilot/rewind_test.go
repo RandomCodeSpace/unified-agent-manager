@@ -123,6 +123,7 @@ func TestNativeRewindPreviewBindsExactSuffix(t *testing.T) {
 }
 
 func TestNativeRewindPreviewAsksAgainWhileTheSettledCLIIsBusy(t *testing.T) {
+	t.Parallel()
 	c, sess, _ := rewindConversation(t)
 	sess.busyFor = 2
 	got, err := c.PreviewRewind(context.Background(), "message-2")
@@ -137,6 +138,7 @@ func TestNativeRewindPreviewAsksAgainWhileTheSettledCLIIsBusy(t *testing.T) {
 }
 
 func TestNativeRewindKeepsAllNineOutcomesAndFields(t *testing.T) {
+	t.Parallel()
 	text := func(s string) *string { return &s }
 	count := func(n int64) *int64 { return &n }
 	for _, outcome := range []rpc.HistoryRewindOutcome{
@@ -165,6 +167,7 @@ func TestNativeRewindKeepsAllNineOutcomesAndFields(t *testing.T) {
 }
 
 func TestNativeRewindLostResultIsUncertainAndNeverRepeated(t *testing.T) {
+	t.Parallel()
 	c, sess, p := rewindConversation(t)
 	sess.err = context.DeadlineExceeded
 	if _, err := c.Rewind(context.Background(), "event-2", agentapi.RewindConversation); !errors.Is(err, agentapi.ErrRewindUncertain) || len(sess.rewinds) != 1 {
@@ -214,6 +217,7 @@ func TestNativeRewindLostResultIsUncertainAndNeverRepeated(t *testing.T) {
 }
 
 func TestSDKRewindSendsBoundaryAndMode(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	sess := openFakeSDKSession(t, rt)
 	rt.set("session.history.rewind", `{"outcome":"truncation-failed","error":"disk","restoredFiles":["/w/a"],"skippedFiles":[{"path":"/w/b","reason":"user-modified"}]}`)
@@ -227,6 +231,7 @@ func TestSDKRewindSendsBoundaryAndMode(t *testing.T) {
 }
 
 func TestNativeRewindWaitsForSessionIdleAfterTurnEnd(t *testing.T) {
+	t.Parallel()
 	c, sess, _ := rewindConversation(t)
 	sess.result = &rpc.HistoryRewindResult{Outcome: rpc.HistoryRewindOutcomeSuccess}
 	c.tr, c.subs, c.pending = newTranscript(), newSubagentLog(), map[string]*interaction{}

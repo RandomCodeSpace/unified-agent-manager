@@ -12,6 +12,7 @@ import (
 // Log out ends the session on the server: the same cookie is refused
 // afterwards, while another sign-in's cookie keeps working.
 func TestLogoutRevokesOnlyItsOwnSession(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	first, second := ts.login(t, "127.0.0.1:8260"), ts.login(t, "127.0.0.1:8260")
 	for _, cookie := range []reqOpt{first, second} {
@@ -48,6 +49,7 @@ func TestLogoutRevokesOnlyItsOwnSession(t *testing.T) {
 
 // A cookie from before the nonce still signs in, and Log out ends it too.
 func TestLogoutRevokesACookieWithoutNonce(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	e := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
 	old := func(r *http.Request) {
@@ -66,6 +68,7 @@ func TestLogoutRevokesACookieWithoutNonce(t *testing.T) {
 
 // Signed-out sessions are kept on disk only until their cookie expires.
 func TestRevokedSessionsPruneExpiredEntries(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), signedOutFileName)
 	r, err := openRevokedSessions(path)
 	if err != nil {
@@ -98,6 +101,7 @@ func TestRevokedSessionsPruneExpiredEntries(t *testing.T) {
 // and companion cookie) and plain HTTP (key alone), across a restart; another
 // sign-in's file views keep working.
 func TestLogoutRevokesItsFileViews(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := viewTask(t, ts)
 	https := reqOpt(behindHTTPSProxy)
@@ -156,6 +160,7 @@ func TestLogoutRevokesItsFileViews(t *testing.T) {
 // A file view can outlive its sign-in's cookie by up to fileKeyTTL, so Log out
 // keeps it revoked that long too.
 func TestLogoutKeepsFileViewsRevokedPastTheCookieExpiry(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := viewTask(t, ts)
 	short := sessionCookie(ts.srv.signKey, "127.0.0.1:8260", time.Now().Add(time.Minute).Unix())
@@ -183,6 +188,7 @@ func TestLogoutKeepsFileViewsRevokedPastTheCookieExpiry(t *testing.T) {
 // A signed-out set that cannot be saved still ends the session and its file
 // views in this process.
 func TestLogoutRevokesFileViewsWhenTheSetCannotBeSaved(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := viewTask(t, ts)
 	session := ts.login(t, "127.0.0.1:8260")

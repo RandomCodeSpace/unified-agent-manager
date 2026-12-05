@@ -91,6 +91,7 @@ func TestEditScopeAllowsAThreadFolderBehindALink(t *testing.T) {
 // A path in a Project, or below its folder, starts the Thread there with no
 // question; the new Thread is in yolo only when its creator is.
 func TestCreateTaskPathInAProject(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	dir := resolvedPath(t.TempDir())
@@ -236,6 +237,7 @@ func TestCreateTaskPathAsksBeforeAddingAProject(t *testing.T) {
 // --git-dir and --work-tree naming another folder are refused. A Thread in
 // the Project's folder is not limited.
 func TestGitScopeKeepsAWorktreeThreadInItsWorktree(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	s := budgetSession(t, m, sum.ID)

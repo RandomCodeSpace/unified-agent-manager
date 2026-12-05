@@ -80,6 +80,7 @@ func surfaceDoc(t *testing.T) json.RawMessage {
 }
 
 func TestSurfaceAccepts(t *testing.T) {
+	t.Parallel()
 	for name, args := range map[string]json.RawMessage{
 		"button":  surfaceArgs(surfaceButtonExample),
 		"task":    surfaceArgs(surfaceTaskExample),
@@ -121,6 +122,7 @@ func TestSurfaceAccepts(t *testing.T) {
 }
 
 func TestSurfaceRefuses(t *testing.T) {
+	t.Parallel()
 	create := func(components string) string { return surfaceCreate("s", components) }
 	root := `{"id":"root","component":"Text","text":"hi"}`
 	for name, tc := range map[string]struct {
@@ -251,6 +253,7 @@ func TestSurfaceRefuses(t *testing.T) {
 // JSON Pointer tokens decode ~1 then ~0, allow empty keys, and a deletion
 // of what is not there changes nothing.
 func TestSurfaceSetPointer(t *testing.T) {
+	t.Parallel()
 	doc := map[string]any{"l": []any{"a", "b"}}
 	steps := []struct {
 		path  string
@@ -289,6 +292,7 @@ func sharedChain(n int) string {
 // The rendered count stops past the limit, however far a shared chain
 // would go, and counts a template's items where the list is now.
 func TestSurfaceRenderedCount(t *testing.T) {
+	t.Parallel()
 	state := &threadSurfaces{}
 	if _, _, err := applySurfaceArgs(state, "c", surfaceArgs(surfaceCreate("s", sharedChain(9)))); err != nil {
 		t.Fatalf("1,023 shown: %v", err)
@@ -349,6 +353,7 @@ func TestSurfaceTemplateChainBounded(t *testing.T) {
 
 // Whole-model writes at "/" or no path, appends at the end of a list.
 func TestSurfaceDataModelWrites(t *testing.T) {
+	t.Parallel()
 	state := &threadSurfaces{}
 	_, _, err := applySurfaceArgs(state, "c", surfaceArgs(surfaceCreate("s", `{"id":"root","component":"Text","text":"hi"}`),
 		`{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/old","value":1}}`,
@@ -379,6 +384,7 @@ func callSurface(t *testing.T, conv *agenttest.Conversation, callID, args string
 // them, a deleted surface still answers for its calls, and deleting the
 // Thread removes the file.
 func TestSurfacesPersistPerThread(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	root := `{"id":"root","component":"Text","text":{"@path":"/t"}}`
@@ -434,6 +440,7 @@ func TestSurfacesPersistPerThread(t *testing.T) {
 // The compact transcript marks the call that created a surface, from its
 // own result, so the mark outlives the surface and a restart.
 func TestCompactToolMarksCreatedSurface(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		tool agentapi.ToolCall
 		want string
@@ -457,6 +464,7 @@ func TestCompactToolMarksCreatedSurface(t *testing.T) {
 // one-line action prompt; presses that do not match the card are refused,
 // and a Thread never reaches another Thread's surfaces.
 func TestSurfaceActionOverHTTP(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv := busySession(t, ts.m, ts.prov)
 	other, _ := createSession(t, ts.m, ts.prov)
@@ -558,6 +566,7 @@ func TestSurfaceActionOverHTTP(t *testing.T) {
 // transcript can show what was asked beside the answer; a literal or an
 // unlabelled input adds no name.
 func TestSurfaceActionFieldLabels(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	card := surfaceCreate("load", `{"id":"root","component":"Column","children":["users","traces","bare","run"]},
@@ -602,6 +611,7 @@ func releaseCard(t *testing.T) json.RawMessage {
 // The raw file route serves surface audio and video by extension, with
 // Range, from the working folder only; images are still sniffed.
 func TestSurfaceMediaServed(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for name, body := range map[string]string{"clip.mp4": "0123456789", "fake.png": "not a png"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
@@ -637,6 +647,7 @@ func TestSurfaceMediaServed(t *testing.T) {
 // A connected instance's surface media seek: Range goes to the instance and
 // its partial answer comes back whole.
 func TestConnectedSurfaceMediaRange(t *testing.T) {
+	t.Parallel()
 	f := newConnectedProxyFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/federation/workload/api/sessions/task/files/raw" || r.Header.Get("Range") != "bytes=2-4" {
 			http.Error(w, "unexpected", http.StatusTeapot)
@@ -657,6 +668,7 @@ func TestConnectedSurfaceMediaRange(t *testing.T) {
 // An action line names the press: the Button's text in the pressed
 // template item, and the card's title Text, else its first Text.
 func TestSurfaceActionNames(t *testing.T) {
+	t.Parallel()
 	var comps []map[string]any
 	if err := json.Unmarshal([]byte(`[
  {"id":"root","component":"Card","child":"col"},
@@ -688,6 +700,7 @@ func TestSurfaceActionNames(t *testing.T) {
 // A surfaces file uam cannot read, or one over the size limit, is refused
 // and kept, never replaced by an empty set.
 func TestSurfacesUnreadableFileKept(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	root := `{"id":"root","component":"Text","text":"hi"}`
@@ -726,6 +739,7 @@ func TestSurfacesUnreadableFileKept(t *testing.T) {
 // surface of the id stays the one calls change, and the next write drops
 // the list.
 func TestSurfacesReadRetired(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	root := `{"id":"root","component":"Text","text":"hi"}`
@@ -763,6 +777,7 @@ func TestSurfacesReadRetired(t *testing.T) {
 // An earlier build's file with eight live surfaces and a retired one loads,
 // survives a rewrite past the card limit, and still refuses a new card.
 func TestSurfacesReadRetiredPastLimit(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	root := `{"id":"root","component":"Text","text":"hi"}`
@@ -790,6 +805,7 @@ func TestSurfacesReadRetiredPastLimit(t *testing.T) {
 }
 
 func TestSurfacesFileTrailingData(t *testing.T) {
+	t.Parallel()
 	if _, err := loadSurfaces([]byte(`{"surfaces":[]} {"surfaces":[]}`), t.TempDir()); err == nil {
 		t.Fatal("a second JSON value after the first was accepted")
 	}

@@ -172,6 +172,7 @@ func TestAcceptanceDaemonStartupFailureLeavesNoRunningState(t *testing.T) {
 }
 
 func TestAcceptanceStaleDaemonIdentityDoesNotStopAnotherProcess(t *testing.T) {
+	t.Parallel()
 	child := exec.Command("sleep", "30")
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
@@ -202,6 +203,7 @@ func TestAcceptanceStaleDaemonIdentityDoesNotStopAnotherProcess(t *testing.T) {
 // --listen takes any IP literal, binds exactly its family, and this host's
 // clients reach a wildcard bind over loopback on the same port.
 func TestListenAddressesAndLocalURL(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ in, listen, network, url string }{
 		{"127.0.0.1:8260", "127.0.0.1:8260", "tcp4", "http://127.0.0.1:8260/"},
 		{"localhost:8260", "127.0.0.1:8260", "tcp4", "http://127.0.0.1:8260/"},
@@ -239,6 +241,7 @@ func TestListenAddressesAndLocalURL(t *testing.T) {
 // what the service loads, and signs out every browser once the service runs
 // with it (cookies are derived from the token, not held server-side).
 func TestSetTokenValidatesAndReplacesTheFile(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{"", strings.Repeat("a", 23), strings.Repeat("a", 257), strings.Repeat("a", 12) + " " + strings.Repeat("a", 12),
 		strings.Repeat("a", 24) + "\t", strings.Repeat("a", 24) + "\x01", strings.Repeat("a", 24) + "\x7f", strings.Repeat("a", 24) + "é"} {
 		if err := ValidateToken(bad); err == nil {
@@ -312,6 +315,7 @@ func TestSetTokenValidatesAndReplacesTheFile(t *testing.T) {
 }
 
 func TestAcceptanceTokenFileRefusesReplacementAndRepairsPermissions(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, data string }{{"short", "bad"}, {"inner whitespace", strings.Repeat("z", 32) + " " + strings.Repeat("z", 32)}, {"control character", strings.Repeat("z", 32) + "\x01"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), tokenFileName)

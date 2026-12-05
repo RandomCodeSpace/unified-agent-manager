@@ -59,6 +59,7 @@ func queueJSON(t *testing.T, queue []QueuedPrompt) string {
 // A Thread's queued prompts come back after a restart as they were, paused:
 // nothing is sent until the owner resumes the queue.
 func TestQueuedPromptsSurviveARestartPaused(t *testing.T) {
+	t.Parallel()
 	m, prov, _, sum, a, _, queued := restartWithQueue(t)
 	d := detail(t, m, sum.ID)
 	if d.State != StateInterrupted || !d.QueuePaused || d.Queued != 2 || queueJSON(t, d.Queue) != queueJSON(t, queued) {
@@ -77,6 +78,7 @@ func TestQueuedPromptsSurviveARestartPaused(t *testing.T) {
 // The owner removes a restored prompt or resumes the restored queue as with
 // any paused queue, and both are saved.
 func TestRestoredQueueIsRemovedAndResumedByTheOwner(t *testing.T) {
+	t.Parallel()
 	m, prov, st, sum, a, b, _ := restartWithQueue(t)
 	if err := m.CancelQueued(sum.ID, a); err != nil {
 		t.Fatal(err)
@@ -112,6 +114,7 @@ func TestRestoredQueueIsRemovedAndResumedByTheOwner(t *testing.T) {
 
 // A saved queue is untrusted: only the owner's well-formed prompts load.
 func TestLoadedQueueKeepsOnlyWellFormedOwnerPrompts(t *testing.T) {
+	t.Parallel()
 	good, peer := "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 	saved, err := json.Marshal([]QueuedPrompt{
 		{RequestID: good, Text: "keep"},
@@ -143,6 +146,7 @@ func TestLoadedQueueKeepsOnlyWellFormedOwnerPrompts(t *testing.T) {
 // A queued prompt the stop caught on its way out, before anything was sent,
 // is back in the queue after the restart.
 func TestQueuedPromptTakenForSendingWhenTheServiceStopsIsKept(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := NewManager(st, []agentapi.Provider{prov})
@@ -197,6 +201,7 @@ func crashCopy(t *testing.T, st *store.Store) *store.Store {
 // request, loses nothing: the head is still in the saved queue, comes back
 // paused and, resumed, is sent once.
 func TestQueuedPromptTakenForSendingSurvivesACrash(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	b := mustUUID(t)
@@ -238,6 +243,7 @@ func TestQueuedPromptTakenForSendingSurvivesACrash(t *testing.T) {
 // A kill after the send reserved the queue's head never sends it again: the
 // ledger answers its request, and the saved queue no longer holds it.
 func TestQueuedPromptReservedBeforeACrashIsNotSentAgain(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	b := mustUUID(t)
@@ -281,6 +287,7 @@ func TestQueuedPromptReservedBeforeACrashIsNotSentAgain(t *testing.T) {
 }
 
 func TestQueueRemovalSavesCancellationBeforeReturning(t *testing.T) {
+	t.Parallel()
 	m, prov, st, sum, a, b, _ := restartWithQueue(t)
 	for _, id := range []string{a, b} {
 		var err error

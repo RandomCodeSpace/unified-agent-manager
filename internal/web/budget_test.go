@@ -84,6 +84,7 @@ func handoffOf(t *testing.T, m *Manager, id string) store.WebHandoff {
 }
 
 func TestBudgetLimitMidToolWrapsUpWithTheHandoffReply(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	sum, conv := budgetThread(t, m, prov, gitRepoFixture(t))
 	s := budgetSession(t, m, sum.ID)
@@ -176,6 +177,7 @@ func TestBudgetLimitMidToolWrapsUpWithTheHandoffReply(t *testing.T) {
 }
 
 func TestBudgetLimitMidReplySendsOneWrapUpPrompt(t *testing.T) {
+	t.Parallel()
 	for _, handoff := range []bool{true, false} {
 		m, prov := startUsageManager(t, nil, nil)
 		sum, conv := budgetThread(t, m, prov, t.TempDir())
@@ -211,6 +213,7 @@ func TestBudgetLimitMidReplySendsOneWrapUpPrompt(t *testing.T) {
 }
 
 func TestBudgetWrapUpStopsAtItsThirdModelCall(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	sum, conv := budgetThread(t, m, prov, t.TempDir())
 	reportUnits(conv, 7.1)
@@ -236,6 +239,7 @@ func TestBudgetWrapUpStopsAtItsThirdModelCall(t *testing.T) {
 }
 
 func TestBudgetQuotaLimitWrapsUpAfterAQuotaRead(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, []agentapi.Quota{premium(600)}, nil) // 40% used
 	sum, conv := createSession(t, m, prov)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
@@ -262,6 +266,7 @@ func TestBudgetQuotaLimitWrapsUpAfterAQuotaRead(t *testing.T) {
 }
 
 func TestBudgetRaisedDuringTheWrapUpLetsTheTurnGoOn(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	sum, conv := budgetThread(t, m, prov, t.TempDir())
 	reportUnits(conv, 7.1)
@@ -283,6 +288,7 @@ func TestBudgetRaisedDuringTheWrapUpLetsTheTurnGoOn(t *testing.T) {
 }
 
 func TestBudgetStopDuringTheWrapUpLeavesTheFacts(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	sum, conv := budgetThread(t, m, prov, t.TempDir())
 	reportUnits(conv, 7.1)
@@ -302,6 +308,7 @@ func TestBudgetStopDuringTheWrapUpLeavesTheFacts(t *testing.T) {
 }
 
 func TestBudgetRestartDuringTheWrapUpLeavesTheFacts(t *testing.T) {
+	t.Parallel()
 	caps := allCaps
 	caps.Usage = true
 	st := openTestStore(t)
@@ -352,6 +359,7 @@ func denied(conv *agenttest.Conversation, id, agent string) {
 // A subagent's denied call does not tell the main agent: its reply is not
 // the handoff, and the wrap-up prompt goes out.
 func TestBudgetSubagentDenialDoesNotTellTheMainAgent(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	sum, conv := budgetThread(t, m, prov, t.TempDir())
 	reportUnits(conv, 7.1)
@@ -369,6 +377,7 @@ func TestBudgetSubagentDenialDoesNotTellTheMainAgent(t *testing.T) {
 // Commands that call the model are refused at the budget; read-only and
 // settings commands still run.
 func TestBudgetRefusesModelCommands(t *testing.T) {
+	t.Parallel()
 	m, _, _, sum, conv, wrapped := commandManager(t)
 	var ran []string
 	wrapped.execute = func(_ context.Context, name string, _ agentapi.Prompt) (*agentapi.CommandResult, error) {
@@ -392,6 +401,7 @@ func TestBudgetRefusesModelCommands(t *testing.T) {
 }
 
 func TestBudgetCloseDuringTheWrapUpLeavesTheFacts(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	sum, conv := budgetThread(t, m, prov, t.TempDir())
 	reportUnits(conv, 7.1)
@@ -444,6 +454,7 @@ func TestBudgetUncertainWrapUpPromptLapses(t *testing.T) {
 }
 
 func TestBudgetBackstopStopRetriesAfterARefusedStop(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	sum, conv := budgetThread(t, m, prov, t.TempDir())
 	var refused atomic.Bool
@@ -505,6 +516,7 @@ func TestBudgetRaisedWhileTheFactsAreReadDropsTheHandoff(t *testing.T) {
 }
 
 func TestBudgetCreditTextMatchesTheWebUI(t *testing.T) {
+	t.Parallel()
 	for v, want := range map[float64]string{0: "0", 0.0001: "<0.01", 0.0196: "0.02", 2: "2.0", 2.14: "2.1", 84: "84", 1234.6: "1235"} {
 		if got := creditText(v); got != want {
 			t.Errorf("creditText(%v) = %q, want %q", v, got, want)
@@ -513,6 +525,7 @@ func TestBudgetCreditTextMatchesTheWebUI(t *testing.T) {
 }
 
 func TestHandoffFactsListOnlyTheThreadsFiles(t *testing.T) {
+	t.Parallel()
 	mine := ChangedFile{Path: "a.go", Status: "M", Additions: 3, Deletions: 1}
 	other := ChangedFile{Path: "b.go", Status: "M", Additions: 9}
 	cases := []struct {
@@ -544,6 +557,7 @@ func TestHandoffFactsListOnlyTheThreadsFiles(t *testing.T) {
 
 // The todo rows are the open ones, however many done rows come first.
 func TestHandoffFactsListOnlyOpenTodos(t *testing.T) {
+	t.Parallel()
 	var todos []agentapi.Todo
 	for i := range 30 {
 		todos = append(todos, agentapi.Todo{ID: fmt.Sprint("d", i), Title: fmt.Sprint("Finished ", i), Status: agentapi.TodoDone})
@@ -567,6 +581,7 @@ func TestHandoffFactsListOnlyOpenTodos(t *testing.T) {
 // Committed work shows as commits, also in a repository the Thread made
 // inside its folder that the folder's repository ignores.
 func TestHandoffFactsListCommitsSinceTheStartAndNestedRepos(t *testing.T) {
+	t.Parallel()
 	dir := gitRepoFixture(t) // its "init" commit is from now, before since
 	since := time.Date(2029, 1, 1, 0, 0, 0, 0, time.UTC)
 	commitAt := func(repo, msg string) {
@@ -613,6 +628,7 @@ func TestHandoffFactsListCommitsSinceTheStartAndNestedRepos(t *testing.T) {
 
 // A failed call that is not a shell names its file and its error.
 func TestHandoffFailedToolsNameTheirFileAndError(t *testing.T) {
+	t.Parallel()
 	items := []agentapi.Item{
 		{ID: "v", Time: usageT0, AgentID: "sub", Tool: &agentapi.ToolCall{Name: "view", Status: agentapi.ToolFailed, Input: `{"path":"/w/a.go"}`, Output: "Path does not exist\nmore"}},
 		{ID: "p", Time: usageT0, Tool: &agentapi.ToolCall{Name: "apply_patch", Status: agentapi.ToolFailed, Input: "*** Begin Patch\n*** Update File: b.go\n*** End Patch"}},
@@ -636,6 +652,7 @@ func (c *predictingConversation) PredictTurnCredits(context.Context) (float64, e
 }
 
 func TestBudgetPredictionOnlyForAnOpenCreditBudget(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	sum, conv := budgetThread(t, m, prov, gitRepoFixture(t))
 	pc := &predictingConversation{Conversation: conv, credits: 3.5}
@@ -678,6 +695,7 @@ func TestBudgetPredictionOnlyForAnOpenCreditBudget(t *testing.T) {
 // the composer's warning reads (budget.left and BudgetPrediction), for the
 // fixture of the UI test (handoff.test.tsx): 10 credits, 8.5 spent, 4 predicted.
 func TestSenseSharesTheComposerBudgetEstimate(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	sum, conv := budgetThread(t, m, prov, gitRepoFixture(t))
 	pc := &predictingConversation{Conversation: conv, credits: 4}
@@ -721,6 +739,7 @@ func TestSenseSharesTheComposerBudgetEstimate(t *testing.T) {
 // Every tab receives a Thread's summary, so a budgeted Thread publishes it
 // when it changed, not on each event of a streaming reply.
 func TestBudgetedThreadStreamsWithoutSummaryFrames(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	at := time.Now()
 	m.now = func() time.Time { return at } // a new minute publishes the summary
@@ -743,6 +762,7 @@ func TestBudgetedThreadStreamsWithoutSummaryFrames(t *testing.T) {
 }
 
 func TestStopBetweenTurnsStopsRunningWork(t *testing.T) {
+	t.Parallel()
 	m, prov, _, sum, conv, wrapped := commandManager(t)
 	child, childConv := busySession(t, m, prov)
 	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})
@@ -764,6 +784,7 @@ func TestStopBetweenTurnsStopsRunningWork(t *testing.T) {
 }
 
 func TestBudgetStopsWorkAfterForegroundEnds(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	sum, conv := budgetThread(t, m, prov, t.TempDir())
 	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})

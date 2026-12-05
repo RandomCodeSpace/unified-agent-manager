@@ -11,6 +11,7 @@ import (
 )
 
 func TestCompactLocalFileHints(t *testing.T) {
+	t.Parallel()
 	patch := "*** Begin Patch\n*** Add File: added.txt\n+new\n*** Update File: old.txt\n*** Move to: moved.txt\n@@\n-old\n+new\n*** Delete File: deleted.txt\n*** End Patch\n"
 	encoded, _ := json.Marshal(patch)
 	for _, tc := range []struct {
@@ -56,6 +57,7 @@ func TestCompactLocalFileHints(t *testing.T) {
 }
 
 func TestCompactPatchHintCaps(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		count, pathBytes int
 		ok               bool

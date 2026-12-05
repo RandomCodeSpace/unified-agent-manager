@@ -23,6 +23,7 @@ import (
 )
 
 func TestCompressionNegotiation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		value string
 		want  bool
@@ -74,6 +75,7 @@ func gunzipResponse(t *testing.T, body io.Reader) []byte {
 }
 
 func TestCompressionRepresentations(t *testing.T) {
+	t.Parallel()
 	for _, mediaType := range []string{
 		"application/json", "application/problem+json; charset=utf-8", "text/html; charset=utf-8",
 		"text/css", "text/plain", "text/event-stream", "text/javascript", "application/javascript",
@@ -106,6 +108,7 @@ func TestCompressionRepresentations(t *testing.T) {
 }
 
 func TestCompressionIdentityAndBodyless(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, method, accept, mediaType, encoding, disposition, ranged string
 		status                                                         int
@@ -201,6 +204,7 @@ func TestCompressionIdentityAndBodyless(t *testing.T) {
 }
 
 func TestCompressionStaticHTTPAndSecurity(t *testing.T) {
+	t.Parallel()
 	assets := frameAssets()
 	assets["icon.svg"] = &fstest.MapFile{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)}
 	assets["empty.css"] = &fstest.MapFile{}
@@ -278,6 +282,7 @@ func gzipBytes(t *testing.T, data []byte) []byte {
 // Accept-Encoding, with the file's own type, caching and validators; anything
 // else keeps the identity bytes or the per-response gzip.
 func TestStaticPrecompressedCopies(t *testing.T) {
+	t.Parallel()
 	assets := frameAssets()
 	app, frame, style, index := assets["assets/app.js"].Data, assets["diagram-frame.html"].Data, assets["assets/style.css"].Data, assets["index.html"].Data
 	// The brotli copies are opaque here: the service never decodes or checks them.
@@ -352,6 +357,7 @@ func TestStaticPrecompressedCopies(t *testing.T) {
 }
 
 func TestCompressionTaskFileKeepsIdentityValidatorsAndRanges(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	view := authenticatedFileView(t, ts)
 	sum, _ := createSession(t, ts.m, ts.prov)
@@ -387,6 +393,7 @@ func TestCompressionTaskFileKeepsIdentityValidatorsAndRanges(t *testing.T) {
 }
 
 func TestCompressionStreamsFlushBeforeHandlerReturns(t *testing.T) {
+	t.Parallel()
 	for _, stream := range []string{"main", "detail"} {
 		t.Run(stream, func(t *testing.T) {
 			ts := newTestServer(t, ServerConfig{})
@@ -499,6 +506,7 @@ func (w *compressionFailureWriter) FlushError() error {
 }
 
 func TestCompressionStreamErrorsReleaseSubscriptions(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"snapshot", "flush", "event", "heartbeat", "detail"} {
 		t.Run(failure, func(t *testing.T) {
 			ts := newTestServer(t, ServerConfig{})
@@ -563,6 +571,7 @@ func (w *compressionDeadlineWriter) SetWriteDeadline(deadline time.Time) error {
 }
 
 func TestCompressionResponseControllerDelegatesDeadline(t *testing.T) {
+	t.Parallel()
 	wantErr := errors.New("deadline failed")
 	underlying := &compressionDeadlineWriter{ResponseRecorder: httptest.NewRecorder(), err: wantErr}
 	w := &compressedResponse{ResponseWriter: underlying}

@@ -12,6 +12,7 @@ import (
 )
 
 func TestProjectLocationStoredAndStreamed(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	m := startManager(t, st)
 	sub, _, err := m.Subscribe("")
@@ -44,6 +45,7 @@ func TestProjectLocationStoredAndStreamed(t *testing.T) {
 }
 
 func TestProjectLocationRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	dir, explicit := t.TempDir(), t.TempDir()
@@ -94,6 +96,7 @@ func TestProjectLocationRoutes(t *testing.T) {
 }
 
 func TestConnectedProjectLocationStaysWithInstance(t *testing.T) {
+	t.Parallel()
 	f := newConnectedTestFleet(t)
 	a, b, c := f.nodes[0], f.nodes[1], f.nodes[2]
 	ab := a.connect(t, b)

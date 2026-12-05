@@ -58,6 +58,7 @@ func sandboxResult(revision int64, enabled bool, source string) *rpc.SessionSand
 }
 
 func TestWebSandboxInitialRead(t *testing.T) {
+	t.Parallel()
 	_, sink := openSandboxed(t, &sandboxFake{state: sandboxResult(1, true, "user_enabled")})
 	waitFor(t, "the sandbox state", func() bool { return len(sandboxEvents(sink)) == 1 })
 	got := sandboxEvents(sink)[0]
@@ -67,6 +68,7 @@ func TestWebSandboxInitialRead(t *testing.T) {
 }
 
 func TestWebSandboxNeverConfiguredIsOff(t *testing.T) {
+	t.Parallel()
 	// The probe's shape on CLI 1.0.116 with no sandbox configured.
 	_, sink := openSandboxed(t, &sandboxFake{state: sandboxResult(1, false, "never_configured")})
 	waitFor(t, "the sandbox state", func() bool { return len(sandboxEvents(sink)) == 1 })
@@ -76,6 +78,7 @@ func TestWebSandboxNeverConfiguredIsOff(t *testing.T) {
 }
 
 func TestWebSandboxReadErrorIsUnknown(t *testing.T) {
+	t.Parallel()
 	_, sink := openSandboxed(t, &sandboxFake{err: errors.New("method not found")})
 	waitFor(t, "the sandbox state", func() bool { return len(sandboxEvents(sink)) == 1 })
 	if got := sandboxEvents(sink)[0]; got != nil {
@@ -84,6 +87,7 @@ func TestWebSandboxReadErrorIsUnknown(t *testing.T) {
 }
 
 func TestWebSandboxNewerRevisionWinsAndStaleIsIgnored(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	sf, sink := openSandboxed(t, &sandboxFake{state: sandboxResult(1, true, "user_enabled"), release: release})
 	off := false

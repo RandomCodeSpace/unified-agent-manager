@@ -85,6 +85,7 @@ func runNow(t *testing.T, m *Manager, project, id string) store.WebRoutineRun {
 }
 
 func TestNextRun(t *testing.T) {
+	t.Parallel()
 	loc := time.FixedZone("test", 2*3600)
 	// Friday 2026-10-02 10:30 local.
 	now := time.Date(2026, 10, 2, 10, 30, 0, 0, loc)
@@ -113,6 +114,7 @@ func TestNextRun(t *testing.T) {
 }
 
 func TestRoutineScheduleValidation(t *testing.T) {
+	t.Parallel()
 	m, _, _, project := newRoutineManager(t)
 	for _, s := range []store.RoutineSchedule{
 		{Kind: "cron", Time: "09:00"},
@@ -244,6 +246,7 @@ func TestStopDuringARoutinesSetupHoldsItsFirstPrompt(t *testing.T) {
 // Task turns autopilot on before the first message goes, and that message
 // keeps it; a later message in the Thread is the owner's, and leaves it.
 func TestRoutineAutopilotIsByChoice(t *testing.T) {
+	t.Parallel()
 	m, prov, project := newCommandRoutineManager(t)
 	if m.Settings().Autopilot {
 		t.Fatal("the Autopilot setting is on by default")
@@ -292,6 +295,7 @@ func TestRoutineAutopilotIsByChoice(t *testing.T) {
 // A run whose autopilot cannot be turned on fails with the reason: it never
 // starts as one ordinary turn. Its Thread stays linked, with nothing sent.
 func TestRoutineRunFailsWhenAutopilotCannotStart(t *testing.T) {
+	t.Parallel()
 	m, prov, project := newCommandRoutineManager(t)
 	prov.fail = errors.New("the command catalogue is unavailable")
 	in := hourly("Unattended")
@@ -313,6 +317,7 @@ func TestRoutineRunFailsWhenAutopilotCannotStart(t *testing.T) {
 
 // Safe, or Yolo without autopilot, is kept when asked for: no autopilot.
 func TestRoutineExplicitModesSkipAutopilot(t *testing.T) {
+	t.Parallel()
 	m, prov, project := newCommandRoutineManager(t)
 	safe := hourly("Watched")
 	safe.Mode = ptr("safe")
@@ -338,6 +343,7 @@ func TestRoutineExplicitModesSkipAutopilot(t *testing.T) {
 // uam_create_task, with the prompt as its first message. Its turn's end is
 // the run's outcome.
 func TestRoutineRunStartsATaskAndRecordsItsOutcome(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := newRoutineManager(t)
 	in := hourly("Deps check")
 	in.Mode = ptr("safe")
@@ -379,6 +385,7 @@ func TestRoutineRunStartsATaskAndRecordsItsOutcome(t *testing.T) {
 
 // A run ends when its Task's turn does, not at the scheduler's next tick.
 func TestRoutineRunEndsWithItsTurn(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := newRoutineManager(t)
 	r := mustRoutine(t, m, project, hourly("Deps check"))
 	run := runNow(t, m, project, r.ID)
@@ -391,6 +398,7 @@ func TestRoutineRunEndsWithItsTurn(t *testing.T) {
 // A firing while the previous run's Task still works is recorded as skipped
 // and starts nothing.
 func TestRoutineRunsNeverOverlap(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := newRoutineManager(t)
 	r := mustRoutine(t, m, project, hourly("Flaky tests"))
 	first := runNow(t, m, project, r.ID)
@@ -418,6 +426,7 @@ func TestRoutineRunsNeverOverlap(t *testing.T) {
 // A turn still running after the time limit is cancelled, and the run says
 // so: the safety net of an autopilot run that never calls task_complete.
 func TestRoutineTimeLimitCancelsTheTurn(t *testing.T) {
+	t.Parallel()
 	m, prov, project := newCommandRoutineManager(t)
 	in := hourly("Long one")
 	in.MaxMinutes = ptr(5)
@@ -467,6 +476,7 @@ func TestRoutineTimeLimitCancelsTheTurn(t *testing.T) {
 
 // Runs that started a Task count against the day's limit; skips do not.
 func TestRoutineDailyLimit(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := newRoutineManager(t)
 	in := hourly("Twice a day")
 	in.MaxRunsPerDay = ptr(2)
@@ -494,6 +504,7 @@ func TestRoutineDailyLimit(t *testing.T) {
 
 // Pausing clears the next run and stops firings; resuming sets the next one.
 func TestRoutinePauseAndResume(t *testing.T) {
+	t.Parallel()
 	m, _, _, project := newRoutineManager(t)
 	r := mustRoutine(t, m, project, hourly("Pausable"))
 	paused, err := m.UpdateRoutine(r.ID, RoutineInput{Enabled: ptr(false)})
@@ -516,6 +527,7 @@ func TestRoutinePauseAndResume(t *testing.T) {
 // service was down runs once, not once per missed firing. A run whose turn
 // the stop interrupted is recorded as failed.
 func TestRoutineRestartRunsAMissedFiringOnce(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels(routineModels, nil)
 	st := openTestStore(t)
@@ -567,6 +579,7 @@ func TestRoutineRestartRunsAMissedFiringOnce(t *testing.T) {
 // after a restart, not failed as never started. The service stops before
 // its check saw the turn end, as on a crash.
 func TestRoutineRestartKeepsARunningRunBeforeASkip(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels(routineModels, nil)
 	st := openTestStore(t)
@@ -604,6 +617,7 @@ func TestRoutineRestartKeepsARunningRunBeforeASkip(t *testing.T) {
 // A run's Task says in its export which routine started it, as a spawned or
 // rerun Task names its origin.
 func TestRoutineTaskExportNamesTheRoutine(t *testing.T) {
+	t.Parallel()
 	m, _, _, project := newRoutineManager(t)
 	r := mustRoutine(t, m, project, hourly("Nightly"))
 	run := runNow(t, m, project, r.ID)
@@ -618,6 +632,7 @@ func TestRoutineTaskExportNamesTheRoutine(t *testing.T) {
 
 // A run whose Thread was deleted failed, and one stopped in its Thread was cancelled.
 func TestRunOutcomeNamesTheThread(t *testing.T) {
+	t.Parallel()
 	m := &Manager{sessions: map[string]*webSession{"stopped": {base: StateCancelled}}}
 	r := &store.WebRoutine{MaxMinutes: 30}
 	for id, want := range map[string][2]string{
@@ -633,6 +648,7 @@ func TestRunOutcomeNamesTheThread(t *testing.T) {
 // An interruption that was not a uam restart is reported as such, still
 // failing the run's Thread with the failure notice.
 func TestRoutineRunInterruptedWithoutRestart(t *testing.T) {
+	t.Parallel()
 	m, _, _, project := newRoutineManager(t)
 	r := mustRoutine(t, m, project, hourly("Cut"))
 	run := runNow(t, m, project, r.ID)
@@ -656,6 +672,7 @@ func TestRoutineRunInterruptedWithoutRestart(t *testing.T) {
 
 // A spawned or rerun Thread's export names the Thread it came from.
 func TestExportNamesTheOriginThread(t *testing.T) {
+	t.Parallel()
 	body := string(renderExport(exportTask{spawnedBy: "parent", rerunOf: "earlier"}, "", time.Now()))
 	for _, want := range []string{"# New thread\n", "\n- Started by thread parent\n", "\n- Runs again the last message of thread earlier\n"} {
 		if !strings.Contains(body, want) {
@@ -667,6 +684,7 @@ func TestExportNamesTheOriginThread(t *testing.T) {
 // A weekly routine on Sunday keeps its day in what the page reads: weekday 0
 // is a day, not an empty value.
 func TestWeeklyRoutineOnSundayListsItsDay(t *testing.T) {
+	t.Parallel()
 	m, _, _, project := newRoutineManager(t)
 	in := hourly("Sunday review")
 	in.Schedule = &store.RoutineSchedule{Kind: store.ScheduleWeekly, Time: "09:00", Weekday: 0}
@@ -682,6 +700,7 @@ func TestWeeklyRoutineOnSundayListsItsDay(t *testing.T) {
 
 // Removing a Project removes its routines, on disk too.
 func TestRemoveProjectRemovesItsRoutines(t *testing.T) {
+	t.Parallel()
 	m, _, st, project := newRoutineManager(t)
 	mustRoutine(t, m, project, hourly("Gone"))
 	if err := m.RemoveProject(project); err != nil {
@@ -705,6 +724,7 @@ func TestRemoveProjectRemovesItsRoutines(t *testing.T) {
 // there untouched: a settings change and removing the Project they named
 // both keep them as written.
 func TestStoredSavedPromptsSurvive(t *testing.T) {
+	t.Parallel()
 	m, _, st, project := newRoutineManager(t)
 	want := `[{"id":"p1","name":"Review","text":"review the diff","project_id":"` + project + `","created_at":"2026-09-30T10:00:00Z"},{"id":"p2","name":"Tests","text":"run the tests","created_at":"2026-09-30T10:01:00Z"}]`
 	raw := func() map[string]json.RawMessage {
@@ -763,6 +783,7 @@ func TestStoredSavedPromptsSurvive(t *testing.T) {
 // A due firing while the service runs starts a run on the schedule and moves
 // the next run one step on.
 func TestRoutineFiresOnSchedule(t *testing.T) {
+	t.Parallel()
 	m, _, _, project := newRoutineManager(t)
 	r := mustRoutine(t, m, project, hourly("Scheduled"))
 	due := m.now().Add(-time.Second)
@@ -782,6 +803,7 @@ func TestRoutineFiresOnSchedule(t *testing.T) {
 // GET /api/routines lists every Project's routines, oldest first, behind
 // the sign-in like the per-Project list.
 func TestAllRoutinesListsEveryProject(t *testing.T) {
+	t.Parallel()
 	m, prov, _, a := newRoutineManager(t)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
 	if err != nil {
@@ -1015,6 +1037,7 @@ func TestRoutineWorktreeLimit(t *testing.T) {
 // fields, and an edit back to the Project's folder sticks. Only the Project's
 // folder and a new worktree are places a routine takes.
 func TestRoutinePlaceIsStoredAndEdited(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels(routineModels, nil)
 	st := openTestStore(t)
@@ -1063,6 +1086,7 @@ func TestRoutinePlaceIsStoredAndEdited(t *testing.T) {
 }
 
 func TestRoutineWaitsForWorkBetweenTurns(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})

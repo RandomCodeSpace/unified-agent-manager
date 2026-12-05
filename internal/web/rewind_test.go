@@ -107,6 +107,7 @@ func storedRewind(t *testing.T, st *store.Store, id string) *store.WebRewind {
 }
 
 func TestRewindPreservesEveryNativeOutcome(t *testing.T) {
+	t.Parallel()
 	text := func(s string) *string { return &s }
 	removed := func(n int64) *int64 { return &n }
 	for _, tc := range []struct {
@@ -168,6 +169,7 @@ func TestRewindPreservesEveryNativeOutcome(t *testing.T) {
 }
 
 func TestRewindRefusesStalePreviewWithoutNativeRequest(t *testing.T) {
+	t.Parallel()
 	m, _, st, sum, rc := rewindManager(t)
 	token := previewToken(t, m, sum.ID)
 	rc.rewind = func(string, string) (agentapi.RewindResult, error) {
@@ -196,6 +198,7 @@ func TestRewindRefusesStalePreviewWithoutNativeRequest(t *testing.T) {
 }
 
 func TestRewindDuplicateSubmitRunsOnce(t *testing.T) {
+	t.Parallel()
 	m, _, _, sum, rc := rewindManager(t)
 	release := make(chan struct{})
 	rc.rewind = func(string, string) (agentapi.RewindResult, error) {
@@ -229,6 +232,7 @@ func TestRewindDuplicateSubmitRunsOnce(t *testing.T) {
 }
 
 func TestRewindLostResultHoldsTaskUntilReconciled(t *testing.T) {
+	t.Parallel()
 	m, p, st, sum, rc := rewindManager(t)
 	rc.rewind = func(string, string) (agentapi.RewindResult, error) {
 		return agentapi.RewindResult{}, fmt.Errorf("%w: connection lost", agentapi.ErrRewindUncertain)
@@ -293,6 +297,7 @@ func TestRewindLostResultHoldsTaskUntilReconciled(t *testing.T) {
 }
 
 func TestRewindPendingReceiptLoadsUncertainAfterRestart(t *testing.T) {
+	t.Parallel()
 	m, p, st, sum, _ := rewindManager(t)
 	if err := m.flush(); err != nil {
 		t.Fatal(err)
@@ -313,6 +318,7 @@ func TestRewindPendingReceiptLoadsUncertainAfterRestart(t *testing.T) {
 }
 
 func TestRewindRefusalsChangeNothing(t *testing.T) {
+	t.Parallel()
 	m, _, st, sum, rc := rewindManager(t)
 	rc.rewind = func(string, string) (agentapi.RewindResult, error) { return agentapi.RewindResult{}, agentapi.ErrBusy }
 	req := RewindRequest{UserItemID: "u-second", Mode: agentapi.RewindConversation, Token: previewToken(t, m, sum.ID), RequestID: mustUUID(t)}
@@ -344,6 +350,7 @@ func TestRewindRefusalsChangeNothing(t *testing.T) {
 }
 
 func TestRewindHoldRefusesCommandsAndSubagentFollowUps(t *testing.T) {
+	t.Parallel()
 	m, _, _, sum, conv, wrapped := commandManager(t)
 	var calls int
 	wrapped.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
@@ -369,6 +376,7 @@ func TestRewindHoldRefusesCommandsAndSubagentFollowUps(t *testing.T) {
 }
 
 func TestRewindRefusesAConversationHeldElsewhere(t *testing.T) {
+	t.Parallel()
 	caps := allCaps
 	caps.Fork, caps.Rewind, caps.Import = true, true, true
 	p := &taskForkProvider{Pager: agenttest.NewPager("fake", caps)}
@@ -399,6 +407,7 @@ func TestRewindRefusesAConversationHeldElsewhere(t *testing.T) {
 }
 
 func TestRewindReleaseOnlyAfterAFailedReconcile(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -466,6 +475,7 @@ func TestRewindReleaseOnlyAfterAFailedReconcile(t *testing.T) {
 // binds each previewed file's state on disk: such an edit, even one keeping
 // the size and modification time, makes the confirmation stale.
 func TestRewindRefusesATokenTakenBeforeAnOutsideEdit(t *testing.T) {
+	t.Parallel()
 	m, _, st, sum, rc := rewindManager(t)
 	own := filepath.Join(t.TempDir(), "a.txt")
 	if err := os.WriteFile(own, []byte("agent edit"), 0o600); err != nil {
@@ -512,6 +522,7 @@ func TestRewindRefusesATokenTakenBeforeAnOutsideEdit(t *testing.T) {
 // same queues waits for it: pruning in between would leave the flush taking
 // more records than the queues hold.
 func TestRewindWaitsForAFlushAppendingTheTurnRecordsItPrunes(t *testing.T) {
+	t.Parallel()
 	for _, reconciled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reconciled=%v", reconciled), func(t *testing.T) {
 			m, p, _, sum, rc := rewindManager(t)

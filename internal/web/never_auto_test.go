@@ -16,6 +16,7 @@ import (
 )
 
 func TestCredentialName(t *testing.T) {
+	t.Parallel()
 	for path, want := range map[string]bool{
 		".env":                        true,
 		"app/.env":                    true,

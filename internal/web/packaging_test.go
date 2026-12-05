@@ -16,6 +16,7 @@ import (
 
 // The packaging smoke invokes both modes in fresh source and release trees.
 func TestEmbeddedFrontendPackaging(t *testing.T) {
+	t.Parallel()
 	expect := os.Getenv("UAM_EXPECT_WEB_ASSETS")
 	if expect == "" {
 		if _, err := fs.Stat(embedded, "dist/index.html"); err == nil {

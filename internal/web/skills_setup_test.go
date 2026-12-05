@@ -28,6 +28,7 @@ func stageTestSkill(t *testing.T, stage, name string) {
 }
 
 func TestSkillsSetupRoutesRequireAuthenticationAndTerminal(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
 	for _, route := range []string{"list", "install"} {
 		path := "/api/configuration/skills/" + route
@@ -42,6 +43,7 @@ func TestSkillsSetupRoutesRequireAuthenticationAndTerminal(t *testing.T) {
 }
 
 func TestSkillsSetupInput(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"owner/repo", "owner/.github", "https://github.com/owner/repo/tree/main/skills/test"} {
 		if err := validateSkillSetup(skillSetupInput{Source: source, Skills: []string{"test-skill"}}, true); err != nil {
 			t.Errorf("valid source %q: %v", source, err)
@@ -164,6 +166,7 @@ func TestSkillsSetupListingHasNoPublication(t *testing.T) {
 }
 
 func TestSkillsSetupRefusesIncompleteResults(t *testing.T) {
+	t.Parallel()
 	for _, output := range []string{"not JSON", `[]`, `[{"name":"probe","status":"failed"}]`, `[{"name":"other","status":"installed"}]`} {
 		if err := validateSkillSetupResult(output, []string{"probe"}); err == nil {
 			t.Errorf("accepted %s", output)

@@ -94,6 +94,7 @@ func TestUAMReadLocations(t *testing.T) {
 }
 
 func TestUAMReadLocationOutsideGit(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	for _, args := range []string{`{"op":"sense"}`, fmt.Sprintf(`{"op":"task","args":{"id":%q}}`, caller.ID)} {

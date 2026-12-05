@@ -137,6 +137,7 @@ func TestDiscoverModelsRoute(t *testing.T) {
 }
 
 func TestDiscoverModelsWithDirectAndSavedKey(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)

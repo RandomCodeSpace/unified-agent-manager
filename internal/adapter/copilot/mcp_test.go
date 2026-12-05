@@ -19,6 +19,7 @@ import (
 )
 
 func TestMCPEditKeepsFieldsUAMDoesNotEdit(t *testing.T) {
+	t.Parallel()
 	timeout, source, path := int64(4000), rpc.MCPServerSourceUser, "/home/u/.copilot/mcp-config.json"
 	clientID := "client"
 	base := &rpc.MCPServerConfigHTTP{URL: "https://old.example", Tools: []string{"search"}, Timeout: &timeout, OauthClientID: &clientID, Source: &source, SourcePath: &path, ConfigWarnings: []string{"w"}}
@@ -64,6 +65,7 @@ func TestMCPEditKeepsFieldsUAMDoesNotEdit(t *testing.T) {
 }
 
 func TestMCPConfigReadsBothTransports(t *testing.T) {
+	t.Parallel()
 	sse := rpc.MCPServerConfigHTTPTypeSSE
 	cwd := "/w"
 	if got := fromRPCConfig("a", &rpc.MCPServerConfigHTTP{URL: "https://x", Type: &sse, Headers: map[string]string{"K": "v"}}); got.Type != agentapi.MCPSSE || got.URL != "https://x" || got.Headers["K"] != "v" {
@@ -89,6 +91,7 @@ func TestMCPConfigReadsBothTransports(t *testing.T) {
 }
 
 func TestMCPErrorTextDropsTheRPCWrapping(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ in, want string }{
 		{"JSON-RPC Error -32603: Request session.mcp.restartServer failed with message: failed to spawn MCP server process", "failed to spawn MCP server process"},
 		// The wrapping goes before the text is clipped, and the rest is trimmed.
@@ -102,6 +105,7 @@ func TestMCPErrorTextDropsTheRPCWrapping(t *testing.T) {
 
 // Every server state the CLI reports maps to one the contract names.
 func TestMCPStatusesAreTheContracts(t *testing.T) {
+	t.Parallel()
 	for _, s := range []rpc.MCPServerStatus{rpc.MCPServerStatusConnected, rpc.MCPServerStatusFailed, rpc.MCPServerStatusNeedsAuth, rpc.MCPServerStatusPending,
 		rpc.MCPServerStatusDisabled, rpc.MCPServerStatusStopped, rpc.MCPServerStatusNotConfigured} {
 		if _, ok := mcpStatuses[s]; !ok {
@@ -171,6 +175,7 @@ func TestMCPServersDiscoverInTheHomeFolder(t *testing.T) {
 // Tasks and Utility calls leave the built-in GitHub MCP server off, on create
 // and on resume, until it is turned on.
 func TestGitHubMCPServerOffUntilTurnedOn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fc.mu.Lock()
 	h.fc.reply = func(context.Context, copilot.MessageOptions) (string, error) { return "ok", nil }
@@ -245,6 +250,7 @@ func (c *switchingClient) CreateSession(ctx context.Context, cfg *copilot.Create
 // it opened too; turning it to what it is changes nothing, and after quick
 // changes the session ends as the setting does.
 func TestGitHubMCPSwitchReachesOpenSessions(t *testing.T) {
+	t.Parallel()
 	fc := &switchingClient{fakeClient: &fakeClient{}, switched: make(chan string, 8)}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })

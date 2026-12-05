@@ -12,6 +12,7 @@ import (
 )
 
 func TestPreToolUseTrailContext(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	var got agentapi.ToolUse
@@ -47,6 +48,7 @@ func TestPreToolUseTrailContext(t *testing.T) {
 }
 
 func TestTrailNoticeReplaysFromJournal(t *testing.T) {
+	t.Parallel()
 	const note = `uam trail: Thread "Fix login" edited auth.go 1 min ago and is still running. Re-read it first.`
 	event := ev("trail-notice", &rpc.SessionInfoData{InfoType: "notification", Message: note})
 	live, ok := newTranscript().item(event)
@@ -83,6 +85,7 @@ func (failedTrailLog) Log(context.Context, string) error {
 }
 
 func TestTrailContextSurvivesLogFailure(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.sess = failedTrailLog{c.sess}
@@ -98,6 +101,7 @@ func TestTrailContextSurvivesLogFailure(t *testing.T) {
 // A note the turn's prompt carries reaches the model as context and the
 // transcript as a notice; a subagent's tool call names its agent.
 func TestPromptNoteAndSubagentCalls(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	if out, err := c.userPromptSubmitted(copilot.UserPromptSubmittedHookInput{}, copilot.HookInvocation{}); out != nil || err != nil {

@@ -98,6 +98,7 @@ func restartOn(t *testing.T, m *Manager, st *store.Store, sum SessionSummary, op
 // Thread shows: a restart neither forgets one whose turn ended by itself
 // first, nor brings back one the owner lifted.
 func TestOwnerStopSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	t.Run("the turn ended before the stop reached it", func(t *testing.T) {
 		m, prov, st := newTestManager(t)
 		sum, conv := busySession(t, m, prov)
@@ -254,6 +255,7 @@ func TestStopHoldsAPromptThatLeftTheQueue(t *testing.T) {
 // A reply another Thread sends does not join the turn of a Thread the owner
 // stopped: that turn is ending.
 func TestStoppedThreadTakesNoPeerReplySteer(t *testing.T) {
+	t.Parallel()
 	m, _, _, a, ca, b, cb := twoThreads(t)
 	msg := steeredMessage(t, m, ca, cb, b)
 	mustSubmit(t, m, a.ID, "work", mustUUID(t), ModeSend, SubmissionAccepted)
@@ -280,6 +282,7 @@ func TestStoppedThreadTakesNoPeerReplySteer(t *testing.T) {
 // work an approval starts is not taken for the provider's own, and a Stop
 // that comes while an answer is given stands.
 func TestOnlyAnApprovalLiftsTheOwnersStop(t *testing.T) {
+	t.Parallel()
 	t.Run("deny", func(t *testing.T) {
 		m, prov, _ := newTestManager(t)
 		sum, conv := stoppedThread(t, m, prov)
@@ -432,6 +435,7 @@ func TestRefusedCommandKeepsTheOwnersStop(t *testing.T) {
 // reopened is stopped once the conversation is there, and the Thread never
 // shows as working for it.
 func TestStopReachesATurnStartedWhileReopening(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, _ := stoppedThread(t, m, prov)
 	m2, conv := restartOn(t, m, st, sum, func(c *agenttest.Conversation) { c.EmitTurn(agentapi.TurnWorking, "") })
@@ -450,6 +454,7 @@ func TestStopReachesATurnStartedWhileReopening(t *testing.T) {
 // ended by itself first, the owner's next turn is not stopped, and the record
 // says what happened.
 func TestStopOfAProvidersTurnLeavesTheOwnersNextTurn(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := stoppedThread(t, m, prov)
 	stops := conv.Cancels()
@@ -512,6 +517,7 @@ func TestStopOfAProvidersTurnLogsOffTheLock(t *testing.T) {
 // them, and the owner's next message delivers them. The note says who
 // stopped the child, and nothing about the creator.
 func TestStoppedCreatorKeepsItsChildNotes(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := busySession(t, m, prov)
 	target := namedProject(t, m, "Target")
@@ -553,6 +559,7 @@ func TestStoppedCreatorKeepsItsChildNotes(t *testing.T) {
 // A Thread stopped before its first prompt was sent stays stopped like any
 // other, before a restart as after one.
 func TestThreadStoppedWhileOpeningStaysStopped(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	root, _ := createSession(t, m, prov)
 	child, conv := createSession(t, m, prov)
@@ -573,6 +580,7 @@ func TestThreadStoppedWhileOpeningStaysStopped(t *testing.T) {
 
 // A command that only changes a setting leaves the owner's Stop standing.
 func TestOwnerStopStaysForASettingsCommand(t *testing.T) {
+	t.Parallel()
 	m, _, _, root, conv, wrapped := commandManager(t)
 	conv.EmitSubagent(agentapi.Subagent{ID: "worker", Status: agentapi.SubagentRunning})
 	if _, err := m.Cancel(root.ID); err != nil {
@@ -603,6 +611,7 @@ func commandThread(t *testing.T) (*Manager, SessionSummary, *agenttest.Conversat
 // The owner's command lifts the Stop when its result is an agent prompt,
 // whatever the command is called: that prompt's turn is the owner's.
 func TestCommandThatPromptsLiftsTheOwnersStop(t *testing.T) {
+	t.Parallel()
 	m, root, conv, wrapped := commandThread(t)
 	wrapped.execute = conv.PromptCommand
 	if sub, err := m.Command(root.ID, CommandRequest{RequestID: mustUUID(t), Name: "plan", Arguments: "the release"}); err != nil || sub.Status != SubmissionAccepted {
@@ -619,6 +628,7 @@ func TestCommandThatPromptsLiftsTheOwnersStop(t *testing.T) {
 // A command whose result is only text or a menu starts no turn, so the
 // owner's Stop stands, whatever the command is called.
 func TestCommandThatDoesNotPromptKeepsTheOwnersStop(t *testing.T) {
+	t.Parallel()
 	for name, result := range map[string]*agentapi.CommandResult{
 		"review":    {Kind: "text", Text: "nothing to review"},
 		"deploy":    {Kind: "select", Title: "Choose", Command: "deploy", Options: []agentapi.CommandOption{{Name: "now"}}},

@@ -166,6 +166,7 @@ func TestCustomModelsRoute(t *testing.T) {
 }
 
 func TestCustomModelVisionControlsImageUploads(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	prov := &customProvider{Provider: agenttest.NewProvider("fake", allCaps)}
 	m := startManager(t, st, prov)
@@ -201,6 +202,7 @@ func TestCustomModelVisionControlsImageUploads(t *testing.T) {
 // Removing a custom model also stops hiding it and stops it titling Tasks,
 // in the same change; other hidden models and title models stay.
 func TestRemovedCustomModelLeavesHiddenAndTitle(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	caps := allCaps
 	caps.Titles = true
@@ -265,6 +267,7 @@ func (c keyedConv) SetModel(ctx context.Context, model, effort, size string) err
 // once the key is set and the service restarted: that prompt reopens it
 // explicitly, the failure clears, and the prompt is sent once.
 func TestTaskRecoversFromMissingCustomModelKey(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	switched, restarted := mustUUID(t), mustUUID(t)
 	now := time.Now().UTC()
@@ -330,6 +333,7 @@ func TestTaskRecoversFromMissingCustomModelKey(t *testing.T) {
 // The UI never receives saved key values, including when it saves an unrelated
 // model change. A replacement key must still reach the adapter and disk.
 func TestCustomModelsDirectKeyLifecycle(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	prov := &customProvider{Provider: agenttest.NewProvider("fake", allCaps)}
 	m := startManager(t, st, prov)
@@ -399,6 +403,7 @@ func TestCustomModelsDirectKeyLifecycle(t *testing.T) {
 }
 
 func TestCustomModelsDirectKeyRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
 	auth := withCookie(ts)
 	body := `{"custom_models":[{"name":"direct","base_url":"https://llm.example/v1","model_id":"m","api_key":"fixture-route-key"}]}`

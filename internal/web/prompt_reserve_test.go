@@ -45,6 +45,7 @@ func wantUnavailable(t *testing.T, sub Submission, err error) {
 // A prompt is reported queued only once the queue holding it is saved: the
 // browser drops its draft on that answer.
 func TestQueuedPromptIsAcknowledgedOnlyOnceSaved(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, _ := busySession(t, m, prov)
 	repair := breakStore(t, st)
@@ -69,6 +70,7 @@ func TestQueuedPromptIsAcknowledgedOnlyOnceSaved(t *testing.T) {
 // A prompt whose request cannot be reserved never reaches the provider, and
 // the same request is sent once the store recovers.
 func TestUnreservedPromptIsNotSent(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	repair := breakStore(t, st)
@@ -91,6 +93,7 @@ func TestUnreservedPromptIsNotSent(t *testing.T) {
 // A service that stops after the provider took a prompt but before its
 // outcome was saved finds the reservation, and a retry is not sent again.
 func TestReservedPromptIsNotResentAfterACrash(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	// The crash: what is on disk at the moment the provider gets the prompt.
@@ -122,6 +125,7 @@ func TestReservedPromptIsNotResentAfterACrash(t *testing.T) {
 // An accepted prompt is answered from its record, in the service and after a
 // restart, even when later prompts followed it.
 func TestAcceptedPromptIsAnsweredFromItsRecord(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	first, second := mustUUID(t), mustUUID(t)

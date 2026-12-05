@@ -15,6 +15,7 @@ import (
 
 // Every operation on a Task that does not exist reports 404.
 func TestOperationsOnAMissingTaskReportNotFound(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	ctx := context.Background()
 	for name, op := range map[string]func() error{
@@ -42,6 +43,7 @@ func TestOperationsOnAMissingTaskReportNotFound(t *testing.T) {
 // Once the service is shutting down, Task and Project changes are refused
 // with 503 and nothing reaches the provider.
 func TestChangesAfterShutdownAreRefused(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := idleSubagent(t, m, prov)
 	archived, _ := createSession(t, m, prov)
@@ -82,6 +84,7 @@ func TestChangesAfterShutdownAreRefused(t *testing.T) {
 // A settled Task lists no commands, cancels nothing and keeps its mode until
 // it is reopened.
 func TestSettledTaskRefusesCommandsCancelAndModeChanges(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	if _, err := m.Settle(sum.ID); err != nil {
@@ -100,6 +103,7 @@ func TestSettledTaskRefusesCommandsCancelAndModeChanges(t *testing.T) {
 // Malformed prompts and commands, and requests a provider or subagent cannot
 // take, are refused before anything reaches the provider.
 func TestRequestsTheTaskCannotTakeAreRefused(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels([]agentapi.Model{{ID: "a", Name: "A"}}, nil)
 	caps := allCaps
@@ -144,6 +148,7 @@ func TestRequestsTheTaskCannotTakeAreRefused(t *testing.T) {
 
 // Clearing a queue that is already empty changes nothing.
 func TestClearingAnEmptyQueueChangesNothing(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	before := mustSummary(t, m, sum.ID)
@@ -158,6 +163,7 @@ func TestClearingAnEmptyQueueChangesNothing(t *testing.T) {
 // A steer carrying an attachment whose stored file is gone is refused, and
 // nothing is steered.
 func TestSteerWithAnAttachmentNoLongerStoredIsRefused(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	note := mustUpload(t, m, sum.ID, "notes.md", []byte("# notes\n"))
 	mustSubmit(t, m, sum.ID, "first", mustUUID(t), ModeSend, SubmissionAccepted)

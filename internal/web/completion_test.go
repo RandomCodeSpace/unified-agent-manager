@@ -13,6 +13,7 @@ import (
 )
 
 func TestCompletionOutcomeUsesOnlyMatchingAcceptedSummary(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		completion *agentapi.TaskCompletion
@@ -66,6 +67,7 @@ func TestCompletionOutcomeUsesOnlyMatchingAcceptedSummary(t *testing.T) {
 }
 
 func TestCompletionMetadataIsClonedBoundedAndAccounted(t *testing.T) {
+	t.Parallel()
 	c := &agentapi.TaskCompletion{Decision: agentapi.CompletionAccepted, UserItemID: strings.Repeat("u", 257), Summary: strings.Repeat("界", 300) + "\x1b[31m", Reason: strings.Repeat("r", 300), Blocker: &agentapi.CompletionBlocker{Kind: strings.Repeat("k", 100), Reason: strings.Repeat("b", 100), Resumable: true}}
 	input := agentapi.Item{ID: "receipt", Kind: agentapi.ItemNotice, Completion: c}
 	got := checkItem(input, time.Unix(1, 0))
@@ -126,6 +128,7 @@ func TestCompletionBoundsReleaseOversizedBacking(t *testing.T) {
 }
 
 func TestCompletionNoticePreservesSuggestedReplies(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	suggests(prov, "Yes, commit it")
@@ -147,6 +150,7 @@ func TestCompletionNoticePreservesSuggestedReplies(t *testing.T) {
 }
 
 func TestCompletionPreviousUserCannotShortcutLatestTiming(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
@@ -174,6 +178,7 @@ func TestCompletionPreviousUserCannotShortcutLatestTiming(t *testing.T) {
 // A receipt's summary is Markdown the owner reads whole: it keeps its lines
 // up to a reply's limit, and a cut says so.
 func TestCompletionSummaryKeepsItsLinesAndMarksACut(t *testing.T) {
+	t.Parallel()
 	summary := "## Done\n\n> [!WARNING]\n> A draft.\n\n" + strings.Repeat("- one more line\n", 100) + "The end."
 	got := checkItem(agentapi.Item{ID: "receipt", Kind: agentapi.ItemNotice, Completion: &agentapi.TaskCompletion{Decision: agentapi.CompletionAccepted, Summary: "\x1b[31m" + summary + "\r\n"}}, time.Unix(1, 0))
 	if got.Completion.Summary != summary {
@@ -187,6 +192,7 @@ func TestCompletionSummaryKeepsItsLinesAndMarksACut(t *testing.T) {
 
 // An export carries a receipt's summary, which is no longer in its line.
 func TestExportCarriesTheCompletionSummary(t *testing.T) {
+	t.Parallel()
 	receipt := agentapi.Item{Kind: agentapi.ItemNotice, Text: "Completion accepted", Completion: &agentapi.TaskCompletion{Decision: agentapi.CompletionAccepted, Summary: "## Done\n\n- one\n- two"}}
 	body := string(renderExport(exportTask{items: []agentapi.Item{receipt}}, "", time.Now()))
 	if want := "> Completion accepted\n\n> **Summary**\n>\n> ## Done\n>\n> - one\n> - two\n\n"; !strings.Contains(body, want) {
@@ -215,6 +221,7 @@ func TestExportCarriesTheCompletionSummary(t *testing.T) {
 // A record read that stops before the start without older items is not the
 // whole record: the export says so instead of passing a tail off as all.
 func TestExportRefusesARecordReadThatMakesNoProgress(t *testing.T) {
+	t.Parallel()
 	m := startManager(t, openTestStore(t), agenttest.NewPager("fake", agentapi.Capabilities{}))
 	_, err := m.readWholeRecord(context.Background(), stuckPager{}, agentapi.ReadRequest{})
 	if err == nil || !strings.Contains(err.Error(), "no older items") {
@@ -233,6 +240,7 @@ func (stuckPager) ReadHistoryWindow(_ context.Context, req agentapi.WindowReques
 
 // A summary's first line keeps the indentation Markdown reads as a code block.
 func TestCompletionSummaryKeepsItsFirstLineIndentation(t *testing.T) {
+	t.Parallel()
 	got := checkItem(agentapi.Item{ID: "receipt", Kind: agentapi.ItemNotice, Completion: &agentapi.TaskCompletion{Summary: " \n\n    go test ./...\n\nRan the tests.  \n"}}, time.Unix(1, 0))
 	if got.Completion.Summary != "    go test ./...\n\nRan the tests." {
 		t.Fatalf("summary=%q", got.Completion.Summary)
@@ -242,6 +250,7 @@ func TestCompletionSummaryKeepsItsFirstLineIndentation(t *testing.T) {
 // A subagent whose latest item is a completion receipt previews its
 // summary's first line after the receipt's line.
 func TestItemPreviewNamesTheCompletionSummary(t *testing.T) {
+	t.Parallel()
 	it := agentapi.Item{Kind: agentapi.ItemNotice, Text: "Completion accepted", Completion: &agentapi.TaskCompletion{Summary: "\n  Fixed the build.\nDetails follow."}}
 	if got := itemPreview(it); got != "Completion accepted · Fixed the build." {
 		t.Fatalf("preview = %q", got)

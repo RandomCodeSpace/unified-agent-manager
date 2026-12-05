@@ -11,6 +11,7 @@ import (
 )
 
 func TestValidSubagentLabel(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		in, want string
 		ok       bool
@@ -59,6 +60,7 @@ func subagentLabelOf(m *Manager, id, agentID string) string {
 // A new subagent gets one naming job; a later update of it starts none, an
 // invalid answer leaves the agent's own name, and the name is saved.
 func TestSubagentLabelOncePerAgent(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	st := openTestStore(t)
 	m, project := assistManager(t, st, prov)

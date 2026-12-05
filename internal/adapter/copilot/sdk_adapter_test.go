@@ -192,6 +192,7 @@ func startFakeSDK(t *testing.T, rt *fakeRuntime) sdkClientAdapter {
 }
 
 func TestStartRejectsOldCLIWithCompatibleProtocol(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	rt.set("status.get", `{"version":"1.0.114"}`)
 	p := newWebProvider(func() (sdkClient, error) { return newFakeSDK(rt), nil }, time.Hour)
@@ -219,6 +220,7 @@ func openFakeSDKSession(t *testing.T, rt *fakeRuntime) sdkSessionAdapter {
 // Ping and AuthStatus; the SDK's own calls would connect again and hide the
 // exit from the watchdog.
 func TestSDKClientAdapterPingAfterExit(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	a := startFakeSDK(t, rt)
 	rt.hangUp()
@@ -242,6 +244,7 @@ func TestSDKClientAdapterPingAfterExit(t *testing.T) {
 // TestSDKClientAdapterCallsAfterStop: the SDK clears its RPC surface when the
 // CLI is stopped; a call that arrives afterwards fails instead of panicking.
 func TestSDKClientAdapterCallsAfterStop(t *testing.T) {
+	t.Parallel()
 	a := startFakeSDK(t, startFakeRuntime(t))
 	a.ForceStop()
 	ctx := context.Background()
@@ -281,6 +284,7 @@ func TestSDKClientAdapterCallsAfterStop(t *testing.T) {
 }
 
 func TestSDKClientAdapterRequests(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	a := startFakeSDK(t, rt)
 	ctx := context.Background()
@@ -373,6 +377,7 @@ func TestSDKClientAdapterRequests(t *testing.T) {
 }
 
 func TestSDKSessionAdapterRequests(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	s := openFakeSDKSession(t, rt)
 	ctx := context.Background()
@@ -547,6 +552,7 @@ func TestSDKSessionAdapterRequests(t *testing.T) {
 }
 
 func TestSDKSessionAdapterExecution(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	s := openFakeSDKSession(t, rt)
 	ctx := context.Background()

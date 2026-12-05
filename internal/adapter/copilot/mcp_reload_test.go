@@ -26,6 +26,7 @@ func (s *reloadSession) ReloadCustomizations(context.Context) (*rpc.Customizatio
 }
 
 func TestMCPReloadCustomizationsReportsFailuresWithoutDisconnect(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		result      *rpc.CustomizationsReloadResult
@@ -64,6 +65,7 @@ func TestMCPReloadCustomizationsReportsFailuresWithoutDisconnect(t *testing.T) {
 }
 
 func TestMCPReloadCustomizationsReprovesHostToolsOnTheNextTurn(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		err         error
@@ -92,6 +94,7 @@ func TestMCPReloadCustomizationsReprovesHostToolsOnTheNextTurn(t *testing.T) {
 }
 
 func TestMCPReloadCustomizationsRefusesClosedAndUnsupportedSessions(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	if err := c.ReloadCustomizations(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {

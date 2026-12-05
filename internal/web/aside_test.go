@@ -55,6 +55,7 @@ func attachAsideAsker(m *Manager, id string, base *agenttest.Conversation) *asid
 }
 
 func TestAskAsideIsTransient(t *testing.T) {
+	t.Parallel()
 	m, p, _ := newTestManager(t)
 	sum, base := createSession(t, m, p)
 	c := attachAsideAsker(m, sum.ID, base)
@@ -104,6 +105,7 @@ func TestAskAsideIsTransient(t *testing.T) {
 }
 
 func TestAskAsideValidatesQuestionBeforeProvider(t *testing.T) {
+	t.Parallel()
 	m, p, _ := newTestManager(t)
 	sum, base := createSession(t, m, p)
 	c := attachAsideAsker(m, sum.ID, base)
@@ -118,6 +120,7 @@ func TestAskAsideValidatesQuestionBeforeProvider(t *testing.T) {
 }
 
 func TestAskAsideDeclinesInactiveTasksWithoutResume(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"closed", StageSettled, StageArchived, "unsupported", "nil", "starting"} {
 		t.Run(state, func(t *testing.T) {
 			m, p, _ := newTestManager(t)
@@ -153,6 +156,7 @@ func TestAskAsideDeclinesInactiveTasksWithoutResume(t *testing.T) {
 }
 
 func TestAskAsideDropsAnswerFromChangedTask(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"model", "effort", "tier", "gen", "conv-id", "conv", "task", "stage", "error-closed"} {
 		t.Run(change, func(t *testing.T) {
 			m, p, _ := newTestManager(t)
@@ -195,6 +199,7 @@ func TestAskAsideDropsAnswerFromChangedTask(t *testing.T) {
 // Stop, Close and model changes take s.op; an aside waiting on the provider
 // must not hold it, and one Task has one aside at a time.
 func TestAskAsideReleasesOpAndAllowsOneAtATime(t *testing.T) {
+	t.Parallel()
 	m, p := queuedSettingsManager(t)
 	sum, base := createSession(t, m, p)
 	c := attachAsideAsker(m, sum.ID, base)
@@ -241,6 +246,7 @@ func TestAskAsideReleasesOpAndAllowsOneAtATime(t *testing.T) {
 }
 
 func TestAskAsideMapsProviderErrors(t *testing.T) {
+	t.Parallel()
 	m, p, _ := newTestManager(t)
 	sum, base := createSession(t, m, p)
 	c := attachAsideAsker(m, sum.ID, base)
@@ -263,6 +269,7 @@ func TestAskAsideMapsProviderErrors(t *testing.T) {
 }
 
 func TestAskAsideHeldConversationDoesNotReachProvider(t *testing.T) {
+	t.Parallel()
 	m, p, _, _ := importManager(t)
 	sum, base := createSession(t, m, p)
 	c := attachAsideAsker(m, sum.ID, base)
@@ -276,6 +283,7 @@ func TestAskAsideHeldConversationDoesNotReachProvider(t *testing.T) {
 }
 
 func TestAskAsideRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	sum, base := createSession(t, ts.m, ts.prov)
 	c := attachAsideAsker(ts.m, sum.ID, base)
@@ -294,6 +302,7 @@ func TestAskAsideRoute(t *testing.T) {
 
 // An aside waiting for its answer holds a CLI restart back, as a turn does.
 func TestAskAsideKeepsItsConversationThroughACLIRestart(t *testing.T) {
+	t.Parallel()
 	m, p, _ := newTestManager(t)
 	sum, base := createSession(t, m, p)
 	c := attachAsideAsker(m, sum.ID, base)
@@ -324,6 +333,7 @@ func TestAskAsideKeepsItsConversationThroughACLIRestart(t *testing.T) {
 // An aside runs a model on the account, so it is refused like a send when
 // the runtime is signed in to an account other than the linked one.
 func TestAskAsideRefusesAnotherAccount(t *testing.T) {
+	t.Parallel()
 	prov := newAccountProvider(true)
 	m := startManager(t, openTestStore(t), prov)
 	sum, base := createSession(t, m, prov.Provider)
@@ -343,6 +353,7 @@ func TestAskAsideRefusesAnotherAccount(t *testing.T) {
 // anchored to the turn it was asked in or after, and survives a restart. It
 // is no Task activity: no session event, write or updated_at change.
 func TestAskAsideKeepsAnsweredAsides(t *testing.T) {
+	t.Parallel()
 	m, p, st := newTestManager(t)
 	sum, base := createSession(t, m, p)
 	c := attachAsideAsker(m, sum.ID, base)
@@ -443,6 +454,7 @@ func sameAside(a, b Aside) bool {
 
 // A failed or stale aside keeps nothing; a long answer is kept cut.
 func TestAskAsideKeepsOnlyAnsweredAndBounded(t *testing.T) {
+	t.Parallel()
 	m, p, _ := newTestManager(t)
 	sum, base := createSession(t, m, p)
 	c := attachAsideAsker(m, sum.ID, base)
@@ -485,6 +497,7 @@ func TestAskAsideKeepsOnlyAnsweredAndBounded(t *testing.T) {
 }
 
 func TestAsidesRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	sum, base := createSession(t, ts.m, ts.prov)
 	attachAsideAsker(ts.m, sum.ID, base)

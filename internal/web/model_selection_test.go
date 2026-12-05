@@ -10,6 +10,7 @@ import (
 )
 
 func TestModelSelectionUsesConfirmedFactsAndPreservesUnknowns(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	m.mu.Lock()
@@ -55,6 +56,7 @@ func TestModelSelectionUsesConfirmedFactsAndPreservesUnknowns(t *testing.T) {
 }
 
 func TestModelSelectionAutoReopensAndSendsWithCompatibleAuthoredOptions(t *testing.T) {
+	t.Parallel()
 	caps := allCaps
 	caps.ContextSize = true
 	prov := agenttest.NewProvider("fake", caps)
@@ -92,6 +94,7 @@ func TestModelSelectionAutoReopensAndSendsWithCompatibleAuthoredOptions(t *testi
 }
 
 func TestModelSelectionRejectsStaleAndUnboundedFacts(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	m.mu.Lock()
@@ -112,6 +115,7 @@ func TestModelSelectionRejectsStaleAndUnboundedFacts(t *testing.T) {
 }
 
 func TestAutoFallbackQuestionNeverUsesYoloPermissionConsent(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	m.mu.Lock()

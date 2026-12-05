@@ -48,6 +48,7 @@ func TestSubagentModelChoice(t *testing.T) {
 }
 
 func TestSubagentModelsAreCopied(t *testing.T) {
+	t.Parallel()
 	p := &webProvider{}
 	in := []string{"a", "b"}
 	p.SetSubagentModels(in)
@@ -68,6 +69,7 @@ func taskCall(args any) copilot.PreToolUseHookInput {
 }
 
 func TestPreToolUseLeavesOtherCallsAlone(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	args := map[string]any{"model": "not-allowed"}
@@ -87,6 +89,7 @@ func TestPreToolUseLeavesOtherCallsAlone(t *testing.T) {
 // when allowed, else the first allowed; the other arguments are kept and the
 // SDK's arguments are not changed in place.
 func TestPreToolUseRewritesModel(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	h.p.SetSubagentModels([]string{"gpt-6-luna", "deepseek-v4.1-flash"})
@@ -147,6 +150,7 @@ func TestPreToolUseDeniesWhenNoAllowedModelIsUsable(t *testing.T) {
 // uam's checks run on task calls too: a refusal (a reached budget) stops a
 // subagent from starting, and uam's note comes along with the model rewrite.
 func TestPreToolUseRunsUamChecksOnTaskCalls(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	var seen []string
@@ -179,6 +183,7 @@ func TestPreToolUseRunsUamChecksOnTaskCalls(t *testing.T) {
 // Created and resumed sessions both carry the hook, bound to their
 // conversation.
 func TestWebPreToolUseHookOnCreateAndResume(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if _, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-2", ConversationID: "s-1", Workdir: "/work", Events: &recSink{}}); err != nil {
 		t.Fatal(err)
@@ -202,6 +207,7 @@ func TestWebPreToolUseHookOnCreateAndResume(t *testing.T) {
 }
 
 func TestWebSucceededToolUseHookOnCreateAndResume(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	var calls []agentapi.ToolUse
 	hooks := agentapi.ToolHooks{Succeeded: func(_ context.Context, use agentapi.ToolUse) { calls = append(calls, use) }}
@@ -232,6 +238,7 @@ func TestWebSucceededToolUseHookOnCreateAndResume(t *testing.T) {
 // A view of a file in uam's skill folders is allowed without a permission
 // request; nothing else is, and uam's own refusal still wins.
 func TestPreToolUseAllowsSkillFileViews(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	dir := t.TempDir()

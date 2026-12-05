@@ -145,6 +145,7 @@ func TestSubagentModelsValidatedStoredAndPushed(t *testing.T) {
 }
 
 func TestSubagentModelsRoute(t *testing.T) {
+	t.Parallel()
 	prov := newSubagentProvider()
 	m := startManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test", Assets: frameAssets()})

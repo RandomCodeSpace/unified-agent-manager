@@ -57,6 +57,7 @@ func notices(t *testing.T, sub *Subscriber) []noticeEvent {
 }
 
 func TestNoticeKind(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		s    SessionSummary
 		want string
@@ -82,6 +83,7 @@ func TestNoticeKind(t *testing.T) {
 // A Task that comes to need the owner, or finishes, is announced once per
 // transition; staying in that state, or other changes, announce nothing.
 func TestNoticesFireOncePerTransition(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sub, _, err := m.Subscribe("")
 	if err != nil {
@@ -118,6 +120,7 @@ func TestNoticesFireOncePerTransition(t *testing.T) {
 // A turn that ends with a prompt queued is not announced as finished: the
 // queue's next turn starts. The Task finishes once the queue drained.
 func TestNoFinishedNoticeWhileTheQueueDrains(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sub, _, err := m.Subscribe("")
 	if err != nil {
@@ -147,6 +150,7 @@ func TestNoFinishedNoticeWhileTheQueueDrains(t *testing.T) {
 // The pushed badge is the Task list's Needs you count: Tasks waiting on a
 // request, and failed ones no page has opened since they failed.
 func TestNeedsYouCountMatchesTheNeedsYouGroup(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	count := func() int {
 		m.mu.Lock()
@@ -180,6 +184,7 @@ func TestNeedsYouCountMatchesTheNeedsYouGroup(t *testing.T) {
 // Unread ends survive a restart: a Task a crash or a stop interrupted, or
 // one that failed unseen, still counts; one a page opened does not.
 func TestNeedsYouCountSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := NewManager(st, []agentapi.Provider{prov})
@@ -227,6 +232,7 @@ func TestNeedsYouCountSurvivesARestart(t *testing.T) {
 // Opening a finished Thread's conversation again after a restart (a page
 // viewing it) is no new end: no "finished" notice.
 func TestNoFinishedNoticeWhenARestartedThreadReopens(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := NewManager(st, []agentapi.Provider{prov})
@@ -254,6 +260,7 @@ func TestNoFinishedNoticeWhenARestartedThreadReopens(t *testing.T) {
 }
 
 func TestClipNotice(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("é", 150)
 	got := clipNotice(long)
 	if r := []rune(got); len(r) != maxNoticeText || !strings.HasSuffix(got, "…") {
@@ -267,6 +274,7 @@ func TestClipNotice(t *testing.T) {
 // A permission notice's body is the command, path or URL the request
 // carries, else the request's title.
 func TestPermissionNoticeBody(t *testing.T) {
+	t.Parallel()
 	s := &webSession{name: "Thread"}
 	for _, tc := range []struct{ title, detail, want string }{
 		{"Run shell command", "ls; sleep 40\n\nWarning: slow", "ls; sleep 40"},
@@ -357,6 +365,7 @@ type pushRequest struct {
 // TTL and a per-Task topic; a subscription its push service reports gone is
 // forgotten. The key file is owner-only.
 func TestPushSendsEncryptedNoticeAndForgetsExpired(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	var mu sync.Mutex
 	var got []pushRequest
@@ -441,6 +450,7 @@ func TestPushSendsEncryptedNoticeAndForgetsExpired(t *testing.T) {
 
 // notices_pushed counts notices a push service accepted, not attempts.
 func TestPushSendReportsWhetherAnyServiceAccepted(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	var status atomic.Int32
 	status.Store(http.StatusInternalServerError)
@@ -470,6 +480,7 @@ func TestPushSendReportsWhetherAnyServiceAccepted(t *testing.T) {
 }
 
 func TestPushRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	if w := ts.do(http.MethodGet, "/api/push", ""); w.Code != http.StatusUnauthorized {
@@ -515,6 +526,7 @@ func TestPushRoutes(t *testing.T) {
 }
 
 func TestServiceWorkerIsRevalidated(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{
 		"index.html": {Data: []byte("<!doctype html><title>app</title>")},
 		"sw.js":      {Data: []byte("self.addEventListener('push', () => {})")},
@@ -530,6 +542,7 @@ func TestServiceWorkerIsRevalidated(t *testing.T) {
 // push, so the decision is the service's); the notify event still reaches
 // the pages, with the same key a push for it carries.
 func TestNoPushForTheTaskOnScreen(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	var mu sync.Mutex
 	var bodies [][]byte
@@ -604,6 +617,7 @@ func TestNoPushForTheTaskOnScreen(t *testing.T) {
 }
 
 func TestViewingRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sub, _, err := ts.m.Subscribe("")

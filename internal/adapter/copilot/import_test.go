@@ -23,6 +23,7 @@ const sessionList = `[
 ]`
 
 func TestPreviousListsTheExactDirectoryNewestFirst(t *testing.T) {
+	t.Parallel()
 	var listed []copilot.SessionMetadata
 	if err := json.Unmarshal([]byte(sessionList), &listed); err != nil {
 		t.Fatal(err)
@@ -46,6 +47,7 @@ func TestPreviousListsTheExactDirectoryNewestFirst(t *testing.T) {
 }
 
 func TestInUseAsksTheCLI(t *testing.T) {
+	t.Parallel()
 	// Recorded sessions.checkInUse answer while an SDK process held the session.
 	var res rpc.SessionsCheckInUseResult
 	if err := json.Unmarshal([]byte(`{"inUse":["5036d6d8-b2dd-4964-b423-72ef7baf4884"]}`), &res); err != nil {
@@ -70,6 +72,7 @@ func TestInUseAsksTheCLI(t *testing.T) {
 }
 
 func TestImportCapabilityIsProbedOnceAndCached(t *testing.T) {
+	t.Parallel()
 	for _, supported := range []bool{false, true} {
 		t.Run(fmt.Sprint(supported), func(t *testing.T) {
 			fc := &fakeClient{importSupport: &supported}

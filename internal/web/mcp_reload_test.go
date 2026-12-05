@@ -34,6 +34,7 @@ func reloadMCPTask(t *testing.T) (*Manager, *agenttest.Provider, SessionSummary,
 }
 
 func TestReconnectTaskMCPReloadKeepsConversationAndEvents(t *testing.T) {
+	t.Parallel()
 	m, prov, sum, conv, wrapped := reloadMCPTask(t)
 	var calls atomic.Int32
 	wrapped.reload = func(context.Context) error { calls.Add(1); return nil }
@@ -68,6 +69,7 @@ func TestReconnectTaskMCPReloadKeepsConversationAndEvents(t *testing.T) {
 }
 
 func TestReconnectTaskMCPReloadRejectsUnsafeTasks(t *testing.T) {
+	t.Parallel()
 	for name, keep := range map[string]func(*Manager, string, *agenttest.Provider, *agenttest.Conversation){
 		"working": func(_ *Manager, _ string, _ *agenttest.Provider, c *agenttest.Conversation) {
 			c.EmitTurn(agentapi.TurnWorking, "")
@@ -124,6 +126,7 @@ func TestReconnectTaskMCPReloadRejectsUnsafeTasks(t *testing.T) {
 }
 
 func TestReconnectTaskMCPReloadFallbackOnlyForUnsupported(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		err      error
@@ -153,6 +156,7 @@ func TestReconnectTaskMCPReloadFallbackOnlyForUnsupported(t *testing.T) {
 }
 
 func TestReconnectTaskMCPWithoutReloadCapabilityRetainsFallback(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	if err := m.ReconnectTaskMCP(sum.ID); err != nil || conv.Closes() != 1 {
@@ -161,6 +165,7 @@ func TestReconnectTaskMCPWithoutReloadCapabilityRetainsFallback(t *testing.T) {
 }
 
 func TestReconnectTaskMCPReloadRechecksQuietStateAfterHolderCheck(t *testing.T) {
+	t.Parallel()
 	m, prov, sum, conv, wrapped := reloadMCPTask(t)
 	var calls atomic.Int32
 	wrapped.reload = func(context.Context) error { calls.Add(1); return nil }

@@ -60,6 +60,7 @@ func attachContextReader(m *Manager, id string, base *agenttest.Conversation) *c
 }
 
 func TestContextBreakdownIsOnDemandAndNotRetainedInTaskState(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, base := createSession(t, m, prov)
 	c := attachContextReader(m, sum.ID, base)
@@ -91,6 +92,7 @@ func TestContextBreakdownIsOnDemandAndNotRetainedInTaskState(t *testing.T) {
 }
 
 func TestContextBreakdownDeclinesClosedSettledArchivedAndUnsupported(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"closed", StageSettled, StageArchived, "unsupported"} {
 		t.Run(state, func(t *testing.T) {
 			m, prov, _ := newTestManager(t)
@@ -121,6 +123,7 @@ func TestContextBreakdownDeclinesClosedSettledArchivedAndUnsupported(t *testing.
 }
 
 func TestContextBreakdownRejectsChangedSelectionAndDetachedGeneration(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"model", "effort", "tier", "generation", "conversation", "exit"} {
 		t.Run(change, func(t *testing.T) {
 			m, prov, _ := newTestManager(t)
@@ -156,6 +159,7 @@ func TestContextBreakdownRejectsChangedSelectionAndDetachedGeneration(t *testing
 }
 
 func TestContextBreakdownHeldConversationDoesNotReachReader(t *testing.T) {
+	t.Parallel()
 	m, prov, _, _ := importManager(t)
 	sum, base := createSession(t, m, prov)
 	c := attachContextReader(m, sum.ID, base)
@@ -169,6 +173,7 @@ func TestContextBreakdownHeldConversationDoesNotReachReader(t *testing.T) {
 }
 
 func TestContextBreakdownErrorAndAuthenticatedReadRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, base := createSession(t, ts.m, ts.prov)
 	c := attachContextReader(ts.m, sum.ID, base)
@@ -197,6 +202,7 @@ func TestContextBreakdownErrorAndAuthenticatedReadRoute(t *testing.T) {
 }
 
 func TestContextHeaviestRouteReadsOnDemandUnderTheBreakdownRules(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, base := createSession(t, ts.m, ts.prov)
 	c := attachContextReader(ts.m, sum.ID, base)
@@ -222,6 +228,7 @@ func TestContextHeaviestRouteReadsOnDemandUnderTheBreakdownRules(t *testing.T) {
 }
 
 func TestContextPrefixRouteLeavesOutWhatTheRuntimeCannotReport(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, base := createSession(t, ts.m, ts.prov)
 	c := attachContextReader(ts.m, sum.ID, base)

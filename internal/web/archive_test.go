@@ -114,6 +114,7 @@ func (m *Manager) heldItems(id string) (items []agentapi.Item, truncated bool) {
 }
 
 func TestArchivePagingReachesTheRecordStartAcrossRestarts(t *testing.T) {
+	t.Parallel()
 	record := archiveRecord(2500)
 	m, pager, st, sum := archivedTask(t, record, true)
 	held, truncated := m.heldItems(sum.ID)
@@ -163,6 +164,7 @@ func TestArchivePagingReachesTheRecordStartAcrossRestarts(t *testing.T) {
 }
 
 func TestArchiveCursorsBodiesAndFailures(t *testing.T) {
+	t.Parallel()
 	record := archiveRecord(2500)
 	m, pager, _, sum := archivedTask(t, record, true)
 	for _, cursor := range []string{"a.%%%", "%%%", "a."} {
@@ -265,6 +267,7 @@ func TestArchiveCursorsBodiesAndFailures(t *testing.T) {
 }
 
 func TestSubagentTranscriptsAreReadWhenOpened(t *testing.T) {
+	t.Parallel()
 	record := archiveRecord(2500)
 	m, pager, _, sum := archivedTask(t, record, true)
 	plain, _, _, other := archivedTask(t, record, false)
@@ -324,6 +327,7 @@ func TestSubagentTranscriptsAreReadWhenOpened(t *testing.T) {
 }
 
 func TestClippedItemsHaveWholeBodies(t *testing.T) {
+	t.Parallel()
 	record := archiveRecord(100)
 	long := strings.Repeat("é", 3<<20) // 6 MiB
 	output := strings.Repeat("z", 300<<10)
@@ -407,6 +411,7 @@ func TestClippedItemsHaveWholeBodies(t *testing.T) {
 }
 
 func TestSettledClippedToolIsSentWhole(t *testing.T) {
+	t.Parallel()
 	pager := agenttest.NewPager("fake", allCaps)
 	m := startManager(t, openTestStore(t), pager)
 	sum, conv := createSession(t, m, pager.Provider)
@@ -437,6 +442,7 @@ func TestSettledClippedToolIsSentWhole(t *testing.T) {
 }
 
 func TestArchivePagingFollowsAnOpenConversation(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	pager := agenttest.NewPager("fake", allCaps)
 	m := startManager(t, st, pager)
@@ -559,6 +565,7 @@ func walkSubagents(t *testing.T, m *Manager, id string) (ids, cursors []string) 
 }
 
 func TestSubagentListPagesToTheFirstRecordedOneAcrossRestarts(t *testing.T) {
+	t.Parallel()
 	record := subagentRecord(450)
 	m, pager, st, sum := archivedTask(t, record, true)
 	var all []string
@@ -636,6 +643,7 @@ func TestSubagentListPagesToTheFirstRecordedOneAcrossRestarts(t *testing.T) {
 }
 
 func TestSubagentOnlyTheRecordListsOpens(t *testing.T) {
+	t.Parallel()
 	record := subagentRecord(250)
 	m, pager, _, sum := archivedTask(t, record, true)
 	if d, _ := m.CompactDetail(sum.ID); slices.Contains(compactIDs(d.Subagents), "sa-005") {
@@ -685,6 +693,7 @@ func TestSubagentOnlyTheRecordListsOpens(t *testing.T) {
 }
 
 func TestSubagentListPagesAnOpenConversation(t *testing.T) {
+	t.Parallel()
 	pager := agenttest.NewPager("fake", allCaps)
 	m := startManager(t, openTestStore(t), pager)
 	sum, conv := createSession(t, m, pager.Provider)
@@ -728,6 +737,7 @@ func TestSubagentListPagesAnOpenConversation(t *testing.T) {
 // all of it is served but not kept, and adding past the budget evicts the
 // least recently used windows first.
 func TestArchiveCacheStaysWithinItsBudget(t *testing.T) {
+	t.Parallel()
 	var c archiveCache
 	window := func(key string, bytes int) *archiveWindow {
 		return &archiveWindow{key: key, items: []agentapi.Item{{ID: "x"}}, index: map[string]int{"x": 0}, bytes: bytes}
@@ -756,6 +766,7 @@ func TestArchiveCacheStaysWithinItsBudget(t *testing.T) {
 // through, any other is a 503 naming it. Once the service stops, a read that
 // finds every slot taken fails at once.
 func TestArchiveReadFailuresKeepTheRecordReachable(t *testing.T) {
+	t.Parallel()
 	m, pager, _, sum := archivedTask(t, archiveRecord(2500), true)
 	for _, tc := range []struct {
 		err    error
@@ -803,6 +814,7 @@ func TestArchiveReadFailuresKeepTheRecordReachable(t *testing.T) {
 // differ from the one it streamed with; the walk still reaches every
 // recorded item once.
 func TestArchivePagingStartsAfterLeadingReasoning(t *testing.T) {
+	t.Parallel()
 	record := archiveRecord(2500)
 	for i := 600; i <= 710; i++ {
 		record.Items[i].Kind = agentapi.ItemReasoning
@@ -826,6 +838,7 @@ func TestArchivePagingStartsAfterLeadingReasoning(t *testing.T) {
 // the record does not have yet, and past the end of a transcript only the
 // record holds, to an empty page.
 func TestArchiveForwardPagingPastTheRecordEnd(t *testing.T) {
+	t.Parallel()
 	record := archiveRecord(2500)
 	m, pager, _, sum := archivedTask(t, record, true)
 	held, _ := m.heldItems(sum.ID)
@@ -849,6 +862,7 @@ func TestArchiveForwardPagingPastTheRecordEnd(t *testing.T) {
 // maxDetailReads bodies it names, and not again for a body an earlier read
 // already holds.
 func TestWarmDetailBodiesBoundsItsReads(t *testing.T) {
+	t.Parallel()
 	m, pager, _, sum := archivedTask(t, archiveRecord(2500), true)
 	before := len(pager.WindowReads())
 	m.warmDetailBodies(sum.ID, "", []bodyRef{{"", "item-0100"}, {"", "item-0101"}, {"", "item-0300"}, {"", "item-0500"}, {"", "item-0600"}})
@@ -861,6 +875,7 @@ func TestWarmDetailBodiesBoundsItsReads(t *testing.T) {
 // A clipped item that settles is sent whole only from a record that can be
 // read, and only while that version of the item is current.
 func TestSettledClippedBodyNeedsAUsableRecord(t *testing.T) {
+	t.Parallel()
 	output := strings.Repeat("o", 100<<10)
 	for _, tc := range []string{"record gone", "read fails", "item changed"} {
 		t.Run(tc, func(t *testing.T) {
@@ -976,6 +991,7 @@ func (p *failingSubagents) ReadSubagents(ctx context.Context, req agentapi.Subag
 // or the service's own error and leaves the record reachable, and a record
 // that keeps coming back short fails after a bounded number of reads.
 func TestOlderSubagentsEdgesAndFailures(t *testing.T) {
+	t.Parallel()
 	record := subagentRecord(250)
 	record.Subagents[20].Status = agentapi.SubagentIdle
 	first, pager, st, sum := archivedTask(t, record, true)
@@ -1033,6 +1049,7 @@ func TestOlderSubagentsEdgesAndFailures(t *testing.T) {
 // and older subagents cannot be read; the subagents route reports a bad
 // cursor or a missing Task.
 func TestSubagentsWithoutARecordAndRouteFailures(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := createSession(t, ts.m, ts.prov)
 	for _, agent := range []string{"", "nobody"} {
@@ -1060,6 +1077,7 @@ func TestSubagentsWithoutARecordAndRouteFailures(t *testing.T) {
 // The summary input kept for a subagent whose transcript is not retained is
 // its last message cut to maxSubagentTailRunes runes, unmarked.
 func TestUnretainedSubagentResultIsBounded(t *testing.T) {
+	t.Parallel()
 	record := archiveRecord(100)
 	long := strings.Repeat("é", maxSubagentTailRunes+10)
 	record.Items[slices.IndexFunc(record.Items, func(it agentapi.Item) bool { return it.ID == "s-119" })].Text = long

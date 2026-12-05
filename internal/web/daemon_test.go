@@ -291,6 +291,7 @@ func TestDaemonStartupRefusals(t *testing.T) {
 // ReadRunning trusts web.json only when it parses and names a live process
 // with a known, matching start identity.
 func TestReadRunningRefusesUnusableState(t *testing.T) {
+	t.Parallel()
 	start := daemonruntime.ProcStartTime(os.Getpid())
 	if start == 0 {
 		t.Skip("process start identity is unavailable")
@@ -333,6 +334,7 @@ func TestReadRunningRefusesUnusableState(t *testing.T) {
 // Stop gives up when its caller does: a service that holds the lock but has
 // not exited yet is reported as running, with the caller's error.
 func TestStopReturnsWhenTheCallerGivesUp(t *testing.T) {
+	t.Parallel()
 	start := daemonruntime.ProcStartTime(os.Getpid())
 	if start == 0 {
 		t.Skip("process start identity is unavailable")

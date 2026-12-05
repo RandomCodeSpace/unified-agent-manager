@@ -115,6 +115,7 @@ func errCode(err error) string {
 // reason, refuses new Tasks with the signed-out code, and is usable with its
 // models once signed in, without a restart.
 func TestSignedOutProviderRefusesTasksUntilSignedIn(t *testing.T) {
+	t.Parallel()
 	prov := newBYOMAccountProvider(false)
 	m := startManager(t, openTestStore(t), prov)
 	info := providerInfo(t, m, "fake")
@@ -146,6 +147,7 @@ func TestSignedOutProviderRefusesTasksUntilSignedIn(t *testing.T) {
 // Signing out marks the provider so a send to an open Task is refused with
 // the signed-out code before anything is sent.
 func TestSendAfterSignOutIsRefused(t *testing.T) {
+	t.Parallel()
 	prov := newAccountProvider(true)
 	m := startManager(t, openTestStore(t), prov)
 	sum, conv := createSession(t, m, prov.Provider)
@@ -161,6 +163,7 @@ func TestSendAfterSignOutIsRefused(t *testing.T) {
 // A turn that fails because the runtime lost its sign-in says to sign in
 // instead of the runtime's own error, and marks the provider signed out.
 func TestTurnFailureWhileSignedOutSaysToSignIn(t *testing.T) {
+	t.Parallel()
 	prov := newAccountProvider(true)
 	m := startManager(t, openTestStore(t), prov)
 	sum, conv := createSession(t, m, prov.Provider)
@@ -178,6 +181,7 @@ func TestTurnFailureWhileSignedOutSaysToSignIn(t *testing.T) {
 // The account routes report the sign-in, take a token without ever
 // returning it, and explain an environment token's precedence.
 func TestAccountRoutes(t *testing.T) {
+	t.Parallel()
 	prov := newAccountProvider(false)
 	m := startManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
@@ -270,6 +274,7 @@ func waitDevice(t *testing.T, m *Manager, state string) DeviceSignIn {
 // A device sign-in shows its code until approved, then the provider is
 // available with its models, without a restart.
 func TestDeviceSignInShowsTheCodeUntilApproved(t *testing.T) {
+	t.Parallel()
 	prov := newDeviceProvider()
 	m := startManager(t, openTestStore(t), prov)
 	if d := m.DeviceSignIn("fake"); d.State != deviceIdle {
@@ -294,6 +299,7 @@ func TestDeviceSignInShowsTheCodeUntilApproved(t *testing.T) {
 }
 
 func TestDeviceSignInRefusalDeniesAndCancel(t *testing.T) {
+	t.Parallel()
 	prov := newDeviceProvider()
 	m := startManager(t, openTestStore(t), prov)
 
@@ -325,6 +331,7 @@ func TestDeviceSignInRefusalDeniesAndCancel(t *testing.T) {
 }
 
 func TestDeviceSignInNeedsTheCapability(t *testing.T) {
+	t.Parallel()
 	m := startManager(t, openTestStore(t), newAccountProvider(false))
 	if _, err := m.StartDeviceSignIn(context.Background(), "fake"); statusOf(err) != http.StatusNotFound {
 		t.Fatalf("StartDeviceSignIn without the capability = %v", err)
@@ -351,6 +358,7 @@ func linkedLogin(t *testing.T, m *Manager) string {
 // The first sign-in links its account; a sign-in as another account is
 // refused and undone, so it never takes effect.
 func TestFirstSignInLinksAndAnotherAccountIsRefused(t *testing.T) {
+	t.Parallel()
 	prov := newAccountProvider(false)
 	m := startManager(t, openTestStore(t), prov)
 	if _, err := m.SignIn(context.Background(), "fake", "good"); err != nil {
@@ -381,6 +389,7 @@ func TestFirstSignInLinksAndAnotherAccountIsRefused(t *testing.T) {
 // A sign-in made around uam is caught before the next Task: a stored one is
 // signed out again; one uam cannot sign out blocks the provider until fixed.
 func TestAnotherAccountSignedInAroundUAMIsUndoneOrBlocks(t *testing.T) {
+	t.Parallel()
 	prov := newAccountProvider(true)
 	m := startManager(t, openTestStore(t), prov)
 	if got := linkedLogin(t, m); got != "octo" {
@@ -421,6 +430,7 @@ func TestAnotherAccountSignedInAroundUAMIsUndoneOrBlocks(t *testing.T) {
 // Unlinking signs out a stored sign-in and lets the next sign-in link its
 // account.
 func TestUnlinkLetsAnotherAccountSignIn(t *testing.T) {
+	t.Parallel()
 	prov := newAccountProvider(true)
 	m := startManager(t, openTestStore(t), prov)
 	acct, err := m.UnlinkAccount(context.Background(), "fake")
@@ -439,6 +449,7 @@ func TestUnlinkLetsAnotherAccountSignIn(t *testing.T) {
 }
 
 func TestDeviceSignInAsAnotherAccountFails(t *testing.T) {
+	t.Parallel()
 	prov := newDeviceProvider()
 	m := startManager(t, openTestStore(t), prov)
 	if _, err := m.SignIn(context.Background(), "fake", "good"); err != nil {
@@ -520,6 +531,7 @@ func signedOutBYOM(t *testing.T, st *store.Store) (*Manager, *byomAccountProvide
 // default, is refused as before, and so are a switch and a send to an
 // account model. Signed in again, account models work as before.
 func TestCustomModelRunsSignedOut(t *testing.T) {
+	t.Parallel()
 	m, prov, project := signedOutBYOM(t, openTestStore(t))
 	info := providerInfo(t, m, "fake")
 	if info.Available || !info.SignedOut || info.Reason != "Fake fake is signed out. Sign in in Settings." || fmt.Sprint(modelIDs(m, "fake")) != "[mock/m1 mock/m2]" {
@@ -578,6 +590,7 @@ func TestCustomModelRunsSignedOut(t *testing.T) {
 // Signed out, a custom-model Task resumes after a restart and takes the
 // next message; an account-model Task is still refused.
 func TestCustomModelTaskResumesSignedOut(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	prov := newBYOMAccountProvider(true)
 	m := startManager(t, st, prov)
@@ -614,6 +627,7 @@ func TestCustomModelTaskResumesSignedOut(t *testing.T) {
 // A failed turn on a custom model keeps its own error, even while the
 // provider is signed out, and the next send on it goes through.
 func TestCustomModelTurnFailureKeepsItsError(t *testing.T) {
+	t.Parallel()
 	prov := newBYOMAccountProvider(true)
 	m := startManager(t, openTestStore(t), prov)
 	if _, err := m.UpdateSettings(SettingsPatch{CustomModels: customModels(byomOne)}); err != nil {
@@ -642,6 +656,7 @@ func TestCustomModelTurnFailureKeepsItsError(t *testing.T) {
 // name, else a Thread's own custom model. An account Utility model leaves
 // them unavailable, as a provider that is unavailable does.
 func TestUtilityJobsSignedOutRunOnlyOnCustomModels(t *testing.T) {
+	t.Parallel()
 	m, _, project := signedOutBYOM(t, openTestStore(t))
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "mock/m1"})
 	if err != nil {

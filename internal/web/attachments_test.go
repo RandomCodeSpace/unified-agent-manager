@@ -85,6 +85,7 @@ func mustUpload(t *testing.T, m *Manager, id, name string, data []byte) agentapi
 }
 
 func TestUploadSniffsTheBytesAndAppliesLimits(t *testing.T) {
+	t.Parallel()
 	m, _, sum, _, dirs := uploadTask(t, "docs")
 	jpg := encoded(t, func(b *bytes.Buffer, img image.Image) error { return jpeg.Encode(b, img, nil) })
 	gifData := encoded(t, func(b *bytes.Buffer, img image.Image) error { return gif.Encode(b, img, nil) })
@@ -159,6 +160,7 @@ func TestUploadSniffsTheBytesAndAppliesLimits(t *testing.T) {
 }
 
 func TestUploadsFollowTheModelGate(t *testing.T) {
+	t.Parallel()
 	m, _, sum, _, _ := uploadTask(t, "blind")
 	png1 := pngBytes(t)
 	if _, err := m.Upload(sum.ID, "a.png", png1); statusOf(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "model blind does not accept images") {
@@ -216,6 +218,7 @@ func TestUploadsFollowTheModelGate(t *testing.T) {
 }
 
 func TestPromptAttachmentsSendOnceAndStay(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	img, doc := pngBytes(t), []byte("codeword: PLUM")
 	a := mustUpload(t, m, sum.ID, "shot.png", img)
@@ -292,6 +295,7 @@ func TestPromptAttachmentsSendOnceAndStay(t *testing.T) {
 // with no text, never with the blanks typed; a message with nothing is
 // refused before it reaches the provider.
 func TestAttachmentOnlyMessages(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, _ := uploadTask(t, "docs")
 	doc := []byte("codeword: PLUM")
 	a := mustUpload(t, m, sum.ID, "note.txt", doc)
@@ -343,6 +347,7 @@ func TestAttachmentOnlyMessages(t *testing.T) {
 // A PDF also goes as a named copy on disk: Copilot reads a document it can
 // pass natively by its name, and otherwise gives the agent the path.
 func TestPromptPDFCarriesANamedCopy(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	for i, name := range []string{"Forms.pdf", "scan"} {
 		a := mustUpload(t, m, sum.ID, name, pdfBytes)
@@ -374,6 +379,7 @@ func TestPromptPDFCarriesANamedCopy(t *testing.T) {
 // as a PDF; smaller text stays inline. Both are counted, as is long prompt
 // text sent inline.
 func TestPromptLargeTextCarriesANamedCopy(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	small := []byte("one line\n")
 	large := bytes.Repeat([]byte("a log line\n"), largeTextBytes/10)
@@ -416,6 +422,7 @@ func (m *Manager) prov() *agenttest.Provider {
 }
 
 func TestTranscriptAttachmentsLinkToTheStoredCopy(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels(mediaModels, nil)
 	st := openTestStore(t)
@@ -475,6 +482,7 @@ func TestTranscriptAttachmentsLinkToTheStoredCopy(t *testing.T) {
 }
 
 func TestUploadsGoWithTheTaskAndExpireUnused(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	used := mustUpload(t, m, sum.ID, "used.txt", []byte("used"))
 	queued := mustUpload(t, m, sum.ID, "queued.txt", []byte("queued"))
@@ -533,6 +541,7 @@ func TestUploadsGoWithTheTaskAndExpireUnused(t *testing.T) {
 }
 
 func TestAttachmentRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	ts.prov.SetModels(mediaModels, nil)
 	ts.m.RefreshModels()
@@ -636,6 +645,7 @@ func toolImage(name string, data []byte) agentapi.Image {
 }
 
 func TestToolImagesAreSniffedDedupedAndKeptWithTheTask(t *testing.T) {
+	t.Parallel()
 	m, prov, sum, conv, dirs := uploadTask(t, "docs")
 	img := pngBytes(t)
 	gifData := encoded(t, func(b *bytes.Buffer, img image.Image) error { return gif.Encode(b, img, nil) })
@@ -732,6 +742,7 @@ func TestToolImagesAreSniffedDedupedAndKeptWithTheTask(t *testing.T) {
 // Emit must not block: images are stored on their own goroutine, the item
 // is published at once without them and again once they are stored.
 func TestEmitReturnsWhileToolImagesStore(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, _ := uploadTask(t, "docs")
 	img := pngBytes(t)
 	entered, release := make(chan struct{}, 1), make(chan struct{})
@@ -812,6 +823,7 @@ func TestToolImagesStopAtTheTaskCap(t *testing.T) {
 }
 
 func TestToolImagesFromStaleConversationAreNotStored(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	s, err := m.lookup(sum.ID)
 	if err != nil {
@@ -833,6 +845,7 @@ func TestToolImagesFromStaleConversationAreNotStored(t *testing.T) {
 }
 
 func TestToolImagesSurviveARestart(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
@@ -880,6 +893,7 @@ func TestToolImagesSurviveARestart(t *testing.T) {
 }
 
 func TestToolImageRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, conv := createSession(t, ts.m, ts.prov)
@@ -936,6 +950,7 @@ func TestToolImageRoutes(t *testing.T) {
 
 // History loading and importing bypass conversation.Open, but must still keep tool images.
 func TestToolImagesInReadOnlyHistoryAndImport(t *testing.T) {
+	t.Parallel()
 	for _, imported := range []bool{false, true} {
 		t.Run(fmt.Sprint("import=", imported), func(t *testing.T) {
 			img := pngBytes(t)
@@ -979,6 +994,7 @@ func TestToolImagesInReadOnlyHistoryAndImport(t *testing.T) {
 // processing instruction is text rather than SVG, and a Task that does not
 // exist or a stopping service stores and serves nothing.
 func TestUploadNamesMissingTasksAndShutdown(t *testing.T) {
+	t.Parallel()
 	m, _, sum, _, dirs := uploadTask(t, "docs")
 	for _, tc := range []struct {
 		name, want string
@@ -1016,6 +1032,7 @@ func TestUploadNamesMissingTasksAndShutdown(t *testing.T) {
 // An uploads path that is not a directory is never written through: the
 // service starts, and uploads and tool images fail to store.
 func TestUploadsRootThatIsNotADirectory(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels(mediaModels, nil)
 	st := openTestStore(t)
@@ -1045,6 +1062,7 @@ func TestUploadsRootThatIsNotADirectory(t *testing.T) {
 // upload or has no regular file beside it is skipped, and entries of the
 // uploads directory that are not Task directories are left alone.
 func TestUploadRecordsLoadOnlyWhole(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
@@ -1113,6 +1131,7 @@ func TestUploadRecordsLoadOnlyWhole(t *testing.T) {
 // cannot delete is forgotten anyway, an orphan it cannot remove stays, and a
 // Task directory it cannot list loads no uploads.
 func TestUploadStorageWithoutPermissions(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores file permissions")
 	}
@@ -1187,6 +1206,7 @@ func TestUploadStorageWithoutPermissions(t *testing.T) {
 // A PDF still goes, as bytes without a path, when its named copy cannot be
 // made, and the prompt is sent even when its upload cannot be marked used.
 func TestPromptPDFWithoutANamedCopy(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores file permissions")
 	}
@@ -1238,6 +1258,7 @@ func TestPromptPDFWithoutANamedCopy(t *testing.T) {
 
 // A PDF sent again goes with the named copy made the first time.
 func TestPromptPDFReusesItsNamedCopy(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	a := mustUpload(t, m, sum.ID, "spec.pdf", pdfBytes)
 	want := filepath.Join(dirs.task(sum.ID), a.ID+".d", "spec.pdf")
@@ -1259,6 +1280,7 @@ func TestPromptPDFReusesItsNamedCopy(t *testing.T) {
 // An upload whose file is gone, or is no longer its size, is refused when a
 // prompt carries it and is not served.
 func TestUploadWhoseFileChangedIsRefused(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	gone := mustUpload(t, m, sum.ID, "gone.txt", []byte("gone"))
 	short := mustUpload(t, m, sum.ID, "short.txt", []byte("twelve bytes"))
@@ -1285,6 +1307,7 @@ func TestUploadWhoseFileChangedIsRefused(t *testing.T) {
 // A user's upload is never a tool image: the same bytes returned by a tool
 // are stored as a tool image of their own.
 func TestToolImagesAreNotMatchedToUploads(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, _ := uploadTask(t, "docs")
 	img := pngBytes(t)
 	up := mustUpload(t, m, sum.ID, "shot.png", img)
@@ -1302,6 +1325,7 @@ func TestToolImagesAreNotMatchedToUploads(t *testing.T) {
 // Tool images whose Task is deleted while they wait to be stored are not
 // written, and nor is a file stored for a Task deleted meanwhile.
 func TestFilesOfADeletedTaskAreNotKept(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	s, err := m.lookup(sum.ID)
 	if err != nil {
@@ -1342,6 +1366,7 @@ func TestFilesOfADeletedTaskAreNotKept(t *testing.T) {
 }
 
 func TestTaskUploadDirStaysInsideTheUploadRoot(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	root := m.uploadRoot()
 	id := mustUUID(t)
@@ -1360,6 +1385,7 @@ func TestTaskUploadDirStaysInsideTheUploadRoot(t *testing.T) {
 // and each image is checked against them before the provider sees it. A
 // question without limits (an older CLI) refuses images and answers as text.
 func TestAnswerImagesFollowTheQuestionLimits(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, _ := uploadTask(t, "auto")
 	img := mustUpload(t, m, sum.ID, "shot.png", pngBytes(t))
 	anim := mustUpload(t, m, sum.ID, "anim.gif", encoded(t, func(b *bytes.Buffer, i image.Image) error { return gif.Encode(b, i, nil) }))

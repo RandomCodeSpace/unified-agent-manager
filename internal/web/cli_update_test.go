@@ -194,6 +194,7 @@ func waitCLI(t *testing.T, m *Manager, state string) ProviderCLI {
 // with no Task busy, closing the idle Task's conversation without changing
 // its state, and leaves the new release installed and no update offered.
 func TestCLIUpdateRunsAndClosesIdleConversations(t *testing.T) {
+	t.Parallel()
 	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.92", Newer: true})
 	m, ts, auth := cliServer(t, prov)
 	code, cli, body := cliCall(t, ts, auth, http.MethodGet, "/api/providers/fake/cli?refresh=1")
@@ -242,6 +243,7 @@ func TestCLIUpdateRunsAndClosesIdleConversations(t *testing.T) {
 }
 
 func TestCLIUpdateRefusals(t *testing.T) {
+	t.Parallel()
 	t.Run("no capability", func(t *testing.T) {
 		_, ts, auth := cliServer(t, agenttest.NewProvider("fake", allCaps))
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
@@ -276,6 +278,7 @@ func TestCLIUpdateRefusals(t *testing.T) {
 // A read that fails after a successful update still shows the release now in
 // place and offers no update.
 func TestCLIUpdateFailedReadAfterInstall(t *testing.T) {
+	t.Parallel()
 	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.92", Newer: true})
 	prov.setUpdate(func(context.Context, string) error {
 		prov.setRelease(agentapi.CLIRelease{}, errors.New("npm view @github/copilot: network unreachable"))
@@ -297,6 +300,7 @@ func TestCLIUpdateFailedReadAfterInstall(t *testing.T) {
 // working Task keeps its conversation, and the CLI still runs the release
 // before it until the Task finishes; then it restarts.
 func TestCLIUpdateWhileATaskWorksRestartsOnceItFinishes(t *testing.T) {
+	t.Parallel()
 	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.92", Newer: true})
 	m, ts, auth := cliServer(t, prov)
 	_, conv := createSession(t, m, prov.Provider)
@@ -326,6 +330,7 @@ func TestCLIUpdateWhileATaskWorksRestartsOnceItFinishes(t *testing.T) {
 // update made here: once no Task works or waits, showing the release it
 // still runs meanwhile.
 func TestCLIReplacedOutsideUamRestartsOnceIdle(t *testing.T) {
+	t.Parallel()
 	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.80"})
 	m, ts, auth := cliServer(t, prov)
 	if code, cli, body := cliCall(t, ts, auth, http.MethodGet, "/api/providers/fake/cli?refresh=1"); code != http.StatusOK || cli.Installed != "1.0.80" {
@@ -361,6 +366,7 @@ func TestCLIReplacedOutsideUamRestartsOnceIdle(t *testing.T) {
 // its conversation and holds the restart back; an idle one is closed all the
 // same. The restart happens once the Task finishes.
 func TestCLIRestartWaitsForATaskThatStartsWorking(t *testing.T) {
+	t.Parallel()
 	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.92", Newer: true})
 	m, ts, auth := cliServer(t, prov)
 	_, idle := createSession(t, m, prov.Provider)
@@ -387,6 +393,7 @@ func TestCLIRestartWaitsForATaskThatStartsWorking(t *testing.T) {
 // A Task still opening holds the CLI restart back, since its conversation
 // may be resuming on the running CLI; the restart runs once it has opened.
 func TestCLIRestartWaitsForAnOpeningTask(t *testing.T) {
+	t.Parallel()
 	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.92", Newer: true})
 	m, ts, auth := cliServer(t, prov)
 	sum, _ := createSession(t, m, prov.Provider)
@@ -421,6 +428,7 @@ func TestCLIRestartWaitsForAnOpeningTask(t *testing.T) {
 // A release the SDK refuses fails the update with the SDK's reason and is
 // not offered again; a newer one is.
 func TestCLIUpdateRemembersAnIncompatibleRelease(t *testing.T) {
+	t.Parallel()
 	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.95", Newer: true})
 	prov.setUpdate(func(context.Context, string) error {
 		return fmt.Errorf("%w: SDK protocol version mismatch: SDK supports versions 3-3, but server reports version 4", agentapi.ErrCLIIncompatible)
@@ -451,6 +459,7 @@ func TestCLIUpdateRemembersAnIncompatibleRelease(t *testing.T) {
 // stall count the CLI status reported, and lets both reopen on their next
 // prompt.
 func TestCLIRuntimeRestartStopsBusyThreadsAndResumesAll(t *testing.T) {
+	t.Parallel()
 	prov := newCLIFake(agentapi.CLIRelease{Installed: "1.0.80", Latest: "1.0.80"})
 	m, ts, auth := cliServer(t, prov)
 	busy, busyConv := createSession(t, m, prov.Provider)

@@ -67,6 +67,7 @@ func runtimeHarness(t *testing.T) (webHarness, *runtimeSession) {
 }
 
 func TestWebCommandResultsDoNotStartForeground(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		result rpc.SlashCommandInvocationResult
 		kind   string
@@ -96,6 +97,7 @@ func TestWebCommandResultsDoNotStartForeground(t *testing.T) {
 }
 
 func TestWebCommandTextKeepsLines(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		result  rpc.SlashCommandInvocationResult
@@ -118,6 +120,7 @@ func TestWebCommandTextKeepsLines(t *testing.T) {
 }
 
 func TestWebAutopilotLifecycleAndStop(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	mode := rpc.SessionModeAutopilot
 	h.fs.invoke = &rpc.SlashCommandAgentPromptResult{Prompt: "complete the objective", Mode: &mode}
@@ -161,6 +164,7 @@ func TestWebAutopilotLifecycleAndStop(t *testing.T) {
 // with a continuation message and no session.idle; after task_complete it
 // ends with session.idle still reporting the autopilot mode, which stays on.
 func TestWebAutopilotTaskCompleteEndsTurn(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	c := h.conv.(*conversation)
 	runtime.state.Mode = "autopilot"
@@ -244,6 +248,7 @@ func endedTurns(h webHarness) []agentapi.Turn {
 // assistant.idle, and an attached shell withholds the session.idle after it,
 // so the assistant.idle ends the turn.
 func TestWebAutopilotStoppedEndsTurn(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		reason string
 		want   agentapi.TurnState
@@ -274,6 +279,7 @@ func TestWebAutopilotStoppedEndsTurn(t *testing.T) {
 // A background timeout after the agent's accepted task_complete leaves the
 // task finished; a message after an error stop does not clear the failure.
 func TestWebAutopilotStoppedAfterCompletionOrMessage(t *testing.T) {
+	t.Parallel()
 	h := autopilotRun(t)
 	h.fs.onEvent(ev("done", &rpc.SessionTaskCompleteData{}))
 	h.fs.onEvent(ev("stopped", &rpc.SessionAutopilotStoppedData{Reason: "background_timeout"}))
@@ -292,6 +298,7 @@ func TestWebAutopilotStoppedAfterCompletionOrMessage(t *testing.T) {
 }
 
 func TestWebAutopilotStoppedKeepsSessionError(t *testing.T) {
+	t.Parallel()
 	h := autopilotRun(t)
 	h.fs.onEvent(ev("error", &rpc.SessionErrorData{ErrorType: "quota", Message: "quota exhausted"}))
 	h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{}))
@@ -305,6 +312,7 @@ func TestWebAutopilotStoppedKeepsSessionError(t *testing.T) {
 // The session.idle after the stop ends nothing more, and a stop after an
 // assistant.idle the run withheld ends the turn itself.
 func TestWebAutopilotStoppedThenIdleEndsOnce(t *testing.T) {
+	t.Parallel()
 	mode := rpc.SessionModeAutopilot
 	h := autopilotRun(t)
 	h.fs.onEvent(ev("done", &rpc.SessionTaskCompleteData{}))
@@ -328,6 +336,7 @@ func TestWebAutopilotStoppedThenIdleEndsOnce(t *testing.T) {
 }
 
 func TestWebAutopilotCompletedModeAndPartialFailure(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	mode := rpc.SessionModeAutopilot
 	h.fs.invoke = &rpc.SlashCommandCompletedResult{Mode: &mode}
@@ -348,6 +357,7 @@ func TestWebAutopilotCompletedModeAndPartialFailure(t *testing.T) {
 }
 
 func TestWebCommandPostInvokeFailureIsUncertain(t *testing.T) {
+	t.Parallel()
 	h, _ := runtimeHarness(t)
 	h.fs.invoke = &rpc.SlashCommandAgentPromptResult{Prompt: "review"}
 	h.fs.sendErr = rejectedError{errors.New("rejected")}
@@ -365,6 +375,7 @@ func TestWebCommandPostInvokeFailureIsUncertain(t *testing.T) {
 }
 
 func TestWebShellStopIsTypedAndKeepsForeground(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	shell := &rpc.TaskShellInfo{ID: "server", Command: "server", Status: rpc.TaskStatusRunning}
 	h.fs.setTasks(shell, agentTaskInfo("agent", rpc.TaskStatusRunning, rpc.TaskExecutionModeBackground))
@@ -405,6 +416,7 @@ func TestWebShellStopIsTypedAndKeepsForeground(t *testing.T) {
 // A refusal's mark goes with its running shell: once that shell ended, a
 // shell listed under its ID again is not marked, and can be stopped.
 func TestWebShellStopRefusalIsForgottenWithItsShell(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	shell := &rpc.TaskShellInfo{ID: "server", Command: "server", Status: rpc.TaskStatusRunning}
 	h.fs.setTasks(shell)
@@ -426,6 +438,7 @@ func TestWebShellStopRefusalIsForgottenWithItsShell(t *testing.T) {
 }
 
 func TestWebAutopilotIdleBoundaryEstablishesUnknownMode(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.mu.Lock()
@@ -450,6 +463,7 @@ func TestWebAutopilotIdleBoundaryEstablishesUnknownMode(t *testing.T) {
 }
 
 func TestWebReadOnlyNativeCommandsRejectArgumentsBeforeInvoke(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.commands = []rpc.SlashCommandInfo{}
 	for _, name := range []string{"env", "skills"} {
@@ -478,6 +492,7 @@ func TestWebReadOnlyNativeCommandsRejectArgumentsBeforeInvoke(t *testing.T) {
 }
 
 func TestWebUnknownExecutionDoesNotAssumeInteractiveCompletion(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.mu.Lock()
@@ -497,6 +512,7 @@ func TestWebUnknownExecutionDoesNotAssumeInteractiveCompletion(t *testing.T) {
 }
 
 func TestWebLeavingAutopilotRestoresAssistantIdleCompletion(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	c := h.conv.(*conversation)
 	runtime.state.Mode = "autopilot"
@@ -511,6 +527,7 @@ func TestWebLeavingAutopilotRestoresAssistantIdleCompletion(t *testing.T) {
 }
 
 func TestWebAutopilotContinuationItemRetainsStructuredDelivery(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	message := userMessage("continuation", rpc.UserMessageDeliveryIdle, "continue")
 	message.IsAutopilotContinuation = copilot.Bool(true)
@@ -529,6 +546,7 @@ func TestWebAutopilotContinuationItemRetainsStructuredDelivery(t *testing.T) {
 // A mode change shows at once, unconfirmed, and is then read back from the
 // runtime, as is an objective change; a subagent's are ignored.
 func TestWebModeAndObjectiveEventsRereadExecution(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	executions := func() []*agentapi.ExecutionState {
 		var out []*agentapi.ExecutionState
@@ -583,6 +601,7 @@ func TestWebModeAndObjectiveEventsRereadExecution(t *testing.T) {
 // A failed read keeps the last known state, marked unknown; a closed
 // conversation reports none.
 func TestWebExecutionReadFailureKeepsLastState(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	c := h.conv.(*conversation)
 	runtime.readErr = errors.New("offline")
@@ -609,6 +628,7 @@ func (commandListFailure) ListCommands(context.Context) ([]rpc.SlashCommandInfo,
 // The catalog describes the commands the Task's settings handle and marks
 // those the web client cannot run; neither kind is ever invoked.
 func TestWebCommandCatalogDescribesWebHandling(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	h.fs.commands = nil
@@ -650,6 +670,7 @@ func TestWebCommandCatalogDescribesWebHandling(t *testing.T) {
 // Commands are refused before invocation when they cannot run as asked;
 // an outcome the web client cannot show is reported as uncertain.
 func TestWebCommandRefusalsAndUncertainOutcomes(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	exec := h.conv.(agentapi.CommandExecutor)
 	ctx := context.Background()
@@ -699,6 +720,7 @@ func TestWebCommandRefusalsAndUncertainOutcomes(t *testing.T) {
 }
 
 func TestWebCommandsFailWithTheCatalogOrConversation(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	c := h.conv.(*conversation)
@@ -737,6 +759,7 @@ func (s *failingRefresh) ListTasks(ctx context.Context) ([]rpc.TaskInfo, error) 
 }
 
 func TestWebShellStopFailures(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	controller := h.conv.(agentapi.BackgroundTaskController)
 	ctx := context.Background()
@@ -768,6 +791,7 @@ func TestWebShellStopFailures(t *testing.T) {
 // the structured compaction event. Copilot's own text repeats it and can name
 // a negative token count, so the command result only says it completed.
 func TestWebCompactResultLeavesTheOutcomeToTheNotice(t *testing.T) {
+	t.Parallel()
 	h, _ := runtimeHarness(t)
 	h.fs.commands = append(h.fs.commands, rpc.SlashCommandInfo{Name: "compact", Kind: rpc.SlashCommandKindBuiltin})
 	h.fs.invoke = &rpc.SlashCommandTextResult{Text: "Compacted conversation history and removed 1 message and -393 tokens."}
@@ -783,6 +807,7 @@ func TestWebCompactResultLeavesTheOutcomeToTheNotice(t *testing.T) {
 // refused without sending its prompt, and a conversation still in autopilot
 // leaves it before the next turn starts, or sends nothing when it cannot.
 func TestWebNoAutopilotRefusesAndLeaves(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	ctx := context.Background()
 	exec := h.conv.(agentapi.CommandExecutor)
@@ -840,6 +865,7 @@ func TestWebNoAutopilotRefusesAndLeaves(t *testing.T) {
 // prompt marked NoAutopilot goes, so a conversation the CLI kept in
 // autopilot still leaves it.
 func TestWebNoAutopilotReadsAnUnreadMode(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	c := h.conv.(*conversation)
 	runtime.runtimeMu.Lock()
@@ -857,6 +883,7 @@ func TestWebNoAutopilotReadsAnUnreadMode(t *testing.T) {
 // reading that is stale or was never taken is taken again, and when that
 // fails the conversation is set to interactive, or nothing is sent.
 func TestWebNoAutopilotFailsClosedOnAnUnknownMode(t *testing.T) {
+	t.Parallel()
 	failed := errors.New("failed")
 	for _, tc := range []struct {
 		name             string
@@ -895,6 +922,7 @@ func TestWebNoAutopilotFailsClosedOnAnUnknownMode(t *testing.T) {
 // command that switched the mode itself is switched back and refused. A run
 // already in autopilot keeps going.
 func TestWebNoAutopilotCommandsStayOut(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	autopilot := rpc.SessionModeAutopilot
 	open := func(t *testing.T) (webHarness, *runtimeSession, agentapi.CommandExecutor) {
@@ -966,6 +994,7 @@ func TestWebNoAutopilotCommandsStayOut(t *testing.T) {
 // NoAutopilot leaves autopilot first; a steer into a running turn changes
 // nothing.
 func TestWebNoAutopilotSteerLeavesWhenIdle(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	ctx := context.Background()
 	c := h.conv.(*conversation)
@@ -993,6 +1022,7 @@ func TestWebNoAutopilotSteerLeavesWhenIdle(t *testing.T) {
 // A command's agent prompt is sent only once the caller's BeforeTurn let it
 // start a turn; a result that sends no prompt does not ask.
 func TestCommandPromptAsksBeforeItStartsATurn(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h, _ := runtimeHarness(t)
 	exec := h.conv.(agentapi.CommandExecutor)

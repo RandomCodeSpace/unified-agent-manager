@@ -17,6 +17,7 @@ import (
 // and title_pending is set only while a model's title is really on its way,
 // so the list never sits on "Waiting for a title…".
 func TestEveryFirstMessageLeavesATitle(t *testing.T) {
+	t.Parallel()
 	type check struct {
 		title   string
 		pending bool
@@ -204,6 +205,7 @@ func created(t *testing.T, m *Manager, project, prompt string) string {
 // A model's reply is a title only when it names the request: replies that
 // answer it, or that are too long to keep whole, are refused rather than cut.
 func TestGeneratedTitleRefusesAnswersAndCuts(t *testing.T) {
+	t.Parallel()
 	for reply, want := range map[string]string{
 		"Add dark mode toggle":                  "Add dark mode toggle",
 		`"Why teams write changelogs."`:         "Why teams write changelogs",
@@ -229,6 +231,7 @@ func TestGeneratedTitleRefusesAnswersAndCuts(t *testing.T) {
 }
 
 func TestFallbackTitle(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"  Fix the\nbuild\x1b[31m  ":                "Fix the build",
 		strings.Repeat("word ", 20):                 "word word word word word word word word word word word word…",
@@ -245,6 +248,7 @@ func TestFallbackTitle(t *testing.T) {
 // A forked Thread starts with its source's name or title, marked as the
 // branch, and a Thread whose turn ended untitled takes its first message.
 func TestForkTakesTheSourceTitle(t *testing.T) {
+	t.Parallel()
 	m, p, _, source := taskForkManager(t)
 	if got := summaryOf(t, m, source.ID); got.Title != "original" {
 		t.Fatalf("source title = %q, want its first message", got.Title)

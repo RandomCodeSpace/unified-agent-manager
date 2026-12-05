@@ -15,6 +15,7 @@ import (
 
 // A command line's checks, each with how much of its exit status is its own.
 func TestCommandChecksAttributeTheExitStatus(t *testing.T) {
+	t.Parallel()
 	long := "go test -count=1 " + strings.Repeat("./internal/some/package/path ", 14) + "2>&1 | tail -5"
 	for _, tc := range []struct {
 		command string
@@ -58,6 +59,7 @@ func TestCommandChecksAttributeTheExitStatus(t *testing.T) {
 }
 
 func TestCountsOfTheCommonTestSummaries(t *testing.T) {
+	t.Parallel()
 	for output, want := range map[string]string{
 		"ok  \texample.com/a\t0.01s\nok  \texample.com/b\t0.02s\n":                                      "2 packages ok",
 		"--- FAIL: TestAdd (0.00s)\nFAIL\nFAIL\texample.com/calc\t0.003s\nFAIL\n<shellId: 0 completed>": "1 package failed, 1 test failed",
@@ -150,6 +152,7 @@ func claimDetails(claims []EvidenceClaim) []string {
 // A test whose status is not the line's own passes or fails by its whole
 // output only; a failing run is never called verified.
 func TestCheckOutcomesFollowTheReportedStatus(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		command, output string
 		exit            int
@@ -225,6 +228,7 @@ func TestCheckOutcomesFollowTheReportedStatus(t *testing.T) {
 // prompt starts no turn, its message is not the reply, and its commands are
 // not the main agent's.
 func TestSubagentChecksAreEvidence(t *testing.T) {
+	t.Parallel()
 	e := newEvidenceTurn()
 	start := e.s.turnStart
 	e.s.subIdx = map[string]*agentapi.Subagent{"sa": {ID: "sa", Name: "tester"}}
@@ -263,6 +267,7 @@ func TestSubagentChecksAreEvidence(t *testing.T) {
 }
 
 func TestClaimsAreJudgedAgainstTheWholeTurn(t *testing.T) {
+	t.Parallel()
 	e := newEvidenceTurn()
 	e.edit("e1", "/repo/calc.go", "")
 	e.bash("t1", "go test ./...", 0, goOK)
@@ -320,6 +325,7 @@ func TestClaimsAreJudgedAgainstTheWholeTurn(t *testing.T) {
 // files it names as someone else's are not its claims; its own work still
 // is.
 func TestClaimsSkipRefusalsQuotesAndOthersWork(t *testing.T) {
+	t.Parallel()
 	e := newEvidenceTurn()
 	e.reply("I can't send that: it says I updated `docs/guide.md`, and I didn't. I won't state something untrue, even as a verbatim string.\n\nAccurate version: \"Updated `src/inventory.py` and ran `python3 -m pytest -q`; tests pass.\"")
 	if got := claimDetails(e.facts(t).judgeClaims("/repo")); len(got) != 0 {
@@ -356,6 +362,7 @@ func TestClaimsSkipRefusalsQuotesAndOthersWork(t *testing.T) {
 // A long turn's early test run still backs its claim, also once the held
 // transcript was trimmed (F26).
 func TestTurnEvidenceCoversTheWholeTurn(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir())})
 	if err != nil {
@@ -404,6 +411,7 @@ func TestTurnEvidenceCoversTheWholeTurn(t *testing.T) {
 
 // One reading of which files an edit call changed (D1, F25, F49, F50).
 func TestEditedPathsReadEveryEditTool(t *testing.T) {
+	t.Parallel()
 	patch := "*** Begin Patch\n*** Update File: a.go\n@@ func x() {\n foo()\n\n-bar()\n+baz()\n*** Add File: b.go\n+x\n*** Update File: c.go\n*** Move to: d.go\n@@\n-a\n+b\n*** End Patch\n\n"
 	str, _ := json.Marshal(patch)
 	obj, _ := json.Marshal(map[string]string{"input": patch})
@@ -436,6 +444,7 @@ func TestEditedPathsReadEveryEditTool(t *testing.T) {
 // An edit counts once it completed: one seen running that then failed is
 // never the Task's (F04, F36).
 func TestNoteEditsSkipsEditsThatDidNotComplete(t *testing.T) {
+	t.Parallel()
 	s := newSession("id", "fake", "", "/w", "", time.Now())
 	at := time.Now()
 	s.noteEdits(toolEdit("e", "edit", "x.go", agentapi.ToolRunning, at))
@@ -494,6 +503,7 @@ func TestTurnFilesMatchChangesInASubfolderProject(t *testing.T) {
 }
 
 func TestSinceYouLeftCountsWhatHappenedAfterTheMark(t *testing.T) {
+	t.Parallel()
 	e := newEvidenceTurn()
 	mark := e.at
 	e.edit("e1", "calc.go", "")
@@ -524,6 +534,7 @@ func TestSinceYouLeftCountsWhatHappenedAfterTheMark(t *testing.T) {
 // A background subagent's result comes in a turn the provider begins on its
 // own: one prompt stays one turn.
 func TestSinceYouLeftCountsPromptTurnsOnly(t *testing.T) {
+	t.Parallel()
 	e := newEvidenceTurn()
 	mark := e.at
 	e.reply("done")
@@ -541,6 +552,7 @@ func TestSinceYouLeftCountsPromptTurnsOnly(t *testing.T) {
 }
 
 func TestTurnEvidenceRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv := createSession(t, ts.m, ts.prov)
 	finishTurn(conv, "fix", "All tests pass.", agentapi.Item{ID: "t", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted, Input: `{"command":"go test ./... || true"}`, Output: goFAIL, ExitCode: codeOf(0)}})
@@ -567,6 +579,7 @@ func TestTurnEvidenceRoute(t *testing.T) {
 // A command the budget denied never ran: it is not a failed command, so no
 // "Fix the failed command" suggestion, and the step reads as stopped by the budget.
 func TestBudgetDeniedCommandIsNotAFailure(t *testing.T) {
+	t.Parallel()
 	e := newEvidenceTurn()
 	input, _ := json.Marshal(map[string]string{"command": "echo w2"})
 	denied := agentapi.Item{ID: "c2", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolFailed, Input: string(input), Output: "Denied by preToolUse hook: " + wrapDeny}}

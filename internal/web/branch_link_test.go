@@ -12,6 +12,7 @@ import (
 )
 
 func TestCleanBranchLink(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		in, want, err string
 	}{
@@ -44,6 +45,7 @@ func TestCleanBranchLink(t *testing.T) {
 }
 
 func TestLoadedBranchLink(t *testing.T) {
+	t.Parallel()
 	valid, cleared, invalid, padded := "https://github.com/o/r/tree/{branch}", "", "https://github.com/o/r", " https://github.com/o/r/tree/{branch}"
 	if loadedBranchLink(nil) != nil || loadedBranchLink(&invalid) != nil || loadedBranchLink(&padded) != nil {
 		t.Fatal("an unset or invalid saved link was kept")
@@ -57,6 +59,7 @@ func TestLoadedBranchLink(t *testing.T) {
 }
 
 func TestBranchLinkFromRemote(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ remote, want string }{
 		{"https://github.com/org/repo.git\n", "https://github.com/org/repo/tree/{branch}"},
 		{"git@github.com:org/repo.git", "https://github.com/org/repo/tree/{branch}"},
@@ -79,6 +82,7 @@ func TestBranchLinkFromRemote(t *testing.T) {
 }
 
 func TestFillBranchLink(t *testing.T) {
+	t.Parallel()
 	if got := fillBranchLink("https://github.com/o/r/tree/{branch}", "feat/a b#?"); got != "https://github.com/o/r/tree/feat/a%20b%23%3F" {
 		t.Fatalf("filled = %q", got)
 	}
@@ -111,6 +115,7 @@ func branchLinkRepo(t *testing.T, origin string) (string, func(args ...string)) 
 }
 
 func TestBranchLinkDetectedOnAddAndOpensAPushedBranch(t *testing.T) {
+	t.Parallel()
 	dir, run := branchLinkRepo(t, "https://token@github.com/org/repo.git")
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
@@ -166,6 +171,7 @@ func TestBranchLinkDetectedOnAddAndOpensAPushedBranch(t *testing.T) {
 // A Project from before branch links, or added without an origin, has its
 // link detected the first time one of its Threads is opened.
 func TestBranchLinkDetectedLazilyOnOpen(t *testing.T) {
+	t.Parallel()
 	dir, run := branchLinkRepo(t, "")
 	ts := newTestServer(t, ServerConfig{})
 	p, err := ts.m.AddProject(dir, "")
@@ -218,6 +224,7 @@ func TestDetectBranchLinkRoute(t *testing.T) {
 }
 
 func TestPatchProjectBranchLink(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	id := addProject(t, ts.m, t.TempDir())

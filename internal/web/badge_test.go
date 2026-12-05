@@ -26,6 +26,7 @@ func addBadged(projects map[string]store.WebProject, name string, pick func(int)
 }
 
 func TestBadgeTextComesFromTheName(t *testing.T) {
+	t.Parallel()
 	for seed := range uint64(50) {
 		projects, pick := map[string]store.WebProject{}, seeded(seed)
 		config := addBadged(projects, "config", pick)
@@ -51,6 +52,7 @@ func TestBadgeTextComesFromTheName(t *testing.T) {
 }
 
 func TestExhaustedBadgesDoNotNeedReassignment(t *testing.T) {
+	t.Parallel()
 	projects := map[string]store.WebProject{}
 	for _, first := range badgeChars {
 		for _, last := range badgeChars {
@@ -65,6 +67,7 @@ func TestExhaustedBadgesDoNotNeedReassignment(t *testing.T) {
 }
 
 func TestReadOnlyStoreBadgeFallbackIsStableAcrossRestarts(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	if err := st.Update(func(cfg *store.Config) error {
 		cfg.SchemaVersion = store.CurrentSchemaVersion + 1
@@ -101,6 +104,7 @@ func TestReadOnlyStoreBadgeFallbackIsStableAcrossRestarts(t *testing.T) {
 }
 
 func TestBadgeForANameWithoutASCIILettersOrDigits(t *testing.T) {
+	t.Parallel()
 	projects, pick := map[string]store.WebProject{}, seeded(1)
 	seen := map[string]bool{}
 	// Dotless i and long s upper-case to I and S; they must not count.
@@ -114,6 +118,7 @@ func TestBadgeForANameWithoutASCIILettersOrDigits(t *testing.T) {
 }
 
 func TestBadgeFallbacksWhenPairsRunOut(t *testing.T) {
+	t.Parallel()
 	projects, pick := map[string]store.WebProject{}, seeded(2)
 	seen := map[string]bool{}
 	for i := range 40 {
@@ -143,6 +148,7 @@ func TestBadgeFallbacksWhenPairsRunOut(t *testing.T) {
 }
 
 func TestBadgesStayUniqueAcrossManyProjects(t *testing.T) {
+	t.Parallel()
 	projects, pick := map[string]store.WebProject{}, seeded(3)
 	names := []string{"config", "configuration", "api", "app", "a", "", "日本", "uam web", "x1"}
 	seen := map[string]bool{}
@@ -156,6 +162,7 @@ func TestBadgesStayUniqueAcrossManyProjects(t *testing.T) {
 }
 
 func TestBadgeColourPrefersUnusedTones(t *testing.T) {
+	t.Parallel()
 	for seed := range uint64(20) {
 		projects, pick := map[string]store.WebProject{}, seeded(seed)
 		var tones []string
@@ -172,6 +179,7 @@ func TestBadgeColourPrefersUnusedTones(t *testing.T) {
 }
 
 func TestProjectBadgeAssignedAndKeptOnRenameAndRestart(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	m := startManager(t, st)
 	sub, _, err := m.Subscribe("")
@@ -208,6 +216,7 @@ func TestProjectBadgeAssignedAndKeptOnRenameAndRestart(t *testing.T) {
 }
 
 func TestStartReplacesMissingAndInvalidBadgesOnce(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	now := time.Now().UTC()
 	legacyDir := t.TempDir()

@@ -12,6 +12,7 @@ import (
 // counts as stopped only when it shows a turn the owner stopped; and a
 // field a newer version saved beside it is kept.
 func TestOwnerStopRecord(t *testing.T) {
+	t.Parallel()
 	seq := func(n uint64) *uint64 { return &n }
 	for _, tc := range []struct {
 		name string

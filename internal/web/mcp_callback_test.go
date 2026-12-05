@@ -118,6 +118,7 @@ func TestMCPCallbackUsesTrustedOriginAndConsumesBeforeSDK(t *testing.T) {
 }
 
 func TestMCPCallbackRejectsHostQueryExpiryAndChangedTask(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"wrong-host", "wrong-state", "duplicate-state", "both-results", "missing-result", "malformed-query", "expired", "closed", "removed", "head"} {
 		t.Run(mode, func(t *testing.T) {
 			ts, id, c := newMCPCallbackServer(t, []string{"https://uam.example.com"})
@@ -168,6 +169,7 @@ func TestMCPCallbackRejectsHostQueryExpiryAndChangedTask(t *testing.T) {
 }
 
 func TestMCPCallbackDenialAndSupportedFailureDoNotRetry(t *testing.T) {
+	t.Parallel()
 	ts, id, c := newMCPCallbackServer(t, []string{"https://uam.example.com"})
 	beginMCPCallback(t, ts, id, "uam.example.com")
 	c.completeErr = errors.New("provider diagnostic code=private-code&state=private-sdk-state")
@@ -188,6 +190,7 @@ func TestMCPCallbackDenialAndSupportedFailureDoNotRetry(t *testing.T) {
 }
 
 func TestMCPCallbackFallbackIsOnlyAbsentCapabilityOrTrustedHTTPSOrigin(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"no-origin", "http-origin", "foreign-host", "unsupported", "absent"} {
 		t.Run(mode, func(t *testing.T) {
 			origins := []string{"https://uam.example.com"}
@@ -225,6 +228,7 @@ func TestMCPCallbackFallbackIsOnlyAbsentCapabilityOrTrustedHTTPSOrigin(t *testin
 }
 
 func TestMCPCallbackRejectsLateStartAndReadOnlyTask(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"exit", "archived", "settled"} {
 		t.Run(mode, func(t *testing.T) {
 			ts, id, c := newMCPCallbackServer(t, []string{"https://uam.example.com"})
@@ -253,6 +257,7 @@ func TestMCPCallbackRejectsLateStartAndReadOnlyTask(t *testing.T) {
 }
 
 func TestMCPCallbackLimitsPendingStatesAndNeverRoutesDuplicateState(t *testing.T) {
+	t.Parallel()
 	ts, id, c := newMCPCallbackServer(t, []string{"https://uam.example.com"})
 	redirect := "https://uam.example.com/api/mcp/oauth/callback"
 	if _, err := ts.m.startMCPSignIn(id, "first", false, redirect); err != nil {
@@ -288,6 +293,7 @@ func TestMCPCallbackLimitsPendingStatesAndNeverRoutesDuplicateState(t *testing.T
 }
 
 func TestMCPCallbackHolderAndLateCompletionDoNotClaimSuccess(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"held", "exit"} {
 		t.Run(mode, func(t *testing.T) {
 			ts, id, c := newMCPCallbackServer(t, []string{"https://uam.example.com"})
@@ -319,6 +325,7 @@ func TestMCPCallbackHolderAndLateCompletionDoNotClaimSuccess(t *testing.T) {
 }
 
 func TestMCPCallbackDoesNotUseLoopbackFinish(t *testing.T) {
+	t.Parallel()
 	ts, id, c := newMCPCallbackServer(t, []string{"https://uam.example.com"})
 	beginMCPCallback(t, ts, id, "uam.example.com")
 	if err := ts.m.FinishMCPSignIn(id, "notes", "http://localhost/api/mcp/oauth/callback?code=x&state=private-sdk-state"); statusOf(err) != http.StatusConflict {
@@ -343,6 +350,7 @@ func abandonedMCPCallback(t *testing.T) weak.Pointer[callbackConversation] {
 }
 
 func TestMCPCallbackAbandonedStateDoesNotRetainClosedConversation(t *testing.T) {
+	t.Parallel()
 	pointer := abandonedMCPCallback(t)
 	limit := time.Now().Add(time.Second)
 	for time.Now().Before(limit) {
@@ -356,6 +364,7 @@ func TestMCPCallbackAbandonedStateDoesNotRetainClosedConversation(t *testing.T) 
 }
 
 func TestMCPCallbackRequiresTheCurrentConversationCapability(t *testing.T) {
+	t.Parallel()
 	ts, id, c := newMCPCallbackServer(t, []string{"https://uam.example.com"})
 	beginMCPCallback(t, ts, id, "uam.example.com")
 	ts.m.mu.Lock()

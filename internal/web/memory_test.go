@@ -27,6 +27,7 @@ func memoryPinOf(m *Manager, id string) string {
 // dropped and uam's records go out with the main agent's next tool call,
 // once.
 func TestMemoryPinsWhatTheCompactionDropped(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	st := openTestStore(t)
 	m, project := assistManager(t, st, prov)
@@ -92,6 +93,7 @@ func TestMemoryPinsWhatTheCompactionDropped(t *testing.T) {
 }
 
 func TestMemoryItemsKeepPromptsFirst(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 10, 29, 9, 0, 0, 0, time.UTC)
 	long := strings.Repeat("x", maxMemoryItemRunes)
 	var items []agentapi.Item
@@ -120,6 +122,7 @@ func TestMemoryItemsKeepPromptsFirst(t *testing.T) {
 }
 
 func TestMergeMemoryNotesDropsFactsFirst(t *testing.T) {
+	t.Parallel()
 	var old []store.WebMemoryNote
 	for i := range maxMemoryNotes {
 		kind := "constraint"
@@ -135,6 +138,7 @@ func TestMergeMemoryNotesDropsFactsFirst(t *testing.T) {
 }
 
 func TestSummaryCarries(t *testing.T) {
+	t.Parallel()
 	summary := strings.ToLower("Kept: tests in internal/web/memory_test.go use the Pager; deploy waits for review.")
 	for quote, want := range map[string]bool{
 		"the tests live in internal/web/memory_test.go":     true,

@@ -27,6 +27,7 @@ func (c *draftPlanConversation) ReadPlanDraft(context.Context) (agentapi.PlanDra
 }
 
 func TestPlanDraftReadsOnlyTheExistingConversation(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	runtime := &draftPlanConversation{Conversation: conv, draft: agentapi.PlanDraft{Exists: true}}
@@ -65,6 +66,7 @@ func TestPlanDraftReadsOnlyTheExistingConversation(t *testing.T) {
 }
 
 func TestPlanVersionInvalidationContainsNoBody(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventPlanPath, PlanVersion: 1})
@@ -86,6 +88,7 @@ func (p *historyPlanProvider) ReadPlanReview(_ context.Context, request agentapi
 }
 
 func TestPlanReaderDoesNotReopenAClosedTaskOrSubstituteAnotherReview(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	reader := &historyPlanProvider{Provider: prov, plan: agentapi.PlanReview{RequestID: "native-review", Content: "# Reviewed\n\nPreserve data."}}
@@ -114,6 +117,7 @@ func TestPlanReaderDoesNotReopenAClosedTaskOrSubstituteAnotherReview(t *testing.
 }
 
 func TestPlanReviewTakesOneOfferedActionOrFeedback(t *testing.T) {
+	t.Parallel()
 	review := agentapi.Interaction{ID: "plan-review", Kind: agentapi.InteractionPlanReview, Title: "Plan ready", Plan: &agentapi.PlanReview{RequestID: "plan-review", Content: "Keep the data", Actions: []agentapi.PlanAction{agentapi.PlanInteractive, agentapi.PlanExitOnly}}}
 	for _, tc := range []struct {
 		name   string
@@ -142,6 +146,7 @@ func TestPlanReviewTakesOneOfferedActionOrFeedback(t *testing.T) {
 }
 
 func TestPlanScratchExclusionUsesOnlyTheKnownExactPath(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	m.mu.Lock()
@@ -169,6 +174,7 @@ func TestPlanScratchExclusionUsesOnlyTheKnownExactPath(t *testing.T) {
 }
 
 func TestPlanActivityBelongsOnlyToTheCurrentTurn(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -188,6 +194,7 @@ func TestPlanActivityBelongsOnlyToTheCurrentTurn(t *testing.T) {
 }
 
 func TestPlanReviewNeedsOwnerAndDropsResolvedBodies(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	review := agentapi.Interaction{ID: "plan-review", Kind: agentapi.InteractionPlanReview, Title: "Plan ready", State: agentapi.InteractionPending, Time: time.Now(), Plan: &agentapi.PlanReview{RequestID: "plan-review", Summary: "Preserve data", Content: "# Plan", Previous: "# Old plan", Actions: []agentapi.PlanAction{agentapi.PlanInteractive}}}
@@ -215,6 +222,7 @@ func TestPlanReviewNeedsOwnerAndDropsResolvedBodies(t *testing.T) {
 // explicit choice, when it arrives and when Yolo is chosen while it waits,
 // even one that carries an allow-once option.
 func TestYoloNeverAnswersAPlanReview(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	if _, err := m.SetMode(sum.ID, "yolo"); err != nil {
@@ -240,6 +248,7 @@ func TestYoloNeverAnswersAPlanReview(t *testing.T) {
 // the provider's request ID its transcript receipt carries, before and after
 // the answer, the close and a restart.
 func TestPlanReaderServesKeptReviewsByBothIDs(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	const review, native = "plan-QJ2W5Z7KXN3M4R6T8V2B4D6F8H", "5b0c9b0e-6f1d-4d0a-9c39-0c7f3b1f2a11"

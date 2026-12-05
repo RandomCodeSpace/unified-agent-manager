@@ -42,6 +42,7 @@ func harnessTestEvent(tool, session, key string, at time.Time, input, output int
 }
 
 func TestHarnessUsageOwnershipPersistenceAndPrivacy(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	m, ledger := harnessTestManager(t, now)
 	m.recordTokensLocked("copilot", agentapi.TokenUsage{Model: "test-model", Time: now, Input: 100, Output: 20})
@@ -136,6 +137,7 @@ func TestHarnessUsageOwnershipPersistenceAndPrivacy(t *testing.T) {
 }
 
 func TestHarnessUsageCostsAndCache(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	m, ledger := harnessTestManager(t, now)
 	claude := harnessTestEvent("claude-code", "s", "claude", now, 400_000, 100_000)
@@ -166,6 +168,7 @@ func TestHarnessUsageCostsAndCache(t *testing.T) {
 }
 
 func TestHarnessUsageTerminalHandoff(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	m, ledger := harnessTestManager(t, now)
 	for _, step := range []struct {
@@ -202,6 +205,7 @@ func TestHarnessUsageTerminalHandoff(t *testing.T) {
 }
 
 func TestHarnessUsageFailedOwnershipDoesNotHideTerminalUsage(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	m, ledger := harnessTestManager(t, now)
 	path := m.tokenLedgerPath()
@@ -254,6 +258,7 @@ func (f fixtureHarness) Discover(context.Context, adapter.DiscoverConfig) ([]ada
 }
 
 func TestHarnessUsageCollectsMultipleHarnesses(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	m, ledger := harnessTestManager(t, now)
 	var fixtures []adapter.Adapter
@@ -404,6 +409,7 @@ func TestHarnessUsageCollectsInBackground(t *testing.T) {
 }
 
 func TestTokenReadsRequestHarnessUsage(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	ts.m.harness = &harnessUsage{wake: make(chan struct{}, 1)}
 	auth := ts.login(t, "127.0.0.1:8260")

@@ -123,6 +123,7 @@ func within(t *testing.T, what string, ch <-chan struct{}) {
 // A provider whose check passes but whose catalog cannot be read is available
 // with its default model only; the catalog is read again once it is stale.
 func TestCatalogFailureAtStartKeepsTheProviderAvailable(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels(nil, errors.New("catalog service down"))
 	m := startManager(t, openTestStore(t), prov)
@@ -140,6 +141,7 @@ func TestCatalogFailureAtStartKeepsTheProviderAvailable(t *testing.T) {
 // A provider unavailable at start is checked again when a Task is created,
 // so signing in to it needs no restart.
 func TestUnavailableProviderIsCheckedAgainWhenATaskIsCreated(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetCheckError(errors.New("not signed in"))
 	m := startManager(t, openTestStore(t), prov)
@@ -168,6 +170,7 @@ func (catalogProvider) SetCustomModels([]agentapi.CustomModel) {}
 // A catalog that fails to reload after a custom model change keeps the old
 // models and is read again on the next refresh.
 func TestFailedCustomCatalogReloadIsRetriedOnTheNextRefresh(t *testing.T) {
+	t.Parallel()
 	prov := catalogProvider{agenttest.NewProvider("fake", allCaps)}
 	prov.SetModels([]agentapi.Model{{ID: "own"}}, nil)
 	m := startManager(t, openTestStore(t), prov)
@@ -215,6 +218,7 @@ func startGated(t *testing.T, models []agentapi.Model, err error) (*Manager, *ga
 // /api/meta answers from a stale catalog at once while one reload runs in
 // the background; the catalog is replaced when it lands.
 func TestMetaServesAStaleCatalogWhileItReloads(t *testing.T) {
+	t.Parallel()
 	m, prov := startGated(t, []agentapi.Model{{ID: "old"}}, nil)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
 	if err != nil {
@@ -248,6 +252,7 @@ func TestMetaServesAStaleCatalogWhileItReloads(t *testing.T) {
 // With no models yet the refresh is waited for, so the first catalog shown
 // is never an empty one by accident.
 func TestRefreshWaitsForAFirstCatalog(t *testing.T) {
+	t.Parallel()
 	m, prov := startGated(t, nil, errors.New("catalog service down"))
 	prov.SetModels([]agentapi.Model{{ID: "a"}}, nil)
 	setNow(m, time.Now().Add(modelsMaxAge))
@@ -272,6 +277,7 @@ func TestRefreshWaitsForAFirstCatalog(t *testing.T) {
 // A reopened conversation whose record cannot be read still takes the
 // prompt; the transcript says why it is missing.
 func TestReopenWithAnUnreadableRecordStillSends(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	id := mustUUID(t)
 	seedWebRecord(t, st, id, "conv_old", StateCompleted)
@@ -294,6 +300,7 @@ func TestReopenWithAnUnreadableRecordStillSends(t *testing.T) {
 // Closing a Task completes even when the provider fails to close the
 // conversation.
 func TestCloseCompletesWhenTheProviderFailsToClose(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	m := startManager(t, openTestStore(t), prov)
 	sum, conv := createSession(t, m, prov.Provider)
@@ -306,6 +313,7 @@ func TestCloseCompletesWhenTheProviderFailsToClose(t *testing.T) {
 
 // Shutdown asks every provider to stop and reports the first that failed.
 func TestShutdownReportsAProviderThatFailedToStop(t *testing.T) {
+	t.Parallel()
 	failing, other := newScripted("failing"), agenttest.NewProvider("other", allCaps)
 	failing.script(func(p *scriptedProvider) { p.shutdownErr = errors.New("runtime still running") })
 	m := startManager(t, openTestStore(t), failing, other)
@@ -321,6 +329,7 @@ func TestShutdownReportsAProviderThatFailedToStop(t *testing.T) {
 // A new conversation that already runs a turn keeps its Task, but the
 // initial prompt is not sent into that turn.
 func TestCreateKeepsTheTaskWhenItsConversationIsAlreadyBusy(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	prov.script(func(p *scriptedProvider) {
 		p.onOpen = func(req agentapi.OpenRequest) error { emitWorking(req); return nil }
@@ -338,6 +347,7 @@ func TestCreateKeepsTheTaskWhenItsConversationIsAlreadyBusy(t *testing.T) {
 // A Task whose conversation opens while the service stops is refused and its
 // conversation closed.
 func TestCreateDuringShutdownClosesTheNewConversation(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	opened, release := make(chan struct{}), make(chan struct{})
 	prov.script(func(p *scriptedProvider) {
@@ -369,6 +379,7 @@ func TestCreateDuringShutdownClosesTheNewConversation(t *testing.T) {
 // Reopening a conversation that still runs a turn refuses the prompt, with or
 // without new model settings, and changes neither the model nor the turn.
 func TestReopenThatFindsARunningTurnRefusesThePrompt(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	prov.SetModels([]agentapi.Model{{ID: "a", Name: "A"}, {ID: "b", Name: "B"}}, nil)
 	m := startManager(t, openTestStore(t), prov)
@@ -404,6 +415,7 @@ func TestReopenThatFindsARunningTurnRefusesThePrompt(t *testing.T) {
 // A conversation that exits while a prompt is being prepared rejects the
 // prompt: nothing is sent to the dead conversation.
 func TestConversationExitingBeforeThePromptIsSentRejectsIt(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	prov.SetModels([]agentapi.Model{{ID: "a", Name: "A"}, {ID: "b", Name: "B"}}, nil)
 	prov.SetCommands([]agentapi.Command{{Name: "review"}}, nil)
@@ -443,6 +455,7 @@ func TestConversationExitingBeforeThePromptIsSentRejectsIt(t *testing.T) {
 // commands, a 502 when listing fails, and during a turn the commands that
 // must wait for it as disabled.
 func TestCommandListFollowsTheProvider(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	ctx := context.Background()
@@ -470,6 +483,7 @@ func TestCommandListFollowsTheProvider(t *testing.T) {
 // A command is refused, and the Task left as it was, when the provider has
 // no commands, cannot list them, or cannot run one.
 func TestCommandRefusedWhenTheProviderCannotRunIt(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	for _, tc := range []struct {
@@ -502,6 +516,7 @@ func TestCommandRefusedWhenTheProviderCannotRunIt(t *testing.T) {
 // A follow-up to a subagent whose conversation the provider closed is
 // refused and not recorded, so a retry asks the provider again.
 func TestSubagentFollowUpToAClosedConversationIsRefused(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := idleSubagent(t, m, prov)
 	conv.SetPromptSubagentHook(func(context.Context, string, string) error { return agentapi.ErrClosed })
@@ -520,6 +535,7 @@ func TestSubagentFollowUpToAClosedConversationIsRefused(t *testing.T) {
 // with no conversation to take it: a steer is rejected, and answering
 // expires the request instead.
 func TestRequestWithoutAnOpenConversationCannotBeSteeredOrAnswered(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	m := startManager(t, openTestStore(t), prov)
 	sum, _ := createSession(t, m, prov.Provider)

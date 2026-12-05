@@ -39,6 +39,7 @@ func autoHandler(t *testing.T, h webHarness) copilot.AutoModeSwitchRequestHandle
 }
 
 func TestWebAutoCreatesAndResumesWithConfirmation(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	_ = autoHandler(t, h)
 	sink := &recSink{}
@@ -60,6 +61,7 @@ func TestWebAutoCreatesAndResumesWithConfirmation(t *testing.T) {
 }
 
 func TestWebAutoExplicitAnswerEveryRequest(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	handler := autoHandler(t, h)
 	var previous string
@@ -96,6 +98,7 @@ func TestWebAutoExplicitAnswerEveryRequest(t *testing.T) {
 }
 
 func TestWebAutoRejectsAutomaticAndInvalidAnswers(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	done := autoAsync(autoHandler(t, h), copilot.AutoModeSwitchRequest{}, "s-1")
 	waitFor(t, "Auto question", func() bool { return h.sink.question() != nil })
@@ -120,6 +123,7 @@ func TestWebAutoRejectsAutomaticAndInvalidAnswers(t *testing.T) {
 }
 
 func TestWebAutoRetryOnlyReportsValidProviderData(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	handler := autoHandler(t, h)
 	previous := ""
@@ -145,6 +149,7 @@ func TestWebAutoRetryOnlyReportsValidProviderData(t *testing.T) {
 }
 
 func TestWebAutoIdenticalCallbacksKeepIndependentReplies(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	handler := autoHandler(t, h)
 	first := autoAsync(handler, copilot.AutoModeSwitchRequest{}, "s-1")
@@ -178,6 +183,7 @@ func TestWebAutoIdenticalCallbacksKeepIndependentReplies(t *testing.T) {
 }
 
 func TestWebAutoNativeEventsDoNotCreateOrReplayConsent(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	for i := 0; i < 64; i++ {
 		h.fs.onEvent(ev(fmt.Sprintf("e%d", i), &rpc.AutoModeSwitchRequestedData{RequestID: fmt.Sprintf("r%d", i)}))
@@ -195,6 +201,7 @@ func TestWebAutoNativeEventsDoNotCreateOrReplayConsent(t *testing.T) {
 }
 
 func TestWebAutoCloseAndWrongSessionRefuse(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	handler := autoHandler(t, h)
 	if r, err := handler(copilot.AutoModeSwitchRequest{}, copilot.AutoModeSwitchInvocation{SessionID: "other"}); string(r) != "no" || err != nil {
@@ -220,6 +227,7 @@ func TestWebAutoCloseAndWrongSessionRefuse(t *testing.T) {
 }
 
 func TestWebAutoDelayedNativeNotificationsCannotDismissNewQuestion(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	handler := autoHandler(t, h)
 	first := autoAsync(handler, copilot.AutoModeSwitchRequest{}, "s-1")
@@ -248,6 +256,7 @@ func TestWebAutoDelayedNativeNotificationsCannotDismissNewQuestion(t *testing.T)
 }
 
 func TestWebAutoStopRefusesPendingQuestion(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	done := autoAsync(autoHandler(t, h), copilot.AutoModeSwitchRequest{}, "s-1")
 	waitFor(t, "Auto question", func() bool { return h.sink.question() != nil })
@@ -276,6 +285,7 @@ func (s *blockedAutoAbortSession) Abort(ctx context.Context) error {
 }
 
 func TestWebAutoStopWithdrawsBeforeBlockedAbortReturns(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	done := autoAsync(autoHandler(t, h), copilot.AutoModeSwitchRequest{}, "s-1")
 	waitFor(t, "Auto question", func() bool { return h.sink.question() != nil })
@@ -325,6 +335,7 @@ func TestWebAutoStopWithdrawsBeforeBlockedAbortReturns(t *testing.T) {
 }
 
 func TestWebAutoExpiryRefusesItsPendingCallback(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	done := autoAsync(autoHandler(t, h), copilot.AutoModeSwitchRequest{}, "s-1")
 	waitFor(t, "Auto question", func() bool { return h.sink.question() != nil })
@@ -338,6 +349,7 @@ func TestWebAutoExpiryRefusesItsPendingCallback(t *testing.T) {
 }
 
 func TestWebAutoNativeResolutionCannotReplaceExplicitAnswer(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	done := autoAsync(autoHandler(t, h), copilot.AutoModeSwitchRequest{}, "s-1")
 	waitFor(t, "Auto question", func() bool { return h.sink.question() != nil })
@@ -355,6 +367,7 @@ func TestWebAutoNativeResolutionCannotReplaceExplicitAnswer(t *testing.T) {
 }
 
 func TestWebAutoModelSelectionComesOnlyFromMainConfirmedChange(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.mu.Lock()

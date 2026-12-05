@@ -32,6 +32,7 @@ func budgetOf(m *Manager, id string) store.Budget {
 // An agent renames its own Thread and sets its budget, which it may add or
 // tighten but never raise or remove; the ops take no other Thread.
 func TestUAMRenameAndBudgetOwnThread(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	other, _ := createSession(t, m, prov)
@@ -92,6 +93,7 @@ func TestUAMRenameAndBudgetOwnThread(t *testing.T) {
 // An agent pins and unpins the charts its own uam_chart calls drew; a chart
 // with a command needs Yolo, and other Threads' charts are out of reach.
 func TestUAMPinChartOwnThread(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	task, conv, _ := chartTask(t, m, prov, "safe")
 	sibling, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: task.ProjectID, Name: "sibling", Mode: "yolo"})
@@ -150,6 +152,7 @@ func TestUAMPinChartOwnThread(t *testing.T) {
 // An agent settles and archives only the Threads it started, through the
 // same stage rules as the owner.
 func TestUAMSettleAndArchiveStartedThreads(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	newThread := func(name string) string {

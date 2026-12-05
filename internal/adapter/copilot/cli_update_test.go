@@ -194,6 +194,7 @@ func TestCLIReleaseReadsInstalledLatestAndManual(t *testing.T) {
 }
 
 func TestNewerRelease(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		release, version string
 		want             bool
@@ -712,6 +713,7 @@ func TestUpdateCLIRefusesAnArchiveWithAWrongChecksum(t *testing.T) {
 // script do outside uam, marks the CLI outdated, so RestartCLI restarts it;
 // an unchanged or unreadable binary does not.
 func TestCLIOutdatedFollowsTheBinaryOnDisk(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	bin := filepath.Join(t.TempDir(), "copilot")
 	writeFile(t, bin, "1.1.95", 0o755)

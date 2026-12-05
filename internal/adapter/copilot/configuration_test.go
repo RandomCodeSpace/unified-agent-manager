@@ -33,6 +33,7 @@ func (f *configurationFakeClient) SetSkillDisabled(_ context.Context, name strin
 }
 
 func TestConfigurationSkillGlobalSetting(t *testing.T) {
+	t.Parallel()
 	client := &configurationFakeClient{fakeClient: &fakeClient{}}
 	provider := newWebProvider(func() (sdkClient, error) { return client, nil }, time.Hour)
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
@@ -81,6 +82,7 @@ func (f *configurationFakeClient) DiscoverInstructions(_ context.Context, projec
 }
 
 func TestConfigurationDiscoveryHooksAndInstructionsMetadata(t *testing.T) {
+	t.Parallel()
 	hookFile, plugin, disableKey, project := "/home/user/.copilot/hooks/audit.json", "audit-plugin", "private-disable-hash", "/project"
 	description, global := "private instruction description", "/home/user/.copilot/copilot-instructions.md"
 	client := &configurationFakeClient{fakeClient: &fakeClient{},
@@ -132,6 +134,7 @@ func TestConfigurationDiscoveryHooksAndInstructionsMetadata(t *testing.T) {
 }
 
 func TestConfigurationDiscoveryMetadata(t *testing.T) {
+	t.Parallel()
 	path, prompt, source := "/project/.github/agents/file.agent.md", "private authored prompt", rpc.AgentInfoSourcePlugin
 	client := &configurationFakeClient{fakeClient: &fakeClient{}, skills: &rpc.ServerSkillList{Skills: []rpc.ServerSkill{{Name: "runtime-name", Description: "A discovered skill", Enabled: false, Source: rpc.SkillSourceProject, UserInvocable: true}}}, agents: &rpc.ServerAgentList{Agents: []rpc.AgentInfo{{ID: "plugin:reviewer", Name: "reviewer", DisplayName: "Review agent", Description: "Review only", Source: &source, Path: &path, Prompt: &prompt, MCPServers: map[string]any{"secret": map[string]any{"headers": map[string]string{"Authorization": "private bearer"}}}, Tools: []string{"private-tool"}}}}}
 	provider := newWebProvider(func() (sdkClient, error) { return client, nil }, time.Hour)
@@ -159,6 +162,7 @@ func TestConfigurationDiscoveryMetadata(t *testing.T) {
 }
 
 func TestConfigurationDiscoveryErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		err         error
@@ -199,6 +203,7 @@ func TestConfigurationDiscoveryErrors(t *testing.T) {
 }
 
 func TestConfigurationDiscoveryBounds(t *testing.T) {
+	t.Parallel()
 	client := &configurationFakeClient{fakeClient: &fakeClient{}, skills: &rpc.ServerSkillList{}, agents: &rpc.ServerAgentList{}, hooks: &rpc.HooksDiscoverResult{}, instructions: &rpc.ServerInstructionSourceList{}}
 	for i := 0; i < 130; i++ {
 		client.hooks.Hooks = append(client.hooks.Hooks, rpc.DiscoveredHook{ID: fmt.Sprint("hook-", i), HookType: rpc.HookTypePreToolUse, Origin: rpc.HookOriginPolicy})
@@ -233,6 +238,7 @@ func TestConfigurationDiscoveryBounds(t *testing.T) {
 // descriptions, but each Task session still gets uam's skill directory, so
 // the skill loads by name, and taskSystem still tells the agent to load it.
 func TestUamSkillSurvivesTheDefinitionCap(t *testing.T) {
+	t.Parallel()
 	client := &configurationFakeClient{fakeClient: &fakeClient{}, skills: &rpc.ServerSkillList{}}
 	for i := range maxConfigurationDefinitions + 2 {
 		client.skills.Skills = append(client.skills.Skills, rpc.ServerSkill{Name: fmt.Sprint("skill-", i), Description: "x", Source: rpc.SkillSourcePlugin})

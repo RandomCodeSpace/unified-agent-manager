@@ -76,6 +76,7 @@ func finish(t *testing.T, h webHarness, tasks ...rpc.TaskInfo) {
 }
 
 func TestWebSubagentIdleOnlyFromTheExactSyncTaskListEntry(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		tasks []rpc.TaskInfo
@@ -123,6 +124,7 @@ func TestWebSubagentIdleOnlyFromTheExactSyncTaskListEntry(t *testing.T) {
 }
 
 func TestWebSubagentFollowUpRunsAndReturnsToIdle(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "delegate"})
@@ -233,6 +235,7 @@ func TestWebSubagentFollowUpRunsAndReturnsToIdle(t *testing.T) {
 }
 
 func TestWebCompletedSubagentReusedInBackground(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeBackground))
 	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentCompleted {
@@ -255,6 +258,7 @@ func TestWebCompletedSubagentReusedInBackground(t *testing.T) {
 }
 
 func TestWebSubagentReuseTurnStartsBeforeTaskListCatchesUp(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []rpc.TaskExecutionMode{rpc.TaskExecutionModeSync, rpc.TaskExecutionModeBackground} {
 		t.Run(string(mode), func(t *testing.T) {
 			h := openWeb(t)
@@ -284,6 +288,7 @@ func TestWebSubagentReuseTurnStartsBeforeTaskListCatchesUp(t *testing.T) {
 }
 
 func TestWebSubagentReuseIgnoresPreviousCompletedTask(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	task := agentTaskInfo("agent-1", rpc.TaskStatusCompleted, rpc.TaskExecutionModeBackground).(*rpc.TaskAgentInfo)
 	started := agentEv("reuse-turn", "agent-1", &rpc.AssistantTurnStartData{TurnID: "0"})
@@ -306,6 +311,7 @@ func TestWebSubagentReuseIgnoresPreviousCompletedTask(t *testing.T) {
 }
 
 func TestWebPromptSubagentRefusalsAndOutcomes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := openWeb(t)
 	h.fs.onEvent(agentEv("start", "agent-1", &rpc.SubagentStartedData{ToolCallID: "call_1"}))
@@ -360,6 +366,7 @@ func TestWebPromptSubagentRefusalsAndOutcomes(t *testing.T) {
 }
 
 func TestWebEndedConversationDropsIdleToCompleted(t *testing.T) {
+	t.Parallel()
 	for _, end := range []string{"close", "shutdown"} {
 		t.Run(end, func(t *testing.T) {
 			h := openWeb(t)
@@ -383,6 +390,7 @@ func TestWebEndedConversationDropsIdleToCompleted(t *testing.T) {
 }
 
 func TestWebReopenRestoresIdleOnlyFromOneTaskListRead(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		tasks []rpc.TaskInfo
@@ -420,6 +428,7 @@ func TestWebReopenRestoresIdleOnlyFromOneTaskListRead(t *testing.T) {
 // The task list can still report the idle from before a follow-up it has
 // accepted; only an idle entry newer than the send ends the follow-up.
 func TestWebSubagentFollowUpIgnoresTheIdleFromBeforeIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := openWeb(t)
 	finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))

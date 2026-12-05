@@ -21,6 +21,7 @@ func historyPageFixture(n, size int) []agentapi.Item {
 }
 
 func TestHistoryPagesStayBoundedAndWalkEveryItem(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	items := historyPageFixture(240, 1700)
@@ -70,6 +71,7 @@ func TestHistoryPagesStayBoundedAndWalkEveryItem(t *testing.T) {
 }
 
 func TestHistoryPageOversizedItemStillMakesProgress(t *testing.T) {
+	t.Parallel()
 	items := historyPageFixture(3, historyPageBytes+1)
 	page := historyPage(items, len(items))
 	if len(page.Items) != 1 || page.Items[0].Text != items[2].Text || page.Before == "" {
@@ -81,6 +83,7 @@ func TestHistoryPageOversizedItemStillMakesProgress(t *testing.T) {
 }
 
 func TestHistoryPageRoutesAndLegacyCompatibility(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := createSession(t, ts.m, ts.prov)
 	ts.m.mu.Lock()
@@ -126,6 +129,7 @@ func TestHistoryPageRoutesAndLegacyCompatibility(t *testing.T) {
 }
 
 func TestHistoryFramesRespectRecentNegotiation(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	legacy, _, err := m.Subscribe(sum.ID)

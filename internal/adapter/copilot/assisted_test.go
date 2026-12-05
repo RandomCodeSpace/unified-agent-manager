@@ -78,6 +78,7 @@ func openAssistedConversation(t *testing.T, fc *fakeClient, convID, model string
 }
 
 func TestOpenAppliesAssistedPermissionsWithTheExplicitReviewer(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{}
 	conv, err := openAssisted(t, fc, "gpt-6-luna")
 	if err != nil {
@@ -111,6 +112,7 @@ func TestOpenAppliesAssistedPermissionsWithTheExplicitReviewer(t *testing.T) {
 // uam's rules: the session goes back to manual and Assisted is withdrawn
 // while that CLI runs. Any other refusal fails like a mode refusal.
 func TestAssistedRulesUnsupportedCLIRefusesAssisted(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -141,6 +143,7 @@ func TestAssistedRulesUnsupportedCLIRefusesAssisted(t *testing.T) {
 }
 
 func TestOpenFailsWhenTheRuntimeDoesNotApplyAssistedPermissions(t *testing.T) {
+	t.Parallel()
 	for name, hook := range map[string]func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error){
 		"error": func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error) {
 			return nil, errors.New("unknown model")
@@ -177,6 +180,7 @@ func TestOpenFailsWhenTheRuntimeDoesNotApplyAssistedPermissions(t *testing.T) {
 }
 
 func TestPermissionRequestCarriesOnlyAnAssistedModeReview(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	setter := h.conv.(agentapi.AssistedPermissionSetter)
 	if err := setter.SetAssistedPermissions(context.Background(), "gpt-6-luna"); err != nil {
@@ -227,6 +231,7 @@ func TestPermissionRequestCarriesOnlyAnAssistedModeReview(t *testing.T) {
 // A permission kind this SDK does not know (a new one, or one the CLI
 // renamed) still yields its tool call, intention and assisted verdict.
 func TestUnknownPermissionKindKeepsToolCallIntentionAndAssistedVerdict(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if err := h.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), "gpt-6-luna"); err != nil {
 		t.Fatal(err)
@@ -254,6 +259,7 @@ func TestUnknownPermissionKindKeepsToolCallIntentionAndAssistedVerdict(t *testin
 // A reviewer the runtime reports wins over the one uam set, so the web
 // gate's model check still refuses a verdict from another reviewer.
 func TestAssistedReviewKeepsTheReviewerTheRuntimeReports(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if err := h.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), "gpt-6-luna"); err != nil {
 		t.Fatal(err)
@@ -272,6 +278,7 @@ func TestAssistedReviewKeepsTheReviewerTheRuntimeReports(t *testing.T) {
 }
 
 func TestAssistedPermissionsOnReadsTheRuntimeModeBack(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{}
 	conv, err := openAssisted(t, fc, "gpt-6-luna")
 	if err != nil {
@@ -314,6 +321,7 @@ func TestAssistedPermissionsOnReadsTheRuntimeModeBack(t *testing.T) {
 // capability, with the reason, until a new CLI starts; a failed call does
 // not withdraw it.
 func TestRefusedAssistedModeIsWithdrawnUntilTheCLIRestarts(t *testing.T) {
+	t.Parallel()
 	var refuse atomic.Bool
 	refuse.Store(true)
 	fc := &fakeClient{permMode: func(req *rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error) {
@@ -359,6 +367,7 @@ func TestRefusedAssistedModeIsWithdrawnUntilTheCLIRestarts(t *testing.T) {
 // that applies anyway restores it, and a CLI without the read leaves the offer
 // to setMode.
 func TestPermissionCapabilitiesInformTheAssistedOffer(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{permCaps: func() (*rpc.PermissionsCapabilities, error) {
 		return &rpc.PermissionsCapabilities{AssistedApproval: false}, nil
 	}}

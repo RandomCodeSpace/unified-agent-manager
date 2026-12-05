@@ -26,6 +26,7 @@ func calls(m *Manager, model, outcome string, n int) {
 }
 
 func TestModelHealthTripsOnConsecutiveFailuresInTheWindow(t *testing.T) {
+	t.Parallel()
 	m, now := healthManager(t)
 	unhealthy := func() bool { return m.health.unhealthy("a", *now) }
 	calls(m, "a", "error", healthFails-1)
@@ -47,6 +48,7 @@ func TestModelHealthTripsOnConsecutiveFailuresInTheWindow(t *testing.T) {
 }
 
 func TestModelHealthRecoversAfterSuccessOrWindow(t *testing.T) {
+	t.Parallel()
 	m, now := healthManager(t)
 	calls(m, "a", "error", healthFails)
 	calls(m, "a", "success", 1)
@@ -80,6 +82,7 @@ func TestModelHealthRecoversAfterSuccessOrWindow(t *testing.T) {
 }
 
 func TestModelHealthMemoryIsBounded(t *testing.T) {
+	t.Parallel()
 	m, now := healthManager(t)
 	calls(m, "first", "error", healthKept*3)
 	for i := range healthModels * 2 {
@@ -105,6 +108,7 @@ func TestModelHealthMemoryIsBounded(t *testing.T) {
 }
 
 func TestModelHealthKeepsOnlyRecentCalls(t *testing.T) {
+	t.Parallel()
 	m, now := healthManager(t)
 	calls(m, "a", "success", healthKept+5)
 	m.health.mu.Lock()
@@ -116,6 +120,7 @@ func TestModelHealthKeepsOnlyRecentCalls(t *testing.T) {
 }
 
 func TestSubagentModelMovesOffAnUnhealthyModel(t *testing.T) {
+	t.Parallel()
 	m, now := healthManager(t)
 	moves := func() bool {
 		return slices.ContainsFunc(m.uamStats(), func(s SessionStat) bool { return s.Key == "uam.subagent_model_health_moves" })
@@ -158,6 +163,7 @@ func TestSubagentModelMovesOffAnUnhealthyModel(t *testing.T) {
 }
 
 func TestModelCallCountsAndLatencyInStats(t *testing.T) {
+	t.Parallel()
 	m, _ := healthManager(t)
 	m.recordModelCall(agentapi.ModelCall{Model: "a", Outcome: "success", DurationMS: 300})
 	m.recordModelCall(agentapi.ModelCall{Model: "a", Outcome: "error", DurationMS: 100})
@@ -182,6 +188,7 @@ func TestModelCallCountsAndLatencyInStats(t *testing.T) {
 
 // A provider's model call events reach the health the subagent hook asks.
 func TestModelCallEventsSteerTheSubagentHook(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	_, conv := createSession(t, m, prov)
 	if conv.Request().Hooks.SubagentModel == nil {

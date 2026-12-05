@@ -18,6 +18,7 @@ func editComplete(patch string, success bool) *rpc.ToolExecutionCompleteData {
 	return &rpc.ToolExecutionCompleteData{ToolCallID: "tool", Success: success, FileEdits: []rpc.ToolExecutionCompleteFileEdit{{Path: "/work/file.txt", Kind: rpc.ToolExecutionCompleteFileEditKind("edit")}}, Result: &rpc.ToolExecutionCompleteResult{Content: "edited", DetailedContent: &patch}}
 }
 func TestNativeFileEditsAreCompactCommittedMetadata(t *testing.T) {
+	t.Parallel()
 	for _, success := range []bool{true, false} {
 		d := editComplete(recordedEditPatch, success)
 		it, ok := newTranscript().item(ev("native-event", d))
@@ -39,6 +40,7 @@ func TestNativeFileEditsAreCompactCommittedMetadata(t *testing.T) {
 	}
 }
 func TestNativeFileEditUnknownDetailsNeverInventCounts(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"missing": "", "unsupported": "not a diff", "truncated": "--- a/work/file.txt\n+++ b/work/file.txt\n@@ -1,2 +1,2 @@\n-a\n+b\n",
 		"binary":    "diff --git a/work/file.txt b/work/file.txt\nindex 1234567..7654321 100644\nBinary files a/work/file.txt and b/work/file.txt differ\n",
@@ -67,6 +69,7 @@ func TestNativeFileEditUnknownDetailsNeverInventCounts(t *testing.T) {
 	}
 }
 func TestReadItemDiffBindsExactRecordedIdentityAndNeverResumes(t *testing.T) {
+	t.Parallel()
 	original := agentEv("original", "agent", editComplete(recordedEditPatch, false))
 	later := agentEv("later", "agent", editComplete(strings.ReplaceAll(recordedEditPatch, "first", "second"), true))
 	fc := &fakeClient{journal: []copilot.SessionEvent{original, later}, pageSize: 1}
@@ -103,6 +106,7 @@ func TestReadItemDiffBindsExactRecordedIdentityAndNeverResumes(t *testing.T) {
 }
 
 func TestNativeEditPatchCountsCreateDeleteAndNoNewline(t *testing.T) {
+	t.Parallel()
 	for name, text := range map[string]string{
 		"create":     "diff --git a/work/file.txt b/work/file.txt\nnew file mode 100644\n--- /dev/null\n+++ b/work/file.txt\n@@ -0,0 +1 @@\n+created\n",
 		"delete":     "diff --git a/work/file.txt b/work/file.txt\ndeleted file mode 100644\n--- a/work/file.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-deleted\n",
@@ -131,6 +135,7 @@ func TestNativeEditPatchCountsCreateDeleteAndNoNewline(t *testing.T) {
 }
 
 func TestNativeEditMixedBinaryAndTextAvailability(t *testing.T) {
+	t.Parallel()
 	binary := "diff --git a/work/image.png b/work/image.png\nindex 1234567..7654321 100644\nBinary files a/work/image.png and b/work/image.png differ\n"
 	d := editComplete(binary+strings.TrimLeft(recordedEditPatch, "\n"), true)
 	d.FileEdits = append(d.FileEdits, rpc.ToolExecutionCompleteFileEdit{Path: "/work/image.png", Kind: rpc.ToolExecutionCompleteFileEditKind("edit")})
@@ -161,6 +166,7 @@ func createComplete() *rpc.ToolExecutionCompleteData {
 }
 
 func TestNativeCreatePatchIsExactAndImmutableAfterLaterEdit(t *testing.T) {
+	t.Parallel()
 	_, edits, _ := nativeFileEdits("create-event", createComplete())
 	if len(edits) != 1 || edits[0].Kind != "create" || edits[0].DiffStatus != "available" || edits[0].Additions != 3 || edits[0].Deletions != 0 {
 		t.Fatalf("create edits=%+v", edits)

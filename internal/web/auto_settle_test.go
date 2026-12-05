@@ -15,6 +15,7 @@ import (
 // A Task quiet for a week settles itself; the settle keeps updated_at, the
 // Task's last message, and says who settled it.
 func TestAutoSettleAfterSevenQuietDays(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
@@ -51,6 +52,7 @@ func TestAutoSettleAfterSevenQuietDays(t *testing.T) {
 // A quiet Task that runs, waits or holds something the owner should see stays
 // active.
 func TestAutoSettleSparesTasksThatWaitOrRun(t *testing.T) {
+	t.Parallel()
 	for name, hold := range map[string]func(*testing.T, *Manager, SessionSummary, *agenttest.Conversation){
 		"working": func(t *testing.T, m *Manager, sum SessionSummary, _ *agenttest.Conversation) {
 			if _, err := m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
@@ -102,6 +104,7 @@ func TestAutoSettleSparesTasksThatWaitOrRun(t *testing.T) {
 // A Task whose op is held is left for the next sweep; the others settle in
 // the same sweep.
 func TestAutoSettleSkipsAHeldTask(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	held, _ := createSession(t, m, prov)
 	free, _ := createSession(t, m, prov)
@@ -128,6 +131,7 @@ func TestAutoSettleSkipsAHeldTask(t *testing.T) {
 // Reopen clears settled_by and is activity, so the week starts again; a
 // settle by hand records no settled_by.
 func TestAutoSettleReopenClearsSettledByAndRestartsTheClock(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	start := mustSummary(t, m, sum.ID).UpdatedAt.Add(autoSettleAfter)

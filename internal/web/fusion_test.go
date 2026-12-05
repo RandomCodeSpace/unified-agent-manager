@@ -22,6 +22,7 @@ func (p *fusionProvider) ReadFusion(_ context.Context, req agentapi.ReadRequest)
 }
 
 func TestFusionTurnsAreReadFromTheProviderOnDemand(t *testing.T) {
+	t.Parallel()
 	prov := &fusionProvider{Provider: agenttest.NewProvider("fake", allCaps), turns: []agentapi.Fusion{{ID: "f1", Pattern: "critique"}}}
 	m := startManager(t, openTestStore(t), prov)
 	sum, _ := createSession(t, m, prov.Provider)
@@ -40,6 +41,7 @@ func TestFusionTurnsAreReadFromTheProviderOnDemand(t *testing.T) {
 }
 
 func TestFusionTurnsWithoutARecordAreNone(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	if got, err := m.FusionTurns(sum.ID); err != nil || got == nil || len(got) != 0 {

@@ -75,6 +75,7 @@ func TestStopDoesNotWaitForAStuckOperation(t *testing.T) {
 // the Thread stopped, not failed, even with queued prompts and a running
 // subagent, and the next message reopens it.
 func TestStopUnconfirmedKeepsTheThreadStoppedAndReopens(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	mustSubmit(t, m, sum.ID, "B", mustUUID(t), ModeQueue, SubmissionQueued)
@@ -112,6 +113,7 @@ func TestStopUnconfirmedKeepsTheThreadStoppedAndReopens(t *testing.T) {
 // conversation (Copilot's idle autopilot without control) is a conflict to
 // retry, not a provider failure.
 func TestStopBusyConversationIsAConflict(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	conv.SetCancelHook(func(context.Context) error {

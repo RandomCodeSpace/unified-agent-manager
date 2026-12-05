@@ -10,6 +10,7 @@ import (
 )
 
 func TestFuseDenialsAndTaskScope(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 10, 14, 2, 0, 0, time.UTC)
 	s := &webSession{id: "s"}
 	other := &webSession{id: "other"}
@@ -51,6 +52,7 @@ func TestFuseDenialsAndTaskScope(t *testing.T) {
 }
 
 func TestFuseFetchStatusSegmentAndExpiry(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 10, 14, 2, 0, 0, time.UTC)
 	s := &webSession{id: "s"}
 	other := &webSession{id: "other"}
@@ -100,6 +102,7 @@ func TestFuseFetchStatusSegmentAndExpiry(t *testing.T) {
 
 // A second refused segment of a host blocks the whole host; rate limits never do.
 func TestFuseFetchWholeHost(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 10, 14, 2, 0, 0, time.UTC)
 	s := &webSession{id: "s"}
 	m := &Manager{now: func() time.Time { return now }, sessions: map[string]*webSession{"s": s}}
@@ -126,6 +129,7 @@ func TestFuseFetchWholeHost(t *testing.T) {
 
 // The refusals outlive a restart: a new Manager on the same store reads them.
 func TestFuseFetchSaved(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	use := agentapi.ToolUse{Tool: "web_fetch", Args: map[string]any{"url": "https://blocked.test/x"}}
@@ -137,6 +141,7 @@ func TestFuseFetchSaved(t *testing.T) {
 }
 
 func TestFuseCap(t *testing.T) {
+	t.Parallel()
 	s := &webSession{}
 	for i := range 520 {
 		s.fuseEntry(fuseKey{kind: "fetch", key: fmt.Sprint(i)}, time.Unix(int64(i+1), 0))
@@ -147,6 +152,7 @@ func TestFuseCap(t *testing.T) {
 }
 
 func TestFuseResetOnModeRuleAndClose(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	s := m.sessions[sum.ID]

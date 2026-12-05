@@ -38,6 +38,7 @@ func openAgentWith(t *testing.T, fc *fakeClient, req agentapi.OpenRequest) (agen
 // Create and every resume select the Task's agent before the first tool
 // proof and before anything is sent, so the proof sees that agent's tools.
 func TestOpenSelectsTheTaskAgentFirst(t *testing.T) {
+	t.Parallel()
 	for name, convID := range map[string]string{"create": "", "resume": "conv"} {
 		t.Run(name, func(t *testing.T) {
 			fc := &fakeClient{agents: []rpc.AgentInfo{reviewerAgent}}
@@ -71,6 +72,7 @@ func TestOpenSelectsTheTaskAgentFirst(t *testing.T) {
 // used with the default agent instead, and a session the open created is
 // deleted rather than left behind.
 func TestOpenFailsClosedWhenTheTaskAgentIsGone(t *testing.T) {
+	t.Parallel()
 	for name, convID := range map[string]string{"create": "", "resume": "conv"} {
 		t.Run(name, func(t *testing.T) {
 			fc := &fakeClient{}
@@ -94,6 +96,7 @@ func TestOpenFailsClosedWhenTheTaskAgentIsGone(t *testing.T) {
 // selecting that agent again, never by returning to the default agent, so
 // the uam host tools stay available and the agent stays selected.
 func TestSelectedAgentKeepsHostToolsAfterAStaleCatalog(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{agents: []rpc.AgentInfo{reviewerAgent}}
 	conv, err := openAgent(t, fc, "", "reviewer")
 	if err != nil {
@@ -121,6 +124,7 @@ func TestSelectedAgentKeepsHostToolsAfterAStaleCatalog(t *testing.T) {
 // The agent changes only between turns. A change proves the uam tools
 // again before the next message; an agent that is gone changes nothing.
 func TestSelectAgentBetweenTurns(t *testing.T) {
+	t.Parallel()
 	conv, fs, tools := openProved(t, &fakeClient{agents: []rpc.AgentInfo{reviewerAgent}})
 	sel := conv.(agentapi.AgentSelector)
 	ctx := context.Background()
@@ -157,6 +161,7 @@ func TestSelectAgentBetweenTurns(t *testing.T) {
 // A configuration reload reads the agent definitions again; the Task's
 // agent is selected again, and one that is gone fails the reload.
 func TestReloadSelectsTheTaskAgentAgain(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		agents []rpc.AgentInfo
@@ -189,6 +194,7 @@ func TestReloadSelectsTheTaskAgentAgain(t *testing.T) {
 
 // The Copilot adapter offers agent selection on its conversations.
 func TestCustomAgentsCapability(t *testing.T) {
+	t.Parallel()
 	p := newWebProvider(func() (sdkClient, error) { return &fakeClient{}, nil }, time.Hour)
 	if !p.Capabilities().CustomAgents {
 		t.Fatal("custom agents capability is off")
@@ -225,6 +231,7 @@ func openPinned(t *testing.T, convID string) (agentapi.Conversation, *fakeClient
 // resume restore the Task's selection right after selecting the agent and
 // before the first tool proof.
 func TestAgentModelDoesNotReplaceTheTaskModelOnOpen(t *testing.T) {
+	t.Parallel()
 	for name, convID := range map[string]string{"create": "", "resume": "conv"} {
 		t.Run(name, func(t *testing.T) {
 			_, _, fs := openPinned(t, convID)
@@ -255,6 +262,7 @@ func TestAgentModelDoesNotReplaceTheTaskModelOnOpen(t *testing.T) {
 // A change between turns, the stale-catalog rebuild and a reload select the
 // agent again; each restores the Task's model before anything is sent.
 func TestAgentModelDoesNotReplaceTheTaskModelLater(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("change", func(t *testing.T) {
 		fc := &fakeClient{agents: []rpc.AgentInfo{pinnedAgent}}
@@ -318,6 +326,7 @@ func TestAgentModelDoesNotReplaceTheTaskModelLater(t *testing.T) {
 // the open fails, and an open conversation ends, so no turn runs on the
 // agent's model.
 func TestAgentChangeFailsClosedWhenTheTaskModelCannotBeRestored(t *testing.T) {
+	t.Parallel()
 	for name, convID := range map[string]string{"create": "", "resume": "conv"} {
 		t.Run(name, func(t *testing.T) {
 			fc := &fakeClient{agents: []rpc.AgentInfo{pinnedAgent}, switchErr: errors.New("switch broke")}
@@ -357,6 +366,7 @@ func TestAgentChangeFailsClosedWhenTheTaskModelCannotBeRestored(t *testing.T) {
 // conversation inside the proof; the message that started the proof is
 // not sent on the agent's model.
 func TestRebuildThatCannotKeepTheTaskModelSendsNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	conv, _, fs := openPinned(t, "")
 	fs.staleTools = true
@@ -380,6 +390,7 @@ func TestRebuildThatCannotKeepTheTaskModelSendsNothing(t *testing.T) {
 // An open whose deadline ended during the agent selection still deletes
 // the session it created: the cleanup does not run on the expired context.
 func TestCreateFailedByItsDeadlineDeletesTheSession(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{agents: []rpc.AgentInfo{reviewerAgent}, catalog: catalogOf(declarationToolName, "notes_get", "notes_list")}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })

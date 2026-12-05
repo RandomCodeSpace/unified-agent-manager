@@ -18,6 +18,7 @@ import (
 )
 
 func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	m := startManager(t, st)
 	if got := m.Settings(); got.SendDefault != "steer" {
@@ -79,6 +80,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 }
 
 func TestSettingsLoadInvalidAsSteer(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	if err := os.WriteFile(st.Path(), []byte(`{"schema_version":4,"default_agent":"opencode","profiles":{},"sessions":{},"ui":{"sort":"state","peek_width":60},"web_settings":{"send_default":"bogus"}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -89,6 +91,7 @@ func TestSettingsLoadInvalidAsSteer(t *testing.T) {
 }
 
 func TestSettingsRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	queue, queued := `{"send_default":"queue"}`, `{"send_default":"queue","terminal":false}`
@@ -148,6 +151,7 @@ func TestSettingsRoutes(t *testing.T) {
 }
 
 func TestHiddenModelsStoredStreamedAndNotEnforced(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	fake := agenttest.NewProvider("fake", allCaps)
 	fake.SetModels(selectionModels(), nil)
@@ -234,6 +238,7 @@ func manyIDs(n int) []string {
 }
 
 func TestHiddenModelsRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	ts.prov.SetModels(selectionModels(), nil)
 	setNow(ts.m, time.Now().Add(time.Hour))
@@ -272,6 +277,7 @@ func TestHiddenModelsRoute(t *testing.T) {
 }
 
 func TestHiddenModelsConcurrentRefresh(t *testing.T) {
+	t.Parallel()
 	fake := agenttest.NewProvider("fake", allCaps)
 	fake.SetModels(selectionModels(), nil)
 	m := startManager(t, openTestStore(t), fake)
@@ -297,6 +303,7 @@ func TestHiddenModelsConcurrentRefresh(t *testing.T) {
 // The compaction threshold is checked, stored only away from the default,
 // and handed to every conversation UAM creates or reopens.
 func TestCompactionThresholdReachesNewAndReopenedTasks(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	for _, body := range []string{`{"compact_threshold":49}`, `{"compact_threshold":91}`, `{"compact_threshold":"60"}`} {
 		if w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts)); w.Code != http.StatusBadRequest {
@@ -335,6 +342,7 @@ func TestCompactionThresholdReachesNewAndReopenedTasks(t *testing.T) {
 // An open Task reports the threshold its conversation opened with: a
 // change in Settings reaches it only when it reopens.
 func TestOpenTaskReportsItsCompactionThreshold(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	threshold := func(id string) int {
 		ts.m.mu.Lock()
@@ -387,6 +395,7 @@ func (p *githubMCPProvider) given() []bool {
 // a store saved before the setting existed; the setting is checked, stored,
 // streamed, given to the provider and kept across a restart.
 func TestGitHubMCPSetting(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	if err := st.Update(func(cfg *store.Config) error { cfg.WebSettings.Terminal = true; return nil }); err != nil {
 		t.Fatal(err)
@@ -448,6 +457,7 @@ func TestGitHubMCPSetting(t *testing.T) {
 // Project or default leave it as it is, while edits to its style's text
 // reach its next open.
 func TestOutputStyles(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	patch := func(path, body string, want int) string {
 		t.Helper()
@@ -527,6 +537,7 @@ func TestOutputStyles(t *testing.T) {
 // The built-in style is offered in meta, usable as the default, a Project's
 // or a Thread's style without being in the library, and its name is reserved.
 func TestBuiltinOutputStyle(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	name := builtinOutputStyles[0].Name
 	if w := ts.do(http.MethodGet, "/api/meta", "", withCookie(ts)); !strings.Contains(w.Body.String(), `"output_styles":[{"name":"`+name+`"`) {

@@ -45,6 +45,7 @@ func lastPhase(t *testing.T, h webHarness) *agentapi.Phase {
 }
 
 func TestWebPhaseFollowsMainAndSubagentCalls(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "hi"})
 	h.fs.onEvent(phaseEv("s1", "", 100, &rpc.AssistantTurnStartData{TurnID: "0", Model: copilot.String("gpt-6-luna")}))
@@ -83,6 +84,7 @@ func TestWebPhaseFollowsMainAndSubagentCalls(t *testing.T) {
 // The short argument comes from the whole arguments, however long they are,
 // and stays short.
 func TestWebPhaseDetailOfLongArguments(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "hi"})
 	body := strings.Repeat("package main\n\nfunc main() {}\n", 200) // about 5 KB
@@ -113,6 +115,7 @@ func TestWebPhaseDetailOfLongArguments(t *testing.T) {
 }
 
 func TestWebPhaseEndsWithAbortErrorAndSubagentEnd(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "hi"})
 	h.fs.onEvent(phaseEv("s1", "", 100, &rpc.AssistantTurnStartData{TurnID: "0"}))
@@ -134,6 +137,7 @@ func TestWebPhaseEndsWithAbortErrorAndSubagentEnd(t *testing.T) {
 }
 
 func TestWebPhaseIsPerTurn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "hi"})
@@ -187,6 +191,7 @@ func endTurn(t *testing.T, h webHarness, sec int64) {
 }
 
 func TestWebPhaseSubagentOutlivesTheTurn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "hi"})
@@ -246,6 +251,7 @@ func TestWebPhaseSubagentOutlivesTheTurn(t *testing.T) {
 // A turn end held for its todo list is followed by the phase that outlives
 // it, so the end, which clears the turn's activity, never hides it.
 func TestWebPhaseFollowsAHeldTurnEnd(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	entered, gate := gateTodoReads(t, h.fs)
 	h.fs.setTodos(todoRow("a", "Step", "in_progress"))
@@ -271,6 +277,7 @@ func TestWebPhaseFollowsAHeldTurnEnd(t *testing.T) {
 }
 
 func TestWebPhaseBetweenTurnsEndsWithTheSubagent(t *testing.T) {
+	t.Parallel()
 	between := func(t *testing.T) webHarness {
 		t.Helper()
 		h := openWeb(t)
@@ -352,6 +359,7 @@ func TestWebPhaseBetweenTurnsEndsWithTheSubagent(t *testing.T) {
 }
 
 func TestWebPhaseCompactionIsAMainAgentCall(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "hi"})
 	h.fs.onEvent(phaseEv("s1", "", 100, &rpc.AssistantTurnStartData{TurnID: "0", Model: copilot.String("gpt-6-luna")}))

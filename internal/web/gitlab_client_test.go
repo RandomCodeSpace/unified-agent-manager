@@ -348,6 +348,7 @@ func TestGitLabClientTraceFailuresDoNotExposeOutput(t *testing.T) {
 }
 
 func TestGitLabClientSafeLinks(t *testing.T) {
+	t.Parallel()
 	remote := glabGate{Host: "gitlab.example.com"}
 	for _, raw := range []string{"javascript:alert(1)", "http://gitlab.example.com/path", "https://other.example/path", "https://user:secret@gitlab.example.com/path", "//gitlab.example.com/path", "https://gitlab.example.com:444/path"} {
 		if got := gitLabSafeURL(remote, raw); got != "" {

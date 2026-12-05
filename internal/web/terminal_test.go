@@ -145,6 +145,7 @@ func waitGone(t *testing.T, pid int) {
 // The terminal is off until Settings turns it on; the setting is checked,
 // stored, streamed and kept across a restart.
 func TestTerminalSetting(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	m := startManager(t, st)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
@@ -192,6 +193,7 @@ func TestTerminalSetting(t *testing.T) {
 }
 
 func TestTerminalRouteRefusals(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	project := addProject(t, ts.m, t.TempDir())

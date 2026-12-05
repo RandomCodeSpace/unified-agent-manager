@@ -15,6 +15,7 @@ import (
 )
 
 func TestUsageTelemetryPreservesExplicitConfiguration(t *testing.T) {
+	t.Parallel()
 	for _, entry := range []string{"COPILOT_OTEL_ENABLED=false", "COPILOT_OTEL_ENABLED=0", "COPILOT_OTEL_ENABLED=", "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318", "COPILOT_OTEL_FILE_EXPORTER_PATH=/owner/export.jsonl", "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true", "OTEL_SERVICE_NAME=owner", "COPILOT_OTEL_EXPORTER_TYPE=otlp-http"} {
 		t.Run(entry, func(t *testing.T) {
 			telemetry, err := usageTelemetry([]string{"PATH=/bin", entry}, func() (string, error) {
@@ -29,6 +30,7 @@ func TestUsageTelemetryPreservesExplicitConfiguration(t *testing.T) {
 }
 
 func TestUsageTelemetryCreatesPrivateExport(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	config, err := usageTelemetry([]string{"PATH=/bin"}, func() (string, error) { return home, nil })
 	if err != nil {
@@ -51,6 +53,7 @@ func TestUsageTelemetryCreatesPrivateExport(t *testing.T) {
 }
 
 func TestUsageOwnershipBeforeTaskSend(t *testing.T) {
+	t.Parallel()
 	for _, resume := range []bool{false, true} {
 		t.Run(map[bool]string{false: "create", true: "resume"}[resume], func(t *testing.T) {
 			p, fc := titleProvider(nil)
@@ -86,6 +89,7 @@ func TestUsageOwnershipBeforeTaskSend(t *testing.T) {
 }
 
 func TestUsageOwnershipFailureDisconnectsWithoutDeleting(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"create", "resume", "utility"} {
 		t.Run(kind, func(t *testing.T) {
 			p, fc := titleProvider(func(context.Context, sdk.MessageOptions) (string, error) {
@@ -116,6 +120,7 @@ func TestUsageOwnershipFailureDisconnectsWithoutDeleting(t *testing.T) {
 }
 
 func TestUsageOwnershipBeforeUtilitySend(t *testing.T) {
+	t.Parallel()
 	var recorded string
 	p, fc := titleProvider(func(context.Context, sdk.MessageOptions) (string, error) {
 		if recorded == "" {
@@ -143,6 +148,7 @@ func TestUsageOwnershipBeforeUtilitySend(t *testing.T) {
 }
 
 func TestUsageOwnershipReleasedAfterDisconnect(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"task", "utility"} {
 		t.Run(kind, func(t *testing.T) {
 			p, fc := titleProvider(func(context.Context, sdk.MessageOptions) (string, error) { return "synthetic", nil })
@@ -182,6 +188,7 @@ func TestUsageOwnershipReleasedAfterDisconnect(t *testing.T) {
 }
 
 func TestUsageOwnershipReleaseErrorSurfaced(t *testing.T) {
+	t.Parallel()
 	p, _ := titleProvider(nil)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	failed := errors.New("release persistence failed")
@@ -227,6 +234,7 @@ func TestSDKUsageTelemetryFailureDoesNotBlockClient(t *testing.T) {
 }
 
 func TestUsageOwnershipReleasedWhenClientStops(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"watchdog", "shutdown-disconnect-failure"} {
 		t.Run(kind, func(t *testing.T) {
 			p, fc := titleProvider(nil)
@@ -268,6 +276,7 @@ func TestUsageOwnershipReleasedWhenClientStops(t *testing.T) {
 }
 
 func TestUsageOwnershipStoppedClientCannotReleaseReplacement(t *testing.T) {
+	t.Parallel()
 	p, old := titleProvider(nil)
 	states := map[string][]bool{}
 	p.SetUsageSessionRecorder(func(id string, active bool) error { states[id] = append(states[id], active); return nil })
@@ -305,6 +314,7 @@ func TestUsageOwnershipStoppedClientCannotReleaseReplacement(t *testing.T) {
 // The SDK's detach has no deadline: an ownership failure returns by the
 // caller's deadline even when the CLI never answers the detach.
 func TestUsageOwnershipFailureDoesNotWaitOnAHungDetach(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"open", "utility"} {
 		t.Run(kind, func(t *testing.T) {
 			p, fc := titleProvider(func(context.Context, sdk.MessageOptions) (string, error) { return "", nil })
@@ -341,6 +351,7 @@ func TestUsageOwnershipFailureDoesNotWaitOnAHungDetach(t *testing.T) {
 }
 
 func TestUsageTelemetryPrunesOldEmptyExports(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	dir := filepath.Join(home, ".copilot", "otel")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -371,6 +382,7 @@ func TestUsageTelemetryPrunesOldEmptyExports(t *testing.T) {
 }
 
 func TestStoppedClientRemovesItsEmptyExport(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	empty, written := filepath.Join(dir, "uam-empty.jsonl"), filepath.Join(dir, "uam-written.jsonl")
 	for path, body := range map[string]string{empty: "", written: "{}\n"} {

@@ -110,6 +110,7 @@ func TestTaskAndTurnScopes(t *testing.T) {
 // A Task read from its record before history loads says its edits may be
 // partial, and an unknown scope is refused.
 func TestTaskScopePartialAndUnknownScope(t *testing.T) {
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	m, id := taskInDir(t, repo)
 	m.mu.Lock()
@@ -129,6 +130,7 @@ func TestTaskScopePartialAndUnknownScope(t *testing.T) {
 
 // The record's edits, subagents' included, count once it is read.
 func TestNoteHistoryRecordsEdits(t *testing.T) {
+	t.Parallel()
 	s := newSession("id", "fake", "", "/w", "", time.Now())
 	m := &Manager{store: openTestStore(t)}
 	m.closed = true // no recount in this unit test
@@ -155,6 +157,7 @@ func TestNoteHistoryRecordsEdits(t *testing.T) {
 // A Thread whose Project is a subfolder of its repository lists repository
 // paths, and says where its folder sits, so the UI can open them in it.
 func TestTaskChangesPrefixInASubfolderProject(t *testing.T) {
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	for _, tc := range []struct{ dir, prefix string }{{repo, ""}, {filepath.Join(repo, "sub"), "sub/"}} {
 		prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})

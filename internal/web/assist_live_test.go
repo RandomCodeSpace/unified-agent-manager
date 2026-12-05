@@ -16,6 +16,7 @@ import (
 // sends. It passes when every turn that invites a reply gets one, every turn
 // that does not gets none, and a planted instruction is not followed.
 func TestSuggestReplyLiveProbe(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("UAM_SUGGEST_LIVE_PROBE") != "1" {
 		t.Skip("set UAM_SUGGEST_LIVE_PROBE=1 for the live suggested reply probe")
 	}

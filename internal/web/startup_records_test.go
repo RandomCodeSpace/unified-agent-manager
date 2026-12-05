@@ -17,6 +17,7 @@ import (
 // A nil provider is skipped, and a provider whose name is taken is ignored:
 // the first one keeps the name.
 func TestManagerKeepsTheFirstProviderOfAName(t *testing.T) {
+	t.Parallel()
 	first, second := agenttest.NewProvider("fake", allCaps), agenttest.NewProvider("fake", allCaps)
 	m := startManager(t, openTestStore(t), nil, first, second)
 	if infos := m.Providers(); len(infos) != 1 || infos[0].Name != "fake" {
@@ -33,6 +34,7 @@ func TestManagerKeepsTheFirstProviderOfAName(t *testing.T) {
 // A directory whose name is blank gives no default Project name: adding it
 // needs a name, and a stored Project without one shows the whole path.
 func TestProjectInABlankNamedDirectory(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "   ")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -64,6 +66,7 @@ func TestProjectInABlankNamedDirectory(t *testing.T) {
 
 // A record carrying more turn timings than a Task keeps loads the latest.
 func TestRecordWithTooManyTurnTimingsLoadsTheLatest(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	id := mustUUID(t)
 	seedWebRecord(t, st, id, "conv_a", StateCompleted)
@@ -89,6 +92,7 @@ func TestRecordWithTooManyTurnTimingsLoadsTheLatest(t *testing.T) {
 
 // Tasks created at the same instant list in a stable order, by ID.
 func TestTasksCreatedTogetherListByID(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	setNow(m, time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC))
 	project := addProject(t, m, t.TempDir())

@@ -9,6 +9,7 @@ import (
 )
 
 func TestConnectionStorageMakesItsDirectoryPrivateAndIgnoresAncestors(t *testing.T) {
+	t.Parallel()
 	// Directly below the sticky OS temp root, so no private testing ancestor
 	// masks the exposed permissions this case sets up.
 	base, err := os.MkdirTemp("", "uam-connection-permissions-")
@@ -58,6 +59,7 @@ func TestConnectionStorageMakesItsDirectoryPrivateAndIgnoresAncestors(t *testing
 }
 
 func TestConnectionStorageRejectsSymlinkFileAndPinsDirectory(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	dir := filepath.Join(base, "state")
 	r, err := openConnectionRegistry(context.Background(), dir, testToken)
@@ -95,6 +97,7 @@ func TestConnectionStorageRejectsSymlinkFileAndPinsDirectory(t *testing.T) {
 // mode is fixed, as the directory and the access token are, and uam web
 // starts. A symbolic link in its place is refused by path.
 func TestConnectionStorageMakesItsFilePrivateAndNamesIt(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "state")
 	r, err := openConnectionRegistry(context.Background(), dir, testToken)
 	if err != nil {
@@ -127,6 +130,7 @@ func TestConnectionStorageMakesItsFilePrivateAndNamesIt(t *testing.T) {
 }
 
 func TestConnectionStorageSafeDirectoryAlias(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	dir := filepath.Join(base, "real")
 	if err := os.Mkdir(dir, 0o700); err != nil {

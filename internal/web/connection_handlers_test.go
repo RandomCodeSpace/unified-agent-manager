@@ -34,6 +34,7 @@ func federationAuth(pair federationPairResponse) []reqOpt {
 }
 
 func TestFederationPairAndBoundary(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	body := `{"token":"` + testToken + `","client_instance_id":"` + uuid.NewString() + `","label":"home"}`
 	for _, tc := range []struct {
@@ -84,6 +85,7 @@ func TestFederationPairAndBoundary(t *testing.T) {
 }
 
 func TestFederationExpectedIdentityBeforeTaskCreation(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	pair := pairFixture(t, ts)
 	project := addProject(t, ts.m, t.TempDir())
@@ -109,6 +111,7 @@ func TestFederationExpectedIdentityBeforeTaskCreation(t *testing.T) {
 }
 
 func TestFederationRevokeStopsStreamWithoutStoppingTask(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv := createSession(t, ts.m, ts.prov)
 	pair := pairFixture(t, ts)
@@ -147,6 +150,7 @@ func TestFederationRevokeStopsStreamWithoutStoppingTask(t *testing.T) {
 }
 
 func TestConnectionManagementPairingAndRepair(t *testing.T) {
+	t.Parallel()
 	remote := newTestServer(t, ServerConfig{})
 	targetHTTP := httptest.NewTLSServer(remote.srv)
 	defer targetHTTP.Close()

@@ -205,6 +205,7 @@ func (f *connectedTestFleet) counts() [3]int {
 }
 
 func TestConnectedIntegrationCyclesAndCollidingOwners(t *testing.T) {
+	t.Parallel()
 	f := newConnectedTestFleet(t)
 	a, b, c := f.nodes[0], f.nodes[1], f.nodes[2]
 	ab, ba, bc, ca := a.connect(t, b), b.connect(t, a), b.connect(t, c), c.connect(t, a)
@@ -423,6 +424,7 @@ func TestConnectedIntegrationDisableIsolatesChannelsAndPreservesTasks(t *testing
 }
 
 func TestConnectedIntegrationRemoteRevocationPreservesHomeAndOtherOwner(t *testing.T) {
+	t.Parallel()
 	f := newConnectedTestFleet(t)
 	a, b, c := f.nodes[0], f.nodes[1], f.nodes[2]
 	ab, ac := a.connect(t, b), a.connect(t, c)
@@ -468,6 +470,7 @@ func TestConnectedIntegrationRemoteRevocationPreservesHomeAndOtherOwner(t *testi
 // Settings written through a connection change only that instance, keep its
 // safeguards, and never carry a saved secret back through the proxy.
 func TestConnectedIntegrationSettingsStayWithOwnerAndRedactSecrets(t *testing.T) {
+	t.Parallel()
 	f := newConnectedTestFleet(t)
 	a, b, c := f.nodes[0], f.nodes[1], f.nodes[2]
 	ab := a.connect(t, b)

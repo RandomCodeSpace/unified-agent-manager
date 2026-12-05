@@ -108,6 +108,7 @@ func mcpList(t *testing.T, w *httptest.ResponseRecorder) MCPServers {
 }
 
 func TestMCPListNeverReturnsSecretValues(t *testing.T) {
+	t.Parallel()
 	ts, _, auth := newMCPServer(t)
 	w := ts.do(http.MethodGet, "/api/mcp", "", auth)
 	if strings.Contains(w.Body.String(), "secret-") {
@@ -127,6 +128,7 @@ func TestMCPListNeverReturnsSecretValues(t *testing.T) {
 }
 
 func TestMCPStdioNeedsTerminal(t *testing.T) {
+	t.Parallel()
 	ts, prov, auth := newMCPServer(t)
 	stdio := `{"name":"echo","type":"stdio","command":"/tmp/echo-server","args":["--fast"]}`
 	if w := ts.do(http.MethodPost, "/api/mcp/servers", stdio, auth); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Terminal") {
@@ -162,6 +164,7 @@ func TestMCPStdioNeedsTerminal(t *testing.T) {
 }
 
 func TestMCPEditKeepsOrReplacesSecretValues(t *testing.T) {
+	t.Parallel()
 	ts, prov, auth := newMCPServer(t)
 	on := true
 	if _, err := ts.m.UpdateSettings(SettingsPatch{Terminal: &on}); err != nil {
@@ -200,6 +203,7 @@ func TestMCPEditKeepsOrReplacesSecretValues(t *testing.T) {
 }
 
 func TestMCPInputValidation(t *testing.T) {
+	t.Parallel()
 	for _, in := range []MCPServerInput{
 		{Name: "", Type: "http", URL: "https://x.example"},
 		{Name: "bad name", Type: "http", URL: "https://x.example"},
@@ -239,6 +243,7 @@ func TestMCPInputValidation(t *testing.T) {
 // configuration allows more) can still be acted on in a Task: the name is
 // checked as the listing has it, not by uam's naming rule.
 func TestMCPTaskActionsTakeEveryListedName(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	for _, name := range []string{"my server", "@scope/tool:1"} {
 		if err := m.TaskMCPAction("no-task", name, "enable"); err == nil || err.Error() != msgSessionNotFound {
@@ -283,6 +288,7 @@ func pendSignIn(m *Manager, id, name string, callback *url.URL, expires time.Tim
 }
 
 func TestMCPSignInRelayForwardsOnlyThePendingCallbackOnce(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	_, callback, got := fakeCallback(t, http.StatusOK)
 	port := callback.Port()
@@ -319,6 +325,7 @@ func TestMCPSignInRelayForwardsOnlyThePendingCallbackOnce(t *testing.T) {
 }
 
 func TestMCPSignInRelayExpiresAndReportsRefusals(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	_, callback, got := fakeCallback(t, http.StatusBadRequest)
 	pendSignIn(m, "task", "docs", callback, time.Now().Add(-time.Second))
@@ -342,6 +349,7 @@ func TestMCPSignInRelayExpiresAndReportsRefusals(t *testing.T) {
 
 // Abandoned sign-ins do not stay held: any later sign-in drops the expired.
 func TestMCPSignInDropsAbandonedEntries(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	_, callback, got := fakeCallback(t, http.StatusOK)
 	pendSignIn(m, "deleted-task", "docs", callback, time.Now().Add(-time.Second))
@@ -358,6 +366,7 @@ func TestMCPSignInDropsAbandonedEntries(t *testing.T) {
 }
 
 func TestMCPSignInRelayDoesNotFollowRedirects(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	reached := make(chan struct{}, 1)
 	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached <- struct{}{} }))
@@ -379,6 +388,7 @@ func TestMCPSignInRelayDoesNotFollowRedirects(t *testing.T) {
 }
 
 func TestLoopbackCallback(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string]bool{
 		"http://127.0.0.1:4321/callback": true,
 		"http://localhost:4321/":         true,
@@ -407,6 +417,7 @@ func (c *addressConversation) MCPSignIn(context.Context, string, bool) (string, 
 // The paste relay is offered only for a sign-in address with exactly one
 // redirect_uri and one state, as the public callback path requires.
 func TestMCPSignInRelayNeedsOneRedirectAndState(t *testing.T) {
+	t.Parallel()
 	ts, _, _ := newMCPServer(t)
 	sum, conv := createSession(t, ts.m, ts.prov)
 	cb := url.QueryEscape("http://127.0.0.1:4567/callback")

@@ -167,6 +167,7 @@ func TestWorktreeBehindALinkIsListedOnce(t *testing.T) {
 // A worktrees folder left for another joins the stored earlier ones, newest
 // last, and the one chosen again leaves them.
 func TestKeptWorktreeRoots(t *testing.T) {
+	t.Parallel()
 	got := keptWorktreeRoots([]string{"/a", "/b"}, "/c", "/a")
 	if !slices.Equal(got, []string{"/b", "/c"}) {
 		t.Fatalf("kept = %q", got)

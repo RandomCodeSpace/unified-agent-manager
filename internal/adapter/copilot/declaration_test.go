@@ -33,6 +33,7 @@ func invokeFile(tool copilot.Tool, callID string, args map[string]any) (copilot.
 }
 
 func TestDeclarationHandlerMetadataCorrectionAndBounds(t *testing.T) {
+	t.Parallel()
 	workdir := t.TempDir()
 	file := filepath.Join(workdir, "report.txt")
 	d, tool := readyDeclaration(t, func(_ context.Context, path string) (string, error) {
@@ -83,6 +84,7 @@ func TestDeclarationHandlerMetadataCorrectionAndBounds(t *testing.T) {
 }
 
 func TestDeclarationEncodedResultFitsEscapedMaximumPath(t *testing.T) {
+	t.Parallel()
 	path := "/" + strings.Repeat("<", maxDeclarationPath-1)
 	d, tool := readyDeclaration(t, func(context.Context, string) (string, error) { return path, nil })
 	defer d.stop()
@@ -93,6 +95,7 @@ func TestDeclarationEncodedResultFitsEscapedMaximumPath(t *testing.T) {
 }
 
 func TestDeclarationDuplicateConcurrentInvocationUsesOneValidation(t *testing.T) {
+	t.Parallel()
 	entered, release := make(chan struct{}), make(chan struct{})
 	var validations atomic.Int32
 	d, tool := readyDeclaration(t, func(context.Context, string) (string, error) {
@@ -130,6 +133,7 @@ func TestDeclarationDuplicateConcurrentInvocationUsesOneValidation(t *testing.T)
 }
 
 func TestDeclarationCloseCancelsActiveAndDuplicateCalls(t *testing.T) {
+	t.Parallel()
 	entered := make(chan struct{})
 	d, tool := readyDeclaration(t, func(ctx context.Context, _ string) (string, error) {
 		close(entered)
@@ -171,6 +175,7 @@ func (s *changingDeclarationCatalog) ToolCatalog(ctx context.Context) ([]rpc.Cur
 }
 
 func TestDeclarationStartupListChangeInvalidatesCatalog(t *testing.T) {
+	t.Parallel()
 	d := newDeclarationTool(func(context.Context, string) (string, error) { return "/tmp/report.txt", nil })
 	tool := d.tool()
 	s := &changingDeclarationCatalog{fakeSession: &fakeSession{id: "session", catalog: []rpc.CurrentToolMetadata{{Name: declarationToolName}}}, declaration: d}
@@ -252,6 +257,7 @@ func toolsRegistered(fs *fakeSession) bool {
 // tools to start. uam's tools refuse calls until it passes, and a message
 // sent meanwhile waits for it.
 func TestOpenDoesNotWaitForTheFirstProof(t *testing.T) {
+	t.Parallel()
 	reading, release := make(chan struct{}), make(chan struct{})
 	fc := &fakeClient{catalog: catalogOf(declarationToolName, "notes_get", "notes_list"), catalogHook: func(read int) {
 		if read == 0 {
@@ -291,6 +297,7 @@ func TestOpenDoesNotWaitForTheFirstProof(t *testing.T) {
 // proof runs before uam sends that message, never during a turn and never
 // on the change itself.
 func TestToolListChangeIsProvedAgainBeforeTheNextTurn(t *testing.T) {
+	t.Parallel()
 	conv, fs, tools := openProved(t, &fakeClient{})
 	ctx := context.Background()
 	if err := conv.Send(ctx, agentapi.Prompt{Text: "first"}); err != nil || !toolsAnswer(t, tools, "proved") || len(fs.toolCalls) != 4 {
@@ -326,6 +333,7 @@ func TestToolListChangeIsProvedAgainBeforeTheNextTurn(t *testing.T) {
 // A change seen while the proof runs leaves the tools refused; the turn
 // after proves them again.
 func TestToolListChangeDuringTheProofKeepsToolsRefused(t *testing.T) {
+	t.Parallel()
 	for _, read := range []int{2, 3} {
 		t.Run(map[int]string{2: "cleared read", 3: "restored read"}[read], func(t *testing.T) {
 			conv, fs, tools := openProved(t, &fakeClient{})
@@ -354,6 +362,7 @@ func TestToolListChangeDuringTheProofKeepsToolsRefused(t *testing.T) {
 // A failed or timed-out proof leaves the tools refused but registered, and
 // still sends the message; the turn after tries again.
 func TestFailedProofKeepsToolsRefusedUntilALaterOnePasses(t *testing.T) {
+	t.Parallel()
 	fail := errors.New("offline")
 	for name, fc := range map[string]*fakeClient{
 		"clear fails":     {setToolErrors: []error{nil, nil, fail}},
@@ -383,6 +392,7 @@ func TestFailedProofKeepsToolsRefusedUntilALaterOnePasses(t *testing.T) {
 // An MCP tool with a uam tool's name keeps every uam tool refused, at every
 // turn's proof.
 func TestShadowingMCPToolStaysRefusedAfterTheProof(t *testing.T) {
+	t.Parallel()
 	server, raw := "notes", "notes_list"
 	shadow := rpc.CurrentToolMetadata{Name: "notes_list", MCPServerName: &server, MCPToolName: &raw}
 	own := catalogOf(declarationToolName, "notes_get", "notes_list")
@@ -421,6 +431,7 @@ func TestShadowingMCPToolStaysRefusedAfterTheProof(t *testing.T) {
 // until the tool set is built again. The proof builds it again, so the
 // first message after a change already has working tools.
 func TestStaleCatalogIsBuiltAgainForTheNextMessage(t *testing.T) {
+	t.Parallel()
 	conv, fs, tools := openProved(t, &fakeClient{})
 	fs.staleTools = true
 	ctx := context.Background()
@@ -441,6 +452,7 @@ func TestStaleCatalogIsBuiltAgainForTheNextMessage(t *testing.T) {
 // A catalog that cannot be built again cannot prove the clear: the tools stay registered and refused,
 // and a later message proves them once it can.
 func TestToolsStayRefusedWhileTheCatalogCannotBeBuiltAgain(t *testing.T) {
+	t.Parallel()
 	conv, fs, tools := openProved(t, &fakeClient{})
 	fs.staleTools, fs.deselectErr = true, errors.New("agent change refused")
 	ctx := context.Background()
@@ -465,6 +477,7 @@ func TestToolsStayRefusedWhileTheCatalogCannotBeBuiltAgain(t *testing.T) {
 // A close while the proof runs leaves the tools refused, and a closed
 // conversation proves nothing.
 func TestCloseDuringTheProofKeepsToolsRefused(t *testing.T) {
+	t.Parallel()
 	conv, fs, tools := openProved(t, &fakeClient{})
 	ctx := context.Background()
 	toolsChanged(fs, "changed")
@@ -486,6 +499,7 @@ func TestCloseDuringTheProofKeepsToolsRefused(t *testing.T) {
 // The declaration tool is ready only when the catalog around it proves it is
 // the one uam registered: tools are compared with their MCP origin.
 func TestDeclarationCatalogRefusals(t *testing.T) {
+	t.Parallel()
 	server, tool, namespaced := "files", "search", "files/search"
 	mcp := rpc.CurrentToolMetadata{Name: "search", MCPServerName: &server, MCPToolName: &tool, NamespacedName: &namespaced}
 	own := rpc.CurrentToolMetadata{Name: declarationToolName}
@@ -530,6 +544,7 @@ func TestDeclarationCatalogRefusals(t *testing.T) {
 // Malformed or cancelled calls declare nothing, and malformed ones never
 // reach validation.
 func TestDeclarationHandlerRefusals(t *testing.T) {
+	t.Parallel()
 	var validations atomic.Int32
 	d, tool := readyDeclaration(t, func(_ context.Context, path string) (string, error) {
 		validations.Add(1)
@@ -572,6 +587,7 @@ func TestDeclarationHandlerRefusals(t *testing.T) {
 // A repeated call waiting for the first stops waiting when it is cancelled;
 // the first still completes.
 func TestDeclarationDuplicateCallStopsWaitingWhenCancelled(t *testing.T) {
+	t.Parallel()
 	entered, release := make(chan struct{}), make(chan struct{})
 	d, tool := readyDeclaration(t, func(context.Context, string) (string, error) {
 		close(entered)
@@ -594,6 +610,7 @@ func TestDeclarationDuplicateCallStopsWaitingWhenCancelled(t *testing.T) {
 }
 
 func TestDeclarationRegistrationCollisionAndReadiness(t *testing.T) {
+	t.Parallel()
 	for _, resume := range []bool{false, true} {
 		t.Run(map[bool]string{false: "create", true: "resume"}[resume], func(t *testing.T) {
 			fc := &fakeClient{catalog: []rpc.CurrentToolMetadata{{Name: declarationToolName}}}
@@ -651,6 +668,7 @@ func TestDeclarationRegistrationCollisionAndReadiness(t *testing.T) {
 }
 
 func TestDeclarationJournalMapsOnlySuccessfulToolAndChild(t *testing.T) {
+	t.Parallel()
 	good := `{"artifact_id":"abc","path":"/tmp/report.txt","title":"Report"}`
 	events := []copilot.SessionEvent{
 		ev("start", &rpc.ToolExecutionStartData{ToolCallID: "call", ToolName: declarationToolName}),

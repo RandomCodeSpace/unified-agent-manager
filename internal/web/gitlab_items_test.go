@@ -274,6 +274,7 @@ func TestGitLabProjectReviewPipelineAndTrace(t *testing.T) {
 }
 
 func TestParseGitLabItemRef(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		raw, want string
 		ok        bool
@@ -300,6 +301,7 @@ func TestParseGitLabItemRef(t *testing.T) {
 }
 
 func TestGitLabItemRoutesRegistered(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	for _, path := range []string{
 		"/api/sessions/thread/gitlab/items?ref=mr:2",

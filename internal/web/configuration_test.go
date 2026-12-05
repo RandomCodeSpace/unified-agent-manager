@@ -83,6 +83,7 @@ func TestConfigurationNativeFilesAndRevisions(t *testing.T) {
 }
 
 func TestFrontmatterDescription(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ content, want string }{
 		{testSkillDefinition, "An example skill"},
 		{"---\nname: x\ndescription: \"Quoted \\\"text\\\"\"\n---\nBody\n", `Quoted "text"`},

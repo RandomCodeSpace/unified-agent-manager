@@ -15,6 +15,7 @@ import (
 // caller's instructions and options. It passes when every case with a
 // fitting option gets it and every case with none abstains.
 func TestDecisionLiveProbe(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("UAM_DECISION_LIVE_PROBE") != "1" {
 		t.Skip("set UAM_DECISION_LIVE_PROBE=1 for the live decision model probe")
 	}

@@ -90,6 +90,7 @@ func reviewed(id, recommendation, model string) agentapi.Interaction {
 }
 
 func TestAssistedModeIsOptInAndOpensWithItsReviewer(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := assistedManager(t)
 	safe, _ := createTask(t, m, prov, "")
 	if safe.Mode != "safe" || prov.Opens()[0].AssistedApprovalModel != "" {
@@ -102,6 +103,7 @@ func TestAssistedModeIsOptInAndOpensWithItsReviewer(t *testing.T) {
 }
 
 func TestAssistedModeRefusesUnsupportedConfigurations(t *testing.T) {
+	t.Parallel()
 	for name, prov := range map[string]*agenttest.Provider{
 		"no capability": func() *agenttest.Provider {
 			p := agenttest.NewProvider("fake", allCaps)
@@ -134,6 +136,7 @@ func TestAssistedModeRefusesUnsupportedConfigurations(t *testing.T) {
 }
 
 func TestAssistedReviewAllowsOnlyItsOwnApproval(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := assistedManager(t)
 	sum, conv := createTask(t, m, prov, "assisted")
 	mustSubmit(t, m, sum.ID, "work", mustUUID(t), ModeSend, SubmissionAccepted)
@@ -177,6 +180,7 @@ func TestAssistedReviewAllowsOnlyItsOwnApproval(t *testing.T) {
 }
 
 func TestSetModeAssistedChangesTheOpenConversationFirst(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := assistedManager(t)
 	sum, base := createTask(t, m, prov, "safe")
 	c := attachModeSetter(m, sum.ID, base)
@@ -214,6 +218,7 @@ func TestSetModeAssistedChangesTheOpenConversationFirst(t *testing.T) {
 }
 
 func TestAssistedModeOnAClosedTaskAppliesAtReopen(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := assistedManager(t)
 	sum, _ := createTask(t, m, prov, "safe")
 	if _, err := m.Close(sum.ID); err != nil {
@@ -229,6 +234,7 @@ func TestAssistedModeOnAClosedTaskAppliesAtReopen(t *testing.T) {
 }
 
 func TestAssistedModeSurvivesARestartAndRefusesAMissingReviewer(t *testing.T) {
+	t.Parallel()
 	m, prov, st := assistedManager(t)
 	sum, _ := createTask(t, m, prov, "assisted")
 	if err := m.Shutdown(context.Background()); err != nil {
@@ -282,6 +288,7 @@ func (c *assistedCommands) AssistedPermissionsOn(context.Context) (bool, error) 
 // /allow-all runs with the Task's op lock held; leaving assisted from it must
 // not take that lock again.
 func TestPermissionCommandLeavesAssistedWithoutDeadlock(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider(agentapi.ProviderCopilot, assistedCaps)
 	prov.SetModels([]agentapi.Model{{ID: "gpt-6-luna", Name: "gpt-6-luna"}}, nil)
 	m := startManager(t, openTestStore(t), prov)
@@ -336,6 +343,7 @@ func (c *blockingModeConversation) SetAssistedPermissions(_ context.Context, app
 // While the runtime leaves assisted, an approving review no longer allows a
 // request: the user switched to Safe. A refused switch hands it back.
 func TestLeavingAssistedStopsReviewApprovalsFirst(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := assistedManager(t)
 	sum, base := createTask(t, m, prov, "assisted")
 	c := &blockingModeConversation{Conversation: base, entered: make(chan struct{}), release: make(chan struct{})}
@@ -380,6 +388,7 @@ func TestLeavingAssistedStopsReviewApprovalsFirst(t *testing.T) {
 // defaults and routines and drops anything else on load.
 // Routines refuse Assisted: nobody watches a run. Task defaults take it.
 func TestAssistedIsRefusedForRoutinesAndKeptInTaskDefaults(t *testing.T) {
+	t.Parallel()
 	m, _, st, project := newRoutineManager(t)
 	in := hourly("Reviewed")
 	in.Mode = ptr("assisted")
@@ -406,6 +415,7 @@ func TestAssistedIsRefusedForRoutinesAndKeptInTaskDefaults(t *testing.T) {
 // its reviewer; elsewhere it imports in Safe, never Allow all. The provider
 // list says why Assisted is missing before any Task asks for it.
 func TestAssistedDefaultFallsBackToSafe(t *testing.T) {
+	t.Parallel()
 	caps := assistedCaps
 	caps.Import = true
 	for name, tc := range map[string]struct {
@@ -454,6 +464,7 @@ func TestAssistedDefaultFallsBackToSafe(t *testing.T) {
 // A failed or timed-out change may still have applied: the runtime's mode is
 // read back and adopted, and the change succeeds if it took.
 func TestFailedModeChangeAdoptsTheModeReadBack(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := assistedManager(t)
 	sum, base := createTask(t, m, prov, "safe")
 	c := attachModeSetter(m, sum.ID, base)
@@ -478,6 +489,7 @@ func TestFailedModeChangeAdoptsTheModeReadBack(t *testing.T) {
 // An unreadable mode is unknown, never the old one: nothing is allowed
 // automatically until a later change sets the mode again.
 func TestUnreadableModeIsUnknownAndAllowsNothing(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := assistedManager(t)
 	sum, base := createTask(t, m, prov, "assisted")
 	c := attachModeSetter(m, sum.ID, base)
@@ -572,6 +584,7 @@ func providerCaps(m *Manager, name string) agentapi.Capabilities {
 // tried, and a request for it is refused with the reason, until the
 // runtime changes.
 func TestRefusedAssistedModeIsWithdrawnUntilTheRuntimeChanges(t *testing.T) {
+	t.Parallel()
 	prov := &refusingProvider{Provider: assistedProvider("gpt-6-luna", "other"), refuse: true}
 	m := startManager(t, openTestStore(t), prov)
 	project := addProject(t, m, t.TempDir())

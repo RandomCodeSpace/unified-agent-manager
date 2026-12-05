@@ -21,6 +21,7 @@ func appendText(m *Manager, s *webSession, agent, id string, kind agentapi.ItemK
 }
 
 func TestDeltaTextSnapshotsRemainImmutableAndAgentsSeparate(t *testing.T) {
+	t.Parallel()
 	m, s := textSession()
 	for _, agent := range []string{"", "helper"} {
 		for _, kind := range []agentapi.ItemKind{agentapi.ItemAssistant, agentapi.ItemReasoning} {
@@ -56,6 +57,7 @@ func TestDeltaTextSnapshotsRemainImmutableAndAgentsSeparate(t *testing.T) {
 // A reply built from deltas says it is still arriving until the provider's
 // whole reply replaces it, so the browser marks it up only then.
 func TestDeltaTextIsPartialUntilTheWholeItemArrives(t *testing.T) {
+	t.Parallel()
 	m, s := textSession()
 	appendText(m, s, "", "reply", agentapi.ItemAssistant, "> [!WARNING]")
 	appendText(m, s, "", "reply", agentapi.ItemAssistant, "\n> Careful.")
@@ -69,6 +71,7 @@ func TestDeltaTextIsPartialUntilTheWholeItemArrives(t *testing.T) {
 }
 
 func TestDeltaTextReplacementAndHistoryDiscardOldAccumulation(t *testing.T) {
+	t.Parallel()
 	m, s := textSession()
 	for _, agent := range []string{"", "helper"} {
 		appendText(m, s, agent, "same", agentapi.ItemAssistant, "live")
@@ -98,6 +101,7 @@ func TestDeltaTextReplacementAndHistoryDiscardOldAccumulation(t *testing.T) {
 }
 
 func TestDeltaTextLimitKeepsUTF8AndDropsSpareCapacity(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, add, suffix string }{
 		{"rune crossing", "界tail", truncatedMarker},
 		{"exact limit", "x", "x"},
@@ -123,6 +127,7 @@ func TestDeltaTextLimitKeepsUTF8AndDropsSpareCapacity(t *testing.T) {
 }
 
 func TestDeltaTextTrimAndHistoryBoundsRemoveBuffers(t *testing.T) {
+	t.Parallel()
 	t.Run("count trim", func(t *testing.T) {
 		m, s := textSession()
 		appendText(m, s, "", "old", agentapi.ItemAssistant, "old")
@@ -150,6 +155,7 @@ func TestDeltaTextTrimAndHistoryBoundsRemoveBuffers(t *testing.T) {
 }
 
 func TestDeltaTextClosedReleaseAndDeletionFreeBuffers(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"last viewer", "delete"} {
 		t.Run(action, func(t *testing.T) {
 			prov := agenttest.NewPager("fake", allCaps)

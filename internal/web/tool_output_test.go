@@ -18,6 +18,7 @@ import (
 )
 
 func TestToolOutputStreamNegotiationAndPayload(t *testing.T) {
+	t.Parallel()
 	for _, query := range []string{"", "&tool_output=delta"} {
 		t.Run(query, func(t *testing.T) {
 			ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("test")}}})
@@ -122,6 +123,7 @@ func TestToolOutputStreamNegotiationAndPayload(t *testing.T) {
 }
 
 func TestToolOutputSnapshotAndMetadata(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.subscribe(sum.ID, true)
@@ -167,6 +169,7 @@ func TestToolOutputSnapshotAndMetadata(t *testing.T) {
 }
 
 func TestToolOutputUnchangedRowNotRepublished(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	main, _, err := m.subscribeView(sum.ID, true, true, true)
@@ -202,6 +205,7 @@ func TestToolOutputUnchangedRowNotRepublished(t *testing.T) {
 }
 
 func TestToolOutputSlidingWindowPaced(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	clock := time.Now()
@@ -304,6 +308,7 @@ func TestToolOutputSlidingWindowPaced(t *testing.T) {
 // timer, while the output's deltas stay immediate. The completion's row has
 // no tail.
 func TestToolOutputTailRowPaced(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	base := time.Now()

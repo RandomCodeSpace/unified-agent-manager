@@ -41,6 +41,7 @@ func shellLog(text *string, ended *bool, perRead int, reads *[]string) func(_ co
 }
 
 func TestWebBackgroundOutputReadsInBoundedChunks(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	reader := h.conv.(agentapi.BackgroundOutputReader)
 	ctx := context.Background()
@@ -96,6 +97,7 @@ func TestWebBackgroundOutputReadsInBoundedChunks(t *testing.T) {
 }
 
 func TestWebBackgroundOutputFailures(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	reader := h.conv.(agentapi.BackgroundOutputReader)
 	ctx := context.Background()
@@ -151,6 +153,7 @@ func TestWebBackgroundOutputFailures(t *testing.T) {
 // The CLI keeps readable output only for a detached shell, so the snapshot
 // marks an attached one; a shell of another or unknown mode stays readable.
 func TestWebBackgroundTasksMarkAttachedShellOutputUnreadable(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.setTasks(
 		&rpc.TaskShellInfo{ID: "0", Command: "make test", AttachmentMode: rpc.TaskShellInfoAttachmentModeAttached, Status: rpc.TaskStatusRunning},
@@ -166,6 +169,7 @@ func TestWebBackgroundTasksMarkAttachedShellOutputUnreadable(t *testing.T) {
 }
 
 func TestWebBackgroundOutputJumpsToTheNewestChunk(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	reader := h.conv.(agentapi.BackgroundOutputReader)
 	ctx := context.Background()

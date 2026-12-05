@@ -68,6 +68,7 @@ func finishTurn(conv *agenttest.Conversation, user, reply string, tools ...agent
 }
 
 func TestSuggestedRepliesAreAskedForOncePerState(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	st := openTestStore(t)
 	m, project := assistManager(t, st, prov)
@@ -152,6 +153,7 @@ func TestSuggestedRepliesAreAskedForOncePerState(t *testing.T) {
 }
 
 func TestSuggestionPromptQuotesOnlyLastUserAndFinalReply(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	suggests(prov, "Commit it")
@@ -202,6 +204,7 @@ func suggests(prov *agenttest.Pager, reply string) {
 // A reply is one line of at most 120 characters, or none; anything else is
 // an unusable answer.
 func TestSuggestionAnswerContract(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("界", maxSuggestedReplyRunes)
 	for name, tc := range map[string]struct {
 		reply, want string
@@ -239,6 +242,7 @@ func TestSuggestionAnswerContract(t *testing.T) {
 // A final reply that asks nothing and offers nothing gets no suggestion,
 // without a Utility call.
 func TestSuggestionSkipsAReplyThatAsksNothing(t *testing.T) {
+	t.Parallel()
 	for reply, asks := range map[string]bool{
 		"Committed as 1a2b3c4 and pushed. CI passed.":     false,
 		"It parses the config file and returns a Config.": false,
@@ -266,6 +270,7 @@ func TestSuggestionSkipsAReplyThatAsksNothing(t *testing.T) {
 // Without a Utility model nothing is asked or kept: a suggestion never runs
 // on the Thread's own model. Choosing one asks.
 func TestSuggestionNeedsAUtilityModel(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	suggests(prov, "Run the tests")
@@ -291,6 +296,7 @@ func TestSuggestionNeedsAUtilityModel(t *testing.T) {
 // When the model writes none, or an unusable answer, none shows, and the
 // turn is not asked again.
 func TestSuggestionNoneShowsNothingAndIsKept(t *testing.T) {
+	t.Parallel()
 	for reply, valid := range map[string]bool{"": true, strings.Repeat("x", maxSuggestedReplyRunes+1): false} {
 		t.Run(fmt.Sprint(valid), func(t *testing.T) { suggestionNone(t, reply, valid) })
 	}
@@ -317,6 +323,7 @@ func suggestionNone(t *testing.T, reply string, valid bool) {
 }
 
 func TestSuggestionPromptBoundsEachMessage(t *testing.T) {
+	t.Parallel()
 	for _, fill := range []string{"x", "界"} {
 		for _, size := range []int{2000, 2001, 15000} {
 			t.Run(fmt.Sprintf("%s/%d", fill, size), func(t *testing.T) {
@@ -342,6 +349,7 @@ func TestSuggestionPromptBoundsEachMessage(t *testing.T) {
 }
 
 func TestOutcomeLineClaimsOnlyWhatTheEvidenceShows(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
@@ -387,6 +395,7 @@ func TestOutcomeLineClaimsOnlyWhatTheEvidenceShows(t *testing.T) {
 // Only a turn without edits or commands gets a phrase, "Answered"; a shell
 // turn reads its evidence alone.
 func TestOutcomeAnswersOnlyTurnsWithoutEditsOrCommands(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
@@ -412,6 +421,7 @@ func TestOutcomeAnswersOnlyTurnsWithoutEditsOrCommands(t *testing.T) {
 // The outcome line reads the turn evidence the finish card shows
 // (turn_evidence.go), so the two never disagree.
 func TestOutcomeLineReadsTheTurnEvidence(t *testing.T) {
+	t.Parallel()
 	type step func(e *evidenceTurn)
 	cmd := func(command string, exit int) step {
 		return func(e *evidenceTurn) { e.bash(fmt.Sprintf("c%d", len(e.s.items)), command, exit, "") }
@@ -453,6 +463,7 @@ func TestOutcomeLineReadsTheTurnEvidence(t *testing.T) {
 }
 
 func TestRerunStartsALinkedTaskWithTheLastMessage(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t", Model: "a", Effort: "high", Mode: "yolo"})
@@ -487,6 +498,7 @@ func TestRerunStartsALinkedTaskWithTheLastMessage(t *testing.T) {
 }
 
 func TestExportHoldsTheWholeRecord(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Fix: the flaky test!"})
@@ -530,6 +542,7 @@ func TestExportHoldsTheWholeRecord(t *testing.T) {
 }
 
 func TestAssistPastTheUtilityLimit(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	suggests(prov, "Run them")

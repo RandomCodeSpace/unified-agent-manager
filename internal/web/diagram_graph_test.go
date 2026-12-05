@@ -15,6 +15,7 @@ import (
 )
 
 func TestParseDiagramGraph(t *testing.T) {
+	t.Parallel()
 	g, err := parseDiagramGraph("```json\n"+`{"direction":"LR","groups":[{"id":"g","label":"Back <b>end</b>","group":""}],
 	"nodes":[{"id":"a","label":"Start","kind":"terminal","group":""},{"id":"b","label":"Is it\nok?","kind":"decision","group":"g"}],
 	"edges":[{"from":"a","to":"b","label":"","dashed":true,"thick":false,"head":"sideways"},{"from":"b","to":"g","label":"yes","dashed":false,"thick":true,"head":"both"}]}`+"\n```", "")
@@ -33,6 +34,7 @@ func TestParseDiagramGraph(t *testing.T) {
 }
 
 func TestParseDiagramGraphRejects(t *testing.T) {
+	t.Parallel()
 	node := func(id, kind, group string) string {
 		return `{"id":"` + id + `","label":"x","kind":"` + kind + `","group":"` + group + `"}`
 	}
@@ -64,6 +66,7 @@ func TestParseDiagramGraphRejects(t *testing.T) {
 // A node's label keeps its lines (a class's members), each bounded, within a
 // larger budget than a group's or an edge's.
 func TestDiagramNodeLabel(t *testing.T) {
+	t.Parallel()
 	class := "Customer\n+String id\n+String name\n+String email\n+Address billing\n+updateEmail(email) void\n+payments() List~Payment~"
 	long := strings.Repeat("x", maxDiagramLabel+5)
 	lines := strings.TrimSuffix(strings.Repeat("m\n", maxDiagramLines+3), "\n")
@@ -97,6 +100,7 @@ func TestDiagramNodeLabel(t *testing.T) {
 // Nodes without an edge are an invalid answer only when the source draws
 // connections.
 func TestParseDiagramGraphEdgeless(t *testing.T) {
+	t.Parallel()
 	const reply = `{"direction":"TB","groups":[],"nodes":[{"id":"a","label":"A","kind":"step","group":""},{"id":"b","label":"B","kind":"step","group":""}],"edges":[]}`
 	for source, valid := range map[string]bool{
 		"flowchart TD\n  a[A]\n  b[B]":                                  true,
@@ -135,6 +139,7 @@ func TestParseDiagramGraphEdgeless(t *testing.T) {
 // The route asks the Utility model once per source, answers from the cache
 // after that, and refuses bad input before any call.
 func TestDiagramGraphRoute(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
@@ -186,6 +191,7 @@ func TestDiagramGraphRoute(t *testing.T) {
 }
 
 func TestDiagramGraphCacheDropsOldest(t *testing.T) {
+	t.Parallel()
 	var c diagramGraphCache
 	for i := range maxDiagramGraphs + 1 {
 		c.put(strings.Repeat("k", i+1), DiagramGraph{Direction: "TB"})
@@ -203,6 +209,7 @@ func TestDiagramGraphCacheDropsOldest(t *testing.T) {
 // Utility call finishes and caches the graph so a second request makes no new
 // model call.
 func TestDiagramGraphCancelStillCaches(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
@@ -252,6 +259,7 @@ func TestDiagramGraphCancelStillCaches(t *testing.T) {
 // Concurrent requests for the same source share one Utility call, a failing
 // call is not cached and clears the in-flight entry for later callers.
 func TestDiagramGraphSingleFlight(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})

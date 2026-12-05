@@ -12,6 +12,7 @@ import (
 // makes it the title model neither hides it nor titles with it; the rest of
 // the change applies.
 func TestCustomModelRemovedInTheChangeThatUsesIt(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	caps := allCaps
 	caps.Titles = true

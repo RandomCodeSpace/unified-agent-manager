@@ -40,6 +40,7 @@ func (w *streamFailureWriter) FlushError() error {
 }
 
 func TestAcceptanceStreamFailureReleasesSubscriptionAndReconnects(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"snapshot", "flush", "event", "heartbeat", "shutdown"} {
 		t.Run(failure, func(t *testing.T) {
 			ts := newTestServer(t, ServerConfig{})

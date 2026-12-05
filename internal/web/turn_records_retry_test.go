@@ -12,6 +12,7 @@ import (
 // A failed append keeps the turn's rows queued and readable, and a later
 // flush writes them.
 func TestFailedAppendKeepsTheTurnRecordsForTheNextFlush(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	// A directory in the file's place: every append fails.
@@ -52,6 +53,7 @@ func TestFailedAppendKeepsTheTurnRecordsForTheNextFlush(t *testing.T) {
 }
 
 func TestAfterAppendTakesWrittenRecordsAndBoundsUnwrittenOnes(t *testing.T) {
+	t.Parallel()
 	queue := make([]int, maxQueuedTurnRecords+5)
 	for i := range queue {
 		queue[i] = i

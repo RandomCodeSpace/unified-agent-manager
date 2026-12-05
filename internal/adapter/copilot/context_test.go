@@ -41,6 +41,7 @@ func (f *fakeContextSession) ContextAttribution(context.Context) (*rpc.MetadataC
 }
 
 func TestContextReaderPreservesNativeCountsAndSessionSelection(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	reader := &fakeContextSession{fakeSession: h.fs, info: &rpc.MetadataContextInfoResult{ContextInfo: &rpc.SessionContextInfo{
 		ModelName: "resolved-model", TotalTokens: 170, Limit: 2000, PromptTokenLimit: 1600, CompactionThreshold: 1280, BufferTokens: 400,
@@ -68,6 +69,7 @@ func TestContextReaderPreservesNativeCountsAndSessionSelection(t *testing.T) {
 }
 
 func TestContextAttributionBoundsMetadataAndKeepsOverlappingIdentity(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	parent := "plugin:tools"
 	attr := &rpc.SessionContextAttribution{ModelID: "resolved-model", ModelSource: "autoResolved", TotalTokens: 75, Limit: 200, PromptTokenLimit: 160, BufferTokens: 40,
@@ -103,6 +105,7 @@ func TestContextAttributionBoundsMetadataAndKeepsOverlappingIdentity(t *testing.
 }
 
 func TestContextReaderUninitializedUnsupportedAndClosedAreDistinct(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	if _, err := c.ContextInfo(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {
@@ -145,6 +148,7 @@ func TestContextReaderUninitializedUnsupportedAndClosedAreDistinct(t *testing.T)
 }
 
 func TestContextHeaviestMessagesBoundsRowsAndLabels(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	res := &rpc.MetadataContextHeaviestMessagesResult{TotalTokens: 900, Messages: []rpc.ContextHeaviestMessage{
 		{ID: "a", Role: "tool", Label: "tool: bash\x1b[31m", Tokens: 400},
@@ -193,6 +197,7 @@ func (f *fakePrefixSession) InstructionSources(context.Context) (*rpc.Instructio
 }
 
 func TestContextPrefixOrdersToolCostsAndKeepsInstructionContentOut(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	reader := &fakePrefixSession{fakeSession: h.fs,
 		tools: &rpc.MCPToolTokenBreakdownResult{Servers: []rpc.MCPServerToolTokenBreakdown{

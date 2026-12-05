@@ -74,6 +74,7 @@ func snapshotFixture(t *testing.T) (*Manager, string, func()) {
 }
 
 func TestCapturedSubscriptionOwnsMutablePayload(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"home", "legacy", "recent", "compact"} {
 		t.Run(mode, func(t *testing.T) {
 			m, id, mutate := snapshotFixture(t)
@@ -99,6 +100,7 @@ func TestCapturedSubscriptionOwnsMutablePayload(t *testing.T) {
 }
 
 func TestCapturedSubscriptionQueuesLaterEventsBeforeEncoding(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitDelta("answer", agentapi.ItemAssistant, "before")
@@ -123,6 +125,7 @@ func TestCapturedSubscriptionQueuesLaterEventsBeforeEncoding(t *testing.T) {
 }
 
 func TestCapturedSubscriptionConcurrentMutation(t *testing.T) {
+	t.Parallel()
 	m, id, mutate := snapshotFixture(t)
 	sub, payload, err := m.captureSubscription(id, true, false, false)
 	if err != nil {
@@ -150,6 +153,7 @@ func TestCapturedSubscriptionConcurrentMutation(t *testing.T) {
 }
 
 func TestSubscribeEncodingFailureRemovesRegisteredSubscriber(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	price := math.NaN()

@@ -34,6 +34,7 @@ func agentGone(id string) error {
 // The picker offers the user-invocable agents native discovery finds for
 // the Project's directory, never subagent-only ones.
 func TestTaskAgentsListsUserInvocableAgents(t *testing.T) {
+	t.Parallel()
 	m, prov, project := agentManager(t)
 	agents, err := m.TaskAgents(project, "fake")
 	if err != nil || len(agents) != 1 || agents[0].ID != "reviewer" || !slices.Equal(prov.projects[0], []string{m.projects[project].Dir}) {
@@ -65,6 +66,7 @@ func TestTaskAgentsListsUserInvocableAgents(t *testing.T) {
 // A Task created with an agent opens with it, records it, and gets it back
 // on every reopen, also after a restart, before anything is sent.
 func TestTaskAgentIsAppliedOnCreateAndEveryReopen(t *testing.T) {
+	t.Parallel()
 	m, prov, project := agentManager(t)
 	if _, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Agent: "helper"}); statusOf(err) != http.StatusBadRequest || len(prov.Opens()) != 0 {
 		t.Fatalf("subagent-only agent = %v; opens %d", err, len(prov.Opens()))
@@ -110,6 +112,7 @@ func TestTaskAgentIsAppliedOnCreateAndEveryReopen(t *testing.T) {
 // open fails with a clear reason and nothing is sent, until the owner
 // chooses another agent or the default one.
 func TestReopenFailsClosedWhenTheTaskAgentIsGone(t *testing.T) {
+	t.Parallel()
 	m, prov, project := agentManager(t)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Agent: "reviewer"})
 	if err != nil {
@@ -143,6 +146,7 @@ func TestReopenFailsClosedWhenTheTaskAgentIsGone(t *testing.T) {
 // The agent changes only between turns, only to an offered agent, and is
 // stored only once the open conversation selected it.
 func TestSetAgentOnlyBetweenTurns(t *testing.T) {
+	t.Parallel()
 	m, _, project := agentManager(t)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
 	if err != nil || sum.Agent != "" {
@@ -203,6 +207,7 @@ func TestSetAgentOnlyBetweenTurns(t *testing.T) {
 // leaving its next turn to the default agent; the next open selects the
 // agent again or fails.
 func TestReloadThatLosesTheAgentDisconnectsTheTask(t *testing.T) {
+	t.Parallel()
 	m, prov, sum, conv, wrapped := reloadMCPTask(t)
 	m.mu.Lock()
 	m.sessions[sum.ID].agent = "reviewer"

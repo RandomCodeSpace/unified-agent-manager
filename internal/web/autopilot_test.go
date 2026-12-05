@@ -27,6 +27,7 @@ func autopilotSetting(t *testing.T, m *Manager, on bool) {
 // the setting existed; the setting is checked, stored, streamed and kept
 // across a restart, and a setting this build does not know stays in the file.
 func TestAutopilotSetting(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	if err := st.Update(func(cfg *store.Config) error {
 		return cfg.WebSettings.UnmarshalJSON([]byte(`{"terminal":true,"from_a_newer_build":{"kept":1}}`))
@@ -110,6 +111,7 @@ func TestAutopilotSetting(t *testing.T) {
 // leaving it still works, and every other command reaches
 // the provider marked to stay out of autopilot.
 func TestAutopilotOffRefusesTheCommand(t *testing.T) {
+	t.Parallel()
 	m, _, _, sum, _, wrapped := commandManager(t)
 	autopilotSetting(t, m, false)
 	var ran []string
@@ -144,6 +146,7 @@ func TestAutopilotOffRefusesTheCommand(t *testing.T) {
 // While the setting is off a plan cannot be approved into autopilot: the
 // review stays pending for another answer.
 func TestAutopilotOffRefusesAnAutopilotPlanAction(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	review := agentapi.Interaction{ID: "plan-review", Kind: agentapi.InteractionPlanReview, Title: "Plan ready", State: agentapi.InteractionPending, Time: time.Now(),
@@ -180,6 +183,7 @@ func (c *promptConversation) Send(ctx context.Context, prompt agentapi.Prompt) e
 // While the setting is off every prompt tells the provider to leave
 // autopilot first, so a Thread still in it cannot start another run there.
 func TestAutopilotOffPromptsLeaveAutopilot(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	wrapped := &promptConversation{Conversation: conv}
@@ -200,6 +204,7 @@ func TestAutopilotOffPromptsLeaveAutopilot(t *testing.T) {
 // A closed conversation's last objective reading is stale: it is not work
 // that holds back a restart or an automatic settle.
 func TestStaleObjectiveIsNotRunningWork(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventExecution, Execution: &agentapi.ExecutionState{Known: true, Mode: "autopilot", Objective: &agentapi.AutopilotObjective{Status: "active"}}})
@@ -224,6 +229,7 @@ func TestStaleObjectiveIsNotRunningWork(t *testing.T) {
 // it tells the provider to leave autopilot as a prompt does: a queued
 // message steered into the turn, and the owner's own steer.
 func TestAutopilotOffSteersLeaveAutopilot(t *testing.T) {
+	t.Parallel()
 	m, _, _, _, ca, b, cb := twoThreads(t)
 	steeredMessage(t, m, ca, cb, b)
 	mustSubmit(t, m, b.ID, "from the owner", mustUUID(t), ModeSteer, SubmissionAccepted)
@@ -253,6 +259,7 @@ func (c *lateConversation) Commands(ctx context.Context) ([]agentapi.Command, er
 // The setting is read as the last thing before a send: one turned off while
 // the send was being prepared still keeps its turn out of autopilot.
 func TestAutopilotTurnedOffDuringASendCounts(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	autopilotSetting(t, m, true)
 	sum, conv := createSession(t, m, prov)
@@ -271,6 +278,7 @@ func TestAutopilotTurnedOffDuringASendCounts(t *testing.T) {
 // The same for a command the provider executes: the setting is read again
 // after the request is reserved, right before the provider is called.
 func TestAutopilotTurnedOffDuringACommandCounts(t *testing.T) {
+	t.Parallel()
 	m, _, _, sum, _, wrapped := commandManager(t)
 	var marked []bool
 	wrapped.execute = func(_ context.Context, _ string, p agentapi.Prompt) (*agentapi.CommandResult, error) {

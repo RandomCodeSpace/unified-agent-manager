@@ -17,6 +17,7 @@ import (
 func option[T any](v T) *T { return &v }
 
 func TestWebEffortContextCatalogAndCreate(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{models: []rpc.Model{
 		{ID: "auto", SupportedReasoningEfforts: []string{"high"}},
 		{ID: "tiered", SupportedReasoningEfforts: []string{"low", "high"},
@@ -53,6 +54,7 @@ func TestWebEffortContextCatalogAndCreate(t *testing.T) {
 }
 
 func TestWebEffortContextSwitchResults(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		result     *rpc.ModelSwitchToResult
@@ -113,6 +115,7 @@ func TestWebEffortContextSwitchResults(t *testing.T) {
 }
 
 func TestWebContextAndCompactionEvents(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(agentEv("sub", "child", &rpc.SessionUsageInfoData{CurrentTokens: 8, TokenLimit: 20}))
 	h.fs.onEvent(ev("invalid", &rpc.SessionUsageInfoData{CurrentTokens: -1, TokenLimit: 20}))
@@ -170,6 +173,7 @@ func TestWebContextAndCompactionEvents(t *testing.T) {
 // holding the conversation, until it completes or the turn ends. A
 // compaction with no main-agent progress (/compact) holds it throughout.
 func TestWebCompactionInTheBackground(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "hi"})
 	h.fs.onEvent(phaseEv("s1", "", 100, &rpc.AssistantTurnStartData{TurnID: "0"}))
@@ -233,6 +237,7 @@ func TestWebCompactionInTheBackground(t *testing.T) {
 }
 
 func TestWebSubagentModelEffortEventsAndHistory(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	events := []copilot.SessionEvent{
 		agentEv("configured", "child", &rpc.SubagentConfiguredData{Model: "resolved", ReasoningEffort: option("high")}),

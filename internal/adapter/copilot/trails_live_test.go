@@ -16,6 +16,7 @@ import (
 
 // TestTrailsLiveProbe is opt-in: two isolated CLI sessions edit only temp files.
 func TestTrailsLiveProbe(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("UAM_TRAILS_LIVE_PROBE") != "1" {
 		t.Skip("set UAM_TRAILS_LIVE_PROBE=1 for CLI trail probes")
 	}

@@ -449,6 +449,7 @@ func TestWebStopRunningAutopilotLeavesAutopilotAfterControl(t *testing.T) {
 // Reopening a conversation waits for its pending detach, so a late detach
 // cannot take the session from its new owner.
 func TestWebReopenWaitsForAPendingDetach(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	release := make(chan struct{})
 	h.fs.mu.Lock()
@@ -562,6 +563,7 @@ func TestWebReopenStopsWaitingWhenTheDetachIsDue(t *testing.T) {
 // A reopen waits for every detach of the session in flight, not only the
 // latest.
 func TestWebReopenWaitsForEveryDetachInFlight(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	first := h.p.detachStarted("x")
 	second := h.p.detachStarted("x")
@@ -631,6 +633,7 @@ func TestWebStopWithoutControlOrTurnAbortsOutsideAutopilot(t *testing.T) {
 // its SDK session detaches, its tools stop and its usage ownership goes, so
 // nothing of it outlives the exit.
 func TestWebErrorShutdownReleasesTheSession(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	released := make(chan string, 1)
 	h.p.SetUsageSessionRecorder(func(id string, active bool) error {

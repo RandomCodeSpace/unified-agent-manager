@@ -10,6 +10,7 @@ import (
 // A create whose request ID already named a prompt of a Task returns that
 // Task instead of opening another conversation.
 func TestCreateRepeatingAPromptRequestIDReturnsItsTask(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	rid := mustUUID(t)
@@ -26,6 +27,7 @@ func TestCreateRepeatingAPromptRequestIDReturnsItsTask(t *testing.T) {
 // Outcomes are kept for the latest maxSubmissions request IDs: repeating one
 // of those sends nothing, and an older one is a new prompt.
 func TestOnlyTheLatestSubmissionsAreRemembered(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	var rids []string

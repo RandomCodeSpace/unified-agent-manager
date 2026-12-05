@@ -112,6 +112,7 @@ func connectedBody(t *testing.T, response *http.Response) string {
 }
 
 func TestConnectedProxyRESTAndHeaderIsolation(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	f := newConnectedProxyFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -162,6 +163,7 @@ func TestConnectedProxyRESTAndHeaderIsolation(t *testing.T) {
 }
 
 func TestConnectedProxyRejectsRedirectAndActiveJSON(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"redirect", "html"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newConnectedProxyFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -181,6 +183,7 @@ func TestConnectedProxyRejectsRedirectAndActiveJSON(t *testing.T) {
 }
 
 func TestConnectedProxyRemoteUnauthorizedDoesNotSignOutHome(t *testing.T) {
+	t.Parallel()
 	f := newConnectedProxyFixture(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		w.WriteHeader(http.StatusUnauthorized)
@@ -211,6 +214,7 @@ func TestConnectedProxyRemoteUnauthorizedDoesNotSignOutHome(t *testing.T) {
 }
 
 func TestConnectedProxyFiltersInformationalHeadersAndTrailers(t *testing.T) {
+	t.Parallel()
 	for _, finalType := range []string{"application/json", "text/html"} {
 		t.Run(finalType, func(t *testing.T) {
 			f := newConnectedProxyFixture(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -253,6 +257,7 @@ func TestConnectedProxyFiltersInformationalHeadersAndTrailers(t *testing.T) {
 }
 
 func TestConnectedProxySSEStreamsAndCancelsGeneration(t *testing.T) {
+	t.Parallel()
 	upstreamClosed := make(chan struct{})
 	f := newConnectedProxyFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		defer close(upstreamClosed)
@@ -288,6 +293,7 @@ func TestConnectedProxySSEStreamsAndCancelsGeneration(t *testing.T) {
 }
 
 func TestConnectedProxyWebSocketOriginAndGeneration(t *testing.T) {
+	t.Parallel()
 	var accepted atomic.Int32
 	closed := make(chan struct{})
 	f := newConnectedProxyFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -348,6 +354,7 @@ func TestConnectedProxyWebSocketOriginAndGeneration(t *testing.T) {
 }
 
 func TestConnectedProxyRejectsStaleGenerationBeforeForwarding(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	f := newConnectedProxyFixture(t, func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
@@ -368,6 +375,7 @@ func TestConnectedProxyRejectsStaleGenerationBeforeForwarding(t *testing.T) {
 // An older page asks for "auto" when Charts opens; an older instance would run
 // the pin's command, so the home refuses it and forwards the owner's Refresh.
 func TestConnectedProxyRefusesAutoChartRefresh(t *testing.T) {
+	t.Parallel()
 	var forwarded []string
 	f := newConnectedProxyFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)

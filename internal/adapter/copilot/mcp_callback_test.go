@@ -31,6 +31,7 @@ func (s *callbackSession) MCPComplete(_ context.Context, req *rpc.MCPOauthComple
 }
 
 func TestMCPCallbackDelegatesLoginAndCompletionToSDK(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	id, address, redirect := "opaque-sdk-state", "https://authority.example/authorize?state=opaque-sdk-state", "https://uam.example/api/mcp/oauth/callback"
@@ -53,6 +54,7 @@ func TestMCPCallbackDelegatesLoginAndCompletionToSDK(t *testing.T) {
 }
 
 func TestMCPCallbackUnsupportedIsEffectFreeAndExact(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		err         error
@@ -83,6 +85,7 @@ func TestMCPCallbackUnsupportedIsEffectFreeAndExact(t *testing.T) {
 }
 
 func TestMCPCallbackCompletionErrorsNeverExposeQueries(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	s := &callbackSession{mcpSwitchSession: &mcpSwitchSession{fakeSession: h.fs}, completeError: errors.New("exchange failed for code=private-code&state=private-state")}
@@ -100,6 +103,7 @@ func TestMCPCallbackCompletionErrorsNeverExposeQueries(t *testing.T) {
 }
 
 func TestMCPCallbackRequiresUsableSDKResult(t *testing.T) {
+	t.Parallel()
 	address := "https://authority.example/authorize"
 	for _, tc := range []struct {
 		name    string

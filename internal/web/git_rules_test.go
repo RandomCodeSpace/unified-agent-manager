@@ -13,6 +13,7 @@ import (
 )
 
 func TestGitRules(t *testing.T) {
+	t.Parallel()
 	rules, provider := Settings{}.gitRules()
 	if provider || !strings.HasPrefix(rules, "Commit messages:\n"+defaultCommitPrompt+"\n\nPull and merge requests:\n"+defaultMRPrompt+"\n\n") || !strings.Contains(rules, "no Co-authored-by trailer") {
 		t.Fatalf("defaults = %v %q", provider, rules)
@@ -29,6 +30,7 @@ func TestGitRules(t *testing.T) {
 }
 
 func TestGitRulesSettings(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	if !slices.Contains(ts.srv.federationDescriptor().Capabilities, "git-rules-v1") {
 		t.Fatal("connected instances cannot tell the settings are offered")
@@ -64,6 +66,7 @@ func TestGitRulesSettings(t *testing.T) {
 
 // The browser shows the default as the instructions' placeholder; its copy must match.
 func TestCommitPromptDefaultMirroredInUI(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("..", "..", "web", "packages", "ui", "src", "api.ts"))
 	if err != nil {
 		t.Skip(err)

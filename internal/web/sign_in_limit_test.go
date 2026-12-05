@@ -18,6 +18,7 @@ func signInRequest(remote string) *http.Request {
 }
 
 func TestSignInLimiterPerClient(t *testing.T) {
+	t.Parallel()
 	at := time.Unix(1_700_000_000, 0)
 	l := newSignInLimiter()
 	l.now = func() time.Time { return at }
@@ -51,6 +52,7 @@ func TestSignInLimiterPerClient(t *testing.T) {
 }
 
 func TestSignInLimiterGlobalAndBounded(t *testing.T) {
+	t.Parallel()
 	at := time.Unix(1_700_000_000, 0)
 	l := newSignInLimiter()
 	l.now = func() time.Time { return at }
@@ -80,6 +82,7 @@ func TestSignInLimiterGlobalAndBounded(t *testing.T) {
 }
 
 func TestSignInClientAndRetryAfter(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, remote string
 		forwarded    []string
@@ -112,6 +115,7 @@ func TestSignInClientAndRetryAfter(t *testing.T) {
 }
 
 func TestLoginAndPairingAreLimited(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	good := `{"token":"` + testToken + `"}`
 	for range signInPerClient - 1 {
@@ -140,6 +144,7 @@ func TestLoginAndPairingAreLimited(t *testing.T) {
 }
 
 func TestLoginBehindLoopbackProxyKeysForwardedClient(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	via := func(client string) reqOpt {
 		return func(r *http.Request) {

@@ -26,6 +26,7 @@ func runsText(runs []agentapi.SubagentRun) string {
 }
 
 func TestSubagentUpdatesKeepKnownRuns(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	t0 := time.Now().Add(-time.Hour)
@@ -85,6 +86,7 @@ func TestSubagentUpdatesKeepKnownRuns(t *testing.T) {
 }
 
 func TestSubagentUpdatesKeepKnownCounts(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	t0 := time.Now().Add(-time.Hour)
@@ -118,6 +120,7 @@ func TestSubagentUpdatesKeepKnownCounts(t *testing.T) {
 }
 
 func TestRecordedSubagentPagesCarryRuns(t *testing.T) {
+	t.Parallel()
 	record := subagentRecord(250)
 	t0 := time.Now().Add(-time.Hour)
 	record.Subagents[10].Runs = []agentapi.SubagentRun{run(t0, agentapi.SubagentCompleted, "spawn"), run(t0.Add(time.Minute), agentapi.SubagentRunning, "agent")}
@@ -160,6 +163,7 @@ func TestRecordedSubagentPagesCarryRuns(t *testing.T) {
 }
 
 func TestExportCountsSubagentRuns(t *testing.T) {
+	t.Parallel()
 	t0 := time.Now()
 	sa := &agentapi.Subagent{Name: "helper", Status: agentapi.SubagentCompleted}
 	tc := &agentapi.ToolCall{Name: "task", Status: agentapi.ToolCompleted}
@@ -173,6 +177,7 @@ func TestExportCountsSubagentRuns(t *testing.T) {
 }
 
 func TestCompactDetailOutlinesMessagesAndSubagentCalls(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	t0 := time.Now().Add(-time.Hour)

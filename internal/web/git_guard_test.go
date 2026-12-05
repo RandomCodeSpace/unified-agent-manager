@@ -11,6 +11,7 @@ import (
 )
 
 func TestGitGuard(t *testing.T) {
+	t.Parallel()
 	denied := []string{
 		"git add -A",
 		"git add .",
@@ -143,6 +144,7 @@ func shellUse(command string) agentapi.ToolUse {
 // The guard reads the git command behind a wrapper, inside a literal sh -c
 // script, and through quotes and backslashes the shell drops.
 func TestGitGuardReadsWrappedAndQuotedCommands(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		command string
 		refused bool
@@ -219,6 +221,7 @@ func TestGitGuardReadsWrappedAndQuotedCommands(t *testing.T) {
 // Pushes that delete remote branches, forced checkouts, and the other forms
 // that lose work are refused; their everyday neighbours still run.
 func TestGitGuardRefusesMoreDestructiveForms(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		command string
 		refused bool
@@ -298,6 +301,7 @@ func TestGitGuardRefusesMoreDestructiveForms(t *testing.T) {
 
 // Keys sent to a running shell are read as a command when they are one.
 func TestGitGuardReadsKeysSentToARunningShell(t *testing.T) {
+	t.Parallel()
 	keys := func(input string) agentapi.ToolUse {
 		return agentapi.ToolUse{Tool: "write_bash", Args: map[string]any{"shellId": "1", "input": input}}
 	}
@@ -328,6 +332,7 @@ func TestGitGuardReadsKeysSentToARunningShell(t *testing.T) {
 
 // The no-push rule reads wrapped commands and the new spelling of create.
 func TestNoPushReadsWrappedCommands(t *testing.T) {
+	t.Parallel()
 	for command, refused := range map[string]bool{
 		"timeout 60 git push":               true,
 		"env GH_TOKEN=x gh pr create":       true,
@@ -353,6 +358,7 @@ func TestNoPushReadsWrappedCommands(t *testing.T) {
 // edits or move its branch are refused; path-scoped ones still run. Alone
 // in the folder, all of them run.
 func TestGitGuardInAFolderSharedWithAnotherThread(t *testing.T) {
+	t.Parallel()
 	cases := map[string]bool{
 		"git commit -am x":                 true,
 		"git commit -a -m x":               true,
@@ -429,6 +435,7 @@ func TestGitGuardInAFolderSharedWithAnotherThread(t *testing.T) {
 // The folder counts as shared while another Thread in it has not finished,
 // and never for a Thread in its own worktree.
 func TestGitGuardKnowsWhenAFolderIsShared(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	project := addProject(t, m, t.TempDir())
 	create := func() (SessionSummary, *webSession) {
@@ -472,6 +479,7 @@ func TestGitGuardKnowsWhenAFolderIsShared(t *testing.T) {
 // Threads in two folders of one repository share its index and its branch,
 // so they share the folder; Threads in two repositories side by side do not.
 func TestGitGuardSeesThreadsElsewhereInTheRepository(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	root := t.TempDir()
 	thread := func(repo, folder string) *webSession {

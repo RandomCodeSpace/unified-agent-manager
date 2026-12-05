@@ -90,6 +90,7 @@ func wantSkillLoads(journal []copilot.SessionEvent) []agentapi.SkillLoad {
 }
 
 func TestReadHistoryKeepsSkillLoadsOutOfTheTranscript(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{journal: skillJournal(t), pageSize: 1}
 	p := readerProvider(fc)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -120,6 +121,7 @@ func TestReadHistoryKeepsSkillLoadsOutOfTheTranscript(t *testing.T) {
 }
 
 func TestReadHistorySkillTextStaysBounded(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{journal: []copilot.SessionEvent{
 		ev("skill", &rpc.SkillInvokedRefData{Name: strings.Repeat("界", 100), Description: copilot.String(strings.Repeat("d", 2000)), ContentID: "sha256:unresolved", ContentLength: 1 << 20}),
 	}}
@@ -135,6 +137,7 @@ func TestReadHistorySkillTextStaysBounded(t *testing.T) {
 }
 
 func TestReadHistoryReadsTheRecordedJournalWithoutResuming(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{journal: settledJournal(t), pageSize: 7}
 	p := readerProvider(fc)
 	const id = "e5cc1da2-d847-4205-8e3c-c27a133f0127"
@@ -181,6 +184,7 @@ func TestReadHistoryReadsTheRecordedJournalWithoutResuming(t *testing.T) {
 }
 
 func TestReadHistoryKeepsTheNewestPagesOfALargeJournal(t *testing.T) {
+	t.Parallel()
 	var journal []copilot.SessionEvent
 	for i := range webReadPages + 6 {
 		id := fmt.Sprintf("m%03d", i)
@@ -197,6 +201,7 @@ func TestReadHistoryKeepsTheNewestPagesOfALargeJournal(t *testing.T) {
 }
 
 func TestReadHistoryErrors(t *testing.T) {
+	t.Parallel()
 	// Recorded from CLI 1.0.88 for an ID with no journal.
 	missing := errors.New("JSON-RPC Error -32603: Request sessions.readPersistedEvents failed with message: Persisted event journal is unavailable for session 00000000-1111-4222-8333-444444444444")
 	_, err := readerProvider(&fakeClient{readErr: missing}).ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "00000000-1111-4222-8333-444444444444"})
@@ -213,6 +218,7 @@ func TestReadHistoryErrors(t *testing.T) {
 }
 
 func TestReadHistoryCapsBytesAndFinishesTheSnapshot(t *testing.T) {
+	t.Parallel()
 	journal := []copilot.SessionEvent{ev("model", &rpc.SessionModelChangeData{NewModel: "recorded-model"})}
 	for i := range 8 {
 		journal = append(journal, ev(fmt.Sprint(i), userMessage(fmt.Sprint(i), rpc.UserMessageDeliveryIdle, strings.Repeat("x", 3<<20))))
@@ -230,6 +236,7 @@ func TestReadHistoryCapsBytesAndFinishesTheSnapshot(t *testing.T) {
 }
 
 func TestReadHistoryListsSubagentsBegunBeforeItsPart(t *testing.T) {
+	t.Parallel()
 	journal := []copilot.SessionEvent{
 		ev("e0", &rpc.ToolExecutionStartData{ToolCallID: "task-1", ToolName: "task"}),
 		agentEv("e1", "early", &rpc.SubagentStartedData{ToolCallID: "task-1", AgentName: "explore", AgentDisplayName: "Explore"}),
@@ -258,6 +265,7 @@ func TestReadHistoryListsSubagentsBegunBeforeItsPart(t *testing.T) {
 // A stopped subagent keeps the error of its task call, which Copilot records
 // before the subagent's end, in every read of the record.
 func TestReadHistoryKeepsAStoppedSubagentsCallError(t *testing.T) {
+	t.Parallel()
 	const why = "Agent completed but produced no response."
 	journal := []copilot.SessionEvent{
 		ev("e0", &rpc.ToolExecutionStartData{ToolCallID: "task-1", ToolName: "task"}),
@@ -321,6 +329,7 @@ func itemIDs(items []agentapi.Item) []string {
 }
 
 func TestReadHistoryWindowReadsOneAgentWholeAroundAnItem(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{journal: windowJournal(8), pageSize: 7}
 	p := readerProvider(fc)
 	read := agentapi.ReadRequest{ConversationID: "c1"}
@@ -370,6 +379,7 @@ func TestReadHistoryWindowReadsOneAgentWholeAroundAnItem(t *testing.T) {
 }
 
 func TestReadHistoryWindowStartsOverWhenTheJournalIsReplaced(t *testing.T) {
+	t.Parallel()
 	grown := windowJournal(3)
 	fc := &fakeClient{journal: windowJournal(2), pageSize: 4, expireRead: 2, grow: grown[10:]}
 	p := readerProvider(fc)
@@ -389,6 +399,7 @@ func TestReadHistoryWindowStartsOverWhenTheJournalIsReplaced(t *testing.T) {
 }
 
 func TestReadHistoryLeavesToolCallsBegunBeforeItsPartToTheWindow(t *testing.T) {
+	t.Parallel()
 	journal := []copilot.SessionEvent{ev("e0", &rpc.ToolExecutionStartData{ToolCallID: "early", ToolName: "bash", Arguments: map[string]any{"command": "sleep"}})}
 	for i := range 6 {
 		journal = append(journal, ev(fmt.Sprint(i), userMessage(fmt.Sprint(i), rpc.UserMessageDeliveryIdle, strings.Repeat("x", 3<<20))))
@@ -448,6 +459,7 @@ func subagentIDs(subs []agentapi.Subagent) []string {
 }
 
 func TestReadSubagentsReadsTheRecordsUpToOne(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{journal: subagentJournal(8), pageSize: 5}
 	p := readerProvider(fc)
 	read := agentapi.ReadRequest{ConversationID: "c1"}
@@ -500,6 +512,7 @@ func TestReadSubagentsReadsTheRecordsUpToOne(t *testing.T) {
 }
 
 func TestReadHistoryKeepsShellExitCodes(t *testing.T) {
+	t.Parallel()
 	journal := []copilot.SessionEvent{
 		ev("e0", &rpc.ToolExecutionStartData{ToolCallID: "sh", ToolName: "bash", Arguments: map[string]any{"command": "go test ./..."}}),
 		ev("e1", &rpc.ToolExecutionCompleteData{ToolCallID: "sh", Success: true, ShellExecution: &rpc.ToolExecutionCompleteShellExecution{ExitCode: 2}, Result: &rpc.ToolExecutionCompleteResult{Content: "FAIL"}}),
@@ -519,6 +532,7 @@ func TestReadHistoryKeepsShellExitCodes(t *testing.T) {
 // denial and a failed completion. The call stays failed but is marked unasked;
 // a denial by rules is not.
 func TestReadHistoryMarksAnUnaskedPermissionDenial(t *testing.T) {
+	t.Parallel()
 	cut, ruled := "call-cut", "call-ruled"
 	fc := &fakeClient{journal: []copilot.SessionEvent{
 		ev("u1", &rpc.UserMessageData{Content: "run them"}),
@@ -554,6 +568,7 @@ func TestReadHistoryMarksAnUnaskedPermissionDenial(t *testing.T) {
 // A call whose permission was never answered (the CLI ended while it waited)
 // reads pending: it never ran. One answered then cut while it ran reads running.
 func TestReadHistoryMarksACallWaitingOnPermissionPending(t *testing.T) {
+	t.Parallel()
 	waiting, ran := "call-wait", "call-ran"
 	fc := &fakeClient{journal: []copilot.SessionEvent{
 		ev("u1", &rpc.UserMessageData{Content: "run them"}),
@@ -581,6 +596,7 @@ func TestReadHistoryMarksACallWaitingOnPermissionPending(t *testing.T) {
 }
 
 func TestReadHistoryStartsOverWhenTheJournalIsReplaced(t *testing.T) {
+	t.Parallel()
 	grown := windowJournal(3)
 	fc := &fakeClient{journal: windowJournal(2), pageSize: 4, expireRead: 2, grow: grown[10:]}
 	h, err := readerProvider(fc).ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "c1"})

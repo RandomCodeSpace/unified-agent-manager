@@ -17,6 +17,7 @@ import (
 // instead of contacting a browser push service. B has an open standalone page;
 // A has no page at all and must still receive B's local notice.
 func TestConnectedNoticeHTTPHeadlessForwardingAndDisable(t *testing.T) {
+	t.Parallel()
 	b, provider, _ := newTestManager(t)
 	bRegistry, err := openConnectionRegistry(b.ctx, t.TempDir(), "fixture-b-owner")
 	if err != nil {
@@ -104,6 +105,7 @@ func TestConnectedNoticeHTTPHeadlessForwardingAndDisable(t *testing.T) {
 }
 
 func TestConnectedNoticeViewingRejectsReplacedGeneration(t *testing.T) {
+	t.Parallel()
 	h, _, _ := testNoticeHome(t)
 	server := &Server{notices: h}
 	for _, generation := range []string{"2", "3"} {

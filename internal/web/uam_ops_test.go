@@ -44,6 +44,7 @@ type uamTestPage struct {
 }
 
 func TestUAMReadProjectScope(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	other, _ := createSession(t, m, prov)
@@ -89,6 +90,7 @@ func TestUAMReadProjectScope(t *testing.T) {
 }
 
 func TestUAMReadStrictArguments(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	_, conv := createSession(t, m, prov)
 	for _, tc := range []struct{ args, want string }{
@@ -120,6 +122,7 @@ func TestUAMReadStrictArguments(t *testing.T) {
 }
 
 func TestUAMReadSenseFiltersAndPaging(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	at := time.Now()
@@ -159,6 +162,7 @@ func TestUAMReadSenseFiltersAndPaging(t *testing.T) {
 }
 
 func TestUAMReadBytePagingKeepsAllRows(t *testing.T) {
+	t.Parallel()
 	// Valid paths with JSON escapes hit the byte limit before the row limit.
 	var rows []uamRow
 	for i := 0; i < 20; i++ {
@@ -197,6 +201,7 @@ func TestUAMReadBytePagingKeepsAllRows(t *testing.T) {
 }
 
 func TestUAMReadWhoTouched(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sibling, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: caller.ProjectID, Name: "Earlier task"})
@@ -234,6 +239,7 @@ func TestUAMReadWhoTouched(t *testing.T) {
 }
 
 func TestUAMReadChanges(t *testing.T) {
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	m, prov, _ := newTestManager(t)
 	caller, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, repo)})
@@ -249,6 +255,7 @@ func TestUAMReadChanges(t *testing.T) {
 }
 
 func TestUAMReadLifecycleAndRegistration(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	if !slices.Contains(toolNames(conv.Request().Tools), uamToolName) {
@@ -291,6 +298,7 @@ func TestUAMReadLifecycleAndRegistration(t *testing.T) {
 }
 
 func TestUAMReadLongInvalidArgumentsStayBounded(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeYolo })
@@ -354,6 +362,7 @@ func TestUAMReadSearch(t *testing.T) {
 }
 
 func TestUAMReadHistory(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sibling, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: caller.ProjectID, Name: "Sibling"})
@@ -418,6 +427,7 @@ func TestUAMReadHistory(t *testing.T) {
 // models lists the default provider's models the owner enabled, with their
 // efforts and cost tier, and the model a new thread gets without one.
 func TestUAMReadModels(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels([]agentapi.Model{{ID: "auto", Name: "Auto"}, {ID: "big", Name: "Big", Efforts: []string{"low", "high"}, CostTier: agentapi.CostHigh}, {ID: "hidden", Name: "Hidden"}}, nil)
 	m := startManager(t, openTestStore(t), prov)

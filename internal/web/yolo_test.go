@@ -70,6 +70,7 @@ func responded(conv *agenttest.Conversation) string {
 }
 
 func TestYoloAllowsPermissionsOnceButNeverQuestionsOrPolicyRequests(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createTask(t, m, prov, "yolo")
 	if sum.Mode != "yolo" {
@@ -106,6 +107,7 @@ func TestYoloAllowsPermissionsOnceButNeverQuestionsOrPolicyRequests(t *testing.T
 // Copilot reports its own "Allow once" resolution while Respond runs; the
 // record still says yolo allowed it.
 func TestYoloResolutionSurvivesTheProviderReport(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createTask(t, m, prov, "yolo")
 	conv.SetRespondHook(func(_ context.Context, id string, _ agentapi.Answer) error {
@@ -134,6 +136,7 @@ func TestYoloResolutionSurvivesTheProviderReport(t *testing.T) {
 // first frame and a detail fetched while the answer is out say auto. A failed
 // answer hands it back to the user, and the browser learns so.
 func TestYoloClaimedRequestNeverWaitsForTheUser(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createTask(t, m, prov, "yolo")
 	release := make(chan struct{})
@@ -172,6 +175,7 @@ func TestYoloClaimedRequestNeverWaitsForTheUser(t *testing.T) {
 }
 
 func TestYoloAndABrowserNeverBothAnswer(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createTask(t, m, prov, "yolo")
 	release := make(chan struct{})
@@ -217,6 +221,7 @@ func TestYoloAndABrowserNeverBothAnswer(t *testing.T) {
 }
 
 func TestModeSwitchAnswersPendingAndAppliesToLaterRequests(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createTask(t, m, prov, "")
 	if sum.Mode != "safe" {
@@ -266,6 +271,7 @@ func TestModeSwitchAnswersPendingAndAppliesToLaterRequests(t *testing.T) {
 
 // Only yolo marks its answer automatic; a browser cannot claim to be yolo.
 func TestOnlyYoloAnswersAreMarkedAutomatic(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	yolo, yconv := createTask(t, ts.m, ts.prov, "yolo")
@@ -285,6 +291,7 @@ func TestOnlyYoloAnswersAreMarkedAutomatic(t *testing.T) {
 }
 
 func TestModeValidation(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	project := addProject(t, ts.m, t.TempDir())
@@ -318,6 +325,7 @@ func TestModeValidation(t *testing.T) {
 }
 
 func TestYoloModeSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := NewManager(st, []agentapi.Provider{prov})
@@ -387,6 +395,7 @@ func TestYoloLeavesPathsOutsideTheWorktreeToTheOwner(t *testing.T) {
 }
 
 func TestFailedAutomaticAnswerReportsFailureAndRetriesOnce(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createTask(t, m, prov, "yolo")
 	conv.SetRespondHook(func(context.Context, string, agentapi.Answer) error { return errors.New("provider unavailable") })
@@ -399,6 +408,7 @@ func TestFailedAutomaticAnswerReportsFailureAndRetriesOnce(t *testing.T) {
 }
 
 func TestAutomaticRetryUpdatesFailureNotice(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	root, conv := createTask(t, m, prov, "yolo")
 	conv.SetRespondHook(func(context.Context, string, agentapi.Answer) error {

@@ -234,6 +234,7 @@ func TestGlabGitUsesTheReadOnlyGitFlags(t *testing.T) {
 }
 
 func TestGlabWebURL(t *testing.T) {
+	t.Parallel()
 	gate := glabGate{Host: "ssh.example.com", Path: "group/sub/repo"}
 	for _, tc := range []struct{ name, out, want string }{
 		{"ssh host differs", `{"web_url":"https://gitlab.example.com/group/sub/repo"}`, "https://gitlab.example.com/group/sub/repo"},

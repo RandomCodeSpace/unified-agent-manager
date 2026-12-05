@@ -39,6 +39,7 @@ func view(t *testing.T, h webHarness, agent, path string, rng []any, text string
 }
 
 func TestReadOnceRepeatIsNoted(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if got := view(t, h, "", "/work/a.go", nil, "package a"); got != "package a" {
 		t.Fatalf("first view = %q", got)
@@ -60,6 +61,7 @@ func TestReadOnceRepeatIsNoted(t *testing.T) {
 // A lost prompt cache prefix is counted by its primary reason, a subagent's
 // too, and reported once with the turn that ends next.
 func TestCacheBreaksAreReportedWithTheTurn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "hi"})
 	h.fs.onEvent(ev("b1", &rpc.PromptCacheBreakData{PrimaryReason: "tools_changed", ContributingReasons: []string{"tools_changed", "ttl_expired"}, FrontierTokens: 1000}))
@@ -93,6 +95,7 @@ func TestCacheBreaksAreReportedWithTheTurn(t *testing.T) {
 }
 
 func TestReadOnceChangedContentPasses(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	view(t, h, "", "/work/a.go", nil, "package a")
 	if got := view(t, h, "", "/work/a.go", nil, "package a // edited"); got != "package a // edited" {
@@ -108,6 +111,7 @@ func TestReadOnceChangedContentPasses(t *testing.T) {
 }
 
 func TestReadOncePerAgentAndRange(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	view(t, h, "", "/work/a.go", nil, "package a")
 	for name, got := range map[string]string{
@@ -140,6 +144,7 @@ func TestReadOncePerAgentAndRange(t *testing.T) {
 }
 
 func TestReadOnceResetsOnCompaction(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	threshold := rpc.CompactionTriggerThreshold
 	view(t, h, "", "/work/a.go", nil, "package a")
@@ -165,6 +170,7 @@ func TestReadOnceResetsOnCompaction(t *testing.T) {
 // A truncation, a cleared context and a rewind each drop earlier messages
 // from the agent's context, so its next view passes in full.
 func TestReadOnceResetsWhenTheConversationLosesMessages(t *testing.T) {
+	t.Parallel()
 	for name, lost := range map[string]rpc.SessionEventData{
 		"truncation":      &rpc.SessionTruncationData{PerformedBy: "BasicTruncator", MessagesRemovedDuringTruncation: 40, TokensRemovedDuringTruncation: 90000},
 		"context cleared": &rpc.SessionContextClearedData{MessagesCleared: 40},
@@ -190,6 +196,7 @@ func TestReadOnceResetsWhenTheConversationLosesMessages(t *testing.T) {
 }
 
 func TestCacheBreakReasonIsABoundedCounterName(t *testing.T) {
+	t.Parallel()
 	seen := map[string]int{}
 	for in, want := range map[string]string{
 		"tools_changed":          "tools_changed",

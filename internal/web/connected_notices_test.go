@@ -47,6 +47,7 @@ func testSourceEvent(seq uint64) sourceNotice {
 }
 
 func TestConnectedNoticeForwarderDeduplicatesWithoutReexport(t *testing.T) {
+	t.Parallel()
 	h, state, sent := testNoticeHome(t)
 	reader, baseline, _ := h.m.subscribeNotices("")
 	defer h.m.unsubscribeNotices(reader)
@@ -95,6 +96,7 @@ func osReadCursor(path string) (map[string]savedNoticeCursor, error) {
 }
 
 func TestConnectedNoticeViewingUsesSourceAndStreamLifetime(t *testing.T) {
+	t.Parallel()
 	h, state, sent := testNoticeHome(t)
 	reader := &connectedNoticeReader{page: "page", connection: "other-source", task: "same-task", ch: make(chan []byte, subscriberQueue), gone: make(chan struct{})}
 	h.readers[reader] = struct{}{}
@@ -124,6 +126,7 @@ func TestConnectedNoticeViewingUsesSourceAndStreamLifetime(t *testing.T) {
 }
 
 func TestConnectedNoticeDisableDropsCursorAndQueuedGeneration(t *testing.T) {
+	t.Parallel()
 	h, state, sent := testNoticeHome(t)
 	if err := h.accept(state, "snapshot", testSourceEvent(0)); err != nil {
 		t.Fatal(err)
@@ -141,6 +144,7 @@ func TestConnectedNoticeDisableDropsCursorAndQueuedGeneration(t *testing.T) {
 }
 
 func TestConnectedNoticeHeadlessReaderAndRevocation(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	h := newConnectedNotices(m, "home", "")
 	defer h.close()
@@ -191,6 +195,7 @@ func TestConnectedNoticeHeadlessReaderAndRevocation(t *testing.T) {
 }
 
 func TestConnectedNoticeRejectsForeignIdentityAndOversizedFrame(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{
 		"event: snapshot\ndata: {\"instance_id\":\"wrong\",\"epoch\":\"e\"}\n\n",
 		"event: snapshot\ndata: " + strings.Repeat("x", 16<<10) + "\n\n",
@@ -209,6 +214,7 @@ func TestConnectedNoticeRejectsForeignIdentityAndOversizedFrame(t *testing.T) {
 }
 
 func TestConnectedNoticeSlowPushDoesNotBlockSourceAndCancelStopsQueue(t *testing.T) {
+	t.Parallel()
 	h, state, _ := testNoticeHome(t)
 	started := make(chan struct{}, 1)
 	h.send = func(ctx context.Context, _ pushPayload) {
@@ -246,6 +252,7 @@ func TestConnectedNoticeSlowPushDoesNotBlockSourceAndCancelStopsQueue(t *testing
 }
 
 func TestConnectedNoticeRejectsBackwardsBaselineAndCursorGap(t *testing.T) {
+	t.Parallel()
 	h, state, _ := testNoticeHome(t)
 	if err := h.accept(state, "snapshot", testSourceEvent(4)); err != nil {
 		t.Fatal(err)

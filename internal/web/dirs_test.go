@@ -42,6 +42,7 @@ func lockDir(t *testing.T, dir string, mode os.FileMode) {
 }
 
 func TestListDirsPathRules(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	mkdirs(t, root, "a", "ctl\x01")
 	writeFiles(t, root, "file")
@@ -87,6 +88,7 @@ func TestListDirsPathRules(t *testing.T) {
 }
 
 func TestListDirsEntries(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	mkdirs(t, root, "beta", "Alpha", "alpha", ".hidden", "repo/.git", "worktree", "x\x1b[31mred", "bad\xff")
 	writeFiles(t, root, "file.txt", "worktree/.git")
@@ -130,6 +132,7 @@ func TestListDirsEntries(t *testing.T) {
 }
 
 func TestListDirsCap(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	mkdirs(t, root, "c", "a", "b", ".h1", ".h2")
 	list, err := listDirs(root, false, "", 2)
@@ -150,6 +153,7 @@ func TestListDirsCap(t *testing.T) {
 
 // The filter is applied before the cap, so a folder past it is still found.
 func TestListDirsFilterSearchesPastTheCap(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	mkdirs(t, root, "a1", "a2", "a3", "Zeta-Target", "zz-target-2", ".target-hidden")
 	list, err := listDirs(root, false, "TARGET", 2)
@@ -168,6 +172,7 @@ func TestListDirsFilterSearchesPastTheCap(t *testing.T) {
 }
 
 func TestCheckPathText(t *testing.T) {
+	t.Parallel()
 	// One rule for the folder routes and for a Project's dir.
 	for _, tc := range []struct {
 		name, path string
@@ -205,6 +210,7 @@ func TestCheckPathText(t *testing.T) {
 }
 
 func TestListDirsRootHasNoParent(t *testing.T) {
+	t.Parallel()
 	list, err := listDirs("/", false, "", maxDirEntries)
 	if err != nil {
 		t.Fatal(err)
@@ -227,6 +233,7 @@ func TestListDirsPermissionDenied(t *testing.T) {
 }
 
 func TestMakeDirRules(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	mkdirs(t, root, "taken")
 	writeFiles(t, root, "file")

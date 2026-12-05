@@ -43,6 +43,7 @@ func (*statusConversation) RestartMCPServer(context.Context, string) error      
 func (*statusConversation) MCPSignIn(context.Context, string, bool) (string, error) { return "", nil }
 
 func TestMCPStatusSummaryPreservesFullGETAndReadsOnlySelectedTools(t *testing.T) {
+	t.Parallel()
 	ts, _, auth := newMCPServer(t)
 	sum, conv := createSession(t, ts.m, ts.prov)
 	c := &statusConversation{Conversation: conv, status: func() agentapi.MCPStatusSnapshot {
@@ -89,6 +90,7 @@ func TestMCPStatusSummaryPreservesFullGETAndReadsOnlySelectedTools(t *testing.T)
 }
 
 func TestMCPStatusEventsSurviveStaleReadAndResetWhenClosed(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	m.mu.Lock()
@@ -139,6 +141,7 @@ func TestMCPStatusEventsSurviveStaleReadAndResetWhenClosed(t *testing.T) {
 }
 
 func TestMCPStatusSnapshotBoundsProviderMetadata(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	latest := agentapi.MCPStatusSnapshot{Supported: true, Ready: true, Servers: []agentapi.MCPServerStatus{{Name: strings.Repeat("x", 1<<16), Status: agentapi.MCPConnected}}}
@@ -151,6 +154,7 @@ func TestMCPStatusSnapshotBoundsProviderMetadata(t *testing.T) {
 }
 
 func TestMCPStatusToolsRejectOldGeneration(t *testing.T) {
+	t.Parallel()
 	for _, native := range []bool{true, false} {
 		t.Run(map[bool]string{true: "native", false: "fallback"}[native], func(t *testing.T) {
 			ts, _, _ := newMCPServer(t)
@@ -192,6 +196,7 @@ func TestMCPStatusToolsRejectOldGeneration(t *testing.T) {
 }
 
 func TestMCPStatusToolsPreserveReadOnlyAndHolderGuards(t *testing.T) {
+	t.Parallel()
 	for _, guard := range []string{"archived", "held"} {
 		t.Run(guard, func(t *testing.T) {
 			m, prov, sum, conv, _ := reloadMCPTask(t)

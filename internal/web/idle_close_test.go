@@ -10,6 +10,7 @@ import (
 // The idle sweep leaves a conversation whose Task an operation holds, and one
 // that became active after the sweep listed it; a later sweep closes it.
 func TestIdleSweepLeavesATaskInUse(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	start := time.Now()
@@ -46,6 +47,7 @@ func TestIdleSweepLeavesATaskInUse(t *testing.T) {
 // Background shells keep a conversation open while one runs; once all have
 // finished, the conversation closes when idle.
 func TestIdleSweepClosesOnceBackgroundShellsFinish(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	_, conv := createSession(t, m, prov)
 	shells := func(status string) {

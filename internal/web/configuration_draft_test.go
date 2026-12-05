@@ -100,6 +100,7 @@ func TestConfigurationDraftKindsAreEditableAndDoNotWrite(t *testing.T) {
 }
 
 func TestConfigurationDraftRejectsMalformedReplies(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, kind, reply string }{
 		{"fence", "skills", "```json\n" + validSkillDraft + "\n```"},
 		{"trailing object", "skills", validSkillDraft + `{}`},
@@ -366,6 +367,7 @@ func TestConfigurationDraftCancellationAndShutdown(t *testing.T) {
 }
 
 func TestConfigurationDraftToolListsAndHookEvents(t *testing.T) {
+	t.Parallel()
 	for _, event := range configurationHookEvents {
 		draft, err := parseConfigurationDraft("hooks", strings.Replace(validHookDraft, "preToolUse", event, 1), nil)
 		if err != nil || draft.Event != event || draft.Env["MODE"] != "review" || draft.TimeoutSec == nil || *draft.TimeoutSec != 10 {
@@ -537,6 +539,7 @@ func TestConfigurationDraftRejectsUnverifiedSkillSuggestions(t *testing.T) {
 }
 
 func TestConfigurationDraftInvocationControls(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"agents", "skills"} {
 		for _, value := range []string{"true", "false"} {
 			reply := strings.TrimSuffix(validSkillDraft, "}") + `,"disable_model_invocation":` + value + `,"user_invocable":false}`
@@ -567,6 +570,7 @@ func TestConfigurationDraftInvocationControls(t *testing.T) {
 }
 
 func TestConfigurationDraftHookExampleAndNotification(t *testing.T) {
+	t.Parallel()
 	system := configurationDraftSystemFor("hooks", nil)
 	if !strings.Contains(system, configurationHookDraftExample) || !strings.Contains(system, "notification") || !strings.Contains(system, "timeout_sec with an underscore") {
 		t.Fatal("hook prompt must provide the exact draft shape and notification event")

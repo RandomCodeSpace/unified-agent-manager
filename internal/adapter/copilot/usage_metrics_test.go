@@ -34,6 +34,7 @@ func usageMetricsFixture() *rpc.UsageGetMetricsResult {
 }
 
 func TestUsageMetricsReaderPreservesOverlappingNativeProjectionsWithoutSideEffects(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	f := &fakeUsageMetricsSession{fakeSession: h.fs, result: usageMetricsFixture()}
@@ -70,6 +71,7 @@ func TestUsageMetricsReaderPreservesOverlappingNativeProjectionsWithoutSideEffec
 }
 
 func TestUsageMetricsReaderBoundsAndSanitizesWithoutChangingSessionTotals(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	res := usageMetricsFixture()
@@ -99,6 +101,7 @@ func TestUsageMetricsReaderBoundsAndSanitizesWithoutChangingSessionTotals(t *tes
 }
 
 func TestUsageMetricsReaderUnavailableInvalidAndClosedAreDistinct(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	if _, err := c.UsageMetrics(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {
@@ -146,6 +149,7 @@ func TestUsageMetricsReaderUnavailableInvalidAndClosedAreDistinct(t *testing.T) 
 }
 
 func TestUsageMetricsSDKGetterUsesOnlyReadonlySessionRPC(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	a := openFakeSDKSession(t, rt)
 	wire, err := json.Marshal(usageMetricsFixture())
@@ -164,6 +168,7 @@ func TestUsageMetricsSDKGetterUsesOnlyReadonlySessionRPC(t *testing.T) {
 }
 
 func TestUsageMetricsReaderInitializedZeroRemainsDistinctFromMissingOptionalCounters(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.sess = &fakeUsageMetricsSession{fakeSession: h.fs, result: &rpc.UsageGetMetricsResult{SessionStartTime: time.Now(), ModelMetrics: map[string]rpc.UsageMetricsModelMetric{}}}

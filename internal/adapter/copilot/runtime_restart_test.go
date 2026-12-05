@@ -15,6 +15,7 @@ import (
 // stops the CLI, clears the stall count, and lets the next open start a new
 // CLI.
 func TestWebRestartRuntimeStopsRunningTurnsAndKeepsIdleOnes(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	startTurn(t, h)
 	h.fs.onEvent(ev("ts-1", &rpc.AssistantTurnStartData{TurnID: "0"}))
@@ -53,6 +54,7 @@ func TestWebRestartRuntimeStopsRunningTurnsAndKeepsIdleOnes(t *testing.T) {
 
 // With no CLI running a restart does nothing.
 func TestWebRestartRuntimeWithoutACLIDoesNothing(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	if err := p.RestartRuntime(context.Background(), "restarted"); err != nil {

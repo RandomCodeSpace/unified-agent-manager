@@ -18,6 +18,7 @@ import (
 // -wal and -shm files and lanes/, whose lane worktree its repository no
 // longer lists. Other files beside them and the uam-plan-* branch stay.
 func TestPlannerRecordsLoadAsOrdinaryTasks(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	root := filepath.Dir(st.Path())
 	repo := gitRepoFixture(t)
@@ -75,6 +76,7 @@ func TestPlannerRecordsLoadAsOrdinaryTasks(t *testing.T) {
 // A lanes or board.db symlink is refused and what it points at stays; a
 // folder without the planner's files is left as it is.
 func TestRemovePlannerFilesRefusesSymlinks(t *testing.T) {
+	t.Parallel()
 	dir, outside := t.TempDir(), t.TempDir()
 	kept := filepath.Join(outside, "lanes", "project", "lane", "work.go")
 	if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {

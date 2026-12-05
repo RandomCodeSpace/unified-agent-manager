@@ -35,6 +35,7 @@ func cardKinds(t *testing.T, m *Manager, creator string) string {
 // provider refuses to open it again, ran no turn: its creator's card gets
 // no end and its creator no note.
 func TestChildReopenRefusedIsNoTurnEnd(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true}`, namedProject(t, m, "Target")))
@@ -64,6 +65,7 @@ func TestChildReopenRefusedIsNoTurnEnd(t *testing.T) {
 // Every answer the owner gives before the creator's next delivery reaches
 // it, in one note; the question still open is the one waiting note.
 func TestChildAnswersAllReachTheCreator(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	_, conv := createSession(t, m, prov)
 	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","name":"Helper"}`, namedProject(t, m, "Target")))
@@ -94,6 +96,7 @@ func TestChildAnswersAllReachTheCreator(t *testing.T) {
 // A question uam itself asks in a started Thread (a form, a confirmation)
 // is answered on the creator's card and in its notes like a provider's.
 func TestChildOwnQuestionAnswerReachesTheCreator(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go"}`, namedProject(t, m, "Target")))
@@ -122,6 +125,7 @@ func TestChildOwnQuestionAnswerReachesTheCreator(t *testing.T) {
 // A branch through a wake turn keeps that turn marked as uam's: the branch
 // has its prompt and no timing of its own.
 func TestForkKeepsWakeTurnsMarked(t *testing.T) {
+	t.Parallel()
 	m, p, _, source := taskForkManager(t)
 	woke := []store.TurnWoke{{Thread: "child", Name: "Helper", End: "finished"}}
 	m.mu.Lock()
@@ -161,6 +165,7 @@ func TestForkKeepsWakeTurnsMarked(t *testing.T) {
 // A wake turn names every started Thread whose note it delivered, also one
 // that ended while the turn's prompt was on its way.
 func TestWakeTurnNamesEveryDeliveredChild(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	target := namedProject(t, m, "Target")
@@ -193,6 +198,7 @@ func TestWakeTurnNamesEveryDeliveredChild(t *testing.T) {
 // The owner's message is one event on the creator's card however often its
 // request comes, and it stands before what the message started.
 func TestChildCardLogsEachOwnerMessageOnceAndFirst(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go"}`, namedProject(t, m, "Target")))
@@ -236,6 +242,7 @@ func TestChildCardLogsEachOwnerMessageOnceAndFirst(t *testing.T) {
 // Archiving a settled Thread shows on its creator's card; the creator has
 // its note from the settle and gets no second one.
 func TestChildCardFollowsSettledToArchived(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go"}`, namedProject(t, m, "Target")))
@@ -261,6 +268,7 @@ func TestChildCardFollowsSettledToArchived(t *testing.T) {
 // A count of changed files that comes after the turn's end reaches the end
 // on the creator's card, while that end is the card's newest event.
 func TestChildCardEndTakesALaterFileCount(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go"}`, namedProject(t, m, "Target")))
@@ -313,6 +321,7 @@ func TestChildCardEndTakesALaterFileCount(t *testing.T) {
 // bounds whatever note is last: of each Thread its answers in one note and
 // its newest question still waiting.
 func TestOlderChildNotesLoadWithinTheBounds(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	caller, _ := createSession(t, m, prov)
 	if err := m.Shutdown(t.Context()); err != nil {
@@ -344,6 +353,7 @@ func TestOlderChildNotesLoadWithinTheBounds(t *testing.T) {
 
 // A form's chosen action reaches the creator with the fields it went with.
 func TestChildFormAnswerKeepsItsAction(t *testing.T) {
+	t.Parallel()
 	parent := &webSession{id: "parent", ownerStop: 1}
 	child := &webSession{id: "c", name: "c", spawnedBy: parent.id}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent, child.id: child}}
@@ -360,6 +370,7 @@ func TestChildFormAnswerKeepsItsAction(t *testing.T) {
 // A turn the provider runs while a Thread is still opening ends on its
 // creator's card when the open returns.
 func TestChildTurnDuringOpenEnds(t *testing.T) {
+	t.Parallel()
 	parent := &webSession{id: "parent", ownerStop: 1}
 	child := &webSession{id: "c", name: "c", spawnedBy: parent.id, activeTiming: -1}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent, child.id: child}}
@@ -376,6 +387,7 @@ func TestChildTurnDuringOpenEnds(t *testing.T) {
 // The owner's answers to an active Thread outlast end notes of Threads that
 // left the active stage undelivered.
 func TestChildAnswersOutlastOtherEnds(t *testing.T) {
+	t.Parallel()
 	parent := &webSession{id: "parent", ownerStop: 1}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent}}
 	child := func(id string) *webSession {
@@ -396,6 +408,7 @@ func TestChildAnswersOutlastOtherEnds(t *testing.T) {
 // The waiting note names the newest question the owner still has to answer,
 // after an answer, an expiry or a delivery of a newer one.
 func TestChildWaitingNoteFollowsTheOpenQuestions(t *testing.T) {
+	t.Parallel()
 	parent := &webSession{id: "parent", ownerStop: 1}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent}}
 	waiting := func(id string) string {
@@ -436,6 +449,7 @@ func TestChildWaitingNoteFollowsTheOpenQuestions(t *testing.T) {
 // Notes an older uam kept with no key, or keyed by a question named "ask",
 // load as today's end and answers notes.
 func TestOlderChildNotesKeepTheirKind(t *testing.T) {
+	t.Parallel()
 	got := loadChildNotes([]store.WebChildNote{
 		{Thread: "a", End: "completed", Wake: true, Text: "uam thread: a ended its turn: completed."},
 		{Key: "a/ask", Thread: "a", Text: `uam thread: a got the owner's answer to "Port?": 8080.`},
@@ -457,6 +471,7 @@ func TestOlderChildNotesKeepTheirKind(t *testing.T) {
 // A newer end note of a Thread still says how many of its answers the
 // notes' bound left out.
 func TestChildEndNoteKeepsTheAnswersLeftOut(t *testing.T) {
+	t.Parallel()
 	parent := &webSession{id: "parent"}
 	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent}}
 	end := store.WebChildNote{Key: "a/end", Thread: "a", End: StateCompleted, Text: "uam thread: a ended its turn: completed."}
@@ -475,6 +490,7 @@ func TestChildEndNoteKeepsTheAnswersLeftOut(t *testing.T) {
 // A told request yolo mode claimed and failed to approve is the newest the
 // owner has again, after the owner answered another one meanwhile.
 func TestChildFailedRetryWaitsAgain(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go"}`, namedProject(t, m, "Target")))
@@ -510,6 +526,7 @@ func TestChildFailedRetryWaitsAgain(t *testing.T) {
 
 // A branch of a branch inherits the wake turns up to its branch point only.
 func TestForkOfAForkKeepsWakesBeforeItsPoint(t *testing.T) {
+	t.Parallel()
 	woke := []store.TurnWoke{{Thread: "t", End: "finished"}}
 	s := &webSession{
 		fork:        &store.ForkLineage{Wakes: []store.ForkWake{{UserItemID: "wake-early", Woke: woke}, {UserItemID: "wake-later", Woke: woke}}},
@@ -530,6 +547,7 @@ func TestForkOfAForkKeepsWakesBeforeItsPoint(t *testing.T) {
 // A request yolo mode failed to approve is the owner's: the creator hears
 // it waits, and of the owner's answer.
 func TestChildFailedAutomaticApprovalReachesTheCreator(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go"}`, namedProject(t, m, "Target")))
@@ -559,6 +577,7 @@ func TestChildFailedAutomaticApprovalReachesTheCreator(t *testing.T) {
 // Notes a wake turn's prompt and a tool call before the turn starts deliver
 // all name their Threads.
 func TestWakeTurnAddsLaterDeliveries(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	target := namedProject(t, m, "Target")
@@ -591,6 +610,7 @@ func TestWakeTurnAddsLaterDeliveries(t *testing.T) {
 // A turn that fails while a closed Thread opens again ends on its creator's
 // card as failed.
 func TestChildTurnFailedDuringOpenEnds(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sum, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go"}`, namedProject(t, m, "Target")))

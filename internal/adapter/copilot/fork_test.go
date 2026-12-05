@@ -33,6 +33,7 @@ func forkProvider(t *testing.T, f *forkClient) *webProvider {
 }
 
 func TestNativeForkBoundariesUseExactRecordedOwnerAndExcludeNextRoot(t *testing.T) {
+	t.Parallel()
 	auto := userMessage("auto", rpc.UserMessageDeliveryIdle, "continue")
 	auto.IsAutopilotContinuation = copilot.Bool(true)
 	f := &forkClient{fakeClient: &fakeClient{pageSize: 2, journal: []copilot.SessionEvent{
@@ -78,6 +79,7 @@ func TestNativeForkBoundariesUseExactRecordedOwnerAndExcludeNextRoot(t *testing.
 }
 
 func TestNativeForkRejectsChangedUnsettledAndAmbiguousBoundary(t *testing.T) {
+	t.Parallel()
 	f := &forkClient{fakeClient: &fakeClient{journal: []copilot.SessionEvent{
 		ev("owner", userMessage("message", rpc.UserMessageDeliveryIdle, "prompt")),
 		ev("idle", &rpc.SessionIdleData{}),
@@ -102,6 +104,7 @@ func TestNativeForkRejectsChangedUnsettledAndAmbiguousBoundary(t *testing.T) {
 }
 
 func TestNativeForkRetriesOnlyTheReadAndPreservesUncertainRPC(t *testing.T) {
+	t.Parallel()
 	f := &forkClient{fakeClient: &fakeClient{pageSize: 1, expireRead: 2, journal: []copilot.SessionEvent{
 		ev("owner", userMessage("message", rpc.UserMessageDeliveryIdle, "prompt")),
 		ev("idle", &rpc.SessionIdleData{}),
@@ -133,6 +136,7 @@ func TestNativeForkRetriesOnlyTheReadAndPreservesUncertainRPC(t *testing.T) {
 // Every prefix of the recorded journal (CLI 1.0.88) before that point is a
 // turn still running, including the turn_end of a step that ran tools.
 func TestNativeForkSettlesLatestTurnFromRecordedJournal(t *testing.T) {
+	t.Parallel()
 	journal := settledJournal(t)
 	first, last := "1646b4db-ed12-43b2-939e-a64e751d79f6", "a99d019b-44fa-41e3-a780-147c973a5293"
 	f := &forkClient{fakeClient: &fakeClient{journal: journal}, result: &rpc.SessionsForkResult{SessionID: "native-target"}}
@@ -167,6 +171,7 @@ func TestNativeForkSettlesLatestTurnFromRecordedJournal(t *testing.T) {
 // fields only) ends at the receipt after the task_complete tool call; a step
 // end may follow it. A rejected completion continues the run.
 func TestNativeForkSettlesLatestTurnAtAcceptedTaskCompletion(t *testing.T) {
+	t.Parallel()
 	completed, cont, no := rpc.TaskCompletionOutcomeCompleted, rpc.TaskCompletionOutcomeContinue, false
 	call := []rpc.AssistantMessageToolRequest{{Name: "task_complete", ToolCallID: "call"}}
 	journal := func(receipt *rpc.SessionTaskCompleteData, end bool) []copilot.SessionEvent {

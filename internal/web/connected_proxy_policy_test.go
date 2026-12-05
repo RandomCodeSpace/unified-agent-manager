@@ -8,6 +8,7 @@ import (
 )
 
 func TestConnectedWorkloadPolicy(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	for _, tc := range []struct {
 		method, path string

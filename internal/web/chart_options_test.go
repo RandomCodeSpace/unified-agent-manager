@@ -14,6 +14,7 @@ import (
 )
 
 func TestChartOptionsStandardFamilies(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"line", "bar", "pie", "scatter", "effectScatter", "radar", "tree", "treemap", "sunburst", "boxplot", "candlestick", "heatmap", "parallel", "lines", "graph", "sankey", "funnel", "gauge", "pictorialBar", "themeRiver", "chord"} {
 		t.Run(kind, func(t *testing.T) {
 			raw := fmt.Sprintf(`{"animation":true,"tooltip":{"renderMode":"html"},"series":[{"type":%q,"coordinateSystem":"cartesian2d","data":[{"name":"<script>plain text</script>","value":3}],"animation":true}]}`, kind)
@@ -43,6 +44,7 @@ func TestChartOptionsStandardFamilies(t *testing.T) {
 }
 
 func TestChartOptionsGraphLayoutsAndDatasetText(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ nodes, want string }{
 		{`[{"id":"a"},{"id":"b"}]`, "circular"},
 		{`[{"id":"a","x":0,"y":0},{"id":"b","x":10,"y":20}]`, "none"},
@@ -61,6 +63,7 @@ func TestChartOptionsGraphLayoutsAndDatasetText(t *testing.T) {
 }
 
 func TestChartOptionsTooltipArraysUseRichText(t *testing.T) {
+	t.Parallel()
 	raw := []byte(`{"tooltip":[{"renderMode":"html","formatter":"<img src=x onerror=alert(1)>"}],"series":[{"type":"pie","tooltip":[{"renderMode":"html"},{"renderMode":"html"}],"data":[{"value":1,"tooltip":{"renderMode":"html"}}]}]}`)
 	got, err := chartOptions(raw)
 	if err != nil {
@@ -72,6 +75,7 @@ func TestChartOptionsTooltipArraysUseRichText(t *testing.T) {
 }
 
 func TestChartOptionsAcceptsBoundedIntegerCounts(t *testing.T) {
+	t.Parallel()
 	for _, repeat := range []string{"false", "0", "1000"} {
 		raw := `{"xAxis":{"splitNumber":1000},"series":[{"type":"pictorialBar","symbolRepeat":` + repeat + `},{"type":"sankey","layoutIterations":128}]}`
 		if _, err := chartOptions([]byte(raw)); err != nil {
@@ -81,6 +85,7 @@ func TestChartOptionsAcceptsBoundedIntegerCounts(t *testing.T) {
 }
 
 func TestChartOptionsRefusesUnsafeAndUnboundedInput(t *testing.T) {
+	t.Parallel()
 	valid := `"series":[{"type":"pie","data":[1]}]`
 	for _, tc := range []struct{ raw, want string }{
 		{`null`, "one JSON object"},
@@ -133,6 +138,7 @@ func TestChartOptionsRefusesUnsafeAndUnboundedInput(t *testing.T) {
 }
 
 func TestEChartsSafeModeInlineAndRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
 	task, conv, dir := chartTask(t, ts.m, ts.prov, "safe")
 	marker := filepath.Join(dir, "command-ran")
@@ -177,6 +183,7 @@ func TestEChartsSafeModeInlineAndRoutes(t *testing.T) {
 }
 
 func TestEChartsCommandRefreshKeepsOptionsAndSkipsModel(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	task, conv, dir := chartTask(t, m, prov, "yolo")
 	file := filepath.Join(dir, "options.json")
@@ -212,6 +219,7 @@ func TestEChartsCommandRefreshKeepsOptionsAndSkipsModel(t *testing.T) {
 }
 
 func TestEChartsArgumentForms(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ args, want string }{
 		{`{"title":"t","kind":"echarts"}`, "option object"},
 		{`{"title":"t","kind":"echarts","options":{},"data":[]}`, "not data rows"},
@@ -229,6 +237,7 @@ func TestEChartsArgumentForms(t *testing.T) {
 // The options schema states the limit the adapter enforces on the whole
 // call, not the larger one a chart's saved options may reach.
 func TestChartOptionsSchemaStatesTheCallLimit(t *testing.T) {
+	t.Parallel()
 	desc := chartTool.Parameters["properties"].(map[string]any)["options"].(map[string]any)["description"].(string)
 	if !strings.Contains(desc, "The whole call, options included, is at most 64 KiB of JSON") || strings.Contains(desc, "MiB") {
 		t.Fatalf("options description = %q", desc)
