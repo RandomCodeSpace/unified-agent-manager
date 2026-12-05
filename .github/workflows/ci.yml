@@ -659,7 +659,7 @@ jobs:
           chmod +x "${RUNNER_TEMP}/gosec"
 
       - name: Run gosec
-        run: "${RUNNER_TEMP}/gosec" -exclude-dir=.claude -exclude-dir=vendor ./...
+        run: '"${RUNNER_TEMP}/gosec" -exclude-dir=.claude -exclude-dir=vendor ./...'
 
   dependency-review:
     name: dependency-review
