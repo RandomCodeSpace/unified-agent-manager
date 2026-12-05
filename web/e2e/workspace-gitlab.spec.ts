@@ -2,10 +2,11 @@
 // service of its own with a stand-in glab first on its PATH: it records every call and answers the few
 // reads these cases need, as a signed-in glab would.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import { type Browser } from '@playwright/test';
-import { conversation, e2eTmpBase, expect, send, test, threadState, toolResult } from './harness';
+import { conversation, expect, send, test, threadState, toolResult } from './harness';
 import { openSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
 import { bash, commit, git, startYoloThread } from './workspace-helpers';
@@ -58,7 +59,7 @@ if (a === 'mr' && b === 'create') console.log('https://' + host + '/group/proj/-
 
 /** A service of the test's own whose glab is the stand-in answering `api`, with `dir` (a GitLab origin) as its Project. */
 async function glabService(browser: Browser, mockURL: string, dir: string, api: Api = {}) {
-  const bin = fs.mkdtempSync(path.join(e2eTmpBase(), 'uam-e2e-glab-'));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-glab-'));
   const log = path.join(bin, 'calls.jsonl');
   const script = path.join(bin, 'fake-glab.js');
   const apiFile = path.join(bin, 'api.json');

@@ -593,8 +593,10 @@ func TestUtilityModelDefaultsToCheapest(t *testing.T) {
 		}
 	}
 	titled("unset")
+	waitUntil(t, "unset title request", func() bool { return len(prov.TitleRequests()) == 1 })
 	set("dear")
 	titled("chosen")
+	waitUntil(t, "chosen title request", func() bool { return len(prov.TitleRequests()) == 2 })
 	set(store.WebTitleModelNone)
 	titled("opted out")
 	if err := m.Shutdown(context.Background()); err != nil {
@@ -613,6 +615,7 @@ func TestUtilityModelDefaultsToCheapest(t *testing.T) {
 		t.Fatalf("unset left %v", got)
 	}
 	titled("unset again")
+	waitUntil(t, "unset again title request", func() bool { return len(prov.TitleRequests()) == 3 })
 	if err := m.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}

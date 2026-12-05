@@ -1,9 +1,10 @@
 // Helpers for the shell-* specs (app shell and navigation).
 import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { binary, e2eTmpBase, expect, MOCK_MODEL, startService, stopService, type Project } from './harness';
+import { binary, expect, MOCK_MODEL, startService, stopService, type Project } from './harness';
 
 /**
  * A service of the test's own, for cases that restart it: the worker's service
@@ -16,7 +17,7 @@ import { binary, e2eTmpBase, expect, MOCK_MODEL, startService, stopService, type
 export type OwnService = { url: string; root: string; context: BrowserContext; page: Page; project: Project; restart: () => Promise<void>; stop: () => Promise<void> };
 
 export async function ownService(browser: Browser, mockURL: string, dir: string, bin = binary(), env: Record<string, string> = {}): Promise<OwnService> {
-  const root = fs.mkdtempSync(path.join(e2eTmpBase(), 'uam-e2e-own-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-own-'));
   let proc: ChildProcess | undefined;
   let context: BrowserContext | undefined;
   const stop = async () => {

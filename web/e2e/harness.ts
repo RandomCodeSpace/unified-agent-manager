@@ -126,30 +126,9 @@ export class Model {
   }
 }
 
-let cachedTmpBase: string | undefined;
-
-/** Returns a writable, executable tmpfs directory (/dev/shm) when available, else os.tmpdir(). */
-export function e2eTmpBase(): string {
-  if (cachedTmpBase !== undefined) return cachedTmpBase;
-  if (process.platform === 'linux' && fs.existsSync('/dev/shm')) {
-    const probeDir = fs.mkdtempSync('/dev/shm/uam-e2e-probe-');
-    try {
-      const probe = path.join(probeDir, 'probe');
-      fs.writeFileSync(probe, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
-      execFileSync(probe, [], { stdio: 'ignore' });
-      cachedTmpBase = '/dev/shm';
-      return cachedTmpBase;
-    } catch {
-      // Fall back to os.tmpdir() when /dev/shm is mounted noexec or unwritable.
-    } finally {
-      fs.rmSync(probeDir, { recursive: true, force: true });
-    }
-  }
-  cachedTmpBase = os.tmpdir();
-  return cachedTmpBase;
-}
-
-const workerRoot = (index: number) => fs.mkdtempSync(path.join(e2eTmpBase(), `uam-e2e-w${index}-`));
+// Keep E2E worker homes under os.tmpdir() (/tmp) rather than /dev/shm: Copilot CLI treats
+// paths outside /tmp differently when expanding ~/ and adds an extra workspace-access gate.
+const workerRoot = (index: number) => fs.mkdtempSync(path.join(os.tmpdir(), `uam-e2e-w${index}-`));
 
 export function binary(): string {
   const bin = process.env.UAM_E2E_BIN;
