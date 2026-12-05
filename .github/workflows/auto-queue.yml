@@ -1,0 +1,42 @@
+name: Auto-queue PRs
+
+# Automatically enables GitHub auto-merge (squash into the merge queue) on
+# non-draft, same-repository pull requests authored by aksOps so clean PRs enter
+# the merge queue as soon as PR checks pass without manual polling. Draft PRs
+# stay held until marked ready for review, and all required checks and merge
+# queue CI gates remain enforced.
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-queue-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  enable-auto-merge:
+    name: Enable auto-merge
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'aksOps'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enable auto-merge into merge queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # GITHUB_TOKEN cannot merge PRs that modify .github/workflows/*; skip them
+          # so auto-merge is not left stuck owned by github-actions[bot].
+          if gh pr view "$PR_NUMBER" --json files --jq '.files[].path' | grep -q '^\.github/workflows/'; then
+            echo "Skipping auto-merge: PR modifies .github/workflows/ (requires user token)."
+            exit 0
+          fi
+          gh pr merge "$PR_NUMBER" --auto --squash || gh pr merge "$PR_NUMBER" --squash
