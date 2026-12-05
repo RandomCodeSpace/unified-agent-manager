@@ -85,7 +85,7 @@ queue, scheduled or manual run of its source commit and otherwise runs the whole
 
 The web job typechecks and builds the bundle once; every Go job, the macOS smoke
 and the snapshot embed that artifact instead of rebuilding it. Component tests run
-with coverage in four parallel shards; the first shard also lints and runs the web
+with coverage in six parallel shards; the first shard also lints and runs the web
 unit tests with coverage. Go tests run twice in parallel: `test-race` with the race
 detector, and `coverage` without it, which produces the coverage report and checks
 the 85% floor. Sonar imports the coverage reports without rerunning tests and fails
