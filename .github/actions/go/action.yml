@@ -1,0 +1,55 @@
+name: Set up Go with a build cache
+description: >-
+  setup-go without its own cache, then the module and build caches of one build
+  flavour. setup-go keeps a single cache for every job, saved by whichever job
+  finishes first, so race, coverage, release and cross builds always started cold.
+  This only restores; a job saves with actions/cache/save from main (see ci.yml),
+  since caches saved on merge-queue refs can never be read again.
+
+inputs:
+  cache:
+    description: Build flavour. Jobs that compile the same packages the same way share one.
+    required: true
+
+outputs:
+  cache-key:
+    description: The key to save under.
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+  cache-hit:
+    description: "'true' when the exact key was restored, so there is nothing new to save."
+    value: ${{ steps.restore.outputs.cache-hit }}
+  cache-path:
+    description: The cached directories.
+    value: ${{ steps.paths.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      id: go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+
+    - name: Locate Go caches
+      id: paths
+      shell: bash
+      run: |
+        {
+          echo 'path<<EOF'
+          go env GOMODCACHE
+          go env GOCACHE
+          echo EOF
+        } >> "$GITHUB_OUTPUT"
+
+    # A go.sum change misses the key but still restores the last cache of the
+    # flavour: entries are content-addressed, so stale ones are only unused.
+    - name: Restore Go caches
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.paths.outputs.path }}
+        key: go-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+        restore-keys: |
+          go-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
