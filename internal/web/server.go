@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -175,9 +176,11 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 			return nil, errors.New("web assets are not built; run make build or make install, or install a release tag")
 		}
 		s.assets = sub
+		s.frameSecurity, s.frameETag = embeddedFramePolicy(sub)
+	} else {
+		frame, _ := fs.ReadFile(s.assets, frameDocument)
+		s.frameSecurity, s.frameETag = framePolicy(frame)
 	}
-	frame, _ := fs.ReadFile(s.assets, frameDocument)
-	s.frameSecurity, s.frameETag = framePolicy(frame)
 	if s.m.store == nil || s.m.ctx == nil {
 		return nil, errors.New("web server needs persistent manager state")
 	}
@@ -1649,6 +1652,22 @@ func drainStreamFrames(sub *Subscriber, first []byte) (batch, pending []byte) {
 // framePolicy returns the frame document's policy, which allows the document's
 // one inline script by its SHA-256 (no script without one), and a weak
 // validator for the document; weak, since it may be sent gzipped.
+var (
+	embeddedFrameOnce     sync.Once
+	embeddedFrameSecurity string
+	embeddedFrameETag     string
+)
+
+// embeddedFramePolicy caches framePolicy for the compile-time embedded dist
+// assets so NewServer does not re-hash the multi-megabyte frame document.
+func embeddedFramePolicy(assets fs.FS) (policy, etag string) {
+	embeddedFrameOnce.Do(func() {
+		frame, _ := fs.ReadFile(assets, frameDocument)
+		embeddedFrameSecurity, embeddedFrameETag = framePolicy(frame)
+	})
+	return embeddedFrameSecurity, embeddedFrameETag
+}
+
 func framePolicy(doc []byte) (policy, etag string) {
 	script := "'none'"
 	if _, rest, ok := bytes.Cut(doc, []byte("<script>")); ok {

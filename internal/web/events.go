@@ -13,10 +13,9 @@ import (
 // Subscriber bounds. A browser that cannot keep up is disconnected and
 // resynchronizes from a fresh snapshot when it reconnects; the provider side
 // never waits for it and its backlog never grows past these limits.
-const (
-	subscriberQueue = 256
-	subscriberBytes = 32 << 20
-)
+const subscriberQueue = 256
+
+var subscriberBytes = 32 << 20
 
 // Subscriber is one event-stream connection. It only observes: dropping it
 // never affects providers.
@@ -395,7 +394,7 @@ func (m *Manager) broadcastFilteredLocked(event, sessionID string, accepts func(
 		if (sessionID != "" && sub.session != sessionID) || (accepts != nil && !accepts(sub)) {
 			continue
 		}
-		if sub.queued.Load()+int64(len(frame)) > subscriberBytes {
+		if sub.queued.Load()+int64(len(frame)) > int64(subscriberBytes) {
 			m.dropLocked(sub)
 			continue
 		}

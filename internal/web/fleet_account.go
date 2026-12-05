@@ -26,7 +26,7 @@ const fleetProvider = "copilot"
 const codeAccountMismatch = "account_mismatch"
 
 // fleetCheckTimeout bounds reading the connected instances' accounts.
-const fleetCheckTimeout = 5 * time.Second
+var fleetCheckTimeout = 5 * time.Second
 
 // fleetAccount is a linked account as pairing and the registry exchange it.
 type fleetAccount struct {

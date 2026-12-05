@@ -72,19 +72,23 @@ func branchLinkFromRemote(remote string) (string, bool) {
 // GitLab it is built from the project's web address when glab reads one
 // (fromGitLab), else from the remote.
 func (m *Manager) detectBranchLink(ctx context.Context, dir string) (link string, fromGitLab, ok bool) {
-	if gate, gitLab := glabOrigin(ctx, dir); gitLab {
+	remote, ok := originRemoteURL(ctx, dir)
+	if !ok {
+		return "", false, false
+	}
+	if gate, gitLab := glabOriginFromRemote(dir, remote); gitLab {
 		if web := m.glab.withWeb(ctx, gate).Web; web != "" {
 			if clean, err := cleanBranchLink(web + "/-/tree/" + branchPlaceholder); err == nil {
 				return clean, true, true
 			}
 		}
 	}
-	link, ok = remoteBranchLink(ctx, dir)
+	link, ok = branchLinkFromRemote(remote)
 	return link, false, ok
 }
 
-// remoteBranchLink suggests a branch link from dir's origin remote URL.
-func remoteBranchLink(ctx context.Context, dir string) (string, bool) {
+// originRemoteURL reads dir's origin remote URL once.
+func originRemoteURL(ctx context.Context, dir string) (string, bool) {
 	git, err := execpath.Resolve("git")
 	if err != nil {
 		return "", false
@@ -93,7 +97,7 @@ func remoteBranchLink(ctx context.Context, dir string) (string, bool) {
 	if err != nil || code != 0 {
 		return "", false
 	}
-	return branchLinkFromRemote(string(out))
+	return string(out), true
 }
 
 // linkedBranch names the branch a link should open: branch when origin has

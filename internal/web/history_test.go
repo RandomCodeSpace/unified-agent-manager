@@ -89,6 +89,7 @@ func waitHistory(t *testing.T, m *Manager, id, want string) SessionDetail {
 }
 
 func TestClosedTasksShowTheirTranscriptReadOnlyAfterRestart(t *testing.T) {
+	t.Parallel()
 	m, prov, st, tasks := closedTasks(t, StageSettled, StageArchived, "")
 	before, err := st.Load()
 	if err != nil {
@@ -165,6 +166,7 @@ func TestClosedTasksShowTheirTranscriptReadOnlyAfterRestart(t *testing.T) {
 }
 
 func TestHistoryLoadsAreSharedAndAtMostTwoRun(t *testing.T) {
+	t.Parallel()
 	m, prov, _, tasks := closedTasks(t, StageSettled, StageSettled, StageArchived)
 	release := make(chan struct{})
 	var mu sync.Mutex
@@ -209,6 +211,7 @@ func TestHistoryLoadsAreSharedAndAtMostTwoRun(t *testing.T) {
 }
 
 func TestFailedHistoryReadLeavesTheTaskAsItWas(t *testing.T) {
+	t.Parallel()
 	m, prov, _, tasks := closedTasks(t, StageSettled)
 	task := tasks[0]
 	prov.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
@@ -268,6 +271,7 @@ func TestGoneConversationIsWarnedAboutOnce(t *testing.T) {
 }
 
 func TestIdleHistoryIsDroppedAndReadAgain(t *testing.T) {
+	t.Parallel()
 	m, prov, _, tasks := closedTasks(t, StageSettled, StageArchived)
 	settled, archived := tasks[0], tasks[1]
 	detail(t, m, settled.ID)
@@ -301,6 +305,7 @@ func TestIdleHistoryIsDroppedAndReadAgain(t *testing.T) {
 }
 
 func TestOpenTranscriptsAreNotDropped(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitItem(agentapi.Item{ID: "a1", Kind: agentapi.ItemAssistant, Text: "hi"})
@@ -318,10 +323,13 @@ func TestOpenTranscriptsAreNotDropped(t *testing.T) {
 }
 
 func TestHistoryFrameStaysBelowSubscriberLimit(t *testing.T) {
+	origHist, origSub := maxHistoryBytes, subscriberBytes
+	maxHistoryBytes, subscriberBytes = 32<<10, 64<<10
+	t.Cleanup(func() { maxHistoryBytes, subscriberBytes = origHist, origSub })
 	m, prov, _, tasks := closedTasks(t, StageArchived)
 	h := agentapi.History{}
 	for i := range 10 {
-		h.Items = append(h.Items, agentapi.Item{ID: fmt.Sprint(i), Kind: agentapi.ItemAssistant, Text: strings.Repeat("<", 1<<20)})
+		h.Items = append(h.Items, agentapi.Item{ID: fmt.Sprint(i), Kind: agentapi.ItemAssistant, Text: strings.Repeat("<", 2<<10)})
 	}
 	unbounded, err := encodeFrame("history", historyEvent{Items: h.Items})
 	if err != nil || len(unbounded) <= subscriberBytes {
@@ -352,10 +360,13 @@ func TestHistoryFrameStaysBelowSubscriberLimit(t *testing.T) {
 }
 
 func TestHistoryBudgetEvictsLeastRecentlyViewed(t *testing.T) {
+	origBudget := maxCachedHistoryBytes
+	maxCachedHistoryBytes = 64 << 10
+	t.Cleanup(func() { maxCachedHistoryBytes = origBudget })
 	m, prov, _, tasks := closedTasks(t, StageArchived, StageArchived, StageArchived, StageArchived, StageArchived, StageArchived)
 	h := agentapi.History{}
 	for i := range 3 {
-		h.Items = append(h.Items, agentapi.Item{ID: fmt.Sprint(i), Kind: agentapi.ItemAssistant, Text: strings.Repeat("x", 4<<20)})
+		h.Items = append(h.Items, agentapi.Item{ID: fmt.Sprint(i), Kind: agentapi.ItemAssistant, Text: strings.Repeat("x", 4<<10)})
 	}
 	for _, task := range tasks {
 		prov.SetHistory(task.ConversationID, h)
@@ -383,6 +394,7 @@ func TestHistoryBudgetEvictsLeastRecentlyViewed(t *testing.T) {
 }
 
 func TestDeleteCancelsHistoryLoad(t *testing.T) {
+	t.Parallel()
 	m, prov, _, tasks := closedTasks(t, StageArchived)
 	started, cancelled := make(chan struct{}), make(chan struct{})
 	prov.SetReadHook(func(ctx context.Context, _ agentapi.ReadRequest) (agentapi.History, error) {
@@ -404,6 +416,7 @@ func TestDeleteCancelsHistoryLoad(t *testing.T) {
 }
 
 func TestSendCancelsReadWithoutOverwritingLiveHistory(t *testing.T) {
+	t.Parallel()
 	m, prov, _, tasks := closedTasks(t, "")
 	started, cancelled := make(chan struct{}), make(chan struct{})
 	prov.SetReadHook(func(ctx context.Context, _ agentapi.ReadRequest) (agentapi.History, error) {
@@ -471,6 +484,7 @@ func longestLockWait(m *Manager, run func()) (waited, ran time.Duration) {
 // slow part of showing or reopening a Thread. It runs before the manager lock
 // is taken, so every other Thread's events and requests go on meanwhile.
 func TestLongRecordIsReadOutsideTheManagerLock(t *testing.T) {
+	t.Parallel()
 	m, prov, _, tasks := closedTasks(t, "", "")
 	// The record is sized to take about half a second to read however fast
 	// this run is (the race detector slows the read many times over), so

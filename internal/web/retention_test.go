@@ -64,9 +64,12 @@ func TestTranscriptRetentionReachesSubscribers(t *testing.T) {
 					}
 				}
 			}
-			count, text := 6000, "small output"
+			origItems, origBytes := sessionItemLimit, maxSessionBytes
+			sessionItemLimit, maxSessionBytes = 100, 64<<10
+			t.Cleanup(func() { sessionItemLimit, maxSessionBytes = origItems, origBytes })
+			count, text := 300, "small output"
 			if mode == "byte-budget-delta" {
-				count, text = 21, strings.Repeat("x", 3<<20)
+				count, text = 21, strings.Repeat("x", 3<<10)
 			}
 			for i := 0; i < count; i++ {
 				agent := ""
@@ -79,7 +82,7 @@ func TestTranscriptRetentionReachesSubscribers(t *testing.T) {
 			if mode == "byte-budget-delta" {
 				// Growing the oldest item evicts that very item. The trim must
 				// follow the delta so the browser cannot recreate it afterwards.
-				conv.EmitDelta("0", agentapi.ItemAssistant, strings.Repeat("y", 1<<20))
+				conv.EmitDelta("0", agentapi.ItemAssistant, strings.Repeat("y", 1<<10))
 				drain()
 			}
 			m.mu.Lock()
