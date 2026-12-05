@@ -14,9 +14,9 @@ pnpm run build
 
 `pnpm test` runs the reducer, sidebar-grouping, composer, attachment and
 folder-path (`packages/ui/tests/folders.test.mjs`) regressions with Node's
-built-in test runner; `pnpm run lint` runs ESLint (typescript-eslint,
-react-hooks, jsx-a11y). `pnpm run build` runs both, type-checks
-(`tsc --noEmit`) and writes the production bundle to `../internal/web/dist`,
+built-in test runner; `pnpm run lint` runs Oxlint (TypeScript,
+react-hooks and jsx-a11y rules in `.oxlintrc.json`). `pnpm run build` runs both, type-checks
+(`tsc --noEmit` on TypeScript 7, the native compiler) and writes the production bundle to `../internal/web/dist`,
 which the Go binary embeds. Node 22.12+ is
 required (`.node-version` pins the version used for CI and release preparation).
 The generated `internal/web/dist` directory is ignored on source branches.

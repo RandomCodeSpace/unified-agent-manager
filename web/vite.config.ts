@@ -13,6 +13,8 @@ export default defineConfig({
   build: {
     outDir: '../internal/web/dist',
     emptyOutDir: true,
+    // precompress.mjs writes the actual .gz and .br files; skip Vite's extra gzip pass.
+    reportCompressedSize: false,
     // Never inline assets as data: URIs; the server's CSP allows fonts from 'self' only.
     assetsInlineLimit: 0,
     rolldownOptions: {
@@ -73,45 +75,64 @@ const frameHtml = (script: string) =>
  */
 function diagramFrame(): Plugin {
   let config: ResolvedConfig;
+  let framePromise: Promise<string> | null = null;
   return {
     name: 'uam-diagram-frame',
     configResolved(c) {
       config = c;
     },
-    async closeBundle() {
+    buildStart() {
       if (config.command !== 'build') return;
-      await build({
-        configFile: false,
-        root: config.root,
-        base: config.base,
-        logLevel: config.logLevel,
-        publicDir: false,
-        build: {
-          outDir: config.build.outDir,
-          emptyOutDir: false,
-          assetsInlineLimit: 0,
-          modulePreload: false,
-          rollupOptions: {
-            input: { 'diagram-frame': FRAME_ENTRY },
-            output: { format: 'iife', inlineDynamicImports: true, entryFileNames: 'assets/[name]-[hash].js', assetFileNames: 'assets/[name]-[hash][extname]' },
-          },
-        },
-        plugins: [
-          {
-            name: 'uam-diagram-frame-document',
-            generateBundle(_options, bundle) {
-              const entry = Object.values(bundle).find((f): f is Rollup.OutputChunk => f.type === 'chunk' && f.isEntry);
-              if (!entry) throw new Error('diagram frame: no entry chunk');
-              // A script tag would end or nest the element early; a CR or NUL is rewritten by the
-              // HTML parser, so the browser would hash other text than the service does.
-              const unsafe = /<\/?script|[\r\0]/i.exec(entry.code);
-              if (unsafe) throw new Error(`diagram frame: cannot inline the script, it contains ${JSON.stringify(unsafe[0])}`);
-              delete bundle[entry.fileName];
-              this.emitFile({ type: 'asset', fileName: FRAME_DOCUMENT, source: frameHtml(`<script>${entry.code}</script>`) });
+      framePromise = (async () => {
+        let html = '';
+        await build({
+          configFile: false,
+          root: config.root,
+          base: config.base,
+          logLevel: config.logLevel,
+          publicDir: false,
+          build: {
+            write: false,
+            reportCompressedSize: false,
+            assetsInlineLimit: 0,
+            modulePreload: false,
+            rolldownOptions: {
+              input: { 'diagram-frame': FRAME_ENTRY },
+              output: { format: 'iife', codeSplitting: false, entryFileNames: 'assets/[name]-[hash].js', assetFileNames: 'assets/[name]-[hash][extname]' },
             },
           },
-        ],
-      });
+          plugins: [
+            {
+              name: 'uam-diagram-frame-document',
+              generateBundle(_options, bundle) {
+                const entry = Object.values(bundle).find((f): f is Rollup.OutputChunk => f.type === 'chunk' && f.isEntry);
+                if (!entry) throw new Error('diagram frame: no entry chunk');
+                // A script tag would end or nest the element early; a CR or NUL is rewritten by the
+                // HTML parser, so the browser would hash other text than the service does.
+                const unsafe = /<\/?script|[\r\0]/i.exec(entry.code);
+                if (unsafe) throw new Error(`diagram frame: cannot inline the script, it contains ${JSON.stringify(unsafe[0])}`);
+                delete bundle[entry.fileName];
+                // The sub-build writes nothing (write: false); only the inlined script reaches the
+                // document, so any other file it made (a stylesheet, an image) would be lost.
+                const extra = Object.keys(bundle);
+                if (extra.length) throw new Error(`diagram frame: the frame build also made ${extra.join(', ')}, which the inline document would drop`);
+                html = frameHtml(`<script>${entry.code}</script>`);
+              },
+            },
+          ],
+        });
+        if (!html) throw new Error('diagram frame: no document produced');
+        return html;
+      })();
+      // generateBundle awaits it and reports the failure; this only keeps a failure from being an
+      // unhandled rejection when the app build stops first and generateBundle never runs.
+      framePromise.catch(() => {});
+    },
+    async generateBundle() {
+      if (!framePromise) return;
+      const source = await framePromise;
+      framePromise = null;
+      this.emitFile({ type: 'asset', fileName: FRAME_DOCUMENT, source });
     },
     configureServer(server) {
       server.middlewares.use((rawReq, rawRes, next) => {

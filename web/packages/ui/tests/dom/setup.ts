@@ -3,7 +3,8 @@
 import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
 
-// The in-browser mock answers after 60 ms per request; a flow of several requests needs more than 1 s.
+// Under Vitest the in-browser mock drops its demo latencies, but tests that ask for `?slow=` still wait,
+// and a flow of several requests under a loaded runner can pass the default 1 s.
 configure({
   asyncUtilTimeout: 4000,
   // Failures name what was missing; the whole-document dump would bury it.

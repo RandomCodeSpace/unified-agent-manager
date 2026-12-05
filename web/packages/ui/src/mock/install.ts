@@ -95,6 +95,13 @@ function json(status: number, body?: unknown): Response {
 const fail = (status: number, error: string, extra: Json = {}) => json(status, { error, ...extra });
 
 /**
+ * Under Vitest the mock answers without the fixed latencies that make the browser demo feel real; a test that
+ * needs a slow reply asks for it with `?slow=`, which still applies.
+ */
+const FAST = Boolean((import.meta as { env?: { VITEST?: unknown } }).env?.VITEST);
+const delay = (ms: number) => (FAST ? 0 : ms);
+
+/**
  * `window.setTimeout` for the mock's scripted waits, doing nothing once `window` is gone: a test environment
  * removes it after its last test while a reply may still be under way, and the reply's next step would throw.
  */
@@ -131,7 +138,7 @@ class FakeEventSource extends EventTarget {
       // As in a browser, dispatching reaches `onopen` and the listeners alike (the connected notices stream reports on it).
       this.dispatchEvent(new Event('open'));
       this.detach = hooks.attach(this);
-    }, 30);
+    }, delay(30));
   }
 
   emit(name: string, data: unknown) {
@@ -490,7 +497,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
             const start = Math.max(0, items.length - PAGE);
             src.emit('detail_snapshot', { seq, epoch, session_id: t.id, agent_id: agent, items: items.slice(start), before: start > 0 ? ARCHIVE_CURSOR + itemCursor(items[start].id) : '', archive: true });
             src.emit('detail_ready', { seq, epoch, session_id: t.id });
-          }, 600 + slow);
+          }, delay(600) + slow);
         }
         return () => sources.delete(src);
       }
@@ -564,7 +571,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       socket.readyState = 1;
       socket.onopen?.(new Event('open'));
       out('mock$ ');
-    }, 30);
+    }, delay(30));
     return socket as unknown as WebSocket;
   }
 
@@ -575,13 +582,13 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     const method = (init?.method ?? 'GET').toUpperCase();
     const body: Json = typeof init?.body === 'string' ? (JSON.parse(init.body) as Json) : {};
     // The auth check gates the whole page and is not what the loading states are for.
-    await wait(url.pathname === '/api/auth' ? 60 : 60 + slow);
+    await wait(url.pathname === '/api/auth' ? delay(60) : delay(60) + slow);
     // An import reads history on the host: slow enough here to watch "Import all" progress.
-    if (/\/previous\/[^/]+\/import$/.test(url.pathname)) await wait(500);
+    if (/\/previous\/[^/]+\/import$/.test(url.pathname)) await wait(delay(500));
     // A clipped item's whole text is read from the record.
-    if (/\/items\/[^/]+$/.test(url.pathname)) await wait(600);
+    if (/\/items\/[^/]+$/.test(url.pathname)) await wait(delay(600));
     // An aside takes a moment to answer.
-    if (/\/aside$/.test(url.pathname)) await wait(900);
+    if (/\/aside$/.test(url.pathname)) await wait(delay(900));
     return route(method, url, body);
   };
 
@@ -611,7 +618,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       const bytes = body instanceof Blob ? new Uint8Array(await body.arrayBuffer()) : new Uint8Array();
       const total = Math.max(1, bytes.length);
       for (let step = 1; step <= 4; step++) {
-        await wait(110);
+        await wait(delay(110));
         if (this.aborted) return;
         this.upload.onprogress?.(new ProgressEvent('progress', { lengthComputable: true, loaded: Math.round((total * step) / 4), total }));
       }

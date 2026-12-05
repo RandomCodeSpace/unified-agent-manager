@@ -20,8 +20,11 @@ install: web
 
 # The web interface is a Vite build embedded into the binary from
 # internal/web/dist. Source builds need Node.js; release tags include the bundle.
-web:
+web/node_modules/.modules.yaml: web/pnpm-lock.yaml web/package.json web/packages/ui/package.json web/pnpm-workspace.yaml
 	pnpm --dir web install --frozen-lockfile
+	@touch $@
+
+web: web/node_modules/.modules.yaml
 	pnpm --dir web run build
 	$(MAKE) check-web
 
@@ -39,7 +42,7 @@ run: build
 	./bin/$(BINARY) web
 
 test: web
-	go test ./...
+	CGO_ENABLED=0 go test ./...
 
 # Same command as the CI test-race job.
 test-race: web
@@ -48,12 +51,12 @@ test-race: web
 # Exercise the authenticated daemon lifecycle with the built binary. Test
 # directories and tokens are disposable; no provider model calls are made.
 test-e2e: build
-	UAM_WEB_TEST_BIN=$(CURDIR)/bin/$(BINARY) go test ./internal/cli/ -run '^TestWebServiceOutlivesLauncherTerminal$$' -count=1 -v
+	CGO_ENABLED=0 UAM_WEB_TEST_BIN=$(CURDIR)/bin/$(BINARY) go test ./internal/cli/ -run '^TestWebServiceOutlivesLauncherTerminal$$' -count=1 -v
 
 # Run the real Copilot CLI against aimock, a local mock model: no sign-in and
 # no AI credits. Needs node, copilot on PATH and pnpm --dir web install.
 test-aimock:
-	UAM_AIMOCK_E2E=1 go test ./internal/adapter/copilot/ -run '^TestAimock' -count=1 -v
+	CGO_ENABLED=0 UAM_AIMOCK_E2E=1 go test ./internal/adapter/copilot/ -run '^TestAimock' -count=1 -v
 
 # The browser regression pack (web/e2e): Chromium drives bin/uam, the real
 # Copilot CLI and aimock. Needs copilot on PATH and Playwright's Chromium
@@ -63,7 +66,7 @@ test-ui: build
 	cd web && UAM_E2E_BIN=$(CURDIR)/bin/$(BINARY) pnpm exec playwright test -c e2e $(ARGS)
 
 cover: web
-	go test -coverprofile=coverage.out ./... >/dev/null
+	CGO_ENABLED=0 go test -coverprofile=coverage.out ./... >/dev/null
 	go tool cover -func=coverage.out | tail -1
 	@echo "per-package: go tool cover -func=coverage.out"
 

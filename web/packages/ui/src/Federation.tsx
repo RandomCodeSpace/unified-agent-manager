@@ -186,7 +186,7 @@ export default function Federation() {
   useEffect(() => subscribeAuthLoss(() => onAuth(false)), [onAuth]);
   useEffect(() => {
     if (!authenticated) return;
-    // This starts an asynchronous registry read; state changes only after its response.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- This starts an asynchronous registry read; state changes only after its response.
     void refresh();
     const onFocus = () => { if (document.visibilityState === 'visible') void refresh(); };
     document.addEventListener('visibilitychange', onFocus);

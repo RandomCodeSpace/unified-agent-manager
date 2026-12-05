@@ -966,7 +966,7 @@ func TestShutdownClosesConversationsWithinItsTime(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- m.Shutdown(ctx) }()
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // Only how long Shutdown takes is under test, not its error.
 	case <-time.After(5 * time.Second):
 		t.Fatal("Shutdown outlasted its context")
 	}
