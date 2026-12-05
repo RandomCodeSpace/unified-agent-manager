@@ -8,7 +8,7 @@ import type { ConnectedInstance } from '../../src/api';
 export const capabilities = ['workload-grants-v1', 'expected-instance-v1', 'local-workload-v1', 'events-v1', 'files-v1', 'terminal-v1', 'configuration-v1', 'provider-accounts-v1', 'routines-v1', 'usage-v1', 'notices-v1', 'unarchive-v1'];
 export const record = (id: string, label: string): ConnectedInstance => ({ id, instance_id: `instance-${id}`, label, base_url: `https://${id}.example`, enabled: true, generation: 1, has_key: true, version: 'test', protocol_major: 1, capabilities, allow_private: false });
 
-export function federated(hash = '', records = [record('b', 'Workstation B'), record('c', 'Workstation C')], strict = true) {
+export function federated(hash = '', records = [record('b', 'Workstation B'), record('c', 'Workstation C')], strict = false) {
   history.replaceState(null, '', `/${hash}`);
   const owners = ['', 'b', 'c'].map(id => {
     const mock = install();

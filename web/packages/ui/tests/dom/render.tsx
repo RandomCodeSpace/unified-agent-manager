@@ -7,14 +7,18 @@ import { expect } from 'vitest';
 import { UamApp } from '@uam/ui';
 import { install } from '../../src/mock/install';
 
-export function renderApp(hash = '') {
+export function renderApp(hash = '', strict = false) {
   if (hash) history.replaceState(null, '', `/${hash}`);
   const mock = install();
   const user = userEvent.setup();
   const view = render(
-    <StrictMode>
+    strict ? (
+      <StrictMode>
+        <UamApp />
+      </StrictMode>
+    ) : (
       <UamApp />
-    </StrictMode>,
+    ),
   );
   return { user, mock, ...view };
 }

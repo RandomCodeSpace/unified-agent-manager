@@ -1,7 +1,30 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
+import { AppContext, type AppContextValue } from '../../src/components/common';
+import { RoutinesView } from '../../src/components/Routines';
+import { seed } from '../../src/mock/data';
+import { install } from '../../src/mock/install';
 import { renderApp, sidebar } from './render';
+
+/** The Routines view alone over the mock service, filtered to one Project or (null) listing every one. */
+function Routines({ scope: initial }: Readonly<{ scope: string | null }>) {
+  const [fixture] = useState(seed);
+  const [scope, setScope] = useState(initial);
+  const context: AppContextValue = { meta: fixture.meta, metaError: null, loaded: true, settings: fixture.settings, dispatch: () => {}, narrow: false, usage: null, refreshMeta: () => {} };
+  return (
+    <AppContext.Provider value={context}>
+      <RoutinesView projects={fixture.projects} scope={scope} onScope={setScope} sessions={[]} onOpenTask={() => {}} onClose={() => {}} />
+    </AppContext.Provider>
+  );
+}
+
+function renderRoutines(scope: string | null) {
+  install();
+  return { user: userEvent.setup(), ...render(<Routines scope={scope} />) };
+}
 
 describe('routines', () => {
   test('the project filter opens a project’s routines with their next run and last outcome', async () => {
@@ -26,7 +49,7 @@ describe('routines', () => {
   // Whether a firing runs or is skipped is the service's rule (routines_test.go); the mock stands in for it. This checks the
   // card: Run now posts, and each run the reply records shows at once with its outcome and reason.
   test('Run now shows each recorded run on the card, a skip with its reason', async () => {
-    const { user } = renderApp('#routines=p1');
+    const { user } = renderRoutines('p1');
     const card = within(await screen.findByRole('region', { name: 'Dependency check' }));
     await user.click(card.getByRole('button', { name: 'Run now' }));
     await card.findAllByText('Running');
@@ -36,7 +59,7 @@ describe('routines', () => {
   });
 
   test('a new routine is Allow all without Autopilot; Autopilot is a choice, with the risk spelled out', async () => {
-    const { user } = renderApp('#routines=p1');
+    const { user } = renderRoutines('p1');
     await screen.findByRole('region', { name: 'Dependency check' });
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
@@ -64,7 +87,7 @@ describe('routines', () => {
   });
 
   test('a routine’s budget for each run is set in its form, shown on its card, and removed by emptying it', async () => {
-    const { user } = renderApp('#routines=p1');
+    const { user } = renderRoutines('p1');
     await screen.findByRole('region', { name: 'Dependency check' });
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     let dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
@@ -93,7 +116,7 @@ describe('routines', () => {
 
   // A quota limit is set through the API only; the form's copy of it may be old, so the form never sends it.
   test('saving a routine sends its budget only when the credit limit changed, and then the credits alone', async () => {
-    const { user } = renderApp('#routines=p1');
+    const { user } = renderRoutines('p1');
     const card = within(await screen.findByRole('region', { name: 'Dependency check' }));
     await api.updateRoutine('r1', { budget: { credits: 5, quota_percent: 80 } });
     const update = vi.spyOn(api, 'updateRoutine');
@@ -116,7 +139,7 @@ describe('routines', () => {
   });
 
   test('a routine saved before autopilot keeps its mode, shown on its card and in its form', async () => {
-    const { user } = renderApp('#routines=p1');
+    const { user } = renderRoutines('p1');
     const safe = within(await screen.findByRole('region', { name: 'Dependency check' }));
     expect(safe.getByText(/· Safe ·/)).toBeTruthy();
     const yolo = within(screen.getByRole('region', { name: 'Flaky test sweep' }));
@@ -131,7 +154,7 @@ describe('routines', () => {
 
   // The form once read Safe with autopilot as Safe: saving an edit dropped the autopilot.
   test('a Safe routine with Autopilot keeps both through an edit, on its card and in what Save sends', async () => {
-    const { user } = renderApp('#routines=p1');
+    const { user } = renderRoutines('p1');
     await screen.findByRole('region', { name: 'Dependency check' });
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const created = within(await screen.findByRole('dialog', { name: 'New routine' }));
@@ -158,7 +181,7 @@ describe('routines', () => {
 
   // The dialog stays mounted through its close animation: opened on another routine meanwhile, it must show that one.
   test('Edit opened on another routine while the last one still closes shows the other routine', async () => {
-    const { user } = renderApp('#routines=p1');
+    const { user } = renderRoutines('p1');
     const first = within(await screen.findByRole('region', { name: 'Dependency check' }));
     await user.click(first.getByRole('button', { name: 'Edit' }));
     const open = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
@@ -215,7 +238,7 @@ describe('routines', () => {
   });
 
   test('a project’s own New routine creates it there, with no project to choose', async () => {
-    const { user } = renderApp('#routines');
+    const { user } = renderRoutines(null);
     await screen.findByRole('region', { name: 'notes-site' });
     await user.click(screen.getByRole('button', { name: 'New routine in notes-site' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
@@ -305,7 +328,7 @@ describe('routines', () => {
   test('a routine chooses where its runs work, as New thread does: the Project folder or a new worktree from a branch', async () => {
     const create = vi.spyOn(api, 'createRoutine');
     const update = vi.spyOn(api, 'updateRoutine');
-    const { user } = renderApp('#routines=p1');
+    const { user } = renderRoutines('p1');
     // A routine saved before the choice existed runs in the Project folder.
     const old = within(await screen.findByRole('region', { name: 'Dependency check' }));
     expect(old.getByText('Runs in').nextElementSibling?.textContent).toBe('Project folder');
@@ -346,7 +369,7 @@ describe('routines', () => {
 
   test('in a project without Git the choice is off, on the Project folder, and says why', async () => {
     const create = vi.spyOn(api, 'createRoutine');
-    const { user } = renderApp('#routines=p2');
+    const { user } = renderRoutines('p2');
     await user.click(await screen.findByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
     const folder = dialog.getByRole('radio', { name: 'Project folder' });
@@ -365,7 +388,7 @@ describe('routines', () => {
   test('a connected instance without the choice gets no place field, and none is sent', async () => {
     vi.spyOn(api, 'supports').mockImplementation((capability) => capability !== 'routine-place-v1');
     const create = vi.spyOn(api, 'createRoutine');
-    const { user } = renderApp('#routines=p1');
+    const { user } = renderRoutines('p1');
     await screen.findByRole('region', { name: 'Dependency check' });
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
@@ -378,7 +401,7 @@ describe('routines', () => {
   });
 
   test('Delete asks first, then removes the routine', async () => {
-    const { user } = renderApp('#routines=p1');
+    const { user } = renderRoutines('p1');
     const card = within(await screen.findByRole('region', { name: 'Flaky test sweep' }));
     await user.click(card.getByRole('button', { name: 'Delete' }));
     const confirm = within(await screen.findByRole('alertdialog', { name: 'Delete Flaky test sweep?' }));

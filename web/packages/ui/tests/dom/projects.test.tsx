@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
-import { RemoveProjectDialog } from '../../src/components/Projects';
+import { AddProjectDialog, RemoveProjectDialog } from '../../src/components/Projects';
+import { install } from '../../src/mock/install';
 import { openSearch, renderApp, sidebar, type User } from './render';
 
 async function addProjectDialog(user: User) {
@@ -11,6 +14,20 @@ async function addProjectDialog(user: User) {
 }
 
 /** The folder path field once the listing has filled it: a clear before then changes nothing, and the listing's path lands ahead of the typed text. */
+/** The Add project dialog alone over the mock service, open until it closes itself. */
+function AddProject() {
+  const [open, setOpen] = useState(true);
+  return <AddProjectDialog open={open} onClose={() => setOpen(false)} onAdded={() => {}} onExisting={() => {}} />;
+}
+
+/** Opens the Add project dialog on its own, without the sidebar that opens it in the app. */
+async function addProjectAlone() {
+  install();
+  const user = userEvent.setup();
+  render(<AddProject />);
+  return { user, dialog: within(await screen.findByRole('dialog', { name: 'Choose a project folder' })) };
+}
+
 async function folderPath(dialog: ReturnType<typeof within>) {
   const path = await dialog.findByRole('textbox', { name: 'Folder path' });
   await waitFor(() => expect(path).not.toHaveProperty('value', ''));
@@ -71,8 +88,7 @@ describe('add project', () => {
   });
 
   test('a relative folder path is refused with the reason and cannot be selected', async () => {
-    const { user } = renderApp();
-    const dialog = await addProjectDialog(user);
+    const { user, dialog } = await addProjectAlone();
     const path = await folderPath(dialog);
     await user.clear(path);
     await user.type(path, 'relative/path');
@@ -91,8 +107,7 @@ describe('add project', () => {
       return filter || !path?.endsWith('/projects') ? listing : { ...listing, entries: listing.entries.filter((e) => e.name !== 'archive'), truncated: true };
     });
     try {
-      const { user } = renderApp();
-      const dialog = await addProjectDialog(user);
+      const { user, dialog } = await addProjectAlone();
       const folders = within(await dialog.findByRole('listbox', { name: 'Folders' }));
       await user.dblClick(await folders.findByRole('option', { name: /^projects/ }));
       expect(await dialog.findByText('Showing the first 1,000. Filter folders to search them all.')).toBeTruthy();
@@ -135,8 +150,7 @@ describe('add project', () => {
   });
 
   test('folder creation and keyboard navigation preserve the selection and refuse unreadable folders', async () => {
-    const { user } = renderApp();
-    const dialog = await addProjectDialog(user);
+    const { user, dialog } = await addProjectAlone();
     const list = await dialog.findByRole('listbox', { name: 'Folders' });
     const folders = within(list);
     await user.dblClick(await folders.findByRole('option', { name: /^projects/ }));
@@ -182,8 +196,7 @@ describe('add project', () => {
   });
 
   test('loading another folder blocks Continue and its keyboard shortcut until that listing arrives', async () => {
-    const { user } = renderApp();
-    const dialog = await addProjectDialog(user);
+    const { user, dialog } = await addProjectAlone();
     const list = await dialog.findByRole('listbox', { name: 'Folders' });
     const projects = await within(list).findByRole('option', { name: /^projects/ });
     const fetch = window.fetch;
