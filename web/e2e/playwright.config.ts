@@ -14,9 +14,9 @@ export default defineConfig({
   expect: { timeout: 20_000 },
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  // Each worker runs its own uam, Copilot CLI and aimock. Four on the 4-vCPU runners: the
-  // cases mostly wait on their services, and three left the pack worker-bound.
-  workers: process.env.CI ? 4 : undefined,
+  // Each worker runs its own uam, Copilot CLI and aimock. Three on the 4-vCPU runners: four
+  // was no faster over two runs and made timing-bound cases flaky.
+  workers: process.env.CI ? 3 : undefined,
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   use: {
     ...devices['Desktop Chrome'],
