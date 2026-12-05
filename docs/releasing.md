@@ -26,9 +26,9 @@ Versions are `vMAJOR.MINOR.PATCH`, `vMAJOR.MINOR.PATCH-alpha.N` or
 `vMAJOR.MINOR.PATCH-beta.N`. Stable preparation
 fetches `origin/main` and requires the source parent to be an ancestor of it.
 An alpha or beta may use an approved unmerged source commit. All release kinds keep the
-same quality, coverage, security, release-configuration and protected release
-environment gates. Preparation is a packaging check, not evidence that those
-gates passed. Review the source, child commit and local tag before publication.
+same quality, coverage, security and release-configuration gates. Preparation is
+a packaging check, not evidence that those gates passed. Review the source, child
+commit and local tag before publication.
 
 The release workflow repeats the source-parent/child checks, rebuilds the UI
 with the pinned Node version, and refuses a bundle that differs from the tag,
