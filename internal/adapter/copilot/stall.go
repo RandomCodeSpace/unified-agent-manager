@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -25,6 +26,21 @@ import (
 // long tool call), so a bound sized from a Thread's earlier quick answers
 // cut real answers and sent the model back to the start. Tests shorten it.
 var webStallAfter = 3 * time.Minute
+
+// stallAfterEnv shortens the bound for the browser regression pack
+// (web/e2e/act-stall.spec.ts), which runs the built binary and would otherwise
+// wait the full three minutes. It takes a Go duration; it is not a setting.
+const stallAfterEnv = "UAM_E2E_STALL_AFTER"
+
+func init() { webStallAfter = stallAfter(os.Getenv(stallAfterEnv), webStallAfter) }
+
+// stallAfter is the bound v names, or def when v is empty or not a positive duration.
+func stallAfter(v string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(v); err == nil && d > 0 {
+		return d
+	}
+	return def
+}
 
 // stallSource marks uam's continuation of a stalled request on its user
 // message, live and in the CLI's record, so it reads as a note and never as
