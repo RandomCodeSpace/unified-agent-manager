@@ -152,14 +152,14 @@ func TestOwnerStopJoinsConcurrentChildren(t *testing.T) {
 		case <-entered:
 		case <-time.After(time.Second):
 			close(release)
-			<-done
-			t.Fatal("sibling stop waited for the first to finish")
+			err := <-done
+			t.Fatalf("sibling stop waited for the first to finish (Cancel: %v)", err)
 		}
 	}
 	select {
-	case <-done:
+	case err := <-done:
 		close(release)
-		t.Fatal("Stop returned before children finished")
+		t.Fatalf("Stop returned before children finished (Cancel: %v)", err)
 	default:
 	}
 	close(release)

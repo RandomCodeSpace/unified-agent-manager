@@ -73,8 +73,7 @@ func (m *Manager) setupSkills(ctx context.Context, projectID string, input skill
 	if !m.Settings().Terminal {
 		return result, errSkillsTerminalOff
 	}
-	scope, err := m.configurationScope(projectID)
-	if err != nil {
+	if _, err := m.configurationScope(projectID); err != nil {
 		return result, err
 	}
 	stage, err := os.MkdirTemp("", "uam-skills-setup-*")
@@ -108,7 +107,7 @@ func (m *Manager) setupSkills(ctx context.Context, projectID string, input skill
 		return result, errSkillsTerminalOff
 	}
 	// Resolve again: a project may have been removed while npm was running.
-	scope, err = m.configurationScope(projectID)
+	scope, err := m.configurationScope(projectID)
 	if err != nil {
 		return result, err
 	}

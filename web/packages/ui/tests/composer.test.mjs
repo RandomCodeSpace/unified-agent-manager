@@ -2,23 +2,22 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import ts from 'typescript';
+import { parse, stripTypes, walk } from './oxc.mjs';
 import { applyPick, argumentTrigger, autopilotAction, commandPending, commandReason, effortLabel, enterActions, entersRiskiest, filterCommands, parseCommand, pruneFiles, removeToken, triggerAt } from '../src/lib/composer.ts';
 
 test('the active composer permits draft settings and retains settings in prompt identity and payload', async () => {
-  const source = ts.createSourceFile('Composer.tsx', await readFile(new URL('../src/components/Composer.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  // The component's code without its types, so each expression below runs as written.
+  const { program, text } = parse('Composer.jsx', await stripTypes(await readFile(new URL('../src/components/Composer.tsx', import.meta.url), 'utf8'), 'Composer.tsx'), 'jsx');
   const declarations = new Map();
   let promptCall;
-  const visit = node => {
-    if (ts.isVariableDeclaration(node)) declarations.set(node.name.getText(source), node.initializer);
-    if (ts.isCallExpression(node) && node.expression.getText(source) === 'api.prompt') promptCall = node;
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+  walk(program, node => {
+    if (node.type === 'VariableDeclarator') declarations.set(text(node.id), node.init);
+    if (node.type === 'CallExpression' && text(node.callee) === 'api.prompt') promptCall = node;
+  });
   const evaluate = (expression, bindings) => {
     assert.ok(expression);
     const exports = {};
-    runInNewContext(ts.transpileModule(`exports.value = ${expression.getText(source)}`, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { ...bindings, exports });
+    runInNewContext(`'use strict'; exports.value = ${text(expression)}`, { ...bindings, exports });
     return exports.value;
   };
   const init = (name, bindings) => evaluate(declarations.get(name), bindings);

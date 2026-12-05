@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import ts from 'typescript';
+import { runModule } from './oxc.mjs';
 import * as chart from '../src/lib/chart.ts';
 import * as transcript from '../src/lib/transcript.ts';
 import * as surfaceLib from '../src/lib/surface.ts';
@@ -86,9 +85,9 @@ const modules = {
   './ui/tooltip': { Tip: shell },
   './taskActions': { useTaskActions: () => ({ select: () => {} }) },
 };
-runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText, {
-  exports, require: name => modules[name] ?? require(name), sessionStorage: { getItem: () => null },
-});
+Object.defineProperties(exports, Object.getOwnPropertyDescriptors(await runModule(source, 'Transcript.tsx', {
+  jsx: { runtime: 'automatic' }, context: { sessionStorage: { getItem: () => null } }, load: name => modules[name] ?? require(name),
+})));
 
 test('subagent transcripts use turn heads, follow-up boundaries and lazy timelines', () => {
   const item = (id, kind, rest = {}) => ({ id, kind, agent_id: 'child', time: `2026-09-26T12:00:0${id.slice(-1)}Z`, ...rest });

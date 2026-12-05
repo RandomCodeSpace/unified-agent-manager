@@ -136,6 +136,8 @@ jobs:
   lint:
     name: lint
     runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,11 +149,11 @@ jobs:
           cache: true
 
       # gofmt, goimports, govet and staticcheck run inside golangci-lint (.golangci.yml).
+      # v2.15.0's release binary is built with Go 1.27, new enough for go.mod, so no goinstall compile.
       - name: GolangCI-Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.5.0
-          install-mode: goinstall
+          version: v2.15.0
           args: ./...
 
   # Race detection only: coverage comes from the uninstrumented run below,
@@ -182,12 +184,14 @@ jobs:
 
   # The real Copilot CLI against aimock, a local mock of the model API, with
   # no sign-in, secrets or AI credits. The CLI version is pinned above.
+  # Does not depend on internal/web, so it starts immediately without waiting for `web`.
   test-aimock:
     name: test-aimock
     if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: web
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      CGO_ENABLED: "0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -292,6 +296,8 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: web
     runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -388,6 +394,8 @@ jobs:
     if: github.ref_type != 'tag' && github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: web
     runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -410,8 +418,6 @@ jobs:
           go build ./...
 
       - name: Build uam and web test binaries (static)
-        env:
-          CGO_ENABLED: "0"
         run: |
           mkdir -p dist
           go build -tags copilot_no_inprocess -trimpath -o dist/uam ./cmd/uam
@@ -598,6 +604,8 @@ jobs:
         run: go test -race -count=1 -timeout=4m ./internal/daemonruntime ./internal/cli ./internal/web -run 'Test(Web|Main|RunDefaults|OnlyCopilot|TerminalCommands|Acceptance.*(Daemon|Spawn)|VerifyDir|EnsureDir|DefaultDir|ProcStartTime)'
 
       - name: Build and run version command
+        env:
+          CGO_ENABLED: "0"
         run: |
           go build -tags copilot_no_inprocess -o "${RUNNER_TEMP}/uam" ./cmd/uam
           "${RUNNER_TEMP}/uam" version | grep -E '.+'
@@ -605,6 +613,8 @@ jobs:
   govulncheck:
     name: govulncheck
     runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -623,6 +633,8 @@ jobs:
   gosec:
     name: gosec
     runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -633,10 +645,21 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Run gosec
+      # Prebuilt release binary avoids compiling gosec's large AI/gRPC SDK tree on every run.
+      - name: Install gosec
+        env:
+          GOSEC_VERSION: 2.26.1
+          GOSEC_SHA256: 665f48c10b10251ab70ef06635c8522900e6d25b0e6902931a697af2f7646360
         run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.26.1
-          gosec -exclude-dir=.claude -exclude-dir=vendor ./...
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/gosec.tar.gz"
+          curl -fsSL "https://github.com/securego/gosec/releases/download/v${GOSEC_VERSION}/gosec_${GOSEC_VERSION}_linux_amd64.tar.gz" -o "${archive}"
+          printf '%s  %s\n' "${GOSEC_SHA256}" "${archive}" | sha256sum -c -
+          tar -xzf "${archive}" -C "${RUNNER_TEMP}" gosec
+          chmod +x "${RUNNER_TEMP}/gosec"
+
+      - name: Run gosec
+        run: "${RUNNER_TEMP}/gosec" -exclude-dir=.claude -exclude-dir=vendor ./...
 
   dependency-review:
     name: dependency-review

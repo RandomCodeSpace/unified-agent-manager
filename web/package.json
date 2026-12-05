@@ -8,12 +8,12 @@
   },
   "scripts": {
     "dev": "vite",
-    "lint": "eslint .",
+    "lint": "oxlint .",
     "test": "node --experimental-strip-types --test packages/ui/tests/*.test.mjs",
     "test:dom": "vitest run",
     "test:e2e": "playwright test -c e2e",
-    "prebuild": "pnpm run lint && pnpm test",
-    "build": "tsc --noEmit && tsc --noEmit -p e2e && vite build && node scripts/precompress.mjs ../internal/web/dist",
+    "prebuild": "node scripts/build.mjs prebuild",
+    "build": "node scripts/build.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -23,7 +23,6 @@
   },
   "devDependencies": {
     "@copilotkit/aimock": "1.48.0",
-    "@eslint/js": "10.0.1",
     "@playwright/test": "1.64.1",
     "@tailwindcss/node": "4.3.3",
     "@tailwindcss/vite": "4.3.3",
@@ -35,16 +34,12 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "@vitest/coverage-v8": "5.0.5",
-    "eslint": "10.13.0",
-    "eslint-plugin-jsx-a11y": "6.10.2",
-    "eslint-plugin-react-hooks": "7.1.1",
-    "globals": "17.13.0",
     "happy-dom": "21.0.4",
     "katex": "0.18.2",
+    "oxlint": "1.96.0",
     "tailwindcss": "4.3.3",
-    "typescript": "6.0.3",
-    "typescript-eslint": "8.72.1",
-    "vite": "8.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
     "vitest": "5.0.5"
   },
   "packageManager": "pnpm@10.33.0"

@@ -5,9 +5,11 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     environment: 'happy-dom',
+    // Worker threads in one process start faster than a process per worker (the full suite: 130 s → 124 s).
+    pool: 'threads',
     include: ['packages/ui/tests/dom/**/*.test.tsx'],
     setupFiles: ['packages/ui/tests/dom/setup.ts'],
-    // Each test drives whole flows through the mock, which answers after 60 ms per request.
+    // Each test drives whole flows through the mock; explicit `?slow=` tests can wait over 1 s.
     testTimeout: 20000,
     coverage: {
       provider: 'v8',

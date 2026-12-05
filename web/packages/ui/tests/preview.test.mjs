@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import ts from 'typescript';
+import { parse, stripTypes, walk } from './oxc.mjs';
 import { PREVIEW_BYTES, PreviewOwner, downloadUrl, fileLabel, previewClick, previewMetadata, readTextPreview, tempFile } from '../src/lib/preview.ts';
 
 const bytes = text => new TextEncoder().encode(text);
@@ -10,19 +10,17 @@ const response = (body, status = 206, headers = {}) => new Response(body, { stat
 
 test('a temp action inside a file link opens its exact target without ancestor preview or navigation', async () => {
   // Exercise the actual inline handler without adding a production seam or DOM dependency.
-  const source = ts.createSourceFile('common.tsx', await readFile(new URL('../src/components/common.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const component = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'TempFileAction');
+  const { program, text } = parse('common.tsx', await readFile(new URL('../src/components/common.tsx', import.meta.url), 'utf8'));
+  const component = program.body.map(node => node.type === 'ExportNamedDeclaration' ? node.declaration : node).find(node => node?.type === 'FunctionDeclaration' && node.id?.name === 'TempFileAction');
   let handler;
-  const visit = node => {
-    if (ts.isJsxAttribute(node) && node.name.getText(source) === 'onClick') handler = node.initializer.expression;
-    ts.forEachChild(node, visit);
-  };
   assert.ok(component);
-  visit(component);
+  walk(component, node => {
+    if (node.type === 'JSXAttribute' && text(node.name) === 'onClick') handler = node.value.expression;
+  });
   assert.ok(handler);
   const opened = [];
   const exports = {};
-  runInNewContext(ts.transpileModule(`export default ${handler.getText(source)}`, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, {
+  runInNewContext(`'use strict'; ${await stripTypes(`exports.default = ${text(handler)}`, 'handler.ts')}`, {
     exports, file: { path: '/tmp/owned.png', hash: '#detail' }, preview: (target, opener) => opened.push({ path: target.tempPath, hash: target.hash, opener }),
   });
   const opener = {};
