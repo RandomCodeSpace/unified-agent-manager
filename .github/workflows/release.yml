@@ -99,7 +99,6 @@ jobs:
     needs: [verify, quality]
     if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') }}
     runs-on: ubuntu-latest
-    environment: release
     permissions:
       contents: write
       id-token: write
