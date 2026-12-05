@@ -29,6 +29,7 @@ func runsOf(t *testing.T, h webHarness) string {
 }
 
 func TestWebSubagentRunsSpawnThenComplete(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	start := agentEv("start", "agent-1", &rpc.SubagentStartedData{ToolCallID: "call_1", AgentName: "general-purpose"})
 	h.fs.onEvent(start)
@@ -53,6 +54,7 @@ func TestWebSubagentRunsSpawnThenComplete(t *testing.T) {
 }
 
 func TestWebSubagentFollowUpsAddUserRuns(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := openWeb(t)
 	finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))
@@ -105,6 +107,7 @@ func TestWebSubagentFollowUpsAddUserRuns(t *testing.T) {
 // The subagent's turn can start before PromptSubagent hears back from the
 // CLI. That run is still the follow-up's.
 func TestWebSubagentTurnDuringFollowUpSendIsUserRun(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))
 	turn := agentEv("f1", "agent-1", &rpc.AssistantTurnStartData{TurnID: "0"})
@@ -120,6 +123,7 @@ func TestWebSubagentTurnDuringFollowUpSendIsUserRun(t *testing.T) {
 }
 
 func TestWebSubagentBackgroundReuseAddsAgentRun(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeBackground))
 	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusRunning, rpc.TaskExecutionModeBackground))
@@ -141,6 +145,7 @@ func TestWebSubagentBackgroundReuseAddsAgentRun(t *testing.T) {
 }
 
 func TestWebSubagentReuseTurnAddsAgentRun(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []rpc.TaskExecutionMode{rpc.TaskExecutionModeSync, rpc.TaskExecutionModeBackground} {
 		t.Run(string(mode), func(t *testing.T) {
 			h := openWeb(t)

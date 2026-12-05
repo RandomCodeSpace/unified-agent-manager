@@ -30,6 +30,7 @@ func decides(prov interface {
 }
 
 func TestDecisionAnswerContract(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name   string
 		answer agentapi.DecisionAnswer
@@ -54,6 +55,7 @@ func TestDecisionAnswerContract(t *testing.T) {
 }
 
 func TestDecisionRejectsInvalidInputBeforeInference(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, _ := assistManager(t, openTestStore(t), prov)
 	for name, change := range map[string]func(*DecisionRequest){
@@ -94,6 +96,7 @@ func TestDecisionRejectsInvalidInputBeforeInference(t *testing.T) {
 // A decision goes to the decision model whole, whatever the Utility model
 // is, and is logged and counted once under the model that answered.
 func TestDecisionAsksTheDecisionModelAndAccountsOnce(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, _ := assistManager(t, openTestStore(t), prov)
 	// Different options on the next call must not reuse any state from the
@@ -134,6 +137,7 @@ func TestDecisionAsksTheDecisionModelAndAccountsOnce(t *testing.T) {
 }
 
 func TestDecisionFailuresAndPurposePause(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, _ := assistManager(t, openTestStore(t), prov)
 	providerErr := errors.New("provider unavailable")
@@ -179,6 +183,7 @@ func TestDecisionFailuresAndPurposePause(t *testing.T) {
 }
 
 func TestDecisionRespectsUtilitySettings(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"no provider", "off", "daily limit"} {
 		t.Run(mode, func(t *testing.T) {
 			prov := newAssistProvider()
@@ -212,6 +217,7 @@ func TestDecisionRespectsUtilitySettings(t *testing.T) {
 }
 
 func TestDecisionCancellationAndShutdown(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"caller", "shutdown", "deadline"} {
 		t.Run(source, func(t *testing.T) {
 			prov := newAssistProvider()
@@ -301,6 +307,7 @@ func TestDecisionCancellationAndShutdown(t *testing.T) {
 }
 
 func TestDecisionCancellationBeforeInference(t *testing.T) {
+	t.Parallel()
 	for _, queued := range []bool{false, true} {
 		t.Run(map[bool]string{false: "already canceled", true: "slots full"}[queued], func(t *testing.T) {
 			prov := newAssistProvider()
@@ -335,6 +342,7 @@ func TestDecisionCancellationBeforeInference(t *testing.T) {
 // cheapest priced model, else the Thread's own model for a Thread's job;
 // None opts out and a job with no Thread has nothing to run on.
 func TestUtilityModelResolution(t *testing.T) {
+	t.Parallel()
 	priced := []agentapi.Model{pricedModel("dear", 100, 500, 1e6), pricedModel("cheap", 10, 50, 1e6), {ID: "free"}, {ID: "byom/x"}}
 	thread := &webSession{provider: "fake", model: "own"}
 	for name, tc := range map[string]struct {
@@ -385,6 +393,7 @@ func TestUtilityModelResolution(t *testing.T) {
 // A Thread's decision names the Thread in the log; neither it nor one with
 // no Thread needs a Utility model.
 func TestDecisionNamesItsThread(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	if _, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "none"}}); err != nil {

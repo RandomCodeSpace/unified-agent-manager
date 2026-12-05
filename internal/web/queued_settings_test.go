@@ -36,6 +36,7 @@ func selectedPrompt(t *testing.T, text, mode, model, effort, size string) Prompt
 }
 
 func TestQueuedSettingsApplyAtDispatchAndKeepRequestIdentity(t *testing.T) {
+	t.Parallel()
 	m, prov := queuedSettingsManager(t)
 	sum, conv := createSession(t, m, prov)
 	if _, err := m.SetModel(sum.ID, setting("a"), setting("low"), nil); err != nil {
@@ -86,6 +87,7 @@ func TestQueuedSettingsApplyAtDispatchAndKeepRequestIdentity(t *testing.T) {
 }
 
 func TestQueuedSettingsSnapshotSurvivesPauseAndTaskSettingChanges(t *testing.T) {
+	t.Parallel()
 	m, prov := queuedSettingsManager(t)
 	sum, conv := createSession(t, m, prov)
 	if _, err := m.SetModel(sum.ID, setting("a"), setting("low"), nil); err != nil {
@@ -122,6 +124,7 @@ func TestQueuedSettingsSnapshotSurvivesPauseAndTaskSettingChanges(t *testing.T) 
 }
 
 func TestQueuedSettingsLegacyDefaultNeedsNoModelSwitch(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	rid := mustUUID(t)
@@ -133,6 +136,7 @@ func TestQueuedSettingsLegacyDefaultNeedsNoModelSwitch(t *testing.T) {
 }
 
 func TestQueuedSettingsUploadHintAndAttachmentValidation(t *testing.T) {
+	t.Parallel()
 	m, prov, sum, conv, _ := uploadTask(t, "blind")
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	if err != nil {
@@ -177,6 +181,7 @@ func TestQueuedSettingsUploadHintAndAttachmentValidation(t *testing.T) {
 }
 
 func TestQueuedSettingsValidationSteerAndFailedApply(t *testing.T) {
+	t.Parallel()
 	m, prov := queuedSettingsManager(t)
 	sum, conv := createSession(t, m, prov)
 	if _, err := m.SetModel(sum.ID, setting("a"), setting("low"), nil); err != nil {

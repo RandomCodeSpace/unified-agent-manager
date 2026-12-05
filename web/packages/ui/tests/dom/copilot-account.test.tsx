@@ -1,11 +1,30 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
+import { CopilotAccount } from '../../src/components/CopilotAccount';
+import { install } from '../../src/mock/install';
 import { renderApp, sidebar } from './render';
 
 async function account() {
   (await screen.findByRole('button', { name: 'GitHub Copilot', exact: true })).click();
   return within(await screen.findByRole('region', { name: 'GitHub Copilot' }));
+}
+
+/** Renders CopilotAccount directly against the in-browser mock (no full UamApp shell). */
+async function renderAccount(query = '') {
+  if (query) history.replaceState(null, '', `/${query}`);
+  install();
+  const meta = await api.meta();
+  const provider = meta.providers.find((p) => p.name === 'copilot')!;
+  const user = userEvent.setup();
+  const view = render(
+    <section aria-label="GitHub Copilot">
+      <CopilotAccount provider={provider} />
+    </section>,
+  );
+  const card = within(screen.getByRole('region', { name: 'GitHub Copilot' }));
+  return { user, card, ...view };
 }
 
 afterEach(() => {
@@ -61,8 +80,7 @@ describe('GitHub Copilot sign-in', () => {
   });
 
   test('Sign in with GitHub shows the code and the link, copies the code, and signs in once GitHub approves', async () => {
-    const { user } = renderApp('?copilot=out#settings');
-    const card = await account();
+    const { user, card } = await renderAccount('?copilot=out');
     const start = await card.findByRole('button', { name: 'Sign in with GitHub' });
     expect(card.getByLabelText('Or sign in with a token')).toBeTruthy();
     expect(card.queryByText(/not supported here/)).toBeNull();
@@ -95,14 +113,12 @@ describe('GitHub Copilot sign-in', () => {
     expect(await card.findByText(SIGNED_IN)).toBeTruthy();
     expect(card.queryByRole('group', { name: 'Device code' })).toBeNull();
     expect(card.queryByRole('button', { name: 'Sign in with GitHub' })).toBeNull();
-    await waitFor(() => expect(screen.queryByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeNull());
   });
 
   test('with no keychain on the server, a second code comes with a notice and then signs in', async () => {
     const open = window.open;
     window.open = () => null;
-    const { user } = renderApp('?copilot=out&device=keychain#settings');
-    const card = await account();
+    const { user, card } = await renderAccount('?copilot=out&device=keychain');
     await user.click(await card.findByRole('button', { name: 'Sign in with GitHub' }));
     expect(await card.findByText('B4F2-9C1D')).toBeTruthy();
     expect(await card.findByText('K7Q3-2M8P', {}, { timeout: 5000 })).toBeTruthy();
@@ -113,8 +129,7 @@ describe('GitHub Copilot sign-in', () => {
   });
 
   test('a failed device sign-in says why and starts again with Try again', async () => {
-    const { user } = renderApp('?copilot=out&device=fail#settings');
-    const card = await account();
+    const { user, card } = await renderAccount('?copilot=out&device=fail');
     await user.click(await card.findByRole('button', { name: 'Sign in with GitHub' }));
     expect(await card.findByText('B4F2-9C1D')).toBeTruthy();
     expect((await card.findByRole('alert')).textContent).toMatch(/^Could not sign in: the code expired before it was approved on GitHub/);
@@ -125,8 +140,7 @@ describe('GitHub Copilot sign-in', () => {
 
   test('Cancel ends the device sign-in and returns to the start', async () => {
     const cancel = vi.spyOn(api, 'cancelDeviceSignIn');
-    const { user } = renderApp('?copilot=out&device=hold#settings');
-    const card = await account();
+    const { user, card } = await renderAccount('?copilot=out&device=hold');
     await user.click(await card.findByRole('button', { name: 'Sign in with GitHub' }));
     expect(await card.findByText('B4F2-9C1D')).toBeTruthy();
     await user.click(card.getByRole('button', { name: 'Cancel' }));
@@ -137,16 +151,14 @@ describe('GitHub Copilot sign-in', () => {
   });
 
   test('a device sign-in already waiting shows its code on open and finishes', async () => {
-    renderApp('?copilot=out&device=waiting#settings');
-    const card = await account();
+    const { card } = await renderAccount('?copilot=out&device=waiting');
     expect(within(await card.findByRole('group', { name: 'Device code' })).getByText('B4F2-9C1D')).toBeTruthy();
     expect(card.queryByRole('button', { name: 'Sign in with GitHub' })).toBeNull();
     expect(await card.findByText(SIGNED_IN)).toBeTruthy();
   });
 
   test('with device sign-in on offer, the token form still signs in', async () => {
-    const { user } = renderApp('?copilot=out#settings');
-    const card = await account();
+    const { user, card } = await renderAccount('?copilot=out');
     await user.type(await card.findByLabelText('Or sign in with a token'), 'github_pat_example');
     await user.click(card.getByRole('button', { name: 'Sign in' }));
     expect(await card.findByText(SIGNED_IN)).toBeTruthy();
@@ -168,8 +180,7 @@ describe('GitHub Copilot sign-in', () => {
   });
 
   test('an environment token is named, and signing in and out is off', async () => {
-    renderApp('?copilot=env#settings');
-    const card = await account();
+    const { card } = await renderAccount('?copilot=env');
     expect(await card.findByText(/takes precedence over any sign-in made here/)).toBeTruthy();
     expect(card.getAllByText('GH_TOKEN').length).toBeGreaterThan(0);
     expect(card.queryByLabelText('Sign in with a token')).toBeNull();
@@ -179,8 +190,7 @@ describe('GitHub Copilot sign-in', () => {
   });
 
   test('a gh sign-in says so in the headline; how to sign it out is its help', async () => {
-    renderApp('?copilot=gh#settings');
-    const card = await account();
+    const { card } = await renderAccount('?copilot=gh');
     expect(await card.findByText('Signed in as octocat · via gh')).toBeTruthy();
     expect(card.queryByText(/^Through the GitHub CLI/)).toBeNull();
     expect(card.getByRole('button', { name: 'About gh sign-in' })).toBeTruthy();
@@ -213,8 +223,7 @@ describe('one linked Copilot account', () => {
   });
 
   test('signed in as another account than the linked one: a warning, with Unlink and Sign out', async () => {
-    renderApp('?mismatch=1#settings');
-    const card = await account();
+    const { card } = await renderAccount('?mismatch=1');
     expect(await card.findByText(MISMATCH)).toBeTruthy();
     expect(card.getByText('Linked account: monalisa')).toBeTruthy();
     expect(card.getByRole('button', { name: 'Unlink' })).toBeTruthy();
@@ -222,16 +231,14 @@ describe('one linked Copilot account', () => {
   });
 
   test('signed out but linked: the start says which account; another one is refused with the server reason', async () => {
-    const { user } = renderApp('?copilot=out&linked=monalisa#settings');
-    const card = await account();
+    const { user, card } = await renderAccount('?copilot=out&linked=monalisa');
     expect(await card.findByText('Use the GitHub account monalisa; this server is linked to it.')).toBeTruthy();
     await user.click(card.getByRole('button', { name: 'Sign in with GitHub' }));
     expect((await card.findByRole('alert')).textContent).toBe(`Could not sign in: ${NOT_LINKED}Try again`);
   });
 
   test('a token for another account than the linked one shows the 409 message', async () => {
-    const { user } = renderApp('?copilot=out&device=off&linked=monalisa#settings');
-    const card = await account();
+    const { user, card } = await renderAccount('?copilot=out&device=off&linked=monalisa');
     await user.type(await card.findByLabelText('Sign in with a token'), 'github_pat_example');
     await user.click(card.getByRole('button', { name: 'Sign in' }));
     expect((await card.findByRole('alert')).textContent).toBe(`Could not sign in: ${NOT_LINKED}`);

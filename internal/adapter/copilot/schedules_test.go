@@ -94,6 +94,7 @@ func openScheduled(t *testing.T, resume bool, entries ...rpc.ScheduleEntry) (*sc
 }
 
 func TestWebSchedulesInitialReadOnCreateAndResume(t *testing.T) {
+	t.Parallel()
 	next := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
 	for _, resume := range []bool{false, true} {
 		t.Run(fmt.Sprintf("resume=%v", resume), func(t *testing.T) {
@@ -117,6 +118,7 @@ func TestWebSchedulesInitialReadOnCreateAndResume(t *testing.T) {
 }
 
 func TestWebSchedulesEmptyListIsKnown(t *testing.T) {
+	t.Parallel()
 	_, sink, _ := openScheduled(t, false)
 	waitFor(t, "the schedule list", func() bool { return len(scheduleSnapshots(sink)) == 1 })
 	if got := scheduleSnapshots(sink)[0]; !got.Supported || !got.Known || got.Entries == nil || len(got.Entries) != 0 {
@@ -127,6 +129,7 @@ func TestWebSchedulesEmptyListIsKnown(t *testing.T) {
 // A read started before a native event never publishes: the event's own
 // read does, once.
 func TestWebSchedulesEventDuringReadRejectsStaleResult(t *testing.T) {
+	t.Parallel()
 	next := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
 	sf, sink, _ := openScheduled(t, false)
 	waitFor(t, "the first list", func() bool { return len(scheduleSnapshots(sink)) == 1 })
@@ -158,6 +161,7 @@ func TestWebSchedulesEventDuringReadRejectsStaleResult(t *testing.T) {
 
 // Turn boundaries refresh only a nonempty list, of the main agent.
 func TestWebSchedulesTurnBoundariesRefreshNonEmptyList(t *testing.T) {
+	t.Parallel()
 	sf, sink, _ := openScheduled(t, false)
 	waitFor(t, "the first list", func() bool { return len(scheduleSnapshots(sink)) == 1 })
 	sf.onEvent(ev("t1", &rpc.AssistantTurnStartData{TurnID: "1"}))
@@ -187,6 +191,7 @@ func TestWebSchedulesTurnBoundariesRefreshNonEmptyList(t *testing.T) {
 // A failed read is unknown only until the next main turn boundary, where the
 // list is read again.
 func TestWebSchedulesUnknownListRetriesAtTurnBoundary(t *testing.T) {
+	t.Parallel()
 	next := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
 	sf, sink, _ := openScheduled(t, false, scheduleEntry(7, next))
 	waitFor(t, "the first list", func() bool { return len(scheduleSnapshots(sink)) == 1 })
@@ -209,6 +214,7 @@ func TestWebSchedulesUnknownListRetriesAtTurnBoundary(t *testing.T) {
 }
 
 func TestWebSchedulesCloseCancelsReadAndReleases(t *testing.T) {
+	t.Parallel()
 	fired := make(chan error, 1)
 	sf, sink, conv := openScheduled(t, false)
 	waitFor(t, "the first list", func() bool { return len(scheduleSnapshots(sink)) == 1 })
@@ -244,6 +250,7 @@ func TestWebSchedulesCloseCancelsReadAndReleases(t *testing.T) {
 }
 
 func TestScheduleSnapshotUnsupportedUnknownAndPartial(t *testing.T) {
+	t.Parallel()
 	missing := &copilot.RPCError{Code: -32601, Message: "Method not found"}
 	for _, tc := range []struct {
 		name      string
@@ -288,6 +295,7 @@ func TestScheduleSnapshotUnsupportedUnknownAndPartial(t *testing.T) {
 }
 
 func TestSDKScheduleListReadsSessionEntries(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	s := openFakeSDKSession(t, rt)
 	rt.set("session.schedule.list", `{"entries":[{"id":3,"recurring":true,"intervalMs":60000,"nextRunAt":"2026-10-09T10:00:00Z","prompt":"p"}]}`)

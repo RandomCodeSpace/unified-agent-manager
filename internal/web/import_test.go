@@ -45,6 +45,7 @@ const (
 )
 
 func TestPreviousListsUnlinkedSessionsNewestFirst(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	linked, _ := createSession(t, m, prov)
 	base := time.Date(2026, 9, 24, 17, 0, 0, 0, time.UTC)
@@ -91,6 +92,7 @@ func TestPreviousListsUnlinkedSessionsNewestFirst(t *testing.T) {
 }
 
 func TestProvidersWithoutImportListNothing(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	p := addProject(t, m, t.TempDir())
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
@@ -106,6 +108,7 @@ func TestProvidersWithoutImportListNothing(t *testing.T) {
 }
 
 func TestImportCreatesAClosedTaskWithTheRecordedTranscript(t *testing.T) {
+	t.Parallel()
 	m, prov, st, p := importManager(t)
 	base := time.Date(2026, 9, 24, 17, 0, 0, 0, time.UTC)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA, Title: "Fix \x1b[31mthe build", CreatedAt: base, UpdatedAt: base}, {ID: prevB, Title: "other"}}, nil)
@@ -162,6 +165,7 @@ func TestImportCreatesAClosedTaskWithTheRecordedTranscript(t *testing.T) {
 }
 
 func TestImportedGuardSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	m, prov, st, p := importManager(t)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
@@ -184,6 +188,7 @@ func TestImportedGuardSurvivesRestart(t *testing.T) {
 }
 
 func TestTerminalLinkedTaskChecksForAnotherHolder(t *testing.T) {
+	t.Parallel()
 	m, prov, _, _ := importManager(t)
 	sum, conv := createSession(t, m, prov)
 	m.mu.Lock()
@@ -196,6 +201,7 @@ func TestTerminalLinkedTaskChecksForAnotherHolder(t *testing.T) {
 }
 
 func TestHolderCheckDoesNotBlockClose(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
@@ -241,6 +247,7 @@ func TestHolderCheckDoesNotBlockClose(t *testing.T) {
 }
 
 func TestImportCommandAndSubagentCheckHolder(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetCommands([]agentapi.Command{{Name: "review"}}, nil)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
@@ -268,6 +275,7 @@ func TestImportCommandAndSubagentCheckHolder(t *testing.T) {
 }
 
 func TestConcurrentImportsCreateOnlyOneTask(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	started, release := make(chan struct{}, 2), make(chan struct{})
@@ -294,6 +302,7 @@ func TestConcurrentImportsCreateOnlyOneTask(t *testing.T) {
 }
 
 func TestPreviousCountsAndImportKeepFolderBoundaries(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	otherDir := t.TempDir()
 	other := addProject(t, m, otherDir)
@@ -308,6 +317,7 @@ func TestPreviousCountsAndImportKeepFolderBoundaries(t *testing.T) {
 }
 
 func TestImportCancellationAndBusyReaderQueueCreateNoTasks(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}, {ID: prevB}, {ID: prevC}}, nil)
 	started := make(chan struct{}, 2)
@@ -336,6 +346,7 @@ func TestImportCancellationAndBusyReaderQueueCreateNoTasks(t *testing.T) {
 }
 
 func TestImportIsRefusedWhileAnotherClientHoldsTheSession(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
@@ -353,6 +364,7 @@ func TestImportIsRefusedWhileAnotherClientHoldsTheSession(t *testing.T) {
 }
 
 func TestEveryWriteChecksForAnotherHolder(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{Items: []agentapi.Item{{ID: "u1", Kind: agentapi.ItemUser, Text: "earlier"}}})
@@ -404,6 +416,7 @@ func TestEveryWriteChecksForAnotherHolder(t *testing.T) {
 }
 
 func TestProvidersWithoutImportAreNotChecked(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	prov.SetInUse([]string{sum.ConversationID}, nil)
@@ -416,6 +429,7 @@ func TestProvidersWithoutImportAreNotChecked(t *testing.T) {
 }
 
 func TestWebCreatedTasksDoNotCheckForAnotherHolder(t *testing.T) {
+	t.Parallel()
 	m, prov, _, _ := importManager(t)
 	sum, conv := createSession(t, m, prov)
 	prov.SetInUse(nil, errors.New("method not found"))
@@ -428,6 +442,7 @@ func TestWebCreatedTasksDoNotCheckForAnotherHolder(t *testing.T) {
 }
 
 func TestImportedTaskPreservesLegacyTerminalRecord(t *testing.T) {
+	t.Parallel()
 	m, prov, st, p := importManager(t)
 	const termID = "0da22111-aaaa-4bbb-8ccc-dddddddddddd"
 	now := time.Now().UTC()
@@ -484,6 +499,7 @@ func TestImportedTaskPreservesLegacyTerminalRecord(t *testing.T) {
 }
 
 func TestPreviousAndImportRoutes(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test", Assets: fstest.MapFS{"index.html": {Data: []byte("app")}}})
 	if err != nil {
@@ -525,6 +541,7 @@ func TestPreviousAndImportRoutes(t *testing.T) {
 }
 
 func TestImportedSubagentConcurrentSameRequestSendsOnce(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
@@ -576,6 +593,7 @@ func TestImportedSubagentConcurrentSameRequestSendsOnce(t *testing.T) {
 }
 
 func TestImportedSubagentRevalidatesStateAfterHolderCheck(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
@@ -617,6 +635,7 @@ func TestImportedSubagentRevalidatesStateAfterHolderCheck(t *testing.T) {
 }
 
 func TestConcurrentImportsRespectAggregateHistoryBudget(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	listed := make([]agentapi.PreviousConversation, 6)
 	h := agentapi.History{}
@@ -670,6 +689,7 @@ func TestConcurrentImportsRespectAggregateHistoryBudget(t *testing.T) {
 }
 
 func TestQueuedImportedPromptsKeepOrderDuringHolderCheck(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
@@ -721,6 +741,7 @@ func TestQueuedImportedPromptsKeepOrderDuringHolderCheck(t *testing.T) {
 }
 
 func TestImportedPromptConcurrentSameRequestSendsOnce(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})

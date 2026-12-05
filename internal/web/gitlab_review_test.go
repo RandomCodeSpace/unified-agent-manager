@@ -325,6 +325,7 @@ case "$2" in`, 1)
 }
 
 func TestGitLabReviewUnknownOutcomeResponse(t *testing.T) {
+	t.Parallel()
 	w := httptest.NewRecorder()
 	writeGitLabReviewFailure(w, &gitLabWriteUncertain{})
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"outcome_unknown":true`) {

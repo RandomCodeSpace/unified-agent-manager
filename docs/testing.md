@@ -39,7 +39,7 @@ aimock fails them. `UAM_AIMOCK_CLI` overrides the path of aimock's `cli.js`.
 `uam` serving its web interface, the real `copilot` CLI with no GitHub login,
 and aimock as the model, through a custom model named `mock`. It uses no Copilot
 account, needs no secrets and uses only loopback. CI runs it as `test-ui`, in
-four shards, in the merge queue and before a release; it is one of the jobs
+six shards, in the merge queue and before a release; it is one of the jobs
 the required `ci` check waits for.
 
 **The rule:** a fix for a `uam web` bug lands with the spec that reproduces it,
@@ -141,3 +141,19 @@ is Linux-only.
 - `t.TempDir()` honors the umask; runtime-directory fixtures explicitly set 0700.
 - Tests for an unwritable directory skip when running as root.
 - Tests that inspect `/proc` skip on platforms without it.
+
+## Keeping tests fast
+
+These patterns caused measurable CI and local slowdowns and are enforced by convention:
+
+- **Avoid per-test disk `fsync` stalls**: `Manager.Start` installs embedded skill files atomically into each test's `t.TempDir()`. `scripts/go-test-split` automatically places `TMPDIR` on an executable `/dev/shm` tmpfs when `TMPDIR` is unset (cutting local `go-test-split race` by ~44% and `cover` by ~39%). Avoid adding unnecessary atomic writes or `fsync`s in test setup paths.
+- **Avoid repeated startup work and failing subprocesses**: cache work derived from immutable embedded assets (`embeddedFramePolicy` via `sync.Once`), short-circuit git probes once a directory is known to have `noGit`, and read `git remote get-url origin` once per lookup.
+- **No multi-second real sleeps or multi-MiB fixtures under `-race`**: use `testing/synctest` for timer/debounce/stall tests (`internal/adapter/copilot/todos_test.go`, `stall_test.go`), make multi-second timeouts package-level `var`s (`fleetCheckTimeout`, `titleDeleteTimeout`), and make byte/item retention limits injectable (`sessionItemLimit`, `maxSessionBytes`, `maxHistoryBytes`, `subscriberBytes`, `maxCachedHistoryBytes`) so tests exercise the same eviction logic at KiB scale.
+- **Keep Vitest DOM tests fast and balanced**:
+  - Prefer mounting the feature component directly (`<ConfigurationSettings>`, `<SettingsView>`, `<RoutinesView>`, `<CopilotAccount>`, `<AddProjectDialog>`) over mounting the entire `<UamApp>` when the test does not exercise the sidebar, URL hash routing, or app-wide banners (whole-app renders cost ~10× component renders; porting those suites plus splitting oversized specs cut summed DOM test time by 301 s / -22% and the longest single file from 107 s to 44.5 s).
+  - Keep `<StrictMode>` opt-in (`renderApp(hash, true)` / `federated(..., true)`) on targeted shell smoke tests rather than doubling every render and effect across all ~1,000 tests.
+  - Keep `userEvent.setup()` at its default `delay: 0` (do **not** pass `delay: null`, which skips the macrotask yield between actions and races with React effects/dialogs).
+  - Never rely on an unstubbed `window.open` in happy-dom: `web/packages/ui/tests/dom/setup.ts` stubs `window.open = () => null` so clicks on external links never issue live HTTPS requests.
+  - `web/vitest.config.ts` packs `--shard` by `FILE_DURATION_MS` instead of path hashing. If a new DOM spec grows past ~10 s, add its measured duration there (or split it so no single file sets a high wall-clock floor).
+- **Parallelize isolated Go tests**: add `t.Parallel()` to new tests in `internal/web` and `internal/adapter/copilot` unless they mutate environment variables (`t.Setenv`), working directory (`t.Chdir`), package-level variables, run `synctest.Test` / `testing.AllocsPerRun`, inspect `/proc` or process-wide FDs/memory, or write and execute temporary binaries (which can trigger `ETXTBSY` under parallel `fork`/`exec`). Adding `t.Parallel()` to isolated tests cut single-process `internal/web -race` from 534 s to 126 s and `scripts/go-test-split race` from 153 s to 61 s.
+- **Avoid real wall-clock waits, per-test git init, and always-on CI tracing in `web/e2e`**: test periodic polling cadences with fake timers in `web/packages/ui/tests/dom` plus Go TTL tests rather than sleeping tens of seconds in Chromium, check `web/e2e/COVERAGE.md` before adding overlapping specs, keep `trace: 'on-first-retry'` in CI, and reuse the worker-scoped git template repository from `web/e2e/harness.ts`. Keep E2E worker `HOME` directories under `os.tmpdir()` (`/tmp`), not `/dev/shm`: Copilot CLI treats paths outside `/tmp` differently when expanding `~/` and adds an extra workspace-access permission prompt.

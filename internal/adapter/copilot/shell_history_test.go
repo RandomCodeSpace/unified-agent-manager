@@ -276,6 +276,7 @@ func TestSDKCLIEnvironmentEnablesAutoApproval(t *testing.T) {
 
 // The owner's own WebSocket age limit wins over uam's default.
 func TestWithDefaultKeepsSetValue(t *testing.T) {
+	t.Parallel()
 	if got := withDefault([]string{wsMaxAge + "=60"}, wsMaxAge, "15"); len(got) != 1 || got[0] != wsMaxAge+"=60" {
 		t.Fatalf("withDefault = %q", got)
 	}

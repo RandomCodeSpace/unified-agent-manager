@@ -14,6 +14,7 @@ import (
 
 // TestFusesLiveProbe uses isolated temporary sessions; no owner Tasks are touched.
 func TestFusesLiveProbe(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("UAM_FUSES_LIVE_PROBE") != "1" {
 		t.Skip("set UAM_FUSES_LIVE_PROBE=1 for CLI fuse probes")
 	}

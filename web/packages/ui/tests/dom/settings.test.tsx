@@ -1,20 +1,48 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useCallback, useEffect, useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
-import { api } from '../../src/api';
+import { api, type Meta } from '../../src/api';
 import { AppContext, type AppContextValue } from '../../src/components/common';
 import { SettingsView } from '../../src/components/Settings';
+import { TaskList } from '../../src/components/taskActions';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { renderApp, type User } from './render';
+import { renderApp } from './render';
 
-/** Opens Settings on a page of its rail and waits for one of the page's cards (the page's namesake by default). */
-async function openSettings(page = 'New threads', card = page, user?: User) {
-  const rendered = renderApp('#settings');
+/** The Settings page alone over the mock service: saved settings flow back in, and the catalogs reload as the app reloads them. */
+function Settings({ initialMeta }: Readonly<{ initialMeta: Meta }>) {
+  const [fixture] = useState(seed);
+  const [open, setOpen] = useState(true);
+  const [settings, setSettings] = useState(fixture.settings);
+  const [meta, setMeta] = useState(initialMeta);
+  const refreshMeta = useCallback(() => void api.meta().then(setMeta), []);
+  // The app reads the catalogs again when the custom models change.
+  const customModels = JSON.stringify(settings.custom_models ?? []);
+  useEffect(() => refreshMeta(), [refreshMeta, customModels]);
+  const context: AppContextValue = { meta, metaError: null, loaded: true, settings, dispatch: (a) => { if (a.type === 'settings') setSettings(a.settings); }, narrow: false, usage: null, refreshMeta };
+  return (
+    <AppContext.Provider value={context}>
+      <TaskList.Provider value={{ sessions: [], projects: fixture.projects, openTask: () => {} }}>
+        {open && <SettingsView onClose={() => setOpen(false)} />}
+      </TaskList.Provider>
+    </AppContext.Provider>
+  );
+}
+
+/** Opens Settings on a page of its rail and waits for one of the page's cards (the page's namesake by default); `inApp` opens it in the whole app. */
+async function openSettings(page = 'New threads', card = page, inApp = false) {
+  let rendered;
+  if (inApp) rendered = renderApp('#settings');
+  else {
+    install();
+    const initialMeta = await api.meta();
+    rendered = { user: userEvent.setup(), ...render(<Settings initialMeta={initialMeta} />) };
+  }
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   await rendered.user.click(page_(page));
   await section(card);
-  return { ...rendered, user: user ?? rendered.user };
+  return rendered;
 }
 
 /** A page's button in the Settings rail. */
@@ -195,7 +223,7 @@ describe('settings', () => {
     const auth = vi.spyOn(api, 'auth').mockResolvedValue({ authenticated: true, required: true });
     const logout = vi.spyOn(api, 'logout').mockResolvedValue(undefined);
     try {
-      const { user } = await openSettings('UAM and access', 'Access');
+      const { user } = await openSettings('UAM and access', 'Access', true);
       expect(within(screen.getByRole('navigation', { name: 'Threads' })).queryByRole('button', { name: 'Log out' })).toBeNull();
       expect((await section('Access')).getByRole('button', { name: 'Log out' })).toBeTruthy();
       await user.click(page_('Custom providers'));
@@ -208,7 +236,7 @@ describe('settings', () => {
   });
 
   test('UAM and access omits Log out when the server does not require sign in', async () => {
-    await openSettings('UAM and access', 'Access');
+    await openSettings('UAM and access', 'Access', true);
     expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Session', exact: true })).toBeNull();
   });

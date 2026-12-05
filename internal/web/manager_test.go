@@ -130,6 +130,7 @@ func parseFrame(t *testing.T, raw []byte) frame {
 }
 
 func TestViewerDisconnectMidTurnLeavesProviderRunning(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
@@ -156,6 +157,7 @@ func TestViewerDisconnectMidTurnLeavesProviderRunning(t *testing.T) {
 }
 
 func TestEmitNeverBlocksOnAbsentOrStalledSubscribers(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 
@@ -201,6 +203,7 @@ func TestEmitNeverBlocksOnAbsentOrStalledSubscribers(t *testing.T) {
 }
 
 func TestSnapshotHasAccumulatedItemsOnceAndLaterEventsHaveGreaterSeq(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	first, _, err := m.Subscribe(sum.ID)
@@ -236,6 +239,7 @@ func TestSnapshotHasAccumulatedItemsOnceAndLaterEventsHaveGreaterSeq(t *testing.
 }
 
 func TestDuplicateRequestIDSendsOnce(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	rid := mustUUID(t)
@@ -257,6 +261,7 @@ func TestDuplicateRequestIDSendsOnce(t *testing.T) {
 }
 
 func TestConcurrentSubmitsOneAcceptedOneConflict(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	release := make(chan struct{})
@@ -296,6 +301,7 @@ func TestConcurrentSubmitsOneAcceptedOneConflict(t *testing.T) {
 }
 
 func TestSubmissionOutcomes(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 
@@ -341,6 +347,7 @@ func permissionRequest(id string) agentapi.Interaction {
 }
 
 func TestInteractionPendingWithoutViewersAndFirstAnswerWins(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -385,6 +392,7 @@ func TestInteractionPendingWithoutViewersAndFirstAnswerWins(t *testing.T) {
 }
 
 func TestInteractionExpiredAndQuestionValidation(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitInteraction(agentapi.Interaction{
@@ -423,6 +431,7 @@ func TestInteractionExpiredAndQuestionValidation(t *testing.T) {
 // adapter's fail does. Only Threads that lost work fail; an idle one keeps
 // its state and its next prompt reopens the same conversation.
 func TestRuntimeExitFailsOnlyThreadsThatLostWork(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	working, workingConv := createSession(t, m, prov)
 	asking, askingConv := createSession(t, m, prov)
@@ -470,6 +479,7 @@ func TestRuntimeExitFailsOnlyThreadsThatLostWork(t *testing.T) {
 // An interaction's tool call ID reaches the stream and the detail as
 // tool_call_id; one unfit to match a tool item's ID is dropped.
 func TestInteractionToolCallIDReachesStreamAndDetail(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
@@ -528,6 +538,7 @@ func TestInteractionToolCallIDReachesStreamAndDetail(t *testing.T) {
 }
 
 func TestCancelCallsCancelOnly(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	if _, err := m.Cancel(sum.ID); statusOf(err) != http.StatusConflict {
@@ -549,6 +560,7 @@ func TestCancelCallsCancelOnly(t *testing.T) {
 }
 
 func TestCloseKeepsRecordAndExpiresInteractions(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitInteraction(permissionRequest("p1"))
@@ -580,6 +592,7 @@ func TestCloseKeepsRecordAndExpiresInteractions(t *testing.T) {
 }
 
 func TestRuntimeExitFailsWithoutReplayOrReplacement(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
@@ -626,6 +639,7 @@ func seedWebRecord(t *testing.T, st *store.Store, id, convID, turn string) {
 }
 
 func TestRestartMarksRunningTurnsInterrupted(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	working, waiting, done := mustUUID(t), mustUUID(t), mustUUID(t)
 	seedWebRecord(t, st, working, "conv_a", StateWorking)
@@ -651,6 +665,7 @@ func TestRestartMarksRunningTurnsInterrupted(t *testing.T) {
 }
 
 func TestShutdownInterruptsClosesAndShutsDownProviders(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := NewManager(st, []agentapi.Provider{prov})
@@ -695,6 +710,7 @@ func TestShutdownInterruptsClosesAndShutsDownProviders(t *testing.T) {
 // conversations close. The unasked denial the CLI then reports is the stop's
 // doing: it feeds no permission fuse. The same denial in a running turn does.
 func TestShutdownMarksTheStopAndItsDenialsFeedNoFuse(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := startManager(t, st, prov)
@@ -734,6 +750,7 @@ func TestShutdownMarksTheStopAndItsDenialsFeedNoFuse(t *testing.T) {
 }
 
 func TestReopenUsesExactConversationAndHistory(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	id, gone := mustUUID(t), mustUUID(t)
 	seedWebRecord(t, st, id, "conv_known", StateCompleted)
@@ -776,6 +793,7 @@ func TestReopenUsesExactConversationAndHistory(t *testing.T) {
 }
 
 func TestConcurrentViewersShareOneConversation(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	id := mustUUID(t)
 	seedWebRecord(t, st, id, "conv_known", StateIdle)
@@ -794,6 +812,7 @@ func TestConcurrentViewersShareOneConversation(t *testing.T) {
 }
 
 func TestItemAndTextBounds(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	for i := range maxItems + 100 {
@@ -811,6 +830,7 @@ func TestItemAndTextBounds(t *testing.T) {
 }
 
 func TestItemReplacementKeepsItsStart(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	start, end := time.Unix(100, 0).UTC(), time.Unix(112, 0).UTC()
@@ -824,6 +844,7 @@ func TestItemReplacementKeepsItsStart(t *testing.T) {
 }
 
 func TestCreateValidatesProjectModelAndProvider(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	for _, dir := range []string{"", "relative/path", "/definitely/not/here"} {
 		if _, err := m.AddProject(dir, ""); statusOf(err) != http.StatusBadRequest {
@@ -881,6 +902,7 @@ func TestCreateValidatesProjectModelAndProvider(t *testing.T) {
 }
 
 func TestCreateWithRepeatedRequestIDReturnsSameSession(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	rid := mustUUID(t)
 	project := addProject(t, m, t.TempDir())
@@ -900,6 +922,7 @@ func TestCreateWithRepeatedRequestIDReturnsSameSession(t *testing.T) {
 // Opens pass the host tools the Manager was given, with a CallTool bound to
 // the Task, on create and on reopen; without any, opens carry none.
 func TestOpensPassHostToolsBoundToTheTask(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	m.hostTools = nil
 	plain, conv := createSession(t, m, prov)
@@ -954,6 +977,7 @@ func TestOpensPassHostToolsBoundToTheTask(t *testing.T) {
 // Shutdown closes the open conversations together, within its own time,
 // however long a runtime takes to close one.
 func TestShutdownClosesConversationsWithinItsTime(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	var convs []*agenttest.Conversation
 	for range 3 {
@@ -980,6 +1004,7 @@ func TestShutdownClosesConversationsWithinItsTime(t *testing.T) {
 // A failed save reaches the browsers once, and stays in the snapshot until a
 // later save succeeds.
 func TestFailedSaveIsShownUntilASaveSucceeds(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	sub, _, err := m.Subscribe("")

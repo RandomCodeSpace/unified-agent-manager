@@ -23,6 +23,7 @@ func receiptRepo(t *testing.T) string {
 }
 
 func TestGitLabCommitMarking(t *testing.T) {
+	t.Parallel()
 	action := gitLabCommitAction(receiptTask, "feature/o'$(touch nope)", receiptGate)
 	if strings.ContainsAny(action, " '()$") {
 		t.Fatalf("receipt contains shell syntax: %q", action)
@@ -60,6 +61,7 @@ func TestGitLabCommitMarking(t *testing.T) {
 }
 
 func TestGitLabReceiptParserExcludesOtherActionsAndBranches(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	valid := sha + "\x00" + gitLabCommitAction(receiptTask, "main", receiptGate) + ": fix\n"
 	output := valid + strings.Join([]string{

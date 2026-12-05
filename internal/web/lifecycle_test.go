@@ -36,6 +36,7 @@ func wantConflict(t *testing.T, what string, err error, message string) {
 }
 
 func TestSettleReopenAndArchive(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
@@ -126,6 +127,7 @@ func TestSettleReopenAndArchive(t *testing.T) {
 func errOf(_ SessionSummary, err error) error { return err }
 
 func TestUnarchiveRestoresFinishedTask(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	if _, err := m.Settle(sum.ID); err != nil {
@@ -192,6 +194,7 @@ func TestUnarchiveRestoresFinishedTask(t *testing.T) {
 }
 
 func TestUnarchiveRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := createSession(t, ts.m, ts.prov)
 	if _, err := ts.m.Archive(sum.ID); err != nil {
@@ -208,6 +211,7 @@ func TestUnarchiveRoute(t *testing.T) {
 
 // Any Task can be archived: an active one is archived without being settled.
 func TestArchiveActiveTaskLeavesSettledAtEmpty(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -228,6 +232,7 @@ func TestArchiveActiveTaskLeavesSettledAtEmpty(t *testing.T) {
 // Settling, and archiving an active Task, wait for the turn, the queue and
 // every interaction.
 func TestSettleAndArchivePreconditions(t *testing.T) {
+	t.Parallel()
 	for name, move := range map[string]func(*Manager, string) (SessionSummary, error){
 		"settle": (*Manager).Settle, "archive": (*Manager).Archive,
 	} {
@@ -304,6 +309,7 @@ func TestSettleAndArchivePreconditions(t *testing.T) {
 }
 
 func TestSettledAndArchivedTasksAreReadOnly(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	rid := mustUUID(t)
@@ -350,6 +356,7 @@ func TestSettledAndArchivedTasksAreReadOnly(t *testing.T) {
 func errOf2(_ Submission, err error) error { return err }
 
 func TestStagesSurviveRestart(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := startManager(t, st, prov)
@@ -426,6 +433,7 @@ func TestStagesSurviveRestart(t *testing.T) {
 }
 
 func TestRemoveEmptyProject(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	project := addProject(t, m, t.TempDir())
 	if err := m.RemoveProject(project); err != nil {
@@ -434,6 +442,7 @@ func TestRemoveEmptyProject(t *testing.T) {
 }
 
 func TestLifecycleRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, conv := createSession(t, ts.m, ts.prov)
@@ -493,6 +502,7 @@ func TestLifecycleRoutes(t *testing.T) {
 // An open conversation left idle and unviewed for idleClose is closed without
 // changing the Task; the next prompt reopens it as after a restart.
 func TestIdleConversationClosesAndReopensOnPrompt(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels([]agentapi.Model{{ID: "a", Name: "A"}}, nil)
 	st := openTestStore(t)
@@ -557,6 +567,7 @@ func TestIdleConversationClosesAndReopensOnPrompt(t *testing.T) {
 // Work, a pending answer or a viewer keeps an open conversation open however
 // long it has been.
 func TestBusyOrWatchedConversationStaysOpen(t *testing.T) {
+	t.Parallel()
 	for name, keep := range map[string]func(*Manager, string, *agenttest.Conversation){
 		"turn": func(_ *Manager, _ string, c *agenttest.Conversation) { c.EmitTurn(agentapi.TurnWorking, "") },
 		"queue": func(m *Manager, id string, _ *agenttest.Conversation) {

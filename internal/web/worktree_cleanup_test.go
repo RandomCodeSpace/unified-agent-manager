@@ -203,6 +203,7 @@ func TestRemoveWorktreeRoute(t *testing.T) {
 }
 
 func TestMetaCarriesTheDisk(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	ts.m.worktreeRoot = filepath.Join(t.TempDir(), "not", "made", "yet")
 	w := ts.do(http.MethodGet, "/api/meta", "", withCookie(ts))
@@ -272,6 +273,7 @@ func TestSettledWorktreeThreadKeepsItsBranch(t *testing.T) {
 // in memory but does not overwrite the file and lose its history. A missing
 // file is only an empty log.
 func TestRemovedLogKeepsAnUnreadableFile(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	path := m.removedLogPath()
 	m.logRemoved(RemovedWorktree{Path: "/first"})
@@ -391,6 +393,7 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 // offBranch lets a missing folder and a worktree of no Thread through, and
 // refuses when git cannot say where HEAD is.
 func TestOffBranchEdges(t *testing.T) {
+	t.Parallel()
 	plain := t.TempDir()
 	if err := offBranch(t.Context(), filepath.Join(plain, "gone"), "uam/x"); err != nil {
 		t.Fatalf("missing folder = %v", err)

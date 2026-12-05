@@ -13,10 +13,11 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
-const (
+const historySlotTimeout = 5 * time.Second
+
+var (
 	maxHistoryBytes       = 16 << 20
 	maxCachedHistoryBytes = 64 << 20
-	historySlotTimeout    = 5 * time.Second
 )
 
 // sharedEditsTimeout bounds all record reads of one loadSharedEdits.

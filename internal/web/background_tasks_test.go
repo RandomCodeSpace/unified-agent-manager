@@ -7,6 +7,7 @@ import (
 )
 
 func TestBackgroundShellSnapshotIsIndependentOfForegroundAndBecomesUnknownOnExit(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
@@ -42,6 +43,7 @@ func TestBackgroundShellSnapshotIsIndependentOfForegroundAndBecomesUnknownOnExit
 }
 
 func TestBackgroundShellSnapshotBecomesUnknownOnClose(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "server", Status: "running"}}}})

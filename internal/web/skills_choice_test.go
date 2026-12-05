@@ -16,6 +16,7 @@ import (
 // list, else its Project's, else none (every skill), opens with it, keeps it
 // when the Project changes and across a restart.
 func TestThreadSkillList(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	pid := addProject(t, ts.m, t.TempDir())
 	patch := func(body string, want int) string {
@@ -113,6 +114,7 @@ func TestSkillOptions(t *testing.T) {
 // A branch keeps its source Thread's skill list, across a restart, and
 // never shares it with the source.
 func TestForkKeepsTheSkillList(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	setSession(m, source.ID, func(s *webSession) { s.skillChoice = &[]string{"review"} })
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
@@ -135,6 +137,7 @@ func TestForkKeepsTheSkillList(t *testing.T) {
 // An imported conversation starts with its Project's skill list, as a new
 // Thread does.
 func TestImportPinsTheProjectSkillList(t *testing.T) {
+	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA, Title: "imported"}}, nil)
 	prov.SetHistory(prevA, agentapi.History{Items: []agentapi.Item{{ID: "u1", Kind: agentapi.ItemUser, Text: "hi"}}})

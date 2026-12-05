@@ -32,6 +32,7 @@ func (f *fakeAsideSession) EphemeralQuery(ctx context.Context, question string) 
 }
 
 func TestAskAsideSendsOnlyTheQuestionAndChangesNothing(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	f := &fakeAsideSession{fakeSession: h.fs, result: &rpc.UIEphemeralQueryResult{Answer: "line one\n\x1b[31mred\x1b[0m"}}
@@ -59,6 +60,7 @@ func TestAskAsideSendsOnlyTheQuestionAndChangesNothing(t *testing.T) {
 }
 
 func TestAskAsideBoundsTheAnswerOnARuneBoundary(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	long := strings.Repeat("a", maxAsideAnswerBytes-1) + "é" + "tail"
@@ -70,6 +72,7 @@ func TestAskAsideBoundsTheAnswerOnARuneBoundary(t *testing.T) {
 }
 
 func TestAskAsideErrors(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	f := &fakeAsideSession{fakeSession: h.fs}
@@ -88,6 +91,7 @@ func TestAskAsideErrors(t *testing.T) {
 }
 
 func TestAskAsideCloseCancelsTheWaitAndRefusesAfter(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	entered := make(chan struct{})

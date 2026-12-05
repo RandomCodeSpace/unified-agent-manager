@@ -42,6 +42,7 @@ func wantUnchanged(t *testing.T, st *store.Store, frozen []byte) {
 // A change that must be saved before it counts is refused when the store
 // refuses writes, and the service keeps its previous state.
 func TestChangesThatMustBeSavedFailOnAStoreRefusingWrites(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	empty := addProject(t, m, t.TempDir())
 	archived, _ := createSession(t, m, prov)
@@ -113,6 +114,7 @@ func TestTasksKeepWorkingOnAStoreRefusingWrites(t *testing.T) {
 // The service starts on a store that refuses writes, reports running turns as
 // interrupted for this run, and says on shutdown that it could not save them.
 func TestStoreRefusingWritesAtStartAndShutdown(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	id := mustUUID(t)
 	seedWebRecord(t, st, id, "conv_a", StateWorking)
@@ -136,6 +138,7 @@ func TestStoreRefusingWritesAtStartAndShutdown(t *testing.T) {
 // the next flush must report the failure instead of saving defaults that hold
 // none of the Threads.
 func TestFlushReportsAStateFileSetAsideWhileRunning(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	if err := m.flush(); err != nil {
@@ -164,6 +167,7 @@ func TestFlushReportsAStateFileSetAsideWhileRunning(t *testing.T) {
 // snapshot says so with the backup's path, before any save is tried; a flush
 // with nothing to write must not clear it.
 func TestFirstSnapshotReportsAStateFileSetAsideAtStart(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	if err := os.WriteFile(st.Path(), []byte(`{"sessions": `), 0o600); err != nil {
 		t.Fatal(err)

@@ -27,6 +27,7 @@ func modelCalls(sink *recSink) []agentapi.ModelCall {
 // A finished model call is reported with the model its start named; a
 // subagent's call with the same turn ID is kept apart from the main agent's.
 func TestModelCallEventsAreMapped(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	h.p.SetCustomModels(subagentCustom)
@@ -67,6 +68,7 @@ func TestModelCallEventsAreMapped(t *testing.T) {
 
 // Calls whose end never arrives do not grow without bound.
 func TestModelCallStartsAreBounded(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	m := "gpt-6-luna"
@@ -136,6 +138,7 @@ func TestPreToolUseTakesTheHostsHealthyModel(t *testing.T) {
 
 // Without a subagent model list nothing is limited, so nothing is moved.
 func TestPreToolUseAsksNoHealthWithoutAnAllowlist(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.hooks.SubagentModel = func(string, []string) string { t.Error("host asked"); return "x" }
@@ -147,6 +150,7 @@ func TestPreToolUseAsksNoHealthWithoutAnAllowlist(t *testing.T) {
 // Calls that overlap in one agent's turn, as a Fusion turn's do, cannot be
 // told apart at their ends, so a failure is never pinned on the wrong model.
 func TestOverlappingModelCallsAreNotMisattributed(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	a, b := "gpt-6-luna", "deepseek-v4.1-flash"

@@ -23,6 +23,7 @@ func activities(h webHarness, n int) []agentapi.Activity {
 }
 
 func TestWebTurnReportsTheAbortReasonOnce(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "hi"})
@@ -51,6 +52,7 @@ func TestWebTurnReportsTheAbortReasonOnce(t *testing.T) {
 }
 
 func TestWebActivityIntentIsTheMainAgentsAndPerTurn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "hi"})
@@ -83,6 +85,7 @@ func TestWebActivityIntentIsTheMainAgentsAndPerTurn(t *testing.T) {
 }
 
 func TestWebRetryGoesToTheMainTurnOrTheSubagent(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "hi"})
@@ -133,6 +136,7 @@ func TestWebRetryGoesToTheMainTurnOrTheSubagent(t *testing.T) {
 }
 
 func TestWebNoticesFromInfoAndWarnings(t *testing.T) {
+	t.Parallel()
 	events := []copilot.SessionEvent{
 		ev("w1", &rpc.SessionWarningData{WarningType: "subscription", Message: "Your token expired", Remediation: option(rpc.RemediationActionSignIn), URL: option("https://docs.github.com/copilot (setup)")}),
 		ev("w2", &rpc.SessionWarningData{WarningType: "policy", Message: "Blocked by policy.", URL: option("http://example.com/policy")}),

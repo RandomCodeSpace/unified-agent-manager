@@ -43,6 +43,7 @@ func closedHistoryEvidenceRecord() agentapi.History {
 }
 
 func TestClosedHistoryKeepsProvidersWithoutRecordPaging(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		expose func(*agenttest.Pager) agentapi.Provider
@@ -85,6 +86,7 @@ func TestClosedHistoryKeepsProvidersWithoutRecordPaging(t *testing.T) {
 }
 
 func TestClosedHistoryRecoversAfterItsReloadedCacheExpires(t *testing.T) {
+	t.Parallel()
 	record := closedHistoryEvidenceRecord()
 	archived := archiveRecord(30)
 	record.Items = append(record.Items, archived.Items...)
@@ -128,6 +130,7 @@ func TestClosedHistoryRecoversAfterItsReloadedCacheExpires(t *testing.T) {
 }
 
 func TestClosedHistoryServesARetainedTruncatedUnavailableFallback(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	id, convID := mustUUID(t), "truncated-unavailable-live"
 	seedWebRecord(t, st, id, convID, StateCompleted)
@@ -178,6 +181,7 @@ func TestClosedHistoryServesARetainedTruncatedUnavailableFallback(t *testing.T) 
 }
 
 func TestClosedHistoryKeepsUnconfirmedSteerReceipt(t *testing.T) {
+	t.Parallel()
 	record := closedHistoryEvidenceRecord()
 	m, p, sum, conv := closedHistoryContractTask(t, record, nil)
 	receipt := agentapi.Item{ID: "local-steer", Kind: agentapi.ItemUser, Text: "also check cancellation", Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerNotDelivered, Time: time.Now()}
@@ -197,6 +201,7 @@ func TestClosedHistoryKeepsUnconfirmedSteerReceipt(t *testing.T) {
 }
 
 func TestClosedHistoryKeepsAnUnavailableLiveRecord(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	id, convID := mustUUID(t), "unreadable-live"
 	seedWebRecord(t, st, id, convID, StateCompleted)
@@ -229,6 +234,7 @@ func TestClosedHistoryKeepsAnUnavailableLiveRecord(t *testing.T) {
 }
 
 func TestClosedHistoryKeepsLoadedFallbackAfterLatestRecordReadFails(t *testing.T) {
+	t.Parallel()
 	var scripted *scriptedProvider
 	record := closedHistoryEvidenceRecord()
 	m, _, sum, _ := closedHistoryContractTask(t, record, func(p *agenttest.Pager) agentapi.Provider {
@@ -265,6 +271,7 @@ func TestClosedHistoryKeepsLoadedFallbackAfterLatestRecordReadFails(t *testing.T
 }
 
 func TestClosedHistoryCloseWaitsForTheLastViewer(t *testing.T) {
+	t.Parallel()
 	record := closedHistoryEvidenceRecord()
 	m, p, sum, _ := closedHistoryContractTask(t, record, nil)
 	first, _, err := m.Subscribe(sum.ID)
@@ -292,6 +299,7 @@ func TestClosedHistoryCloseWaitsForTheLastViewer(t *testing.T) {
 }
 
 func TestClosedHistoryArchivesARereadSettledTask(t *testing.T) {
+	t.Parallel()
 	record := archiveRecord(130)
 	m, p, _, sum := archivedTask(t, record, true)
 	d, err := m.CompactDetail(sum.ID)
@@ -332,6 +340,7 @@ func TestClosedHistoryArchivesARereadSettledTask(t *testing.T) {
 }
 
 func TestClosedHistoryEvidenceReportsReloadFailure(t *testing.T) {
+	t.Parallel()
 	m, p, sum, _ := closedHistoryContractTask(t, closedHistoryEvidenceRecord(), nil)
 	if _, err := m.Close(sum.ID); err != nil {
 		t.Fatal(err)
@@ -348,6 +357,7 @@ func TestClosedHistoryEvidenceReportsReloadFailure(t *testing.T) {
 }
 
 func TestClosedHistoryLegacySubagentReadsItsArchivedTranscript(t *testing.T) {
+	t.Parallel()
 	m, p, sum, _ := closedHistoryContractTask(t, archiveRecord(130), nil)
 	if _, err := m.Archive(sum.ID); err != nil {
 		t.Fatal(err)
@@ -365,6 +375,7 @@ func TestClosedHistoryLegacySubagentReadsItsArchivedTranscript(t *testing.T) {
 }
 
 func TestClosedHistoryRerunFindsTheOwnerBeyondTheNewestWindow(t *testing.T) {
+	t.Parallel()
 	record := closedHistoryEvidenceRecord()
 	for i := range maxRerunRead + 10 {
 		record.Items = append(record.Items, agentapi.Item{ID: fmt.Sprintf("later-%03d", i), Kind: agentapi.ItemAssistant, Text: "continued analysis"})
@@ -391,6 +402,7 @@ func TestClosedHistoryRerunFindsTheOwnerBeyondTheNewestWindow(t *testing.T) {
 }
 
 func TestClosedHistoryExportKeepsSubagentHeading(t *testing.T) {
+	t.Parallel()
 	record := archiveRecord(30)
 	record.Subagents[0].Description = "survey the state lifecycle"
 	record.Subagents[0].Runs = []agentapi.SubagentRun{
@@ -422,6 +434,7 @@ func TestClosedHistoryExportKeepsSubagentHeading(t *testing.T) {
 }
 
 func TestClosedHistoryCancelledReloadCannotRepopulateReleasedTask(t *testing.T) {
+	t.Parallel()
 	m, p, sum, _ := closedHistoryContractTask(t, closedHistoryEvidenceRecord(), nil)
 	if _, err := m.Close(sum.ID); err != nil {
 		t.Fatal(err)

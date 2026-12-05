@@ -7,6 +7,7 @@ import (
 )
 
 func TestUtilityAnswerShapes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, reply string
 		valid       bool
@@ -34,6 +35,7 @@ func TestUtilityAnswerShapes(t *testing.T) {
 }
 
 func TestUtilityInvalidStreakPausesUntilMidnight(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	l := utilityLog{}
 	for i := 0; i < 4; i++ {
@@ -54,6 +56,7 @@ func TestUtilityInvalidStreakPausesUntilMidnight(t *testing.T) {
 }
 
 func TestUtilityInvalidStreakCountsTurnsNotAttempts(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	l := utilityLog{}
 	answer := func(valid, final bool) {
@@ -84,6 +87,7 @@ func TestUtilityInvalidStreakCountsTurnsNotAttempts(t *testing.T) {
 }
 
 func TestUtilityInvalidWindowDropsOldAnswers(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	l := utilityLog{}
 	for i := 0; i < 13; i++ {

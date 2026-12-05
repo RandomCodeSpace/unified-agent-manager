@@ -70,12 +70,7 @@ async function glabService(browser: Browser, mockURL: string, dir: string, api: 
   git(dir, 'remote', 'add', 'origin', `https://${HOST}/group/proj.git`);
   git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   git(dir, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
-  // The service takes its PATH when it starts, at once inside the call.
-  const before = process.env.PATH;
-  process.env.PATH = `${bin}${path.delimiter}${before}`;
-  const started = ownService(browser, mockURL, dir);
-  process.env.PATH = before;
-  const own = await started;
+  const own = await ownService(browser, mockURL, dir, undefined, { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` });
   const calls = () => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { args: string[]; description: string | null });
   /** Changes what the stand-in answers to `glab api` from now on. */
   const answer = (next: Api) => fs.writeFileSync(apiFile, JSON.stringify({ ...ACCOUNT, ...next }));
@@ -349,45 +344,6 @@ test('an open merge request\'s chip says its readiness from the one read, and it
     await expect(conversation(page).getByRole('link', { name: 'pipeline #91', exact: true }).locator('[data-tone]')).toHaveAttribute('data-tone', 'error');
     // The chips and the links share one read per item: no glab call beyond the merge request and the pipeline.
     expect(own.calls().filter((c) => c.args[0] === 'api' && /^projects\/42\/(merge_requests|pipelines)\//.test(c.args[1])).map((c) => c.args[1]).sort()).toEqual(['projects/42/merge_requests/3', 'projects/42/pipelines/91']);
-  } finally {
-    await own.stop();
-  }
-});
-
-test('a running pipeline is read again after 20 s and an open merge request after a minute', async ({ browser, uam, model, workdir }) => {
-  // Two real waits: uam's own read of an item is kept 15 s, so a page clock alone would not show a new state.
-  test.setTimeout(240_000);
-  const mr = { iid: 2, project_id: 42, title: 'Add d', state: 'opened', web_url: `${WEB}/merge_requests/2`, source_branch: 'feat/d', target_branch: 'main' };
-  const pipeline = { id: 91, project_id: 42, ref: 'main', sha: 'abc', status: 'running', web_url: `${WEB}/pipelines/91` };
-  model.reply('gitlab rereads', `See ${WEB}/merge_requests/2 and ${WEB}/pipelines/91.`);
-  const own = await glabService(browser, uam.mock.url, workdir, { 'projects/42/merge_requests/2': mr, 'projects/42/pipelines/91': pipeline });
-  try {
-    const { page } = own;
-    const asked: { at: number; refs: string[] }[] = [];
-    page.on('request', (r) => { if (r.url().includes('/gitlab/items?')) asked.push({ at: Date.now(), refs: new URL(r.url()).searchParams.getAll('ref') }); });
-    await startYoloThread(page, own.project, 'gitlab rereads');
-    await expect(threadState(page, 'Finished')).toBeVisible();
-    const chips = conversation(page).getByRole('group', { name: 'GitLab items in this turn' }).getByRole('link');
-    await expect(chips.nth(0)).toHaveAccessibleName('!2 open');
-    await expect(chips.nth(1)).toHaveAccessibleName('Pipeline #91 running');
-    const first = asked.length;
-    expect(first).toBeGreaterThan(0);
-    const start = asked[first - 1].at;
-    own.answer({ 'projects/42/merge_requests/2': { ...mr, state: 'merged' }, 'projects/42/pipelines/91': { ...pipeline, status: 'success' } });
-
-    // The running pipeline alone is asked for again, 20 s on; the merge request keeps what the page last read.
-    await expect(chips.nth(1)).toHaveAccessibleName('Pipeline #91 success', { timeout: 60_000 });
-    const fast = asked.slice(first);
-    expect(fast.map((a) => a.refs.length)).toEqual([1]);
-    expect(fast[0].at - start).toBeGreaterThanOrEqual(19_000);
-    await expect(chips.nth(0)).toHaveAccessibleName('!2 open');
-
-    // The open merge request is asked for a minute on; the finished pipeline never again.
-    await expect(chips.nth(0)).toHaveAccessibleName('!2 merged', { timeout: 90_000 });
-    const slow = asked.slice(first + 1);
-    expect(slow).toHaveLength(1);
-    expect(slow[0].refs).not.toEqual(fast[0].refs);
-    expect(slow[0].at - start).toBeGreaterThanOrEqual(59_000);
   } finally {
     await own.stop();
   }

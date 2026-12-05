@@ -11,6 +11,7 @@ import (
 )
 
 func TestClosedLiveTranscriptsReloadReadOnly(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"close", "settle", "archive"} {
 		t.Run(action, func(t *testing.T) {
 			prov := agenttest.NewPager("fake", allCaps)
@@ -56,6 +57,7 @@ func TestClosedLiveTranscriptsReloadReadOnly(t *testing.T) {
 }
 
 func TestClosedTranscriptStaysUntilItsLastViewerLeaves(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewPager("fake", allCaps)
 	m := startManager(t, openTestStore(t), prov)
 	sum, conv := createSession(t, m, prov.Provider)
@@ -82,6 +84,7 @@ func TestClosedTranscriptStaysUntilItsLastViewerLeaves(t *testing.T) {
 }
 
 func TestClosedTranscriptDirectReadsRecoverFromTheRecord(t *testing.T) {
+	t.Parallel()
 	for _, request := range []string{"body", "subagent", "evidence"} {
 		t.Run(request, func(t *testing.T) {
 			prov := agenttest.NewPager("fake", allCaps)

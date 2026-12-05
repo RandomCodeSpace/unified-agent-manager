@@ -51,6 +51,7 @@ func (f *earlyPlanClient) ResumeSession(ctx context.Context, id string, cfg *cop
 }
 
 func TestWebPlanOpenFailureReleasesEarlyReview(t *testing.T) {
+	t.Parallel()
 	for _, resumed := range []bool{false, true} {
 		for _, usageFailure := range []bool{false, true} {
 			t.Run(fmt.Sprintf("resume=%t/usage=%t", resumed, usageFailure), func(t *testing.T) {
@@ -82,6 +83,7 @@ func TestWebPlanOpenFailureReleasesEarlyReview(t *testing.T) {
 }
 
 func TestWebPlanEarlyResumeReviewUsesExistingNativeRevisions(t *testing.T) {
+	t.Parallel()
 	sink := &recSink{}
 	fc := &earlyPlanClient{fakeClient: &fakeClient{journal: []copilot.SessionEvent{
 		ev("prior", &rpc.ExitPlanModeRequestedData{RequestID: "prior", PlanContent: "# Prior"}),
@@ -132,6 +134,7 @@ func TestWebPlanStoredTextDoesNotRetainOversizedBacking(t *testing.T) {
 }
 
 func TestReadPlanReviewMarksTruncatedPreviousRevision(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{journal: []copilot.SessionEvent{
 		ev("old", &rpc.ExitPlanModeRequestedData{RequestID: "old", PlanContent: strings.Repeat("x", maxPlanContent+1)}),
 		ev("new", &rpc.ExitPlanModeRequestedData{RequestID: "new", PlanContent: "# Current"}),
@@ -145,6 +148,7 @@ func TestReadPlanReviewMarksTruncatedPreviousRevision(t *testing.T) {
 }
 
 func TestWebPlanSettledBodiesReloadFromTheNativeJournal(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	h.fc.journal = []copilot.SessionEvent{
@@ -202,6 +206,7 @@ func (s blockedPlanHistorySession) Events(context.Context) ([]copilot.SessionEve
 }
 
 func TestWebPlanBlockedHistoryCannotRestoreBodiesAfterExpiry(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"stop-new-turn", "close", "settle"} {
 		t.Run(action, func(t *testing.T) {
 			h := openWeb(t)
@@ -262,6 +267,7 @@ func (f *blockedPlanJournalClient) ReadEvents(ctx context.Context, req *rpc.Sess
 }
 
 func TestWebPlanBlockedRehydrationCannotSurviveExpiryOrANewTurn(t *testing.T) {
+	t.Parallel()
 	for _, dropped := range []bool{false, true} {
 		for _, action := range []string{"stop-new-turn", "close", "settle", "new-turn"} {
 			t.Run(fmt.Sprintf("dropped=%t/%s", dropped, action), func(t *testing.T) {
@@ -381,6 +387,7 @@ func planJournal(t *testing.T) []copilot.SessionEvent {
 }
 
 func TestReadPlanReviewUsesTheExactHistoricalSnapshot(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{journal: planJournal(t), pageSize: 1}
 	p := readerProvider(fc)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -421,6 +428,7 @@ func TestReadPlanReviewUsesTheExactHistoricalSnapshot(t *testing.T) {
 }
 
 func TestWebPlanReviewWaitsForAnExplicitAnswer(t *testing.T) {
+	t.Parallel()
 	for _, answer := range []agentapi.PlanAnswer{
 		{Action: agentapi.PlanAutopilot}, {Action: agentapi.PlanAutopilotFleet},
 		{Action: agentapi.PlanInteractive}, {Action: agentapi.PlanExitOnly},
@@ -474,6 +482,7 @@ func TestWebPlanReviewWaitsForAnExplicitAnswer(t *testing.T) {
 }
 
 func TestWebPlanReviewStopAndCloseRefuseImplementation(t *testing.T) {
+	t.Parallel()
 	for _, closeTask := range []bool{false, true} {
 		t.Run(map[bool]string{false: "stop", true: "close"}[closeTask], func(t *testing.T) {
 			h := openWeb(t)
@@ -515,6 +524,7 @@ func TestWebPlanReviewStopAndCloseRefuseImplementation(t *testing.T) {
 }
 
 func TestWebPlanReviewRevisionsAndOfferedActions(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	for i, content := range []string{"# First", "# Second", "# Second"} {
 		results := make(chan copilot.ExitPlanModeResult, 1)
@@ -547,6 +557,7 @@ func TestWebPlanReviewRevisionsAndOfferedActions(t *testing.T) {
 }
 
 func TestWebPlanCommandAppliesTheNativeMode(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	h.fs.commands = append(h.fs.commands, rpc.SlashCommandInfo{Name: "plan", Kind: rpc.SlashCommandKindBuiltin})
 	mode := rpc.SessionModePlan
@@ -558,6 +569,7 @@ func TestWebPlanCommandAppliesTheNativeMode(t *testing.T) {
 }
 
 func TestSDKNativePlanModeRequiresReadbackAndNoModelHandoff(t *testing.T) {
+	t.Parallel()
 	runtime := startFakeRuntime(t)
 	session := openFakeSDKSession(t, runtime)
 	runtime.set("session.mode.get", `"plan"`)
@@ -577,6 +589,7 @@ func TestSDKNativePlanModeRequiresReadbackAndNoModelHandoff(t *testing.T) {
 // receipt names the review its answer decided, so the reader finds the
 // snapshot UAM kept for it. Another decision is not attributed to it.
 func TestLivePlanReceiptNamesTheReviewItDecided(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	callback := h.fc.create[0].Interaction.OnExitPlanModeRequest
 	done := make(chan struct{})
@@ -620,6 +633,7 @@ func TestLivePlanReceiptNamesTheReviewItDecided(t *testing.T) {
 // Leaving planning is recorded as an approval with the exit-only action; its
 // receipt says what happened, not that the plan was approved.
 func TestPlanReceiptForLeavingPlanning(t *testing.T) {
+	t.Parallel()
 	for action, want := range map[rpc.ExitPlanModeAction]string{
 		rpc.ExitPlanModeAction(agentapi.PlanExitOnly): "Left planning · Keep data\nPlan not implemented",
 		rpc.ExitPlanModeActionInteractive:             "Plan approved · Keep data\nImplement interactively",

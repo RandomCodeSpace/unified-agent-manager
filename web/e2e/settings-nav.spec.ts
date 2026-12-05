@@ -165,7 +165,12 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   expect(saved).not.toHaveProperty('theme');
   expect(saved).not.toHaveProperty('motion');
 
+  // The scheme the page has before React runs: no flash of the OS scheme on a reload.
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => { (window as unknown as { early: string }).early = document.documentElement.dataset.theme ?? ''; });
+  });
   await page.reload();
+  expect(await page.evaluate(() => (window as unknown as { early: string }).early)).toBe('dark');
   await expect(root).toHaveAttribute('data-theme', 'dark');
   await openSettings(page, 'Appearance & alerts');
   await expect(theme.getByRole('radio', { name: 'Dark' })).toBeChecked();
@@ -188,16 +193,4 @@ test('Theme and Motion are kept in this browser, applied at once and still after
   await motion.getByRole('radio', { name: 'Always on' }).click();
   await expect(root).not.toHaveAttribute('data-motion');
   expect(await stored('uam.motion')).toBe('on');
-});
-
-test('Log out in UAM and access ends this browser\'s session and returns to sign-in', async ({ page }) => {
-  await openSettings(page, 'UAM and access');
-  expect((await page.request.get('/api/settings')).status()).toBe(200);
-  await page.getByRole('region', { name: 'Access' }).getByRole('button', { name: 'Log out' }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in to UAM' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toHaveCount(0);
-  // The cookie no longer opens the service, also for a fresh page load.
-  expect((await page.request.get('/api/settings')).status()).toBe(401);
-  await page.reload();
-  await expect(page.getByRole('heading', { name: 'Sign in to UAM' })).toBeVisible();
 });

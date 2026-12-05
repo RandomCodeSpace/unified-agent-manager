@@ -221,6 +221,7 @@ func registeredRoutes(t *testing.T) []string {
 // Every owner write route either has an agent op or is excluded with a
 // reason, so a new route cannot quietly leave agents behind.
 func TestEveryOwnerWriteRouteHasAnAgentOpOrAReason(t *testing.T) {
+	t.Parallel()
 	routes := registeredRoutes(t)
 	if !slices.Contains(routes, "PATCH /api/sessions/{id}") || !slices.Contains(routes, "POST /api/sessions/{id}/chart/pin") || !slices.Contains(routes, connectedProxyRoute) {
 		t.Fatalf("route scan missed known routes: %q", routes)

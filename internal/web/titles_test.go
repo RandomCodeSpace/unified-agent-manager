@@ -43,6 +43,7 @@ func summaryOf(t *testing.T, m *Manager, id string) SessionSummary {
 }
 
 func TestFirstMessageTitlesTheTask(t *testing.T) {
+	t.Parallel()
 	m, prov, st, project := titleManager(t)
 	prov.SetTitleHook(func(context.Context, agentapi.TitleRequest) (string, error) {
 		return `"Add dark mode toggle."`, nil
@@ -86,6 +87,7 @@ func TestFirstMessageTitlesTheTask(t *testing.T) {
 }
 
 func TestTitleTriggerRules(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := titleManager(t)
 	prov.SetTitleHook(func(context.Context, agentapi.TitleRequest) (string, error) { return "Generated", nil })
 	prov.SetCommands([]agentapi.Command{{Name: "review", Kind: agentapi.CommandPrompt}}, nil)
@@ -152,6 +154,7 @@ func TestTitleTriggerRules(t *testing.T) {
 
 // A reopened Task whose conversation already has messages is never titled.
 func TestReopenedTaskIsNotTitled(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	id := mustUUID(t)
 	seedWebRecord(t, st, id, "conv_known", StateCompleted)
@@ -176,6 +179,7 @@ func TestReopenedTaskIsNotTitled(t *testing.T) {
 }
 
 func TestRenameDuringTitleWins(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := titleManager(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	prov.SetTitleHook(func(context.Context, agentapi.TitleRequest) (string, error) {
@@ -207,6 +211,7 @@ func TestRenameDuringTitleWins(t *testing.T) {
 
 // A failure, the timeout or an unusable reply leaves the provider's title.
 func TestTitleFailureKeepsTheProviderTitle(t *testing.T) {
+	t.Parallel()
 	for name, hook := range map[string]func(context.Context, agentapi.TitleRequest) (string, error){
 		"error": func(context.Context, agentapi.TitleRequest) (string, error) {
 			return "", errors.New("model unavailable")
@@ -249,6 +254,7 @@ func TestTitleFailureKeepsTheProviderTitle(t *testing.T) {
 
 // A failed provider rename keeps the generated title in the web.
 func TestTitleKeptWhenTheProviderRenameFails(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := titleManager(t)
 	prov.SetTitleHook(func(context.Context, agentapi.TitleRequest) (string, error) { return "Generated", nil })
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
@@ -261,6 +267,7 @@ func TestTitleKeptWhenTheProviderRenameFails(t *testing.T) {
 }
 
 func TestAtMostTwoTitleJobsRunAtOnce(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := titleManager(t)
 	var mu sync.Mutex
 	running, most := 0, 0
@@ -305,6 +312,7 @@ func TestAtMostTwoTitleJobsRunAtOnce(t *testing.T) {
 // Shutdown ends running title jobs before it stops the providers, so a job
 // can still delete its throwaway conversation.
 func TestShutdownWaitsForTitleJobsBeforeProviders(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := titleManager(t)
 	stoppedFirst := make(chan bool, 1)
 	prov.SetTitleHook(func(ctx context.Context, _ agentapi.TitleRequest) (string, error) {
@@ -326,6 +334,7 @@ func TestShutdownWaitsForTitleJobsBeforeProviders(t *testing.T) {
 }
 
 func TestCleanGeneratedTitle(t *testing.T) {
+	t.Parallel()
 	long := "Replace Go 1.23 slices.Concat usage for Go 1.21 compatibility now"
 	for reply, want := range map[string]string{
 		"Add dark mode toggle":                               "Add dark mode toggle",
@@ -360,6 +369,7 @@ func TestCleanGeneratedTitle(t *testing.T) {
 }
 
 func TestTitleModelSetting(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	fake := agenttest.NewProvider("fake", titleCaps)
 	fake.SetModels(selectionModels(), nil)
@@ -424,6 +434,7 @@ func TestTitleModelSetting(t *testing.T) {
 }
 
 func TestTitleModelRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	ts.prov.SetModels(selectionModels(), nil)
 	setNow(ts.m, time.Now().Add(time.Hour))
@@ -469,6 +480,7 @@ func pricedModel(id string, input, output float64, batch int64) agentapi.Model {
 }
 
 func TestCheapestModel(t *testing.T) {
+	t.Parallel()
 	onlyInput := 1.0
 	for name, tc := range map[string]struct {
 		models []agentapi.Model
@@ -505,6 +517,7 @@ func TestCheapestModel(t *testing.T) {
 // Settings: the cheapest model hidden, or a chosen one that can no longer be
 // used. A choice in use, or the cheapest of all, says nothing.
 func TestUtilityNoteSaysWhyBackgroundAIMoved(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", titleCaps)
 	luna, haiku := pricedModel("luna", 1, 1, 1e6), pricedModel("haiku", 5, 5, 1e6)
 	luna.Name, haiku.Name = "Luna", "Haiku"
@@ -558,6 +571,7 @@ func TestUtilityNoteSaysWhyBackgroundAIMoved(t *testing.T) {
 // Unset, the Utility model is the cheapest priced model; a chosen model
 // replaces it, and the opt-out makes no title call and survives a restart.
 func TestUtilityModelDefaultsToCheapest(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", titleCaps)
 	prov.SetModels([]agentapi.Model{pricedModel("dear", 100, 500, 1e6), pricedModel("cheap", 10, 50, 1e6), {ID: "auto"}}, nil)
 	prov.SetTitleHook(func(context.Context, agentapi.TitleRequest) (string, error) { return "Generated", nil })
@@ -579,8 +593,10 @@ func TestUtilityModelDefaultsToCheapest(t *testing.T) {
 		}
 	}
 	titled("unset")
+	waitUntil(t, "unset title request", func() bool { return len(prov.TitleRequests()) == 1 })
 	set("dear")
 	titled("chosen")
+	waitUntil(t, "chosen title request", func() bool { return len(prov.TitleRequests()) == 2 })
 	set(store.WebTitleModelNone)
 	titled("opted out")
 	if err := m.Shutdown(context.Background()); err != nil {
@@ -599,6 +615,7 @@ func TestUtilityModelDefaultsToCheapest(t *testing.T) {
 		t.Fatalf("unset left %v", got)
 	}
 	titled("unset again")
+	waitUntil(t, "unset again title request", func() bool { return len(prov.TitleRequests()) == 3 })
 	if err := m.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -632,6 +649,7 @@ func submitUploads(t *testing.T, m *Manager, id string, ids ...string) {
 // A first message of only an image goes, image included, to a title model
 // that sees images. An image-only follow-up never titles again.
 func TestImageOnlyFirstMessageIsTitledFromTheImage(t *testing.T) {
+	t.Parallel()
 	m, prov, project := mediaTitleManager(t, mediaModels)
 	if _, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "vision"}}); err != nil {
 		t.Fatal(err)
@@ -680,6 +698,7 @@ func TestImageOnlyFirstMessageIsTitledFromTheImage(t *testing.T) {
 // titled once its turn ends, from the agent's reply, over the provider's
 // placeholder title. A turn end without a reply keeps waiting.
 func TestImageOnlyFirstMessageIsTitledFromTheReply(t *testing.T) {
+	t.Parallel()
 	m, prov, project := mediaTitleManager(t, mediaModels)
 	if _, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "blind"}}); err != nil {
 		t.Fatal(err)
@@ -726,6 +745,7 @@ func TestImageOnlyFirstMessageIsTitledFromTheReply(t *testing.T) {
 // too; when it fails the Task keeps its first message as the title and its
 // own model is never asked; past the daily limit nothing more is asked.
 func TestCheapestModelTitlesWithoutAUtilityModel(t *testing.T) {
+	t.Parallel()
 	m, prov, project := mediaTitleManager(t, []agentapi.Model{pricedModel("dear", 100, 500, 1e6), pricedModel("cheap", 10, 50, 1e6), {ID: "auto"}})
 	var mu sync.Mutex
 	failing := ""
@@ -801,6 +821,7 @@ func TestCheapestModelTitlesWithoutAUtilityModel(t *testing.T) {
 // With no Utility model and no priced model, the Thread's own model titles
 // it.
 func TestThreadModelTitlesWithoutAPricedModel(t *testing.T) {
+	t.Parallel()
 	m, prov, project := mediaTitleManager(t, []agentapi.Model{{ID: "a"}, {ID: "b"}})
 	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
 		return "Title by " + req.Model, nil
@@ -820,6 +841,7 @@ func TestThreadModelTitlesWithoutAPricedModel(t *testing.T) {
 // and replaces a typed name; a second request while one runs is refused,
 // and an unknown Thread is not found.
 func TestRegenerateTitleRoute(t *testing.T) {
+	t.Parallel()
 	m, prov, st, project := titleManager(t)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
 	if err != nil {
@@ -886,6 +908,7 @@ func TestRegenerateTitleRoute(t *testing.T) {
 // read without opening its conversation, and one whose worktree is gone in
 // its Project's folder.
 func TestRegenerateTitleReadsTheRecordOfAThreadNotViewed(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := titleManager(t)
 	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
 		return "From the record", nil
@@ -925,6 +948,7 @@ func TestRegenerateTitleReadsTheRecordOfAThreadNotViewed(t *testing.T) {
 // A reply that is no title is asked again once, told why; the title the
 // second reply holds is used, and the second call is logged as a retry.
 func TestRejectedTitleIsAskedAgainWithTheReason(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := titleManager(t)
 	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
 		if req.Rejected == "" {

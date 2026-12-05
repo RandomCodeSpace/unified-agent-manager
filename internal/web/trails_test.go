@@ -10,6 +10,7 @@ import (
 )
 
 func TestTrailSiblingAndTurnScope(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	caller := &webSession{id: "caller", projectID: "project", workdir: "/repo", turnStart: now}
 	sibling := &webSession{id: "sibling", name: "Fix login", projectID: "project", workdir: "/repo", stage: StageActive, base: StateWorking, edits: map[string]time.Time{"auth.go": now.Add(-time.Minute)}}
@@ -58,6 +59,7 @@ func TestTrailSiblingAndTurnScope(t *testing.T) {
 }
 
 func TestTrailPatchAndSiblingCap(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	caller := &webSession{id: "caller", projectID: "project", workdir: "/repo"}
 	m := &Manager{now: func() time.Time { return now }, sessions: map[string]*webSession{"caller": caller}}
@@ -79,6 +81,7 @@ func TestTrailPatchAndSiblingCap(t *testing.T) {
 }
 
 func TestTrailFromRecordedNativePatch(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	source := &webSession{id: "source", name: "Source", projectID: "p", workdir: "/repo", stage: StageActive, base: StateWorking}
 	source.noteEdits(agentapi.Item{ID: "patch", Kind: agentapi.ItemTool, Time: now.Add(-time.Second), Tool: &agentapi.ToolCall{Name: "apply_patch", Status: agentapi.ToolCompleted, Input: `"*** Begin Patch\n*** Add File: fixture/trail.txt\n+first-task-edit\n*** End Patch\n"`}})

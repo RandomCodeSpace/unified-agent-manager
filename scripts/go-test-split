@@ -23,8 +23,24 @@ split_dir=${split_pkg#./}
 read -ra packages <<<"${GO_TEST_SPLIT_PACKAGES:-./...}"
 
 work=$(mktemp -d)
+shm_tmp=""
 # Stop and wait for any background tests before removing their files.
-trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$work" "$shm_tmp"' EXIT
+
+# Put test temporary directories on tmpfs when available and executable:
+# Manager.Start fsyncs embedded skill files into each test's t.TempDir().
+if test -z "${TMPDIR:-}" && test -d /dev/shm && test -w /dev/shm; then
+  probe=$(mktemp -d /dev/shm/uam-test-XXXXXX)
+  printf '#!/bin/sh\nexit 0\n' >"$probe/probe"
+  chmod +x "$probe/probe"
+  if "$probe/probe" 2>/dev/null; then
+    rm -f "$probe/probe"
+    shm_tmp="$probe"
+    export TMPDIR="$shm_tmp"
+  else
+    rm -rf "$probe"
+  fi
+fi
 
 split_import=$(go list "$split_pkg")
 mapfile -t others < <(go list "${packages[@]}" | grep -vxF "$split_import")

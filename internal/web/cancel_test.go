@@ -11,6 +11,7 @@ import (
 )
 
 func TestLimitStopLeavesSpawnedThreadsRunning(t *testing.T) {
+	t.Parallel()
 	for _, cause := range []string{stopBudget, stopTimeLimit} {
 		t.Run(cause, func(t *testing.T) {
 			m, prov, _ := newTestManager(t)
@@ -30,6 +31,7 @@ func TestLimitStopLeavesSpawnedThreadsRunning(t *testing.T) {
 }
 
 func TestStopAcceptsAlreadyEndedWork(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		providerErr error
@@ -75,6 +77,7 @@ func TestStopAcceptsAlreadyEndedWork(t *testing.T) {
 }
 
 func TestRoutineDeadlineWithUnknownShells(t *testing.T) {
+	t.Parallel()
 	for _, tasks := range [][]agentapi.BackgroundTask{nil, {{ID: "old", Status: "running"}}} {
 		m, _, _, root, _, wrapped := commandManager(t)
 		m.mu.Lock()
@@ -106,6 +109,7 @@ func TestRoutineDeadlineWithUnknownShells(t *testing.T) {
 }
 
 func TestLiveStopPreservesDetachedWork(t *testing.T) {
+	t.Parallel()
 	m, _, _, root, conv, wrapped := commandManager(t)
 	conv.EmitSubagent(agentapi.Subagent{ID: "detached", Status: agentapi.SubagentRunning})
 	m.mu.Lock()
@@ -127,6 +131,7 @@ func TestLiveStopPreservesDetachedWork(t *testing.T) {
 }
 
 func TestOwnerStopJoinsConcurrentChildren(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	root, parent := busySession(t, m, prov)
 	entered := make(chan struct{}, 2)
@@ -169,6 +174,7 @@ func TestOwnerStopJoinsConcurrentChildren(t *testing.T) {
 }
 
 func TestOwnerStopPreservesReopeningCreatorState(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	root, _ := createSession(t, m, prov)
 	child, conv := busySession(t, m, prov)
@@ -189,6 +195,7 @@ func TestOwnerStopPreservesReopeningCreatorState(t *testing.T) {
 }
 
 func TestStoppedAndCountedShellsAgree(t *testing.T) {
+	t.Parallel()
 	m, _, _, root, _, wrapped := commandManager(t)
 	snapshot := agentapi.BackgroundTasks{Known: true}
 	for _, status := range []string{"running", "idle", "completed", "failed", "cancelled"} {
@@ -211,6 +218,7 @@ func TestStoppedAndCountedShellsAgree(t *testing.T) {
 // A child's stop that panics fails the owner's Stop; it does not end uam,
 // and the others are still stopped.
 func TestOwnerStopSurvivesAPanickingChild(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	root, _ := busySession(t, m, prov)
 	var calm interface{ Cancels() int }

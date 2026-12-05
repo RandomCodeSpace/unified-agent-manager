@@ -38,6 +38,7 @@ func elicitationLink(id string) agentapi.Interaction {
 // A form's answer is checked against every field before it reaches the
 // provider; cancel is a third answer that only an elicitation takes.
 func TestElicitationAnswersAreValidatedBeforeTheProvider(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitInteraction(elicitationForm("f1"))
@@ -90,6 +91,7 @@ func TestElicitationAnswersAreValidatedBeforeTheProvider(t *testing.T) {
 
 // The browser's cancel reaches the Manager through the existing answer route.
 func TestElicitationCancelRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	w := ts.do(http.MethodPost, "/api/projects", `{"dir":"`+t.TempDir()+`"}`, auth)
@@ -118,6 +120,7 @@ func TestElicitationCancelRoute(t *testing.T) {
 
 // Elicitations are the user's data, not permissions: yolo never answers them.
 func TestYoloNeverAnswersElicitations(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createTask(t, m, prov, "yolo")
 	mustSubmit(t, m, sum.ID, "work", mustUUID(t), ModeSend, SubmissionAccepted)

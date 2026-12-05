@@ -62,6 +62,7 @@ func usageJSON(t *testing.T, u AccountUsage) string {
 }
 
 func TestAccountUsageCleanedCachedAndInSnapshot(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, []agentapi.Quota{
 		premium(180),
 		{Type: "chat", Unlimited: true, Entitlement: -1, RemainingPercent: 100, ResetAt: usageT0.Add(-10 * time.Minute)},
@@ -103,6 +104,7 @@ func TestAccountUsageCleanedCachedAndInSnapshot(t *testing.T) {
 }
 
 func TestAccountUsageRefreshCadence(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, []agentapi.Quota{premium(180)}, nil)
 	calls := func(want int, what string) {
 		t.Helper()
@@ -159,6 +161,7 @@ func TestAccountUsageRefreshCadence(t *testing.T) {
 }
 
 func TestAccountUsageFailedReadKeepsLastValueStale(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, []agentapi.Quota{premium(180)}, nil)
 	sub, _, err := m.Subscribe("")
 	if err != nil {
@@ -189,6 +192,7 @@ func TestAccountUsageFailedReadKeepsLastValueStale(t *testing.T) {
 }
 
 func TestAccountUsageFirstReadFailing(t *testing.T) {
+	t.Parallel()
 	m, _ := startUsageManager(t, nil, errors.New("offline"))
 	if got := usageJSON(t, m.AccountUsage()); got != `{"quotas":[],"stale":true}` {
 		t.Fatalf("usage = %s", got)
@@ -196,6 +200,7 @@ func TestAccountUsageFirstReadFailing(t *testing.T) {
 }
 
 func TestAccountUsageWithoutTheCapability(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	prov.SetQuota([]agentapi.Quota{premium(1)}, nil)
 	if _, _, err := m.Subscribe(""); err != nil {
@@ -208,6 +213,7 @@ func TestAccountUsageWithoutTheCapability(t *testing.T) {
 }
 
 func TestUsageRoute(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, []agentapi.Quota{premium(180)}, nil)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
 	if err != nil {
@@ -234,6 +240,7 @@ func TestUsageRoute(t *testing.T) {
 }
 
 func TestTaskUsageIsTheConversationTotal(t *testing.T) {
+	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
 	sum, conv := createSession(t, m, prov)
 	if sum.Usage != nil {
@@ -277,6 +284,7 @@ func TestTaskUsageIsTheConversationTotal(t *testing.T) {
 }
 
 func TestTaskUsageNeedsTheCapability(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventUsage, Usage: &agentapi.Usage{AIUnits: 2}})
@@ -286,6 +294,7 @@ func TestTaskUsageNeedsTheCapability(t *testing.T) {
 }
 
 func TestMetaModelCostTierAndDiscount(t *testing.T) {
+	t.Parallel()
 	caps := allCaps
 	caps.Usage = true
 	prov := agenttest.NewProvider("fake", caps)
@@ -327,6 +336,7 @@ func TestMetaModelCostTierAndDiscount(t *testing.T) {
 }
 
 func TestMetaModelPrices(t *testing.T) {
+	t.Parallel()
 	price := func(v float64) *float64 { return &v }
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels([]agentapi.Model{
@@ -368,6 +378,7 @@ func TestMetaModelPrices(t *testing.T) {
 }
 
 func TestTaskContextCachedShare(t *testing.T) {
+	t.Parallel()
 	m, p, _ := newTestManager(t)
 	sum, c := createSession(t, m, p)
 	c.Emit(agentapi.Event{Kind: agentapi.EventContext, Context: &agentapi.Context{Used: 11084, Limit: 128000, Prompt: 13385, Cached: 13326}})

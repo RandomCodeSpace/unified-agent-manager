@@ -42,6 +42,7 @@ func compactFrame(t *testing.T, part initialDetailFrame) frame {
 }
 
 func TestToolProgressIsBoundedCompactMetadata(t *testing.T) {
+	t.Parallel()
 	it := agentapi.Item{ID: "call", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "mcp_fetch", Status: agentapi.ToolRunning, Input: "private input", Output: "private output", Progress: "\x1b[31m " + strings.Repeat("界", 200)}}
 	checked := checkItem(it, time.Unix(100, 0))
 	row := projectItem(checked)
@@ -63,6 +64,7 @@ func TestToolProgressIsBoundedCompactMetadata(t *testing.T) {
 	}
 }
 func TestCompactProjectionPreservesDisplayAndSemanticContent(t *testing.T) {
+	t.Parallel()
 	path := strings.Repeat("nested/", 100) + "a.go"
 	input, _ := json.Marshal(map[string]string{"path": path, "content": "hidden source"})
 	it := agentapi.Item{ID: "edit", Kind: agentapi.ItemTool, Text: "hidden diagnostic", Tool: &agentapi.ToolCall{Name: "edit", Status: agentapi.ToolCompleted, Input: string(input), Output: "hidden result"}, Images: []agentapi.Image{{ID: "stored"}}}
@@ -93,6 +95,7 @@ func TestCompactProjectionPreservesDisplayAndSemanticContent(t *testing.T) {
 }
 
 func TestCompactTestCounts(t *testing.T) {
+	t.Parallel()
 	const output = "ok\texample/pass\t0.01s\nFAIL\texample/fail\t0.02s\nFAIL\n"
 	for _, tt := range []struct {
 		name, tool, command, output string
@@ -133,6 +136,7 @@ func TestCompactTestCounts(t *testing.T) {
 // A compact row keeps the shell a command started or a follow-up names,
 // though its input and output are dropped.
 func TestCompactShellID(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ name, input, output, want string }{
 		{"async bash", `{"command":"sleep 60","mode":"async"}`, "<command started in background with shellId: 1>", "1"},
 		{"named shell", `{"command":"sleep 60","shellId":"sleep60"}`, "", "sleep60"},
@@ -151,6 +155,7 @@ func TestCompactShellID(t *testing.T) {
 }
 
 func TestCompactTestCountsReachPagesAndRowUpdates(t *testing.T) {
+	t.Parallel()
 	it := agentapi.Item{ID: "check", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Input: `{"command":"go test ./..."}`, Output: "ok\texample/pass\t0.01s\n", Status: agentapi.ToolCompleted}}
 	items := []agentapi.Item{it}
 	for _, page := range []compactHistoryPage{compactPage(items, 1), compactForwardPage(items, 0)} {
@@ -172,6 +177,7 @@ func TestCompactTestCountsReachPagesAndRowUpdates(t *testing.T) {
 // An input that is one JSON string shows decoded: a patch as the files it
 // names, any other text without its quotes and escapes.
 func TestCompactArgumentDecodesAStringInput(t *testing.T) {
+	t.Parallel()
 	patch, _ := json.Marshal("*** Begin Patch\n*** Add File: web/report.html\n+<!doctype html>\n*** Update File: README.md\n@@\n-old\n+new\n*** End Patch\n")
 	if arg, _ := compactArgument(&agentapi.ToolCall{Name: "apply_patch", Input: string(patch)}); arg != "web/report.html, README.md" {
 		t.Fatalf("patch argument = %q", arg)
@@ -183,6 +189,7 @@ func TestCompactArgumentDecodesAStringInput(t *testing.T) {
 }
 
 func TestCompactPagesAndLegacyOptIn(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := createSession(t, ts.m, ts.prov)
 	ts.m.mu.Lock()
@@ -263,6 +270,7 @@ func TestCompactPagesAndLegacyOptIn(t *testing.T) {
 }
 
 func TestCompactDetailBodiesOrderingCompletionAndIdentity(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	started := time.Now().UTC()
@@ -357,6 +365,7 @@ func TestCompactDetailBodiesOrderingCompletionAndIdentity(t *testing.T) {
 }
 
 func TestCompactReasoningClosedAgentAndPreview(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	m.mu.Lock()
@@ -403,6 +412,7 @@ func TestCompactReasoningClosedAgentAndPreview(t *testing.T) {
 }
 
 func TestCompactReadAuthMissingAndInterestValidation(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := createSession(t, ts.m, ts.prov)
 	ts.m.mu.Lock()
@@ -441,6 +451,7 @@ func TestCompactReadAuthMissingAndInterestValidation(t *testing.T) {
 }
 
 func TestCompactReconnectCoversLoadedAgentRangeAndTrims(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	m.mu.Lock()
@@ -512,6 +523,7 @@ func TestCompactReconnectCoversLoadedAgentRangeAndTrims(t *testing.T) {
 }
 
 func TestCompactPreviewEvictionAndBodyTrimCleanup(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	m.mu.Lock()
@@ -544,6 +556,7 @@ func TestCompactPreviewEvictionAndBodyTrimCleanup(t *testing.T) {
 }
 
 func TestCompactDetailSlowSubscriberBound(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	m.mu.Lock()
@@ -565,12 +578,13 @@ func TestCompactDetailSlowSubscriberBound(t *testing.T) {
 	default:
 		t.Fatal("slow detail subscriber not dropped")
 	}
-	if retained || len(sub.ch) > subscriberQueue || sub.queued.Load() > subscriberBytes {
+	if retained || len(sub.ch) > subscriberQueue || sub.queued.Load() > int64(subscriberBytes) {
 		t.Fatal("detail queue exceeded bounds")
 	}
 }
 
 func TestCompactBodyResumeCoversHiddenMutationsAndHistory(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	it := agentapi.Item{ID: "thought", Kind: agentapi.ItemReasoning, Text: "retained"}
@@ -630,6 +644,7 @@ func TestCompactBodyResumeCoversHiddenMutationsAndHistory(t *testing.T) {
 }
 
 func TestCompactDetailCoveredSequenceParsing(t *testing.T) {
+	t.Parallel()
 	for _, tuple := range []string{`["","body",2]`, `["","body"]`} {
 		req := httptest.NewRequest("GET", "/api/events/detail?session=task&item="+url.QueryEscape(tuple), nil)
 		_, _, refs, err := parseDetailInterest(req)
@@ -647,6 +662,7 @@ func TestCompactDetailCoveredSequenceParsing(t *testing.T) {
 }
 
 func TestCompactSubagentResultSummaryKeepsMarkdownLines(t *testing.T) {
+	t.Parallel()
 	prefix := "## Summary\n\n```text\ndiagnostic details\n```\n\nImplemented **the fix**.\n"
 	report := prefix + strings.Repeat("界", 300)
 	parent := agentapi.Item{ID: "parent", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "task", Status: agentapi.ToolCompleted, Output: report}}
@@ -664,6 +680,7 @@ func TestCompactSubagentResultSummaryKeepsMarkdownLines(t *testing.T) {
 }
 
 func TestCompactBackgroundSubagentReportsItsOwnLastMessage(t *testing.T) {
+	t.Parallel()
 	ack := "Agent started in background with agent_id: bg. You'll be notified when it completes."
 	parent := agentapi.Item{ID: "parent", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "task", Status: agentapi.ToolCompleted, Output: ack}}
 	interim := agentapi.Item{ID: "a1", AgentID: "bg", Kind: agentapi.ItemAssistant, Text: "Looking into it."}
@@ -682,6 +699,7 @@ func TestCompactBackgroundSubagentReportsItsOwnLastMessage(t *testing.T) {
 }
 
 func TestCompactForwardHistoryWalkAndLimits(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	m.mu.Lock()
@@ -757,6 +775,7 @@ func TestCompactForwardHistoryWalkAndLimits(t *testing.T) {
 }
 
 func TestCompactHistoryDirectionRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := createSession(t, ts.m, ts.prov)
 	ts.m.mu.Lock()
@@ -798,6 +817,7 @@ func TestCompactHistoryDirectionRoutes(t *testing.T) {
 }
 
 func TestCompactDetailWindowSkipsEvictedGap(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	m.mu.Lock()
@@ -890,6 +910,7 @@ func TestCompactDetailWindowSkipsEvictedGap(t *testing.T) {
 }
 
 func TestCompactDetailWindowByteAccounting(t *testing.T) {
+	t.Parallel()
 	items := historyPageFixture(2, maxDetailWindowBytes/4)
 	if compactWindowFits(items) {
 		t.Fatal("two large items exceeded window byte target")
@@ -906,6 +927,7 @@ func TestCompactDetailWindowByteAccounting(t *testing.T) {
 }
 
 func TestCompactWindowAccountingMatchesBrowser(t *testing.T) {
+	t.Parallel()
 	// The reference applies historyWindow.ts's charges to the actual decoded
 	// wire shape, including omission rules and Unicode UTF-16 code units.
 	var account func(any) int

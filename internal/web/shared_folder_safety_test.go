@@ -524,6 +524,7 @@ func TestRevertFileRefusedWhenAnotherThreadEditedItAndAllowedInWorktree(t *testi
 // whole-file revert reads the record of every other Thread in the folder
 // first, and refuses when one cannot be read.
 func TestRevertFileReadsSiblingEditsNotLoadedYet(t *testing.T) {
+	t.Parallel()
 	dir := gitRepoFixture(t)
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})
 	m := startManager(t, openTestStore(t), prov)
@@ -568,6 +569,7 @@ func TestRevertFileReadsSiblingEditsNotLoadedYet(t *testing.T) {
 // A branch of a Thread that ran no turn of its own holds only its source's
 // edits: they do not block the source's whole-file revert. Its own turn does.
 func TestRevertFileIgnoresEditsAForkOnlyInherited(t *testing.T) {
+	t.Parallel()
 	dir := gitRepoFixture(t)
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})
 	m := startManager(t, openTestStore(t), prov)
@@ -744,6 +746,7 @@ func TestOlderBranchReadKeepsNewerPlace(t *testing.T) {
 // repository after their checkout was located; a sibling whose checkout git
 // cannot read fails closed.
 func TestSharedFolderThreadsAfterSubfolderBecameRepository(t *testing.T) {
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	sub, deeper := filepath.Join(repo, "sub"), filepath.Join(repo, "sub", "deeper")
 	if err := os.MkdirAll(deeper, 0o755); err != nil {

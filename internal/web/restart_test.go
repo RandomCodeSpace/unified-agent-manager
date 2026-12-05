@@ -165,6 +165,7 @@ func TestBinaryWatchReportsUnreadableBinaries(t *testing.T) {
 }
 
 func TestParseVersion(t *testing.T) {
+	t.Parallel()
 	for out, want := range map[string]string{"v0.15.4\n": "v0.15.4", " v0.7.1-179-g81303b25 \nmore\n": "v0.7.1-179-g81303b25", "dev": "dev"} {
 		if got, err := parseVersion(out); err != nil || got != want {
 			t.Errorf("parseVersion(%q) = %q, %v", out, got, err)
@@ -314,6 +315,7 @@ func TestRestartDroppedWhenTheRunningVersionReturns(t *testing.T) {
 }
 
 func TestServiceRoutesWithoutABinaryWatch(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	for _, method := range []string{http.MethodGet, http.MethodPost} {

@@ -12,6 +12,7 @@ import (
 )
 
 func TestGlabManagerDispatch(t *testing.T) {
+	t.Parallel()
 	s := &webSession{id: "fixture"}
 	dir := t.TempDir()
 	m := &Manager{sessions: map[string]*webSession{s.id: s}, now: time.Now}
@@ -32,6 +33,7 @@ func TestGlabManagerDispatch(t *testing.T) {
 }
 
 func TestGlabShellRules(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ command, want, deny string }{
 		{"glab search -s x", "", "glab search"},
 		{"rtk glab search x", "", "glab issue list"},
@@ -101,6 +103,7 @@ func TestGlabShellRules(t *testing.T) {
 // glab api passes only as one GET of one REST page. Every allowed and capped
 // form here was refused while glab api was refused outright.
 func TestGlabAPIRules(t *testing.T) {
+	t.Parallel()
 	gate := glabGate{Host: "gitlab.example.com"}
 	run := func(command string) agentapi.ToolVerdict {
 		return glabCommand(t.Context(), gate, command, map[string]any{"command": command}, nil)

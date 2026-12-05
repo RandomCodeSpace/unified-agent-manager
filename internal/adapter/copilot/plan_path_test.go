@@ -37,6 +37,7 @@ func (s *controlledPlanSession) ReadPlan(ctx context.Context) (*rpc.PlanReadResu
 }
 
 func TestWebPlanPathReadCoalescesInvalidationAndRejectsStaleResults(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	runtime := &controlledPlanSession{fakeSession: h.fs, reads: make(chan struct{}, 1), replies: make(chan planReadReply, 1)}
 	c := h.conv.(*conversation)
@@ -86,6 +87,7 @@ func TestWebPlanPathReadCoalescesInvalidationAndRejectsStaleResults(t *testing.T
 }
 
 func TestWebPlanDraftDistinguishesEmptyDeletedAndReadFailure(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	runtime := &controlledPlanSession{fakeSession: h.fs, reads: make(chan struct{}, 1), replies: make(chan planReadReply, 1)}
 	c := h.conv.(*conversation)

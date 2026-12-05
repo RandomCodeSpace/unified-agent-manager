@@ -9,6 +9,7 @@ import (
 )
 
 func TestSkillsLoadedCountsEachLoadOnceAcrossLiveAndRecord(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)

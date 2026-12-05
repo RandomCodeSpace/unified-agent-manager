@@ -9,6 +9,7 @@ import (
 )
 
 func TestSubagentLogKeepsTheSpawningSubagent(t *testing.T) {
+	t.Parallel()
 	l := newSubagentLog()
 	l.apply(agentEv("s1", "outer", &rpc.SubagentStartedData{ToolCallID: "call-outer", AgentName: "research"}))
 	l.apply(agentEv("s2", "inner", &rpc.SubagentStartedData{ToolCallID: "call-inner", AgentName: "research", ParentID: option("outer")}))
@@ -22,6 +23,7 @@ func TestSubagentLogKeepsTheSpawningSubagent(t *testing.T) {
 }
 
 func TestSubagentLogMarksBackgroundLaunches(t *testing.T) {
+	t.Parallel()
 	l := newSubagentLog()
 	l.apply(agentEv("s1", "bg", &rpc.SubagentStartedData{ToolCallID: "call-bg", AgentName: "research", ExecutionMode: option("background")}))
 	l.apply(agentEv("s2", "fg", &rpc.SubagentStartedData{ToolCallID: "call-fg", AgentName: "research", ExecutionMode: option("sync")}))
@@ -35,6 +37,7 @@ func TestSubagentLogMarksBackgroundLaunches(t *testing.T) {
 }
 
 func TestSubagentLogKeepsTheAgentType(t *testing.T) {
+	t.Parallel()
 	l := newSubagentLog()
 	explore, _ := l.apply(agentEv("s1", "a", &rpc.SubagentStartedData{ToolCallID: "call-a", AgentName: "explore", AgentDisplayName: "Explore Agent"}))
 	typed, _ := l.apply(agentEv("s2", "b", &rpc.SubagentStartedData{ToolCallID: "call-b", AgentType: option("general-purpose")}))
@@ -45,6 +48,7 @@ func TestSubagentLogKeepsTheAgentType(t *testing.T) {
 }
 
 func TestSubagentCountsTokensAndToolCalls(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	usage := func(id, agentID string, in, out int64) {
 		h.fs.onEvent(agentEv(id, agentID, &rpc.AssistantUsageData{Model: "m", InputTokens: option(in), OutputTokens: option(out)}))
@@ -87,6 +91,7 @@ func TestSubagentCountsTokensAndToolCalls(t *testing.T) {
 
 // The start hands its spawning call's prompt, bounded, to the naming job once.
 func TestSubagentLogHandsThePromptOnce(t *testing.T) {
+	t.Parallel()
 	l := newSubagentLog()
 	l.noteCall(&rpc.ToolExecutionStartData{ToolCallID: "call-a", ToolName: taskTool, Arguments: map[string]any{"description": "Review", "prompt": "  check the inventory " + strings.Repeat("x", 3000)}})
 	sa, _ := l.apply(agentEv("s1", "a", &rpc.SubagentStartedData{ToolCallID: "call-a", AgentName: "research"}))

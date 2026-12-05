@@ -36,6 +36,7 @@ func itemByID(d SessionDetail, id string) (agentapi.Item, bool) {
 // note. An item dropped from the retained transcript while its images were
 // stored does not come back with them.
 func TestToolImagesPastTheWaitingCapAreLeftOutWithANote(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, _ := uploadTask(t, "docs")
 	img := pngBytes(t)
 	entered, release := holdImageStore(m)
@@ -68,6 +69,7 @@ func TestToolImagesPastTheWaitingCapAreLeftOutWithANote(t *testing.T) {
 // A panic while one job's images are stored is logged, the job still counts
 // as finished, and the image goroutine starts again for the next job.
 func TestToolImagePanicRestartsTheImageGoroutine(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, _ := uploadTask(t, "docs")
 	img := pngBytes(t)
 	var calls atomic.Int32
@@ -88,6 +90,7 @@ func TestToolImagePanicRestartsTheImageGoroutine(t *testing.T) {
 // Image jobs still waiting when the service stops are released unstored,
 // and the job being stored then is not put on its item.
 func TestToolImagesWaitingAtShutdownAreReleased(t *testing.T) {
+	t.Parallel()
 	m, _, sum, conv, _ := uploadTask(t, "docs")
 	img := pngBytes(t)
 	entered, release := holdImageStore(m)

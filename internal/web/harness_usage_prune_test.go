@@ -13,6 +13,7 @@ import (
 // start, and a usage file read again then imports nothing from before that
 // boundary: the old session's own calls are not counted as external ones.
 func TestCopilotOwnershipIsPrunedAndItsOldCallsAreNotImported(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	old := now.Add(-2 * copilotOwnershipKeep)
 	m, ledger := harnessTestManager(t, old)

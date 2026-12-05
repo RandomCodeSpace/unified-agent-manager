@@ -65,6 +65,7 @@ func TestGitPendingCountsTrackedChangesAndUnpushedCommits(t *testing.T) {
 }
 
 func TestGitPendingOutsideARepository(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	dir := t.TempDir()
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, dir)})
@@ -78,6 +79,7 @@ func TestGitPendingOutsideARepository(t *testing.T) {
 }
 
 func TestCountTrackedChanges(t *testing.T) {
+	t.Parallel()
 	status := "1 .M N... 100644 100644 100644 a a a.txt\x00" +
 		"2 R. N... 100644 100644 100644 a a R100 new.txt\x00old.txt\x00" +
 		"u UU N... 100644 100644 100644 100644 a a a both.txt\x00" +

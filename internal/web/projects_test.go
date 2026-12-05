@@ -57,6 +57,7 @@ func loadRecord(t *testing.T, st *store.Store, provider, id string) (store.Sessi
 }
 
 func TestProjectsAddRenameAndOnePerDirectory(t *testing.T) {
+	t.Parallel()
 	m, _, st := newTestManager(t)
 	sub, snapRaw, err := m.Subscribe("")
 	if err != nil {
@@ -104,6 +105,7 @@ func TestProjectsAddRenameAndOnePerDirectory(t *testing.T) {
 }
 
 func TestTaskDefaultsSettingValidatedStoredAndLoaded(t *testing.T) {
+	t.Parallel()
 	caps := allCaps
 	caps.ContextSize = true
 	fake := agenttest.NewProvider("fake", caps)
@@ -175,6 +177,7 @@ func TestTaskDefaultsSettingValidatedStoredAndLoaded(t *testing.T) {
 // Task defaults kept per Project by older versions become the setting on
 // load: the newest Project's valid ones, once, and the Projects lose them.
 func TestProjectDefaultsMigrateIntoSettings(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	project := func(id, created, defaults string) string {
 		return `"` + id + `":{"id":"` + id + `","name":"` + id + `","dir":"/tmp/` + id + `","created_at":"` + created + `","defaults":` + defaults + `}`
@@ -230,6 +233,7 @@ func TestProjectDefaultsMigrateIntoSettings(t *testing.T) {
 }
 
 func TestRemoveProjectRefusedUntilEveryTaskArchivedThenRemovesTasksOnly(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "keep.txt")
@@ -327,6 +331,7 @@ func TestRemoveProjectRefusedUntilEveryTaskArchivedThenRemovesTasksOnly(t *testi
 }
 
 func TestDeleteTaskOnlyOnceArchivedAndNeverDeletesConversation(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	rid := mustUUID(t)
@@ -390,6 +395,7 @@ func seedLegacyWebRecord(t *testing.T, st *store.Store, id, workdir string, web 
 }
 
 func TestStartAssignsLegacyTasksToProjectsOnce(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	shared, lone, kept := t.TempDir(), t.TempDir(), t.TempDir()
 	vanished := filepath.Join(t.TempDir(), "gone")
@@ -478,6 +484,7 @@ func TestStartAssignsLegacyTasksToProjectsOnce(t *testing.T) {
 // Fields a newer uam wrote inside a web record or a Project survive this
 // version's writes.
 func TestWritersKeepFieldsANewerUamWrote(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	dir := t.TempDir()
 	id, projectID := mustUUID(t), mustUUID(t)
@@ -527,6 +534,7 @@ func TestWritersKeepFieldsANewerUamWrote(t *testing.T) {
 // A provider that lists models must be able to switch them. One that cannot
 // never ends up running a Task on a model other than the one it reports.
 func TestProviderThatCannotSwitchNeverRunsOnAnotherModel(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels([]agentapi.Model{{ID: "a", Name: "A"}, {ID: "b", Name: "B"}}, nil)
 	prov.SetOpenSetModelError(agentapi.ErrUnsupported)
@@ -561,6 +569,7 @@ func TestProviderThatCannotSwitchNeverRunsOnAnotherModel(t *testing.T) {
 // updated_at is Task activity: a restart, provider checks, a catalog reload
 // and a viewer reopening the conversation leave it as stored.
 func TestRestartAndViewingKeepUpdatedAt(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	id := mustUUID(t)
 	seedWebRecord(t, st, id, "conv_known", StateCompleted)
@@ -605,6 +614,7 @@ func TestRestartAndViewingKeepUpdatedAt(t *testing.T) {
 }
 
 func TestModelCatalogValidationAndRefresh(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels([]agentapi.Model{{ID: "auto", Name: "Auto"}, {ID: "fast", Name: ""}, {ID: "fast", Name: "dup"}, {ID: ""}}, nil)
 	st := openTestStore(t)
@@ -662,6 +672,7 @@ func TestModelCatalogValidationAndRefresh(t *testing.T) {
 }
 
 func TestSetModelBetweenTurns(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels([]agentapi.Model{{ID: "a", Name: "A"}, {ID: "b", Name: "B"}}, nil)
 	st := openTestStore(t)
@@ -728,6 +739,7 @@ func TestSetModelBetweenTurns(t *testing.T) {
 }
 
 func TestReopenAppliesStoredModelOrFails(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	ok, refused := mustUUID(t), mustUUID(t)
 	now := time.Now().UTC()
@@ -757,6 +769,7 @@ func TestReopenAppliesStoredModelOrFails(t *testing.T) {
 }
 
 func TestPromptUnchangedSettingsReopensStoredModel(t *testing.T) {
+	t.Parallel()
 	for _, explicit := range []bool{false, true} {
 		t.Run(fmt.Sprintf("explicit=%t", explicit), func(t *testing.T) {
 			st := openTestStore(t)
@@ -787,6 +800,7 @@ func TestPromptUnchangedSettingsReopensStoredModel(t *testing.T) {
 }
 
 func TestTitleIsSanitizedPersistedAndShownUntilNamed(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Name: "   "})
 	if err != nil || sum.Name != "" || sum.Title != "" {
@@ -818,6 +832,7 @@ func TestTitleIsSanitizedPersistedAndShownUntilNamed(t *testing.T) {
 }
 
 func TestTurnModelIsReportedAsLastModel(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventTurn, Turn: &agentapi.Turn{State: agentapi.TurnCompleted, Model: "claude-haiku-4.5"}})
@@ -831,6 +846,7 @@ func TestTurnModelIsReportedAsLastModel(t *testing.T) {
 }
 
 func TestSubagentEventsStayOutOfTheMainTranscript(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
@@ -904,6 +920,7 @@ func TestSubagentEventsStayOutOfTheMainTranscript(t *testing.T) {
 }
 
 func TestReopenRestoresSubagentsFromHistory(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	id := mustUUID(t)
 	seedWebRecord(t, st, id, "conv_known", StateCompleted)
@@ -928,6 +945,7 @@ func TestReopenRestoresSubagentsFromHistory(t *testing.T) {
 }
 
 func TestTaskDefaultsRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	ts.prov.SetModels(selectionModels(), nil)
@@ -976,6 +994,7 @@ func TestTaskDefaultsRoutes(t *testing.T) {
 }
 
 func TestProjectAndTaskRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	ts.prov.SetModels([]agentapi.Model{{ID: "auto", Name: "Auto"}}, nil)

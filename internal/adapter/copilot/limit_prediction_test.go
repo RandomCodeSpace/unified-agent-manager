@@ -23,6 +23,7 @@ func (f *fakePredictSession) PredictLimit(_ context.Context, req *rpc.SessionLim
 }
 
 func TestPredictTurnCreditsReadsThePromptRunsRecommendedTier(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	if _, err := c.PredictTurnCredits(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {

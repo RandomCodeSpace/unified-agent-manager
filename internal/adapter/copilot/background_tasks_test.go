@@ -14,6 +14,7 @@ import (
 )
 
 func TestWebAssistantIdleEndsForegroundWithBackgroundShell(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "start a server"}); err != nil {
 		t.Fatal(err)
@@ -56,6 +57,7 @@ func TestWebAssistantIdleEndsForegroundWithBackgroundShell(t *testing.T) {
 // prompt after the foreground idle goes without a mode so the CLI delivers it
 // now; one during a running turn is refused, so nothing is held.
 func TestWebSendWithBackgroundShellIsDeliveredNotHeld(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "start a server"}); err != nil {
@@ -83,6 +85,7 @@ func TestWebSendWithBackgroundShellIsDeliveredNotHeld(t *testing.T) {
 }
 
 func TestWebBackgroundShellChangeWithoutSubagent(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.setTasks(&rpc.TaskShellInfo{ID: "server", Command: "python3 -m http.server 8000", Description: "Game server", Status: rpc.TaskStatusRunning})
 	h.fs.onEvent(ev("background", &rpc.SessionBackgroundTasksChangedData{}))
@@ -152,6 +155,7 @@ func TestWebFailedTaskListIsReadAgain(t *testing.T) {
 }
 
 func TestWebAssistantIdleDuringSendDoesNotRestoreWorking(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.beforeReturn = func(string) { h.fs.onEvent(ev("fast-idle", &rpc.AssistantIdleData{})) }
 	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "quick"}); err != nil {
@@ -163,6 +167,7 @@ func TestWebAssistantIdleDuringSendDoesNotRestoreWorking(t *testing.T) {
 }
 
 func TestWebRepeatedAssistantIdlePreservesFailureAndRejectedSend(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "go"}); err != nil {
 		t.Fatal(err)
@@ -201,6 +206,7 @@ func TestWebRepeatedAssistantIdlePreservesFailureAndRejectedSend(t *testing.T) {
 }
 
 func TestWebReopenPublishesKnownEmptyShellSnapshot(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if err := h.conv.Close(context.Background()); err != nil {
 		t.Fatal(err)
@@ -269,6 +275,7 @@ func unresolvedIdle(t *testing.T, resolved agentapi.ExecutionState) (webHarness,
 }
 
 func TestWebAssistantIdleEndsTurnWithBackgroundShellWhenModeUnknown(t *testing.T) {
+	t.Parallel()
 	h, lastTurn := unresolvedIdle(t, agentapi.ExecutionState{Known: true, Mode: "interactive"})
 	if last := lastTurn(); last == nil || last.State != agentapi.TurnCompleted {
 		t.Fatalf("turn = %+v", last)
@@ -284,6 +291,7 @@ func TestWebAssistantIdleEndsTurnWithBackgroundShellWhenModeUnknown(t *testing.T
 // while an attached shell runs, so nothing follows until the shell exits.
 // A follow-up sent then without a mode is delivered at once.
 func TestWebAutopilotAssistantIdleWithAttachedShellEndsTurn(t *testing.T) {
+	t.Parallel()
 	h, runtime := runtimeHarness(t)
 	c := h.conv.(*conversation)
 	runtime.state.Mode = "autopilot"
@@ -336,6 +344,7 @@ func TestWebAutopilotAssistantIdleWithAttachedShellEndsTurn(t *testing.T) {
 }
 
 func TestWebUnresolvedAssistantIdleKeepsAutopilotWorking(t *testing.T) {
+	t.Parallel()
 	h, lastTurn := unresolvedIdle(t, agentapi.ExecutionState{Known: true, Mode: "autopilot"})
 	if last := lastTurn(); last == nil || last.State != agentapi.TurnWorking {
 		t.Fatalf("assistant.idle ended an autopilot turn: %+v", last)

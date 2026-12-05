@@ -45,6 +45,7 @@ func readSocket(t *testing.T, conn *websocket.Conn) (websocket.MessageType, stri
 }
 
 func TestEventSocketCarriesTheEventStream(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	httpSrv := httptest.NewServer(ts.srv)
 	t.Cleanup(httpSrv.Close)
@@ -70,6 +71,7 @@ func TestEventSocketCarriesTheEventStream(t *testing.T) {
 }
 
 func TestEventSocketCarriesAConnectedInstanceStream(t *testing.T) {
+	t.Parallel()
 	f := newConnectedProxyFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "event: snapshot\ndata: {\"seq\":7}\n\n")
@@ -100,6 +102,7 @@ func TestEventSocketCarriesAConnectedInstanceStream(t *testing.T) {
 }
 
 func TestEventSocketPassesTheStreamStatusOn(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	httpSrv := httptest.NewServer(ts.srv)
 	t.Cleanup(httpSrv.Close)
@@ -130,6 +133,7 @@ func TestEventSocketPassesTheStreamStatusOn(t *testing.T) {
 }
 
 func TestEventSocketRefusesOtherRoutesAndOrigins(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	httpSrv := httptest.NewServer(ts.srv)
 	t.Cleanup(httpSrv.Close)
@@ -159,6 +163,7 @@ func TestEventSocketRefusesOtherRoutesAndOrigins(t *testing.T) {
 }
 
 func TestEventSocketTargets(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string]bool{
 		"/api/events":                                          true,
 		"/api/events?session=s1&page=p":                        true,

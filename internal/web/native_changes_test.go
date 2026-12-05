@@ -15,6 +15,7 @@ import (
 )
 
 func TestNativeChangesDefaultIsNewTaskOnlyAndSurvivesReload(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	regular := agenttest.NewProvider("regular", agentapi.Capabilities{History: true, SessionDiff: true})
@@ -65,6 +66,7 @@ func TestNativeChangesDefaultIsNewTaskOnlyAndSurvivesReload(t *testing.T) {
 }
 
 func TestNativeChangesListingOmitsPatchesAndUnknownCounts(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv := createSession(t, ts.m, ts.prov)
 	patch := "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1,2 +1,2 @@\n----\n-old\n++++\n+new\n"
@@ -100,6 +102,7 @@ func TestNativeChangesListingOmitsPatchesAndUnknownCounts(t *testing.T) {
 }
 
 func TestNativeChangesBusyDoesNotBecomePermanentUnsupported(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv := createSession(t, ts.m, ts.prov)
 	conv.SetDiff(nil, agentapi.ErrBusy)
@@ -118,6 +121,7 @@ func TestNativeChangesBusyDoesNotBecomePermanentUnsupported(t *testing.T) {
 // scope, labelled as such, without resuming the conversation. An open one
 // keeps its native scope.
 func TestNativeChangesClosedFallsBackToGitTaskScope(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	m := startManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, gitRepoFixture(t))})
@@ -155,6 +159,7 @@ func TestNativeChangesClosedFallsBackToGitTaskScope(t *testing.T) {
 // reading the native scope neither replaces nor clears it, and it stays
 // known while later activity arrives.
 func TestNativeChangesTotalIsTheTaskScope(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	m := startManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, gitRepoFixture(t))})
@@ -192,6 +197,7 @@ func (c *invalidatingNativeDiffConversation) Diff(ctx context.Context) ([]agenta
 }
 
 func TestNativeChangesInFlightPathsDoNotSurviveNewTurn(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	m := startManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, t.TempDir())})

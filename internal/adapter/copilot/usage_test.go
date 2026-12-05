@@ -72,6 +72,7 @@ func usages(evs []agentapi.Event) []float64 {
 }
 
 func TestWebQuotaFromAccountGetQuota(t *testing.T) {
+	t.Parallel()
 	var res rpc.AccountGetQuotaResult
 	if err := json.Unmarshal([]byte(recordedQuota), &res); err != nil {
 		t.Fatal(err)
@@ -120,6 +121,7 @@ const quotaCall = `{"type":"assistant.usage","ephemeral":true,"agentId":"agent-1
 // (CLI 1.0.80 probe, 2026-09-26: one fetch, the same counts for 12 minutes),
 // so the quotas a model call reports win until the CLI restarts.
 func TestWebQuotaFollowsModelCalls(t *testing.T) {
+	t.Parallel()
 	var res rpc.AccountGetQuotaResult
 	if err := json.Unmarshal([]byte(recordedQuota), &res); err != nil {
 		t.Fatal(err)
@@ -166,6 +168,7 @@ const sessionQuota = `{"isTbbUser":true,"planTier":"pro","premiumRequestsBillabl
 // account.getQuota reports neither the plan nor what a quota counts, so they
 // come from an open session's session.quota.get and from model calls.
 func TestWebQuotaPlanAndUnit(t *testing.T) {
+	t.Parallel()
 	var res rpc.AccountGetQuotaResult
 	if err := json.Unmarshal([]byte(recordedQuota), &res); err != nil {
 		t.Fatal(err)
@@ -220,6 +223,7 @@ func TestWebQuotaPlanAndUnit(t *testing.T) {
 }
 
 func TestWebModelsCostTierAndDiscount(t *testing.T) {
+	t.Parallel()
 	var models []rpc.Model
 	if err := json.Unmarshal([]byte(recordedModels), &models); err != nil {
 		t.Fatal(err)
@@ -245,6 +249,7 @@ func TestWebModelsCostTierAndDiscount(t *testing.T) {
 }
 
 func TestWebUsageSumsCallsAndFollowsCheckpoints(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	for _, e := range decodeEvents(t, recordedTurns) {
 		h.fs.onEvent(e)
@@ -265,6 +270,7 @@ func TestWebUsageSumsCallsAndFollowsCheckpoints(t *testing.T) {
 }
 
 func TestWebHistoryUsageFromRecordedTotal(t *testing.T) {
+	t.Parallel()
 	if got := history(decodeEvents(t, recordedLog)).Usage; got == nil || got.AIUnits != 4.5134 {
 		t.Fatalf("recorded usage = %+v", got)
 	}
@@ -299,6 +305,7 @@ const recordedPrices = `[
  {"id":"gpt-5-mini","name":"GPT-5 mini","capabilities":{},"billing":{"tokenPrices":{"batchSize":1000000,"cachePrice":2.5,"cacheReadPrice":2.5,"cacheWritePrice":0,"inputPrice":25,"outputPrice":200}}}]`
 
 func TestWebModelPrices(t *testing.T) {
+	t.Parallel()
 	var models []rpc.Model
 	if err := json.Unmarshal([]byte(recordedPrices), &models); err != nil {
 		t.Fatal(err)
@@ -329,6 +336,7 @@ func TestWebModelPrices(t *testing.T) {
 }
 
 func TestWebContextCarriesTheCachedShare(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	contexts := func() []agentapi.Context {
 		var out []agentapi.Context

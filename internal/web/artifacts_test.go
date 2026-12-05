@@ -45,6 +45,7 @@ var artifactIDText = regexp.MustCompile(`artifact id is "([0-9a-f]{16})"`)
 // A snapshot copies the site's regular files and leaves out repository data,
 // packages, environment files and links; the page reaches only its snapshot.
 func TestPublishSnapshotsTheSiteAndServesOnlyIt(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	outside := t.TempDir()
@@ -124,6 +125,7 @@ func TestPublishSnapshotsTheSiteAndServesOnlyIt(t *testing.T) {
 }
 
 func TestPublishRefusesPathsOutsideTheThreadAndOverTheCaps(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	outside := t.TempDir()
@@ -172,6 +174,7 @@ func TestPublishRefusesPathsOutsideTheThreadAndOverTheCaps(t *testing.T) {
 // it; an artifact keeps its last versions; deleting removes a version, then
 // the artifact.
 func TestPublishVersionsLatestAndDelete(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	writeTree(t, dir, map[string]string{"report.html": "v1"})
@@ -228,6 +231,7 @@ func TestPublishVersionsLatestAndDelete(t *testing.T) {
 // A delete whose metadata committed but whose files could not all be
 // removed still tells open lists to read the artifacts again.
 func TestDeleteArtifactFailureAfterCommitBumpsTheRevision(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root removes files from read-only folders")
 	}
@@ -260,6 +264,7 @@ func summaryArtifacts(m *Manager, id string) int {
 // A selected path is checked name by name: an excluded folder or a link on
 // the way refuses it, whatever lies below.
 func TestPublishRefusesExcludedOrLinkedSelections(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	writeTree(t, dir, map[string]string{
@@ -285,6 +290,7 @@ func TestPublishRefusesExcludedOrLinkedSelections(t *testing.T) {
 
 // A folder swapped for a link after Lstat saw it is not opened through it.
 func TestSnapshotDirRefusesASwappedFolder(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"site/index.html": "site", ".git/index.html": "repo"})
 	root, err := os.OpenRoot(dir)
@@ -310,6 +316,7 @@ func TestSnapshotDirRefusesASwappedFolder(t *testing.T) {
 // The copy reads through the directory it opened: replacing the Thread's
 // directory by name afterwards does not change what it copies.
 func TestSnapshotCopiesThroughTheOpenedRoot(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	workdir := filepath.Join(parent, "work")
 	writeTree(t, workdir, map[string]string{"index.html": "original"})
@@ -335,6 +342,7 @@ func TestSnapshotCopiesThroughTheOpenedRoot(t *testing.T) {
 // Hard-linked files and special files are left out and named in the result;
 // a selected hard-linked file is refused; a FIFO is never opened.
 func TestPublishLeavesOutHardLinksAndSpecialFiles(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	writeTree(t, dir, map[string]string{"site/index.html": "page", ".env": "TOKEN=secret"})
@@ -359,6 +367,7 @@ func TestPublishLeavesOutHardLinksAndSpecialFiles(t *testing.T) {
 
 // Folders count toward the entry cap and nesting is bounded.
 func TestPublishBoundsFoldersAndDepth(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	_, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	writeTree(t, dir, map[string]string{"wide/index.html": "x", "deep/index.html": "x"})
@@ -379,6 +388,7 @@ func TestPublishBoundsFoldersAndDepth(t *testing.T) {
 
 // Concurrent publishes of new artifacts never pass the Thread's cap.
 func TestConcurrentPublishesKeepTheArtifactCap(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	writeTree(t, dir, map[string]string{"page.html": "x"})
@@ -406,6 +416,7 @@ func TestConcurrentPublishesKeepTheArtifactCap(t *testing.T) {
 // so a key for the deleted version keeps failing; every change bumps the
 // summary's revision, even one that keeps the count.
 func TestPublishNeverReusesAVersionNumber(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	writeTree(t, dir, map[string]string{"report.html": "v1"})
@@ -438,6 +449,7 @@ func TestPublishNeverReusesAVersionNumber(t *testing.T) {
 // What an interrupted publish left is never served and goes on the next
 // publish: staging folders, unlisted versions, an artifact with no metadata.
 func TestPublishReconcilesWhatAnInterruptedPublishLeft(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	writeTree(t, dir, map[string]string{"report.html": "v1"})

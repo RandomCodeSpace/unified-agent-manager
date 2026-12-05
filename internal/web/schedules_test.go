@@ -15,6 +15,7 @@ import (
 // Native schedules reach the Task's detail and stream only, bounded and
 // owned, and leave with the conversation.
 func TestNativeSchedulesDetailOnlyBoundedAndReleasedOnClose(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
@@ -74,6 +75,7 @@ func TestNativeSchedulesDetailOnlyBoundedAndReleasedOnClose(t *testing.T) {
 }
 
 func TestNativeSchedulesReleasedOnExit(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventSchedules, Schedules: &agentapi.ScheduleSnapshot{Supported: true, Known: true, Entries: []agentapi.ScheduleEntry{{ID: "1", Recurring: true}}}})
@@ -85,6 +87,7 @@ func TestNativeSchedulesReleasedOnExit(t *testing.T) {
 
 // Unknown stays unknown: no rows are claimed for an unsupported or failed read.
 func TestNativeSchedulesUnknownIsNotEmptyKnown(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventSchedules, Schedules: &agentapi.ScheduleSnapshot{Supported: false, Reason: "unsupported"}})
@@ -96,6 +99,7 @@ func TestNativeSchedulesUnknownIsNotEmptyKnown(t *testing.T) {
 
 // A reopen that fails after its conversation listed schedules keeps none.
 func TestNativeSchedulesReleasedOnFailedOpen(t *testing.T) {
+	t.Parallel()
 	prov := newScripted("fake")
 	m := startManager(t, openTestStore(t), prov)
 	sum, _ := createSession(t, m, prov.Provider)

@@ -24,6 +24,7 @@ func stopSeqOf(m *Manager, id string) uint64 {
 // shell it tracks ended) is stopped at once and recorded; the owner's next
 // message starts a turn as usual.
 func TestOwnerStopAbortsATurnTheProviderStartsItself(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		live bool
@@ -80,6 +81,7 @@ func TestOwnerStopAbortsATurnTheProviderStartsItself(t *testing.T) {
 // provider's later turns to the limit's own checks, and a prompt the
 // provider surely refused leaves the owner's Stop standing.
 func TestOwnerStopLatchScope(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	if _, err := m.cancelBecause(sum.ID, stopTimeLimit, "time limit"); err != nil {
@@ -109,6 +111,7 @@ func TestOwnerStopLatchScope(t *testing.T) {
 // Thread's message and a wake wait in a paused queue until the owner
 // resumes it.
 func TestOwnerStopHoldsTurnsUamWouldStart(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	if _, err := m.Cancel(sum.ID); err != nil {
@@ -140,6 +143,7 @@ func TestOwnerStopHoldsTurnsUamWouldStart(t *testing.T) {
 // Resuming the queue lifts the owner's Stop only when its prompt is sent: a
 // refused one leaves the Thread stopped.
 func TestOwnerStopStaysWhenTheResumedPromptIsRefused(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	if _, err := m.Cancel(sum.ID); err != nil {

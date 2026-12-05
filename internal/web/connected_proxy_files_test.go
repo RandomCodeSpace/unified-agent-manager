@@ -270,6 +270,7 @@ func TestConnectedFilesUploadAndImageDownload(t *testing.T) {
 }
 
 func TestConnectedFileKeysRedactedInURLs(t *testing.T) {
+	t.Parallel()
 	secret := "123456.very-secret-capability"
 	for _, value := range []string{
 		"/api/connected/connection/files/task/" + secret + "/index.html",
@@ -320,6 +321,7 @@ func TestConnectedFileKeysNeverEnterRequestOrHeaderLogs(t *testing.T) {
 }
 
 func TestConnectedFilesRedirectStaysOnHome(t *testing.T) {
+	t.Parallel()
 	server := &Server{token: testToken}
 	target := targetFixture()
 	for _, path := range []string{"https:/evil.example/report.html", "@evil.example/report.html", "report.html?next=https:evil.example#fragment", "<script>.html"} {
@@ -346,6 +348,7 @@ func TestConnectedFilesRedirectStaysOnHome(t *testing.T) {
 }
 
 func TestConnectedGrantExpiryToleratesClockSkew(t *testing.T) {
+	t.Parallel()
 	s := &Server{token: strings.Repeat("t", 32)}
 	target := targetFixture()
 	r := httptest.NewRequest("POST", "/api/connected/"+target.ID+"/api/sessions/task-1/file-grants", nil)
@@ -426,6 +429,9 @@ func TestConnectedArtifactUsesHomeKeyScopedToItsVersion(t *testing.T) {
 // version is absent; a failed, stalled or malformed answer is a gateway
 // error, and a stalled body cannot hold the request past the deadline.
 func TestConnectedArtifactCheckSeparatesAbsenceFromFailure(t *testing.T) {
+	orig := fleetCheckTimeout
+	fleetCheckTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { fleetCheckTimeout = orig })
 	for name, tc := range map[string]struct {
 		upstream func(http.ResponseWriter, *http.Request)
 		want     int

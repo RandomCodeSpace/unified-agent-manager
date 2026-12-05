@@ -17,6 +17,7 @@ import (
 )
 
 func TestGlabMRCreateRewrite(t *testing.T) {
+	t.Parallel()
 	const file = "/tmp/uam mr.md"
 	const flag = " --description-file '/tmp/uam mr.md'"
 	for _, tc := range []struct{ command, want, target string }{
@@ -185,6 +186,7 @@ func TestMRDescriptionHook(t *testing.T) {
 }
 
 func TestMRDescriptionTemplateStaysInRepo(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.md")
 	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
@@ -202,6 +204,7 @@ func TestMRDescriptionTemplateStaysInRepo(t *testing.T) {
 }
 
 func TestMRPromptSetting(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	if !slices.Contains(ts.srv.federationDescriptor().Capabilities, "gitlab-mr-prompt-v1") {
 		t.Fatal("connected instances cannot tell the setting is offered")
@@ -238,6 +241,7 @@ func TestMRPromptSetting(t *testing.T) {
 
 // The browser shows the default as the prompt's placeholder; its copy must match.
 func TestMRPromptDefaultMirroredInUI(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("..", "..", "web", "packages", "ui", "src", "api.ts"))
 	if err != nil {
 		t.Skip(err)

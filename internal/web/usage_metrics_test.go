@@ -37,6 +37,7 @@ func attachUsageMetricsReader(m *Manager, id string, base *agenttest.Conversatio
 	return c
 }
 func TestTaskUsageMetricsIsTransientAndDoesNotTouchCombinedUsageOrLedger(t *testing.T) {
+	t.Parallel()
 	m, p, _ := newTestManager(t)
 	sum, base := createSession(t, m, p)
 	c := attachUsageMetricsReader(m, sum.ID, base)
@@ -70,6 +71,7 @@ func TestTaskUsageMetricsIsTransientAndDoesNotTouchCombinedUsageOrLedger(t *test
 	}
 }
 func TestTaskUsageMetricsDeclinesInactiveUnsupportedAndMissingWithoutResume(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"closed", StageSettled, StageArchived, "unsupported", "nil", "starting"} {
 		t.Run(state, func(t *testing.T) {
 			m, p, _ := newTestManager(t)
@@ -105,6 +107,7 @@ func TestTaskUsageMetricsDeclinesInactiveUnsupportedAndMissingWithoutResume(t *t
 	}
 }
 func TestTaskUsageMetricsRejectsDetachedGenerationAndSelection(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"model", "effort", "tier", "gen", "conv-id", "conv", "task", "stage", "exit"} {
 		t.Run(change, func(t *testing.T) {
 			m, p, _ := newTestManager(t)
@@ -144,6 +147,7 @@ func TestTaskUsageMetricsRejectsDetachedGenerationAndSelection(t *testing.T) {
 	}
 }
 func TestTaskUsageMetricsHeldReaderDoesNotReachProvider(t *testing.T) {
+	t.Parallel()
 	m, p, _, _ := importManager(t)
 	sum, base := createSession(t, m, p)
 	c := attachUsageMetricsReader(m, sum.ID, base)
@@ -156,6 +160,7 @@ func TestTaskUsageMetricsHeldReaderDoesNotReachProvider(t *testing.T) {
 	}
 }
 func TestTaskUsageMetricsAuthenticatedNoStoreRouteAndSanitizedErrors(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, base := createSession(t, ts.m, ts.prov)
 	c := attachUsageMetricsReader(ts.m, sum.ID, base)

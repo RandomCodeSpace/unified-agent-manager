@@ -45,6 +45,7 @@ func readSplit(t *testing.T, lines ...string) TimeSplit {
 }
 
 func TestTimeSplitIntervalMath(t *testing.T) {
+	t.Parallel()
 	got := readSplit(t,
 		splitLine(0, "session.start", "", `{}`),
 		modelCall(10, "", 10000), // model [0,10]
@@ -100,6 +101,7 @@ func TestTimeSplitIntervalMath(t *testing.T) {
 }
 
 func TestTimeSplitModelTimeCountsParallelCallsOnce(t *testing.T) {
+	t.Parallel()
 	got := readSplit(t,
 		modelCall(10, "", 10000),  // main [0,10]
 		modelCall(8, "a1", 6000),  // subagent [2,8], inside main's call
@@ -114,6 +116,7 @@ func TestTimeSplitModelTimeCountsParallelCallsOnce(t *testing.T) {
 }
 
 func TestTimeSplitWithoutUsageRecordsReportsLocalOnly(t *testing.T) {
+	t.Parallel()
 	got := readSplit(t,
 		toolStart(0, "", "c1", "bash"),
 		toolDone(2, "", "c1"),
@@ -130,6 +133,7 @@ func TestTimeSplitWithoutUsageRecordsReportsLocalOnly(t *testing.T) {
 // A closed Thread's Usage tokens come from its records: summed over the main
 // agent and subagents, each count only where some record reports it.
 func TestTimeSplitTotalsTheUsageRecordsTokens(t *testing.T) {
+	t.Parallel()
 	if got := readSplit(t, modelCall(1, "", 500), toolStart(1, "", "c1", "bash"), toolDone(2, "", "c1")); got.Tokens != nil {
 		t.Fatalf("no token counts: tokens=%+v", got.Tokens)
 	}
@@ -147,6 +151,7 @@ func TestTimeSplitTotalsTheUsageRecordsTokens(t *testing.T) {
 // A stopped subagent records subagent.completed (or failed) but no completion
 // for its running tool: its runs and waits end there, other agents' do not.
 func TestTimeSplitEndsAStoppedSubagentsRunsAtItsEnd(t *testing.T) {
+	t.Parallel()
 	for _, end := range []string{
 		splitLine(20, "subagent.completed", "a1", `{"toolCallId":"t1","agentName":"general-purpose","cancelled":true}`),
 		splitLine(20, "subagent.failed", "a1", `{"toolCallId":"t1","agentName":"general-purpose","error":"stopped"}`),
@@ -192,6 +197,7 @@ func compactionDone(s float64, used string) string {
 // duration from its start is model time, else up to its completion, else its
 // whole run.
 func TestTimeSplitCountsCompactionAsModelTime(t *testing.T) {
+	t.Parallel()
 	got := readSplit(t,
 		compactionStart(0),
 		toolStart(1, "", "c1", "bash"),
@@ -239,6 +245,7 @@ func TestTimeSplitCountsCompactionAsModelTime(t *testing.T) {
 // after it are local time. Without its start, it ends at its completion; a
 // duration past the completion stops there.
 func TestTimeSplitPlacesBackgroundCompactionAtItsStart(t *testing.T) {
+	t.Parallel()
 	got := readSplit(t,
 		splitLine(0, "session.start", "", `{}`),
 		compactionStart(0),

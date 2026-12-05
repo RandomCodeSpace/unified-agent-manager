@@ -15,6 +15,7 @@ import (
 )
 
 func TestCompletedSubagentReusePublishesRunningAndCanBeStopped(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv := createSession(t, ts.m, ts.prov)
 	start := time.Now().Add(-time.Minute)
@@ -85,6 +86,7 @@ func promptBody(text, rid string) string {
 }
 
 func TestPromptSubagentRouteSendsOnceAndLeavesTheTaskAlone(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, conv := createSession(t, ts.m, ts.prov)
@@ -153,6 +155,7 @@ func TestPromptSubagentRouteSendsOnceAndLeavesTheTaskAlone(t *testing.T) {
 }
 
 func TestPromptSubagentRefusals(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(t *testing.T, m *Manager, sum SessionSummary, conv *agenttest.Conversation)
@@ -224,6 +227,7 @@ func TestPromptSubagentRefusals(t *testing.T) {
 }
 
 func TestPromptSubagentOutcomesAreRecordedAndNeverResent(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		status, text string
 		err          error
@@ -266,6 +270,7 @@ func TestPromptSubagentOutcomesAreRecordedAndNeverResent(t *testing.T) {
 }
 
 func TestSubagentIdleEndsWithConversationAndOnlyHistoryRestoresIt(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := idleSubagent(t, m, prov)
 	stream, _, err := m.Subscribe(sum.ID)

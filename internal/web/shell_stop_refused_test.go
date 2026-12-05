@@ -11,6 +11,7 @@ import (
 // A shell the provider refuses to stop while listing it as running is said
 // so, once, and then no longer counts as running work.
 func TestStopThreadSaysAShellCannotBeStopped(t *testing.T) {
+	t.Parallel()
 	m, _, _, root, _, wrapped := commandManager(t)
 	m.mu.Lock()
 	m.backgroundTasksLocked(m.sessions[root.ID], agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "shell", Status: "running"}}})

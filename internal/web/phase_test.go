@@ -23,6 +23,7 @@ func shownPhase(t *testing.T, m *Manager, id string) *Phase {
 }
 
 func TestPhaseWaitingBeatsModelBeatsLocal(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	at := func(sec int64) time.Time { return time.Unix(sec, 0).UTC() }
@@ -170,6 +171,7 @@ func TestModelCallsFrameFollowsASnapshotTakenMeanwhile(t *testing.T) {
 
 // A Utility call that panics is no longer counted.
 func TestUtilityCallThatPanicsIsNotCountedAfter(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	func() {
 		defer func() { _ = recover() }()
@@ -201,6 +203,7 @@ func modelCallsNow(m *Manager) ModelCalls {
 // subagent's call or tool, never as the Thread's own; compaction counts as
 // the Thread's own call; a close ends both.
 func TestPhaseBetweenTurnsShowsSubagentsAndCompaction(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	at := func(sec int64) time.Time { return time.Unix(sec, 0).UTC() }
@@ -291,6 +294,7 @@ func TestModelCallsDropAClosedThreadsSubagent(t *testing.T) {
 // Each list of Threads stops at maxModelCallThreads, sorted; the counts
 // stay whole.
 func TestModelCallsNameAtMostTheCapOfThreads(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	n := maxModelCallThreads + 3
 	for range n {

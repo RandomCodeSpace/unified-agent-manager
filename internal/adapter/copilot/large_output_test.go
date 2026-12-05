@@ -15,6 +15,7 @@ import (
 // Every Task session, created or resumed, saves tool output over
 // toolOutputCap to a file instead of the context.
 func TestWebLargeOutputCapOnCreateAndResume(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if _, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-2", ConversationID: "s-1", Workdir: "/work", Events: &recSink{}}); err != nil {
 		t.Fatal(err)

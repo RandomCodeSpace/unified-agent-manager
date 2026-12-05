@@ -16,6 +16,7 @@ import (
 )
 
 func TestWebPermissionDetailsAndSessionScope(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, title string
 		prompt      rpc.PermissionPromptRequest
@@ -82,6 +83,7 @@ func TestWebPermissionDetailsAndSessionScope(t *testing.T) {
 // A request carries its command and the files and address it names to the
 // host's checks, from the request or from its prompt.
 func TestWebPermissionCarriesItsCommandAndFiles(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		request rpc.PermissionRequest
@@ -123,6 +125,7 @@ func TestWebPermissionCarriesItsCommandAndFiles(t *testing.T) {
 }
 
 func TestWebUnreadablePermissionRemainsActionableWithoutSessionGrant(t *testing.T) {
+	t.Parallel()
 	for _, request := range []rpc.PermissionRequest{nil, &rpc.RawPermissionRequest{Discriminator: "future-kind", Raw: []byte(`{"kind":"future-kind","operation":"publish"}`)}} {
 		h := openWeb(t)
 		h.fs.onEvent(ev("future", &rpc.PermissionRequestedData{RequestID: "unknown", PermissionRequest: request}))
@@ -143,6 +146,7 @@ func TestWebUnreadablePermissionRemainsActionableWithoutSessionGrant(t *testing.
 }
 
 func TestWebPermissionReplyFailureAllowsExplicitRetry(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(ev("request", shellRequest("p")))
 	h.fs.respondHook = func(context.Context, string, rpc.PermissionDecision) (bool, error) {
@@ -164,6 +168,7 @@ func TestWebPermissionReplyFailureAllowsExplicitRetry(t *testing.T) {
 }
 
 func TestWebPermissionReplyRacingChildCancellationDoesNotReviveRequest(t *testing.T) {
+	t.Parallel()
 	for _, applied := range []bool{false, true} {
 		t.Run(map[bool]string{false: "provider withdrew", true: "provider accepted"}[applied], func(t *testing.T) {
 			h := openWeb(t)
@@ -194,6 +199,7 @@ func TestWebPermissionReplyRacingChildCancellationDoesNotReviveRequest(t *testin
 }
 
 func TestWebCancelFailureDoesNotPretendTheTurnEnded(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "work"}); err != nil {
@@ -226,6 +232,7 @@ func TestWebCancelFailureDoesNotPretendTheTurnEnded(t *testing.T) {
 }
 
 func TestWebShutdownFailureExpiresRequestsAndKeepsOtherSessionsOpen(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []*string{nil, option("backend\x1b[31m stopped\nretry later")} {
 		h := openWeb(t)
 		otherSink := &recSink{}
@@ -259,6 +266,7 @@ func TestWebShutdownFailureExpiresRequestsAndKeepsOtherSessionsOpen(t *testing.T
 }
 
 func TestWebMalformedQuestionAnswerDoesNotReleaseQuestion(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	done := askAsync(h.fs, copilot.UserInputRequest{Question: "Name?"})
 	waitFor(t, "question", func() bool { return h.sink.question() != nil })
@@ -282,6 +290,7 @@ func TestWebMalformedQuestionAnswerDoesNotReleaseQuestion(t *testing.T) {
 }
 
 func TestWebStartupFailureCanBeRetriedWithoutCreatingAConversation(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{startErr: errors.New("CLI unavailable")}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -311,6 +320,7 @@ func TestWebStartupFailureCanBeRetriedWithoutCreatingAConversation(t *testing.T)
 }
 
 func TestWebHistoryFailureDoesNotInventOrEndConversation(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.eventsErr = errors.New("history unavailable")
 	if hist, err := h.conv.History(context.Background()); err == nil || !strings.Contains(err.Error(), "history unavailable") || len(hist.Items) != 0 {
@@ -331,6 +341,7 @@ func TestWebHistoryFailureDoesNotInventOrEndConversation(t *testing.T) {
 }
 
 func TestWebDisconnectFailureStillClosesConversation(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.disconnectHook = func() error { return errors.New("disconnect refused") }
 	if err := h.conv.Close(context.Background()); err == nil || !strings.Contains(err.Error(), "disconnect refused") {

@@ -4,6 +4,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
+import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { composer, log, openTask } from './render';
 
 /** The composer's surface, where the question sits (the transcript's question block repeats the text once answered). */
@@ -306,7 +307,8 @@ describe('a recommended option', () => {
     expect(composer().value).toBe('');
     expect(recommended().getAttribute('aria-checked')).toBe('true');
     await user.type(composer(), 'bun');
-    await new Promise((r) => setTimeout(r, 400));
+    // Wait past both the 250ms draft debounce and the 600ms arrival guard (the question arrived over a saved draft).
+    await new Promise((r) => setTimeout(r, ARRIVAL_GUARD_MS + 50));
     expect(composer().value).toBe('bun');
     expect(recommended().getAttribute('aria-checked')).toBe('false');
     expect(localStorage.getItem('uam.draft.t17')).toContain('half a thought');

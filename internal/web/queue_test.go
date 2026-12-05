@@ -56,6 +56,7 @@ func waitLastSubmission(t *testing.T, m *Manager, id, rid string) Submission {
 }
 
 func TestPromptModesWhileIdleAndBusy(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	// While idle, queue and steer send like send.
@@ -92,6 +93,7 @@ func TestPromptModesWhileIdleAndBusy(t *testing.T) {
 }
 
 func TestQueueDrainsInOrderAfterCompletedTurns(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	ridB, ridC := mustUUID(t), mustUUID(t)
@@ -128,6 +130,7 @@ func TestQueueDrainsInOrderAfterCompletedTurns(t *testing.T) {
 }
 
 func TestCancelPausesQueueBeforeProviderCompletesTurn(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	mustSubmit(t, m, sum.ID, "B", mustUUID(t), ModeQueue, SubmissionQueued)
@@ -148,6 +151,7 @@ func TestCancelPausesQueueBeforeProviderCompletesTurn(t *testing.T) {
 }
 
 func TestQueuePausesUntilResumedOrCleared(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	ridB := mustUUID(t)
@@ -203,6 +207,7 @@ func TestQueuePausesUntilResumedOrCleared(t *testing.T) {
 }
 
 func TestQueuePausesWhenADrainedPromptIsNotAccepted(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	ridB, ridC := mustUUID(t), mustUUID(t)
@@ -245,6 +250,7 @@ func TestQueuePausesWhenADrainedPromptIsNotAccepted(t *testing.T) {
 // without taking it: it waits at the front, unpaused, for the next completed
 // turn, and is then sent.
 func TestQueuedPromptRefusedAsBusyWaitsForTheNextTurn(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	rid := mustUUID(t)
@@ -271,6 +277,7 @@ func TestQueuedPromptRefusedAsBusyWaitsForTheNextTurn(t *testing.T) {
 }
 
 func TestCancelQueuedPromptBeingSentReturnsConflict(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	rid := mustUUID(t)
@@ -301,6 +308,7 @@ func TestCancelQueuedPromptBeingSentReturnsConflict(t *testing.T) {
 }
 
 func TestQueueCancelLimitAndRepeatedRequestIDs(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	rids := make([]string, maxQueue)
@@ -349,6 +357,7 @@ func TestQueueCancelLimitAndRepeatedRequestIDs(t *testing.T) {
 }
 
 func TestSteerOutcomes(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	mustSubmit(t, m, sum.ID, "later", mustUUID(t), ModeQueue, SubmissionQueued)
@@ -398,6 +407,7 @@ func TestSteerOutcomes(t *testing.T) {
 }
 
 func TestQueueFramesFollowEveryChangeAndMoveUpdatedAt(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	sub, snapRaw, err := m.Subscribe(sum.ID)
@@ -509,6 +519,7 @@ func mustJSON(t *testing.T, fields map[string]json.RawMessage) []byte {
 
 // The restart itself is covered by queue_restart_test.go.
 func TestServiceStopSendsNothingAndKeepsTheQueuePaused(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := NewManager(st, []agentapi.Provider{prov})

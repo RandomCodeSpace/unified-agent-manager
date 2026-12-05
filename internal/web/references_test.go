@@ -41,6 +41,7 @@ func refRow(r Reference) string {
 }
 
 func TestResolveReferences(t *testing.T) {
+	t.Parallel()
 	user, reply := agentapi.ItemUser, agentapi.ItemAssistant
 	cases := []struct {
 		name  string
@@ -229,6 +230,7 @@ func TestResolveReferences(t *testing.T) {
 }
 
 func TestReferencesRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv := createSession(t, ts.m, ts.prov)
 	finishTurn(conv, "review", "## Issues\n1. Login times out\n2. Crash on save")
@@ -286,6 +288,7 @@ func refRows(refs []Reference) string {
 }
 
 func TestReferencesCacheHitDoesNotScan(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	finishTurn(conv, "review", "## Issues\n1. Login times out\n2. Crash on save")
@@ -321,6 +324,7 @@ func TestReferencesCacheHitDoesNotScan(t *testing.T) {
 }
 
 func TestReferencesScansAreBounded(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	finishTurn(conv, "review", "## Issues\n1. Login times out")
@@ -351,6 +355,7 @@ func TestReferencesScansAreBounded(t *testing.T) {
 }
 
 func TestReferencesCacheEvictsLeastRecentlyUsed(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	for i := range referenceCacheSize + 1 {
@@ -386,6 +391,7 @@ func TestReferencesCacheEvictsLeastRecentlyUsed(t *testing.T) {
 // A read of an evicted transcript ends when its request does, not when the
 // record's read does.
 func TestHistoryReadsEndWithTheirRequest(t *testing.T) {
+	t.Parallel()
 	m, prov, _, tasks := closedTasks(t, StageSettled)
 	release := make(chan struct{})
 	prov.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
@@ -416,6 +422,7 @@ func TestHistoryReadsEndWithTheirRequest(t *testing.T) {
 
 // The routes hand the request's context to those reads.
 func TestHistoryRoutesEndWithTheirRequest(t *testing.T) {
+	t.Parallel()
 	m, prov, _, tasks := closedTasks(t, StageSettled)
 	release := make(chan struct{})
 	prov.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {

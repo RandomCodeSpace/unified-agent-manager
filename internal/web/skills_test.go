@@ -13,6 +13,7 @@ import (
 )
 
 func TestBuiltinSkillsHaveFrontmatter(t *testing.T) {
+	t.Parallel()
 	names, err := fs.Glob(builtinSkills, "skills/*/SKILL.md")
 	if err != nil || len(names) == 0 {
 		t.Fatalf("built-in skills = %v, %v", names, err)
@@ -57,6 +58,7 @@ func uamSkill(t *testing.T) string {
 
 // SKILL.md names each reference file once, and every file it names exists.
 func TestUamSkillReferencesResolve(t *testing.T) {
+	t.Parallel()
 	data, err := builtinSkills.ReadFile("skills/uam/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +89,7 @@ func TestUamSkillReferencesResolve(t *testing.T) {
 // The uam skill documents every tool a Task gets from uam, and points agents
 // at those tools rather than uam's web API.
 func TestUamSkillCoversHostTools(t *testing.T) {
+	t.Parallel()
 	skill := uamSkill(t)
 	tools, _ := (&Manager{}).taskToolsLocked("task", false)
 	names := []string{"uam_show_file"}
@@ -108,6 +111,7 @@ func TestUamSkillCoversHostTools(t *testing.T) {
 
 // The uam tool section of the skill documents exactly the ops the tool offers.
 func TestUamSkillCoversUamOps(t *testing.T) {
+	t.Parallel()
 	data, err := builtinSkills.ReadFile("skills/uam/references/uam-tool.md")
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +134,7 @@ func TestUamSkillCoversUamOps(t *testing.T) {
 }
 
 func TestInstallSkillsWritesAndRefreshes(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "skills")
 	if err := installSkills(dir); err != nil {
 		t.Fatal(err)
@@ -170,6 +175,7 @@ func TestInstallSkillsWritesAndRefreshes(t *testing.T) {
 }
 
 func TestTaskConversationsLoadBuiltinSkills(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	createSession(t, m, prov)
 	dir := filepath.Join(filepath.Dir(st.Path()), "skills")
@@ -185,6 +191,7 @@ func TestTaskConversationsLoadBuiltinSkills(t *testing.T) {
 // The cards reference lists exactly the icon names uam_surface accepts, so a
 // model picks one instead of guessing and being refused.
 func TestSurfacesSkillListsIconNames(t *testing.T) {
+	t.Parallel()
 	data, err := builtinSkills.ReadFile("skills/uam/references/surfaces.md")
 	if err != nil {
 		t.Fatal(err)

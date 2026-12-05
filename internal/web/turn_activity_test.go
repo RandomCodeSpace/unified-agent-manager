@@ -17,6 +17,7 @@ func cancelledTurn(reason string) agentapi.Event {
 }
 
 func TestStopReasonPrecedencePersistsAndClearsAtTheNextTurn(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	summary := func() SessionSummary {
@@ -71,6 +72,7 @@ func TestStopReasonPrecedencePersistsAndClearsAtTheNextTurn(t *testing.T) {
 // it was. It reaches the API, survives a restart and goes when the failure
 // does.
 func TestFailureKindPersistsReachesTheAPIAndGoesWithTheFailure(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	summary := func() SessionSummary {
@@ -133,6 +135,7 @@ func TestFailureKindPersistsReachesTheAPIAndGoesWithTheFailure(t *testing.T) {
 // A Stop that arrives as the turn completes on its own explains nothing
 // later: the next turn's own cancellation reports the provider's reason.
 func TestStopReasonOfAStopThatLostTheRaceIsDropped(t *testing.T) {
+	t.Parallel()
 	for _, end := range []agentapi.TurnState{agentapi.TurnCompleted, agentapi.TurnFailed} {
 		m, prov, _ := newTestManager(t)
 		sum, conv := createSession(t, m, prov)
@@ -151,6 +154,7 @@ func TestStopReasonOfAStopThatLostTheRaceIsDropped(t *testing.T) {
 }
 
 func TestStopReasonForEachProviderCode(t *testing.T) {
+	t.Parallel()
 	for reason, want := range map[string]string{
 		"autopilot_credit_limit": stopCreditLimit,
 		"remote_command":         stopRemote,
@@ -176,6 +180,7 @@ func TestStopReasonForEachProviderCode(t *testing.T) {
 }
 
 func TestTurnActivityIsPublishedNeverWrittenAndPerTurn(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
@@ -235,6 +240,7 @@ func TestTurnActivityIsPublishedNeverWrittenAndPerTurn(t *testing.T) {
 }
 
 func TestTurnActivityCarriesFusionsRouteAsItChanges(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
@@ -263,6 +269,7 @@ func TestTurnActivityCarriesFusionsRouteAsItChanges(t *testing.T) {
 }
 
 func TestSubagentRetryIsCleanAndOnlyWhileRunning(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	retry := &agentapi.Retry{Count: 1, Reason: "rate_\x1b[2Jlimited " + strings.Repeat("y", 100), Status: 42}
@@ -282,6 +289,7 @@ func todosEvent(known bool, rows ...agentapi.Todo) agentapi.Event {
 }
 
 func TestTurnActivityTodosCountsNowAndCap(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	at := func(sec int64) time.Time { return time.Unix(sec, 0) }
@@ -331,6 +339,7 @@ func TestTurnActivityTodosCountsNowAndCap(t *testing.T) {
 }
 
 func TestTurnActivityTodosTouchedOnlyByTheRunningTurnAndNeverWritten(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	at := func(sec int64) time.Time { return time.Unix(sec, 0) }

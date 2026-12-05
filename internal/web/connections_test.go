@@ -25,6 +25,7 @@ func targetFixture() connectionTarget {
 	return connectionTarget{Connection: Connection{ID: uuid.NewString(), InstanceID: uuid.NewString(), Label: "remote", BaseURL: "https://remote.example", Enabled: true, ProtocolMajor: 1, Capabilities: []string{"events-v1"}}, Credential: "fixture-workload-credential"}
 }
 func TestConnectionRegistryLifecycle(t *testing.T) {
+	t.Parallel()
 	r := registryFixture(t)
 	target := targetFixture()
 	changes := r.Changed()
@@ -85,6 +86,7 @@ func TestConnectionRegistryLifecycle(t *testing.T) {
 	}
 }
 func TestConnectionRegistryIdentity(t *testing.T) {
+	t.Parallel()
 	r := registryFixture(t)
 	target := targetFixture()
 	target.InstanceID = r.InstanceID()
@@ -107,6 +109,7 @@ func TestConnectionRegistryIdentity(t *testing.T) {
 	}
 }
 func TestWorkloadGrantRestartRevokeAndMasterRotation(t *testing.T) {
+	t.Parallel()
 	r := registryFixture(t)
 	grant, credential, err := r.issue(uuid.NewString(), "home")
 	if err != nil {
@@ -167,6 +170,7 @@ func TestWorkloadGrantRestartRevokeAndMasterRotation(t *testing.T) {
 	}
 }
 func TestConnectionRegistryFailedWriteKeepsLiveState(t *testing.T) {
+	t.Parallel()
 	r := registryFixture(t)
 	target := targetFixture()
 	c, err := r.put(target, 0)
@@ -191,6 +195,7 @@ func TestConnectionRegistryFailedWriteKeepsLiveState(t *testing.T) {
 	}
 }
 func TestConnectionRegistryConcurrentIdentityReads(t *testing.T) {
+	t.Parallel()
 	r := registryFixture(t)
 	target := targetFixture()
 	var wg sync.WaitGroup

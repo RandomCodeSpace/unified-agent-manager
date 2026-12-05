@@ -11,6 +11,7 @@ import (
 )
 
 func TestCancelSubagentRouteIsolatesTargetAndWaitsForProvider(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, conv := createSession(t, ts.m, ts.prov)
@@ -93,6 +94,7 @@ func TestCancelSubagentRouteIsolatesTargetAndWaitsForProvider(t *testing.T) {
 }
 
 func TestCancelSubagentFailuresAndLifecycle(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, conv := createSession(t, ts.m, ts.prov)
@@ -122,6 +124,7 @@ func TestCancelSubagentFailuresAndLifecycle(t *testing.T) {
 }
 
 func TestCancelledSubagentInteractionsStayExpired(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"response", "event", "history"} {
 		t.Run(source, func(t *testing.T) {
 			m, prov, _ := newTestManager(t)
@@ -171,6 +174,7 @@ func TestCancelledSubagentInteractionsStayExpired(t *testing.T) {
 }
 
 func TestCancelSubagentTerminalDoesNotReopenInactiveTask(t *testing.T) {
+	t.Parallel()
 	for _, terminal := range []agentapi.SubagentStatus{agentapi.SubagentCompleted, agentapi.SubagentFailed, agentapi.SubagentCancelled} {
 		t.Run(string(terminal), func(t *testing.T) {
 			ts := newTestServer(t, ServerConfig{})
@@ -198,6 +202,7 @@ func TestCancelSubagentTerminalDoesNotReopenInactiveTask(t *testing.T) {
 }
 
 func TestCancelSubagentProviderConflictAndCompletionRace(t *testing.T) {
+	t.Parallel()
 	for _, providerErr := range []error{agentapi.ErrUnsupported, agentapi.ErrClosed} {
 		t.Run(providerErr.Error(), func(t *testing.T) {
 			ts := newTestServer(t, ServerConfig{})
@@ -226,6 +231,7 @@ func TestCancelSubagentProviderConflictAndCompletionRace(t *testing.T) {
 }
 
 func TestCancelSubagentAcceptedCompletionRaceExpiresInteractions(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitSubagent(agentapi.Subagent{ID: "target", Status: agentapi.SubagentRunning})

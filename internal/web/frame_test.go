@@ -29,6 +29,7 @@ func frameAssets() fstest.MapFS {
 // origin; method and cross-origin checks still apply, and
 // no cookie is needed, as for the rest of the static app.
 func TestDiagramFrameDocumentHeaders(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
 	frameSecurity := ts.srv.frameSecurity
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
@@ -76,6 +77,7 @@ func TestDiagramFrameDocumentHeaders(t *testing.T) {
 // The frame document carries the whole renderer, so it is revalidated rather
 // than sent again: a matching validator gets a 304.
 func TestDiagramFrameDocumentRevalidates(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
 	first := ts.do(http.MethodGet, "/diagram-frame.html", "")
 	etag := first.Header().Get("ETag")
@@ -89,6 +91,7 @@ func TestDiagramFrameDocumentRevalidates(t *testing.T) {
 
 // A frame document without an inline script may run no script at all.
 func TestFramePolicyWithoutAScriptAllowsNone(t *testing.T) {
+	t.Parallel()
 	for _, doc := range []string{"", "<!doctype html>", `<!doctype html><script src="/a.js"></script>`, "<!doctype html><script>unterminated"} {
 		if policy, _ := framePolicy([]byte(doc)); !strings.Contains(policy, "script-src 'none';") {
 			t.Fatalf("framePolicy(%q) = %q", doc, policy)
@@ -100,6 +103,7 @@ func TestFramePolicyWithoutAScriptAllowsNone(t *testing.T) {
 // byte, and stays unframeable: the relaxation never leaks to a look-alike
 // path, an asset, the SPA fallback, the API or a refusal.
 func TestOnlyTheDiagramFrameRelaxesThePolicy(t *testing.T) {
+	t.Parallel()
 	const want = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 	if contentSecurity != want {
 		t.Fatalf("service policy changed:\n got %q\nwant %q", contentSecurity, want)

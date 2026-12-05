@@ -32,6 +32,7 @@ func readFileT(t *testing.T, p string) string {
 // become one classic script beside it; fonts become data: URLs; the
 // original files stay.
 func TestPublishBundlesModulePages(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	page := `<!doctype html><link rel="stylesheet" href="style.css" media="screen"><link rel="stylesheet" href="plain.css">` +
@@ -92,6 +93,7 @@ func TestPublishBundlesModulePages(t *testing.T) {
 // A page that cannot be bundled is published as it is, with a warning, and
 // bundling never reads outside the snapshot.
 func TestPublishLeavesUnbundlablePagesWithAWarning(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	pages := map[string]string{
@@ -144,6 +146,7 @@ func TestPublishLeavesUnbundlablePagesWithAWarning(t *testing.T) {
 // Bundles count toward the snapshot's caps; a page whose bundle would pass
 // them is published as it is.
 func TestPublishBundlesWithinTheSnapshotCaps(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	files := map[string]string{"site/index.html": `<script type="module" src="main.js"></script>`, "site/main.js": "document.title = 'x'"}
@@ -224,6 +227,7 @@ func TestPublishBundlesOnlyThePublishedFolder(t *testing.T) {
 // A computed import path is found however the code writes it; one plain
 // string is not computed.
 func TestComputedImport(t *testing.T) {
+	t.Parallel()
 	for code, want := range map[string]bool{
 		"import('./a.js')":                 false,
 		"import(\"./a.js\", { with: {} })": false,

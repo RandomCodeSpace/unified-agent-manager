@@ -9,6 +9,7 @@ import (
 )
 
 func TestSummaryAskNamesTheRequestTheTaskWaitsOn(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -45,6 +46,7 @@ func TestSummaryAskNamesTheRequestTheTaskWaitsOn(t *testing.T) {
 }
 
 func TestSummaryAskSkipsRequestsYoloAnswers(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createTask(t, m, prov, "yolo")
 	mustSubmit(t, m, sum.ID, "work", mustUUID(t), ModeSend, SubmissionAccepted)

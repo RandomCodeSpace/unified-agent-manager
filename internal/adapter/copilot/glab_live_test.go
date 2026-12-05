@@ -16,6 +16,7 @@ import (
 
 // TestGlabLiveProbe checks the native bash argument contract without a remote.
 func TestGlabLiveProbe(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("UAM_GLAB_LIVE_PROBE") != "1" {
 		t.Skip("set UAM_GLAB_LIVE_PROBE=1 for the isolated CLI probe")
 	}

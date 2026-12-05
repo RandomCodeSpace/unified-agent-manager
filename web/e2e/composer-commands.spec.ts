@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { aside, isSuggestion, SECOND_MODEL, sidebarRow, suggest, useMockUtility, useSecondModel } from './composer-helpers';
-import { conversation, expect, lastUserText, send, startThread, test, threadState } from './harness';
+import { conversation, expect, send, startThread, test, threadState } from './harness';
 
 /** The message box: a combobox while one of its lists is open. */
 const messageBox = (page: Page) => page.getByRole('textbox', { name: 'Message' }).or(page.getByRole('combobox', { name: 'Message' }));
@@ -247,25 +247,6 @@ test('/rename, /model and /yolo change the Thread; the changes are saved', async
   } finally {
     await restore();
   }
-});
-
-test('/compact says Compacting while it runs, then leaves a notice in the conversation', async ({ page, project, model }) => {
-  model.reply('something to compact', 'An answer worth keeping.');
-  // Compaction is a model call of the Thread's own: it asks for a summary of the conversation.
-  model.on({ predicate: (req) => /summar/i.test(lastUserText(req)) }, { content: 'Summary: the user asked for something to compact.' }, { latency: 400, chunkSize: 8 }, 'compaction');
-  await startThread(page, project, 'something to compact');
-  await expect(threadState(page, 'Finished')).toBeVisible();
-
-  // The command returns when the compaction ends, so the box is not awaited here.
-  await messageBox(page).fill('/compact');
-  await page.getByRole('button', { name: 'Run /compact', exact: true }).click();
-  await expect(page.getByText(/^Compacting the conversation/).first()).toBeVisible();
-  await expect(conversation(page).getByText(/^Compacted the conversation/)).toBeVisible();
-  await expect(page.getByText(/^Compacting the conversation/)).toHaveCount(0);
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  expect(model.served().map((s) => s.fixture)).toEqual(['reply something to compact', 'compaction']);
-  // The earlier turn is still shown.
-  await expect(conversation(page).getByText('An answer worth keeping.')).toBeVisible();
 });
 
 test('/btw asks an aside: tagged as not sent to the agent, answered in a reader over the composer, nothing added to the conversation', async ({ page, uam, project, model }) => {

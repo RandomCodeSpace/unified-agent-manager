@@ -57,6 +57,7 @@ func legacyMAC(msg string) string {
 
 // Sign-ins from before this release's cookie label must sign in again.
 func TestSessionCookieFromBeforeTheCurrentLabelIsRefused(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	e := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
 	old := e + "." + legacyMAC("uam-web-session-v2|127.0.0.1:8260|"+e)
@@ -115,6 +116,7 @@ func (ts *testServer) do(method, target, body string, opts ...reqOpt) *httptest.
 }
 
 func TestAPIRequiresLoginAndCookieWorks(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	createSession(t, ts.m, ts.prov)
 	for _, target := range []string{"/api/sessions", "/api/meta", "/api/events", "/api/events/detail", "/api/sessions/missing/history", "/api/sessions/missing/items/item", "/api/sessions/missing/subagents/helper", "/api/sessions/missing/files/raw?path=notes.md", "/api/sessions/missing/files/view/notes.md", "/api/sessions/missing/files/key/invalid/notes.md"} {
@@ -165,6 +167,7 @@ func TestAPIRequiresLoginAndCookieWorks(t *testing.T) {
 }
 
 func TestServerRejectsInvalidTokens(t *testing.T) {
+	t.Parallel()
 	for _, token := range []string{"", "too-short", strings.Repeat("x", 257), strings.Repeat("x", 24) + " ", strings.Repeat("x", 24) + "\x01"} {
 		if srv, err := NewServer(ServerConfig{Manager: &Manager{}, Token: token, Assets: frameAssets()}); err == nil || srv != nil {
 			t.Fatal("invalid token created a server")
@@ -175,6 +178,7 @@ func TestServerRejectsInvalidTokens(t *testing.T) {
 }
 
 func TestHostOriginAndContentTypeChecks(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{PublicOrigins: []string{"https://uam.example.com"}})
 	login := `{"token":"` + testToken + `"}`
 	// Any Host reaches sign-in. Authentication remains bound to that Host.
@@ -312,6 +316,7 @@ func TestLogHeaders(t *testing.T) {
 }
 
 func TestEmbeddedIndexAndSPAFallback(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	for _, target := range []string{"/", "/sessions/abc", "/index.html"} {
 		w := ts.do(http.MethodGet, target, "")
@@ -377,6 +382,7 @@ func TestEmbeddedIndexAndSPAFallback(t *testing.T) {
 }
 
 func TestSessionRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	dir := t.TempDir()
@@ -449,6 +455,7 @@ func TestSessionRoutes(t *testing.T) {
 // JSON routes refuse a malformed body, or data after the JSON value, before
 // they act.
 func TestJSONRoutesRefuseMalformedBodies(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, conv := createSession(t, ts.m, ts.prov)
@@ -479,6 +486,7 @@ func TestJSONRoutesRefuseMalformedBodies(t *testing.T) {
 
 // A route answers a failure with its status and message, never a success.
 func TestRoutesReportFailures(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, _ := createSession(t, ts.m, ts.prov)
@@ -538,6 +546,7 @@ func TestRoutesReportFailures(t *testing.T) {
 }
 
 func TestPromptModeAndQueueRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, conv := createSession(t, ts.m, ts.prov)
@@ -599,6 +608,7 @@ func TestPromptModeAndQueueRoutes(t *testing.T) {
 }
 
 func TestEventStreamOverHTTP(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	ts.srv.heartbeat = 50 * time.Millisecond
 	sum, conv := createSession(t, ts.m, ts.prov)
@@ -673,6 +683,7 @@ func TestEventStreamOverHTTP(t *testing.T) {
 }
 
 func TestSessionCookieIsHostBoundAndExpires(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{PublicOrigins: []string{"https://uam.example.com"}})
 	sessions := func(host, cookie string) int {
 		return ts.do(http.MethodGet, "/api/sessions", "", withHost(host), func(r *http.Request) {
@@ -718,6 +729,7 @@ func TestSessionCookieIsHostBoundAndExpires(t *testing.T) {
 }
 
 func TestLoginBodyIsSmall(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	body := `{"token":"` + strings.Repeat("a", maxLoginBytes) + `"}`
 	if w := ts.do(http.MethodPost, "/api/login", body); w.Code != http.StatusRequestEntityTooLarge {
@@ -729,6 +741,7 @@ func TestLoginBodyIsSmall(t *testing.T) {
 // owner-only file, not with the access token; a cookie signed with the token
 // by an earlier release no longer signs in.
 func TestSigningUsesASeparateSecret(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	path := filepath.Join(filepath.Dir(ts.m.store.Path()), signingKeyFileName)
 	info, err := os.Stat(path)
@@ -804,6 +817,7 @@ func TestRefusedRequestWithAWithheldBodyIsBounded(t *testing.T) {
 // A request may carry several session cookies; the first that verifies and is
 // not signed out counts, whatever comes before it.
 func TestSessionCookieIsFoundAmongSeveral(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	host := "127.0.0.1:8260"
 	signedOut, live := validCookie(ts.srv, host), validCookie(ts.srv, host)

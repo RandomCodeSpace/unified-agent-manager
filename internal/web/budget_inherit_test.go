@@ -143,6 +143,7 @@ func modeOf(t *testing.T, m *Manager, id string) string {
 // Safe: those that still have the mode they took from it, also after a
 // restart. One whose mode the owner set keeps it.
 func TestStartedThreadsFollowTheirCreatorOutOfYolo(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
@@ -215,6 +216,7 @@ func TestStartedThreadsFollowTheirCreatorOutOfYolo(t *testing.T) {
 
 // Leaving Allow all for Assisted counts too.
 func TestStartedThreadsFollowTheirCreatorIntoAssisted(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := assistedManager(t)
 	caller, base := createTask(t, m, prov, "yolo")
 	child, _ := spawnOK(t, m, prov, base, "a", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID))
@@ -231,6 +233,7 @@ func TestStartedThreadsFollowTheirCreatorIntoAssisted(t *testing.T) {
 // created gets that Thread in Safe, also when it is back in Allow all before
 // the Thread is listed.
 func TestThreadCreatedAfterItsCreatorLeftYoloStartsSafe(t *testing.T) {
+	t.Parallel()
 	for name, modes := range map[string][]string{"left": {"safe"}, "left and returned": {"safe", "yolo"}} {
 		t.Run(name, func(t *testing.T) {
 			prov := newScripted("fake")
@@ -266,6 +269,7 @@ func TestThreadCreatedAfterItsCreatorLeftYoloStartsSafe(t *testing.T) {
 // Allow all, also when the change's reply was lost and the runtime's mode
 // was read back.
 func TestOwnersModeReadBackOnAStartedThreadStays(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := assistedManager(t)
 	caller, base := createTask(t, m, prov, "yolo")
 	child, childConv := spawnOK(t, m, prov, base, "a", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID))
@@ -286,6 +290,7 @@ func TestOwnersModeReadBackOnAStartedThreadStays(t *testing.T) {
 // the next start takes it to Safe before anything runs, and saves that. A
 // record without the mark keeps its mode.
 func TestRestartTakesAMarkedThreadOutOfYoloWithItsCreator(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
@@ -329,6 +334,7 @@ func TestRestartTakesAMarkedThreadOutOfYoloWithItsCreator(t *testing.T) {
 // A routine's budget starts with every run's Thread, and is stored, edited
 // and removed.
 func TestRoutineBudgetStartsEachRunsThread(t *testing.T) {
+	t.Parallel()
 	caps := allCaps
 	caps.Usage = true
 	prov := agenttest.NewProvider("fake", caps)
@@ -415,6 +421,7 @@ func withBudget(t *testing.T, in RoutineInput, budget string) RoutineInput {
 // set; a run whose quota budget the account is already past sends no first
 // message, so no model call is made, and the run fails.
 func TestRoutineBudgetLimitsItsRun(t *testing.T) {
+	t.Parallel()
 	caps := allCaps
 	caps.Usage = true
 	prov := agenttest.NewProvider("fake", caps)
@@ -454,6 +461,7 @@ func TestRoutineBudgetLimitsItsRun(t *testing.T) {
 // when the cached one is stale it is read again, and without a reading the
 // run does not start and says why.
 func TestRoutineQuotaLimitNeedsACurrentReading(t *testing.T) {
+	t.Parallel()
 	caps := allCaps
 	caps.Usage = true
 	prov := agenttest.NewProvider("fake", caps)
@@ -517,6 +525,7 @@ func TestRoutineQuotaLimitNeedsACurrentReading(t *testing.T) {
 // behind a git action in its folder, starts no turn once the budget is
 // reached meanwhile: nothing is sent, and the prompt is back in the queue.
 func TestSendThatWaitedStartsNoTurnPastAReachedBudget(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	mustSubmit(t, m, sum.ID, "B", mustUUID(t), ModeQueue, SubmissionQueued)
@@ -549,6 +558,7 @@ func TestSendThatWaitedStartsNoTurnPastAReachedBudget(t *testing.T) {
 // At a reached budget an aside and a follow-up to a subagent are refused
 // before the provider is called, as a send is.
 func TestBudgetReachedRefusesAsidesAndSubagentFollowUps(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := idleSubagent(t, m, prov)
 	asker := attachAsideAsker(m, sum.ID, conv)

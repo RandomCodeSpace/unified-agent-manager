@@ -22,6 +22,7 @@ import (
 )
 
 func TestWebConfigDiscoveryOnCreateAndResume(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if cfg := h.fc.create[0]; cfg.EnableConfigDiscovery == nil || !*cfg.EnableConfigDiscovery {
 		t.Fatalf("create config discovery = %v", cfg.EnableConfigDiscovery)
@@ -35,6 +36,7 @@ func TestWebConfigDiscoveryOnCreateAndResume(t *testing.T) {
 }
 
 func TestWebSkillDirectoriesOnCreateAndResume(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -60,6 +62,7 @@ func TestWebSkillDirectoriesOnCreateAndResume(t *testing.T) {
 // CLI's co-author trailer off until the owner hands it the trailer; a
 // utility session keeps only its own message.
 func TestWebTaskSystemMessageOnCreateAndResume(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if _, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-2", ConversationID: "s-1", Workdir: "/work", Events: &recSink{}}); err != nil {
 		t.Fatal(err)
@@ -111,6 +114,7 @@ func TestWebTaskSystemMessageOnCreateAndResume(t *testing.T) {
 // the uam skill on its own: results in the reply, the pointer to the skill,
 // and the ask_user conventions the composer reads.
 func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
+	t.Parallel()
 	for _, rule := range []string{
 		"folded away. Put what the owner needs in your reply",
 		"Load the uam skill before you show the owner a file, image, diagram or chart, start another Thread, or start subagents.",
@@ -153,6 +157,7 @@ func wantFileAttachments() []copilot.Attachment {
 }
 
 func TestWebSendAttachesReferencedFiles(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "see @src/a.go and @docs", Files: composerFiles}); err != nil {
 		t.Fatal(err)
@@ -175,6 +180,7 @@ func TestWebSendAttachesReferencedFiles(t *testing.T) {
 // empty one, and a steer the turn did not use is reported without an empty
 // quote.
 func TestWebAttachmentOnlyMessageSendsABlankPrompt(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	data := "png"
@@ -206,6 +212,7 @@ func TestWebAttachmentOnlyMessageSendsABlankPrompt(t *testing.T) {
 }
 
 func TestWebCommandsListSupportedAndDisabledNativeCommands(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.commands = []rpc.SlashCommandInfo{
 		{Name: "review", Kind: rpc.SlashCommandKindBuiltin, Description: "Review changes", Input: &rpc.SlashCommandInput{Hint: "focus"}},
@@ -234,6 +241,7 @@ func TestWebCommandsListSupportedAndDisabledNativeCommands(t *testing.T) {
 }
 
 func TestWebRunCommandSendsPromptAndRejectsUnsupportedBeforeInvoke(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.commands = []rpc.SlashCommandInfo{{Name: "probe-skill", Kind: rpc.SlashCommandKindSkill}, {Name: "review", Kind: rpc.SlashCommandKindBuiltin}, {Name: "add-dir", Kind: rpc.SlashCommandKindBuiltin}}
 	h.fs.invoke = &rpc.SlashCommandAgentPromptResult{Prompt: "<skill-context>probe</skill-context>\nARGUMENTS: alpha", DisplayPrompt: "/probe-skill alpha"}
@@ -269,6 +277,7 @@ func TestWebRunCommandSendsPromptAndRejectsUnsupportedBeforeInvoke(t *testing.T)
 }
 
 func TestWebModelsReportTheMediaGate(t *testing.T) {
+	t.Parallel()
 	vision := rpc.ModelCapabilities{
 		Supports: &rpc.ModelCapabilitiesSupports{Vision: copilot.Bool(true)},
 		Limits:   &rpc.ModelCapabilitiesLimits{Vision: &rpc.ModelCapabilitiesLimitsVision{MaxPromptImages: 3, SupportedMediaTypes: []string{"image/png", "application/pdf"}}},
@@ -417,6 +426,7 @@ func TestUploadFileStaysInsideTheUploadStore(t *testing.T) {
 }
 
 func TestWebSendCarriesUploadsAsBlobsAndShowsThem(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	png := []byte("\x89PNG\r\n\x1a\nimage")
 	blobs := []agentapi.Blob{{Name: "shot.png", MIME: "image/png", Data: png}}
@@ -454,6 +464,7 @@ func TestWebSendCarriesUploadsAsBlobsAndShowsThem(t *testing.T) {
 // turn wait for it: a higher threshold is held just under it, and the web
 // setting's top stays below that.
 func TestCompactionThresholdStaysBelowTheBlockingPoint(t *testing.T) {
+	t.Parallel()
 	if got := *infiniteSessions(0.97).BackgroundCompactionThreshold; got != maxBackgroundCompaction {
 		t.Fatalf("threshold 0.97 = %v, want %v", got, maxBackgroundCompaction)
 	}
@@ -465,6 +476,7 @@ func TestCompactionThresholdStaysBelowTheBlockingPoint(t *testing.T) {
 // A compaction threshold reaches the CLI on create and on resume; without
 // one the CLI keeps its defaults.
 func TestWebCompactionThresholdOnCreateAndResume(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if h.fc.create[0].State.InfiniteSessions != nil {
 		t.Fatalf("default create = %+v", h.fc.create[0].State.InfiniteSessions)

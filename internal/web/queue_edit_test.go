@@ -16,6 +16,7 @@ import (
 // The edit is on disk before it is reported, as a queued prompt is: a service
 // that dies right after never sends the old words.
 func TestEditQueuedIsSavedBeforeItIsReported(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, _ := busySession(t, m, prov)
 	id := mustUUID(t)
@@ -54,6 +55,7 @@ func TestEditQueuedIsSavedBeforeItIsReported(t *testing.T) {
 }
 
 func TestEditQueuedReplacesTheOwnersTextWhereItWaits(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	first, second := mustUUID(t), mustUUID(t)

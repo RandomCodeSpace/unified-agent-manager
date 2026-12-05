@@ -12,6 +12,7 @@ import (
 )
 
 func TestFuseHookMappings(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.hooks.Pre = func(context.Context, agentapi.ToolUse) agentapi.ToolVerdict {
@@ -35,6 +36,7 @@ func TestFuseHookMappings(t *testing.T) {
 
 // A host Ask makes the CLI raise a permission request; a Deny wins over it.
 func TestPreToolUseAskRaisesARequest(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	for _, tc := range []struct {
@@ -66,6 +68,7 @@ func TestPreToolUseAskRaisesARequest(t *testing.T) {
 }
 
 func TestFuseAutomaticPermissionFallbackExcludesOwnerAndCancellation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                             string
 		result                           rpc.PermissionResult
@@ -121,6 +124,7 @@ func TestFuseAutomaticPermissionFallbackExcludesOwnerAndCancellation(t *testing.
 }
 
 func TestFusePermissionKindUsesVerifiedCatalog(t *testing.T) {
+	t.Parallel()
 	mcp := []rpc.CurrentToolMetadata{}
 	for _, name := range []string{"forge-read_issue", "other-get_file", "third-read_config"} {
 		mcp = append(mcp, rpc.CurrentToolMetadata{Name: name, MCPServerName: copilot.String("forge"), MCPToolName: copilot.String(name)})
@@ -162,6 +166,7 @@ func TestFusePermissionKindUsesVerifiedCatalog(t *testing.T) {
 // A close between the recorded resolvedByHook request and its completion
 // must neither expose it nor send a redundant permission response.
 func TestFuseHiddenPermissionLifecycle(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	h.fs.onEvent(ev("hidden", &rpc.PermissionRequestedData{RequestID: "hidden", ResolvedByHook: copilot.Bool(true), PermissionRequest: &rpc.PermissionRequestShell{FullCommandText: "ls /etc/ssl"}}))

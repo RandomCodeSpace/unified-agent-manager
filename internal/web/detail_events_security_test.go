@@ -16,6 +16,7 @@ import (
 )
 
 func TestDetailEventsKeepUntrustedBodiesInsideJSON(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	sum, conv := createSession(t, ts.m, ts.prov)
 	const text = "<script>alert(1)</script>\r\n\nevent: forged\ndata: {}"

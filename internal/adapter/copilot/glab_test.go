@@ -9,6 +9,7 @@ import (
 )
 
 func TestGlabModifiedArgsMapping(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	args := map[string]any{"command": "glab issue list -P 10", "description": "List issues"}

@@ -15,6 +15,7 @@ import (
 )
 
 func TestAcceptanceRetentionPreservesPendingInteractionsAndRunningSubagents(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitInteraction(onceRequest("pending", ""))
@@ -44,6 +45,7 @@ func TestAcceptanceRetentionPreservesPendingInteractionsAndRunningSubagents(t *t
 }
 
 func TestAcceptanceTranscriptByteLimitKeepsNewestOutput(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	text := strings.Repeat("x", maxItemText)
@@ -72,6 +74,7 @@ func TestAcceptanceTranscriptByteLimitKeepsNewestOutput(t *testing.T) {
 }
 
 func TestAcceptanceCancelFailureKeepsQueuePausedAndTurnTruthful(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		err    error
@@ -103,6 +106,7 @@ func TestAcceptanceCancelFailureKeepsQueuePausedAndTurnTruthful(t *testing.T) {
 }
 
 func TestAcceptanceAnswerFailureAllowsExplicitRetry(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv := createSession(t, ts.m, ts.prov)
 	conv.EmitInteraction(onceRequest("permission", ""))
@@ -145,6 +149,7 @@ func (p acceptanceReopenProvider) Open(ctx context.Context, req agentapi.OpenReq
 }
 
 func TestAcceptanceReopenRejectsWrongOrAlreadyExitedConversation(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"wrong identity", "exited"} {
 		t.Run(failure, func(t *testing.T) {
 			prov := agenttest.NewProvider("fake", allCaps)
@@ -169,6 +174,7 @@ func TestAcceptanceReopenRejectsWrongOrAlreadyExitedConversation(t *testing.T) {
 }
 
 func TestAcceptancePersistenceFailureRetriesAndNeverRecreatesRemovedRecord(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	if err := m.flush(); err != nil {

@@ -50,14 +50,18 @@ Object.defineProperty(document, 'fonts', { configurable: true, value: { load: as
 Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {}, readText: async () => '' } });
 
 const saved = { fetch: window.fetch, EventSource: window.EventSource, WebSocket: window.WebSocket, XMLHttpRequest: window.XMLHttpRequest };
+const noopOpen = () => null;
+window.open = noopOpen;
 
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   history.replaceState(null, '', '/');
+  window.open = noopOpen;
 });
 
 afterEach(() => {
   cleanup();
   Object.assign(window, saved);
+  window.open = noopOpen;
 });

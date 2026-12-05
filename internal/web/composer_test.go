@@ -84,6 +84,7 @@ func filePaths(list FileList) []string {
 }
 
 func TestFilesListGitPathsWithParentsAndNoLinks(t *testing.T) {
+	t.Parallel()
 	m, _, sum, _ := composerTask(t, composerRepo(t))
 	list, err := m.Files(context.Background(), sum.ID, "", 50)
 	if err != nil {
@@ -129,6 +130,7 @@ func TestFilesListGitPathsWithParentsAndNoLinks(t *testing.T) {
 // substring match first, then letters within the base name, then across the
 // path, each the tighter the better.
 func TestFilesMatchLettersInOrderRanked(t *testing.T) {
+	t.Parallel()
 	ranked := func(q string, paths ...string) []string {
 		t.Helper()
 		type hit struct {
@@ -183,6 +185,7 @@ func TestFilesMatchLettersInOrderRanked(t *testing.T) {
 }
 
 func TestFilesOutsideGitGiveAReason(t *testing.T) {
+	t.Parallel()
 	if _, err := execpath.Resolve("git"); err != nil {
 		t.Skip("git is not installed")
 	}
@@ -196,6 +199,7 @@ func TestFilesOutsideGitGiveAReason(t *testing.T) {
 // The tree marks each changed file with its git status and each folder that
 // holds one, from a Project at the repository root and from one in a subfolder.
 func TestTreeMarksChangedFilesAndFolders(t *testing.T) {
+	t.Parallel()
 	dir := composerRepo(t)
 	git, _ := execpath.Resolve("git")
 	run := func(args ...string) {
@@ -246,6 +250,7 @@ func TestTreeMarksChangedFilesAndFolders(t *testing.T) {
 }
 
 func TestTreeListsOneFolderFoldersFirstWithoutLinks(t *testing.T) {
+	t.Parallel()
 	m, _, sum, _ := composerTask(t, composerRepo(t))
 	tree := func(dir string) ([]string, error) {
 		list, err := m.Tree(context.Background(), sum.ID, dir)
@@ -294,6 +299,7 @@ func TestTreeListsOneFolderFoldersFirstWithoutLinks(t *testing.T) {
 }
 
 func TestPromptFilesAreCheckedInsideTheProject(t *testing.T) {
+	t.Parallel()
 	dir := composerRepo(t)
 	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o600); err != nil {
 		t.Fatal(err)
@@ -350,6 +356,7 @@ func TestPromptFilesAreCheckedInsideTheProject(t *testing.T) {
 }
 
 func TestQueuedPromptKeepsItsFilesAndChecksThemAgain(t *testing.T) {
+	t.Parallel()
 	dir := composerRepo(t)
 	m, _, sum, conv := composerTask(t, dir)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "first", RequestID: mustUUID(t)}); err != nil {
@@ -398,6 +405,7 @@ func TestQueuedPromptKeepsItsFilesAndChecksThemAgain(t *testing.T) {
 }
 
 func TestCommandRunsOnlyListedCommandsLikeASend(t *testing.T) {
+	t.Parallel()
 	dir := composerRepo(t)
 	m, prov, sum, conv := composerTask(t, dir)
 	prov.SetCommands([]agentapi.Command{
@@ -473,6 +481,7 @@ func TestCommandRunsOnlyListedCommandsLikeASend(t *testing.T) {
 // A new Task's @ picker lists the Project's directory before any
 // conversation exists.
 func TestProjectFilesRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	base := "/api/projects/" + addProject(t, ts.m, composerRepo(t))
@@ -502,6 +511,7 @@ func TestProjectFilesRoute(t *testing.T) {
 }
 
 func TestComposerRoutes(t *testing.T) {
+	t.Parallel()
 	dir := composerRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)

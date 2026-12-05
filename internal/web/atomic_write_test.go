@@ -11,6 +11,7 @@ import (
 // A run killed mid-write leaves its temp files beside the store; the next
 // start removes them and leaves every other file alone.
 func TestStartRemovesTempFilesOfAKilledRun(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	dir := filepath.Dir(st.Path())
 	orphans := []string{".token-usage-4269162127", ".worktrees-1", ".uam-counts-2", ".fetch-fuses-3", utilityLogFile + ".tmp.4"}
@@ -35,6 +36,7 @@ func TestStartRemovesTempFilesOfAKilledRun(t *testing.T) {
 
 // writeFileAtomic leaves the whole new file, owner-only, and no temp file.
 func TestWriteFileAtomicReplacesWhole(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f.json")
 	for _, data := range []string{"first", "second"} {

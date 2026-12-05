@@ -15,6 +15,7 @@ import (
 )
 
 func TestNativeChangesCaptureBeforeCreateAndPreserveOnResume(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	cfg := h.fc.create[0]
 	if cfg.Filesystem.TrackFileChanges == nil || !*cfg.Filesystem.TrackFileChanges {
@@ -34,6 +35,7 @@ func TestNativeChangesCaptureBeforeCreateAndPreserveOnResume(t *testing.T) {
 }
 
 func TestNativeChangesReadExactSessionPatches(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	s := openFakeSDKSession(t, rt)
 	rt.set("session.workspaces.diff", `{"requestedMode":"session","mode":"session","isFallback":false,"changes":[{"path":"src/main.go","changeType":"modified","diff":"diff --git a/src/main.go b/src/main.go\n--- a/src/main.go\n+++ b/src/main.go\n@@ -1 +1 @@\n-old\n+new\n"}]}`)
@@ -51,6 +53,7 @@ func TestNativeChangesReadExactSessionPatches(t *testing.T) {
 // comes three lines long under "@@ -1,4 +1,5 @@" and without its final
 // newline, and a patch parser refuses it. The read puts the blank context back.
 func TestNativeChangesRestoreTrimmedTrailingContext(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	s := openFakeSDKSession(t, rt)
 	c := &conversation{sess: s}
@@ -80,6 +83,7 @@ func TestNativeChangesRestoreTrimmedTrailingContext(t *testing.T) {
 }
 
 func TestNativeChangesRejectWorkspaceFallbackAndBusyIsTransient(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	s := openFakeSDKSession(t, rt)
 	c := &conversation{sess: s}
@@ -107,6 +111,7 @@ func TestNativeChangesRejectWorkspaceFallbackAndBusyIsTransient(t *testing.T) {
 }
 
 func TestNativeChangesPreserveRenameBinaryTruncationAndUnknownDetails(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	s := openFakeSDKSession(t, rt)
 	rt.set("session.workspaces.diff", `{"requestedMode":"session","mode":"session","isFallback":false,"changes":[{"path":"new.txt","oldPath":"old.txt","changeType":"renamed","diff":"diff --git a/old.txt b/new.txt\nsimilarity index 100%\nrename from old.txt\nrename to new.txt\n"},{"path":"image.bin","changeType":"modified","diff":"diff --git a/image.bin b/image.bin\nBinary files a/image.bin and b/image.bin differ\n"},{"path":"large.txt","changeType":"modified","isTruncated":true,"diff":""},{"path":"unknown.txt","changeType":"modified","diff":"unrecognized provider detail"}]}`)
@@ -138,6 +143,7 @@ func (s nativeErrorSession) WorkspaceDiff(context.Context) (*rpc.WorkspaceDiffRe
 }
 
 func TestNativeChangesMissingMethodIsUnsupportedButTransportFailureIsNot(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		err         error
@@ -158,6 +164,7 @@ func TestNativeChangesMissingMethodIsUnsupportedButTransportFailureIsNot(t *test
 }
 
 func TestNativeChangesExcludeOnlyTheExactScratchPlan(t *testing.T) {
+	t.Parallel()
 	const plan = "/home/u/.copilot/session-state/s-1/plan.md"
 	diff := func(paths ...string) string {
 		var b strings.Builder

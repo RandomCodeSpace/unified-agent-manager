@@ -9,6 +9,7 @@ import (
 )
 
 func TestWebTokenUsageIncludesSubagentsAndDeduplicates(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	events := decodeEvents(t, recordedTurns)
 	for _, ev := range events {
@@ -40,6 +41,7 @@ func TestWebTokenUsageIncludesSubagentsAndDeduplicates(t *testing.T) {
 // The dedupe set keeps only the last maxTokenSeen usage IDs: a recent
 // redelivery is still dropped, one older than that counts again.
 func TestWebTokenUsageDedupeIsBounded(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	call := func(i int) {
 		h.fs.onEvent(ev(fmt.Sprintf("usage-%d", i), &rpc.AssistantUsageData{Model: "gpt-6-luna", InputTokens: new(int64(1))}))
@@ -65,6 +67,7 @@ func TestWebTokenUsageDedupeIsBounded(t *testing.T) {
 }
 
 func TestModelTokensCarriesPostage(t *testing.T) {
+	t.Parallel()
 	call := ev("priced", &rpc.AssistantUsageData{Model: "gpt-6-luna", Cost: new(0.5), CopilotUsage: &rpc.AssistantUsageCopilotUsage{TotalNanoAiu: 25230000}})
 	got := modelTokens(call, call.Data.(*rpc.AssistantUsageData))
 	if got == nil || got.NanoAIU != 25230000 || got.Cost != 0.5 {
@@ -78,6 +81,7 @@ func TestModelTokensCarriesPostage(t *testing.T) {
 }
 
 func TestUtilityTokenUsageKeepsCustomModelAndCache(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.p.SetCustomModels(testCustom)
 	u := utilityUsage{provider: h.p, selected: "acme/coder"}

@@ -69,6 +69,7 @@ func rawURL(id, p string) string {
 }
 
 func TestRawImageServesImagesInsideTheTaskDirectory(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, realDir, _ := rawImageTask(t, ts)
@@ -250,6 +251,7 @@ func authenticatedFileView(t *testing.T, ts *testServer) func(string, string, ..
 }
 
 func TestViewFileServesAnyFileOfTheTaskDirectorySandboxed(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, realDir := viewTask(t, ts)
 	view := authenticatedFileView(t, ts)
@@ -314,6 +316,7 @@ func TestViewFileServesAnyFileOfTheTaskDirectorySandboxed(t *testing.T) {
 }
 
 func TestViewFilePreviewMetadataRangeAndDownload(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, dir := viewTask(t, ts)
 	view := authenticatedFileView(t, ts)
@@ -380,6 +383,7 @@ func TestViewFilePreviewMetadataRangeAndDownload(t *testing.T) {
 // Over HTTPS a file key opens files only with the companion cookie the view
 // route sets, so a key copied out of a view URL is useless elsewhere.
 func TestViewFileOverHTTPSNeedsTheCompanionCookie(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := viewTask(t, ts)
 	other, _ := createSession(t, ts.m, ts.prov)
@@ -440,6 +444,7 @@ func TestViewFileOverHTTPSNeedsTheCompanionCookie(t *testing.T) {
 
 // Keys and cookies signed before this release's labels no longer open anything.
 func TestViewFileRefusesKeysFromBeforeTheCurrentLabel(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := viewTask(t, ts)
 	e := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
@@ -450,6 +455,7 @@ func TestViewFileRefusesKeysFromBeforeTheCurrentLabel(t *testing.T) {
 }
 
 func TestViewFileUnderAuthenticationRedirectsToAFileKey(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, _ := viewTask(t, ts)
@@ -528,6 +534,7 @@ func TestViewFileUnderAuthenticationRedirectsToAFileKey(t *testing.T) {
 // a key for it and the file path escaped segment by segment. The companion
 // cookie is scoped to the same prefix, and the key route accepts the target.
 func TestViewFileRedirectTargetIsBuiltFromTheRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	https := reqOpt(behindHTTPSProxy)
@@ -570,6 +577,7 @@ func TestViewFileRedirectTargetIsBuiltFromTheRoute(t *testing.T) {
 // X-Forwarded-Proto from a proxy on loopback; another peer's header is not
 // believed.
 func TestSecureRequestSources(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{PublicOrigins: []string{"https://uam.example.com"}})
 	sum, _ := viewTask(t, ts)
 	for _, tc := range []struct {

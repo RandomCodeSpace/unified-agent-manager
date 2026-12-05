@@ -17,6 +17,7 @@ import (
 // Opt-in: two short, tool-free turns in a disposable session. The existing
 // adapter projection must agree with the sum of the live per-call charges.
 func TestWaybillLiveNanoAIUSumsToSession(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("UAM_WAYBILL_LIVE") != "1" {
 		t.Skip("set UAM_WAYBILL_LIVE=1 for the paid gpt-6-luna probe")
 	}

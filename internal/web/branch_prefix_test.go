@@ -12,6 +12,7 @@ import (
 )
 
 func TestCleanBranchPrefix(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ in, want string }{
 		{"", ""},
 		{"  ", ""},
@@ -50,6 +51,7 @@ func TestCleanBranchPrefix(t *testing.T) {
 }
 
 func TestBranchPrefixSetting(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	if ts.m.Settings().BranchPrefix != nil || ts.m.Settings().branchPrefix() != store.DefaultBranchPrefix {
 		t.Fatalf("default prefix = %v", ts.m.Settings().BranchPrefix)
@@ -214,6 +216,7 @@ func TestAutoSettleUsesTheRecord(t *testing.T) {
 }
 
 func TestLoadedPlaceUsesTheRecord(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	place := func(mode, branch string, existing bool) *store.WebPlace {
 		return &store.WebPlace{Mode: mode, Branch: branch, Existing: existing}
@@ -235,6 +238,7 @@ func TestLoadedPlaceUsesTheRecord(t *testing.T) {
 }
 
 func TestBranchPrefixRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	for body, want := range map[string]int{

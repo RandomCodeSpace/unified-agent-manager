@@ -9,6 +9,7 @@ import (
 )
 
 func TestSubagentSnapshotSeparatesCapturedAndLaterEvents(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := ts.login(t, "127.0.0.1:8260")
 	sum, conv := createSession(t, ts.m, ts.prov)

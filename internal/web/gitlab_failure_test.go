@@ -78,6 +78,7 @@ func TestGitLabFailureTheRegexesMissIsDecidedOnce(t *testing.T) {
 }
 
 func TestGitLabFailureOfTraceTails(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, tail, kind, detail string }{
 		{"go tests", "=== RUN   TestA\n--- FAIL: TestA (0.00s)\n    --- FAIL: TestA/sub (0.00s)\n--- FAIL: TestB (0.01s)\nFAIL\nFAIL\texample.com/pkg\t0.2s\n", "tests", "2 tests"},
 		{"vitest", " Test Files  1 failed (1)\n      Tests  1 failed | 12 passed (13)\n", "tests", "1 test"},

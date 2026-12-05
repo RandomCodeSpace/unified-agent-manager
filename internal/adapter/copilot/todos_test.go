@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -54,6 +55,7 @@ func todosChanged(id, agentID string, sec int64) copilot.SessionEvent {
 }
 
 func TestSubagentStartHookOnCreateAndResume(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	sink := &recSink{}
 	if _, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-2", ConversationID: "conv-2", Workdir: "/work", Events: sink}); err != nil {
@@ -82,164 +84,175 @@ func TestSubagentStartHookOnCreateAndResume(t *testing.T) {
 }
 
 func TestWebTodosDebounceCoalescesReadsOneAtATime(t *testing.T) {
-	h := openWeb(t)
-	// A new conversation has no list to read on opening.
-	if n := h.fs.todoReadCount(); n != 0 {
-		t.Fatalf("reads on create = %d", n)
-	}
-	h.fs.setTodos(todoRow("a", "Write the page", "in_progress"))
-	n := len(h.sink.all())
-	for i := range 3 {
-		h.fs.onEvent(todosChanged("c"+string(rune('0'+i)), "", 100))
-	}
-	waitFor(t, "the todo list", func() bool { return len(todoLists(h, n)) == 1 })
-	if reads := h.fs.todoReadCount(); reads != 1 {
-		t.Fatalf("a burst made %d reads", reads)
-	}
-	if got := todoLists(h, n)[0]; !got.Known || len(got.Todos) != 1 || got.Todos[0].Status != agentapi.TodoInProgress {
-		t.Fatalf("list = %+v", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		// A new conversation has no list to read on opening.
+		if n := h.fs.todoReadCount(); n != 0 {
+			t.Fatalf("reads on create = %d", n)
+		}
+		h.fs.setTodos(todoRow("a", "Write the page", "in_progress"))
+		n := len(h.sink.all())
+		for i := range 3 {
+			h.fs.onEvent(todosChanged("c"+string(rune('0'+i)), "", 100))
+		}
+		waitFor(t, "the todo list", func() bool { return len(todoLists(h, n)) == 1 })
+		if reads := h.fs.todoReadCount(); reads != 1 {
+			t.Fatalf("a burst made %d reads", reads)
+		}
+		if got := todoLists(h, n)[0]; !got.Known || len(got.Todos) != 1 || got.Todos[0].Status != agentapi.TodoInProgress {
+			t.Fatalf("list = %+v", got)
+		}
 
-	// Changes during a read ask for one more read, not one each.
-	entered, release := make(chan struct{}, 4), make(chan struct{})
-	h.fs.mu.Lock()
-	h.fs.todoHook = func() {
-		entered <- struct{}{}
-		<-release
-	}
-	h.fs.mu.Unlock()
-	h.fs.onEvent(todosChanged("d1", "", 101))
-	<-entered
-	h.fs.onEvent(todosChanged("d2", "", 102))
-	time.Sleep(2 * todosDebounce)
-	h.fs.onEvent(todosChanged("d3", "", 103))
-	time.Sleep(2 * todosDebounce)
-	close(release)
-	waitFor(t, "the second read", func() bool { return h.fs.todoReadCount() == 3 })
-	time.Sleep(2 * todosDebounce)
-	if reads := h.fs.todoReadCount(); reads != 3 {
-		t.Fatalf("reads = %d, want the first, the one in flight and one more", reads)
-	}
-	// The same list again is not emitted again.
-	if got := todoLists(h, n); len(got) != 1 {
-		t.Fatalf("unchanged reads emitted %+v", got)
-	}
+		// Changes during a read ask for one more read, not one each.
+		entered, release := make(chan struct{}, 4), make(chan struct{})
+		h.fs.mu.Lock()
+		h.fs.todoHook = func() {
+			entered <- struct{}{}
+			<-release
+		}
+		h.fs.mu.Unlock()
+		h.fs.onEvent(todosChanged("d1", "", 101))
+		<-entered
+		h.fs.onEvent(todosChanged("d2", "", 102))
+		time.Sleep(2 * todosDebounce)
+		h.fs.onEvent(todosChanged("d3", "", 103))
+		time.Sleep(2 * todosDebounce)
+		close(release)
+		waitFor(t, "the second read", func() bool { return h.fs.todoReadCount() == 3 })
+		time.Sleep(2 * todosDebounce)
+		if reads := h.fs.todoReadCount(); reads != 3 {
+			t.Fatalf("reads = %d, want the first, the one in flight and one more", reads)
+		}
+		// The same list again is not emitted again.
+		if got := todoLists(h, n); len(got) != 1 {
+			t.Fatalf("unchanged reads emitted %+v", got)
+		}
+	})
 }
 
 func TestWebTodosAttributeOnlyAWindowOfOneAgent(t *testing.T) {
-	h := openWeb(t)
-	n := len(h.sink.all())
-	read := func(rows ...rpc.PlanSQLTodosRow) agentapi.TodoList {
-		t.Helper()
-		h.fs.setTodos(rows...)
-		want := len(todoLists(h, n)) + 1
-		waitFor(t, "a todo list", func() bool { return len(todoLists(h, n)) == want })
-		return todoLists(h, n)[want-1]
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		n := len(h.sink.all())
+		read := func(rows ...rpc.PlanSQLTodosRow) agentapi.TodoList {
+			t.Helper()
+			h.fs.setTodos(rows...)
+			want := len(todoLists(h, n)) + 1
+			waitFor(t, "a todo list", func() bool { return len(todoLists(h, n)) == want })
+			return todoLists(h, n)[want-1]
+		}
 
-	// One subagent wrote: its rows are its own, at the latest change.
-	h.fs.onEvent(todosChanged("e1", "agent-1", 100))
-	h.fs.onEvent(todosChanged("e2", "agent-1", 102))
-	got := read(todoRow("a", "Page A", "in_progress"))
-	if a := got.Todos[0]; a.AgentID != "agent-1" || !a.ChangedAt.Equal(time.Unix(102, 0)) {
-		t.Fatalf("one agent's row = %+v", a)
-	}
+		// One subagent wrote: its rows are its own, at the latest change.
+		h.fs.onEvent(todosChanged("e1", "agent-1", 100))
+		h.fs.onEvent(todosChanged("e2", "agent-1", 102))
+		got := read(todoRow("a", "Page A", "in_progress"))
+		if a := got.Todos[0]; a.AgentID != "agent-1" || !a.ChangedAt.Equal(time.Unix(102, 0)) {
+			t.Fatalf("one agent's row = %+v", a)
+		}
 
-	// Two agents in a window: a new row gets no owner; a row seen before
-	// keeps its own, and its time moves only with its status.
-	h.fs.onEvent(todosChanged("e3", "agent-2", 110))
-	h.fs.onEvent(todosChanged("e4", "", 111))
-	got = read(todoRow("a", "Page A, renamed", "in_progress"), todoRow("b", "Page B", "pending"))
-	if a, b := got.Todos[0], got.Todos[1]; a.AgentID != "agent-1" || !a.ChangedAt.Equal(time.Unix(102, 0)) || a.Title != "Page A, renamed" || b.AgentID != "" || !b.ChangedAt.Equal(time.Unix(111, 0)) {
-		t.Fatalf("two agents' rows = %+v", got.Todos)
-	}
+		// Two agents in a window: a new row gets no owner; a row seen before
+		// keeps its own, and its time moves only with its status.
+		h.fs.onEvent(todosChanged("e3", "agent-2", 110))
+		h.fs.onEvent(todosChanged("e4", "", 111))
+		got = read(todoRow("a", "Page A, renamed", "in_progress"), todoRow("b", "Page B", "pending"))
+		if a, b := got.Todos[0], got.Todos[1]; a.AgentID != "agent-1" || !a.ChangedAt.Equal(time.Unix(102, 0)) || a.Title != "Page A, renamed" || b.AgentID != "" || !b.ChangedAt.Equal(time.Unix(111, 0)) {
+			t.Fatalf("two agents' rows = %+v", got.Todos)
+		}
 
-	// The main agent alone: no tag either.
-	h.fs.onEvent(todosChanged("e5", "", 120))
-	got = read(todoRow("a", "Page A, renamed", "done"), todoRow("b", "Page B", "pending"), todoRow("c", "README", "pending"))
-	if a, c := got.Todos[0], got.Todos[2]; a.AgentID != "agent-1" || !a.ChangedAt.Equal(time.Unix(120, 0)) || c.AgentID != "" || !c.ChangedAt.Equal(time.Unix(120, 0)) {
-		t.Fatalf("main agent's rows = %+v", got.Todos)
-	}
+		// The main agent alone: no tag either.
+		h.fs.onEvent(todosChanged("e5", "", 120))
+		got = read(todoRow("a", "Page A, renamed", "done"), todoRow("b", "Page B", "pending"), todoRow("c", "README", "pending"))
+		if a, c := got.Todos[0], got.Todos[2]; a.AgentID != "agent-1" || !a.ChangedAt.Equal(time.Unix(120, 0)) || c.AgentID != "" || !c.ChangedAt.Equal(time.Unix(120, 0)) {
+			t.Fatalf("main agent's rows = %+v", got.Todos)
+		}
+	})
 }
 
 func TestWebTodosMapCleanAndBoundRows(t *testing.T) {
-	h := openWeb(t)
-	n := len(h.sink.all())
-	unknown, note, noStatus := "archived", "  needs \x1b[31msign-in\n ", rpc.PlanSQLTodosRow{ID: copilot.String("n"), Title: copilot.String("No status")}
-	blocked := todoRow("b", " Blocked \x1b[1mrow ", "blocked")
-	blocked.Description = &note
-	pending := todoRow("p", "Pending", "pending")
-	pending.Description = &note
-	// Past maxTodos rows the oldest done ones go: the open rows and the latest done stay.
-	var rows []rpc.PlanSQLTodosRow
-	for i := range maxTodos {
-		rows = append(rows, todoRow("r"+strings.Repeat("x", i), "Row", "done"))
-	}
-	rows = append(rows, blocked, pending, noStatus, todoRow("u", "Unknown", unknown), rpc.PlanSQLTodosRow{Title: copilot.String("No id")}, todoRow("b", "Duplicate", "done"), todoRow("long", strings.Repeat("é", 300), "done"))
-	h.fs.setTodos(rows...)
-	h.fs.onEvent(todosChanged("e1", "", 100))
-	waitFor(t, "the todo list", func() bool { return len(todoLists(h, n)) == 1 })
-	got := todoLists(h, n)[0].Todos
-	if len(got) != maxTodos || got[0].ID != "r"+strings.Repeat("x", 5) {
-		t.Fatalf("rows = %d, first %q", len(got), got[0].ID)
-	}
-	got = got[len(got)-5:]
-	if b := got[0]; b.Title != "Blocked row" || b.Status != agentapi.TodoBlocked || b.Note != "needs sign-in" {
-		t.Fatalf("blocked = %+v", b)
-	}
-	if p := got[1]; p.Note != "" || got[2].Status != agentapi.TodoPending || got[3].Status != agentapi.TodoPending || got[4].ID != "long" {
-		t.Fatalf("rows = %+v", got[:5])
-	}
-	if title := got[4].Title; title != strings.Repeat("é", maxTodoTitleRunes) {
-		t.Fatalf("long title = %d runes", len([]rune(title)))
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		n := len(h.sink.all())
+		unknown, note, noStatus := "archived", "  needs \x1b[31msign-in\n ", rpc.PlanSQLTodosRow{ID: copilot.String("n"), Title: copilot.String("No status")}
+		blocked := todoRow("b", " Blocked \x1b[1mrow ", "blocked")
+		blocked.Description = &note
+		pending := todoRow("p", "Pending", "pending")
+		pending.Description = &note
+		// Past maxTodos rows the oldest done ones go: the open rows and the latest done stay.
+		var rows []rpc.PlanSQLTodosRow
+		for i := range maxTodos {
+			rows = append(rows, todoRow("r"+strings.Repeat("x", i), "Row", "done"))
+		}
+		rows = append(rows, blocked, pending, noStatus, todoRow("u", "Unknown", unknown), rpc.PlanSQLTodosRow{Title: copilot.String("No id")}, todoRow("b", "Duplicate", "done"), todoRow("long", strings.Repeat("é", 300), "done"))
+		h.fs.setTodos(rows...)
+		h.fs.onEvent(todosChanged("e1", "", 100))
+		waitFor(t, "the todo list", func() bool { return len(todoLists(h, n)) == 1 })
+		got := todoLists(h, n)[0].Todos
+		if len(got) != maxTodos || got[0].ID != "r"+strings.Repeat("x", 5) {
+			t.Fatalf("rows = %d, first %q", len(got), got[0].ID)
+		}
+		got = got[len(got)-5:]
+		if b := got[0]; b.Title != "Blocked row" || b.Status != agentapi.TodoBlocked || b.Note != "needs sign-in" {
+			t.Fatalf("blocked = %+v", b)
+		}
+		if p := got[1]; p.Note != "" || got[2].Status != agentapi.TodoPending || got[3].Status != agentapi.TodoPending || got[4].ID != "long" {
+			t.Fatalf("rows = %+v", got[:5])
+		}
+		if title := got[4].Title; title != strings.Repeat("é", maxTodoTitleRunes) {
+			t.Fatalf("long title = %d runes", len([]rune(title)))
+		}
+	})
 }
 
 func TestWebTodosReadFailureMarksTheListUnknown(t *testing.T) {
-	h := openWeb(t)
-	n := len(h.sink.all())
-	h.fs.setTodos(todoRow("a", "Step", "pending"))
-	h.fs.onEvent(todosChanged("e1", "", 100))
-	waitFor(t, "the todo list", func() bool { return len(todoLists(h, n)) == 1 })
-	h.fs.mu.Lock()
-	h.fs.todosErr = errors.New("offline")
-	h.fs.mu.Unlock()
-	h.fs.onEvent(todosChanged("e2", "", 101))
-	waitFor(t, "the unknown list", func() bool { return len(todoLists(h, n)) == 2 })
-	h.fs.onEvent(todosChanged("e3", "", 102))
-	waitFor(t, "a third read", func() bool { return h.fs.todoReadCount() == 3 })
-	h.fs.mu.Lock()
-	h.fs.todosErr = nil
-	h.fs.mu.Unlock()
-	h.fs.onEvent(todosChanged("e4", "", 103))
-	waitFor(t, "the known list", func() bool { return len(todoLists(h, n)) == 3 })
-	got := todoLists(h, n)
-	if got[1].Known || len(got[1].Todos) != 1 || !got[2].Known || !got[2].Todos[0].Equal(got[0].Todos[0]) {
-		t.Fatalf("lists = %+v", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		n := len(h.sink.all())
+		h.fs.setTodos(todoRow("a", "Step", "pending"))
+		h.fs.onEvent(todosChanged("e1", "", 100))
+		waitFor(t, "the todo list", func() bool { return len(todoLists(h, n)) == 1 })
+		h.fs.mu.Lock()
+		h.fs.todosErr = errors.New("offline")
+		h.fs.mu.Unlock()
+		h.fs.onEvent(todosChanged("e2", "", 101))
+		waitFor(t, "the unknown list", func() bool { return len(todoLists(h, n)) == 2 })
+		h.fs.onEvent(todosChanged("e3", "", 102))
+		waitFor(t, "a third read", func() bool { return h.fs.todoReadCount() == 3 })
+		h.fs.mu.Lock()
+		h.fs.todosErr = nil
+		h.fs.mu.Unlock()
+		h.fs.onEvent(todosChanged("e4", "", 103))
+		waitFor(t, "the known list", func() bool { return len(todoLists(h, n)) == 3 })
+		got := todoLists(h, n)
+		if got[1].Known || len(got[1].Todos) != 1 || !got[2].Known || !got[2].Todos[0].Equal(got[0].Todos[0]) {
+			t.Fatalf("lists = %+v", got)
+		}
+	})
 }
 
 func TestWebOpenResumeReadsTheTodosOnce(t *testing.T) {
-	fc := &fakeClient{todos: []rpc.PlanSQLTodosRow{todoRow("a", "Left open", "in_progress")}}
-	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
-	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-	sink := &recSink{}
-	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: "conv-1", Workdir: "/work", Events: sink})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conv.Close(context.Background()) }()
-	h := webHarness{p: p, fc: fc, fs: fc.sessions[0], conv: conv, sink: sink}
-	waitFor(t, "the read on resume", func() bool { return h.fs.todoReadCount() == 1 })
-	waitFor(t, "the list", func() bool { return len(todoLists(h, 0)) == 1 })
-	time.Sleep(2 * todosDebounce)
-	// A row first seen on opening has no owner and no time of change.
-	if got := todoLists(h, 0); h.fs.todoReadCount() != 1 || len(got) != 1 || !got[0].Known || len(got[0].Todos) != 1 || !got[0].Todos[0].Equal(agentapi.Todo{ID: "a", Title: "Left open", Status: agentapi.TodoInProgress}) {
-		t.Fatalf("reads %d, lists %+v", h.fs.todoReadCount(), got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		fc := &fakeClient{todos: []rpc.PlanSQLTodosRow{todoRow("a", "Left open", "in_progress")}}
+		p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		sink := &recSink{}
+		conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: "conv-1", Workdir: "/work", Events: sink})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conv.Close(context.Background()) }()
+		h := webHarness{p: p, fc: fc, fs: fc.sessions[0], conv: conv, sink: sink}
+		waitFor(t, "the read on resume", func() bool { return h.fs.todoReadCount() == 1 })
+		waitFor(t, "the list", func() bool { return len(todoLists(h, 0)) == 1 })
+		time.Sleep(2 * todosDebounce)
+		// A row first seen on opening has no owner and no time of change.
+		if got := todoLists(h, 0); h.fs.todoReadCount() != 1 || len(got) != 1 || !got[0].Known || len(got[0].Todos) != 1 || !got[0].Todos[0].Equal(agentapi.Todo{ID: "a", Title: "Left open", Status: agentapi.TodoInProgress}) {
+			t.Fatalf("reads %d, lists %+v", h.fs.todoReadCount(), got)
+		}
+	})
 }
 
 func TestSDKSessionReadTodosFallsBack(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	s := openFakeSDKSession(t, rt)
 	ctx := context.Background()
@@ -302,55 +315,58 @@ func gateTodoReads(t *testing.T, s *fakeSession) (entered, gate chan struct{}) {
 }
 
 func TestWebTurnEndWaitsForTheTodoRead(t *testing.T) {
-	h := openWeb(t)
-	ctx := context.Background()
-	order := func(n int, want ...string) {
-		t.Helper()
-		if got := turnEndOrder(h, n); !slices.Equal(got, want) {
-			t.Fatalf("events = %v, want %v", got, want)
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		ctx := context.Background()
+		order := func(n int, want ...string) {
+			t.Helper()
+			if got := turnEndOrder(h, n); !slices.Equal(got, want) {
+				t.Fatalf("events = %v, want %v", got, want)
+			}
 		}
-	}
-	// Nothing the reads have not seen: the turn ends at once.
-	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "hi"})
-	n := len(h.sink.all())
-	h.fs.onEvent(ev("i1", &rpc.SessionIdleData{}))
-	order(n, "completed")
+		// Nothing the reads have not seen: the turn ends at once.
+		_ = h.conv.Send(ctx, agentapi.Prompt{Text: "hi"})
+		n := len(h.sink.all())
+		h.fs.onEvent(ev("i1", &rpc.SessionIdleData{}))
+		order(n, "completed")
 
-	// A change no read has started on holds the end and reads at once,
-	// past the debounce; the list goes first, then the turn.
-	entered, gate := gateTodoReads(t, h.fs)
-	h.fs.setTodos(todoRow("a", "Step", "done"))
-	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "again"})
-	n = len(h.sink.all())
-	h.fs.onEvent(todosChanged("t1", "", 100))
-	h.fs.onEvent(ev("i2", &rpc.SessionIdleData{}))
-	<-entered
-	order(n)
-	gate <- struct{}{}
-	waitFor(t, "the turn end", func() bool { return len(turnEndOrder(h, n)) == 2 })
-	order(n, "todos", "completed")
-	time.Sleep(2 * todosDebounce)
-	if reads := h.fs.todoReadCount(); reads != 1 {
-		t.Fatalf("reads = %d: the debounce read was not dropped", reads)
-	}
+		// A change no read has started on holds the end and reads at once,
+		// past the debounce; the list goes first, then the turn.
+		entered, gate := gateTodoReads(t, h.fs)
+		h.fs.setTodos(todoRow("a", "Step", "done"))
+		_ = h.conv.Send(ctx, agentapi.Prompt{Text: "again"})
+		n = len(h.sink.all())
+		h.fs.onEvent(todosChanged("t1", "", 100))
+		h.fs.onEvent(ev("i2", &rpc.SessionIdleData{}))
+		<-entered
+		order(n)
+		gate <- struct{}{}
+		waitFor(t, "the turn end", func() bool { return len(turnEndOrder(h, n)) == 2 })
+		order(n, "todos", "completed")
+		time.Sleep(2 * todosDebounce)
+		if reads := h.fs.todoReadCount(); reads != 1 {
+			t.Fatalf("reads = %d: the debounce read was not dropped", reads)
+		}
 
-	// A read running at the end may have missed a change: the end waits
-	// for the read after it.
-	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "third"})
-	n = len(h.sink.all())
-	h.fs.onEvent(todosChanged("t2", "", 101))
-	<-entered
-	h.fs.setTodos(todoRow("a", "Step", "done"), todoRow("b", "Next", "pending"))
-	h.fs.onEvent(ev("i3", &rpc.SessionIdleData{}))
-	gate <- struct{}{}
-	<-entered
-	order(n, "todos")
-	gate <- struct{}{}
-	waitFor(t, "the turn end", func() bool { return len(turnEndOrder(h, n)) == 2 })
-	order(n, "todos", "completed")
+		// A read running at the end may have missed a change: the end waits
+		// for the read after it.
+		_ = h.conv.Send(ctx, agentapi.Prompt{Text: "third"})
+		n = len(h.sink.all())
+		h.fs.onEvent(todosChanged("t2", "", 101))
+		<-entered
+		h.fs.setTodos(todoRow("a", "Step", "done"), todoRow("b", "Next", "pending"))
+		h.fs.onEvent(ev("i3", &rpc.SessionIdleData{}))
+		gate <- struct{}{}
+		<-entered
+		order(n, "todos")
+		gate <- struct{}{}
+		waitFor(t, "the turn end", func() bool { return len(turnEndOrder(h, n)) == 2 })
+		order(n, "todos", "completed")
+	})
 }
 
 func TestWebTurnEndIsReleasedByAStallTheNextTurnAndClose(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	entered, gate := gateTodoReads(t, h.fs)
@@ -404,6 +420,7 @@ func TestWebTurnEndIsReleasedByAStallTheNextTurnAndClose(t *testing.T) {
 }
 
 func TestTodoApplyKeepsDependenciesAndCountsReopens(t *testing.T) {
+	t.Parallel()
 	dep := func(id, on string) rpc.PlanSQLTodoDependency {
 		return rpc.PlanSQLTodoDependency{TodoID: id, DependsOn: on}
 	}

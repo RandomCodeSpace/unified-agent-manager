@@ -69,6 +69,7 @@ func (p *creationAcceptanceProvider) Open(ctx context.Context, req agentapi.Open
 }
 
 func TestFinalAcceptanceCreateFailureDoesNotPublishTask(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"provider refusal", "invalid identity", "project removed during open", "persistence"} {
 		t.Run(failure, func(t *testing.T) {
 			st := openTestStore(t)
@@ -113,6 +114,7 @@ func TestFinalAcceptanceCreateFailureDoesNotPublishTask(t *testing.T) {
 }
 
 func TestFinalAcceptanceProjectPersistenceFailureKeepsPublishedState(t *testing.T) {
+	t.Parallel()
 	m, _, st := newTestManager(t)
 	id := addProject(t, m, t.TempDir())
 	original := m.Projects()[0]
@@ -143,6 +145,7 @@ func TestFinalAcceptanceProjectPersistenceFailureKeepsPublishedState(t *testing.
 }
 
 func TestFinalAcceptanceProjectCreatedByAnotherManagerIsNotDuplicated(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	first, second := startManager(t, st), startManager(t, st)
 	dir := t.TempDir()
@@ -162,6 +165,7 @@ func TestFinalAcceptanceProjectCreatedByAnotherManagerIsNotDuplicated(t *testing
 }
 
 func TestFinalAcceptanceRestoredTaskCannotReplaceMissingProviderIdentity(t *testing.T) {
+	t.Parallel()
 	for _, missing := range []string{"provider", "conversation identity"} {
 		t.Run(missing, func(t *testing.T) {
 			st := openTestStore(t)
@@ -196,6 +200,7 @@ func TestFinalAcceptanceRestoredTaskCannotReplaceMissingProviderIdentity(t *test
 }
 
 func TestFinalAcceptanceRecentWorkdirsUsesLatestDistinctHistory(t *testing.T) {
+	t.Parallel()
 	m, _, st := newTestManager(t)
 	root := t.TempDir()
 	now := time.Now().UTC()
@@ -240,6 +245,7 @@ func TestFinalAcceptanceRecentWorkdirsUsesLatestDistinctHistory(t *testing.T) {
 // Concurrent /api/meta calls share store reads instead of queueing one read
 // each on the store lock, and a call still sees every write made before it.
 func TestRecentWorkdirsConcurrentCallsShareReads(t *testing.T) {
+	t.Parallel()
 	m, _, st := newTestManager(t)
 	dir := t.TempDir()
 	// A write holding the store lock keeps the first read waiting while the others arrive.
@@ -291,6 +297,7 @@ func TestRecentWorkdirsConcurrentCallsShareReads(t *testing.T) {
 }
 
 func TestFinalAcceptanceCreateInputFailureNeverOpensProvider(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	project := addProject(t, m, t.TempDir())
 	original := m.Projects()[0]

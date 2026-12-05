@@ -14,6 +14,7 @@ import (
 )
 
 func TestMCPNativeStatusSupportIsKnownBeforeFirstEvent(t *testing.T) {
+	t.Parallel()
 	fc := &switchingClient{fakeClient: &fakeClient{}, switched: make(chan string, 8)}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -46,6 +47,7 @@ func (s *statusSession) MCPTools(_ context.Context, name string) ([]rpc.MCPTools
 }
 
 func TestMCPNativeStatusReadDoesNotFetchToolsOrLoseReconnect(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	url := "https://private.example/mcp?token=private-value"
@@ -73,6 +75,7 @@ func TestMCPNativeStatusReadDoesNotFetchToolsOrLoseReconnect(t *testing.T) {
 }
 
 func TestMCPNativeStatusReadCannotOverwriteNewerEvent(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.sess = &statusSession{mcpSwitchSession: &mcpSwitchSession{fakeSession: h.fs}, list: func() []rpc.MCPServer {
@@ -99,6 +102,7 @@ func latestMCPStatus(t *testing.T, h webHarness) agentapi.MCPStatusSnapshot {
 }
 
 func TestMCPNativeStatusUpdatesReachTheSameConversation(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	transport := rpc.MCPServerTransport("http")
 	h.fs.onEvent(ev("loaded", &rpc.SessionMCPServersLoadedData{Servers: []rpc.MCPServersLoadedServer{{Name: "notes", Status: rpc.MCPServerStatusPending, Transport: &transport}}}))
@@ -130,6 +134,7 @@ func TestMCPNativeStatusUpdatesReachTheSameConversation(t *testing.T) {
 }
 
 func TestMCPNativeStatusIsBoundedAndReportsOverflow(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	rows := make([]rpc.MCPServersLoadedServer, agentapi.MaxMCPStatusServers+1)
 	for i := range rows {
@@ -150,6 +155,7 @@ func TestMCPNativeStatusIsBoundedAndReportsOverflow(t *testing.T) {
 // Only a server seen waiting for a sign-in is marked as using one, and it
 // stays marked once connected; a remote server without one is not.
 func TestMCPStatusMarksOnlyServersThatUseASignIn(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	transport := rpc.MCPServerTransport("http")
 	h.fs.onEvent(ev("loaded", &rpc.SessionMCPServersLoadedData{Servers: []rpc.MCPServersLoadedServer{

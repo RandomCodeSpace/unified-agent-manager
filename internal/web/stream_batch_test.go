@@ -20,6 +20,7 @@ func queuedStream(frames [][]byte) *Subscriber {
 }
 
 func TestStreamBatchPreservesQueuedFramesAndSharedBytes(t *testing.T) {
+	t.Parallel()
 	frames := [][]byte{
 		[]byte("event: delta\ndata: {\"seq\":1,\"text\":\"a\"}\n\n"),
 		[]byte("event: item\ndata: {\"seq\":2}\n\n"),
@@ -49,6 +50,7 @@ func TestStreamBatchPreservesQueuedFramesAndSharedBytes(t *testing.T) {
 }
 
 func TestStreamBatchBoundsAndQueueAccounting(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		frames int
@@ -82,6 +84,7 @@ func TestStreamBatchBoundsAndQueueAccounting(t *testing.T) {
 }
 
 func TestStreamBatchCancellationRetainsUnsentQueue(t *testing.T) {
+	t.Parallel()
 	frames := make([][]byte, 40)
 	for i := range frames {
 		frames[i] = []byte("frame")
@@ -102,6 +105,7 @@ func TestStreamBatchCancellationRetainsUnsentQueue(t *testing.T) {
 }
 
 func TestStreamBatchPendingFrameRemainsAccountedOnCancellation(t *testing.T) {
+	t.Parallel()
 	frame := bytes.Repeat([]byte("p"), 25<<10)
 	sub := queuedStream([][]byte{frame, frame, frame})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -121,6 +125,7 @@ func TestStreamBatchPendingFrameRemainsAccountedOnCancellation(t *testing.T) {
 }
 
 func TestStreamBatchSingletonDoesNotWait(t *testing.T) {
+	t.Parallel()
 	sub := queuedStream([][]byte{[]byte("single")})
 	server := &Server{heartbeat: time.Hour}
 	done := make(chan struct{})

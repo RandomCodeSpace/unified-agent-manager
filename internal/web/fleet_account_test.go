@@ -36,6 +36,7 @@ func fleetConnections(t *testing.T, n *connectedTestNode) []connectionView {
 // Two instances linked to different Copilot accounts never pair: the target
 // refuses before issuing a grant and the home names both accounts.
 func TestFleetPairingRefusesDifferentAccounts(t *testing.T) {
+	t.Parallel()
 	f := newConnectedAccountFleet(t, []string{"octo", "mallory", ""})
 	a, b := f.nodes[0], f.nodes[1]
 	_, data := a.request(t, http.MethodPost, "/api/connections", map[string]any{"label": "B box", "base_url": b.http.URL, "token": b.token, "allow_private": true}, http.StatusConflict)
@@ -62,6 +63,7 @@ func TestFleetPairingRefusesDifferentAccounts(t *testing.T) {
 // The unlinked side adopts the other's link, in either direction, and one
 // signed in as another account it cannot sign out becomes a mismatch.
 func TestFleetPairingAdoptsTheLinkedAccount(t *testing.T) {
+	t.Parallel()
 	f := newConnectedAccountFleet(t, []string{"octo", "", ""})
 	a, b, c := f.nodes[0], f.nodes[1], f.nodes[2]
 	a.connect(t, b) // B, the target, adopts the home's link.
@@ -88,6 +90,7 @@ func TestFleetPairingAdoptsTheLinkedAccount(t *testing.T) {
 
 // A peer that sends or returns no account pairs as before.
 func TestFleetPairingWithoutAccountsPairsAsBefore(t *testing.T) {
+	t.Parallel()
 	f := newConnectedAccountFleet(t, []string{"", "", "mallory"})
 	a, b, c := f.nodes[0], f.nodes[1], f.nodes[2]
 	a.connect(t, b)
@@ -108,6 +111,7 @@ func TestFleetPairingWithoutAccountsPairsAsBefore(t *testing.T) {
 // registry; the home then refuses its workload routes but not its account
 // or Settings.
 func TestFleetRegistryMarksMismatchAndProxyRefusesWork(t *testing.T) {
+	t.Parallel()
 	f := newConnectedAccountFleet(t, []string{"octo", "octo", ""})
 	a, b := f.nodes[0], f.nodes[1]
 	ab := a.connect(t, b)
@@ -155,6 +159,7 @@ func TestFleetRegistryMarksMismatchAndProxyRefusesWork(t *testing.T) {
 // upgraded instance reports new ones, which the next registry read records
 // under the same generation.
 func TestFleetRegistryRefreshesVersionAndCapabilities(t *testing.T) {
+	t.Parallel()
 	f := newConnectedTestFleet(t)
 	a, b := f.nodes[0], f.nodes[1]
 	ab := a.connect(t, b)

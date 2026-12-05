@@ -24,6 +24,7 @@ func selectionModels() []agentapi.Model {
 }
 
 func TestTaskEffortContextValidationAndSwitch(t *testing.T) {
+	t.Parallel()
 	caps := allCaps
 	caps.ContextSize = true
 	p := agenttest.NewProvider("fake", caps)
@@ -137,6 +138,7 @@ func TestTaskEffortContextValidationAndSwitch(t *testing.T) {
 }
 
 func TestTaskContextKeptAcrossReopen(t *testing.T) {
+	t.Parallel()
 	m, p, st := newTestManager(t)
 	sum, c := createSession(t, m, p)
 	if data, _ := json.Marshal(sum); strings.Contains(string(data), `"context":`) {
@@ -198,6 +200,7 @@ func TestTaskContextKeptAcrossReopen(t *testing.T) {
 }
 
 func TestTaskContextCapabilityAndHTTPPatch(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	ts.prov.SetModels(selectionModels(), nil)
 	ts.m.mu.Lock()
@@ -242,6 +245,7 @@ func TestTaskContextCapabilityAndHTTPPatch(t *testing.T) {
 }
 
 func TestTaskCompactingFollowsProviderAndConversation(t *testing.T) {
+	t.Parallel()
 	m, p, _ := newTestManager(t)
 	sum, c := createSession(t, m, p)
 	if data, _ := json.Marshal(sum); strings.Contains(string(data), `"compacting"`) {
@@ -284,6 +288,7 @@ func TestTaskCompactingFollowsProviderAndConversation(t *testing.T) {
 // Copilot Fusion ("auto") offers its levels as efforts under their own IDs,
 // so a level is selectable and another model's effort never becomes one.
 func TestFusionLevelIsAnEffortOfItsOwn(t *testing.T) {
+	t.Parallel()
 	p := agenttest.NewProvider("fake", allCaps)
 	p.SetModels([]agentapi.Model{
 		{ID: "a", Efforts: []string{"low", "high"}},

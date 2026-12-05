@@ -38,6 +38,7 @@ func snapshotIDs(rec TurnTodos) string {
 }
 
 func TestTurnTodosScopeCapAndCountsOnTheTiming(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	at := func(sec int64) time.Time { return time.Unix(sec, 0) }
@@ -121,6 +122,7 @@ func TestTurnTodosScopeCapAndCountsOnTheTiming(t *testing.T) {
 }
 
 func TestTurnTodosOneAppendNoSecondWriteAndReload(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
@@ -233,6 +235,7 @@ func TestTurnTodosOneAppendNoSecondWriteAndReload(t *testing.T) {
 }
 
 func TestTurnTodosRouteLastWinsReadOnlyAndArchived(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv := createSession(t, ts.m, ts.prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -300,6 +303,7 @@ func TestTurnTodosRouteLastWinsReadOnlyAndArchived(t *testing.T) {
 }
 
 func TestTurnTodosCompactionKeepsHeldTimingsNewestFirst(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	turn := func(title string) TurnTiming {
@@ -360,6 +364,7 @@ func TestTurnTodosCompactionKeepsHeldTimingsNewestFirst(t *testing.T) {
 }
 
 func TestTodoHistoryMergesTurnsAndKeepsTheLastList(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv := createSession(t, ts.m, ts.prov)
 	at := func(sec int64) time.Time { return time.Unix(sec, 0) }
@@ -461,6 +466,7 @@ func TestTodoHistoryMergesTurnsAndKeepsTheLastList(t *testing.T) {
 // A write a crash cut short leaves a line without its newline; the next
 // append starts a line of its own, so readers skip only the torn one.
 func TestAppendPrivateEndsATornLine(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	dir := filepath.Join(root, "task")
 	path := filepath.Join(dir, "records.jsonl")

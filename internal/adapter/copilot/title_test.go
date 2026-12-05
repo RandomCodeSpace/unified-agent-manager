@@ -25,6 +25,7 @@ func titleProvider(reply func(context.Context, copilot.MessageOptions) (string, 
 }
 
 func TestTitleRunsInAToollessThrowawaySessionItDeletes(t *testing.T) {
+	t.Parallel()
 	var prompt string
 	p, fc := titleProvider(func(_ context.Context, msg copilot.MessageOptions) (string, error) {
 		prompt = msg.Prompt
@@ -77,6 +78,7 @@ func TestTitleRunsInAToollessThrowawaySessionItDeletes(t *testing.T) {
 // agent's reply, when the title waited for it, follows the message, then a
 // rejected title when the request is asked again.
 func TestTitleSendsImagesAndTheReply(t *testing.T) {
+	t.Parallel()
 	var msgs []copilot.MessageOptions
 	p, _ := titleProvider(func(_ context.Context, msg copilot.MessageOptions) (string, error) {
 		msgs = append(msgs, msg)
@@ -116,6 +118,7 @@ func TestTitleSendsImagesAndTheReply(t *testing.T) {
 }
 
 func TestTitleEffortIsTheLowestTheModelOffers(t *testing.T) {
+	t.Parallel()
 	p, fc := titleProvider(func(context.Context, copilot.MessageOptions) (string, error) { return "t", nil })
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	for model, want := range map[string]string{"gpt-6-luna": "none", "claude-haiku-4.5": "", "unlisted": ""} {
@@ -138,6 +141,7 @@ func TestTitleEffortIsTheLowestTheModelOffers(t *testing.T) {
 // Fusion takes a level, not a reasoning effort: a Utility call on it sends
 // none, whatever efforts the catalog lists for it.
 func TestUtilityOnFusionSendsNoEffort(t *testing.T) {
+	t.Parallel()
 	p, fc := titleProvider(func(context.Context, copilot.MessageOptions) (string, error) { return "draft", nil })
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	fc.models = []rpc.Model{{ID: fusionModel, SupportedReasoningEfforts: []string{"high"}}}
@@ -150,6 +154,7 @@ func TestUtilityOnFusionSendsNoEffort(t *testing.T) {
 }
 
 func TestUtilityUsesLowestSupportedEffort(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		efforts []string
@@ -182,6 +187,7 @@ func TestUtilityUsesLowestSupportedEffort(t *testing.T) {
 // Every path after a created session deletes it, with a context of its own;
 // a failed create has nothing to delete.
 func TestTitleAlwaysDeletesItsSession(t *testing.T) {
+	t.Parallel()
 	// The context ends inside the send: a deadline could pass before the session exists.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -222,6 +228,7 @@ func TestTitleAlwaysDeletesItsSession(t *testing.T) {
 // did not answer, how long it waited and when its session was open, and
 // aborts the model request before its session goes.
 func TestUtilityTimeoutSaysWhichStageWaited(t *testing.T) {
+	t.Parallel()
 	// Long enough for the fake CLI to start under -race, so the deadline
 	// lands while the model is answering.
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
@@ -247,6 +254,9 @@ func TestUtilityTimeoutSaysWhichStageWaited(t *testing.T) {
 // A Utility session whose detach the CLI never answers is still deleted,
 // and the call ends without holding the CLI busy.
 func TestUtilityCleanupDoesNotWaitOnAHungDetach(t *testing.T) {
+	orig := titleDeleteTimeout
+	titleDeleteTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { titleDeleteTimeout = orig })
 	block := make(chan struct{})
 	t.Cleanup(func() { close(block) })
 	var fc *fakeClient
@@ -281,6 +291,7 @@ func TestUtilityCleanupDoesNotWaitOnAHungDetach(t *testing.T) {
 }
 
 func TestSecondsReadsAsTimeTaken(t *testing.T) {
+	t.Parallel()
 	for d, want := range map[time.Duration]string{1500 * time.Millisecond: "1.5 s", 45*time.Second + 200*time.Millisecond: "45 s"} {
 		if got := seconds(d); got != want {
 			t.Errorf("seconds(%v) = %q, want %q", d, got, want)
@@ -289,6 +300,7 @@ func TestSecondsReadsAsTimeTaken(t *testing.T) {
 }
 
 func TestSetTitleNamesTheSession(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	if err := h.conv.SetTitle(context.Background(), "Fix the build"); err != nil {
 		t.Fatal(err)
@@ -309,6 +321,7 @@ func TestSetTitleNamesTheSession(t *testing.T) {
 }
 
 func TestUtilitySharesToollessSessionAndCleanup(t *testing.T) {
+	t.Parallel()
 	for _, outcome := range []string{"success", "failure", "cancelled"} {
 		t.Run(outcome, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -377,6 +390,7 @@ func TestUtilitySharesToollessSessionAndCleanup(t *testing.T) {
 // A Utility call reports what its model requests' usage events said,
 // summed, and nothing when none came.
 func TestUtilityReportsItsUsage(t *testing.T) {
+	t.Parallel()
 	var fc *fakeClient
 	events := 2
 	p, fc := titleProvider(func(context.Context, copilot.MessageOptions) (string, error) {
@@ -409,6 +423,7 @@ func TestUtilityReportsItsUsage(t *testing.T) {
 // A Utility call passes its response schema to the session, except on a
 // custom model, whose endpoints the schema probe did not cover.
 func TestUtilityPassesResponseSchema(t *testing.T) {
+	t.Parallel()
 	var sent []map[string]any
 	p, _ := titleProvider(func(_ context.Context, msg copilot.MessageOptions) (string, error) {
 		sent = append(sent, msg.ResponseSchema)

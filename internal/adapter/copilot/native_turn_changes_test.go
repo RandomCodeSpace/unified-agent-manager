@@ -10,6 +10,7 @@ import (
 )
 
 func TestNativeTurnChangesExactOwnerAndAutopilotSuffix(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	sess := openFakeSDKSession(t, rt)
 	c := &conversation{sess: sess, turnChangeUser: "visible-user", turnChangeEvent: "native-owner"}
@@ -32,6 +33,7 @@ func TestNativeTurnChangesExactOwnerAndAutopilotSuffix(t *testing.T) {
 }
 
 func TestNativeTurnChangesMissingWrongBusyUnsupportedAndClosed(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	sess := openFakeSDKSession(t, rt)
 	c := &conversation{sess: sess, turnChangeUser: "visible", turnChangeEvent: "native"}
@@ -65,6 +67,7 @@ func TestNativeTurnChangesMissingWrongBusyUnsupportedAndClosed(t *testing.T) {
 }
 
 func TestNativeTurnPreviewBoundsAndMalformedCounts(t *testing.T) {
+	t.Parallel()
 	files := make([]rpc.HistoryRewindFilePreview, 35)
 	for i := range files {
 		files[i] = rpc.HistoryRewindFilePreview{Path: fmt.Sprintf("/work/file-%02d", i), ChangeType: "modified", LinesAdded: 1, LinesRemoved: 2}
@@ -96,6 +99,7 @@ func TestNativeTurnPreviewBoundsAndMalformedCounts(t *testing.T) {
 }
 
 func TestNativeTurnBoundaryDoesNotFollowSteerAutopilotOrSubagent(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	visible := "visible"
@@ -122,6 +126,7 @@ func TestNativeTurnBoundaryDoesNotFollowSteerAutopilotOrSubagent(t *testing.T) {
 // two workspace files, one named plan.md, and the session's scratch plan.
 // Only the exact scratch identity is left out, as native Changes does.
 func TestNativeTurnChangesLeaveOutExactScratchPlan(t *testing.T) {
+	t.Parallel()
 	rt := startFakeRuntime(t)
 	sess := openFakeSDKSession(t, rt)
 	rt.set("session.history.listRewindPoints", `{"fileChangeTrackingEnabled":true,"points":[{"eventId":"native-owner"}]}`)

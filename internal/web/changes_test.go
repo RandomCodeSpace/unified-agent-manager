@@ -59,6 +59,7 @@ func gitRepoFixture(t *testing.T) string {
 }
 
 func TestWorkspaceChangesListAndDiffOnlyStatusPaths(t *testing.T) {
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
@@ -117,6 +118,7 @@ func TestWorkspaceChangesListAndDiffOnlyStatusPaths(t *testing.T) {
 }
 
 func TestWorkspaceChangesOutsideGit(t *testing.T) {
+	t.Parallel()
 	if _, err := execpath.Resolve("git"); err != nil {
 		t.Skip("git is not installed")
 	}
@@ -133,6 +135,7 @@ func TestWorkspaceChangesOutsideGit(t *testing.T) {
 }
 
 func TestSessionScopeChanges(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, conv := createSession(t, ts.m, ts.prov)
@@ -167,6 +170,7 @@ func TestSessionScopeChanges(t *testing.T) {
 }
 
 func TestCountLinesSkipsLinksAndSpecialFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -205,6 +209,7 @@ func TestCountLinesSkipsLinksAndSpecialFiles(t *testing.T) {
 }
 
 func TestCountLinesRejectsChangedParentSymlink(t *testing.T) {
+	t.Parallel()
 	dir, outside := t.TempDir(), t.TempDir()
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -235,6 +240,7 @@ func TestCountLinesRejectsChangedParentSymlink(t *testing.T) {
 }
 
 func TestWorkspaceDiffTreatsGitReportedNamesAsPaths(t *testing.T) {
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	for _, name := range []string{"--output=should-not-exist", "$(touch should-not-exist)", "semi; touch should-not-exist"} {
 		t.Run(name, func(t *testing.T) {
@@ -257,6 +263,7 @@ func TestWorkspaceDiffTreatsGitReportedNamesAsPaths(t *testing.T) {
 
 // A changed tracked file whose name reads as a pattern is diffed alone.
 func TestWorkspaceDiffOfATrackedFileIsLiteral(t *testing.T) {
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	for _, name := range []string{"*", "[ab].ts", "a.ts", ":(glob)*"} {
 		if err := os.WriteFile(filepath.Join(repo, name), []byte("old\n"), 0o600); err != nil {
@@ -316,6 +323,7 @@ func branchRepo(t *testing.T) string {
 }
 
 func TestProjectBranchFromGit(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	repo := branchRepo(t)
 	gitIn(t, repo, "switch", "-q", "-c", "feature/x")
@@ -367,6 +375,7 @@ func TestProjectBranchFromGit(t *testing.T) {
 }
 
 func TestProjectDefaultBranchFollowsOriginHead(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q", "-b", "work")
@@ -389,6 +398,7 @@ func TestProjectDefaultBranchFollowsOriginHead(t *testing.T) {
 }
 
 func TestProjectNoGitClearsOnceInitialised(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	dir := t.TempDir()
 	project := addProject(t, m, dir)
@@ -409,6 +419,7 @@ func TestProjectNoGitClearsOnceInitialised(t *testing.T) {
 }
 
 func TestProjectBranchRereadAtTurnEndChangesAndListing(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	repo := branchRepo(t)
 	project := addProject(t, m, repo)
@@ -496,6 +507,7 @@ func listWorkspace(t *testing.T, m *Manager, id string) (Changes, map[string]Cha
 
 // Unknown sessions and scopes are refused before any diff is read.
 func TestChangesRefuseUnknownSessionAndScope(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	ctx := t.Context()
@@ -523,6 +535,7 @@ func TestChangesRefuseUnknownSessionAndScope(t *testing.T) {
 // huge list and falls back to the task scope for a conversation that is not
 // open.
 func TestSessionScopeUnsupportedCappedAndClosed(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	ctx := t.Context()
@@ -646,6 +659,7 @@ func TestWorkspaceChangesGitFailures(t *testing.T) {
 // Before the first commit every listed file is counted from disk and diffed
 // against nothing.
 func TestWorkspaceChangesBeforeFirstCommit(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q")
 	writeRepoFile(t, dir, "staged.txt", "x\ny")
@@ -671,6 +685,7 @@ func TestWorkspaceChangesBeforeFirstCommit(t *testing.T) {
 // Renames list the new path once, deletions count removed lines, and binary
 // files are listed without counts.
 func TestWorkspaceChangesRenamesDeletionsAndBinaries(t *testing.T) {
+	t.Parallel()
 	dir := branchRepo(t)
 	writeRepoFile(t, dir, "from.txt", "a\n")
 	writeRepoFile(t, dir, "moved.txt", "l1\nl2\nl3\nl4\n")
@@ -735,6 +750,7 @@ func TestWorkspaceChangesRenamesDeletionsAndBinaries(t *testing.T) {
 
 // A huge working tree change set is cut to the first maxChangedFiles files.
 func TestWorkspaceChangesCapsFileCount(t *testing.T) {
+	t.Parallel()
 	dir := branchRepo(t)
 	for i := range maxChangedFiles + 1 {
 		writeRepoFile(t, dir, fmt.Sprintf("f%04d.txt", i), "x\n")
@@ -749,6 +765,7 @@ func TestWorkspaceChangesCapsFileCount(t *testing.T) {
 // parseStatus names each porcelain XY code, keeps the original path of a
 // staged rename and skips that of other renames and copies.
 func TestParseStatusNamesEveryCode(t *testing.T) {
+	t.Parallel()
 	out := "UU both\x00AA added-both\x00DD deleted-both\x00R  new\x00old\x00 C copy\x00orig\x00A  add\x00 D del\x00M  mod\x00?? loose\x00x\x00"
 	want := []statusEntry{
 		{path: "both", status: "conflicted", x: 'U', y: 'U'},
@@ -769,6 +786,7 @@ func TestParseStatusNamesEveryCode(t *testing.T) {
 // countLines counts text only: binary data, unreadable files and a spent
 // budget add no lines.
 func TestCountLinesTextOnlyWithinBudget(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -804,6 +822,7 @@ func TestCountLinesTextOnlyWithinBudget(t *testing.T) {
 
 // A git binary that cannot run is a gateway error.
 func TestRunGitReportsUnrunnableBinary(t *testing.T) {
+	t.Parallel()
 	_, _, _, err := runGit(t.Context(), filepath.Join(t.TempDir(), "git"), t.TempDir(), 64, "status")
 	if statusOf(err) != http.StatusBadGateway || !strings.HasPrefix(err.Error(), "git failed: ") {
 		t.Fatalf("runGit = %v, want 502", err)
@@ -814,6 +833,7 @@ func TestRunGitReportsUnrunnableBinary(t *testing.T) {
 // A Thread's relative paths name files of this repository only when its
 // folder is inside it; absolute paths inside it count from anywhere.
 func TestRepoPathsOutsideRepository(t *testing.T) {
+	t.Parallel()
 	top, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -835,6 +855,7 @@ func TestRepoPathsOutsideRepository(t *testing.T) {
 }
 
 func TestFirstNonEmpty(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		in   []string
 		want string
@@ -851,6 +872,7 @@ func TestFirstNonEmpty(t *testing.T) {
 }
 
 func TestTaskChangesKeepCommittedEdits(t *testing.T) {
+	t.Parallel()
 	dir := gitRepoFixture(t)
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})
 	m := startManager(t, openTestStore(t), prov)

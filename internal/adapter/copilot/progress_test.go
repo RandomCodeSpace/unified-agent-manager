@@ -39,6 +39,7 @@ func progressEvents(t *testing.T) []copilot.SessionEvent {
 }
 
 func TestWebToolProgressOnCreateResumeAndReplay(t *testing.T) {
+	t.Parallel()
 	for _, resume := range []bool{false, true} {
 		t.Run(fmt.Sprintf("resume=%v", resume), func(t *testing.T) {
 			fc := &fakeClient{}
@@ -84,6 +85,7 @@ func TestWebToolProgressOnCreateResumeAndReplay(t *testing.T) {
 }
 
 func TestWebToolProgressRejectsMissingWrongAgentAndEndedCalls(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	progress := func(id, agent, message string) {
 		h.fs.onEvent(agentEv("progress", agent, &rpc.ToolExecutionProgressData{ToolCallID: id, ProgressMessage: message}))
@@ -126,6 +128,7 @@ func TestWebToolProgressRejectsMissingWrongAgentAndEndedCalls(t *testing.T) {
 }
 
 func TestWebToolProgressKeepsClippedInputAndOutput(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(ev("start", &rpc.ToolExecutionStartData{ToolCallID: "shell", ToolName: "bash", Arguments: map[string]any{"command": strings.Repeat("x", maxToolText)}}))
 	h.fs.onEvent(ev("output", &rpc.ToolShellOutputData{ToolCallID: "shell", Sequence: 0, Text: strings.Repeat("y", maxToolText+1)}))
@@ -144,6 +147,7 @@ func TestWebToolProgressKeepsClippedInputAndOutput(t *testing.T) {
 }
 
 func TestReadHistoryToolProgressAcrossPagesAndWholeWindows(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{journal: progressEvents(t), pageSize: 1}
 	p := readerProvider(fc)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })

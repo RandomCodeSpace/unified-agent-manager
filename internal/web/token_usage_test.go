@@ -15,6 +15,7 @@ import (
 )
 
 func TestTokenUsagePeriodsAndPersistence(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	m := NewManager(st, nil)
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
@@ -49,6 +50,7 @@ func TestTokenUsagePeriodsAndPersistence(t *testing.T) {
 }
 
 func TestTokenUsageSinkAndUtility(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	_, conv := createSession(t, m, prov)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventTokens, Tokens: &agentapi.TokenUsage{Model: "actual-model", Input: 100, Output: 20, CacheRead: 60, CacheWrite: 10}})
@@ -70,6 +72,7 @@ func TestTokenUsageSinkAndUtility(t *testing.T) {
 // A token ledger that cannot be written refuses no prompt: a prompt waits only
 // for the state file's save, and the ledger is written again later.
 func TestTokenLedgerWriteFailureRefusesNoPrompt(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	path := m.tokenLedgerPath()
 	if err := os.RemoveAll(path); err != nil {
@@ -89,6 +92,7 @@ func TestTokenLedgerWriteFailureRefusesNoPrompt(t *testing.T) {
 }
 
 func TestTokenUsageWriteFailureAndInvalidLedger(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	m := NewManager(st, nil)
 	m.loadTokenLedger()
@@ -124,6 +128,7 @@ func TestTokenUsageWriteFailureAndInvalidLedger(t *testing.T) {
 // A ledger that cannot be read never keeps the service from starting: it is
 // set aside whole and a fresh one takes its place.
 func TestDamagedTokenLedgerIsSetAsideAndTheServiceStarts(t *testing.T) {
+	t.Parallel()
 	for name, content := range map[string]string{
 		"not JSON":        "{bad",
 		"unknown version": `{"version":9,"since":"2026-01-01T00:00:00Z","days":{}}`,
@@ -159,6 +164,7 @@ func TestDamagedTokenLedgerIsSetAsideAndTheServiceStarts(t *testing.T) {
 }
 
 func TestTokenUsageAPI(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	w := ts.do(http.MethodGet, "/api/usage/tokens", "")
 	if w.Code != http.StatusUnauthorized {
@@ -178,6 +184,7 @@ func TestTokenUsageAPI(t *testing.T) {
 }
 
 func TestTokenUsageKeepsExactModelIDs(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	prefix := strings.Repeat("x", 130)
 	m.mu.Lock()

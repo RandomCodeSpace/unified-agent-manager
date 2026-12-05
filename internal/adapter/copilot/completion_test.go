@@ -34,6 +34,7 @@ func completionEvent(id, parent string, data rpc.SessionEventData) copilot.Sessi
 }
 
 func TestCompletionDecisionsPreserveTypedNativeFacts(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		success *bool
@@ -103,6 +104,7 @@ func TestCompletionDecisionsPreserveTypedNativeFacts(t *testing.T) {
 }
 
 func TestCompletionBoundsAndReplay(t *testing.T) {
+	t.Parallel()
 	main := userMessage("exact-message-id", rpc.UserMessageDeliveryIdle, "root")
 	steer := userMessage("steer-id", rpc.UserMessageDeliverySteering, "steer")
 	auto := userMessage("auto-id", rpc.UserMessageDeliveryIdle, "")
@@ -201,6 +203,7 @@ func TestCompletionBoundsReleaseOversizedBacking(t *testing.T) {
 }
 
 func TestCompletionForegroundGeneration(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"current", "child", "unresolved", "delayed", "duplicate", "rejected", "synchronous send", "between send and boundary", "continuation before boundary"} {
 		t.Run(scenario, func(t *testing.T) {
 			h := openWeb(t)
@@ -280,6 +283,7 @@ func TestCompletionForegroundGeneration(t *testing.T) {
 }
 
 func TestCompletionRejectedOrConflictingReceiptKeepsAutopilotRunning(t *testing.T) {
+	t.Parallel()
 	for _, d := range []*rpc.SessionTaskCompleteData{
 		completeData(copilot.Bool(false), "continue", "More work"),
 		completeData(copilot.Bool(false), "", "Not done"),
@@ -294,6 +298,7 @@ func TestCompletionRejectedOrConflictingReceiptKeepsAutopilotRunning(t *testing.
 // can be matched to the foreground turn: the real CLI's receipt may not
 // resolve to the turn's user message.
 func TestCompletionNonRejectedReceiptEndsAutopilotEvenUnmatched(t *testing.T) {
+	t.Parallel()
 	for _, parent := range []string{"start", "unseen"} {
 		for _, d := range []*rpc.SessionTaskCompleteData{
 			completeData(copilot.Bool(true), "completed", "Done"),
@@ -329,6 +334,7 @@ func autopilotEndsAfterReceipt(t *testing.T, parent string, d *rpc.SessionTaskCo
 }
 
 func TestCompletionCreateAndResumeLiveReceiptsReplayWithoutDuplicates(t *testing.T) {
+	t.Parallel()
 	journal := []copilot.SessionEvent{
 		ev("user", userMessage("native-message", rpc.UserMessageDeliveryIdle, "root")),
 		completionEvent("start", "user", &rpc.AssistantTurnStartData{TurnID: "0"}),
@@ -383,6 +389,7 @@ func TestCompletionCreateAndResumeLiveReceiptsReplayWithoutDuplicates(t *testing
 }
 
 func TestCompletionDelayedReceiptPreservesItsOriginalUserAnchor(t *testing.T) {
+	t.Parallel()
 	tr := newTranscript()
 	journal := []copilot.SessionEvent{
 		ev("user-1", userMessage("message-1", rpc.UserMessageDeliveryIdle, "old root")),
@@ -404,6 +411,7 @@ func TestCompletionDelayedReceiptPreservesItsOriginalUserAnchor(t *testing.T) {
 }
 
 func TestCompletionDelayedDistinctStartCannotBorrowNewUserAnchor(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	events := []copilot.SessionEvent{
 		ev("u1", userMessage("message-1", rpc.UserMessageDeliveryIdle, "first")),
@@ -437,6 +445,7 @@ func TestCompletionDelayedDistinctStartCannotBorrowNewUserAnchor(t *testing.T) {
 }
 
 func TestCompletionNoticeFactsAreLiteralAndBounded(t *testing.T) {
+	t.Parallel()
 	d := completeData(copilot.Bool(false), "blocked", "[summary](https://example.com) `code`")
 	d.Reason = copilot.String("**reason**")
 	d.Blocker = &rpc.TaskBlocker{Kind: "permission", Reason: "denied", Resumable: false}
@@ -458,6 +467,7 @@ func TestCompletionNoticeFactsAreLiteralAndBounded(t *testing.T) {
 // assistant.usage stands in for it) and carries ephemeral events the
 // journal does not, so a live receipt must still reach the same user item.
 func TestCompletionLiveStreamMatchesJournalReplay(t *testing.T) {
+	t.Parallel()
 	journalLines := []string{
 		`{"id":"user","parentId":"session-hook-end","type":"user.message","data":{"content":"Reply with the marker","messageId":"user-item","delivery":"idle"}}`,
 		`{"id":"notice","parentId":"user","type":"session.mode_notice_delivered","data":{"mode":"autopilot"}}`,
@@ -561,6 +571,7 @@ func TestCompletionLiveStreamMatchesJournalReplay(t *testing.T) {
 // main-agent reply since the owner's prompt, as when the agent wrote only
 // progress notes; then it keeps its lines for Markdown.
 func TestCompletionSummaryIsTheReplyWhenItHoldsTheAnswer(t *testing.T) {
+	t.Parallel()
 	tr := newTranscript()
 	accepted := func(id, parent, summary string) []agentapi.Item {
 		return tr.items(completionEvent(id, parent, completeData(copilot.Bool(true), "completed", summary)))
@@ -592,6 +603,7 @@ func TestCompletionSummaryIsTheReplyWhenItHoldsTheAnswer(t *testing.T) {
 // that autopilot continued, not as an empty message from the owner. One that
 // carries text stays a message.
 func TestEmptyAutopilotContinuationIsANotice(t *testing.T) {
+	t.Parallel()
 	tr := newTranscript()
 	d := userMessage("m1", rpc.UserMessageDeliveryIdle, "")
 	d.IsAutopilotContinuation = copilot.Bool(true)
@@ -608,6 +620,7 @@ func TestEmptyAutopilotContinuationIsANotice(t *testing.T) {
 // A receipt's summary under a longer reply stays whole and keeps its lines
 // in the receipt's facts; the notice names the decision alone.
 func TestCompletionSummaryIsWholeWithItsLines(t *testing.T) {
+	t.Parallel()
 	tr := newTranscript()
 	tr.items(ev("u1", userMessage("m1", rpc.UserMessageDeliveryIdle, "first")))
 	summary := "## Done\n\n> [!WARNING]\n> A draft.\n\n" + strings.Repeat("- one more line of the summary\n", 40) + "The end."
@@ -622,6 +635,7 @@ func TestCompletionSummaryIsWholeWithItsLines(t *testing.T) {
 // cut marked, as the receipt's fact and as the reply it becomes. Its first
 // line keeps the indentation Markdown reads as a code block.
 func TestCompletionSummaryIsBoundedAndKeepsItsIndentation(t *testing.T) {
+	t.Parallel()
 	tr := newTranscript()
 	tr.items(ev("u1", userMessage("m1", rpc.UserMessageDeliveryIdle, "first")))
 	got := tr.items(completionEvent("c1", "u1", completeData(copilot.Bool(true), "completed", strings.Repeat("界", 4<<20/3))))
@@ -644,6 +658,7 @@ func TestCompletionSummaryIsBoundedAndKeepsItsIndentation(t *testing.T) {
 // Whether an accepted summary becomes the turn's reply is judged on its
 // whole length: the cut and its marker do not change the answer.
 func TestCompletionReplyIsJudgedOnTheWholeSummary(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		reply, summary int
 		promoted       bool

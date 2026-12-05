@@ -17,6 +17,7 @@ func hintCount(m *Manager, name string) int {
 }
 
 func TestFailureHintView(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, p := range []string{"lib/gen.py", "a/dup.go", "b/dup.go"} {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(p)), 0o755); err != nil {
@@ -54,6 +55,7 @@ func TestFailureHintView(t *testing.T) {
 }
 
 func TestFailureHintPatch(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	failure := "Failed to apply patch: Error: Failed to find expected lines in /repo/doc.md:\n| Node.js | 1.2 |"
 	use := agentapi.ToolUse{Tool: "apply_patch", Workdir: "/repo", Args: map[string]any{"patch": "*** Begin Patch\n*** Update File: /repo/doc.md\n@@\n-FILE-CONTENT-MARKER\n+b\n*** End Patch"}}

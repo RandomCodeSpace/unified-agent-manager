@@ -100,6 +100,7 @@ func readyHostTools(t *testing.T, call func(context.Context, agentapi.HostToolCa
 // verified together and forward their calls; a tool list change and Close
 // disable all of them.
 func TestHostToolsRegisterBesideDeclarationAndAnswer(t *testing.T) {
+	t.Parallel()
 	for _, resume := range []bool{false, true} {
 		t.Run(map[bool]string{false: "create", true: "resume"}[resume], func(t *testing.T) {
 			fc := &fakeClient{catalog: catalogOf(declarationToolName, "notes_get", "notes_list")}
@@ -192,6 +193,7 @@ func TestHostToolsRegisterBesideDeclarationAndAnswer(t *testing.T) {
 // in the catalog. A failed first proof leaves the conversation open, and the
 // next message tries again.
 func TestHostToolCatalogRefusals(t *testing.T) {
+	t.Parallel()
 	server, name := "notes", "notes_list"
 	mcpNotes := rpc.CurrentToolMetadata{Name: "notes_list", MCPServerName: &server, MCPToolName: &name}
 	own := catalogOf(declarationToolName, "notes_get", "notes_list")
@@ -233,6 +235,7 @@ func TestHostToolCatalogRefusals(t *testing.T) {
 
 // Bad definitions fail before any session is created.
 func TestHostToolDefinitionRefusals(t *testing.T) {
+	t.Parallel()
 	calls := &hostCalls{}
 	good := notesTools()
 	for label, tc := range map[string]struct {
@@ -268,6 +271,7 @@ func TestHostToolDefinitionRefusals(t *testing.T) {
 
 // Malformed, oversized, unidentified or foreign calls never reach CallTool.
 func TestHostToolHandlerGuards(t *testing.T) {
+	t.Parallel()
 	calls := &hostCalls{}
 	gate, tools := readyHostTools(t, calls.call)
 	defer gate.stop()
@@ -308,6 +312,7 @@ func TestHostToolHandlerGuards(t *testing.T) {
 // A repeated call ID gets the first call's result without a second CallTool;
 // the same ID with other arguments or another tool is refused.
 func TestHostToolRepeatedCallReturnsTheFirstResult(t *testing.T) {
+	t.Parallel()
 	calls := &hostCalls{}
 	n := 0
 	calls.reply = func(_ context.Context, c agentapi.HostToolCall) agentapi.HostToolResult {
@@ -354,6 +359,7 @@ func TestHostToolRepeatedCallReturnsTheFirstResult(t *testing.T) {
 // Stop cancels a running call and a repeat waiting for it, promptly; later
 // calls are refused.
 func TestHostToolStopCancelsActiveAndRepeatedCalls(t *testing.T) {
+	t.Parallel()
 	entered := make(chan struct{})
 	calls := &hostCalls{reply: func(ctx context.Context, _ agentapi.HostToolCall) agentapi.HostToolResult {
 		close(entered)
@@ -384,6 +390,7 @@ func TestHostToolStopCancelsActiveAndRepeatedCalls(t *testing.T) {
 // The session remembers a bounded number of calls, forgetting the oldest
 // finished one; when every remembered call still runs, a new one is refused.
 func TestHostToolCallsForgetTheOldestFinished(t *testing.T) {
+	t.Parallel()
 	calls := &hostCalls{}
 	gate, tools := readyHostTools(t, calls.call)
 	defer gate.stop()
@@ -413,6 +420,7 @@ func TestHostToolCallsForgetTheOldestFinished(t *testing.T) {
 // model's calls without a TaskID and deletes the session; titles afterwards
 // still run without tools.
 func TestRunUtilityRegistersOnlyItsHostTools(t *testing.T) {
+	t.Parallel()
 	calls := &hostCalls{}
 	fc := &fakeClient{catalog: catalogOf("notes_get", "notes_list"), models: []rpc.Model{{ID: "gpt-6-luna", SupportedReasoningEfforts: []string{"none", "low"}}}}
 	var deadline bool
@@ -478,6 +486,7 @@ func TestRunUtilityRegistersOnlyItsHostTools(t *testing.T) {
 // A Utility run whose tools fail verification sends nothing and still
 // deletes its session.
 func TestRunUtilityRefusesAClashingTool(t *testing.T) {
+	t.Parallel()
 	calls := &hostCalls{}
 	clash := fakeToolCatalog{tools: catalogOf("notes_get")}
 	fc := &fakeClient{toolCatalogs: []fakeToolCatalog{clash, clash}, reply: func(context.Context, copilot.MessageOptions) (string, error) { return "sent", nil }}
@@ -531,6 +540,7 @@ func TestHostToolReportsProgress(t *testing.T) {
 // that does not attribute calls), is refused. The hook input is decoded from
 // the CLI's JSON shape.
 func TestHostToolMainAgentOnlyRefusesSubagentAndUnattributedCalls(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{catalog: catalogOf("notes_get", "notes_send")}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -607,6 +617,7 @@ func TestHostToolMainAgentOnlyRefusesSubagentAndUnattributedCalls(t *testing.T) 
 // the refusal, not the cached result. Every host tool's call carries the
 // agent that made it.
 func TestHostToolMainAgentRecordFollowsTheFinalDecision(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{catalog: catalogOf("notes_get", "notes_send", "notes_start")}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })

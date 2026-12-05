@@ -14,6 +14,7 @@ import (
 )
 
 func TestConnectionTransportOriginAndAddresses(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"http://uam.example", "https://user:secret@uam.example", "https://uam.example/api", "https://uam.example?token=x", "https://uam.example#x", "https://uam.example:99999", "https://[fe80::1%25eth0]"} {
 		if _, err := normalizeConnectionURL(raw); err == nil {
 			t.Errorf("accepted %q", raw)
@@ -36,6 +37,7 @@ func TestConnectionTransportOriginAndAddresses(t *testing.T) {
 }
 
 func TestConnectionTransportTLSAndPinnedPrivateDestination(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	host := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1); w.WriteHeader(204) }))
 	defer host.Close()
@@ -85,6 +87,7 @@ func TestConnectionTransportTLSAndPinnedPrivateDestination(t *testing.T) {
 }
 
 func TestConnectionPairDoesNotFollowRedirect(t *testing.T) {
+	t.Parallel()
 	var redirected atomic.Int32
 	destination := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { redirected.Add(1); w.WriteHeader(500) }))
 	defer destination.Close()
@@ -110,6 +113,7 @@ func TestConnectionPairDoesNotFollowRedirect(t *testing.T) {
 }
 
 func TestProxyTransportReusesConnectionsUntilThePolicyChanges(t *testing.T) {
+	t.Parallel()
 	var conns atomic.Int32
 	host := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	host.Config.ConnState = func(_ net.Conn, state http.ConnState) {

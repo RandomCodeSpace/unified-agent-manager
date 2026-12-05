@@ -28,6 +28,7 @@ func setUtilityLimit(t *testing.T, m *Manager, limit *int) {
 // and logged, the provider's title stays, and a raised limit lets calls run
 // again. The log and today's count survive a restart.
 func TestUtilityCallsAreLoggedAndCapped(t *testing.T) {
+	t.Parallel()
 	m, prov, st, project := titleManager(t)
 	reported := true
 	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
@@ -115,6 +116,7 @@ func TestUtilityCallsAreLoggedAndCapped(t *testing.T) {
 // A Utility request's logged prompt size is what it sent the model: its
 // system message and its prompt, for every purpose alike.
 func TestUtilityPromptSizeIsSystemAndPrompt(t *testing.T) {
+	t.Parallel()
 	prov := newAssistProvider()
 	m, _ := assistManager(t, openTestStore(t), prov)
 	prov.SetUtilityHook(func(context.Context, agentapi.UtilityRequest) (string, error) { return "ok", nil })
@@ -130,6 +132,7 @@ func TestUtilityPromptSizeIsSystemAndPrompt(t *testing.T) {
 // Rewriting the log never writes through a file planted where a fixed
 // temporary name would be: each write uses a new temporary file.
 func TestUtilityLogRewriteUsesAFreshTemporaryFile(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	dir := filepath.Dir(st.Path())
 	victim := filepath.Join(t.TempDir(), "victim")
@@ -153,6 +156,7 @@ func TestUtilityLogRewriteUsesAFreshTemporaryFile(t *testing.T) {
 }
 
 func TestUtilityLogPagesAndRetention(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	now := time.Now()
 	old := UtilityCall{ID: 1, At: now.AddDate(0, 0, -utilityRetentionDays-1), Purpose: purposeTitle, Outcome: utilityOK}
@@ -199,6 +203,7 @@ func TestUtilityLogPagesAndRetention(t *testing.T) {
 }
 
 func TestUtilityLimitSettingAndRoutes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	patch := func(body string, want int) string {
@@ -254,6 +259,7 @@ func TestUtilityLimitSettingAndRoutes(t *testing.T) {
 }
 
 func TestUtilityUnlimitedAndRebuild(t *testing.T) {
+	t.Parallel()
 	m, _, st, _ := titleManager(t)
 	limit, on := new(int), true
 	*limit = 1
@@ -283,6 +289,7 @@ func TestUtilityUnlimitedAndRebuild(t *testing.T) {
 }
 
 func TestUtilityInvalidPauseRebuilt(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	m := startManager(t, st)
 	now := time.Now()
@@ -303,6 +310,7 @@ func TestUtilityInvalidPauseRebuilt(t *testing.T) {
 // and its skipped calls are logged once per pause, not once per ask, also
 // after a restart.
 func TestUtilityInvalidPauseShownAndLoggedOnce(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	m := startManager(t, st)
 	now := time.Now()

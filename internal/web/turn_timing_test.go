@@ -23,6 +23,7 @@ func turnClock(m *Manager) (time.Time, func(time.Duration)) {
 }
 
 func TestTurnTimingForegroundBoundarySurvivesBackgroundAndReload(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	start, advance := turnClock(m)
 	sum, conv := createSession(t, m, prov)
@@ -78,6 +79,7 @@ func TestTurnTimingForegroundBoundarySurvivesBackgroundAndReload(t *testing.T) {
 }
 
 func TestTurnTimingSteerReceiptOnlyAnchorsAfterIdleEcho(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	start, advance := turnClock(m)
 	sum, conv := createSession(t, m, prov)
@@ -114,6 +116,7 @@ func TestTurnTimingSteerReceiptOnlyAnchorsAfterIdleEcho(t *testing.T) {
 }
 
 func TestSteerReceiptEchoKeepsKnownUploadWhenProviderOmitsIt(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	known := agentapi.Attachment{ID: "upload-1", Name: "note.txt", MIME: "text/plain", Size: 7}
@@ -128,6 +131,7 @@ func TestSteerReceiptEchoKeepsKnownUploadWhenProviderOmitsIt(t *testing.T) {
 }
 
 func TestSteerReceiptHistoryKeepsKnownUploadWhenProviderOmitsIt(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	known := agentapi.Attachment{ID: "upload-1", Name: "note.txt", MIME: "text/plain", Size: 7}
@@ -142,6 +146,7 @@ func TestSteerReceiptHistoryKeepsKnownUploadWhenProviderOmitsIt(t *testing.T) {
 }
 
 func TestTurnTimingStopAndFailureWaitForTerminalEvidence(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	start, advance := turnClock(m)
 	sum, conv := createSession(t, m, prov)
@@ -171,6 +176,7 @@ func TestTurnTimingStopAndFailureWaitForTerminalEvidence(t *testing.T) {
 }
 
 func TestTurnTimingUnknownAfterConnectionLoss(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"close", "exit", "shutdown"} {
 		t.Run(how, func(t *testing.T) {
 			m, prov, st := newTestManager(t)
@@ -206,6 +212,7 @@ func TestTurnTimingUnknownAfterConnectionLoss(t *testing.T) {
 }
 
 func TestTurnTimingHistoryDoesNotInventDurations(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	m.mu.Lock()
@@ -229,6 +236,7 @@ func TestTurnTimingHistoryDoesNotInventDurations(t *testing.T) {
 }
 
 func TestTurnTimingPausesForManualRequestsAndSurvivesReload(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	start, advance := turnClock(m)
 	sum, conv := createSession(t, m, prov)
@@ -292,6 +300,7 @@ func TestTurnTimingPausesForManualRequestsAndSurvivesReload(t *testing.T) {
 }
 
 func TestTurnTimingYoloClaimsDoNotPauseButQuestionsDo(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	start, advance := turnClock(m)
 	sum, conv := createTask(t, m, prov, "yolo")
@@ -320,6 +329,7 @@ func TestTurnTimingYoloClaimsDoNotPauseButQuestionsDo(t *testing.T) {
 // Each model call's usage lands on the running turn, so a reader can see what the
 // turn generated and how fast; usage outside a turn counts for nothing there.
 func TestTurnTimingSumsModelCallUsage(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	_, advance := turnClock(m)
 	sum, conv := createSession(t, m, prov)
@@ -370,6 +380,7 @@ func TestTurnTimingSumsModelCallUsage(t *testing.T) {
 }
 
 func TestTurnTimingOldJSONHasNoWaybill(t *testing.T) {
+	t.Parallel()
 	var timing TurnTiming
 	if err := json.Unmarshal([]byte(`{"id":"old","state":"completed","input_tokens":100,"output_tokens":20}`), &timing); err != nil {
 		t.Fatal(err)

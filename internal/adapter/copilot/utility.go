@@ -16,7 +16,7 @@ import (
 )
 
 // titleDeleteTimeout bounds deleting a title session, whatever ended it.
-const titleDeleteTimeout = 5 * time.Second
+var titleDeleteTimeout = 5 * time.Second
 
 // titleSystem replaces Copilot's system prompt in a title session.
 const titleSystem = `You write a title for a coding task from the user's first message, like the subject line of a ticket.

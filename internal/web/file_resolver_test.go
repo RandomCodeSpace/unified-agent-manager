@@ -16,6 +16,7 @@ import (
 )
 
 func TestResolveFilesEnvelopeAndCaps(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _, _ := rawImageTask(t, ts)
 	path := "/api/sessions/" + sum.ID + "/files/resolve"
@@ -73,6 +74,7 @@ func TestResolveFilesEnvelopeAndCaps(t *testing.T) {
 }
 
 func TestResolveFilesConfinedReadableAndCanceled(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, realDir, outside := rawImageTask(t, ts)
 	literal := "文%#.bin"
@@ -119,6 +121,7 @@ func TestResolveFilesConfinedReadableAndCanceled(t *testing.T) {
 }
 
 func TestResolveFilesAnswersFoldersOnlyInsideTheWorkdir(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, realDir, outside := rawImageTask(t, ts)
 	if err := os.MkdirAll(filepath.Join(realDir, "shots", "deep"), 0o755); err != nil {
@@ -150,6 +153,7 @@ func TestResolveFilesAnswersFoldersOnlyInsideTheWorkdir(t *testing.T) {
 }
 
 func TestResolveFilesTargetsTheOneFileABareNameMeans(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, realDir, _ := rawImageTask(t, ts)
 	for _, name := range []string{"tools/gen.py", "tmp/survey.csv", "a/dup.txt", "b/dup.txt", "node_modules/pkg/vendored.js", ".git/hidden.cfg"} {
@@ -198,6 +202,7 @@ func TestResolveFilesTargetsTheOneFileABareNameMeans(t *testing.T) {
 }
 
 func TestSessionSummaryNamesTheRealWorkdirOfALinkedFolder(t *testing.T) {
+	t.Parallel()
 	realDir := t.TempDir()
 	link := filepath.Join(t.TempDir(), "linked")
 	if err := os.Symlink(realDir, link); err != nil {

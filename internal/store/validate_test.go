@@ -47,45 +47,51 @@ func goodRecord() map[string]any {
 	}
 }
 
-func TestLoadDropsRecordWithMetacharSessionName(t *testing.T) {
-	s := writeConfig(t, map[string]any{
-		"claude:12345678": goodRecord(),
-		"claude:evil1234": map[string]any{
-			"id":           "evil1234",
-			"agent":        "claude",
-			"tmux_session": "evil'; touch x #",
+func TestLoadDropsRecordWithMetacharIdentifier(t *testing.T) {
+	cases := []struct {
+		name string
+		key  string
+		rec  map[string]any
+		desc string
+	}{
+		{
+			name: "tmux_session",
+			key:  "claude:evil1234",
+			rec: map[string]any{
+				"id":           "evil1234",
+				"agent":        "claude",
+				"tmux_session": "evil'; touch x #",
+			},
+			desc: "shell-metachar tmux_session",
 		},
-	})
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if _, ok := cfg.Sessions["claude:evil1234"]; ok {
-		t.Fatal("record with shell-metachar tmux_session was NOT dropped")
-	}
-	if _, ok := cfg.Sessions["claude:12345678"]; !ok {
-		t.Fatal("valid sibling record was wrongly dropped")
-	}
-}
-
-func TestLoadDropsRecordWithMetacharID(t *testing.T) {
-	s := writeConfig(t, map[string]any{
-		"claude:12345678": goodRecord(),
-		"claude:bad": map[string]any{
-			"id":           "evil'; rm -rf /",
-			"agent":        "claude",
-			"tmux_session": "uam-claude-evilrmrf",
+		{
+			name: "id",
+			key:  "claude:bad",
+			rec: map[string]any{
+				"id":           "evil'; rm -rf /",
+				"agent":        "claude",
+				"tmux_session": "uam-claude-evilrmrf",
+			},
+			desc: "shell-metachar id",
 		},
-	})
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
 	}
-	if _, ok := cfg.Sessions["claude:bad"]; ok {
-		t.Fatal("record with shell-metachar id was NOT dropped")
-	}
-	if _, ok := cfg.Sessions["claude:12345678"]; !ok {
-		t.Fatal("valid sibling record was wrongly dropped")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := writeConfig(t, map[string]any{
+				"claude:12345678": goodRecord(),
+				tc.key:            tc.rec,
+			})
+			cfg, err := s.Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if _, ok := cfg.Sessions[tc.key]; ok {
+				t.Fatalf("record with %s was NOT dropped", tc.desc)
+			}
+			if _, ok := cfg.Sessions["claude:12345678"]; !ok {
+				t.Fatal("valid sibling record was wrongly dropped")
+			}
+		})
 	}
 }
 
@@ -123,47 +129,53 @@ func TestLoadClearsBadPRURLAndKeepsRecord(t *testing.T) {
 	}
 }
 
-func TestLoadDropsRecordWithRelativeWorkdir(t *testing.T) {
-	s := writeConfig(t, map[string]any{
-		"claude:12345678": goodRecord(),
-		"claude:relwd111": map[string]any{
-			"id":           "relwd111",
-			"agent":        "claude",
-			"tmux_session": "uam-claude-relwd111",
-			"workdir":      "relative/path",
+func TestLoadDropsRecordWithInvalidWorkdir(t *testing.T) {
+	cases := []struct {
+		name string
+		key  string
+		rec  map[string]any
+		desc string
+	}{
+		{
+			name: "relative",
+			key:  "claude:relwd111",
+			rec: map[string]any{
+				"id":           "relwd111",
+				"agent":        "claude",
+				"tmux_session": "uam-claude-relwd111",
+				"workdir":      "relative/path",
+			},
+			desc: "non-absolute workdir",
 		},
-	})
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if _, ok := cfg.Sessions["claude:relwd111"]; ok {
-		t.Fatal("record with non-absolute workdir was NOT dropped")
-	}
-	if _, ok := cfg.Sessions["claude:12345678"]; !ok {
-		t.Fatal("valid sibling record was wrongly dropped")
-	}
-}
-
-func TestLoadDropsRecordWithControlCharWorkdir(t *testing.T) {
-	s := writeConfig(t, map[string]any{
-		"claude:12345678": goodRecord(),
-		"claude:ctlwd111": map[string]any{
-			"id":           "ctlwd111",
-			"agent":        "claude",
-			"tmux_session": "uam-claude-ctlwd111",
-			"workdir":      "/tmp/re\npo",
+		{
+			name: "control_char",
+			key:  "claude:ctlwd111",
+			rec: map[string]any{
+				"id":           "ctlwd111",
+				"agent":        "claude",
+				"tmux_session": "uam-claude-ctlwd111",
+				"workdir":      "/tmp/re\npo",
+			},
+			desc: "control-char workdir",
 		},
-	})
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
 	}
-	if _, ok := cfg.Sessions["claude:ctlwd111"]; ok {
-		t.Fatal("record with control-char workdir was NOT dropped")
-	}
-	if _, ok := cfg.Sessions["claude:12345678"]; !ok {
-		t.Fatal("valid sibling record was wrongly dropped")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := writeConfig(t, map[string]any{
+				"claude:12345678": goodRecord(),
+				tc.key:            tc.rec,
+			})
+			cfg, err := s.Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if _, ok := cfg.Sessions[tc.key]; ok {
+				t.Fatalf("record with %s was NOT dropped", tc.desc)
+			}
+			if _, ok := cfg.Sessions["claude:12345678"]; !ok {
+				t.Fatal("valid sibling record was wrongly dropped")
+			}
+		})
 	}
 }
 

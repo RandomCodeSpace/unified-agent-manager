@@ -12,6 +12,7 @@ import (
 // A subagent read of an evicted transcript ends when its caller leaves, not
 // when the record's read does.
 func TestSubagentReadEndsWithItsCaller(t *testing.T) {
+	t.Parallel()
 	m, prov, _, tasks := closedTasks(t, StageSettled)
 	release := make(chan struct{})
 	prov.SetReadHook(func(ctx context.Context, _ agentapi.ReadRequest) (agentapi.History, error) {

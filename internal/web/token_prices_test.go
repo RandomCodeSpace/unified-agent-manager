@@ -12,6 +12,7 @@ import (
 )
 
 func TestTokenCostCacheOptionalAndZeroPrices(t *testing.T) {
+	t.Parallel()
 	counts := TokenCounts{Input: 1_000_000, Output: 100_000, CacheRead: 600_000, CacheWrite: 100_000}
 	for _, tc := range []struct {
 		name  string
@@ -35,6 +36,7 @@ func TestTokenCostCacheOptionalAndZeroPrices(t *testing.T) {
 }
 
 func TestBundledTokenPricesAndOverrides(t *testing.T) {
+	t.Parallel()
 	m, _, st := newTestManager(t)
 	if got := m.tokenPriceLocked("copilot", "gpt-5"); got.Source != "bundled" || got.Rates == nil || !got.Rates.Valid() {
 		t.Fatalf("bundled: %+v", got)
@@ -76,6 +78,7 @@ func TestBundledTokenPricesAndOverrides(t *testing.T) {
 }
 
 func TestTokenPricesAPIValidation(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := ts.login(t, "127.0.0.1:8260")
 	for _, rates := range []string{`{"input":-1,"output":2}`, `{"output":2}`, `{"input":1}`, `{"input":1,"output":2,"cache_read":-1}`, `null`} {
@@ -107,6 +110,7 @@ func TestTokenPricesAPIValidation(t *testing.T) {
 }
 
 func TestTokenPricesCustomModelSelector(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
 	auth := withCookie(ts)
 	model := acme

@@ -46,6 +46,7 @@ func pendingElicitation(t *testing.T, h webHarness) *agentapi.Interaction {
 }
 
 func TestWebElicitationRegisteredOnCreateAndResume(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	create := h.fc.create[0]
 	if create.Interaction.OnElicitationRequest == nil || create.Interaction.AskUserVariant != copilot.AskUserVariantLegacy || create.Interaction.OnAttributedUserInputRequest == nil {
@@ -63,6 +64,7 @@ func TestWebElicitationRegisteredOnCreateAndResume(t *testing.T) {
 // A form shows each field as a typed question; the answer is checked
 // against the fields, and sent as the SDK's accept with typed content.
 func TestWebElicitationFormAccept(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	schema := &copilot.ElicitationSchema{
@@ -113,6 +115,7 @@ func TestWebElicitationFormAccept(t *testing.T) {
 
 // Decline and cancel are the SDK's own actions, without content.
 func TestWebElicitationDeclineAndCancel(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	schema := &copilot.ElicitationSchema{Properties: map[string]any{"name": map[string]any{"type": "string"}}}
@@ -154,6 +157,7 @@ func TestWebElicitationDeclineAndCancel(t *testing.T) {
 
 // A form UAM cannot show whole is declined at once, and shown as declined.
 func TestWebElicitationUnsupportedFormsAreDeclined(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	many := map[string]any{}
 	for i := range maxFormFields + 1 {
@@ -185,6 +189,7 @@ func TestWebElicitationUnsupportedFormsAreDeclined(t *testing.T) {
 // A link is only shown: an https URL the user opens; accepting it sends
 // accept without content. Any other link is declined.
 func TestWebElicitationURL(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	link := "https://example.com/device?code=ABCD"
@@ -217,6 +222,7 @@ func TestWebElicitationURL(t *testing.T) {
 // call and agent, either side first, and one resolved without this client
 // ends here too.
 func TestWebElicitationLinksAndCompletesElsewhere(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
 	schema := &copilot.ElicitationSchema{Properties: map[string]any{"name": map[string]any{"type": "string"}}}
@@ -262,6 +268,7 @@ func TestWebElicitationLinksAndCompletesElsewhere(t *testing.T) {
 // Close (and every other end of the conversation) releases a waiting
 // elicitation with an error, which the SDK sends as cancel.
 func TestWebCloseReleasesPendingElicitations(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	link := "https://example.com"
 	done := elicitAsync(h.fs, copilot.ElicitationContext{Message: "Open", Mode: urlMode(), URL: &link})

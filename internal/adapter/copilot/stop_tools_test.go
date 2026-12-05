@@ -14,6 +14,7 @@ import (
 // closes the main agent's open calls as stopped, live and in recorded
 // history. A subagent's call is left, and an end reported late still wins.
 func TestStoppedTurnClosesOpenToolCalls(t *testing.T) {
+	t.Parallel()
 	start := ev("start", &rpc.ToolExecutionStartData{ToolCallID: "t1", ToolName: "bash", Arguments: map[string]any{"command": "sleep 120"}})
 	child := agentEv("child-start", "agent-1", &rpc.ToolExecutionStartData{ToolCallID: "t2", ToolName: "view"})
 	statuses := func(items []agentapi.Item) map[string]agentapi.ToolStatus {

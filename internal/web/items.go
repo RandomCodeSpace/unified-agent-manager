@@ -22,7 +22,6 @@ const (
 	maxItemText         = 4 << 20
 	maxToolText         = 256 << 10
 	maxLabelText        = 4 << 10
-	maxSessionBytes     = 64 << 20
 	maxInteractions     = 200
 	maxInteractionText  = 256 << 10
 	maxAnswerBytes      = 64 << 10
@@ -30,6 +29,11 @@ const (
 	maxItemAttachments  = 50
 	maxToolCallID       = 256
 	maxDeclarationCards = 128
+)
+
+var (
+	sessionItemLimit = maxItems
+	maxSessionBytes  = 64 << 20
 )
 
 const truncatedMarker = "\n[truncated by uam]"
@@ -624,8 +628,8 @@ func (s *webSession) rebuildIndex() {
 // every event.
 func (s *webSession) trimItems() []trimmedItem {
 	drop := 0
-	if len(s.items) > maxItems {
-		drop = len(s.items) - maxItems*9/10
+	if len(s.items) > sessionItemLimit {
+		drop = len(s.items) - sessionItemLimit*9/10
 	}
 	if s.itemBytes > maxSessionBytes {
 		remaining := s.itemBytes

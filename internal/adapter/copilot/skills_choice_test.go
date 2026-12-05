@@ -16,6 +16,7 @@ import (
 // folder, on create and on resume, but never uam's own skills; no list, or
 // failed discovery, disables none.
 func TestSkillListDisablesTheRest(t *testing.T) {
+	t.Parallel()
 	uamSkill, other := "/uam/skills/uam/SKILL.md", "/home/u/.agents/skills/drop/SKILL.md"
 	client := &configurationFakeClient{fakeClient: &fakeClient{}, skills: &rpc.ServerSkillList{Skills: []rpc.ServerSkill{
 		{Name: "keep"}, {Name: "drop", Path: &other}, {Name: "drop"}, {Name: "uam", Path: &uamSkill}, {Name: "plugin:tool"},

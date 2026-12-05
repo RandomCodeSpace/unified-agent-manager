@@ -16,6 +16,7 @@ import (
 )
 
 func TestRevertChange(t *testing.T) {
+	t.Parallel()
 	const hunk = "@@ -1,2 +1,3 @@\n one\n-two\n+three\n+four\n"
 	for _, tc := range []struct {
 		name, path, hunk string
@@ -141,6 +142,7 @@ func TestRevertKeepsWhatTheThreadDidNotWrite(t *testing.T) {
 }
 
 func TestCreatedPaths(t *testing.T) {
+	t.Parallel()
 	call := func(name, input string, status agentapi.ToolStatus) *agentapi.ToolCall {
 		return &agentapi.ToolCall{Name: name, Input: input, Status: status}
 	}
@@ -164,6 +166,7 @@ func TestCreatedPaths(t *testing.T) {
 }
 
 func TestRevertChangeRoute(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := createSession(t, ts.m, ts.prov)
 	w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/changes/revert", `{"path":"x.txt"}`, withCookie(ts))

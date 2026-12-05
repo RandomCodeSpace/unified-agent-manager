@@ -13,6 +13,7 @@ import (
 // Every bound and rule is checked before the form reaches the owner, with a
 // message the model can act on.
 func TestFormRefusals(t *testing.T) {
+	t.Parallel()
 	act := `"actions":[{"name":"ok","label":"OK"}]`
 	field := func(f string) string { return `{"title":"t",` + act + `,"fields":[` + f + `]}` }
 	many := func(n int, item string) string {
@@ -62,6 +63,7 @@ func TestFormRefusals(t *testing.T) {
 // returns the chosen action and each field's typed value at once; a
 // dismissal and a Stop each return their own result.
 func TestFormAsksOnceAndReturnsEveryValue(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	task, conv := createSession(t, m, prov)
 	show := func(callID, args string) (<-chan agentapi.HostToolResult, agentapi.Interaction) {

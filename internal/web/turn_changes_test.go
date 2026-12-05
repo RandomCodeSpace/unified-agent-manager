@@ -71,6 +71,7 @@ func finishTurnChangeCapture(t *testing.T, m *Manager, unblock func()) {
 }
 
 func TestTurnChangesTwoTurnsStayImmutableThroughCloseAndReload(t *testing.T) {
+	t.Parallel()
 	m, p, st := newTestManager(t)
 	sum, c := createSession(t, m, p)
 	var reads atomic.Int64
@@ -145,6 +146,7 @@ func TestTurnChangesTwoTurnsStayImmutableThroughCloseAndReload(t *testing.T) {
 }
 
 func TestTurnChangesInFlightRejectsLaterActivityAndGeneration(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		invalidate func(*Manager, *webSession, *agenttest.Conversation)
@@ -194,6 +196,7 @@ func TestTurnChangesInFlightRejectsLaterActivityAndGeneration(t *testing.T) {
 }
 
 func TestTurnChangesInFlightRejectsBlockedNextSendBeforeSDKEvents(t *testing.T) {
+	t.Parallel()
 	m, p, _ := newTestManager(t)
 	sum, c := createSession(t, m, p)
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -273,6 +276,7 @@ func TestTurnChangesInFlightRejectsBlockedNextSendBeforeSDKEvents(t *testing.T) 
 }
 
 func TestTurnChangesBoundsUnknownAndHTTPBinding(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, c := createSession(t, ts.m, ts.prov)
 	ownTurnChangeReader(ts.m, sum.ID, c, func(context.Context, string) (agentapi.NativeTurnChanges, error) {
@@ -413,6 +417,7 @@ func TestTurnChangesReadAgainAfterBusyThroughAProviderTurn(t *testing.T) {
 }
 
 func TestTurnChangesEmptyDetailPreservesTimingArray(t *testing.T) {
+	t.Parallel()
 	m, p, _ := newTestManager(t)
 	sum, _ := createSession(t, m, p)
 	encoded, err := json.Marshal(detail(t, m, sum.ID))

@@ -76,6 +76,7 @@ func writeFile(t *testing.T, path, text string) {
 // share store reads instead of queueing one each on the store lock, and a
 // call still sees every pin made before it.
 func TestPinnedChartsConcurrentCallsShareReads(t *testing.T) {
+	t.Parallel()
 	m, _, st := newTestManager(t)
 	project := addProject(t, m, t.TempDir())
 	pin := func(title string) store.WebChart {
@@ -142,6 +143,7 @@ func TestPinnedChartsConcurrentCallsShareReads(t *testing.T) {
 // Stored pins this version cannot show (a hand edit, a newer kind) are not
 // listed, so they neither count nor take a place under the cap.
 func TestUnshownPinsNeitherCountNorFill(t *testing.T) {
+	t.Parallel()
 	m, prov, st := newTestManager(t)
 	task, conv, _ := chartTask(t, m, prov, "yolo")
 	if res := chartCall(t, conv, "call-1", `{"title":"Commits","kind":"line","x":"day","y":["commits"],"data":[{"day":"09-01","commits":3}]}`); res.Failed {
@@ -184,6 +186,7 @@ func TestUnshownPinsNeitherCountNorFill(t *testing.T) {
 // pin. The owner's Refresh runs it again in the Project folder without the
 // model, at most once a minute; opening the Project's charts runs nothing.
 func TestOwnerPinOfACommandChartRunsOnlyOnRefresh(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	task, conv, dir := chartTask(t, m, prov, "yolo")
 	writeFile(t, filepath.Join(dir, "rows.csv"), "day,commits,files\n09-01,3,1\n09-02,5,4\n09-03,0,0\n")
@@ -252,6 +255,7 @@ func TestOwnerPinOfACommandChartRunsOnlyOnRefresh(t *testing.T) {
 // from before, which recorded no maker) shows its last rows as a snapshot:
 // neither Refresh nor opening the charts runs it.
 func TestStoredPinNotByTheOwnerNeverRuns(t *testing.T) {
+	t.Parallel()
 	m, _, st := newTestManager(t)
 	dir := t.TempDir()
 	project := addProject(t, m, dir)
@@ -288,6 +292,7 @@ func TestStoredPinNotByTheOwnerNeverRuns(t *testing.T) {
 // tool, where the owner's rules apply, and passes the rows. Inline rows
 // make a chart that pins as a snapshot that never re-runs.
 func TestChartRefusesACommandAndTakesRows(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	for _, mode := range []string{"yolo", "safe"} {
 		task, conv, workdir := chartTask(t, m, prov, mode)
@@ -329,6 +334,7 @@ func TestChartRefusesACommandAndTakesRows(t *testing.T) {
 // A pinned chart's command that fails, prints too much or prints no usable
 // rows gives the reason, which a refresh keeps beside the last rows.
 func TestChartCommandOutputRefusals(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, tc := range []struct{ y, command, format, want string }{
 		{"n", `printf 'k,v\na,1\n'`, "csv", `no field "n"; their fields are: k, v`},
@@ -346,6 +352,7 @@ func TestChartCommandOutputRefusals(t *testing.T) {
 
 // Bad input is refused with a message the model can act on.
 func TestChartRefusals(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	_, conv, _ := chartTask(t, m, prov, "yolo")
 	many := make([]string, maxChartRows+1)
@@ -372,6 +379,7 @@ func TestChartRefusals(t *testing.T) {
 // JSON output is an array of objects or one object per line; numbers may
 // be strings, and x values may be numbers.
 func TestChartReadsJSONOutput(t *testing.T) {
+	t.Parallel()
 	spec := ChartSpec{Title: "t", Kind: "line", X: "n", Y: []string{"v"}, Command: "x", Format: "json"}
 	for _, out := range []string{`[{"n":1,"v":2.5},{"n":2,"v":"3"}]`, "{\"n\":1,\"v\":2.5}\n{\"n\":2,\"v\":\"3\"}\n"} {
 		rows, fields, err := parseChartOutput("json", []byte(out))

@@ -40,6 +40,7 @@ func decisionRequest() agentapi.DecisionRequest {
 // The pick stands only when one option leads and the model finds it likelier
 // than not that an option fits; every other answer abstains.
 func TestRunDecisionAbstainsUnlessAnOptionFits(t *testing.T) {
+	t.Parallel()
 	choice := func(value string, tied bool) rpc.DecisionAnswer {
 		return &rpc.DecisionAnswerChoice{Name: "choice", Value: value, Tied: tied}
 	}
@@ -70,6 +71,7 @@ func TestRunDecisionAbstainsUnlessAnOptionFits(t *testing.T) {
 // One request carries the evidence as context, the choice question and the
 // question whether any option fits; the usage it reports is passed on.
 func TestRunDecisionRequestAndUsage(t *testing.T) {
+	t.Parallel()
 	cached := int64(12)
 	f := &decisionFake{fakeClient: &fakeClient{}, res: &rpc.DecisionsAskResult{Model: "decider", LatencyMs: 640,
 		Usage:   &rpc.DecisionUsage{InputTokens: 420, CachedInputTokens: &cached},
@@ -103,6 +105,7 @@ func TestRunDecisionRequestAndUsage(t *testing.T) {
 }
 
 func TestRunDecisionFailures(t *testing.T) {
+	t.Parallel()
 	// A client with no decisions API, and a CLI that does not know the method.
 	if _, err := decisionProvider(t, &fakeClient{}).RunDecision(context.Background(), decisionRequest()); !errors.Is(err, agentapi.ErrUnsupported) {
 		t.Fatalf("no decision client = %v", err)

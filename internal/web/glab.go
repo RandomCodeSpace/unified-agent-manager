@@ -106,11 +106,15 @@ func glabCacheTTL(ok bool) time.Duration {
 }
 
 func glabOrigin(ctx context.Context, dir string) (glabGate, bool) {
-	bin, err := exec.LookPath("glab")
+	remote, err := glabGit(ctx, dir, "remote", "get-url", "origin")
 	if err != nil {
 		return glabGate{}, false
 	}
-	remote, err := glabGit(ctx, dir, "remote", "get-url", "origin")
+	return glabOriginFromRemote(dir, remote)
+}
+
+func glabOriginFromRemote(dir, remote string) (glabGate, bool) {
+	bin, err := exec.LookPath("glab")
 	if err != nil {
 		return glabGate{}, false
 	}

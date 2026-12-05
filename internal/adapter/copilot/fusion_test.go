@@ -37,6 +37,7 @@ func fusionCatalog() *rpc.AutoTierMetadata {
 const fusionReason = "Upgrade your Copilot plan to use this preference."
 
 func TestFusionCatalogAndCreate(t *testing.T) {
+	t.Parallel()
 	fc := &fakeClient{fusion: fusionCatalog(), models: []rpc.Model{{ID: "auto", Name: "Auto", SupportedReasoningEfforts: []string{"high"}}}}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -70,6 +71,7 @@ func TestFusionCatalogAndCreate(t *testing.T) {
 }
 
 func TestFusionSwitch(t *testing.T) {
+	t.Parallel()
 	staged := func(tier rpc.AutoTier) *rpc.ModelSwitchToResult {
 		return &rpc.ModelSwitchToResult{Status: option("applied"), ModelID: option("auto"), ModelState: &rpc.CurrentModel{ModelID: option("auto"), PendingAutoTier: &tier}}
 	}
@@ -118,6 +120,7 @@ func TestFusionSwitch(t *testing.T) {
 // stamped with the commit's time: a recorded step stays finished and keeps
 // the time it ran.
 func TestFusionCommitKeepsLiveSteps(t *testing.T) {
+	t.Parallel()
 	tr := newTranscript()
 	ran := time.Date(2026, 11, 17, 11, 16, 22, 0, time.UTC)
 	tag := &rpc.FusionAttribution{}
@@ -146,6 +149,7 @@ func TestFusionCommitKeepsLiveSteps(t *testing.T) {
 // A Critique turn as CLI 1.0.112 reports it: the route before the turn, the
 // draft, a critic that approves, and the revision it then skips.
 func TestFusionRouteInActivity(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "hi"})
 	n := len(h.sink.all())
@@ -189,6 +193,7 @@ func TestFusionRouteInActivity(t *testing.T) {
 
 // Fusion Standard reports only the model it picked for the turn and why.
 func TestStandardRouteInActivity(t *testing.T) {
+	t.Parallel()
 	h := openWeb(t)
 	_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "hi"})
 	n := len(h.sink.all())
@@ -221,6 +226,7 @@ func TestStandardRouteInActivity(t *testing.T) {
 // A resumed conversation on Fusion reads back the model Standard picked
 // before uam opened it, and each turn shows it again.
 func TestStandardPickIsReadBackOnResume(t *testing.T) {
+	t.Parallel()
 	tier, why := rpc.AutoTier("balance"), "Copilot Fusion selected GPT-6 Luna since the task has medium complexity."
 	fc := &fakeClient{journal: []copilot.SessionEvent{
 		ev("u0", &rpc.UserMessageData{Content: "first"}),
@@ -247,6 +253,7 @@ func TestStandardPickIsReadBackOnResume(t *testing.T) {
 // The journal keeps a Critique turn's route and how its phases ended, not
 // their starts or the planned revision's skip.
 func TestReadFusionFromTheJournal(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 11, 17, 11, 16, 0, 0, time.UTC)
 	luna, high := "gpt-6-luna", "high"
 	stamp := func(e copilot.SessionEvent, s int) copilot.SessionEvent {

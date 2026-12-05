@@ -75,6 +75,7 @@ func taskForkManager(t *testing.T) (*Manager, *taskForkProvider, *store.Store, S
 }
 
 func TestForkRegistersExactNativePrefixWithoutOpeningOrSending(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	ownedFile := filepath.Join(source.Workdir, "source.txt")
 	if err := os.WriteFile(ownedFile, []byte("unchanged"), 0600); err != nil {
@@ -134,6 +135,7 @@ func TestForkRegistersExactNativePrefixWithoutOpeningOrSending(t *testing.T) {
 }
 
 func TestForkConcurrentRetryAndRestartCreateOnce(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	req := ForkRequest{UserItemID: "u-original", Model: "b", RequestID: mustUUID(t)}
 	const clients = 8
@@ -167,6 +169,7 @@ func TestForkConcurrentRetryAndRestartCreateOnce(t *testing.T) {
 }
 
 func TestForkUncertainOutcomeNeverBlindlyRetries(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	req := ForkRequest{UserItemID: "u-original", Model: "", RequestID: mustUUID(t)}
 	p.forkHook = func(agentapi.ForkRequest) (string, error) { return "", agentapi.ErrForkUncertain }
@@ -192,6 +195,7 @@ func TestForkUncertainOutcomeNeverBlindlyRetries(t *testing.T) {
 }
 
 func TestForkExplicitDefaultClearsModelSpecificSettings(t *testing.T) {
+	t.Parallel()
 	m, p, _, source := taskForkManager(t)
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "", RequestID: mustUUID(t)})
 	if err != nil || branch.Model != "" || branch.Effort != "" || branch.ContextSize != "default" || branch.Mode != "yolo" || p.forkCount() != 1 {
@@ -200,6 +204,7 @@ func TestForkExplicitDefaultClearsModelSpecificSettings(t *testing.T) {
 }
 
 func TestForkSavedProviderResultReconcilesRegistrationFailure(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	req := ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)}
 	m.mu.Lock()
@@ -232,6 +237,7 @@ func TestForkSavedProviderResultReconcilesRegistrationFailure(t *testing.T) {
 }
 
 func TestForkRegistrationPreservesAnOccupiedReservedTaskIdentity(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	req := ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)}
 	var targetID string
@@ -268,6 +274,7 @@ func TestForkRegistrationPreservesAnOccupiedReservedTaskIdentity(t *testing.T) {
 }
 
 func TestForkRejectsInvalidModelBusyHolderAndChangedSourceBeforeRPC(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"model", "busy", "queue-dispatch", "holder", "changed", "unsupported", "missing-project", "missing-source-record"} {
 		t.Run(kind, func(t *testing.T) {
 			m, p, st, source := taskForkManager(t)
@@ -331,6 +338,7 @@ func pendingForks(t *testing.T, st *store.Store) map[string]store.WebFork {
 }
 
 func TestForkSourceDeleteClearsOnlyItsReservations(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	other, err := m.Create(CreateRequest{ProjectID: source.ProjectID, Provider: "fake", Model: "a"})
 	if err != nil {
@@ -358,6 +366,7 @@ func TestForkSourceDeleteClearsOnlyItsReservations(t *testing.T) {
 }
 
 func TestForkDismissClearsExactlyThatUncertainReservation(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	p.forkHook = func(agentapi.ForkRequest) (string, error) { return "", agentapi.ErrForkUncertain }
 	dismissed, kept := ForkRequest{UserItemID: "u-original", Model: "", RequestID: mustUUID(t)}, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)}
@@ -383,6 +392,7 @@ func TestForkDismissClearsExactlyThatUncertainReservation(t *testing.T) {
 }
 
 func TestForkSavedResultIsAddedOrDismissedWithoutForking(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	saved := ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)}
 	m.mu.Lock()
@@ -425,6 +435,7 @@ func TestForkSavedResultIsAddedOrDismissedWithoutForking(t *testing.T) {
 }
 
 func TestForkDismissWaitsForAnInFlightFork(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	release, started := make(chan struct{}), make(chan struct{})
 	p.forkHook = func(agentapi.ForkRequest) (string, error) {
@@ -509,6 +520,7 @@ func forkAgentManager(t *testing.T) (*Manager, *forkAgentProvider, *store.Store,
 // A branch keeps the source's custom agent with its own selected model, and
 // its first open, on a later send, selects that agent and then the model.
 func TestForkInheritsTheSourceCustomAgent(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := forkAgentManager(t)
 	p.forkHook = func(agentapi.ForkRequest) (string, error) {
 		p.SetHistory("native-copy", agentapi.History{Items: []agentapi.Item{{ID: "u-original", Kind: agentapi.ItemUser, Text: "original"}}})
@@ -537,6 +549,7 @@ func TestForkInheritsTheSourceCustomAgent(t *testing.T) {
 // branch before the native copy, and a saved native copy is not added with
 // the default agent either.
 func TestForkFailsClosedWhenTheSourceCustomAgentIsGone(t *testing.T) {
+	t.Parallel()
 	m, p, st, source := forkAgentManager(t)
 	p.setAgents()
 	if _, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)}); statusOf(err) != http.StatusBadRequest || p.forkCount() != 0 || len(pendingForks(t, st)) != 0 {
@@ -564,6 +577,7 @@ func TestForkFailsClosedWhenTheSourceCustomAgentIsGone(t *testing.T) {
 // started rather than closed until its first message, and shows the copied
 // prompt's attachments as the source does: its own stored copies.
 func TestForkIsTitledNotStartedAndKeepsItsAttachments(t *testing.T) {
+	t.Parallel()
 	m, p, _, source := taskForkManager(t)
 	att, err := m.Upload(source.ID, "note.txt", []byte("branch note"))
 	if err != nil {
@@ -616,6 +630,7 @@ func TestForkIsTitledNotStartedAndKeepsItsAttachments(t *testing.T) {
 // A branch carries the files its source kept beside its uploads: its
 // surface cards, charts, todo list and asides, as copies of its own.
 func TestForkCarriesTheThreadFiles(t *testing.T) {
+	t.Parallel()
 	m, p, _, source := taskForkManager(t)
 	root := `{"id":"root","component":"Text","text":"hi"}`
 	if res := callSurface(t, p.Last(), "c1", string(surfaceArgs(surfaceCreate("a", root)))); res.Failed {
@@ -659,6 +674,7 @@ func TestForkCarriesTheThreadFiles(t *testing.T) {
 
 // A branch carries its source's published versions, so their cards open.
 func TestForkCarriesPublishedPages(t *testing.T) {
+	t.Parallel()
 	m, p, _, source := taskForkManager(t)
 	writeTree(t, source.Workdir, map[string]string{"site/index.html": "page", "site/css/a.css": "a"})
 	res := publishCall(t, p.Last(), "c1", `{"path":"site","title":"Site"}`)
@@ -684,6 +700,7 @@ func TestForkCarriesPublishedPages(t *testing.T) {
 // waits for the copy, so it neither removes an inherited version nor has its
 // count overwritten.
 func TestForkCopyHoldsOffABranchPublish(t *testing.T) {
+	t.Parallel()
 	m, p, _, source := taskForkManager(t)
 	site := map[string]string{"site/index.html": "page", "other/index.html": "other"}
 	for i := range 200 {

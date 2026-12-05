@@ -31,6 +31,7 @@ func rewindResult(outcome string) agentapi.RewindResult {
 }
 
 func TestResendRewindsThenSendsTheEditedPromptOnce(t *testing.T) {
+	t.Parallel()
 	m, p, _, sum, rc := rewindManager(t)
 	rc.rewind = func(string, string) (agentapi.RewindResult, error) { return rewindResult("success"), nil }
 	// The authoritative reread is slow: the send must wait for it, not race the hold.
@@ -62,6 +63,7 @@ func TestResendRewindsThenSendsTheEditedPromptOnce(t *testing.T) {
 }
 
 func TestResendSendsNothingUnlessHistoryWasTruncated(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		run  func(string, string) (agentapi.RewindResult, error)
@@ -95,6 +97,7 @@ func TestResendSendsNothingUnlessHistoryWasTruncated(t *testing.T) {
 }
 
 func TestResendKeepsARejectedSendWithoutRewindingAgain(t *testing.T) {
+	t.Parallel()
 	m, p, _, sum, rc := rewindManager(t)
 	// The prompt is valid; the provider refuses to reopen for the send after the rewind landed.
 	rc.rewind = func(string, string) (agentapi.RewindResult, error) {
@@ -123,6 +126,7 @@ func TestResendKeepsARejectedSendWithoutRewindingAgain(t *testing.T) {
 }
 
 func TestResendValidatesThePromptBeforeTheRewind(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		change func(*Manager, string, *ResendRequest)
@@ -167,6 +171,7 @@ func TestResendValidatesThePromptBeforeTheRewind(t *testing.T) {
 }
 
 func TestResendRefusesInvalidAndStaleRequestsBeforeAnyMutation(t *testing.T) {
+	t.Parallel()
 	m, _, _, sum, rc := rewindManager(t)
 	rc.rewind = func(string, string) (agentapi.RewindResult, error) {
 		t.Fatal("refused resend reached the provider")

@@ -22,6 +22,7 @@ func (p *nativeEditProvider) ReadItemDiff(ctx context.Context, req agentapi.Item
 	return p.read(ctx, req)
 }
 func TestItemDiffClosedTaskUsesExactOwnRecordWithoutResume(t *testing.T) {
+	t.Parallel()
 	base := agenttest.NewProvider("fake", allCaps)
 	var got agentapi.ItemDiffRequest
 	var recordedConversation string
@@ -63,6 +64,7 @@ func TestItemDiffClosedTaskUsesExactOwnRecordWithoutResume(t *testing.T) {
 
 // A provider that records no native edit detail refuses the read in words.
 func TestItemDiffWithoutNativeDetail(t *testing.T) {
+	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := startManager(t, openTestStore(t), prov)
 	sum, _ := createSession(t, m, prov)
@@ -73,6 +75,7 @@ func TestItemDiffWithoutNativeDetail(t *testing.T) {
 }
 
 func TestItemDiffDoesNotReturnAfterTaskBindingChanges(t *testing.T) {
+	t.Parallel()
 	started, release := make(chan struct{}), make(chan struct{})
 	p := &nativeEditProvider{Provider: agenttest.NewProvider("fake", allCaps), read: func(_ context.Context, req agentapi.ItemDiffRequest) (agentapi.ItemDiff, error) {
 		close(started)
@@ -96,6 +99,7 @@ func TestItemDiffDoesNotReturnAfterTaskBindingChanges(t *testing.T) {
 	}
 }
 func TestNativeEditMetadataIsBoundedAndCloned(t *testing.T) {
+	t.Parallel()
 	edits := make([]agentapi.FileEdit, agentapi.MaxFileEdits+3)
 	for i := range edits {
 		edits[i] = agentapi.FileEdit{Path: "/work/界😀.txt", Kind: "edit", DiffStatus: "missing", Additions: 999}
@@ -120,6 +124,7 @@ func TestNativeEditMetadataIsBoundedAndCloned(t *testing.T) {
 }
 
 func TestItemDiffRouteAuthenticatesAndNeverCachesPatch(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	calls := 0
 	p := &nativeEditProvider{Provider: ts.prov, read: func(_ context.Context, req agentapi.ItemDiffRequest) (agentapi.ItemDiff, error) {

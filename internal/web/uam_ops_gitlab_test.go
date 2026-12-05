@@ -105,6 +105,7 @@ func TestUAMReadPipeline(t *testing.T) {
 }
 
 func TestUAMReadRoutines(t *testing.T) {
+	t.Parallel()
 	m, prov, _, project := newRoutineManager(t)
 	caller, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "caller"})
 	if err != nil {

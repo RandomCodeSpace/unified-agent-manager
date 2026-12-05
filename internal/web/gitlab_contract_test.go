@@ -9,6 +9,7 @@ import (
 )
 
 func TestGitLabConnectedRoutes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		pattern string
 		allowed bool
@@ -64,6 +65,7 @@ func TestGitLabConnectedRoutes(t *testing.T) {
 }
 
 func TestGitLabSettingsJSON(t *testing.T) {
+	t.Parallel()
 	for _, enabled := range []bool{false, true} {
 		data, err := json.Marshal(Settings{GitLabAutoInvestigate: enabled})
 		if err != nil {

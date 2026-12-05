@@ -59,10 +59,13 @@ func (m *Manager) AddProject(dir, name string) (Project, error) {
 		return Project{}, fmt.Errorf("generate project id: %w", err)
 	}
 	branch, noGit := readBranch(m.ctx, canonical)
-	defaultBranch := readDefaultBranch(m.ctx, canonical)
+	var defaultBranch string
 	var link *string
-	if detected, _, ok := m.detectBranchLink(m.ctx, canonical); ok {
-		link = &detected
+	if noGit == "" {
+		defaultBranch = readDefaultBranch(m.ctx, canonical)
+		if detected, _, ok := m.detectBranchLink(m.ctx, canonical); ok {
+			link = &detected
+		}
 	}
 	m.projectMu.Lock()
 	defer m.projectMu.Unlock()

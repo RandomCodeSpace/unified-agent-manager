@@ -15,6 +15,7 @@ import (
 )
 
 func TestDeclarationValidatorUsesExistingWorkdirAndTempRulesWithoutGrant(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	workdir := t.TempDir()
 	project := addProject(t, m, workdir)
@@ -78,6 +79,7 @@ func TestDeclarationValidatorUsesExistingWorkdirAndTempRulesWithoutGrant(t *test
 }
 
 func TestDeclarationReadableForeignOwnedWorkdirFileMatchesView(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root bypasses discretionary file permissions")
 	}
@@ -119,6 +121,7 @@ func TestDeclarationReadableForeignOwnedWorkdirFileMatchesView(t *testing.T) {
 }
 
 func TestDeclarationMetadataSurvivesCompactAndNewestCardCap(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	makeItem := func(i int) agentapi.Item {

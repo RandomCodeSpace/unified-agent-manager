@@ -6,6 +6,7 @@ import (
 )
 
 func TestConnectedNoticeReplayAndGap(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	appendNotice := func() {
 		m.mu.Lock()
@@ -40,6 +41,7 @@ func TestConnectedNoticeReplayAndGap(t *testing.T) {
 }
 
 func TestConnectedNoticeReaderIsBounded(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	reader, _, _ := m.subscribeNotices("")
 	m.mu.Lock()
@@ -59,6 +61,7 @@ func TestConnectedNoticeReaderIsBounded(t *testing.T) {
 }
 
 func TestConnectedNoticeExpiry(t *testing.T) {
+	t.Parallel()
 	m, _, _ := newTestManager(t)
 	now := time.Now()
 	m.mu.Lock()

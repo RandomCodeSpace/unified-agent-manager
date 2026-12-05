@@ -50,6 +50,7 @@ func TestSweepOrphanCLIsKillsOnlyCLIsOfAGoneUam(t *testing.T) {
 }
 
 func TestOwnerRunning(t *testing.T) {
+	t.Parallel()
 	for owner, want := range map[string]bool{
 		cliOwner():     true,
 		"2147483646:1": false,

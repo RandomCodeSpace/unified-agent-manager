@@ -45,6 +45,7 @@ func commandManager(t *testing.T) (*Manager, *agenttest.Provider, *store.Store, 
 }
 
 func TestCommandRuntimeDurableReservationReplayAndNoTurn(t *testing.T) {
+	t.Parallel()
 	m, prov, st, sum, conv, wrapped := commandManager(t)
 	var calls atomic.Int32
 	wrapped.execute = func(_ context.Context, name string, _ agentapi.Prompt) (*agentapi.CommandResult, error) {
@@ -91,6 +92,7 @@ func TestCommandRuntimeDurableReservationReplayAndNoTurn(t *testing.T) {
 }
 
 func TestCommandRuntimeResultKeepsLines(t *testing.T) {
+	t.Parallel()
 	m, _, _, sum, _, wrapped := commandManager(t)
 	wrapped.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
 		return &agentapi.CommandResult{Kind: "text", Text: "a\r\nb\tc\x1b[31m", Title: "one\ntwo", PrefillInput: "p\r\nq"}, nil
@@ -105,6 +107,7 @@ func TestCommandRuntimeResultKeepsLines(t *testing.T) {
 }
 
 func TestCommandRuntimeAliasesPermissionBoundaryAndBusy(t *testing.T) {
+	t.Parallel()
 	m, _, _, sum, conv, wrapped := commandManager(t)
 	var calls atomic.Int32
 	wrapped.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
@@ -148,6 +151,7 @@ func TestCommandRuntimeAliasesPermissionBoundaryAndBusy(t *testing.T) {
 
 // /rename with a name renames the Thread through uam and says so.
 func TestCommandRuntimeRenameNamesTheThread(t *testing.T) {
+	t.Parallel()
 	m, prov, _, sum, _, _ := commandManager(t)
 	prov.SetCommands([]agentapi.Command{{Name: "rename"}}, nil)
 	renamed, err := m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: "rename", Arguments: "Parser fix"})
@@ -157,6 +161,7 @@ func TestCommandRuntimeRenameNamesTheThread(t *testing.T) {
 }
 
 func TestCommandRuntimeUncertainOutcomeIsNeverReinvoked(t *testing.T) {
+	t.Parallel()
 	m, _, _, sum, _, wrapped := commandManager(t)
 	var calls atomic.Int32
 	wrapped.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
@@ -176,6 +181,7 @@ func TestCommandRuntimeUncertainOutcomeIsNeverReinvoked(t *testing.T) {
 }
 
 func TestCommandRuntimeClosedCatalogOpensExactConversation(t *testing.T) {
+	t.Parallel()
 	m, prov, _, sum, _, _ := commandManager(t)
 	if _, err := m.Close(sum.ID); err != nil {
 		t.Fatal(err)
@@ -191,6 +197,7 @@ func TestCommandRuntimeClosedCatalogOpensExactConversation(t *testing.T) {
 }
 
 func TestBackgroundShellCancelRouteIsolatesTargetAndTruthfulSnapshot(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	sum, conv := createSession(t, ts.m, ts.prov)
 	auth := withCookie(ts)
@@ -234,6 +241,7 @@ func TestBackgroundShellCancelRouteIsolatesTargetAndTruthfulSnapshot(t *testing.
 }
 
 func TestCommandRuntimeStopPausesQueuedFollowup(t *testing.T) {
+	t.Parallel()
 	m, _, _, sum, conv, _ := commandManager(t)
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.Emit(agentapi.Event{Kind: agentapi.EventExecution, Execution: &agentapi.ExecutionState{Known: true, Mode: "autopilot"}})
@@ -249,6 +257,7 @@ func TestCommandRuntimeStopPausesQueuedFollowup(t *testing.T) {
 }
 
 func TestCommandRuntimeFailedReservationNeverInvokes(t *testing.T) {
+	t.Parallel()
 	m, _, st, sum, _, wrapped := commandManager(t)
 	var calls atomic.Int32
 	wrapped.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
@@ -277,6 +286,7 @@ func TestCommandRuntimeFailedReservationNeverInvokes(t *testing.T) {
 }
 
 func TestCommandRuntimeHeldImportedConversationNeverInvokesOrReopens(t *testing.T) {
+	t.Parallel()
 	m, prov, _, sum, _, wrapped := commandManager(t)
 	var calls atomic.Int32
 	wrapped.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
@@ -300,6 +310,7 @@ func TestCommandRuntimeHeldImportedConversationNeverInvokesOrReopens(t *testing.
 }
 
 func TestCommandRuntimeStopInvalidatesInFlightHolderCheck(t *testing.T) {
+	t.Parallel()
 	m, prov, _, sum, conv, wrapped := commandManager(t)
 	var calls atomic.Int32
 	wrapped.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
@@ -328,6 +339,7 @@ func TestCommandRuntimeStopInvalidatesInFlightHolderCheck(t *testing.T) {
 }
 
 func TestCommandRuntimeCloseMakesExecutionObservationUnknown(t *testing.T) {
+	t.Parallel()
 	m, _, _, sum, conv, _ := commandManager(t)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventExecution, Execution: &agentapi.ExecutionState{Known: true, Mode: "autopilot", Objective: &agentapi.AutopilotObjective{ID: 1, Objective: "objective", Status: "paused", TurnCount: 2}}})
 	if _, err := m.Close(sum.ID); err != nil {
