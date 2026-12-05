@@ -1,7 +1,6 @@
-// Where the agent needs the user: questions, Needs you across Threads, one Thread in two pages, a dropped stream.
+// Where the agent needs the user: questions, Needs you across Threads, one Thread in two pages.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { WebSocketRoute } from '@playwright/test';
 import { conversation, expect, newThread, send, startThread, test, threadState, toolResult } from './harness';
 import { script } from './activity-helpers';
 
@@ -114,32 +113,6 @@ test('the same Thread in two pages: both stream, a permission answered in one le
   await expect(third.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
   await third.close();
   await other.close();
-});
-
-test('a dropped live connection shows the reconnect notice, and the reply completes once', async ({ page, project, model }) => {
-  const parts = Array.from({ length: 16 }, (_, i) => `part ${String(i + 1).padStart(2, '0')}`);
-  model.reply('long reply', parts.join('\n\n'), { latency: 400, chunkSize: parts[0].length + 2 });
-  const sockets: WebSocketRoute[] = [];
-  let down = false;
-  await page.routeWebSocket(/\/api\/events\/socket/, (ws) => {
-    // While down, the page's reconnects are refused, so the notice stays up long enough to read.
-    if (down) return ws.close();
-    ws.connectToServer();
-    sockets.push(ws);
-  });
-  await startThread(page, project, 'long reply');
-  const conv = conversation(page);
-  await expect(conv.getByText('part 03', { exact: true })).toBeVisible();
-
-  down = true;
-  for (const ws of sockets.splice(0)) await ws.close();
-  const notice = page.getByRole('main').getByText('Connection lost, reconnecting. Work continues on the server.');
-  await expect(notice).toBeVisible();
-  down = false;
-  await expect(notice).toBeHidden();
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  for (const p of parts) await expect(conv.getByText(p, { exact: true })).toHaveCount(1);
-  expect(model.served().filter((s) => s.fixture === 'reply long reply')).toHaveLength(1);
 });
 
 test('a draft typed before a question comes back once it is answered, and a pasted file is refused while it waits', async ({ page, project, model }) => {

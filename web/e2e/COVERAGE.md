@@ -38,12 +38,12 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | NAV-25 | A worktree Thread whose branch landed on origin's default branch settles itself and its worktree/branch are removed | Go worktree/auto-settle tests | planned (needs a clock or sweep trigger: the merged-work sweep runs only hourly, never at start) |
 | NAV-26 | Search threads matches names, titles, Project names and branches, archived included | projects.test.tsx, archived-settings.test.tsx, app.test.tsx | spec: nav-sidebar.spec.ts |
 | NAV-27 | From 3 characters, search adds "In conversations": Threads whose prompts/replies hold every word, read from the… | conversation-search.test.tsx, search_test.go | spec: nav-sidebar.spec.ts |
-| NAV-28 | Reload or a pasted link restores the same place: `#task=<id>`, `#settings`, `#routines`; Back/Forward move between… | app.test.tsx | spec: navigation.spec.ts, shell-nav.spec.ts |
+| NAV-28 | Reload or a pasted link restores the same place: `#task=<id>`, `#settings`, `#routines`; Back/Forward move between… | app.test.tsx | spec: shell-nav.spec.ts |
 | NAV-29 | Settings opens over the Thread (clearing the sidebar's Thread highlight meanwhile); × or Esc brings the Thread back with its scroll position, open rows and side panels;… | app.test.tsx | spec: nav-shell.spec.ts, ui-minors.spec.ts |
 | NAV-30 | Ctrl+B (or the UAM mark) collapses the sidebar to the rail; kept per browser; keeps the selected Thread and URL; the… | app.test.tsx, empty-sidebar.test.tsx | spec: nav-shell.spec.ts |
 | NAV-31 | Narrow window: the sidebar is a drawer; its first rows are ready on first open; Esc closes it every time and gives… | app.test.tsx | spec: shell-nav.spec.ts |
 | NAV-32 | Home with no Thread open: "Needs you N" with New thread in its header (no hero), rows grouped under Answers and Permissions showing only the request (inline Markdown stripped), an empty group not shown, Budgets, "Nothing needs you.";… | home.test.tsx, tasks.test.mjs | spec: nav-home.spec.ts, ui-minors.spec.ts |
-| NAV-33 | Theme: Settings → This browser → Theme Light / Dark / Match system (default, follows the OS live); kept per browser… | theme.test.mjs, settings.test.tsx | spec: shell-nav.spec.ts |
+| NAV-33 | Theme: Settings → This browser → Theme Light / Dark / Match system (default, follows the OS live); kept per browser… | theme.test.mjs, settings.test.tsx | spec: settings-nav.spec.ts |
 | NAV-34 | Connection indicator: after the service restarts the page shows "Connection lost, reconnecting…", then reconnects on… | event-stream.test.mjs, app.test.tsx, restart_test.go | spec: shell-restart.spec.ts |
 | NAV-35 | A turn running when uam restarts shows Interrupted afterwards; it is not resumed or resent | needs-you.test.tsx, queue_restart_test.go | spec: shell-restart.spec.ts |
 | NAV-36 | Several tabs on plain HTTP keep working (live updates over one WebSocket each, not 2–3 EventSources per tab) | event-stream.test.mjs, event_socket_test.go | spec: nav-live.spec.ts |
@@ -88,7 +88,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | CMP-25 | `@` lists the repository's files (untracked included) and directories, fuzzy matched; picking inserts the path | composer.test.tsx, file-references.test.mjs | spec: composer-commands.spec.ts |
 | CMP-26 | `/` lists the real CLI catalogue; Up/Down/Enter/Tab/Esc; unsupported (`/share`, `/every`, `/cwd`) dimmed with… | composer.test.tsx | spec: composer-commands.spec.ts |
 | CMP-27 | Control commands change Thread state: `/rename X`, `/model <id>`, `/yolo on` and `/yolo off`; the changes are saved | none | spec: composer-commands.spec.ts |
-| CMP-28 | `/compact` shows Compacting, then a transcript notice | context.test.tsx | spec: composer-commands.spec.ts |
+| CMP-28 | `/compact` shows Compacting, then a transcript notice | context.test.tsx | spec: act-thread-tools.spec.ts |
 | CMP-29 | `$` lists skills only; Esc closes | composer.test.tsx | spec: composer-commands.spec.ts |
 | CMP-30 | `/btw <q>`: tag "Aside · not sent to the agent"; answer in a reader over the composer; nothing added to the… | ask-aside.test.tsx | spec: composer-commands.spec.ts |
 | CMP-31 | Suggested reply: after a completed turn, ghost text in the empty box; Right Arrow/End or "Use suggestion" fills it,… | assist.test.tsx, assist.test.mjs | spec: composer-commands.spec.ts |
@@ -118,12 +118,12 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | CMP-55 | Context tab shows the prompt prefix: MCP tool cost by server, most expensive first, opening to its tools ("On demand" for a deferred one), and the loaded instruction files with location and size; a half the CLI cannot report is left out | context.test.tsx, context_test.go | spec: composer-tools.spec.ts (a deferred tool and an older CLI: component tests only) |
 | TRN-01 | While a reply streams in and the reader is at the bottom, the conversation stays pinned to the newest text,… | none | spec: transcript.spec.ts |
 | TRN-02 | Scrolling up while text arrives leaves the view where the reader put it | none | spec: transcript-scroll.spec.ts |
-| TRN-03 | Replies render as Markdown while streaming (headings, lists, emphasis, blockquote, inline code) | markdown.test.mjs | spec: transcript.spec.ts, transcript-markdown.spec.ts |
-| TRN-04 | Fenced code blocks show a language header, syntax highlighting (a lazy chunk that is skipped over 100k chars) and a… | none | spec: transcript.spec.ts, transcript-markdown.spec.ts |
+| TRN-03 | Replies render as Markdown while streaming (headings, lists, emphasis, blockquote, inline code) | markdown.test.mjs | spec: transcript-markdown.spec.ts |
+| TRN-04 | Fenced code blocks show a language header, syntax highlighting (a lazy chunk that is skipped over 100k chars) and a… | none | spec: transcript-markdown.spec.ts |
 | TRN-05 | `Copy message` on a message or sign-off copies the Markdown as written and confirms with `Copied` | none | spec: transcript-messages.spec.ts |
 | TRN-06 | Links open outside the app | none | spec: transcript-messages.spec.ts |
 | TRN-07 | Unsafe model output is neutralised: raw HTML shows as text, HTML comments are hidden, and `javascript:` URLs are… | none | spec: transcript-markdown.spec.ts |
-| TRN-08 | Markdown tables fill the width | table-visual.test.mjs | spec: transcript.spec.ts, transcript-markdown.spec.ts |
+| TRN-08 | Markdown tables fill the width | table-visual.test.mjs | spec: transcript-markdown.spec.ts |
 | TRN-09 | Rich replies: exact Markdown shapes (alerts/callouts, label grids, stat tiles, step lists, task lists, status lists,… | none | spec: transcript-messages.spec.ts |
 | TRN-10 | A ```mermaid flowchart opens in the React Flow view (selecting a node lights its edges; a dragged node resets with Reset layout); React Flow / Mermaid / Code toggle; the Mermaid view is a `data:` SVG `img alt="Diagram"` from the sandboxed frame; a box-and-arrow diagram Pele cannot read opens in React Flow through one Utility-model conversion per source, and one the model cannot convert falls back to Mermaid with a note | diagram.test.mjs, flowGraph.test.mjs, diagram_graph_test.go | spec: transcript-visuals.spec.ts |
 | TRN-14 | A `uam_chart` call shows a chart card (`Chart: <title>`) with Table, Copy CSV and Pin to project; the Charts panel runs nothing when it opens and shows Refresh only on a pin the owner made (`by_owner`) | chart.test.mjs, chart-table.test.mjs, charts_test.go | spec: transcript-visuals.spec.ts |
@@ -201,7 +201,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | ACT-36 | After this turn (queue) and the paused queue: Resume / Clear after a stop or failure | none | spec: act-queue.spec.ts |
 | ACT-37 | A uam restart mid-turn leaves the Thread Interrupted; a call it cut off offers Ask again / Run again | none | spec: act-restart.spec.ts |
 | ACT-38 | The same Thread in two tabs: transcript streams in both; a permission answered in one disappears in the other; first… | none | spec: activity-attention.spec.ts |
-| ACT-39 | Live updates reconnect after a dropped connection ("Connection lost, reconnecting | event-stream.test.mjs | spec: activity-attention.spec.ts (dropped socket; silent stream planned) |
+| ACT-39 | Live updates reconnect after a dropped connection ("Connection lost, reconnecting | event-stream.test.mjs | spec: transcript-scroll.spec.ts (dropped socket; silent stream in nav-live.spec.ts) |
 | ACT-40 | Compaction shows on the status line of a working Thread; background compaction is a quiet note, not a blocking state | none | spec: act-thread-tools.spec.ts |
 | ACT-41 | Subagent sheet from the strip: grouped by reply, state filters, reader beside the list or replacing it when narrow,… | subagents.test.mjs | spec: act-subagents.spec.ts |
 | ACT-42 | Thread MCP servers task view: server state, sign-in in progress | none | planned (needs a mock MCP server) |
@@ -282,7 +282,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | WSP-59 | A Thread opened while a turn runs reads its GitLab project at once: replies link GitLab and earlier turns show their chips before the turn ends | gitlab-live.test.tsx | spec: workspace-gitlab.spec.ts |
 | WSP-48 | Pressing a chip opens the GitLab side panel: MR (discussions as Markdown, head pipeline), pipeline (jobs by stage,… | none | spec: workspace-gitlab.spec.ts |
 | WSP-49 | A failed job chip names the failure kind (**Tests failed · 2 tests**, **Runner failure · not your change**…) | none | spec: workspace-gitlab.spec.ts |
-| WSP-50 | Running items are reread every 20 s and open MRs every minute | none | spec: workspace-gitlab.spec.ts |
+| WSP-50 | Running items are reread every 20 s and open MRs every minute | gitlab-live.test.tsx, gitlab_items_test.go | covered by fake-timer DOM and Go TTL tests (real 20 s + 60 s browser wait retired) |
 | WSP-51 | MR review actions on the Thread's own MR: reply, resolve, draft reply, Investigate, Fix | none | planned (needs a fake GitLab that maps the Thread's own commit to its merge request and takes discussion writes) |
 | WSP-52 | Shell rules for agent glab calls: `glab api` passes only as one GET of one REST page, `search` is refused with a replacement, lists get `-P 10`, and… | glab_hooks_test.go | spec: workspace-gitlab.spec.ts |
 | WSP-53 | Before `git push`, committed CI changes get `glab ci lint` | none | spec: workspace-gitlab.spec.ts |
@@ -297,7 +297,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | WSP-63 | With another active Thread in the folder, the rewind preview offers no **Conversation and files** and says why; **Revert file** is refused only for a file another Thread also edited; a worktree Thread keeps both | shared_folder_safety_test.go | spec: workspace-shared-folder.spec.ts |
 | WSP-65 | Changes opens on the list of the Thread's files by folder; a file opens in the list's place, **Previous file** and **Next file** step through the rest, and the back arrow returns to the list with focus on that file's row; the folder's other changed files wait behind one line | changes.test.mjs, panels.test.tsx | spec: changes.spec.ts, workspace-changes-files.spec.ts, workspace-changes.spec.ts |
 | WSP-64 | The file viewer shows change marks and **Revert** only for the file it has open (never another file ending the same way) and asks before reverting; **Revert file** is refused, removing nothing, for a file no commit holds that the Thread did not create | revert_test.go, review.test.mjs | spec: workspace-revert-safety.spec.ts |
-| SET-01 | The sidebar gear opens Settings over the main pane with `#settings` in the URL; × or Esc closes it and the Thread… | settings.test.tsx | spec: settings-view.spec.ts |
+| SET-01 | The sidebar gear opens Settings over the main pane with `#settings` in the URL; × or Esc closes it and the Thread… | settings.test.tsx | spec: nav-shell.spec.ts, shell-nav.spec.ts |
 | SET-02 | The rail lists the pages by group; Find a setting filters pages by words and Enter opens the first; a page mounts on… | settings.test.tsx, settings-groups.test.tsx | spec: settings-nav.spec.ts |
 | SET-03 | At phone width the rail is a list showing each page's current values; opening a page moves focus to its back button… | settings.test.tsx | spec: settings-nav.spec.ts |
 | SET-04 | Every service setting changed in the UI is saved at once and is still there after a reload and after a service… | settings.test.tsx | spec: settings-saving.spec.ts (reload; after a service restart: planned) |
@@ -340,7 +340,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | SET-41 | Connected instances: Add instance (label, address, access key, private-address switch), a refused pairing clears the… | connected-instances-settings.test.tsx | spec: settings-server.spec.ts |
 | SET-43 | This browser: Theme Light / Dark / Match system and Motion are kept per browser (`localStorage` `uam.theme`) and… | settings-groups.test.tsx, theme.test.mjs | spec: settings-nav.spec.ts |
 | SET-44 | Notify me when a Thread needs me or finishes (push notifications) | settings.test.tsx | not feasible: needs OS push |
-| SET-45 | Log out in UAM and access ends the session and returns to sign-in | settings.test.tsx | spec: settings-nav.spec.ts |
+| SET-45 | Log out in UAM and access ends the session and returns to sign-in | settings.test.tsx | spec: sign-in.spec.ts |
 | SET-46 | Help tips beside labels open on hover, focus and tap; disabled reasons stay inline | settings-help.test.tsx | spec: settings-nav.spec.ts |
 | SET-47 | A Copilot CLI older than the oldest release uam drives: the card says "Copilot CLI X is too old for this UAM. Update to Y or newer." and Update installs the newest | none | spec: settings-copilot.spec.ts |
 | SET-48 | An MCP server's Tool loading (Default, On demand, Always loaded) is saved as `defer_tools` in Copilot's config and shown again on edit | mcp.test.tsx, mcp_test.go | spec: settings-mcp.spec.ts (list and save stubbed; the service's write to the CLI: not feasible, the signed-out CLI reports no MCP management) |

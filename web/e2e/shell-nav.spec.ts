@@ -1,6 +1,6 @@
 import { conversation, expect, newThread, openHome, send, startThread, test } from './harness';
 
-test('Settings survives a reload over its Thread; Back and Forward move between Threads; an unknown fragment lands on Home', async ({ page, project, model }) => {
+test('Settings survives a reload over its Thread; reload, deep link, Back and Forward move between Threads; an unknown fragment lands on Home', async ({ page, context, project, model }) => {
   model.reply('history thread one', 'Reply in history one.').title('history thread one', 'History one');
   model.reply('history thread two', 'Reply in history two.').title('history thread two', 'History two');
   const one = await startThread(page, project, 'history thread one');
@@ -9,8 +9,22 @@ test('Settings survives a reload over its Thread; Back and Forward move between 
   await send(page, 'history thread two');
   await expect(conversation(page).getByText('Reply in history two.')).toBeVisible();
   const two = page.url();
+  expect(two).not.toBe(one);
   const heading = (name: string) => page.getByRole('heading', { level: 1, name });
   await expect(heading('History two')).toBeVisible();
+
+  await page.reload();
+  await expect(page).toHaveURL(two);
+  await expect(conversation(page).getByText('Reply in history two.')).toBeVisible();
+  await expect(heading('History two')).toBeVisible();
+
+  const other = await context.newPage();
+  await other.goto(one);
+  await expect(conversation(other).getByText('Reply in history one.')).toBeVisible();
+  await expect(other.getByRole('heading', { level: 1, name: 'History one' })).toBeVisible();
+  await expect(conversation(other).getByText('Reply in history two.')).toHaveCount(0);
+  await expect(other.getByRole('list', { name: 'Unsettled threads' }).getByRole('listitem').filter({ hasText: 'History one' })).toContainText(project.name);
+  await other.close();
 
   await page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page).toHaveURL(/#settings$/);
@@ -38,45 +52,6 @@ test('Settings survives a reload over its Thread; Back and Forward move between 
   await page.goto('/#nope');
   await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
   await expect(page).not.toHaveURL(/#nope/);
-});
-
-test('the Theme choice applies at once and is kept across a reload; Match system follows the OS', async ({ page }) => {
-  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await openHome(page);
-  await page.getByRole('complementary').getByRole('button', { name: 'Settings', exact: true }).click();
-  const appearance = () => page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Appearance & alerts', exact: true }).click();
-  await appearance();
-  const group = page.getByRole('radiogroup', { name: 'Theme' });
-  const pick = (name: string) => group.getByRole('radio', { name, exact: true }).click();
-  try {
-    await expect(group.getByRole('radio', { name: 'Match system' })).toBeChecked();
-    await expect.poll(theme).toBe('dark');
-    await page.emulateMedia({ colorScheme: 'light' });
-    await expect.poll(theme).toBe('light');
-    const light = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-
-    await pick('Dark');
-    await expect.poll(theme).toBe('dark');
-    // The scheme the page has before React runs: no flash of the OS scheme on a reload.
-    await page.addInitScript(() => {
-      document.addEventListener('DOMContentLoaded', () => { (window as unknown as { early: string }).early = document.documentElement.dataset.theme ?? ''; });
-    });
-    await page.reload();
-    expect(await page.evaluate(() => (window as unknown as { early: string }).early)).toBe('dark');
-    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe(light);
-    await appearance();
-    await expect(group.getByRole('radio', { name: 'Dark' })).toBeChecked();
-
-    await pick('Light');
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.reload();
-    expect(await page.evaluate(() => (window as unknown as { early: string }).early)).toBe('light');
-    await appearance();
-    await expect(group.getByRole('radio', { name: 'Light' })).toBeChecked();
-  } finally {
-    await page.evaluate(() => localStorage.removeItem('uam.theme'));
-  }
 });
 
 test('on a phone the sidebar is a drawer: Esc closes it every time and a tap opens a Thread', async ({ browser, page: desktop, uam, project, model }) => {

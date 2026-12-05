@@ -23,7 +23,8 @@ export default defineConfig({
     viewport: { width: 1280, height: 900 },
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
-    trace: 'retain-on-failure',
+    // CI retries once, so on-first-retry avoids continuous tracing overhead on passing runs while keeping full traces for failures.
+    trace: process.env.CI ? 'on-first-retry' : 'retain-on-failure',
   },
   projects: [{ name: 'chromium' }],
 });

@@ -91,8 +91,8 @@ async function pageUp(page: Page, hold: Awaited<ReturnType<typeof holdHistory>>,
   return { seen, pages };
 }
 
-test('scrolling up pages older history to the first message, with no gap, duplicate or jump', async ({ page, project, model, browser, uam }) => {
-  test.setTimeout(90_000);
+test('scrolling up pages older history to the first message, holds still while a new turn streams, and Jump to bottom lands on the new reply', async ({ page, project, model, browser, uam }) => {
+  test.setTimeout(120_000);
   const url = await history(page, project, model);
   const reader = await freshReader(browser, url, uam.token);
   const hold = await holdHistory(reader);
@@ -111,42 +111,38 @@ test('scrolling up pages older history to the first message, with no gap, duplic
   await expect(conv.getByText('Earlier history was truncated', { exact: false })).toHaveCount(0);
   expect(hold.failed).toEqual([]);
   await reader.context().close();
-});
 
-test('reading old history while a new turn streams holds still, and Jump to bottom lands on the new reply', async ({ page, project, model, browser, uam }) => {
-  test.setTimeout(90_000);
-  const url = await history(page, project, model);
   model.reply('history live turn', lines(120), perLine(60));
-  const reader = await freshReader(browser, url, uam.token);
-  const hold = await holdHistory(reader);
-  await reader.goto(url);
-  const conv = conversation(reader);
-  await expect(conv.getByText(answer(TURNS), { exact: true })).toBeVisible();
-  await pageUp(reader, hold, async () => (await conv.getByText(answer(4), { exact: true }).count()) > 0);
+  const live = await freshReader(browser, url, uam.token);
+  const liveHold = await holdHistory(live);
+  await live.goto(url);
+  const liveConv = conversation(live);
+  await expect(liveConv.getByText(answer(TURNS), { exact: true })).toBeVisible();
+  await pageUp(live, liveHold, async () => (await liveConv.getByText(answer(4), { exact: true }).count()) > 0);
   // Let any further page land, then hold the reader's place.
-  await reader.unroute(/\/api\/sessions\/[^/]+\/history\?/);
-  for (const r of hold.held.splice(0)) await r.continue();
-  await expect(conv.getByText('Loading earlier messages…')).toHaveCount(0);
-  await settledScrollTop(reader);
-  const anchor = await topItem(reader);
+  await live.unroute(/\/api\/sessions\/[^/]+\/history\?/);
+  for (const r of liveHold.held.splice(0)) await r.continue();
+  await expect(liveConv.getByText('Loading earlier messages…')).toHaveCount(0);
+  await settledScrollTop(live);
+  const anchor = await topItem(live);
 
   // The other tab sends the next prompt; the reader sees it stream in below.
   await send(page, 'history live turn');
-  await expect(conv.getByText(line(30), { exact: true })).toBeAttached();
-  await expect(threadState(reader, 'Working')).toBeVisible();
-  await expect(conv.getByText(line(60), { exact: true })).toBeAttached();
-  expect(Math.abs((await offsetOf(reader, anchor.text))! - anchor.offset)).toBeLessThanOrEqual(4);
-  const jump = reader.getByRole('button', { name: 'Jump to bottom' });
+  await expect(liveConv.getByText(line(30), { exact: true })).toBeAttached();
+  await expect(threadState(live, 'Working')).toBeVisible();
+  await expect(liveConv.getByText(line(60), { exact: true })).toBeAttached();
+  expect(Math.abs((await offsetOf(live, anchor.text))! - anchor.offset)).toBeLessThanOrEqual(4);
+  const jump = live.getByRole('button', { name: 'Jump to bottom' });
   await expect(jump.first()).toBeVisible();
 
   await jump.first().click();
-  await expect(threadState(reader, 'Finished')).toBeVisible();
-  await expect(conv.getByText(line(120), { exact: true })).toBeInViewport();
-  await expectPinned(reader);
-  await expect(conv.getByText(answer(TURNS), { exact: true })).toHaveCount(1);
-  const counts = await replyCounts(reader);
+  await expect(threadState(live, 'Finished')).toBeVisible();
+  await expect(liveConv.getByText(line(120), { exact: true })).toBeInViewport();
+  await expectPinned(live);
+  await expect(liveConv.getByText(answer(TURNS), { exact: true })).toHaveCount(1);
+  const counts = await replyCounts(live);
   expect(Object.entries(counts).filter(([, c]) => c > 1)).toEqual([]);
-  await reader.context().close();
+  await live.context().close();
 });
 
 test('after a service restart the conversation is read back from Copilot\'s record, to its first message', async ({ browser, uam, workdir, model }) => {

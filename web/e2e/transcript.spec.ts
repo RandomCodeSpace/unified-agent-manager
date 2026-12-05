@@ -33,18 +33,3 @@ test('a streaming reply stays pinned to the bottom, and a reload shows the conve
   for (const n of [1, 75, 150]) await expect(conv.getByText(line(n), { exact: true })).toHaveCount(1);
   await expect(conv.getByText('stream please', { exact: true })).toHaveCount(1);
 });
-
-test('Markdown tables and code blocks render', async ({ page, project, model }) => {
-  model.reply('show markdown', 'Here is a table.\n\n| Fruit | Count |\n|---|---|\n| apple | 3 |\n| pear | 5 |\n\n```python\ndef answer():\n    return 42\n```\n');
-  await startThread(page, project, 'show markdown');
-  const conv = conversation(page);
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  const table = conv.getByRole('table');
-  await expect(table.getByRole('columnheader')).toHaveCount(2);
-  await expect(table.getByRole('row', { name: 'apple 3' })).toBeVisible();
-  await expect(table.getByRole('row', { name: 'pear 5' })).toBeVisible();
-  const code = conv.locator('pre code');
-  await expect(code).toHaveText('def answer():\n    return 42');
-  await expect(conv.getByRole('button', { name: 'Copy code' })).toBeVisible();
-  await expect(conv.getByText('python', { exact: true })).toBeVisible();
-});

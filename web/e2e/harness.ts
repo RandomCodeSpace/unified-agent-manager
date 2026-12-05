@@ -28,6 +28,7 @@ type Service = {
   url: string;
   token: string;
   home: string;
+  templateRepo: string;
   log: string;
   mock: LLMock;
   /** Calls the service's HTTP API signed in. */
@@ -125,7 +126,30 @@ export class Model {
   }
 }
 
-const workerRoot = (index: number) => fs.mkdtempSync(path.join(os.tmpdir(), `uam-e2e-w${index}-`));
+let cachedTmpBase: string | undefined;
+
+/** Returns a writable, executable tmpfs directory (/dev/shm) when available, else os.tmpdir(). */
+export function e2eTmpBase(): string {
+  if (cachedTmpBase !== undefined) return cachedTmpBase;
+  if (process.platform === 'linux' && fs.existsSync('/dev/shm')) {
+    const probeDir = fs.mkdtempSync('/dev/shm/uam-e2e-probe-');
+    try {
+      const probe = path.join(probeDir, 'probe');
+      fs.writeFileSync(probe, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+      execFileSync(probe, [], { stdio: 'ignore' });
+      cachedTmpBase = '/dev/shm';
+      return cachedTmpBase;
+    } catch {
+      // Fall back to os.tmpdir() when /dev/shm is mounted noexec or unwritable.
+    } finally {
+      fs.rmSync(probeDir, { recursive: true, force: true });
+    }
+  }
+  cachedTmpBase = os.tmpdir();
+  return cachedTmpBase;
+}
+
+const workerRoot = (index: number) => fs.mkdtempSync(path.join(e2eTmpBase(), `uam-e2e-w${index}-`));
 
 export function binary(): string {
   const bin = process.env.UAM_E2E_BIN;
@@ -204,8 +228,15 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
       if (!res.ok) throw new Error(`${method} ${route}: ${res.status} ${await res.text()}`);
       return res.status === 204 ? null : res.json();
     };
+    const templateRepo = path.join(root, 'template-repo');
+    fs.mkdirSync(templateRepo, { recursive: true });
+    fs.writeFileSync(path.join(templateRepo, 'README.md'), '# Fixture\n');
+    const initGit = (...args: string[]) => execFileSync('git', ['-c', 'user.name=uam e2e', '-c', 'user.email=e2e@example.invalid', ...args], { cwd: templateRepo, stdio: 'pipe' });
+    initGit('init', '-q', '-b', 'main');
+    initGit('add', 'README.md');
+    initGit('commit', '-q', '-m', 'init');
     const svc: Service = {
-      url, token, mock, api, home: path.join(root, 'home'), log: path.join(root, 'cache', 'uam.log'),
+      url, token, mock, api, home: path.join(root, 'home'), templateRepo, log: path.join(root, 'cache', 'uam.log'),
       scripts: [], served: [], unscripted: [], dir: '',
       apply: () => {
         mock.clearFixtures();
@@ -243,12 +274,8 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
 
   workdir: async ({ uam }, use) => {
     const dir = path.join(uam.home, 'projects', `p${++projects}-${Math.random().toString(36).slice(2, 8)}`);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'README.md'), '# Fixture\n');
-    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=uam e2e', '-c', 'user.email=e2e@example.invalid', ...args], { cwd: dir, stdio: 'pipe' });
-    git('init', '-q', '-b', 'main');
-    git('add', 'README.md');
-    git('commit', '-q', '-m', 'init');
+    fs.mkdirSync(path.dirname(dir), { recursive: true });
+    fs.cpSync(uam.templateRepo, dir, { recursive: true });
     uam.dir = dir;
     await use(dir);
   },
