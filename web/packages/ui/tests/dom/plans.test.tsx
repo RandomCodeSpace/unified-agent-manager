@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type PlanReview } from '../../src/api';
 import { ReadPlan } from '../../src/components/Plan';
+import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import * as data from '../../src/mock/data';
 import { composer, log, openTask } from './render';
 
@@ -142,6 +143,8 @@ describe('native plan review', () => {
     const { user, mock } = await openTask('t16');
     await user.type(composer(), 'Add a rollback check');
     expect(box().getAllByRole('radio').some((r) => r.getAttribute('aria-checked') === 'true')).toBe(false);
+    // The plan review arrived over a saved draft, activating the arrival guard for ARRIVAL_GUARD_MS.
+    await new Promise((r) => setTimeout(r, ARRIVAL_GUARD_MS + 50));
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByText('Plan ready')).toBeNull());
     expect(mock.received[0].body).toEqual({ plan: { feedback: 'Add a rollback check' } });
