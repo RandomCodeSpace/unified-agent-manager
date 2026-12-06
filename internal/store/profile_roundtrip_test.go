@@ -39,9 +39,7 @@ func runtimeOnlyConfigFields() []string {
 func TestProfileExplicitFalseRoundTrip(t *testing.T) {
 	// Given
 	store, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	mode := ModeSafe
 	mouse := MousePolicyOff
 	provider := "claude"
@@ -65,13 +63,9 @@ func TestProfileExplicitFalseRoundTrip(t *testing.T) {
 	}
 
 	// When
-	if err := store.Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, store.Save(cfg))
 	loaded, err := store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// Then
 	profile := loaded.Profiles["focused"]
@@ -83,9 +77,7 @@ func TestProfileExplicitFalseRoundTrip(t *testing.T) {
 		t.Fatalf("session explicit false changed: %+v", overrides)
 	}
 	raw, err := os.ReadFile(store.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !json.Valid(raw) || !containsJSONFalse(t, raw, "profiles", "focused", "back_detach") {
 		t.Fatalf("explicit false missing from JSON: %s", raw)
 	}
@@ -94,9 +86,7 @@ func TestProfileExplicitFalseRoundTrip(t *testing.T) {
 func containsJSONFalse(t *testing.T, data []byte, keys ...string) bool {
 	t.Helper()
 	var value any
-	if err := json.Unmarshal(data, &value); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, json.Unmarshal(data, &value))
 	current := value
 	for _, key := range keys {
 		object, ok := current.(map[string]any)
@@ -116,28 +106,18 @@ func TestNestedUnknownFieldsRoundTrip(t *testing.T) {
 	// Given
 	path := filepath.Join(t.TempDir(), "sessions.json")
 	doc := []byte(`{"schema_version":4,"profiles":{"future":{"mouse":"off","profile_extension":{"value":7}}},"sessions":{"claude:abc12345":{"id":"abc12345","agent":"claude","tmux_session":"uam-claude-abc12345","profile":"future","session_extension":{"value":9}}}}`)
-	if err := os.WriteFile(path, doc, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, doc, 0o600))
 	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// When
 	cfg, err := store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
+	ok(t, store.Save(cfg))
 
 	// Then
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !hasJSONPath(t, after, "profiles", "future", "profile_extension") {
 		t.Fatalf("profile unknown field dropped: %s", after)
 	}
@@ -149,9 +129,7 @@ func TestNestedUnknownFieldsRoundTrip(t *testing.T) {
 func hasJSONPath(t *testing.T, data []byte, keys ...string) bool {
 	t.Helper()
 	var current any
-	if err := json.Unmarshal(data, &current); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, json.Unmarshal(data, &current))
 	for _, key := range keys {
 		object, ok := current.(map[string]any)
 		if !ok {
@@ -169,28 +147,18 @@ func TestRuntimeClientStateIsNotPersisted(t *testing.T) {
 	// Given
 	path := filepath.Join(t.TempDir(), "sessions.json")
 	doc := []byte(`{"schema_version":4,"profiles":{},"sessions":{"claude:abc12345":{"id":"abc12345","agent":"claude","tmux_session":"uam-claude-abc12345","session_extension":"keep","client_id":"client-1","controller_id":"client-1","requested_role":"controller","assigned_role":"controller","terminal_width":120,"terminal_height":40,"capabilities":["framed_output"],"negotiated_protocol_version":2}}}`)
-	if err := os.WriteFile(path, doc, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, doc, 0o600))
 	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// When
 	cfg, err := store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
+	ok(t, store.Save(cfg))
 
 	// Then
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	for _, field := range []string{"client_id", "controller_id", "requested_role", "assigned_role", "terminal_width", "terminal_height", "capabilities", "negotiated_protocol_version"} {
 		if hasJSONPath(t, after, "sessions", "claude:abc12345", field) {
 			t.Fatalf("runtime field %q persisted: %s", field, after)
@@ -215,31 +183,19 @@ func TestRuntimeClientStateAtConfigRootIsNotPersisted(t *testing.T) {
 		doc[field] = "forbidden-runtime-state"
 	}
 	data, err := json.Marshal(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
+	ok(t, os.WriteFile(path, data, 0o600))
 	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// When
 	cfg, err := store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
+	ok(t, store.Save(cfg))
 
 	// Then
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	for _, field := range runtimeFields {
 		if hasJSONPath(t, after, field) {
 			t.Errorf("root runtime field %q persisted: %s", field, after)

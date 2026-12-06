@@ -24,9 +24,7 @@ func TestSaveLeavesNoTempOrphan(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	for _, e := range entries {
 		name := e.Name()
 		if name == "sessions.json" || name == "sessions.json.lock" {
@@ -40,17 +38,13 @@ func TestSaveLeavesNoTempOrphan(t *testing.T) {
 func TestSaveFailedRenameLeavesNoTempOrphan(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sessions.json")
-	if err := os.Mkdir(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.Mkdir(path, 0o700))
 	s := &Store{path: path}
 	if err := s.Save(DefaultConfig()); err == nil {
 		t.Fatal("Save replaced a directory")
 	}
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	for _, e := range entries {
 		if name := e.Name(); name != "sessions.json" && name != "sessions.json.lock" {
 			t.Fatalf("unexpected leftover file after a failed Save: %q", name)
@@ -67,9 +61,7 @@ func TestSaveDoesNotUsePredictablePidTempName(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sessions.json")
 	predictable := fmt.Sprintf("%s.tmp.%d", path, os.Getpid())
-	if err := os.Mkdir(predictable, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.Mkdir(predictable, 0o700))
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -96,9 +88,7 @@ func TestLoadRemovesTempOrphansOfKilledSaves(t *testing.T) {
 	}
 	backup := path + ".bak.1"
 	for _, p := range []string{path + ".tmp.578666143", backup} {
-		if err := os.WriteFile(p, []byte("{"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		ok(t, os.WriteFile(p, []byte("{"), 0o600))
 	}
 	if _, err := s.Load(); err != nil {
 		t.Fatalf("Load: %v", err)

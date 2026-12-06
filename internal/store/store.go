@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -106,7 +108,7 @@ type Config struct {
 	// this binary understands. The app must not write such a config (doing so
 	// would drop fields it does not model), so Save/Update refuse it (F33). It
 	// is in-memory only and never serialized.
-	ReadOnly bool
+	ReadOnly bool `json:"-"`
 }
 
 // AccountLink is the account a provider's runtime must be signed in as: the
@@ -160,111 +162,102 @@ var ErrReadOnly = errors.New("store: config loaded from a newer schema is read-o
 // path (a restart) finds no file and starts empty and writable.
 var ErrSetAside = errors.New("the saved state could not be read and was set aside; nothing is saved until uam restarts")
 
-// configAlias mirrors Config without the custom marshaller (and without the
-// in-memory-only fields) so (Un)MarshalJSON can delegate to the stdlib encoder
-// without recursing.
-type configAlias struct {
-	SchemaVersion   int                        `json:"schema_version"`
-	DefaultAgent    string                     `json:"default_agent"`
-	DefaultProfile  string                     `json:"default_profile"`
-	Profiles        map[string]Profile         `json:"profiles"`
-	Sessions        map[string]SessionRecord   `json:"sessions"`
-	UI              UISettings                 `json:"ui"`
-	WebProjects     map[string]WebProject      `json:"web_projects,omitempty"`
-	WebSettings     WebSettings                `json:"web_settings,omitzero"`
-	WebRoutines     map[string]WebRoutine      `json:"web_routines,omitempty"`
-	WebAccountLinks map[string]AccountLink     `json:"web_account_links,omitempty"`
-	WebForks        map[string]WebFork         `json:"web_forks,omitempty"`
-	WebGitLab       map[string]WebGitLabCommit `json:"web_gitlab,omitempty"`
-	WebMessagePairs map[string]WebMessagePair  `json:"web_message_pairs,omitempty"`
-	WebBranches     map[string][]string        `json:"web_branches,omitempty"`
-}
+// configAlias is Config without its JSON methods, so they can use the
+// standard encoding without recursing.
+type configAlias Config
 
-// knownConfigFields lists modeled keys and runtime-only keys that must never
-// enter the persistent unknown overflow.
-var knownConfigFields = map[string]struct{}{
-	"schema_version":              {},
-	"default_agent":               {},
-	"default_profile":             {},
-	"profiles":                    {},
-	"sessions":                    {},
-	"ui":                          {},
-	"web_projects":                {},
-	"web_settings":                {},
-	"web_routines":                {},
-	"web_account_links":           {},
-	"web_forks":                   {},
-	"web_gitlab":                  {},
-	"web_message_pairs":           {},
-	"web_branches":                {},
-	"client_id":                   {},
-	"client_ids":                  {},
-	"client_role":                 {},
-	"controller":                  {},
-	"controller_id":               {},
-	"controller_client_id":        {},
-	"controller_role":             {},
-	"role":                        {},
-	"requested_role":              {},
-	"assigned_role":               {},
-	"terminal_width":              {},
-	"terminal_height":             {},
-	"terminal_columns":            {},
-	"terminal_rows":               {},
-	"terminal_dimensions":         {},
-	"terminal_size":               {},
-	"capability":                  {},
-	"capabilities":                {},
-	"capability_response":         {},
-	"capability_responses":        {},
-	"protocol_version":            {},
-	"negotiated_protocol_version": {},
-}
+// runtimeKeys are keys of a live connection, which older versions wrote and
+// which must never enter the persistent unknown overflow.
+var runtimeKeys = []string{"client_id", "controller_id", "requested_role", "assigned_role", "terminal_width", "terminal_height", "capabilities", "negotiated_protocol_version"}
+
+var knownConfigFields = knownKeys[Config](slices.Concat(runtimeKeys, []string{
+	"client_ids", "client_role", "controller", "controller_client_id", "controller_role", "role",
+	"terminal_columns", "terminal_rows", "terminal_dimensions", "terminal_size",
+	"capability", "capability_response", "capability_responses", "protocol_version",
+})...)
 
 func (c Config) MarshalJSON() ([]byte, error) {
-	return marshalUnknownJSON(configAlias{
-		SchemaVersion:   c.SchemaVersion,
-		DefaultAgent:    c.DefaultAgent,
-		DefaultProfile:  c.DefaultProfile,
-		Profiles:        c.Profiles,
-		Sessions:        c.Sessions,
-		UI:              c.UI,
-		WebProjects:     c.WebProjects,
-		WebSettings:     c.WebSettings,
-		WebRoutines:     c.WebRoutines,
-		WebAccountLinks: c.WebAccountLinks,
-		WebForks:        c.WebForks,
-		WebGitLab:       c.WebGitLab,
-		WebMessagePairs: c.WebMessagePairs,
-		WebBranches:     c.WebBranches,
-	}, c.unknown, knownConfigFields)
+	return marshalUnknownJSON(configAlias(c), c.unknown, knownConfigFields)
 }
 
 func (c *Config) UnmarshalJSON(data []byte) error {
-	var alias configAlias
+	readOnly := c.ReadOnly // in memory only: a decode never sets or clears it
+	err := decodeKnown(data, (*configAlias)(c), &c.unknown, knownConfigFields)
+	c.ReadOnly = readOnly
+	return err
+}
+
+// knownKeys returns the JSON keys T models, read from its struct tags, and
+// the retired ones: keys no version models any more, which are known so that
+// they are not kept as a newer version's fields and drop on the next save.
+func knownKeys[T any](retired ...string) map[string]struct{} {
+	keys := map[string]struct{}{}
+	for _, key := range retired {
+		keys[key] = struct{}{}
+	}
+	t := reflect.TypeFor[T]()
+	for i := range t.NumField() {
+		field := t.Field(i)
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "" && field.IsExported() {
+			name = field.Name
+		}
+		if name != "" && name != "-" {
+			keys[name] = struct{}{}
+		}
+	}
+	return keys
+}
+
+// decodeKnown decodes data into dst through A, dst's type without its JSON
+// methods, replacing every field as a decode into a new value does, and sets
+// unknown to the fields A does not model. The second decode that collects
+// those runs only when data has a key outside known.
+func decodeKnown[A any](data []byte, dst *A, unknown *map[string]json.RawMessage, known map[string]struct{}) error {
+	var alias A
 	if err := json.Unmarshal(data, &alias); err != nil {
 		return err
 	}
-	c.SchemaVersion = alias.SchemaVersion
-	c.DefaultAgent = alias.DefaultAgent
-	c.DefaultProfile = alias.DefaultProfile
-	c.Profiles = alias.Profiles
-	c.Sessions = alias.Sessions
-	c.UI = alias.UI
-	c.WebProjects = alias.WebProjects
-	c.WebSettings = alias.WebSettings
-	c.WebRoutines = alias.WebRoutines
-	c.WebAccountLinks = alias.WebAccountLinks
-	c.WebForks = alias.WebForks
-	c.WebGitLab = alias.WebGitLab
-	c.WebMessagePairs = alias.WebMessagePairs
-	c.WebBranches = alias.WebBranches
-	unknown, err := decodeUnknownJSON(data, knownConfigFields)
-	if err != nil {
-		return err
+	var extra map[string]json.RawMessage
+	if !onlyKnownKeys(data, known) {
+		var err error
+		if extra, err = decodeUnknownJSON(data, known); err != nil {
+			return err
+		}
 	}
-	c.unknown = unknown
+	*dst, *unknown = alias, extra
 	return nil
+}
+
+// onlyKnownKeys reports whether every top-level key of data, a valid JSON
+// value, is in known as it is written; a key written with an escape is not.
+func onlyKnownKeys(data []byte, known map[string]struct{}) bool {
+	depth := 0
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+		case '"':
+			start := i + 1
+			for i++; data[i] != '"'; i++ {
+				if data[i] == '\\' {
+					i++
+				}
+			}
+			if depth != 1 {
+				continue
+			}
+			// Only a key is followed by a colon.
+			if rest := bytes.TrimLeft(data[i+1:], " \t\r\n"); len(rest) > 0 && rest[0] == ':' {
+				if _, ok := known[string(data[start:i])]; !ok {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // marshalUnknownJSON encodes a method-free alias and restores unmodeled fields.
@@ -330,40 +323,14 @@ type Profile struct {
 
 type profileAlias Profile
 
-var knownProfileFields = map[string]struct{}{
-	"provider":                    {},
-	"mode":                        {},
-	"command_alias":               {},
-	"mouse":                       {},
-	"control_prefix":              {},
-	"back_detach":                 {},
-	"scrollback_lines":            {},
-	"client_id":                   {},
-	"controller_id":               {},
-	"requested_role":              {},
-	"assigned_role":               {},
-	"terminal_width":              {},
-	"terminal_height":             {},
-	"capabilities":                {},
-	"negotiated_protocol_version": {},
-}
+var knownProfileFields = knownKeys[Profile](runtimeKeys...)
 
 func (p Profile) MarshalJSON() ([]byte, error) {
 	return marshalUnknownJSON(profileAlias(p), p.unknown, knownProfileFields)
 }
 
 func (p *Profile) UnmarshalJSON(data []byte) error {
-	var alias profileAlias
-	if err := json.Unmarshal(data, &alias); err != nil {
-		return err
-	}
-	*p = Profile(alias)
-	unknown, err := decodeUnknownJSON(data, knownProfileFields)
-	if err != nil {
-		return err
-	}
-	p.unknown = unknown
-	return nil
+	return decodeKnown(data, (*profileAlias)(p), &p.unknown, knownProfileFields)
 }
 
 type SessionProfileOverrides struct {
@@ -762,83 +729,19 @@ func (w *WebState) Update(v WebState) {
 
 type webStateAlias WebState
 
-var knownWebStateFields = map[string]struct{}{
-	"native_changes": {},
-	"agent":          {},
-	"output_style":   {},
-	"skills":         {},
-	"turn":           {},
-	"steered_peers":  {},
-	"child_notes":    {},
-	"child_threads":  {},
-	"turn_timings":   {},
-	// Retired: the generated subagent summaries of older versions. Known, so
-	// it is not kept as a newer version's field and drops on the next save.
-	"subagent_summaries":  {},
-	"request_id":          {},
-	"request_status":      {},
-	"command_result":      {},
-	"command_submissions": {},
-	"updated_at":          {},
-	"detail":              {},
-	"project_id":          {},
-	"model":               {},
-	"effort":              {},
-	"context_size":        {},
-	"title":               {},
-	"stage":               {},
-	"settled_at":          {},
-	"settled_by":          {},
-	"archived_at":         {},
-	"terminal_session":    {},
-	"imported":            {},
-	"spawned_by":          {},
-	"wake_creator":        {},
-	"routine_id":          {},
-	"rerun_of":            {},
-	"fork":                {},
-	"rewind":              {},
-	"outcome":             {},
-	"suggestions":         {},
-	"subagent_labels":     {},
-	"unseen_end":          {},
-	"interrupted_at":      {},
-	"stop_reason":         {},
-	"owner_stop":          {},
-	"failure_kind":        {},
-	"budget":              {},
-	"mode_inherited":      {},
-	"handoff":             {},
-	"memory_notes":        {},
-	"place":               {},
-	"context":             {},
-	"native_paths":        {},
-	"message_outcomes":    {},
-	"queue":               {},
-	// Retired: the removed planner's mark on a lane Task (ADR 0007), the
-	// removed done-check settle's reviewed item and the removed done check's
-	// verdict. Known, so they drop on the next save.
-	"retired":       {},
-	"reviewed_item": {},
-	"done":          {},
-}
+var knownWebStateFields = knownKeys[WebState](
+	// The generated subagent summaries of older versions, the removed
+	// planner's mark on a lane Task (ADR 0007), the removed done-check
+	// settle's reviewed item and the removed done check's verdict.
+	"subagent_summaries", "retired", "reviewed_item", "done",
+)
 
 func (w WebState) MarshalJSON() ([]byte, error) {
 	return marshalUnknownJSON(webStateAlias(w), w.unknown, knownWebStateFields)
 }
 
 func (w *WebState) UnmarshalJSON(data []byte) error {
-	var alias webStateAlias
-	if err := json.Unmarshal(data, &alias); err != nil {
-		return err
-	}
-	*w = WebState(alias)
-	unknown, err := decodeUnknownJSON(data, knownWebStateFields)
-	if err != nil {
-		return err
-	}
-	w.unknown = unknown
-	return nil
+	return decodeKnown(data, (*webStateAlias)(w), &w.unknown, knownWebStateFields)
 }
 
 // WebProject is a directory the web interface groups Tasks under. There is
@@ -927,36 +830,14 @@ type WebTaskDefaults struct {
 
 type webProjectAlias WebProject
 
-var knownWebProjectFields = map[string]struct{}{
-	"id":            {},
-	"name":          {},
-	"dir":           {},
-	"created_at":    {},
-	"defaults":      {},
-	"badge":         {},
-	"charts":        {},
-	"branch_link":   {},
-	"output_style":  {},
-	"skills":        {},
-	"branch_prefix": {},
-}
+var knownWebProjectFields = knownKeys[WebProject]()
 
 func (p WebProject) MarshalJSON() ([]byte, error) {
 	return marshalUnknownJSON(webProjectAlias(p), p.unknown, knownWebProjectFields)
 }
 
 func (p *WebProject) UnmarshalJSON(data []byte) error {
-	var alias webProjectAlias
-	if err := json.Unmarshal(data, &alias); err != nil {
-		return err
-	}
-	*p = WebProject(alias)
-	unknown, err := decodeUnknownJSON(data, knownWebProjectFields)
-	if err != nil {
-		return err
-	}
-	p.unknown = unknown
-	return nil
+	return decodeKnown(data, (*webProjectAlias)(p), &p.unknown, knownWebProjectFields)
 }
 
 // WebSettings are the web interface's settings. The zero value writes no
@@ -1271,56 +1152,18 @@ const (
 
 type webSettingsAlias WebSettings
 
-var knownWebSettingsFields = map[string]struct{}{
-	"token_prices":            {},
-	"send_default":            {},
-	"default_project_dir":     {},
-	"terminal":                {},
-	"hidden_models":           {},
-	"subagent_models":         {},
-	"title_model":             {},
-	"custom_models":           {},
-	"task_defaults":           {},
-	"utility_purpose_limits":  {}, // retired per-purpose Utility limits; known, so they drop on the next save
-	"utility_daily_limit":     {},
-	"utility_unlimited":       {},
-	"suggest_replies":         {},
-	"compact_threshold":       {},
-	"github_mcp":              {},
-	"thread_messages":         {},
-	"autopilot":               {},
-	"review_held":             {},
-	"gitlab_auto_investigate": {},
-	"gitlab_mr_prompt":        {},
-	"commit_prompt":           {},
-	"output_style":            {},
-	"output_styles":           {},
-	"coauthor":                {},
-	"worktrees_dir":           {},
-	"worktree_roots":          {},
-	"branch_prefix":           {},
-	// Retired: the removed planner's switch (ADR 0007) and the removed
-	// draw.io editor's setting. Known, so they drop on the next save.
-	"planner": {},
-	"drawio":  {},
-}
+var knownWebSettingsFields = knownKeys[WebSettings](
+	// The per-purpose Utility limits, the removed planner's switch (ADR 0007)
+	// and the removed draw.io editor's setting.
+	"utility_purpose_limits", "planner", "drawio",
+)
 
 func (w WebSettings) MarshalJSON() ([]byte, error) {
 	return marshalUnknownJSON(webSettingsAlias(w), w.unknown, knownWebSettingsFields)
 }
 
 func (w *WebSettings) UnmarshalJSON(data []byte) error {
-	var alias webSettingsAlias
-	if err := json.Unmarshal(data, &alias); err != nil {
-		return err
-	}
-	*w = WebSettings(alias)
-	unknown, err := decodeUnknownJSON(data, knownWebSettingsFields)
-	if err != nil {
-		return err
-	}
-	w.unknown = unknown
-	return nil
+	return decodeKnown(data, (*webSettingsAlias)(w), &w.unknown, knownWebSettingsFields)
 }
 
 // maxWebModelBytes bounds a persisted model ID; longer values are cleared.
@@ -1328,54 +1171,14 @@ const maxWebModelBytes = 256
 
 type sessionRecordAlias SessionRecord
 
-var knownSessionRecordFields = map[string]struct{}{
-	"id":                          {},
-	"agent":                       {},
-	"command_alias":               {},
-	"name":                        {},
-	"prompt":                      {},
-	"mode":                        {},
-	"workdir":                     {},
-	"tmux_session":                {},
-	"created_at":                  {},
-	"last_seen_at":                {},
-	"pinned":                      {},
-	"group":                       {},
-	"sort_index":                  {},
-	"status":                      {},
-	"provider_session_id":         {},
-	"last_exit_code":              {},
-	"pr":                          {},
-	"profile":                     {},
-	"profile_overrides":           {},
-	"surface":                     {},
-	"web":                         {},
-	"client_id":                   {},
-	"controller_id":               {},
-	"requested_role":              {},
-	"assigned_role":               {},
-	"terminal_width":              {},
-	"terminal_height":             {},
-	"capabilities":                {},
-	"negotiated_protocol_version": {},
-}
+var knownSessionRecordFields = knownKeys[SessionRecord](runtimeKeys...)
 
 func (r SessionRecord) MarshalJSON() ([]byte, error) {
 	return marshalUnknownJSON(sessionRecordAlias(r), r.unknown, knownSessionRecordFields)
 }
 
 func (r *SessionRecord) UnmarshalJSON(data []byte) error {
-	var alias sessionRecordAlias
-	if err := json.Unmarshal(data, &alias); err != nil {
-		return err
-	}
-	*r = SessionRecord(alias)
-	unknown, err := decodeUnknownJSON(data, knownSessionRecordFields)
-	if err != nil {
-		return err
-	}
-	r.unknown = unknown
-	return nil
+	return decodeKnown(data, (*sessionRecordAlias)(r), &r.unknown, knownSessionRecordFields)
 }
 
 // SessionExit describes how a provider process left its native session host.
@@ -1405,8 +1208,10 @@ type Store struct {
 	migrationBackup func() error
 	migrationWrite  func(Config) error
 
-	// mu guards setAside (the file lock is invisible to -race).
+	// mu guards setAside, swept and snap (the file lock is invisible to -race).
 	mu sync.Mutex
+	// snap is the state file as this Store last read or wrote it (cache.go).
+	snap *snapshot
 	// setAside is the backup path of a file this Store set aside; non-empty
 	// makes every write fail with ErrSetAside.
 	setAside string
@@ -1548,15 +1353,29 @@ func (s *Store) Update(fn func(*Config) error) error {
 }
 
 func (s *Store) loadNoLock() (Config, error) {
-	data, err := os.ReadFile(s.path)
+	if snap := s.remembered(); snap != nil {
+		return clone(snap.cfg), nil
+	}
+	f, err := os.Open(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return DefaultConfig(), nil
 	}
 	if err != nil {
 		return Config{}, err
 	}
+	defer func() { _ = f.Close() }()
+	// Read before the bytes: a change in between then shows as a newer file.
+	info, err := f.Stat()
+	if err != nil {
+		return Config{}, err
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return Config{}, err
+	}
 	var cfg Config
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	// Called directly: json.Unmarshal would scan data twice more to get here.
+	if err := cfg.UnmarshalJSON(data); err != nil {
 		// Quarantine the corrupt file; writes are then refused (ErrSetAside).
 		// If the move-aside fails the original is still on disk, so returning
 		// DefaultConfig here would let the next Save overwrite it with defaults
@@ -1576,34 +1395,14 @@ func (s *Store) loadNoLock() (Config, error) {
 		s.mu.Unlock()
 		return normalize(DefaultConfig()), nil
 	}
-	// Untrusted on-disk records are validated and coerced on every load path,
-	// including the read-only newer-schema one below.
-	dropped := dropInvalidRecords(&cfg)
+	keyFile := stat(s.keyPath()) // before clean reads the key
+	dropped, plainKeys := s.clean(&cfg)
 	// A newer-schema file is read-only: no save can remove its records.
 	if cfg.SchemaVersion <= CurrentSchemaVersion {
 		if err := s.keepDropped(data, dropped); err != nil {
 			return Config{}, fmt.Errorf("keep dropped session records of %s: %w", s.path, err)
 		}
 	}
-	dropInvalidProjects(&cfg)
-	dropInvalidRoutines(&cfg)
-	dropInvalidMessagePairs(&cfg)
-	dropInvalidBranches(&cfg)
-	cleanHiddenModels(&cfg.WebSettings)
-	cleanSubagentModels(&cfg.WebSettings)
-	cleanTitleModels(&cfg.WebSettings)
-	plainKeys := s.openCustomKeys(&cfg.WebSettings)
-	cleanCustomModels(&cfg.WebSettings)
-	cleanTaskDefaults(&cfg.WebSettings)
-	if l := cfg.WebSettings.UtilityDailyLimit; l != nil && *l < 0 {
-		log.Warn("clearing invalid stored utility daily limit")
-		cfg.WebSettings.UtilityDailyLimit = nil
-	}
-	if t := cfg.WebSettings.CompactionThreshold; t != nil && (*t < MinCompactionThreshold || *t > MaxCompactionThreshold) {
-		log.Warn("clearing invalid stored compaction threshold")
-		cfg.WebSettings.CompactionThreshold = nil
-	}
-	migrateProjectDefaults(&cfg)
 	// A file written by a newer binary carries fields this version does not
 	// model. Surface it read-only (preserving the unknown overflow) instead of
 	// erroring or clobbering it on the next save (F33).
@@ -1637,8 +1436,40 @@ func (s *Store) loadNoLock() (Config, error) {
 		if err := s.saveNoLock(normalize(cfg)); err != nil {
 			log.Warn("could not re-save custom model keys encrypted", "err", err)
 		}
+	} else if settled(info) && settled(keyFile) {
+		cfg = normalize(cfg)
+		s.remember(&snapshot{file: info, key: keyFile, cfg: clone(cfg)})
+		return cfg, nil
 	}
 	return normalize(cfg), nil
+}
+
+// clean validates and coerces what the state file held, as every load must:
+// the records are untrusted, on the read-only newer-schema path too. It
+// returns the keys of the session records it dropped, and whether a custom
+// model key was stored in clear.
+func (s *Store) clean(cfg *Config) (dropped []string, plainKeys bool) {
+	dropped = dropInvalidRecords(cfg)
+	dropInvalidProjects(cfg)
+	dropInvalidRoutines(cfg)
+	dropInvalidMessagePairs(cfg)
+	dropInvalidBranches(cfg)
+	cleanHiddenModels(&cfg.WebSettings)
+	cleanSubagentModels(&cfg.WebSettings)
+	cleanTitleModels(&cfg.WebSettings)
+	plainKeys = s.openCustomKeys(&cfg.WebSettings)
+	cleanCustomModels(&cfg.WebSettings)
+	cleanTaskDefaults(&cfg.WebSettings)
+	if l := cfg.WebSettings.UtilityDailyLimit; l != nil && *l < 0 {
+		log.Warn("clearing invalid stored utility daily limit")
+		cfg.WebSettings.UtilityDailyLimit = nil
+	}
+	if t := cfg.WebSettings.CompactionThreshold; t != nil && (*t < MinCompactionThreshold || *t > MaxCompactionThreshold) {
+		log.Warn("clearing invalid stored compaction threshold")
+		cfg.WebSettings.CompactionThreshold = nil
+	}
+	migrateProjectDefaults(cfg)
+	return dropped, plainKeys
 }
 
 // reclassifyV1Closed runs on the RAW pre-normalize config during a v1->v2
@@ -2034,49 +1865,75 @@ func migrate(cfg Config) Config {
 	return normalize(cfg)
 }
 
+// saveNoLock writes cfg and remembers it as written; a failed save forgets
+// what the Store knew of the file.
 func (s *Store) saveNoLock(cfg Config) error {
+	snap, err := s.save(cfg)
+	s.remember(snap)
+	return err
+}
+
+func (s *Store) save(cfg Config) (*snapshot, error) {
 	if err := s.SetAside(); err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	// Saved custom model keys never reach the file in clear.
 	sealed, err := s.sealCustomKeys(cfg.WebSettings.CustomModels)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	cfg.WebSettings.CustomModels = sealed
+	keyFile := stat(s.keyPath()) // before encode reads the key
+	data, snap, err := s.encode(cfg)
+	if err != nil {
+		return nil, err
+	}
 	// CreateTemp picks a randomly-suffixed name with O_EXCL in the SAME
 	// directory as the target (filepath.Dir) — same dir is required because a
 	// cross-device rename fails with EXDEV. The random suffix means a stale
 	// orphan from a previously-killed run is never silently reused (F45).
 	f, err := os.CreateTemp(filepath.Dir(s.path), filepath.Base(s.path)+".tmp.*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tmp := f.Name()
-	enc := json.NewEncoder(f)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(cfg); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
+	_, err = f.Write(data)
+	// A modification time to the nanosecond, which no later write repeats:
+	// the kernel's own are a clock tick apart, so two writes can share one.
+	stamp := time.Now()
+	if err == nil && os.Chtimes(tmp, stamp, stamp) != nil {
+		snap = nil
 	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
+	if err == nil {
+		err = f.Sync()
 	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
+	var info os.FileInfo
+	if err == nil {
+		info, err = f.Stat()
 	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		_ = os.Remove(tmp)
-		return err
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
 	}
-	return syncDir(filepath.Dir(s.path))
+	if err == nil {
+		err = os.Rename(tmp, s.path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return nil, err
+	}
+	if err := syncDir(filepath.Dir(s.path)); err != nil {
+		return nil, err
+	}
+	// A file system that rounded the stamp, or a key file written just now,
+	// could change again without stat showing it: such a file is read again.
+	if snap == nil || !info.ModTime().Equal(stamp) || !settled(keyFile) {
+		return nil, nil
+	}
+	snap.file, snap.key = info, keyFile
+	return snap, nil
 }
 
 func syncDir(dir string) error {

@@ -120,27 +120,14 @@ type WebRoutine struct {
 
 type webRoutineAlias WebRoutine
 
-var knownWebRoutineFields = map[string]struct{}{
-	"id": {}, "project_id": {}, "name": {}, "prompt": {}, "provider": {}, "model": {}, "schedule": {}, "enabled": {},
-	"mode": {}, "autopilot": {}, "max_runs_per_day": {}, "max_minutes": {}, "place": {}, "budget": {}, "created_at": {}, "next_run": {}, "runs": {},
-}
+var knownWebRoutineFields = knownKeys[WebRoutine]()
 
 func (r WebRoutine) MarshalJSON() ([]byte, error) {
 	return marshalUnknownJSON(webRoutineAlias(r), r.unknown, knownWebRoutineFields)
 }
 
 func (r *WebRoutine) UnmarshalJSON(data []byte) error {
-	var alias webRoutineAlias
-	if err := json.Unmarshal(data, &alias); err != nil {
-		return err
-	}
-	*r = WebRoutine(alias)
-	unknown, err := decodeUnknownJSON(data, knownWebRoutineFields)
-	if err != nil {
-		return err
-	}
-	r.unknown = unknown
-	return nil
+	return decodeKnown(data, (*webRoutineAlias)(r), &r.unknown, knownWebRoutineFields)
 }
 
 // dropInvalidRoutines removes stored routines a hand edit or a bug could

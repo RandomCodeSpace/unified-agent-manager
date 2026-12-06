@@ -26,12 +26,8 @@ func TestLoadQuarantinesWronglyTypedNestedField(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			s, err := Open(filepath.Join(dir, "sessions.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(s.Path(), []byte(raw), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			ok(t, err)
+			ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
 			cfg, err := s.Load()
 			if err != nil || len(cfg.Sessions) != 0 || len(cfg.Profiles) != 0 || len(cfg.WebProjects) != 0 || cfg.WebSettings.Terminal {
 				t.Fatalf("Load = %+v, %v; want a fresh default config", cfg, err)
@@ -69,16 +65,10 @@ func TestSaveRefusesUnencodableConfig(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			s, err := Open(filepath.Join(dir, "sessions.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := s.Save(DefaultConfig()); err != nil {
-				t.Fatal(err)
-			}
+			ok(t, err)
+			ok(t, s.Save(DefaultConfig()))
 			before, err := os.ReadFile(s.Path())
-			if err != nil {
-				t.Fatal(err)
-			}
+			ok(t, err)
 			cfg := DefaultConfig()
 			spoil(&cfg)
 			if err := s.Save(cfg); err == nil {
@@ -88,9 +78,7 @@ func TestSaveRefusesUnencodableConfig(t *testing.T) {
 				t.Fatalf("file changed by a failed save: %q, %v", after, err)
 			}
 			entries, err := os.ReadDir(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			ok(t, err)
 			for _, e := range entries {
 				if strings.Contains(e.Name(), ".tmp.") {
 					t.Fatalf("failed save left %s", e.Name())

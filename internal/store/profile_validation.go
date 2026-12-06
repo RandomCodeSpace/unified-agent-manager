@@ -1,7 +1,6 @@
 package store
 
 import (
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -26,22 +25,7 @@ var prohibitedProfileFields = map[string]struct{}{
 	"term":                   {},
 }
 
-var knownSessionOverrideFields = map[string]struct{}{
-	"mode":                        {},
-	"command_alias":               {},
-	"mouse":                       {},
-	"control_prefix":              {},
-	"back_detach":                 {},
-	"scrollback_lines":            {},
-	"client_id":                   {},
-	"controller_id":               {},
-	"requested_role":              {},
-	"assigned_role":               {},
-	"terminal_width":              {},
-	"terminal_height":             {},
-	"capabilities":                {},
-	"negotiated_protocol_version": {},
-}
+var knownSessionOverrideFields = knownKeys[SessionProfileOverrides](runtimeKeys...)
 
 type sessionProfileOverridesAlias SessionProfileOverrides
 
@@ -50,17 +34,7 @@ func (o SessionProfileOverrides) MarshalJSON() ([]byte, error) {
 }
 
 func (o *SessionProfileOverrides) UnmarshalJSON(data []byte) error {
-	var alias sessionProfileOverridesAlias
-	if err := json.Unmarshal(data, &alias); err != nil {
-		return err
-	}
-	*o = SessionProfileOverrides(alias)
-	unknown, err := decodeUnknownJSON(data, knownSessionOverrideFields)
-	if err != nil {
-		return err
-	}
-	o.unknown = unknown
-	return nil
+	return decodeKnown(data, (*sessionProfileOverridesAlias)(o), &o.unknown, knownSessionOverrideFields)
 }
 
 func ValidateProfile(profile Profile) error {

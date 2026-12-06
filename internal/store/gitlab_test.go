@@ -12,9 +12,7 @@ import (
 func TestWebGitLabReceiptsSurviveReopenAndTaskDeletion(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.json")
 	st, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	cfg := DefaultConfig()
 	cfg.WebSettings.GitLabAutoInvestigate = true
 	const taskID = "a19f4d5c-8b12-4ec6-9d4a-c34e1a4b5f76"
@@ -31,23 +29,15 @@ func TestWebGitLabReceiptsSurviveReopenAndTaskDeletion(t *testing.T) {
 		},
 	}
 	cfg.WebGitLab = map[string]WebGitLabCommit{"commit-key": want}
-	if err := st.Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, st.Save(cfg))
 	reopened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := reopened.Update(func(cfg *Config) error {
+	ok(t, err)
+	ok(t, reopened.Update(func(cfg *Config) error {
 		delete(cfg.Sessions, "copilot:"+taskID)
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	loaded, err := reopened.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !loaded.WebSettings.GitLabAutoInvestigate {
 		t.Fatal("automatic investigation setting was lost on reopen")
 	}
@@ -62,24 +52,16 @@ func TestWebGitLabReceiptsSurviveReopenAndTaskDeletion(t *testing.T) {
 func TestWebGitLabKnownFieldsDoNotShadowClearedValues(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.json")
 	doc := []byte(`{"schema_version":4,"profiles":{},"sessions":{},"root_extension":{"keep":true},"web_settings":{"gitlab_auto_investigate":true,"settings_extension":{"keep":true}},"web_gitlab":{"old":{"task_id":"source"}}}`)
-	if err := os.WriteFile(path, doc, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, doc, 0o600))
 	st, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Update(func(cfg *Config) error {
+	ok(t, err)
+	ok(t, st.Update(func(cfg *Config) error {
 		cfg.WebSettings.GitLabAutoInvestigate = false
 		cfg.WebGitLab = nil
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if hasJSONPath(t, after, "web_settings", "gitlab_auto_investigate") || hasJSONPath(t, after, "web_gitlab") {
 		t.Fatalf("cleared modeled fields were restored by unknown-field preservation: %s", after)
 	}
@@ -87,9 +69,7 @@ func TestWebGitLabKnownFieldsDoNotShadowClearedValues(t *testing.T) {
 		t.Fatalf("unrelated extension was dropped: %s", after)
 	}
 	var empty WebSettings
-	if err := json.Unmarshal([]byte(`{}`), &empty); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, json.Unmarshal([]byte(`{}`), &empty))
 	if empty.GitLabAutoInvestigate {
 		t.Fatal("automatic investigation must default to disabled")
 	}

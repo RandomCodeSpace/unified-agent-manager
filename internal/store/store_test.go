@@ -34,17 +34,11 @@ func TestLoadMissingReturnsDefaultConfig(t *testing.T) {
 
 func TestRetiredOpenCodeDefaultPreservesSavedData(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	raw := `{"schema_version":4,"default_agent":"opencode","profiles":{"legacy":{"provider":"opencode","mode":"safe"}},"sessions":{"opencode:deadbeef":{"id":"deadbeef","agent":"opencode","session_name":"uam-opencode-deadbeef","provider_session_id":"ses_legacy123","name":"retained work","mode":"safe","status":"active"}},"ui":{"sort":"state","peek_width":60},"future_setting":{"keep":true}}`
-	if err := os.WriteFile(s.Path(), []byte(raw), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
 	cfg, err := s.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if cfg.DefaultAgent != "copilot" {
 		t.Fatalf("retired default = %q", cfg.DefaultAgent)
 	}
@@ -53,13 +47,9 @@ func TestRetiredOpenCodeDefaultPreservesSavedData(t *testing.T) {
 		t.Fatalf("loading rewrote saved data: %v", err)
 	}
 	PruneOld(&cfg, time.Hour, func(string) bool { return false })
-	if err := s.Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, s.Save(cfg))
 	cfg, err = s.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	record := cfg.Sessions["opencode:deadbeef"]
 	if len(cfg.Sessions) != 1 || record.Agent != "opencode" || record.Name != "retained work" || record.ProviderSessionID != "ses_legacy123" || record.Mode != ModeSafe {
 		t.Fatalf("retired record changed: %+v", record)
@@ -113,15 +103,11 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 func TestTryMarkSessionClosedReportsWhetherRecordMatched(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(filepath.Join(dir, "sessions.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Update(func(cfg *Config) error {
+	ok(t, err)
+	ok(t, s.Update(func(cfg *Config) error {
 		cfg.Sessions["fake:deadbeef"] = SessionRecord{ID: "deadbeef", Agent: "fake", SessionName: "uam-fake-deadbeef", Status: StatusActive}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	matched, err := s.TryMarkSessionClosed("uam-fake-missing", 7)
 	if err != nil {
@@ -139,9 +125,7 @@ func TestTryMarkSessionClosedReportsWhetherRecordMatched(t *testing.T) {
 		t.Fatal("existing record was not reported as matched")
 	}
 	cfg, err := s.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	rec := cfg.Sessions["fake:deadbeef"]
 	if rec.Status != StatusClosedByUser || rec.LastExitCode == nil || *rec.LastExitCode != 7 {
 		t.Fatalf("record not closed: %+v", rec)
@@ -154,9 +138,7 @@ func TestTryMarkSessionClosedReportsWhetherRecordMatched(t *testing.T) {
 // An exit without a session name matches no record and writes nothing.
 func TestTryRecordSessionExitWithoutSessionNameWritesNothing(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if matched, err := s.TryRecordSessionExit(SessionExit{ExitCode: 1, UAMInitiated: true}); matched || err != nil {
 		t.Fatalf("TryRecordSessionExit = %v, %v; want no match", matched, err)
 	}
@@ -179,23 +161,17 @@ func TestTryRecordSessionExitPreservesResumeLifecycle(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := s.Update(func(cfg *Config) error {
+			ok(t, err)
+			ok(t, s.Update(func(cfg *Config) error {
 				cfg.Sessions["fake:deadbeef"] = SessionRecord{ID: "deadbeef", Agent: "fake", SessionName: tt.exit.SessionName, Status: StatusActive}
 				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			matched, err := s.TryRecordSessionExit(tt.exit)
 			if err != nil || !matched {
 				t.Fatalf("matched=%v err=%v", matched, err)
 			}
 			cfg, err := s.Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			ok(t, err)
 			rec := cfg.Sessions["fake:deadbeef"]
 			if rec.Status != tt.wantStatus || rec.LastExitCode == nil || *rec.LastExitCode != tt.wantCode {
 				t.Fatalf("record=%+v, want status=%q code=%d", rec, tt.wantStatus, tt.wantCode)
@@ -206,15 +182,11 @@ func TestTryRecordSessionExitPreservesResumeLifecycle(t *testing.T) {
 
 func TestTryRecordSessionExitUpdatesOnlyNonEmptyProviderIdentity(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Update(func(cfg *Config) error {
+	ok(t, err)
+	ok(t, s.Update(func(cfg *Config) error {
 		cfg.Sessions["fake:deadbeef"] = SessionRecord{ID: "deadbeef", Agent: "fake", SessionName: "uam-fake-deadbeef", ProviderSessionID: "ses_old"}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if _, err := s.TryRecordSessionExit(SessionExit{SessionName: "uam-fake-deadbeef", ProviderSessionID: "ses_new"}); err != nil {
 		t.Fatal(err)
 	}
@@ -239,16 +211,12 @@ func TestSyncDirAcceptsStoreDirectoryAndRejectsMissingDirectory(t *testing.T) {
 
 func TestSessionRecordCommandAliasJSONOmitEmpty(t *testing.T) {
 	withoutAlias, err := json.Marshal(SessionRecord{ID: "id", Agent: "fake"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if strings.Contains(string(withoutAlias), "command_alias") {
 		t.Fatalf("empty command alias should be omitted: %s", withoutAlias)
 	}
 	withAlias, err := json.Marshal(SessionRecord{ID: "id", Agent: "fake", CommandAlias: "ghcp"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !strings.Contains(string(withAlias), `"command_alias":"ghcp"`) {
 		t.Fatalf("command alias should be serialized: %s", withAlias)
 	}
@@ -257,9 +225,7 @@ func TestSessionRecordCommandAliasJSONOmitEmpty(t *testing.T) {
 func TestLoadCorruptJSONBacksUpAndStartsFresh(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sessions.json")
-	if err := os.WriteFile(path, []byte("{bad json"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, []byte("{bad json"), 0o644))
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -282,9 +248,7 @@ func TestMigrateCreatesBackup(t *testing.T) {
 	path := filepath.Join(dir, "sessions.json")
 	old := map[string]any{"schema_version": 0, "sessions": map[string]any{}}
 	data, _ := json.Marshal(old)
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, data, 0o644))
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -318,9 +282,7 @@ func TestMigrateV1BackfillsStatusActive(t *testing.T) {
 		},
 	}
 	data, _ := json.Marshal(old)
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, data, 0o644))
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -358,9 +320,7 @@ func TestMigrateV2ToV3PreservesCommandAlias(t *testing.T) {
 		},
 	}
 	data, _ := json.Marshal(old)
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, data, 0o644))
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)

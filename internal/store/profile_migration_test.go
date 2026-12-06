@@ -16,13 +16,9 @@ import (
 func copyV3Fixture(t *testing.T) (string, []byte) {
 	t.Helper()
 	fixture, err := os.ReadFile(filepath.Join("testdata", "schema-v3-full.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	path := filepath.Join(t.TempDir(), "sessions.json")
-	if err := os.WriteFile(path, fixture, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, fixture, 0o600))
 	return path, fixture
 }
 
@@ -30,22 +26,18 @@ func TestMigrateV3ProfilesPreservesSessions(t *testing.T) {
 	// Given
 	path, original := copyV3Fixture(t)
 	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// When
 	cfg, err := store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// Then
 	if cfg.SchemaVersion != 4 || cfg.DefaultProfile != "" || len(cfg.Profiles) != 0 {
 		t.Fatalf("migrated profile config = %+v", cfg)
 	}
-	record, ok := cfg.Sessions["claude:12345678"]
-	if !ok {
+	record, found := cfg.Sessions["claude:12345678"]
+	if !found {
 		t.Fatal("schema-v3 session was dropped")
 	}
 	if record.Profile != "" || record.ProfileOverrides != nil {
@@ -68,16 +60,12 @@ func TestMigrateV3ProfilesPreservesSessions(t *testing.T) {
 		t.Fatalf("migration backups=%v err=%v", backups, err)
 	}
 	backup, err := os.ReadFile(backups[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !bytes.Equal(backup, original) {
 		t.Fatalf("backup differs from v3 input: got=%s want=%s", backup, original)
 	}
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !hasJSONPath(t, after, "top_level_extension") || !hasJSONPath(t, after, "sessions", "claude:12345678", "session_extension") {
 		t.Fatalf("migration dropped unknown fields: %s", after)
 	}
@@ -87,32 +75,24 @@ func TestMigrateV3ClearsUnversionedProfileSelection(t *testing.T) {
 	// Given
 	path := filepath.Join(t.TempDir(), "sessions.json")
 	doc := []byte(`{"schema_version":3,"default_profile":"preview","profiles":{"preview":{"mouse":"off"}},"sessions":{"claude:abc12345":{"id":"abc12345","agent":"claude","tmux_session":"uam-claude-abc12345","profile":"preview","profile_overrides":{"back_detach":false},"extension":"keep"}}}`)
-	if err := os.WriteFile(path, doc, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, doc, 0o600))
 	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// When
 	cfg, err := store.Load()
 
 	// Then
-	if err != nil {
-		t.Fatal(err)
-	}
-	record, ok := cfg.Sessions["claude:abc12345"]
-	if !ok {
+	ok(t, err)
+	record, found := cfg.Sessions["claude:abc12345"]
+	if !found {
 		t.Fatal("v3 session was dropped")
 	}
 	if cfg.DefaultProfile != "" || record.Profile != "" || record.ProfileOverrides != nil {
 		t.Fatalf("v3 profile state became active: default=%q record=%+v", cfg.DefaultProfile, record)
 	}
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !hasJSONPath(t, after, "profiles", "preview") || !hasJSONPath(t, after, "sessions", "claude:abc12345", "extension") {
 		t.Fatalf("migration dropped preserved data: %s", after)
 	}
@@ -134,26 +114,20 @@ func TestMissingProfileFallsBackToLegacyDefaults(t *testing.T) {
 			// Given
 			path := filepath.Join(t.TempDir(), "sessions.json")
 			doc := `{"schema_version":4,"default_profile":"` + test.profile + `","profiles":` + test.profiles + `,"sessions":{"claude:abc12345":{"id":"abc12345","agent":"claude","mode":"safe","tmux_session":"uam-claude-abc12345","profile":"` + test.profile + `"}}}`
-			if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			ok(t, os.WriteFile(path, []byte(doc), 0o600))
 			var diagnostics bytes.Buffer
 			previous := uamlog.SetLogger(slog.New(slog.NewTextHandler(&diagnostics, nil)))
 			t.Cleanup(func() { uamlog.SetLogger(previous) })
 			store, err := Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			ok(t, err)
 
 			// When
 			cfg, err := store.Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			ok(t, err)
 
 			// Then
-			record, ok := cfg.Sessions["claude:abc12345"]
-			if !ok {
+			record, found := cfg.Sessions["claude:abc12345"]
+			if !found {
 				t.Fatal("session with unusable profile was dropped")
 			}
 			if cfg.DefaultProfile != "" || record.Profile != "" || record.Mode != ModeSafe {
@@ -177,16 +151,12 @@ func TestProfileFallbackDiagnosticRedactsPersistedIdentifiers(t *testing.T) {
 		sessionProfile = "provider-output-91bc"
 	)
 	doc := `{"schema_version":4,"default_profile":"` + defaultProfile + `","profiles":{},"sessions":{"` + sessionKey + `":{"id":"abc12345","agent":"claude","mode":"safe","tmux_session":"uam-claude-abc12345","profile":"` + sessionProfile + `"}}}`
-	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, []byte(doc), 0o600))
 	var diagnostics bytes.Buffer
 	previous := uamlog.SetLogger(slog.New(slog.NewJSONHandler(&diagnostics, nil)))
 	t.Cleanup(func() { uamlog.SetLogger(previous) })
 	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// When
 	if _, err := store.Load(); err != nil {
@@ -215,9 +185,7 @@ func TestProfileMigrationFailurePreservesOriginal(t *testing.T) {
 	// Given
 	path, original := copyV3Fixture(t)
 	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	injected := errors.New("injected migration write failure")
 	store.migrationWrite = func(Config) error {
 		backups, globErr := filepath.Glob(path + ".bak.*")
@@ -235,9 +203,7 @@ func TestProfileMigrationFailurePreservesOriginal(t *testing.T) {
 		t.Fatalf("Load error=%v, want injected failure", loadErr)
 	}
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !bytes.Equal(after, original) {
 		t.Fatalf("failed migration changed original: got=%s want=%s", after, original)
 	}
@@ -247,9 +213,7 @@ func TestProfileMigrationBackupFailurePreservesOriginal(t *testing.T) {
 	// Given
 	path, original := copyV3Fixture(t)
 	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	injected := errors.New("injected migration backup failure")
 	store.migrationBackup = func() error { return injected }
 	store.migrationWrite = func(Config) error {
@@ -265,9 +229,7 @@ func TestProfileMigrationBackupFailurePreservesOriginal(t *testing.T) {
 		t.Fatalf("Load error=%v, want injected backup failure", loadErr)
 	}
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !bytes.Equal(after, original) {
 		t.Fatalf("failed backup changed original: got=%s want=%s", after, original)
 	}
@@ -277,36 +239,26 @@ func TestProfileMigrationRetryIgnoresInterruptedTempState(t *testing.T) {
 	// Given
 	path, original := copyV3Fixture(t)
 	staleTemp := path + ".tmp.interrupted"
-	if err := os.WriteFile(staleTemp, []byte("partial migration"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(staleTemp, []byte("partial migration"), 0o600))
 	first, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	first.migrationWrite = func(Config) error { return errors.New("interrupted") }
 	if _, err := first.Load(); err == nil {
 		t.Fatal("injected interruption unexpectedly succeeded")
 	}
 	failedBytes, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !bytes.Equal(failedBytes, original) {
 		t.Fatal("interrupted attempt changed the original")
 	}
 	second, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// When
 	cfg, err := second.Load()
 
 	// Then
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if cfg.SchemaVersion != CurrentSchemaVersion || len(cfg.Sessions) != 1 {
 		t.Fatalf("retry did not complete migration: %+v", cfg)
 	}
@@ -328,9 +280,7 @@ func TestV3BinaryContractTreatsV4ReadOnly(t *testing.T) {
 	readOnly := header.SchemaVersion > 3
 
 	// Then
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !readOnly {
 		t.Fatalf("v3 contract accepted schema %d as writable", header.SchemaVersion)
 	}
