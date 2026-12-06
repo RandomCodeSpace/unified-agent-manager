@@ -1,6 +1,19 @@
+---
+id: guide/running-the-service
+kind: guide
+summary: Browser notifications, reconnecting, stopping/restarting uam web, listening beyond loopback, and reverse proxy setup.
+status: current
+topics: [service, notifications, reconnect, reverse-proxy, loopback, daemon]
+covers:
+  - internal/daemonruntime/
+  - internal/cli/web.go
+  - web/e2e/act-restart.spec.ts
+  - web/e2e/shell-restart.spec.ts
+---
+
 # Running the service
 
-Part of the [web guide](../web.md).
+Part of [[guide/index]].
 
 ## Notifications
 
@@ -136,7 +149,7 @@ resolves the path of its binary once, when it starts (symlinks followed), and
 looks at that file every 30 seconds and when Settings opens: when its size,
 modification time or inode changed, it runs `<binary> version` (10 second
 limit, only `PATH` in the environment). A version other than the running one
-shows in Settings → UAM and access → **UAM** as "UAM <installed> is installed
+shows in Settings → Server → UAM and access → **UAM** as "UAM <installed> is installed
 (running <running>)" with **Restart**, and the Settings gear and the UAM and access
 page carry an amber dot. A binary that is missing or whose `version` fails
 shows the reason instead, and offers no restart. Nothing restarts until
@@ -153,14 +166,13 @@ in the same process: the PID, the flags (`--listen`, `--public-origin`,
 browsers stay signed in. An open page reconnects and reloads onto the new
 version (or offers Reload while it holds a draft or a popup). If the new
 binary cannot be started, the service logs why and exits; run `uam web`
-again. A service the [boot service](getting-started.md#boot-service) started restarts the
+again. A service the [[guide/getting-started#Boot service|boot service]] started restarts the
 same way, inside its unit; the unit keeps the binary path of the last
 `uam web` start. `GET /api/service` returns `{"running": "v0.15.4", "installed":
 "v0.15.5", "restart": "available"}` (`restart` is `none`, `available`,
 `pending` or `restarting`, with `error` when the binary cannot be read), and
 `POST /api/service/restart` asks for the restart; `/api/meta` carries the
-same status as `service`. With connected instances, Settings restarts the
-instance on screen.
+same status as `service`.
 
 ## Listen beyond loopback
 
@@ -241,4 +253,4 @@ uam.example.com {
 `flush_interval -1` keeps the event stream unbuffered. The proxy must pass the
 original `Host` header (Caddy does by default). This makes the service
 reachable from the internet, protected by the access token; keep the token
-private and rotate it if it leaks. See [Sign in](getting-started.md#sign-in).
+private and rotate it if it leaks. See [[guide/getting-started#Sign in]].

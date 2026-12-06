@@ -2,12 +2,12 @@ BINARY := uam
 MODULE := github.com/RandomCodeSpace/unified-agent-manager
 CMD := ./cmd/uam
 GOBIN ?= $(shell go env GOPATH)/bin
-# Release tags sit on generated children of main (docs/releasing.md); the
+# Release tags sit on generated children of main (docs/contributing/releasing.md); the
 # script names the newest release whose source is in this checkout.
 VERSION ?= $(shell scripts/version 2>/dev/null || echo dev)
 LDFLAGS := -X $(MODULE)/internal/version.Override=$(VERSION)
 
-.PHONY: all build install run test test-race test-e2e test-aimock test-ui cover cover-web lint cpd tidy clean web check-web
+.PHONY: all build install run test test-race test-e2e test-aimock test-ui cover cover-web lint check-docs docs-site cpd tidy clean web check-web
 
 all: build
 
@@ -82,6 +82,12 @@ cover-web: web/node_modules/.modules.yaml
 
 lint:
 	golangci-lint run ./...
+
+check-docs:
+	./scripts/docs check
+
+docs-site:
+	./scripts/docs site --out _site --base /
 
 cpd: web/node_modules/.modules.yaml
 	pnpm --dir web exec jscpd --config ../.jscpd.json --fail-on-empty --no-tips ..

@@ -1,6 +1,14 @@
+---
+id: guide/limitations
+kind: guide
+summary: Known limitations and out-of-scope behaviours of uam web.
+status: current
+topics: [limitations, caveats]
+---
+
 # Limitations
 
-Part of the [web guide](../web.md).
+Part of [[guide/index]].
 
 - **Logout policy.** The service survives the end of an SSH session only when
   the host does not kill user processes at logout. systemd-logind does that
@@ -9,11 +17,11 @@ Part of the [web guide](../web.md).
   `systemd-analyze cat-config systemd/logind.conf | grep KillUserProcesses`;
   a commented line means the distribution default applies. UAM does not
   change that policy; `uam web status` warns when it is on. The
-  [boot service](getting-started.md#boot-service) runs under your systemd user manager, not
+  [[guide/getting-started#Boot service|boot service]] runs under your systemd user manager, not
   the login session, so the policy does not end it.
 - **Reboot.** A reboot ends the service and every running turn. Records keep
   the exact conversation IDs, so conversations can be reopened afterwards, but
-  the interrupted turn is not continued. The [boot service](getting-started.md#boot-service)
+  the interrupted turn is not continued. The [[guide/getting-started#Boot service|boot service]]
   starts the service again at boot, or at login without lingering; without a
   systemd user manager nothing starts it until you run `uam web`.
 - **Restart mid-turn.** A restart (or crash) never resumes or replays the turn
@@ -36,7 +44,7 @@ Part of the [web guide](../web.md).
   existing terminal hosts before replacing it. Copilot conversations can
   still be imported as Threads after the in-use check.
 - **Removed planner.** The planner was removed
-  ([ADR 0007](../adr/0007-remove-the-planner.md)). At startup uam deletes its
+  ([[adr/0007-remove-the-planner]]). At startup uam deletes its
   `board.db` (with `board.db-wal` and `board.db-shm`) and the lane worktrees
   under `lanes/` beside `sessions.json`, and each lane's repository forgets
   its worktree. The `uam-plan-*` branches it created in a Project's
@@ -47,12 +55,11 @@ Part of the [web guide](../web.md).
   after its first message. A session created without a prompt cannot be
   reopened after the service restarts.
 - **Diagrams.** Only fenced ` ```mermaid ` blocks render; other diagram
-  languages stay code. The React Flow view takes box-and-arrow diagrams of
-  up to 60 nodes; larger ones and other Mermaid types (sequence, Gantt, pie
-  and the like) show as the Mermaid image. Each diagram the page cannot read
-  itself costs one Utility-model call per source, again after a restart. Mermaid draws with the interface font (Figtree, embedded
-  in each diagram), and a diagram wider than the pane is scaled down; open it
-  for full size. The first diagram on a page fetches a 3.4 MB script, once.
+  languages stay code. The interactive React Flow view handles up to 60 nodes
+  (larger or unsupported types stay as the Mermaid SVG image), non-flowchart
+  React Flow conversions cost one Utility-model call per source after a
+  restart, and the first Mermaid diagram on a page lazily loads a 3.4 MB
+  sandbox script (see [[guide/conversation#Diagrams and code]]).
 - **Late steers (Copilot).** A steer that arrives while Copilot writes the
   last reply of a turn is answered right after that reply, in the same turn.
   Steered messages look like any other message. One that arrives
@@ -66,16 +73,14 @@ Part of the [web guide](../web.md).
   the conversation. The provider may have partly changed; UAM does not claim
   the selection succeeded or try to roll it back. The next explicit send
   must first restore the recorded settings successfully.
-- **Detached shells (Copilot).** Copilot CLI reports a running detached
-  shell's process id as a decimal number (`3892667.0`), which the Copilot
-  SDK (still in 1.0.34) cannot read, so it rejects the whole task list. UAM
-  reads the list itself, one entry at a time, so detached shells are listed
-  and can be stopped like any other, until a turn is stopped while one
-  runs (see [Stop turn](threads.md#stop-turn)). An entry UAM still cannot read is left
-  out and the rest stay listed. Only when no entry can be read does the chip
-  say Status unavailable and keep the shells reported before. Until the list
-  reads again, a subagent's follow-up and an autopilot turn waiting on an
-  attached shell may also stay running.
+- **Detached shells (Copilot).** UAM reads detached shells via the typed
+  `tasks.list` RPC (`copilot-sdk/go/v2`, requiring Copilot CLI 1.0.115+).
+  Once a turn is stopped while a detached shell is running, Copilot CLI 1.0.117+
+  refuses to cancel that shell through UAM (see [[guide/threads#Stop turn]]).
+  When a `tasks.list` read fails, the background-tasks chip shows
+  `Status unavailable` (keeping previously reported shells), and subagent
+  follow-ups or autopilot turns waiting on an attached shell may stay running
+  until the list reads again.
 - **Copilot session diffs.** A Thread's own files come from Copilot's
   session diff, which includes files written by shell commands, read while
   the conversation is open, plus its edit tool calls. uam saves each read

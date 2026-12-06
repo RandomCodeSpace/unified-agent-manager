@@ -1,31 +1,56 @@
+---
+id: reference/http-api
+kind: reference
+summary: HTTP routes, authentication, SSE event stream, and JSON payloads of the uam web service.
+status: current
+topics: [http, api, sse, endpoints, payloads]
+covers:
+  - internal/web/server.go
+  - internal/web/events.go
+  - internal/web/detail_events.go
+  - internal/web/event_socket.go
+  - internal/web/history_page.go
+  - internal/web/archive.go
+  - internal/web/compression.go
+  - web/packages/ui/src/api.ts
+---
+
 # HTTP API
 
-The contract of the web interface ([ADR 0004](../adr/0004-web-interface.md)).
+The transport, authentication, event-stream, and paging contract of the web interface ([[adr/0004-web-interface]]). Domain-specific route additions are detailed in [[reference/web-design-notes]], [[reference/web-commands]], and [[reference/settings-management]].
 
 ## HTTP contract
 
-All JSON. All `/api/*` routes except `/api/auth` and `/api/login` require a
-cookie, apart from the file-key route which validates its own signed credential.
-Errors are
-`{"error": "<message>"}` with a 4xx/5xx status.
+All JSON. All `/api/*` routes except `/api/auth`, `/api/login`, and the MCP OAuth callback require the session cookie; file-key grant and artifact routes validate their own signed credentials, and `/api/events/socket` authenticates the WebSocket upgrade against the same session cookie.
+Errors are `{"error": "<message>"}` with a 4xx/5xx status.
+
+### Core routes
 
 | Method and path | Body | Result |
 |---|---|---|
 | `GET /api/auth` | – | `{"authenticated": bool, "required": true}` |
 | `POST /api/login` | `{"token"}` | 204, sets cookie; 401 on mismatch |
 | `POST /api/logout` | – | 204, clears cookie |
-| `GET /api/meta` | – | `{"version", "providers": [ProviderInfo], "recent_workdirs": [string]}` |
+| `GET /api/meta` | – | `{"version", "providers": [ProviderInfo], "recent_workdirs": [string], "temp_root", "service", "disk", "output_styles", …}` |
 | `GET /api/sessions` | – | `[SessionSummary]` |
-| `POST /api/sessions` | `{"provider", "workdir", "name", "prompt"?, "request_id"?}` | 201 `SessionSummary` |
+| `POST /api/sessions` | `{"provider", "project_id", "name"?, "model"?, "effort"?, "context_window"?, "mode"?, "place"?, "prompt"?, "request_id"?}` | 201 `SessionSummary` |
 | `GET /api/sessions/{id}` | – | `SessionDetail` |
-| `PATCH /api/sessions/{id}` | `{"name"}` | `SessionSummary` |
-| `POST /api/sessions/{id}/prompt` | `{"text", "request_id"}` | 202 `Submission` |
+| `PATCH /api/sessions/{id}` | `{"name", …}` | `SessionSummary` |
+| `POST /api/sessions/{id}/prompt` | `{"text", "request_id", "files"?, "attachments"?}` | 202 `Submission` |
 | `POST /api/sessions/{id}/cancel` | – | 202 `SessionSummary` |
 | `POST /api/sessions/{id}/close` | – | `SessionSummary` |
 | `POST /api/sessions/{id}/interactions/{iid}` | `Answer` | `Interaction`; 409 already resolved; 410 expired |
-| `GET /api/sessions/{id}/changes?scope=session\|workspace` | – | `Changes` |
+| `GET /api/sessions/{id}/changes?scope=session\|task\|turn\|workspace` | – | `Changes` |
 | `GET /api/sessions/{id}/changes/file?scope=…&path=…` | – | `FileDiff` |
-| `GET /api/events?session={id}` | – | `text/event-stream` |
+| `GET /api/events?session={id}` | – | `text/event-stream` (SSE) |
+| `GET /api/events/socket?path=…` | – | WebSocket event stream (used over plain HTTP; falls back to SSE) |
+
+Additional domain route families live in `internal/web/server.go` (and typed mirrors in `web/packages/ui/src/api.ts`):
+- **Projects & filesystem**: `/api/projects/*`, `/api/fs/dirs`, `/api/worktrees/*` (see [[architecture/tasks-and-lifecycle]], [[architecture/safety-and-workspace]])
+- **Lifecycle, queue, branch/rewind, search & export**: `/api/sessions/{id}/{settle,reopen,archive,unarchive,delete,queue,branch,rewind,edit,export,aside,diagram-graph,todos}`, `/api/search` (see [[architecture/tasks-and-lifecycle]], [[architecture/turns-and-subagents]])
+- **Commands, autopilot, background shells & terminal**: `/api/sessions/{id}/{command,autopilot,background-tasks,terminal}` (see [[reference/web-commands]], [[architecture/safety-and-workspace]])
+- **Subagents, surfaces, charts, forms & published pages**: `/api/sessions/{id}/{agents,surface,charts,artifacts}` (see [[guide/agents-and-automation]])
+- **Settings, configuration, MCP, providers, GitLab, routines & usage**: `/api/settings`, `/api/configuration/*`, `/api/mcp/*`, `/api/providers/*`, `/api/gitlab/*`, `/api/routines/*`, `/api/usage/*`, `/api/session-stats` (see [[reference/settings-management]], [[architecture/settings-and-usage]])
 
 `request_id` is a client-generated UUID per submission. A repeated
 `request_id` returns the recorded `Submission` without contacting the
@@ -59,6 +84,8 @@ whose `seq` is not greater than the snapshot's.
 | `items_trimmed` | `{"seq", "session_id", "items": [{"id", "agent_id"?}]}` (remove evicted transcript items and mark history truncated) |
 | `interaction` | `{"seq", "session_id", "interaction": Interaction}` (upsert by `id`) |
 | `submission` | `{"seq", "session_id", "submission": Submission}` |
+
+Additional live event types emitted on the main and detail streams (`internal/web/events.go`, `internal/web/detail_events.go`) include `history`, `subagent`, `project`, `project_removed`, `session_removed`, `queue`, `settings`, `usage`, `turn_activity`, `turn_timing`, `background_tasks`, `schedules`, `mcp_status`, `skills_loaded`, `plan_version`, `model_calls`, `notify`, `save_status`, `aside`, `surface`, `child_thread`, `message_pairs`, `steered_peer`, and detail-stream events (`detail_snapshot`, `detail_page`, `detail_ready`, `detail_reset`, `body`, `body_current`, `body_delta`, `body_output`).
 
 A comment line is sent every 15 seconds. Each subscriber has a bounded queue;
 a subscriber that falls behind is disconnected, and the browser's automatic

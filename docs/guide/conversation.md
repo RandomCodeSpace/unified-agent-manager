@@ -1,6 +1,25 @@
+---
+id: guide/conversation
+kind: guide
+summary: Composer, replies, diagrams, file previews, attachments, commands, /btw, queueing, branch, rewind, edit, export, and receipts.
+status: current
+topics: [conversation, composer, btw, queue, rewind, edit, receipts, evidence]
+covers:
+  - internal/web/assist.go
+  - web/e2e/transcript-*.spec.ts
+  - web/e2e/composer-*.spec.ts
+  - web/e2e/workspace-rewind.spec.ts
+---
+
 # The conversation
 
-Part of the [web guide](../web.md).
+Part of [[guide/index]].
+
+Topics on this page:
+- **Transcript & live turn state**: [[#Conversation]], [[#Status line]], [[#Model or local]], [[#Each turn's todo list]], [[#Side panels]]
+- **Rich replies & previews**: [[#Diagrams and code]], [[#Images in replies]], [[#File previews]], [[#Declared files]], [[#Tables]], [[#Images from tools]]
+- **Composer & sending**: [[#Composer layout]], [[#File references]], [[#Attachments]], [[#Commands]], [[#Ask aside (`/btw`)]], [[#Prompt delivery]], [[#Messages while a turn runs]], [[#Paused queue]], [[#Suggested reply]]
+- **Rewriting, branching & outcomes**: [[#Outcome line]], [[#Branch from here]], [[#Rewind to before this prompt]], [[#Edit and resend]], [[#Run again and Try with another model]], [[#Export as Markdown]], [[#Receipts]], [[#Finish evidence]]
 
 ## Conversation
 
@@ -147,8 +166,7 @@ minute. The turn keeps running, and the note "No answer from the model for
 transcript where uam's message to the agent went. A second stall in the
 same turn ends it as Stopped with "No answer from the model for 60 s, again
 after a retry. Send the message again to retry.", and Settings → GitHub
-Copilot then points at **Restart Copilot runtime** (see **Copilot CLI
-updates** under [GitHub Copilot sign-in](copilot.md#github-copilot-sign-in)), which gives Copilot new connections. A request stalled inside
+Copilot then points at **Restart Copilot runtime** (under [[guide/copilot#GitHub Copilot sign-in]]), which gives Copilot new connections. A request stalled inside
 a subagent, with none of its tools running, is cancelled after 3 minutes;
 the main agent sees it cancelled.
 The running turn's intent and
@@ -180,7 +198,7 @@ a running tool, as its subagent reports its own. Compaction is a model
 call of the Thread's own, in a turn or between turns: from
 `session.compaction_start` to `session.compaction_complete`, failed or
 not, or to the main agent's abort, error or idle, or to its first progress
-in the background (see [Compacting](usage-and-budgets.md#compacting)), after which the phase shows the
+in the background (see [[guide/usage-and-budgets#Compacting]]), after which the phase shows the
 turn's own work: when the compaction's call ends is not reported until the
 turn's end; its start names no
 model, so the pill shows **Model · compacting** with the Thread's model.
@@ -211,10 +229,7 @@ subagent alone calls the model is not counted under `threads`),
 a subagent's between turns included), and the Thread IDs behind them,
 sorted, at most 50 each: `model_threads`, `subagent_threads` and
 `local_threads`, with `busy`, those Threads counted once each. They come a
-few times a second at most. Both are live
-only, never saved; a connected instance shows its own. An older service
-without `model_calls` shows the allowance alone; one without the ID lists
-shows the counts in words.
+few times a second at most. Both are live only, never saved.
 
 ## Each turn's todo list
 
@@ -276,6 +291,17 @@ Flow view (about 140 KB compressed) and its layout worker (about 475 KB
 compressed). A diagram renders once scrolling has paused
 for 150 ms, so a fast scroll through history does not stutter.
 
+`POST /api/sessions/{id}/diagram-graph` takes `source`, a mermaid diagram
+of at most 12,000 bytes, and returns its graph for the React Flow view:
+`direction` (`LR` or `TB`), `groups` (`id`, `label`, `group`), `nodes`
+(`id`, `label`, `kind`: `step`, `store`, `decision` or `terminal`, `group`)
+and `edges` (`from`, `to`, `label`, `dashed`, `thick`, `head`: `end`,
+`both` or `none`); at most 60 nodes, 30 groups and 150 edges. A label is
+at most 80 characters; a node's may span up to 12 such lines, 600
+characters in all. An answer with no edges, for a source that draws
+connections (a mindmap with a child counts), fails like any other invalid
+answer (502).
+
 ## Images in replies
 
 An image the agent refers to by path, as
@@ -301,14 +327,13 @@ folder (`.git` and `node_modules` skipped). Two files of that name leave
 it plain code. A cited line
 (`src/a.go:12`, `src/a.go:12:5` or a link's `#L12`) shows after the name.
 References link the same way in subagent results, the plan, questions,
-handoff facts, command output and a GitLab review note's `path:line`, and
+handoff facts, and command output, and
 in a whole message too long to show as Markdown. A file tool's row offers
 **Open** for the files it read or wrote in its menu. An absolute path
 written through the Thread folder's real location (symbolic links
 resolved) names the same file. A tag stays a tag while uam checks again
 that the file still exists, and a failed check is retried after a short
-delay; an older connected instance that lacks a route says it does not
-support it. Unknown formats use a default file icon; hover for the full
+delay. Unknown formats use a default file icon; hover for the full
 path, which is also part of the accessible link name. Click a tag to open
 one preview beside the conversation, or in a dialog on a narrow screen.
 Images and diagrams open larger. Text files show at most the first 64 KiB
@@ -390,7 +415,7 @@ file references), with no text; blank text beside them is not sent. A
 message with no text and nothing attached cannot be sent. In the
 conversation, images show as thumbnails that open larger on click and
 other files as chips that open the stored copy, also after a reload. UAM
-keeps the files outside the project (see [Settle, archive, and delete](threads.md#settle-archive-and-delete)).
+keeps the files outside the project (see [[guide/threads#Settle, archive, and delete]]).
 
 ## Images from tools
 
@@ -420,7 +445,7 @@ Results can display text, offer subcommands, or open the existing model,
 permissions, context, usage or rename control. Choosing a subcommand fills
 the composer for explicit submission. `/yolo` and `/allow-all` change the
 same Safe/Allow all permission policy as the toolbar; autopilot does not change it.
-See [Web commands and execution state](../web-commands.md) for the exact supported
+See [[reference/web-commands]] for the exact supported
 command list, limits and retry behavior.
 
 ## Ask aside (`/btw`)
@@ -463,17 +488,6 @@ absent before any). `GET /api/sessions/{id}/asides` returns
 `{"asides": [...]}`, every kept aside oldest first, also for a settled or
 archived Thread. The Thread's event stream sends each newly kept one as an
 `aside` event (`session_id`, `aside`).
-
-`POST /api/sessions/{id}/diagram-graph` takes `source`, a mermaid diagram
-of at most 12,000 bytes, and returns its graph for the React Flow view:
-`direction` (`LR` or `TB`), `groups` (`id`, `label`, `group`), `nodes`
-(`id`, `label`, `kind`: `step`, `store`, `decision` or `terminal`, `group`)
-and `edges` (`from`, `to`, `label`, `dashed`, `thick`, `head`: `end`,
-`both` or `none`); at most 60 nodes, 30 groups and 150 edges. A label is
-at most 80 characters; a node's may span up to 12 such lines, 600
-characters in all. An answer with no edges, for a source that draws
-connections (a mindmap with a child counts), fails like any other invalid
-answer (502).
 
 ## Prompt delivery
 
@@ -806,9 +820,9 @@ takes at most about a third of the panel and scrolls inside:
 
 ## Side panels
 
-Only one of Changes, GitLab, pinned charts, published pages, a command's
-output and a file preview is open at a time. On a wide window, a click
-on the conversation's empty background closes whichever of them is open (GitLab stays);
+Only one of Changes, pinned charts, published pages, a command's
+output, and a file preview is open at a time. On a wide window, a click
+on the conversation's empty background closes whichever of them is open;
 the composer, everything under it, the conversation's buttons, links,
 fields and options, and a click that selects text leave it open. When the header runs short of
 room (side panels open beside the sidebar), the Thread's title keeps its

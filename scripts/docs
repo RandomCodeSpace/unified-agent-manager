@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Developer documentation query, scaffolding, and validation CLI.
+# Runs only for developers and coding agents; not shipped in the uam binary.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+exec go run ./cmd/repodocs "$@"

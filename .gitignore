@@ -10,12 +10,12 @@ coverage.*
 /.worktrees/
 /.superpowers/
 /.omo/
-/CLAUDE.md
 /HANDOFF.md
 /PLAN.md
 *.local.md
 graphify_out/
 graphify-out/
+/_site/
 web/node_modules/
 web/packages/*/node_modules/
 web/coverage/

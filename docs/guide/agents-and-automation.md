@@ -1,6 +1,31 @@
+---
+id: guide/agents-and-automation
+kind: guide
+summary: Agent tools in UAM: spawned Threads, inter-thread messages, subagents, charts, forms, cards, published pages, and routines.
+status: current
+topics: [agents, subagents, messages, charts, forms, cards, publish, routines]
+covers:
+  - internal/web/create_task.go
+  - internal/web/messages.go
+  - internal/web/charts.go
+  - internal/web/chart_pins.go
+  - internal/web/form.go
+  - internal/web/artifacts.go
+  - internal/web/artifact_bundle.go
+  - internal/web/routines.go
+  - web/e2e/act-subagents.spec.ts
+  - web/e2e/act-thread-*.spec.ts
+  - web/e2e/composer-routines.spec.ts
+---
+
 # Agents and automation
 
-Part of the [web guide](../web.md).
+Part of [[guide/index]].
+
+Topics on this page:
+- **Orchestration**: [[#Reading uam]], [[#Acting through uam]], [[#Threads started by an agent]], [[#Messages between Threads]], [[#Subagents]], [[#Background tasks]]
+- **Interactive outputs**: [[#Charts]], [[#Forms]], [[#Cards (uam_surface)]], [[#Published pages]]
+- **Scheduled work**: [[#Routines]]
 
 ## Reading uam
 
@@ -62,7 +87,7 @@ said outright when it is taken from the caller), its model and the start
 of its first message: **Use subagents instead**, the first choice and the
 one staged, refuses it and tells the agent to do the work in its Thread
 with the task tool; **Start thread** starts it (on the card of a Thread with a budget it reads **Start thread
-outside this thread's budget**, see [Budget](usage-and-budgets.md#budget)); and Stop, a rewind or closing the Thread withdraws the card and
+outside this thread's budget**, see [[guide/usage-and-budgets#Budget]]); and Stop, a rewind or closing the Thread withdraws the card and
 starts nothing. A routine's run never has the
 tool; if one did, it would wait on the same card. The agent gives the Project's ID or exact name, or a `path`,
 and the first message (up to 16 KiB, with no control characters
@@ -173,9 +198,8 @@ browser that does not keep the reading position when content above it
 changes height (iPhone and iPad), a card above the view changes, its name
 included, when it scrolls into view. The notes themselves are for the agent
 and are not drawn as lines while the Thread's card is on the page; a Thread
-started before this version, one past the 10 kept cards, one whose starting
-call is not in the loaded part of the conversation, or one on a
-connected instance that runs an older version, has no card and keeps its notes
+started before this version, one past the 10 kept cards, or one whose starting
+call is not in the loaded part of the conversation has no card and keeps its notes
 as one-line uam notices linking the Thread (an end note without its reply).
 The turn uam starts shows as a caption, "uam woke this Thread: <Thread>
 finished" (or "was settled", "was archived"; "a thread it started was not
@@ -393,9 +417,7 @@ conversation with each chart's latest value, a small chart (click it for
 a larger one), when it was refreshed, **Refresh** and unpin (×).
 On a chart you pinned with a command, Refresh runs it again in the Project
 folder and redraws, with no agent and no model call; it works at most once
-a minute per chart. Other pins show **Snapshot** instead of Refresh, and
-so does every pin of a connected instance running an older uam, which
-does not say who made a pin. Opening the panel runs nothing. A failed refresh keeps
+a minute per chart. Other pins show **Snapshot** instead of Refresh. Opening the panel runs nothing. A failed refresh keeps
 the last rows and shows why.
 Conversation charts have one **Chart tools** button in the header. Tap,
 click or hover to open Table/Data, Copy, Pin, and available zoom/reset controls.
@@ -482,7 +504,7 @@ so the button text and title in the message are always the ones the
 owner saw. A repeated `request_id` queues nothing new while the Thread
 still remembers it: the guard covers the Thread's last 64 prompts. A
 press is refused unless that card has a Button with that action, and the
-context only fills the keys the action names. Connected instances' cards work the same way.
+context only fills the keys the action names.
 
 ## Published pages
 
@@ -505,7 +527,7 @@ page is served from its snapshot only: the key in its address opens that
 version's files and nothing else. `/api/sessions/<id>/artifacts/<artifact>/`
 always opens the latest version, `…/v/<n>/` that version; a deleted
 version's number is never reused. Pages run in the same opaque-origin
-sandbox as the file preview (see [File previews](conversation.md#file-previews)), and load scripts, styles,
+sandbox as the file preview (see [[guide/conversation#File previews]]), and load scripts, styles,
 images and fonts only from uam itself, never from other hosts. Because
 that origin is opaque, a publish bundles each HTML file's module scripts
 (`src` or inline, with their relative JavaScript, TypeScript, JSX, JSON and
@@ -521,8 +543,7 @@ The original files stay in the snapshot, the page as
 reads at most 16 MiB and stops after 20 s. `fetch` of its own files,
 `localStorage` and root-relative `/` paths still do not work. A branch
 copies its source's pages. The
-pages go when the Thread is deleted. On a connected instance the versioned
-links work; the latest link is local only.
+pages go when the Thread is deleted.
 
 ## Routines
 
@@ -585,9 +606,7 @@ now is skipped with a reason that says so: settle those Threads, or
 remove the worktrees in Settings → Projects & worktrees. UAM removes
 nothing to make room. Each card says where its routine runs. The API
 takes `place` (`{"mode": "current"}`, or `{"mode": "worktree", "base":
-"<branch>"}` with `base` optional) and lists it only for a worktree;
-connected instances advertise `routine-place-v1`, and the form leaves
-the choice out on one that does not.
+"<branch>"}` with `base` optional) and lists it only for a worktree.
 **Daily run limit** (1 to 100, default 24) counts every run
 that started, or tried to start, a Thread since local midnight, Run now
 included; a firing past it is skipped. **Stop a run after** (1 to 720
@@ -609,9 +628,7 @@ quota limit is checked against a reading of the account made within the
 last minute, read again when the cached one is older or stale: a run the
 account is already past sends no first message and is recorded as Failed,
 and a run whose quota cannot be read does not start, with that as its
-reason. Connected instances
-advertise `routine-budget-v1`, and the form leaves the field out on one
-that does not. Each run starts a normal Thread in the Project,
+reason. Each run starts a normal Thread in the Project,
 named "<routine name> · <date and time>", with the routine's prompt as
 its first message. It shows in the sidebar and Needs you like any Thread,
 begins with "Started by a routine.", and the API lists the routine as

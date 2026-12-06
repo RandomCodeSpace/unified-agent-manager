@@ -1,6 +1,20 @@
+---
+id: guide/usage-and-budgets
+kind: guide
+summary: Context usage, compacting, Copilot credits, thread budgets, stats, Background AI, and token cost tracking.
+status: current
+topics: [usage, budgets, credits, context, background-ai, tokens, cost]
+covers:
+  - internal/adapter/copilot/quota.go
+  - internal/adapter/copilot/token_usage.go
+  - internal/adapter/copilot/limit_prediction.go
+  - web/e2e/settings-usage.spec.ts
+  - web/e2e/settings-background-ai.spec.ts
+---
+
 # Usage and budgets
 
-Part of the [web guide](../web.md).
+Part of [[guide/index]].
 
 ## Context usage
 
@@ -178,12 +192,11 @@ one call; the quota is read at most once a minute and counts every client
 of the account. Autopilot between its turns is stopped at the limit, with
 no wrap-up. The agent reads it with `uam` `sense`, which also carries
 the composer's estimate below as `budget_estimate` (`prompt_credits`,
-`unit` "AI credits") while a credit budget is open. Connected instances
-advertise `thread-budget-v1`.
+`unit` "AI credits") while a credit budget is open.
 A budget counts one Thread: its own turns and its subagents' model calls,
 as Copilot reports them on the conversation. It does not count UAM's own
-background model calls for the Thread (titles, outcome lines, memory
-notes and the other Utility jobs), which have their own daily limit in
+background model calls for the Thread (titles, suggested replies, memory
+notes, diagram graphs, configuration drafts, and other Utility jobs), which have their own daily limit in
 Settings, and an aside asked before the limit is counted only as far as
 Copilot reports it with the conversation's usage. A Thread the agent
 starts would spend outside it, so a Thread with a budget starts one only
@@ -254,7 +267,6 @@ before it, they end at the last event the stopped CLI wrote, so the time it
 was down counts as neither local time nor waiting. A
 tool's row is its own run time without waiting, so the rows can add up to
 more than the local total. The shares are model / (model + local).
-Connected instances advertise `time-split-v1`.
 
 ## Session stats
 
@@ -324,30 +336,30 @@ and pushes, CLI updates, update failures and restarts, terminals
 opened, and background command outputs opened; with the Utility log's calls by purpose and outcome (abstained and
 invalid Decide answers too) over the days it keeps, and routine runs by
 outcome. Lines `config.*` are a snapshot: uam and CLI versions, Threads by
-mode, in worktrees and active, custom model and connected instance
+mode, in worktrees and active, custom model
 counts, the Utility daily limit, the compaction threshold, whether
 suggested replies, held-request review and GitLab auto-investigate are on, the folders
 where glab is ready, and the skills Copilot lists and those switched on.
 The file holds only counts, durations, percentages, tool names
 and model IDs: never a prompt, reply, command, path, URL, key, skill, MCP
 tool or Thread name; command texts, hosts and skill names are compared by
-hash, and the cache holds those hashes and no text of them. Connected
-instances advertise `session-stats-v1`.
+hash, and the cache holds those hashes and no text of them.
 
 ## Background AI
 
-Every call UAM makes on the Utility model (Thread
-titles, subagent result lines and suggested replies) counts
-against a daily limit and is logged. Settings → **Background AI** shows
+Every call UAM makes on the Utility model (Thread titles, subagent names,
+suggested replies, memory notes, diagram graphs, and configuration drafts;
+plus Decision API calls for CI failure kinds and Assisted held-request reviews) counts
+against a daily limit and is logged. Settings → Models & AI → **Background AI** shows
 today's calls against the limit, the limit itself, and the log behind
 **Show log** (collapsed until opened, and read only while
 open), newest first and grouped by day with each day's totals: calls, failures,
 skipped calls, tokens in and out, and AI credits. Each entry has the time,
-what it was for ("Thread title", "Suggested replies",
-"Merge request description";
-older versions also logged "Subagent summary", "Thread done check" and
-"Outcome line", and for a time their suggested replies as
-`decision-suggest-reply`), the
+what it was for ("Thread title", "Subagent name", "Suggested replies",
+"Memory notes", "Diagram graph", "Configuration draft", "CI failure kind",
+"Held request review";
+older versions also logged "Merge request description", "Subagent summary",
+"Thread done check", "Outcome line", and `decision-suggest-reply`), the
 Thread (a click opens
 it) or Project, the model
 (marked "the thread's model" for a title an older version made with the Thread's own model, `session_model` in the log),
@@ -366,8 +378,8 @@ logged but never paused for the day, and the number is kept for when it
 is turned off. The day starts at midnight on the server.
 Once today's calls reach the limit, further calls are not made: they are
 logged as skipped (daily limit, or off when the limit is 0), new Threads
-keep their first message as the title, completed subagents keep their own
-report and no replies are suggested (the next look asks again).
+keep their first message as the title, subagents keep their own
+agent names, and no replies are suggested (the next look asks again).
 Settings then says Background AI is
 paused until tomorrow; raising the limit resumes it at once.
 Suggested replies also pause on their own until

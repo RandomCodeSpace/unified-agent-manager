@@ -1,3 +1,20 @@
+---
+id: contributing/releasing
+kind: contributing
+summary: How release tags, generated web bundles, version scripts, and GoReleaser packaging work.
+status: current
+topics: [releasing, goreleaser, versioning, ci]
+covers:
+  - .goreleaser.yml
+  - .github/workflows/ci.yml
+  - .github/workflows/release.yml
+  - scripts/prepare-release
+  - scripts/verify-release-source
+  - scripts/test-release-packaging
+  - scripts/version
+  - scripts/test-version
+---
+
 # Release preparation
 
 Source branches track the frontend source and lockfile, not `internal/web/dist`.
@@ -75,13 +92,13 @@ push to the same pull request cancels the older run; queue, main, manual and
 release runs keep separate concurrency groups.
 
 A pull request runs only the quick jobs: `web` (including `jscpd` duplication check),
-`lint`, `govulncheck`, `gosec` and `dependency-review`. The tests, coverage,
+`lint` (`golangci-lint` and `./scripts/docs check`), `govulncheck`, `gosec` and `dependency-review`. The tests, coverage,
 `quality-gate`, the builds, the distro matrix, the macOS smoke and the snapshot
 are skipped there and run once, in the merge queue, against the `main` they will
 land on. A failure in one of them removes the pull request from the queue; run
 the tests locally before queueing. A push to `main` is the commit the queue
-already tested, so it runs only `web`, `web-tests`, `coverage`, `quality-gate`
-and the quick checks; the release looks for a passing merge queue, scheduled or
+already tested, so it reruns only the cache-warming jobs (`web`, `coverage`)
+and the quick checks (`lint`, `govulncheck`, `gosec`, `ci`); the release looks for a passing merge queue, scheduled or
 manual run of its source commit and otherwise runs the whole CI.
 
 The web job checks copy-paste duplication (`make cpd` / `jscpd`), typechecks and
@@ -96,17 +113,17 @@ and combined complete-code coverage, and fails when either input job failed or a
 coverage report is missing. `test-aimock` runs the real Copilot CLI, at the
 version the workflow pins, against aimock, a local mock model, with no sign-in or
 secrets, and `test-ui` drives the web interface in Chromium against the same CLI
-and mock (see `docs/testing.md`).
+and mock (see [[testing/overview]]).
 
 The snapshot job always cross-builds and checks the four release archives. It
 rehearses the release scripts (`scripts/test-release-packaging`,
 `scripts/test-version`, the Cosign contract and `goreleaser check`) only when
 release tooling changes (`scripts/`, `Makefile`, `.goreleaser.yml`, `go.mod`,
-`go.sum`, workflows, the web package manifests and Node version,
+`go.sum`, workflows, the web package manifests, `web/vite.config.ts`, `web/scripts/`, Node version,
 `internal/version/`), and on the weekly schedule and manual runs.
 
 A release tag does not rerun CI when its source commit already has a passing CI
-run that was not a pull request run: the release verify job checks the tag and ancestry, validates the GoReleaser
+run that was neither a `pull_request` nor a `push` run: the release verify job checks the tag and ancestry, validates the GoReleaser
 configuration, rebuilds and compares the tagged bundle, and runs govulncheck. A
 source commit without a passing CI run (one still running, or an unmerged alpha or
 beta source) runs the whole CI first.

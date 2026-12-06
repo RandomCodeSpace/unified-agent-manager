@@ -1,6 +1,19 @@
+---
+id: guide/getting-started
+kind: guide
+summary: Requirements, starting uam web, connecting over SSH/LAN, signing in, boot service, and installing as an app.
+status: current
+topics: [getting-started, install, sign-in, boot-service, pwa]
+covers:
+  - internal/cli/web.go
+  - internal/cli/boot_service.go
+  - web/e2e/sign-in.spec.ts
+  - web/e2e/first-thread.spec.ts
+---
+
 # Getting started
 
-Part of the [web guide](../web.md).
+Part of [[guide/index]].
 
 ## Requirements
 
@@ -10,19 +23,19 @@ On the Linux host:
   into the binary; Node.js is not needed to serve them.
 - `copilot` (GitHub Copilot CLI, which needs `node` on `PATH`), installed and
   signed in exactly as for the terminal, or signed in later from Settings (see
-  [GitHub Copilot sign-in](copilot.md#github-copilot-sign-in)). UAM reuses its existing
+  [[guide/copilot#GitHub Copilot sign-in]]). UAM reuses its existing
   configuration, credentials, model settings, and permission rules. It does
   not install or reconfigure it. It updates it only when asked in Settings,
   the way it was installed, and only to a release the Copilot SDK built into
   UAM accepts (see **Copilot CLI updates** under
-  [GitHub Copilot sign-in](copilot.md#github-copilot-sign-in)).
+  [[guide/copilot#GitHub Copilot sign-in]]).
 - Start `uam web` from a normal login shell, where `copilot` resolves on
   `PATH`. The service inherits that environment.
 
 On Windows: the built-in OpenSSH client (PowerShell) and a browser. Nothing is
 installed on Windows.
 
-The release build is pinned to Go 1.26.6.
+The release build uses the Go version pinned in `go.mod` (`1.26.11`).
 
 ## Start the service
 
@@ -49,7 +62,7 @@ stopping or restarting that service leaves it running. Started from a login
 shell, it stays in that session. Running `uam web` again
 while it is running prints the same details, including the token. Use
 `--listen 127.0.0.1:<port>` for another port. To let other machines connect
-directly, see [Listen beyond loopback](running-the-service.md#listen-beyond-loopback).
+directly, see [[guide/running-the-service#Listen beyond loopback]].
 
 | Command | Effect |
 |---|---|
@@ -125,7 +138,7 @@ Enter the access token printed by `uam web`. The browser keeps an HttpOnly
 session cookie for 30 days; the token itself is not stored in the browser.
 
 Sign-in attempts are limited per client address and for the server as a
-whole, counted together with connected-instance pairing. Past the limit the
+whole. Past the limit the
 sign-in page says so and the server answers 429 with `Retry-After` until the
 10-minute window ends; a successful sign-in clears that address's count.
 When the request comes from a reverse proxy on the same machine (a loopback
@@ -143,14 +156,6 @@ signed in.
 The token lives in `~/.config/uam/web-token` (mode 0600, or
 `$UAM_CONFIG_DIR/web-token`). To revoke every browser session, stop the
 service, delete that file, and run `uam web` again; it creates a new token.
-
-This instance's identity and its connected instances live in
-`~/.config/uam/web-connections.json` (mode 0600, beside the token). Like the
-token and the directory, uam makes the file private again when a copy,
-restore or sync widened its mode. It refuses to start only when the file is
-a symbolic link or belongs to another user, and names the file: replace the
-link with the file itself, or run uam as the file's owner. The file belongs
-to one machine; keep it out of dotfile sync.
 
 To choose the token yourself, pipe it in or type it at the prompt, which does
 not echo it:
@@ -193,21 +198,7 @@ to reuse it. `uam web status` identifies it as an unsupported legacy service;
 `uam web stop`, then `uam web` to restart with sign-in required. This never
 happens automatically, and the existing token is not replaced.
 
-For adding a Project, the API also lists and creates folders on the host, as
-the service user. `GET /api/fs/dirs?path=<absolute path>` returns the
-subdirectories of a directory (your home when `path` is empty), never files:
-`{"path", "parent"?, "entries": [{"name", "path", "git", "hidden", "link"}],
-"truncated"}`, without dot-folders unless `hidden=1` is added, only the names
-containing `filter=<text>` (ignoring case) when it is given, at most 1,000
-entries after those filters; `parent` is absent at `/`. Folders whose names
-could not be shown as they are (control characters, escape sequences) are
-left out, since a Project cannot be added there either. `POST /api/fs/dirs`
-with `{"parent", "name"}` creates one folder (mode 0755) and returns 201
-`{"path"}`, or 409 when the name exists. A path that is not a folder, too
-long or a symbolic-link loop is 400, one you cannot read or write is 403,
-a missing one 404, and a full disk or quota 507. Both need sign-in like
-other protected API routes. Created folders are logged with their path; listings
-are logged only at debug level (`UAM_DEBUG=1`).
+For adding a Project, the authenticated folder-browser routes (`GET /api/fs/dirs`, `POST /api/fs/dirs`) list and create folders on the host as the service user (see [[architecture/safety-and-workspace#Browsing folders for a Project]]).
 
 ## Install as an app
 

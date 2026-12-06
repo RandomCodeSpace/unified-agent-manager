@@ -159,6 +159,9 @@ jobs:
           version: v2.15.0
           args: ./...
 
+      - name: Check developer documentation
+        run: ./scripts/docs check
+
   # Race detection only: coverage comes from the uninstrumented run below,
   # which finishes well before this one and lets quality-gate start earlier.
 

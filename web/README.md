@@ -1,8 +1,20 @@
+---
+id: contributing/web
+kind: contributing
+summary: Developing, mocking (?mock), building, linting, and testing the React/Vite SPA under web/.
+status: current
+topics: [web, vite, react, mock, frontend, contributing]
+covers:
+  - web/package.json
+  - web/vite.config.ts
+  - web/packages/ui/src/mock/
+---
+
 # UAM web interface
 
 Static React + TypeScript single-page app for `uam web`. The browser is
 presentation and input only; the Go service in `internal/web` owns sessions
-and provider conversations (see `docs/adr/0004-web-interface.md`).
+and provider conversations (see [[adr/0004-web-interface]]).
 
 ## Build
 
@@ -12,17 +24,18 @@ pnpm install --frozen-lockfile
 pnpm run build
 ```
 
-`pnpm test` runs the reducer, sidebar-grouping, composer, attachment and
-folder-path (`packages/ui/tests/folders.test.mjs`) regressions with Node's
-built-in test runner; `pnpm run lint` runs Oxlint (TypeScript,
-react-hooks and jsx-a11y rules in `.oxlintrc.json`). `pnpm run build` runs both, type-checks
-(`tsc --noEmit` on TypeScript 7, the native compiler) and writes the production bundle to `../internal/web/dist`,
-which the Go binary embeds. Node 22.12+ is
-required (`.node-version` pins the version used for CI and release preparation).
+- `pnpm test` runs the pure unit regressions (`packages/ui/tests/*.test.mjs`) with Node's built-in test runner.
+- `pnpm run test:dom` runs the Vitest happy-dom component tests (`packages/ui/tests/dom/`).
+- `pnpm run test:e2e` runs the Playwright browser regression pack (`e2e/`, see [[testing/overview#Browser regression pack]]).
+- `make cover-web` (from the repo root) merges unit + DOM lcov reports against the 85% coverage gate.
+- `pnpm run lint` runs Oxlint (TypeScript, react-hooks, and jsx-a11y rules in `.oxlintrc.json`).
+- `pnpm run build` runs prebuild (`lint` + `test`), type-checks (`tsc --noEmit` and `tsc --noEmit -p e2e`), writes the production bundle to `../internal/web/dist` (embedded by the Go binary), and precompresses static assets (`.gz`/`.br` via `scripts/precompress.mjs`).
+
+Node 22.12+ is required (`.node-version` pins the version used for CI and release preparation).
 The generated `internal/web/dist` directory is ignored on source branches.
 `make build` or `make install` from the repository root builds it before Go.
 Release tags include it, so versioned `go install` does not need Node.js.
-See [release preparation](../docs/releasing.md).
+See [[contributing/releasing]].
 
 ## Develop without the service
 
@@ -43,29 +56,6 @@ switch, scroll, typing during a stream and long tasks on it against a
 production React build that includes the mock (`VITE_UAM_MOCK=1`); its header
 has the commands.
 
-## Connected instances
-
-In the home instance's Settings, add another UAM with its HTTPS URL and access
-key. Both servers need the connected-instance protocol. Pairing saves a revocable
-workload credential on the home server, so the connection is available after
-signing in from another browser. Private-network destinations need explicit
-approval in the form. The entered master key is not returned to browser storage.
-
-The task list combines explicitly connected instances using the normal task cards,
-with a compact instance name and no added filters. Selecting a task routes its actions,
-files, terminal and settings to that owner. The instance selector in Settings
-opens the selected owner's settings, account and usage;
-connection management stays in the home settings. Different instances can use
-different Copilot accounts. Usage stays per instance.
-
-Disable a connection to stop its channels without canceling accepted agent tasks.
-An open terminal shell closes. Remove forgets the registration without deleting
-the remote tasks. Connections never expand another server's saved connections,
-so attaching A to B and B to A does not create recursive traffic.
-
-See the [design and acceptance report](../docs/research/2026-10-04-multi-instance-web-feasibility.md)
-for credential boundaries, notification limits and the deferred static host.
-
 ## Layout
 
 `web` is the private pnpm workspace root (`pnpm-workspace.yaml`, which also holds the dependency overrides). `packages/ui` is the private `@uam/ui`
@@ -76,16 +66,12 @@ directly from source. No registry publication or separate library build is neede
 compiles Tailwind from the package source, copies `packages/ui/public` and builds
 the sandboxed diagram document into the existing Go asset directory.
 
-- `packages/ui/src/api.ts` — typed mirror of the HTTP/SSE contract (`docs/reference/http-api.md` plus the
-  projects, model catalog, title and subagent additions), with immutable clients
-  bound to an instance and connection generation.
-- `packages/ui/src/Federation.tsx` — home authentication, saved connections,
-  independent source summaries, combined navigation and qualified routes.
+- `packages/ui/src/api.ts` — typed mirror of the HTTP/SSE contract ([[reference/http-api]] and [[reference/web-design-notes]]).
 - `packages/ui/src/state.ts` — one reducer for server state: projects, sessions, the
   selected session's detail, subagent transcripts (routed by `agent_id`),
   snapshot `seq` gating, service settings, connection status.
-- `packages/ui/src/App.tsx` — the selected instance's `EventSource`, the collapsible sidebar
-  or narrow drawer, Project filter, navigation (empty pane / task / Settings), the task lifecycle
+- `packages/ui/src/App.tsx` — live event stream (WebSocket `/api/events/socket` via `lib/eventStream.ts` / `useEventStream.ts`, falling back to `EventSource`), the collapsible sidebar
+  or narrow drawer, Project filter, navigation (Home / Thread / Settings / Routines), the task lifecycle
   actions and confirmations, the project dialogs.
 - `packages/ui/src/components/` — Sidebar (search and brand header, flat task list, project filter, task rows with
   hover "…" and context menus, inline rename, Settled/Archived shelves,
@@ -111,17 +97,16 @@ the sandboxed diagram document into the existing Go asset directory.
   tokens.
 - `packages/ui/src/lib/` — `cn` (clsx + tailwind-merge), clipboard helpers, the
   `useResizable` hook, flat sidebar filtering and lifecycle helpers, folder path and breadcrumb logic (`folders.ts`), `diagram.ts` (the frame
-  protocol, queue and theme; see the [web design notes](../docs/reference/web-design-notes.md#diagrams-in-a-sandboxed-frame)) and `highlight.ts` (lowlight
+  protocol, queue and theme; see [[architecture/composer-and-media#Diagrams in a sandboxed frame]]) and `highlight.ts` (lowlight
   with the grammars, loaded on demand).
   `echarts.ts` registers the supported chart types and components in a
   separate lazy bundle. Chart options stay JSON data; no model-produced
   functions are evaluated. Tooltips render as SVG text.
-- `packages/ui/src/diagram-frame/` — the entry of the second bundle: the classic script
-  that runs Mermaid inside `/diagram-frame.html`, built by the
-  `diagramFrame` plugin in `vite.config.ts` after the app.
-- `packages/ui/src/index.css` — Tailwind v4 entry: the DESIGN.md tokens as `@theme`
+- `packages/ui/src/diagram-frame/` — classic IIFE bundle inlined directly into
+  `/diagram-frame.html` by the `diagramFrame` plugin in `vite.config.ts` to run Mermaid in an opaque-origin sandbox.
+- `packages/ui/src/index.css` — Tailwind v4 entry: the [[design/tokens|DESIGN.md]] tokens as `@theme`
   (colours, type scale, radii, shadows, motion), base styles, and the
-  markdown and diff component styles. There is one cool light theme.
+  markdown and diff component styles, supporting Light, Dark, and Match system schemes (`theme.js`, `lib/theme.ts`).
 - `packages/ui/src/mock/` — development-only fake service (see above).
 
 Fonts are self-hosted from `@fontsource-variable/figtree` and
@@ -135,7 +120,4 @@ properties. Mermaid, which needs inline styles, runs only in the sandboxed
 frame document, which the service serves with its own policy; the page shows
 the result as a `data:` image.
 
-The sidebar groups the active Tasks by what they need (Needs you, Ready for
-review, Working, Idle) without project group headings; each row carries its
-Project badge. Select a Project in the filter to manage it or open Previous
-sessions.
+The sidebar renders one flat list of unsettled Threads across Projects (with a collapsible Settled shelf; archived Threads live in Settings → Threads → Archived); each row carries its Project badge dot and state label. Select a Project in the filter to narrow the list or open Edit project / Previous sessions.

@@ -1,10 +1,21 @@
+---
+id: testing/e2e-coverage
+kind: testing
+summary: Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs.
+status: current
+topics: [testing, e2e, coverage, playwright, matrix]
+covers:
+  - web/e2e/*.spec.ts
+  - web/packages/ui/tests/dom/
+---
+
 # Browser regression coverage
 
 One row per user-visible behaviour of `uam web`. Component tests are the
 happy-dom suites in `web/packages/ui/tests` (and Go tests where named); status
 is `spec: <file>` for a case in this directory, `planned`, or `not feasible`
 with the reason. A fix for a `uam web` bug adds or extends a spec here and
-updates its row (docs/testing.md, "Browser regression pack").
+updates its row ([[testing/overview#Browser regression pack]]).
 
 IDs: NAV shell and navigation, CMP composer, TRN transcript, ACT activity and
 approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.

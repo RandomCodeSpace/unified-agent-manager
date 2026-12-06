@@ -1,6 +1,20 @@
+---
+id: guide/copilot
+kind: guide
+summary: GitHub Copilot sign-in, models, effort, agents, skills, configuration, custom models (BYOM), and MCP servers.
+status: current
+topics: [copilot, models, effort, skills, byom, mcp, configuration]
+covers:
+  - internal/adapter/copilot/
+  - internal/web/mcp.go
+  - web/e2e/settings-copilot.spec.ts
+  - web/e2e/settings-models.spec.ts
+  - web/e2e/settings-mcp.spec.ts
+---
+
 # Copilot, models and configuration
 
-Part of the [web guide](../web.md).
+Part of [[guide/index]].
 
 ## GitHub Copilot sign-in
 
@@ -141,24 +155,6 @@ signs out a sign-in Copilot stored and clears the link; the next sign-in links
 its account. An environment token or a `gh` sign-in cannot be signed out here,
 so its account is linked again at once.
 
-**One account across connected instances.** Every instance connected to this
-one must use the same Copilot account. Pairing sends this instance's linked
-account and the target answers with its own: two instances linked to
-different accounts never pair (the target answers 409 with code
-`account_mismatch`, and adding the connection reports "<label> is linked to
-Copilot account <login>; this instance is linked to <login>. Both must use the
-same account."); when only one is linked, the other adopts its link, and is
-then unavailable if it is signed in as another account; when neither is, or
-the other instance predates this rule and sends no account, they pair as
-before. Each read of `GET /api/connections` reads every enabled connection's
-`/api/providers/copilot/account` and marks one linked to another account than
-this instance, or signed in as another account than its link, with `"status":
-"account_mismatch"` and a `"reason"`. Through such a connection this instance
-refuses creating, prompting or resuming Threads, routine runs, drafts and
-the terminal with 409 `account_not_linked` and the reason (reading the
-account again at most every 15 seconds); its reads, Settings and account
-stay open so the account can be fixed there.
-
 The API: `GET /api/providers/copilot/account` returns `{"signed_in", "login"?,
 "host"?, "source"? ("stored", "env", "gh-cli" or "other"), "env_var"?,
 "message"?, "linked"? {"login", "host", "linked_at"}}`, `linked` being the
@@ -275,7 +271,7 @@ before its first message. A started Thread keeps its list, shown read-only
 on that tab. On every open and resume uam asks Copilot for the folder's
 skills and disables each one not on the list; uam's own skills are always
 offered, and a failed lookup offers every skill rather than failing the
-open. No list (Every skill) offers every skill. Needs `thread-skills-v1`.
+open. No list (Every skill) offers every skill.
 
 ## Copilot configuration
 
@@ -319,32 +315,9 @@ own co-author tool and trailer are turned on and Copilot names the
 co-author. A change reaches Threads opened or reopened afterwards.
 `PATCH /api/settings` takes `{"commit_prompt": "…"}` (at most 4,000
 characters, trimmed; `""` or the default text puts the default back) and
-`{"coauthor": {"enabled": true, "name": "…"}}`; connected instances
-advertise `git-rules-v1`.
-Settings → Agents, Skills, Hooks and Instructions show each file as a card,
-grouped by source (Copilot's reported source, else the scope, or a skill's
-folder) with a count per group, and each card names the file and its
-description, hook events or first line. Pressing a card opens its reader:
-Copilot's metadata, the path and the saved document (Preview or Source),
-with Edit, Disable or Enable and Remove for an editable file. Edit opens the
-section's form; Disable, Enable and Remove ask first; a read-only file
-shows why instead.
-Settings → Skills and Agents also show Copilot's native discovery metadata:
-runtime names, sources, descriptions and global skill enablement. Hooks show
-each discovered action's event, origin and source, including actions disabled
-by Copilot's disabled-hooks setting; Instructions show discovered sources by
-label and location. Hook commands, instruction contents and descriptions are
-not included. Project discovery includes the runtime's global sources.
-Existing file edits and Disable/Enable still use the selected scope's exact
-file and revision; a globally disabled skill or hook is labelled separately.
-Each discovered skill also has a separately labelled Copilot global setting:
-Turn off globally / Turn on globally asks for confirmation, then adds or
-removes that one name in Copilot's disabled skills list. It applies to every
-skill with that name in every project, needs Terminal on like the file
-toggle, and never renames or edits a file. Plugin, built-in, remote and
-other definitions outside the file editor show read-only metadata. Discovery
-failures or limits are reported while managed files and disabled-file recovery
-remain available. Older runtimes without discovery keep the existing file view.
+`{"coauthor": {"enabled": true, "name": "…"}}`.
+
+For editing, disabling, creating, and inspecting Agents, Skills, Hooks, and Instructions cards in **Settings → Agent toolkit** (including Copilot's native discovery metadata and global skill toggles), see [[reference/settings-management]].
 
 ## Copilot notices
 
@@ -451,12 +424,11 @@ While it is off, every Copilot Thread created or reopened leaves the server
 off, and so do Utility calls. Starting it took over a second each time a
 Thread opened (measured on Copilot CLI 1.0.93), and a message sent meanwhile
 waited for it. Turning the switch on or off also reaches open Threads at once:
-their next turn has the GitHub tools, or no longer has them. A connected
-instance has its own setting, shown when that instance offers it.
+their next turn has the GitHub tools, or no longer has them.
 
 **Security.** A stdio server is a command run on this host as the uam user.
 Adding or editing one is therefore allowed only while Settings → Server →
-UAM and access → Access → Terminal is on (see [Terminal](approvals-and-safety.md#terminal)), which
+UAM and access → Access → Terminal is on (see [[guide/approvals-and-safety#Terminal]]), which
 already grants a shell to anyone signed in; with it off the form offers
 HTTP and SSE only and the service refuses a stdio add or edit (`403`).
 Turning a server on or off and removing it need no Terminal.
