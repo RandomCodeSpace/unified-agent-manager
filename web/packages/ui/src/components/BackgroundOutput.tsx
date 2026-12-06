@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BACKGROUND_OUTPUT_LATEST, describeError, isStatus } from '../api';
 import { useApi } from '../ApiContext';
+import { OutputPre } from './CommandOutput';
 import { Loading } from './common';
 import { Button } from './ui/button';
 
@@ -86,7 +87,7 @@ export function BackgroundOutput({ sessionId, taskId }: Readonly<{ sessionId: st
   return (
     <div ref={box}>
       {skipped && <p className="pb-2 text-caption text-muted">Earlier output was skipped.</p>}
-      {text && <pre translate="no" className="font-mono text-code-sm whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{text}</pre>}
+      {text && <OutputPre>{text}</OutputPre>}
       {state === 'reading' && <Loading label="Reading output…" />}
       {state === 'more' && (
         <div className="mt-2 flex gap-2">

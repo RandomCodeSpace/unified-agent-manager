@@ -16,12 +16,12 @@ export function useThreadKeys({ auth, openNewTask, projects, sessions, filter, h
   select: (id: string | null) => void;
 }) {
   // Alt+N opens it from anywhere but a menu, a dialog or the terminal (Ctrl+N is the browser's); the pen's own tooltip, which names the shortcut, does not stand in the way.
-  // The terminal's keys are the shell's: on macOS, Option+N is a dead key xterm.js lets through.
+  // The terminal's keys are its command line's: on macOS, Option+N types a character there.
   useEffect(() => {
     if (auth !== 'in') return;
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'KeyN' || e.defaultPrevented || keysTaken()) return;
-      if (e.target instanceof Element && e.target.closest('.xterm')) return;
+      if (e.target instanceof Element && e.target.closest('[data-command-runner]')) return;
       e.preventDefault();
       openNewTask();
     };
@@ -44,7 +44,7 @@ export function useThreadKeys({ auth, openNewTask, projects, sessions, filter, h
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.code !== 'KeyJ' && e.code !== 'KeyK') || e.defaultPrevented || keysTaken()) return;
       const target = e.target instanceof Element ? e.target : null;
-      if (target?.closest('.xterm')) return;
+      if (target?.closest('[data-command-runner]')) return;
       const field = target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, textarea, select'));
       if (field && e.key.toLowerCase() !== (e.code === 'KeyJ' ? 'j' : 'k')) return;
       cycleNeedsYou(e);

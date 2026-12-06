@@ -343,50 +343,49 @@ new failure starts a new block.
 Off by default. Turn on Settings → Server → UAM and access →
 Access → Terminal and the Thread
 header shows a "Terminal" button after Changes and Charts, also when the project has no
-Git and on settled and archived Threads. It opens a shell in the project
-folder, running on the server as the user the service runs as, docked at
-the bottom of the window under the conversation (drag its top edge to
-resize; the keys go back to the shell when the drag ends). It slides up
-from the bottom when it opens, reading "Connecting…" (and "Starting a
-shell…" across its body) until the shell is ready; a shell that cannot
-open says so in the body with Retry. It slides back down when it closes. It stays open, with its shell, while you switch Threads. Anyone signed in can
-then run commands on the machine without the agent's permission prompts;
-agents do not use it. The panel's header shows the folder and whether the
-shell is connecting, connected, exited (with its exit code) or
-disconnected; Restart starts a new shell and × closes the panel. The shell
-lives only as long as the panel: closing it, Restart, reloading the page or
-turning the setting off ends the shell and everything it runs, and there
-is no reattaching. In a Thread of another project, the header's Terminal
-button moves the panel to that project's folder with a new shell. While
-the shell is connected, closing, Restart and moving ask first. Esc goes to
-the terminal, so only × (or the header's Terminal button) closes it;
-Changes, Files, Subagents and file previews open beside the conversation above it. While the terminal has focus, keys
-go to the shell, not to uam's shortcuts. The browser keeps a few keys for
-itself before the page sees them, such as Ctrl+W, Ctrl+T, Ctrl+N and
-Ctrl+Tab on Windows and Linux; those cannot reach the shell. The mouse
-works the clipboard as in Windows Terminal or PuTTY: releasing a mouse
-selection copies it ("Copied" shows briefly in the panel's header), and
-right-click or middle-click pastes the clipboard at the prompt instead of
-opening the browser's menu. Ctrl+Shift+C (Cmd+C on a Mac) also copies the
-selection and Ctrl+Shift+V (Cmd+V) pastes. When a program in the terminal
-uses the mouse, its clicks go to it; hold Shift to select, copy and paste.
-Click-to-paste needs the browser to let the page read the clipboard: the
-first time, it asks. Where it refuses (permission denied, a plain-HTTP
-address, or a managed browser's policy) the header says "Clipboard
-blocked. Use Ctrl+Shift+V to paste." (Cmd+V on a Mac), and keyboard paste
-still works. On a phone, touch is unchanged: a long-press never pastes. At
-most eight terminals run at once. When the service refuses one (too many,
-the folder is gone, or the setting is off) the panel says "Could not open a
-terminal." with Retry. The terminal draws with WebGL; in a browser with
-WebGL turned off the panel says so instead.
+Git and on settled and archived Threads. It opens a command line for the
+project folder, docked at the bottom of the window under the conversation
+(drag its top edge to resize). It slides up from the bottom when it opens
+and back down when it closes, and stays open while you switch Threads.
+Anyone signed in can then run commands on the machine, as the user the
+service runs as, without the agent's permission prompts; agents do not use
+it.
+
+Type a command and press Enter (or Run). Each command runs in a shell of
+its own on the server, and what it prints streams into the log above the
+command line as it comes, stderr in red, with the command's exit code and
+time beside it. A command gets no input and no terminal: a program that
+asks a question or draws a full-screen interface (an editor, `top`, a
+password prompt) does not work here. One command runs at a time. `cd`
+carries over: the folder a command ends in is where the next one starts,
+and the panel's header shows it. Other shell state (variables, functions,
+background jobs) does not: whatever a command leaves running ends with it.
+
+The header shows how the last command stands: Running with its time so far,
+Exit and its code, or Canceled. Stop, or Ctrl+C with nothing selected, ends
+the running command and everything it started. ↑ and ↓ step through the
+commands you ran; Clear, or Ctrl+L, empties the log. The log is plain text:
+select and copy it as on any page. It keeps the last 100 commands and about
+512 KB of output, dropping the oldest first.
+
+A command lives only as long as the panel: closing it, reloading the page,
+losing the connection or turning the setting off ends the command, and
+there is no reattaching. In a Thread of another project, the header's
+Terminal button moves the panel to that project's folder with an empty log.
+While a command runs, closing and moving ask first. While the terminal has
+focus, keys stay with it, not with uam's shortcuts; only × (or the header's
+Terminal button) closes it. Changes, Files, Subagents and file previews
+open beside the conversation above it. At most eight commands run at once
+across the service. A command the service refuses (too many, the folder is
+gone, or the setting is off) says why in the log.
 
 Settings → Server → UAM and access → Access → Terminal, off by
-default, adds a terminal panel that runs a login
-shell in the Project's folder, or in the Thread's worktree when opened from a
+default, adds a terminal panel that runs each command with your shell's
+`-c` in the Project's folder, or in the Thread's worktree when opened from a
 Thread in one: your `$SHELL` if it is an absolute path to an
 executable, otherwise `bash` or `sh`. The setting is kept in `sessions.json`
 as `terminal` and can also be changed with `PATCH /api/settings`
-`{"terminal": true}`. At most 8 terminals are open at once.
+`{"terminal": true}`. At most 8 commands run at once.
 
 **Security warning.** While the setting is on, anyone who can sign in gets a
 shell on this host as the user running `uam web`, with that user's files and
@@ -399,7 +398,7 @@ connected to this one can turn the setting on here and open a shell, with no
 further confirmation: connect only an instance whose users you would trust with
 that.
 
-A terminal lives as long as its panel's connection. Closing the panel,
-reloading the page or losing the connection hangs up the shell and the
-command it runs; there is no reattach. Turning the setting off or stopping
-the service closes every open terminal the same way.
+A command lives as long as its request. Closing the panel, reloading the
+page or losing the connection ends the command and what it started
+(SIGTERM, then SIGKILL after 2 seconds); there is no reattach. Turning the
+setting off or stopping the service ends every running command the same way.

@@ -52,19 +52,6 @@ test('"phone" is one width: the JavaScript media query is the stylesheet\'s sm b
   assert.equal(dialog.match(/export const PHONE = '([^']+)';/)[1], `(width < ${sm})`);
 });
 
-test('the terminal palette holds the token values it names, in both schemes', () => {
-  // Each palette line names its token: `red: '#b22329', // error`. The dark palette is the second object.
-  const src = readFileSync(new URL('../src/components/Terminal.tsx', import.meta.url), 'utf8');
-  const split = src.indexOf("background: '", src.indexOf("background: '") + 1);
-  const drift = [];
-  for (const m of src.matchAll(/'(#[0-9a-f]{6})', \/\/ ([a-z-]+)/g)) {
-    const tokens = m.index < split ? light : dark;
-    if (m[2] in tokens && tokens[m[2]].toLowerCase() !== m[1]) drift.push(`${m.index < split ? 'light' : 'dark'} ${m[2]}: ${m[1]}, token ${tokens[m[2]]}`);
-  }
-  assert.ok(split > 0);
-  assert.deepEqual(drift, []);
-});
-
 test('shadows and tints are ink from the tokens: the old cool ink is gone', () => {
   const cool = /20,\s*28,\s*45/;
   assert.doesNotMatch(css, cool);

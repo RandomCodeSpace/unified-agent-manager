@@ -1532,15 +1532,4 @@
     width: 1.2em;
     font-weight: 500;
   }
-  /* The terminal's scrollbar slider (components/Terminal.tsx): xterm.js puts these colours in a <style>
-     element the CSP blocks (DESIGN.md CSP constraints), so they live here, from its foreground `ink`. */
-  .xterm .xterm-scrollable-element > .scrollbar > .slider {
-    background: color-mix(in srgb, var(--color-ink) 20%, transparent);
-  }
-  .xterm .xterm-scrollable-element > .scrollbar > .slider:hover {
-    background: color-mix(in srgb, var(--color-ink) 40%, transparent);
-  }
-  .xterm .xterm-scrollable-element > .scrollbar > .slider.active {
-    background: color-mix(in srgb, var(--color-ink) 50%, transparent);
-  }
 }

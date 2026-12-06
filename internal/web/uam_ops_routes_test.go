@@ -52,6 +52,8 @@ var uamRouteExclusions = map[string]string{
 	"DELETE /api/routines/{id}":                                         "routines run unattended on a schedule; the owner sets them",
 	"POST /api/projects/{id}/charts/{chart_id}/refresh":                 "reruns a pinned chart's command without a permission request",
 	"POST /api/worktrees/remove":                                        "destroys worktrees, which can hold unsaved work",
+	"POST /api/projects/{id}/terminal/run":                              "the owner's terminal, behind Settings → Terminal; agents use their shell",
+	"POST /api/projects/{id}/terminal/cancel":                           "the owner's terminal, behind Settings → Terminal; agents use their shell",
 	"DELETE /api/sessions/{id}/artifacts/{artifact}":                    "deletes what the owner was shown; uam_publish adds versions and keeps the last ones",
 	"DELETE /api/sessions/{id}/artifacts/{artifact}/versions/{version}": "deletes what the owner was shown; uam_publish adds versions and keeps the last ones",
 

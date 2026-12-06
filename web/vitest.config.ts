@@ -34,7 +34,7 @@ const FILE_DURATION_MS: Record<string, number> = {
   'configuration-ai.test.tsx': 12_300,
   'needs-you.test.tsx': 12_100,
   'settle-guard.test.tsx': 10_200,
-  'terminal.test.tsx': 10_100,
+  'command-runner.test.tsx': 10_100,
   'background-output.test.tsx': 10_000,
   'fork.test.tsx': 9_900,
   'handoff.test.tsx': 9_900,

@@ -942,7 +942,7 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
         <UamService />
       </Section>}
       {loaded && <Section id="access" title="Access">
-        <Row id="terminal" label="Terminal" help="Open a shell in the project folder from a Thread's header. Anyone signed in can then run commands on this machine as the uam user, without the agent's permission prompts.">
+        <Row id="terminal" label="Terminal" help="Run shell commands in the project folder from a Thread's header. Anyone signed in can then run them on this machine as the uam user, without the agent's permission prompts.">
           <Switch aria-label="Terminal" aria-describedby="terminal-help" checked={!!settings.terminal} disabled={saving} onCheckedChange={(terminal) => void save({ terminal })} />
         </Row>
         {onLogout && <Row id="logout" label="This browser" help="Log out ends this browser's sign-in to UAM.">

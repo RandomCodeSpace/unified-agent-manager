@@ -24,8 +24,9 @@ const eventSocketPath = "/api/events/socket"
 //
 // The first message is the stream's HTTP status as text; on 200 the stream's
 // bytes follow as binary messages, and the socket closes when the stream ends.
-// Like the terminal, the handshake is refused cross-site and from an Origin
-// other than this Host or a public origin.
+// The cross-origin check in ServeHTTP skips GET, which a WebSocket handshake
+// is: a cross-site request is refused here, and Accept refuses an Origin other
+// than this Host or a public origin.
 func (s *Server) handleEventSocket(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		writeError(w, http.StatusForbidden, "cross-origin request rejected")
@@ -54,6 +55,12 @@ func (s *Server) handleEventSocket(w http.ResponseWriter, r *http.Request) {
 	s.ServeHTTP(out, stream)
 	out.WriteHeader(http.StatusOK) // a handler that wrote nothing
 	_ = conn.Close(websocket.StatusNormalClosure, "")
+}
+
+// originPattern is a public origin as a coder/websocket origin pattern,
+// which path.Match reads: the brackets of an IPv6 host are escaped.
+func originPattern(origin string) string {
+	return strings.NewReplacer(`\`, `\\`, `[`, `\[`, `*`, `\*`, `?`, `\?`).Replace(origin)
 }
 
 // eventSocketTarget is raw as a request target when it is one of the event

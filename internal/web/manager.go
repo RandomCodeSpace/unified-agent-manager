@@ -242,10 +242,11 @@ type Manager struct {
 	archive archiveCache
 	// Active Server registries; publication/removal is ordered by mu.
 	fileGrants map[*tempGrants]struct{}
-	// terminals are the open web terminals (terminal.go); terminalWG counts
-	// them until they end, and Shutdown waits for it.
-	terminals  map[*terminal]struct{}
-	terminalWG sync.WaitGroup
+	// cmdRuns are the running web terminal commands by run ID
+	// (command_runner.go); cmdRunWG counts them until they end, and Shutdown
+	// waits for it.
+	cmdRuns  map[string]*commandRun
+	cmdRunWG sync.WaitGroup
 	// utilityWhy is each provider's last logged reason its Utility model is
 	// not the one the owner chose (utilityModelLocked). Guarded by mu.
 	utilityWhy map[string]string
@@ -622,13 +623,13 @@ func (m *Manager) shutdown(ctx context.Context, idleOnly bool) (bool, error) {
 	for sub := range m.subs {
 		m.dropLocked(sub)
 	}
-	m.closeTerminalsLocked(errShuttingDown)
+	m.cancelCommandRunsLocked(errShuttingDown)
 	m.mu.Unlock()
 	// Abort in-flight opens, sends and utility jobs; their outcome is
 	// recorded as usual. Utility jobs delete their throwaway conversations
 	// before the providers stop.
 	m.cancel()
-	wait(ctx, &m.terminalWG)
+	wait(ctx, &m.cmdRunWG)
 	wait(ctx, &m.titles)
 	// The conversations close together, within the shutdown's time: one
 	// after another, a hung runtime would take each one's whole timeout.

@@ -15,6 +15,7 @@ import { cliMock } from './cli';
 import { serviceMock } from './service';
 import { configurationMock } from './configuration';
 import { mcpMock } from './mcp';
+import { terminalMock } from './terminal';
 import { assistMock } from './assist';
 import { budgetTasks, perfTask, seed, type MockState, type MockTask } from './data';
 import { seedAsides } from './asides';
@@ -287,6 +288,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
   const cli = cliMock(st.meta);
   const service = serviceMock(st.meta);
   const configuration = configurationMock(() => !!st.settings.terminal);
+  // A worktree Thread's commands start in its folder, any other in the Project's.
+  const terminal = terminalMock(() => !!st.settings.terminal, (projectId, taskId) => st.tasks.find((t) => t.id === taskId && t.project_id === projectId)?.worktree?.path ?? st.projects.find((p) => p.id === projectId)?.dir);
   const mcp = mcpMock(() => !!st.settings.terminal, () => !!st.settings.github_mcp);
   const charts = chartMock(st.projects, (project) => broadcast('project', { project }));
   const surfaces = surfaceMock((name, payload, sessionId) => broadcast(name, payload, sessionId));
@@ -558,57 +561,6 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     }
   } as unknown as typeof EventSource;
 
-  // A Project's terminal socket gets a fake shell; every other socket is real.
-  const RealWebSocket = window.WebSocket;
-  window.WebSocket = Object.assign(function (url: string | URL, protocols?: string | string[]) {
-    return /\/api\/projects\/.+\/terminal/.test(String(url)) ? fakeShell() : new RealWebSocket(url, protocols);
-  }, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 }) as unknown as typeof WebSocket;
-
-  /** Prompts `mock$ `, echoes what is typed, answers each line with `you typed: <line>`; `exit` exits with code 0. */
-  function fakeShell(): WebSocket {
-    let line = '';
-    const socket = {
-      readyState: 0,
-      binaryType: 'blob',
-      onopen: null as ((e: Event) => void) | null,
-      onmessage: null as ((e: MessageEvent) => void) | null,
-      onclose: null as ((e: CloseEvent) => void) | null,
-      send(data: string | Uint8Array) {
-        if (typeof data === 'string') return; // resize
-        for (const ch of new TextDecoder().decode(data)) {
-          if (ch === '\x7f') {
-            if (line) out('\b \b');
-            line = line.slice(0, -1);
-          } else if (ch !== '\r') {
-            if (ch < ' ') continue; // Esc, Ctrl keys
-            line += ch;
-            out(ch);
-          } else if (line.trim() === 'exit') {
-            out('\r\n');
-            socket.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'exit', code: 0 }) }));
-            socket.close();
-          } else {
-            out(`\r\nyou typed: ${line}\r\nmock$ `);
-            line = '';
-          }
-        }
-      },
-      close() {
-        if (socket.readyState === 3) return;
-        socket.readyState = 3;
-        later(() => socket.onclose?.(new CloseEvent('close')), 0);
-      },
-    };
-    const out = (text: string) => socket.readyState === 1 && socket.onmessage?.(new MessageEvent('message', { data: new TextEncoder().encode(text).buffer }));
-    later(() => {
-      if (socket.readyState !== 0) return;
-      socket.readyState = 1;
-      socket.onopen?.(new Event('open'));
-      out('mock$ ');
-    }, delay(30));
-    return socket as unknown as WebSocket;
-  }
-
   const realFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
@@ -625,7 +577,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     if (/\/changes$/.test(url.pathname)) await wait(fastMs(60, 20));
     // An aside takes a moment to answer.
     if (/\/aside$/.test(url.pathname)) await wait(fastMs(900, 40));
-    return route(method, url, body);
+    return terminal.route(method, url.pathname, body, init?.signal) ?? route(method, url, body);
   };
 
   /**

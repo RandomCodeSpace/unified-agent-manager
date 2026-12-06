@@ -21,7 +21,7 @@ export default defineConfig({
       output: {
         codeSplitting: {
           // Vite preloads these with the entry. Match only startup dependencies so
-          // terminal, chart and highlighting code keeps its existing on-demand loading.
+          // chart and highlighting code keeps its existing on-demand loading.
           // React comes first so recursive dependency capture keeps one runtime.
           groups: [
             { name: 'vendor-react', test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/, tags: ['$initial'] },

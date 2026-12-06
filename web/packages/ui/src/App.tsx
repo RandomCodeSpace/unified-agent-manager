@@ -240,7 +240,7 @@ export default function App() {
     if (!shownAgent || viewOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || keysTaken() || editing()) return;
-      if (e.target instanceof Element && e.target.closest('.xterm, aside')) return;
+      if (e.target instanceof Element && e.target.closest('[data-command-runner], aside')) return;
       showAgent(null);
     };
     // On the window, so a side panel's own Esc (on the document) goes first.

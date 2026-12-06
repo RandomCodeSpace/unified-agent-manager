@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -301,7 +302,7 @@ func TestRemovedLogKeepsAnUnreadableFile(t *testing.T) {
 	}
 }
 
-// A worktree with an open Terminal is in use: settling its Thread keeps it.
+// A worktree with a Terminal command running is in use: settling its Thread keeps it.
 func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 	t.Parallel()
 	repo := worktreeRepo(t)
@@ -309,14 +310,14 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 	sum, project := worktreeThread(t, ts, repo, "")
 	path := sum.Worktree.Path
 	setTerminal(t, ts.m, true)
-	term, err := ts.m.openTerminal(project, sum.ID)
+	run, err := ts.m.startCommandRun(context.Background(), project, sum.ID, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	closed := false
 	t.Cleanup(func() {
 		if !closed {
-			ts.m.closeTerminal(term) // Shutdown waits for every open terminal
+			ts.m.finishCommandRun(run) // Shutdown waits for every running command
 		}
 	})
 	if _, err := ts.m.Settle(sum.ID); err != nil {
@@ -326,9 +327,9 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 	inUse := ts.m.worktreeInUseLocked(path)
 	ts.m.mu.Unlock()
 	if !inUse {
-		t.Fatal("a worktree with an open Terminal would be removed")
+		t.Fatal("a worktree with a Terminal command running would be removed")
 	}
-	ts.m.closeTerminal(term)
+	ts.m.finishCommandRun(run)
 	closed = true
 	ts.m.mu.Lock()
 	inUse = ts.m.worktreeInUseLocked(path)

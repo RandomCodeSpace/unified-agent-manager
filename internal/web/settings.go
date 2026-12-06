@@ -450,7 +450,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	m.settings = next
 	m.oldWorktreeRoots = oldRoots
 	if !next.Terminal {
-		m.closeTerminalsLocked(errTerminalOff)
+		m.cancelCommandRunsLocked(errTerminalOff)
 	}
 	m.broadcastLocked("settings", "", func(seq uint64) any { return settingsEvent{Seq: seq, Settings: next} })
 	return next, nil

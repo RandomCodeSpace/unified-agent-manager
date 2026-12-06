@@ -1,8 +1,8 @@
-// The web terminal (docs/guide/approvals-and-safety.md, "Terminal"). It draws with WebGL, so its text is
-// not in the page: each case has the shell write files and reads them from disk.
+// The web terminal (docs/guide/approvals-and-safety.md, "Terminal"): a command line docked under the
+// Thread. Each command is a shell of its own on the service, and what it prints streams into the log.
 import fs from 'node:fs';
 import path from 'node:path';
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { conversation, expect, startThread, test, threadState, type Project, type Model } from './harness';
 import { startWorktreeThread } from './workspace-helpers';
 
@@ -14,26 +14,43 @@ async function openThread(page: Page, project: Project, model: Model, prompt: st
   await expect(threadState(page, 'Finished')).toBeVisible();
 }
 
-/** Opens the terminal from the header and waits for its shell. */
+/** Opens the terminal from the header and waits for its command line. */
 async function openTerminal(page: Page) {
   await page.getByRole('button', { name: 'Terminal', exact: true }).click();
   const dock = page.getByRole('region', { name: 'Terminal', exact: true });
-  await expect(dock.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(commandLine(dock)).toBeFocused();
   return dock;
 }
 
-/** Types `command` and Enter into the terminal. */
-async function run(dock: ReturnType<Page['getByRole']>, command: string) {
-  await dock.getByRole('textbox').focus();
-  await dock.page().keyboard.type(command);
-  await dock.page().keyboard.press('Enter');
+const commandLine = (dock: Locator) => dock.getByRole('textbox', { name: 'Command' });
+/** The header's word for the last command: Running, Exit N, Canceled or Failed. */
+const status = (dock: Locator) => dock.getByRole('status');
+const log = (dock: Locator) => dock.getByRole('log');
+
+/** Types `command` and Enter into the command line. */
+async function type(dock: Locator, command: string) {
+  await commandLine(dock).fill(command);
+  await commandLine(dock).press('Enter');
 }
 
-/** The text of `file` once the shell has written a full line to it. */
-const written = async (file: string) => {
-  await expect.poll(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').endsWith('\n')).toBe(true);
-  return fs.readFileSync(file, 'utf8').trim();
-};
+/** Runs `command` to its end, which the header reports with its exit code. */
+async function run(dock: Locator, command: string, code = 0) {
+  await type(dock, command);
+  await expect(status(dock)).toHaveText(`Exit ${code}`);
+}
+
+/** Prints its own PID as `job:<pid>`, then sleeps as that process. */
+const JOB = "sh -c 'echo job:$$; exec sleep 300'";
+
+/** Starts JOB and returns the PID it printed: the newest in the log, which keeps the earlier jobs' lines. */
+async function startJob(dock: Locator) {
+  const pids = async () => [...(await log(dock).innerText()).matchAll(/job:(\d+)/g)].map((m) => Number(m[1]));
+  const before = (await pids()).length;
+  await type(dock, JOB);
+  await expect.poll(async () => (await pids()).length).toBe(before + 1);
+  await expect(status(dock)).toHaveText('Running');
+  return (await pids()).at(-1)!;
+}
 
 const alive = (pid: number) => {
   try {
@@ -44,7 +61,7 @@ const alive = (pid: number) => {
   }
 };
 
-test('the Terminal setting gates the header button, and turning it off ends the open shell', async ({ page, uam, project, model, workdir }) => {
+test('the Terminal setting gates the header button, and turning it off ends the running command', async ({ page, uam, project, model }) => {
   try {
     await openThread(page, project, model, 'gate the terminal');
     const button = page.getByRole('button', { name: 'Terminal', exact: true });
@@ -62,9 +79,7 @@ test('the Terminal setting gates the header button, and turning it off ends the 
     await toggle(true);
     await expect(button).toBeVisible();
     const dock = await openTerminal(page);
-    const pidFile = path.join(workdir, 'gate-pid.txt');
-    await run(dock, `sleep 300 & echo $! > ${pidFile}`);
-    const pid = Number(await written(pidFile));
+    const pid = await startJob(dock);
     expect(alive(pid)).toBe(true);
 
     await toggle(false);
@@ -77,61 +92,88 @@ test('the Terminal setting gates the header button, and turning it off ends the 
   }
 });
 
-test('typed commands run in a real shell in the Project folder, and keys stay out of the composer', async ({ page, uam, project, model, workdir }) => {
+test('a command runs in a real shell in the Project folder: its output streams as it prints, stderr apart, with its exit code and time', async ({ page, uam, project, model, workdir }) => {
   await uam.api('PATCH', '/api/settings', { terminal: true });
   try {
     await openThread(page, project, model, 'type in the terminal');
     const dock = await openTerminal(page);
-    await expect(dock).toContainText(workdir);
-    await run(dock, 'pwd > pwd.txt; echo ok-$((6*7)) > m.txt');
-    expect(await written(path.join(workdir, 'm.txt'))).toBe('ok-42');
-    expect(await written(path.join(workdir, 'pwd.txt'))).toBe(workdir);
+    await expect(dock.getByTitle(workdir, { exact: true })).toBeVisible();
+    await type(dock, 'echo first-$((6*7)); sleep 2; echo second');
+    await expect(log(dock)).toContainText('first-42');
+    await expect(status(dock)).toHaveText('Running');
+    await expect(log(dock)).not.toContainText(/second\s*$/);
+    await expect(status(dock)).toHaveText('Exit 0');
+    await expect(log(dock)).toContainText(/first-42\s+second/);
+    await expect(log(dock).getByText(/^Exit 0 · \d\.\ds$/)).toBeVisible();
+
+    await run(dock, 'pwd > pwd.txt; echo oops >&2; exit 3', 3);
+    expect(fs.readFileSync(path.join(workdir, 'pwd.txt'), 'utf8').trim()).toBe(workdir);
+    await expect(log(dock).locator('pre .text-error')).toHaveText('oops');
+    await expect(log(dock).getByText(/^Exit 3 · \d+ms$/)).toBeVisible();
+    await expect(commandLine(dock)).toHaveValue('');
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
   } finally {
     await uam.api('PATCH', '/api/settings', { terminal: false });
   }
 });
 
-test('Close and Restart ask first, a reload ends the shell, and exit shows its code', async ({ page, uam, project, model, workdir }) => {
+test('cd carries to the next command, and the header names the folder', async ({ page, uam, project, model, workdir }) => {
   await uam.api('PATCH', '/api/settings', { terminal: true });
   try {
-    await openThread(page, project, model, 'end the terminal');
-    let dock = await openTerminal(page);
-    const shellOf = async (name: string) => {
-      const file = path.join(workdir, name);
-      await run(dock, `echo $$ > ${file}`);
-      return Number(await written(file));
-    };
-    const pidFile = path.join(workdir, 'child-pid.txt');
-    await run(dock, `sleep 300 & echo $! > ${pidFile}`);
-    const child = Number(await written(pidFile));
-    const first = await shellOf('shell-1.txt');
+    const sub = path.join(workdir, 'sub dir');
+    fs.mkdirSync(sub);
+    await openThread(page, project, model, 'change folder in the terminal');
+    const dock = await openTerminal(page);
+    await run(dock, "cd 'sub dir'");
+    await expect(dock.getByTitle(sub, { exact: true })).toBeVisible();
+    await run(dock, 'pwd > where.txt');
+    expect(fs.readFileSync(path.join(sub, 'where.txt'), 'utf8').trim()).toBe(sub);
+    // A failed cd keeps the folder; an exit code does not undo a cd before it.
+    await type(dock, 'cd nowhere');
+    await expect(status(dock)).toHaveText(/^Exit [1-9]\d*$/);
+    await expect(dock.getByTitle(sub, { exact: true })).toBeVisible();
+    await run(dock, 'cd ..; exit 4', 4);
+    await expect(dock.getByTitle(workdir, { exact: true })).toBeVisible();
+  } finally {
+    await uam.api('PATCH', '/api/settings', { terminal: false });
+  }
+});
 
+test('Stop and Ctrl+C end the command and what it started; Close asks first only while one runs; a reload ends it', async ({ page, uam, project, model }) => {
+  await uam.api('PATCH', '/api/settings', { terminal: true });
+  try {
+    await openThread(page, project, model, 'end the command');
+    let dock = await openTerminal(page);
+    let pid = await startJob(dock);
+    await dock.getByRole('button', { name: 'Stop command' }).click();
+    await expect(status(dock)).toHaveText('Canceled');
+    await expect.poll(() => alive(pid)).toBe(false);
+
+    pid = await startJob(dock);
+    await commandLine(dock).press('Control+c');
+    await expect(status(dock)).toHaveText('Canceled');
+    await expect.poll(() => alive(pid)).toBe(false);
+
+    pid = await startJob(dock);
     await dock.getByRole('button', { name: 'Close terminal' }).click();
     const close = page.getByRole('alertdialog', { name: 'Close the terminal?' });
     await close.getByRole('button', { name: 'Cancel' }).click();
     await expect(close).toBeHidden();
-    await expect(dock.getByText('Connected', { exact: true })).toBeVisible();
-    expect(await shellOf('shell-1b.txt')).toBe(first);
+    await expect(status(dock)).toHaveText('Running');
+    expect(alive(pid)).toBe(true);
+    await dock.getByRole('button', { name: 'Close terminal' }).click();
+    await close.getByRole('button', { name: 'Close terminal' }).click();
+    await expect(dock).toHaveCount(0);
+    await expect.poll(() => alive(pid)).toBe(false);
 
-    await dock.getByRole('button', { name: 'Restart' }).click();
-    const restart = page.getByRole('alertdialog', { name: 'Restart the terminal?' });
-    await restart.getByRole('button', { name: 'Restart' }).click();
-    await expect(restart).toBeHidden();
-    await expect.poll(() => alive(first)).toBe(false);
-    await expect(dock.getByText('Connected', { exact: true })).toBeVisible();
-    const second = await shellOf('shell-2.txt');
-    expect(second).not.toBe(first);
-    await expect.poll(() => alive(child)).toBe(false);
-
+    dock = await openTerminal(page);
+    pid = await startJob(dock);
     await page.reload();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    await expect.poll(() => alive(second)).toBe(false);
-    dock = await openTerminal(page);
-    expect(await shellOf('shell-3.txt')).not.toBe(second);
+    await expect.poll(() => alive(pid)).toBe(false);
 
-    await run(dock, 'exit 3');
-    await expect(dock.getByText('Exited (code 3)', { exact: true })).toBeVisible();
+    dock = await openTerminal(page);
+    await run(dock, 'true');
     await dock.getByRole('button', { name: 'Close terminal' }).click();
     await expect(dock).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
@@ -148,38 +190,28 @@ test('a terminal opened from a worktree Thread runs in the worktree', async ({ p
     await expect(conversation(page).getByText('Ready in the worktree.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     const dock = await openTerminal(page);
-    await expect(dock).toContainText(tree.path);
-    await run(dock, '(pwd; git branch --show-current) > pwd.tmp && mv pwd.tmp shell-pwd.txt');
-    expect(await written(path.join(tree.path, 'shell-pwd.txt'))).toBe(`${tree.path}\n${tree.branch}`);
+    await expect(dock.getByTitle(tree.path, { exact: true })).toBeVisible();
+    await run(dock, '(pwd; git branch --show-current) > shell-pwd.txt; cat shell-pwd.txt');
+    expect(fs.readFileSync(path.join(tree.path, 'shell-pwd.txt'), 'utf8').trim()).toBe(`${tree.path}\n${tree.branch}`);
     expect(fs.existsSync(path.join(workdir, 'shell-pwd.txt'))).toBe(false);
+    await expect(log(dock)).toContainText(tree.branch);
   } finally {
     await uam.api('PATCH', '/api/settings', { terminal: false });
   }
 });
 
-test('the dock resizes by its top edge and by keyboard, and the shell gets the new size', async ({ page, uam, project, model, workdir }) => {
+test('the dock resizes by its top edge and by keyboard', async ({ page, uam, project, model }) => {
   await uam.api('PATCH', '/api/settings', { terminal: true });
   try {
     await openThread(page, project, model, 'resize the terminal');
     const dock = await openTerminal(page);
-    // The shell reports the terminal's size when asked, after a resize has finished: nothing is typed while the dock resizes.
-    const file = path.join(workdir, 'size.txt');
-    const size = async () => {
-      fs.rmSync(file, { force: true });
-      await run(dock, `stty size > size.tmp && mv size.tmp ${file}`);
-      const [rows, cols] = (await written(file)).split(' ').map(Number);
-      return { rows, cols };
-    };
-    await expect.poll(async () => (await size()).rows).toBeGreaterThan(0);
-    const first = await size();
     const handle = dock.getByRole('separator', { name: 'Resize panel' });
     const height = Number(await handle.getAttribute('aria-valuenow'));
+    expect((await dock.boundingBox())!.height).toBe(height);
     await handle.focus();
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp');
     await expect(handle).toHaveAttribute('aria-valuenow', String(height + 64));
-    await expect.poll(async () => (await size()).rows).toBeGreaterThan(first.rows);
-    const taller = await size();
-    expect(taller.cols).toBe(first.cols);
+    await expect.poll(async () => (await dock.boundingBox())!.height).toBe(height + 64);
 
     const box = (await handle.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -187,139 +219,68 @@ test('the dock resizes by its top edge and by keyboard, and the shell gets the n
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 120, { steps: 4 });
     await page.mouse.up();
     await expect(handle).toHaveAttribute('aria-valuenow', String(height + 64 - 120));
-    await expect.poll(async () => (await size()).rows).toBeLessThan(first.rows);
-    expect((await size()).cols).toBe(first.cols);
+    await expect.poll(async () => (await dock.boundingBox())!.height).toBe(height + 64 - 120);
   } finally {
     await uam.api('PATCH', '/api/settings', { terminal: false });
   }
 });
 
-test('keys typed in the terminal, Esc and uam shortcuts included, go to the shell', async ({ page, uam, project, model, workdir }) => {
+test('keys in the terminal stay with it: ↑ and ↓ step through history, Ctrl+L and Clear empty the log, Esc and Alt+N do nothing else', async ({ page, uam, project, model }) => {
   await uam.api('PATCH', '/api/settings', { terminal: true });
   try {
     await openThread(page, project, model, 'keys in the terminal');
     const url = page.url();
     const dock = await openTerminal(page);
-    const file = path.join(workdir, 'keys.txt');
-    await run(dock, `cat -v > ${file}`);
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Alt+n');
-    await page.keyboard.type('end');
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('Control+d');
-    // cat -v writes Esc as ^[; Alt+N reaches the shell as Esc n, not as uam's New thread.
-    expect(await written(file)).toBe('^[^[nend');
-    await expect(dock.getByText('Connected', { exact: true })).toBeVisible();
+    await run(dock, 'echo one');
+    await run(dock, 'echo two');
+    await commandLine(dock).fill('dra');
+    await commandLine(dock).press('ArrowUp');
+    await expect(commandLine(dock)).toHaveValue('echo two');
+    await commandLine(dock).press('ArrowUp');
+    await expect(commandLine(dock)).toHaveValue('echo one');
+    await commandLine(dock).press('ArrowDown');
+    await commandLine(dock).press('ArrowDown');
+    await expect(commandLine(dock)).toHaveValue('dra');
+
+    await commandLine(dock).press('Escape');
+    await commandLine(dock).press('Alt+n');
     await expect(page).toHaveURL(url);
     await expect(page.getByRole('dialog', { name: 'New thread' })).toHaveCount(0);
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+    await expect(dock).toBeVisible();
+
+    await expect(log(dock).locator('pre')).toHaveCount(2);
+    await commandLine(dock).press('Control+l');
+    await expect(log(dock).locator('pre')).toHaveCount(0);
+    await expect(dock.getByRole('button', { name: 'Clear' })).toBeDisabled();
+    await commandLine(dock).fill('');
+    await run(dock, 'echo three');
+    await dock.getByRole('button', { name: 'Clear' }).click();
+    await expect(log(dock)).not.toContainText('three');
   } finally {
     await uam.api('PATCH', '/api/settings', { terminal: false });
   }
 });
 
-test('the mouse and Ctrl+Shift+C/V work the clipboard, and a refused clipboard says so', async ({ page, context, uam, project, model, workdir }) => {
+test('at most eight commands run at once; the ninth says so and runs once one ends', async ({ page, uam, project, model }) => {
   await uam.api('PATCH', '/api/settings', { terminal: true });
   try {
-    await openThread(page, project, model, 'clipboard in the terminal');
+    await openThread(page, project, model, 'eight commands');
+    // Held from here, not from eight pages: over HTTP/1.1 a browser opens six connections to a host.
+    const route = `/api/projects/${project.id}/terminal`;
+    for (let i = 0; i < 8; i++) void uam.api('POST', `${route}/run`, { command: 'sleep 300', run_id: `held-${i}` }).catch(() => {});
     const dock = await openTerminal(page);
-    const box = (await dock.boundingBox())!;
-    // The screen starts under the 36 px header, 8 px in; a row is 17.5 px.
-    const at = (col: number, row: number) => ({ x: box.x + 8 + col * 8.4 + 4, y: box.y + 36 + row * 17.5 + 8 });
+    await expect(async () => {
+      await type(dock, 'true');
+      await expect(status(dock)).toHaveText('Failed', { timeout: 2000 });
+    }).toPass();
+    await expect(log(dock).getByRole('alert').last()).toHaveText('too many commands running');
 
-    // Without the browser's leave to read the clipboard, a right-click says so.
-    await page.mouse.click(at(2, 2).x, at(2, 2).y, { button: 'right' });
-    await expect(dock.getByText('Clipboard blocked. Use Ctrl+Shift+V to paste.', { exact: true })).toBeVisible();
-
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: uam.url });
-    const clip = (text: string) => page.evaluate((t) => navigator.clipboard.writeText(t), text);
-    // A click pastes once the clipboard read resolves; Enter must come after the text.
-    await page.evaluate(() => {
-      const w = window as Window & { pastes?: number };
-      const read = navigator.clipboard.readText.bind(navigator.clipboard);
-      w.pastes = 0;
-      navigator.clipboard.readText = async () => {
-        const text = await read();
-        setTimeout(() => { w.pastes!++; }, 0);
-        return text;
-      };
-    });
-    const pastes = () => page.evaluate(() => (window as Window & { pastes?: number }).pastes);
-    const pasted = async (how: () => Promise<void>, name: string, clicked = true) => {
-      await clip(`echo ${name} > ${name}.txt`);
-      const before = await pastes();
-      await how();
-      if (clicked) await expect.poll(pastes).toBe(before! + 1);
-      await page.keyboard.press('Enter');
-      expect(await written(path.join(workdir, `${name}.txt`))).toBe(name);
-    };
-    await pasted(() => page.mouse.click(at(2, 2).x, at(2, 2).y, { button: 'right' }), 'right');
-    await pasted(() => page.mouse.click(at(2, 2).x, at(2, 2).y, { button: 'middle' }), 'middle');
-    await pasted(async () => {
-      await dock.getByRole('textbox').focus();
-      await page.keyboard.press('Control+Shift+V');
-    }, 'keyed', false);
-
-    // Releasing a selection copies it.
-    await run(dock, "printf '\\033[2J\\033[HCOPYME'");
-    await clip('');
-    await page.mouse.move(at(0, 0).x - 3, at(0, 0).y);
-    await page.mouse.down();
-    await page.mouse.move(at(5, 0).x + 3, at(5, 0).y, { steps: 4 });
-    await page.mouse.up();
-    await expect(dock.getByText('Copied', { exact: true })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('COPYME');
-    await clip('');
-    await dock.getByRole('textbox').focus();
-    await page.keyboard.press('Control+Shift+C');
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('COPYME');
-  } finally {
-    await uam.api('PATCH', '/api/settings', { terminal: false });
-  }
-});
-
-test('at most eight terminals run at once; the ninth says so and opens once one closes', async ({ page, context, uam, project, model }) => {
-  await uam.api('PATCH', '/api/settings', { terminal: true });
-  const pages = [page];
-  try {
-    await openThread(page, project, model, 'eight terminals');
-    const url = page.url();
-    for (let i = 0; i < 8; i++) pages.push(await context.newPage());
-    for (const p of pages.slice(1)) await p.goto(url);
-    for (const p of pages.slice(0, 8)) {
-      await expect(threadState(p, 'Finished')).toBeVisible();
-      await openTerminal(p);
-    }
-    const ninth = pages[8];
-    await expect(threadState(ninth, 'Finished')).toBeVisible();
-    await ninth.getByRole('button', { name: 'Terminal', exact: true }).click();
-    const refused = ninth.getByRole('region', { name: 'Terminal', exact: true }).getByRole('alert');
-    await expect(refused).toContainText('Could not open a terminal.');
-
-    await pages[0].close();
-    await refused.getByRole('button', { name: 'Retry' }).click();
-    await expect(ninth.getByRole('region', { name: 'Terminal', exact: true }).getByText('Connected', { exact: true })).toBeVisible();
-  } finally {
-    for (const p of pages.slice(1)) await p.close();
-    await uam.api('PATCH', '/api/settings', { terminal: false });
-  }
-});
-
-test('without WebGL the dock says the terminal needs it', async ({ page, uam, project, model }) => {
-  await uam.api('PATCH', '/api/settings', { terminal: true });
-  try {
-    // As a browser with WebGL turned off answers.
-    await page.addInitScript(() => {
-      const get = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, id: string, options?: unknown) {
-        return id === 'webgl2' || id === 'webgl' ? null : get.call(this, id, options as never);
-      } as typeof get;
-    });
-    await openThread(page, project, model, 'no webgl here');
-    await page.getByRole('button', { name: 'Terminal', exact: true }).click();
-    const dock = page.getByRole('region', { name: 'Terminal', exact: true });
-    await expect(dock.getByRole('alert')).toHaveText('The terminal needs WebGL, which this browser has turned off.');
-    await expect(dock.getByText('Connected', { exact: true })).toHaveCount(0);
+    await uam.api('POST', `${route}/cancel`, { run_id: 'held-0' });
+    await expect(async () => {
+      await type(dock, 'true');
+      await expect(status(dock)).toHaveText('Exit 0', { timeout: 2000 });
+    }).toPass();
   } finally {
     await uam.api('PATCH', '/api/settings', { terminal: false });
   }

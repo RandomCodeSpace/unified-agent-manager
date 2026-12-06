@@ -1627,7 +1627,8 @@ duration only from these two times and never infers one from the next item.
 
 ## Web terminal (opt-in)
 
-- Date: 2026-09-27
+- Date: 2026-09-27; revised 2026-12-06, when a command runner over
+  server-sent events replaced the PTY and its WebSocket.
 
 A terminal panel runs commands at a Project's directory from the browser.
 
@@ -1635,60 +1636,66 @@ A terminal panel runs commands at a Project's directory from the browser.
   `web_settings.terminal` (omitted while off) and changed with
   `PATCH /api/settings` `{"terminal": true|false}` like the other settings;
   any other value is 400. A change sends the `settings` frame. Turning it off
-  closes every open terminal. While it is on, anyone signed in can open a
-  shell as the service user. Anyone signed in could already have the agent
+  ends every running command. While it is on, anyone signed in can run shell
+  commands as the service user. Anyone signed in could already have the agent
   run commands in yolo mode, so this adds no new capability, but it is a plain
   shell: the agent's permission prompts and policy do not govern it.
-- **Route.** `GET /api/projects/{id}/terminal?cols=&rows=` is a WebSocket
-  upgrade (`github.com/coder/websocket`). It needs the Host-bound sign-in
-  cookie like every `/api/` route (401). The cross-origin check in
-  `ServeHTTP` skips `GET`, which a handshake is, so the route checks origin
-  itself. In order: `Sec-Fetch-Site: cross-site` is 403; the setting off is
-  404 "the terminal is turned off in Settings"; an unknown Project is 404; a
-  missing directory is 409; a ninth open terminal is 429 "too many terminals
-  open"; and the upgrade accepts only an `Origin` equal to the request's
-  Host or to a `--public-origin` value, scheme included (403 otherwise). A
-  request without `Origin`, which browsers always send, passes. `cols` and
-  `rows` are clamped to 1..500 and default to 80×24.
-- **Protocol.** Server to client: binary messages carry raw PTY output, at
-  most 32 KiB each. When the shell exits, one text message
-  `{"type":"exit","code":<int>}` (128 plus the signal number when a signal
-  ended it), then a normal close (1000). Client to server: binary messages
-  are input, written to the PTY as they are; text messages are JSON control,
-  of which only `{"type":"resize","cols","rows"}` exists, clamped like the
-  query. Unknown types are ignored. A client message is at most 64 KiB. When
-  the setting is turned off or the service stops, the socket closes with
-  1001 and the reason as text.
+- **Routes.** `POST /api/projects/{id}/terminal/run` runs one command and
+  streams it; `POST /api/projects/{id}/terminal/cancel` ends a running one.
+  Both are JSON writes, so `ServeHTTP` applies the sign-in cookie (401), the
+  cross-origin check (403), the JSON content type (415) and the body limit
+  before either runs. `run` takes `{"command", "cwd"?, "task_id"?,
+  "run_id"?}`. In order: an empty command, one over 16 KiB or a `run_id`
+  over 64 bytes is 400; the setting off is 404 "the terminal is turned off
+  in Settings"; an unknown Project is 404; a `task_id` that is not a Thread
+  of the Project is 404; a `cwd` that is not an absolute, clean path, or a
+  directory that does not exist, is 409; a stopping service is 503; a ninth
+  running command is 429 "too many commands running"; a `run_id` already
+  running is 409. The command runs in `cwd` when given, else in the Thread's
+  folder (its worktree) when `task_id` is given, else in the Project's. A
+  missing `run_id` gets a UUID. `cancel` takes `{"run_id"}` and answers 204,
+  or 404 when no such command runs in that Project.
+- **Protocol.** `run` answers 200 `text/event-stream` (`X-Accel-Buffering:
+  no`) with these events, each one line of JSON: `start` `{"run_id",
+  "cwd"}`; `output` `{"stream": "stdout"|"stderr", "data"}`, at most
+  16 KiB each, never cutting a UTF-8 character, the two pipes in the order
+  each was read; `keep-alive` `{}` at the stream heartbeat; and last `done`
+  `{"run_id", "exit_code", "duration_ms", "cwd", "canceled", "error"}`.
+  `exit_code` is 128 plus the signal number when a signal ended the shell,
+  and -1 when it never started. `cwd` in `done` is the directory the shell
+  ended in, which the page sends as the next command's `cwd`. `error` is
+  empty, or why the service ended or could not start the command.
 - **Shell.** `$SHELL` when it is an absolute path to a regular executable,
   else `bash`, else `sh`, from the fixed system directories; run as
-  `[shell, "-l"]` in the Project's directory on a PTY, in its own session
-  with the PTY as its controlling terminal. Its environment is the service's
-  without `UAM_WEB_READY_FD`, plus `TERM=xterm-256color` and
-  `COLORTERM=truecolor`.
-- **Lifetime.** A terminal lives exactly as long as its socket; there is no
-  reattach, and a reload opens a new shell. When the socket closes for any
-  reason, the shell's process group gets SIGHUP, then SIGKILL if the shell
-  has not exited within 3 s, and the shell is always reaped. A shell that
-  exits first is reaped at once and its group is not signalled, since its
-  PID may be reused; output it left behind has up to 1 s to arrive before
-  the exit message. As in any terminal, the foreground command gets SIGHUP
-  from the kernel when the shell ends, and bash and zsh pass SIGHUP on to
-  their other jobs; a process that ignores SIGHUP or left the session keeps
-  running. Service shutdown closes every terminal the same way and waits for
-  them. Each open and close is logged (`web terminal opened` with the
-  Project, PID and size; `web terminal closed` with the Project, PID, exit
-  code and duration).
-- **Limits.** At most 8 terminals are open across the service. Output is
-  written with a blocking write, so a slow client stalls its shell instead
-  of growing a buffer.
-- **Rendering.** The client draws with xterm.js's WebGL renderer: the DOM
-  renderer injects styles, which `style-src 'self'` refuses, and that policy
-  stays strict.
+  `[shell, "-c", command]` in the directory, in its own process group, with
+  no input and no terminal. Its environment is the service's without
+  `UAM_WEB_READY_FD`. The command is preceded by an `EXIT` trap that writes
+  `pwd` to descriptor 3, a pipe the service reads once the shell has exited,
+  so the command's own output is never touched. A shell that never runs the
+  trap (`exec`, a kill) reports nothing and the directory stays.
+- **Lifetime.** A command lives exactly as long as its request; there is no
+  reattach. When the request goes away, `cancel` is called, the setting is
+  turned off or the service stops, the shell's process group gets SIGTERM,
+  then SIGKILL if the shell has not exited within 2 s, and the shell is
+  always reaped. When the shell exits, what is left of its process group is
+  killed, so a background job does not outlive its command; a process that
+  left the group keeps running, and output it still holds open is given up
+  on after 1 s. Service shutdown ends every command the same way and waits
+  for them. Each start and end is logged (`web command started` with the
+  Project and PID; `web command ended` with the Project, PID, exit code,
+  whether it was cancelled and the duration), never the command.
+- **Limits.** At most 8 commands run across the service. Output is written
+  with a blocking write, so a slow client stalls its command instead of
+  growing a buffer. Each running command holds one HTTP connection: over
+  HTTP/1.1 a browser opens six to a host.
+- **Rendering.** The client draws output as page text in a `<pre>`: no
+  terminal emulator, so escape sequences show as they are.
 
 ### HTTP additions and changes
 
 | Method and path | Body | Result |
 |---|---|---|
-| `GET /api/projects/{id}/terminal?cols=&rows=` | – (WebSocket upgrade) | 101 and the protocol above; 401 signed out; 403 cross-site or a foreign `Origin`; 404 the setting off or an unknown Project; 409 the directory is gone; 426 not a WebSocket handshake; 429 eight terminals open |
+| `POST /api/projects/{id}/terminal/run` | `{"command", "cwd"?, "task_id"?, "run_id"?}` | 200 and the event stream above; 400 an empty or oversized command; 401 signed out; 403 cross-site; 404 the setting off, an unknown Project or Thread; 409 the directory is gone, `cwd` is not absolute and clean, or the `run_id` is running; 429 eight commands running; 503 stopping |
+| `POST /api/projects/{id}/terminal/cancel` | `{"run_id"}` | 204; 404 no such command runs in the Project |
 | `GET /api/settings` | – | `Settings` gains `"terminal": bool` |
-| `PATCH /api/settings` | gains `"terminal"?: bool` | 400 for a value that is not `true` or `false`; `false` closes every open terminal |
+| `PATCH /api/settings` | gains `"terminal"?: bool` | 400 for a value that is not `true` or `false`; `false` ends every running command |

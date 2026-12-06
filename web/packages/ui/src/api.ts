@@ -7,6 +7,7 @@ import { visibleModels } from './lib/models';
 import { foregroundRead } from './lib/reads';
 import { PREVIEW_BYTES, previewMetadata, readTextPreview, type PreviewMetadata, type TextPreview } from './lib/preview';
 import type { FlowGraph } from './lib/flowGraph';
+import { streamSse } from './lib/commandRunner.ts';
 
 export type SessionState =
   | 'idle'
@@ -1323,6 +1324,15 @@ export interface BackgroundTasks {
  */
 export interface BackgroundOutput { text: string; cursor: string; more: boolean; done: boolean }
 
+/** One event of a Terminal command's stream: it started in `cwd`, it printed `data`, or it ended and the next command starts in `cwd`. */
+export type CommandRunEvent =
+  | { type: 'start'; run_id: string; cwd: string }
+  | { type: 'output'; stream: 'stdout' | 'stderr'; data: string }
+  | { type: 'done'; run_id: string; exit_code: number; duration_ms: number; cwd: string; canceled: boolean; error: string };
+
+/** A Terminal command to run: in `cwd` when given, else in the worktree Thread `taskId`'s folder, else in the Project's. */
+export interface CommandRun { command: string; cwd?: string; taskId?: string; runId: string }
+
 /** Prefixed to a background output cursor, the read skips to the newest chunk of the output. */
 export const BACKGROUND_OUTPUT_LATEST = 'latest:';
 
@@ -2327,6 +2337,12 @@ export function createApiClient() {
     return call<T>('POST', path, body, false, signal, false, LONG_WRITE_TIMEOUT_MS);
   }
   async function exchange<T>(method: Method, path: string, body: unknown, omitBody: boolean, signal?: AbortSignal): Promise<T> {
+    const res = await send(method, path, body, omitBody, signal);
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  }
+  /** The response to a request the service did not refuse. */
+  async function send(method: Method, path: string, body: unknown, omitBody: boolean, signal?: AbortSignal): Promise<Response> {
     // Existing DELETE routes are bodyless; revision-checked deletes carry JSON.
     const bodyless = method === 'GET' || (method === 'DELETE' && body === undefined);
     let res: Response;
@@ -2347,8 +2363,18 @@ export function createApiClient() {
       const parsed = await errorBody(res);
       throw new ApiError(res.status, parsed.message, parsed.body);
     }
-    if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+    return res;
+  }
+  /**
+   * Runs a Terminal command, calling `onEvent` as it streams, until the stream ends; `signal` drops the
+   * connection, which ends the command. It runs as long as the command does, so no time limit applies.
+   */
+  async function runCommand(projectId: string, { command, cwd, taskId, runId }: CommandRun, onEvent: (event: CommandRunEvent) => void, signal?: AbortSignal): Promise<void> {
+    const res = await send('POST', `/api/projects/${enc(projectId)}/terminal/run`, { command, cwd, task_id: taskId, run_id: runId }, false, signal);
+    if (!res.body) return;
+    await streamSse(res.body, (type, data) => {
+      if (type === 'start' || type === 'output' || type === 'done') onEvent({ type, ...JSON.parse(data) } as CommandRunEvent);
+    });
   }
 
 
@@ -2646,6 +2672,8 @@ export function createApiClient() {
     deleteArtifact: (id: string, artifactId: string, version?: number) => call<void>('DELETE', `/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}${version ? `/versions/${version}` : ''}`),
     /** A background shell's output after `cursor`; from its start with an empty cursor. */
     backgroundOutput: (id: string, taskId: string, cursor: string) => call<BackgroundOutput>('GET', `/api/sessions/${enc(id)}/background-tasks/${enc(taskId)}/output?cursor=${enc(cursor)}`),
+    runCommand,
+    cancelCommand: (projectId: string, runId: string) => call<void>('POST', `/api/projects/${enc(projectId)}/terminal/cancel`, { run_id: runId }),
     cancelBackgroundTask: (id: string, taskId: string) => call<{ accepted: true; background_tasks: BackgroundTasks }>('POST', `/api/sessions/${enc(id)}/background-tasks/${enc(taskId)}/cancel`),
     cancel: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/cancel`),
     close: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/close`),
