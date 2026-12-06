@@ -1,0 +1,368 @@
+import type { Interaction, InteractionState, Item, ToolCall } from '../../api';
+import { isRealUserTurn } from '../turnState.ts';
+import { ASK_TOOL, FORM_TOOL, askedText, inputOf } from './tools.ts';
+
+/** Reveal roughly 100 more items, keeping the first turn whole (including steers). */
+export function transcriptWindowStart(items: Item[], before = items.length): number {
+  let start = Math.max(0, before - 100);
+  while (start > 0 && !isRealUserTurn(items[start])) start--;
+  return start;
+}
+
+/** Hidden rows keep their decisions; they must not reappear as unrelated loose requests. */
+export function windowInteractions(
+  items: Item[],
+  interactions: Interaction[],
+  start: number,
+  hasEarlier = false,
+  hasLater = false,
+): Interaction[] {
+  if (start === 0 && !hasEarlier && !hasLater) return interactions;
+  if (!items[start]) return [];
+  const indices = new Map(items.map((it, index) => [it.id, index]));
+  return interactions.filter((ix) => {
+    if (hasLater && ix.time > items.at(-1)!.time) return false;
+    const index = ix.tool_call_id ? indices.get(ix.tool_call_id) : undefined;
+    return index === undefined ? (!hasEarlier || !ix.tool_call_id) && ix.time >= items[start].time : index >= start;
+  });
+}
+
+export const STATE_TEXT: Record<InteractionState, string> = {
+  pending: 'Pending',
+  answered: 'Answered',
+  rejected: 'Declined',
+  expired: 'Expired',
+};
+
+export const YOLO_RESOLUTION = 'allowed (yolo)';
+export const ASSISTED_RESOLUTION = 'allowed (assisted review)';
+/** A request Allow all held for the owner and a reviewer model then approved. */
+export const REVIEWED_RESOLUTION = 'allowed (reviewed)';
+
+/** A question's mark by its state: answered is fine, declined is a denial, the rest is gone. */
+const QUESTION_TONE: Record<InteractionState, 'ok' | 'denied' | 'gone'> = {
+  pending: 'gone',
+  answered: 'ok',
+  rejected: 'denied',
+  expired: 'gone',
+};
+
+/** The service's resolution of an elicitation dismissed without declining it. */
+const CANCELLED = 'cancelled';
+
+/** The word on a tool row's approval mark and the full resolution behind it. */
+export function approvalMark(ix: Interaction): { word: string; full: string; tone: 'ok' | 'denied' | 'gone' } {
+  const resolution = ix.resolution ? ` · ${ix.resolution}` : '';
+  const full = `${ix.title} · ${STATE_TEXT[ix.state]}${resolution}`;
+  if (ix.kind === 'question')
+    return {
+      word:
+        ix.elicitation && ix.state === 'rejected' && ix.resolution === CANCELLED
+          ? CANCELLED
+          : STATE_TEXT[ix.state].toLowerCase(),
+      full,
+      tone: QUESTION_TONE[ix.state],
+    };
+  if (ix.resolution === YOLO_RESOLUTION) return { word: 'auto', full, tone: 'ok' };
+  if (ix.resolution === ASSISTED_RESOLUTION || ix.resolution === REVIEWED_RESOLUTION)
+    return { word: 'reviewed', full, tone: 'ok' };
+  switch (ix.state) {
+    case 'answered':
+      return { word: 'allowed', full, tone: 'ok' };
+    case 'rejected':
+      return { word: 'denied', full, tone: 'denied' };
+    case 'expired':
+      return { word: 'expired', full, tone: 'gone' };
+    default:
+      return { word: 'pending', full, tone: 'gone' };
+  }
+}
+
+export interface Links {
+  /** Requests by the tool item they sit on, oldest first; every request is kept. */
+  linked: Map<string, Interaction[]>;
+  /** Decided permissions that name no tool row; they join the rows by time. */
+  loose: Interaction[];
+  /** Questions that name no tool row, pending or decided; each is its own block by time. */
+  questions: Interaction[];
+}
+
+/**
+ * One agent's requests (`agentId` empty for the main agent), placed. A request with a
+ * `tool_call_id` that names one of the agent's tool items sits on that row; a question
+ * without one sits on the oldest unclaimed `ask_user` call with its text, in time order.
+ * Pending permissions are placed nowhere: they stay action cards. When two requests name
+ * one call, both are kept, oldest first.
+ */
+export function linkInteractions(items: Item[], interactions: Interaction[], agentId = ''): Links {
+  // The same requests over the same tool calls give the same result object, so rows memoised
+  // on their requests hold while text streams into other items.
+  let sig = '';
+  for (const it of items)
+    if (it.kind === 'tool' && (it.agent_id ?? '') === agentId)
+      sig += `${it.id}\u0000${it.tool?.name === ASK_TOOL ? askedText(it.tool) : ''}\u0001`;
+  const byAgent = linkCache.get(interactions) ?? new Map<string, { sig: string; links: Links }>();
+  linkCache.set(interactions, byAgent);
+  const hit = byAgent.get(agentId);
+  if (hit?.sig === sig) return hit.links;
+  // A history page changes the calls in the window, rarely where the requests sit: the same placement keeps its object.
+  const placed = placeInteractions(items, interactions, agentId);
+  const links = hit && sameLinks(hit.links, placed) ? hit.links : placed;
+  byAgent.set(agentId, { sig, links });
+  return links;
+}
+
+const linkCache = new WeakMap<Interaction[], Map<string, { sig: string; links: Links }>>();
+
+const sameRequests = (a: readonly Interaction[] | undefined, b: readonly Interaction[]) =>
+  a?.length === b.length && a.every((x, i) => x === b[i]);
+const sameLinks = (a: Links, b: Links) =>
+  sameRequests(a.loose, b.loose) &&
+  sameRequests(a.questions, b.questions) &&
+  a.linked.size === b.linked.size &&
+  [...b.linked].every(([id, list]) => sameRequests(a.linked.get(id), list));
+
+function placeInteractions(items: Item[], interactions: Interaction[], agentId: string): Links {
+  const linked = new Map<string, Interaction[]>();
+  const loose: Interaction[] = [];
+  const questions: Interaction[] = [];
+  const tools = new Set<string>();
+  const asked = new Map<string, string[]>();
+  for (const it of items) {
+    if (it.kind !== 'tool' || (it.agent_id ?? '') !== agentId) continue;
+    tools.add(it.id);
+    const text = it.tool?.name === ASK_TOOL ? askedText(it.tool) : '';
+    if (text) asked.set(text, [...(asked.get(text) ?? []), it.id]);
+  }
+  const mine = interactions
+    .filter((ix) => ix.kind !== 'plan_review' && (ix.agent_id ?? '') === agentId)
+    .sort((a, b) => a.time.localeCompare(b.time));
+  const claimed = new Set(mine.map((ix) => ix.tool_call_id).filter((id): id is string => !!id && tools.has(id)));
+  const place = (id: string, ix: Interaction) => linked.set(id, [...(linked.get(id) ?? []), ix]);
+  for (const ix of mine) {
+    if (ix.tool_call_id && tools.has(ix.tool_call_id)) place(ix.tool_call_id, ix);
+  }
+  // Questions by text, oldest first, onto the oldest ask_user call not already named by an ID.
+  const byTime = mine.filter((ix) => ix.kind === 'question' && !(ix.tool_call_id && tools.has(ix.tool_call_id)));
+  for (const ix of byTime) {
+    const queue = asked.get(ix.questions?.[0]?.text ?? '') ?? [];
+    const id = queue.find((candidate) => !claimed.has(candidate));
+    if (id) {
+      claimed.add(id);
+      place(id, ix);
+    } else questions.push(ix);
+  }
+  for (const ix of mine) {
+    if (ix.kind === 'question' || ix.state === 'pending' || (ix.tool_call_id && tools.has(ix.tool_call_id))) continue;
+    loose.push(ix);
+  }
+  return { linked, loose, questions };
+}
+
+export type Entry = { item: Item; interaction?: undefined } | { interaction: Interaction; item?: undefined };
+
+/** Items in their order, with each request placed before the first item that started after it. */
+export function mergeByTime(items: Item[], interactions: Interaction[]): Entry[] {
+  const queue = [...interactions].sort((a, b) => a.time.localeCompare(b.time));
+  const out: Entry[] = [];
+  let k = 0;
+  for (const item of items) {
+    while (k < queue.length && queue[k].time < item.time) out.push({ interaction: queue[k++] });
+    out.push({ item });
+  }
+  while (k < queue.length) out.push({ interaction: queue[k++] });
+  return out;
+}
+
+export interface AskedQuestion {
+  questions: { text: string; header?: string; choices: string[] }[];
+  /** The chosen choice or the typed text, once answered; several answers joined. */
+  answer?: string;
+  /** Choices the answer named, so they can be marked. */
+  chosen: string[];
+  /** `none`: the call ended without an answer (a restart, a stopped turn); `cancelled`: an elicitation dismissed without declining it. */
+  outcome: 'pending' | 'answered' | 'declined' | 'cancelled' | 'failed' | 'none';
+  /** An elicitation link the user opened and confirmed: there is no answer text. */
+  link?: boolean;
+  /** What the tool reported when it failed. */
+  error?: string;
+  /** A `uam_form` call: one question (the form's title) whose answer is the action and the field values. */
+  form?: boolean;
+}
+
+/** The answer in Copilot's `ask_user` output: "User selected: <choice>", "User responded: <text>". */
+const ANSWER = /^User\s+(?:selected|responded|answered)\s*:\s*/i;
+/** What Copilot's CLI records for a question the user declined (CLI 1.0.88): a completed call with this output. */
+export const DECLINED_OUTPUT = 'The user was unable to respond due to an error';
+/** What UAM's adapter tells the CLI when the user declines; a failed call may carry it. */
+const DECLINED_ERROR = 'the user declined to answer';
+/** Legacy answered resolution, "Answered: a, b; c". */
+const RESOLVED = /^Answered:\s*/;
+
+/**
+ * What a question asked and what it got. The interaction (any provider) gives the
+ * questions and choices, its state the outcome, and its resolution the answer; the tool
+ * item (Copilot's `ask_user`) gives the same from its input and output, so a question
+ * reads the same after a reload or a restart, when history carries no interactions. A
+ * call still open when the turn is not live got no answer. Null when neither is a question.
+ */
+export function questionOf(
+  tool: ToolCall | undefined,
+  interaction: Interaction | undefined,
+  live: boolean,
+): AskedQuestion | null {
+  const isAsk = tool?.name === ASK_TOOL;
+  const isForm = tool?.name === FORM_TOOL;
+  if (!isAsk && !isForm && interaction?.kind !== 'question') return null;
+  // A form refused before it was shown is an ordinary failed call.
+  if (isForm && !interaction && tool.status === 'failed') return null;
+  const q: AskedQuestion = { questions: [], chosen: [], outcome: 'pending' };
+  if (tool?.question_outcome && !tool.input && !interaction)
+    return {
+      ...q,
+      outcome: tool.question_outcome === 'pending' && !live ? 'none' : tool.question_outcome,
+      ...(isForm ? { form: true } : {}),
+    };
+  if (isForm) {
+    const title = inputOf(tool)?.title;
+    q.form = true;
+    q.questions = [
+      {
+        text: interaction?.title || (typeof title === 'string' ? title : '') || 'The agent showed a form.',
+        choices: [],
+      },
+    ];
+    const got = tool.status === 'completed' ? formAnswer(tool) : null;
+    if (got) return got.dismissed ? { ...q, outcome: 'cancelled' } : answered(q, got.text);
+  } else if (interaction?.questions?.length) {
+    q.questions = interaction.questions.map((x) => ({
+      text: x.text,
+      header: x.header || undefined,
+      choices: x.choices ?? [],
+    }));
+  } else if (isAsk) {
+    const obj = inputOf(tool) ?? {};
+    const choices = Array.isArray(obj.choices)
+      ? obj.choices.filter((c): c is string => typeof c === 'string' && !!c.trim())
+      : [];
+    q.questions = [{ text: askedText(tool), choices }];
+  }
+  const out = tool?.output?.trim() ?? '';
+  const state = interaction?.state;
+  // The tool's own result first: it is the provider's record of what the model got.
+  if (isAsk && tool.status === 'failed') {
+    q.outcome = out === DECLINED_ERROR || state === 'rejected' ? 'declined' : 'failed';
+    if (q.outcome === 'failed' && out) q.error = out;
+    return q;
+  }
+  if (isAsk && tool.status === 'completed') {
+    const answer = out.replace(ANSWER, '').trim();
+    if (state === 'rejected' || answer === DECLINED_OUTPUT) {
+      q.outcome = 'declined';
+      return q;
+    }
+    return answered(q, answer);
+  }
+  switch (state) {
+    case 'answered': {
+      if (interaction!.elicitation?.mode === 'url') return { ...answered(q, ''), link: true };
+      // A bare "answered" is the service's state word, not the answer: the text is not recorded here.
+      const text = (interaction!.resolution ?? '').replace(RESOLVED, '').trim();
+      return answered(q, /^answered$/i.test(text) ? '' : text);
+    }
+    case 'rejected':
+      q.outcome = interaction!.elicitation && interaction!.resolution === CANCELLED ? 'cancelled' : 'declined';
+      return q;
+    case 'expired':
+      q.outcome = 'none';
+      return q;
+    case 'pending':
+      return q;
+  }
+  // No interaction and the call is still open: waiting only while the turn runs.
+  q.outcome = live ? 'pending' : 'none';
+  return q;
+}
+
+/** A finished `uam_form` call's JSON result in words, labels from its input: the action's, then each field's value in order. Null when the output is not one. */
+function formAnswer(tool: ToolCall): { dismissed: boolean; text: string } | null {
+  let out: unknown;
+  try {
+    out = JSON.parse(tool.output ?? '');
+  } catch {
+    return null;
+  }
+  const r = (out && typeof out === 'object' ? out : {}) as { status?: unknown; action?: unknown; values?: unknown };
+  if (r.status === 'dismissed') return { dismissed: true, text: '' };
+  if (r.status !== 'submitted' || typeof r.action !== 'string') return null;
+  const input = inputOf(tool) ?? {};
+  const named = (list: unknown) =>
+    (Array.isArray(list) ? list : []).filter(
+      (x): x is { name: unknown; label?: unknown } => !!x && typeof x === 'object',
+    );
+  const label = (x: { name: unknown; label?: unknown } | undefined, fallback: string) =>
+    typeof x?.label === 'string' && x.label ? x.label : fallback;
+  const values = (r.values && typeof r.values === 'object' ? r.values : {}) as Record<string, unknown>;
+  const word = (v: unknown) =>
+    v === null || v === undefined || (Array.isArray(v) && !v.length)
+      ? '—'
+      : Array.isArray(v)
+        ? v.join(', ')
+        : v === true
+          ? 'yes'
+          : v === false
+            ? 'no'
+            : String(v);
+  const fields = named(input.fields).filter((f) => typeof f.name === 'string' && Object.hasOwn(values, f.name));
+  const action = label(
+    named(input.actions).find((a) => a.name === r.action),
+    r.action,
+  );
+  return {
+    dismissed: false,
+    text: [action, ...fields.map((f) => `${label(f, f.name as string)}: ${word(values[f.name as string])}`)].join(
+      ' · ',
+    ),
+  };
+}
+
+/** What a tool row asked: Copilot's `ask_user` call, or any call a question request names; null for every other call. */
+export function askedOn(
+  item: Item,
+  approvals: Map<string, Interaction[]> | undefined,
+  live: boolean,
+): AskedQuestion | null {
+  return questionOf(
+    item.tool,
+    approvals
+      ?.get(item.id)
+      ?.filter((ix) => ix.kind === 'question')
+      .at(-1),
+    live,
+  );
+}
+
+function answered(q: AskedQuestion, answer: string): AskedQuestion {
+  q.outcome = 'answered';
+  q.answer = answer;
+  const parts = new Set(answer.split(/;\s*|,\s*/).map((s) => s.trim()));
+  const all = q.questions.flatMap((x) => x.choices);
+  q.chosen = all.filter((c) => c === answer || parts.has(c));
+  return q;
+}
+
+/** The request waits for the user: pending, and not one yolo mode is already answering. */
+export const awaitsUser = (ix: Interaction) => ix.state === 'pending' && !ix.auto;
+
+/**
+ * A request the Thread shows where it is answered (its card, or the composer for one question) waits: the header's
+ * state label and the live line's words leave the asking to it. A plan review is the composer's "Plan ready" instead.
+ */
+export const askShown = (interactions: readonly Interaction[]) =>
+  interactions.some((ix) => awaitsUser(ix) && ix.kind !== 'plan_review');
+
+/** Work between two messages: thinking, tool calls, decided requests and questions that no longer wait. Prose, the user's bubbles and notices bound it. */
+export function isWork(entry: Entry): boolean {
+  if (entry.interaction) return entry.interaction.state !== 'pending';
+  return entry.item.kind === 'reasoning' || entry.item.kind === 'tool';
+}
