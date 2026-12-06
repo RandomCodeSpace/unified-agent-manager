@@ -150,9 +150,7 @@ func cliServer(t *testing.T, prov agentapi.Provider) (*Manager, *testServer, req
 	t.Helper()
 	m := startManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m}
 	return m, ts, withCookie(ts)
@@ -174,9 +172,7 @@ func cliCall(t *testing.T, ts *testServer, auth reqOpt, method, path string) (in
 func metaCLIUpdate(t *testing.T, ts *testServer, auth reqOpt) string {
 	t.Helper()
 	var meta Meta
-	if err := json.Unmarshal(ts.do(http.MethodGet, "/api/meta", "", auth).Body.Bytes(), &meta); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(ts.do(http.MethodGet, "/api/meta", "", auth).Body.Bytes(), &meta))
 	return meta.Providers[0].CLIUpdate
 }
 

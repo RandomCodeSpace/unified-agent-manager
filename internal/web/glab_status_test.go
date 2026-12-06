@@ -133,16 +133,10 @@ func TestGlabStatusUnavailable(t *testing.T) {
 func TestGlabStatusRoute(t *testing.T) {
 	glabTestFake(t, strings.ReplaceAll(glabStatusFixture, "%%", "%"))
 	ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
-	if w := ts.do(http.MethodGet, "/api/glab", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated route = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/glab?project_id=missing", "", withCookie(ts)); w.Code != http.StatusNotFound {
-		t.Fatalf("missing project = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/glab", "")
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/glab?project_id=missing", "", withCookie(ts))
 	p, err := ts.m.AddProject(glabTestRepo(t, "https://gitlab.example.test/group/sub/repo.git"), "GitLab fixture")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	w := ts.do(http.MethodGet, "/api/glab?project_id="+p.ID, "", withCookie(ts))
 	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), `"access_level":40`) {
 		t.Fatalf("project route = %d %s", w.Code, w.Body)

@@ -69,9 +69,7 @@ const surfaceModalExample = `{"version":"1.0","createSurface":{"surfaceId":"m","
 func surfaceDoc(t *testing.T) json.RawMessage {
 	t.Helper()
 	doc, err := builtinSkills.ReadFile("skills/uam/references/surfaces.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	example := regexp.MustCompile("(?s)```json\n(.*?)```").FindSubmatch(doc)
 	if example == nil {
 		t.Fatal("surfaces.md has no json example")
@@ -299,9 +297,7 @@ func TestSurfaceRenderedCount(t *testing.T) {
 	}
 	parts := map[string]map[string]any{}
 	var comps []map[string]any
-	if err := json.Unmarshal([]byte("["+sharedChain(60)+"]"), &comps); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal([]byte("["+sharedChain(60)+"]"), &comps))
 	for _, c := range comps {
 		parts[c["id"].(string)] = c
 	}
@@ -333,9 +329,7 @@ func TestSurfaceTemplateChainBounded(t *testing.T) {
 		s.Components = append(s.Components, map[string]any{"id": id, "component": "Column", "children": map[string]any{"componentId": next, "path": "/items"}})
 	}
 	s.Components = append(s.Components, map[string]any{"id": fmt.Sprintf("t%d", levels), "component": "Text", "text": "x"})
-	if err := json.Unmarshal([]byte(`{"items":[`+strings.Repeat("0,", items-1)+`0]}`), &s.DataModel); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal([]byte(`{"items":[`+strings.Repeat("0,", items-1)+`0]}`), &s.DataModel))
 	var errs surfaceErrs
 	checkSurface(&errs, s)
 	if len(errs) != 1 || !strings.Contains(errs[0], "would show at least") {
@@ -374,9 +368,7 @@ func TestSurfaceDataModelWrites(t *testing.T) {
 func callSurface(t *testing.T, conv *agenttest.Conversation, callID, args string) agentapi.HostToolResult {
 	t.Helper()
 	res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: surfaceToolName, CallID: callID, Arguments: json.RawMessage(args)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return res
 }
 
@@ -404,9 +396,7 @@ func TestSurfacesPersistPerThread(t *testing.T) {
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("surfaces file: %v", err)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	prov2 := agenttest.NewProvider("fake", allCaps)
 	prov2.AddConversation(sum.ConversationID, nil)
 	m = startManager(t, st, prov2)
@@ -429,9 +419,7 @@ func TestSurfacesPersistPerThread(t *testing.T) {
 	if _, err := m.Archive(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Delete(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Delete(sum.ID))
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("surfaces file after delete: %v", err)
 	}
@@ -475,9 +463,7 @@ func TestSurfaceActionOverHTTP(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"surface_id":"ci","call_id":"c1"`) {
 		t.Fatalf("GET surface = %d %s", w.Code, w.Body.String())
 	}
-	if w := ts.do(http.MethodGet, "/api/sessions/"+other.ID+"/surface?call=c1", "", withCookie(ts)); w.Code != http.StatusNotFound {
-		t.Fatalf("another thread's surface = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/sessions/"+other.ID+"/surface?call=c1", "", withCookie(ts))
 	var drawn surface
 	if err := json.Unmarshal(w.Body.Bytes(), &drawn); err != nil || drawn.Version < 1 {
 		t.Fatalf("surface version: %v %d", err, drawn.Version)
@@ -580,9 +566,7 @@ func TestSurfaceActionFieldLabels(t *testing.T) {
 		t.Fatal(res.Text)
 	}
 	s, err := m.TaskSurface(sum.ID, "c1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.surfaceAction(sum.ID, SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: s.Version,
 		Context: json.RawMessage(`{"users":250,"traces":true,"bare":"x","env":"staging"}`)}); err != nil {
 		t.Fatal(err)
@@ -598,13 +582,9 @@ func TestSurfaceActionFieldLabels(t *testing.T) {
 func releaseCard(t *testing.T) json.RawMessage {
 	t.Helper()
 	b, err := os.ReadFile("../../web/packages/ui/src/mock/surfaces/release.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var card struct{ Create json.RawMessage }
-	if err := json.Unmarshal(b, &card); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(b, &card))
 	return card.Create
 }
 
@@ -614,17 +594,11 @@ func TestSurfaceMediaServed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	for name, body := range map[string]string{"clip.mp4": "0123456789", "fake.png": "not a png"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600))
 	}
 	outside := filepath.Join(t.TempDir(), "secret.mp4")
-	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(dir, "link.mp4")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(outside, []byte("secret"), 0o600))
+	noErr(t, os.Symlink(outside, filepath.Join(dir, "link.mp4")))
 	f, err := openImage(dir, "clip.mp4")
 	if err != nil || f.MIME != "video/mp4" {
 		t.Fatalf("clip.mp4: %v", err)
@@ -721,9 +695,7 @@ func TestSurfacesUnreadableFileKept(t *testing.T) {
 		"unknown field": []byte(`{"surfaces":[` + live + `],"extra":1}`),
 		"zero version":  []byte(`{"surfaces":[` + strings.Replace(live, `"version":1`, `"version":0`, 1) + `]}`),
 	} {
-		if err := os.WriteFile(path, body, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(path, body, 0o600))
 		res := callSurface(t, conv, "c2", string(surfaceArgs(surfaceCreate("b", root))))
 		if got, err := os.ReadFile(path); !res.Failed || err != nil || !bytes.Equal(got, body) {
 			t.Errorf("%s: call failed %v (%s); file kept %v", name, res.Failed, res.Text, bytes.Equal(got, body))
@@ -748,9 +720,7 @@ func TestSurfacesReadRetired(t *testing.T) {
 	}
 	old := `{"surface_id":"a","call_id":"c1","catalog_id":"urn:uam:catalog:v1","version":2,"deleted":true,"components":[],"data_model":{}}`
 	cur := `{"surface_id":"a","call_id":"c2","catalog_id":"urn:uam:catalog:v1","version":3,"deleted":false,"components":[` + root + `],"data_model":{}}`
-	if err := os.WriteFile(m.surfacesPath(sum.ID), []byte(`{"surfaces":[`+cur+`],"retired":[`+old+`]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(m.surfacesPath(sum.ID), []byte(`{"surfaces":[`+cur+`],"retired":[`+old+`]}`), 0o600))
 	if s, err := m.TaskSurface(sum.ID, "c1"); err != nil || !s.Deleted {
 		t.Fatalf("retired call = %+v, %v", s, err)
 	}
@@ -790,9 +760,7 @@ func TestSurfacesReadRetiredPastLimit(t *testing.T) {
 	}
 	old := `{"surface_id":"gone","call_id":"c1","catalog_id":"urn:uam:catalog:v1","version":2,"deleted":true,"components":[],"data_model":{}}`
 	file := `{"surfaces":[` + strings.Join(live, ",") + `],"retired":[` + old + `]}`
-	if err := os.WriteFile(m.surfacesPath(sum.ID), []byte(file), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(m.surfacesPath(sum.ID), []byte(file), 0o600))
 	if res := callSurface(t, conv, "c2", string(surfaceArgs(`{"version":"1.0","updateDataModel":{"surfaceId":"s0","path":"/x","value":1}}`))); res.Failed {
 		t.Fatal(res.Text)
 	}

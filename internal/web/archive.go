@@ -691,12 +691,7 @@ func (s *Server) handleSubagents(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, newError(http.StatusBadRequest, "provide one subagent cursor"))
 		return
 	}
-	page, err := s.m.OlderSubagents(r.PathValue("id"), r.URL.Query().Get("before"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, page)
+	respond(w, http.StatusOK)(s.m.OlderSubagents(r.PathValue("id"), r.URL.Query().Get("before")))
 }
 
 // maxSubagentTailRunes bounds a subagent's last message kept from a

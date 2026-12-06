@@ -529,11 +529,7 @@ func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 	if origin := r.Header.Get("Origin"); strings.HasPrefix(origin, "https://") {
 		sub.Subscriber = origin
 	}
-	if err := s.m.push.subscribe(sub); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.m.push.subscribe(sub))
 }
 
 // handlePushUnsubscribe is POST /api/push/unsubscribe with {"endpoint"}.
@@ -544,9 +540,5 @@ func (s *Server) handlePushUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if err := s.m.push.unsubscribe(body.Endpoint); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.m.push.unsubscribe(body.Endpoint))
 }

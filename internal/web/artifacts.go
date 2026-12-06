@@ -670,11 +670,7 @@ func (s *Server) handleDeleteArtifact(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "artifact version not found")
 		return
 	}
-	if err := s.m.DeleteArtifact(r.PathValue("id"), r.PathValue("artifact"), version); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.m.DeleteArtifact(r.PathValue("id"), r.PathValue("artifact"), version))
 }
 
 // handleOpenArtifact redirects a version's page, or the latest one's, to

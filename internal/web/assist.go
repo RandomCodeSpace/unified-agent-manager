@@ -544,10 +544,5 @@ func (s *Server) handleRerun(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	summary, err := s.m.Rerun(r.Context(), r.PathValue("id"), req)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, summary)
+	respond(w, http.StatusCreated)(s.m.Rerun(r.Context(), r.PathValue("id"), req))
 }

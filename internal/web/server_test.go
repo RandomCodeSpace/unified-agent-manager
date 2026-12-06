@@ -41,9 +41,7 @@ func newTestServer(t *testing.T, cfg ServerConfig) *testServer {
 	m, prov, _ := newTestManager(t)
 	cfg.Manager, cfg.Token, cfg.Version = m, testToken, "test"
 	srv, err := NewServer(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	return &testServer{srv: srv, m: m, prov: prov}
 }
@@ -61,12 +59,8 @@ func TestSessionCookieFromBeforeTheCurrentLabelIsRefused(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	e := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
 	old := e + "." + legacyMAC("uam-web-session-v2|127.0.0.1:8260|"+e)
-	if w := ts.do(http.MethodGet, "/api/sessions", "", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: cookieName, Value: old}) }); w.Code != http.StatusUnauthorized {
-		t.Fatalf("old session cookie = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions", "", withCookie(ts)); w.Code != http.StatusOK {
-		t.Fatalf("current session cookie = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: cookieName, Value: old}) })
+	ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", withCookie(ts))
 }
 
 func validCookie(s *Server, host string) string {
@@ -95,6 +89,16 @@ func (ts *testServer) login(t *testing.T, host string) reqOpt {
 		t.Fatalf("fixture sign-in failed: status %d", w.Code)
 	}
 	return func(r *http.Request) { r.AddCookie(cookies[0]) }
+}
+
+// want is do, failing the test unless the answer has status code.
+func (ts *testServer) want(t testing.TB, code int, method, target, body string, opts ...reqOpt) *httptest.ResponseRecorder {
+	t.Helper()
+	w := ts.do(method, target, body, opts...)
+	if w.Code != code {
+		t.Fatalf("%s %s = %d %s, want %d", method, target, w.Code, w.Body, code)
+	}
+	return w
 }
 
 func (ts *testServer) do(method, target, body string, opts ...reqOpt) *httptest.ResponseRecorder {
@@ -192,30 +196,16 @@ func TestHostOriginAndContentTypeChecks(t *testing.T) {
 			t.Fatalf("Host %q = %d, want 200", host, w.Code)
 		}
 	}
-	if w := ts.do(http.MethodPost, "/api/login", login, withHeader("Sec-Fetch-Site", "cross-site")); w.Code != http.StatusForbidden {
-		t.Fatalf("cross-site POST = %d, want 403", w.Code)
-	}
-	if w := ts.do(http.MethodPost, "/api/login", login, withHeader("Origin", "https://evil.example")); w.Code != http.StatusForbidden {
-		t.Fatalf("foreign Origin POST = %d, want 403", w.Code)
-	}
-	if w := ts.do(http.MethodPost, "/api/login", login, withHeader("Content-Type", "text/plain")); w.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("text/plain POST = %d, want 415", w.Code)
-	}
-	if w := ts.do(http.MethodPost, "/api/login", login, withHeader("Content-Type", "application/x-www-form-urlencoded")); w.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("form POST = %d, want 415", w.Code)
-	}
+	ts.want(t, http.StatusForbidden, http.MethodPost, "/api/login", login, withHeader("Sec-Fetch-Site", "cross-site"))
+	ts.want(t, http.StatusForbidden, http.MethodPost, "/api/login", login, withHeader("Origin", "https://evil.example"))
+	ts.want(t, http.StatusUnsupportedMediaType, http.MethodPost, "/api/login", login, withHeader("Content-Type", "text/plain"))
+	ts.want(t, http.StatusUnsupportedMediaType, http.MethodPost, "/api/login", login, withHeader("Content-Type", "application/x-www-form-urlencoded"))
 	// Behind a same-host reverse proxy that preserves Host, a same-origin
 	// browser request passes with no extra trusted-origin configuration.
 	proxied := []reqOpt{withHost("uam.example.com"), withHeader("Origin", "https://uam.example.com"), withHeader("X-Forwarded-Proto", "https")}
-	if w := ts.do(http.MethodPost, "/api/login", login, append(proxied, withHeader("Sec-Fetch-Site", "same-origin"))...); w.Code != http.StatusNoContent {
-		t.Fatalf("proxied same-origin login = %d %s", w.Code, w.Body)
-	}
-	if w := ts.do(http.MethodPost, "/api/login", login, proxied...); w.Code != http.StatusNoContent {
-		t.Fatalf("proxied Origin-only login = %d %s", w.Code, w.Body)
-	}
-	if w := ts.do(http.MethodPost, "/api/login", strings.Repeat(" ", maxBodyBytes+10)+login); w.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("oversized body = %d, want 413", w.Code)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/login", login, append(proxied, withHeader("Sec-Fetch-Site", "same-origin"))...)
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/login", login, proxied...)
+	ts.want(t, http.StatusRequestEntityTooLarge, http.MethodPost, "/api/login", strings.Repeat(" ", maxBodyBytes+10)+login)
 	if _, err := NewServer(ServerConfig{Manager: ts.m, Token: testToken, PublicOrigins: []string{"https://host/path"}}); err == nil {
 		t.Fatal("a public origin with a path must be rejected")
 	}
@@ -307,9 +297,7 @@ func TestLogHeaders(t *testing.T) {
 		}
 	}
 	// A foreign Host can reach sign-in but cannot use another Host's cookie.
-	if w := ts.do(http.MethodGet, "/api/sessions", "", withCookie(ts), withHost("evil.example")); w.Code != http.StatusUnauthorized {
-		t.Fatalf("foreign Host with loopback cookie = %d, want 401", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", withCookie(ts), withHost("evil.example"))
 	if got := records(); len(got) != 1 || got[0]["outcome"] != "authentication required" || got[0]["host"] != "evil.example" || got[0]["status"] != float64(http.StatusUnauthorized) {
 		t.Fatalf("foreign Host: records = %v", got)
 	}
@@ -408,22 +396,14 @@ func TestSessionRoutes(t *testing.T) {
 	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/prompt", prompt, auth); w.Code != http.StatusAccepted || len(conv.Sends()) != 1 {
 		t.Fatalf("repeat prompt = %d sends=%d", w.Code, len(conv.Sends()))
 	}
-	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/prompt", `{"text":"again","request_id":"`+mustUUID(t)+`"}`, auth); w.Code != http.StatusConflict {
-		t.Fatalf("prompt while working = %d, want 409", w.Code)
-	}
-	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/prompt", `{"text":"x"}`, auth); w.Code != http.StatusBadRequest {
-		t.Fatalf("prompt without request_id = %d, want 400", w.Code)
-	}
+	ts.want(t, http.StatusConflict, http.MethodPost, "/api/sessions/"+sum.ID+"/prompt", `{"text":"again","request_id":"`+mustUUID(t)+`"}`, auth)
+	ts.want(t, http.StatusBadRequest, http.MethodPost, "/api/sessions/"+sum.ID+"/prompt", `{"text":"x"}`, auth)
 	conv.EmitInteraction(permissionRequest("p1"))
-	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/interactions/p1", `{"decision":"maybe"}`, auth); w.Code != http.StatusBadRequest {
-		t.Fatalf("invalid decision = %d, want 400", w.Code)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodPost, "/api/sessions/"+sum.ID+"/interactions/p1", `{"decision":"maybe"}`, auth)
 	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/interactions/p1", `{"decision":"allow"}`, auth); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"answered"`) {
 		t.Fatalf("answer = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/interactions/p1", `{"decision":"deny"}`, auth); w.Code != http.StatusConflict {
-		t.Fatalf("second answer = %d, want 409", w.Code)
-	}
+	ts.want(t, http.StatusConflict, http.MethodPost, "/api/sessions/"+sum.ID+"/interactions/p1", `{"decision":"deny"}`, auth)
 	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/cancel", "", auth); w.Code != http.StatusAccepted || conv.Cancels() != 1 {
 		t.Fatalf("cancel = %d cancels=%d", w.Code, conv.Cancels())
 	}
@@ -438,9 +418,7 @@ func TestSessionRoutes(t *testing.T) {
 	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/close", "", auth); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"closed"`) || conv.Closes() != 1 {
 		t.Fatalf("close = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodGet, "/api/sessions/missing", "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("missing session = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/sessions/missing", "", auth)
 	w = ts.do(http.MethodGet, "/api/meta", "", auth)
 	var meta Meta
 	if err := json.Unmarshal(w.Body.Bytes(), &meta); err != nil || meta.Version != "test" || len(meta.Providers) != 1 || !meta.Providers[0].Available {
@@ -525,9 +503,7 @@ func TestRoutesReportFailures(t *testing.T) {
 	// A provider that cannot list its previous sessions fails the counts.
 	m, prov, _, _ := importManager(t)
 	imp, err := NewServer(ServerConfig{Manager: m, Token: testToken, Assets: fstest.MapFS{"index.html": {Data: []byte("app")}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(imp.Close)
 	prov.SetPrevious(nil, errors.New("listing failed"))
 	its := &testServer{srv: imp, m: m, prov: prov}
@@ -537,12 +513,8 @@ func TestRoutesReportFailures(t *testing.T) {
 	}
 
 	// Once the service shuts down, no event stream starts.
-	if err := ts.m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if w := ts.do(http.MethodGet, "/api/events", "", auth); w.Code != http.StatusServiceUnavailable {
-		t.Fatalf("events after shutdown = %d %s", w.Code, w.Body)
-	}
+	noErr(t, ts.m.Shutdown(context.Background()))
+	ts.want(t, http.StatusServiceUnavailable, http.MethodGet, "/api/events", "", auth)
 }
 
 func TestPromptModeAndQueueRoutes(t *testing.T) {
@@ -583,18 +555,12 @@ func TestPromptModeAndQueueRoutes(t *testing.T) {
 		t.Fatalf("detail = %d %s", w.Code, w.Body)
 	}
 	for range 2 {
-		if w := ts.do(http.MethodDelete, base+"/queue/"+rid, "", auth); w.Code != http.StatusNoContent {
-			t.Fatalf("cancel queued = %d %s", w.Code, w.Body)
-		}
+		ts.want(t, http.StatusNoContent, http.MethodDelete, base+"/queue/"+rid, "", auth)
 	}
-	if w := ts.do(http.MethodDelete, base+"/queue/"+mustUUID(t), "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("cancel unknown = %d, want 404", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodDelete, base+"/queue/"+mustUUID(t), "", auth)
 	prompt("again", mustUUID(t), "queue")
 	conv.EmitTurn(agentapi.TurnCancelled, "")
-	if w := ts.do(http.MethodPost, base+"/queue/resume", "", auth); w.Code != http.StatusNoContent {
-		t.Fatalf("resume = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, base+"/queue/resume", "", auth)
 	waitUntil(t, "resumed queue sent", func() bool { return len(conv.Sends()) == 2 })
 	if w := prompt("more", mustUUID(t), "queue"); !strings.Contains(w.Body.String(), `"status":"queued"`) {
 		t.Fatalf("queue behind the resumed prompt = %d %s", w.Code, w.Body)
@@ -602,9 +568,7 @@ func TestPromptModeAndQueueRoutes(t *testing.T) {
 	if w := ts.do(http.MethodPost, base+"/queue/clear", "", auth); w.Code != http.StatusNoContent || ts.m.List()[0].Queued != 0 {
 		t.Fatalf("clear = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodPost, "/api/sessions/missing/queue/clear", "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("clear unknown session = %d, want 404", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodPost, "/api/sessions/missing/queue/clear", "", auth)
 }
 
 func TestEventStreamOverHTTP(t *testing.T) {
@@ -619,9 +583,7 @@ func TestEventStreamOverHTTP(t *testing.T) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, httpSrv.URL+"/api/events?session="+sum.ID, nil)
 	req.AddCookie(&http.Cookie{Name: cookieName, Value: validCookie(ts.srv, req.Host)})
 	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("events = %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
@@ -732,9 +694,7 @@ func TestLoginBodyIsSmall(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	body := `{"token":"` + strings.Repeat("a", maxLoginBytes) + `"}`
-	if w := ts.do(http.MethodPost, "/api/login", body); w.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("oversized login = %d, want 413", w.Code)
-	}
+	ts.want(t, http.StatusRequestEntityTooLarge, http.MethodPost, "/api/login", body)
 }
 
 // Cookies and file keys are signed with a separate secret kept in its own
@@ -745,9 +705,7 @@ func TestSigningUsesASeparateSecret(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	path := filepath.Join(filepath.Dir(ts.m.store.Path()), signingKeyFileName)
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("signing key mode = %v", info.Mode().Perm())
 	}
@@ -757,20 +715,12 @@ func TestSigningUsesASeparateSecret(t *testing.T) {
 	sum, _ := viewTask(t, ts)
 	e := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
 	byToken := e + "." + legacyMAC("uam-web-file-v2|127.0.0.1:8260|"+sum.ID+"|"+e)
-	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/files/key/"+byToken+"/notes.md", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("file key signed with the token = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/files/key/"+fileKey(ts.srv.signKey, "127.0.0.1:8260", "test-session", sum.ID, time.Now().Add(time.Hour).Unix())+"/notes.md", ""); w.Code != http.StatusOK {
-		t.Fatalf("file key = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions/"+sum.ID+"/files/key/"+byToken+"/notes.md", "")
+	ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions/"+sum.ID+"/files/key/"+fileKey(ts.srv.signKey, "127.0.0.1:8260", "test-session", sum.ID, time.Now().Add(time.Hour).Unix())+"/notes.md", "")
 	old := sessionCookie([]byte(testToken), "127.0.0.1:8260", time.Now().Add(time.Hour).Unix())
-	if w := ts.do(http.MethodGet, "/api/sessions", "", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: cookieName, Value: old}) }); w.Code != http.StatusUnauthorized {
-		t.Fatalf("session cookie signed with the token = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: cookieName, Value: old}) })
 	again, err := NewServer(ServerConfig{Manager: ts.m, Token: testToken, Assets: fstest.MapFS{"index.html": {Data: []byte("x")}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(again.Close)
 	if !bytes.Equal(again.signKey, ts.srv.signKey) {
 		t.Fatal("signing key changed across restarts")
@@ -790,9 +740,7 @@ func TestRefusedRequestWithAWithheldBodyIsBounded(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			conn, err := net.Dial("tcp", srv.Listener.Addr().String())
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			defer func() { _ = conn.Close() }()
 			_ = conn.SetDeadline(time.Now().Add(loginReadWait + 10*time.Second))
 			if _, err := io.WriteString(conn, "POST /api/sessions HTTP/1.1\r\nHost: "+srv.Listener.Addr().String()+"\r\nContent-Type: "+tc.contentType+"\r\nContent-Length: 1000\r\n\r\n"); err != nil {
@@ -828,19 +776,9 @@ func TestSessionCookieIsFoundAmongSeveral(t *testing.T) {
 			}
 		}
 	}
-	if w := ts.do(http.MethodPost, "/api/logout", "", with(signedOut)); w.Code != http.StatusNoContent {
-		t.Fatalf("logout = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions", "", with("junk", signedOut, live)); w.Code != http.StatusOK {
-		t.Fatalf("valid cookie after others = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions", "", with("junk", signedOut)); w.Code != http.StatusUnauthorized {
-		t.Fatalf("no valid cookie = %d", w.Code)
-	}
-	if w := ts.do(http.MethodPost, "/api/logout", "", with("junk", live)); w.Code != http.StatusNoContent {
-		t.Fatalf("logout after another cookie = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions", "", with(live)); w.Code != http.StatusUnauthorized {
-		t.Fatalf("signed-out cookie = %d", w.Code)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", with(signedOut))
+	ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", with("junk", signedOut, live))
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", with("junk", signedOut))
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", with("junk", live))
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", with(live))
 }

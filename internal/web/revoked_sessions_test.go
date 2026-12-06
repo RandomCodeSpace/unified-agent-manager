@@ -16,27 +16,17 @@ func TestLogoutRevokesOnlyItsOwnSession(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	first, second := ts.login(t, "127.0.0.1:8260"), ts.login(t, "127.0.0.1:8260")
 	for _, cookie := range []reqOpt{first, second} {
-		if w := ts.do(http.MethodGet, "/api/sessions", "", cookie); w.Code != http.StatusOK {
-			t.Fatalf("signed-in list = %d", w.Code)
-		}
+		ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", cookie)
 	}
-	if w := ts.do(http.MethodPost, "/api/logout", "", first); w.Code != http.StatusNoContent {
-		t.Fatalf("logout = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions", "", first); w.Code != http.StatusUnauthorized {
-		t.Fatalf("signed-out cookie = %d, want 401", w.Code)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", first)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", first)
 	if w := ts.do(http.MethodGet, "/api/auth", "", first); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"authenticated":false`) {
 		t.Fatalf("auth after logout = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodGet, "/api/sessions", "", second); w.Code != http.StatusOK {
-		t.Fatalf("other session after logout = %d, want 200", w.Code)
-	}
+	ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", second)
 	// A restart reads the set back from disk.
 	srv, err := NewServer(ServerConfig{Manager: ts.m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts2 := &testServer{srv: srv, m: ts.m, prov: ts.prov}
 	if w := ts2.do(http.MethodGet, "/api/sessions", "", first); w.Code != http.StatusUnauthorized {
@@ -55,15 +45,9 @@ func TestLogoutRevokesACookieWithoutNonce(t *testing.T) {
 	old := func(r *http.Request) {
 		r.AddCookie(&http.Cookie{Name: cookieName, Value: e + "." + cookieMAC(ts.srv.signKey, "127.0.0.1:8260", e, "")})
 	}
-	if w := ts.do(http.MethodGet, "/api/sessions", "", old); w.Code != http.StatusOK {
-		t.Fatalf("cookie without nonce = %d, want 200", w.Code)
-	}
-	if w := ts.do(http.MethodPost, "/api/logout", "", old); w.Code != http.StatusNoContent {
-		t.Fatalf("logout = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions", "", old); w.Code != http.StatusUnauthorized {
-		t.Fatalf("cookie without nonce after logout = %d, want 401", w.Code)
-	}
+	ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", old)
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", old)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", old)
 }
 
 // Signed-out sessions are kept on disk only until their cookie expires.
@@ -71,24 +55,16 @@ func TestRevokedSessionsPruneExpiredEntries(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), signedOutFileName)
 	r, err := openRevokedSessions(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	now := time.Now().Unix()
-	if err := r.revoke("a", now+100, now); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, r.revoke("a", now+100, now))
 	// "a" has expired by the time "b" is recorded, so the save drops it.
-	if err := r.revoke("b", now+3600, now+200); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, r.revoke("b", now+3600, now+200))
 	if r.revoked("a") || !r.revoked("b") {
 		t.Fatalf("after pruning: a=%v b=%v", r.revoked("a"), r.revoked("b"))
 	}
 	again, err := openRevokedSessions(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if again.revoked("a") || !again.revoked("b") {
 		t.Fatalf("reloaded: a=%v b=%v", again.revoked("a"), again.revoked("b"))
 	}
@@ -144,15 +120,11 @@ func TestLogoutRevokesItsFileViews(t *testing.T) {
 		}
 	}
 	check(ts, "before logout", map[string]int{"first https": 200, "first http": 200, "second https": 200, "second http": 200})
-	if w := ts.do(http.MethodPost, "/api/logout", "", first); w.Code != http.StatusNoContent {
-		t.Fatalf("logout = %d", w.Code)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", first)
 	after := map[string]int{"first https": 401, "first http": 401, "second https": 200, "second http": 200}
 	check(ts, "after logout", after)
 	srv, err := NewServer(ServerConfig{Manager: ts.m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	check(&testServer{srv: srv, m: ts.m, prov: ts.prov}, "after restart", after)
 }
@@ -170,12 +142,8 @@ func TestLogoutKeepsFileViewsRevokedPastTheCookieExpiry(t *testing.T) {
 		t.Fatalf("view = %d", w.Code)
 	}
 	location := w.Header().Get("Location")
-	if w := ts.do(http.MethodPost, "/api/logout", "", session); w.Code != http.StatusNoContent {
-		t.Fatalf("logout = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, location, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("file view after logout = %d, want 401", w.Code)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", session)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, location, "")
 	mac, _, _ := ts.srv.verifySession("127.0.0.1:8260", short)
 	ts.srv.revoked.mu.Lock()
 	until := ts.srv.revoked.until[fileSession(mac)]
@@ -198,13 +166,7 @@ func TestLogoutRevokesFileViewsWhenTheSetCannotBeSaved(t *testing.T) {
 	}
 	location := w.Header().Get("Location")
 	ts.srv.revoked.path = filepath.Join(t.TempDir(), "missing", signedOutFileName)
-	if w := ts.do(http.MethodPost, "/api/logout", "", session); w.Code != http.StatusNoContent {
-		t.Fatalf("logout = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions", "", session); w.Code != http.StatusUnauthorized {
-		t.Fatalf("session after logout = %d, want 401", w.Code)
-	}
-	if w := ts.do(http.MethodGet, location, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("file view after logout = %d, want 401", w.Code)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", session)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", session)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, location, "")
 }

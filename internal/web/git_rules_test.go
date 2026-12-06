@@ -51,9 +51,7 @@ func TestGitRulesSettings(t *testing.T) {
 	}
 	// The default itself, or nothing, puts the default back; off is omitted.
 	quoted, err := json.Marshal(defaultCommitPrompt)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, body := range []string{`{"commit_prompt":"","coauthor":{}}`, `{"commit_prompt":` + string(quoted) + `,"coauthor":{"enabled":false}}`} {
 		if _, err := ts.m.UpdateSettings(SettingsPatch{CommitPrompt: new("One line."), CoAuthor: &store.WebCoAuthor{Enabled: true}}); err != nil {
 			t.Fatal(err)

@@ -20,9 +20,7 @@ func TestBuiltinSkillsHaveFrontmatter(t *testing.T) {
 	}
 	for _, name := range names {
 		data, err := builtinSkills.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		head, _, ok := strings.Cut(strings.TrimPrefix(string(data), "---\n"), "\n---\n")
 		if !ok || !strings.HasPrefix(string(data), "---\n") {
 			t.Fatalf("%s has no frontmatter", name)
@@ -50,9 +48,7 @@ func uamSkill(t *testing.T) string {
 		b.Write(data)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return b.String()
 }
 
@@ -60,9 +56,7 @@ func uamSkill(t *testing.T) string {
 func TestUamSkillReferencesResolve(t *testing.T) {
 	t.Parallel()
 	data, err := builtinSkills.ReadFile("skills/uam/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	named := map[string]bool{}
 	for _, m := range regexp.MustCompile("`(references/[a-z-]+\\.md)`").FindAllStringSubmatch(string(data), -1) {
 		if named[m[1]] {
@@ -113,9 +107,7 @@ func TestUamSkillCoversHostTools(t *testing.T) {
 func TestUamSkillCoversUamOps(t *testing.T) {
 	t.Parallel()
 	data, err := builtinSkills.ReadFile("skills/uam/references/uam-tool.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	section := string(data)
 	documented := map[string]bool{}
 	for _, m := range regexp.MustCompile("`([a-z_]+) \\{").FindAllStringSubmatch(section, -1) {
@@ -136,14 +128,10 @@ func TestUamSkillCoversUamOps(t *testing.T) {
 func TestInstallSkillsWritesAndRefreshes(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "skills")
-	if err := installSkills(dir); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, installSkills(dir))
 	target := filepath.Join(dir, "uam", "SKILL.md")
 	want, err := builtinSkills.ReadFile("skills/uam/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got, err := os.ReadFile(target); err != nil || string(got) != string(want) {
 		t.Fatalf("installed skill = %q, %v", got, err)
 	}
@@ -153,22 +141,14 @@ func TestInstallSkillsWritesAndRefreshes(t *testing.T) {
 	}
 	// An unchanged file is left alone.
 	old := time.Now().Add(-time.Hour).Truncate(time.Second)
-	if err := os.Chtimes(target, old, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := installSkills(dir); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Chtimes(target, old, old))
+	noErr(t, installSkills(dir))
 	if info, err := os.Stat(target); err != nil || !info.ModTime().Equal(old) {
 		t.Fatalf("unchanged skill rewritten: %v, %v", info.ModTime(), err)
 	}
 	// A file from another version is replaced.
-	if err := os.WriteFile(target, []byte("stale"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := installSkills(dir); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(target, []byte("stale"), 0o600))
+	noErr(t, installSkills(dir))
 	if got, err := os.ReadFile(target); err != nil || string(got) != string(want) {
 		t.Fatalf("stale skill = %q, %v", got, err)
 	}
@@ -193,9 +173,7 @@ func TestTaskConversationsLoadBuiltinSkills(t *testing.T) {
 func TestSurfacesSkillListsIconNames(t *testing.T) {
 	t.Parallel()
 	data, err := builtinSkills.ReadFile("skills/uam/references/surfaces.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m := regexp.MustCompile(`\x60Icon\x60 name \(only\s+these: ([^)]+)\)`).FindSubmatch(data)
 	if m == nil {
 		t.Fatal("references/surfaces.md does not list the Icon names")

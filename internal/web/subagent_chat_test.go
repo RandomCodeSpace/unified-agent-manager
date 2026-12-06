@@ -24,9 +24,7 @@ func TestCompletedSubagentReusePublishesRunningAndCanBeStopped(t *testing.T) {
 	conv.EmitItem(agentapi.Item{ID: "first-reply", AgentID: "target", Kind: agentapi.ItemAssistant, Text: "first result"})
 	conv.EmitSubagent(agentapi.Subagent{ID: "target", Status: agentapi.SubagentCompleted, EndedAt: end})
 	sub, _, err := ts.m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer ts.m.Unsubscribe(sub)
 	conv.EmitSubagent(agentapi.Subagent{ID: "target", Status: agentapi.SubagentRunning, StartedAt: end.Add(time.Second)})
 	d := detail(t, ts.m, sum.ID)
@@ -51,9 +49,7 @@ func TestCompletedSubagentReusePublishesRunningAndCanBeStopped(t *testing.T) {
 	if err != nil || len(sa.Items) != 2 || len(detail(t, ts.m, sum.ID).Items) != 0 {
 		t.Fatalf("reused transcript = %+v, %v", sa, err)
 	}
-	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/subagents/target/cancel", "", withCookie(ts)); w.Code != http.StatusOK {
-		t.Fatalf("stop reused subagent = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusOK, http.MethodPost, "/api/sessions/"+sum.ID+"/subagents/target/cancel", "", withCookie(ts))
 	if ids := conv.SubagentCancels(); len(ids) != 1 || ids[0] != "target" {
 		t.Fatalf("stop did not reach reused subagent: %v", ids)
 	}
@@ -103,9 +99,7 @@ func TestPromptSubagentRouteSendsOnceAndLeavesTheTaskAlone(t *testing.T) {
 	acceptAndRun(conv)
 	before := detail(t, ts.m, sum.ID)
 	path := "/api/sessions/" + sum.ID + "/subagents/target/prompt"
-	if w := ts.do(http.MethodPost, path, promptBody("x", mustUUID(t))); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodPost, path, promptBody("x", mustUUID(t)))
 	for _, c := range []struct {
 		path, body string
 		want       int
@@ -274,9 +268,7 @@ func TestSubagentIdleEndsWithConversationAndOnlyHistoryRestoresIt(t *testing.T) 
 	m, prov, _ := newTestManager(t)
 	sum, conv := idleSubagent(t, m, prov)
 	stream, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(stream)
 	if _, err := m.Close(sum.ID); err != nil {
 		t.Fatal(err)

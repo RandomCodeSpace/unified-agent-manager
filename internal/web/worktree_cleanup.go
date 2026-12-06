@@ -1045,12 +1045,7 @@ func (m *Manager) logRemoved(r RemovedWorktree) {
 }
 
 func (s *Server) handleWorktrees(w http.ResponseWriter, r *http.Request) {
-	list, err := s.m.ListWorktrees(r.Context())
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, list)
+	respond(w, http.StatusOK)(s.m.ListWorktrees(r.Context()))
 }
 
 func (s *Server) handleRemoveWorktree(w http.ResponseWriter, r *http.Request) {
@@ -1061,9 +1056,5 @@ func (s *Server) handleRemoveWorktree(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if err := s.m.RemoveWorktree(r.Context(), body.Path, body.Force); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.m.RemoveWorktree(r.Context(), body.Path, body.Force))
 }

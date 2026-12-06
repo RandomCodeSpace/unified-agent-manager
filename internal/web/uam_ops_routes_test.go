@@ -140,21 +140,15 @@ func registeredRoutes(t *testing.T) []string {
 	fset := token.NewFileSet()
 	var files []*ast.File
 	paths, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, path := range paths {
 		if strings.HasSuffix(path, "_test.go") {
 			continue
 		}
 		src, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		f, err := parser.ParseFile(fset, path, src, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		files = append(files, f)
 	}
 	consts := map[string]ast.Expr{}

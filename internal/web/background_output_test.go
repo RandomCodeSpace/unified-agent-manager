@@ -40,22 +40,16 @@ func TestBackgroundOutputRouteScopesAndBoundsReads(t *testing.T) {
 	ts.m.mu.Unlock()
 
 	path := "/api/sessions/" + sum.ID + "/background-tasks/server/output"
-	if w := ts.do(http.MethodGet, path, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated=%d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, path, "")
 	w := ts.do(http.MethodGet, path, "", auth)
 	var out agentapi.BackgroundOutput
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK || out.Text != "line\n" || out.Cursor != "5:" || !out.More || out.Done {
 		t.Fatalf("first read=%d %s %v", w.Code, w.Body, err)
 	}
 	// A finished shell stays readable, and only an open from the start is counted.
-	if w := ts.do(http.MethodGet, path+"?cursor=5:", "", auth); w.Code != http.StatusOK {
-		t.Fatalf("continued read=%d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusOK, http.MethodGet, path+"?cursor=5:", "", auth)
 	// A jump to the newest output reaches the provider as asked and is not an open.
-	if w := ts.do(http.MethodGet, path+"?cursor="+agentapi.BackgroundOutputLatest+"5:", "", auth); w.Code != http.StatusOK {
-		t.Fatalf("jump read=%d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusOK, http.MethodGet, path+"?cursor="+agentapi.BackgroundOutputLatest+"5:", "", auth)
 	if got := strings.Join(reads, " "); got != "server@ server@5: server@latest:5:" || countOf(ts.m, "background_output_opened") != 1 {
 		t.Fatalf("reads=%q opened=%d", got, countOf(ts.m, "background_output_opened"))
 	}
@@ -65,9 +59,7 @@ func TestBackgroundOutputRouteScopesAndBoundsReads(t *testing.T) {
 			t.Fatalf("%s=%d", p, w.Code)
 		}
 	}
-	if w := ts.do(http.MethodGet, path+"?cursor="+strings.Repeat("9", maxBackgroundCursor+1), "", auth); w.Code != http.StatusBadRequest {
-		t.Fatalf("long cursor=%d", w.Code)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodGet, path+"?cursor="+strings.Repeat("9", maxBackgroundCursor+1), "", auth)
 	if len(reads) != 3 {
 		t.Fatalf("a refused request reached the provider: %q", reads)
 	}
@@ -76,16 +68,12 @@ func TestBackgroundOutputRouteScopesAndBoundsReads(t *testing.T) {
 		t.Fatalf("unavailable=%d %s", w.Code, w.Body)
 	}
 	readErr = errors.New("offline")
-	if w := ts.do(http.MethodGet, path, "", auth); w.Code != http.StatusBadGateway {
-		t.Fatalf("failed read=%d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusBadGateway, http.MethodGet, path, "", auth)
 	// A provider without the call is refused, not guessed at.
 	ts.m.mu.Lock()
 	ts.m.sessions[sum.ID].conv = conv
 	ts.m.mu.Unlock()
-	if w := ts.do(http.MethodGet, path, "", auth); w.Code != http.StatusConflict {
-		t.Fatalf("provider without output=%d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusConflict, http.MethodGet, path, "", auth)
 }
 
 // The snapshot tells the client which shells keep no output to read; a

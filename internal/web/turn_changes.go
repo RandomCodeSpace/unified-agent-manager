@@ -259,10 +259,5 @@ func readTurnChanges(path, id string) (TurnChanges, bool) {
 }
 func (s *Server) handleTurnChanges(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	rec, err := s.m.TurnChanges(r.PathValue("id"), r.PathValue("timing_id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, rec)
+	respond(w, http.StatusOK)(s.m.TurnChanges(r.PathValue("id"), r.PathValue("timing_id")))
 }

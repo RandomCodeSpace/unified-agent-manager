@@ -45,9 +45,7 @@ func TestConnectionTransportTLSAndPinnedPrivateDestination(t *testing.T) {
 	target.BaseURL = host.URL
 	target.AllowPrivate = true
 	allowed, err := connectionAddresses(context.Background(), target.BaseURL, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	target.AllowedAddresses = allowed
 	req, _ := http.NewRequest("GET", host.URL, nil)
 	s := &Server{}
@@ -72,9 +70,7 @@ func TestConnectionTransportTLSAndPinnedPrivateDestination(t *testing.T) {
 	transport, _ = s.connectionTransport(target)
 	defer transport.(*http.Transport).CloseIdleConnections()
 	response, err := transport.RoundTrip(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	_ = response.Body.Close()
 	if response.StatusCode != 204 || hits.Load() != 1 {
 		t.Fatal("approved verified target not reached")
@@ -130,21 +126,15 @@ func TestProxyTransportReusesConnectionsUntilThePolicyChanges(t *testing.T) {
 	target.BaseURL = host.URL
 	target.AllowPrivate = true
 	allowed, err := connectionAddresses(context.Background(), target.BaseURL, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	target.AllowedAddresses = allowed
 	get := func(target connectionTarget) http.RoundTripper {
 		t.Helper()
 		transport, err := s.proxyTransport(target)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		req, _ := http.NewRequest("GET", host.URL, nil)
 		response, err := transport.RoundTrip(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		_ = response.Body.Close()
 		return transport
 	}

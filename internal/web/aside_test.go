@@ -63,9 +63,7 @@ func TestAskAsideIsTransient(t *testing.T) {
 	m.sessions[sum.ID].queue = []QueuedPrompt{{RequestID: "queued-1", Text: "later"}}
 	m.mu.Unlock()
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	for len(sub.ch) > 0 {
 		<-sub.ch
@@ -230,9 +228,7 @@ func TestAskAsideReleasesOpAndAllowsOneAtATime(t *testing.T) {
 	}()
 	select {
 	case err := <-closed:
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close waited for the aside")
 	}
@@ -295,9 +291,7 @@ func TestAskAsideRoute(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"text":"aside answer"`) || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
 		t.Fatalf("route = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodPost, path, `{"question":"hi"} {}`, withCookie(ts)); w.Code != http.StatusBadRequest {
-		t.Fatalf("trailing body = %d", w.Code)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodPost, path, `{"question":"hi"} {}`, withCookie(ts))
 }
 
 // An aside waiting for its answer holds a CLI restart back, as a turn does.
@@ -358,15 +352,11 @@ func TestAskAsideKeepsAnsweredAsides(t *testing.T) {
 	sum, base := createSession(t, m, p)
 	c := attachAsideAsker(m, sum.ID, base)
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	base.EmitTurn(agentapi.TurnWorking, "")
 	base.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "fix it", Time: time.Now()})
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	for len(sub.ch) > 0 {
 		<-sub.ch
 	}
@@ -426,9 +416,7 @@ func TestAskAsideKeepsAnsweredAsides(t *testing.T) {
 		t.Fatalf("asides file = %v, %v", info, err)
 	}
 
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	m = startManager(t, st, p)
 	if list, err := m.Asides(sum.ID); err != nil || questions(list) != "why?,and then?,now?" || !sameAside(list[0], during) {
 		t.Fatalf("asides after a restart = %+v, %v", list, err)
@@ -437,9 +425,7 @@ func TestAskAsideKeepsAnsweredAsides(t *testing.T) {
 	if _, err := m.Archive(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Delete(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Delete(sum.ID))
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("deleted Task's asides: %v", err)
 	}
@@ -486,9 +472,7 @@ func TestAskAsideKeepsOnlyAnsweredAndBounded(t *testing.T) {
 	}
 	// A line a crash cut short is skipped.
 	f, err := os.OpenFile(filepath.Join(m.taskUploadDir(sum.ID), asidesFile), os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	_, _ = f.WriteString(`{"id":"cut","question":"x"`)
 	_ = f.Close()
 	if list, err := m.Asides(sum.ID); err != nil || len(list) != 1 || list[0].ID != got.Aside.ID {
@@ -502,9 +486,7 @@ func TestAsidesRoute(t *testing.T) {
 	sum, base := createSession(t, ts.m, ts.prov)
 	attachAsideAsker(ts.m, sum.ID, base)
 	path := "/api/sessions/" + sum.ID + "/asides"
-	if w := ts.do(http.MethodGet, path, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, path, "")
 	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); w.Code != http.StatusOK || w.Body.String() != `{"asides":[]}`+"\n" {
 		t.Fatalf("none = %d %q", w.Code, w.Body)
 	}
@@ -515,7 +497,5 @@ func TestAsidesRoute(t *testing.T) {
 	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"question":"hi","answer":"aside answer"`) {
 		t.Fatalf("kept = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodGet, "/api/sessions/nope/asides", "", withCookie(ts)); w.Code != http.StatusNotFound {
-		t.Fatalf("unknown Task = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/sessions/nope/asides", "", withCookie(ts))
 }

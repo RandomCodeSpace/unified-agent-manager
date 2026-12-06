@@ -47,9 +47,7 @@ func newGitLabItemsFixture(t *testing.T, auth int, responses map[string]gitLabFi
 			status = http.StatusOK
 		}
 		fixture := fmt.Sprintf("%s.%d", bin, i)
-		if err := os.WriteFile(fixture, fmt.Appendf(nil, "HTTP/2.0 %d %s\r\nContent-Type: application/json\r\n\r\n%s", status, http.StatusText(status), response.body), 0600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(fixture, fmt.Appendf(nil, "HTTP/2.0 %d %s\r\nContent-Type: application/json\r\n\r\n%s", status, http.StatusText(status), response.body), 0600))
 		fmt.Fprintf(&script, "'%s') cat \"$0.%d\"", endpoint, i)
 		if status >= 400 {
 			script.WriteString("; exit 1")
@@ -57,17 +55,13 @@ func newGitLabItemsFixture(t *testing.T, auth int, responses map[string]gitLabFi
 		script.WriteString(";;\n")
 	}
 	script.WriteString("*) exit 98;;\nesac\n")
-	if err := os.WriteFile(bin, []byte(script.String()), 0700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(bin, []byte(script.String()), 0700))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	prov := agenttest.NewProvider("fake", utilityCaps)
 	prov.SetModels(selectionModels(), nil)
 	m := startManager(t, openTestStore(t), prov)
 	source, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "Source Thread"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return gitLabItemsFixture{m: m, prov: prov, id: source.ID, bin: bin}
 }
 
@@ -109,9 +103,7 @@ func TestGitLabItemsReadStateWordsWithinTheThreadProject(t *testing.T) {
 	f := newGitLabItemsFixture(t, 0, gitLabItemResponses())
 	refs := []string{"mr:2", "issue:14", "issue:22", "epic:3", "pipeline:91", "job:1", "epic:3:other", "mr:x", "issue:15"}
 	items, err := f.m.gitLabItems(t.Context(), f.id, refs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	want := []struct{ kind, state, title string }{
 		{"mr", "opened", "Draft: demo"}, {"issue", "opened", "Health endpoint"}, {"task", "opened", "Task title"}, {"epic", "opened", "Epic title"},
 		{"pipeline", "failed", "demo"}, {"job", "failed", "lint"},
@@ -154,9 +146,7 @@ func TestGitLabItemsShareOneReadAndKeepTheLastStateWhileRateLimited(t *testing.T
 	read := func() []GitLabItemSummary {
 		t.Helper()
 		items, err := f.m.gitLabItems(t.Context(), f.id, refs)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return items
 	}
 	items := read()
@@ -185,9 +175,7 @@ func TestGitLabItemsShareOneReadAndKeepTheLastStateWhileRateLimited(t *testing.T
 	}
 	sort.Strings(keys)
 	fixture := fmt.Sprintf("%s.%d", f.bin, slices.Index(keys, "projects/42/merge_requests/2"))
-	if err := os.WriteFile(fixture, []byte("HTTP/2.0 429 Too Many Requests\r\nRetry-After: 120\r\n\r\n{}"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(fixture, []byte("HTTP/2.0 429 Too Many Requests\r\nRetry-After: 120\r\n\r\n{}"), 0600))
 	at = at.Add(gitLabItemTTL)
 	items = read()
 	for i, want := range []string{"opened", "failed"} {

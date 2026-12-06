@@ -157,9 +157,7 @@ func TestGitLabReviewActionBusyQueueAndRetry(t *testing.T) {
 		t.Fatalf("queue = %+v, %v", sub, err)
 	}
 	before, err := os.ReadFile(f.gate.executable + ".calls")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	again, err := f.m.gitLabReviewAction(t.Context(), f.source.ID, 7, req)
 	after, readErr := os.ReadFile(f.gate.executable + ".calls")
 	if err != nil || readErr != nil || again.Status != SubmissionQueued || string(before) != string(after) || len(detail(t, f.m, f.source.ID).Queue) != 1 {
@@ -170,14 +168,10 @@ func TestGitLabReviewActionBusyQueueAndRetry(t *testing.T) {
 		t.Fatalf("queue did not drain normally: %+v sends=%d", last, len(conv.Sends()))
 	}
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	if err := f.m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.m.Shutdown(context.Background()))
 	restarted := startManager(t, f.st, f.prov)
 	// A durable accepted receipt remains usable even if GitLab becomes absent.
-	if err := os.Remove(f.gate.executable); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(f.gate.executable))
 	opens := len(f.prov.Opens())
 	again, err = restarted.gitLabReviewAction(t.Context(), f.source.ID, 7, req)
 	if err != nil || again.Status != SubmissionAccepted || len(f.prov.Opens()) != opens {
@@ -221,9 +215,7 @@ func TestGitLabReviewActionDistinguishesTrackedAndCurrentRevisions(t *testing.T)
 	head := strings.Repeat("d", 40)
 	f := newGitLabReviewActionFixture(t, func(responses map[string]gitLabFixtureResponse) {
 		var mr map[string]any
-		if err := json.Unmarshal([]byte(responses["projects/42/merge_requests/7"].body), &mr); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal([]byte(responses["projects/42/merge_requests/7"].body), &mr))
 		mr["sha"] = head
 		responses["projects/42/merge_requests/7"] = gitLabFixtureResponse{body: gitLabFixtureJSON(mr)}
 	})

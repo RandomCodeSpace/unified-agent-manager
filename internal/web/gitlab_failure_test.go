@@ -25,9 +25,7 @@ func TestGitLabFailureTheRegexesMissIsDecidedOnce(t *testing.T) {
 	if _, err := f.m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "b"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.m.recordGitLabCommit(t.Context(), f.id, sha, "main"); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.m.recordGitLabCommit(t.Context(), f.id, sha, "main"))
 	f.prov.SetDecisionHook(func(_ context.Context, req agentapi.DecisionRequest) (agentapi.DecisionAnswer, error) {
 		if strings.Contains(req.Input, "Job: odd") {
 			return agentapi.DecisionAnswer{Choice: "typecheck"}, nil
@@ -57,9 +55,7 @@ func TestGitLabFailureTheRegexesMissIsDecidedOnce(t *testing.T) {
 		t.Fatalf("decided labels = %+v, %v", items[:2], err)
 	}
 	cfg, err := f.m.store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	failures := cfg.WebGitLab[gitLabCommitKey("gitlab.example.com", "group/sub/repo", sha)].Failures
 	if failures[1] != (store.WebGitLabFailure{Kind: "typecheck"}) || len(failures) != 3 {
 		t.Fatalf("receipt failures = %+v", failures)
@@ -110,17 +106,13 @@ func TestGitLabFailedJobIsLabelledOnceAndKeptInTheReceipt(t *testing.T) {
 	responses["projects/42/jobs/1/trace"] = gitLabFixtureResponse{body: "token glrt-secret\n--- FAIL: TestA (0.00s)\n--- FAIL: TestB (0.00s)\nFAIL\texample.com/pkg\t0.1s\n"}
 	responses["projects/42/jobs/3"] = gitLabFixtureResponse{body: `{"id":3,"name":"build","stage":"build","status":"failed","failure_reason":"runner_system_failure","pipeline":{"id":91,"project_id":42,"sha":"` + sha + `"}}`}
 	f := newGitLabItemsFixture(t, 0, responses)
-	if err := f.m.recordGitLabCommit(t.Context(), f.id, sha, "main"); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.m.recordGitLabCommit(t.Context(), f.id, sha, "main"))
 	at := time.Date(2026, 10, 24, 10, 0, 0, 0, time.UTC)
 	f.m.now = func() time.Time { return at }
 	read := func() []GitLabItemSummary {
 		t.Helper()
 		items, err := f.m.gitLabItems(t.Context(), f.id, []string{"job:1", "job:3", "pipeline:91"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return items
 	}
 	traces := func() int {
@@ -151,9 +143,7 @@ func TestGitLabFailedJobIsLabelledOnceAndKeptInTheReceipt(t *testing.T) {
 		t.Fatalf("job logs read %d times, want once (the runner failure needs none)", traces())
 	}
 	cfg, err := f.m.store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	failures := cfg.WebGitLab[gitLabCommitKey("gitlab.example.com", "group/sub/repo", sha)].Failures
 	if failures[1] != (store.WebGitLabFailure{Kind: "tests", Detail: "2 tests"}) || failures[3] != (store.WebGitLabFailure{Kind: "infra"}) {
 		t.Fatalf("receipt failures = %+v", failures)

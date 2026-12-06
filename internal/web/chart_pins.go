@@ -341,12 +341,7 @@ func (m *Manager) sweepPins(cfg store.Config) {
 
 func (s *Server) chartRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sessions/{id}/chart", func(w http.ResponseWriter, r *http.Request) {
-		c, err := s.m.TaskChart(r.PathValue("id"), r.URL.Query().Get("call"))
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, c)
+		respond(w, http.StatusOK)(s.m.TaskChart(r.PathValue("id"), r.URL.Query().Get("call")))
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/chart/pin", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -355,12 +350,7 @@ func (s *Server) chartRoutes(mux *http.ServeMux) {
 		if !decodeBody(w, r, &body) {
 			return
 		}
-		c, err := s.m.PinChart(r.PathValue("id"), body.CallID, true)
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, c)
+		respond(w, http.StatusOK)(s.m.PinChart(r.PathValue("id"), body.CallID, true))
 	})
 	mux.HandleFunc("GET /api/projects/{id}/charts", func(w http.ResponseWriter, r *http.Request) {
 		charts, err := s.m.PinnedCharts(r.PathValue("id"))
@@ -377,12 +367,7 @@ func (s *Server) chartRoutes(mux *http.ServeMux) {
 		if !decodeBody(w, r, &body) {
 			return
 		}
-		c, err := s.m.RefreshChart(r.Context(), r.PathValue("id"), r.PathValue("chart_id"), body.Auto)
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, c)
+		respond(w, http.StatusOK)(s.m.RefreshChart(r.Context(), r.PathValue("id"), r.PathValue("chart_id"), body.Auto))
 	})
 	mux.HandleFunc("DELETE /api/projects/{id}/charts/{chart_id}", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.m.UnpinChart(r.PathValue("id"), r.PathValue("chart_id")); err != nil {

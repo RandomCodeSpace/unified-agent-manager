@@ -20,22 +20,16 @@ func TestDeclarationValidatorUsesExistingWorkdirAndTempRulesWithoutGrant(t *test
 	workdir := t.TempDir()
 	project := addProject(t, m, workdir)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: project, Name: "declaration"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	workFile := filepath.Join(workdir, "report.txt")
-	if err := os.WriteFile(workFile, []byte("private bytes"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(workFile, []byte("private bytes"), 0600))
 	validate := m.declarationValidator(sum.ID, workdir)
 	if got, err := validate(context.Background(), "report.txt"); err != nil || got != workFile {
 		t.Fatalf("workdir = %q, %v", got, err)
 	}
 	tempDir, runtimeDir := t.TempDir(), t.TempDir()
 	roots, err := openGrantRoots(tempDir, runtimeDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	g := &tempGrants{manager: m, ctx: ctx, cancel: cancel, roots: roots, entries: make(map[string]*tempGrant), ops: make(chan struct{}, maxGrantOps)}
 	m.mu.Lock()
@@ -46,9 +40,7 @@ func TestDeclarationValidatorUsesExistingWorkdirAndTempRulesWithoutGrant(t *test
 	m.mu.Unlock()
 	t.Cleanup(func() { g.close() })
 	tempFile := filepath.Join(tempDir, "owned.txt")
-	if err := os.WriteFile(tempFile, []byte("private bytes"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(tempFile, []byte("private bytes"), 0600))
 	if got, err := validate(context.Background(), tempFile); err != nil || got != tempFile {
 		t.Fatalf("temporary = %q, %v", got, err)
 	}
@@ -70,9 +62,7 @@ func TestDeclarationValidatorUsesExistingWorkdirAndTempRulesWithoutGrant(t *test
 			t.Fatalf("accepted dot-segment temporary path %q as %q", candidate, got)
 		}
 	}
-	if err := os.Symlink(runtimeDir, filepath.Join(tempDir, "alias")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(runtimeDir, filepath.Join(tempDir, "alias")))
 	if got, err := validate(context.Background(), filepath.Join(tempDir, "alias", "anything")); err == nil {
 		t.Fatalf("accepted runtime alias %q", got)
 	}
@@ -87,25 +77,17 @@ func TestDeclarationReadableForeignOwnedWorkdirFileMatchesView(t *testing.T) {
 	workdir := t.TempDir()
 	project := addProject(t, m, workdir)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: project, Name: "readable workdir file"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	path := filepath.Join(workdir, "other-readable.txt")
-	if err := os.WriteFile(path, []byte("visible through other permissions"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, 0004); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(path, []byte("visible through other permissions"), 0600))
+	noErr(t, os.Chmod(path, 0004))
 	if err := os.Chown(path, 0, 0); err != nil {
 		if err := exec.Command("sudo", "-n", "chown", "0:0", path).Run(); err != nil {
 			t.Skipf("cannot prepare a foreign-owned permission fixture: %v", err)
 		}
 	}
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || stat.Uid == uint32(os.Geteuid()) || info.Mode().Perm()&0400 != 0 || info.Mode().Perm()&0004 == 0 {
 		t.Fatalf("fixture does not require other-read permission: mode=%v stat=%v", info.Mode(), info.Sys())

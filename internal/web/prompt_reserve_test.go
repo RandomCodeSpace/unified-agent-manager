@@ -19,16 +19,12 @@ import (
 func breakStore(t *testing.T, st *store.Store) func() {
 	t.Helper()
 	dir := filepath.Dir(st.Path())
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Chmod(dir, 0o500))
 	repaired := false
 	repair := func() {
 		if !repaired {
 			repaired = true
-			if err := os.Chmod(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Chmod(dir, 0o700))
 		}
 	}
 	t.Cleanup(repair)
@@ -105,9 +101,7 @@ func TestReservedPromptIsNotResentAfterACrash(t *testing.T) {
 	mustSubmit(t, m, sum.ID, "hello", rid, ModeSend, SubmissionAccepted)
 
 	st2, err := store.Open(filepath.Join(crashed, filepath.Base(st.Path())))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	prov2 := agenttest.NewProvider("fake", allCaps)
 	prov2.AddConversation(sum.ConversationID, nil)
 	m2 := startManager(t, st2, prov2)
@@ -141,9 +135,7 @@ func TestAcceptedPromptIsAnsweredFromItsRecord(t *testing.T) {
 	if ledger := string(rec.Web.CommandSubmissions); !strings.Contains(ledger, first) || !strings.Contains(ledger, second) || strings.Contains(ledger, SubmissionUncertain) {
 		t.Fatalf("saved ledger = %s", ledger)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	prov2 := agenttest.NewProvider("fake", allCaps)
 	prov2.AddConversation(sum.ConversationID, nil)
 	m2 := startManager(t, st, prov2)

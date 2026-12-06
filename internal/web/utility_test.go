@@ -41,9 +41,7 @@ func TestUtilityCallsAreLoggedAndCapped(t *testing.T) {
 	titled := func(text string) SessionSummary {
 		t.Helper()
 		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		mustSubmit(t, m, sum.ID, text, mustUUID(t), ModeSend, SubmissionAccepted)
 		return sum
 	}
@@ -91,9 +89,7 @@ func TestUtilityCallsAreLoggedAndCapped(t *testing.T) {
 		t.Fatalf("days = %+v", d)
 	}
 
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	again := startManager(t, st, prov)
 	if l := again.UtilityLog(0, utilityPage); len(l.Calls) != 3 || l.Calls[0].ID != 3 || l.Today.Calls != 2 || l.Today.Limit != 5 {
 		t.Fatalf("log after a restart = %+v", l)
@@ -136,12 +132,8 @@ func TestUtilityLogRewriteUsesAFreshTemporaryFile(t *testing.T) {
 	st := openTestStore(t)
 	dir := filepath.Dir(st.Path())
 	victim := filepath.Join(t.TempDir(), "victim")
-	if err := os.WriteFile(victim, []byte("keep"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(victim, filepath.Join(dir, utilityLogFile+".tmp")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(victim, []byte("keep"), 0o600))
+	noErr(t, os.Symlink(victim, filepath.Join(dir, utilityLogFile+".tmp")))
 	m := startManager(t, st)
 	m.utility.mu.Lock()
 	m.utility.calls = []UtilityCall{{ID: 1, At: time.Now(), Purpose: purposeTitle, Outcome: utilityOK}}
@@ -165,16 +157,12 @@ func TestUtilityLogPagesAndRetention(t *testing.T) {
 	var lines []string
 	for _, c := range []UtilityCall{old, yesterday} {
 		b, err := json.Marshal(c)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		lines = append(lines, string(b))
 	}
 	lines = append(lines, "not json")
 	path := filepath.Join(filepath.Dir(st.Path()), utilityLogFile)
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600))
 	m := startManager(t, st)
 	for i := range 5 {
 		m.utility.add(UtilityCall{At: now, Purpose: purposeConfigurationDraft, Outcome: utilityOK, PromptChars: i})
@@ -191,9 +179,7 @@ func TestUtilityLogPagesAndRetention(t *testing.T) {
 		t.Fatalf("last page = %+v", l.Calls)
 	}
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if text := string(data); strings.Count(text, "\n") != 6 || strings.Contains(text, "not json") || strings.Contains(text, `"id":1,`) {
 		t.Fatalf("log file after load =\n%s", text)
 	}
@@ -221,9 +207,7 @@ func TestUtilityLimitSettingAndRoutes(t *testing.T) {
 		t.Fatalf("limit 0 = %s", got)
 	}
 	cfg, err := ts.m.store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if l := cfg.WebSettings.UtilityDailyLimit; l == nil || *l != 0 {
 		t.Fatalf("stored limit = %v", l)
 	}
@@ -243,9 +227,7 @@ func TestUtilityLimitSettingAndRoutes(t *testing.T) {
 		t.Fatalf("unlimited off = %s", got)
 	}
 	patch(`{"utility_daily_limit":null}`, http.StatusOK)
-	if w := ts.do(http.MethodGet, "/api/utility", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("GET /api/utility without sign-in = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/utility", "")
 	for _, q := range []string{"?before=x", "?before=0", "?limit=0", "?limit=201"} {
 		if w := ts.do(http.MethodGet, "/api/utility"+q, "", auth); w.Code != http.StatusBadRequest {
 			t.Fatalf("GET /api/utility%s = %d", q, w.Code)
@@ -272,9 +254,7 @@ func TestUtilityUnlimitedAndRebuild(t *testing.T) {
 			t.Fatalf("call %d past the lifted limit: %v", i, err)
 		}
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	again := startManager(t, st)
 	if today := again.UtilityLog(0, 10).Today; today.Calls != 2 || today.Limit != 1 || !today.Unlimited || today.Paused {
 		t.Fatalf("today=%+v", today)
@@ -297,9 +277,7 @@ func TestUtilityInvalidPauseRebuilt(t *testing.T) {
 		m.utility.reserve(now, purposeMRDescription, 400, false)
 		m.utility.add(UtilityCall{At: now, Purpose: purposeMRDescription, Outcome: utilityOK, Valid: new(false), Fallback: true})
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	again := startManager(t, st)
 	if reason := again.utility.reserve(now, purposeMRDescription, 400, false); reason != skippedInvalid {
 		t.Fatalf("reason=%q", reason)
@@ -347,9 +325,7 @@ func TestUtilityInvalidPauseShownAndLoggedOnce(t *testing.T) {
 	if got := log.Today.PausedPurposes; len(got) != 1 || got[0] != purposeMRDescription || log.Today.Paused {
 		t.Fatalf("today=%+v", log.Today)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	again := startManager(t, st)
 	run(again)
 	if n := skipped(again); n != 1 {

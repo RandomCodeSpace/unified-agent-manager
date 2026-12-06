@@ -45,9 +45,7 @@ func TestMemoryPinsWhatTheCompactionDropped(t *testing.T) {
 			{"kind":"wish","item":1,"quote":"Never touch the vendored folder"}]}`, nil
 	})
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	finishTurn(conv, "Never touch the vendored folder; use pnpm only, not npm.", "Understood: pnpm, and the vendored folder stays as it is.")
 
@@ -78,9 +76,7 @@ func TestMemoryPinsWhatTheCompactionDropped(t *testing.T) {
 	}
 
 	// The notes are saved with the Thread; the next job reads only newer turns.
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	if rec, _ := loadRecord(t, st, "fake", sum.ID); rec.Web == nil || len(rec.Web.MemoryNotes) != 2 {
 		t.Fatalf("saved notes = %+v", rec.Web)
 	}

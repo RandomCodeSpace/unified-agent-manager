@@ -21,9 +21,7 @@ func TestEditScopeKeepsEditToolsInTheThreadFolder(t *testing.T) {
 	sum, _ := createSession(t, m, prov)
 	s := budgetSession(t, m, sum.ID)
 	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(s.workdir, "escape")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(outside, filepath.Join(s.workdir, "escape")))
 	// Every t.TempDir is in the temporary directory, which stays writable:
 	// point it elsewhere so the folders above are outside it.
 	t.Setenv("TMPDIR", t.TempDir())
@@ -74,9 +72,7 @@ func TestEditScopeAllowsAThreadFolderBehindALink(t *testing.T) {
 	sum, _ := createSession(t, m, prov)
 	s := budgetSession(t, m, sum.ID)
 	link := filepath.Join(t.TempDir(), "worktree")
-	if err := os.Symlink(s.workdir, link); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(s.workdir, link))
 	t.Setenv("TMPDIR", t.TempDir())
 	m.mu.Lock()
 	s.workdir = link
@@ -96,13 +92,9 @@ func TestCreateTaskPathInAProject(t *testing.T) {
 	caller, conv := createSession(t, m, prov)
 	dir := resolvedPath(t.TempDir())
 	target, err := m.AddProject(dir, "Target")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	sub := filepath.Join(dir, "pkg")
-	if err := os.Mkdir(sub, 0o750); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(sub, 0o750))
 	got, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"path":%q,"prompt":"fix it"}`, sub))
 	if got.ProjectID != target.ID || got.Mode != "safe" || len(child.Sends()) != 1 || child.Sends()[0] != "Work in the folder "+sub+".\n\nfix it" {
 		t.Fatalf("created = %+v, sends %q", got, child.Sends())
@@ -241,9 +233,7 @@ func TestGitScopeKeepsAWorktreeThreadInItsWorktree(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	s := budgetSession(t, m, sum.ID)
-	if err := os.MkdirAll(filepath.Join(s.workdir, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(s.workdir, "sub"), 0o755))
 	main := t.TempDir()
 	run := func(command string) string {
 		return m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Workdir: s.workdir, Args: map[string]any{"command": command}}).Deny

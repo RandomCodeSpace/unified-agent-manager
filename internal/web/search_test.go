@@ -14,9 +14,7 @@ func sessionStore(t *testing.T, rows ...[2]string) {
 	home := t.TempDir()
 	t.Setenv("COPILOT_HOME", home)
 	db, err := sql.Open("sqlite", filepath.Join(home, sessionStoreFile))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = db.Close() }()
 	if _, err := db.Exec(`CREATE VIRTUAL TABLE search_index USING fts5(content, session_id UNINDEXED, source_type UNINDEXED, source_id UNINDEXED)`); err != nil {
 		t.Fatal(err)
@@ -37,13 +35,9 @@ func TestSearchThreads(t *testing.T) {
 	)
 	m, prov, _ := newTestManager(t)
 	a, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	b, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: a.ProjectID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	setSession(m, a.ID, func(s *webSession) { s.convID = "conv-a" })
 	setSession(m, b.ID, func(s *webSession) { s.convID = "conv-b" })
 
@@ -87,10 +81,6 @@ func TestSearchThreadsWithoutAStore(t *testing.T) {
 func TestSearchRoute(t *testing.T) {
 	sessionStore(t)
 	ts := newTestServer(t, ServerConfig{})
-	if w := ts.do(http.MethodGet, "/api/search?q=x", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated search = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/search?q=x", "", withCookie(ts)); w.Code != http.StatusOK {
-		t.Fatalf("search = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/search?q=x", "")
+	ts.want(t, http.StatusOK, http.MethodGet, "/api/search?q=x", "", withCookie(ts))
 }

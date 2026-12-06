@@ -36,9 +36,7 @@ func TestEmbeddedFrontendPackaging(t *testing.T) {
 	if expect != "built" {
 		t.Fatalf("unknown UAM_EXPECT_WEB_ASSETS: %q", expect)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(s.Close)
 	get := func(path string, accept ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "http://localhost"+path, nil)

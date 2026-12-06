@@ -164,9 +164,7 @@ func TestDeltaTextClosedReleaseAndDeletionFreeBuffers(t *testing.T) {
 			conv.EmitDelta("reply", agentapi.ItemAssistant, "recorded")
 			conv.EmitDelta("reply", agentapi.ItemAssistant, " suffix")
 			sub, _, err := m.Subscribe(sum.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			defer m.Unsubscribe(sub)
 			m.mu.Lock()
 			s := m.sessions[sum.ID]
@@ -182,9 +180,7 @@ func TestDeltaTextClosedReleaseAndDeletionFreeBuffers(t *testing.T) {
 				t.Fatal(err)
 			}
 			if action == "delete" {
-				if err := m.Delete(sum.ID); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, m.Delete(sum.ID))
 			} else {
 				m.Unsubscribe(sub)
 			}
@@ -195,9 +191,7 @@ func TestDeltaTextClosedReleaseAndDeletionFreeBuffers(t *testing.T) {
 				t.Fatalf("after %s buffers=%d", action, remaining)
 			}
 			if action == "last viewer" {
-				if err := m.View(context.Background(), sum.ID); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, m.View(context.Background(), sum.ID))
 				if got := waitHistory(t, m, sum.ID, HistoryLoaded); len(got.Items) != 1 || got.Items[0].Text != "recorded suffix" {
 					t.Fatalf("reread=%+v", got)
 				}

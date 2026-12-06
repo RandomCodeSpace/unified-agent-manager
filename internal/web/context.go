@@ -145,12 +145,7 @@ func (s *Server) handleContextBreakdown(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusOK, ContextBreakdown{Prefix: out})
 		return
 	}
-	out, err := s.m.ContextBreakdown(r.Context(), r.PathValue("id"), attribution == "true")
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	respond(w, http.StatusOK)(s.m.ContextBreakdown(r.Context(), r.PathValue("id"), attribution == "true"))
 }
 
 func (s *Server) handleContextHeaviest(w http.ResponseWriter, r *http.Request) {

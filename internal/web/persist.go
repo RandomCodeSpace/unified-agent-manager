@@ -99,12 +99,26 @@ func (m *Manager) flushLaterLocked() {
 	})
 }
 
+// persistCoalesce is how long a save waits for more changes to write with it.
+var persistCoalesce = 50 * time.Millisecond
+
 func (m *Manager) persistLoop() {
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
 		case <-m.wake:
+			// A burst of changes becomes one write; Shutdown flushes what is
+			// left when the Manager stops meanwhile.
+			select {
+			case <-m.ctx.Done():
+				return
+			case <-time.After(persistCoalesce):
+			}
+			select {
+			case <-m.wake:
+			default:
+			}
 			if err := m.flush(); err != nil {
 				log.Warn("persist web sessions failed", "error", err)
 			}

@@ -21,9 +21,7 @@ import (
 func publishCall(t *testing.T, conv *agenttest.Conversation, callID, args string) agentapi.HostToolResult {
 	t.Helper()
 	res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: publishToolName, CallID: callID, Arguments: json.RawMessage(args)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return res
 }
 
@@ -31,12 +29,8 @@ func writeTree(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for name, text := range files {
 		p := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		noErr(t, os.WriteFile(p, []byte(text), 0o644))
 	}
 }
 
@@ -63,9 +57,7 @@ func TestPublishSnapshotsTheSiteAndServesOnlyIt(t *testing.T) {
 		"site/sub/node_modules/b": "module",
 	})
 	for link, target := range map[string]string{"site/out.txt": filepath.Join(outside, "secret.txt"), "site/in.txt": filepath.Join(dir, "secret.txt")} {
-		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink(target, filepath.Join(dir, link)))
 	}
 	res := publishCall(t, conv, "call-1", `{"path":"site","title":"Demo site"}`)
 	match := artifactIDText.FindStringSubmatch(res.Text)
@@ -119,9 +111,7 @@ func TestPublishSnapshotsTheSiteAndServesOnlyIt(t *testing.T) {
 			t.Errorf("GET %s = %d", other, w.Code)
 		}
 	}
-	if w := ts.do(http.MethodGet, base+"/", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("latest without a cookie = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, base+"/", "")
 }
 
 func TestPublishRefusesPathsOutsideTheThreadAndOverTheCaps(t *testing.T) {
@@ -131,17 +121,13 @@ func TestPublishRefusesPathsOutsideTheThreadAndOverTheCaps(t *testing.T) {
 	outside := t.TempDir()
 	writeTree(t, outside, map[string]string{"index.html": "outside"})
 	writeTree(t, dir, map[string]string{"index.html": "top", "noindex/a.css": "x", ".env": "TOKEN=x"})
-	if err := os.Symlink(outside, filepath.Join(dir, "linked")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(outside, filepath.Join(dir, "linked")))
 	many := map[string]string{"many/index.html": "x"}
 	for i := range maxArtifactFiles {
 		many[fmt.Sprintf("many/f%d.txt", i)] = "x"
 	}
 	writeTree(t, dir, many)
-	if err := os.MkdirAll(filepath.Join(dir, "big"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(dir, "big"), 0o755))
 	writeTree(t, dir, map[string]string{"big/index.html": "x"})
 	big, err := os.Create(filepath.Join(dir, "big", "blob.bin"))
 	if err != nil || big.Truncate(maxArtifactBytes) != nil || big.Close() != nil {
@@ -206,12 +192,8 @@ func TestPublishVersionsLatestAndDelete(t *testing.T) {
 	}
 
 	auth := ts.login(t, "127.0.0.1:8260")
-	if w := ts.do(http.MethodDelete, base+"/versions/3", "", auth); w.Code != http.StatusNoContent {
-		t.Fatalf("delete version = %d %s", w.Code, w.Body)
-	}
-	if w := ts.do(http.MethodDelete, base+"/versions/3", "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("delete version again = %d", w.Code)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodDelete, base+"/versions/3", "", auth)
+	ts.want(t, http.StatusNotFound, http.MethodDelete, base+"/versions/3", "", auth)
 	if _, err := os.Stat(artifactVersionDir(ts.m.artifactRoot(sum.ID), id, 3)); !os.IsNotExist(err) {
 		t.Fatalf("version 3 left on disk: %v", err)
 	}
@@ -220,9 +202,7 @@ func TestPublishVersionsLatestAndDelete(t *testing.T) {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Artifacts) != 1 || len(got.Artifacts[0].Versions) != maxArtifactVersions-1 {
 		t.Fatalf("list = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodDelete, base, "", auth); w.Code != http.StatusNoContent {
-		t.Fatalf("delete artifact = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodDelete, base, "", auth)
 	if list, _ := ts.m.Artifacts(sum.ID); len(list) != 0 || summaryArtifacts(ts.m, sum.ID) != 0 {
 		t.Fatalf("after delete = %+v", list)
 	}
@@ -241,9 +221,7 @@ func TestDeleteArtifactFailureAfterCommitBumpsTheRevision(t *testing.T) {
 	id := artifactIDText.FindStringSubmatch(publishCall(t, conv, "c1", `{"path":"report.html","title":"Report"}`).Text)[1]
 	publishCall(t, conv, "c2", `{"path":"report.html","title":"Report"}`)
 	v1 := artifactVersionDir(ts.m.artifactRoot(sum.ID), id, 1)
-	if err := os.Chmod(v1, 0o500); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Chmod(v1, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(v1, 0o700) })
 	before, _ := ts.m.Summary(sum.ID)
 	if err := ts.m.DeleteArtifact(sum.ID, id, 1); err == nil {
@@ -275,9 +253,7 @@ func TestPublishRefusesExcludedOrLinkedSelections(t *testing.T) {
 		"site/.env.d/index.html":      "env",
 		"site/index.html":             "site",
 	})
-	if err := os.Symlink(filepath.Join(dir, "site"), filepath.Join(dir, "alias")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(filepath.Join(dir, "site"), filepath.Join(dir, "alias")))
 	for _, p := range []string{".git/config", ".git/site", "node_modules/pkg/index.html", "site/.env.local", "site/.env.d", "site/.env.d/index.html", dir + "/.git/site", "alias", "alias/index.html"} {
 		if res := publishCall(t, conv, "c", `{"path":"`+p+`","title":"x"}`); !res.Failed {
 			t.Errorf("publish %s = %+v", p, res)
@@ -294,20 +270,12 @@ func TestSnapshotDirRefusesASwappedFolder(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"site/index.html": "site", ".git/index.html": "repo"})
 	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = root.Close() }()
 	info, err := root.Lstat("site")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(dir, "site"), filepath.Join(dir, "old")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(".git", filepath.Join(dir, "site")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
+	noErr(t, os.Rename(filepath.Join(dir, "site"), filepath.Join(dir, "old")))
+	noErr(t, os.Symlink(".git", filepath.Join(dir, "site")))
 	if _, err := openSnapshotDir(root, "site", info); err == nil {
 		t.Fatal("opened the link put in the folder's place")
 	}
@@ -321,19 +289,13 @@ func TestSnapshotCopiesThroughTheOpenedRoot(t *testing.T) {
 	workdir := filepath.Join(parent, "work")
 	writeTree(t, workdir, map[string]string{"index.html": "original"})
 	root, err := os.OpenRoot(workdir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = root.Close() }()
-	if err := os.Rename(workdir, filepath.Join(parent, "moved")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Rename(workdir, filepath.Join(parent, "moved")))
 	writeTree(t, workdir, map[string]string{"index.html": "replacement"})
 	dst := t.TempDir()
 	s := snapshotter{ctx: context.Background()}
-	if err := s.copyDir(root, dst, "", 1); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, s.copyDir(root, dst, "", 1))
 	if data, _ := os.ReadFile(filepath.Join(dst, "index.html")); string(data) != "original" {
 		t.Fatalf("copied %q", data)
 	}
@@ -346,12 +308,8 @@ func TestPublishLeavesOutHardLinksAndSpecialFiles(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	sum, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	writeTree(t, dir, map[string]string{"site/index.html": "page", ".env": "TOKEN=secret"})
-	if err := os.Link(filepath.Join(dir, ".env"), filepath.Join(dir, "site", "env.txt")); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(filepath.Join(dir, "site", "pipe"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Link(filepath.Join(dir, ".env"), filepath.Join(dir, "site", "env.txt")))
+	noErr(t, syscall.Mkfifo(filepath.Join(dir, "site", "pipe"), 0o600))
 	res := publishCall(t, conv, "c1", `{"path":"site","title":"Site"}`)
 	if res.Failed || !strings.Contains(res.Text, "1 files") || !strings.Contains(res.Text, "env.txt (has other hard links)") || !strings.Contains(res.Text, "pipe (a link or special file)") {
 		t.Fatalf("publish = %+v", res)
@@ -372,13 +330,9 @@ func TestPublishBoundsFoldersAndDepth(t *testing.T) {
 	_, conv, dir := chartTask(t, ts.m, ts.prov, "")
 	writeTree(t, dir, map[string]string{"wide/index.html": "x", "deep/index.html": "x"})
 	for i := range maxArtifactFiles {
-		if err := os.Mkdir(filepath.Join(dir, "wide", fmt.Sprintf("d%d", i)), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Mkdir(filepath.Join(dir, "wide", fmt.Sprintf("d%d", i)), 0o700))
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "deep", strings.Repeat("d/", maxArtifactDepth+1)), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(dir, "deep", strings.Repeat("d/", maxArtifactDepth+1)), 0o700))
 	for p, want := range map[string]string{"wide": "more than 500 files and folders", "deep": "more than 32 deep"} {
 		if res := publishCall(t, conv, "c", `{"path":"`+p+`","title":"x"}`); !res.Failed || !strings.Contains(res.Text, want) {
 			t.Errorf("publish %s = %+v", p, res)
@@ -430,9 +384,7 @@ func TestPublishNeverReusesAVersionNumber(t *testing.T) {
 		t.Fatalf("v2 = %d %q", w.Code, w.Body)
 	}
 	before, _ := ts.m.Summary(sum.ID)
-	if w := ts.do(http.MethodDelete, base+"/versions/2", "", auth); w.Code != http.StatusNoContent {
-		t.Fatalf("delete = %d", w.Code)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodDelete, base+"/versions/2", "", auth)
 	after, _ := ts.m.Summary(sum.ID)
 	if after.Artifacts != before.Artifacts || after.ArtifactsRevision == before.ArtifactsRevision {
 		t.Fatalf("summary before %+v after %+v", before, after)
@@ -441,9 +393,7 @@ func TestPublishNeverReusesAVersionNumber(t *testing.T) {
 	if res := publishCall(t, conv, "c3", `{"path":"report.html","title":"Report"}`); !strings.Contains(res.Text, "version 3") {
 		t.Fatalf("next publish = %+v", res)
 	}
-	if w := ts.do(http.MethodGet, key, ""); w.Code != http.StatusNotFound {
-		t.Fatalf("deleted version's key = %d %q", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, key, "")
 }
 
 // What an interrupted publish left is never served and goes on the next

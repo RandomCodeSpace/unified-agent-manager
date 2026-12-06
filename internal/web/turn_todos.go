@@ -294,12 +294,7 @@ func readTurnTodos(path, timingID string) (TurnTodos, bool) {
 }
 
 func (s *Server) handleTurnTodos(w http.ResponseWriter, r *http.Request) {
-	rec, err := s.m.TurnTodos(r.PathValue("id"), r.PathValue("timing_id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, rec)
+	respond(w, http.StatusOK)(s.m.TurnTodos(r.PathValue("id"), r.PathValue("timing_id")))
 }
 
 // TodoHistory returns every todo list kept for Task id: the live list, or
@@ -359,10 +354,5 @@ func readAllTurnTodos(path string) map[string]TurnTodos {
 }
 
 func (s *Server) handleTodoHistory(w http.ResponseWriter, r *http.Request) {
-	h, err := s.m.TodoHistory(r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, h)
+	respond(w, http.StatusOK)(s.m.TodoHistory(r.PathValue("id")))
 }

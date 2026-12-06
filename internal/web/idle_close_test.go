@@ -17,9 +17,7 @@ func TestIdleSweepLeavesATaskInUse(t *testing.T) {
 	setNow(m, start)
 	m.closeIdleConversations() // first seen now
 	s, err := m.lookup(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 
 	// A prompt, open or stage change holds the Task when the sweep comes.
 	setNow(m, start.Add(idleClose))

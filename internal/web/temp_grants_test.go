@@ -31,17 +31,11 @@ type grantFixture struct {
 func newGrantFixture(t *testing.T, configure ...func(string, string) (string, string)) grantFixture {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	runtime := filepath.Join(dir, "runtime")
-	if err := os.Mkdir(runtime, 0700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(runtime, 0700))
 	file := filepath.Join(dir, "report.txt")
-	if err := os.WriteFile(file, []byte(strings.Repeat("0123456789abcdef", 8192)), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(file, []byte(strings.Repeat("0123456789abcdef", 8192)), 0600))
 	tempPath, runtimePath := dir, runtime
 	if len(configure) != 0 {
 		tempPath, runtimePath = configure[0](dir, runtime)
@@ -56,9 +50,7 @@ func newGrantFixture(t *testing.T, configure ...func(string, string) (string, st
 func (f grantFixture) post(t *testing.T, candidate string) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"path": candidate})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return f.ts.do(http.MethodPost, "/api/sessions/"+f.task.ID+"/file-grants", string(body), f.auth)
 }
 
@@ -69,9 +61,7 @@ func (f grantFixture) create(t *testing.T, candidate string) fileGrant {
 		t.Fatalf("create = %d %s", w.Code, w.Body.String())
 	}
 	var grant fileGrant
-	if err := json.Unmarshal(w.Body.Bytes(), &grant); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &grant))
 	return grant
 }
 
@@ -133,9 +123,7 @@ func TestTempGrantHTTPContract(t *testing.T) {
 	}
 	meta := f.ts.do("GET", "/api/meta", "", f.auth)
 	var metadata Meta
-	if err := json.Unmarshal(meta.Body.Bytes(), &metadata); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(meta.Body.Bytes(), &metadata))
 	if metadata.TempRoot != f.dir || len(metadata.TempRootAliases) != 0 {
 		t.Fatalf("meta = %+v", metadata)
 	}
@@ -202,40 +190,26 @@ func TestTempGrantPathPolicy(t *testing.T) {
 	f := newGrantFixture(t)
 	write := func(name string) {
 		t.Helper()
-		if err := os.WriteFile(name, []byte("private"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(name, []byte("private"), 0600))
 	}
 	write(filepath.Join(f.runtime, "secret.txt"))
 	for name, target := range map[string]string{"file-link": f.file, "runtime-link": f.runtime, "dir-link": f.dir} {
-		if err := os.Symlink(target, filepath.Join(f.dir, name)); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink(target, filepath.Join(f.dir, name)))
 	}
 	hard := filepath.Join(f.dir, "hard.txt")
-	if err := os.Link(f.file, hard); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Link(f.file, hard))
 	if w := f.post(t, f.file); w.Code != 404 {
 		t.Fatalf("hardlink = %d", w.Code)
 	}
-	if err := os.Remove(hard); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(hard))
 	unreadable := filepath.Join(f.dir, "unreadable.txt")
 	write(unreadable)
-	if err := os.Chmod(unreadable, 0); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Chmod(unreadable, 0))
 	large := filepath.Join(f.dir, "large.txt")
 	write(large)
-	if err := os.Truncate(large, maxGrantFileBytes+1); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Truncate(large, maxGrantFileBytes+1))
 	fifo := filepath.Join(f.dir, "fifo")
-	if err := unix.Mkfifo(fifo, 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, unix.Mkfifo(fifo, 0600))
 	for candidate, status := range map[string]int{
 		"relative.txt": 400, f.dir + "/../report.txt": 400, f.dir + "/./report.txt": 400, f.dir + "/x\x00": 400,
 		"/" + strings.Repeat("x", maxGrantPathBytes): 400, f.dir + "/" + strings.Repeat("a/", maxGrantDepth) + "x": 400,
@@ -250,47 +224,33 @@ func TestTempGrantPathPolicy(t *testing.T) {
 	if os.Getuid() == 0 {
 		foreign := filepath.Join(f.dir, "foreign.txt")
 		write(foreign)
-		if err := os.Chown(foreign, 1, -1); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Chown(foreign, 1, -1))
 		if w := f.post(t, foreign); w.Code != 404 {
 			t.Fatalf("foreign UID = %d", w.Code)
 		}
 	}
 	// The configured root alias is allowed; arbitrary aliases below it are not.
 	alias := filepath.Join(t.TempDir(), "temp-alias")
-	if err := os.Symlink(f.dir, alias); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(f.dir, alias))
 	roots, err := openGrantRoots(alias, f.runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer roots.close()
 	if roots.canonical != f.dir || len(roots.aliases) != 1 || roots.aliases[0] != alias {
 		t.Fatalf("roots = %+v", roots)
 	}
 	for _, candidate := range []string{f.file, filepath.Join(alias, "report.txt")} {
 		rel, err := roots.relative(candidate)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		opened, err := roots.checkedOpen(context.Background(), rel, nil, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		_ = opened.Close()
 	}
 	// Identity rejects a renamed runtime root; its original configured name
 	// stays forbidden even if a different directory replaces it.
 	_ = f.create(t, f.file)
 	renamed := filepath.Join(f.dir, "moved-runtime")
-	if err := os.Rename(f.runtime, renamed); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(f.runtime, 0700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Rename(f.runtime, renamed))
+	noErr(t, os.Mkdir(f.runtime, 0700))
 	write(filepath.Join(f.runtime, "secret.txt"))
 	for _, candidate := range []string{renamed + "/secret.txt", f.runtime + "/secret.txt"} {
 		if w := f.post(t, candidate); w.Code != 404 {
@@ -305,29 +265,17 @@ func TestTempGrantRejectsParentAndFileSwaps(t *testing.T) {
 			t.Run(phase+"/"+replacement, func(t *testing.T) {
 				f := newGrantFixture(t)
 				parent := filepath.Join(f.dir, "parent")
-				if err := os.Mkdir(parent, 0700); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Mkdir(parent, 0700))
 				candidate := filepath.Join(parent, "secret.txt")
-				if err := os.WriteFile(candidate, []byte("forbidden-original"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.WriteFile(candidate, []byte("forbidden-original"), 0600))
 				hook := func() {
 					moved := filepath.Join(f.runtime, "moved")
-					if err := os.Rename(parent, moved); err != nil {
-						t.Fatal(err)
-					}
+					noErr(t, os.Rename(parent, moved))
 					if replacement == "symlink" {
-						if err := os.Symlink(moved, parent); err != nil {
-							t.Fatal(err)
-						}
+						noErr(t, os.Symlink(moved, parent))
 					} else {
-						if err := os.Mkdir(parent, 0700); err != nil {
-							t.Fatal(err)
-						}
-						if err := os.WriteFile(candidate, []byte("replacement"), 0600); err != nil {
-							t.Fatal(err)
-						}
+						noErr(t, os.Mkdir(parent, 0700))
+						noErr(t, os.WriteFile(candidate, []byte("replacement"), 0600))
 					}
 				}
 				g := f.ts.srv.grants
@@ -353,31 +301,17 @@ func TestTempGrantRejectsParentAndFileSwaps(t *testing.T) {
 			entry := f.entry(grant.ID)
 			switch change {
 			case "replace":
-				if err := os.Remove(f.file); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(f.file, []byte("replacement"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Remove(f.file))
+				noErr(t, os.WriteFile(f.file, []byte("replacement"), 0600))
 			case "hardlink":
-				if err := os.Link(f.file, f.file+"-link"); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Link(f.file, f.file+"-link"))
 			case "chmod":
-				if err := os.Chmod(f.file, 0); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Chmod(f.file, 0))
 			case "grow":
-				if err := os.Truncate(f.file, maxGrantFileBytes+1); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Truncate(f.file, maxGrantFileBytes+1))
 			case "symlink":
-				if err := os.Rename(f.file, f.file+"-moved"); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(f.file+"-moved", f.file); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Rename(f.file, f.file+"-moved"))
+				noErr(t, os.Symlink(f.file+"-moved", f.file))
 			}
 			w := f.ts.do("GET", grant.URL, "")
 			if w.Code != 404 && w.Code != 413 {
@@ -398,9 +332,7 @@ func TestTempGrantConcurrentRangesAndLiveWrites(t *testing.T) {
 	grant := f.create(t, f.file)
 	// In-place edits preserve the authorized object, unlike replacement.
 	file, err := os.OpenFile(f.file, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err = file.WriteAt([]byte("live"), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -443,9 +375,7 @@ func TestTempGrantPublicationRacesAndCapacity(t *testing.T) {
 			file := <-paused
 			switch action {
 			case "delete":
-				if err := f.ts.m.Delete(f.task.ID); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, f.ts.m.Delete(f.task.ID))
 			case "close":
 				f.ts.srv.Close()
 			case "cancel":
@@ -521,9 +451,7 @@ func TestTempGrantReaderCancellationAndCleanup(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			opened, readCtx, release, err := g.open(ctx, "127.0.0.1:8260", f.task.ID, grant.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			defer release()
 			if entry.comparisons != 0 {
 				t.Fatal("comparison lease did not end")
@@ -541,9 +469,7 @@ func TestTempGrantReaderCancellationAndCleanup(t *testing.T) {
 				if _, err := f.ts.m.Archive(f.task.ID); err != nil {
 					t.Fatal(err)
 				}
-				if err := f.ts.m.Delete(f.task.ID); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, f.ts.m.Delete(f.task.ID))
 			case "close":
 				f.ts.srv.Close()
 			case "request":
@@ -613,9 +539,7 @@ func TestTempGrantUnavailableRootsAndRedaction(t *testing.T) {
 	}
 	for range 3 {
 		s, err := NewServer(ServerConfig{Manager: f.ts.m, Token: testToken})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		if len(f.ts.m.fileGrants) != 1 {
 			t.Fatal("unexpected registry count")
 		}
@@ -629,16 +553,12 @@ func TestTempGrantUnavailableRootsAndRedaction(t *testing.T) {
 func TestTempGrantRefusesTempRootInsideRuntime(t *testing.T) {
 	f := newGrantFixture(t, func(temp, runtime string) (string, string) {
 		inside := filepath.Join(runtime, "temp")
-		if err := os.Mkdir(inside, 0700); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Mkdir(inside, 0700))
 		return inside, runtime
 	})
 	inside := filepath.Join(f.runtime, "temp")
 	file := filepath.Join(inside, "private.txt")
-	if err := os.WriteFile(file, []byte("runtime-private"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(file, []byte("runtime-private"), 0600))
 	w := f.post(t, file)
 	if w.Code != 503 || strings.Contains(w.Body.String(), "runtime-private") {
 		t.Fatalf("nested configured temp root = %d %s", w.Code, w.Body.String())
@@ -652,16 +572,10 @@ func TestTempGrantRefusesTempRootInsideRuntime(t *testing.T) {
 func TestTempGrantPinsRuntimeBeforeFirstRequest(t *testing.T) {
 	f := newGrantFixture(t)
 	secret := filepath.Join(f.runtime, "private.txt")
-	if err := os.WriteFile(secret, []byte("runtime-private"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(secret, []byte("runtime-private"), 0600))
 	moved := filepath.Join(f.dir, "renamed-runtime")
-	if err := os.Rename(f.runtime, moved); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(f.runtime, 0700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Rename(f.runtime, moved))
+	noErr(t, os.Mkdir(f.runtime, 0700))
 	w := f.post(t, filepath.Join(moved, "private.txt"))
 	if w.Code != 404 {
 		t.Fatalf("runtime renamed before first grant = %d", w.Code)
@@ -673,22 +587,16 @@ func TestTempGrantRefusesMovedConfiguredTempRoot(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			f := newGrantFixture(t, func(temp, runtime string) (string, string) {
 				child := filepath.Join(temp, "actual-temp")
-				if err := os.Mkdir(child, 0700); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Mkdir(child, 0700))
 				return child, runtime
 			})
 			temp := filepath.Join(f.dir, "actual-temp")
 			file := filepath.Join(temp, "report.txt")
-			if err := os.WriteFile(file, []byte("moved-under-runtime"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(file, []byte("moved-under-runtime"), 0600))
 			grant := f.create(t, file)
 			moved := filepath.Join(f.runtime, "moved-temp")
 			move := func() {
-				if err := os.Rename(temp, moved); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Rename(temp, moved))
 			}
 			if phase == "before-rewalk" {
 				f.ts.srv.grants.beforeRewalk = move
@@ -696,9 +604,7 @@ func TestTempGrantRefusesMovedConfiguredTempRoot(t *testing.T) {
 				move()
 			}
 			if phase == "symlink-replacement" {
-				if err := os.Symlink(moved, temp); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Symlink(moved, temp))
 			}
 			defer func() {
 				if phase == "symlink-replacement" {
@@ -721,9 +627,7 @@ func TestTempGrantBoundsResponseToCheckedSize(t *testing.T) {
 	f := newGrantFixture(t)
 	grant := f.create(t, f.file)
 	f.ts.srv.grants.beforeRead = func() {
-		if err := os.Truncate(f.file, maxGrantFileBytes+1); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Truncate(f.file, maxGrantFileBytes+1))
 	}
 	w := f.ts.do("GET", grant.URL, "")
 	if w.Code != 200 || w.Body.Len() != int(grant.Size) || w.Header().Get("Content-Length") != strconv.FormatInt(grant.Size, 10) {
@@ -754,9 +658,7 @@ func TestTempGrantClosesDescriptorsDuringBlockedWrite(t *testing.T) {
 	g := f.ts.srv.grants
 	entry := f.entry(grant.ID)
 	file, ctx, release, err := g.open(context.Background(), "127.0.0.1:8260", f.task.ID, grant.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	w := &grantBlockedWriter{ResponseRecorder: httptest.NewRecorder(), started: make(chan struct{}), resume: make(chan struct{})}
 	done := make(chan struct{})
 	go func() {
@@ -800,9 +702,7 @@ func TestTempGrantCancellationDoesNotRevokeOtherReaders(t *testing.T) {
 	var releases []func()
 	for range maxGrantOps {
 		_, _, release, err := g.open(context.Background(), "127.0.0.1:8260", f.task.ID, grant.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		releases = append(releases, release)
 	}
 	if _, err := g.create(context.Background(), "127.0.0.1:8260", f.task.ID, f.file); statusOf(err) != 429 {
@@ -830,9 +730,7 @@ func TestTempGrantIdleExpiryAndRootCleanup(t *testing.T) {
 		t.Fatal("idle expired entry retained")
 	}
 	roots, err := g.rootsForUse()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	f.ts.srv.Close()
 	for _, root := range []*os.Root{roots.temp, roots.runtime} {
 		if file, err := root.Open("."); err == nil {
@@ -852,43 +750,27 @@ func TestTempGrantOpenFailureDescriptorBound(t *testing.T) {
 	}
 	dir := t.TempDir()
 	runtime := filepath.Join(dir, "runtime")
-	if err := os.Mkdir(runtime, 0700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(runtime, 0700))
 	roots, err := openGrantRoots(dir, runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer roots.close()
 	deep := strings.Repeat("d/", maxGrantDepth-1)
-	if err := os.MkdirAll(filepath.Join(dir, deep), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, deep, "file"), []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(dir, deep), 0700))
+	noErr(t, os.WriteFile(filepath.Join(dir, deep, "file"), []byte("x"), 0600))
 	// Warm the runtime poller before measuring descriptors.
 	file, err := roots.checkedOpen(context.Background(), deep+"file", nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	_ = file.Close()
 	before, err := count()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	peak := before
 	hook := func() {
 		n, err := count()
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		peak = max(peak, n)
 	}
 	file, err = roots.checkedOpen(context.Background(), deep+"file", hook, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	_ = file.Close()
 	for range 16 {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -903,9 +785,7 @@ func TestTempGrantOpenFailureDescriptorBound(t *testing.T) {
 		}
 	}
 	after, err := count()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if after != before || peak > before+3 {
 		t.Fatalf("descriptor count before=%d peak=%d after=%d", before, peak, after)
 	}

@@ -168,9 +168,7 @@ func TestQueuePausesUntilResumedOrCleared(t *testing.T) {
 	mustSubmit(t, m, sum.ID, "now", mustUUID(t), ModeQueue, SubmissionAccepted)
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 
-	if err := m.ResumeQueue(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ResumeQueue(sum.ID))
 	waitLastSubmission(t, m, sum.ID, ridB)
 	if d := detail(t, m, sum.ID); d.QueuePaused || len(d.Queue) != 0 || strings.Join(conv.Sends(), ",") != "first,next,now,B" {
 		t.Fatalf("after resume: paused=%v queue=%s sends=%q", d.QueuePaused, queueTexts(d), conv.Sends())
@@ -189,9 +187,7 @@ func TestQueuePausesUntilResumedOrCleared(t *testing.T) {
 	if d := detail(t, m, sum.ID); !d.QueuePaused || queueTexts(d) != "C,D" {
 		t.Fatalf("after a failed turn: paused=%v queue=%s", d.QueuePaused, queueTexts(d))
 	}
-	if err := m.ClearQueue(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ClearQueue(sum.ID))
 	if d := detail(t, m, sum.ID); d.QueuePaused || len(d.Queue) != 0 || d.Queued != 0 {
 		t.Fatalf("after clear: paused=%v queue=%+v", d.QueuePaused, d.Queue)
 	}
@@ -230,9 +226,7 @@ func TestQueuePausesWhenADrainedPromptIsNotAccepted(t *testing.T) {
 	if d := detail(t, m, sum.ID); !d.QueuePaused || queueTexts(d) != "C,D" {
 		t.Fatalf("after a rejected prompt: paused=%v queue=%s", d.QueuePaused, queueTexts(d))
 	}
-	if err := m.ResumeQueue(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ResumeQueue(sum.ID))
 	if last := waitLastSubmission(t, m, sum.ID, ridC); last.Status != SubmissionUncertain {
 		t.Fatalf("drained C = %+v", last)
 	}
@@ -331,9 +325,7 @@ func TestQueueCancelLimitAndRepeatedRequestIDs(t *testing.T) {
 	}
 
 	for range 2 { // cancelling again succeeds
-		if err := m.CancelQueued(sum.ID, rids[1]); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, m.CancelQueued(sum.ID, rids[1]))
 	}
 	d := detail(t, m, sum.ID)
 	if len(d.Queue) != maxQueue-1 || d.Queue[0].RequestID != rids[0] || d.Queue[1].RequestID != rids[2] {
@@ -411,9 +403,7 @@ func TestQueueFramesFollowEveryChangeAndMoveUpdatedAt(t *testing.T) {
 	m, prov, st := newTestManager(t)
 	sum, conv := busySession(t, m, prov)
 	sub, snapRaw, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	snap := parseFrame(t, snapRaw)
 	if session := string(snap.data["session"]); !strings.Contains(session, `"queue":[]`) || !strings.Contains(session, `"queue_paused":false`) || !strings.Contains(session, `"queued":0`) {
 		t.Fatalf("snapshot session = %s", session)
@@ -438,9 +428,7 @@ func TestQueueFramesFollowEveryChangeAndMoveUpdatedAt(t *testing.T) {
 	}
 	queueOf := func(f frame) queueFrame {
 		var q queueFrame
-		if err := json.Unmarshal(mustJSON(t, f.data), &q); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(mustJSON(t, f.data), &q))
 		return q
 	}
 	summaryOf := func(f frame) SessionSummary {
@@ -481,9 +469,7 @@ func TestQueueFramesFollowEveryChangeAndMoveUpdatedAt(t *testing.T) {
 	m.mu.Lock()
 	m.now = func() time.Time { return evenLater }
 	m.mu.Unlock()
-	if err := m.ResumeQueue(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ResumeQueue(sum.ID))
 	if q := queueOf(next("queue")); q.Paused || len(q.Queue) != 1 {
 		t.Fatalf("resume frame = %+v", q)
 	}
@@ -511,9 +497,7 @@ func TestQueueFramesFollowEveryChangeAndMoveUpdatedAt(t *testing.T) {
 func mustJSON(t *testing.T, fields map[string]json.RawMessage) []byte {
 	t.Helper()
 	b, err := json.Marshal(fields)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return b
 }
 
@@ -523,14 +507,10 @@ func TestServiceStopSendsNothingAndKeepsTheQueuePaused(t *testing.T) {
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := NewManager(st, []agentapi.Provider{prov})
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	sum, conv := busySession(t, m, prov)
 	mustSubmit(t, m, sum.ID, "B", mustUUID(t), ModeQueue, SubmissionQueued)
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if len(conv.Sends()) != 1 {
 		t.Fatalf("stopping sent the queue: %q", conv.Sends())
 	}

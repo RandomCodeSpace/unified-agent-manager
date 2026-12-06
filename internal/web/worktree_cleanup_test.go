@@ -60,9 +60,7 @@ func TestSettleRemovesTheWorktreeAndReopenRecreatesIt(t *testing.T) {
 	}
 	// Back in use, it is listed once: among the worktrees, not as removed.
 	list, err := ts.m.ListWorktrees(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !slices.ContainsFunc(list.Worktrees, func(e WorktreeEntry) bool { return e.Path == path }) || slices.ContainsFunc(list.Removed, func(r RemovedWorktree) bool { return r.Path == path }) {
 		t.Fatalf("worktrees = %+v, removed = %+v", list.Worktrees, list.Removed)
 	}
@@ -112,9 +110,7 @@ func TestSettleKeepsAWorktreeWithIgnoredFiles(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	kept, project := worktreeThread(t, ts, repo, "")
 	clean, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Place: &PlaceRequest{Mode: placeWorktree}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, sum := range []SessionSummary{kept, clean} {
 		writeRepoFile(t, sum.Worktree.Path, "node_modules/pkg/index.js", "x\n")
 		writeRepoFile(t, sum.Worktree.Path, "web/bin/tool", "x\n")
@@ -137,9 +133,7 @@ func TestSettleKeepsAWorktreeWithIgnoredFiles(t *testing.T) {
 		}
 	}
 	list, err := ts.m.ListWorktrees(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(list.Worktrees) != 1 || list.Worktrees[0].Path != kept.Worktree.Path || list.Worktrees[0].Uncommitted != 2 {
 		t.Fatalf("listed = %+v", list.Worktrees)
 	}
@@ -231,9 +225,7 @@ func TestRunAgainRunsInTheWorktree(t *testing.T) {
 	waitUntil(t, "worktree removed", func() bool { return worktreeGone(path) })
 
 	again, err := ts.m.Rerun(t.Context(), sum.ID, RerunRequest{RequestID: mustUUID(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if again.Workdir != sum.Workdir || again.Worktree.Path != path || again.Worktree.Branch != branch || again.Branch != branch {
 		t.Fatalf("run again = workdir %q, worktree %+v, branch %q", again.Workdir, again.Worktree, again.Branch)
 	}
@@ -283,9 +275,7 @@ func TestRemovedLogKeepsAnUnreadableFile(t *testing.T) {
 
 	other, _, _ := newTestManager(t)
 	bad := []byte("{not json")
-	if err := os.WriteFile(other.removedLogPath(), bad, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(other.removedLogPath(), bad, 0o600))
 	other.logRemoved(RemovedWorktree{Path: "/second"})
 	if got := other.removedLog(); len(got) != 1 || got[0].Path != "/second" {
 		t.Fatalf("removed = %+v", got)
@@ -303,9 +293,7 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 	path := sum.Worktree.Path
 	setTerminal(t, ts.m, true)
 	term, err := ts.m.openTerminal(project, sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	closed := false
 	t.Cleanup(func() {
 		if !closed {

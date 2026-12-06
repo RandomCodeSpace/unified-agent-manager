@@ -23,9 +23,7 @@ func TestStopReasonPrecedencePersistsAndClearsAtTheNextTurn(t *testing.T) {
 	summary := func() SessionSummary {
 		t.Helper()
 		s, err := m.Summary(sum.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return s
 	}
 
@@ -53,15 +51,11 @@ func TestStopReasonPrecedencePersistsAndClearsAtTheNextTurn(t *testing.T) {
 	}
 
 	// It survives a restart, written with the cancelled state.
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	if rec, _ := loadRecord(t, st, prov.Name(), sum.ID); rec.Web == nil || rec.Web.StopReason != stopCreditLimit {
 		t.Fatalf("persisted = %+v", rec.Web)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	m = startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	if got := summary(); got.State != StateCancelled || got.StopReason != stopCreditLimit {
 		t.Fatalf("reloaded = %s %q", got.State, got.StopReason)
@@ -78,9 +72,7 @@ func TestFailureKindPersistsReachesTheAPIAndGoesWithTheFailure(t *testing.T) {
 	summary := func() SessionSummary {
 		t.Helper()
 		s, err := m.Summary(sum.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return s
 	}
 	failed := func(text string, f *agentapi.TurnFailure) {
@@ -108,24 +100,18 @@ func TestFailureKindPersistsReachesTheAPIAndGoesWithTheFailure(t *testing.T) {
 		t.Fatalf("rate limit failure = %s %q %q", got.State, got.FailureKind, got.StateDetail)
 	}
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m}
 	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID, "", withCookie(ts)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"failure_kind":"rate_limit"`) {
 		t.Fatalf("GET detail = %d, failure_kind missing", w.Code)
 	}
 
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	if rec, _ := loadRecord(t, st, prov.Name(), sum.ID); rec.Web == nil || rec.Web.FailureKind != "rate_limit" {
 		t.Fatalf("persisted = %+v", rec.Web)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	m = startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	if got := summary(); got.State != StateFailed || got.FailureKind != "rate_limit" {
 		t.Fatalf("reloaded = %s %q", got.State, got.FailureKind)
@@ -184,14 +170,10 @@ func TestTurnActivityIsPublishedNeverWrittenAndPerTurn(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
 	revision, persisted := s.timingRevision, s.persisted
@@ -244,9 +226,7 @@ func TestTurnActivityCarriesFusionsRouteAsItChanges(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	route := func(status string) *agentapi.Activity {
@@ -360,9 +340,7 @@ func TestTurnActivityTodosTouchedOnlyByTheRunningTurnAndNeverWritten(t *testing.
 	// The next turn finds it untouched, through its model calls, until the
 	// list changes; the same list again changes nothing.
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
 	revision, persisted := s.timingRevision, s.persisted

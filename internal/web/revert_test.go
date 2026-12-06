@@ -38,9 +38,7 @@ func TestRevertChange(t *testing.T) {
 			prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 			m := startManager(t, openTestStore(t), prov)
 			sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, dir)})
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			conv := prov.Last()
 			conv.EmitItem(toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
 			conv.EmitItem(toolEdit("e2", "create", filepath.Join(dir, "sub/new file.txt"), agentapi.ToolCompleted, time.Now()))
@@ -93,16 +91,12 @@ func TestRevertKeepsWhatTheThreadDidNotWrite(t *testing.T) {
 				gitIn(t, dir, "init", "-q")
 			}
 			for name, text := range map[string]string{"notes.txt": "mine\nand the thread's\n", "added.txt": "new\n"} {
-				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644))
 			}
 			prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 			m := startManager(t, openTestStore(t), prov)
 			sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, dir)})
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			conv := prov.Last()
 			conv.EmitItem(toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
 			conv.EmitItem(toolEdit("e2", "edit", "notes.txt", agentapi.ToolCompleted, time.Now()))
@@ -117,9 +111,7 @@ func TestRevertKeepsWhatTheThreadDidNotWrite(t *testing.T) {
 			digest := tc.digest
 			if digest == "listed" {
 				list, err := m.Changes(t.Context(), sum.ID, ScopeTask)
-				if err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, err)
 				for _, f := range list.Files {
 					if f.Path == tc.path {
 						digest = f.Digest

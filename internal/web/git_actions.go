@@ -498,24 +498,14 @@ func lookGit() (string, error) {
 // The handlers.
 
 func (s *Server) handleGitState(w http.ResponseWriter, r *http.Request) {
-	state, err := s.m.GitState(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, state)
+	respond(w, http.StatusOK)(s.m.GitState(r.Context(), r.PathValue("id")))
 }
 
 func (s *Server) handleGitInit(w http.ResponseWriter, r *http.Request) {
 	if !decodeOptionalBody(w, r, &struct{}{}) {
 		return
 	}
-	state, err := s.m.GitInit(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, state)
+	respond(w, http.StatusOK)(s.m.GitInit(r.Context(), r.PathValue("id")))
 }
 
 // tailBuffer keeps the last limit bytes written to it.

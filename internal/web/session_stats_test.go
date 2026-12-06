@@ -23,12 +23,8 @@ func TestSessionStatsCountsJournalsAndWritesKeyValueFile(t *testing.T) {
 	writeJournal := func(id string, lines ...string) {
 		t.Helper()
 		dir := filepath.Join(home, "session-state", id)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(dir, 0o700))
+		noErr(t, os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600))
 	}
 	writeJournal("a",
 		`{"type":"session.start","timestamp":"2026-10-01T10:00:00Z","data":{}}`,
@@ -50,9 +46,7 @@ func TestSessionStatsCountsJournalsAndWritesKeyValueFile(t *testing.T) {
 	m, _, _ := newTestManager(t)
 
 	got, err := m.SessionStats(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	stats := map[string]string{}
 	for _, s := range got.Stats {
 		stats[s.Key] = s.Value
@@ -80,9 +74,7 @@ func TestSessionStatsCountsJournalsAndWritesKeyValueFile(t *testing.T) {
 		}
 	}
 	data, err := os.ReadFile(got.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if filepath.Dir(got.Path) != filepath.Dir(m.store.Path()) || !strings.Contains(string(data), "\nsessions.total=2\n") {
 		t.Fatalf("file %s:\n%s", got.Path, data)
 	}
@@ -97,9 +89,7 @@ func TestSessionStatsCountsErrorsByKind(t *testing.T) {
 	home := filepath.Join(t.TempDir(), ".copilot")
 	t.Setenv("COPILOT_HOME", home)
 	dir := filepath.Join(home, "session-state", "a")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(dir, 0o700))
 	journal := strings.Join([]string{
 		`{"type":"session.error","timestamp":"2026-10-03T09:00:01Z","data":{"errorType":"rate_limit","errorCode":"secret_code","message":"secret text /home/secret"}}`,
 		`{"type":"session.error","timestamp":"2026-10-03T09:00:02Z","data":{"errorType":"rate_limit","message":"secret again"}}`,
@@ -107,14 +97,10 @@ func TestSessionStatsCountsErrorsByKind(t *testing.T) {
 		`{"type":"session.error","timestamp":"2026-10-03T09:00:04Z","data":{"errorType":"brand_new","message":"secret"}}`,
 		`{"type":"session.error","timestamp":"2026-10-03T09:00:05Z","data":{"message":"secret"}}`,
 	}, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(journal), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(journal), 0o600))
 	m, _, _ := newTestManager(t)
 	got, err := m.SessionStats(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	stats := map[string]string{}
 	for _, s := range got.Stats {
 		stats[s.Key] = s.Value
@@ -130,9 +116,7 @@ func TestSessionStatsCountsErrorsByKind(t *testing.T) {
 		t.Errorf("friction.session_errors = %q, want 5", stats["friction.session_errors"])
 	}
 	data, err := os.ReadFile(got.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	// Once for all time and once for the last seven days.
 	if strings.Contains(string(data), "secret") || strings.Count(string(data), "friction.session_errors_") != 2*len(agentapi.ErrorKinds) {
 		t.Fatalf("file holds journal text, or rows outside the fixed list:\n%s", data)
@@ -155,19 +139,13 @@ func TestSessionStatsRecentCountsTheLastSevenDays(t *testing.T) {
 		},
 	} {
 		dir := filepath.Join(home, "session-state", id)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(dir, 0o700))
+		noErr(t, os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600))
 	}
 	m, _, _ := newTestManager(t)
 
 	got, err := m.SessionStats(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	values := func(list []SessionStat) map[string]string {
 		out := map[string]string{}
 		for _, s := range list {
@@ -191,9 +169,7 @@ func TestSessionStatsRecentCountsTheLastSevenDays(t *testing.T) {
 		t.Errorf("recent holds uam or config keys: %v", last)
 	}
 	data, err := os.ReadFile(got.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !strings.Contains(string(data), "\nwork.prompts=2\n") || !strings.Contains(string(data), "\n7d.work.prompts=1\n") || strings.Contains(string(data), "7d.scan.") {
 		t.Fatalf("file:\n%s", data)
 	}
@@ -203,9 +179,7 @@ func TestSessionStatsRoadmapCounts(t *testing.T) {
 	home := filepath.Join(t.TempDir(), ".copilot")
 	t.Setenv("COPILOT_HOME", home)
 	dir := filepath.Join(home, "session-state", "c")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(dir, 0o700))
 	lines := []string{
 		`{"type":"user.message","timestamp":"2026-10-05T10:00:00Z","data":{"content":"secret prompt"}}`,
 		`{"type":"assistant.turn_start","timestamp":"2026-10-05T10:00:00Z","data":{"turnId":"0"}}`,
@@ -240,14 +214,10 @@ func TestSessionStatsRoadmapCounts(t *testing.T) {
 		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:20Z","data":{"toolCallId":"t8","toolName":"bash","arguments":{"command":"gh run view secret"}}}`,
 		`{"type":"assistant.turn_end","timestamp":"2026-10-05T10:00:21Z","data":{"turnId":"0"}}`,
 	}
-	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600))
 	m, _, _ := newTestManager(t)
 	got, err := m.SessionStats(context.Background(), SessionStat{"config.uam_version", "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	stats := map[string]string{}
 	for _, s := range got.Stats {
 		stats[s.Key] = s.Value
@@ -301,9 +271,7 @@ func TestSessionStatsRoadmapCounts(t *testing.T) {
 		}
 	}
 	data, err := os.ReadFile(got.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if strings.Contains(string(data), "secret") || strings.Contains(string(data), "gh run") {
 		t.Fatalf("file holds journal text:\n%s", data)
 	}
@@ -315,9 +283,7 @@ func TestSessionStatsPromptSizesAndBackgroundShells(t *testing.T) {
 	home := filepath.Join(t.TempDir(), ".copilot")
 	t.Setenv("COPILOT_HOME", home)
 	dir := filepath.Join(home, "session-state", "p")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(dir, 0o700))
 	big := strings.Repeat("secret ", 2000)
 	lines := []string{
 		`{"type":"user.message","timestamp":"2026-10-05T10:00:00Z","data":{"content":"` + big + `"}}`,
@@ -328,23 +294,17 @@ func TestSessionStatsPromptSizesAndBackgroundShells(t *testing.T) {
 		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:05Z","data":{"toolCallId":"t2","toolName":"bash","arguments":{"command":"npm test","mode":"async"}}}`,
 		`{"type":"tool.execution_start","timestamp":"2026-10-05T10:00:06Z","data":{"toolCallId":"t3","toolName":"bash","arguments":{"command":"ls","mode":"sync"}}}`,
 	}
-	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600))
 	m, _, _ := newTestManager(t)
 	got, err := m.SessionStats(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, want := range []SessionStat{{"work.prompts_over_8kb", "1"}, {"work.prompt_bytes_p90", strconv.Itoa(len(big))}, {"polling.background_shells", "2"}, {"scan.skipped", "0"}} {
 		if !slices.Contains(got.Stats, want) {
 			t.Errorf("missing %v in %v", want, got.Stats)
 		}
 	}
 	data, err := os.ReadFile(got.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if strings.Contains(string(data), "secret") || strings.Contains(string(data), "npm") {
 		t.Fatalf("file holds journal text:\n%s", data)
 	}
@@ -365,9 +325,7 @@ func TestUAMCountsRoundTrip(t *testing.T) {
 		t.Fatalf("counts read back = %v", back.n)
 	}
 	got, err := m.SessionStats(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !slices.Contains(got.Stats, SessionStat{"uam.forks", "2"}) || !slices.Contains(got.Stats, SessionStat{"uam.trail_notes", "3"}) {
 		t.Fatalf("stats = %v", got.Stats)
 	}
@@ -382,9 +340,7 @@ func TestUAMCountsCacheBreaks(t *testing.T) {
 	m.countTurn(agentapi.Turn{State: agentapi.TurnCompleted, CacheBreaks: map[string]int{"tools_changed": 1}, CacheBreakTokens: 70})
 	m.countTurn(agentapi.Turn{State: agentapi.TurnCompleted})
 	got, err := m.SessionStats(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, want := range []SessionStat{{"uam.cache_breaks_tools_changed", "3"}, {"uam.cache_breaks_ttl_expired_", "1"}, {"uam.cache_break_frontier_tokens", "1300"}} {
 		if !slices.Contains(got.Stats, want) {
 			t.Errorf("stats lack %v: %v", want, got.Stats)
@@ -437,18 +393,12 @@ func TestSessionStatsCostCounts(t *testing.T) {
 	}
 	for id, lines := range journals {
 		dir := filepath.Join(home, "session-state", id)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(dir, 0o700))
+		noErr(t, os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600))
 	}
 	m, _, _ := newTestManager(t)
 	got, err := m.SessionStats(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	stats := map[string]string{}
 	for _, s := range got.Stats {
 		stats[s.Key] = s.Value
@@ -481,9 +431,7 @@ func TestSessionStatsCostCounts(t *testing.T) {
 		}
 	}
 	data, err := os.ReadFile(got.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if strings.Contains(strings.ToLower(string(data)), "blocked.test") {
 		t.Fatalf("file holds a host:\n%s", data)
 	}
@@ -500,13 +448,9 @@ func countOf(m *Manager, name string) int {
 func statsJournal(t *testing.T, home, id string, lines ...string) string {
 	t.Helper()
 	dir := filepath.Join(home, "session-state", id)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(dir, 0o700))
 	path := filepath.Join(dir, "events.jsonl")
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600))
 	return path
 }
 
@@ -544,9 +488,7 @@ func TestSessionStatsPrefixToolSkillAndViewFailureCounts(t *testing.T) {
 	m, _, _ := newTestManager(t)
 
 	got, err := m.SessionStats(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	stats := statsMap(got.Stats)
 	for key, want := range map[string]string{
 		"scan.skipped":                            "0",
@@ -580,9 +522,7 @@ func TestSessionStatsPrefixToolSkillAndViewFailureCounts(t *testing.T) {
 	// No MCP tool or skill name leaves the journals: not in the summary, not in the cache.
 	for _, file := range []string{sessionStatsFile, sessionStatsCacheFile} {
 		data, err := os.ReadFile(filepath.Join(filepath.Dir(got.Path), file))
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		for _, name := range []string{"jira", "secret_tool", "alpha", "beta"} {
 			if strings.Contains(string(data), name) {
 				t.Errorf("%s holds %q", file, name)
@@ -609,9 +549,7 @@ func TestSessionStatsReadsOnlyChangedJournals(t *testing.T) {
 	scan := func() map[string]string {
 		t.Helper()
 		got, err := m.SessionStats(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return statsMap(got.Stats)
 	}
 	// counts is a scan without the rows that say when and how it was read.
@@ -638,33 +576,29 @@ func TestSessionStatsReadsOnlyChangedJournals(t *testing.T) {
 	}
 
 	f, err := os.OpenFile(old, os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := f.WriteString(`{"type":"tool.execution_start","timestamp":"2026-01-01T10:00:04Z","data":{"toolCallId":"c2","toolName":"view"}}` + "\n"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.Close())
 	grown := scan()
 	if grown["scan.journals_read"] != "1" || grown["work.tool_calls"] != "2" || grown["tools.view"] != "1" || grown["approvals.repeats"] != "0" {
 		t.Fatalf("after a journal grew = %v", grown)
 	}
 
-	// A journal with events in the recent window is read every time: its recent counts move with the clock.
+	// A journal with events in the recent window is read again only once one of them leaves it.
 	statsJournal(t, home, "new", `{"type":"user.message","timestamp":"`+time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)+`","data":{"content":"p"}}`)
-	for range 2 {
-		if recent := scan(); recent["scan.journals"] != "3" || recent["scan.journals_read"] != "1" || recent["work.prompts"] != "3" {
-			t.Fatalf("with a recent journal = %v", recent)
+	for _, read := range []string{"1", "0"} {
+		got, err := m.SessionStats(context.Background())
+		noErr(t, err)
+		if recent, last := statsMap(got.Stats), statsMap(got.Recent); recent["scan.journals"] != "3" || recent["scan.journals_read"] != read || recent["work.prompts"] != "3" || last["work.prompts"] != "1" {
+			t.Fatalf("with a recent journal = %v, recent %v", recent, last)
 		}
 	}
 
 	// Counting every journal afresh gives the cached scan's counts.
 	cached := scan()
-	if err := os.Remove(filepath.Join(filepath.Dir(m.store.Path()), sessionStatsCacheFile)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(filepath.Join(filepath.Dir(m.store.Path()), sessionStatsCacheFile)))
 	fresh := scan()
 	if fresh["scan.journals_read"] != "3" {
 		t.Fatalf("without a cache %s journals were read", fresh["scan.journals_read"])
@@ -729,5 +663,26 @@ func TestLastSessionStatsScansInTheBackgroundOnceAnHour(t *testing.T) {
 	ahead.Store(0)
 	if late := settled(); late["work.prompts"] != "3" {
 		t.Fatalf("scan after the hour = %v", late)
+	}
+}
+
+// A cached journal is read again once its earliest recent event leaves the
+// recent window.
+func TestSessionStatsRecentCacheExpires(t *testing.T) {
+	home := filepath.Join(t.TempDir(), ".copilot")
+	t.Setenv("COPILOT_HOME", home)
+	edge := time.Now().Add(-sessionStatsRecent + 300*time.Millisecond)
+	statsJournal(t, home, "edge", `{"type":"user.message","timestamp":"`+edge.UTC().Format(time.RFC3339Nano)+`","data":{"content":"p"}}`,
+		`{"type":"user.message","timestamp":"`+time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)+`","data":{"content":"p"}}`)
+	m, _, _ := newTestManager(t)
+	for i, want := range [][2]string{{"1", "2"}, {"1", "1"}} {
+		if i == 1 {
+			time.Sleep(time.Until(edge.Add(sessionStatsRecent + 10*time.Millisecond)))
+		}
+		got, err := m.SessionStats(context.Background())
+		noErr(t, err)
+		if read, prompts := statsMap(got.Stats)["scan.journals_read"], statsMap(got.Recent)["work.prompts"]; read != want[0] || prompts != want[1] {
+			t.Fatalf("scan %d: read %s, recent prompts %q; want %v", i, read, prompts, want)
+		}
 	}
 }

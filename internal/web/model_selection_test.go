@@ -42,13 +42,9 @@ func TestModelSelectionUsesConfirmedFactsAndPreservesUnknowns(t *testing.T) {
 		t.Fatalf("confirmation switched model: %+v", conv.ModelSets())
 	}
 	// Persist the adopted selection through the same existing state path.
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	record, ok := cfg.Sessions[store.Key(prov.Name(), sum.ID)]
 	if !ok || record.Web.Model != "c" || record.Web.Effort != low || record.Web.ContextSize != size {
 		t.Fatalf("stored selection = %+v", record)
@@ -64,9 +60,7 @@ func TestModelSelectionAutoReopensAndSendsWithCompatibleAuthoredOptions(t *testi
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Model: "a", Effort: "high", ContextSize: "long_context"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	m.mu.Lock()
 	m.sessions[sum.ID].context = &agentapi.Context{Used: 12, Limit: 256000}

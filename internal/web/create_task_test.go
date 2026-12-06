@@ -174,9 +174,7 @@ func waitSpawns(t *testing.T, m *Manager) {
 func namedProject(t *testing.T, m *Manager, name string) string {
 	t.Helper()
 	p, err := m.AddProject(t.TempDir(), name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return p.ID
 }
 
@@ -262,9 +260,7 @@ func TestCreateTaskRefusals(t *testing.T) {
 	a, b := namedProject(t, m, "Twin"), namedProject(t, m, "Twin")
 	dir := t.TempDir()
 	target, err := m.AddProject(dir, "Target")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for name, tc := range map[string]struct{ args, want string }{
 		"unknown project":   {`{"project":"Nowhere","prompt":"p"}`, `no project has the ID or name "Nowhere"`},
 		"ambiguous name":    {`{"project":"Twin","prompt":"p"}`, "2 projects are named \"Twin\""},
@@ -416,9 +412,7 @@ func TestCreateTaskCap(t *testing.T) {
 	spawnOK(t, m, prov, conv, "after-archive", `{"project":"Target","prompt":"p"}`)
 	refusedUnasked("full-3")
 
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	m = startManager(t, st, prov)
 	if sum, err := m.Summary(first.ID); err != nil || sum.SpawnedBy != caller.ID {
 		t.Fatalf("after a restart: %+v, %v", sum, err)
@@ -487,13 +481,9 @@ func TestCreateTaskLaunchCardInEveryMode(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	dir := filepath.Join(home, "twin", "elsewhere")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(dir, 0o750))
 	twin, err := m.AddProject(dir, "Elsewhere")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, twin.ID))
 	if res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "twin", Arguments: args}, launchSubagents); len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Text, `project "Elsewhere" (~/twin/elsewhere), not this thread's project`) {
 		t.Fatalf("twin project card %+v, result %+v", card, res)
@@ -514,9 +504,7 @@ func TestCreateTaskSpawnedBySurvivesARestart(t *testing.T) {
 	caller, conv := createSession(t, m, prov)
 	child, childConv := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID))
 	childConv.EmitTurn(agentapi.TurnCompleted, "")
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	m = startManager(t, st, prov)
 	if sum, err := m.Summary(child.ID); err != nil || sum.SpawnedBy != caller.ID {
 		t.Fatalf("after a restart: %+v, %v", sum, err)
@@ -598,13 +586,9 @@ func TestCreateTaskDuringShutdownWritesNoRecord(t *testing.T) {
 	go func() { stopped <- m.Shutdown(context.Background()) }()
 	waitUntil(t, "shutdown to begin", m.isClosed)
 	release <- nil
-	if err := <-stopped; err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, <-stopped)
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, rec := range cfg.Sessions {
 		if rec.Web != nil && rec.Web.SpawnedBy != "" {
 			t.Fatalf("a create during shutdown left a record: %+v", rec)
@@ -853,9 +837,7 @@ func TestCreateTaskChildMergesIntoCreatorBranch(t *testing.T) {
 	useWorktreeRoot(t, ts.m)
 	project := addProject(t, ts.m, repo)
 	caller, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Parent", Place: &PlaceRequest{Mode: placeWorktree}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := ts.prov.Last()
 	parent := caller.Worktree.Branch
 
@@ -864,9 +846,7 @@ func TestCreateTaskChildMergesIntoCreatorBranch(t *testing.T) {
 		t.Fatalf("spawn = %+v", res)
 	}
 	sum, err := ts.m.Summary(startedTask.FindStringSubmatch(res.Text)[1])
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	child := taskConv(t, ts.prov, sum.ID)
 	ts.m.mu.Lock()
 	base := ts.m.sessions[sum.ID].place.Base
@@ -948,9 +928,7 @@ func TestCreateTaskChildBaseNeedsCreatorOnItsBranch(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	caller, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Parent", Place: &PlaceRequest{Mode: placeBranch}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := ts.prov.Last()
 	baseOf := func(id string) string {
 		ts.m.mu.Lock()
@@ -1004,9 +982,7 @@ func TestChildNotesSurviveRestart(t *testing.T) {
 	caller, conv := createSession(t, m, prov)
 	_, child := spawnOK(t, m, prov, conv, "child", fmt.Sprintf(`{"project":%q,"prompt":"go"}`, caller.ProjectID))
 	child.EmitTurn(agentapi.TurnWorking, "")
-	if err := m.Shutdown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(t.Context()))
 	m2 := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	note := m2.takeChildNotes(m2.sessions[caller.ID])
 	if strings.Count(note, "ended its turn: interrupted") != 1 {
@@ -1022,9 +998,7 @@ func TestStartupWakesCreatorForInterruptedChild(t *testing.T) {
 	m, prov, st := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	child, _ := spawnOK(t, m, prov, conv, "child", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true}`, caller.ProjectID))
-	if err := m.Shutdown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(t.Context()))
 	// Recreate the last durable records from before the service was lost.
 	if err := st.Update(func(cfg *store.Config) error {
 		c := cfg.Sessions[store.Key(prov.Name(), child.ID)]
@@ -1065,9 +1039,7 @@ func TestRemovingWakeKeepsNotesWithoutRestartingTheCreator(t *testing.T) {
 	if len(q) != 1 {
 		t.Fatalf("wake queue %+v", q)
 	}
-	if err := m.CancelQueued(caller.ID, q[0].RequestID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.CancelQueued(caller.ID, q[0].RequestID))
 	rec, _ := loadRecord(t, st, prov.Name(), caller.ID)
 	restored := sessionFromRecord(rec)
 	if len(restored.childNotes) != 1 || hasWakeNote(restored) {

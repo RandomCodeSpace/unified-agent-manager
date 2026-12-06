@@ -188,9 +188,5 @@ func (s *Server) handleSkillGlobalSetting(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "name and disabled are required")
 		return
 	}
-	if err := s.m.SetSkillGloballyDisabled(r.URL.Query().Get("project_id"), body.Name, *body.Disabled); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.m.SetSkillGloballyDisabled(r.URL.Query().Get("project_id"), body.Name, *body.Disabled))
 }

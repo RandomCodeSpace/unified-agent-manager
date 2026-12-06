@@ -49,9 +49,7 @@ func decodeField(t *testing.T, f frame, field string, v any) {
 func loadRecord(t *testing.T, st *store.Store, provider, id string) (store.SessionRecord, bool) {
 	t.Helper()
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	rec, ok := cfg.Sessions[store.Key(provider, id)]
 	return rec, ok
 }
@@ -60,9 +58,7 @@ func TestProjectsAddRenameAndOnePerDirectory(t *testing.T) {
 	t.Parallel()
 	m, _, st := newTestManager(t)
 	sub, snapRaw, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if snap := parseFrame(t, snapRaw); string(snap.data["projects"]) != "[]" {
 		t.Fatalf("snapshot projects = %s", snap.data["projects"])
 	}
@@ -96,9 +92,7 @@ func TestProjectsAddRenameAndOnePerDirectory(t *testing.T) {
 		t.Fatalf("rename unknown = %v, want 404", err)
 	}
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if stored := cfg.WebProjects[p.ID]; stored.Dir != dir || stored.Name != filepath.Base(dir) || len(cfg.WebProjects) != 1 {
 		t.Fatalf("stored projects = %+v", cfg.WebProjects)
 	}
@@ -135,9 +129,7 @@ func TestTaskDefaultsSettingValidatedStoredAndLoaded(t *testing.T) {
 		t.Fatalf("a refused change wrote the store: %v", err)
 	}
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	want := TaskDefaults{Provider: "fake", Model: "a", Effort: "high", ContextSize: "long_context", Mode: "yolo"}
 	got, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &want})
 	if err != nil || got.TaskDefaults != want || m.Settings().TaskDefaults != want {
@@ -154,9 +146,7 @@ func TestTaskDefaultsSettingValidatedStoredAndLoaded(t *testing.T) {
 		t.Fatalf("bare task defaults = %+v, %v", bare, err)
 	}
 	before, err := os.Stat(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if same, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &TaskDefaults{Provider: "plain", Model: "auto", ContextSize: "default", Mode: "safe"}}); err != nil || same.TaskDefaults != bare.TaskDefaults {
 		t.Fatalf("no change = %+v, %v", same, err)
 	}
@@ -166,9 +156,7 @@ func TestTaskDefaultsSettingValidatedStoredAndLoaded(t *testing.T) {
 	if cfg, err := st.Load(); err != nil || cfg.WebSettings.TaskDefaults != store.WebTaskDefaults(bare.TaskDefaults) {
 		t.Fatalf("stored task defaults = %+v, %v", cfg.WebSettings.TaskDefaults, err)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if got := startManager(t, st, agenttest.NewProvider("fake", caps), agenttest.NewProvider("plain", allCaps)).Settings(); got.TaskDefaults != bare.TaskDefaults {
 		t.Fatalf("task defaults after restart = %+v", got)
 	}
@@ -187,9 +175,7 @@ func TestProjectDefaultsMigrateIntoSettings(t *testing.T) {
 		project("new", "2026-09-20T00:00:00Z", `{"provider":"fake","model":"b","effort":"high","context_size":"","mode":"yolo"}`),
 		project("newest-invalid", "2026-09-24T00:00:00Z", `{"provider":"","model":"c","effort":"","context_size":"default","mode":"safe"}`),
 	}, ",") + `}}`
-	if err := os.WriteFile(st.Path(), []byte(raw), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(st.Path(), []byte(raw), 0o600))
 	fake := agenttest.NewProvider("fake", allCaps)
 	fake.SetModels(selectionModels(), nil)
 	m := startManager(t, st, fake)
@@ -203,9 +189,7 @@ func TestProjectDefaultsMigrateIntoSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var saved struct {
 		WebProjects map[string]map[string]json.RawMessage `json:"web_projects"`
 		WebSettings struct {
@@ -224,9 +208,7 @@ func TestProjectDefaultsMigrateIntoSettings(t *testing.T) {
 	if _, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &changed}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if got := startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings(); got.TaskDefaults != (TaskDefaults{Provider: "fake", Model: "a", ContextSize: "default", Mode: "safe"}) {
 		t.Fatalf("task defaults after restart = %+v", got.TaskDefaults)
 	}
@@ -237,25 +219,17 @@ func TestRemoveProjectRefusedUntilEveryTaskArchivedThenRemovesTasksOnly(t *testi
 	m, prov, st := newTestManager(t)
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "keep.txt")
-	if err := os.WriteFile(marker, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(marker, []byte("x"), 0o600))
 	project := addProject(t, m, dir)
 	other := addProject(t, m, t.TempDir())
 	busyTask, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	busyConv := prov.Last()
 	idleTask, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	idleConv := prov.Last()
 	kept, err := m.Create(CreateRequest{Provider: "fake", ProjectID: other})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	busyConv.EmitTurn(agentapi.TurnWorking, "")
 	if err := m.RemoveProject(project); statusOf(err) != http.StatusConflict {
 		t.Fatalf("remove with a working task = %v, want 409", err)
@@ -285,9 +259,7 @@ func TestRemoveProjectRefusedUntilEveryTaskArchivedThenRemovesTasksOnly(t *testi
 	}
 
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if err := m.RemoveProject(project); err != nil {
 		t.Fatalf("RemoveProject: %v", err)
 	}
@@ -355,9 +327,7 @@ func TestDeleteTaskOnlyOnceArchivedAndNeverDeletesConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if err := m.Delete(sum.ID); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
@@ -419,9 +389,7 @@ func TestStartAssignsLegacyTasksToProjectsOnce(t *testing.T) {
 
 	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(cfg.WebProjects) != 4 {
 		t.Fatalf("projects = %+v, want one per directory", cfg.WebProjects)
 	}
@@ -461,21 +429,13 @@ func TestStartAssignsLegacyTasksToProjectsOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := m.RemoveProject(byDir[lone].ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.RemoveProject(byDir[lone].ID))
+	noErr(t, m.Shutdown(context.Background()))
 	before, err := os.ReadFile(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m2 := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	after, err := os.ReadFile(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if string(before) != string(after) || len(m2.Projects()) != 3 {
 		t.Fatalf("second start changed the store or projects (%d)", len(m2.Projects()))
 	}
@@ -495,9 +455,7 @@ func TestWritersKeepFieldsANewerUamWrote(t *testing.T) {
 		"last_seen_at":"2026-09-01T00:00:00Z","status":"active","provider_session_id":"conv_1","surface":"web",
 		"web":{"turn":"completed","updated_at":"2026-09-01T00:00:00Z","project_id":%q,"sort":7}}}}`,
 		store.CurrentSchemaVersion, projectID, projectID, dir, key, id, dir, projectID)
-	if err := os.WriteFile(st.Path(), []byte(raw), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(st.Path(), []byte(raw), 0o600))
 	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	if _, err := m.Rename(id, "new name"); err != nil {
 		t.Fatal(err)
@@ -509,9 +467,7 @@ func TestWritersKeepFieldsANewerUamWrote(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var decoded struct {
 		WebProjects map[string]map[string]any `json:"web_projects"`
 		Sessions    map[string]struct {
@@ -519,9 +475,7 @@ func TestWritersKeepFieldsANewerUamWrote(t *testing.T) {
 			Web  map[string]any `json:"web"`
 		} `json:"sessions"`
 	}
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(data, &decoded))
 	if p := decoded.WebProjects[projectID]; p["archived"] != true || p["name"] != "renamed" {
 		t.Fatalf("project after rename = %v", p)
 	}
@@ -540,9 +494,7 @@ func TestProviderThatCannotSwitchNeverRunsOnAnotherModel(t *testing.T) {
 	prov.SetOpenSetModelError(agentapi.ErrUnsupported)
 	m := startManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Model: "a"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.SetModel(sum.ID, setting("b"), nil, nil); statusOf(err) != http.StatusConflict {
 		t.Fatalf("switch on an open conversation = %v, want 409", err)
 	}
@@ -585,13 +537,9 @@ func TestRestartAndViewingKeepUpdatedAt(t *testing.T) {
 	m.modelsAt["fake"] = time.Time{}
 	m.mu.Unlock()
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	<-m.RefreshModels()
-	if err := m.View(context.Background(), id); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.View(context.Background(), id))
 	d := detail(t, m, id)
 	if !d.Open || len(d.Items) != 1 || !d.UpdatedAt.Equal(stored) {
 		t.Fatalf("after restart and view: open=%v items=%d updated_at=%s, stored %s", d.Open, len(d.Items), d.UpdatedAt, stored)
@@ -678,9 +626,7 @@ func TestSetModelBetweenTurns(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Model: "a"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	if _, err := m.SetModel(sum.ID, setting("zzz"), nil, nil); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("unknown model = %v, want 400", err)
@@ -749,9 +695,7 @@ func TestReopenAppliesStoredModelOrFails(t *testing.T) {
 	prov.AddConversation("conv_"+ok[:8], nil)
 	prov.AddConversation("conv_"+refused[:8], nil)
 	m := startManager(t, st, prov)
-	if err := m.View(context.Background(), ok); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.View(context.Background(), ok))
 	opened := prov.Last()
 	if sets := opened.ModelSets(); len(sets) != 1 || sets[0] != "b" || !detail(t, m, ok).Open {
 		t.Fatalf("reopen did not apply the stored model: %q", sets)
@@ -850,9 +794,7 @@ func TestSubagentEventsStayOutOfTheMainTranscript(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	started := time.Unix(100, 0).UTC()
 	conv.EmitItem(agentapi.Item{ID: "call_1", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "task", Status: agentapi.ToolRunning}})
 	conv.EmitSubagent(agentapi.Subagent{ID: "agent-1", ParentToolCallID: "call_1", Name: "General \x1b[1mpurpose", Status: agentapi.SubagentRunning, StartedAt: started})
@@ -932,9 +874,7 @@ func TestReopenRestoresSubagentsFromHistory(t *testing.T) {
 		{ID: "a1", Kind: agentapi.ItemAssistant, Text: "done", AgentID: "agent-1"},
 	}, agentapi.Subagent{ID: "agent-1", ParentToolCallID: "call_1", Name: "helper", Status: agentapi.SubagentCompleted})
 	m := startManager(t, st, prov)
-	if err := m.View(context.Background(), id); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.View(context.Background(), id))
 	d := detail(t, m, id)
 	if len(d.Items) != 2 || d.Items[0].Text != "do it" || len(d.Subagents) != 1 || d.Subagents[0].Status != agentapi.SubagentCompleted {
 		t.Fatalf("reopened detail = items %+v subagents %+v", d.Items, d.Subagents)
@@ -982,9 +922,7 @@ func TestTaskDefaultsRoutes(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil || w.Code != http.StatusCreated || strings.Contains(w.Body.String(), `"defaults"`) {
 		t.Fatalf("POST /api/projects with defaults = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodPatch, "/api/projects/"+p.ID, `{"defaults":{"provider":"fake","model":"a","mode":"safe"}}`, auth); w.Code != http.StatusBadRequest {
-		t.Fatalf("PATCH /api/projects defaults only = %d %s, want 400", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/projects/"+p.ID, `{"defaults":{"provider":"fake","model":"a","mode":"safe"}}`, auth)
 	if w := ts.do(http.MethodPatch, "/api/projects/"+p.ID, `{"name":"renamed","defaults":{"provider":"fake","model":"a","mode":"safe"}}`, auth); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"renamed"`) || strings.Contains(w.Body.String(), `"defaults"`) {
 		t.Fatalf("PATCH /api/projects name with defaults = %d %s", w.Code, w.Body)
 	}
@@ -1011,9 +949,7 @@ func TestProjectAndTaskRoutes(t *testing.T) {
 		t.Fatalf("empty projects = %d %s", w.Code, w.Body)
 	}
 	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(file, nil, 0o600))
 	for _, body := range []string{`{"dir":"` + file + `"}`, `{"dir":"relative"}`, `{}`} {
 		if w := ts.do(http.MethodPost, "/api/projects", body, auth); w.Code != http.StatusBadRequest {
 			t.Fatalf("POST /api/projects %s = %d, want 400", body, w.Code)
@@ -1033,9 +969,7 @@ func TestProjectAndTaskRoutes(t *testing.T) {
 	if w := ts.do(http.MethodPatch, "/api/projects/"+project.ID, `{"name":"renamed"}`, auth); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"renamed"`) {
 		t.Fatalf("rename project = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodPatch, "/api/projects/missing", `{"name":"x"}`, auth); w.Code != http.StatusNotFound {
-		t.Fatalf("rename unknown project = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodPatch, "/api/projects/missing", `{"name":"x"}`, auth)
 	if w := ts.do(http.MethodGet, "/api/projects", "", auth); !strings.Contains(w.Body.String(), `"id":"`+project.ID+`"`) {
 		t.Fatalf("projects = %s", w.Body)
 	}
@@ -1071,28 +1005,18 @@ func TestProjectAndTaskRoutes(t *testing.T) {
 			t.Fatalf("PATCH %s = %d, want %d", body, w.Code, want)
 		}
 	}
-	if w := ts.do(http.MethodPatch, "/api/sessions/missing", `{"name":"x"}`, auth); w.Code != http.StatusNotFound {
-		t.Fatalf("PATCH unknown session = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodPatch, "/api/sessions/missing", `{"name":"x"}`, auth)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	if w := ts.do(http.MethodPatch, patch, `{"model":"auto","name":"x"}`, auth); w.Code != http.StatusOK {
-		t.Fatalf("PATCH to the current model while working = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusOK, http.MethodPatch, patch, `{"model":"auto","name":"x"}`, auth)
 	ts.prov.SetModels([]agentapi.Model{{ID: "auto", Name: "Auto"}, {ID: "fast", Name: "Fast"}}, nil)
 	ts.m.mu.Lock()
 	info := ts.m.infos["fake"]
 	info.Models = []agentapi.Model{{ID: "auto", Name: "Auto"}, {ID: "fast", Name: "Fast"}}
 	ts.m.infos["fake"] = info
 	ts.m.mu.Unlock()
-	if w := ts.do(http.MethodPatch, patch, `{"model":"fast"}`, auth); w.Code != http.StatusConflict {
-		t.Fatalf("model switch while working = %d, want 409", w.Code)
-	}
-	if w := ts.do(http.MethodDelete, patch, "", auth); w.Code != http.StatusConflict {
-		t.Fatalf("delete while working = %d, want 409", w.Code)
-	}
-	if w := ts.do(http.MethodDelete, "/api/projects/"+project.ID, "", auth); w.Code != http.StatusConflict {
-		t.Fatalf("remove project while working = %d, want 409", w.Code)
-	}
+	ts.want(t, http.StatusConflict, http.MethodPatch, patch, `{"model":"fast"}`, auth)
+	ts.want(t, http.StatusConflict, http.MethodDelete, patch, "", auth)
+	ts.want(t, http.StatusConflict, http.MethodDelete, "/api/projects/"+project.ID, "", auth)
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	if w := ts.do(http.MethodPatch, patch, `{"model":"fast","name":""}`, auth); w.Code != http.StatusOK ||
 		!strings.Contains(w.Body.String(), `"model":"fast"`) || !strings.Contains(w.Body.String(), `"name":""`) {
@@ -1106,12 +1030,8 @@ func TestProjectAndTaskRoutes(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &sd); err != nil || w.Code != http.StatusOK || sd.Subagent.ID != "agent-1" || len(sd.Items) != 1 {
 		t.Fatalf("subagent route = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodGet, patch+"/subagents/nope", "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("unknown subagent = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions/missing/subagents/agent-1", "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("subagent of unknown session = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, patch+"/subagents/nope", "", auth)
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/sessions/missing/subagents/agent-1", "", auth)
 	w = ts.do(http.MethodGet, patch, "", auth)
 	if !strings.Contains(w.Body.String(), `"subagents":[{"id":"agent-1"`) || strings.Contains(w.Body.String(), `"text":"sub"`) {
 		t.Fatalf("detail = %s", w.Body)
@@ -1127,9 +1047,7 @@ func TestProjectAndTaskRoutes(t *testing.T) {
 	if code := del(patch, auth, withHeader("Sec-Fetch-Site", "cross-site")); code != http.StatusForbidden {
 		t.Fatalf("cross-site DELETE = %d, want 403", code)
 	}
-	if w := ts.do(http.MethodDelete, patch, `{"x":1}`, auth, withHeader("Content-Type", "text/plain")); w.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("DELETE with a text body = %d, want 415", w.Code)
-	}
+	ts.want(t, http.StatusUnsupportedMediaType, http.MethodDelete, patch, `{"x":1}`, auth, withHeader("Content-Type", "text/plain"))
 	if code := del(patch, auth); code != http.StatusConflict {
 		t.Fatalf("DELETE an active task = %d, want 409", code)
 	}

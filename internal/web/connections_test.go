@@ -15,9 +15,7 @@ import (
 func registryFixture(t *testing.T) *connectionRegistry {
 	t.Helper()
 	r, err := openConnectionRegistry(context.Background(), t.TempDir(), testToken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(r.close)
 	return r
 }
@@ -30,9 +28,7 @@ func TestConnectionRegistryLifecycle(t *testing.T) {
 	target := targetFixture()
 	changes := r.Changed()
 	c, err := r.put(target, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	select {
 	case <-changes:
 	default:
@@ -40,9 +36,7 @@ func TestConnectionRegistryLifecycle(t *testing.T) {
 	}
 	target.Generation = c.Generation
 	_, live, err := r.Acquire(c.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	raw, _ := json.Marshal(r.List())
 	if strings.Contains(string(raw), target.Credential) || strings.Contains(string(raw), testToken) {
 		t.Fatal("registry list disclosed credentials")
@@ -67,16 +61,12 @@ func TestConnectionRegistryLifecycle(t *testing.T) {
 		t.Fatal("stale update accepted")
 	}
 	restarted, err := openConnectionRegistry(context.Background(), filepath.Dir(r.path), testToken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer restarted.close()
 	if restarted.InstanceID() != r.InstanceID() || len(restarted.List()) != 1 || restarted.List()[0].Enabled {
 		t.Fatal("restart lost identity or registration")
 	}
-	if err := r.remove(c.ID, 2); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, r.remove(c.ID, 2))
 	if _, err := r.put(target, 2); err == nil {
 		t.Fatal("stale update resurrected removed entry")
 	}
@@ -112,31 +102,21 @@ func TestWorkloadGrantRestartRevokeAndMasterRotation(t *testing.T) {
 	t.Parallel()
 	r := registryFixture(t)
 	grant, credential, err := r.issue(uuid.NewString(), "home")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	_, live, err := r.authenticate(credential)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	raw, err := os.ReadFile(r.path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if strings.Contains(string(raw), credential) || strings.Contains(string(raw), testToken) {
 		t.Fatal("target persisted raw grant or master")
 	}
 	restarted, err := openConnectionRegistry(context.Background(), filepath.Dir(r.path), testToken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer restarted.close()
 	if _, _, err := restarted.authenticate(credential); err != nil {
 		t.Fatal("grant did not survive restart")
 	}
-	if err := r.revoke(grant.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, r.revoke(grant.ID))
 	select {
 	case <-live.Done():
 	default:
@@ -146,21 +126,15 @@ func TestWorkloadGrantRestartRevokeAndMasterRotation(t *testing.T) {
 		t.Fatal("revoked grant accepted")
 	}
 	_, activeCredential, err := r.issue(uuid.NewString(), "still-active")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	sameMaster, err := openConnectionRegistry(context.Background(), filepath.Dir(r.path), testToken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer sameMaster.close()
 	if _, _, err := sameMaster.authenticate(activeCredential); err != nil {
 		t.Fatal("valid grant missing before rotation")
 	}
 	rotated, err := openConnectionRegistry(context.Background(), filepath.Dir(restarted.path), strings.Repeat("x", 64))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer rotated.close()
 	if rotated.InstanceID() != r.InstanceID() {
 		t.Fatal("master rotation changed instance identity")
@@ -174,13 +148,9 @@ func TestConnectionRegistryFailedWriteKeepsLiveState(t *testing.T) {
 	r := registryFixture(t)
 	target := targetFixture()
 	c, err := r.put(target, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	_, live, _ := r.Acquire(c.ID)
-	if err := r.root.Close(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, r.root.Close())
 	target.Enabled = false
 	if _, err := r.put(target, c.Generation); err == nil {
 		t.Fatal("write unexpectedly succeeded")
@@ -211,9 +181,7 @@ func TestConnectionRegistryConcurrentIdentityReads(t *testing.T) {
 	}()
 	for i := range 20 {
 		c, err := r.put(target, uint64(i))
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		target.Generation = c.Generation
 	}
 	wg.Wait()

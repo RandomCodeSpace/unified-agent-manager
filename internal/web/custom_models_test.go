@@ -87,9 +87,7 @@ func TestCustomModelsStoredListedAndRedacted(t *testing.T) {
 	}
 	unset := store.WebCustomModel{Name: "local", BaseURL: "http://127.0.0.1:9/v1", ModelID: "m", WireAPI: "responses", APIKeyEnv: "UAM_BYOM_TEST_UNSET"}
 	got, err := m.UpdateSettings(SettingsPatch{CustomModels: customModels(acme, unset)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(got.CustomModels) != 2 || !got.CustomModels[0].KeyPresent || got.CustomModels[1].KeyPresent || got.CustomModels[0].APIKeyEnv != "UAM_BYOM_TEST_ACME" {
 		t.Fatalf("settings = %+v", got.CustomModels)
 	}
@@ -100,17 +98,13 @@ func TestCustomModelsStoredListedAndRedacted(t *testing.T) {
 		t.Fatalf("provider got %+v", last)
 	}
 	data, err := os.ReadFile(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if strings.Contains(string(data), "acme-secret") || !strings.Contains(string(data), `"UAM_BYOM_TEST_ACME"`) {
 		t.Fatalf("stored = %s", data)
 	}
 
 	// A restart hands the stored models to the provider before its catalog loads.
-	if err := m.Shutdown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(t.Context()))
 	prov2 := &customProvider{Provider: agenttest.NewProvider("fake", allCaps)}
 	m2 := startManager(t, st, prov2)
 	if ids := modelIDs(m2, "fake"); !slices.Equal(ids, []string{"own", "acme/coder", "local/m"}) {
@@ -175,9 +169,7 @@ func TestCustomModelVisionControlsImageUploads(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir()), Model: "acme/coder"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	img := pngBytes(t)
 	for _, vision := range []bool{false, true, false} {
 		model.Vision = vision
@@ -216,9 +208,7 @@ func TestRemovedCustomModelLeavesHiddenAndTitle(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := m.UpdateSettings(SettingsPatch{CustomModels: customModels(other)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !slices.Equal(got.HiddenModels["fake"], []string{"acme/other"}) || got.TitleModel != nil {
 		t.Fatalf("after removing acme/coder: hidden %v title %v", got.HiddenModels, got.TitleModel)
 	}
@@ -283,9 +273,7 @@ func TestTaskRecoversFromMissingCustomModelKey(t *testing.T) {
 	}
 	prov := newProv(true)
 	m := NewManager(st, []agentapi.Provider{prov})
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	for _, id := range []string{switched, restarted} {
 		if _, err := m.Submit(id, PromptRequest{Text: "hello", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
 			t.Fatal(err)
@@ -307,17 +295,13 @@ func TestTaskRecoversFromMissingCustomModelKey(t *testing.T) {
 	if d := detail(t, m, switched); d.State == StateFailed || d.StateDetail != "" || d.Model != "own" || len(conv.Sends()) != 1 || !slices.Equal(conv.ModelSets(), []string{"own"}) {
 		t.Fatalf("after the switch: %s %q model %s sends %d sets %q", d.State, d.StateDetail, d.Model, len(conv.Sends()), conv.ModelSets())
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 
 	// With the key set and the service restarted, the failed Task stays
 	// failed until the next prompt, which reopens it on its custom model.
 	prov = newProv(false)
 	m = startManager(t, st, prov)
-	if err := m.View(context.Background(), restarted); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.View(context.Background(), restarted))
 	if d := detail(t, m, restarted); d.State != StateFailed {
 		t.Fatalf("a failed Task reopened for a viewer: %s", d.State)
 	}
@@ -342,13 +326,9 @@ func TestCustomModelsDirectKeyLifecycle(t *testing.T) {
 	save := func(c store.WebCustomModel) Settings {
 		t.Helper()
 		view, err := m.UpdateSettings(SettingsPatch{CustomModels: customModels(c)})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		data, err := json.Marshal(view)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		if strings.Contains(string(data), "fixture-direct") || strings.Contains(string(data), `"api_key":`) {
 			t.Fatal("settings exposed a direct key")
 		}
@@ -358,9 +338,7 @@ func TestCustomModelsDirectKeyLifecycle(t *testing.T) {
 		t.Fatal("saved key not reported available")
 	}
 	info, err := os.Stat(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if info.Mode().Perm() != 0600 {
 		t.Fatalf("store permissions = %o", info.Mode().Perm())
 	}
@@ -378,9 +356,7 @@ func TestCustomModelsDirectKeyLifecycle(t *testing.T) {
 	if prov.last()[0].APIKey != model.APIKey {
 		t.Fatal("key replacement did not reach adapter")
 	}
-	if err := m.Shutdown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(t.Context()))
 	prov2 := &customProvider{Provider: agenttest.NewProvider("fake", allCaps)}
 	m = startManager(t, st, prov2)
 	if prov2.last()[0].APIKey != model.APIKey {
@@ -394,9 +370,7 @@ func TestCustomModelsDirectKeyLifecycle(t *testing.T) {
 	model.BaseURL, model.APIKeyEnv = acme.BaseURL, acme.APIKeyEnv
 	save(model)
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if cfg.WebSettings.CustomModels[0].APIKey != "" || prov2.last()[0].APIKey != "" {
 		t.Fatal("switching to environment retained direct key")
 	}

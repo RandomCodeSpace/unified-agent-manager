@@ -119,13 +119,9 @@ func TestLoginAndPairingAreLimited(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	good := `{"token":"` + testToken + `"}`
 	for range signInPerClient - 1 {
-		if w := ts.do(http.MethodPost, "/api/login", `{"token":"wrong"}`); w.Code != http.StatusUnauthorized {
-			t.Fatalf("wrong token = %d", w.Code)
-		}
+		ts.want(t, http.StatusUnauthorized, http.MethodPost, "/api/login", `{"token":"wrong"}`)
 	}
-	if w := ts.do(http.MethodPost, "/api/login", good); w.Code != http.StatusNoContent {
-		t.Fatalf("owner locked out after mistakes: %d", w.Code)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/login", good)
 	for range signInPerClient {
 		ts.do(http.MethodPost, "/api/login", `{"token":"wrong"}`)
 	}
@@ -155,10 +151,6 @@ func TestLoginBehindLoopbackProxyKeysForwardedClient(t *testing.T) {
 	for range signInPerClient {
 		ts.do(http.MethodPost, "/api/login", `{"token":"wrong"}`, via("203.0.113.9"))
 	}
-	if w := ts.do(http.MethodPost, "/api/login", `{"token":"wrong"}`, via("203.0.113.9")); w.Code != http.StatusTooManyRequests {
-		t.Fatalf("forwarded client over the limit = %d", w.Code)
-	}
-	if w := ts.do(http.MethodPost, "/api/login", `{"token":"`+testToken+`"}`, via("198.51.100.4")); w.Code != http.StatusNoContent {
-		t.Fatalf("another forwarded client shared the bucket: %d", w.Code)
-	}
+	ts.want(t, http.StatusTooManyRequests, http.MethodPost, "/api/login", `{"token":"wrong"}`, via("203.0.113.9"))
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/login", `{"token":"`+testToken+`"}`, via("198.51.100.4"))
 }

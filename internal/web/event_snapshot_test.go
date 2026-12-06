@@ -82,14 +82,10 @@ func TestCapturedSubscriptionOwnsMutablePayload(t *testing.T) {
 				id = ""
 			}
 			sub, payload, err := m.captureSubscription(id, true, mode == "recent", mode == "compact")
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			defer m.Unsubscribe(sub)
 			before, err := encodeFrame("snapshot", payload)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			mutate()
 			after, err := encodeFrame("snapshot", payload)
 			if err != nil || !bytes.Equal(before, after) {
@@ -105,15 +101,11 @@ func TestCapturedSubscriptionQueuesLaterEventsBeforeEncoding(t *testing.T) {
 	sum, conv := createSession(t, m, prov)
 	conv.EmitDelta("answer", agentapi.ItemAssistant, "before")
 	sub, payload, err := m.captureSubscription(sum.ID, true, false, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	conv.EmitDelta("answer", agentapi.ItemAssistant, " after")
 	raw, err := encodeFrame("snapshot", payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	snapshot := parseFrame(t, raw)
 	if bytes.Contains(raw, []byte("before after")) || !bytes.Contains(raw, []byte("before")) {
 		t.Fatal("encoding included a delta after snapshot capture")
@@ -128,14 +120,10 @@ func TestCapturedSubscriptionConcurrentMutation(t *testing.T) {
 	t.Parallel()
 	m, id, mutate := snapshotFixture(t)
 	sub, payload, err := m.captureSubscription(id, true, false, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	before, err := encodeFrame("snapshot", payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for range 100 {

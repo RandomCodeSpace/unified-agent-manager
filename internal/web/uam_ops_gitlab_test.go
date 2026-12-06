@@ -24,9 +24,7 @@ func TestUAMReadPipeline(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
 	conv := f.prov.Last()
 	other, err := f.m.Create(CreateRequest{Provider: "fake", ProjectID: f.source.ProjectID, Name: "Other"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	otherConv := f.prov.Last()
 
 	var got map[string]any
@@ -108,9 +106,7 @@ func TestUAMReadRoutines(t *testing.T) {
 	t.Parallel()
 	m, prov, _, project := newRoutineManager(t)
 	caller, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "caller"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	otherSum, otherConv := createSession(t, m, prov)
 

@@ -63,14 +63,10 @@ func TestCompressionNegotiation(t *testing.T) {
 func gunzipResponse(t *testing.T, body io.Reader) []byte {
 	t.Helper()
 	reader, err := gzip.NewReader(body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = reader.Close() }()
 	decoded, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return decoded
 }
 
@@ -220,9 +216,7 @@ func TestCompressionStaticHTTPAndSecurity(t *testing.T) {
 				req, _ := http.NewRequest(method, httpSrv.URL+path, nil)
 				req.Header.Set("Accept-Encoding", "gzip")
 				resp, err := client.Do(req)
-				if err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, err)
 				defer func() { _ = resp.Body.Close() }()
 				if resp.StatusCode != 200 || resp.Header.Get("Content-Encoding") != "gzip" || resp.Uncompressed {
 					t.Fatalf("response = %d %v", resp.StatusCode, resp.Header)
@@ -272,9 +266,7 @@ func gzipBytes(t *testing.T, data []byte) []byte {
 	if _, err := w.Write(data); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, w.Close())
 	return b.Bytes()
 }
 
@@ -362,9 +354,7 @@ func TestCompressionTaskFileKeepsIdentityValidatorsAndRanges(t *testing.T) {
 	view := authenticatedFileView(t, ts)
 	sum, _ := createSession(t, ts.m, ts.prov)
 	const body = "plain task file content"
-	if err := os.WriteFile(filepath.Join(sum.Workdir, "notes.txt"), []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(sum.Workdir, "notes.txt"), []byte(body), 0600))
 	path := "/api/sessions/" + sum.ID + "/files/view/notes.txt"
 	identity := view(http.MethodGet, path)
 	gzipOpt := withHeader("Accept-Encoding", "gzip")
@@ -415,17 +405,13 @@ func TestCompressionStreamsFlushBeforeHandlerReturns(t *testing.T) {
 			transport := &http.Transport{DisableCompression: true}
 			defer transport.CloseIdleConnections()
 			resp, err := (&http.Client{Transport: transport}).Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			defer func() { _ = resp.Body.Close() }()
 			if resp.StatusCode != 200 || resp.Header.Get("Content-Encoding") != "gzip" || resp.Header.Get("Content-Type") != "text/event-stream" || resp.Header.Get("X-Accel-Buffering") != "no" || resp.Uncompressed {
 				t.Fatalf("stream response = %d %v", resp.StatusCode, resp.Header)
 			}
 			decoded, err := gzip.NewReader(resp.Body)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			defer func() { _ = decoded.Close() }()
 			reader := bufio.NewReader(decoded)
 			next := func() string {

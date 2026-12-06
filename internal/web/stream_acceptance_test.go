@@ -87,9 +87,7 @@ func TestAcceptanceStreamFailureReleasesSubscriptionAndReconnects(t *testing.T) 
 			}
 			conv.EmitItem(agentapi.Item{ID: "after", Kind: agentapi.ItemAssistant, Text: "recorded after disconnect"})
 			sub, snapshot, err := ts.m.Subscribe(sum.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			defer ts.m.Unsubscribe(sub)
 			if !strings.Contains(string(snapshot), "recorded after disconnect") {
 				t.Fatal("reconnect missed output after stream failure")

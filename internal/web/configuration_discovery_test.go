@@ -59,13 +59,9 @@ func attachConfigurationProvider(m *Manager, p *configurationProvider) {
 func TestConfigurationDiscoveryPreservesFileIdentityAndRecovery(t *testing.T) {
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "folder-name", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	disabled, err := m.SaveConfiguration("project", "skills", "saved-disabled", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	disabledValue := true
 	if _, err = m.SaveConfiguration("project", "skills", disabled.Name, configurationInput{Path: disabled.Path, Revision: disabled.Revision, Disabled: &disabledValue}, false); err != nil {
 		t.Fatal(err)
@@ -83,9 +79,7 @@ func TestConfigurationDiscoveryPreservesFileIdentityAndRecovery(t *testing.T) {
 	attachConfigurationProvider(m, p)
 	m.skillDirs = []string{"/uam/custom-skills"}
 	cfg, err := m.Configuration("project")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(cfg.Skills) != 2 || len(cfg.Agents) != 3 || !cfg.Discovery["skills"].Ready || !slices.Equal(p.projects[0], []string{m.projects["project"].Dir}) || !slices.Equal(p.directories[0], m.skillDirs) {
 		t.Fatalf("configuration = %+v; projects=%v dirs=%v", cfg, p.projects, p.directories)
 	}
@@ -125,9 +119,7 @@ func TestConfigurationDiscoveryPreservesFileIdentityAndRecovery(t *testing.T) {
 func TestConfigurationDiscoveryFailuresRetainManagedFiles(t *testing.T) {
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "agents", "reviewer", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	p := &configurationProvider{Provider: agenttest.NewProvider("fake", agentapi.Capabilities{}), skillsErr: agentapi.ErrUnsupported, agentsErr: errors.New("private RPC content")}
 	attachConfigurationProvider(m, p)
 	cfg, err := m.Configuration("project")
@@ -166,19 +158,13 @@ func TestConfigurationDiscoveryHooksAndInstructionsStayMetadata(t *testing.T) {
 	m := configurationManager(t)
 	// Native and managed paths both keep a symlinked ancestor unresolved.
 	parent := filepath.Join(t.TempDir(), "parent-link")
-	if err := os.Symlink(filepath.Dir(m.projects["project"].Dir), parent); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(filepath.Dir(m.projects["project"].Dir), parent))
 	link := filepath.Join(parent, filepath.Base(m.projects["project"].Dir))
 	m.projects["project"].Dir = link
 	hook, err := m.SaveConfiguration("project", "hooks", "audit", configurationInput{Content: `{"version":1,"hooks":{"preToolUse":[{"type":"command","bash":"printf one"}],"postToolUse":[{"type":"command","bash":"printf two"}]}}`}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	instructions, err := m.SaveConfiguration("project", "instructions", "copilot-instructions", configurationInput{Content: "Keep changes focused.\n"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	policy := filepath.Join(t.TempDir(), "policy-hooks.json")
 	if err = os.WriteFile(policy, []byte(`{"private":"policy"}`), 0600); err != nil {
 		t.Fatal(err)
@@ -189,9 +175,7 @@ func TestConfigurationDiscoveryHooksAndInstructionsStayMetadata(t *testing.T) {
 		instructions: agentapi.ConfigurationCatalog{Definitions: []agentapi.ConfigurationDefinition{{ID: "repo", Name: "Repository instructions", Source: "repository", Path: instructions.Path}, {ID: "rules", Name: "Plugin rules", Source: "plugin"}}}}
 	attachConfigurationProvider(m, p)
 	cfg, err := m.Configuration("project")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !cfg.Discovery["hooks"].Ready || !cfg.Discovery["instructions"].Ready || !slices.Equal(p.projects[2], []string{link}) || !slices.Equal(p.projects[3], []string{link}) {
 		t.Fatalf("discovery = %+v; projects=%v", cfg.Discovery, p.projects)
 	}
@@ -228,16 +212,12 @@ func TestConfigurationDiscoveryHooksAndInstructionsStayMetadata(t *testing.T) {
 func TestConfigurationSkillGlobalSettingLeavesFiles(t *testing.T) {
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "folder-name", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	enabled := true
 	p := &configurationProvider{Provider: agenttest.NewProvider("fake", agentapi.Capabilities{}), skills: agentapi.ConfigurationCatalog{Definitions: []agentapi.ConfigurationDefinition{{ID: "review", Name: "review", Source: "project", Path: file.Path, Enabled: &enabled}, {ID: "review", Name: "review", Source: "plugin", Enabled: &enabled}}}}
 	attachConfigurationProvider(m, p)
 	before, err := m.Configuration("project")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if err = m.SetSkillGloballyDisabled("project", "review", true); err != nil {
 		t.Fatal(err)
 	}
@@ -245,9 +225,7 @@ func TestConfigurationSkillGlobalSettingLeavesFiles(t *testing.T) {
 		t.Fatalf("toggles = %v; projects = %v", p.toggles, p.projects)
 	}
 	after, err := m.Configuration("project")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(after.Skills) != len(before.Skills) || after.Skills[0].Path != file.Path || after.Skills[0].Revision != file.Revision || after.Skills[0].Disabled {
 		t.Fatalf("global setting changed the project file: %+v", after.Skills)
 	}
@@ -318,13 +296,9 @@ func TestConfigurationSkillGlobalSettingHTTP(t *testing.T) {
 	if len(p.toggles) != 0 {
 		t.Fatalf("invalid bodies changed the setting: %v", p.toggles)
 	}
-	if w := ts.do(http.MethodPost, "/api/configuration/skills/global-disabled", `{"name":"review","disabled":false}`, withCookie(ts)); w.Code != http.StatusNoContent {
-		t.Fatalf("enable = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/configuration/skills/global-disabled", `{"name":"review","disabled":false}`, withCookie(ts))
 	if !slices.Equal(p.toggles, []string{"review=false"}) {
 		t.Fatalf("toggles = %v", p.toggles)
 	}
-	if w := ts.do(http.MethodPost, "/api/configuration/skills/global-disabled", `{"name":"review","disabled":true}`); w.Code != http.StatusUnauthorized {
-		t.Fatalf("signed-out request = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodPost, "/api/configuration/skills/global-disabled", `{"name":"review","disabled":true}`)
 }

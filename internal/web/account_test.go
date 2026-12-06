@@ -185,16 +185,12 @@ func TestAccountRoutes(t *testing.T) {
 	prov := newAccountProvider(false)
 	m := startManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m}
 	auth := withCookie(ts)
 
-	if w := ts.do(http.MethodGet, "/api/providers/fake/account", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("GET without a session = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/providers/fake/account", "")
 	w := ts.do(http.MethodGet, "/api/providers/fake/account", "", auth)
 	if w.Code != http.StatusOK || w.Body.String() != `{"signed_in":false,"message":"Not authenticated"}`+"\n" {
 		t.Fatalf("GET account = %d %s", w.Code, w.Body)
@@ -349,9 +345,7 @@ func (p *accountProvider) switchAccount(login, source string) {
 func linkedLogin(t *testing.T, m *Manager) string {
 	t.Helper()
 	cfg, err := m.store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return cfg.WebAccountLinks["fake"].Login
 }
 
@@ -599,16 +593,10 @@ func TestCustomModelTaskResumesSignedOut(t *testing.T) {
 	}
 	project := addProject(t, m, t.TempDir())
 	custom, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "mock/m1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	account, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "a"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
+	noErr(t, m.Shutdown(context.Background()))
 	prov2 := newBYOMAccountProvider(false)
 	prov2.AddConversation(custom.ConversationID, nil)
 	prov2.AddConversation(account.ConversationID, nil)
@@ -634,9 +622,7 @@ func TestCustomModelTurnFailureKeepsItsError(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Model: "mock/m1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	prov.set(false)
 	const failure = "Failed to get response from the AI model; Last error: 500 upstream exploded"
@@ -659,9 +645,7 @@ func TestUtilityJobsSignedOutRunOnlyOnCustomModels(t *testing.T) {
 	t.Parallel()
 	m, _, project := signedOutBYOM(t, openTestStore(t))
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "mock/m1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	utility := func() (UtilityModel, bool, UtilityModel, error) {
 		m.mu.Lock()
 		defer m.mu.Unlock()

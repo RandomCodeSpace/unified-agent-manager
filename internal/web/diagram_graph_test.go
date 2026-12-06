@@ -19,9 +19,7 @@ func TestParseDiagramGraph(t *testing.T) {
 	g, err := parseDiagramGraph("```json\n"+`{"direction":"LR","groups":[{"id":"g","label":"Back <b>end</b>","group":""}],
 	"nodes":[{"id":"a","label":"Start","kind":"terminal","group":""},{"id":"b","label":"Is it\nok?","kind":"decision","group":"g"}],
 	"edges":[{"from":"a","to":"b","label":"","dashed":true,"thick":false,"head":"sideways"},{"from":"b","to":"g","label":"yes","dashed":false,"thick":true,"head":"both"}]}`+"\n```", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if g.Direction != "LR" || len(g.Groups) != 1 || g.Groups[0].Group != "" || g.Nodes[1].Group != "g" || g.Nodes[1].Label != "Is it\nok?" {
 		t.Fatalf("graph = %+v", g)
 	}
@@ -143,15 +141,11 @@ func TestDiagramGraphRoute(t *testing.T) {
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov.Provider}
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	reply := `{"direction":"TB","groups":[],"nodes":[{"id":"a","label":"A","kind":"step","group":""}],"edges":[]}`
 	prov.SetUtilityHook(func(_ context.Context, req agentapi.UtilityRequest) (string, error) {
 		if req.Purpose != purposeDiagramGraph || req.System != diagramGraphSystem || req.ResponseSchema == nil || !strings.Contains(req.Prompt, "graph TD") {
@@ -171,9 +165,7 @@ func TestDiagramGraphRoute(t *testing.T) {
 		t.Fatalf("calls = %d, want 1 (the second is cached)", n)
 	}
 	reply = "I cannot draw that."
-	if w := ts.do(http.MethodPost, path, `{"source":"graph TD; b"}`, withCookie(ts)); w.Code != http.StatusBadGateway {
-		t.Fatalf("invalid answer = %d %s", w.Code, w.Body.String())
-	}
+	ts.want(t, http.StatusBadGateway, http.MethodPost, path, `{"source":"graph TD; b"}`, withCookie(ts))
 	for body, want := range map[string]int{
 		`{"source":"  "}`: http.StatusBadRequest,
 		`{"source":"graph TD; ` + strings.Repeat("x", maxDiagramSource) + `"}`: http.StatusRequestEntityTooLarge,
@@ -213,9 +205,7 @@ func TestDiagramGraphCancelStillCaches(t *testing.T) {
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var startOnce sync.Once
@@ -263,9 +253,7 @@ func TestDiagramGraphSingleFlight(t *testing.T) {
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var calls atomic.Int32

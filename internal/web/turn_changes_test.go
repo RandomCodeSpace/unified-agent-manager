@@ -57,16 +57,12 @@ func finishTurnChangeCapture(t *testing.T, m *Manager, unblock func()) {
 	defer cancel()
 	for range maxHistoryReads - 1 {
 		release, err := m.readSlot(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		defer release()
 	}
 	unblock()
 	release, err := m.readSlot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer release()
 }
 
@@ -119,13 +115,9 @@ func TestTurnChangesTwoTurnsStayImmutableThroughCloseAndReload(t *testing.T) {
 	if err != nil || again.Files[0].Path != "/work/same.txt" || again.Counts.Additions != 2 || len(p.Opens()) != opens {
 		t.Fatalf("readonly ownership=%+v,%v", again, err)
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	persisted := cfg.Sessions[store.Key(p.Name(), sum.ID)].Web.TurnTimings
 	if len(persisted) != 2 || persisted[0].Changes.Additions != 2 {
 		t.Fatalf("persisted=%+v", persisted)
@@ -135,9 +127,7 @@ func TestTurnChangesTwoTurnsStayImmutableThroughCloseAndReload(t *testing.T) {
 	if loaded.turnTimings[0].Changes.Additions != 2 {
 		t.Fatal("loaded pointer aliases config")
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	restarted := startManager(t, st, agenttest.NewProvider(p.Name(), allCaps))
 	after, err := restarted.TurnChanges(sum.ID, first.ID)
 	if err != nil || after.Counts.Additions != 2 || after.Files[0].Path != "/work/same.txt" {
@@ -421,9 +411,7 @@ func TestTurnChangesEmptyDetailPreservesTimingArray(t *testing.T) {
 	m, p, _ := newTestManager(t)
 	sum, _ := createSession(t, m, p)
 	encoded, err := json.Marshal(detail(t, m, sum.ID))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !strings.Contains(string(encoded), `"turn_timings":[]`) {
 		t.Fatalf("empty timing array changed: %s", encoded)
 	}

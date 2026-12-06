@@ -98,9 +98,7 @@ func TestMCPStatusEventsSurviveStaleReadAndResetWhenClosed(t *testing.T) {
 	gen := s.gen
 	m.mu.Unlock()
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(func() { m.Unsubscribe(sub) })
 	latest := agentapi.MCPStatusSnapshot{Supported: true, Ready: true, Servers: []agentapi.MCPServerStatus{{Name: "notes", Status: agentapi.MCPFailed}}}
 	conv.Emit(agentapi.Event{Kind: agentapi.EventMCPStatus, MCPStatus: &latest})

@@ -34,9 +34,7 @@ func glabTestRepo(t *testing.T, remote string) string {
 
 func glabTestWrite(t *testing.T, file, text string) {
 	t.Helper()
-	if err := os.WriteFile(file, []byte(text), 0700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(file, []byte(text), 0700))
 }
 
 func glabTestFake(t *testing.T, script string) string {
@@ -194,9 +192,7 @@ func TestGlabFailedPipeline(t *testing.T) {
 		map[string]any{"id": 2, "name": "unit", "stage": "test", "status": "failed", "failure_reason": "script_failure", "pipeline": pipeline},
 	})}
 	got, err := readGitLabPipeline(t.Context(), gitLabClientFake(t, responses), gitLabFixtureSHA, branch)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got.Pipeline == nil || got.Pipeline.ID != 91 || got.Pipeline.Status != "failed" {
 		t.Fatalf("pipeline = %+v", got.Pipeline)
 	}
@@ -217,9 +213,7 @@ func TestGlabGitUsesTheReadOnlyGitFlags(t *testing.T) {
 	repo := gitRepoFixture(t)
 	marker := filepath.Join(t.TempDir(), "ran")
 	script := filepath.Join(t.TempDir(), "monitor.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(script, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o700))
 	gitIn(t, repo, "config", "core.fsmonitor", script)
 	out, err := glabGit(t.Context(), repo, "diff", "--name-only", "-z", "--")
 	if err != nil || out != "tracked.txt\x00" {

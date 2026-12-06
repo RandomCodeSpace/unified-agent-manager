@@ -449,12 +449,7 @@ func (m *Manager) CancelDeviceSignIn(name string) {
 }
 
 func (s *Server) handleStartDeviceSignIn(w http.ResponseWriter, r *http.Request) {
-	d, err := s.m.StartDeviceSignIn(r.Context(), r.PathValue("provider"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
+	respond(w, http.StatusOK)(s.m.StartDeviceSignIn(r.Context(), r.PathValue("provider")))
 }
 
 func (s *Server) handleDeviceSignIn(w http.ResponseWriter, r *http.Request) {

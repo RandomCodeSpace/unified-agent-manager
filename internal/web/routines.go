@@ -953,12 +953,7 @@ func (s *Server) handleCreateRoutine(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	out, err := s.m.CreateRoutine(r.PathValue("id"), body)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, out)
+	respond(w, http.StatusCreated)(s.m.CreateRoutine(r.PathValue("id"), body))
 }
 
 func (s *Server) handleUpdateRoutine(w http.ResponseWriter, r *http.Request) {
@@ -966,27 +961,13 @@ func (s *Server) handleUpdateRoutine(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	out, err := s.m.UpdateRoutine(r.PathValue("id"), body)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	respond(w, http.StatusOK)(s.m.UpdateRoutine(r.PathValue("id"), body))
 }
 
 func (s *Server) handleDeleteRoutine(w http.ResponseWriter, r *http.Request) {
-	if err := s.m.DeleteRoutine(r.PathValue("id")); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.m.DeleteRoutine(r.PathValue("id")))
 }
 
 func (s *Server) handleRunRoutine(w http.ResponseWriter, r *http.Request) {
-	out, err := s.m.RunRoutine(r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, out)
+	respond(w, http.StatusAccepted)(s.m.RunRoutine(r.PathValue("id")))
 }

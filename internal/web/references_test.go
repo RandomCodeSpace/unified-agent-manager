@@ -245,9 +245,7 @@ func TestReferencesRoute(t *testing.T) {
 		var body struct {
 			References []Reference `json:"references"`
 		}
-		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(w.Body.Bytes(), &body))
 		if len(body.References) != 1 || refRow(body.References[0]) != "issue 1|resolved|Login times out||open@a-review" || body.References[0].Source.Time.IsZero() {
 			t.Fatalf("references = %+v", body.References)
 		}
@@ -255,15 +253,9 @@ func TestReferencesRoute(t *testing.T) {
 	if w := ts.do(http.MethodGet, path+"?reply=a-review", "", auth); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"references":[]`) {
 		t.Fatalf("no citations: %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodGet, path, "", auth); w.Code != http.StatusBadRequest {
-		t.Fatalf("missing reply: %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, path+"?reply=u-status", "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("not a reply: %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions/nope/references?reply=a-status", "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("unknown thread: %d", w.Code)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodGet, path, "", auth)
+	ts.want(t, http.StatusNotFound, http.MethodGet, path+"?reply=u-status", "", auth)
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/sessions/nope/references?reply=a-status", "", auth)
 }
 
 // fillReferenceScans takes every scan slot, so a call that returns while
@@ -343,9 +335,7 @@ func TestReferencesScansAreBounded(t *testing.T) {
 	free()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 	case <-time.After(10 * time.Second):
 		t.Fatal("scan still waits with slots free")
 	}
@@ -431,9 +421,7 @@ func TestHistoryRoutesEndWithTheirRequest(t *testing.T) {
 	})
 	t.Cleanup(func() { close(release) })
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov}
 	ctx, cancel := context.WithCancel(context.Background())

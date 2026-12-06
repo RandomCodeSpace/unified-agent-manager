@@ -257,7 +257,6 @@ func (m *Manager) subscribeHistory(sessionID string, toolDeltas, recentHistory b
 }
 
 func (m *Manager) subscribeView(sessionID string, toolDeltas, recentHistory, compact bool) (*Subscriber, []byte, error) {
-	m.refreshBranches(m.ctx, false)
 	sub, payload, err := m.captureSubscription(sessionID, toolDeltas, recentHistory, compact)
 	if err != nil {
 		return nil, nil, err
@@ -278,6 +277,7 @@ func (m *Manager) captureSubscription(sessionID string, toolDeltas, recentHistor
 	if m.closed {
 		return nil, nil, errShuttingDown
 	}
+	m.refreshBranchesLaterLocked()
 	var detail *SessionDetail
 	if sessionID != "" {
 		s := m.sessions[sessionID]
@@ -293,9 +293,14 @@ func (m *Manager) captureSubscription(sessionID string, toolDeltas, recentHistor
 		}
 		s.unseenEnd = false
 		m.recordAttentionLocked()
-		d := m.detailLocked(s)
-		if recentHistory && !compact {
-			d = recentDetail(d)
+		var d SessionDetail
+		switch {
+		case compact:
+			d = m.detailControlsLocked(s)
+		case recentHistory:
+			d = recentDetail(m.detailLocked(s))
+		default:
+			d = m.detailLocked(s)
 		}
 		detail = &d
 	}
@@ -324,8 +329,37 @@ func (m *Manager) captureSubscription(sessionID string, toolDeltas, recentHistor
 		payload = snapshot
 	}
 	sub := &Subscriber{session: sessionID, compact: compact, toolDeltas: toolDeltas, recentHistory: recentHistory, ch: make(chan []byte, subscriberQueue), gone: make(chan struct{})}
-	m.subs[sub] = struct{}{}
+	m.addSubLocked(sub)
 	return sub, payload, nil
+}
+
+// refreshBranchesLaterLocked re-reads stale Project branches without making
+// a subscription wait for git; at most one such read runs, and what changed
+// reaches the browsers as project and session events.
+func (m *Manager) refreshBranchesLaterLocked() {
+	if m.branchRefreshing {
+		return
+	}
+	m.branchRefreshing = true
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		m.refreshBranches(m.ctx, false)
+		m.mu.Lock()
+		m.branchRefreshing = false
+		m.mu.Unlock()
+	}()
+}
+
+func (m *Manager) addSubLocked(sub *Subscriber) {
+	m.subs[sub] = struct{}{}
+	if m.sessionSubs == nil {
+		m.sessionSubs = map[string]map[*Subscriber]struct{}{}
+	}
+	if m.sessionSubs[sub.session] == nil {
+		m.sessionSubs[sub.session] = map[*Subscriber]struct{}{}
+	}
+	m.sessionSubs[sub.session][sub] = struct{}{}
 }
 
 // Unsubscribe removes a subscriber (its viewer left). It has no effect on
@@ -351,6 +385,12 @@ func (m *Manager) dropLocked(sub *Subscriber) {
 	}
 	sub.dropped = true
 	delete(m.subs, sub)
+	if set := m.sessionSubs[sub.session]; set != nil {
+		delete(set, sub)
+		if len(set) == 0 {
+			delete(m.sessionSubs, sub.session)
+		}
+	}
 	// The idle close counts from when the last viewer left.
 	if s := m.sessions[sub.session]; s != nil {
 		s.activeAt = m.now()
@@ -376,9 +416,13 @@ func (m *Manager) broadcastFilteredLocked(event, sessionID string, accepts func(
 	if event == "session" || event == "session_removed" {
 		m.recordAttentionLocked()
 	}
+	subs := m.subs
+	if sessionID != "" {
+		subs = m.sessionSubs[sessionID]
+	}
 	targets := 0
-	for sub := range m.subs {
-		if (sessionID == "" || sub.session == sessionID) && (accepts == nil || accepts(sub)) {
+	for sub := range subs {
+		if accepts == nil || accepts(sub) {
 			targets++
 		}
 	}
@@ -390,8 +434,8 @@ func (m *Manager) broadcastFilteredLocked(event, sessionID string, accepts func(
 		log.Warn("encode web event failed", "event", event, "error", err)
 		return
 	}
-	for sub := range m.subs {
-		if (sessionID != "" && sub.session != sessionID) || (accepts != nil && !accepts(sub)) {
+	for sub := range subs {
+		if accepts != nil && !accepts(sub) {
 			continue
 		}
 		if sub.queued.Load()+int64(len(frame)) > int64(subscriberBytes) {

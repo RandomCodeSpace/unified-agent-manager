@@ -38,9 +38,7 @@ func modelCall(s float64, agent string, ms int) string {
 func readSplit(t *testing.T, lines ...string) TimeSplit {
 	t.Helper()
 	got, err := readTimeSplit(context.Background(), strings.NewReader(strings.Join(lines, "\n")+"\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return got
 }
 
@@ -277,23 +275,17 @@ func TestTaskTimeSplitRouteReadsJournalAndRefreshesWhenItGrows(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := createSession(t, ts.m, ts.prov)
 	path := "/api/sessions/" + sum.ID + "/time-split"
-	if w := ts.do(http.MethodGet, path, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated=%d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, path, "")
 	// No journal yet: nothing recorded.
 	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); w.Code != http.StatusOK || w.Body.String() != `{"model_ms":null,"model_calls":0,"local_ms":0,"local_runs":0,"waiting_ms":0,"waits":0,"tools":[]}`+"\n" {
 		t.Fatalf("empty=%d %s", w.Code, w.Body)
 	}
 	dir := filepath.Join(home, "session-state", sum.ConversationID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(dir, 0o700))
 	journal := filepath.Join(dir, "events.jsonl")
 	write := func(lines ...string) {
 		t.Helper()
-		if err := os.WriteFile(journal, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(journal, []byte(strings.Join(lines, "\n")+"\n"), 0o600))
 	}
 	write(modelCall(1, "", 1000), toolStart(1, "", "c1", "bash"), toolDone(3, "", "c1"))
 	w := ts.do(http.MethodGet, path, "", withCookie(ts))
@@ -303,5 +295,41 @@ func TestTaskTimeSplitRouteReadsJournalAndRefreshesWhenItGrows(t *testing.T) {
 	write(modelCall(1, "", 1000), toolStart(1, "", "c1", "bash"), toolDone(3, "", "c1"), toolStart(4, "", "c2", "view"), toolDone(9, "", "c2"))
 	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); !strings.Contains(w.Body.String(), `"local_ms":7000,"local_runs":2`) {
 		t.Fatalf("grown=%s", w.Body)
+	}
+}
+
+// A journal read as it grows, a line arriving in two writes, splits as one
+// read whole; a rewritten journal is read afresh.
+func TestTimeSplitCacheFoldsAGrowingJournal(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	lines := []string{
+		modelCall(10, "", 10000),
+		toolStart(10, "", "c1", "bash"),
+		splitLine(12, "permission.requested", "", `{"requestId":"r1"}`),
+		splitLine(14, "permission.completed", "", `{"requestId":"r1"}`),
+		toolDone(20, "", "c1"),
+		splitLine(25, "session.usage_record", "", `{"usage":{"duration":1000,"inputTokens":7}}`),
+	}
+	var c timeSplitCache
+	var written string
+	for i, line := range lines {
+		for _, part := range []string{line[:len(line)/2], line[len(line)/2:] + "\n"} {
+			written += part
+			noErr(t, os.WriteFile(path, []byte(written), 0o600))
+			got, err := c.read(t.Context(), path)
+			noErr(t, err)
+			want, err := readTimeSplit(t.Context(), strings.NewReader(written))
+			noErr(t, err)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("after line %d: cached %+v, fresh %+v", i, got, want)
+			}
+		}
+	}
+	noErr(t, os.WriteFile(path, []byte(strings.Join(lines[:2], "\n")+"\n"), 0o600))
+	got, err := c.read(t.Context(), path)
+	noErr(t, err)
+	if want := readSplit(t, lines[:2]...); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after a rewrite: cached %+v, fresh %+v", got, want)
 	}
 }

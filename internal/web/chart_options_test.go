@@ -19,13 +19,9 @@ func TestChartOptionsStandardFamilies(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			raw := fmt.Sprintf(`{"animation":true,"tooltip":{"renderMode":"html"},"series":[{"type":%q,"coordinateSystem":"cartesian2d","data":[{"name":"<script>plain text</script>","value":3}],"animation":true}]}`, kind)
 			got, err := chartOptions([]byte(raw))
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			var option map[string]any
-			if err := json.Unmarshal(got, &option); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, json.Unmarshal(got, &option))
 			series := option["series"].([]any)[0].(map[string]any)
 			if option["animation"] != false || series["animation"] != false || option["tooltip"].(map[string]any)["renderMode"] != "richText" {
 				t.Fatalf("unsafe rendering defaults: %s", got)
@@ -66,9 +62,7 @@ func TestChartOptionsTooltipArraysUseRichText(t *testing.T) {
 	t.Parallel()
 	raw := []byte(`{"tooltip":[{"renderMode":"html","formatter":"<img src=x onerror=alert(1)>"}],"series":[{"type":"pie","tooltip":[{"renderMode":"html"},{"renderMode":"html"}],"data":[{"value":1,"tooltip":{"renderMode":"html"}}]}]}`)
 	got, err := chartOptions(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if bytes.Contains(got, []byte(`"renderMode":"html"`)) || bytes.Count(got, []byte(`"renderMode":"richText"`)) != 4 || bytes.Count(got, []byte(`"confine":true`)) != 4 {
 		t.Fatalf("tooltip arrays retain HTML rendering: %s", got)
 	}
@@ -158,9 +152,7 @@ func TestEChartsSafeModeInlineAndRoutes(t *testing.T) {
 		t.Fatalf("inline options = %+v", res)
 	}
 	path := "/api/sessions/" + task.ID + "/chart?call=inline"
-	if w := ts.do(http.MethodGet, path, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated chart = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, path, "")
 	w := ts.do(http.MethodGet, path, "", withCookie(ts))
 	var got Chart
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK || got.Kind != "echarts" || len(got.Options) == 0 || got.Labels == nil || got.Series == nil {
@@ -209,9 +201,7 @@ func TestEChartsCommandRefreshKeepsOptionsAndSkipsModel(t *testing.T) {
 	if len(conv.Sends()) != sends {
 		t.Fatal("refresh reached the model")
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	list, err := startManager(t, st, prov).PinnedCharts(task.ProjectID)
 	if err != nil || len(list) != 1 || !bytes.Equal(list[0].Options, got.Options) || list[0].Error == "" {
 		t.Fatalf("restored pin = %+v, %v", list, err)

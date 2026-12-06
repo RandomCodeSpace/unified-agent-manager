@@ -14,9 +14,7 @@ import (
 func fleetLinkedLogin(t *testing.T, n *connectedTestNode) (memory, stored string) {
 	t.Helper()
 	cfg, err := n.m.store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	link, _ := n.m.accountLink(fleetProvider)
 	return link.Login, cfg.WebAccountLinks[fleetProvider].Login
 }
@@ -27,9 +25,7 @@ func fleetConnections(t *testing.T, n *connectedTestNode) []connectionView {
 	var out struct {
 		Connections []connectionView `json:"connections"`
 	}
-	if err := json.Unmarshal(data, &out); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(data, &out))
 	return out.Connections
 }
 
@@ -41,9 +37,7 @@ func TestFleetPairingRefusesDifferentAccounts(t *testing.T) {
 	a, b := f.nodes[0], f.nodes[1]
 	_, data := a.request(t, http.MethodPost, "/api/connections", map[string]any{"label": "B box", "base_url": b.http.URL, "token": b.token, "allow_private": true}, http.StatusConflict)
 	var refusal struct{ Error, Code string }
-	if err := json.Unmarshal(data, &refusal); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(data, &refusal))
 	if refusal.Code != codeAccountMismatch || refusal.Error != "B box is linked to Copilot account mallory; this instance is linked to octo. Both must use the same account." {
 		t.Fatalf("refusal = %+v", refusal)
 	}

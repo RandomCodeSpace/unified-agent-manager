@@ -97,9 +97,7 @@ func TestUAMPinChartOwnThread(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	task, conv, _ := chartTask(t, m, prov, "safe")
 	sibling, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: task.ProjectID, Name: "sibling", Mode: "yolo"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	siblingConv := prov.Last()
 	data := `{"title":"Lines","kind":"bar","x":"ext","y":"lines","data":[{"ext":"go","lines":1200}]}`
 	if res := chartCall(t, conv, "call-1", data); res.Failed || !strings.Contains(res.Text, `call_id for uam op pin_chart is "call-1"`) {
@@ -158,9 +156,7 @@ func TestUAMSettleAndArchiveStartedThreads(t *testing.T) {
 	newThread := func(name string) string {
 		t.Helper()
 		s, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: caller.ProjectID, Name: name})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return s.ID
 	}
 	child, stranger := newThread("child"), newThread("stranger")
@@ -205,9 +201,7 @@ func TestUAMSettleStartedThreadAsksFirstWithUnsavedWork(t *testing.T) {
 	g := newGitTask(t, repo)
 	conv := g.prov.Last()
 	child, err := g.m.Create(CreateRequest{Provider: g.prov.Name(), ProjectID: summaryOf(t, g.m, g.id).ProjectID, Name: "child"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	setSession(g.m, child.ID, func(s *webSession) { s.spawnedBy = g.id })
 	g.prov.Last().EmitItem(toolEdit("e1", "edit", filepath.Join(repo, "tracked.txt"), agentapi.ToolCompleted, time.Now()))
 

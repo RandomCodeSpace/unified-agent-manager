@@ -365,9 +365,7 @@ func TestTurnEvidenceCoversTheWholeTurn(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	t0 := time.Now().Add(-time.Hour)
 	at := func(i int) time.Time { return t0.Add(time.Duration(i) * time.Millisecond) }
@@ -387,9 +385,7 @@ func TestTurnEvidenceCoversTheWholeTurn(t *testing.T) {
 		t.Fatal("the test run is still held; the transcript was not trimmed")
 	}
 	ev, err := m.TurnEvidence(t.Context(), sum.ID, time.Time{}, time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(ev.Checks) != 1 || ev.Checks[0].ItemID != "test" || ev.Checks[0].Outcome != outcomePass {
 		t.Fatalf("checks = %+v", ev.Checks)
 	}
@@ -401,9 +397,7 @@ func TestTurnEvidenceCoversTheWholeTurn(t *testing.T) {
 	}
 	// Since a look before the turn: every command, not the newest page.
 	ev, err = m.TurnEvidence(t.Context(), sum.ID, t0.Add(-time.Minute), time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if ev.Since == nil || ev.Since.Text != fmt.Sprintf("the agent finished and ran the tests plus %d other commands", maxItems+100) || ev.Since.IDs[0] != "u" || len(ev.Since.IDs) != maxItems+103 {
 		t.Fatalf("since = %+v", ev.Since)
 	}
@@ -470,9 +464,7 @@ func TestTurnFilesMatchChangesInASubfolderProject(t *testing.T) {
 	repo := gitRepoFixture(t)
 	m, prov, _ := newTestManager(t)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, filepath.Join(repo, "sub"))})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	patch, _ := json.Marshal("*** Begin Patch\n*** Add File: new file.txt\n+a\n*** Update File: ../tracked.txt\n@@\n-two\n+three\n*** End Patch")
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -481,9 +473,7 @@ func TestTurnFilesMatchChangesInASubfolderProject(t *testing.T) {
 	conv.EmitItem(agentapi.Item{ID: "a", Kind: agentapi.ItemAssistant, Text: "Done."})
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	ev, err := m.TurnEvidence(t.Context(), sum.ID, time.Time{}, time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var got []string
 	for _, f := range ev.Files {
 		if f.Additions == nil || f.Deletions == nil {
@@ -562,18 +552,12 @@ func TestTurnEvidenceRoute(t *testing.T) {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
 	var ev TurnEvidence
-	if err := json.Unmarshal(w.Body.Bytes(), &ev); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &ev))
 	if len(ev.Checks) != 1 || ev.Checks[0].Outcome != outcomeFail || len(ev.Claims) != 1 || ev.Claims[0].Verified || ev.Since == nil {
 		t.Fatalf("evidence = %+v", ev)
 	}
-	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/evidence?since=yesterday", "", auth); w.Code != http.StatusBadRequest {
-		t.Fatalf("bad since: %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions/nope/evidence", "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("unknown task: %d", w.Code)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodGet, "/api/sessions/"+sum.ID+"/evidence?since=yesterday", "", auth)
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/sessions/nope/evidence", "", auth)
 }
 
 // A command the budget denied never ran: it is not a failed command, so no

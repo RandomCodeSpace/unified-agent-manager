@@ -448,11 +448,7 @@ func (s *Server) handleWorkloadGrants(w http.ResponseWriter, r *http.Request) {
 	}{out})
 }
 func (s *Server) handleRevokeWorkloadGrant(w http.ResponseWriter, r *http.Request) {
-	if err := s.connections.revoke(r.PathValue("grant")); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.connections.revoke(r.PathValue("grant")))
 }
 func (s *Server) handleRevokeSelf(w http.ResponseWriter, r *http.Request) {
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), bearerPrefix)
@@ -461,11 +457,7 @@ func (s *Server) handleRevokeSelf(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
-	if err := s.connections.revoke(grant.ID); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.connections.revoke(grant.ID))
 }
 
 // serveFederation handles only the explicit remote boundary. Ordinary cookie

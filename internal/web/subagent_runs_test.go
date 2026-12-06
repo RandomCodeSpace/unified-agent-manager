@@ -61,13 +61,9 @@ func TestSubagentUpdatesKeepKnownRuns(t *testing.T) {
 	}
 	// The compact detail carries them.
 	d, err := m.CompactDetail(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	raw, err := json.Marshal(d)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var decoded struct {
 		Subagents []struct {
 			Runs []agentapi.SubagentRun `json:"runs"`
@@ -97,13 +93,9 @@ func TestSubagentUpdatesKeepKnownCounts(t *testing.T) {
 	// may be, keeps them.
 	conv.EmitSubagent(agentapi.Subagent{ID: "a", Status: agentapi.SubagentIdle, EndedAt: t0.Add(time.Minute)})
 	d, err := m.CompactDetail(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	raw, err := json.Marshal(d)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var decoded struct {
 		Subagents []struct {
 			Status    agentapi.SubagentStatus `json:"status"`
@@ -130,13 +122,9 @@ func TestRecordedSubagentPagesCarryRuns(t *testing.T) {
 		t.Fatalf("detail = %v, before %q", err, d.SubagentsBefore)
 	}
 	page, err := m.OlderSubagents(sum.ID, d.SubagentsBefore)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	raw, err := json.Marshal(page)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var decoded struct {
 		Subagents []struct {
 			ID     string                  `json:"id"`
@@ -144,9 +132,7 @@ func TestRecordedSubagentPagesCarryRuns(t *testing.T) {
 			Runs   []agentapi.SubagentRun  `json:"runs"`
 		} `json:"subagents"`
 	}
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(raw, &decoded))
 	for _, sa := range decoded.Subagents {
 		if sa.ID == "sa-010" {
 			// Nothing of a closed conversation runs, its latest run included.
@@ -191,9 +177,7 @@ func TestCompactDetailOutlinesMessagesAndSubagentCalls(t *testing.T) {
 	conv.EmitSubagent(agentapi.Subagent{ID: "sa-2", Name: "helper", Status: agentapi.SubagentFailed, ParentToolCallID: "c2"})
 	conv.EmitItem(agentapi.Item{ID: "a1", Kind: agentapi.ItemAssistant, Text: "Done.", Time: t0.Add(4 * time.Second)})
 	d, err := m.CompactDetail(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var got []string
 	for _, it := range d.Outline {
 		got = append(got, it.ID+":"+string(it.Kind)+":"+it.Text)

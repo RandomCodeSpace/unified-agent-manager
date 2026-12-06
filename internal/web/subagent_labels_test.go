@@ -77,9 +77,7 @@ func TestSubagentLabelOncePerAgent(t *testing.T) {
 		return `{"name":"Inventory bug review"}`, nil
 	})
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	sub := agentapi.Subagent{ID: "a1", Name: "inventory-bug-review", Description: "Review bugs", Prompt: "Please check the inventory module for bugs", Status: agentapi.SubagentRunning}
 	conv.Emit(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sub})
@@ -105,9 +103,7 @@ func TestSubagentLabelOncePerAgent(t *testing.T) {
 		t.Fatalf("the prompt stayed in memory: %q", kept)
 	}
 
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	rec, _ := loadRecord(t, st, "fake", sum.ID)
 	if rec.Web == nil || len(rec.Web.SubagentLabels) != 1 || rec.Web.SubagentLabels["a1"] != "Inventory bug review" {
 		t.Fatalf("saved names = %+v", rec.Web)

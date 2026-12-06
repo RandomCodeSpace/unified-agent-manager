@@ -129,9 +129,7 @@ func TestOwnerStopHoldsTurnsUamWouldStart(t *testing.T) {
 	if got := mustSummary(t, m, sum.ID); got.Queued != 1 || got.State != StateCancelled || len(conv.Sends()) != 1 {
 		t.Fatalf("held = %d queued, %s, sends %v", got.Queued, got.State, conv.Sends())
 	}
-	if err := m.ResumeQueue(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ResumeQueue(sum.ID))
 	waitUntil(t, "the resumed wake", func() bool { return len(conv.Sends()) == 2 })
 	seq := stopSeqOf(m, sum.ID)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -163,9 +161,7 @@ func TestOwnerStopStaysWhenTheResumedPromptIsRefused(t *testing.T) {
 		refused.Add(1)
 		return errors.New("refused")
 	})
-	if err := m.ResumeQueue(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ResumeQueue(sum.ID))
 	waitUntil(t, "the refused send", func() bool { return refused.Load() == 1 })
 	waitUntil(t, "the drain to settle", func() bool {
 		m.mu.Lock()

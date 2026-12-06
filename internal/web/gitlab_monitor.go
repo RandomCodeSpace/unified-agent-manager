@@ -645,12 +645,7 @@ func (s *Server) registerGitLabRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/gitlab/refresh", func(w http.ResponseWriter, r *http.Request) {
-		out, err := s.m.gitLabState(r.Context(), r.PathValue("id"), true)
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, out)
+		respond(w, http.StatusOK)(s.m.gitLabState(r.Context(), r.PathValue("id"), true))
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/gitlab/investigate", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -681,12 +676,7 @@ func (s *Server) handleGitLabTrace(w http.ResponseWriter, r *http.Request) {
 	// Without a commit, any pipeline of the Thread's project (opened from
 	// the conversation); with one, the Thread's own commit as before.
 	if r.URL.Query().Get("commit_sha") == "" {
-		trace, err := s.m.gitLabProjectTrace(r.Context(), r.PathValue("id"), pipelineID, jobID)
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, trace)
+		respond(w, http.StatusOK)(s.m.gitLabProjectTrace(r.Context(), r.PathValue("id"), pipelineID, jobID))
 		return
 	}
 	s.m.gitlab.work.Lock()

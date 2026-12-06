@@ -50,9 +50,7 @@ func newGitLabReviewFixture(t *testing.T, change ...func(map[string]gitLabFixtur
 func gitLabReviewWriteFixture(t *testing.T, f gitLabWorkflowFixture, response string) {
 	t.Helper()
 	data, err := os.ReadFile(f.gate.executable)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	script := strings.Replace(string(data), `[ "$6" = GET ]`, `{ [ "$6" = GET ] || [ "$6" = POST ] || [ "$6" = PUT ]; }`, 1)
 	script = strings.Replace(script, `[ "$#" = 7 ]`, `{ [ "$#" = 7 ] || [ "$#" = 9 ]; }`, 1)
 	write := `if [ "$6" != GET ]; then
@@ -63,20 +61,14 @@ exit 0
 fi
 `
 	script = strings.Replace(script, `case "$2" in`, write+`case "$2" in`, 1)
-	if err := os.WriteFile(f.gate.executable, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(f.gate.executable+".write-response", []byte(response), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(f.gate.executable, []byte(script), 0700))
+	noErr(t, os.WriteFile(f.gate.executable+".write-response", []byte(response), 0600))
 }
 
 func TestGitLabReviewReadsWithoutPipelineAndSanitizes(t *testing.T) {
 	f := newGitLabReviewFixture(t)
 	review, err := f.m.gitLabReview(t.Context(), f.source.ID, f.sha, 7)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if review.MergeRequest.Title != "Checkout fix" || review.MergeRequest.HeadSHA != f.sha || len(review.Discussions) != 1 || review.Truncated || review.CheckedAt.IsZero() {
 		t.Fatalf("bad review: %+v", review)
 	}
@@ -149,9 +141,7 @@ func TestGitLabReviewCapsDiscussionEvidence(t *testing.T) {
 		responses["projects/42/merge_requests/7/discussions?per_page=100&page=1"] = gitLabFixtureResponse{body: gitLabFixtureJSON([]GitLabDiscussion{thread})}
 	})
 	review, err := f.m.gitLabReview(t.Context(), f.source.ID, f.sha, 7)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !review.Truncated || len(review.Discussions[0].Notes) != gitLabMaxItems || len(review.Discussions[0].Notes[0].Body) > gitLabReviewBodyLimit {
 		t.Fatalf("unbounded review: truncated=%t notes=%d body=%d", review.Truncated, len(review.Discussions[0].Notes), len(review.Discussions[0].Notes[0].Body))
 	}
@@ -170,9 +160,7 @@ func TestGitLabReviewPaginatesAndAllowsHistoricalCommit(t *testing.T) {
 		responses["projects/42/merge_requests/7/discussions?per_page=100&page=2"] = gitLabFixtureResponse{body: gitLabFixtureJSON([]GitLabDiscussion{gitLabReviewFixtureThread()})}
 	})
 	review, err := f.m.gitLabReview(t.Context(), f.source.ID, f.sha, 7)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(review.Discussions) != 101 || review.Truncated || review.MergeRequest.HeadSHA == f.sha {
 		t.Fatalf("incorrect pagination or historical read: threads=%d truncated=%t head=%s", len(review.Discussions), review.Truncated, review.MergeRequest.HeadSHA)
 	}
@@ -246,9 +234,7 @@ func TestGitLabReviewResolveAndReopen(t *testing.T) {
 			updated := gitLabReviewFixtureThread()
 			updated.Notes[0].Resolved = resolved
 			gitLabReviewWriteFixture(t, f, "HTTP/2.0 200 OK\r\n\r\n"+gitLabFixtureJSON(updated))
-			if err := f.m.gitLabResolve(t.Context(), f.source.ID, f.sha, 7, gitLabReviewFixtureDiscussion, resolved); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, f.m.gitLabResolve(t.Context(), f.source.ID, f.sha, 7, gitLabReviewFixtureDiscussion, resolved))
 			writes, _ := os.ReadFile(f.gate.executable + ".writes")
 			want := fmt.Sprintf("PUT\nprojects/42/merge_requests/7/discussions/%s\nresolved=%t\n", gitLabReviewFixtureDiscussion, resolved)
 			if string(writes) != want {
@@ -304,18 +290,14 @@ func TestGitLabReviewRechecksMRBeforeWrite(t *testing.T) {
 	f := newGitLabReviewFixture(t)
 	gitLabReviewWriteFixture(t, f, "HTTP/2.0 201 Created\r\n\r\n{\"id\":82}")
 	mr := gitLabReviewFixtureMR(strings.Repeat("a", 40))
-	if err := os.WriteFile(f.gate.executable+".changed", []byte("HTTP/2.0 200 OK\r\n\r\n"+gitLabFixtureJSON(mr)), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(f.gate.executable+".changed", []byte("HTTP/2.0 200 OK\r\n\r\n"+gitLabFixtureJSON(mr)), 0600))
 	data, _ := os.ReadFile(f.gate.executable)
 	script := strings.Replace(string(data), `case "$2" in`, `if [ "$6" = GET ] && [ "$2" = projects/42/merge_requests/7 ]; then
 if [ -f "$0.seen" ]; then cat "$0.changed"; exit 0; fi
 touch "$0.seen"
 fi
 case "$2" in`, 1)
-	if err := os.WriteFile(f.gate.executable, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(f.gate.executable, []byte(script), 0700))
 	if _, err := f.m.gitLabComment(t.Context(), f.source.ID, f.sha, 7, "", "reply"); statusOf(err) != http.StatusConflict {
 		t.Fatalf("changed MR accepted: %v", err)
 	}
@@ -349,9 +331,7 @@ func TestGitLabReviewReadOnlyTasksCannotWrite(t *testing.T) {
 			} else {
 				_, err = f.m.Archive(f.source.ID)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			if _, err := f.m.gitLabReview(t.Context(), f.source.ID, f.sha, 7); err != nil {
 				t.Fatalf("read-only Task cannot view review: %v", err)
 			}
@@ -374,17 +354,13 @@ func TestGitLabReviewArchiveDuringReadPreventsWrite(t *testing.T) {
 			f := newGitLabReviewFixture(t)
 			gitLabReviewWriteFixture(t, f, "HTTP/2.0 201 Created\r\n\r\n{\"id\":82}")
 			data, err := os.ReadFile(f.gate.executable)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			script := strings.Replace(string(data), `case "$2" in`, `if [ "$6" = GET ] && [ "$2" = projects/42/merge_requests/7 ]; then
 touch "$0.fetching"
 while [ ! -f "$0.resume" ]; do sleep 0.01; done
 fi
 case "$2" in`, 1)
-			if err := os.WriteFile(f.gate.executable, []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(f.gate.executable, []byte(script), 0700))
 			t.Cleanup(func() { _ = os.WriteFile(f.gate.executable+".resume", nil, 0600) })
 			done := make(chan error, 1)
 			go func() {
@@ -399,9 +375,7 @@ case "$2" in`, 1)
 			if _, err := f.m.Archive(f.source.ID); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(f.gate.executable+".resume", nil, 0600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(f.gate.executable+".resume", nil, 0600))
 			if err := <-done; statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "archived") {
 				t.Fatalf("archived during read but wrote: %v", err)
 			}

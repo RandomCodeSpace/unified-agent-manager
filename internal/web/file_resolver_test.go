@@ -50,9 +50,7 @@ func TestResolveFilesEnvelopeAndCaps(t *testing.T) {
 	var response struct {
 		Files []resolvedFile `json:"files"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &response))
 	want := []resolvedFile{{Path: "notes.txt", Exists: true, Kind: "file"}, {Path: "missing", Kind: "unavailable"}}
 	if !reflect.DeepEqual(response.Files, want) || w.Header().Get("Location") != "" {
 		t.Fatalf("unexpected resolver results: %+v", response.Files)
@@ -78,21 +76,13 @@ func TestResolveFilesConfinedReadableAndCanceled(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	sum, realDir, outside := rawImageTask(t, ts)
 	literal := "文%#.bin"
-	if err := os.WriteFile(filepath.Join(realDir, literal), []byte{0, 1, 2}, 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(realDir, literal), []byte{0, 1, 2}, 0600))
 	// Names the connected file route refuses are never offered, on any instance.
 	for _, name := range []string{`back\slash.txt`, "line\nbreak.txt"} {
-		if err := os.WriteFile(filepath.Join(realDir, name), []byte("x"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(realDir, name), []byte("x"), 0600))
 	}
-	if err := syscall.Mkfifo(filepath.Join(realDir, "pipe"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(realDir, "unreadable"), nil, 0000); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, syscall.Mkfifo(filepath.Join(realDir, "pipe"), 0600))
+	noErr(t, os.WriteFile(filepath.Join(realDir, "unreadable"), nil, 0000))
 	for _, tc := range []struct {
 		path      string
 		available bool
@@ -124,15 +114,9 @@ func TestResolveFilesAnswersFoldersOnlyInsideTheWorkdir(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	sum, realDir, outside := rawImageTask(t, ts)
-	if err := os.MkdirAll(filepath.Join(realDir, "shots", "deep"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(outside, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(realDir, "shots"), filepath.Join(realDir, "shots-link")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(realDir, "shots", "deep"), 0o755))
+	noErr(t, os.MkdirAll(filepath.Join(outside, "sub"), 0o755))
+	noErr(t, os.Symlink(filepath.Join(realDir, "shots"), filepath.Join(realDir, "shots-link")))
 	for _, tc := range []struct {
 		path, kind string
 	}{
@@ -157,12 +141,8 @@ func TestResolveFilesTargetsTheOneFileABareNameMeans(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	sum, realDir, _ := rawImageTask(t, ts)
 	for _, name := range []string{"tools/gen.py", "tmp/survey.csv", "a/dup.txt", "b/dup.txt", "node_modules/pkg/vendored.js", ".git/hidden.cfg"} {
-		if err := os.MkdirAll(filepath.Join(realDir, filepath.Dir(name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(realDir, name), []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(filepath.Join(realDir, filepath.Dir(name)), 0o755))
+		noErr(t, os.WriteFile(filepath.Join(realDir, name), []byte("x"), 0o600))
 	}
 	resolve := func(path string) resolvedFile {
 		t.Helper()
@@ -205,13 +185,9 @@ func TestSessionSummaryNamesTheRealWorkdirOfALinkedFolder(t *testing.T) {
 	t.Parallel()
 	realDir := t.TempDir()
 	link := filepath.Join(t.TempDir(), "linked")
-	if err := os.Symlink(realDir, link); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(realDir, link))
 	resolved, err := filepath.EvalSymlinks(realDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got := newSession("a", "copilot", "", link, "", time.Now()).realWorkdir; got != resolved {
 		t.Fatalf("linked folder realWorkdir=%q, want %q", got, resolved)
 	}

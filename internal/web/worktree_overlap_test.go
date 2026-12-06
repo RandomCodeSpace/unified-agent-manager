@@ -15,9 +15,7 @@ func createOverlapThread(t *testing.T, m *Manager, prov *agenttest.Provider, req
 	t.Helper()
 	req.Provider = prov.Name()
 	sum, err := m.Create(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return sum, prov.Last()
 }
 

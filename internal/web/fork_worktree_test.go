@@ -28,16 +28,12 @@ func worktreeForkManager(t *testing.T) (*Manager, *taskForkProvider, *store.Stor
 	useWorktreeRoot(t, m)
 	project := addProject(t, m, repo)
 	source, err := m.Create(CreateRequest{ProjectID: project, Provider: "fake", Model: "a", Mode: "yolo", Name: "Source work", Place: &PlaceRequest{Mode: placeWorktree, Base: "main"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if source.Worktree.Path == "" {
 		t.Fatal("source has no worktree")
 	}
 	finishTurn(p.Last(), "original", "original reply")
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	return m, p, st, source, repo
 }
 
@@ -48,9 +44,7 @@ func folderSnapshot(t *testing.T, dir string, names ...string) string {
 	state := gitOutput(t, dir, "rev-parse", "HEAD") + "\n" + gitOutput(t, dir, "status", "--porcelain", "--ignored", "--untracked-files=all")
 	for _, name := range names {
 		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		state += "\n" + name + "=" + string(data)
 	}
 	return state
@@ -60,9 +54,7 @@ func TestForkWorktreeThreadStartsANewWorktreeAtTheSourceHead(t *testing.T) {
 	m, _, st, source, repo := worktreeForkManager(t)
 	before := folderSnapshot(t, source.Worktree.Path)
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if branch.Worktree.Path == source.Worktree.Path || branch.Workdir != branch.Worktree.Path || branch.Branch == source.Branch || !strings.HasPrefix(branch.Branch, "uam/") {
 		t.Fatalf("branch = %+v worktree %+v, source worktree %+v", branch, branch.Worktree, source.Worktree)
 	}
@@ -81,13 +73,9 @@ func TestForkWorktreeThreadStartsANewWorktreeAtTheSourceHead(t *testing.T) {
 	if got := gitOutput(t, repo, "symbolic-ref", "--short", "HEAD"); got != "main" {
 		t.Fatalf("project HEAD = %q", got)
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	rec := cfg.Sessions[store.Key("fake", branch.ID)]
 	if rec.Workdir != branch.Workdir || rec.Web.Place == nil || rec.Web.Place.Worktree != branch.Worktree.Path || rec.Web.Place.Base != "main" || len(cfg.WebForks) != 0 {
 		t.Fatalf("record = %+v place %+v, pending %+v", rec, rec.Web.Place, cfg.WebForks)
@@ -98,24 +86,18 @@ func TestForkWorktreeThreadCarriesUncommittedAndUntrackedFiles(t *testing.T) {
 	m, _, _, source, _ := worktreeForkManager(t)
 	dir := source.Worktree.Path
 	writeRepoFile(t, dir, "README.md", "# demo\nchanged\n")
-	if err := os.WriteFile(filepath.Join(dir, "shot.png"), append(pngBytes(t), 0, 1, 2), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(dir, "shot.png"), append(pngBytes(t), 0, 1, 2), 0o644))
 	writeRepoFile(t, dir, "docs/staged.md", "staged\n")
 	gitIn(t, dir, "add", "docs/staged.md")
 	writeRepoFile(t, dir, ".gitignore", "*.log\n")
 	writeRepoFile(t, dir, "notes/todo.txt", "untracked\n")
 	writeRepoFile(t, dir, "build.log", "ignored\n")
-	if err := os.Symlink("README.md", filepath.Join(dir, "readme-link")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink("README.md", filepath.Join(dir, "readme-link")))
 	carried := []string{"README.md", "shot.png", "docs/staged.md", ".gitignore", "notes/todo.txt"}
 	before := folderSnapshot(t, dir, append(carried, "build.log")...)
 
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, name := range carried {
 		want, _ := os.ReadFile(filepath.Join(dir, name))
 		got, err := os.ReadFile(filepath.Join(branch.Workdir, name))
@@ -165,9 +147,7 @@ func TestForkWorktreeThreadTakesTheWorktreeBackOnFailure(t *testing.T) {
 		}
 		m, p, st, source, repo := worktreeForkManager(t)
 		locked := filepath.Join(source.Worktree.Path, "secret.txt")
-		if err := os.WriteFile(locked, []byte("x"), 0o000); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(locked, []byte("x"), 0o000))
 		_, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
 		if err == nil || !strings.Contains(err.Error(), "secret.txt") {
 			t.Fatalf("err = %v", err)
@@ -186,9 +166,7 @@ func TestForkWorktreeThreadWhoseWorktreeWasRemoved(t *testing.T) {
 	tip := gitOutput(t, source.Worktree.Path, "rev-parse", "HEAD")
 	gitIn(t, repo, "worktree", "remove", source.Worktree.Path)
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got := gitOutput(t, branch.Workdir, "rev-parse", "HEAD"); got != tip || branch.Worktree.Path == source.Worktree.Path {
 		t.Fatalf("branch HEAD %s, want %s; worktree %+v", got, tip, branch.Worktree)
 	}
@@ -219,9 +197,7 @@ func TestForkWorktreeThreadDismissRemovesItsWorktree(t *testing.T) {
 	clean, dirty := uncertain("a"), uncertain("")
 	writeRepoFile(t, dirty.Place.Worktree, "work.txt", "keep me\n")
 	for _, fork := range []store.WebFork{dirty, clean} {
-		if err := m.DismissFork(source.ID, ForkRequest{UserItemID: "u-original", Model: fork.Lineage.Model}); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, m.DismissFork(source.ID, ForkRequest{UserItemID: "u-original", Model: fork.Lineage.Model}))
 	}
 	waitUntil(t, "clean worktree and branch removed", func() bool {
 		return worktreeGone(clean.Place.Worktree) && gitOutput(t, repo, "branch", "--list", clean.Place.Branch) == ""
@@ -258,9 +234,7 @@ func TestForkWorktreeThreadDismissKeepsACommittedBranch(t *testing.T) {
 	writeRepoFile(t, fork.Place.Worktree, "done.txt", "work\n")
 	gitIn(t, fork.Place.Worktree, "add", "done.txt")
 	gitIn(t, fork.Place.Worktree, "commit", "-q", "-m", "work")
-	if err := m.DismissFork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a"}); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.DismissFork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a"}))
 	waitUntil(t, "worktree removed", func() bool { return worktreeGone(fork.Place.Worktree) })
 	for deadline := time.Now().Add(300 * time.Millisecond); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if out := gitOutput(t, repo, "branch", "--list", fork.Place.Branch); out == "" {

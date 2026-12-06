@@ -42,14 +42,10 @@ func TestUAMReadLocations(t *testing.T) {
 	// directory from the managed worktree's root.
 	project := addProject(t, m, filepath.Join(repo, "docs"))
 	folder, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: project})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	folderConv := prov.Last()
 	isolated, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: project, Place: &PlaceRequest{Mode: placeWorktree, Base: "feature"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	isolatedConv := prov.Last()
 	m.refreshBranches(t.Context(), true, project)
 	branch := gitOutput(t, isolated.Worktree.Path, "symbolic-ref", "--short", "HEAD")
@@ -116,9 +112,7 @@ func TestUAMReadLocationProjectScope(t *testing.T) {
 	m.worktreeRoot = t.TempDir()
 	caller, conv := createSession(t, m, prov)
 	other, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, repo), Place: &PlaceRequest{Mode: placeWorktree, Base: "feature"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, mode := range []store.Mode{store.ModeSafe, store.ModeAssisted, store.ModeYolo} {
 		t.Run(string(mode), func(t *testing.T) {
 			setSession(m, caller.ID, func(s *webSession) { s.mode = mode })

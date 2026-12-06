@@ -1156,10 +1156,5 @@ func (s *Server) handleTurnEvidence(w http.ResponseWriter, r *http.Request) {
 			*p.at = t
 		}
 	}
-	ev, err := s.m.TurnEvidence(r.Context(), r.PathValue("id"), since, until)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, ev)
+	respond(w, http.StatusOK)(s.m.TurnEvidence(r.Context(), r.PathValue("id"), since, until))
 }

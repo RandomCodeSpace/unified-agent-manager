@@ -295,9 +295,7 @@ func TestDecisionCancellationAndShutdown(t *testing.T) {
 				t.Fatal("decision did not finish")
 			}
 			if shutdown != nil {
-				if err := <-shutdown; err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, <-shutdown)
 			}
 			if c := m.UtilityLog(0, 10).Calls[0]; c.Valid != nil || c.Outcome != utilityError || len(m.titleSlots) != 0 {
 				t.Fatalf("canceled call = %+v; slots=%d", c, len(m.titleSlots))
@@ -404,9 +402,7 @@ func TestDecisionNamesItsThread(t *testing.T) {
 		t.Fatalf("decision with no Thread = %+v, %v", got, err)
 	}
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "b"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	input := decisionFixture()
 	input.TaskID = sum.ID
 	if got, err := m.Decide(context.Background(), input); err != nil || !got.Abstained {

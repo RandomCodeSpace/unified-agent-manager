@@ -82,9 +82,7 @@ func TestAutoSettleSparesTasksThatWaitOrRun(t *testing.T) {
 		},
 		"page open": func(t *testing.T, m *Manager, sum SessionSummary, _ *agenttest.Conversation) {
 			sub, _, err := m.Subscribe(sum.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			t.Cleanup(func() { m.Unsubscribe(sub) })
 		},
 	} {
@@ -110,9 +108,7 @@ func TestAutoSettleSkipsAHeldTask(t *testing.T) {
 	free, _ := createSession(t, m, prov)
 	setNow(m, time.Now().Add(2*autoSettleAfter))
 	s, err := m.lookup(held.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	s.op.Lock()
 	m.autoSettle()
 	s.op.Unlock()
@@ -140,9 +136,7 @@ func TestAutoSettleReopenClearsSettledByAndRestartsTheClock(t *testing.T) {
 	reopenedAt := start.Add(time.Hour)
 	setNow(m, reopenedAt)
 	reopened, err := m.Reopen(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if reopened.Stage != StageActive || reopened.SettledBy != "" || !reopened.UpdatedAt.Equal(reopenedAt) {
 		t.Fatalf("reopened = %+v", reopened)
 	}
@@ -155,9 +149,7 @@ func TestAutoSettleReopenClearsSettledByAndRestartsTheClock(t *testing.T) {
 		t.Fatalf("settled within a week of the reopen: %+v", got)
 	}
 	settled, err := m.Settle(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if settled.SettledBy != "" {
 		t.Fatalf("settled by hand = %+v", settled)
 	}
@@ -377,9 +369,7 @@ func TestMergedWorkSparesThreadsThatWaitOrRun(t *testing.T) {
 		},
 		"page open": func(t *testing.T, m *Manager, sum SessionSummary, _ *agenttest.Conversation) {
 			sub, _, err := m.Subscribe(sum.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			t.Cleanup(func() { m.Unsubscribe(sub) })
 		},
 	} {

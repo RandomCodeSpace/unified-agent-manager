@@ -269,8 +269,9 @@ func (m *Manager) upsertItemLocked(s *webSession, it agentapi.Item, publish bool
 	// available and the provider journal remains the replay source.
 	if it.Tool != nil && it.Tool.Declaration != nil {
 		oldIndex, count := -1, 0
-		for i, existing := range s.items {
-			if existing.Tool != nil && existing.Tool.Declaration != nil && itemKey(existing.AgentID, existing.ID) != itemKey(it.AgentID, it.ID) {
+		for i := range s.items {
+			existing := &s.items[i] // items are large; never copy them to look
+			if existing.Tool != nil && existing.Tool.Declaration != nil && (existing.AgentID != it.AgentID || existing.ID != it.ID) {
 				count++
 				if oldIndex < 0 {
 					oldIndex = i
@@ -314,7 +315,7 @@ func (m *Manager) upsertItemLocked(s *webSession, it agentapi.Item, publish bool
 		s.itemIdx[itemKey(it.AgentID, it.ID)] = len(s.items)
 		s.items = append(s.items, it)
 	}
-	if previous.ID == "" || !reflect.DeepEqual(previous, it) {
+	if previous.ID == "" || !sameItem(previous, it) {
 		m.markItemMutationLocked(s, it)
 	}
 	s.itemBytes += itemSize(it)
@@ -328,6 +329,18 @@ func (m *Manager) upsertItemLocked(s *webSession, it agentapi.Item, publish bool
 		sameRow := previous.ID != "" && !moveIdleSteer && sameCompactRow(previous, it)
 		m.publishItemLocked(s, it, previous.ID == "" || moveIdleSteer, !sameRow)
 	}
+}
+
+// sameItem is reflect.DeepEqual for items, rejecting cheaply on the fields
+// that differ while a reply or a tool's output streams.
+func sameItem(a, b agentapi.Item) bool {
+	if a.ID != b.ID || a.Kind != b.Kind || a.Partial != b.Partial || len(a.Text) != len(b.Text) || (a.Tool == nil) != (b.Tool == nil) {
+		return false
+	}
+	if a.Tool != nil && (a.Tool.Status != b.Tool.Status || len(a.Tool.Output) != len(b.Tool.Output) || len(a.Tool.Tail) != len(b.Tool.Tail)) {
+		return false
+	}
+	return reflect.DeepEqual(a, b)
 }
 
 // toolOutputOnly reports whether next is previous, still running, with only

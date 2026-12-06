@@ -189,12 +189,8 @@ func TestMRDescriptionTemplateStaysInRepo(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.md")
-	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(repo, ".gitlab/merge_request_templates"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(outside, []byte("secret"), 0o600))
+	noErr(t, os.MkdirAll(filepath.Join(repo, ".gitlab/merge_request_templates"), 0o755))
 	if err := os.Symlink(outside, filepath.Join(repo, mrTemplatePath)); err != nil {
 		t.Skip(err)
 	}
@@ -214,9 +210,7 @@ func TestMRPromptSetting(t *testing.T) {
 			t.Fatalf("%.40s = %d %s", body, w.Code, w.Body)
 		}
 	}
-	if w := ts.do(http.MethodPatch, "/api/settings", `{"gitlab_mr_prompt":"  `+strings.Repeat("é", maxMRPromptRunes)+`  "}`, withCookie(ts)); w.Code != http.StatusOK {
-		t.Fatalf("longest prompt = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"gitlab_mr_prompt":"  `+strings.Repeat("é", maxMRPromptRunes)+`  "}`, withCookie(ts))
 	if w := ts.do(http.MethodPatch, "/api/settings", `{"gitlab_mr_prompt":"Be brief."}`, withCookie(ts)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"gitlab_mr_prompt":"Be brief."`) {
 		t.Fatalf("set = %d %s", w.Code, w.Body)
 	}
@@ -226,9 +220,7 @@ func TestMRPromptSetting(t *testing.T) {
 	}
 	// The default itself, or nothing, puts the default back.
 	quoted, err := json.Marshal(defaultMRPrompt)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, body := range []string{`{"gitlab_mr_prompt":""}`, `{"gitlab_mr_prompt":` + string(quoted) + `}`} {
 		if _, err := ts.m.UpdateSettings(SettingsPatch{GitLabMRPrompt: new("Be brief.")}); err != nil {
 			t.Fatal(err)

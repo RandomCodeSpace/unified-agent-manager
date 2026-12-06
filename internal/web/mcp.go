@@ -709,12 +709,7 @@ func (s *Server) mcpRoutes(mux *http.ServeMux) {
 }
 
 func (s *Server) handleMCPServers(w http.ResponseWriter, _ *http.Request) {
-	out, err := s.m.MCPServers()
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	respond(w, http.StatusOK)(s.m.MCPServers())
 }
 
 func (s *Server) handleSaveMCPServer(existing bool) http.HandlerFunc {
@@ -809,12 +804,7 @@ func (s *Server) handleMCPSignIn(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &in) {
 		return
 	}
-	out, err := s.m.startMCPSignIn(r.PathValue("id"), r.PathValue("name"), in.Again, s.mcpCallbackURI(r.Host))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	respond(w, http.StatusOK)(s.m.startMCPSignIn(r.PathValue("id"), r.PathValue("name"), in.Again, s.mcpCallbackURI(r.Host)))
 }
 
 func (s *Server) handleFinishMCPSignIn(w http.ResponseWriter, r *http.Request) {
@@ -824,9 +814,5 @@ func (s *Server) handleFinishMCPSignIn(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &in) {
 		return
 	}
-	if err := s.m.FinishMCPSignIn(r.PathValue("id"), r.PathValue("name"), in.URL); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.m.FinishMCPSignIn(r.PathValue("id"), r.PathValue("name"), in.URL))
 }

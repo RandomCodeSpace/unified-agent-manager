@@ -96,9 +96,7 @@ func TestFreeBranchUsesTheGlobalAndTheProjectPrefix(t *testing.T) {
 	worktree := func(name string) SessionSummary {
 		t.Helper()
 		sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: name, Place: &PlaceRequest{Mode: placeWorktree}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return sum
 	}
 	global := worktree("Fix login")
@@ -254,9 +252,7 @@ func TestBranchPrefixRoutes(t *testing.T) {
 		t.Fatalf("GET settings = %s", w.Body)
 	}
 	id := addProject(t, ts.m, t.TempDir())
-	if w := ts.do(http.MethodPatch, "/api/projects/"+id, `{"branch_prefix":"-x"}`, auth); w.Code != http.StatusBadRequest {
-		t.Fatalf("PATCH project = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/projects/"+id, `{"branch_prefix":"-x"}`, auth)
 	if w := ts.do(http.MethodPatch, "/api/projects/"+id, `{"branch_prefix":"team"}`, auth); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"branch_prefix":"team/"`) {
 		t.Fatalf("PATCH project = %d %s", w.Code, w.Body)
 	}

@@ -357,18 +357,17 @@ func (m *Manager) compactDetailLocked(s *webSession, d SessionDetail) compactSes
 	return compactSessionDetail{SessionDetail: d, Representation: compactRepresentation, Epoch: m.epoch, DetailStream: true, Items: page.Items, Subagents: s.compactSubagents(), SubagentsBefore: m.subagentsBeforeLocked(s), Outline: s.compactOutline(v.items)}
 }
 func (m *Manager) CompactDetail(id string) (compactSessionDetail, error) {
-	if _, err := m.Detail(id); err != nil {
+	s, err := m.lookup(id)
+	if err != nil {
 		return compactSessionDetail{}, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s := m.sessions[id]
-	if s == nil {
+	if s.removed {
 		return compactSessionDetail{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	// Recapture transcript and barrier together after Detail's provider-free view work.
-	d := m.detailLocked(s)
-	return m.compactDetailLocked(s, d), nil
+	m.viewHistoryLocked(s)
+	return m.compactDetailLocked(s, m.detailControlsLocked(s)), nil
 }
 
 // CompactSubagent returns a subagent with its newest page, read from the

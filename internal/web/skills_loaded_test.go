@@ -13,9 +13,7 @@ func TestSkillsLoadedCountsEachLoadOnceAcrossLiveAndRecord(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(func() { m.Unsubscribe(sub) })
 	at := func(s int) time.Time { return time.Unix(1_800_000_000+int64(s), 0).UTC() }
 

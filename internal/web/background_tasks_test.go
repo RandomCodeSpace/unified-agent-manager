@@ -11,9 +11,7 @@ func TestBackgroundShellSnapshotIsIndependentOfForegroundAndBecomesUnknownOnExit
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	tasks := agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "server", Command: "python3 -m http.server 8000", Description: "Game server", Status: "running"}}}
 	conv.Emit(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &tasks})
 	conv.EmitTurn(agentapi.TurnCompleted, "")

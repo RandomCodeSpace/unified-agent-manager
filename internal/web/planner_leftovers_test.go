@@ -28,15 +28,11 @@ func TestPlannerRecordsLoadAsOrdinaryTasks(t *testing.T) {
 		t.Fatal("the lane worktree was not added")
 	}
 	for _, name := range []string{"board.db", "board.db-wal", "board.db-shm", "board.db.bak"} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte("old"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(root, name), []byte("old"), 0o600))
 	}
 	id, now := mustUUID(t), time.Now().UTC()
 	var web store.WebState
-	if err := json.Unmarshal([]byte(`{"turn":"completed","stage":"settled","settled_at":"`+now.Format(time.RFC3339)+`","retired":"its lane was removed"}`), &web); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal([]byte(`{"turn":"completed","stage":"settled","settled_at":"`+now.Format(time.RFC3339)+`","retired":"its lane was removed"}`), &web))
 	if err := st.Update(func(cfg *store.Config) error {
 		cfg.Sessions[store.Key("fake", id)] = store.SessionRecord{
 			ID: id, Agent: "fake", Name: "lane task", Mode: store.ModeSafe, Workdir: lane, CreatedAt: now, LastSeenAt: now,
@@ -79,19 +75,11 @@ func TestRemovePlannerFilesRefusesSymlinks(t *testing.T) {
 	t.Parallel()
 	dir, outside := t.TempDir(), t.TempDir()
 	kept := filepath.Join(outside, "lanes", "project", "lane", "work.go")
-	if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(kept, []byte("kept"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(outside, "board.db"), []byte("kept"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(kept), 0o700))
+	noErr(t, os.WriteFile(kept, []byte("kept"), 0o600))
+	noErr(t, os.WriteFile(filepath.Join(outside, "board.db"), []byte("kept"), 0o600))
 	for _, name := range []string{"lanes", "board.db"} {
-		if err := os.Symlink(filepath.Join(outside, name), filepath.Join(dir, name)); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink(filepath.Join(outside, name), filepath.Join(dir, name)))
 	}
 	removePlannerFiles(context.Background(), dir)
 	for _, name := range []string{"lanes", "board.db"} {

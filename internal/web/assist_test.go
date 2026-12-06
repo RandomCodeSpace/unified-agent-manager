@@ -84,9 +84,7 @@ func TestSuggestedRepliesAreAskedForOncePerState(t *testing.T) {
 		return `Sure: {"reply":"Yes, commit it"}`, nil
 	})
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 
 	// Nothing is suggested while the turn runs.
@@ -123,9 +121,7 @@ func TestSuggestedRepliesAreAskedForOncePerState(t *testing.T) {
 	}
 
 	// They survive a restart without another call.
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	prov.SetHistory(conv.ID(), agentapi.History{Items: []agentapi.Item{
 		{ID: "u-make the test pass", Kind: agentapi.ItemUser, Text: "make the test pass"},
 		{ID: "a-make the test pass", Kind: agentapi.ItemAssistant, Text: "Fixed it. Shall I commit it?"},
@@ -158,9 +154,7 @@ func TestSuggestionPromptQuotesOnlyLastUserAndFinalReply(t *testing.T) {
 	m, project := assistManager(t, openTestStore(t), prov)
 	suggests(prov, "Commit it")
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	finishTurn(conv, "earlier", "Done earlier.")
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -255,9 +249,7 @@ func TestSuggestionSkipsAReplyThatAsksNothing(t *testing.T) {
 			m, project := assistManager(t, openTestStore(t), prov)
 			suggests(prov, "Yes, do it")
 			sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			finishTurn(prov.Last(), "do the work", reply)
 			got, err := m.SuggestReplies(context.Background(), sum.ID)
 			if n := utilityCalls(prov, purposeSuggestReplies); err != nil || got.ItemID != "a-do the work" || (n == 1) != asks || (len(got.Replies) == 1) != asks {
@@ -278,9 +270,7 @@ func TestSuggestionNeedsAUtilityModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	finishTurn(prov.Last(), "fix it", "Fixed parse.go. Want me to run the tests?")
 	if got, err := m.SuggestReplies(context.Background(), sum.ID); err != nil || got.ItemID != "" || len(got.Replies) != 0 || len(prov.UtilityRequests())+len(m.UtilityLog(0, 10).Calls) != 0 {
 		t.Fatalf("without a Utility model = %+v, %v after %d calls", got, err, len(prov.UtilityRequests()))
@@ -307,9 +297,7 @@ func suggestionNone(t *testing.T, reply string, valid bool) {
 	m, project := assistManager(t, openTestStore(t), prov)
 	suggests(prov, reply)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	finishTurn(prov.Last(), "delete it", "Should I delete hello.txt?")
 	for range 2 {
 		if got, err := m.SuggestReplies(context.Background(), sum.ID); err != nil || got.ItemID == "" || len(got.Replies) != 0 {
@@ -353,9 +341,7 @@ func TestOutcomeLineClaimsOnlyWhatTheEvidenceShows(t *testing.T) {
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	tool := func(id, name, input string, status agentapi.ToolStatus, code *int) agentapi.Item {
 		return agentapi.Item{ID: id, Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: name, Input: input, Status: status, ExitCode: code}}
@@ -399,9 +385,7 @@ func TestOutcomeAnswersOnlyTurnsWithoutEditsOrCommands(t *testing.T) {
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	finishTurn(conv, "what is 2+2", "4.",
 		agentapi.Item{ID: "r1", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "view", Input: `{"path":"a.go"}`, Status: agentapi.ToolCompleted}})
@@ -467,9 +451,7 @@ func TestRerunStartsALinkedTaskWithTheLastMessage(t *testing.T) {
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t", Model: "a", Effort: "high", Mode: "yolo"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.Rerun(t.Context(), sum.ID, RerunRequest{}); statusOf(err) != 409 {
 		t.Fatalf("rerun without a message = %v", err)
 	}
@@ -479,9 +461,7 @@ func TestRerunStartsALinkedTaskWithTheLastMessage(t *testing.T) {
 	prov.Last().EmitItem(agentapi.Item{ID: "auto", Kind: agentapi.ItemUser, Text: "Continue working on the task.", Delivery: agentapi.DeliveryAutopilot})
 
 	again, err := m.Rerun(t.Context(), sum.ID, RerunRequest{RequestID: mustUUID(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if again.RerunOf != sum.ID || again.Model != "a" || again.Effort != "high" || again.Mode != "yolo" || again.ProjectID != project {
 		t.Fatalf("run again = %+v", again)
 	}
@@ -489,9 +469,7 @@ func TestRerunStartsALinkedTaskWithTheLastMessage(t *testing.T) {
 		t.Fatalf("run again sent %q", sends)
 	}
 	other, err := m.Rerun(t.Context(), sum.ID, RerunRequest{Model: "b"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if other.RerunOf != sum.ID || other.Model != "b" || other.Effort != "" || other.Mode != "yolo" {
 		t.Fatalf("another model = %+v", other)
 	}
@@ -502,9 +480,7 @@ func TestExportHoldsTheWholeRecord(t *testing.T) {
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Fix: the flaky test!"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	// The record holds more than one read's worth; the service holds only the live tail.
 	var record []agentapi.Item
@@ -520,9 +496,7 @@ func TestExportHoldsTheWholeRecord(t *testing.T) {
 	conv.EmitItem(agentapi.Item{ID: "live", Kind: agentapi.ItemUser, Text: "and the newest message"})
 
 	body, name, err := m.ExportMarkdown(context.Background(), sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	doc := string(body)
 	if name != "fix-the-flaky-test.md" {
 		t.Fatalf("file name = %q", name)
@@ -552,9 +526,7 @@ func TestAssistPastTheUtilityLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	finishTurn(prov.Last(), "fix", "Fixed. Run the tests?", agentapi.Item{ID: "e", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "edit", Input: `{"path":"a.go"}`, Status: agentapi.ToolCompleted}})
 	if got, err := m.SuggestReplies(context.Background(), sum.ID); err != nil || got.ItemID != "" || len(got.Replies) != 0 {
 		t.Fatalf("paused suggestions = %+v, %v", got, err)
@@ -593,9 +565,7 @@ func TestPausedSuggestionsAreLoggedOnce(t *testing.T) {
 	var convs []*agenttest.Conversation
 	for range 2 {
 		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		tasks = append(tasks, sum.ID)
 		convs = append(convs, prov.Last())
 	}

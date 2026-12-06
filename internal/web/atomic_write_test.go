@@ -17,9 +17,7 @@ func TestStartRemovesTempFilesOfAKilledRun(t *testing.T) {
 	orphans := []string{".token-usage-4269162127", ".worktrees-1", ".uam-counts-2", ".fetch-fuses-3", utilityLogFile + ".tmp.4"}
 	kept := []string{"web-token-usage.json.bak.1", ".token-usage-notes", "notes.txt"}
 	for _, name := range append(append([]string{}, orphans...), kept...) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600))
 	}
 	startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	for _, name := range orphans {
@@ -40,9 +38,7 @@ func TestWriteFileAtomicReplacesWhole(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f.json")
 	for _, data := range []string{"first", "second"} {
-		if err := writeFileAtomic(path, ".f-*", []byte(data)); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, writeFileAtomic(path, ".f-*", []byte(data)))
 		if got, err := os.ReadFile(path); err != nil || string(got) != data {
 			t.Fatalf("file = %q, %v", got, err)
 		}

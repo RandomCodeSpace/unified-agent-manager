@@ -30,29 +30,21 @@ func newConnectedFileFixture(t *testing.T) connectedFileFixture {
 	t.Helper()
 	tempRoot := t.TempDir()
 	runtime := filepath.Join(tempRoot, "runtime")
-	if err := os.Mkdir(runtime, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(runtime, 0o700))
 	t.Setenv("TMPDIR", tempRoot)
 	t.Setenv("UAM_SESSION_DIR", runtime)
 	remote := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	task, _ := createSession(t, remote.m, remote.prov)
-	if err := os.Mkdir(filepath.Join(task.Workdir, "out"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(filepath.Join(task.Workdir, "out"), 0o700))
 	for name, content := range map[string]string{
 		"out/index.html": `<link rel="stylesheet" href="style.css"><script src="app.js"></script><img src="../image.svg">`,
 		"out/style.css":  "body { color: red; }", "out/app.js": "document.body.dataset.ready = 'yes';",
 		"image.svg": `<svg xmlns="http://www.w3.org/2000/svg"></svg>`, "bytes.txt": "0123456789abcdefghijklmnopqrstuvwxyz",
 	} {
-		if err := os.WriteFile(filepath.Join(task.Workdir, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(task.Workdir, name), []byte(content), 0o600))
 	}
 	temp := filepath.Join(tempRoot, "temporary.html")
-	if err := os.WriteFile(temp, []byte("<p>temporary report</p>"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(temp, []byte("<p>temporary report</p>"), 0o600))
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/sessions/{id}/files/view/{path...}", remote.srv.handleRemoteViewFile)
 	mux.HandleFunc("POST /api/sessions/{id}/file-grants", remote.srv.handleCreateGrant)
@@ -74,9 +66,7 @@ func newConnectedFileFixture(t *testing.T) connectedFileFixture {
 func (f connectedFileFixture) readGrant(t *testing.T, method, target string, cookies []*http.Cookie, headers http.Header) *http.Response {
 	t.Helper()
 	r, err := http.NewRequest(method, f.proxy.server.URL+target, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	r.Header = headers.Clone()
 	if r.Header == nil {
 		r.Header = make(http.Header)
@@ -85,9 +75,7 @@ func (f connectedFileFixture) readGrant(t *testing.T, method, target string, coo
 		r.AddCookie(cookie)
 	}
 	response, err := f.proxy.client.Do(r)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(func() { _ = response.Body.Close() })
 	return response
 }
@@ -140,9 +128,7 @@ func TestConnectedFilesPreviewUsesHomeGrantAndCompanionCookie(t *testing.T) {
 func TestConnectedFilesPreviewEndsWithItsSignIn(t *testing.T) {
 	f := newConnectedFileFixture(t)
 	home, err := url.Parse(f.proxy.server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	open := func(session string) (string, []*http.Cookie) {
 		t.Helper()
 		target := "/api/connected/" + f.proxy.target.ID + "/api/sessions/" + f.task.ID + "/files/view/out/index.html?uam_generation=" + strconv.FormatUint(f.proxy.target.Generation, 10)
@@ -198,12 +184,8 @@ func TestConnectedFilesRangesHeadDownloadAndConfinement(t *testing.T) {
 		t.Fatalf("conditional read=%d etag=%q", conditional.StatusCode, head.Header.Get("ETag"))
 	}
 	outside := filepath.Join(t.TempDir(), "secret.txt")
-	if err := os.WriteFile(outside, []byte("must stay outside"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(f.task.Workdir, "outside.txt")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(outside, []byte("must stay outside"), 0o600))
+	noErr(t, os.Symlink(outside, filepath.Join(f.task.Workdir, "outside.txt")))
 	for _, filePath := range []string{"outside.txt", "%2e%2e/secret.txt"} {
 		bootstrap := f.proxy.request(t, "GET", "/api/sessions/"+f.task.ID+"/files/view/"+filePath, "", nil)
 		if bootstrap.StatusCode == http.StatusFound {
@@ -223,9 +205,7 @@ func TestConnectedFilesTemporaryGrantRevocationAndURLRewrite(t *testing.T) {
 		t.Fatalf("grant creation=%d %s", response.StatusCode, connectedBody(t, response))
 	}
 	var grant fileGrant
-	if err := json.Unmarshal([]byte(connectedBody(t, response)), &grant); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal([]byte(connectedBody(t, response)), &grant))
 	if !strings.HasPrefix(grant.URL, "/api/connected/"+f.proxy.target.ID+"/grants/"+f.task.ID+"/") || strings.Contains(grant.URL, f.proxy.upstream.URL) {
 		t.Fatalf("remote URL escaped into browser: %q", grant.URL)
 	}
@@ -365,9 +345,7 @@ func TestConnectedGrantExpiryToleratesClockSkew(t *testing.T) {
 		}
 		var grant fileGrant
 		body, _ := io.ReadAll(response.Body)
-		if err := json.Unmarshal(body, &grant); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(body, &grant))
 		if !grant.ExpiresAt.After(time.Now()) || grant.ExpiresAt.After(time.Now().Add(grantTTL)) {
 			t.Fatalf("%s: expiry %v outside this clock's grant lifetime", name, grant.ExpiresAt)
 		}
@@ -381,12 +359,8 @@ func TestConnectedGrantExpiryToleratesClockSkew(t *testing.T) {
 // scoped to that one version, and loads its relative assets through it.
 func TestConnectedArtifactUsesHomeKeyScopedToItsVersion(t *testing.T) {
 	f := newConnectedFileFixture(t)
-	if err := os.MkdirAll(filepath.Join(f.task.Workdir, "out", "about"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(f.task.Workdir, "out", "about", "index.html"), []byte("about"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(f.task.Workdir, "out", "about"), 0o700))
+	noErr(t, os.WriteFile(filepath.Join(f.task.Workdir, "out", "about", "index.html"), []byte("about"), 0o600))
 	res := publishCall(t, f.remote.prov.Last(), "publish-1", `{"path":"out","title":"Out"}`)
 	match := artifactIDText.FindStringSubmatch(res.Text)
 	if res.Failed || match == nil {

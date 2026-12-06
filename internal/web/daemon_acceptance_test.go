@@ -32,9 +32,7 @@ func TestAcceptanceSpawnReadinessProtocol(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			exe := filepath.Join(t.TempDir(), "ready-helper")
-			if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+tc.script+"\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(exe, []byte("#!/bin/sh\n"+tc.script+"\n"), 0o700))
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			if tc.cancel {
@@ -47,9 +45,7 @@ func TestAcceptanceSpawnReadinessProtocol(t *testing.T) {
 					t.Fatalf("cancelled startup = %v", err)
 				}
 			case tc.want == "":
-				if err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, err)
 			case err == nil || !strings.Contains(err.Error(), tc.want):
 				t.Fatalf("startup = %v, want %q", err, tc.want)
 			}
@@ -66,9 +62,7 @@ func TestAcceptanceSpawnLeavesTheLauncherServiceUnderTheUserManager(t *testing.T
 	}
 	dir := t.TempDir()
 	out, exe := filepath.Join(dir, "cgroup"), filepath.Join(dir, "ready-helper")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\ncat /proc/self/cgroup > '"+out+"'\nprintf 'ok\\n' >&3\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(exe, []byte("#!/bin/sh\ncat /proc/self/cgroup > '"+out+"'\nprintf 'ok\\n' >&3\n"), 0o700))
 	for _, tc := range []struct {
 		name    string
 		runtime func(t *testing.T) string // XDG_RUNTIME_DIR, unless nil
@@ -88,13 +82,9 @@ func TestAcceptanceSpawnLeavesTheLauncherServiceUnderTheUserManager(t *testing.T
 			_ = os.Remove(out)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			if err := Spawn(ctx, exe, nil); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, Spawn(ctx, exe, nil))
 			cgroup, err := os.ReadFile(out)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			if strings.Contains(string(cgroup), "/uam-web-") != tc.scope {
 				t.Fatalf("service cgroup = %q, want own scope %v", cgroup, tc.scope)
 			}
@@ -121,39 +111,27 @@ func TestAcceptanceDaemonStartupFailureLeavesNoRunningState(t *testing.T) {
 				want = "invalid public origin"
 			case "token":
 				want = "malformed"
-				if err := os.WriteFile(filepath.Join(configDir, tokenFileName), []byte("bad token"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.WriteFile(filepath.Join(configDir, tokenFileName), []byte("bad token"), 0o600))
 			case "token read":
 				want = "not a regular file"
-				if err := os.Mkdir(filepath.Join(configDir, tokenFileName), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Mkdir(filepath.Join(configDir, tokenFileName), 0o700))
 			case "token creation":
 				want = "create token directory"
 				blocked := filepath.Join(configDir, "not-a-directory")
-				if err := os.WriteFile(blocked, []byte("x"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.WriteFile(blocked, []byte("x"), 0o600))
 				t.Setenv("UAM_CONFIG_DIR", blocked)
 			case "store":
 				want = "load web sessions"
-				if err := os.Mkdir(filepath.Join(configDir, "sessions.json"), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Mkdir(filepath.Join(configDir, "sessions.json"), 0o700))
 			case "occupied port":
 				want = "listen on"
 				ln, err := net.Listen("tcp", "127.0.0.1:0")
-				if err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, err)
 				defer func() { _ = ln.Close() }()
 				cfg.Listen = ln.Addr().String()
 			case "state publication":
 				want = "write web.json"
-				if err := os.Mkdir(statePath(runtimeDir), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Mkdir(statePath(runtimeDir), 0o700))
 			}
 			if err := RunDaemon(cfg); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("startup failure = %v, want %q", err, want)
@@ -174,18 +152,14 @@ func TestAcceptanceDaemonStartupFailureLeavesNoRunningState(t *testing.T) {
 func TestAcceptanceStaleDaemonIdentityDoesNotStopAnotherProcess(t *testing.T) {
 	t.Parallel()
 	child := exec.Command("sleep", "30")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, child.Start())
 	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
 	start := daemonruntime.ProcStartTime(child.Process.Pid)
 	if start == 0 {
 		t.Skip("process start identity is unavailable")
 	}
 	dir := t.TempDir()
-	if err := writeStateFile(dir, DaemonState{PID: child.Process.Pid, StartTime: start + 1, Listen: "127.0.0.1:8260"}); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, writeStateFile(dir, DaemonState{PID: child.Process.Pid, StartTime: start + 1, Listen: "127.0.0.1:8260"}))
 	if _, running := ReadRunning(dir); running {
 		t.Fatal("stale start identity was trusted")
 	}
@@ -258,12 +232,8 @@ func TestSetTokenValidatesAndReplacesTheFile(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "config")
 	path := filepath.Join(dir, tokenFileName)
 	old, err := LoadOrCreateToken(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
+	noErr(t, os.Chmod(path, 0o644))
 	if err := SetToken(path, "too-short"); err == nil {
 		t.Fatal("a short token was set")
 	}
@@ -271,9 +241,7 @@ func TestSetTokenValidatesAndReplacesTheFile(t *testing.T) {
 		t.Fatalf("a refused token changed the file: %q, %v", got, err)
 	}
 	const chosen = "Correct-Horse_Battery!Staple#42"
-	if err := SetToken(path, chosen); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, SetToken(path, chosen))
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
 		t.Fatalf("token file = %v, %v; want a regular 0600 file", info, err)
@@ -290,14 +258,10 @@ func TestSetTokenValidatesAndReplacesTheFile(t *testing.T) {
 
 	m, _, _ := newTestManager(t)
 	before, err := NewServer(ServerConfig{Manager: m, Token: old, Assets: fstest.MapFS{"index.html": {Data: []byte("x")}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(before.Close)
 	after, err := NewServer(ServerConfig{Manager: m, Token: chosen, Assets: fstest.MapFS{"index.html": {Data: []byte("x")}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(after.Close)
 	cookie := &http.Cookie{Name: cookieName, Value: sessionCookie(before.signKey, "127.0.0.1:8260", time.Now().Add(time.Hour).Unix())}
 	for _, tc := range []struct {
@@ -319,9 +283,7 @@ func TestAcceptanceTokenFileRefusesReplacementAndRepairsPermissions(t *testing.T
 	for _, tc := range []struct{ name, data string }{{"short", "bad"}, {"inner whitespace", strings.Repeat("z", 32) + " " + strings.Repeat("z", 32)}, {"control character", strings.Repeat("z", 32) + "\x01"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), tokenFileName)
-			if err := os.WriteFile(path, []byte(tc.data), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(path, []byte(tc.data), 0o600))
 			if _, err := LoadOrCreateToken(path); err == nil {
 				t.Fatal("malformed token accepted")
 			}
@@ -333,12 +295,8 @@ func TestAcceptanceTokenFileRefusesReplacementAndRepairsPermissions(t *testing.T
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, tokenFileName)
-	if err := os.WriteFile(path, []byte(testToken+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(path, []byte(testToken+"\n"), 0o600))
+	noErr(t, os.Chmod(path, 0o644))
 	if got, err := LoadOrCreateToken(path); err != nil || got != testToken {
 		t.Fatalf("existing token = %q, %v", got, err)
 	}
@@ -347,9 +305,7 @@ func TestAcceptanceTokenFileRefusesReplacementAndRepairsPermissions(t *testing.T
 		t.Fatalf("token permissions = %v, %v", info, err)
 	}
 	link := filepath.Join(dir, "token-link")
-	if err := os.Symlink(path, link); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(path, link))
 	if _, err := LoadOrCreateToken(link); err == nil {
 		t.Fatal("token symlink accepted")
 	}

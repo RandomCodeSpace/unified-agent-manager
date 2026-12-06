@@ -104,15 +104,11 @@ func newConnectedAccountFleet(t *testing.T, logins []string) *connectedTestFleet
 			providers = append(providers, acct)
 		}
 		n := &connectedTestNode{name: name, token: fmt.Sprintf("%064x", i+1), prov: prov, acct: acct, m: NewManager(st, providers)}
-		if err := n.m.Start(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, n.m.Start(context.Background()))
 		f.nodes = append(f.nodes, n)
 		var err error
 		n.srv, err = NewServer(ServerConfig{Manager: n.m, Token: n.token, Version: "connected-integration"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		n.http = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasPrefix(r.URL.Path, federationWorkloadPrefix) {
 				n.mu.Lock()
@@ -142,15 +138,11 @@ func (n *connectedTestNode) request(t *testing.T, method, path string, body any,
 	var input io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		input = bytes.NewReader(encoded)
 	}
 	req, err := http.NewRequest(method, n.http.URL+path, input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	req.Header.Set("Origin", n.http.URL)
 	if method != http.MethodGet && method != http.MethodHead {
 		req.Header.Set("Content-Type", "application/json")
@@ -159,14 +151,10 @@ func (n *connectedTestNode) request(t *testing.T, method, path string, body any,
 		req.AddCookie(n.cookie)
 	}
 	resp, err := n.client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if resp.StatusCode != want {
 		t.Fatalf("%s %s on %s = %d %s, want %d", method, path, n.name, resp.StatusCode, data, want)
 	}
@@ -177,9 +165,7 @@ func (n *connectedTestNode) connect(t *testing.T, target *connectedTestNode) Con
 	t.Helper()
 	_, data := n.request(t, http.MethodPost, "/api/connections", map[string]any{"label": target.name, "base_url": target.http.URL, "token": target.token, "allow_private": true}, http.StatusCreated)
 	var conn Connection
-	if err := json.Unmarshal(data, &conn); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(data, &conn))
 	if conn.InstanceID != target.srv.connections.InstanceID() || !conn.Enabled || conn.Generation == 0 {
 		t.Fatalf("paired unexpected owner: %+v", conn)
 	}
@@ -220,9 +206,7 @@ func TestConnectedIntegrationCyclesAndCollidingOwners(t *testing.T) {
 		before := f.counts()
 		_, data := route.home.request(t, http.MethodGet, path, nil, http.StatusOK)
 		var sessions []SessionSummary
-		if err := json.Unmarshal(data, &sessions); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(data, &sessions))
 		if len(sessions) != 1 || sessions[0].ID != f.taskID || sessions[0].Name != route.owner.name+" task" {
 			t.Fatalf("wrong owner or transitive tasks: %s", data)
 		}
@@ -292,17 +276,13 @@ func (n *connectedTestNode) stream(t *testing.T, path string) *connectedTestStre
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, n.http.URL+path, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	req.AddCookie(n.cookie)
 	// Streaming lifetime is controlled by cancellation, not the JSON client's timeout.
 	client := *n.client
 	client.Timeout = 0
 	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(func() { _ = resp.Body.Close() })
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("stream status = %d", resp.StatusCode)
@@ -349,9 +329,7 @@ func (n *connectedTestNode) terminal(t *testing.T, path string) *websocket.Conn 
 	defer cancel()
 	headers := http.Header{"Cookie": {n.cookie.String()}, "Origin": {n.http.URL}}
 	conn, _, err := websocket.Dial(ctx, "wss://"+strings.TrimPrefix(n.http.URL, "https://")+path, &websocket.DialOptions{HTTPClient: n.client, HTTPHeader: headers})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(func() { _ = conn.CloseNow() })
 	return conn
 }
@@ -412,9 +390,7 @@ func TestConnectedIntegrationDisableIsolatesChannelsAndPreservesTasks(t *testing
 	}
 	_, data := a.request(t, http.MethodPatch, "/api/connections/"+ab.ID, map[string]bool{"enabled": true}, http.StatusOK)
 	var enabled Connection
-	if err := json.Unmarshal(data, &enabled); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(data, &enabled))
 	before := f.counts()
 	_, data = a.request(t, http.MethodPost, connectedTestPath(ab, "/api/sessions/"+f.taskID+"/cancel"), nil, http.StatusConflict)
 	if !bytes.Contains(data, []byte(`"connection_changed"`)) || f.counts() != before {

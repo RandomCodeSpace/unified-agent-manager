@@ -23,12 +23,8 @@ import (
 func installBinary(t *testing.T, path, script string) {
 	t.Helper()
 	tmp := path + ".new"
-	if err := os.WriteFile(tmp, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(tmp, []byte("#!/bin/sh\n"+script+"\n"), 0o700))
+	noErr(t, os.Rename(tmp, path))
 }
 
 // fakeBinary is a fake uam printing version, and a count of the version
@@ -52,14 +48,10 @@ func restartManager(t *testing.T, w *binaryWatch) (*Manager, *agenttest.Provider
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := NewManager(openTestStore(t), []agentapi.Provider{prov})
 	m.binary = w
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: w.running})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m}
 	return m, prov, ts, withCookie(ts)
@@ -143,9 +135,7 @@ func TestBinaryWatchReportsUnreadableBinaries(t *testing.T) {
 		t.Fatalf("empty version output: %+v", st)
 	}
 
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(path))
 	w.look(context.Background(), time.Now(), 0)
 	if st := w.status(); st.Installed != "" || st.Restart != restartNone || !strings.Contains(st.Error, "no such file") {
 		t.Fatalf("missing binary: %+v", st)
@@ -343,29 +333,19 @@ func TestDaemonStopsForARestart(t *testing.T) {
 	}
 	installBinary(t, path, "echo v1.1.0")
 	token, err := LoadOrCreateToken(TokenPath())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	login, err := http.NewRequest(http.MethodPost, st.URL()+"api/login", strings.NewReader(`{"token":"`+token+`"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	login.Header.Set("Content-Type", "application/json")
 	resp, err := daemonClient.Do(login)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	_ = resp.Body.Close()
 	restart, err := http.NewRequest(http.MethodPost, st.URL()+"api/service/restart", strings.NewReader(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	restart.Header.Set("Content-Type", "application/json")
 	restart.AddCookie(resp.Cookies()[0])
 	resp, err = daemonClient.Do(restart)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var status ServiceStatus
 	_ = json.NewDecoder(resp.Body).Decode(&status)
 	_ = resp.Body.Close()

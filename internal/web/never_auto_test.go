@@ -78,9 +78,7 @@ func neverAutoThread(t *testing.T, m *Manager, mode string, create func(mode str
 	t.Setenv("HOME", home)
 	t.Setenv("COPILOT_HOME", "")
 	t.Setenv("TMPDIR", t.TempDir())
-	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(home, ".ssh"), 0o700))
 	sum := create(mode)
 	m.setOwnAPI("127.0.0.1:8443", []string{"https://uam.example.dev"})
 	return budgetSession(t, m, sum.ID), home, filepath.Dir(m.store.Path())
@@ -99,83 +97,49 @@ func TestNeverAutomaticRequests(t *testing.T) {
 	workdir := s.workdir
 	m.mu.Unlock()
 	session := filepath.Join(home, ".copilot", "session-state", s.convID)
-	if err := os.WriteFile(filepath.Join(home, ".ssh", "known_hosts"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(home, ".ssh", "known_hosts"), nil, 0o600))
 	for link, target := range map[string]string{"keys": ".ssh", "my keys": ".ssh", "kh": ".ssh/known_hosts"} {
-		if err := os.Symlink(filepath.Join(home, target), filepath.Join(workdir, link)); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink(filepath.Join(home, target), filepath.Join(workdir, link)))
 	}
 	skill := filepath.Join(home, ".copilot", "skills", "x", "SKILL.md")
 	builtin := filepath.Join(config, "skills", "uam", "SKILL.md")
 	// A folder with more files than a pattern is followed through, and one
 	// with a few.
 	for dir, files := range map[string]int{"many": 257, "few": 3} {
-		if err := os.Mkdir(filepath.Join(workdir, dir), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Mkdir(filepath.Join(workdir, dir), 0o700))
 		for i := range files {
-			if err := os.WriteFile(filepath.Join(workdir, dir, fmt.Sprintf("%04d.txt", i)), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(filepath.Join(workdir, dir, fmt.Sprintf("%04d.txt", i)), nil, 0o600))
 		}
 	}
 	// A link among many files, and folders a pattern is not followed
 	// through: one with more names than are read, one with more than are
 	// matched and links to it that hold more in all, and one that cannot be
 	// listed.
-	if err := os.Symlink(filepath.Join(home, ".ssh", "known_hosts"), filepath.Join(workdir, "many", "key.txt")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(filepath.Join(home, ".ssh", "known_hosts"), filepath.Join(workdir, "many", "key.txt")))
 	for dir, files := range map[string]int{"a": 4097, "b": 1025} {
-		if err := os.MkdirAll(filepath.Join(workdir, "huge", dir), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(filepath.Join(workdir, "huge", dir), 0o700))
 		for i := range files {
-			if err := os.WriteFile(filepath.Join(workdir, "huge", dir, fmt.Sprintf("%04d.txt", i)), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(filepath.Join(workdir, "huge", dir, fmt.Sprintf("%04d.txt", i)), nil, 0o600))
 		}
 	}
 	for _, link := range "abcdefghijklmnop" {
-		if err := os.Symlink("b", filepath.Join(workdir, "huge", "l"+string(link))); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink("b", filepath.Join(workdir, "huge", "l"+string(link))))
 	}
 	// The gh sign-in folder is a link, so its configured name and the one it
 	// resolves to differ.
-	if err := os.MkdirAll(filepath.Join(home, "dotfiles", "ghconf"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(home, ".config"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(home, "dotfiles", "ghconf"), filepath.Join(home, ".config", "gh")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(home, "dotfiles", "ghconf"), 0o700))
+	noErr(t, os.Mkdir(filepath.Join(home, ".config"), 0o700))
+	noErr(t, os.Symlink(filepath.Join(home, "dotfiles", "ghconf"), filepath.Join(home, ".config", "gh")))
 	// What a wildcard in the Thread's folder matches there.
 	for _, file := range []string{".env", "certs/server.pem", "deploy/credentials.json", "sub/main.go", "nested/deep/id_rsa"} {
-		if err := os.MkdirAll(filepath.Join(workdir, filepath.Dir(file)), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(workdir, file), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(filepath.Join(workdir, filepath.Dir(file)), 0o700))
+		noErr(t, os.WriteFile(filepath.Join(workdir, file), nil, 0o600))
 	}
-	if err := os.Mkdir(filepath.Join(workdir, "sub", "locked"), 0); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(filepath.Join(workdir, "sub", "locked"), 0))
 	// A folder whose file is a link to a key.
-	if err := os.WriteFile(filepath.Join(home, ".ssh", "id_ed25519"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(workdir, "lnk"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(home, ".ssh", "id_ed25519"), filepath.Join(workdir, "lnk", "notes")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(home, ".ssh", "id_ed25519"), nil, 0o600))
+	noErr(t, os.Mkdir(filepath.Join(workdir, "lnk"), 0o700))
+	noErr(t, os.Symlink(filepath.Join(home, ".ssh", "id_ed25519"), filepath.Join(workdir, "lnk", "notes")))
 	host, _ := os.Hostname()
 	// An address of a network interface, when the machine has one.
 	own := ""
@@ -865,36 +829,20 @@ func TestNeverAutomaticInTheFoldersACommandStandsIn(t *testing.T) {
 	workdir := s.workdir
 	m.mu.Unlock()
 	for _, file := range []string{"src/a.ts", "dist/x.js", "web/package.json", "sub/main.go", "build/x", "gh/x"} {
-		if err := os.MkdirAll(filepath.Join(workdir, filepath.Dir(file)), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(workdir, file), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(filepath.Join(workdir, filepath.Dir(file)), 0o700))
+		noErr(t, os.WriteFile(filepath.Join(workdir, file), nil, 0o600))
 	}
-	if err := os.MkdirAll(filepath.Join(home, ".config", "gh"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(home, ".config", "gh"), 0o700))
 	// A link loop lists as nothing, and a folder large enough that several
 	// wildcards over it pass the whole request's budget.
-	if err := os.Symlink("la", filepath.Join(workdir, "la")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(workdir, "deep", "big"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink("la", filepath.Join(workdir, "la")))
+	noErr(t, os.MkdirAll(filepath.Join(workdir, "deep", "big"), 0o700))
 	for i := range 3000 {
-		if err := os.WriteFile(filepath.Join(workdir, "deep", "big", fmt.Sprintf("%04d.txt", i)), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(workdir, "deep", "big", fmt.Sprintf("%04d.txt", i)), nil, 0o600))
 	}
-	if err := os.Mkdir(filepath.Join(workdir, "locked"), 0); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(filepath.Join(workdir, "locked"), 0))
 	pipe := filepath.Join(workdir, "pipe")
-	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, syscall.Mkfifo(pipe, 0o600))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

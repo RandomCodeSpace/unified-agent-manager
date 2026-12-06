@@ -51,9 +51,7 @@ func TestChangesAfterShutdownAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	opens := len(prov.Opens())
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	ctx := context.Background()
 	for name, op := range map[string]func() error{
 		"prompt": func() error {
@@ -112,15 +110,11 @@ func TestRequestsTheTaskCannotTakeAreRefused(t *testing.T) {
 	m := startManager(t, openTestStore(t), prov, uncancellable)
 	project := addProject(t, m, t.TempDir())
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "a"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	conv.EmitSubagent(agentapi.Subagent{ID: "helper", Status: agentapi.SubagentIdle})
 	plain, err := m.Create(CreateRequest{Provider: "plain", ProjectID: project})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	plainConv := uncancellable.Last()
 	plainConv.EmitTurn(agentapi.TurnWorking, "")
 
@@ -168,9 +162,7 @@ func TestSteerWithAnAttachmentNoLongerStoredIsRefused(t *testing.T) {
 	note := mustUpload(t, m, sum.ID, "notes.md", []byte("# notes\n"))
 	mustSubmit(t, m, sum.ID, "first", mustUUID(t), ModeSend, SubmissionAccepted)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	if err := os.Remove(filepath.Join(dirs.task(sum.ID), note.ID)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(filepath.Join(dirs.task(sum.ID), note.ID)))
 	_, err := m.Submit(sum.ID, PromptRequest{Text: "also", RequestID: mustUUID(t), Mode: ModeSteer, Attachments: []string{note.ID}})
 	wantConflict(t, "steer with a vanished attachment", err, "attachment notes.md is no longer stored")
 	if steers := conv.Steers(); len(steers) != 0 {

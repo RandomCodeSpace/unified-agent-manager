@@ -16,15 +16,9 @@ import (
 func stageTestSkill(t *testing.T, stage, name string) {
 	t.Helper()
 	dir := filepath.Join(stage, ".agents", "skills", name)
-	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: Test skill\n---\nUse the script.\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "scripts", "run.sh"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(dir, "scripts"), 0o700))
+	noErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: Test skill\n---\nUse the script.\n"), 0o600))
+	noErr(t, os.WriteFile(filepath.Join(dir, "scripts", "run.sh"), []byte("#!/bin/sh\nexit 0\n"), 0o700))
 }
 
 func TestSkillsSetupRoutesRequireAuthenticationAndTerminal(t *testing.T) {
@@ -64,9 +58,7 @@ func TestSkillsSetupInput(t *testing.T) {
 func TestSkillsSetupStagesAndPublishes(t *testing.T) {
 	m, _, _ := newTestManager(t)
 	project, err := m.AddProject(t.TempDir(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	on := true
 	if _, err := m.UpdateSettings(SettingsPatch{Terminal: &on}); err != nil {
 		t.Fatal(err)
@@ -180,16 +172,10 @@ func TestSkillsSetupPreservesExistingSkills(t *testing.T) {
 		stageTestSkill(t, stage, name)
 	}
 	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = root.Close() }()
-	if err := root.MkdirAll("skills/existing", 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := root.WriteFile("skills/existing/SKILL.md", []byte("user content"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, root.MkdirAll("skills/existing", 0o700))
+	noErr(t, root.WriteFile("skills/existing/SKILL.md", []byte("user content"), 0o600))
 	err = publishStagedSkills(root, "skills", stage, []string{"new", "existing"})
 	if statusOf(err) != http.StatusConflict {
 		t.Fatalf("collision = %v", err)
@@ -206,16 +192,12 @@ func TestSkillsSetupRefusesSymlinks(t *testing.T) {
 	t.Run("source parent outside staging", func(t *testing.T) {
 		stage, outside := t.TempDir(), t.TempDir()
 		stageTestSkill(t, outside, "probe")
-		if err := os.Symlink(filepath.Join(outside, ".agents"), filepath.Join(stage, ".agents")); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink(filepath.Join(outside, ".agents"), filepath.Join(stage, ".agents")))
 		if err := validateStagedSkills(stage, []string{"probe"}); err == nil {
 			t.Fatal("validated a skill outside the staging root")
 		}
 		root, err := os.OpenRoot(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		defer func() { _ = root.Close() }()
 		if err := publishStagedSkills(root, "skills", stage, []string{"probe"}); err == nil {
 			t.Fatal("published a skill outside the staging root")
@@ -227,9 +209,7 @@ func TestSkillsSetupRefusesSymlinks(t *testing.T) {
 	t.Run("source", func(t *testing.T) {
 		stage := t.TempDir()
 		stageTestSkill(t, stage, "probe")
-		if err := os.Symlink("SKILL.md", filepath.Join(stage, ".agents", "skills", "probe", "link")); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink("SKILL.md", filepath.Join(stage, ".agents", "skills", "probe", "link")))
 		if err := validateStagedSkills(stage, []string{"probe"}); err == nil {
 			t.Fatal("accepted source symlink")
 		}
@@ -238,16 +218,10 @@ func TestSkillsSetupRefusesSymlinks(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			dir, stage := t.TempDir(), t.TempDir()
 			stageTestSkill(t, stage, "probe")
-			if err := os.Mkdir(filepath.Join(dir, "other"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(target, filepath.Join(dir, "skills")); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Mkdir(filepath.Join(dir, "other"), 0o700))
+			noErr(t, os.Symlink(target, filepath.Join(dir, "skills")))
 			root, err := os.OpenRoot(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			defer func() { _ = root.Close() }()
 			if err := publishStagedSkills(root, "skills", stage, []string{"probe"}); err == nil {
 				t.Fatal("accepted destination symlink")
@@ -266,9 +240,7 @@ func TestSkillsSetupRunnerBoundsAndIsolation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			bin := t.TempDir()
 			script := "#!/bin/sh\n[ \"$XDG_STATE_HOME\" = \"$PWD/state\" ] || exit 3\n[ \"$npm_config_cache\" = \"$PWD/npm-cache\" ] || exit 4\n[ \"$npm_config_ignore_scripts\" = true ] || exit 5\n" + tc.script + "\n"
-			if err := os.WriteFile(filepath.Join(bin, "npx"), []byte(script), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(filepath.Join(bin, "npx"), []byte(script), 0o700))
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			ctx := context.Background()
 			cancel := func() {}

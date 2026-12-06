@@ -44,9 +44,7 @@ func TestSettleReopenAndArchive(t *testing.T) {
 	}
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 
 	settledAt := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	setNow(m, settledAt)
@@ -143,13 +141,9 @@ func TestUnarchiveRestoresFinishedTask(t *testing.T) {
 	at := time.Date(2030, 1, 3, 3, 4, 5, 0, time.UTC)
 	setNow(m, at)
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	restored, err := m.Unarchive(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	check := func(got SessionSummary) {
 		t.Helper()
 		if got.ID != sum.ID || got.ConversationID != sum.ConversationID || got.ProjectID != sum.ProjectID ||
@@ -174,16 +168,12 @@ func TestUnarchiveRestoresFinishedTask(t *testing.T) {
 	if _, err := m.Unarchive("missing"); statusOf(err) != http.StatusNotFound {
 		t.Fatalf("unarchive missing task = %v, want 404", err)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	prov2 := agenttest.NewProvider("fake", allCaps)
 	prov2.AddConversation(sum.ConversationID, nil)
 	m2 := startManager(t, st, prov2)
 	got, err := m2.Summary(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	check(got)
 	if _, err := m2.Submit(sum.ID, PromptRequest{Text: "continue", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
 		t.Fatal(err)
@@ -201,9 +191,7 @@ func TestUnarchiveRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := "/api/sessions/" + sum.ID + "/unarchive"
-	if w := ts.do(http.MethodPost, path, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated unarchive = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodPost, path, "")
 	if w := ts.do(http.MethodPost, path, "", withCookie(ts)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"completed"`) || strings.Contains(w.Body.String(), `"archived_at"`) {
 		t.Fatalf("unarchive = %d %s", w.Code, w.Body)
 	}
@@ -255,9 +243,7 @@ func TestSettleAndArchivePreconditions(t *testing.T) {
 			}
 			conv.EmitTurn(agentapi.TurnCancelled, "") // pauses the queue
 			refused("with queued prompts", sum.ID, "queued prompts")
-			if err := m.ClearQueue(sum.ID); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, m.ClearQueue(sum.ID))
 			conv.EmitInteraction(permissionRequest("p1"))
 			refused("awaiting permission", sum.ID, "stop the turn first")
 			if _, err := m.Answer(sum.ID, "p1", agentapi.Answer{Decision: "deny"}); err != nil {
@@ -335,9 +321,7 @@ func TestSettledAndArchivedTasksAreReadOnly(t *testing.T) {
 		wantConflict(t, stage+" cancel queued", m.CancelQueued(sum.ID, mustUUID(t)), message)
 		wantConflict(t, stage+" model", errOf(m.SetModel(sum.ID, setting("b"), nil, nil)), message)
 		wantConflict(t, stage+" mode", errOf(m.SetMode(sum.ID, "yolo")), message)
-		if err := m.View(context.Background(), sum.ID); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, m.View(context.Background(), sum.ID))
 		if d := detail(t, m, sum.ID); d.Open || d.Mode != string(store.ModeSafe) || len(prov.Opens()) != 1 || len(conv.Sends()) != 1 || len(conv.Steers()) != 0 {
 			t.Fatalf("%s task reached the provider: open %v, opens %d, sends %d", stage, d.Open, len(prov.Opens()), len(conv.Sends()))
 		}
@@ -373,9 +357,7 @@ func TestStagesSurviveRestart(t *testing.T) {
 	for _, s := range m.List() {
 		want[s.ID] = s
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	// Records written before stages existed, or with a stage this version
 	// does not know, are active.
 	legacy, unknown := mustUUID(t), mustUUID(t)
@@ -411,9 +393,7 @@ func TestStagesSurviveRestart(t *testing.T) {
 		t.Fatalf("settle a task that is not open = %+v, %v", s, err)
 	}
 	for _, id := range []string{settled.ID, archived.ID, active.ID} {
-		if err := m2.View(context.Background(), id); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, m2.View(context.Background(), id))
 	}
 	if len(prov2.Opens()) != 0 {
 		t.Fatalf("viewing opened %d conversations", len(prov2.Opens()))
@@ -466,12 +446,8 @@ func TestLifecycleRoutes(t *testing.T) {
 		t.Fatalf("settle = %d %s", code, body)
 	}
 	prompt := `{"text":"x","request_id":"` + mustUUID(t) + `","mode":"queue"}`
-	if w := ts.do(http.MethodPost, base+"/prompt", prompt, auth); w.Code != http.StatusConflict {
-		t.Fatalf("prompt a settled task = %d %s", w.Code, w.Body)
-	}
-	if w := ts.do(http.MethodPost, base+"/queue/clear", "", auth); w.Code != http.StatusConflict {
-		t.Fatalf("clear the queue of a settled task = %d", w.Code)
-	}
+	ts.want(t, http.StatusConflict, http.MethodPost, base+"/prompt", prompt, auth)
+	ts.want(t, http.StatusConflict, http.MethodPost, base+"/queue/clear", "", auth)
 	for body, want := range map[string]int{`{"name":"done"}`: http.StatusOK, `{"mode":"yolo"}`: http.StatusConflict} {
 		if w := ts.do(http.MethodPatch, base, body, auth); w.Code != want {
 			t.Fatalf("PATCH settled %s = %d, want %d", body, w.Code, want)
@@ -491,12 +467,8 @@ func TestLifecycleRoutes(t *testing.T) {
 			t.Fatalf("%s an unknown task = %d, want 404", path, w.Code)
 		}
 	}
-	if w := ts.do(http.MethodPatch, base, `{"name":"x"}`, auth); w.Code != http.StatusConflict {
-		t.Fatalf("rename an archived task = %d", w.Code)
-	}
-	if w := ts.do(http.MethodDelete, base, "", auth); w.Code != http.StatusNoContent {
-		t.Fatalf("delete an archived task = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusConflict, http.MethodPatch, base, `{"name":"x"}`, auth)
+	ts.want(t, http.StatusNoContent, http.MethodDelete, base, "", auth)
 }
 
 // An open conversation left idle and unviewed for idleClose is closed without
@@ -508,9 +480,7 @@ func TestIdleConversationClosesAndReopensOnPrompt(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Model: "a"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	if _, err := m.SetMode(sum.ID, "yolo"); err != nil {
 		t.Fatal(err)
@@ -523,9 +493,7 @@ func TestIdleConversationClosesAndReopensOnPrompt(t *testing.T) {
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	prov.SetHistory(conv.ID(), agentapi.History{Items: []agentapi.Item{reply}})
 	viewer, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	left := time.Now().Add(time.Hour)
 	setNow(m, left.Add(-time.Hour+idleClose))
 	m.closeIdleConversations()
@@ -543,9 +511,7 @@ func TestIdleConversationClosesAndReopensOnPrompt(t *testing.T) {
 	if conv.Closes() != 1 || d.Open || d.State != StateCompleted || d.Model != "a" || d.Mode != "yolo" {
 		t.Fatalf("after idle close: closes %d, detail %+v", conv.Closes(), d.SessionSummary)
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	if rec, _ := loadRecord(t, st, "fake", sum.ID); rec.Web.Turn != StateCompleted {
 		t.Fatalf("stored state after idle close = %q", rec.Web.Turn)
 	}

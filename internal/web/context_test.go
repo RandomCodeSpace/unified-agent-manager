@@ -65,9 +65,7 @@ func TestContextBreakdownIsOnDemandAndNotRetainedInTaskState(t *testing.T) {
 	sum, base := createSession(t, m, prov)
 	c := attachContextReader(m, sum.ID, base)
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	for len(sub.ch) > 0 {
 		<-sub.ch
@@ -187,9 +185,7 @@ func TestContextBreakdownErrorAndAuthenticatedReadRoute(t *testing.T) {
 	if w := ts.do(http.MethodGet, path+"?attribution=true", "", withCookie(ts)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Source only in reader") {
 		t.Fatalf("attribution route = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodGet, path+"?attribution=all", "", withCookie(ts)); w.Code != http.StatusBadRequest {
-		t.Fatalf("unknown query = %d", w.Code)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodGet, path+"?attribution=all", "", withCookie(ts))
 	for _, test := range []struct {
 		err    error
 		status int
@@ -222,9 +218,7 @@ func TestContextHeaviestRouteReadsOnDemandUnderTheBreakdownRules(t *testing.T) {
 	ts.m.mu.Lock()
 	ts.m.sessions[sum.ID].conv = base
 	ts.m.mu.Unlock()
-	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); w.Code != http.StatusConflict {
-		t.Fatalf("unsupported provider = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusConflict, http.MethodGet, path, "", withCookie(ts))
 }
 
 func TestContextPrefixRouteLeavesOutWhatTheRuntimeCannotReport(t *testing.T) {
@@ -264,7 +258,5 @@ func TestContextPrefixRouteLeavesOutWhatTheRuntimeCannotReport(t *testing.T) {
 	if _, err := ts.m.Close(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); w.Code != http.StatusConflict {
-		t.Fatalf("closed Thread = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusConflict, http.MethodGet, path, "", withCookie(ts))
 }

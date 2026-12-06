@@ -440,9 +440,7 @@ func TestGitGuardKnowsWhenAFolderIsShared(t *testing.T) {
 	project := addProject(t, m, t.TempDir())
 	create := func() (SessionSummary, *webSession) {
 		sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: project})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return sum, budgetSession(t, m, sum.ID)
 	}
 	_, mine := create()
@@ -484,14 +482,10 @@ func TestGitGuardSeesThreadsElsewhereInTheRepository(t *testing.T) {
 	root := t.TempDir()
 	thread := func(repo, folder string) *webSession {
 		dir := filepath.Join(root, repo, folder)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(dir, 0o755))
 		gitIn(t, filepath.Join(root, repo), "init", "-q", "-b", "main")
 		sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, dir)})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return budgetSession(t, m, sum.ID)
 	}
 	mine, beside := thread("one", "web"), thread("two", "")

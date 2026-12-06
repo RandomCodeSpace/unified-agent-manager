@@ -86,9 +86,7 @@ func TestModelCallsCountThreadsSubagentsLocalAndBackgroundAI(t *testing.T) {
 	modelCallsDelay = 50 * time.Millisecond
 	m, prov, _ := newTestManager(t)
 	sub, snapshot, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	if f := parseFrame(t, snapshot); string(f.data["model_calls"]) != `{"threads":0,"subagents":0,"background":0,"local":0,"busy":0,"model_threads":[],"subagent_threads":[],"local_threads":[]}` {
 		t.Fatalf("snapshot model_calls = %s", f.data["model_calls"])
@@ -154,9 +152,7 @@ func TestModelCallsFrameFollowsASnapshotTakenMeanwhile(t *testing.T) {
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.Emit(phaseEvent(&agentapi.Phase{Calls: 1, CallsSince: time.Unix(1, 0)}))
 	sub, snapshot, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	if f := parseFrame(t, snapshot); string(f.data["model_calls"]) != `{"threads":1,"subagents":0,"background":0,"local":0,"busy":1,"model_threads":["`+sum.ID+`"],"subagent_threads":[],"local_threads":[]}` {
 		t.Fatalf("snapshot model_calls = %s", f.data["model_calls"])
@@ -271,9 +267,7 @@ func TestModelCallsDropAClosedThreadsSubagent(t *testing.T) {
 	sum, conv := createSession(t, m, prov)
 	conv.Emit(phaseEvent(&agentapi.Phase{Calls: 1, Subagents: 1, CallsSince: time.Unix(1, 0)}))
 	sub, snapshot, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	if f := parseFrame(t, snapshot); string(f.data["model_calls"]) != `{"threads":0,"subagents":1,"background":0,"local":0,"busy":1,"model_threads":[],"subagent_threads":["`+sum.ID+`"],"local_threads":[]}` {
 		t.Fatalf("snapshot model_calls = %s", f.data["model_calls"])

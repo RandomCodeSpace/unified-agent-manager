@@ -157,12 +157,7 @@ func (m *Manager) ItemBody(id, agent, item string) (itemBody, error) {
 	}
 }
 func (s *Server) handleItemBody(w http.ResponseWriter, r *http.Request) {
-	body, err := s.m.ItemBody(r.PathValue("id"), r.URL.Query().Get("agent_id"), r.PathValue("item_id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, body)
+	respond(w, http.StatusOK)(s.m.ItemBody(r.PathValue("id"), r.URL.Query().Get("agent_id"), r.PathValue("item_id")))
 }
 
 func decodeAgentBoundary(cursor string) (string, error) {
@@ -423,7 +418,7 @@ func (m *Manager) subscribeDetailWindow(id, agent string, refs []bodyRef, before
 	frames = append(frames, initialDetailFrame{"detail_ready", barrier, nil})
 	sub := &Subscriber{session: id, compact: true, detail: true, agent: agent, bodies: bodies, ch: make(chan []byte, subscriberQueue), gone: make(chan struct{})}
 	s.historyUsed = m.now()
-	m.subs[sub] = struct{}{}
+	m.addSubLocked(sub)
 	return sub, frames, nil
 }
 func (s *Server) handleDetailEvents(w http.ResponseWriter, r *http.Request) {

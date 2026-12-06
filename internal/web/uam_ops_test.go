@@ -19,9 +19,7 @@ import (
 func uamReadCall(t *testing.T, conv *agenttest.Conversation, args string) agentapi.HostToolResult {
 	t.Helper()
 	res, err := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: uamToolName, Arguments: json.RawMessage(args)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return res
 }
 
@@ -31,9 +29,7 @@ func uamReadJSON(t *testing.T, conv *agenttest.Conversation, args string, value 
 	if res.Failed || !strings.HasPrefix(res.Text, uamDataPrefix) || len(res.Text) > uamMaxBytes {
 		t.Fatalf("read %s: %+v", args, res)
 	}
-	if err := json.Unmarshal([]byte(strings.TrimPrefix(res.Text, uamDataPrefix)), value); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal([]byte(strings.TrimPrefix(res.Text, uamDataPrefix)), value))
 }
 
 type uamTestPage struct {
@@ -177,9 +173,7 @@ func TestUAMReadBytePagingKeepsAllRows(t *testing.T) {
 			t.Fatalf("page: %d bytes, %v", len(text), err)
 		}
 		var page uamTestPage
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(text, uamDataPrefix)), &page); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal([]byte(strings.TrimPrefix(text, uamDataPrefix)), &page))
 		for _, r := range page.Rows {
 			key := r["path"].(string)
 			if seen[key] {
@@ -205,9 +199,7 @@ func TestUAMReadWhoTouched(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sibling, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: caller.ProjectID, Name: "Earlier task"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	other, _ := createSession(t, m, prov)
 	at := time.Now().Add(-time.Minute).UTC()
 	setSession(m, caller.ID, func(s *webSession) { s.edits = map[string]time.Time{"README.md": at}; s.editsKnown = true })
@@ -243,9 +235,7 @@ func TestUAMReadChanges(t *testing.T) {
 	repo := gitRepoFixture(t)
 	m, prov, _ := newTestManager(t)
 	caller, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, repo)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	setSession(m, caller.ID, func(s *webSession) { s.edits = map[string]time.Time{"tracked.txt": time.Now()}; s.editsKnown = true })
 	var page uamTestPage
 	uamReadJSON(t, prov.Last(), fmt.Sprintf(`{"op":"changes","args":{"id":%q}}`, caller.ID), &page)
@@ -322,9 +312,7 @@ func TestUAMReadSearch(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sibling, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: caller.ProjectID, Name: "Sibling"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	other, _ := createSession(t, m, prov)
 	t.Setenv("COPILOT_HOME", t.TempDir())
 	var page uamTestPage
@@ -366,9 +354,7 @@ func TestUAMReadHistory(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
 	sibling, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: caller.ProjectID, Name: "Sibling"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	at := time.Now().UTC()
 	items := []agentapi.Item{
 		{ID: "u0", Kind: agentapi.ItemUser, Text: "Fix the redraw", Time: at},

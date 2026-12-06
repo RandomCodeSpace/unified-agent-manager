@@ -28,9 +28,7 @@ func TestTurnTimingForegroundBoundarySurvivesBackgroundAndReload(t *testing.T) {
 	start, advance := turnClock(m)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.EmitItem(agentapi.Item{ID: "user", Kind: agentapi.ItemUser, Text: "start server", Time: start})
@@ -59,19 +57,13 @@ func TestTurnTimingForegroundBoundarySurvivesBackgroundAndReload(t *testing.T) {
 	if !reflect.DeepEqual(live, first[0]) {
 		t.Fatalf("terminal SSE=%+v want %+v", live, first[0])
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if saved := cfg.Sessions[store.Key(prov.Name(), sum.ID)].Web.TurnTimings; len(saved) != 1 || !reflect.DeepEqual(saved[0], first[0]) {
 		t.Fatalf("persisted interval=%+v", saved)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	restarted := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	if got := detail(t, restarted, sum.ID).TurnTimings; len(got) != 1 || !reflect.DeepEqual(got[0], first[0]) {
 		t.Fatalf("reload interval=%+v", got)
@@ -193,9 +185,7 @@ func TestTurnTimingUnknownAfterConnectionLoss(t *testing.T) {
 			case "exit":
 				conv.Emit(agentapi.Event{Kind: agentapi.EventExit, Error: "lost connection"})
 			case "shutdown":
-				if err := m.Shutdown(context.Background()); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, m.Shutdown(context.Background()))
 			}
 			got := detail(t, m, sum.ID).TurnTimings
 			if len(got) != 1 || got[0].State != "unknown" || !got[0].EndedAt.IsZero() {
@@ -244,9 +234,7 @@ func TestTurnTimingPausesForManualRequestsAndSurvivesReload(t *testing.T) {
 	advance(5 * time.Second)
 	conv.EmitInteraction(permissionRequest("permission"))
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	check := func(pausedAt time.Time, pausedMS int64) TurnTiming {
 		t.Helper()
@@ -290,9 +278,7 @@ func TestTurnTimingPausesForManualRequestsAndSurvivesReload(t *testing.T) {
 	if ended.EndedAt.Sub(ended.StartedAt)-time.Duration(ended.PausedMS)*time.Millisecond != 10*time.Second {
 		t.Fatalf("cancelled turn counted waiting time: %+v", ended)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	restarted := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	if got := detail(t, restarted, sum.ID).TurnTimings[0]; !reflect.DeepEqual(got, ended) {
 		t.Fatalf("reload=%+v, want %+v", got, ended)
@@ -356,23 +342,15 @@ func TestTurnTimingSumsModelCallUsage(t *testing.T) {
 		t.Fatalf("unpriced turn=%+v", unpriced)
 	}
 	encoded, err := json.Marshal(unpriced)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &fields); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(encoded, &fields))
 	if fields["nano_aiu"] != nil || fields["premium_cost"] != nil {
 		t.Fatalf("unpriced turn carries postage: %s", encoded)
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	saved := cfg.Sessions[store.Key(prov.Name(), sum.ID)].Web.TurnTimings
 	if len(saved) != 2 || !reflect.DeepEqual(saved[0], got[0]) || !reflect.DeepEqual(saved[1], unpriced) {
 		t.Fatalf("persisted waybills=%+v", saved)
@@ -382,9 +360,7 @@ func TestTurnTimingSumsModelCallUsage(t *testing.T) {
 func TestTurnTimingOldJSONHasNoWaybill(t *testing.T) {
 	t.Parallel()
 	var timing TurnTiming
-	if err := json.Unmarshal([]byte(`{"id":"old","state":"completed","input_tokens":100,"output_tokens":20}`), &timing); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal([]byte(`{"id":"old","state":"completed","input_tokens":100,"output_tokens":20}`), &timing))
 	if timing.InputTokens != 100 || timing.OutputTokens != 20 || timing.Model != "" || timing.CacheReadTokens != 0 || timing.Calls != 0 || timing.NanoAIU != 0 || timing.PremiumCost != 0 {
 		t.Fatalf("old timing=%+v", timing)
 	}
@@ -395,9 +371,7 @@ func TestTurnTimingOldJSONHasNoWaybill(t *testing.T) {
 func savedTiming(t *testing.T, st *store.Store, key string) TurnTiming {
 	t.Helper()
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	rec, ok := cfg.Sessions[key]
 	if !ok || rec.Web == nil || len(rec.Web.TurnTimings) != 1 {
 		return TurnTiming{}
@@ -413,9 +387,7 @@ func fileOf(t *testing.T, path string) os.FileInfo {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return info
 }
 

@@ -22,9 +22,7 @@ func publishedTree(t *testing.T, ts *testServer, taskID, text string, version in
 func readFileT(t *testing.T, p string) string {
 	t.Helper()
 	data, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return string(data)
 }
 
@@ -214,9 +212,7 @@ func TestPublishBundlesOnlyThePublishedFolder(t *testing.T) {
 		t.Errorf("lazy.uam-bundle.js = %s", got)
 	}
 	entries, err := os.ReadDir(v)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, e := range entries {
 		if got := readFileT(t, filepath.Join(v, e.Name())); strings.Contains(got, "OUTSIDESECRET") {
 			t.Errorf("%s holds a file from outside the published folder: %s", e.Name(), got)

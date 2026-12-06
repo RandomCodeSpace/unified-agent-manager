@@ -699,12 +699,7 @@ func (s *Server) registerGitLabItemRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 	})
 	mux.HandleFunc("GET /api/sessions/{id}/gitlab/work-items", func(w http.ResponseWriter, r *http.Request) {
-		item, err := s.m.gitLabWorkItem(r.Context(), r.PathValue("id"), r.URL.Query().Get("ref"))
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, item)
+		respond(w, http.StatusOK)(s.m.gitLabWorkItem(r.Context(), r.PathValue("id"), r.URL.Query().Get("ref")))
 	})
 	mux.HandleFunc("GET /api/sessions/{id}/gitlab/pipelines/{pipeline_id}", func(w http.ResponseWriter, r *http.Request) {
 		pipelineID, err := strconv.ParseInt(r.PathValue("pipeline_id"), 10, 64)
@@ -712,11 +707,6 @@ func (s *Server) registerGitLabItemRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusBadRequest, "invalid pipeline ID")
 			return
 		}
-		detail, err := s.m.gitLabPipelineDetail(r.Context(), r.PathValue("id"), pipelineID)
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, detail)
+		respond(w, http.StatusOK)(s.m.gitLabPipelineDetail(r.Context(), r.PathValue("id"), pipelineID))
 	})
 }

@@ -29,9 +29,7 @@ func importManager(t *testing.T) (*Manager, *agenttest.Provider, *store.Store, P
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	p, err := m.AddProject(t.TempDir(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &TaskDefaults{Provider: "fake", Model: "m-default", Effort: "high", Mode: "yolo"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -57,9 +55,7 @@ func TestPreviousListsUnlinkedSessionsNewestFirst(t *testing.T) {
 	}, nil)
 	prov.SetInUse([]string{prevA}, nil)
 	got, err := m.Previous(p.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	want := []PreviousConversation{
 		{Provider: "fake", ConversationID: prevB, Title: "newest", CreatedAt: base, UpdatedAt: base.Add(time.Hour)},
 		{Provider: "fake", ConversationID: prevA, Title: "old one", CreatedAt: base, UpdatedAt: base.Add(time.Minute), InUse: true},
@@ -119,9 +115,7 @@ func TestImportCreatesAClosedTaskWithTheRecordedTranscript(t *testing.T) {
 	prov.SetHistory(prevB, agentapi.History{Model: "m-gone"})
 
 	sum, err := m.Import(context.Background(), p.ID, prevA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if sum.Stage != StageActive || sum.State != StateClosed || sum.Open || sum.ConversationID != prevA || sum.ProjectID != p.ID ||
 		sum.Model != "m-recorded" || sum.Effort != "" || sum.Mode != "yolo" || sum.Title != "Fix the build" || sum.Name != "" {
 		t.Fatalf("imported = %+v", sum)
@@ -134,9 +128,7 @@ func TestImportCreatesAClosedTaskWithTheRecordedTranscript(t *testing.T) {
 		t.Fatalf("import opened %d and read %d conversations", len(prov.Opens()), len(prov.Reads()))
 	}
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	rec := cfg.Sessions[store.Key("fake", sum.ID)]
 	if rec.Surface != store.SurfaceWeb || rec.ProviderSessionID != prevA || rec.Web.Turn != StateClosed || rec.Web.Model != "m-recorded" || rec.Web.ProjectID != p.ID || !rec.Web.Imported {
 		t.Fatalf("record = %+v %+v", rec, rec.Web)
@@ -170,15 +162,11 @@ func TestImportedGuardSurvivesRestart(t *testing.T) {
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
 	sum, err := m.Import(context.Background(), p.ID, prevA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.Rename(sum.ID, "renamed"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	prov2 := agenttest.NewProvider("fake", importCaps)
 	prov2.SetInUse([]string{prevA}, nil)
 	m2 := startManager(t, st, prov2)
@@ -206,9 +194,7 @@ func TestHolderCheckDoesNotBlockClose(t *testing.T) {
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
 	sum, err := m.Import(context.Background(), p.ID, prevA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	started, release := make(chan struct{}), make(chan struct{})
 	prov.SetInUseHook(func(ctx context.Context, _ []string) ([]string, error) {
 		deadline, ok := ctx.Deadline()
@@ -253,9 +239,7 @@ func TestImportCommandAndSubagentCheckHolder(t *testing.T) {
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
 	sum, err := m.Import(context.Background(), p.ID, prevA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)}); err != nil {
 		t.Fatal(err)
 	}
@@ -369,9 +353,7 @@ func TestEveryWriteChecksForAnotherHolder(t *testing.T) {
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{Items: []agentapi.Item{{ID: "u1", Kind: agentapi.ItemUser, Text: "earlier"}}})
 	sum, err := m.Import(context.Background(), p.ID, prevA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	prov.SetInUse([]string{prevA}, nil)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t), Mode: ModeSend}); !errors.Is(err, errHeldElsewhere) || statusOf(err) != http.StatusConflict {
 		t.Fatalf("send while held = %v", err)
@@ -456,23 +438,17 @@ func TestImportedTaskPreservesLegacyTerminalRecord(t *testing.T) {
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
 	sum, err := m.Import(context.Background(), p.ID, prevA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got := m.sessions[sum.ID].terminalID; got != termID {
 		t.Fatalf("legacy terminal link = %q, want %q", got, termID)
 	}
 
 	// The link survives a restart.
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	prov2 := agenttest.NewProvider("fake", importCaps)
 	prov2.SetHistory(prevA, agentapi.History{})
 	m2 := NewManager(st, []agentapi.Provider{prov2})
-	if err := m2.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m2.Start(context.Background()))
 	t.Cleanup(func() { _ = m2.Shutdown(context.Background()) })
 	if got := m2.sessions[sum.ID].terminalID; got != termID {
 		t.Fatalf("legacy terminal link after restart = %q, want %q", got, termID)
@@ -486,13 +462,9 @@ func TestImportedTaskPreservesLegacyTerminalRecord(t *testing.T) {
 	if _, err := m2.Archive(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m2.Delete(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m2.Delete(sum.ID))
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if rec, ok := cfg.Sessions[store.Key("fake", termID)]; !ok || rec.ProviderSessionID != prevA || rec.Surface != "" {
 		t.Fatalf("terminal record after delete = %+v, %v", rec, ok)
 	}
@@ -502,9 +474,7 @@ func TestPreviousAndImportRoutes(t *testing.T) {
 	t.Parallel()
 	m, prov, _, p := importManager(t)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test", Assets: fstest.MapFS{"index.html": {Data: []byte("app")}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov}
 	base := time.Date(2026, 9, 24, 17, 0, 0, 0, time.UTC)
@@ -546,9 +516,7 @@ func TestImportedSubagentConcurrentSameRequestSendsOnce(t *testing.T) {
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
 	sum, err := m.Import(context.Background(), p.ID, prevA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)}); err != nil {
 		t.Fatal(err)
 	}
@@ -598,9 +566,7 @@ func TestImportedSubagentRevalidatesStateAfterHolderCheck(t *testing.T) {
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
 	sum, err := m.Import(context.Background(), p.ID, prevA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)}); err != nil {
 		t.Fatal(err)
 	}
@@ -671,9 +637,7 @@ func TestConcurrentImportsRespectAggregateHistoryBudget(t *testing.T) {
 	}
 	m.projectMu.Unlock()
 	for range listed {
-		if err := <-results; err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, <-results)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -694,9 +658,7 @@ func TestQueuedImportedPromptsKeepOrderDuringHolderCheck(t *testing.T) {
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
 	sum, err := m.Import(context.Background(), p.ID, prevA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	mustSubmit(t, m, sum.ID, "first", mustUUID(t), ModeSend, SubmissionAccepted)
 	conv := prov.Last()
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -718,9 +680,7 @@ func TestQueuedImportedPromptsKeepOrderDuringHolderCheck(t *testing.T) {
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	<-started
 	s, err := m.lookup(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	done := make(chan struct{})
 	go func() { m.drain(s); close(done) }()
 	select {
@@ -746,9 +706,7 @@ func TestImportedPromptConcurrentSameRequestSendsOnce(t *testing.T) {
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 	prov.SetHistory(prevA, agentapi.History{})
 	sum, err := m.Import(context.Background(), p.ID, prevA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)}); err != nil {
 		t.Fatal(err)
 	}

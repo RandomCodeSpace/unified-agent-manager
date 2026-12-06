@@ -31,13 +31,9 @@ func TestCopilotOwnershipIsPrunedAndItsOldCallsAreNotImported(t *testing.T) {
 		{"kept-session", now.Add(-30 * time.Minute), false},
 	} {
 		at(step.when)
-		if err := m.recordCopilotUsageSession(step.id, step.active); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, m.recordCopilotUsageSession(step.id, step.active))
 	}
-	if err := ledger.Close(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, ledger.Close())
 
 	again := NewManager(m.store, nil)
 	again.now = func() time.Time { return now }
@@ -58,9 +54,7 @@ func TestCopilotOwnershipIsPrunedAndItsOldCallsAreNotImported(t *testing.T) {
 		harnessTestEvent("copilot", "kept-session", "still-owned", now.Add(-45*time.Minute), 100, 20),
 		harnessTestEvent("copilot", "external-session", "external", now.Add(-time.Minute), 10, 2),
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	rows, err := next.ListEvents(context.Background(), corestore.Filter{})
 	if err != nil || len(rows) != 1 || rows[0].SessionID != "external-session" {
 		t.Fatalf("imported rows = %+v, %v", rows, err)
