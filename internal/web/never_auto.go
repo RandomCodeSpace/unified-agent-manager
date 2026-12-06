@@ -141,7 +141,7 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	// of the home folder.
 	var private, open, readable, guarded []string
 	vars := map[string]string{}
-	home, _ := os.UserHomeDir()
+	home, _ := m.userHomeDir()
 	if m.store != nil {
 		private = append(private, filepath.Dir(m.store.Path()))
 		open, readable = append(open, m.taskUploadDir(s.id)), slices.Clone(m.skillDirs)

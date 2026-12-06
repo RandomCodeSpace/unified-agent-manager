@@ -82,17 +82,11 @@ func (m *Manager) checkAgent(provider, workdir, agent string) error {
 // conversation open the agent is stored only after the provider selected
 // it; otherwise the next open selects it, and fails if it is gone.
 func (m *Manager) SetAgent(id, agent string) (SessionSummary, error) {
-	s, err := m.lookup(id)
+	s, unlockOp, err := m.lockSessionOp(id)
 	if err != nil {
 		return SessionSummary{}, err
 	}
-	s.op.Lock()
-	defer s.op.Unlock()
-	m.mu.Lock()
-	if s.removed {
-		m.mu.Unlock()
-		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
-	}
+	defer unlockOp()
 	if s.stage != StageActive {
 		m.mu.Unlock()
 		return SessionSummary{}, s.readOnlyLocked()

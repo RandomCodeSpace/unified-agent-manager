@@ -18,19 +18,31 @@ func (m *Manager) closeConversation(conv agentapi.Conversation) {
 	}
 }
 
-// Close disconnects the conversation and keeps the record.
-func (m *Manager) Close(id string) (SessionSummary, error) {
+// lockSessionOp looks up id, acquires s.op then m.mu, and rejects a removed
+// session. On success, the caller holds both s.op and m.mu and must release
+// m.mu and call the returned unlock function (which releases s.op).
+func (m *Manager) lockSessionOp(id string) (*webSession, func(), error) {
 	s, err := m.lookup(id)
 	if err != nil {
-		return SessionSummary{}, err
+		return nil, nil, err
 	}
 	s.op.Lock()
-	defer s.op.Unlock()
 	m.mu.Lock()
 	if s.removed {
 		m.mu.Unlock()
-		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
+		s.op.Unlock()
+		return nil, nil, newError(http.StatusNotFound, msgSessionNotFound)
 	}
+	return s, s.op.Unlock, nil
+}
+
+// Close disconnects the conversation and keeps the record.
+func (m *Manager) Close(id string) (SessionSummary, error) {
+	s, unlockOp, err := m.lockSessionOp(id)
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	defer unlockOp()
 	before := m.summaryLocked(s)
 	conv := m.disconnectLocked(s)
 	m.changedLocked(s, before)

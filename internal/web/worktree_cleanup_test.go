@@ -20,6 +20,7 @@ func worktreeGone(path string) bool {
 // Settling removes a clean worktree, keeps its branch, and logs the
 // removal; using the Thread again recreates it from the branch.
 func TestSettleRemovesTheWorktreeAndReopenRecreatesIt(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := worktreeThread(t, ts, repo, "")
@@ -70,6 +71,7 @@ func TestSettleRemovesTheWorktreeAndReopenRecreatesIt(t *testing.T) {
 
 // A worktree with changes is kept on settling and listed with them.
 func TestSettleKeepsAWorktreeWithChanges(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := worktreeThread(t, ts, repo, "")
@@ -105,6 +107,7 @@ func TestSettleKeepsAWorktreeWithChanges(t *testing.T) {
 // lists them as not committed, and Remove asks before losing them. One
 // holding only regenerable folders goes.
 func TestSettleKeepsAWorktreeWithIgnoredFiles(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	writeRepoFile(t, repo, ".gitignore", ".env\nout/\nnode_modules/\nbin/\n")
 	gitIn(t, repo, "add", ".gitignore")
@@ -155,6 +158,7 @@ func TestSettleKeepsAWorktreeWithIgnoredFiles(t *testing.T) {
 // Remove asks before losing changes, keeps the branch, and needs a path
 // from the list.
 func TestRemoveWorktreeRoute(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := worktreeThread(t, ts, repo, "")
@@ -220,6 +224,7 @@ func TestMetaCarriesTheDisk(t *testing.T) {
 // branch when settling removed it, and the worktree stays while the new
 // Thread is active.
 func TestRunAgainRunsInTheWorktree(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := worktreeThread(t, ts, repo, "")
@@ -256,6 +261,7 @@ func TestRunAgainRunsInTheWorktree(t *testing.T) {
 
 // A Thread whose worktree was removed keeps showing its branch.
 func TestSettledWorktreeThreadKeepsItsBranch(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, project := worktreeThread(t, ts, repo, "")
@@ -297,6 +303,7 @@ func TestRemovedLogKeepsAnUnreadableFile(t *testing.T) {
 
 // A worktree with an open Terminal is in use: settling its Thread keeps it.
 func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, project := worktreeThread(t, ts, repo, "")
@@ -335,6 +342,7 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 // force: a commit made on a detached HEAD is on no branch and would go with
 // it. Settle, Archive and the quiet-week sweep refuse first, naming why.
 func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		leave func(t *testing.T, wt string)
 		says  string
@@ -349,6 +357,7 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 		}, says: "is on other, not on its branch "},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			repo := worktreeRepo(t)
 			ts := newTestServer(t, ServerConfig{})
 			sum, _ := worktreeThread(t, ts, repo, "")
@@ -409,6 +418,7 @@ func TestOffBranchEdges(t *testing.T) {
 // A branch that went without uam removing it is not made again from the
 // default branch: the open fails and says so, and works once it is back.
 func TestReopenFailsWhenTheBranchIsGone(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := worktreeThread(t, ts, repo, "")

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -196,6 +197,46 @@ func BenchmarkSessionStatsScan(b *testing.B) {
 	b.ResetTimer()
 	for b.Loop() {
 		if _, err := m.SessionStats(ctx); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkTurnEvidence reads the evidence of a finished turn with edits in
+// a git repository and many shell commands, as a browser rereads it.
+func BenchmarkTurnEvidence(b *testing.B) {
+	repo := gitRepoFixture(b)
+	st, err := store.Open(filepath.Join(b.TempDir(), "sessions.json"))
+	noErr(b, err)
+	prov := agenttest.NewProvider("fake", allCaps)
+	m := NewManager(st, []agentapi.Provider{prov})
+	noErr(b, m.Start(context.Background()))
+	b.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+	p, err := m.AddProject(repo, "")
+	noErr(b, err)
+	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: p.ID})
+	noErr(b, err)
+	conv := prov.Last()
+	patch, _ := json.Marshal("*** Begin Patch\n*** Add File: sub/new file.txt\n+a\n*** Update File: tracked.txt\n@@\n-two\n+three\n*** End Patch")
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.EmitItem(agentapi.Item{ID: "u", Kind: agentapi.ItemUser, Text: "go"})
+	for i := range 200 {
+		conv.EmitItem(agentapi.Item{ID: fmt.Sprintf("c%d", i), Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted, Input: `{"command":"go test ./..."}`, Output: "ok\tpkg\t0.1s\n"}})
+	}
+	conv.EmitItem(agentapi.Item{ID: "p", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "apply_patch", Status: agentapi.ToolCompleted, Input: string(patch)}})
+	conv.EmitItem(agentapi.Item{ID: "a", Kind: agentapi.ItemAssistant, Text: "Done. The tests pass."})
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	ev, err := m.TurnEvidence(context.Background(), sum.ID, time.Time{}, time.Time{})
+	noErr(b, err)
+	if len(ev.Files) != 2 || len(ev.Checks) == 0 {
+		b.Fatalf("evidence = %+v", ev)
+	}
+	// Past the files' racy window, as a reread after the turn is.
+	time.Sleep(2 * racyStamp)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := m.TurnEvidence(context.Background(), sum.ID, time.Time{}, time.Time{}); err != nil {
 			b.Fatal(err)
 		}
 	}

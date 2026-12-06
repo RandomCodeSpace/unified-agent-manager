@@ -102,6 +102,10 @@ type ServerConfig struct {
 	// LogHeaders logs one record per request with its headers (credentials
 	// redacted) and the outcome of the checks in ServeHTTP.
 	LogHeaders bool
+	// grantTempDir and grantRuntimeDir override os.TempDir() and
+	// daemonruntime.DefaultDir() for tempGrants in tests.
+	grantTempDir    string
+	grantRuntimeDir string
 }
 
 // Server is the HTTP handler for the web interface.
@@ -197,7 +201,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.grants = newTempGrants(s.m)
+	s.grants = newTempGrants(s.m, cfg.grantTempDir, cfg.grantRuntimeDir)
 	s.routes()
 	s.initConnectedNotifications()
 	return s, nil

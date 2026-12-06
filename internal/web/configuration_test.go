@@ -15,9 +15,12 @@ const testSkillDefinition = "---\nname: example\ndescription: An example skill\n
 
 func configurationManager(t *testing.T) *Manager {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("COPILOT_HOME", filepath.Join(t.TempDir(), ".copilot"))
-	return &Manager{projects: map[string]*Project{"project": {ID: "project", Dir: t.TempDir()}}, settings: Settings{Terminal: true}}
+	return &Manager{
+		homeDir:     t.TempDir(),
+		copilotHome: filepath.Join(t.TempDir(), ".copilot"),
+		projects:    map[string]*Project{"project": {ID: "project", Dir: t.TempDir()}},
+		settings:    Settings{Terminal: true},
+	}
 }
 
 func configurationStatus(err error) int {
@@ -29,6 +32,7 @@ func configurationStatus(err error) int {
 }
 
 func TestConfigurationNativeFilesAndRevisions(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	for _, project := range []string{"", "project"} {
 		for _, kind := range []string{"agents", "skills", "hooks", "instructions"} {
@@ -101,12 +105,13 @@ func TestFrontmatterDescription(t *testing.T) {
 // A listing without bodies keeps every field but agents' and skills' content;
 // one file is read by name, and by path when the name is shared.
 func TestConfigurationListingWithoutBodiesAndFileRead(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	t.Parallel()
 	home := filepath.Join(t.TempDir(), ".copilot")
-	t.Setenv("COPILOT_HOME", home)
 	noErr(t, os.MkdirAll(filepath.Join(home, "skills", "example"), 0o700))
 	noErr(t, os.WriteFile(filepath.Join(home, "skills", "example", "SKILL.md"), []byte(testSkillDefinition), 0o600))
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts.m.homeDir = t.TempDir()
+	ts.m.copilotHome = home
 	get := func(url string) map[string]any {
 		t.Helper()
 		w := ts.do(http.MethodGet, url, "", withCookie(ts))
@@ -149,6 +154,7 @@ func TestConfigurationListingWithoutBodiesAndFileRead(t *testing.T) {
 }
 
 func TestConfigurationSkillRemovalPreservesSupportFiles(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
 	noErr(t, err)
@@ -169,6 +175,7 @@ func TestConfigurationSkillRemovalPreservesSupportFiles(t *testing.T) {
 }
 
 func TestConfigurationTerminalGateAndScope(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	m.settings.Terminal = false
 	for _, kind := range []string{"agents", "hooks", "skills"} {
@@ -190,6 +197,7 @@ func TestConfigurationTerminalGateAndScope(t *testing.T) {
 }
 
 func TestConfigurationRefusesSymlinksAndNonRegularFiles(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"parent", "file"} {
 		t.Run(target, func(t *testing.T) {
 			m := configurationManager(t)
@@ -217,6 +225,7 @@ func TestConfigurationRefusesSymlinksAndNonRegularFiles(t *testing.T) {
 }
 
 func TestConfigurationPublishDoesNotOverwriteConcurrentChange(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	scope, _ := m.configurationScope("project")
 	root, err := openConfigurationRoot(scope, false)
@@ -242,6 +251,7 @@ func TestConfigurationPublishDoesNotOverwriteConcurrentChange(t *testing.T) {
 }
 
 func TestConfigurationCatalogSharedSkillsEditableAndBuiltinsReadOnly(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	scope, _ := m.configurationScope("project")
 	shared := filepath.Join(scope.base, ".agents", "skills", "shared")
@@ -273,13 +283,14 @@ func TestConfigurationCatalogSharedSkillsEditableAndBuiltinsReadOnly(t *testing.
 }
 
 func TestConfigurationValidationAndHTTP(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ kind, content string }{{"skills", "no frontmatter"}, {"hooks", `{"version":2,"hooks":{}}`}, {"hooks", `{"version":1,"hooks":{"sessionStart":null}}`}, {"hooks", `{"version":1,"hooks":{"sessionStart":[null]}}`}, {"instructions", strings.Repeat("a", maxConfigurationBytes+1)}} {
 		if err := validateConfiguration(tc.kind, tc.content); err == nil {
 			t.Fatalf("invalid %s accepted", tc.kind)
 		}
 	}
-	t.Setenv("COPILOT_HOME", filepath.Join(t.TempDir(), ".copilot"))
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts.m.copilotHome = filepath.Join(t.TempDir(), ".copilot")
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/configuration", "")
 	body, _ := json.Marshal(configurationInput{Content: "Global instructions"})
 	url := "/api/configuration/instructions/copilot-instructions"
@@ -292,6 +303,7 @@ func TestConfigurationValidationAndHTTP(t *testing.T) {
 }
 
 func TestConfigurationProjectAgentInstructions(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	m.settings.Terminal = false
 	project := m.projects["project"].Dir
@@ -344,6 +356,7 @@ func TestConfigurationProjectAgentInstructions(t *testing.T) {
 }
 
 func TestConfigurationAgentInstructionsGlobalAndSymlinkGuards(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	cfg, err := m.Configuration("")
 	if err != nil || len(cfg.InstructionFiles) != 1 || cfg.InstructionFiles[0] != cfg.Instructions {
@@ -354,7 +367,7 @@ func TestConfigurationAgentInstructionsGlobalAndSymlinkGuards(t *testing.T) {
 			t.Fatalf("global AGENTS.md mutation = %v", err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(os.Getenv("COPILOT_HOME"), "AGENTS.md")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(m.copilotHome, "AGENTS.md")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unsupported global AGENTS.md created: %v", err)
 	}
 	outside := filepath.Join(t.TempDir(), "AGENTS.md")
@@ -373,6 +386,7 @@ func TestConfigurationAgentInstructionsGlobalAndSymlinkGuards(t *testing.T) {
 }
 
 func TestConfigurationSkillSymlinksResolveAndDeduplicate(t *testing.T) {
+	t.Parallel()
 	for _, project := range []string{"", "project"} {
 		t.Run(project, func(t *testing.T) {
 			m := configurationManager(t)
@@ -426,6 +440,7 @@ func TestConfigurationSkillSymlinksResolveAndDeduplicate(t *testing.T) {
 }
 
 func TestConfigurationExternalSkillAliasesAreReadableAndReadOnly(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	scope, _ := m.configurationScope("project")
 	target := filepath.Join(t.TempDir(), "external", "SKILL.md")
@@ -448,6 +463,7 @@ func TestConfigurationExternalSkillAliasesAreReadableAndReadOnly(t *testing.T) {
 }
 
 func TestConfigurationBrokenSkillLinksAreNotUsable(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	scope, _ := m.configurationScope("project")
 	good, err := m.SaveConfiguration("project", "skills", "valid", configurationInput{Content: testSkillDefinition}, false)
@@ -478,6 +494,7 @@ func TestConfigurationBrokenSkillLinksAreNotUsable(t *testing.T) {
 }
 
 func TestConfigurationLinkedSkillReadLimits(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oversize", "directory", "invalid-text"} {
 		t.Run(kind, func(t *testing.T) {
 			m := configurationManager(t)
@@ -504,6 +521,7 @@ func TestConfigurationLinkedSkillReadLimits(t *testing.T) {
 }
 
 func TestConfigurationDuplicatesAcrossProjectAndGlobal(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	name := "duplicate-review-fixture"
 	paths := map[string][]string{}
@@ -551,6 +569,7 @@ func TestConfigurationDuplicatesAcrossProjectAndGlobal(t *testing.T) {
 }
 
 func TestConfigurationDuplicateSkillsExcludeAliasesAndInvalidEntries(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	name := "duplicate-alias-fixture"
 	global, err := m.SaveConfiguration("", "skills", name, configurationInput{Content: testSkillDefinition}, false)
@@ -584,6 +603,7 @@ func TestConfigurationDuplicateSkillsExcludeAliasesAndInvalidEntries(t *testing.
 }
 
 func TestConfigurationGlobalDuplicateSkills(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	name := "duplicate-builtin-fixture"
 	native, err := m.SaveConfiguration("", "skills", name, configurationInput{Content: testSkillDefinition}, false)
@@ -602,6 +622,7 @@ func TestConfigurationGlobalDuplicateSkills(t *testing.T) {
 }
 
 func TestConfigurationAliasNameDoesNotHideOtherDuplicateIdentity(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	name := "duplicate-identity-fixture"
 	global, err := m.SaveConfiguration("", "skills", name, configurationInput{Content: testSkillDefinition}, false)
@@ -626,12 +647,13 @@ func TestConfigurationAliasNameDoesNotHideOtherDuplicateIdentity(t *testing.T) {
 }
 
 func TestConfigurationConflictWarningsKeepProjectListingAvailable(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "local", configurationInput{Content: testSkillDefinition}, false)
 	noErr(t, err)
 	badHome := filepath.Join(t.TempDir(), "not-a-directory")
 	noErr(t, os.WriteFile(badHome, []byte("unreadable global configuration"), 0600))
-	t.Setenv("COPILOT_HOME", badHome)
+	m.copilotHome = badHome
 	cfg, err := m.Configuration("project")
 	if err != nil || len(cfg.Skills) != 1 || cfg.Skills[0] != file {
 		t.Fatalf("global conflict check prevented project listing: %v", err)
@@ -642,12 +664,13 @@ func TestConfigurationConflictWarningsKeepProjectListingAvailable(t *testing.T) 
 }
 
 func TestConfigurationSharedSkillExactPathMutations(t *testing.T) {
+	t.Parallel()
 	for _, project := range []string{"", "project"} {
 		t.Run(project, func(t *testing.T) {
 			m := configurationManager(t)
 			base := m.projects["project"].Dir
 			if project == "" {
-				base = os.Getenv("HOME")
+				base = m.homeDir
 			}
 			native, err := m.SaveConfiguration(project, "skills", "example", configurationInput{Content: testSkillDefinition}, false)
 			noErr(t, err)
@@ -703,6 +726,7 @@ func TestConfigurationSharedSkillExactPathMutations(t *testing.T) {
 }
 
 func TestConfigurationExplicitPathGuards(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
 	noErr(t, err)
@@ -737,6 +761,7 @@ func TestConfigurationExplicitPathGuards(t *testing.T) {
 }
 
 func TestConfigurationExplicitPathProtectsBuiltinExternalAndChangedLinks(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"builtin", "external", "replaced-file", "replaced-directory"} {
 		t.Run(scenario, func(t *testing.T) {
 			m := configurationManager(t)
@@ -792,8 +817,9 @@ func TestConfigurationExplicitPathProtectsBuiltinExternalAndChangedLinks(t *test
 }
 
 func TestConfigurationGlobalSkillErrorDetailsStayKindSpecific(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
-	broken := filepath.Join(os.Getenv("HOME"), ".claude", "skills", "broken")
+	broken := filepath.Join(m.homeDir, ".claude", "skills", "broken")
 	noErr(t, os.MkdirAll(filepath.Dir(broken), 0700))
 	noErr(t, os.Symlink(filepath.Join(t.TempDir(), "missing"), broken))
 	for _, project := range []string{"", "project"} {
@@ -809,9 +835,10 @@ func TestConfigurationGlobalSkillErrorDetailsStayKindSpecific(t *testing.T) {
 }
 
 func TestConfigurationExplicitPathHTTP(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("COPILOT_HOME", filepath.Join(t.TempDir(), ".copilot"))
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts.m.homeDir = t.TempDir()
+	ts.m.copilotHome = filepath.Join(t.TempDir(), ".copilot")
 	url := "/api/configuration/instructions/copilot-instructions"
 	w := ts.do(http.MethodPut, url, `{"content":"Initial","revision":""}`, withCookie(ts))
 	if w.Code != http.StatusOK {
@@ -833,6 +860,7 @@ func TestConfigurationExplicitPathHTTP(t *testing.T) {
 }
 
 func TestConfigurationSharedSkillDiscoveryLimitIsDiagnosed(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	root := filepath.Join(m.projects["project"].Dir, ".agents", "skills")
 	noErr(t, os.MkdirAll(root, 0700))
@@ -852,9 +880,10 @@ func TestConfigurationSharedSkillDiscoveryLimitIsDiagnosed(t *testing.T) {
 }
 
 func TestConfigurationSkillRootRemainsAnchoredAfterParentReplacement(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	scope, _ := m.configurationScope("")
-	base := os.Getenv("HOME")
+	base := m.homeDir
 	path := filepath.Join(base, ".agents", "skills", "example", "SKILL.md")
 	other := filepath.Join(base, "other", "skills", "example", "SKILL.md")
 	for _, file := range []string{path, other} {
@@ -884,6 +913,7 @@ func TestConfigurationSkillRootRemainsAnchoredAfterParentReplacement(t *testing.
 }
 
 func TestConfigurationDisableRestoreAndRemove(t *testing.T) {
+	t.Parallel()
 	for _, project := range []string{"", "project"} {
 		for _, kind := range []string{"agents", "skills", "hooks"} {
 			t.Run(project+"/"+kind, func(t *testing.T) {
@@ -953,6 +983,7 @@ func TestConfigurationDisableRestoreAndRemove(t *testing.T) {
 }
 
 func TestConfigurationDisableCollisionAndStaleRevision(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"agents", "skills", "hooks"} {
 		t.Run(kind, func(t *testing.T) {
 			m := configurationManager(t)
@@ -998,12 +1029,13 @@ func TestConfigurationDisableCollisionAndStaleRevision(t *testing.T) {
 }
 
 func TestConfigurationDisabledSharedSkillAliasesRestore(t *testing.T) {
+	t.Parallel()
 	for _, project := range []string{"", "project"} {
 		t.Run(project, func(t *testing.T) {
 			m := configurationManager(t)
 			base := m.projects["project"].Dir
 			if project == "" {
-				base = os.Getenv("HOME")
+				base = m.homeDir
 			}
 			path := filepath.Join(base, ".agents", "skills", "example", "SKILL.md")
 			noErr(t, os.MkdirAll(filepath.Dir(path), 0700))
@@ -1053,6 +1085,7 @@ func TestConfigurationDisabledSharedSkillAliasesRestore(t *testing.T) {
 }
 
 func TestConfigurationDisableGuards(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
 	noErr(t, err)
@@ -1090,9 +1123,10 @@ func TestConfigurationDisableGuards(t *testing.T) {
 }
 
 func TestConfigurationDisableHTTP(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("COPILOT_HOME", filepath.Join(t.TempDir(), ".copilot"))
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	ts.m.homeDir = t.TempDir()
+	ts.m.copilotHome = filepath.Join(t.TempDir(), ".copilot")
 	ts.m.settings.Terminal = true
 	file, err := ts.m.SaveConfiguration("", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
 	noErr(t, err)
@@ -1125,6 +1159,7 @@ func TestConfigurationDisableHTTP(t *testing.T) {
 }
 
 func TestConfigurationDisableRollsBackLinkAfterRevisionChange(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
 	noErr(t, err)

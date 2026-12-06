@@ -49,13 +49,16 @@ func (s *Subscriber) Gone() <-chan struct{} { return s.gone }
 func (s *Subscriber) Sent(frame []byte) { s.queued.Add(-int64(len(frame))) }
 
 type snapshotEvent struct {
-	Seq        uint64           `json:"seq"`
-	Projects   []Project        `json:"projects"`
-	Settings   Settings         `json:"settings"`
-	Usage      AccountUsage     `json:"usage"`
-	ModelCalls ModelCalls       `json:"model_calls"`
-	Sessions   []SessionSummary `json:"sessions"`
-	Session    *SessionDetail   `json:"session"`
+	Seq        uint64       `json:"seq"`
+	Projects   []Project    `json:"projects"`
+	Settings   Settings     `json:"settings"`
+	Usage      AccountUsage `json:"usage"`
+	ModelCalls ModelCalls   `json:"model_calls"`
+	// Sessions are written by encodeFrame through summaries' cache, as
+	// "sessions", the payload's first member.
+	Sessions  []SessionSummary `json:"-"`
+	summaries *summaryJSON
+	Session   *SessionDetail `json:"session"`
 	// MessagePairs are the pairs of Threads that message each other
 	// (messages.go).
 	MessagePairs []store.WebMessagePair `json:"message_pairs"`
@@ -227,6 +230,16 @@ type queueEvent struct {
 	Paused    bool           `json:"paused"`
 }
 
+// appendSessions appends the snapshot's sessions, reusing the encodings of
+// those unchanged since an earlier snapshot, with room for reserve more bytes.
+func (e snapshotEvent) appendSessions(dst []byte, reserve int) ([]byte, error) {
+	if e.summaries == nil {
+		raw, err := json.Marshal(e.Sessions)
+		return append(dst, raw...), err
+	}
+	return e.summaries.appendJSON(dst, e.Sessions, reserve)
+}
+
 func encodeFrame(event string, payload any) ([]byte, error) {
 	data, err := json.Marshal(payload)
 	if err != nil {
@@ -235,6 +248,19 @@ func encodeFrame(event string, payload any) ([]byte, error) {
 	frame := []byte("event: ")
 	frame = append(frame, event...)
 	frame = append(frame, "\ndata: "...)
+	// A snapshot, compact ones embedding it, is an object: its sessions go
+	// first, spliced in, as json.Marshal would revalidate them.
+	if snapshot, ok := payload.(interface {
+		appendSessions([]byte, int) ([]byte, error)
+	}); ok && len(data) >= 2 && data[0] == '{' {
+		frame = append(frame, `{"sessions":`...)
+		if frame, err = snapshot.appendSessions(frame, len(data)+3); err != nil {
+			return nil, err
+		}
+		if data = data[1:]; data[0] != '}' {
+			frame = append(frame, ',')
+		}
+	}
 	frame = append(frame, data...)
 	frame = append(frame, "\n\n"...)
 	return frame, nil
@@ -304,7 +330,7 @@ func (m *Manager) captureSubscription(sessionID string, toolDeltas, recentHistor
 		}
 		detail = &d
 	}
-	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Sessions: m.summariesLocked(), MessagePairs: m.pairListLocked(), MessageOutcomes: m.outcomeListLocked(), SaveError: m.saveError}
+	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Sessions: m.summariesLocked(), summaries: &m.summaryJSON, MessagePairs: m.pairListLocked(), MessageOutcomes: m.outcomeListLocked(), SaveError: m.saveError}
 	for i := range snapshot.Sessions {
 		snapshot.Sessions[i] = snapshotSummary(snapshot.Sessions[i])
 	}

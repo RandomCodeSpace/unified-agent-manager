@@ -51,6 +51,7 @@ func folderSnapshot(t *testing.T, dir string, names ...string) string {
 }
 
 func TestForkWorktreeThreadStartsANewWorktreeAtTheSourceHead(t *testing.T) {
+	t.Parallel()
 	m, _, st, source, repo := worktreeForkManager(t)
 	before := folderSnapshot(t, source.Worktree.Path)
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
@@ -83,6 +84,7 @@ func TestForkWorktreeThreadStartsANewWorktreeAtTheSourceHead(t *testing.T) {
 }
 
 func TestForkWorktreeThreadCarriesUncommittedAndUntrackedFiles(t *testing.T) {
+	t.Parallel()
 	m, _, _, source, _ := worktreeForkManager(t)
 	dir := source.Worktree.Path
 	writeRepoFile(t, dir, "README.md", "# demo\nchanged\n")
@@ -117,6 +119,7 @@ func TestForkWorktreeThreadCarriesUncommittedAndUntrackedFiles(t *testing.T) {
 }
 
 func TestForkWorktreeThreadTakesTheWorktreeBackOnFailure(t *testing.T) {
+	t.Parallel()
 	assertNoBranchWorktree := func(t *testing.T, m *Manager, st *store.Store, repo string) {
 		t.Helper()
 		if out := gitOutput(t, repo, "worktree", "list", "--porcelain"); strings.Count(out, "worktree ") != 2 {
@@ -134,6 +137,7 @@ func TestForkWorktreeThreadTakesTheWorktreeBackOnFailure(t *testing.T) {
 		}
 	}
 	t.Run("provider refuses", func(t *testing.T) {
+		t.Parallel()
 		m, p, st, source, repo := worktreeForkManager(t)
 		p.forkHook = func(agentapi.ForkRequest) (string, error) { return "", errors.New("refused") }
 		if _, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)}); err == nil {
@@ -142,6 +146,7 @@ func TestForkWorktreeThreadTakesTheWorktreeBackOnFailure(t *testing.T) {
 		assertNoBranchWorktree(t, m, st, repo)
 	})
 	t.Run("an untracked file cannot be read", func(t *testing.T) {
+		t.Parallel()
 		if os.Geteuid() == 0 {
 			t.Skip("root reads any file")
 		}
@@ -162,6 +167,7 @@ func TestForkWorktreeThreadTakesTheWorktreeBackOnFailure(t *testing.T) {
 // A source whose worktree uam removed, which held no changes, branches from
 // the source's branch.
 func TestForkWorktreeThreadWhoseWorktreeWasRemoved(t *testing.T) {
+	t.Parallel()
 	m, _, _, source, repo := worktreeForkManager(t)
 	tip := gitOutput(t, source.Worktree.Path, "rev-parse", "HEAD")
 	gitIn(t, repo, "worktree", "remove", source.Worktree.Path)
@@ -178,6 +184,7 @@ func TestForkWorktreeThreadWhoseWorktreeWasRemoved(t *testing.T) {
 // Dismissing an uncertain branch request removes the worktree and branch
 // made for it; one with changes is kept.
 func TestForkWorktreeThreadDismissRemovesItsWorktree(t *testing.T) {
+	t.Parallel()
 	m, p, st, source, repo := worktreeForkManager(t)
 	p.forkHook = func(agentapi.ForkRequest) (string, error) { return "", agentapi.ErrForkUncertain }
 	uncertain := func(model string) store.WebFork {
@@ -219,6 +226,7 @@ func TestForkWorktreeThreadDismissRemovesItsWorktree(t *testing.T) {
 // A dismissed branch request's clean worktree goes, but a branch with commits
 // since the fork is kept.
 func TestForkWorktreeThreadDismissKeepsACommittedBranch(t *testing.T) {
+	t.Parallel()
 	m, p, st, source, repo := worktreeForkManager(t)
 	p.forkHook = func(agentapi.ForkRequest) (string, error) { return "", agentapi.ErrForkUncertain }
 	if _, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)}); !errors.Is(err, errForkUncertain) {
@@ -246,6 +254,7 @@ func TestForkWorktreeThreadDismissKeepsACommittedBranch(t *testing.T) {
 // Changes inside a submodule or a nested repository cannot be carried: the
 // branch is refused before any worktree is made.
 func TestForkWorktreeThreadRefusesUncarriedChanges(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, path string
 		prepare    func(t *testing.T, dir string)
@@ -263,6 +272,7 @@ func TestForkWorktreeThreadRefusesUncarriedChanges(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			m, p, st, source, repo := worktreeForkManager(t)
 			tc.prepare(t, source.Worktree.Path)
 			_, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})

@@ -2,9 +2,12 @@ package web
 
 import (
 	"cmp"
+	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
+	"sync"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
@@ -127,6 +130,61 @@ func (m *Manager) summariesLocked() []SessionSummary {
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+// summaryJSON keeps each Thread's summary as a snapshot last encoded it,
+// with that encoding, so a snapshot encodes only the summaries that changed.
+// An encoding is reused only for a summary equal to the one it encodes.
+type summaryJSON struct {
+	mu      sync.Mutex
+	gen     uint64
+	entries map[string]*encodedSummary
+}
+
+type encodedSummary struct {
+	summary SessionSummary // owned: snapshotSummary
+	raw     []byte
+	gen     uint64
+}
+
+// appendJSON appends sums as json.Marshal encodes them, with room for
+// reserve more bytes; sums must be owned (snapshotSummary), as they are
+// kept. It keeps only sums' entries.
+func (c *summaryJSON) appendJSON(dst []byte, sums []SessionSummary, reserve int) ([]byte, error) {
+	if sums == nil {
+		return append(dst, "null"...), nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = map[string]*encodedSummary{}
+	}
+	c.gen++
+	raws := make([][]byte, len(sums))
+	size := len(sums) + 1
+	for i := range sums {
+		e := c.entries[sums[i].ID]
+		if e == nil || !sameSummary(&e.summary, &sums[i]) {
+			raw, err := json.Marshal(&sums[i])
+			if err != nil {
+				return nil, err
+			}
+			e = &encodedSummary{summary: sums[i], raw: raw}
+			c.entries[sums[i].ID] = e
+		}
+		e.gen = c.gen
+		raws[i] = e.raw
+		size += len(e.raw)
+	}
+	maps.DeleteFunc(c.entries, func(_ string, e *encodedSummary) bool { return e.gen != c.gen })
+	dst = append(slices.Grow(dst, size+reserve), '[')
+	for i, raw := range raws {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, raw...)
+	}
+	return append(dst, ']'), nil
 }
 
 // List returns every web session, newest first.

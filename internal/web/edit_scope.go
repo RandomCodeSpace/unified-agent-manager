@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -34,7 +35,7 @@ func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) strin
 // caller holds m.mu.
 func (m *Manager) writableLocked(s *webSession, path string) bool {
 	// path is resolved, so the folder must be too: a worktree under a linked home or worktrees folder.
-	if s.isPlanPath(path) || withinDir(resolvedPath(s.workdir), path) || withinDir(resolvedPath(os.TempDir()), path) {
+	if s.isPlanPath(path) || withinDir(resolvedPath(s.workdir), path) || withinDir(resolvedPath(cmp.Or(m.tempDir, os.TempDir())), path) {
 		return true
 	}
 	dir := m.sessionStateDirLocked(s)

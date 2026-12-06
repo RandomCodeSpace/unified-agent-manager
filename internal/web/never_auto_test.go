@@ -75,9 +75,9 @@ func TestCredentialName(t *testing.T) {
 func neverAutoThread(t *testing.T, m *Manager, mode string, create func(mode string) SessionSummary) (s *webSession, home, config string) {
 	t.Helper()
 	home = t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("COPILOT_HOME", "")
-	t.Setenv("TMPDIR", t.TempDir())
+	m.homeDir = home
+	m.copilotHome = ""
+	m.tempDir = t.TempDir()
 	noErr(t, os.MkdirAll(filepath.Join(home, ".ssh"), 0o700))
 	sum := create(mode)
 	m.setOwnAPI("127.0.0.1:8443", []string{"https://uam.example.dev"})
@@ -87,6 +87,7 @@ func neverAutoThread(t *testing.T, m *Manager, mode string, create func(mode str
 // The fixed list: credential files and calls to uam's own web API always
 // wait for the owner; everyday files and commands do not.
 func TestNeverAutomaticRequests(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	s, home, config := neverAutoThread(t, m, "yolo", func(mode string) SessionSummary {
 		sum, _ := createTask(t, m, prov, mode)
@@ -632,6 +633,7 @@ func TestMachineAddrsAreReadAgain(t *testing.T) {
 // Keys sent to a running shell raise no request, so a never-automatic
 // command among them is refused; other input passes.
 func TestNeverAutomaticKeysSentToARunningShell(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	s, _, _ := neverAutoThread(t, m, "yolo", func(mode string) SessionSummary {
 		sum, _ := createTask(t, m, prov, mode)
@@ -673,6 +675,7 @@ func TestNeverAutomaticKeysSentToARunningShell(t *testing.T) {
 // A Thread started in the home folder still asks for the private folders
 // in it: its own folder is no exception.
 func TestNeverAutomaticInAThreadStartedInTheHomeFolder(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	s, home, _ := neverAutoThread(t, m, "yolo", func(mode string) SessionSummary {
 		sum, _ := createTask(t, m, prov, mode)
@@ -710,8 +713,10 @@ func TestNeverAutomaticInAThreadStartedInTheHomeFolder(t *testing.T) {
 // Allow all and an approving Assisted review both leave a never-automatic
 // request with the owner, and still answer the others.
 func TestNeverAutomaticRequestsWaitInEveryMode(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"yolo", "assisted"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			m, prov, _ := assistedManager(t)
 			var conv interface {
 				EmitInteraction(agentapi.Interaction)
@@ -754,8 +759,10 @@ func TestNeverAutomaticRequestsWaitInEveryMode(t *testing.T) {
 // The request the CLI raises for a call preToolUse made ask waits for the
 // owner, even where judging it again would let it run.
 func TestAskedShellCallsWaitInEveryMode(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"yolo", "assisted"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			m, prov, _ := assistedManager(t)
 			var conv interface {
 				EmitInteraction(agentapi.Interaction)
@@ -820,6 +827,7 @@ func TestAskedShellCallsWaitInEveryMode(t *testing.T) {
 // wildcard opens nothing but folders. Everyday forms of each run on their
 // own.
 func TestNeverAutomaticInTheFoldersACommandStandsIn(t *testing.T) {
+	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	s, home, _ := neverAutoThread(t, m, "yolo", func(mode string) SessionSummary {
 		sum, _ := createTask(t, m, prov, mode)

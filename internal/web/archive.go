@@ -157,20 +157,30 @@ func (m *Manager) windowReadLocked(s *webSession, agent, item string, before, af
 		AgentID: agent, ItemID: item, Before: before, After: after}}
 }
 
+func (m *Manager) beginArchiveRead(hasPager bool) (context.Context, func(), error) {
+	if !hasPager {
+		return nil, nil, newError(http.StatusConflict, msgHistoryChanged)
+	}
+	release, err := m.readSlot(m.ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
+	return ctx, func() {
+		cancel()
+		release()
+	}, nil
+}
+
 // readArchive reads a window of a record without Manager.mu, in one of the
 // history read slots, stores its tool images with the Task as a record read
 // does, and caches it.
 func (m *Manager) readArchive(r *archiveRead) (*archiveWindow, error) {
-	if r.pager == nil {
-		return nil, newError(http.StatusConflict, msgHistoryChanged)
-	}
-	release, err := m.readSlot(m.ctx)
+	ctx, finish, err := m.beginArchiveRead(r.pager != nil)
 	if err != nil {
 		return nil, err
 	}
-	defer release()
-	ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
-	defer cancel()
+	defer finish()
 	h, err := r.pager.ReadHistoryWindow(ctx, r.req)
 	if err != nil {
 		return nil, m.archiveFailure(r, err)
@@ -551,16 +561,11 @@ func (m *Manager) subagentReadLocked(s *webSession, agent string, before int) *s
 // readSubagents reads recorded subagents as readArchive reads items: without
 // Manager.mu, in a history read slot, into the shared cache.
 func (m *Manager) readSubagents(r *subagentRead) (*archiveWindow, error) {
-	if r.pager == nil {
-		return nil, newError(http.StatusConflict, msgHistoryChanged)
-	}
-	release, err := m.readSlot(m.ctx)
+	ctx, finish, err := m.beginArchiveRead(r.pager != nil)
 	if err != nil {
 		return nil, err
 	}
-	defer release()
-	ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
-	defer cancel()
+	defer finish()
 	h, err := r.pager.ReadSubagents(ctx, r.req)
 	switch {
 	case errors.Is(err, agentapi.ErrConversationNotFound):

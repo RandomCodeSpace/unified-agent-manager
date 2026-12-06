@@ -100,7 +100,7 @@ func setSession(m *Manager, id string, f func(*webSession)) {
 // While any Task in the repository is mid-turn, write actions are refused
 // and the state says why.
 func TestGitWritesWaitForTasksMidTurn(t *testing.T) {
-	gitIdentity(t)
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	g := newGitTask(t, repo)
 	// A Task in a subdirectory of the same repository.
@@ -138,7 +138,7 @@ func TestGitWritesWaitForTasksMidTurn(t *testing.T) {
 }
 
 func TestGitInitOnlyOutsideARepository(t *testing.T) {
-	gitIdentity(t)
+	t.Parallel()
 	dir := t.TempDir()
 	g := newGitTask(t, dir)
 	g.m.refreshBranches(t.Context(), true)
@@ -172,7 +172,7 @@ func setEdits(m *Manager, id string, known bool, paths ...string) {
 // their transcripts: an evicted transcript neither hides another Task's files
 // nor this Task's own.
 func TestGitStateOwnershipFromEditRecords(t *testing.T) {
-	gitIdentity(t)
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	writeRepoFile(t, repo, "theirs.txt", "b\n")
 	g := newGitTask(t, repo)
@@ -199,7 +199,7 @@ func TestGitStateOwnershipFromEditRecords(t *testing.T) {
 // Background shell jobs still running, and a Task whose conversation is
 // opening for a prompt, keep write actions waiting like a turn does.
 func TestGitWritesWaitForBackgroundJobsAndStartingTasks(t *testing.T) {
-	gitIdentity(t)
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	g := newGitTask(t, repo)
 	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: g.m.Projects()[0].ID, Name: "Build it"})
@@ -225,7 +225,7 @@ func TestGitWritesWaitForBackgroundJobsAndStartingTasks(t *testing.T) {
 // No turn starts in the repository while a git write action runs there: a
 // prompt sent meanwhile waits for the action to end.
 func TestGitWriteHoldsTurnStarts(t *testing.T) {
-	gitIdentity(t)
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	g := newGitTask(t, repo)
 	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: g.m.Projects()[0].ID})
@@ -253,7 +253,7 @@ func TestGitWriteHoldsTurnStarts(t *testing.T) {
 // A Thread in another repository that edited files of the same names is no
 // evidence about this repository's files.
 func TestGitStateIgnoresEditsInOtherRepositories(t *testing.T) {
-	gitIdentity(t)
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	g := newGitTask(t, repo)
 	elsewhere := gitRepoFixture(t)

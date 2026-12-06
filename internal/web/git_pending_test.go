@@ -27,7 +27,7 @@ func pendingOf(t *testing.T, m *Manager, id string) GitPending {
 }
 
 func TestGitPendingCountsTrackedChangesAndUnpushedCommits(t *testing.T) {
-	gitIdentity(t)
+	t.Parallel()
 	repo := gitRepoFixture(t)
 	g := newGitTask(t, repo)
 	// A second Task in a Project on a subdirectory shares the repository's count.
@@ -114,7 +114,6 @@ func unsavedRefusal(t *testing.T, m *Manager, id string) *Error {
 // not pushed, none of it any Thread's.
 func sharedFolderWithOthersWork(t *testing.T) string {
 	t.Helper()
-	gitIdentity(t)
 	repo := gitRepoFixture(t)
 	gitIn(t, repo, "remote", "add", "origin", filepath.Join(t.TempDir(), "remote.git"))
 	return repo
@@ -125,6 +124,7 @@ func sharedFolderWithOthersWork(t *testing.T) string {
 // Threads share, the others' changes and commits on no remote do not stop
 // a Thread with none of its own.
 func TestSettleAndArchiveAskFirstWithUnsavedWork(t *testing.T) {
+	t.Parallel()
 	repo := sharedFolderWithOthersWork(t)
 	g := newGitTask(t, repo)
 	conv := g.prov.Last()
@@ -185,6 +185,7 @@ func TestSettleAndArchiveAskFirstWithUnsavedWork(t *testing.T) {
 // lists, such as one a shell command wrote; after the conversation closes
 // the last read stands, without resuming it, and survives a restart.
 func TestSettleGuardReadsTheNativeSessionDiff(t *testing.T) {
+	t.Parallel()
 	repo := sharedFolderWithOthersWork(t)
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	st := openTestStore(t)
@@ -233,6 +234,7 @@ func TestSettleGuardReadsTheNativeSessionDiff(t *testing.T) {
 // shows only among the others; who_touched names the session file; and the
 // Settle guard still counts only the Thread's own files.
 func TestChangesListSessionTrackedFilesAndOthers(t *testing.T) {
+	t.Parallel()
 	repo := sharedFolderWithOthersWork(t)
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	m := startManager(t, openTestStore(t), prov)
@@ -298,6 +300,7 @@ func TestChangesListSessionTrackedFilesAndOthers(t *testing.T) {
 // so after a restart the Settle guard still counts it, though nothing read
 // Changes while the conversation was open.
 func TestSessionPathsReadAtTurnEndSurviveRestart(t *testing.T) {
+	t.Parallel()
 	repo := sharedFolderWithOthersWork(t)
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	st := openTestStore(t)
@@ -352,6 +355,7 @@ func TestSessionPathsReadAtTurnEndSurviveRestart(t *testing.T) {
 // A Thread in its own worktree owns all the work there: any changed tracked
 // file and any commit on no remote stops Settle, and the quiet-Task sweep.
 func TestSettleGuardInOwnWorktreeCountsTheWholeWorktree(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := worktreeThread(t, ts, repo, "feature")
@@ -384,6 +388,7 @@ func TestSettleGuardInOwnWorktreeCountsTheWholeWorktree(t *testing.T) {
 // files stays active, until they are saved, while one beside others' work
 // settles.
 func TestAutoSettleSparesUnsavedWork(t *testing.T) {
+	t.Parallel()
 	repo := sharedFolderWithOthersWork(t)
 	g := newGitTask(t, repo)
 	writeRepoFile(t, repo, "notes.txt", "new\n")
@@ -409,6 +414,7 @@ func TestAutoSettleSparesUnsavedWork(t *testing.T) {
 // A Thread whose only files are session-tracked (a shell write, no edit
 // tool) still reads one file's diff, and the Manager stays usable.
 func TestSessionTrackedFileDiffWithoutEdits(t *testing.T) {
+	t.Parallel()
 	repo := sharedFolderWithOthersWork(t)
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	m := startManager(t, openTestStore(t), prov)

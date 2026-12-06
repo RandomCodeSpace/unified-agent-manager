@@ -1,10 +1,10 @@
 package web
 
 import (
+	"bytes"
 	"cmp"
 	"net/http"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -331,16 +331,65 @@ func (m *Manager) upsertItemLocked(s *webSession, it agentapi.Item, publish bool
 	}
 }
 
-// sameItem is reflect.DeepEqual for items, rejecting cheaply on the fields
-// that differ while a reply or a tool's output streams.
+// sameItem is reflect.DeepEqual for items without reflection, times
+// compared as they encode, the fields that differ while a reply or a tool's
+// output streams first. TestSameItemComparesEveryField fails when a field
+// is left out.
 func sameItem(a, b agentapi.Item) bool {
-	if a.ID != b.ID || a.Kind != b.Kind || a.Partial != b.Partial || len(a.Text) != len(b.Text) || (a.Tool == nil) != (b.Tool == nil) {
-		return false
-	}
-	if a.Tool != nil && (a.Tool.Status != b.Tool.Status || len(a.Tool.Output) != len(b.Tool.Output) || len(a.Tool.Tail) != len(b.Tool.Tail)) {
-		return false
-	}
-	return reflect.DeepEqual(a, b)
+	return a.ID == b.ID && a.Kind == b.Kind && a.Partial == b.Partial && sameText(a.Text, b.Text) &&
+		samePtrFunc(a.Tool, b.Tool, sameTool) && samePtrFunc(a.Completion, b.Completion, sameCompletion) &&
+		samePtrFunc(a.Plan, b.Plan, samePlan) && sameTime(a.Time, b.Time) && sameTime(a.EndedAt, b.EndedAt) && a.AgentID == b.AgentID &&
+		a.Delivery == b.Delivery && a.SteerStatus == b.SteerStatus && sameSlice(a.Attachments, b.Attachments) &&
+		sameSliceFunc(a.Images, b.Images, sameImage) && a.ImagesNote == b.ImagesNote && a.Clipped == b.Clipped
+}
+
+func sameTool(a, b *agentapi.ToolCall) bool {
+	return a.Status == b.Status && sameText(a.Output, b.Output) && sameSlice(a.Tail, b.Tail) && a.Name == b.Name &&
+		a.Title == b.Title && a.Input == b.Input && a.EditEventID == b.EditEventID && sameSlice(a.FileEdits, b.FileEdits) &&
+		a.FileEditsTruncated == b.FileEditsTruncated && a.Progress == b.Progress && samePtr(a.ExitCode, b.ExitCode) &&
+		samePtr(a.Declaration, b.Declaration) && a.Unasked == b.Unasked
+}
+
+func sameCompletion(a, b *agentapi.TaskCompletion) bool {
+	return a.Decision == b.Decision && a.UserItemID == b.UserItemID && a.Summary == b.Summary && a.Reason == b.Reason && samePtr(a.Blocker, b.Blocker)
+}
+
+func samePlan(a, b *agentapi.PlanReview) bool {
+	return a.RequestID == b.RequestID && a.Summary == b.Summary && a.Revision == b.Revision && sameSlice(a.Actions, b.Actions) &&
+		a.Recommended == b.Recommended && a.Content == b.Content && a.Previous == b.Previous && a.Truncated == b.Truncated &&
+		a.PreviousTruncated == b.PreviousTruncated && a.PreviousUnavailable == b.PreviousUnavailable
+}
+
+func sameImage(a, b agentapi.Image) bool {
+	return a.ID == b.ID && a.MIME == b.MIME && a.Size == b.Size && a.Name == b.Name && a.SHA256 == b.SHA256 &&
+		(a.Data == nil) == (b.Data == nil) && bytes.Equal(a.Data, b.Data)
+}
+
+// sameTime reports whether a and b encode alike.
+func sameTime(a, b time.Time) bool { return a.Equal(b) && a.Location() == b.Location() }
+
+// sameText is a == b, comparing a long string's end first.
+func sameText(a, b string) bool {
+	n := len(a)
+	return n == len(b) && (n < 64 || a[n-64:] == b[n-64:]) && a == b
+}
+
+// hasPrefixText is strings.HasPrefix, comparing the prefix's end first.
+func hasPrefixText(s, prefix string) bool {
+	return len(s) >= len(prefix) && sameText(s[:len(prefix)], prefix)
+}
+
+func samePtr[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
+
+func samePtrFunc[T any](a, b *T, eq func(a, b *T) bool) bool {
+	return a == b || a != nil && b != nil && eq(a, b)
+}
+
+// sameSlice is slices.Equal telling nil from empty, as reflect.DeepEqual does.
+func sameSlice[T comparable](a, b []T) bool { return (a == nil) == (b == nil) && slices.Equal(a, b) }
+
+func sameSliceFunc[T any](a, b []T, eq func(a, b T) bool) bool {
+	return (a == nil) == (b == nil) && slices.EqualFunc(a, b, eq)
 }
 
 // toolOutputOnly reports whether next is previous, still running, with only
@@ -352,7 +401,7 @@ func toolOutputOnly(previous, next agentapi.Item) bool {
 	tool := *previous.Tool
 	tool.Output, tool.Tail = next.Tool.Output, next.Tool.Tail
 	previous.Tool = &tool
-	return reflect.DeepEqual(previous, next)
+	return sameItem(previous, next)
 }
 
 // toolOutputState paces the publications of one running tool: at is the
@@ -363,6 +412,12 @@ type toolOutputState struct {
 	at, rowAt  time.Time
 	timer      *time.Timer
 	whole, row bool
+	// base is the tool when its pending whole publication was held back
+	// with the row unchanged; that publication compares the row with it.
+	base *agentapi.ToolCall
+	// shellOut is the output shellLoc last located shellIDText in.
+	shellOut string
+	shellLoc []int
 }
 
 // paceToolOutputLocked publishes a change to a running tool's live output
@@ -391,19 +446,24 @@ func (m *Manager) paceToolOutputLocked(s *webSession, previous, it agentapi.Item
 		state = &toolOutputState{}
 		s.outputs[key] = state
 	}
-	now := m.now()
-	state.row = state.row || !sameCompactRow(previous, it)
 	// While a whole publication is pending the browser's copy is older than
 	// previous, so no delta applies to it.
-	if state.whole || !strings.HasPrefix(it.Tool.Output, previous.Tool.Output) {
-		if state.whole {
-			return true
-		}
+	if state.whole {
+		return true
+	}
+	now := m.now()
+	grown := hasPrefixText(it.Tool.Output, previous.Tool.Output)
+	state.row = state.row || !state.sameRow(previous.Tool, it.Tool, grown)
+	if !grown {
 		if state.timer != nil {
 			state.timer.Stop()
 		}
 		if wait := previewInterval - now.Sub(state.at); !state.at.IsZero() && wait > 0 {
 			state.whole = true
+			if !state.row {
+				base := *it.Tool
+				state.base = &base
+			}
 			m.toolOutputTimerLocked(s, key, state, wait)
 			return true
 		}
@@ -441,6 +501,50 @@ func (m *Manager) paceToolOutputLocked(s *webSession, previous, it agentapi.Item
 	return true
 }
 
+// sameRow is sameCompactRow for a running tool whose output and tail alone
+// changed from a to b (toolOutputOnly): the only fields of the row they
+// reach. grown is set when b's output extends a's.
+func (st *toolOutputState) sameRow(a, b *agentapi.ToolCall, grown bool) bool {
+	if !sameSlice(a.Tail, b.Tail) || (a.Output == "") != (b.Output == "") || a.Name == "ask_user" && a.Output != b.Output {
+		return false
+	}
+	// A shell ID from the input is the same in both.
+	if !commandTools[strings.ToLower(a.Name)] || inputShellID(a) != "" {
+		return true
+	}
+	return st.outputShellID(a.Output, "", false) == st.outputShellID(b.Output, a.Output, grown)
+}
+
+// outputShellID is the shell ID shellIDText first finds in out. It reuses
+// the last search, of prev when out extends it (grown): only a match at
+// prev's end can grow, and a new one begin there.
+func (st *toolOutputState) outputShellID(out, prev string, grown bool) string {
+	if !sameText(st.shellOut, out) {
+		from := 0
+		if grown && sameText(st.shellOut, prev) {
+			switch loc := st.shellLoc; {
+			case loc == nil:
+				from = max(0, len(prev)-len(shellIDLead))
+			case loc[1] < len(prev):
+				from = -1
+			default:
+				from = loc[0]
+			}
+		}
+		if from >= 0 {
+			st.shellLoc = shellIDText.FindStringSubmatchIndex(out[from:])
+			for i := range st.shellLoc {
+				st.shellLoc[i] += from
+			}
+		}
+		st.shellOut = out
+	}
+	if st.shellLoc == nil {
+		return ""
+	}
+	return out[st.shellLoc[2]:st.shellLoc[3]]
+}
+
 // toolOutputTimerLocked publishes what state holds back after wait.
 func (m *Manager) toolOutputTimerLocked(s *webSession, key string, state *toolOutputState, wait time.Duration) {
 	var timer *time.Timer
@@ -472,8 +576,8 @@ func (m *Manager) toolOutputTimerLocked(s *webSession, key string, state *toolOu
 // publishToolOutputLocked publishes a running tool whole, with its row when
 // that changed.
 func (m *Manager) publishToolOutputLocked(s *webSession, state *toolOutputState, it agentapi.Item) {
-	row := state.row
-	state.at, state.timer, state.whole, state.row = m.now(), nil, false, false
+	row := state.row || state.base != nil && !state.sameRow(state.base, it.Tool, false)
+	state.at, state.timer, state.whole, state.row, state.base = m.now(), nil, false, false, nil
 	if row {
 		state.rowAt = state.at
 	}

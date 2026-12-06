@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -96,6 +97,10 @@ type Manager struct {
 	// persistMu too. It is taken before mu, never while holding it.
 	persistMu sync.Mutex
 	wake      chan struct{}
+	// summaryJSON caches the snapshots' summary encodings (summary.go).
+	summaryJSON summaryJSON
+	// turnFiles caches the turn evidence's files (turn_evidence.go).
+	turnFiles turnFilesCache
 	// referenceScans bounds concurrent reference scans (references.go).
 	referenceScans chan struct{}
 
@@ -187,6 +192,11 @@ type Manager struct {
 	// worktreeRoot, when set, replaces ~/.uam/worktrees as the default
 	// worktrees folder (defaultWorktreesDir).
 	worktreeRoot string
+	// copilotHome, homeDir and tempDir override COPILOT_HOME, os.UserHomeDir
+	// and os.TempDir for tests without mutating process environment variables.
+	copilotHome string
+	homeDir     string
+	tempDir     string
 	// oldWorktreeRoots are the folders new worktrees went in before
 	// Settings' worktrees_dir last changed (worktreeRoots); under mu.
 	oldWorktreeRoots []string
@@ -292,6 +302,13 @@ type Manager struct {
 	// (restart.go); nil when the service cannot restart itself. RunDaemon
 	// sets it before Start.
 	binary *binaryWatch
+}
+
+func (m *Manager) userHomeDir() (string, error) {
+	if m.homeDir != "" {
+		return m.homeDir, nil
+	}
+	return os.UserHomeDir()
 }
 
 // NewManager builds a manager for providers. Start must run before use.

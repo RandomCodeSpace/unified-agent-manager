@@ -18,7 +18,6 @@ import (
 // image, and a branch "feature" holding one more file.
 func worktreeRepo(t *testing.T) string {
 	t.Helper()
-	gitIdentity(t)
 	repo := branchRepo(t)
 	writeRepoFile(t, repo, "README.md", "# demo\n")
 	writeRepoFile(t, repo, "docs/guide.md", "guide\n")
@@ -41,7 +40,7 @@ func useWorktreeRoot(t *testing.T, m *Manager) string {
 	root := t.TempDir()
 	m.worktreeRoot = root
 	home := t.TempDir()
-	t.Setenv("COPILOT_HOME", home)
+	m.copilotHome = home
 	settings, _ := json.Marshal(map[string]string{"worktreePathTemplate": root + "/{repo}/{branchSlug}"})
 	noErr(t, os.WriteFile(filepath.Join(home, "settings.json"), settings, 0o600))
 	return root
@@ -59,6 +58,7 @@ func worktreeThread(t *testing.T, ts *testServer, repo, base string) (SessionSum
 }
 
 func TestCreateInNewWorktree(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := worktreeThread(t, ts, repo, "feature")
@@ -91,6 +91,7 @@ func TestCreateInNewWorktree(t *testing.T) {
 // A Project in a folder of its repository runs its worktree Thread in the
 // same folder of the worktree.
 func TestWorktreeThreadOfASubfolderProject(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := worktreeThread(t, ts, filepath.Join(repo, "docs"), "")
@@ -105,6 +106,7 @@ func TestWorktreeThreadOfASubfolderProject(t *testing.T) {
 // Every file-system route of a worktree Thread reads the worktree, not the
 // Project's folder.
 func TestWorktreeThreadFileRoutes(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, project := worktreeThread(t, ts, repo, "")
@@ -205,6 +207,7 @@ func TestWorktreeThreadFileRoutes(t *testing.T) {
 // The @ picker of a draft Thread lists the chosen base, as the worktree made
 // at the first send will hold it.
 func TestProjectFilesListTheBase(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	project := addProject(t, ts.m, repo)
@@ -232,6 +235,7 @@ func TestProjectFilesListTheBase(t *testing.T) {
 }
 
 func TestProjectBranchesRoute(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	gitIn(t, repo, "update-ref", "refs/remotes/origin/main", "main")
 	gitIn(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -256,6 +260,7 @@ func TestProjectBranchesRoute(t *testing.T) {
 }
 
 func TestCreateOnNewBranch(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	project := addProject(t, ts.m, repo)
@@ -283,6 +288,7 @@ func TestCreateOnNewBranch(t *testing.T) {
 // A new branch switches the folder every Thread in it shares, so it waits
 // for a Thread working there, and names it; a new worktree does not wait.
 func TestNewBranchRefusedWhileAThreadWorksInTheFolder(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	useWorktreeRoot(t, ts.m)
@@ -313,6 +319,7 @@ func TestNewBranchRefusedWhileAThreadWorksInTheFolder(t *testing.T) {
 
 // A Thread whose conversation does not open leaves no worktree or branch.
 func TestFailedCreateTakesTheWorktreeBack(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	ts.prov.SetOpenError(context.DeadlineExceeded)
@@ -340,6 +347,7 @@ func worktreeThreadErr(t *testing.T, ts *testServer, repo string) (SessionSummar
 // made, and keeps that name: the Copilot CLI never renames a worktree's
 // branch either.
 func TestWorktreeBranchIsNamedOnceFromTheThread(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	useWorktreeRoot(t, ts.m)
@@ -372,6 +380,7 @@ func TestWorktreeBranchIsNamedOnceFromTheThread(t *testing.T) {
 // The agent is told its branch, its base and how its work leaves, so it
 // pushes its own branch without asking which.
 func TestWorktreeThreadIsToldItsBranchAndBase(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := worktreeThread(t, ts, repo, "feature")
@@ -386,6 +395,7 @@ func TestWorktreeThreadIsToldItsBranchAndBase(t *testing.T) {
 
 // A worktree Thread is still one after a restart.
 func TestWorktreeThreadSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
@@ -415,6 +425,7 @@ func TestWorktreeThreadSurvivesRestart(t *testing.T) {
 // A worktree from the remote fetches origin's copy of its base first; the
 // default stays the local branch.
 func TestWorktreeFromRemoteFetchesTheBase(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	origin := filepath.Join(t.TempDir(), "origin.git")
 	gitIn(t, repo, "init", "-q", "--bare", origin)
@@ -454,6 +465,7 @@ func TestWorktreeFromRemoteFetchesTheBase(t *testing.T) {
 // Concurrent worktree creates with the same title serialize branch picking and
 // worktree add, so both succeed with distinct branches and folders.
 func TestConcurrentWorktreeCreateSameTitle(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	useWorktreeRoot(t, ts.m)
@@ -526,6 +538,7 @@ func TestWorktreeCreateRetriesWhenBranchTakenExternally(t *testing.T) {
 // Undoing a half-made worktree still removes the worktree and branch when m.ctx
 // has already been cancelled for shutdown.
 func TestShutdownUndoRemovesWorktreeAndBranch(t *testing.T) {
+	t.Parallel()
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	useWorktreeRoot(t, ts.m)

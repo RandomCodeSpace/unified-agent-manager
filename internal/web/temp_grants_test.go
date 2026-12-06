@@ -40,9 +40,7 @@ func newGrantFixture(t *testing.T, configure ...func(string, string) (string, st
 	if len(configure) != 0 {
 		tempPath, runtimePath = configure[0](dir, runtime)
 	}
-	t.Setenv("TMPDIR", tempPath)
-	t.Setenv("UAM_SESSION_DIR", runtimePath)
-	ts := newTestServer(t, ServerConfig{})
+	ts := newTestServer(t, ServerConfig{grantTempDir: tempPath, grantRuntimeDir: runtimePath})
 	task, _ := createSession(t, ts.m, ts.prov)
 	return grantFixture{ts: ts, task: task, dir: dir, runtime: runtime, file: file, auth: ts.login(t, "127.0.0.1:8260")}
 }
@@ -92,6 +90,7 @@ func (f grantFixture) expire(t *testing.T, entry *tempGrant) {
 }
 
 func TestTempGrantHTTPContract(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	base := "/api/sessions/" + f.task.ID + "/file-grants"
 	body, _ := json.Marshal(map[string]string{"path": f.file})
@@ -187,6 +186,7 @@ func TestTempGrantHTTPContract(t *testing.T) {
 }
 
 func TestTempGrantPathPolicy(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	write := func(name string) {
 		t.Helper()
@@ -260,9 +260,11 @@ func TestTempGrantPathPolicy(t *testing.T) {
 }
 
 func TestTempGrantRejectsParentAndFileSwaps(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"before-leaf", "before-rewalk"} {
 		for _, replacement := range []string{"directory", "symlink"} {
 			t.Run(phase+"/"+replacement, func(t *testing.T) {
+				t.Parallel()
 				f := newGrantFixture(t)
 				parent := filepath.Join(f.dir, "parent")
 				noErr(t, os.Mkdir(parent, 0700))
@@ -296,6 +298,7 @@ func TestTempGrantRejectsParentAndFileSwaps(t *testing.T) {
 	}
 	for _, change := range []string{"replace", "hardlink", "chmod", "grow", "symlink"} {
 		t.Run(change, func(t *testing.T) {
+			t.Parallel()
 			f := newGrantFixture(t)
 			grant := f.create(t, f.file)
 			entry := f.entry(grant.ID)
@@ -328,6 +331,7 @@ func TestTempGrantRejectsParentAndFileSwaps(t *testing.T) {
 }
 
 func TestTempGrantConcurrentRangesAndLiveWrites(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	grant := f.create(t, f.file)
 	// In-place edits preserve the authorized object, unlike replacement.
@@ -356,8 +360,10 @@ func TestTempGrantConcurrentRangesAndLiveWrites(t *testing.T) {
 }
 
 func TestTempGrantPublicationRacesAndCapacity(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"delete", "close", "cancel"} {
 		t.Run(action, func(t *testing.T) {
+			t.Parallel()
 			f := newGrantFixture(t)
 			g := f.ts.srv.grants
 			if action == "delete" {
@@ -442,8 +448,10 @@ func TestTempGrantPublicationRacesAndCapacity(t *testing.T) {
 }
 
 func TestTempGrantReaderCancellationAndCleanup(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"revoke", "expire", "delete", "close", "request"} {
 		t.Run(action, func(t *testing.T) {
+			t.Parallel()
 			f := newGrantFixture(t)
 			grant := f.create(t, f.file)
 			entry := f.entry(grant.ID)
@@ -492,6 +500,7 @@ func TestTempGrantReaderCancellationAndCleanup(t *testing.T) {
 	}
 	for _, action := range []string{"revoke", "expire"} {
 		t.Run("before-first-read/"+action, func(t *testing.T) {
+			t.Parallel()
 			f := newGrantFixture(t)
 			grant := f.create(t, f.file)
 			g := f.ts.srv.grants
@@ -512,6 +521,7 @@ func TestTempGrantReaderCancellationAndCleanup(t *testing.T) {
 }
 
 func TestTempGrantUnavailableRootsAndRedaction(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t, func(temp, runtime string) (string, string) { return temp, runtime + "-absent" })
 	if w := f.post(t, f.file); w.Code != 503 {
 		t.Fatalf("missing protection = %d", w.Code)
@@ -551,6 +561,7 @@ func TestTempGrantUnavailableRootsAndRedaction(t *testing.T) {
 }
 
 func TestTempGrantRefusesTempRootInsideRuntime(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t, func(temp, runtime string) (string, string) {
 		inside := filepath.Join(runtime, "temp")
 		noErr(t, os.Mkdir(inside, 0700))
@@ -570,6 +581,7 @@ func TestTempGrantRefusesTempRootInsideRuntime(t *testing.T) {
 }
 
 func TestTempGrantPinsRuntimeBeforeFirstRequest(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	secret := filepath.Join(f.runtime, "private.txt")
 	noErr(t, os.WriteFile(secret, []byte("runtime-private"), 0600))
@@ -583,8 +595,10 @@ func TestTempGrantPinsRuntimeBeforeFirstRequest(t *testing.T) {
 }
 
 func TestTempGrantRefusesMovedConfiguredTempRoot(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"before-open", "before-rewalk", "symlink-replacement"} {
 		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
 			f := newGrantFixture(t, func(temp, runtime string) (string, string) {
 				child := filepath.Join(temp, "actual-temp")
 				noErr(t, os.Mkdir(child, 0700))
@@ -624,6 +638,7 @@ func TestTempGrantRefusesMovedConfiguredTempRoot(t *testing.T) {
 }
 
 func TestTempGrantBoundsResponseToCheckedSize(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	grant := f.create(t, f.file)
 	f.ts.srv.grants.beforeRead = func() {
@@ -653,6 +668,7 @@ func (w *grantBlockedWriter) Write(p []byte) (int, error) {
 }
 
 func TestTempGrantClosesDescriptorsDuringBlockedWrite(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	grant := f.create(t, f.file)
 	g := f.ts.srv.grants
@@ -683,6 +699,7 @@ func TestTempGrantClosesDescriptorsDuringBlockedWrite(t *testing.T) {
 }
 
 func TestTempGrantCancellationDoesNotRevokeOtherReaders(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	grant := f.create(t, f.file)
 	g := f.ts.srv.grants
@@ -717,6 +734,7 @@ func TestTempGrantCancellationDoesNotRevokeOtherReaders(t *testing.T) {
 }
 
 func TestTempGrantIdleExpiryAndRootCleanup(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	grant := f.create(t, f.file)
 	entry := f.entry(grant.ID)

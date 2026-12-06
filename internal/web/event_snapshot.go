@@ -2,6 +2,7 @@ package web
 
 import (
 	"maps"
+	"math"
 	"slices"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -45,11 +46,26 @@ func snapshotSettings(settings Settings) Settings {
 	return settings
 }
 
+// snapshotSummary is summary sharing no memory with the manager, which the
+// summary encoding cache (summaryJSON) relies on as much as encoding outside
+// the lock does.
 func snapshotSummary(summary SessionSummary) SessionSummary {
+	if summary.Skills != nil {
+		skills := slices.Clone(*summary.Skills)
+		summary.Skills = &skills
+	}
 	summary.Context = snapshotValue(summary.Context)
 	summary.Usage = snapshotValue(summary.Usage)
+	summary.Budget = snapshotValue(summary.Budget)
+	if summary.Budget != nil {
+		summary.Budget.Left = snapshotValue(summary.Budget.Left)
+		summary.Budget.QuotaUsed = snapshotValue(summary.Budget.QuotaUsed)
+	}
+	summary.Handoff = snapshotValue(summary.Handoff)
+	summary.Sandbox = snapshotValue(summary.Sandbox)
 	summary.Ask = snapshotValue(summary.Ask)
 	summary.Diff = snapshotValue(summary.Diff)
+	summary.GitPending = snapshotValue(summary.GitPending)
 	summary.Execution = snapshotValue(summary.Execution)
 	if summary.Execution != nil {
 		summary.Execution.Objective = snapshotValue(summary.Execution.Objective)
@@ -60,6 +76,53 @@ func snapshotSummary(summary SessionSummary) SessionSummary {
 	}
 	return summary
 }
+
+// sameSummary reports whether a and b encode alike, without reflection:
+// each struct compares with == once its pointers are set aside and what they
+// point to compared, floats by their bits, as 0 and -0 encode apart.
+// TestSameSummaryComparesEveryField fails on a pointer left out here.
+func sameSummary(a, b *SessionSummary) bool {
+	if !samePtrFunc(a.Skills, b.Skills, func(x, y *[]string) bool { return sameSlice(*x, *y) }) ||
+		!samePtr(a.Context, b.Context) || !samePtrFunc(a.Usage, b.Usage, func(x, y *agentapi.Usage) bool { return sameFloat(x.AIUnits, y.AIUnits) && *x == *y }) ||
+		!samePtrFunc(a.Budget, b.Budget, sameBudget) || !samePtr(a.Handoff, b.Handoff) || !samePtr(a.Sandbox, b.Sandbox) ||
+		!samePtr(a.Ask, b.Ask) || !samePtr(a.Diff, b.Diff) || !samePtr(a.GitPending, b.GitPending) || !samePtrFunc(a.Execution, b.Execution, sameExecution) {
+		return false
+	}
+	x, y := *a, *b
+	x.Skills, x.Context, x.Usage, x.Budget, x.Handoff, x.Sandbox, x.Ask, x.Diff, x.GitPending, x.Execution = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+	y.Skills, y.Context, y.Usage, y.Budget, y.Handoff, y.Sandbox, y.Ask, y.Diff, y.GitPending, y.Execution = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+	return x == y
+}
+
+func sameBudget(a, b *BudgetView) bool {
+	if !sameFloat(a.Credits, b.Credits) || !sameFloat(a.Spent, b.Spent) || !sameFloat(a.QuotaPercent, b.QuotaPercent) ||
+		!samePtrFunc(a.Left, b.Left, sameFloatPtr) || !samePtrFunc(a.QuotaUsed, b.QuotaUsed, sameFloatPtr) {
+		return false
+	}
+	x, y := *a, *b
+	x.Left, x.QuotaUsed, y.Left, y.QuotaUsed = nil, nil, nil, nil
+	return x == y
+}
+
+func sameExecution(a, b *agentapi.ExecutionState) bool {
+	if !samePtrFunc(a.Objective, b.Objective, func(x, y *agentapi.AutopilotObjective) bool {
+		if !samePtrFunc(x.CreditsUsed, y.CreditsUsed, sameFloatPtr) || !samePtrFunc(x.CreditLimit, y.CreditLimit, sameFloatPtr) {
+			return false
+		}
+		u, v := *x, *y
+		u.CreditsUsed, u.CreditLimit, v.CreditsUsed, v.CreditLimit = nil, nil, nil, nil
+		return u == v
+	}) {
+		return false
+	}
+	x, y := *a, *b
+	x.Objective, y.Objective = nil, nil
+	return x == y
+}
+
+func sameFloat(a, b float64) bool { return math.Float64bits(a) == math.Float64bits(b) }
+
+func sameFloatPtr(a, b *float64) bool { return sameFloat(*a, *b) }
 
 func snapshotPlan(plan *agentapi.PlanReview) *agentapi.PlanReview {
 	plan = snapshotValue(plan)

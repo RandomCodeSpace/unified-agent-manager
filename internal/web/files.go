@@ -122,13 +122,21 @@ func listBaseFiles(ctx context.Context, workdir, base, q string, limit int) (Fil
 			types[dir] = "directory"
 		}
 	}
+	matches := rankFilePaths(types, q)
+	for _, p := range matches[:min(len(matches), limit)] {
+		out.Files = append(out.Files, FileEntry{Path: p, Type: types[p]})
+	}
+	return out, nil
+}
+
+func rankFilePaths[V any](paths map[string]V, q string) []string {
 	q = strings.ToLower(q)
 	type match struct {
 		path  string
 		score int
 	}
-	var matches []match
-	for p := range types {
+	matches := make([]match, 0, len(paths))
+	for p := range paths {
 		if score, ok := matchScore(p, q); ok {
 			matches = append(matches, match{p, score})
 		}
@@ -143,10 +151,11 @@ func listBaseFiles(ctx context.Context, workdir, base, q string, limit int) (Fil
 		}
 		return a.path < b.path
 	})
-	for _, mt := range matches[:min(len(matches), limit)] {
-		out.Files = append(out.Files, FileEntry{Path: mt.path, Type: types[mt.path]})
+	out := make([]string, len(matches))
+	for i, mt := range matches {
+		out[i] = mt.path
 	}
-	return out, nil
+	return out
 }
 
 func listFiles(ctx context.Context, workdir, q string, limit int) (FileList, error) {
@@ -182,45 +191,25 @@ func listFiles(ctx context.Context, workdir, q string, limit int) (FileList, err
 			candidates[dir] = true
 		}
 	}
-	q = strings.ToLower(q)
-	type match struct {
-		path  string
-		score int
-	}
-	var matches []match
-	for p := range candidates {
-		if score, ok := matchScore(p, q); ok {
-			matches = append(matches, match{p, score})
-		}
-	}
-	sort.Slice(matches, func(i, j int) bool {
-		a, b := matches[i], matches[j]
-		if a.score != b.score {
-			return a.score < b.score
-		}
-		if len(a.path) != len(b.path) {
-			return len(a.path) < len(b.path)
-		}
-		return a.path < b.path
-	})
+	matches := rankFilePaths(candidates, q)
 	root, err := os.OpenRoot(workdir)
 	if err != nil {
 		return out, newError(http.StatusBadGateway, "could not open the project directory: %s", shortError(err))
 	}
 	defer func() { _ = root.Close() }()
-	for _, mt := range matches {
+	for _, p := range matches {
 		if len(out.Files) == limit {
 			break
 		}
 		// Git lists what it tracks; the tree on disk decides. Links, special
 		// files and paths that are gone are left out.
-		info, err := root.Lstat(mt.path)
+		info, err := root.Lstat(p)
 		switch {
 		case err != nil:
 		case info.IsDir():
-			out.Files = append(out.Files, FileEntry{Path: mt.path, Type: "directory"})
+			out.Files = append(out.Files, FileEntry{Path: p, Type: "directory"})
 		case info.Mode().IsRegular():
-			out.Files = append(out.Files, FileEntry{Path: mt.path, Type: "file"})
+			out.Files = append(out.Files, FileEntry{Path: p, Type: "file"})
 		}
 	}
 	return out, nil
