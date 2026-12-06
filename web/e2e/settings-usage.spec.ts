@@ -4,7 +4,8 @@ import { conversation, expect, newThread, openHome, send, startThread, test, thr
 import { keepSettings, quietBackground, readSettings, threadId, withUsage } from './settings-helpers';
 
 /** The Usage popover's opener in the sidebar. */
-const usageButton = (page: Page) => page.getByRole('complementary').getByRole('button', { name: 'Usage and AI', exact: true });
+const usageButton = (page: Page) =>
+  page.getByRole('complementary').getByRole('button', { name: 'Usage and AI', exact: true });
 
 /** The popover's box lies inside the window, its body needs no scrolling of its own, and the page does not scroll sideways (#619). */
 async function expectFits(page: Page) {
@@ -17,15 +18,24 @@ async function expectFits(page: Page) {
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(view.width);
   expect(box.y + box.height).toBeLessThanOrEqual(view.height);
-  const overflow = await dialog.evaluate((el) => [el, ...el.querySelectorAll('*')]
-    .filter((e) => ['auto', 'scroll'].includes(getComputedStyle(e).overflowY))
-    .map((e) => e.scrollHeight - e.clientHeight));
+  const overflow = await dialog.evaluate((el) =>
+    [el, ...el.querySelectorAll('*')]
+      .filter((e) => ['auto', 'scroll'].includes(getComputedStyle(e).overflowY))
+      .map((e) => e.scrollHeight - e.clientHeight),
+  );
   expect(overflow.length).toBeGreaterThan(0);
   for (const extra of overflow) expect(extra).toBeLessThanOrEqual(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+  ).toBeLessThanOrEqual(0);
 }
 
-test('the Usage popover shows a turn\'s exact tokens per period, adds the next turn while open, and fits the window', async ({ page, uam, project, model }) => {
+test("the Usage popover shows a turn's exact tokens per period, adds the next turn while open, and fits the window", async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const restore = await keepSettings(uam, ['custom_models']);
   const quiet = await quietBackground(uam);
   try {
@@ -34,7 +44,10 @@ test('the Usage popover shows a turn\'s exact tokens per period, adds the next t
     const name = `Usage ${tag}`;
     const mock = (await readSettings(uam)).custom_models!.find((m) => m.model_id === 'mock-1')!;
     await uam.api('PATCH', '/api/settings', {
-      custom_models: [...(await readSettings(uam)).custom_models!.map(({ key_present: _, ...m }) => m), { name: mock.name, display_name: name, base_url: mock.base_url, model_id: `usage-${tag}`, api_key_env: '' }],
+      custom_models: [
+        ...(await readSettings(uam)).custom_models!.map(({ key_present: _, ...m }) => m),
+        { name: mock.name, display_name: name, base_url: mock.base_url, model_id: `usage-${tag}`, api_key_env: '' },
+      ],
     });
     model.on({ userMessage: 'count my first tokens' }, withUsage('First counted reply.', 1000, 50));
     model.on({ userMessage: 'count my second tokens' }, withUsage('Second counted reply.', 1000, 50));
@@ -46,7 +59,10 @@ test('the Usage popover shows a turn\'s exact tokens per period, adds the next t
     await usageButton(page).click();
     await expect(dialog.getByText('Total tokens')).toBeVisible();
     await expect(dialog.getByRole('alert')).toHaveCount(0);
-    await dialog.getByRole('group', { name: 'Usage view' }).getByRole('button', { name: /^All models/ }).click();
+    await dialog
+      .getByRole('group', { name: 'Usage view' })
+      .getByRole('button', { name: /^All models/ })
+      .click();
     await expect(split).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Close usage' }).click();
     await expect(dialog).toBeHidden();
@@ -61,13 +77,21 @@ test('the Usage popover shows a turn\'s exact tokens per period, adds the next t
 
     await usageButton(page).click();
     await expect(period.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
-    await dialog.getByRole('group', { name: 'Usage view' }).getByRole('button', { name: /^All models/ }).click();
+    await dialog
+      .getByRole('group', { name: 'Usage view' })
+      .getByRole('button', { name: /^All models/ })
+      .click();
     await expect(split).toHaveAccessibleName(`${name} token split: Input 1,000; Output 50; Cache 0`);
     await period.getByRole('button', { name: 'Lifetime' }).click();
     await expect(split).toHaveAccessibleName(`${name} token split: Input 1,000; Output 50; Cache 0`);
     // The popover reads usage again every 15 s while it is open.
-    await uam.api('POST', `/api/sessions/${threadId(page)}/prompt`, { text: 'count my second tokens', request_id: crypto.randomUUID() });
-    await expect(split).toHaveAccessibleName(`${name} token split: Input 2,000; Output 100; Cache 0`, { timeout: 30_000 });
+    await uam.api('POST', `/api/sessions/${threadId(page)}/prompt`, {
+      text: 'count my second tokens',
+      request_id: crypto.randomUUID(),
+    });
+    await expect(split).toHaveAccessibleName(`${name} token split: Input 2,000; Output 100; Cache 0`, {
+      timeout: 30_000,
+    });
     await period.getByRole('button', { name: 'Today' }).click();
     await expect(split).toHaveAccessibleName(`${name} token split: Input 2,000; Output 100; Cache 0`);
     expect(model.served().map((s) => s.request.model)).toEqual([`usage-${tag}`, `usage-${tag}`]);
@@ -80,7 +104,10 @@ test('the Usage popover shows a turn\'s exact tokens per period, adds the next t
     await expect(threadState(page, 'Finished')).toBeVisible();
     // On a phone the sidebar is a drawer.
     await page.getByRole('button', { name: 'Show sidebar' }).click();
-    await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Usage and AI', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Projects' })
+      .getByRole('button', { name: 'Usage and AI', exact: true })
+      .click();
     await expect(dialog.getByText('Total tokens')).toBeVisible();
     await expectFits(page);
   } finally {
@@ -89,7 +116,12 @@ test('the Usage popover shows a turn\'s exact tokens per period, adds the next t
   }
 });
 
-test('a Thread\'s Tools → Usage tab counts its turns, and still does once the Thread is settled and reopened', async ({ page, uam, project, model }) => {
+test("a Thread's Tools → Usage tab counts its turns, and still does once the Thread is settled and reopened", async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const quiet = await quietBackground(uam);
   try {
     model.on({ userMessage: 'thread usage turn one' }, withUsage('Turn one counted.', 1000, 50));

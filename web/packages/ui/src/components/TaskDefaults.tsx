@@ -17,10 +17,25 @@ export const choiceLabel = (name: string, note?: string): string => (note ? `${n
  * Its first child is the label, its last the control. It wraps on the card's width, not the viewport's: the control
  * drops below its label when the label would get less than 12rem beside it (a narrow card at 1024 wide).
  */
-export const ROW_GRID = 'flex flex-wrap items-start gap-x-6 gap-y-2 *:min-w-0 [&>:first-child]:grow [&>:first-child]:basis-full sm:[&>:first-child]:max-w-md sm:[&>:first-child]:basis-48 max-sm:[&>:last-child]:grow';
+export const ROW_GRID =
+  'flex flex-wrap items-start gap-x-6 gap-y-2 *:min-w-0 [&>:first-child]:grow [&>:first-child]:basis-full sm:[&>:first-child]:max-w-md sm:[&>:first-child]:basis-48 max-sm:[&>:last-child]:grow';
 
 /** A Settings row: the label and its help in the label column, the control beside it, both centred on a 32px line. */
-export function Row({ id, label, htmlFor, help, helpVisible = false, children }: Readonly<{ id: string; label: string; htmlFor?: string; help: ReactNode; helpVisible?: boolean; children: ReactNode }>) {
+export function Row({
+  id,
+  label,
+  htmlFor,
+  help,
+  helpVisible = false,
+  children,
+}: Readonly<{
+  id: string;
+  label: string;
+  htmlFor?: string;
+  help: ReactNode;
+  helpVisible?: boolean;
+  children: ReactNode;
+}>) {
   const Label = htmlFor ? 'label' : 'span';
   return (
     <div className={ROW_GRID}>
@@ -29,7 +44,11 @@ export function Row({ id, label, htmlFor, help, helpVisible = false, children }:
           <Label id={`${id}-label`} htmlFor={htmlFor} className="text-ui font-medium text-ink">
             {label}
           </Label>
-          {!helpVisible && <HelpTip label={label} id={`${id}-help`}>{help}</HelpTip>}
+          {!helpVisible && (
+            <HelpTip label={label} id={`${id}-help`}>
+              {help}
+            </HelpTip>
+          )}
         </div>
         {helpVisible && <Note id={`${id}-help`}>{help}</Note>}
       </div>
@@ -53,7 +72,13 @@ const FIELD = 'input, textarea, select, [role="combobox"]';
 // The button clicked last (a keyboard press clicks too). Chrome blurs a focused button the moment it turns disabled,
 // as a row's Edit does when its form opens, so focus alone cannot say what opened the form.
 let lastClicked: HTMLElement | null = null;
-document.addEventListener('click', (e) => { lastClicked = e.target instanceof Element ? e.target.closest('button') : null; }, true);
+document.addEventListener(
+  'click',
+  (e) => {
+    lastClicked = e.target instanceof Element ? e.target.closest('button') : null;
+  },
+  true,
+);
 
 /**
  * An inline Add or Edit form in Settings: its first field takes focus when it opens, Escape cancels it (not while a
@@ -65,23 +90,36 @@ export function useInlineForm<T extends HTMLElement>(onCancel: () => void, open 
   const opener = useRef<HTMLElement | null>(null);
   const opened = useRef<HTMLElement | null>(null);
   const cancel = useRef(onCancel);
-  useEffect(() => { cancel.current = onCancel; });
+  useEffect(() => {
+    cancel.current = onCancel;
+  });
   useEffect(() => {
     const form = ref.current;
     if (!form) return;
     // Taken once per form element: the second StrictMode run must not take the first field for the opener.
     if (opened.current !== form) {
       opened.current = form;
-      const active = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : lastClicked;
+      const active =
+        document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+          ? document.activeElement
+          : lastClicked;
       opener.current = active?.isConnected && !form.contains(active) ? active : null;
     }
-    const first = [...form.querySelectorAll<HTMLElement & { disabled?: boolean; type?: string }>(FIELD)].find((el) => !el.disabled && el.type !== 'hidden' && el.tabIndex >= 0 && el.getAttribute('aria-hidden') !== 'true');
+    const first = [...form.querySelectorAll<HTMLElement & { disabled?: boolean; type?: string }>(FIELD)].find(
+      (el) => !el.disabled && el.type !== 'hidden' && el.tabIndex >= 0 && el.getAttribute('aria-hidden') !== 'true',
+    );
     first?.focus();
     const card = form.closest('section');
     // A native listener: a menu's popup is portalled out of the form, so its own Escape never reaches here.
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (e.key !== 'Escape' || e.defaultPrevented || target.getAttribute('aria-expanded') === 'true' || document.querySelector('[data-popup="tooltip"]')) return;
+      if (
+        e.key !== 'Escape' ||
+        e.defaultPrevented ||
+        target.getAttribute('aria-expanded') === 'true' ||
+        document.querySelector('[data-popup="tooltip"]')
+      )
+        return;
       e.preventDefault();
       cancel.current();
     };
@@ -90,7 +128,10 @@ export function useInlineForm<T extends HTMLElement>(onCancel: () => void, open 
       form.removeEventListener('keydown', onKeyDown);
       window.setTimeout(() => {
         const back = opener.current;
-        const target = back?.isConnected && !back.matches(':disabled') ? back : card?.querySelector<HTMLElement>('[data-section-add]:not(:disabled)');
+        const target =
+          back?.isConnected && !back.matches(':disabled')
+            ? back
+            : card?.querySelector<HTMLElement>('[data-section-add]:not(:disabled)');
         const active = document.activeElement;
         if (target && (!active || active === document.body || !active.isConnected)) target.focus();
       });
@@ -106,17 +147,37 @@ export function FieldHelpProvider({ children }: Readonly<{ children: ReactNode }
   return <FieldHelpContext value>{children}</FieldHelpContext>;
 }
 
-export function Field({ id, label, hint, hintVisible = false, hintId = `${id}-hint`, children }: Readonly<{ id: string; label: string; hint?: string; hintVisible?: boolean; hintId?: string; children: ReactNode }>) {
+export function Field({
+  id,
+  label,
+  hint,
+  hintVisible = false,
+  hintId = `${id}-hint`,
+  children,
+}: Readonly<{
+  id: string;
+  label: string;
+  hint?: string;
+  hintVisible?: boolean;
+  hintId?: string;
+  children: ReactNode;
+}>) {
   const compactHelp = useContext(FieldHelpContext) && !hintVisible;
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {hint && compactHelp ? (
         <div className="flex min-w-0 items-center gap-1">
-          <label htmlFor={id} className="text-caption text-muted">{label}</label>
-          <HelpTip label={label} id={hintId}>{hint}</HelpTip>
+          <label htmlFor={id} className="text-caption text-muted">
+            {label}
+          </label>
+          <HelpTip label={label} id={hintId}>
+            {hint}
+          </HelpTip>
         </div>
       ) : (
-        <label htmlFor={id} className="text-caption text-muted">{label}</label>
+        <label htmlFor={id} className="text-caption text-muted">
+          {label}
+        </label>
       )}
       {children}
       {hint && !compactHelp && <Note id={hintId}>{hint}</Note>}
@@ -125,7 +186,12 @@ export function Field({ id, label, hint, hintVisible = false, hintId = `${id}-hi
 }
 
 /** The settings a new Task starts with: model, effort, context size and mode (the New tasks section of Settings). */
-export function TaskDefaultsFields({ prefix, value, disabled, onChange }: Readonly<{ prefix: string; value: TaskDefaults; disabled: boolean; onChange: (next: TaskDefaults) => void }>) {
+export function TaskDefaultsFields({
+  prefix,
+  value,
+  disabled,
+  onChange,
+}: Readonly<{ prefix: string; value: TaskDefaults; disabled: boolean; onChange: (next: TaskDefaults) => void }>) {
   const { meta, settings } = useApp();
   const chosen = provider(meta, value.provider);
   const catalog = modelCatalog(meta, value.provider);
@@ -136,7 +202,8 @@ export function TaskDefaultsFields({ prefix, value, disabled, onChange }: Readon
   const sizes = model?.context_sizes ?? [];
   // Assisted is listed where the provider has it, or it is already chosen.
   // Offered only where it can run; a saved Assisted default stays listed so its warning shows.
-  const assisted = value.mode === 'assisted' || (!!chosen?.capabilities.assisted_permissions && !assistedUnavailable(chosen));
+  const assisted =
+    value.mode === 'assisted' || (!!chosen?.capabilities.assisted_permissions && !assistedUnavailable(chosen));
   const noAssisted = value.mode === 'assisted' ? assistedUnavailable(chosen) : '';
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-3 max-sm:grid-cols-1">
@@ -149,14 +216,23 @@ export function TaskDefaultsFields({ prefix, value, disabled, onChange }: Readon
               disabled={disabled}
               // No model yet (defaults saved without one): the trigger asks for one. Always listed, hidden, so
               // the select never loses the item it starts on.
-              items={[{ value: '', label: 'Pick a model', hidden: true }, ...choices.map(({ model: m, note }) => ({ value: m.id, label: choiceLabel(m.name, note), hidden: !!note }))]}
+              items={[
+                { value: '', label: 'Pick a model', hidden: true },
+                ...choices.map(({ model: m, note }) => ({
+                  value: m.id,
+                  label: choiceLabel(m.name, note),
+                  hidden: !!note,
+                })),
+              ]}
               onValueChange={(id) => {
                 const next = catalog.find((m) => m.id === id);
                 onChange({
                   ...value,
                   model: id,
                   effort: next?.efforts?.includes(value.effort) ? value.effort : '',
-                  context_size: next?.context_sizes?.some((s) => s.id === value.context_size) ? value.context_size : 'default',
+                  context_size: next?.context_sizes?.some((s) => s.id === value.context_size)
+                    ? value.context_size
+                    : 'default',
                 });
               }}
             />
@@ -169,12 +245,20 @@ export function TaskDefaultsFields({ prefix, value, disabled, onChange }: Readon
           value={value.effort}
           disabled={disabled || !!noEffort}
           aria-describedby={noEffort ? `${prefix}-effort-hint` : undefined}
-          items={[{ value: '', label: 'Default' }, ...(model?.efforts ?? []).map((e) => ({ value: e, label: effortLabel(e) }))]}
+          items={[
+            { value: '', label: 'Default' },
+            ...(model?.efforts ?? []).map((e) => ({ value: e, label: effortLabel(e) })),
+          ]}
           // Base UI resets the value to null when a new model's levels drop the one it held: that is the default effort.
           onValueChange={(effort) => onChange({ ...value, effort: effort ?? '' })}
         />
       </Field>
-      <Field id={`${prefix}-context-size`} label="Context size" hintVisible={!!noContext} hint={noContext || (value.context_size === 'long_context' ? 'Long context may cost more.' : undefined)}>
+      <Field
+        id={`${prefix}-context-size`}
+        label="Context size"
+        hintVisible={!!noContext}
+        hint={noContext || (value.context_size === 'long_context' ? 'Long context may cost more.' : undefined)}
+      >
         <Select
           id={`${prefix}-context-size`}
           value={value.context_size || 'default'}
@@ -189,7 +273,16 @@ export function TaskDefaultsFields({ prefix, value, disabled, onChange }: Readon
         />
       </Field>
       <div className="col-span-full">
-        <Field id={`${prefix}-mode`} label="Mode" hintVisible={!!noAssisted} hint={noAssisted ? `Assisted is unavailable now (${noAssisted}): new threads start in Safe until it is offered.` : MODE_TEXT[value.mode]}>
+        <Field
+          id={`${prefix}-mode`}
+          label="Mode"
+          hintVisible={!!noAssisted}
+          hint={
+            noAssisted
+              ? `Assisted is unavailable now (${noAssisted}): new threads start in Safe until it is offered.`
+              : MODE_TEXT[value.mode]
+          }
+        >
           <Select
             id={`${prefix}-mode`}
             value={value.mode}

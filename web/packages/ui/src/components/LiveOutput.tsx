@@ -11,11 +11,32 @@ export function LiveOutput({ lines, className }: Readonly<{ lines?: OutputLine[]
   if (!lines?.length) return null;
   return (
     // 18px rows (code-sm) between 4px borders, not padding: a clipped line never shows in them.
-    <pre translate="no" role="group" aria-label="Live output, last lines" className={cn('flex max-h-[188px] flex-col justify-end overflow-hidden rounded-sm border-y-4 border-transparent bg-code-bg pr-2 font-mono text-code-sm max-sm:max-h-[134px]', className)}>
+    <pre
+      translate="no"
+      role="group"
+      aria-label="Live output, last lines"
+      className={cn(
+        'flex max-h-[188px] flex-col justify-end overflow-hidden rounded-sm border-y-4 border-transparent bg-code-bg pr-2 font-mono text-code-sm max-sm:max-h-[134px]',
+        className,
+      )}
+    >
       {lines.map((line, i) => (
         <span key={i} className="flex shrink-0 gap-2">
-          <span aria-hidden="true" className={cn('w-[4ch] shrink-0 text-right select-none', line.err ? 'font-medium text-error' : 'text-faint')}>{line.err ? 'err' : ''}</span>
-          <span className={cn('min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]', line.err ? 'text-error' : 'text-body')}>
+          <span
+            aria-hidden="true"
+            className={cn(
+              'w-[4ch] shrink-0 text-right select-none',
+              line.err ? 'font-medium text-error' : 'text-faint',
+            )}
+          >
+            {line.err ? 'err' : ''}
+          </span>
+          <span
+            className={cn(
+              'min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]',
+              line.err ? 'text-error' : 'text-body',
+            )}
+          >
             {line.err && <span className="sr-only">stderr: </span>}
             {line.text || ' '}
           </span>

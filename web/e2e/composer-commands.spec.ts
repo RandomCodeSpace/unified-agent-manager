@@ -2,11 +2,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { aside, isSuggestion, SECOND_MODEL, sidebarRow, suggest, useMockUtility, useSecondModel } from './composer-helpers';
+import {
+  aside,
+  isSuggestion,
+  SECOND_MODEL,
+  sidebarRow,
+  suggest,
+  useMockUtility,
+  useSecondModel,
+} from './composer-helpers';
 import { conversation, expect, send, startThread, test, threadState } from './harness';
 
 /** The message box: a combobox while one of its lists is open. */
-const messageBox = (page: Page) => page.getByRole('textbox', { name: 'Message' }).or(page.getByRole('combobox', { name: 'Message' }));
+const messageBox = (page: Page) =>
+  page.getByRole('textbox', { name: 'Message' }).or(page.getByRole('combobox', { name: 'Message' }));
 
 /** Types `command` whole and runs it with its Run button, which names the command (`name`, when `command` uses an alias). */
 async function runCommand(page: Page, command: string, name = command.split(' ')[0]) {
@@ -15,7 +24,11 @@ async function runCommand(page: Page, command: string, name = command.split(' ')
   await expect(messageBox(page)).toHaveValue('');
 }
 
-test('/ lists the real CLI catalogue; unsupported commands are dimmed with the reason; /context and /env open their output', async ({ page, project, model }) => {
+test('/ lists the real CLI catalogue; unsupported commands are dimmed with the reason; /context and /env open their output', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('before commands', 'Ready for commands.');
   await startThread(page, project, 'before commands');
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -30,7 +43,9 @@ test('/ lists the real CLI catalogue; unsupported commands are dimmed with the r
   await expect(options.first()).toHaveAccessibleName(/^\/btw\. /);
   await expect(options.first()).toHaveAttribute('aria-selected', 'true');
   const share = list.getByRole('option', { name: /^\/share\. / });
-  await expect(share).toHaveAccessibleName('/share. Publishing and remote sessions are not supported by the web client');
+  await expect(share).toHaveAccessibleName(
+    '/share. Publishing and remote sessions are not supported by the web client',
+  );
   await expect(share).toHaveAttribute('aria-disabled', 'true');
   await expect(list.getByRole('option', { name: /^\/env\. / })).not.toHaveAttribute('aria-disabled', 'true');
 
@@ -72,7 +87,12 @@ test('/ lists the real CLI catalogue; unsupported commands are dimmed with the r
   expect(model.served().map((s) => s.fixture)).toEqual(['reply before commands']);
 });
 
-test('a suggested reply shows as ghost text after a turn; Right Arrow takes it without sending; a reload asks for no other', async ({ page, uam, project, model }) => {
+test('a suggested reply shows as ghost text after a turn; Right Arrow takes it without sending; a reload asks for no other', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const restore = await useMockUtility(uam);
   try {
     model.reply('should I run the tests?', 'Yes, they cover the change. Shall I run them now?');
@@ -101,12 +121,17 @@ test('a suggested reply shows as ghost text after a turn; Right Arrow takes it w
     await box.fill('');
     // The draft is written shortly after the last change; reload once it no longer holds the suggestion.
     const id = page.url().split('#task=')[1];
-    await expect.poll(() => page.evaluate((k) => localStorage.getItem(k) ?? '', `uam.draft.${id}`)).not.toContain('Run the tests now');
+    await expect
+      .poll(() => page.evaluate((k) => localStorage.getItem(k) ?? '', `uam.draft.${id}`))
+      .not.toContain('Run the tests now');
 
     await page.reload();
     await expect(box).toHaveAccessibleDescription(ghost);
     expect(model.served().filter((s) => isSuggestion(s.request))).toHaveLength(1);
-    expect(model.served().map((s) => s.fixture)).toEqual(['reply should I run the tests?', 'suggest should I run the tests?']);
+    expect(model.served().map((s) => s.fixture)).toEqual([
+      'reply should I run the tests?',
+      'suggest should I run the tests?',
+    ]);
 
     // None while a turn runs.
     await box.fill('keep going');
@@ -121,7 +146,12 @@ test('a suggested reply shows as ghost text after a turn; Right Arrow takes it w
   }
 });
 
-test('no suggested reply when the agent asks nothing, and no suggestion call', async ({ page, uam, project, model }) => {
+test('no suggested reply when the agent asks nothing, and no suggestion call', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const restore = await useMockUtility(uam);
   try {
     model.reply('report the build', 'The build passed in 42 s.');
@@ -138,7 +168,12 @@ test('no suggested reply when the agent asks nothing, and no suggestion call', a
   }
 });
 
-test('@ lists the repository\'s files and directories, untracked included and ignored left out, matched by letters in order; picking inserts the path', async ({ page, project, model, workdir }) => {
+test("@ lists the repository's files and directories, untracked included and ignored left out, matched by letters in order; picking inserts the path", async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   fs.mkdirSync(path.join(workdir, 'src/deep'), { recursive: true });
   fs.writeFileSync(path.join(workdir, 'src/deep/widget.ts'), 'export {};\n');
   fs.writeFileSync(path.join(workdir, 'untracked-note.md'), 'not added\n');
@@ -185,9 +220,17 @@ test('@ lists the repository\'s files and directories, untracked included and ig
   expect(JSON.stringify(sent.messages.at(-1))).toContain('src/deep/widget.ts');
 });
 
-test('$ lists skills only, the Project\'s among them; Esc closes the list', async ({ page, project, model, workdir }) => {
+test("$ lists skills only, the Project's among them; Esc closes the list", async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   fs.mkdirSync(path.join(workdir, '.github/skills/tidy-up'), { recursive: true });
-  fs.writeFileSync(path.join(workdir, '.github/skills/tidy-up/SKILL.md'), '---\nname: tidy-up\ndescription: Tidies the fixture.\n---\nTidy.\n');
+  fs.writeFileSync(
+    path.join(workdir, '.github/skills/tidy-up/SKILL.md'),
+    '---\nname: tidy-up\ndescription: Tidies the fixture.\n---\nTidy.\n',
+  );
   model.reply('before skills', 'Ready for skills.');
   await startThread(page, project, 'before skills');
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -198,7 +241,9 @@ test('$ lists skills only, the Project\'s among them; Esc closes the list', asyn
   const skills = page.getByRole('listbox', { name: 'Skills' });
   await expect(skills.getByRole('option', { name: '/tidy-up. Tidies the fixture.' })).toBeVisible();
   await expect(skills.getByRole('option', { name: /^\/uam\. / })).toBeVisible();
-  const names = await skills.getByRole('option').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.textContent ?? ''));
+  const names = await skills
+    .getByRole('option')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.textContent ?? ''));
   await page.keyboard.press('Escape');
   await expect(skills).toBeHidden();
   await expect(box).toHaveValue('$');
@@ -210,7 +255,11 @@ test('$ lists skills only, the Project\'s among them; Esc closes the list', asyn
   await expect(commands.getByRole('option', { name: /^\/compact\. / })).toBeVisible();
   await expect(commands.getByRole('option', { name: '/tidy-up. Tidies the fixture.' })).toBeVisible();
   expect(await commands.getByRole('option').count()).toBeGreaterThan(names.length);
-  for (const command of ['btw', 'compact', 'context', 'rename', 'model']) expect(names.filter((n) => n.startsWith(`/${command}`)), names.join()).toEqual([]);
+  for (const command of ['btw', 'compact', 'context', 'rename', 'model'])
+    expect(
+      names.filter((n) => n.startsWith(`/${command}`)),
+      names.join(),
+    ).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(commands).toBeHidden();
   expect(model.served()).toHaveLength(1);
@@ -234,7 +283,11 @@ test('/rename, /model and /yolo change the Thread; the changes are saved', async
     const mode = page.getByRole('button', { name: /^Permissions and execution: / });
     await runCommand(page, '/yolo on', '/allow-all');
     await expect(mode).toHaveAccessibleName('Permissions and execution: Allow all · Interactive');
-    expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({ name: 'Renamed by command', model: `mock/${SECOND_MODEL.modelId}`, mode: 'yolo' });
+    expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({
+      name: 'Renamed by command',
+      model: `mock/${SECOND_MODEL.modelId}`,
+      mode: 'yolo',
+    });
     await runCommand(page, '/yolo off', '/allow-all');
     await expect(mode).toHaveAccessibleName('Permissions and execution: Safe · Interactive');
 
@@ -243,13 +296,23 @@ test('/rename, /model and /yolo change the Thread; the changes are saved', async
     await expect(page.getByRole('button', { name: `Model: ${SECOND_MODEL.displayName}` })).toBeVisible();
     await expect(mode).toHaveAccessibleName('Permissions and execution: Safe · Interactive');
     // No command asked the model anything.
-    expect(model.served().map((s) => s.fixture).filter((f) => !f.startsWith('title'))).toEqual(['reply before control']);
+    expect(
+      model
+        .served()
+        .map((s) => s.fixture)
+        .filter((f) => !f.startsWith('title')),
+    ).toEqual(['reply before control']);
   } finally {
     await restore();
   }
 });
 
-test('/btw asks an aside: tagged as not sent to the agent, answered in a reader over the composer, nothing added to the conversation', async ({ page, uam, project, model }) => {
+test('/btw asks an aside: tagged as not sent to the agent, answered in a reader over the composer, nothing added to the conversation', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   model.reply('main topic', 'The main answer.');
   aside(uam, 'what was the topic?', 'The topic was the main one.');
   await startThread(page, project, 'main topic');
@@ -308,7 +371,11 @@ test('/btw asks an aside: tagged as not sent to the agent, answered in a reader 
  * the answers to its requests and in the event stream alike; the service still holds the budget as unspent.
  */
 async function showBudgetReached(page: Page) {
-  const reached = (text: string) => text.replaceAll('"budget":{"credits":50,"spent":0,"left":50', '"budget":{"credits":50,"spent":50,"left":0,"reached":true');
+  const reached = (text: string) =>
+    text.replaceAll(
+      '"budget":{"credits":50,"spent":0,"left":50',
+      '"budget":{"credits":50,"spent":50,"left":0,"reached":true',
+    );
   await page.route('**/api/sessions**', async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const response = await route.fetch();
@@ -322,7 +389,12 @@ async function showBudgetReached(page: Page) {
   });
 }
 
-test('at a reached budget /btw with a question is blocked with the reason and the draft kept; a bare /btw still shows the kept asides', async ({ page, uam, project, model }) => {
+test('at a reached budget /btw with a question is blocked with the reason and the draft kept; a bare /btw still shows the kept asides', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   model.reply('main topic', 'The main answer.');
   aside(uam, 'asked under the budget', 'Answered under the budget.');
   const id = (await startThread(page, project, 'main topic')).split('#task=')[1];
@@ -343,7 +415,11 @@ test('at a reached budget /btw with a question is blocked with the reason and th
   });
   await showBudgetReached(page);
   await page.reload();
-  await expect(page.getByRole('status').filter({ hasText: 'Budget reached. Your draft is kept; raise or remove the budget to send it.' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: 'Budget reached. Your draft is kept; raise or remove the budget to send it.' }),
+  ).toBeVisible();
   await box.fill('/btw what is left?');
   const ask = page.getByRole('button', { name: 'Ask aside. The budget is reached', exact: true });
   await expect(ask).toHaveAttribute('aria-disabled', 'true');
@@ -361,14 +437,20 @@ test('at a reached budget /btw with a question is blocked with the reason and th
   expect(model.served().map((s) => s.fixture)).toEqual(['reply main topic', 'aside asked under the budget']);
 });
 
-test('a command list that fails to load holds slash input and offers Retry commands', async ({ page, project, model }) => {
+test('a command list that fails to load holds slash input and offers Retry commands', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('before the outage', 'Ready.');
   await startThread(page, project, 'before the outage');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
 
   let fail = true;
-  await page.route('**/api/sessions/*/commands', (route) => (fail ? route.fulfill({ status: 500, json: { error: 'the catalogue is away' } }) : route.continue()));
+  await page.route('**/api/sessions/*/commands', (route) =>
+    fail ? route.fulfill({ status: 500, json: { error: 'the catalogue is away' } }) : route.continue(),
+  );
   const box = messageBox(page);
   await box.click();
   await page.keyboard.type('/compact');
@@ -376,7 +458,9 @@ test('a command list that fails to load holds slash input and offers Retry comma
   await expect(retry).toBeVisible();
   await expect(page.getByRole('alert').filter({ has: retry })).toContainText(/the catalogue is away/i);
   // Held: neither Enter nor Send hands the text to the model as a prompt.
-  await expect(page.getByRole('button', { name: 'Send. Commands could not be loaded. Retry the command list.' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(
+    page.getByRole('button', { name: 'Send. Commands could not be loaded. Retry the command list.' }),
+  ).toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await expect(box).toHaveValue('/compact');
@@ -386,7 +470,9 @@ test('a command list that fails to load holds slash input and offers Retry comma
   await retry.click();
   await expect(retry).toHaveCount(0);
   await expect(box).toBeFocused();
-  await expect(page.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /^\/compact\. / })).toBeVisible();
+  await expect(
+    page.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /^\/compact\. / }),
+  ).toBeVisible();
   await expect(box).toHaveValue('/compact');
   await expect(conv.getByText('You:')).toHaveCount(1);
   expect(model.served()).toHaveLength(1);

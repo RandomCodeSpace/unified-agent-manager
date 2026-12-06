@@ -15,7 +15,12 @@ test('the board: columns are the turns that added the rows, oldest first; lanes 
   const history = {
     live: null,
     turns: [
-      { timing_id: 't1', ended_at: 'T1', todos: [row('a', 'done'), row('b', 'pending', { agent_id: 's2' })], counts: {} },
+      {
+        timing_id: 't1',
+        ended_at: 'T1',
+        todos: [row('a', 'done'), row('b', 'pending', { agent_id: 's2' })],
+        counts: {},
+      },
       { timing_id: 't2', ended_at: 'T2', todos: [row('c', 'in_progress', { agent_id: 's1' })], counts: {} },
     ],
   };
@@ -26,9 +31,20 @@ test('the board: columns are the turns that added the rows, oldest first; lanes 
     row('d', 'blocked', { depends_on: ['c', 'a', 'd'] }),
   ];
   const board = todoBoard(todos, todoOrigins(history, timings));
-  assert.deepEqual(board.columns.map((c) => c.key), ['t1', 't2', 't3']);
+  assert.deepEqual(
+    board.columns.map((c) => c.key),
+    ['t1', 't2', 't3'],
+  );
   assert.deepEqual(board.lanes, [undefined, 's2', 's1']);
-  assert.deepEqual(board.cards.map((c) => [c.todo.id, c.col, c.lane]), [['a', 0, 0], ['b', 0, 1], ['c', 1, 2], ['d', 2, 0]]);
+  assert.deepEqual(
+    board.cards.map((c) => [c.todo.id, c.col, c.lane]),
+    [
+      ['a', 0, 0],
+      ['b', 0, 1],
+      ['c', 1, 2],
+      ['d', 2, 0],
+    ],
+  );
   // One arrow per dependency held on the board; a blocked row's wait on a row not done is a wait.
   assert.deepEqual(board.edges, [
     { from: 'a', to: 'b', kind: 'link' },
@@ -43,7 +59,15 @@ test('the board: columns are the turns that added the rows, oldest first; lanes 
 test('the ledger says which turn first held each row, whatever changed it since', () => {
   const rec = (id, todos) => ({ timing_id: id, ended_at: '2026-10-27T10:00:00Z', todos, counts: {} });
   const timings = [{ id: 't1' }, { id: 't2' }];
-  const history = { live: { known: true, touched: true, todos: [row('a', 'done'), row('b', 'in_progress'), row('c', 'pending')], counts: {} }, turns: [rec('t1', [row('a', 'pending')]), rec('t2', [row('a', 'done'), row('b', 'pending')])] };
+  const history = {
+    live: {
+      known: true,
+      touched: true,
+      todos: [row('a', 'done'), row('b', 'in_progress'), row('c', 'pending')],
+      counts: {},
+    },
+    turns: [rec('t1', [row('a', 'pending')]), rec('t2', [row('a', 'done'), row('b', 'pending')])],
+  };
   const added = Object.fromEntries(todoLedger(history, timings).map((r) => [r.todo.id, r.added]));
   assert.deepEqual(added, { a: 1, b: 2, c: undefined });
 });

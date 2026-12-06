@@ -1,7 +1,14 @@
 import { useApi } from '../ApiContext';
 import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState, type SubmitEvent } from 'react';
-import { DEFAULT_BRANCH_PREFIX, describeError, isStatus, type BranchLinkDetection, type Project, type SessionSummary } from '../api';
+import {
+  DEFAULT_BRANCH_PREFIX,
+  describeError,
+  isStatus,
+  type BranchLinkDetection,
+  type Project,
+  type SessionSummary,
+} from '../api';
 import { Loading, Note, ProjectBadge, useApp } from './common';
 import { cn } from '../lib/cn';
 import { cleanPath } from '../lib/folders';
@@ -26,7 +33,13 @@ export interface DialogLifecycle {
   onClosed: () => void;
 }
 
-export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting }: DialogLifecycle & {
+export function AddProjectDialog({
+  open,
+  onClose,
+  onClosed,
+  onAdded,
+  onExisting,
+}: DialogLifecycle & {
   onAdded: (p: Project) => void;
   onExisting: (projectId: string) => void;
 }) {
@@ -43,11 +56,19 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ready = !!dir?.trim().startsWith('/');
-  const folderName = cleanPath(dir ?? '').split('/').filter(Boolean).at(-1) ?? '/';
+  const folderName =
+    cleanPath(dir ?? '')
+      .split('/')
+      .filter(Boolean)
+      .at(-1) ?? '/';
 
   useEffect(() => {
     if (review) first.current?.focus();
-    else (chooser.current?.querySelector<HTMLElement>('[role="listbox"]') ?? chooser.current?.querySelector<HTMLInputElement>('input'))?.focus();
+    else
+      (
+        chooser.current?.querySelector<HTMLElement>('[role="listbox"]') ??
+        chooser.current?.querySelector<HTMLInputElement>('input')
+      )?.focus();
   }, [review]);
 
   function choose(path: string) {
@@ -99,10 +120,12 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting 
           {!review && dir && (
             <div className="mr-auto flex min-w-0 flex-1 items-center gap-2 self-center text-caption text-muted max-sm:basis-full">
               <FolderOpen aria-hidden="true" className="size-4 shrink-0" />
-              <span className="min-w-0 truncate" title={dir}>{dir}</span>
+              <span className="min-w-0 truncate" title={dir}>
+                {dir}
+              </span>
             </div>
           )}
-          <Button variant="secondary" disabled={busy} onClick={() => review ? setReview(false) : onClose()}>
+          <Button variant="secondary" disabled={busy} onClick={() => (review ? setReview(false) : onClose())}>
             {review ? 'Back' : 'Cancel'}
           </Button>
           {review ? (
@@ -110,11 +133,15 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting 
               Add project
             </Button>
           ) : (
-            <Button variant="primary" disabled={!ready} onClick={(e) => {
-              // React can reuse this button as the review's submit button during this click.
-              e.preventDefault();
-              if (dir) choose(cleanPath(dir));
-            }}>
+            <Button
+              variant="primary"
+              disabled={!ready}
+              onClick={(e) => {
+                // React can reuse this button as the review's submit button during this click.
+                e.preventDefault();
+                if (dir) choose(cleanPath(dir));
+              }}
+            >
               Continue
               <ArrowRight />
             </Button>
@@ -123,26 +150,52 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting 
       }
     >
       <ol aria-label="Project setup" className="mb-5 flex items-center gap-3 text-caption">
-        <li aria-current={!review ? 'step' : undefined} className={cn('flex items-center gap-2', review ? 'text-muted' : 'text-ink')}>
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary">{review ? <Check aria-hidden="true" className="size-3.5" /> : '1'}</span>
+        <li
+          aria-current={!review ? 'step' : undefined}
+          className={cn('flex items-center gap-2', review ? 'text-muted' : 'text-ink')}
+        >
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary">
+            {review ? <Check aria-hidden="true" className="size-3.5" /> : '1'}
+          </span>
           Choose folder
         </li>
         <li aria-hidden="true" className="h-px min-w-3 flex-1 bg-hairline" />
-        <li aria-current={review ? 'step' : undefined} className={cn('flex items-center gap-2', review ? 'text-ink' : 'text-muted')}>
-          <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full', review ? 'bg-primary text-on-primary' : 'bg-sunken')}>2</span>
+        <li
+          aria-current={review ? 'step' : undefined}
+          className={cn('flex items-center gap-2', review ? 'text-ink' : 'text-muted')}
+        >
+          <span
+            className={cn(
+              'flex size-6 shrink-0 items-center justify-center rounded-full',
+              review ? 'bg-primary text-on-primary' : 'bg-sunken',
+            )}
+          >
+            2
+          </span>
           Review project
         </li>
       </ol>
       {/* Keep the browser mounted through review so Back restores the same folder and selection. */}
       <div ref={chooser} hidden={review} className={cn('flex-col gap-4', review ? 'hidden' : 'flex')}>
         <Suspense fallback={<Loading />}>
-          <FolderPicker key={browseKey} id="add-dir-picker" start={start} variant="project" onTargetChange={setDir} onUse={choose} onClose={onClose} />
+          <FolderPicker
+            key={browseKey}
+            id="add-dir-picker"
+            start={start}
+            variant="project"
+            onTargetChange={setDir}
+            onUse={choose}
+            onClose={onClose}
+          />
         </Suspense>
         {recent.length > 0 && (
           <Select
             aria-label="Recent folders"
             value=""
-            items={[{ value: '', label: 'Recent folders…', hidden: true }, ...recent.map((w) => ({ value: w, label: w }))]}
+            items={[
+              { value: '', label: 'Recent folders…', hidden: true },
+              ...recent.map((w) => ({ value: w, label: w })),
+            ]}
             onValueChange={(path) => path && openRecent(path)}
           />
         )}
@@ -157,13 +210,26 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting 
             </div>
           </div>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 rounded-sm bg-canvas p-3 text-ui">
-            <dt className="text-muted">Folder</dt><dd className="break-all text-ink">{dir}</dd>
+            <dt className="text-muted">Folder</dt>
+            <dd className="break-all text-ink">{dir}</dd>
           </dl>
           <Field id="add-name" label="Project name" hint="Leave empty to use the folder name.">
-            <Input id="add-name" ref={first} placeholder="Defaults to the folder name" aria-describedby="add-name-hint" value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
+            <Input
+              id="add-name"
+              ref={first}
+              placeholder="Defaults to the folder name"
+              aria-describedby="add-name-hint"
+              value={name}
+              disabled={busy}
+              onChange={(e) => setName(e.target.value)}
+            />
           </Field>
           <Note>Colour assigned when added, from those still available.</Note>
-          {error && <Note tone="error" role="alert">{error}</Note>}
+          {error && (
+            <Note tone="error" role="alert">
+              {error}
+            </Note>
+          )}
         </form>
       )}
     </Dialog>
@@ -171,13 +237,33 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting 
 }
 
 /** Where a detected branch link came from: the GitLab project's own web address, or the origin remote. */
-const detectedFrom = (d: BranchLinkDetection | null) => !d ? '' : d.source === 'gitlab' && d.gitlab_url ? ` Read from GitLab: ${d.gitlab_url}.` : ' Built from the origin remote.';
+const detectedFrom = (d: BranchLinkDetection | null) =>
+  !d
+    ? ''
+    : d.source === 'gitlab' && d.gitlab_url
+      ? ` Read from GitLab: ${d.gitlab_url}.`
+      : ' Built from the origin remote.';
 
 /**
  * The one place for a Project: its name, with Previous sessions (import) and Remove project
  * opening over it, so closing either lands back here. What new Tasks start with is in Settings.
  */
-export function EditProjectDialog({ open, onClose, onClosed, project, tasks, onUpdated, onRemoved, onRoutines }: DialogLifecycle & { project: Project; tasks: SessionSummary[]; onUpdated: (p: Project) => void; onRemoved: (id: string) => void; onRoutines?: () => void }) {
+export function EditProjectDialog({
+  open,
+  onClose,
+  onClosed,
+  project,
+  tasks,
+  onUpdated,
+  onRemoved,
+  onRoutines,
+}: DialogLifecycle & {
+  project: Project;
+  tasks: SessionSummary[];
+  onUpdated: (p: Project) => void;
+  onRemoved: (id: string) => void;
+  onRoutines?: () => void;
+}) {
   const api = useApi();
   const { meta, settings } = useApp();
   const first = useRef<HTMLInputElement>(null);
@@ -206,7 +292,15 @@ export function EditProjectDialog({ open, onClose, onClosed, project, tasks, onU
     try {
       // An untouched link is not sent, so a rename never turns off one still to be detected.
       const changed = link.trim() !== (project.branch_link ?? '');
-      onUpdated(await api.updateProject(project.id, { name: name.trim(), ...(changed && { branch_link: link.trim() }), ...(style !== (project.output_style ?? '') && { output_style: style }), ...(skillsChanged && { skills: skills ?? null }), ...(prefix.trim() !== (project.branch_prefix ?? '') && { branch_prefix: prefix.trim() }) }));
+      onUpdated(
+        await api.updateProject(project.id, {
+          name: name.trim(),
+          ...(changed && { branch_link: link.trim() }),
+          ...(style !== (project.output_style ?? '') && { output_style: style }),
+          ...(skillsChanged && { skills: skills ?? null }),
+          ...(prefix.trim() !== (project.branch_prefix ?? '') && { branch_prefix: prefix.trim() }),
+        }),
+      );
       onClose();
     } catch (err) {
       setError(describeError(err));
@@ -258,24 +352,64 @@ export function EditProjectDialog({ open, onClose, onClosed, project, tasks, onU
         <Field id="edit-name" label="Name">
           <Input id="edit-name" ref={first} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field id="edit-branch-link" label="Branch link" hint={`An https address with {branch} where the branch name goes.${detectedFrom(detected)}`} hintVisible>
+        <Field
+          id="edit-branch-link"
+          label="Branch link"
+          hint={`An https address with {branch} where the branch name goes.${detectedFrom(detected)}`}
+          hintVisible
+        >
           <div className="flex items-center gap-2">
-            <Input id="edit-branch-link" className="min-w-0 flex-1" spellCheck={false} aria-describedby="edit-branch-link-hint" placeholder="https://github.com/org/repo/tree/{branch}" value={link} onChange={(e) => setLink(e.target.value)} />
+            <Input
+              id="edit-branch-link"
+              className="min-w-0 flex-1"
+              spellCheck={false}
+              aria-describedby="edit-branch-link-hint"
+              placeholder="https://github.com/org/repo/tree/{branch}"
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+            />
             <Button variant="secondary" loading={detecting} onClick={() => void detect()}>
               Detect from git remote
             </Button>
           </div>
         </Field>
         {styled && (
-          <Field id="edit-output-style" label="Output style" hint="How agents in this Project's Threads write their replies; a Thread can pick its own in Tools." hintVisible>
-            <Select id="edit-output-style" aria-describedby="edit-output-style-hint" value={style} items={styleItems(settings, project.output_style ?? '', builtin)} onValueChange={setStyle} />
+          <Field
+            id="edit-output-style"
+            label="Output style"
+            hint="How agents in this Project's Threads write their replies; a Thread can pick its own in Tools."
+            hintVisible
+          >
+            <Select
+              id="edit-output-style"
+              aria-describedby="edit-output-style-hint"
+              value={style}
+              items={styleItems(settings, project.output_style ?? '', builtin)}
+              onValueChange={setStyle}
+            />
           </Field>
         )}
-        <Field id="edit-branch-prefix" label="Branch prefix" hint={`What this Project's new Thread branches start with. Leave empty to use the one in Settings${globalPrefix ? ` (${globalPrefix})` : ', no prefix'}.`} hintVisible>
-          <Input id="edit-branch-prefix" className="font-mono text-code-sm" spellCheck={false} autoComplete="off" aria-describedby="edit-branch-prefix-hint" placeholder={globalPrefix || 'No prefix'} value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+        <Field
+          id="edit-branch-prefix"
+          label="Branch prefix"
+          hint={`What this Project's new Thread branches start with. Leave empty to use the one in Settings${globalPrefix ? ` (${globalPrefix})` : ', no prefix'}.`}
+          hintVisible
+        >
+          <Input
+            id="edit-branch-prefix"
+            className="font-mono text-code-sm"
+            spellCheck={false}
+            autoComplete="off"
+            aria-describedby="edit-branch-prefix-hint"
+            placeholder={globalPrefix || 'No prefix'}
+            value={prefix}
+            onChange={(e) => setPrefix(e.target.value)}
+          />
         </Field>
         <section aria-labelledby="edit-skills" className="flex min-w-0 flex-col gap-1">
-          <h3 id="edit-skills" className="text-caption text-muted">Skills for new Threads</h3>
+          <h3 id="edit-skills" className="text-caption text-muted">
+            Skills for new Threads
+          </h3>
           <div className="max-h-64 overflow-y-auto overscroll-contain px-2">
             <SkillChoices projectId={project.id} value={skills} onChange={setSkills} />
           </div>
@@ -318,7 +452,14 @@ export function EditProjectDialog({ open, onClose, onClosed, project, tasks, onU
           </Button>
         </div>
       </form>
-      {previousPresence.mounted && <PreviousSessionsDialog open={previous} project={project} onClose={() => setPrevious(false)} onClosed={previousPresence.onClosed} />}
+      {previousPresence.mounted && (
+        <PreviousSessionsDialog
+          open={previous}
+          project={project}
+          onClose={() => setPrevious(false)}
+          onClosed={previousPresence.onClosed}
+        />
+      )}
       {removing && (
         <RemoveProjectDialog
           open={removeOpen}
@@ -336,7 +477,14 @@ export function EditProjectDialog({ open, onClose, onClosed, project, tasks, onU
   );
 }
 
-export function RemoveProjectDialog({ open, onClose, onClosed, project, tasks, onRemoved }: DialogLifecycle & { project: Project; tasks: SessionSummary[]; onRemoved: (id: string) => void }) {
+export function RemoveProjectDialog({
+  open,
+  onClose,
+  onClosed,
+  project,
+  tasks,
+  onRemoved,
+}: DialogLifecycle & { project: Project; tasks: SessionSummary[]; onRemoved: (id: string) => void }) {
   const api = useApi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -365,7 +513,8 @@ export function RemoveProjectDialog({ open, onClose, onClosed, project, tasks, o
       title={`Remove ${project.name}?`}
       description={
         <>
-          This removes the project and its {tasks.length === 1 ? 'one thread' : `${tasks.length} threads`} from UAM. The directory <code className="rounded-xs bg-sunken px-1 font-sans text-caption">{project.dir}</code> and the
+          This removes the project and its {tasks.length === 1 ? 'one thread' : `${tasks.length} threads`} from UAM. The
+          directory <code className="rounded-xs bg-sunken px-1 font-sans text-caption">{project.dir}</code> and the
           provider conversations in it are untouched.
         </>
       }
@@ -376,11 +525,14 @@ export function RemoveProjectDialog({ open, onClose, onClosed, project, tasks, o
     >
       <div className="mt-3 flex min-w-0 items-center gap-2 text-ui font-medium text-ink">
         <ProjectBadge badge={project.badge} />
-        <span className="truncate" title={project.name}>{project.name}</span>
+        <span className="truncate" title={project.name}>
+          {project.name}
+        </span>
       </div>
       {unarchived > 0 && (
         <Note tone="warn" className="mt-3">
-          {unarchived === 1 ? 'One thread is' : `${unarchived} threads are`} not archived. Archive every thread before removing this project.
+          {unarchived === 1 ? 'One thread is' : `${unarchived} threads are`} not archived. Archive every thread before
+          removing this project.
         </Note>
       )}
       {error && (

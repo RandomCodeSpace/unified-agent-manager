@@ -27,7 +27,11 @@ describe('remote images', () => {
     ['this server', 'https://uam.test/api/sessions/t1/view/a.png'],
     ['the GitLab host', 'https://gitlab.test/group/project/uploads/c.png'],
   ])('an image from %s loads at once with no referrer', (_, src) => {
-    render(<Trusted><Markdown text={image('shot', src)} /></Trusted>);
+    render(
+      <Trusted>
+        <Markdown text={image('shot', src)} />
+      </Trusted>,
+    );
     const img = screen.getByRole('img', { name: 'shot' });
     expect(img.getAttribute('src')).toBe(src);
     expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
@@ -37,7 +41,11 @@ describe('remote images', () => {
   test('an image from another origin is a card with its host until Load image is used', async () => {
     const user = userEvent.setup();
     const src = 'https://other.example/track.png?q=1';
-    const view = render(<Trusted><Markdown text={image('chart', src)} /></Trusted>);
+    const view = render(
+      <Trusted>
+        <Markdown text={image('chart', src)} />
+      </Trusted>,
+    );
     expect(view.container.querySelector('img')).toBeNull();
     expect(view.container.textContent).toContain('chart');
     expect(screen.getByRole('link', { name: 'other.example' }).getAttribute('href')).toBe(src);
@@ -55,13 +63,21 @@ describe('remote images', () => {
     'https://uam.test:444/x.png',
     'https://sub.uam.test/x.png',
   ])('a look-alike address is not trusted: %s', (src) => {
-    const view = render(<Trusted><Markdown text={image('look', src)} /></Trusted>);
+    const view = render(
+      <Trusted>
+        <Markdown text={image('look', src)} />
+      </Trusted>,
+    );
     expect(view.container.querySelector('img')).toBeNull();
     expect(screen.getByRole('button', { name: `Load image from ${new URL(src).host}` })).toBeTruthy();
   });
 
   test('an http image from a trusted host stays a link card', () => {
-    const view = render(<Trusted><Markdown text={image('plain', 'http://gitlab.test/x.png')} /></Trusted>);
+    const view = render(
+      <Trusted>
+        <Markdown text={image('plain', 'http://gitlab.test/x.png')} />
+      </Trusted>,
+    );
     expect(view.container.querySelector('img')).toBeNull();
     expect(screen.queryByRole('button', { name: /Load image/ })).toBeNull();
     expect(screen.getByRole('link', { name: /plain/ }).getAttribute('href')).toBe('http://gitlab.test/x.png');
@@ -78,7 +94,11 @@ describe('remote images', () => {
   });
 
   test('an address that does not parse is neither trusted nor loadable', () => {
-    const view = render(<Trusted><Markdown text={image('broken', 'https://exa%20mple.com/a.png')} /></Trusted>);
+    const view = render(
+      <Trusted>
+        <Markdown text={image('broken', 'https://exa%20mple.com/a.png')} />
+      </Trusted>,
+    );
     expect(view.container.querySelector('img')).toBeNull();
     expect(screen.queryByRole('button', { name: /Load image/ })).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();

@@ -34,7 +34,17 @@ export interface Ledger {
  * when its text cites a numbered item and again when that text or the turn's end changes. A failed
  * read shows nothing.
  */
-export function useReferenceLedger({ id, sessionId, reply, end }: Readonly<{ /** The sign-off's DOM id: the list's is made from it. */ id: string; sessionId?: string; reply?: Item; end?: string }>): Ledger {
+export function useReferenceLedger({
+  id,
+  sessionId,
+  reply,
+  end,
+}: Readonly<{
+  /** The sign-off's DOM id: the list's is made from it. */ id: string;
+  sessionId?: string;
+  reply?: Item;
+  end?: string;
+}>): Ledger {
   const api = useApi();
   const replyId = reply && !reply.agent_id ? reply.id : undefined;
   const text = reply?.text ?? '';
@@ -48,12 +58,14 @@ export function useReferenceLedger({ id, sessionId, reply, end }: Readonly<{ /**
     const controller = new AbortController();
     api.references(sessionId, replyId, controller.signal).then(
       (answer) => put(key, { text, end: ended, refs: answer.references ?? [], pick: held.get(key)?.pick }),
-      () => { if (!controller.signal.aborted) put(key, { text, end: ended, refs: [], pick: held.get(key)?.pick }); },
+      () => {
+        if (!controller.signal.aborted) put(key, { text, end: ended, refs: [], pick: held.get(key)?.pick });
+      },
     );
     return () => controller.abort();
   }, [api, key, want, sessionId, replyId, text, ended]);
   const answered = entry?.refs;
-  const refs = useMemo(() => (want ? answered ?? [] : []), [want, answered]);
+  const refs = useMemo(() => (want ? (answered ?? []) : []), [want, answered]);
 
   const [open, setOpen] = useDisclosure(`references:${key}`);
   const [opened, setOpened] = useState(open);
@@ -89,7 +101,9 @@ export function useReferenceLedger({ id, sessionId, reply, end }: Readonly<{ /**
     <Collapse open={open} appear className="-mt-3" inner="pt-3">
       <div aria-hidden="true" className="fade-rule" />
       <ul id={listId} aria-label="References this reply cites" className="flex flex-col py-1 text-caption">
-        {refs.map((r, i) => <ReferenceRow key={`${r.label}:${i}`} id={`${listId}-${i}`} r={r} />)}
+        {refs.map((r, i) => (
+          <ReferenceRow key={`${r.label}:${i}`} id={`${listId}-${i}`} r={r} />
+        ))}
       </ul>
     </Collapse>
   );
@@ -103,7 +117,14 @@ function stateTone(state: string): BlockTone {
   if (s === 'closed' || s === 'merged' || s === 'done' || s === 'fixed' || s === 'resolved') return 'accent';
   return 'none';
 }
-const DOT: Record<BlockTone, string> = { success: 'bg-success', accent: 'bg-accent', warning: 'bg-warning', error: 'bg-error', attention: 'bg-attention', none: 'bg-faint' };
+const DOT: Record<BlockTone, string> = {
+  success: 'bg-success',
+  accent: 'bg-accent',
+  warning: 'bg-warning',
+  error: 'bg-error',
+  attention: 'bg-attention',
+  none: 'bg-faint',
+};
 const ROW = 'flex w-full min-w-0 min-h-7 items-center gap-2 rounded-sm px-1 py-0.5 text-left pointer-coarse:min-h-11';
 
 /** One cited item: state dot · "#4" · title · state; a mismatch with the reply's own state word in `error`. */
@@ -112,12 +133,24 @@ function ReferenceRow({ id, r }: Readonly<{ id: string; r: Reference }>) {
   const bad = mismatched(r);
   const tone: BlockTone = bad ? 'error' : stateTone(r.state ?? '');
   const state = r.state ?? '';
-  const chip: Block[] = state ? [{ key: 'state', tone, label: state.charAt(0).toUpperCase() + state.slice(1), title: bad ? `${state}, the reply says ${r.claimed}` : state }] : [];
+  const chip: Block[] = state
+    ? [
+        {
+          key: 'state',
+          tone,
+          label: state.charAt(0).toUpperCase() + state.slice(1),
+          title: bad ? `${state}, the reply says ${r.claimed}` : state,
+        },
+      ]
+    : [];
   const resolved = r.status === 'resolved';
   const words = referenceWords(r);
   const body = (
     <>
-      <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', resolved ? DOT[tone] : 'border border-dashed border-faint')} />
+      <span
+        aria-hidden="true"
+        className={cn('size-2 shrink-0 rounded-full', resolved ? DOT[tone] : 'border border-dashed border-faint')}
+      />
       <span className="shrink-0 font-semibold tabular-nums text-ink">{referenceName(r)}</span>
       <span className={cn('min-w-0 flex-1 break-words', !resolved ? 'text-muted' : bad ? 'text-error' : 'text-body')}>
         {words}
@@ -130,18 +163,37 @@ function ReferenceRow({ id, r }: Readonly<{ id: string; r: Reference }>) {
   return (
     <li id={id} className={cn('min-w-0 rounded-sm', bad && 'text-error')}>
       {target && locate && r.status !== 'ambiguous' ? (
-        <button type="button" title="Show where this Thread defined it" className={cn(rowClass, ROW, 'text-[length:inherit] text-[color:inherit]')} onClick={() => locate(target)}>{body}</button>
+        <button
+          type="button"
+          title="Show where this Thread defined it"
+          className={cn(rowClass, ROW, 'text-[length:inherit] text-[color:inherit]')}
+          onClick={() => locate(target)}
+        >
+          {body}
+        </button>
       ) : (
         <div className={ROW}>{body}</div>
       )}
       {r.status === 'ambiguous' && !!r.candidates?.length && (
         <ul aria-label={`Matches for ${referenceName(r)}`} className="flex flex-col pl-7">
           {r.candidates.map((c, k) => {
-            const words = <span className="min-w-0 break-words">{c.noun ? <span className="text-muted">{c.noun} · </span> : null}{c.title}</span>;
+            const words = (
+              <span className="min-w-0 break-words">
+                {c.noun ? <span className="text-muted">{c.noun} · </span> : null}
+                {c.title}
+              </span>
+            );
             return (
               <li key={`${c.item_id ?? ''}:${k}`} className="min-w-0">
                 {c.item_id && locate ? (
-                  <button type="button" title="Show where this Thread defined it" className={cn(rowClass, ROW, 'text-[length:inherit] text-body')} onClick={() => locate(c.item_id!)}>{words}</button>
+                  <button
+                    type="button"
+                    title="Show where this Thread defined it"
+                    className={cn(rowClass, ROW, 'text-[length:inherit] text-body')}
+                    onClick={() => locate(c.item_id!)}
+                  >
+                    {words}
+                  </button>
                 ) : (
                   <div className={cn(ROW, 'text-body')}>{words}</div>
                 )}

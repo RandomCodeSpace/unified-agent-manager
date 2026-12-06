@@ -1,9 +1,74 @@
 import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
 import { useApi } from '../ApiContext';
-import { Archive, ArchiveRestore, ArrowUp, Check, ChevronDown, Cpu, Ellipsis, Gauge, ListEnd, Lock, Paperclip, Pencil, RotateCcw, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, Square, Undo2, X } from 'lucide-react';
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { ACCOUNT_NOT_LINKED, LIVE, SIGNED_OUT, describeError, errorCode, isStatus, modelCatalog, modelName, newRequestId, providerLabel, readOnly, taskName, type Command, type CommandResult, type FileEntry, type Interaction, type Item, type Model, type PermissionMode, type Project, type PromptMode, type PromptSettings, type Question, type RewindMode, type RewindPreview, type QueuedPrompt, type SessionDetail, type SessionSummary, type Subagent, type Submission, type TaskSettings, type ThreadPlace } from '../api';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Cpu,
+  Ellipsis,
+  Gauge,
+  ListEnd,
+  Lock,
+  Paperclip,
+  Pencil,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldHalf,
+  ShieldOff,
+  Square,
+  Undo2,
+  X,
+} from 'lucide-react';
+import {
+  memo,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import {
+  ACCOUNT_NOT_LINKED,
+  LIVE,
+  SIGNED_OUT,
+  describeError,
+  errorCode,
+  isStatus,
+  modelCatalog,
+  modelName,
+  newRequestId,
+  providerLabel,
+  readOnly,
+  taskName,
+  type Command,
+  type CommandResult,
+  type FileEntry,
+  type Interaction,
+  type Item,
+  type Model,
+  type PermissionMode,
+  type Project,
+  type PromptMode,
+  type PromptSettings,
+  type Question,
+  type RewindMode,
+  type RewindPreview,
+  type QueuedPrompt,
+  type SessionDetail,
+  type SessionSummary,
+  type Subagent,
+  type Submission,
+  type TaskSettings,
+  type ThreadPlace,
+} from '../api';
 import { answerFromComposer, answerPlaceholder, canAnswer, initialChoice } from '../lib/answer';
 import { useArrivalGuard } from '../lib/arrivalGuard';
 import { LIMITS, acceptFor, checkUpload, fileKind, kindOf, mediaNote, type Kind } from '../lib/attachments';
@@ -23,7 +88,22 @@ import { isPanelOutput, panelOutput, type CommandOutput } from './CommandOutput'
 import { ASIDE_COMMAND, TaskAsideReader, useAsides, withAside } from './AskAside';
 import { ComposerTools, type ToolsHandle } from './ComposerTools';
 import { PlaceFoot } from './PlacePicker';
-import { applyPick, argumentTrigger, autopilotAction, commandPending, commandReason, effortLabel, enterActions, enterInPicker, entersRiskiest, filterCommands, parseCommand, pruneFiles, removeToken, triggerAt } from '../lib/composer';
+import {
+  applyPick,
+  argumentTrigger,
+  autopilotAction,
+  commandPending,
+  commandReason,
+  effortLabel,
+  enterActions,
+  enterInPicker,
+  entersRiskiest,
+  filterCommands,
+  parseCommand,
+  pruneFiles,
+  removeToken,
+  triggerAt,
+} from '../lib/composer';
 import { changeSettings, draftKey, newTaskKey, parseDraft, serializeDraft, type Draft } from '../lib/drafts';
 import { historyEntries, historyKey, lastPrompt, type Browsing } from '../lib/history';
 import { failureWords } from '../lib/failure';
@@ -52,23 +132,44 @@ import { Tip } from './ui/tooltip';
 /** How freely the agent acts, from permissions and execution together (DESIGN.md Permissions and execution): safest to riskiest. */
 const RISKS = [
   { Icon: ShieldCheck, tone: 'text-success', text: 'Safest: asks before risky actions and waits for each message.' },
-  { Icon: ShieldHalf, tone: 'text-warning', text: 'Keeps working between turns by itself, but still asks before risky actions.' },
+  {
+    Icon: ShieldHalf,
+    tone: 'text-warning',
+    text: 'Keeps working between turns by itself, but still asks before risky actions.',
+  },
   { Icon: ShieldOff, tone: 'text-attention', text: 'Unsafe: allows permission requests without asking.' },
-  { Icon: ShieldAlert, tone: 'text-error', text: 'Highly risky: allows every permission request and keeps working without you.' },
+  {
+    Icon: ShieldAlert,
+    tone: 'text-error',
+    text: 'Highly risky: allows every permission request and keeps working without you.',
+  },
 ] as const;
 /** Assisted sits between Safe and Yolo: a reviewer model decides, so it is never shown as safest. */
 const ASSISTED_RISKS = [
-  { Icon: ShieldHalf, tone: 'text-warning', text: 'A reviewer model allows the permission requests it approves; the rest ask you. Waits for each message.' },
-  { Icon: ShieldHalf, tone: 'text-warning', text: 'Keeps working between turns by itself; a reviewer model allows the permission requests it approves.' },
+  {
+    Icon: ShieldHalf,
+    tone: 'text-warning',
+    text: 'A reviewer model allows the permission requests it approves; the rest ask you. Waits for each message.',
+  },
+  {
+    Icon: ShieldHalf,
+    tone: 'text-warning',
+    text: 'Keeps working between turns by itself; a reviewer model allows the permission requests it approves.',
+  },
 ] as const;
 const PERMISSION_LABEL: Record<PermissionMode, string> = { safe: 'Safe', assisted: 'Assisted', yolo: 'Allow all' };
 /** A failed change left the mode unread: it is never shown as the old one. */
-const UNKNOWN_RISK = { Icon: ShieldAlert, tone: 'text-warning', text: 'The permission mode could not be confirmed. Nothing is allowed automatically until you choose a mode again.' } as const;
+const UNKNOWN_RISK = {
+  Icon: ShieldAlert,
+  tone: 'text-warning',
+  text: 'The permission mode could not be confirmed. Nothing is allowed automatically until you choose a mode again.',
+} as const;
 
 export const MODE_TEXT = {
   safe: 'Asks first.',
   yolo: 'Allows requests without asking; questions still ask.',
-  assisted: 'gpt-6-luna reviews each permission request: the ones it approves are allowed, the rest ask you. Each review is a model call.',
+  assisted:
+    'gpt-6-luna reviews each permission request: the ones it approves are allowed, the rest ask you. Each review is a model call.',
 } as const;
 
 export function sizeLabel(id: string): string {
@@ -90,7 +191,8 @@ export function contextReason(model: Model | undefined, supported: boolean): str
 const ownQueued = (q: QueuedPrompt): boolean => !q.from && !/^uam-(peer|reply|wake)-/.test(q.request_id);
 
 /** A queued prompt's name: its text, or for one without text what it carries. */
-const queuedLabel = (q: QueuedPrompt): string => q.text || [...(q.attachments ?? []).map((a) => a.name), ...(q.files ?? [])].join(', ');
+const queuedLabel = (q: QueuedPrompt): string =>
+  q.text || [...(q.attachments ?? []).map((a) => a.name), ...(q.files ?? [])].join(', ');
 
 const MAX_FILE_REFS = 20;
 const LIST_ID = 'composer-picker';
@@ -108,20 +210,38 @@ const MODIFIED_KEY = navigator.platform.startsWith('Mac') ? '⌘+Enter' : 'Ctrl+
 
 // Storage may be unavailable (private mode, quota): the composer works without a draft then.
 function readDraft(key: string): Draft | null {
-  try { return parseDraft(localStorage.getItem(key)); }
-  catch { return null; }
+  try {
+    return parseDraft(localStorage.getItem(key));
+  } catch {
+    return null;
+  }
 }
 function writeDraft(key: string, draft: Draft) {
   const raw = serializeDraft(draft);
-  try { if (raw) localStorage.setItem(key, raw); else localStorage.removeItem(key); }
-  catch { /* The draft lives in state until the next write. */ }
+  try {
+    if (raw) localStorage.setItem(key, raw);
+    else localStorage.removeItem(key);
+  } catch {
+    /* The draft lives in state until the next write. */
+  }
 }
 
 const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 /** A stored upload back as a done chip (a draft's, or a past prompt's); an image shows its stored copy. */
-const storedUpload = (api: ReturnType<typeof useApi>, sessionId: string, a: { id: string; name: string; size: number; kind: Kind }): Pending => ({
-  key: a.id, name: a.name, size: a.size, kind: a.kind, progress: 1, status: 'done', id: a.id, ...(a.kind === 'image' ? { preview: api.attachmentUrl(sessionId, a.id) } : {}),
+const storedUpload = (
+  api: ReturnType<typeof useApi>,
+  sessionId: string,
+  a: { id: string; name: string; size: number; kind: Kind },
+): Pending => ({
+  key: a.id,
+  name: a.name,
+  size: a.size,
+  kind: a.kind,
+  progress: 1,
+  status: 'done',
+  id: a.id,
+  ...(a.kind === 'image' ? { preview: api.attachmentUrl(sessionId, a.id) } : {}),
 });
 
 interface Choice {
@@ -178,8 +298,14 @@ function Picker({
   const face = (
     <>
       {icon}
-      <span data-squeeze="" className="max-w-36 truncate max-sm:max-w-24 in-data-[fold~=model]:hidden">{display}</span>
-      {lock ? <Lock aria-hidden="true" className="!size-3 text-faint" /> : <ChevronDown aria-hidden="true" className="!size-3 text-faint" />}
+      <span data-squeeze="" className="max-w-36 truncate max-sm:max-w-24 in-data-[fold~=model]:hidden">
+        {display}
+      </span>
+      {lock ? (
+        <Lock aria-hidden="true" className="!size-3 text-faint" />
+      ) : (
+        <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
+      )}
     </>
   );
   const item = (c: Choice) => (
@@ -190,7 +316,13 @@ function Picker({
   );
   const line = (text?: string) => text && <span className="block text-on-primary/70">{text}</span>;
   // The value leads, since the trigger can be a bare glyph.
-  const tip = (why?: string) => <>{`${label}: ${display}`}{line(why)}{line(hint)}</>;
+  const tip = (why?: string) => (
+    <>
+      {`${label}: ${display}`}
+      {line(why)}
+      {line(hint)}
+    </>
+  );
   const groups = [...new Set(choices.flatMap((c) => (c.group ? [c.group] : [])))];
   const phone = useMedia(PHONE);
   // The phone's sheet: mounted from its opening until its exit has run.
@@ -198,14 +330,30 @@ function Picker({
   const trigger = useRef<HTMLButtonElement>(null);
   const radios = useRef<HTMLDivElement>(null);
   // A choice locks the picker while it saves: the same trigger stays, so the menu or sheet runs its exit and focus returns to it.
-  const why = disabled ? reason ?? `${label} cannot change now` : undefined;
+  const why = disabled ? (reason ?? `${label} cannot change now`) : undefined;
   const name = disabled ? `${label}: ${display}. ${reason ?? ''}${hint ? ` ${hint}.` : ''}` : `${label}: ${display}`;
   // A lock reads as a value, not a control turned off.
-  const tone = lock ? 'text-body aria-disabled:cursor-default aria-disabled:opacity-100' : disabled ? 'text-muted' : 'text-body';
+  const tone = lock
+    ? 'text-body aria-disabled:cursor-default aria-disabled:opacity-100'
+    : disabled
+      ? 'text-muted'
+      : 'text-body';
   if (phone || sheet !== null) {
     const radio = (c: Choice) => (
-      <Radio.Root key={c.value} value={c.value} disabled={c.disabled} className={cn(rowClass, 'group/choice min-h-11 cursor-default items-start py-1.5 focus-visible:bg-fill-hover focus-visible:-outline-offset-2 data-disabled:pointer-events-none')}>
-        <Check aria-hidden="true" strokeWidth={2.5} className="invisible mt-0.5 size-3.5 shrink-0 text-accent group-data-checked/choice:visible" />
+      <Radio.Root
+        key={c.value}
+        value={c.value}
+        disabled={c.disabled}
+        className={cn(
+          rowClass,
+          'group/choice min-h-11 cursor-default items-start py-1.5 focus-visible:bg-fill-hover focus-visible:-outline-offset-2 data-disabled:pointer-events-none',
+        )}
+      >
+        <Check
+          aria-hidden="true"
+          strokeWidth={2.5}
+          className="invisible mt-0.5 size-3.5 shrink-0 text-accent group-data-checked/choice:visible"
+        />
         <span className="flex min-w-0 flex-col">
           <span className="text-ui text-ink">{c.label}</span>
           {c.description && <span className="text-caption text-muted">{c.description}</span>}
@@ -215,18 +363,49 @@ function Picker({
     return (
       <>
         <Tip label={tip(why)}>
-          <Button ref={trigger} id={id} size="sm" variant="subtle" aria-disabled={disabled || undefined} aria-label={name} aria-haspopup="dialog" aria-expanded={!!sheet} className={cn(SHRINK, tone, className)} onClick={() => !disabled && setSheet(true)}>{face}</Button>
+          <Button
+            ref={trigger}
+            id={id}
+            size="sm"
+            variant="subtle"
+            aria-disabled={disabled || undefined}
+            aria-label={name}
+            aria-haspopup="dialog"
+            aria-expanded={!!sheet}
+            className={cn(SHRINK, tone, className)}
+            onClick={() => !disabled && setSheet(true)}
+          >
+            {face}
+          </Button>
         </Tip>
         {sheet !== null && (
-          <BottomSheet open={sheet} onClose={() => setSheet(false)} onClosed={() => setSheet(null)} label={label} initialFocus={() => radios.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? true} finalFocus={trigger}>
+          <BottomSheet
+            open={sheet}
+            onClose={() => setSheet(false)}
+            onClosed={() => setSheet(null)}
+            label={label}
+            initialFocus={() => radios.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? true}
+            finalFocus={trigger}
+          >
             <PanelHead className="pt-2 pr-2 pl-4">
               <div className="flex min-h-7 min-w-0 items-center gap-2 [&_svg]:size-4 [&_svg]:shrink-0">
                 {icon}
                 <h2 className="min-w-0 flex-1 truncate text-title text-ink">{label}</h2>
-                <Button size="icon-sm" aria-label="Close" className="text-muted" onClick={() => setSheet(false)}><X /></Button>
+                <Button size="icon-sm" aria-label="Close" className="text-muted" onClick={() => setSheet(false)}>
+                  <X />
+                </Button>
               </div>
             </PanelHead>
-            <RadioGroup ref={radios} aria-label={label} value={value} onValueChange={(v) => { setSheet(false); onChange(v as string); }} className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-4">
+            <RadioGroup
+              ref={radios}
+              aria-label={label}
+              value={value}
+              onValueChange={(v) => {
+                setSheet(false);
+                onChange(v as string);
+              }}
+              className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
+            >
               <PanelSection label={heading ?? label}>
                 <div className="-mx-2 flex flex-col">{choices.filter((c) => !c.group).map(radio)}</div>
               </PanelSection>
@@ -243,9 +422,27 @@ function Picker({
   }
   return (
     // Not `disabled` on the trigger: a native disabled button drops focus and its reason's tooltip.
-    <Menu.Root modal={false} onOpenChange={(open, details) => { if (open && disabled) details.cancel(); }}>
+    <Menu.Root
+      modal={false}
+      onOpenChange={(open, details) => {
+        if (open && disabled) details.cancel();
+      }}
+    >
       <Tip label={tip(why)}>
-        <Menu.Trigger render={<Button id={id} size="sm" variant="subtle" aria-disabled={disabled || undefined} aria-label={name} className={cn(SHRINK, tone, className)} />}>{face}</Menu.Trigger>
+        <Menu.Trigger
+          render={
+            <Button
+              id={id}
+              size="sm"
+              variant="subtle"
+              aria-disabled={disabled || undefined}
+              aria-label={name}
+              className={cn(SHRINK, tone, className)}
+            />
+          }
+        >
+          {face}
+        </Menu.Trigger>
       </Tip>
       <Menu.Content side="top" align="start" sideOffset={6} className={cn('min-w-52', PHONE_PICKER)}>
         <Menu.RadioGroup value={value} onValueChange={(v) => onChange(v as string)}>
@@ -274,9 +471,21 @@ function CommandRow({ c }: Readonly<{ c: Command }>) {
   return (
     <>
       <span className="shrink-0 text-caption font-medium text-ink">/{c.name}</span>
-      {c.aliases?.length ? <span className="truncate text-caption text-muted" title={c.aliases.map((name) => `/${name}`).join(', ')}>{c.aliases.map((name) => `/${name}`).join(', ')}</span> : null}
-      {c.input_hint && <span className="min-w-0 truncate text-caption text-muted" title={c.input_hint}>{c.input_hint}</span>}
-      {c.description && <span className="min-w-0 flex-1 truncate text-caption text-muted" title={c.description}>{c.description}</span>}
+      {c.aliases?.length ? (
+        <span className="truncate text-caption text-muted" title={c.aliases.map((name) => `/${name}`).join(', ')}>
+          {c.aliases.map((name) => `/${name}`).join(', ')}
+        </span>
+      ) : null}
+      {c.input_hint && (
+        <span className="min-w-0 truncate text-caption text-muted" title={c.input_hint}>
+          {c.input_hint}
+        </span>
+      )}
+      {c.description && (
+        <span className="min-w-0 flex-1 truncate text-caption text-muted" title={c.description}>
+          {c.description}
+        </span>
+      )}
     </>
   );
 }
@@ -289,7 +498,11 @@ function FileRow({ f }: Readonly<{ f: FileEntry }>) {
     <>
       <FileIcon path={f.path} folder={f.type === 'directory'} />
       <span className="flex min-w-0 text-caption">
-        {dir && <span className="min-w-0 truncate text-muted" title={f.path}>{dir}</span>}
+        {dir && (
+          <span className="min-w-0 truncate text-muted" title={f.path}>
+            {dir}
+          </span>
+        )}
         <span className="shrink-0 text-ink">
           {base}
           {f.type === 'directory' && '/'}
@@ -325,7 +538,10 @@ const NO_COMMANDS: Command[] = [];
 /**
  * A pending question or native plan review answered from the composer's isolated buffer.
  */
-export type Answering = ({ kind: 'question'; question: Question } | { kind: 'plan'; plan: import('../api').PlanReview }) & {
+export type Answering = (
+  | { kind: 'question'; question: Question }
+  | { kind: 'plan'; plan: import('../api').PlanReview }
+) & {
   interaction: Interaction;
   onAnswered: (i: Interaction) => void;
 };
@@ -370,10 +586,26 @@ function sameRows(a: Item[] | undefined, b: Item[] | undefined): boolean {
 
 /** The composer reads everything on the Task but its transcript, so a streamed delta does not re-render it. */
 function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
-  if (a.onRename !== b.onRename || a.onSessionUpdate !== b.onSessionUpdate || a.newTask !== b.newTask || a.answering !== b.answering || a.onCommandOutput !== b.onCommandOutput || a.editing !== b.editing || a.subagent !== b.subagent || a.onThread !== b.onThread || a.seed !== b.seed || a.project !== b.project) return false;
+  if (
+    a.onRename !== b.onRename ||
+    a.onSessionUpdate !== b.onSessionUpdate ||
+    a.newTask !== b.newTask ||
+    a.answering !== b.answering ||
+    a.onCommandOutput !== b.onCommandOutput ||
+    a.editing !== b.editing ||
+    a.subagent !== b.subagent ||
+    a.onThread !== b.onThread ||
+    a.seed !== b.seed ||
+    a.project !== b.project
+  )
+    return false;
   if (a.session === b.session) return true;
   // The composer never reads the index.
-  return sameOutsideTranscript(a.session, b.session) && sameRows(a.session.items, b.session.items) && sameRows(a.session.recent_items, b.session.recent_items);
+  return (
+    sameOutsideTranscript(a.session, b.session) &&
+    sameRows(a.session.items, b.session.items) &&
+    sameRows(a.session.recent_items, b.session.recent_items)
+  );
 }
 
 export const Composer = memo(ComposerView, sameComposerProps);
@@ -393,24 +625,39 @@ function useBudgetWarning(session: SessionDetail): string {
     if (!open) return;
     const controller = new AbortController();
     api.budgetPrediction(session.id, controller.signal).then(
-      (r) => { if (!controller.signal.aborted && r.credits) setPredicted({ key, credits: r.credits }); },
+      (r) => {
+        if (!controller.signal.aborted && r.credits) setPredicted({ key, credits: r.credits });
+      },
       () => {},
     );
     return () => controller.abort();
   }, [api, session.id, key, open]);
   if (!open || predicted?.key !== key) return '';
   const left = b?.left ?? 0;
-  return predicted.credits > left ? `Estimate: a whole prompt on this model often uses about ${formatCredits(predicted.credits)} AI credits; the budget has ${formatCredits(left)} left.` : '';
+  return predicted.credits > left
+    ? `Estimate: a whole prompt on this model often uses about ${formatCredits(predicted.credits)} AI credits; the budget has ${formatCredits(left)} left.`
+    : '';
 }
 
 /** The service's refusal of a send at the Thread's budget (budget.go errBudgetReached). */
 const BUDGET_REACHED = 'budget_reached';
 
-
 /** Why a subagent's model and effort cannot change. */
 const SPAWNED = 'Set when the Thread spawned it; a subagent cannot change it.';
 
-function ComposerView({ session, onRename, onSessionUpdate, newTask, answering = null, onCommandOutput, editing: editProp = null, subagent, onThread, seed = null, project }: Readonly<ComposerProps>) {
+function ComposerView({
+  session,
+  onRename,
+  onSessionUpdate,
+  newTask,
+  answering = null,
+  onCommandOutput,
+  editing: editProp = null,
+  subagent,
+  onThread,
+  seed = null,
+  project,
+}: Readonly<ComposerProps>) {
   const api = useApi();
   const answerFirst = answering?.kind === 'plan' ? 'Review the plan first.' : ANSWER_FIRST;
   // A question whose provider takes images lets its answer carry them; any other answer carries no files.
@@ -442,7 +689,9 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     try {
       const saved: unknown = JSON.parse(sessionStorage.getItem(resultStorageKey) ?? '[]');
       return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string').slice(-64) : [];
-    } catch { return []; }
+    } catch {
+      return [];
+    }
   });
   const [commandAction, setCommandAction] = useState<Extract<CommandResult, { kind: 'action' }>['action'] | null>(null);
   /** Says where a command's output went: the panel does not take focus, so nothing else would. */
@@ -457,34 +706,55 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const locked = readOnly(session) || !!subagent;
   // A settled or archived Thread's composer is one row (DESIGN.md Composer): no text field, no pickers.
   const settledRow = readOnly(session) && !subagent;
-  const last = outcome && (!session.last_submission || outcome.time >= session.last_submission.time) ? outcome : session.last_submission;
+  const last =
+    outcome && (!session.last_submission || outcome.time >= session.last_submission.time)
+      ? outcome
+      : session.last_submission;
   // A longer output goes to the side panel when it arrives; the strip keeps confirmations and choices.
-  const stripResult = last?.status === 'accepted' && !dismissedResultIds.includes(last.request_id) ? last.command_result : null;
+  const stripResult =
+    last?.status === 'accepted' && !dismissedResultIds.includes(last.request_id) ? last.command_result : null;
   const commandResult = onCommandOutput && isPanelOutput(stripResult) ? null : stripResult;
   const dismissResult = (id = last?.request_id ?? null) => {
     if (!id) return;
     const ids = [...dismissedResultIds.filter((previous) => previous !== id), id].slice(-64);
     setDismissedResultIds(ids);
-    try { sessionStorage.setItem(resultStorageKey, JSON.stringify(ids)); }
-    catch { /* Dismissal still works when browser storage is unavailable. */ }
+    try {
+      sessionStorage.setItem(resultStorageKey, JSON.stringify(ids));
+    } catch {
+      /* Dismissal still works when browser storage is unavailable. */
+    }
   };
-  const selection: PromptSettings = promptSettings ?? { model: session.model, effort: session.effort ?? '', context_size: session.context_size || 'default' };
-  const selectionChanged = selection.model !== session.model || selection.effort !== (session.effort ?? '') || selection.context_size !== (session.context_size || 'default');
+  const selection: PromptSettings = promptSettings ?? {
+    model: session.model,
+    effort: session.effort ?? '',
+    context_size: session.context_size || 'default',
+  };
+  const selectionChanged =
+    selection.model !== session.model ||
+    selection.effort !== (session.effort ?? '') ||
+    selection.context_size !== (session.context_size || 'default');
   const catalog = modelCatalog(meta, session.provider);
   const models = visibleModels(catalog, appSettings.hidden_models?.[session.provider]);
   const hiddenModel = appSettings.hidden_models?.[session.provider]?.includes(selection.model);
   const selectedModel = catalog.find((m) => m.id === selection.model);
   const modelLabel = modelName(meta, session.provider, selection.model);
-  const routed = session.last_model && session.last_model !== session.model ? modelName(meta, session.provider, session.last_model) : null;
+  const routed =
+    session.last_model && session.last_model !== session.model
+      ? modelName(meta, session.provider, session.last_model)
+      : null;
   const queue = session.queue ?? [];
   // Cancelling a queued prompt or clearing the queue loses its text, so each is confirmed first (DESIGN.md Confirmations).
   const riskConfirm = useConfirm<{ run: () => void }>();
-  const discard = useConfirm<{ kind: 'one'; id: string; text: string; label: string } | { kind: 'all'; count: number }>();
+  const discard = useConfirm<
+    { kind: 'one'; id: string; text: string; label: string } | { kind: 'all'; count: number }
+  >();
   function confirmDiscard() {
     const d = discard.target;
     if (!d) return;
     discard.close();
-    void action('queue', () => (d.kind === 'one' ? api.cancelQueued(session.id, d.id) : api.queueAction(session.id, 'clear')));
+    void action('queue', () =>
+      d.kind === 'one' ? api.cancelQueued(session.id, d.id) : api.queueAction(session.id, 'clear'),
+    );
   }
   // The queue strip opens and closes through the shared height collapse: it stays mounted through its
   // exit, showing the last queue, and a strip present when the composer mounts (a Task switch) does not grow in.
@@ -504,7 +774,9 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const noContext = contextReason(selectedModel, !!session.capabilities.context_size);
   // Neither can change (a model with no efforts and one context size): the picker shows one word and says why, instead of "Default · Default".
   const fixedTuning = !!noEffort && !!noContext;
-  const tuningLabel = fixedTuning ? 'Default' : [noEffort ? '' : effortLabel(effort), noContext ? '' : contextLabel].filter(Boolean).join(' · ');
+  const tuningLabel = fixedTuning
+    ? 'Default'
+    : [noEffort ? '' : effortLabel(effort), noContext ? '' : contextLabel].filter(Boolean).join(' · ');
   const settingsLocked = !!busy || locked;
   const autopilot = session.execution?.mode === 'autopilot' || session.execution?.objective?.status === 'active';
   // Autopilot is offered only while its setting is on (docs/guide/approvals-and-safety.md, Execution mode); an instance too old to have the setting always offers it.
@@ -544,14 +816,19 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const [executionOpen, setExecutionOpen] = useState(false);
   const pendingExecution = useRef<{ mode: 'interactive' | 'autopilot'; id: string } | null>(null);
   const commandKey = `${session.id}:${session.open}:${live}:${session.mode}:${session.execution?.mode}:${commandVersion}`;
-  const [commandList, setCommandList] = useState<{ key: string; commands: Command[] | null; error: string | null } | null>(null);
+  const [commandList, setCommandList] = useState<{
+    key: string;
+    commands: Command[] | null;
+    error: string | null;
+  } | null>(null);
   let commands: Command[] | null = null;
   if (newTask) commands = NO_COMMANDS;
   else if (commandList?.key === commandKey) commands = commandList.commands;
   // `/btw` asks aside (AskAside): first in the list wherever the old Ask aside button showed, and
   // offered even when the Task's own list failed to load, since it does not depend on it.
   const asideOK = !!session.capabilities.aside && !locked && !newTask;
-  if (asideOK && (commands || commandList?.key === commandKey)) commands = withAside(commands ?? NO_COMMANDS, !!session.open);
+  if (asideOK && (commands || commandList?.key === commandKey))
+    commands = withAside(commands ?? NO_COMMANDS, !!session.open);
   const asides = useAsides(session, live);
   const [asideCard, setAsideCard] = useState<{ open: boolean; phone: boolean; task: string } | null>(null);
   if (asideCard && asideCard.task !== session.id) setAsideCard(null);
@@ -561,7 +838,10 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const [fileList, setFileList] = useState<{ q: string; files: FileEntry[]; reason: string } | null>(null);
   const fileSeq = useRef(0);
 
-  const argument = useMemo(() => triggerAt(text, caret) ? null : argumentTrigger(text, caret, commands ?? []), [text, caret, commands]);
+  const argument = useMemo(
+    () => (triggerAt(text, caret) ? null : argumentTrigger(text, caret, commands ?? [])),
+    [text, caret, commands],
+  );
   const rawTrigger = useMemo(() => triggerAt(text, caret) ?? argument?.trigger ?? null, [text, caret, argument]);
   const triggerKey = rawTrigger ? `${rawTrigger.kind}${rawTrigger.start}` : null;
   // An answer is plain text, never a command or a file: while answering no picker opens and `/`, `$` and `@` are text.
@@ -569,7 +849,9 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const shapedCommand = !answering && /^[/$]\S/.test(text.trim());
   const pendingCommand = !answering && commandPending(text, commands, commandsError);
   const wantCommands = !locked && (executionOpen || trigger?.kind === '/' || trigger?.kind === '$' || pendingCommand);
-  const autopilotCommand = commands?.find((c) => c.kind === 'command' && (c.name === 'autopilot' || c.aliases?.includes('autopilot')));
+  const autopilotCommand = commands?.find(
+    (c) => c.kind === 'command' && (c.name === 'autopilot' || c.aliases?.includes('autopilot')),
+  );
   /** Why the execution mode cannot change now; empty when it can. */
   function describeExecutionReason(): string {
     if (locked) return 'This thread is read-only.';
@@ -586,10 +868,13 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   useEffect(() => {
     if (newTask || !wantCommands || commands || commandsError) return;
     let current = true;
-    api.commands(session.id)
+    api
+      .commands(session.id)
       .then((list) => current && setCommandList({ key: commandKey, commands: list, error: null }))
       .catch((e) => current && setCommandList({ key: commandKey, commands: null, error: sentence(describeError(e)) }));
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [newTask, wantCommands, commands, commandsError, commandKey, session.id, api]);
 
   // Open the same controls used by the toolbar after submission unlocks them.
@@ -598,8 +883,14 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     const action = commandAction;
     const timer = window.setTimeout(() => {
       setCommandAction(null);
-      if (action === 'rename') { onRename(); return; }
-      if (action === 'usage') { openUsage?.(); return; }
+      if (action === 'rename') {
+        onRename();
+        return;
+      }
+      if (action === 'usage') {
+        openUsage?.();
+        return;
+      }
       if (action === 'context') {
         if (!tools.current?.open('context')) setError('The context control is unavailable now.');
         return;
@@ -635,12 +926,26 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const items = useMemo<PickerItem[]>(() => {
     if (!trigger) return [];
     if (argument) {
-      return (argument.command.input_choices ?? []).filter((c) => c.name.toLowerCase().includes(trigger.query.toLowerCase())).map((c) => ({
-        key: c.name, label: `${c.name}. ${c.description}`, render: <><span className="text-caption">{c.name}</span><span className="min-w-0 text-caption text-muted">{c.description}</span></>,
-      }));
+      return (argument.command.input_choices ?? [])
+        .filter((c) => c.name.toLowerCase().includes(trigger.query.toLowerCase()))
+        .map((c) => ({
+          key: c.name,
+          label: `${c.name}. ${c.description}`,
+          render: (
+            <>
+              <span className="text-caption">{c.name}</span>
+              <span className="min-w-0 text-caption text-muted">{c.description}</span>
+            </>
+          ),
+        }));
     }
     if (trigger.kind === '/' || trigger.kind === '$') {
-      const matched = filterCommands((commands ?? []).filter((c) => (trigger.kind !== '$' || c.kind === 'skill') && (autopilotOffered || c.name !== 'autopilot')), trigger.query);
+      const matched = filterCommands(
+        (commands ?? []).filter(
+          (c) => (trigger.kind !== '$' || c.kind === 'skill') && (autopilotOffered || c.name !== 'autopilot'),
+        ),
+        trigger.query,
+      );
       return [...matched.filter((c) => c.kind !== 'skill'), ...matched.filter((c) => c.kind === 'skill')].map((c) => ({
         key: c.name,
         group: c.kind === 'skill' ? 'Skills' : 'Commands',
@@ -649,7 +954,11 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         render: <CommandRow c={c} />,
       }));
     }
-    return (fileList?.files ?? []).map((f) => ({ key: f.path, label: `${f.type === 'directory' ? 'Directory' : 'File'} ${f.path}`, render: <FileRow f={f} /> }));
+    return (fileList?.files ?? []).map((f) => ({
+      key: f.path,
+      label: `${f.type === 'directory' ? 'Directory' : 'File'} ${f.path}`,
+      render: <FileRow f={f} />,
+    }));
   }, [trigger, argument, commands, fileList, live, autopilotOffered]);
   const hi = Math.min(highlight, Math.max(0, items.length - 1));
   const filesLoading = fileQuery !== null && fileList?.q !== fileQuery;
@@ -677,13 +986,19 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     setFiles((f) => pruneFiles(next, f));
     if (!triggerAt(next, nextCaret)) setDismissed(null);
     // Typing an answer replaces the staged option(s): the answer is one or the other.
-    if (answering && (answering.kind === 'plan' || answering.question.custom) && staged.length && next.trim()) setChosen({ id: answering.interaction.id, choices: NO_CHOICES });
+    if (answering && (answering.kind === 'plan' || answering.question.custom) && staged.length && next.trim())
+      setChosen({ id: answering.interaction.id, choices: NO_CHOICES });
   }
 
   function pick(item: PickerItem) {
     if (!trigger) return;
     if (item.disabled) {
-      setError(commandReason(commands?.find((c) => c.name === item.key), live));
+      setError(
+        commandReason(
+          commands?.find((c) => c.name === item.key),
+          live,
+        ),
+      );
       return;
     }
     if (trigger.kind === '@' && !files.includes(item.key) && files.length >= MAX_FILE_REFS) {
@@ -710,12 +1025,15 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
 
   const fileInput = useRef<HTMLInputElement>(null);
   // Finished uploads come back from the draft as done chips; an image shows its stored copy.
-  const [uploads, setUploads] = useState<Pending[]>(() => (draft?.attachments ?? []).map((a) => storedUpload(api, session.id, a)));
+  const [uploads, setUploads] = useState<Pending[]>(() =>
+    (draft?.attachments ?? []).map((a) => storedUpload(api, session.id, a)),
+  );
   const [dragging, setDragging] = useState(0);
   const media = selectedModel?.media;
   const gateNote = mediaNote(media, modelLabel);
   const activeKinds = uploads.filter((u) => u.status !== 'error').map((u) => u.kind);
-  const patch = (key: string, p: Partial<Pending>) => setUploads((u) => u.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  const patch = (key: string, p: Partial<Pending>) =>
+    setUploads((u) => u.map((x) => (x.key === key ? { ...x, ...p } : x)));
   // Uploads still in flight; leaving the Task (this composer unmounts) cancels them.
   const inflight = useRef(new Set<() => void>());
   // A new Task's attachments wait here, by chip key, until its first Send uploads them; leaving it drops them.
@@ -754,7 +1072,8 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         // Only while the chip is still an image: the upload may have come back as text first.
         reader.onload = () => {
           const preview = reader.result;
-          if (typeof preview === 'string') setUploads((u) => u.map((x) => (x.key === key && x.kind === 'image' ? { ...x, preview } : x)));
+          if (typeof preview === 'string')
+            setUploads((u) => u.map((x) => (x.key === key && x.kind === 'image' ? { ...x, preview } : x)));
         };
         reader.readAsDataURL(file);
       }
@@ -772,7 +1091,23 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
           // The service sniffs the bytes: what it stored is the kind, whatever the name said (a text file named .png is text).
           // An image the name did not reveal has no thumbnail of its own yet; it shows the stored copy.
           const stored = kindOf(a.mime);
-          setUploads((u) => u.map((x) => (x.key === key ? { ...x, status: 'done', id: a.id, progress: 1, name: a.name, size: a.size ?? file.size, kind: stored, preview: stored === 'image' ? (x.preview ?? api.attachmentUrl(session.id, a.id)) : undefined, abort: undefined } : x)));
+          setUploads((u) =>
+            u.map((x) =>
+              x.key === key
+                ? {
+                    ...x,
+                    status: 'done',
+                    id: a.id,
+                    progress: 1,
+                    name: a.name,
+                    size: a.size ?? file.size,
+                    kind: stored,
+                    preview: stored === 'image' ? (x.preview ?? api.attachmentUrl(session.id, a.id)) : undefined,
+                    abort: undefined,
+                  }
+                : x,
+            ),
+          );
         })
         .catch((e) => {
           if (isStatus(e, 0) && e.message === 'Upload cancelled') return;
@@ -803,7 +1138,10 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const uploading = uploads.some((u) => u.status === 'uploading');
   const refused = uploads.some((u) => u.status === 'error');
   const attachmentIds = uploads.flatMap((u) => (u.status === 'done' && u.id ? [u.id] : []));
-  const extras = { ...(files.length ? { files } : {}), ...(attachmentIds.length ? { attachments: attachmentIds } : {}) };
+  const extras = {
+    ...(files.length ? { files } : {}),
+    ...(attachmentIds.length ? { attachments: attachmentIds } : {}),
+  };
 
   /* ---------- Answer mode ---------- */
 
@@ -818,28 +1156,48 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const [chosen, setChosen] = useState<{ id: string; choices: string[] }>(() => {
     try {
       const saved: unknown = JSON.parse(sessionStorage.getItem(choicesKey) ?? 'null');
-      if (saved && typeof saved === 'object' && 'id' in saved && 'choices' in saved && typeof saved.id === 'string' && Array.isArray(saved.choices)) {
+      if (
+        saved &&
+        typeof saved === 'object' &&
+        'id' in saved &&
+        'choices' in saved &&
+        typeof saved.id === 'string' &&
+        Array.isArray(saved.choices)
+      ) {
         return { id: saved.id, choices: saved.choices.filter((c): c is string => typeof c === 'string') };
       }
-    } catch { /* Nothing kept: the question stages as it arrives. */ }
+    } catch {
+      /* Nothing kept: the question stages as it arrives. */
+    }
     return { id: '', choices: NO_CHOICES };
   });
   useEffect(() => {
     if (!chosen.id) return;
-    try { sessionStorage.setItem(choicesKey, JSON.stringify(chosen)); }
-    catch { /* The pick holds until the composer leaves. */ }
+    try {
+      sessionStorage.setItem(choicesKey, JSON.stringify(chosen));
+    } catch {
+      /* The pick holds until the composer leaves. */
+    }
   }, [chosen, choicesKey]);
   // Resolved here, the question's pick goes with it.
   const askedId = useRef(answeringId);
   useEffect(() => {
     if (askedId.current && !answeringId) {
-      try { sessionStorage.removeItem(choicesKey); }
-      catch { /* Overwritten by the next question. */ }
+      try {
+        sessionStorage.removeItem(choicesKey);
+      } catch {
+        /* Overwritten by the next question. */
+      }
     }
     askedId.current = answeringId;
   }, [answeringId, choicesKey]);
   if (answering && chosen.id !== answering.interaction.id) {
-    const first = answering.kind === 'plan' ? (answering.plan.actions?.includes(answering.plan.recommended!) ? answering.plan.recommended : undefined) : initialChoice(answering.question);
+    const first =
+      answering.kind === 'plan'
+        ? answering.plan.actions?.includes(answering.plan.recommended!)
+          ? answering.plan.recommended
+          : undefined
+        : initialChoice(answering.question);
     setChosen({ id: answering.interaction.id, choices: first ? [first] : NO_CHOICES });
   }
   const staged = answeringId && chosen.id === answeringId ? chosen.choices : NO_CHOICES;
@@ -849,17 +1207,31 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const bufferOwner = answeringId ?? (editing ? `edit:${editing.userItemId}` : null);
   if (bufferOwner && parked?.id !== bufferOwner) {
     setParked(parked ? { ...parked, id: bufferOwner } : { id: bufferOwner, text, files, uploads });
-    const t = answeringId ? '' : editing?.text ?? '';
+    const t = answeringId ? '' : (editing?.text ?? '');
     setText(t);
     setCaret(t.length);
     setFiles([]);
-    setUploads(answeringId || !editing ? [] : editing.attachments.flatMap((a) => (a.id ? [storedUpload(api, session.id, { id: a.id, name: a.name, size: a.size ?? 0, kind: kindOf(a.mime) })] : [])));
+    setUploads(
+      answeringId || !editing
+        ? []
+        : editing.attachments.flatMap((a) =>
+            a.id
+              ? [storedUpload(api, session.id, { id: a.id, name: a.name, size: a.size ?? 0, kind: kindOf(a.mime) })]
+              : [],
+          ),
+    );
     setBrowsing(null);
     setDismissed(null);
   } else if (!bufferOwner && parked) {
     setParked(null);
     // Leaving an edit always discards its buffer: the parked draft comes back as it was.
-    if (parked.id.startsWith('edit:') || parked.text || parked.files.length || parked.uploads.length || !(text.trim() || files.length || uploads.length)) {
+    if (
+      parked.id.startsWith('edit:') ||
+      parked.text ||
+      parked.files.length ||
+      parked.uploads.length ||
+      !(text.trim() || files.length || uploads.length)
+    ) {
       setText(parked.text);
       setCaret(parked.text.length);
       setFiles(parked.files);
@@ -867,12 +1239,19 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     }
   }
   // The edit strip's preview: read-only, again whenever it went stale.
-  const [editPreview, setEditPreview] = useState<{ key: string; preview: RewindPreview | null; error: string }>({ key: '', preview: null, error: '' });
+  const [editPreview, setEditPreview] = useState<{ key: string; preview: RewindPreview | null; error: string }>({
+    key: '',
+    preview: null,
+    error: '',
+  });
   const [editNote, setEditNote] = useState<{ tone: 'warn' | 'error' | 'muted'; text: string } | null>(null);
   const [editReads, setEditReads] = useState(0);
   const editTarget = editing?.userItemId ?? '';
   // Every edit starts as Conversation only: files are restored only when the owner chose that for this prompt.
-  const [editChoice, setEditChoice] = useState<{ target: string; mode: RewindMode }>({ target: '', mode: 'conversation' });
+  const [editChoice, setEditChoice] = useState<{ target: string; mode: RewindMode }>({
+    target: '',
+    mode: 'conversation',
+  });
   const editMode = editChoice.target === editTarget ? editChoice.mode : 'conversation';
   const setEditMode = (mode: RewindMode) => setEditChoice({ target: editTarget, mode });
   // The choice lasts one edit: opening the same prompt again starts on Conversation only.
@@ -881,17 +1260,29 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   useEffect(() => {
     if (!editTarget) return;
     const controller = new AbortController();
-    api.rewindPreview(session.id, editTarget, controller.signal).then((preview) => {
-      if (controller.signal.aborted) return;
-      setEditPreview({ key: editKey, preview, error: '' });
-      if (!preview.files_available) setEditChoice({ target: editTarget, mode: 'conversation' });
-    }, (e: unknown) => { if (!controller.signal.aborted) setEditPreview({ key: editKey, preview: null, error: Array.from(describeError(e).slice(0, 512)).join('') }); });
+    api.rewindPreview(session.id, editTarget, controller.signal).then(
+      (preview) => {
+        if (controller.signal.aborted) return;
+        setEditPreview({ key: editKey, preview, error: '' });
+        if (!preview.files_available) setEditChoice({ target: editTarget, mode: 'conversation' });
+      },
+      (e: unknown) => {
+        if (!controller.signal.aborted)
+          setEditPreview({ key: editKey, preview: null, error: Array.from(describeError(e).slice(0, 512)).join('') });
+      },
+    );
     return () => controller.abort();
   }, [api, session.id, editTarget, editKey]);
   if (!editTarget && editNote) setEditNote(null);
   const shownPreview = editPreview.key === editKey ? editPreview : { key: editKey, preview: null, error: '' };
   // rewound: the rewind landed and this prompt was surely not sent, so a changed edit keeps the rewind and gets a new prompt ID.
-  const editPending = useRef<{ key: string; rewindKey: string; rewind: string; prompt: string; rewound?: boolean } | null>(null);
+  const editPending = useRef<{
+    key: string;
+    rewindKey: string;
+    rewind: string;
+    prompt: string;
+    rewound?: boolean;
+  } | null>(null);
 
   // A request that arrives over what the owner was writing takes no Enter for a moment: that key was for their own
   // message, not for an option staged before they could read it. A request arriving on an empty composer answers at once.
@@ -908,8 +1299,16 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   // When Stop leaves with the turn it ended, focus nothing else took since goes back to the text box.
   // Never on a touch screen, where the keyboard would rise over the conversation.
   const { sessions } = useContext(TaskList);
-  const childrenRunning = sessions.some((s) => s.spawned_by === session.id && (LIVE.includes(s.state) || s.subagents_running > 0 || (s.background_tasks_running ?? 0) > 0 || s.execution?.mode === 'autopilot'));
-  const backgroundRunning = session.subagents_running > 0 || (session.background_tasks_running ?? 0) > 0 || childrenRunning;
+  const childrenRunning = sessions.some(
+    (s) =>
+      s.spawned_by === session.id &&
+      (LIVE.includes(s.state) ||
+        s.subagents_running > 0 ||
+        (s.background_tasks_running ?? 0) > 0 ||
+        s.execution?.mode === 'autopilot'),
+  );
+  const backgroundRunning =
+    session.subagents_running > 0 || (session.background_tasks_running ?? 0) > 0 || childrenRunning;
   const stopShown = !subagent && (live || backgroundRunning || session.execution?.objective?.status === 'active');
   const stopRefocus = useRef(false);
   const stopButton = useRef<HTMLButtonElement>(null);
@@ -919,7 +1318,11 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     if (!stopRefocus.current || live || busy) return;
     stopRefocus.current = false;
     const active = document.activeElement;
-    if (window.matchMedia(COARSE).matches || (active && active !== document.body && active !== stopButton.current && !active.closest('[inert]'))) return;
+    if (
+      window.matchMedia(COARSE).matches ||
+      (active && active !== document.body && active !== stopButton.current && !active.closest('[inert]'))
+    )
+      return;
     textarea.current?.focus();
   }, [live, busy]);
 
@@ -927,7 +1330,17 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   // leaving the Task writes it at once. An accepted send clears it (see `send`).
   const buffer = useMemo(() => ({ text, files, uploads }), [text, files, uploads]);
   const kept = parked ?? buffer;
-  const draftNow = useMemo<Draft>(() => ({ text: kept.text, files: kept.files, ...(promptSettings ? { settings: promptSettings } : {}), attachments: kept.uploads.flatMap((u) => (u.status === 'done' && u.id ? [{ id: u.id, name: u.name, size: u.size, kind: u.kind }] : [])) }), [kept, promptSettings]);
+  const draftNow = useMemo<Draft>(
+    () => ({
+      text: kept.text,
+      files: kept.files,
+      ...(promptSettings ? { settings: promptSettings } : {}),
+      attachments: kept.uploads.flatMap((u) =>
+        u.status === 'done' && u.id ? [{ id: u.id, name: u.name, size: u.size, kind: u.kind }] : [],
+      ),
+    }),
+    [kept, promptSettings],
+  );
   const latestDraft = useRef(draftNow);
   useEffect(() => {
     latestDraft.current = draftNow;
@@ -941,7 +1354,8 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   // After a turn that failed, was stopped or was interrupted, the last prompt can come back into an empty
   // composer: its text and its stored uploads (file references are not recorded on the item). Never sent by itself.
   const failedTurn = session.state === 'failed' || session.state === 'interrupted' || session.state === 'cancelled';
-  const lastSent = failedTurn && !locked && !text.trim() && !files.length && !uploads.length ? lastPrompt(session.items) : null;
+  const lastSent =
+    failedTurn && !locked && !text.trim() && !files.length && !uploads.length ? lastPrompt(session.items) : null;
   // Offered only when there is something to put back: its text or an upload with a stored copy. A prompt of
   // only file references, or of uploads without an ID, offers nothing rather than an older prompt.
   const resendable = !editing && (lastSent?.text?.trim() || lastSent?.attachments?.some((a) => a.id)) ? lastSent : null;
@@ -952,7 +1366,13 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     const t = resendable.text ?? '';
     pendingCaret.current = t.length;
     updateText(t, t.length);
-    setUploads((resendable.attachments ?? []).flatMap((a) => (a.id ? [storedUpload(api, session.id, { id: a.id, name: a.name, size: a.size ?? 0, kind: kindOf(a.mime) })] : [])));
+    setUploads(
+      (resendable.attachments ?? []).flatMap((a) =>
+        a.id
+          ? [storedUpload(api, session.id, { id: a.id, name: a.name, size: a.size ?? 0, kind: kindOf(a.mime) })]
+          : [],
+      ),
+    );
     textarea.current?.focus();
   }
   // A seed joins the draft once, after any text already there; a remount does not add it again.
@@ -973,7 +1393,11 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
 
   const cmd = commands && !answering && !editing ? parseCommand(text, commands) : null;
   const descriptor = commands?.find((c) => c.name === cmd?.name);
-  const commandBlocked = commandReason(descriptor, live) || (descriptor?.input_required && !cmd?.args ? `/${descriptor.name} needs ${descriptor.input_hint || 'an argument'}.` : '');
+  const commandBlocked =
+    commandReason(descriptor, live) ||
+    (descriptor?.input_required && !cmd?.args
+      ? `/${descriptor.name} needs ${descriptor.input_hint || 'an argument'}.`
+      : '');
   /** Why nothing can be sent now; empty when it can. */
   function describeBlocked(): string {
     // An aside is a model call too; a bare `/btw` only shows the kept ones.
@@ -981,16 +1405,25 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     if (uploading) return 'Wait for the upload to finish';
     if (refused) return 'Remove the attachment that was refused';
     if (pendingCommand) return 'Wait for the command list to load';
-    if (shapedCommand && commandsError && cmd?.name !== ASIDE_COMMAND) return 'Commands could not be loaded. Retry the command list.';
+    if (shapedCommand && commandsError && cmd?.name !== ASIDE_COMMAND)
+      return 'Commands could not be loaded. Retry the command list.';
     if (cmd?.name === ASIDE_COMMAND && cmd.args && asides.pending) return 'Wait for the aside answer first';
     return commandBlocked;
   }
   const blocked = describeBlocked();
-  const settingsSteerReason = live && selectionChanged ? 'Model, effort and context changes apply to the next turn; Send now keeps the current turn’s settings.' : '';
+  const settingsSteerReason =
+    live && selectionChanged
+      ? 'Model, effort and context changes apply to the next turn; Send now keeps the current turn’s settings.'
+      : '';
   const steerBlocked = steerUnavailable || settingsSteerReason;
   // A message needs text, a file reference or a finished upload; blank text alongside them goes as none.
-  const empty = answering ? (answering.kind === 'plan' ? !(text.trim() || (!answering.plan.truncated && answering.plan.actions?.some((a) => staged.includes(a)))) : !canAnswer(answering.question, staged, text) && !(answerImages && attachmentIds.length)) : !text.trim() && !files.length && !uploads.some((u) => u.status === 'done');
-  const cannotSubmit = !!busy || locked || session.state === 'starting' || empty || !!blocked || (!!editing && !shownPreview.preview);
+  const empty = answering
+    ? answering.kind === 'plan'
+      ? !(text.trim() || (!answering.plan.truncated && answering.plan.actions?.some((a) => staged.includes(a))))
+      : !canAnswer(answering.question, staged, text) && !(answerImages && attachmentIds.length)
+    : !text.trim() && !files.length && !uploads.some((u) => u.status === 'done');
+  const cannotSubmit =
+    !!busy || locked || session.state === 'starting' || empty || !!blocked || (!!editing && !shownPreview.preview);
   // Enter does the setting's action, Ctrl/Cmd+Enter the other (issue #183); when a steer is impossible both queue.
   const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);
   // While a turn runs a message has one Send for Enter's action, named and drawn for it, and a menu beside it with the other.
@@ -1010,7 +1443,21 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     setBusy('send');
     setError(null);
     try {
-      await newTask.send({ settings: { provider: session.provider, model: session.model, effort, context_size: contextSize, mode, agent: session.agent, output_style: session.output_style, skills: session.skills }, text: t, files, uploads: heldUploads });
+      await newTask.send({
+        settings: {
+          provider: session.provider,
+          model: session.model,
+          effort,
+          context_size: contextSize,
+          mode,
+          agent: session.agent,
+          output_style: session.output_style,
+          skills: session.skills,
+        },
+        text: t,
+        files,
+        uploads: heldUploads,
+      });
       // The Task exists and holds the message now (or its composer does); this draft is done.
       latestDraft.current = { text: '', files: [], attachments: [] };
       writeDraft(storageKey, latestDraft.current);
@@ -1033,12 +1480,29 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   /** Answer mode's send: the staged options or the typed text, and nothing else. */
   async function sendAnswer(confirmed = false) {
     if (!answering || cannotSubmit) return;
-    const answer = answering.kind === 'plan'
-      ? { plan: text.trim() ? { feedback: text.trim() } : { action: answering.plan.actions?.find((a) => staged.includes(a)) } }
-      : { answers: answerFromComposer(answering.question, text, staged) ?? (answerImages && attachmentIds.length ? [[]] : undefined), ...(answerImages && attachmentIds.length ? { attachments: attachmentIds } : {}) };
+    const answer =
+      answering.kind === 'plan'
+        ? {
+            plan: text.trim()
+              ? { feedback: text.trim() }
+              : { action: answering.plan.actions?.find((a) => staged.includes(a)) },
+          }
+        : {
+            answers:
+              answerFromComposer(answering.question, text, staged) ??
+              (answerImages && attachmentIds.length ? [[]] : undefined),
+            ...(answerImages && attachmentIds.length ? { attachments: attachmentIds } : {}),
+          };
     if (!answer.plan && !answer.answers) return;
     // A plan approved into autopilot on an Allow all Thread lands on the riskiest pair: confirmed first, as every other way in.
-    if (!confirmed && answer.plan && 'action' in answer.plan && autopilotAction(answer.plan.action) && mode === 'yolo' && !autopilot) {
+    if (
+      !confirmed &&
+      answer.plan &&
+      'action' in answer.plan &&
+      autopilotAction(answer.plan.action) &&
+      mode === 'yolo' &&
+      !autopilot
+    ) {
       riskConfirm.ask({ run: () => void sendAnswer(true) });
       return;
     }
@@ -1069,7 +1533,9 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     setError(null);
     setNotice(null);
     try {
-      answering.onAnswered(await api.respond(session.id, answering.interaction.id, how === 'cancel' ? { cancel: true } : { reject: true }));
+      answering.onAnswered(
+        await api.respond(session.id, answering.interaction.id, how === 'cancel' ? { cancel: true } : { reject: true }),
+      );
     } catch (e) {
       if (isStatus(e, 409)) setNotice('This request was already answered elsewhere.');
       else if (isStatus(e, 410)) setNotice('This request expired before it was answered.');
@@ -1087,7 +1553,11 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     const rewindKey = JSON.stringify([editing.userItemId, editMode, preview.token]);
     const key = JSON.stringify([rewindKey, t, files, attachmentIds, selection]);
     let ids = editPending.current;
-    if (ids?.key !== key) ids = editPending.current = ids?.rewound && ids.rewindKey === rewindKey ? { ...ids, key, prompt: newRequestId(), rewound: false } : { key, rewindKey, rewind: newRequestId(), prompt: newRequestId() };
+    if (ids?.key !== key)
+      ids = editPending.current =
+        ids?.rewound && ids.rewindKey === rewindKey
+          ? { ...ids, key, prompt: newRequestId(), rewound: false }
+          : { key, rewindKey, rewind: newRequestId(), prompt: newRequestId() };
     refocus.current = true;
     setBusy('send');
     setError(null);
@@ -1105,10 +1575,20 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         editing.onDone();
         return;
       }
-      if (rewound(r.rewind) && (!r.submission || r.submission.status === 'rejected')) editPending.current = { ...ids, rewound: true };
-      if (r.rewind.state === 'uncertain' || r.rewind.state === 'pending') setEditNote({ tone: 'warn', text: `${UNCERTAIN_REWIND} Your edited prompt was not sent.` });
-      else if (r.submission) setEditNote({ tone: 'error', text: 'The conversation was rewound, but your edited prompt was not accepted. It is still here; nothing is resent automatically.' });
-      else setEditNote({ tone: r.send_error ? 'error' : 'muted', text: `${rewindOutcome(r.rewind)} Your edited prompt was not sent${r.send_error ? `: ${r.send_error}` : '.'}` });
+      if (rewound(r.rewind) && (!r.submission || r.submission.status === 'rejected'))
+        editPending.current = { ...ids, rewound: true };
+      if (r.rewind.state === 'uncertain' || r.rewind.state === 'pending')
+        setEditNote({ tone: 'warn', text: `${UNCERTAIN_REWIND} Your edited prompt was not sent.` });
+      else if (r.submission)
+        setEditNote({
+          tone: 'error',
+          text: 'The conversation was rewound, but your edited prompt was not accepted. It is still here; nothing is resent automatically.',
+        });
+      else
+        setEditNote({
+          tone: r.send_error ? 'error' : 'muted',
+          text: `${rewindOutcome(r.rewind)} Your edited prompt was not sent${r.send_error ? `: ${r.send_error}` : '.'}`,
+        });
     } catch (e) {
       if (errorCode(e) === 'rewind_stale') {
         editPending.current = null;
@@ -1120,7 +1600,9 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         setBudgetRefused(budgetKey);
         return;
       }
-      setError(`${describeError(e)}. Nothing will be retried automatically. Sending this edit again uses the same requests (${ids.rewind.slice(0, 8)}).`);
+      setError(
+        `${describeError(e)}. Nothing will be retried automatically. Sending this edit again uses the same requests (${ids.rewind.slice(0, 8)}).`,
+      );
     } finally {
       setBusy(null);
     }
@@ -1142,7 +1624,11 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     if (cannotSubmit || (!cmd && promptMode === 'send' && live)) return;
     if (cmd?.name === ASIDE_COMMAND && asideOK) return askAside(cmd.args);
     if (newTask) return sendFirst(t);
-    if (cmd && !confirmed && entersRiskiest(cmd.name, cmd.args, { yolo: mode === 'yolo', autopilot, offered: autopilotOffered })) {
+    if (
+      cmd &&
+      !confirmed &&
+      entersRiskiest(cmd.name, cmd.args, { yolo: mode === 'yolo', autopilot, offered: autopilotOffered })
+    ) {
       riskConfirm.ask({ run: () => void send(promptMode, true) });
       return;
     }
@@ -1157,12 +1643,14 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     setBusy(promptMode);
     setError(null);
     try {
-      const sub = cmd ? await api.command(session.id, cmd.name, cmd.args, id, extras) : await api.prompt(session.id, t, id, promptMode, { ...extras, settings: selection });
+      const sub = cmd
+        ? await api.command(session.id, cmd.name, cmd.args, id, extras)
+        : await api.prompt(session.id, t, id, promptMode, { ...extras, settings: selection });
       setOutcome(sub);
       if (sub.status === 'accepted' || sub.status === 'queued') {
         pending.current = null;
         const result = sub.command_result;
-        const prefill = result?.kind === 'text' ? result.prefill_input ?? '' : '';
+        const prefill = result?.kind === 'text' ? (result.prefill_input ?? '') : '';
         clearBuffer(prefill);
         if (cmd) {
           if (result?.kind === 'action') setCommandAction(result.action);
@@ -1179,7 +1667,9 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     } catch (e) {
       if (!cmd && promptMode === 'steer' && isStatus(e, 409) && e.message.includes('cannot steer a running turn')) {
         setSteerUnavailable('This agent cannot take a message during a turn');
-        setError('This agent cannot take a message during a turn. Your message is still here; Enter sends it after this turn.');
+        setError(
+          'This agent cannot take a message during a turn. Your message is still here; Enter sends it after this turn.',
+        );
         return;
       }
       if (errorCode(e) === BUDGET_REACHED) {
@@ -1192,7 +1682,9 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         refreshMeta();
         return;
       }
-      setError(`${describeError(e)}. Nothing will be retried automatically. Repeating this action with unchanged message and settings uses the same request (${id.slice(0, 8)}).`);
+      setError(
+        `${describeError(e)}. Nothing will be retried automatically. Repeating this action with unchanged message and settings uses the same request (${id.slice(0, 8)}).`,
+      );
     } finally {
       setBusy(null);
     }
@@ -1211,7 +1703,11 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     }
   }
   const settings = (body: Parameters<typeof api.settings>[1]) => {
-    const changed = changeSettings({ provider: session.provider, ...selection, mode }, body, catalog.find((m) => m.id === body.model));
+    const changed = changeSettings(
+      { provider: session.provider, ...selection, mode },
+      body,
+      catalog.find((m) => m.id === body.model),
+    );
     if (newTask) return onSessionUpdate({ ...session, ...changed });
     if (body.mode === undefined && (live || promptSettings)) {
       setPromptSettings({ model: changed.model, effort: changed.effort, context_size: changed.context_size });
@@ -1235,7 +1731,8 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   }
 
   async function changeExecution(next: 'interactive' | 'autopilot') {
-    if (busy || executionReason || !autopilotCommand || (session.execution?.known && session.execution.mode === next)) return;
+    if (busy || executionReason || !autopilotCommand || (session.execution?.known && session.execution.mode === next))
+      return;
     if (pendingExecution.current?.mode !== next) pendingExecution.current = { mode: next, id: newRequestId() };
     const { id } = pendingExecution.current;
     // A toolbar setting has no success banner, including after SSE or a page reload.
@@ -1249,7 +1746,10 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         setCommandVersion((v) => v + 1);
         // Only the summary changes: a whole detail would rebuild the conversation at its tail.
         const detail = await api.session(session.id);
-        dispatch({ type: 'upsert_session', session: Object.fromEntries(SUMMARY_KEYS.map((key) => [key, detail[key]])) as unknown as SessionSummary });
+        dispatch({
+          type: 'upsert_session',
+          session: Object.fromEntries(SUMMARY_KEYS.map((key) => [key, detail[key]])) as unknown as SessionSummary,
+        });
       }
     });
   }
@@ -1278,7 +1778,14 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing) return;
-    if (suggestion && (e.key === 'ArrowRight' || e.key === 'End') && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (
+      suggestion &&
+      (e.key === 'ArrowRight' || e.key === 'End') &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey
+    ) {
       e.preventDefault();
       takeSuggestion();
       return;
@@ -1354,9 +1861,15 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   /** The line under the picker's rows: a reason, an error; none when there is nothing to say. */
   function describePickerNote(): string | null {
     if (trigger?.kind === '/' || trigger?.kind === '$') {
-      if (newTask && !argument) return `${trigger.kind === '$' ? 'Skills are' : 'Commands are'} available after the first message.`;
+      if (newTask && !argument)
+        return `${trigger.kind === '$' ? 'Skills are' : 'Commands are'} available after the first message.`;
       if (commandsError) return commandsError;
-      return items[hi]?.disabled ? commandReason(commands?.find((c) => c.name === items[hi].key), live) : null;
+      return items[hi]?.disabled
+        ? commandReason(
+            commands?.find((c) => c.name === items[hi].key),
+            live,
+          )
+        : null;
     }
     if (trigger?.kind === '@' && fileList?.q === trigger.query && fileList.reason) return sentence(fileList.reason);
     return null;
@@ -1368,7 +1881,9 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
       if (argument) return 'Type arguments, then press Enter to run.';
       if (newTask) return null;
       if (commands?.length === 0) return 'This thread has no commands.';
-      return trigger.query ? `No command matches “/${trigger.query}”. Enter closes the list; Enter again sends it as text.` : null;
+      return trigger.query
+        ? `No command matches “/${trigger.query}”. Enter closes the list; Enter again sends it as text.`
+        : null;
     }
     if (trigger?.kind === '@') return trigger.query ? `No file matches “${trigger.query}”.` : 'No files to reference.';
     return null;
@@ -1385,7 +1900,14 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     { value: 'safe', label: 'Safe', description: MODE_TEXT.safe },
     // Opt-in where the provider supports it; a Task already in it keeps showing it. A runtime that refused it shows why, disabled.
     ...(session.capabilities.assisted_permissions || mode === 'assisted' || session.capabilities.assisted_unavailable
-      ? [{ value: 'assisted', label: 'Assisted', description: session.capabilities.assisted_unavailable ?? MODE_TEXT.assisted, disabled: !!session.capabilities.assisted_unavailable && mode !== 'assisted' }]
+      ? [
+          {
+            value: 'assisted',
+            label: 'Assisted',
+            description: session.capabilities.assisted_unavailable ?? MODE_TEXT.assisted,
+            disabled: !!session.capabilities.assisted_unavailable && mode !== 'assisted',
+          },
+        ]
       : []),
     { value: 'yolo', label: 'Allow all', description: MODE_TEXT.yolo },
   ];
@@ -1395,14 +1917,19 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     else void settings({ mode: next });
   };
   const chooseExecution = (next: 'interactive' | 'autopilot') => {
-    if (next === 'autopilot' && mode === 'yolo' && !autopilot) riskConfirm.ask({ run: () => void changeExecution(next) });
+    if (next === 'autopilot' && mode === 'yolo' && !autopilot)
+      riskConfirm.ask({ run: () => void changeExecution(next) });
     else void changeExecution(next);
   };
   // The permission group, shared by the toolbar's permissions and execution menu and the phone's More menu.
   const permissionItems = (
     <Menu.RadioGroup value={modeUnknown ? '' : mode} onValueChange={(v) => chooseMode(v as PermissionMode)}>
       <Menu.Label>Permissions</Menu.Label>
-      {modeChoices.map((c) => <Menu.RadioItem key={c.value} value={c.value} description={c.description} disabled={!!busy || c.disabled}>{c.label}</Menu.RadioItem>)}
+      {modeChoices.map((c) => (
+        <Menu.RadioItem key={c.value} value={c.value} description={c.description} disabled={!!busy || c.disabled}>
+          {c.label}
+        </Menu.RadioItem>
+      ))}
     </Menu.RadioGroup>
   );
   const executionSupported = !newTask && !!session.capabilities.execution_modes;
@@ -1412,7 +1939,10 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const executionMode = executionKnown ? session.execution!.mode! : '';
   const permission = modeUnknown ? 'Permissions unknown' : PERMISSION_LABEL[mode];
   // A reading that is no longer current says so wherever the mode can be chosen: the glyph still rates the last reported mode, and the label must not read as plain permissions beside it.
-  const execution = executionChoice && session.execution && !executionKnown ? 'Execution unknown' : executionMode.charAt(0).toUpperCase() + executionMode.slice(1);
+  const execution =
+    executionChoice && session.execution && !executionKnown
+      ? 'Execution unknown'
+      : executionMode.charAt(0).toUpperCase() + executionMode.slice(1);
   const runLabel = [permission, execution].filter(Boolean).join(' · ');
   // The toolbar's folds shorten it to the permission, then to the glyph alone.
   const runFace = (
@@ -1421,13 +1951,24 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
       {execution && <span className="in-data-[fold~=execution]:hidden"> · {execution}</span>}
     </span>
   );
-  const risk = modeUnknown ? UNKNOWN_RISK : mode === 'assisted' ? ASSISTED_RISKS[autopilot ? 1 : 0] : RISKS[(mode === 'yolo' ? 2 : 0) + (autopilot ? 1 : 0)];
+  const risk = modeUnknown
+    ? UNKNOWN_RISK
+    : mode === 'assisted'
+      ? ASSISTED_RISKS[autopilot ? 1 : 0]
+      : RISKS[(mode === 'yolo' ? 2 : 0) + (autopilot ? 1 : 0)];
   const runIcon = <risk.Icon aria-hidden="true" className={risk.tone} />;
   // Both menus that choose permissions end with the execution choice, when it is offered.
   const executionItems = executionChoice && (
     <>
       <Menu.Separator />
-      <ExecutionItems execution={session.execution} autopilotOffered={autopilotOffered} reason={executionReason} busy={!!busy} onChange={chooseExecution} onRetry={commandsError ? () => setCommandVersion((v) => v + 1) : undefined} />
+      <ExecutionItems
+        execution={session.execution}
+        autopilotOffered={autopilotOffered}
+        reason={executionReason}
+        busy={!!busy}
+        onChange={chooseExecution}
+        onRetry={commandsError ? () => setCommandVersion((v) => v + 1) : undefined}
+      />
     </>
   );
   const riskLine = (
@@ -1441,19 +1982,43 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     <>
       <Menu.Group>
         <Menu.Label>Effort</Menu.Label>
-        {noEffort ? <p className="max-w-64 px-2 py-1 text-caption text-muted">{noEffort}</p> : <Menu.RadioGroup value={effort} onValueChange={(v) => void settings({ effort: v as string })}>
-          <Menu.RadioItem value="">Default</Menu.RadioItem>
-          {(selectedModel?.efforts ?? []).map((e) => <Menu.RadioItem key={e} value={e}>{effortLabel(e)}</Menu.RadioItem>)}
-          {(selectedModel?.unavailable_efforts ?? []).map((u) => <Menu.RadioItem key={u.effort} value={u.effort} disabled description={u.reason}>{effortLabel(u.effort)}</Menu.RadioItem>)}
-        </Menu.RadioGroup>}
+        {noEffort ? (
+          <p className="max-w-64 px-2 py-1 text-caption text-muted">{noEffort}</p>
+        ) : (
+          <Menu.RadioGroup value={effort} onValueChange={(v) => void settings({ effort: v as string })}>
+            <Menu.RadioItem value="">Default</Menu.RadioItem>
+            {(selectedModel?.efforts ?? []).map((e) => (
+              <Menu.RadioItem key={e} value={e}>
+                {effortLabel(e)}
+              </Menu.RadioItem>
+            ))}
+            {(selectedModel?.unavailable_efforts ?? []).map((u) => (
+              <Menu.RadioItem key={u.effort} value={u.effort} disabled description={u.reason}>
+                {effortLabel(u.effort)}
+              </Menu.RadioItem>
+            ))}
+          </Menu.RadioGroup>
+        )}
       </Menu.Group>
       <Menu.Separator />
       <Menu.Group>
         <Menu.Label>Context size</Menu.Label>
-        {noContext ? <p className="max-w-64 px-2 py-1 text-caption text-muted">{noContext}</p> : <Menu.RadioGroup value={contextSize} onValueChange={(v) => void settings({ context_size: v as string })}>
-          {!sizes.some((s) => s.id === 'default') && <Menu.RadioItem value="default">Default</Menu.RadioItem>}
-          {sizes.map((s) => <Menu.RadioItem key={s.id} value={s.id} description={s.id === 'long_context' ? 'May cost more' : undefined}>{sizeLabel(s.id)} · {formatCount(s.tokens)}</Menu.RadioItem>)}
-        </Menu.RadioGroup>}
+        {noContext ? (
+          <p className="max-w-64 px-2 py-1 text-caption text-muted">{noContext}</p>
+        ) : (
+          <Menu.RadioGroup value={contextSize} onValueChange={(v) => void settings({ context_size: v as string })}>
+            {!sizes.some((s) => s.id === 'default') && <Menu.RadioItem value="default">Default</Menu.RadioItem>}
+            {sizes.map((s) => (
+              <Menu.RadioItem
+                key={s.id}
+                value={s.id}
+                description={s.id === 'long_context' ? 'May cost more' : undefined}
+              >
+                {sizeLabel(s.id)} · {formatCount(s.tokens)}
+              </Menu.RadioItem>
+            ))}
+          </Menu.RadioGroup>
+        )}
       </Menu.Group>
     </>
   );
@@ -1463,20 +2028,27 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     return 'Model default.';
   }
   const tuningReason = describeTuningReason();
-  const objectiveSuffix = executionKnown && session.execution?.objective ? ` · ${session.execution.objective.status}` : '';
+  const objectiveSuffix =
+    executionKnown && session.execution?.objective ? ` · ${session.execution.objective.status}` : '';
   /** The textarea's placeholder: what Enter does while a turn runs, else the invitation. */
   function describePlaceholder(): string {
     if (locked) return '';
-    if (answering) return answering.kind === 'plan' ? 'Type feedback to revise this plan…' : answerPlaceholder(answering.question, staged.length > 0);
+    if (answering)
+      return answering.kind === 'plan'
+        ? 'Type feedback to revise this plan…'
+        : answerPlaceholder(answering.question, staged.length > 0);
     if (editing) return 'Edit your prompt';
     if (!live) return 'Ask anything, @ files, $ skills, / commands';
-    return enter === 'steer' ? 'Send now to guide this turn, or after it…' : 'Send after this turn, or now to guide it…';
+    return enter === 'steer'
+      ? 'Send now to guide this turn, or after it…'
+      : 'Send after this turn, or now to guide it…';
   }
   /** The send button's tip: why it is blocked, or what Enter and Ctrl+Enter do. */
   function describeSendTip(): ReactNode {
     if (blocked) return blocked;
     if (session.state === 'starting') return WAIT_START;
-    if (empty) return answering ? 'Choose an option or type an answer first.' : 'Type a message or attach a file first.';
+    if (empty)
+      return answering ? 'Choose an option or type an answer first.' : 'Type a message or attach a file first.';
     if (sendOff && settingsSteerReason) return settingsSteerReason;
     if (answering) {
       return (
@@ -1488,7 +2060,13 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     }
     return (
       <>
-        {cmd?.name === ASIDE_COMMAND ? (cmd.args ? 'Ask aside (Enter): never sent to the agent' : 'Show this Thread’s asides (Enter)') : cmd ? `Run /${cmd.name} (Enter)` : 'Send (Enter)'}
+        {cmd?.name === ASIDE_COMMAND
+          ? cmd.args
+            ? 'Ask aside (Enter): never sent to the agent'
+            : 'Show this Thread’s asides (Enter)'
+          : cmd
+            ? `Run /${cmd.name} (Enter)`
+            : 'Send (Enter)'}
         <span className="block text-on-primary/70">Shift+Enter adds a line</span>
       </>
     );
@@ -1500,7 +2078,9 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     const shortcut = mode === enter ? 'Enter' : modified === mode ? MODIFIED_KEY : '';
     return (
       <>
-        {mode === 'steer' ? 'Send now: the agent reads it before its next step' : 'After this turn: sent when the current turn ends'}
+        {mode === 'steer'
+          ? 'Send now: the agent reads it before its next step'
+          : 'After this turn: sent when the current turn ends'}
         {shortcut && <span className="block text-on-primary/70">{shortcut} · Shift+Enter adds a line</span>}
       </>
     );
@@ -1519,12 +2099,16 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   /** The confirmation for a discard: the one prompt, or the whole queue. */
   function describeDiscard(): string {
     if (discard.target?.kind !== 'all') return 'Cancel this waiting message?';
-    return discard.target.count === 1 ? 'Clear the waiting message?' : `Clear ${discard.target.count} waiting messages?`;
+    return discard.target.count === 1
+      ? 'Clear the waiting message?'
+      : `Clear ${discard.target.count} waiting messages?`;
   }
   /** What cancelling loses: the text, or for a prompt of only attachments or files, just its sending. */
   function describeDiscardLoss(): string {
     if (discard.target?.kind === 'all') return 'Their text is not kept; nothing else changes.';
-    return discard.target?.text ? 'Its text is not kept; nothing else changes.' : 'It will not be sent; nothing else changes.';
+    return discard.target?.text
+      ? 'Its text is not kept; nothing else changes.'
+      : 'It will not be sent; nothing else changes.';
   }
   // A command's result under the composer: choices to pick from, Markdown, or plain text.
   let resultBody: ReactNode = null;
@@ -1533,17 +2117,36 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
       <>
         <p className="text-caption text-muted">{commandResult.title}</p>
         <div className="max-h-40 overflow-y-auto overflow-x-hidden">
-          {commandResult.options.map((choice) => <Button key={choice.name} size="sm" variant="subtle" disabled={!!busy || locked} className="h-auto min-h-8 w-full justify-start whitespace-normal text-left pointer-coarse:min-h-11" onClick={() => {
-            const next = `/${commandResult.command} ${choice.name} `;
-            updateText(next, next.length); pendingCaret.current = next.length; dismissResult(); textarea.current?.focus();
-          }}><span>{choice.name}</span><span className="text-caption text-muted">{choice.description}</span></Button>)}
+          {commandResult.options.map((choice) => (
+            <Button
+              key={choice.name}
+              size="sm"
+              variant="subtle"
+              disabled={!!busy || locked}
+              className="h-auto min-h-8 w-full justify-start whitespace-normal text-left pointer-coarse:min-h-11"
+              onClick={() => {
+                const next = `/${commandResult.command} ${choice.name} `;
+                updateText(next, next.length);
+                pendingCaret.current = next.length;
+                dismissResult();
+                textarea.current?.focus();
+              }}
+            >
+              <span>{choice.name}</span>
+              <span className="text-caption text-muted">{choice.description}</span>
+            </Button>
+          ))}
         </div>
       </>
     );
   } else if (commandResult?.kind === 'text' && commandResult.markdown) {
     resultBody = <Markdown text={commandResult.text} />;
   } else if (commandResult && commandResult.kind !== 'action') {
-    resultBody = <p className="whitespace-pre-wrap" role="status">{commandResult.text || 'Command completed.'}</p>;
+    resultBody = (
+      <p className="whitespace-pre-wrap" role="status">
+        {commandResult.text || 'Command completed.'}
+      </p>
+    );
   }
   const combo = trigger
     ? {
@@ -1560,7 +2163,16 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
     <form
       ref={setFormEl}
       // `data-draft` marks unsent work (text, picked files, uploads, a parked draft); an update waits while it is set.
-      data-draft={text.trim() || files.length || uploads.length || parked?.text.trim() || parked?.files.length || parked?.uploads.length ? '' : undefined}
+      data-draft={
+        text.trim() ||
+        files.length ||
+        uploads.length ||
+        parked?.text.trim() ||
+        parked?.files.length ||
+        parked?.uploads.length
+          ? ''
+          : undefined
+      }
       className={cn(
         // The composer keeps its normal surface and shadow while typing.
         'relative isolate flex flex-col rounded-lg bg-raised shadow-float',
@@ -1619,7 +2231,16 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         />
       )}
       {editing && (
-        <EditStrip workdir={session.workdir} editing={editing} preview={shownPreview.preview} error={shownPreview.error} mode={editMode} onMode={setEditMode} disabled={!!busy} note={editNote} />
+        <EditStrip
+          workdir={session.workdir}
+          editing={editing}
+          preview={shownPreview.preview}
+          error={shownPreview.error}
+          mode={editMode}
+          onMode={setEditMode}
+          disabled={!!busy}
+          note={editNote}
+        />
       )}
       {answering?.kind === 'question' && (
         // Answer mode (DESIGN.md Composer): the question is the composer's extension, above what answers it.
@@ -1637,130 +2258,275 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         />
       )}
       {answering?.kind === 'plan' && (
-        <ComposerPlan plan={answering.plan} sessionId={session.id} planVersion={session.plan_version} chosen={staged} disabled={!!busy || locked} onChoose={(choices) => {
-          setChosen({ id: answering.interaction.id, choices });
-          if (choices.length && text) updateText('', 0);
-        }} onAnswer={() => void sendAnswer()} />
+        <ComposerPlan
+          plan={answering.plan}
+          sessionId={session.id}
+          planVersion={session.plan_version}
+          chosen={staged}
+          disabled={!!busy || locked}
+          onChoose={(choices) => {
+            setChosen({ id: answering.interaction.id, choices });
+            if (choices.length && text) updateText('', 0);
+          }}
+          onAnswer={() => void sendAnswer()}
+        />
       )}
       {subagent && (
         <p className="flex items-start gap-2 px-3.5 pt-3 pb-1 text-chat text-muted max-sm:text-chat-lg">
           <Lock aria-hidden="true" className="mt-1.5 size-3.5 shrink-0 text-faint" />
           <span className="min-w-0">
             Subagents take no messages.{' '}
-            <button type="button" className="text-left text-body underline decoration-hairline-strong underline-offset-2 hover:text-ink" onClick={onThread}>Write to {taskName(session) || 'the thread'} ↖</button>
+            <button
+              type="button"
+              className="text-left text-body underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+              onClick={onThread}
+            >
+              Write to {taskName(session) || 'the thread'} ↖
+            </button>
           </span>
         </p>
       )}
-      {!subagent && (accountFix || resendable || (!locked && (budgetWarning || atBudget)) || last?.status === 'uncertain' || last?.status === 'rejected' || error || notice || commandBlocked || (shapedCommand && commandsError) || (live && steerBlocked && !answering) || selectionChanged) && (
-        <div className="flex flex-col gap-1 px-3.5 pt-2 pb-1">
-          {last?.status === 'uncertain' && (
-            <Note tone="warn" role="alert">
-              Your last submission may have changed the provider state. Check the conversation and settings before retrying; it will not be resent automatically.
-            </Note>
-          )}
-          {last?.status === 'rejected' && (
-            <Note tone="error" role="alert">
-              Last submission rejected{last.error ? `: ${last.error}` : '.'}
-            </Note>
-          )}
-          {error && (
-            <Note tone="error" role="alert">
-              {error}
-            </Note>
-          )}
-          {notice && (
-            <Note tone="warn" role="alert">
-              {notice}
-            </Note>
-          )}
-          {budgetWarning && !locked && <Note tone="warn" role="status">{budgetWarning}</Note>}
-          {atBudget && !locked && (
-            <Note tone="warn" role="status">
-              {session.budget?.wrapping_up ? 'Budget reached: the Thread is wrapping up and writing its handoff.' : 'Budget reached.'} Your draft is kept; raise or remove the budget to send it.{' '}
-              <Button size="sm" variant="subtle" onClick={() => { if (!tools.current?.open('usage')) setError('The usage control is unavailable now.'); }}>Change budget</Button>
-            </Note>
-          )}
-          {commandBlocked && <Note role="status">{commandBlocked}</Note>}
-          {shapedCommand && commandsError && <Note tone="error" role="alert">{commandsError} <Button size="sm" variant="subtle" onClick={() => { setCommandVersion((v) => v + 1); setDismissed(null); textarea.current?.focus(); }}>Retry commands</Button></Note>}
-          {live && steerUnavailable && !cmd && !answering && <Note>{steerUnavailable}. Enter sends your message after this turn.</Note>}
-          {selectionChanged && <Note>Current model: {modelName(meta, session.provider, session.model)} · {effortLabel(session.effort ?? '')} effort · {sizeLabel(session.context_size || 'default')} context. Draft settings apply when its next turn starts.</Note>}
-          {settingsSteerReason && !cmd && !answering && <Note>{settingsSteerReason}</Note>}
-          {(accountFix || resendable) && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {accountFix && (
-                <Button size="sm" variant="primary" className="animate-rise" onClick={() => openAccount(session.provider || 'copilot')}>
-                  {failure.recoveryLabel ?? 'Sign in again'}
+      {!subagent &&
+        (accountFix ||
+          resendable ||
+          (!locked && (budgetWarning || atBudget)) ||
+          last?.status === 'uncertain' ||
+          last?.status === 'rejected' ||
+          error ||
+          notice ||
+          commandBlocked ||
+          (shapedCommand && commandsError) ||
+          (live && steerBlocked && !answering) ||
+          selectionChanged) && (
+          <div className="flex flex-col gap-1 px-3.5 pt-2 pb-1">
+            {last?.status === 'uncertain' && (
+              <Note tone="warn" role="alert">
+                Your last submission may have changed the provider state. Check the conversation and settings before
+                retrying; it will not be resent automatically.
+              </Note>
+            )}
+            {last?.status === 'rejected' && (
+              <Note tone="error" role="alert">
+                Last submission rejected{last.error ? `: ${last.error}` : '.'}
+              </Note>
+            )}
+            {error && (
+              <Note tone="error" role="alert">
+                {error}
+              </Note>
+            )}
+            {notice && (
+              <Note tone="warn" role="alert">
+                {notice}
+              </Note>
+            )}
+            {budgetWarning && !locked && (
+              <Note tone="warn" role="status">
+                {budgetWarning}
+              </Note>
+            )}
+            {atBudget && !locked && (
+              <Note tone="warn" role="status">
+                {session.budget?.wrapping_up
+                  ? 'Budget reached: the Thread is wrapping up and writing its handoff.'
+                  : 'Budget reached.'}{' '}
+                Your draft is kept; raise or remove the budget to send it.{' '}
+                <Button
+                  size="sm"
+                  variant="subtle"
+                  onClick={() => {
+                    if (!tools.current?.open('usage')) setError('The usage control is unavailable now.');
+                  }}
+                >
+                  Change budget
                 </Button>
-              )}
-              {resendable && (
-                <Tip label="Puts the last prompt back here to edit or send again. Nothing is sent until you do.">
-                  <Button size="sm" variant="secondary" className="animate-rise" onClick={resend}>
-                    <RotateCcw />
-                    Resend last prompt
+              </Note>
+            )}
+            {commandBlocked && <Note role="status">{commandBlocked}</Note>}
+            {shapedCommand && commandsError && (
+              <Note tone="error" role="alert">
+                {commandsError}{' '}
+                <Button
+                  size="sm"
+                  variant="subtle"
+                  onClick={() => {
+                    setCommandVersion((v) => v + 1);
+                    setDismissed(null);
+                    textarea.current?.focus();
+                  }}
+                >
+                  Retry commands
+                </Button>
+              </Note>
+            )}
+            {live && steerUnavailable && !cmd && !answering && (
+              <Note>{steerUnavailable}. Enter sends your message after this turn.</Note>
+            )}
+            {selectionChanged && (
+              <Note>
+                Current model: {modelName(meta, session.provider, session.model)} · {effortLabel(session.effort ?? '')}{' '}
+                effort · {sizeLabel(session.context_size || 'default')} context. Draft settings apply when its next turn
+                starts.
+              </Note>
+            )}
+            {settingsSteerReason && !cmd && !answering && <Note>{settingsSteerReason}</Note>}
+            {(accountFix || resendable) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {accountFix && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    className="animate-rise"
+                    onClick={() => openAccount(session.provider || 'copilot')}
+                  >
+                    {failure.recoveryLabel ?? 'Sign in again'}
                   </Button>
-                </Tip>
-              )}
-            </div>
-          )}
-        </div>
+                )}
+                {resendable && (
+                  <Tip label="Puts the last prompt back here to edit or send again. Nothing is sent until you do.">
+                    <Button size="sm" variant="secondary" className="animate-rise" onClick={resend}>
+                      <RotateCcw />
+                      Resend last prompt
+                    </Button>
+                  </Tip>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      {onCommandOutput && (
+        <p role="status" className="sr-only">
+          {announced}
+        </p>
       )}
-      {onCommandOutput && <p role="status" className="sr-only">{announced}</p>}
       {!subagent && commandResult && commandResult.kind !== 'action' && (
         <div className="px-3.5 py-2 text-ui text-body">
-          <div className="flex items-center gap-2 pb-1"><span className="text-caption text-muted">Command result</span><span className="flex-1" /><Button size="icon-sm" variant="subtle" aria-label="Dismiss command result" onClick={() => dismissResult()}><X /></Button></div>
+          <div className="flex items-center gap-2 pb-1">
+            <span className="text-caption text-muted">Command result</span>
+            <span className="flex-1" />
+            <Button size="icon-sm" variant="subtle" aria-label="Dismiss command result" onClick={() => dismissResult()}>
+              <X />
+            </Button>
+          </div>
           {resultBody}
         </div>
       )}
       {!subagent && queueStrip.mounted && (
         <Collapse open={queue.length > 0} appear={!queueAtMount} onClosed={queueStrip.onClosed}>
-        <details className="group/queue px-3.5 py-1.5" open>
-          <summary className="flex h-6 list-none items-center gap-2 text-caption text-muted select-none [&::-webkit-details-marker]:hidden">
-            <ListEnd aria-hidden="true" className="size-3.5" />
-            <span className="tabular-nums">{shownQueue.length} waiting</span>
-            <span aria-hidden="true">·</span>
-            <span>{session.queue_paused ? 'Paused' : 'Sent after this turn'}</span>
-            <span className="flex-1" />
-            {session.queue_paused && (
-              <Button size="sm" variant="secondary" className="h-6" disabled={!!busy || locked} onClick={() => void action('queue', () => api.queueAction(session.id, 'resume'))}>
-                Resume
-              </Button>
-            )}
-            <Button size="sm" variant="subtle" className="h-6 text-muted" disabled={!!busy || locked} onClick={() => discard.ask({ kind: 'all', count: shownQueue.length })}>
-              Clear
-            </Button>
-          </summary>
-          <ol className="flex flex-col gap-0.5 pb-1">
-            {shownQueue.map((q, i) => (
-              <li key={q.request_id} className="flex items-start gap-2 text-ui text-body">
-                <span className="mt-0.5 w-4 shrink-0 text-right text-caption tabular-nums text-muted">{i + 1}</span>
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  {q.from && <span className="text-caption text-accent">{q.from.reply ? 'Reply from ' : 'From '}{q.from.from_name || 'another thread'}</span>}
-                  {/* Edited where it waits: its place, files and settings stay; only the words change. */}
-                  {queueEdit?.id === q.request_id ? (
-                    <>
-                      {/* eslint-disable-next-line jsx-a11y/no-autofocus -- The owner just pressed Edit on this row. */}
-                      <Textarea autoFocus rows={2} aria-label="Edit waiting message" value={queueEdit.text} readOnly={!!busy} onChange={(e) => setQueueEdit({ id: q.request_id, text: e.target.value })} />
-                      <span className="flex justify-end gap-2">
-                        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setQueueEdit(null)}>Cancel edit</Button>
-                        <Button size="sm" variant="secondary" loading={busy === 'queue-edit'} disabled={!!busy || locked || (!queueEdit.text.trim() && !q.files?.length && !q.attachments?.length)} onClick={() => void action('queue-edit', async () => { await api.editQueued(session.id, q.request_id, queueEdit.text); setQueueEdit(null); })}>Save</Button>
-                      </span>
-                    </>
-                  ) : q.text && <span className="truncate" title={q.text}>{q.from ? peerText(q.text) : q.text}</span>}
-                  {q.settings && !q.from && <span className="text-caption text-muted">{modelName(meta, session.provider, q.settings.model)} · {effortLabel(q.settings.effort)} effort · {sizeLabel(q.settings.context_size)} context</span>}
-                  <QueuedExtras files={q.files} attachments={q.attachments} />
-                </span>
-                {ownQueued(q) && queueEdit?.id !== q.request_id && (
-                  <Button size="icon-sm" variant="subtle" className="text-muted" aria-label={`Edit waiting message: ${queuedLabel(q)}`} disabled={!!busy || locked} onClick={() => setQueueEdit({ id: q.request_id, text: q.text })}>
-                    <Pencil />
-                  </Button>
-                )}
-                <Button size="icon-sm" variant="subtle" className="text-muted" aria-label={`Cancel waiting message: ${queuedLabel(q)}`} disabled={!!busy || locked} onClick={() => discard.ask({ kind: 'one', id: q.request_id, text: q.text, label: queuedLabel(q) })}>
-                  <X />
+          <details className="group/queue px-3.5 py-1.5" open>
+            <summary className="flex h-6 list-none items-center gap-2 text-caption text-muted select-none [&::-webkit-details-marker]:hidden">
+              <ListEnd aria-hidden="true" className="size-3.5" />
+              <span className="tabular-nums">{shownQueue.length} waiting</span>
+              <span aria-hidden="true">·</span>
+              <span>{session.queue_paused ? 'Paused' : 'Sent after this turn'}</span>
+              <span className="flex-1" />
+              {session.queue_paused && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-6"
+                  disabled={!!busy || locked}
+                  onClick={() => void action('queue', () => api.queueAction(session.id, 'resume'))}
+                >
+                  Resume
                 </Button>
-              </li>
-            ))}
-          </ol>
-        </details>
+              )}
+              <Button
+                size="sm"
+                variant="subtle"
+                className="h-6 text-muted"
+                disabled={!!busy || locked}
+                onClick={() => discard.ask({ kind: 'all', count: shownQueue.length })}
+              >
+                Clear
+              </Button>
+            </summary>
+            <ol className="flex flex-col gap-0.5 pb-1">
+              {shownQueue.map((q, i) => (
+                <li key={q.request_id} className="flex items-start gap-2 text-ui text-body">
+                  <span className="mt-0.5 w-4 shrink-0 text-right text-caption tabular-nums text-muted">{i + 1}</span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    {q.from && (
+                      <span className="text-caption text-accent">
+                        {q.from.reply ? 'Reply from ' : 'From '}
+                        {q.from.from_name || 'another thread'}
+                      </span>
+                    )}
+                    {/* Edited where it waits: its place, files and settings stay; only the words change. */}
+                    {queueEdit?.id === q.request_id ? (
+                      <>
+                        <Textarea
+                          // eslint-disable-next-line jsx-a11y/no-autofocus -- The owner just pressed Edit on this row.
+                          autoFocus
+                          rows={2}
+                          aria-label="Edit waiting message"
+                          value={queueEdit.text}
+                          readOnly={!!busy}
+                          onChange={(e) => setQueueEdit({ id: q.request_id, text: e.target.value })}
+                        />
+                        <span className="flex justify-end gap-2">
+                          <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setQueueEdit(null)}>
+                            Cancel edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={busy === 'queue-edit'}
+                            disabled={
+                              !!busy || locked || (!queueEdit.text.trim() && !q.files?.length && !q.attachments?.length)
+                            }
+                            onClick={() =>
+                              void action('queue-edit', async () => {
+                                await api.editQueued(session.id, q.request_id, queueEdit.text);
+                                setQueueEdit(null);
+                              })
+                            }
+                          >
+                            Save
+                          </Button>
+                        </span>
+                      </>
+                    ) : (
+                      q.text && (
+                        <span className="truncate" title={q.text}>
+                          {q.from ? peerText(q.text) : q.text}
+                        </span>
+                      )
+                    )}
+                    {q.settings && !q.from && (
+                      <span className="text-caption text-muted">
+                        {modelName(meta, session.provider, q.settings.model)} · {effortLabel(q.settings.effort)} effort
+                        · {sizeLabel(q.settings.context_size)} context
+                      </span>
+                    )}
+                    <QueuedExtras files={q.files} attachments={q.attachments} />
+                  </span>
+                  {ownQueued(q) && queueEdit?.id !== q.request_id && (
+                    <Button
+                      size="icon-sm"
+                      variant="subtle"
+                      className="text-muted"
+                      aria-label={`Edit waiting message: ${queuedLabel(q)}`}
+                      disabled={!!busy || locked}
+                      onClick={() => setQueueEdit({ id: q.request_id, text: q.text })}
+                    >
+                      <Pencil />
+                    </Button>
+                  )}
+                  <Button
+                    size="icon-sm"
+                    variant="subtle"
+                    className="text-muted"
+                    aria-label={`Cancel waiting message: ${queuedLabel(q)}`}
+                    disabled={!!busy || locked}
+                    onClick={() => discard.ask({ kind: 'one', id: q.request_id, text: q.text, label: queuedLabel(q) })}
+                  >
+                    <X />
+                  </Button>
+                </li>
+              ))}
+            </ol>
+          </details>
         </Collapse>
       )}
       {(riskConfirm.target || riskConfirm.props.open) && (
@@ -1786,7 +2552,10 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
           onConfirm={confirmDiscard}
         >
           {discard.target?.kind === 'one' && (
-            <p className="mt-3 line-clamp-3 rounded-sm bg-sunken px-3 py-2 text-ui text-ink" title={discard.target.label}>
+            <p
+              className="mt-3 line-clamp-3 rounded-sm bg-sunken px-3 py-2 text-ui text-ink"
+              title={discard.target.label}
+            >
               {discard.target.label}
             </p>
           )}
@@ -1796,7 +2565,12 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
       {(uploads.length > 0 || files.length > 0) && (
         <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-3">
           {uploads.map((u) => (
-            <UploadChip key={u.key} item={u} onRemove={() => removeUpload(u.key)} onKeepText={u.text === undefined ? undefined : () => keepAsText(u)} />
+            <UploadChip
+              key={u.key}
+              item={u}
+              onRemove={() => removeUpload(u.key)}
+              onKeepText={u.text === undefined ? undefined : () => keepAsText(u)}
+            />
           ))}
           {files.map((f) => (
             <FileRefChip key={f} path={f} onRemove={() => removeFile(f)} />
@@ -1804,47 +2578,52 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
         </div>
       )}
 
-      {!settledRow && <>
-      <label className="sr-only" htmlFor="composer-text">
-        {answering ? 'Your answer' : 'Message'}
-      </label>
-      <div className="relative">
-      <textarea
-        ref={textarea}
-        id="composer-text"
-        rows={2}
-        value={subagent ? '' : text}
-        placeholder={suggestion ? '' : describePlaceholder()}
-        aria-describedby={suggestion ? SUGGESTION_ID : undefined}
-        onChange={(e) => updateText(e.target.value, e.target.selectionStart ?? e.target.value.length)}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-        onKeyDown={onKeyDown}
-        onBlur={(e) => {
-          if (popup.current?.contains(e.relatedTarget as Node | null)) return;
-          if (triggerKey) setDismissed(triggerKey);
-        }}
-        onPaste={(e) => {
-          if (locked) return;
-          const pasted = Array.from(e.clipboardData.files);
-          if (pasted.length) {
-            e.preventDefault();
-            addFiles(pasted);
-            return;
-          }
-          // A long paste goes as a file the agent reads in parts; an answer carries no files, so it keeps the text.
-          const t = e.clipboardData.getData('text/plain');
-          const file = new File([t], 'pasted-text.txt', { type: 'text/plain' });
-          if (answering || file.size <= LIMITS.pasteFile) return;
-          e.preventDefault();
-          addFiles([file], t);
-        }}
-        disabled={!!busy || locked}
-        {...combo}
-        className={cn('max-h-[40dvh] min-h-14 in-data-keyboard:max-h-[calc(var(--app-height)*0.3)] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-chat text-ink outline-hidden [field-sizing:content] disabled:text-muted max-sm:text-chat-lg', locked && 'min-h-0 h-2 pt-0')}
-      />
-      {suggestion && <SuggestionGhost text={suggestion} onUse={takeSuggestion} />}
-      </div>
-      </>}
+      {!settledRow && (
+        <>
+          <label className="sr-only" htmlFor="composer-text">
+            {answering ? 'Your answer' : 'Message'}
+          </label>
+          <div className="relative">
+            <textarea
+              ref={textarea}
+              id="composer-text"
+              rows={2}
+              value={subagent ? '' : text}
+              placeholder={suggestion ? '' : describePlaceholder()}
+              aria-describedby={suggestion ? SUGGESTION_ID : undefined}
+              onChange={(e) => updateText(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+              onKeyDown={onKeyDown}
+              onBlur={(e) => {
+                if (popup.current?.contains(e.relatedTarget as Node | null)) return;
+                if (triggerKey) setDismissed(triggerKey);
+              }}
+              onPaste={(e) => {
+                if (locked) return;
+                const pasted = Array.from(e.clipboardData.files);
+                if (pasted.length) {
+                  e.preventDefault();
+                  addFiles(pasted);
+                  return;
+                }
+                // A long paste goes as a file the agent reads in parts; an answer carries no files, so it keeps the text.
+                const t = e.clipboardData.getData('text/plain');
+                const file = new File([t], 'pasted-text.txt', { type: 'text/plain' });
+                if (answering || file.size <= LIMITS.pasteFile) return;
+                e.preventDefault();
+                addFiles([file], t);
+              }}
+              disabled={!!busy || locked}
+              {...combo}
+              className={cn(
+                'max-h-[40dvh] min-h-14 in-data-keyboard:max-h-[calc(var(--app-height)*0.3)] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-chat text-ink outline-hidden [field-sizing:content] disabled:text-muted max-sm:text-chat-lg',
+                locked && 'min-h-0 h-2 pt-0',
+              )}
+            />
+            {suggestion && <SuggestionGhost text={suggestion} onUse={takeSuggestion} />}
+          </div>
+        </>
+      )}
 
       {/* One control row (DESIGN.md D3): Attach and the pickers at left, the actions at right. On a phone the effort,
           context, permissions and execution pickers fold into a More menu; a narrow row folds its labels in priority order
@@ -1853,7 +2632,15 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
           beside them. The branch sits left of the actions (owner, 2026-11-09, revamp mock 2); the time split is on Tools > Usage.
           A settled or archived Thread has this row alone, 44px (revamp mock 1): its state, Reopen, the model and mode
           as text, then Tools and the branch. */}
-      <div ref={toolbar} data-fold="" className={cn('flex items-center data-[fold~=wrap]:flex-wrap data-[fold~=wrap]:gap-y-1', settledRow ? 'min-h-11 gap-1.5 pr-3 pl-3.5 data-[fold~=wrap]:py-1.5' : 'gap-0.5 px-2 pt-1 pb-2', twoChoices && 'max-sm:flex-wrap max-sm:gap-y-1')}>
+      <div
+        ref={toolbar}
+        data-fold=""
+        className={cn(
+          'flex items-center data-[fold~=wrap]:flex-wrap data-[fold~=wrap]:gap-y-1',
+          settledRow ? 'min-h-11 gap-1.5 pr-3 pl-3.5 data-[fold~=wrap]:py-1.5' : 'gap-0.5 px-2 pt-1 pb-2',
+          twoChoices && 'max-sm:flex-wrap max-sm:gap-y-1',
+        )}
+      >
         {settledRow && (
           <>
             <span className="mr-1.5 flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink">
@@ -1865,7 +2652,9 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
                 <ArchiveRestore />
                 Reopen
               </Button>
-            ) : <span className="text-caption text-muted">This thread is read-only.</span>}
+            ) : (
+              <span className="text-caption text-muted">This thread is read-only.</span>
+            )}
             <span className="flex-1" />
           </>
         )}
@@ -1916,205 +2705,447 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
           </div>
         ) : (
           <>
-        {settledRow ? (
-          // Values, not controls: text in `muted`, the whole of it in the tip and the name.
-          <Tip openOnClick label={<>Model: {modelLabel}{routed && <span className="block text-on-primary/70">Latest turn ran on {routed}</span>}<span className="block">Effort and context size: {tuningLabel}</span><span className="block">Permissions and execution: {runLabel}</span><span className="block text-on-primary/70">This thread is read-only.</span></>}>
-            <button type="button" aria-label={`Model: ${modelLabel}. Effort and context size: ${tuningLabel}. Permissions and execution: ${runLabel}. This thread is read-only.`} className="flex h-7 min-w-0 cursor-default items-center rounded-sm text-caption text-muted">
-              <span data-squeeze="" className="truncate">{modelLabel} · {tuningLabel} · {runLabel}</span>
-            </button>
-          </Tip>
-        ) : (
-        <Picker
-          id="composer-model"
-          icon={<ModelIcon model={subagent ? subagent.model ?? '' : selection.model} fallback={<Cpu aria-hidden="true" className="text-faint" />} />}
-          label="Model"
-          heading={providerLabel(meta, session.provider)}
-          value={subagent ? subagent.model ?? '' : selection.model}
-          display={subagent ? (subagent.model ? modelName(meta, session.provider, subagent.model) : 'Not reported') : modelLabel}
-          choices={models.map((m) => {
-            const estimate = estimateTurnCost(m, session.context, contextSize);
-            const prices = session.capabilities.usage ? modelCostLine(m, false) : '';
-            const group = appSettings.custom_models?.find((c) => `${c.name}/${c.model_id}` === m.id)?.name;
-            return { value: m.id, label: <span className="flex items-center gap-2"><ModelIcon model={m.id} fallback={<span aria-hidden="true" className="size-4 shrink-0" />} className="size-4 shrink-0" />{m.name}</span>, group, description: [prices, session.capabilities.usage && estimate !== null ? `Estimate: ≈ ${formatCredits(estimate)} AI credits per model request, input only` : ''].filter(Boolean).join(' · ') };
-          })}
-          disabled={settingsLocked}
-          // On a phone it wraps the row by its 44px target, not its label, and grows back to the label where there is room.
-          className="pointer-coarse:min-w-11 max-sm:max-w-max max-sm:grow max-sm:basis-11"
-          reason={subagent ? SPAWNED : undefined}
-          hint={routed && !subagent ? `Latest turn ran on ${routed}` : undefined}
-          lock={!!subagent}
-          onChange={(v) => void settings({ model: v })}
-        />
-        )}
-        {hiddenModel && <span className="text-caption text-muted max-sm:hidden">Hidden in Settings</span>}
-        <ComposerTools
-          ref={tools}
-          session={session}
-          model={catalog.find((m) => m.id === session.model)}
-          agentReason={locked ? 'This thread is read-only.' : live || busy ? 'The agent changes between turns.' : undefined}
-          subagent={subagent}
-          onAgent={(agent) => void chooseAgent(agent)}
-          onStyle={subagent ? undefined : chooseStyle}
-          onSkills={subagent ? undefined : chooseSkills}
-          styleReason={newTask ? undefined : 'Fixed when the Thread started.'}
-        />
-        {!settledRow && <span aria-hidden="true" className={cn('mx-1 h-4 w-px bg-hairline-strong max-sm:hidden', !locked && 'in-data-[fold~=more]:hidden')} />}
-        {!settledRow && (subagent ? (
-          <Tip label={<>{`Effort: ${effortLabel(subagent.effort)}`}<span className="block text-on-primary/70">{SPAWNED}</span></>}>
-            <Button id="composer-effort-context" size="sm" variant="subtle" aria-disabled="true" aria-label={`Effort: ${effortLabel(subagent.effort)}. Locked. ${SPAWNED}`} className="text-body aria-disabled:cursor-default aria-disabled:opacity-100 max-sm:hidden">
-              <Gauge aria-hidden="true" className="text-faint" />
-              <span className="in-data-[fold~=tuning]:hidden">{effortLabel(subagent.effort)}</span>
-              <Lock aria-hidden="true" className="!size-3 text-faint" />
-            </Button>
-          </Tip>
-        ) : settingsLocked || fixedTuning ? (
-          <Tip label={<>{`Effort and context size: ${tuningLabel}`}<span className="block text-on-primary/70">{tuningReason}</span></>}>
-            <Button id="composer-effort-context" size="sm" variant="subtle" aria-disabled="true" aria-label={`Effort and context size: ${tuningLabel}. ${tuningReason}`} className="text-muted max-sm:hidden in-data-[fold~=more]:hidden">
-              <Gauge aria-hidden="true" className="text-faint" />
-              <span className="in-data-[fold~=tuning]:hidden">{tuningLabel}</span>
-              <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
-            </Button>
-          </Tip>
-        ) : (
-          <Menu.Root modal={false}>
-            <Tip label={`Effort and context size: ${tuningLabel}`}>
-              <Menu.Trigger render={<Button id="composer-effort-context" size="sm" variant="subtle" aria-label={`Effort and context size: ${tuningLabel}`} className="max-sm:hidden in-data-[fold~=more]:hidden" />}>
-                <Gauge aria-hidden="true" className="text-faint" />
-                <span className="in-data-[fold~=tuning]:hidden">{tuningLabel}</span>
-                <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
-              </Menu.Trigger>
-            </Tip>
-            <Menu.Content side="top" align="start" className={PHONE_PICKER}>{tuningItems}</Menu.Content>
-          </Menu.Root>
-        ))}
-        <span aria-hidden="true" className={cn('mx-1 h-4 w-px bg-hairline-strong max-sm:hidden', !locked && 'in-data-[fold~=more]:hidden')} />
-        {/* Permissions and execution: one menu, since both say how freely the agent acts; its glyph follows both. */}
-        {subagent ? (
-          <Tip label={<>{`Permissions and execution: ${runLabel}`}<span className="block text-on-primary/70">Inherited from the Thread. Change it in the Thread&rsquo;s composer.</span></>}>
-            <Button id="composer-mode" size="sm" variant="subtle" aria-disabled="true" aria-label={`Permissions and execution: ${runLabel}, inherited from the Thread. Locked.`} className="text-body aria-disabled:cursor-default aria-disabled:opacity-100 max-sm:hidden">
-              {runIcon}
-              {runFace}
-              <span className="font-normal text-muted max-md:hidden in-data-[fold~=permissions]:hidden">inherited from the Thread</span>
-              <Lock aria-hidden="true" className="!size-3 text-faint" />
-            </Button>
-          </Tip>
-        ) : !settledRow && (
-          <Menu.Root modal={false} onOpenChange={setExecutionOpen}>
-            <Tip label={<>{`Permissions and execution: ${runLabel}${objectiveSuffix}`}<span className="block text-on-primary/70">{risk.text}</span></>}>
-              <Menu.Trigger render={<Button id="composer-mode" size="sm" variant="subtle" aria-label={`Permissions and execution: ${runLabel}`} aria-busy={!!busy} className={cn('max-sm:hidden in-data-[fold~=more]:hidden', risk.tone)} />}>
-                {runIcon}
-                {runFace}
-                <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
-              </Menu.Trigger>
-            </Tip>
-            <Menu.Content side="top" align="start" className={cn('max-w-80', PHONE_PICKER)}>
-              {riskLine}
-              <Menu.Separator />
-              {permissionItems}
-              {executionItems}
-            </Menu.Content>
-          </Menu.Root>
-        )}
-        {!newTask && !subagent && <BackgroundTasks key={session.id} sessionId={session.id} snapshot={session.background_tasks} locked={locked} onOutput={onCommandOutput} />}
-        {!locked && (
-          <Menu.Root modal={false} onOpenChange={setExecutionOpen}>
-            <Tip label="Effort, context, permissions and execution">
-              <Menu.Trigger render={<Button id="composer-more" size="icon" variant="subtle" aria-label="More settings: effort, context, permissions and execution" className="text-muted sm:hidden sm:in-data-[fold~=more]:inline-flex" />}>
-                <Ellipsis />
-              </Menu.Trigger>
-            </Tip>
-            <Menu.Content side="top" align="start" className={cn('max-w-80', PHONE_PICKER)}>
-              {settingsLocked ? <p className="max-w-64 px-2 py-1 text-caption text-muted">Effort and context cannot change now.</p> : tuningItems}
-              <Menu.Separator />
-              {riskLine}
-              {permissionItems}
-              {executionItems}
-            </Menu.Content>
-          </Menu.Root>
-        )}
+            {settledRow ? (
+              // Values, not controls: text in `muted`, the whole of it in the tip and the name.
+              <Tip
+                openOnClick
+                label={
+                  <>
+                    Model: {modelLabel}
+                    {routed && <span className="block text-on-primary/70">Latest turn ran on {routed}</span>}
+                    <span className="block">Effort and context size: {tuningLabel}</span>
+                    <span className="block">Permissions and execution: {runLabel}</span>
+                    <span className="block text-on-primary/70">This thread is read-only.</span>
+                  </>
+                }
+              >
+                <button
+                  type="button"
+                  aria-label={`Model: ${modelLabel}. Effort and context size: ${tuningLabel}. Permissions and execution: ${runLabel}. This thread is read-only.`}
+                  className="flex h-7 min-w-0 cursor-default items-center rounded-sm text-caption text-muted"
+                >
+                  <span data-squeeze="" className="truncate">
+                    {modelLabel} · {tuningLabel} · {runLabel}
+                  </span>
+                </button>
+              </Tip>
+            ) : (
+              <Picker
+                id="composer-model"
+                icon={
+                  <ModelIcon
+                    model={subagent ? (subagent.model ?? '') : selection.model}
+                    fallback={<Cpu aria-hidden="true" className="text-faint" />}
+                  />
+                }
+                label="Model"
+                heading={providerLabel(meta, session.provider)}
+                value={subagent ? (subagent.model ?? '') : selection.model}
+                display={
+                  subagent
+                    ? subagent.model
+                      ? modelName(meta, session.provider, subagent.model)
+                      : 'Not reported'
+                    : modelLabel
+                }
+                choices={models.map((m) => {
+                  const estimate = estimateTurnCost(m, session.context, contextSize);
+                  const prices = session.capabilities.usage ? modelCostLine(m, false) : '';
+                  const group = appSettings.custom_models?.find((c) => `${c.name}/${c.model_id}` === m.id)?.name;
+                  return {
+                    value: m.id,
+                    label: (
+                      <span className="flex items-center gap-2">
+                        <ModelIcon
+                          model={m.id}
+                          fallback={<span aria-hidden="true" className="size-4 shrink-0" />}
+                          className="size-4 shrink-0"
+                        />
+                        {m.name}
+                      </span>
+                    ),
+                    group,
+                    description: [
+                      prices,
+                      session.capabilities.usage && estimate !== null
+                        ? `Estimate: ≈ ${formatCredits(estimate)} AI credits per model request, input only`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
+                  };
+                })}
+                disabled={settingsLocked}
+                // On a phone it wraps the row by its 44px target, not its label, and grows back to the label where there is room.
+                className="pointer-coarse:min-w-11 max-sm:max-w-max max-sm:grow max-sm:basis-11"
+                reason={subagent ? SPAWNED : undefined}
+                hint={routed && !subagent ? `Latest turn ran on ${routed}` : undefined}
+                lock={!!subagent}
+                onChange={(v) => void settings({ model: v })}
+              />
+            )}
+            {hiddenModel && <span className="text-caption text-muted max-sm:hidden">Hidden in Settings</span>}
+            <ComposerTools
+              ref={tools}
+              session={session}
+              model={catalog.find((m) => m.id === session.model)}
+              agentReason={
+                locked ? 'This thread is read-only.' : live || busy ? 'The agent changes between turns.' : undefined
+              }
+              subagent={subagent}
+              onAgent={(agent) => void chooseAgent(agent)}
+              onStyle={subagent ? undefined : chooseStyle}
+              onSkills={subagent ? undefined : chooseSkills}
+              styleReason={newTask ? undefined : 'Fixed when the Thread started.'}
+            />
+            {!settledRow && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'mx-1 h-4 w-px bg-hairline-strong max-sm:hidden',
+                  !locked && 'in-data-[fold~=more]:hidden',
+                )}
+              />
+            )}
+            {!settledRow &&
+              (subagent ? (
+                <Tip
+                  label={
+                    <>
+                      {`Effort: ${effortLabel(subagent.effort)}`}
+                      <span className="block text-on-primary/70">{SPAWNED}</span>
+                    </>
+                  }
+                >
+                  <Button
+                    id="composer-effort-context"
+                    size="sm"
+                    variant="subtle"
+                    aria-disabled="true"
+                    aria-label={`Effort: ${effortLabel(subagent.effort)}. Locked. ${SPAWNED}`}
+                    className="text-body aria-disabled:cursor-default aria-disabled:opacity-100 max-sm:hidden"
+                  >
+                    <Gauge aria-hidden="true" className="text-faint" />
+                    <span className="in-data-[fold~=tuning]:hidden">{effortLabel(subagent.effort)}</span>
+                    <Lock aria-hidden="true" className="!size-3 text-faint" />
+                  </Button>
+                </Tip>
+              ) : settingsLocked || fixedTuning ? (
+                <Tip
+                  label={
+                    <>
+                      {`Effort and context size: ${tuningLabel}`}
+                      <span className="block text-on-primary/70">{tuningReason}</span>
+                    </>
+                  }
+                >
+                  <Button
+                    id="composer-effort-context"
+                    size="sm"
+                    variant="subtle"
+                    aria-disabled="true"
+                    aria-label={`Effort and context size: ${tuningLabel}. ${tuningReason}`}
+                    className="text-muted max-sm:hidden in-data-[fold~=more]:hidden"
+                  >
+                    <Gauge aria-hidden="true" className="text-faint" />
+                    <span className="in-data-[fold~=tuning]:hidden">{tuningLabel}</span>
+                    <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
+                  </Button>
+                </Tip>
+              ) : (
+                <Menu.Root modal={false}>
+                  <Tip label={`Effort and context size: ${tuningLabel}`}>
+                    <Menu.Trigger
+                      render={
+                        <Button
+                          id="composer-effort-context"
+                          size="sm"
+                          variant="subtle"
+                          aria-label={`Effort and context size: ${tuningLabel}`}
+                          className="max-sm:hidden in-data-[fold~=more]:hidden"
+                        />
+                      }
+                    >
+                      <Gauge aria-hidden="true" className="text-faint" />
+                      <span className="in-data-[fold~=tuning]:hidden">{tuningLabel}</span>
+                      <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
+                    </Menu.Trigger>
+                  </Tip>
+                  <Menu.Content side="top" align="start" className={PHONE_PICKER}>
+                    {tuningItems}
+                  </Menu.Content>
+                </Menu.Root>
+              ))}
+            <span
+              aria-hidden="true"
+              className={cn('mx-1 h-4 w-px bg-hairline-strong max-sm:hidden', !locked && 'in-data-[fold~=more]:hidden')}
+            />
+            {/* Permissions and execution: one menu, since both say how freely the agent acts; its glyph follows both. */}
+            {subagent ? (
+              <Tip
+                label={
+                  <>
+                    {`Permissions and execution: ${runLabel}`}
+                    <span className="block text-on-primary/70">
+                      Inherited from the Thread. Change it in the Thread&rsquo;s composer.
+                    </span>
+                  </>
+                }
+              >
+                <Button
+                  id="composer-mode"
+                  size="sm"
+                  variant="subtle"
+                  aria-disabled="true"
+                  aria-label={`Permissions and execution: ${runLabel}, inherited from the Thread. Locked.`}
+                  className="text-body aria-disabled:cursor-default aria-disabled:opacity-100 max-sm:hidden"
+                >
+                  {runIcon}
+                  {runFace}
+                  <span className="font-normal text-muted max-md:hidden in-data-[fold~=permissions]:hidden">
+                    inherited from the Thread
+                  </span>
+                  <Lock aria-hidden="true" className="!size-3 text-faint" />
+                </Button>
+              </Tip>
+            ) : (
+              !settledRow && (
+                <Menu.Root modal={false} onOpenChange={setExecutionOpen}>
+                  <Tip
+                    label={
+                      <>
+                        {`Permissions and execution: ${runLabel}${objectiveSuffix}`}
+                        <span className="block text-on-primary/70">{risk.text}</span>
+                      </>
+                    }
+                  >
+                    <Menu.Trigger
+                      render={
+                        <Button
+                          id="composer-mode"
+                          size="sm"
+                          variant="subtle"
+                          aria-label={`Permissions and execution: ${runLabel}`}
+                          aria-busy={!!busy}
+                          className={cn('max-sm:hidden in-data-[fold~=more]:hidden', risk.tone)}
+                        />
+                      }
+                    >
+                      {runIcon}
+                      {runFace}
+                      <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
+                    </Menu.Trigger>
+                  </Tip>
+                  <Menu.Content side="top" align="start" className={cn('max-w-80', PHONE_PICKER)}>
+                    {riskLine}
+                    <Menu.Separator />
+                    {permissionItems}
+                    {executionItems}
+                  </Menu.Content>
+                </Menu.Root>
+              )
+            )}
+            {!newTask && !subagent && (
+              <BackgroundTasks
+                key={session.id}
+                sessionId={session.id}
+                snapshot={session.background_tasks}
+                locked={locked}
+                onOutput={onCommandOutput}
+              />
+            )}
+            {!locked && (
+              <Menu.Root modal={false} onOpenChange={setExecutionOpen}>
+                <Tip label="Effort, context, permissions and execution">
+                  <Menu.Trigger
+                    render={
+                      <Button
+                        id="composer-more"
+                        size="icon"
+                        variant="subtle"
+                        aria-label="More settings: effort, context, permissions and execution"
+                        className="text-muted sm:hidden sm:in-data-[fold~=more]:inline-flex"
+                      />
+                    }
+                  >
+                    <Ellipsis />
+                  </Menu.Trigger>
+                </Tip>
+                <Menu.Content side="top" align="start" className={cn('max-w-80', PHONE_PICKER)}>
+                  {settingsLocked ? (
+                    <p className="max-w-64 px-2 py-1 text-caption text-muted">Effort and context cannot change now.</p>
+                  ) : (
+                    tuningItems
+                  )}
+                  <Menu.Separator />
+                  {riskLine}
+                  {permissionItems}
+                  {executionItems}
+                </Menu.Content>
+              </Menu.Root>
+            )}
           </>
         )}
         {/* The actions: the send button keeps the far right, so Stop and Decline rise in beside it and nothing else moves. */}
         {/* The branch rides with them; once the row has wrapped, it takes the last row of its own and the actions keep the
             right of the first, so Send never leaves a gap above it (owner, 2026-11-18, on a phone). */}
         <span className="ml-auto flex shrink-0 items-center gap-0.5 in-data-[fold~=wrap]:contents">
-        {project && !newTask && (
-          <span data-composer-foot="" className="flex min-w-0 items-center gap-1 empty:hidden *:data-place:max-w-48 in-data-[fold~=wrap]:order-last in-data-[fold~=wrap]:basis-full">
-            <PlaceFoot session={session} project={project} />
-          </span>
-        )}
-        <span className="flex shrink-0 items-center gap-0.5 in-data-[fold~=wrap]:ml-auto">
-        {/* Saving a setting is words: the Task's state glyph is the one ring. */}
-        {busy === 'settings' && <output className="mr-1 text-caption text-muted">Saving…</output>}
-        {/* The /btw mode cue, drawn with the text that names it: Send's icon alone does not say it asks aside. */}
-        {cmd?.name === ASIDE_COMMAND && asideOK && <Chip tone="accent" className="mr-1">Aside · not sent to the agent</Chip>}
-        {(busy === 'stop' || stopping) && <output className="mr-1 text-caption text-muted">Stopping…</output>}
-        <Appear show={stopShown}>
-          <Tip label={!session.capabilities.cancel ? 'This provider cannot cancel a turn' : !live && backgroundRunning ? 'Stop this thread’s background work and the threads it started' : 'Stop the turn and the agent’s attached background shells, and hold the waiting messages'}>
-            <Button ref={stopButton} size="icon-md" variant="ink" aria-label={!live && backgroundRunning ? "Stop thread" : autopilot ? "Stop autopilot" : "Stop turn"} className="rounded-full" loading={busy === 'stop'} disabled={!!busy || locked || !session.capabilities.cancel} onClick={() => void action('stop', async () => {
-              // Marked at the press: the turn's end can arrive before the cancel request answers.
-              stopRefocus.current = true;
-              try { onSessionUpdate(await api.cancel(session.id)); } catch (err) { stopRefocus.current = false; throw err; }
-              setStopping(true);
-            })}>
-              <Square className="!size-3" fill="currentColor" />
-            </Button>
-          </Tip>
-        </Appear>
-        <Appear show={answering?.kind === 'question' && !!answering.interaction.elicitation}>
-          <Tip label="Dismiss this form without declining it">
-            <Button size="icon-md" variant="secondary" aria-label="Cancel" className="ml-1 rounded-full" loading={busy === 'cancel'} disabled={!!busy || locked} onClick={() => void decline('cancel')}>
-              <Undo2 aria-hidden="true" strokeWidth={2.25} />
-            </Button>
-          </Tip>
-        </Appear>
-        <Appear show={answering?.kind === 'question'}>
-          <Tip label="Decline to answer this question">
-            <Button size="icon-md" variant="danger" aria-label="Decline" className="ml-1 rounded-full" loading={busy === 'decline'} disabled={!!busy || locked} onClick={() => void decline()}>
-              <X aria-hidden="true" strokeWidth={2.25} />
-            </Button>
-          </Tip>
-        </Appear>
-        {/* While a turn runs, one Send named and drawn for Enter's action, and a menu beside it holding the other. */}
-        {twoChoices ? (
-          <span className="ml-1 flex items-center max-sm:ml-0.5">
-            <Tip label={describeChoiceTip(primary)}>
-              <Button size="icon-md" variant="primary" aria-label={blocked ? `${CHOICE_LABEL[primary]}. ${blocked}` : CHOICE_LABEL[primary]} className="rounded-l-full rounded-r-none" loading={busy === primary} aria-disabled={cannotSubmit || undefined} onClick={() => void send(primary)}>
-                <PrimaryIcon aria-hidden="true" strokeWidth={2.25} />
-              </Button>
-            </Tip>
-            <Menu.Root modal={false}>
-              <Tip label="More send options">
-                <Menu.Trigger render={<Button size="icon-md" variant="primary" aria-label="More send options" className="rounded-l-none rounded-r-full border-l border-on-primary/25" loading={busy === other} disabled={cannotSubmit} />}>
-                  <ChevronDown aria-hidden="true" strokeWidth={2.25} />
-                </Menu.Trigger>
+          {project && !newTask && (
+            <span
+              data-composer-foot=""
+              className="flex min-w-0 items-center gap-1 empty:hidden *:data-place:max-w-48 in-data-[fold~=wrap]:order-last in-data-[fold~=wrap]:basis-full"
+            >
+              <PlaceFoot session={session} project={project} />
+            </span>
+          )}
+          <span className="flex shrink-0 items-center gap-0.5 in-data-[fold~=wrap]:ml-auto">
+            {/* Saving a setting is words: the Task's state glyph is the one ring. */}
+            {busy === 'settings' && <output className="mr-1 text-caption text-muted">Saving…</output>}
+            {/* The /btw mode cue, drawn with the text that names it: Send's icon alone does not say it asks aside. */}
+            {cmd?.name === ASIDE_COMMAND && asideOK && (
+              <Chip tone="accent" className="mr-1">
+                Aside · not sent to the agent
+              </Chip>
+            )}
+            {(busy === 'stop' || stopping) && <output className="mr-1 text-caption text-muted">Stopping…</output>}
+            <Appear show={stopShown}>
+              <Tip
+                label={
+                  !session.capabilities.cancel
+                    ? 'This provider cannot cancel a turn'
+                    : !live && backgroundRunning
+                      ? 'Stop this thread’s background work and the threads it started'
+                      : 'Stop the turn and the agent’s attached background shells, and hold the waiting messages'
+                }
+              >
+                <Button
+                  ref={stopButton}
+                  size="icon-md"
+                  variant="ink"
+                  aria-label={!live && backgroundRunning ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn'}
+                  className="rounded-full"
+                  loading={busy === 'stop'}
+                  disabled={!!busy || locked || !session.capabilities.cancel}
+                  onClick={() =>
+                    void action('stop', async () => {
+                      // Marked at the press: the turn's end can arrive before the cancel request answers.
+                      stopRefocus.current = true;
+                      try {
+                        onSessionUpdate(await api.cancel(session.id));
+                      } catch (err) {
+                        stopRefocus.current = false;
+                        throw err;
+                      }
+                      setStopping(true);
+                    })
+                  }
+                >
+                  <Square className="!size-3" fill="currentColor" />
+                </Button>
               </Tip>
-              <Menu.Content side="top" align="end">
-                <Menu.Actions items={[otherAction]} />
-              </Menu.Content>
-            </Menu.Root>
+            </Appear>
+            <Appear show={answering?.kind === 'question' && !!answering.interaction.elicitation}>
+              <Tip label="Dismiss this form without declining it">
+                <Button
+                  size="icon-md"
+                  variant="secondary"
+                  aria-label="Cancel"
+                  className="ml-1 rounded-full"
+                  loading={busy === 'cancel'}
+                  disabled={!!busy || locked}
+                  onClick={() => void decline('cancel')}
+                >
+                  <Undo2 aria-hidden="true" strokeWidth={2.25} />
+                </Button>
+              </Tip>
+            </Appear>
+            <Appear show={answering?.kind === 'question'}>
+              <Tip label="Decline to answer this question">
+                <Button
+                  size="icon-md"
+                  variant="danger"
+                  aria-label="Decline"
+                  className="ml-1 rounded-full"
+                  loading={busy === 'decline'}
+                  disabled={!!busy || locked}
+                  onClick={() => void decline()}
+                >
+                  <X aria-hidden="true" strokeWidth={2.25} />
+                </Button>
+              </Tip>
+            </Appear>
+            {/* While a turn runs, one Send named and drawn for Enter's action, and a menu beside it holding the other. */}
+            {twoChoices ? (
+              <span className="ml-1 flex items-center max-sm:ml-0.5">
+                <Tip label={describeChoiceTip(primary)}>
+                  <Button
+                    size="icon-md"
+                    variant="primary"
+                    aria-label={blocked ? `${CHOICE_LABEL[primary]}. ${blocked}` : CHOICE_LABEL[primary]}
+                    className="rounded-l-full rounded-r-none"
+                    loading={busy === primary}
+                    aria-disabled={cannotSubmit || undefined}
+                    onClick={() => void send(primary)}
+                  >
+                    <PrimaryIcon aria-hidden="true" strokeWidth={2.25} />
+                  </Button>
+                </Tip>
+                <Menu.Root modal={false}>
+                  <Tip label="More send options">
+                    <Menu.Trigger
+                      render={
+                        <Button
+                          size="icon-md"
+                          variant="primary"
+                          aria-label="More send options"
+                          className="rounded-l-none rounded-r-full border-l border-on-primary/25"
+                          loading={busy === other}
+                          disabled={cannotSubmit}
+                        />
+                      }
+                    >
+                      <ChevronDown aria-hidden="true" strokeWidth={2.25} />
+                    </Menu.Trigger>
+                  </Tip>
+                  <Menu.Content side="top" align="end">
+                    <Menu.Actions items={[otherAction]} />
+                  </Menu.Content>
+                </Menu.Root>
+              </span>
+            ) : subagent ? (
+              <Tip label="Subagents take no messages">
+                <Button
+                  size="icon-md"
+                  variant="primary"
+                  aria-disabled="true"
+                  aria-label="Send. Subagents take no messages"
+                  className="ml-1 rounded-full aria-disabled:opacity-30"
+                >
+                  <ArrowUp aria-hidden="true" strokeWidth={2.25} />
+                </Button>
+              </Tip>
+            ) : (
+              !locked && (
+                <Tip label={describeSendTip()}>
+                  <Button
+                    type="submit"
+                    size="icon-md"
+                    variant="primary"
+                    aria-label={blocked ? `${sendLabel}. ${blocked}` : sendLabel}
+                    className="ml-1 rounded-full"
+                    loading={busy === (answering ? 'answer' : enter)}
+                    aria-disabled={sendOff || undefined}
+                    onClick={(e) => sendOff && e.preventDefault()}
+                  >
+                    <ArrowUp aria-hidden="true" strokeWidth={2.25} />
+                  </Button>
+                </Tip>
+              )
+            )}
           </span>
-        ) : subagent ? (
-          <Tip label="Subagents take no messages">
-            <Button size="icon-md" variant="primary" aria-disabled="true" aria-label="Send. Subagents take no messages" className="ml-1 rounded-full aria-disabled:opacity-30">
-              <ArrowUp aria-hidden="true" strokeWidth={2.25} />
-            </Button>
-          </Tip>
-        ) : !locked && (
-          <Tip label={describeSendTip()}>
-            <Button type="submit" size="icon-md" variant="primary" aria-label={blocked ? `${sendLabel}. ${blocked}` : sendLabel} className="ml-1 rounded-full" loading={busy === (answering ? 'answer' : enter)} aria-disabled={sendOff || undefined} onClick={(e) => sendOff && e.preventDefault()}>
-              <ArrowUp aria-hidden="true" strokeWidth={2.25} />
-            </Button>
-          </Tip>
-        )}
-        </span>
         </span>
       </div>
-      {busy && busy !== 'settings' && (
-        <output className="sr-only">
-          Updating {busy}…
-        </output>
-      )}
+      {busy && busy !== 'settings' && <output className="sr-only">Updating {busy}…</output>}
     </form>
   );
 }

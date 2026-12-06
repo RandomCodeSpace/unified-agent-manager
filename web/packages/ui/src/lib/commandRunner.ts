@@ -5,7 +5,10 @@
  * Reads server-sent events from `body` until it ends, calling `onEvent` with each event's name and
  * data as it completes. A read may end anywhere, mid-line or mid-character; lines end in LF or CRLF.
  */
-export async function streamSse(body: ReadableStream<Uint8Array>, onEvent: (event: string, data: string) => void): Promise<void> {
+export async function streamSse(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (event: string, data: string) => void,
+): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let rest = '';
@@ -69,10 +72,16 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
 
-export interface OutputChunk { stream: 'stdout' | 'stderr'; data: string }
+export interface OutputChunk {
+  stream: 'stdout' | 'stderr';
+  data: string;
+}
 
 /** What the cap needs of a logged command: its output, and whether its start was dropped. */
-export interface Logged { chunks: OutputChunk[]; cut?: boolean }
+export interface Logged {
+  chunks: OutputChunk[];
+  cut?: boolean;
+}
 
 /** `chunks` with `chunk` at its end, joined to the last one while that is the same stream and short. */
 export function appendChunk(chunks: OutputChunk[], chunk: OutputChunk): OutputChunk[] {

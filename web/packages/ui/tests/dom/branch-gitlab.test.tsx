@@ -16,22 +16,57 @@ afterEach(() => vi.restoreAllMocks());
 const P = 'https://gitlab.example.com/group/repo/-';
 const SHA = 'a'.repeat(40);
 const origin = { host: 'gitlab.example.com', path: 'group/repo' };
-const mr = (iid: number, state = 'opened') => ({ iid, title: `Change ${iid}`, state, draft: false, web_url: `${P}/merge_requests/${iid}` });
-const base = (extra: Partial<GitLabPipelineState>): GitLabPipelineState => ({ supported: true, auto_investigate: false, can_investigate: false, origin, ...extra });
-const failedPipeline = (extra: Partial<GitLabPipelineState> = {}) => base({
-  commit: { sha: SHA, branch: 'demo', task_id: 'thread', task_name: 'Demo', created_at: '2026-12-01T10:00:00Z', source: 'head' },
-  pipeline: { id: 91, status: 'failed', sha: SHA, ref: 'demo', web_url: `${P}/pipelines/91` },
-  jobs: [
-    { id: 7, name: 'unit', stage: 'test', status: 'failed', allow_failure: false, web_url: `${P}/jobs/7`, failure_kind: 'Tests failed', failure_detail: '2 tests' },
-    { id: 8, name: 'lint', stage: 'test', status: 'success', allow_failure: false, web_url: `${P}/jobs/8` },
-  ],
+const mr = (iid: number, state = 'opened') => ({
+  iid,
+  title: `Change ${iid}`,
+  state,
+  draft: false,
+  web_url: `${P}/merge_requests/${iid}`,
+});
+const base = (extra: Partial<GitLabPipelineState>): GitLabPipelineState => ({
+  supported: true,
+  auto_investigate: false,
+  can_investigate: false,
+  origin,
   ...extra,
 });
+const failedPipeline = (extra: Partial<GitLabPipelineState> = {}) =>
+  base({
+    commit: {
+      sha: SHA,
+      branch: 'demo',
+      task_id: 'thread',
+      task_name: 'Demo',
+      created_at: '2026-12-01T10:00:00Z',
+      source: 'head',
+    },
+    pipeline: { id: 91, status: 'failed', sha: SHA, ref: 'demo', web_url: `${P}/pipelines/91` },
+    jobs: [
+      {
+        id: 7,
+        name: 'unit',
+        stage: 'test',
+        status: 'failed',
+        allow_failure: false,
+        web_url: `${P}/jobs/7`,
+        failure_kind: 'Tests failed',
+        failure_detail: '2 tests',
+      },
+      { id: 8, name: 'lint', stage: 'test', status: 'success', allow_failure: false, web_url: `${P}/jobs/8` },
+    ],
+    ...extra,
+  });
 
 function show(state: GitLabPipelineState, compact = false, update = vi.fn(), select = vi.fn()) {
-  render(<ApiContext.Provider value={api}><TaskActionsContext.Provider value={{ select } as unknown as TaskActions}><GitLabItemsContext.Provider value={{ sessionId: 'thread', origin, state, update }}>
-    <BranchGitLab compact={compact} />
-  </GitLabItemsContext.Provider></TaskActionsContext.Provider></ApiContext.Provider>);
+  render(
+    <ApiContext.Provider value={api}>
+      <TaskActionsContext.Provider value={{ select } as unknown as TaskActions}>
+        <GitLabItemsContext.Provider value={{ sessionId: 'thread', origin, state, update }}>
+          <BranchGitLab compact={compact} />
+        </GitLabItemsContext.Provider>
+      </TaskActionsContext.Provider>
+    </ApiContext.Provider>,
+  );
   return { update, select };
 }
 
@@ -42,7 +77,7 @@ async function openPipeline() {
   return { user, panel: within(await screen.findByRole('dialog', { name: 'Pipeline #91' })) };
 }
 
-test('no merge request and no pipeline: nothing takes the branch link\'s place', () => {
+test("no merge request and no pipeline: nothing takes the branch link's place", () => {
   show(base({}));
   expect(chip()).toBeNull();
   expect(screen.queryByRole('button', { name: /^Pipeline/ })).toBeNull();
@@ -64,7 +99,11 @@ test('several merge requests: the newest open one, +N, every one in the tooltip'
   expect(chip().textContent).toContain('!6+2');
   await userEvent.setup().hover(chip());
   const tip = await screen.findByRole('tooltip');
-  expect([...tip.querySelectorAll('div')].map((d) => d.textContent).filter((t) => t?.startsWith('!'))).toEqual(['!6 · Change 6 · open', '!5 · Change 5 · open', '!7 · Change 7 · merged']);
+  expect([...tip.querySelectorAll('div')].map((d) => d.textContent).filter((t) => t?.startsWith('!'))).toEqual([
+    '!6 · Change 6 · open',
+    '!5 · Change 5 · open',
+    '!7 · Change 7 · merged',
+  ]);
 });
 
 test('folded (a phone) the merge request keeps the glyph, !iid, +N and one dot', () => {
@@ -74,7 +113,9 @@ test('folded (a phone) the merge request keeps the glyph, !iid, +N and one dot',
 });
 
 test('the pipeline opens its jobs: each links to GitLab, a failed one shows its failure and opens its log', async () => {
-  const trace = vi.spyOn(api, 'gitlabJobTrace').mockResolvedValue({ text: 'ok line\n--- FAIL: TestWidget\nFAIL\n', truncated: false });
+  const trace = vi
+    .spyOn(api, 'gitlabJobTrace')
+    .mockResolvedValue({ text: 'ok line\n--- FAIL: TestWidget\nFAIL\n', truncated: false });
   show(failedPipeline());
   const { user, panel } = await openPipeline();
   const pipelineLink = panel.getByRole('link', { name: 'Pipeline #91' });
@@ -93,7 +134,9 @@ test('the pipeline opens its jobs: each links to GitLab, a failed one shows its 
 });
 
 test('Refresh reads the pipeline again and hands the new state up', async () => {
-  const next = failedPipeline({ pipeline: { id: 91, status: 'running', sha: SHA, ref: 'demo', web_url: `${P}/pipelines/91` } });
+  const next = failedPipeline({
+    pipeline: { id: 91, status: 'running', sha: SHA, ref: 'demo', web_url: `${P}/pipelines/91` },
+  });
   const refresh = vi.spyOn(api, 'refreshGitlabPipeline').mockResolvedValue(next);
   const { update } = show(failedPipeline());
   const { user, panel } = await openPipeline();
@@ -126,11 +169,13 @@ test('an investigation already started opens its thread', async () => {
   expect(select).toHaveBeenCalledWith('inv');
 });
 
-test('in the header the merge request chip takes the branch link\'s place and the branch link moves to the actions menu', async () => {
+test("in the header the merge request chip takes the branch link's place and the branch link moves to the actions menu", async () => {
   vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ merge_requests: [mr(42)] }));
   const { user } = await openTask('t20');
   const header = screen.getByRole('group', { name: /^State: / });
-  await waitFor(() => expect(header.querySelector('#branch-gitlab')?.getAttribute('aria-label')).toBe('Merge request !42: open'));
+  await waitFor(() =>
+    expect(header.querySelector('#branch-gitlab')?.getAttribute('aria-label')).toBe('Merge request !42: open'),
+  );
   expect(header.querySelector('#branch-link')).toBeNull();
   const menu = await openMenu(user, 'Thread actions');
   expect(menu.getByRole('menuitem', { name: /on the web|is not pushed/ })).toBeTruthy();
@@ -144,10 +189,15 @@ test('in the header with no merge request and no pipeline the branch link stays 
   expect(header.querySelector('#branch-gitlab')).toBeNull();
 });
 
-test('the Thread\'s GitLab project is read once also while a turn runs, again when a turn ends, never when one starts', async () => {
+test("the Thread's GitLab project is read once also while a turn runs, again when a turn ends, never when one starts", async () => {
   const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({}));
-  const wrapper = ({ children }: { children: ReactNode }) => <ApiContext.Provider value={api}>{children}</ApiContext.Provider>;
-  const { result, rerender } = renderHook(({ working }) => useGitLabOrigin('live', working), { wrapper, initialProps: { working: true } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext.Provider value={api}>{children}</ApiContext.Provider>
+  );
+  const { result, rerender } = renderHook(({ working }) => useGitLabOrigin('live', working), {
+    wrapper,
+    initialProps: { working: true },
+  });
   // Opened mid-turn: read at once, so the conversation links GitLab before the turn ends.
   await act(async () => {});
   expect(result.current[0]?.origin?.path).toBe('group/repo');

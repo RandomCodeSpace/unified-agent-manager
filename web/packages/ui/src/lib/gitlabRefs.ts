@@ -10,11 +10,22 @@ import { readableInput, toolKind } from './transcript.ts';
 
 export type GitLabKind = 'mr' | 'issue' | 'epic' | 'pipeline' | 'job';
 /** `group` is an epic's group when it is not the project's parent group. */
-export interface GitLabRef { kind: GitLabKind; id: number; group?: string }
+export interface GitLabRef {
+  kind: GitLabKind;
+  id: number;
+  group?: string;
+}
 /** `web_url` is the project's web address (scheme, host, port, sub-path and `path`); without it, https on `host`. */
-export interface GitLabOrigin { host: string; path: string; web_url?: string }
+export interface GitLabOrigin {
+  host: string;
+  path: string;
+  web_url?: string;
+}
 /** The Thread's own tracked commit and its pipeline (the service's receipt). */
-export interface GitLabOwnPipeline { sha: string; pipelineId: number }
+export interface GitLabOwnPipeline {
+  sha: string;
+  pipelineId: number;
+}
 
 /** The most items one turn lists. */
 export const MAX_TURN_REFS = 20;
@@ -66,7 +77,11 @@ function sitePath(url: URL, origin: GitLabOrigin): string | null {
 /** A GitLab URL of an item of the Thread's project (or, for an epic, one of its groups). */
 export function parseGitLabUrl(href: string, origin: GitLabOrigin): GitLabRef | null {
   let url: URL;
-  try { url = new URL(href); } catch { return null; }
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
   const path = sitePath(url, origin);
   if (path === null) return null;
   const group = /^\/groups\/(.+?)\/-\/(?:epics|work_items)\/(\d+)$/.exec(path);
@@ -77,7 +92,8 @@ export function parseGitLabUrl(href: string, origin: GitLabOrigin): GitLabRef | 
   if (!m) return null;
   const id = Number(m[2]);
   if (!Number.isSafeInteger(id) || id <= 0) return null;
-  const kind: GitLabKind = m[1] === 'merge_requests' ? 'mr' : m[1] === 'pipelines' ? 'pipeline' : m[1] === 'jobs' ? 'job' : 'issue';
+  const kind: GitLabKind =
+    m[1] === 'merge_requests' ? 'mr' : m[1] === 'pipelines' ? 'pipeline' : m[1] === 'jobs' ? 'job' : 'issue';
   return { kind, id };
 }
 
@@ -94,16 +110,27 @@ function urlRefs(text: string, origin: GitLabOrigin): GitLabRef[] {
 
 /** The words of one simple command, after an `rtk` or `rtk proxy` prefix. */
 function commands(script: string): string[][] {
-  return script.split(/\n|&&|\|\||[;|]/).map((part) => {
-    const words = part.trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/^(['"])(.*)\1$/, '$2'));
-    let i = 0;
-    if (words[i] === 'rtk') i++;
-    if (words[i] === 'proxy') i++;
-    return words.slice(i);
-  }).filter((words) => words.length > 0);
+  return script
+    .split(/\n|&&|\|\||[;|]/)
+    .map((part) => {
+      const words = part
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((w) => w.replace(/^(['"])(.*)\1$/, '$2'));
+      let i = 0;
+      if (words[i] === 'rtk') i++;
+      if (words[i] === 'proxy') i++;
+      return words.slice(i);
+    })
+    .filter((words) => words.length > 0);
 }
 
-interface Glab { sub: string; verb: string; args: string[] }
+interface Glab {
+  sub: string;
+  verb: string;
+  args: string[];
+}
 
 /** A `glab` call on the Thread's own project; another `-R` project is not this Thread's. */
 function glabCall(words: string[], origin: GitLabOrigin): Glab | null {
@@ -122,12 +149,41 @@ function glabCall(words: string[], origin: GitLabOrigin): Glab | null {
 }
 
 /** Flags whose next word is a value, not an item. */
-const VALUE_FLAGS = new Set(['-P', '--per-page', '-p', '--page', '--pipeline-id', '-b', '--branch', '-t', '--type', '--state', '-F', '--output', '--after', '-g', '--group', '-m', '--message', '--title', '-d', '--description', '-l', '--label', '-a', '--assignee', '--jq']);
+const VALUE_FLAGS = new Set([
+  '-P',
+  '--per-page',
+  '-p',
+  '--page',
+  '--pipeline-id',
+  '-b',
+  '--branch',
+  '-t',
+  '--type',
+  '--state',
+  '-F',
+  '--output',
+  '--after',
+  '-g',
+  '--group',
+  '-m',
+  '--message',
+  '--title',
+  '-d',
+  '--description',
+  '-l',
+  '--label',
+  '-a',
+  '--assignee',
+  '--jq',
+]);
 
 function firstNumber(args: string[]): number | undefined {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (VALUE_FLAGS.has(a)) { i++; continue; }
+    if (VALUE_FLAGS.has(a)) {
+      i++;
+      continue;
+    }
     if (a.startsWith('-')) continue;
     const m = /^[!#]?([1-9]\d*)$/.exec(a);
     return m ? Number(m[1]) : undefined;
@@ -138,7 +194,8 @@ function firstNumber(args: string[]): number | undefined {
 function flagNumber(args: string[], names: string[]): number | undefined {
   for (let i = 0; i < args.length; i++) {
     for (const name of names) {
-      const value = args[i] === name ? args[i + 1] : args[i].startsWith(`${name}=`) ? args[i].slice(name.length + 1) : undefined;
+      const value =
+        args[i] === name ? args[i + 1] : args[i].startsWith(`${name}=`) ? args[i].slice(name.length + 1) : undefined;
       if (value && /^[1-9]\d*$/.test(value)) return Number(value);
     }
   }
@@ -170,7 +227,9 @@ function outputRefs(call: Glab, output: string, origin: GitLabOrigin): GitLabRef
   const out: GitLabRef[] = [];
   const project = `(?:${escape(origin.path)})?`;
   const short = (sigil: string) => new RegExp(`(?:^|[\\s(\\[,])${project}${escape(sigil)}([1-9]\\d*)\\b`, 'g');
-  const numbered = (kind: GitLabKind) => { for (const m of text.matchAll(/^number:\s+([1-9]\d*)\s*$/gm)) out.push({ kind, id: Number(m[1]) }); };
+  const numbered = (kind: GitLabKind) => {
+    for (const m of text.matchAll(/^number:\s+([1-9]\d*)\s*$/gm)) out.push({ kind, id: Number(m[1]) });
+  };
   if (call.sub === 'mr') {
     for (const m of text.matchAll(short('!'))) out.push({ kind: 'mr', id: Number(m[1]) });
     numbered('mr');
@@ -181,7 +240,8 @@ function outputRefs(call: Glab, output: string, origin: GitLabOrigin): GitLabRef
   } else if (call.sub === 'ci') {
     // "#2936820380" is a pipeline; "(#6)" is its per-project IID, not an ID.
     for (const m of text.matchAll(/(?:^|[^(\w#])#([1-9]\d*)\b/gm)) out.push({ kind: 'pipeline', id: Number(m[1]) });
-    if (/^# Pipeline:/m.test(text)) for (const m of text.matchAll(/^id:\s+([1-9]\d*)\s*$/gm)) out.push({ kind: 'pipeline', id: Number(m[1]) });
+    if (/^# Pipeline:/m.test(text))
+      for (const m of text.matchAll(/^id:\s+([1-9]\d*)\s*$/gm)) out.push({ kind: 'pipeline', id: Number(m[1]) });
   }
   return [...urlRefs(text, origin), ...out];
 }
@@ -196,7 +256,7 @@ function namesCommit(output: string, sha: string): boolean {
 function script(item: Item): string {
   const t = item.tool;
   if (item.kind !== 'tool' || !t || toolKind(t.name) !== 'command') return '';
-  return t.input ? readableInput(t.name, t.input).text : t.display_arg ?? '';
+  return t.input ? readableInput(t.name, t.input).text : (t.display_arg ?? '');
 }
 
 const gitWrite = (words: string[]) => words[0] === 'git' && (words[1] === 'push' || words[1] === 'commit');
@@ -208,13 +268,22 @@ const gitWrite = (words: string[]) => words[0] === 'git' && (words[1] === 'push'
  */
 export function gitLabCandidates(items: Item[], origin: GitLabOrigin): Item[] {
   const hosts = [lower(origin.host), lower(new URL(siteUrl(origin)).host)];
-  return items.filter((item) => !item.agent_id && (
-    (item.kind === 'assistant' && (hosts.some((host) => lower(item.text ?? '').includes(host)) || proseItems(item.text ?? '', origin).length > 0)) ||
-    commands(script(item)).some((words) => gitWrite(words) || !!glabCall(words, origin))));
+  return items.filter(
+    (item) =>
+      !item.agent_id &&
+      ((item.kind === 'assistant' &&
+        (hosts.some((host) => lower(item.text ?? '').includes(host)) ||
+          proseItems(item.text ?? '', origin).length > 0)) ||
+        commands(script(item)).some((words) => gitWrite(words) || !!glabCall(words, origin))),
+  );
 }
 
 /** A call whose output (or whole input) the compact view holds back. */
-export const needsBody = (item: Item) => item.kind === 'tool' && !!item.tool && ((!!item.tool.has_output && item.tool.output === undefined) || (!!item.tool.has_input && item.tool.input === undefined));
+export const needsBody = (item: Item) =>
+  item.kind === 'tool' &&
+  !!item.tool &&
+  ((!!item.tool.has_output && item.tool.output === undefined) ||
+    (!!item.tool.has_input && item.tool.input === undefined));
 
 /**
  * Every GitLab item the turn touched, in the order it touched them, each once: its main agent's
@@ -238,18 +307,21 @@ export function turnGitLabRefs(items: Item[], origin: GitLabOrigin, own?: GitLab
       }
       if (!gitWrite(words)) continue;
       if (words[1] === 'push') found.push(...urlRefs(output, origin));
-      if (own && t.status === 'completed' && namesCommit(output, own.sha)) found.push({ kind: 'pipeline', id: own.pipelineId });
+      if (own && t.status === 'completed' && namesCommit(output, own.sha))
+        found.push({ kind: 'pipeline', id: own.pipelineId });
     }
   }
   // A reply's links first, then what its prose names.
   for (const text of replies) found.push(...urlRefs(text, origin), ...proseItems(text, origin));
   const seen = new Set<string>();
-  return found.filter((r) => {
-    const key = refKey(r);
-    if (seen.has(key) || !Number.isSafeInteger(r.id)) return false;
-    seen.add(key);
-    return true;
-  }).slice(0, MAX_TURN_REFS);
+  return found
+    .filter((r) => {
+      const key = refKey(r);
+      if (seen.has(key) || !Number.isSafeInteger(r.id)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, MAX_TURN_REFS);
 }
 
 /**
@@ -273,15 +345,23 @@ const segments = (s: string) => s.split('/').map(encodeURIComponent).join('/');
 export const gitLabProjectUrl = (origin: GitLabOrigin) => origin.web_url ?? `https://${origin.host}/${origin.path}`;
 /** The host (and port) the project's web pages are on. */
 export const gitLabWebHost = (origin: GitLabOrigin) => new URL(gitLabProjectUrl(origin)).host;
-export const gitLabTreeUrl = (origin: GitLabOrigin, branch: string) => `${gitLabProjectUrl(origin)}/-/tree/${segments(branch)}`;
-export const gitLabCompareUrl = (origin: GitLabOrigin, target: string, source: string) => `${gitLabProjectUrl(origin)}/-/compare/${segments(target)}...${segments(source)}`;
-export const gitLabCommitUrl = (origin: GitLabOrigin, sha: string) => `${gitLabProjectUrl(origin)}/-/commit/${encodeURIComponent(sha)}`;
+export const gitLabTreeUrl = (origin: GitLabOrigin, branch: string) =>
+  `${gitLabProjectUrl(origin)}/-/tree/${segments(branch)}`;
+export const gitLabCompareUrl = (origin: GitLabOrigin, target: string, source: string) =>
+  `${gitLabProjectUrl(origin)}/-/compare/${segments(target)}...${segments(source)}`;
+export const gitLabCommitUrl = (origin: GitLabOrigin, sha: string) =>
+  `${gitLabProjectUrl(origin)}/-/commit/${encodeURIComponent(sha)}`;
 
 /** What an address on the Thread's project has after the project's path ('' for the project itself); null for any other address. */
 function projectRest(href: string, origin: GitLabOrigin): string | null {
   let url: URL;
-  try { url = new URL(href); } catch { return null; }
-  if ((url.protocol !== 'https:' && url.protocol !== new URL(siteUrl(origin)).protocol) || url.search || url.hash) return null;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== 'https:' && url.protocol !== new URL(siteUrl(origin)).protocol) || url.search || url.hash)
+    return null;
   const path = sitePath(url, origin);
   if (path === null) return null;
   const base = `/${origin.path}`;
@@ -291,7 +371,8 @@ function projectRest(href: string, origin: GitLabOrigin): string | null {
 /** Whether an address is the Thread's GitLab project itself. */
 export const isGitLabProjectUrl = (href: string, origin: GitLabOrigin) => projectRest(href, origin) === '';
 /** Whether an address is a commit of the Thread's GitLab project. */
-export const isGitLabCommitUrl = (href: string, origin: GitLabOrigin) => /^\/-\/commit\/[0-9a-f]{7,64}$/i.test(projectRest(href, origin) ?? '');
+export const isGitLabCommitUrl = (href: string, origin: GitLabOrigin) =>
+  /^\/-\/commit\/[0-9a-f]{7,64}$/i.test(projectRest(href, origin) ?? '');
 
 /** How a reply names the item when it gave only its address: "MR !72", "Pipeline #2283401". */
 export function gitLabWords(r: GitLabRef): string {
@@ -300,11 +381,17 @@ export function gitLabWords(r: GitLabRef): string {
 
 // "MR !72", "merge request !72", a bare "!72", "pipeline #2283401" or "pipeline 2283401", "issue #14" and
 // "job #501" in prose. An issue and a job need their noun: a bare "#14" is Markdown's and GitHub's too.
-const TEXT_REF = /\b(?:MR|merge request) ?!(\d+)\b|(?<![\w!&#/])!(\d+)\b|\bpipeline #?(\d+)\b|\bissue #(\d+)\b|\bjob #(\d+)\b/gi;
+const TEXT_REF =
+  /\b(?:MR|merge request) ?!(\d+)\b|(?<![\w!&#/])!(\d+)\b|\bpipeline #?(\d+)\b|\bissue #(\d+)\b|\bjob #(\d+)\b/gi;
 /** The kind each of TEXT_REF's groups names, then proseRefs' "group/proj!72". */
 const TEXT_KINDS: GitLabKind[] = ['mr', 'mr', 'pipeline', 'issue', 'job', 'mr'];
 
-interface MdNode { type: string; value?: string; url?: string; children?: MdNode[] }
+interface MdNode {
+  type: string;
+  value?: string;
+  url?: string;
+  children?: MdNode[];
+}
 
 const WHOLE_REF = new RegExp(`^(?:${TEXT_REF.source})$`, 'i');
 
@@ -322,7 +409,10 @@ function textRef(m: RegExpMatchArray): GitLabRef | null {
  */
 function proseRefs(origin: GitLabOrigin) {
   const path = escape(origin.path);
-  return new RegExp(`${TEXT_REF.source}|(?<![\\w./@-])${path}!(\\d+)\\b|(?<![\\w./@-])(${path})(?![\\w/!-]|\\.\\w)|\\b([0-9a-f]{40})\\b|\\bcommit ([0-9a-f]{7,12})\\b`, 'gi');
+  return new RegExp(
+    `${TEXT_REF.source}|(?<![\\w./@-])${path}!(\\d+)\\b|(?<![\\w./@-])(${path})(?![\\w/!-]|\\.\\w)|\\b([0-9a-f]{40})\\b|\\bcommit ([0-9a-f]{7,12})\\b`,
+    'gi',
+  );
 }
 
 const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
@@ -347,7 +437,10 @@ export function remarkGitLabRefs(origin: GitLabOrigin) {
   const prose = proseRefs(origin);
   const repeats = (link: MdNode | undefined, ref: GitLabRef) => {
     if (link?.type !== 'link' || !sameRef(parseGitLabUrl(link.url ?? '', origin), ref)) return false;
-    const label = (link.children ?? []).map((c) => c.value ?? '').join('').trim();
+    const label = (link.children ?? [])
+      .map((c) => c.value ?? '')
+      .join('')
+      .trim();
     const named = WHOLE_REF.exec(label);
     return /^https?:\/\//i.test(label) || (!!named && sameRef(textRef(named), ref));
   };
@@ -355,7 +448,10 @@ export function remarkGitLabRefs(origin: GitLabOrigin) {
     if (!node.children || node.type === 'link' || node.type === 'linkReference') return;
     const children = node.children;
     node.children = children.flatMap((child, i): MdNode[] => {
-      if (child.type !== 'text' || !child.value) { visit(child); return [child]; }
+      if (child.type !== 'text' || !child.value) {
+        visit(child);
+        return [child];
+      }
       const value = child.value;
       const out: MdNode[] = [];
       let at = 0;
@@ -364,7 +460,10 @@ export function remarkGitLabRefs(origin: GitLabOrigin) {
         const sha = m[8] ?? m[9];
         const place = m[7] ? gitLabProjectUrl(origin) : sha ? gitLabCommitUrl(origin, sha.toLowerCase()) : undefined;
         if (place) {
-          out.push({ type: 'text', value: value.slice(at, m.index) }, { type: 'link', url: place, children: [{ type: 'text', value: m[0] }] });
+          out.push(
+            { type: 'text', value: value.slice(at, m.index) },
+            { type: 'link', url: place, children: [{ type: 'text', value: m[0] }] },
+          );
           at = end;
           continue;
         }
@@ -375,7 +474,10 @@ export function remarkGitLabRefs(origin: GitLabOrigin) {
           at = value.length;
           break;
         }
-        out.push({ type: 'text', value: value.slice(at, m.index) }, { type: 'link', url: gitLabUrl(ref, origin), children: [{ type: 'text', value: m[0] }] });
+        out.push(
+          { type: 'text', value: value.slice(at, m.index) },
+          { type: 'link', url: gitLabUrl(ref, origin), children: [{ type: 'text', value: m[0] }] },
+        );
         at = end;
       }
       if (!out.length) return [child];

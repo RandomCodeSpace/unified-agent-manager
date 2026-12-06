@@ -50,7 +50,12 @@ export function parseNotifyMode(raw: string | null): NotifyMode | null {
 }
 
 /** Takes `key` for this tab: the record to store (older entries dropped), or null when another tab took it. */
-export function claimNotice(seen: Readonly<Record<string, number>>, key: string, now: number, retention = SEEN_FOR_MS): Record<string, number> | null {
+export function claimNotice(
+  seen: Readonly<Record<string, number>>,
+  key: string,
+  now: number,
+  retention = SEEN_FOR_MS,
+): Record<string, number> | null {
   if (key in seen && now - seen[key] < retention) return null;
   const next: Record<string, number> = {};
   for (const [k, at] of Object.entries(seen)) if (now - at < retention) next[k] = at;
@@ -67,7 +72,9 @@ export function needsHomeScreen(ua: string, touchPoints: number, standalone: boo
 export type NotifySupport = 'ok' | 'home-screen' | 'none';
 
 export function notifySupport(): NotifySupport {
-  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+  const standalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as { standalone?: boolean }).standalone === true;
   if (needsHomeScreen(navigator.userAgent, navigator.maxTouchPoints ?? 0, standalone)) return 'home-screen';
   return typeof Notification === 'undefined' ? 'none' : 'ok';
 }
@@ -109,8 +116,14 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('timed out')), ms);
     promise.then(
-      (v) => { clearTimeout(timer); resolve(v); },
-      (e: unknown) => { clearTimeout(timer); reject(e instanceof Error ? e : new Error(String(e))); },
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      },
     );
   });
 }
@@ -137,7 +150,10 @@ async function subscribePush(): Promise<boolean> {
       await sub.unsubscribe();
       sub = null;
     }
-    sub ??= await within(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), SUBSCRIBE_WAIT_MS);
+    sub ??= await within(
+      reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }),
+      SUBSCRIBE_WAIT_MS,
+    );
     await api.pushSubscribe(sub.toJSON());
     return true;
   } catch {
@@ -156,8 +172,14 @@ export async function enableNotifications(): Promise<EnableResult> {
   } catch {
     permission = Notification.permission;
   }
-  if (permission === 'denied') return { error: 'Notifications are blocked for this site. Allow them in the browser’s site settings, then try again.' };
-  if (permission !== 'granted') return { error: 'Notifications were not allowed. Allow them for this site in the browser’s site settings, then try again.' };
+  if (permission === 'denied')
+    return {
+      error: 'Notifications are blocked for this site. Allow them in the browser’s site settings, then try again.',
+    };
+  if (permission !== 'granted')
+    return {
+      error: 'Notifications were not allowed. Allow them for this site in the browser’s site settings, then try again.',
+    };
   const mode: NotifyMode = (await subscribePush()) ? 'push' : 'page';
   saveNotifyMode(mode);
   return { mode };
@@ -189,7 +211,9 @@ function report(opened = false): void {
   const task = document.visibilityState === 'visible' ? (viewing ?? '') : '';
   if (reports.open && (opened || reports.heard !== task)) {
     reports.heard = task;
-    void api.viewing(task).catch(() => { reports.heard = undefined; });
+    void api.viewing(task).catch(() => {
+      reports.heard = undefined;
+    });
   }
 }
 
@@ -216,16 +240,22 @@ export function startNotifications(): () => void {
   const container = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
   const onMessage = (event: MessageEvent) => {
     const data = event.data as { type?: string; task?: unknown; key?: unknown } | null;
-    if (data?.type === 'uam-viewing') event.ports[0]?.postMessage({ task: viewing, visible: document.visibilityState === 'visible' });
-    else if (data?.type === 'uam-open') { const target = parseNotificationTarget(data); if (target) openTask(target); }
-    else if (data?.type === 'uam-shown' && typeof data.key === 'string') void claim(data.key);
+    if (data?.type === 'uam-viewing')
+      event.ports[0]?.postMessage({ task: viewing, visible: document.visibilityState === 'visible' });
+    else if (data?.type === 'uam-open') {
+      const target = parseNotificationTarget(data);
+      if (target) openTask(target);
+    } else if (data?.type === 'uam-shown' && typeof data.key === 'string') void claim(data.key);
   };
   container?.addEventListener('message', onMessage);
   container?.startMessages();
   const onVisibility = () => report();
   document.addEventListener('visibilitychange', onVisibility);
   // A subscription the push service rotated, or a service that lost it, is sent again; where push stopped working, the page takes over.
-  if (loadNotifyMode() === 'push') void subscribePush().then((ok) => { if (!ok && loadNotifyMode() === 'push') saveNotifyMode('page'); });
+  if (loadNotifyMode() === 'push')
+    void subscribePush().then((ok) => {
+      if (!ok && loadNotifyMode() === 'push') saveNotifyMode('page');
+    });
   return () => {
     container?.removeEventListener('message', onMessage);
     document.removeEventListener('visibilitychange', onVisibility);
@@ -238,7 +268,11 @@ export function startNotifications(): () => void {
 async function claim(key: string): Promise<boolean> {
   const take = () => {
     try {
-      const next = claimNotice(JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}') as Record<string, number>, key, Date.now());
+      const next = claimNotice(
+        JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}') as Record<string, number>,
+        key,
+        Date.now(),
+      );
       if (next) localStorage.setItem(SEEN_KEY, JSON.stringify(next));
       return next !== null;
     } catch {
@@ -261,7 +295,13 @@ export async function handleNotice(n: Notice): Promise<void> {
   if (!onScreen()) await new Promise((r) => setTimeout(r, mode === 'push' ? PUSH_GRACE_MS : 300));
   if (!loadNotifyMode() || !(await claim(n.key)) || onScreen()) return;
   const tag = `uam-task-${n.session_id}`;
-  const options: NotificationOptions & { renotify?: boolean } = { tag, renotify: true, icon: '/icon-192.png', ...(n.body ? { body: n.body } : {}), data: { ...target, key: n.key } };
+  const options: NotificationOptions & { renotify?: boolean } = {
+    tag,
+    renotify: true,
+    icon: '/icon-192.png',
+    ...(n.body ? { body: n.body } : {}),
+    data: { ...target, key: n.key },
+  };
   try {
     const reg = await navigator.serviceWorker?.getRegistration('/');
     if (reg) return await reg.showNotification(n.title, options);

@@ -98,7 +98,10 @@ export function mainCall(s: Subagent, subagents: readonly Subagent[]): string | 
  * with what is loaded here and not in it, by time: older pages read from the record before it,
  * newer items after it. Without one, the loaded items alone.
  */
-export function mergeOutline(server: readonly OutlineItem[] | undefined, held: readonly OutlineItem[]): readonly OutlineItem[] {
+export function mergeOutline(
+  server: readonly OutlineItem[] | undefined,
+  held: readonly OutlineItem[],
+): readonly OutlineItem[] {
   if (!server?.length) return held;
   const known = new Set(server.map((item) => item.id));
   const extra = held.filter((item) => !known.has(item.id));
@@ -137,7 +140,11 @@ export interface Replies {
  * there is none), with the `task` calls and loaded subagents of each. Membership comes from here,
  * never from the window on screen or the live tail, so a long reply is counted whole.
  */
-export function replyIndex(index: readonly OutlineItem[], subagents: readonly Subagent[], timings: readonly TurnTiming[] = []): Replies {
+export function replyIndex(
+  index: readonly OutlineItem[],
+  subagents: readonly Subagent[],
+  timings: readonly TurnTiming[] = [],
+): Replies {
   const byParent = parentMap(subagents);
   const list: Reply[] = [];
   const byKey = new Map<string, Reply>();
@@ -174,7 +181,8 @@ export function replyIndex(index: readonly OutlineItem[], subagents: readonly Su
   }
   for (const r of list) {
     if (r.calls.length > IDENTITY_LIMIT) continue;
-    for (const s of r.subagents) tones.set(s.id, IDENTITY_TONES[r.calls.indexOf(s.parent_tool_call_id!) % IDENTITY_TONES.length]);
+    for (const s of r.subagents)
+      tones.set(s.id, IDENTITY_TONES[r.calls.indexOf(s.parent_tool_call_id!) % IDENTITY_TONES.length]);
   }
   return { list, byKey, ofCall, tones, turns };
 }
@@ -220,7 +228,8 @@ export function followUps(replies: Replies): ReadonlyMap<string, FollowUp[]> {
         while (i > from && !(times[i] <= start)) i--;
         if (i > from) latest.set(replies.list[i].key, run);
       }
-      for (const [key, run] of latest) out.set(key, [...(out.get(key) ?? []), { subagent, turn: replies.turns.get(spawn.key), run }]);
+      for (const [key, run] of latest)
+        out.set(key, [...(out.get(key) ?? []), { subagent, turn: replies.turns.get(spawn.key), run }]);
     }
   });
   return out;
@@ -240,14 +249,27 @@ export interface LiveSubagent {
  * Empty once none of them runs and no row of the card is open (`keep`, which stays in the set while
  * it is open even after it has stopped), unless `held`: a background command still runs beside them.
  */
-export function liveSet(latest: Reply | undefined, subagents: readonly Subagent[], keep?: string, follow: ReadonlyMap<string, FollowUp[]> = new Map(), held = false): LiveSubagent[] {
+export function liveSet(
+  latest: Reply | undefined,
+  subagents: readonly Subagent[],
+  keep?: string,
+  follow: ReadonlyMap<string, FollowUp[]> = new Map(),
+  held = false,
+): LiveSubagent[] {
   const mine = latest?.subagents ?? [];
   const own = new Set(mine.map((s) => s.id));
-  const refs = new Map((latest ? follow.get(latest.key) ?? [] : []).map((f) => [f.subagent.id, f]));
-  const newest = new Map([...follow.values()].flat().filter((f) => f.run === f.subagent.runs?.at(-1)).map((f) => [f.subagent.id, f]));
+  const refs = new Map((latest ? (follow.get(latest.key) ?? []) : []).map((f) => [f.subagent.id, f]));
+  const newest = new Map(
+    [...follow.values()]
+      .flat()
+      .filter((f) => f.run === f.subagent.runs?.at(-1))
+      .map((f) => [f.subagent.id, f]),
+  );
   const set: LiveSubagent[] = [
     ...mine.map((subagent) => ({ subagent, earlier: false })),
-    ...subagents.filter((s) => !own.has(s.id) && (refs.has(s.id) || s.status === 'running' || s.id === keep)).map((subagent) => ({ subagent, earlier: true, ref: refs.get(subagent.id) ?? newest.get(subagent.id) })),
+    ...subagents
+      .filter((s) => !own.has(s.id) && (refs.has(s.id) || s.status === 'running' || s.id === keep))
+      .map((subagent) => ({ subagent, earlier: true, ref: refs.get(subagent.id) ?? newest.get(subagent.id) })),
   ];
   return held || set.some((x) => x.subagent.status === 'running' || x.subagent.id === keep) ? set : [];
 }
@@ -255,7 +277,8 @@ export function liveSet(latest: Reply | undefined, subagents: readonly Subagent[
 export type BackgroundCommand = BackgroundTasks['tasks'][number];
 
 /** A background shell still runs until it ends: the service counts an idle one as running too. */
-export const commandRunning = (c: Pick<BackgroundCommand, 'status'>) => c.status !== 'completed' && c.status !== 'failed' && c.status !== 'cancelled';
+export const commandRunning = (c: Pick<BackgroundCommand, 'status'>) =>
+  c.status !== 'completed' && c.status !== 'failed' && c.status !== 'cancelled';
 
 /**
  * The live rows' background commands: every running one, and the rest of those the latest turn
@@ -266,7 +289,8 @@ export function liveCommands(tasks: BackgroundTasks | undefined, since: string |
 }
 
 /** The background commands among the provider's shells, leaving out the ones an agent waits on; none while unknown. */
-export const backgroundCommands = (tasks: BackgroundTasks | undefined): BackgroundCommand[] => (tasks?.known ? tasks.tasks.filter((c) => !c.sync) : []);
+export const backgroundCommands = (tasks: BackgroundTasks | undefined): BackgroundCommand[] =>
+  tasks?.known ? tasks.tasks.filter((c) => !c.sync) : [];
 
 /** An ISO time as milliseconds, whatever its zone or fraction; NaN when absent or unreadable. */
 export const ms = (iso?: string) => (iso ? Date.parse(iso) : NaN);
@@ -275,7 +299,11 @@ export const ms = (iso?: string) => (iso ? Date.parse(iso) : NaN);
 export const RUNS_KEPT = 50;
 
 export type Run = NonNullable<Subagent['runs']>[number];
-const TRIGGER: Record<Run['trigger'], string> = { spawn: 'started by the agent', user: 'your follow-up', agent: 'resumed by the agent' };
+const TRIGGER: Record<Run['trigger'], string> = {
+  spawn: 'started by the agent',
+  user: 'your follow-up',
+  agent: 'resumed by the agent',
+};
 
 export interface RunLine {
   /** Its place among the runs; null after the gap where the record dropped runs. */
@@ -302,11 +330,20 @@ export function runLines(s: Subagent): RunLine[] {
   const gap = runs.length >= RUNS_KEPT;
   return runs.map((r, i) => {
     const took = r.started_at && r.ended_at ? duration(r.started_at, r.ended_at) : null;
-    let outcome = 'running', tone: RunLine['tone'] = 'accent';
+    let outcome = 'running',
+      tone: RunLine['tone'] = 'accent';
     if (r.status === 'failed') [outcome, tone] = [took ? `✗ failed · ${took}` : '✗ failed', 'error'];
     else if (r.status === 'cancelled') [outcome, tone] = ['stopped', 'muted'];
     else if (r.status !== 'running') [outcome, tone] = [took ? `✓ ${took}` : '✓', 'success'];
-    return { n: gap && i > 0 ? null : i + 1, gapBefore: gap && i === 1, started_at: r.started_at || undefined, trigger: TRIGGER[r.trigger] ?? r.trigger, outcome, tone, running: r.status === 'running' };
+    return {
+      n: gap && i > 0 ? null : i + 1,
+      gapBefore: gap && i === 1,
+      started_at: r.started_at || undefined,
+      trigger: TRIGGER[r.trigger] ?? r.trigger,
+      outcome,
+      tone,
+      running: r.status === 'running',
+    };
   });
 }
 
@@ -328,18 +365,21 @@ export function families(subagents: readonly Subagent[], ranked = true): Family[
   const ids = new Set(subagents.map((s) => s.id));
   const children = new Map<string, Subagent[]>();
   for (const s of subagents) {
-    if (s.parent_agent_id && ids.has(s.parent_agent_id)) children.set(s.parent_agent_id, [...(children.get(s.parent_agent_id) ?? []), s]);
+    if (s.parent_agent_id && ids.has(s.parent_agent_id))
+      children.set(s.parent_agent_id, [...(children.get(s.parent_agent_id) ?? []), s]);
   }
-  const list = subagents.filter((s) => !s.parent_agent_id || !ids.has(s.parent_agent_id)).map((head, at) => {
-    const rows: Family['rows'] = [];
-    const walk = (subagent: Subagent, depth: number) => {
-      if (rows.some((r) => r.subagent === subagent)) return;
-      rows.push({ subagent, depth });
-      for (const child of children.get(subagent.id) ?? []) walk(child, depth + 1);
-    };
-    walk(head, 0);
-    return { head, rows, at, rank: Math.min(...rows.map((r) => RANK[r.subagent.status] ?? 2)) };
-  });
+  const list = subagents
+    .filter((s) => !s.parent_agent_id || !ids.has(s.parent_agent_id))
+    .map((head, at) => {
+      const rows: Family['rows'] = [];
+      const walk = (subagent: Subagent, depth: number) => {
+        if (rows.some((r) => r.subagent === subagent)) return;
+        rows.push({ subagent, depth });
+        for (const child of children.get(subagent.id) ?? []) walk(child, depth + 1);
+      };
+      walk(head, 0);
+      return { head, rows, at, rank: Math.min(...rows.map((r) => RANK[r.subagent.status] ?? 2)) };
+    });
   if (ranked) list.sort((a, b) => a.rank - b.rank || a.at - b.at);
   return list.map(({ head, rows }) => ({ head, rows }));
 }
@@ -353,7 +393,9 @@ export const subagentName = (s: Subagent) => s.label || s.name || 'Subagent';
 /** Whether a subagent's name, Utility name or one-line summary holds `query`, case-insensitively; an empty query holds everything. */
 export function matches(s: Subagent, summary: string, query: string): boolean {
   const q = query.trim().toLowerCase();
-  return !q || s.name.toLowerCase().includes(q) || !!s.label?.toLowerCase().includes(q) || summary.toLowerCase().includes(q);
+  return (
+    !q || s.name.toLowerCase().includes(q) || !!s.label?.toLowerCase().includes(q) || summary.toLowerCase().includes(q)
+  );
 }
 
 export type IndexFilter = 'all' | 'running' | 'failed' | 'done' | 'stopped';
@@ -391,7 +433,13 @@ export interface IndexGroup {
  * turns the message they routed, the first sent at or after the route (Fusion routes a prompt before
  * Copilot records it); one without a start, the last group.
  */
-export function indexGroups(index: readonly OutlineItem[], items: readonly Item[], subagents: readonly Subagent[], follow: ReadonlyMap<string, FollowUp[]> = new Map(), timed: { commands?: readonly BackgroundCommand[]; fusions?: readonly Fusion[] } = {}): IndexGroup[] {
+export function indexGroups(
+  index: readonly OutlineItem[],
+  items: readonly Item[],
+  subagents: readonly Subagent[],
+  follow: ReadonlyMap<string, FollowUp[]> = new Map(),
+  timed: { commands?: readonly BackgroundCommand[]; fusions?: readonly Fusion[] } = {},
+): IndexGroup[] {
   const replyOf = new Map<string, OutlineItem | null>();
   const position = new Map<string, number>();
   let user: OutlineItem | null = null;
@@ -407,19 +455,30 @@ export function indexGroups(index: readonly OutlineItem[], items: readonly Item[
     let g = groups.get(key);
     if (!g) {
       const text = message ? firstLineOf(texts.get(message.id) ?? '') : '';
-      g = { key, text, time: message?.time, subagents: [], refs: [], commands: [], fusions: [], at: message ? position.get(message.id)! : known ? -1 : -Infinity };
+      g = {
+        key,
+        text,
+        time: message?.time,
+        subagents: [],
+        refs: [],
+        commands: [],
+        fusions: [],
+        at: message ? position.get(message.id)! : known ? -1 : -Infinity,
+      };
       groups.set(key, g);
     }
     return g;
   };
   // One another subagent spawned is placed by its top-level ancestor's call.
   const call = new Map(subagents.map((s) => [s.id, mainCall(s, subagents) ?? '']));
-  const placed = [...subagents].sort((a, b) => (position.get(call.get(a.id)!) ?? Infinity) - (position.get(call.get(b.id)!) ?? Infinity));
+  const placed = [...subagents].sort(
+    (a, b) => (position.get(call.get(a.id)!) ?? Infinity) - (position.get(call.get(b.id)!) ?? Infinity),
+  );
   for (const s of placed) {
     const parent = call.get(s.id)!;
     const known = replyOf.has(parent);
-    const message = known ? replyOf.get(parent) ?? null : null;
-    group(known ? message?.id ?? 'start' : '', message, known).subagents.push(s);
+    const message = known ? (replyOf.get(parent) ?? null) : null;
+    group(known ? (message?.id ?? 'start') : '', message, known).subagents.push(s);
   }
   for (const [key, refs] of follow) {
     const message = replyOf.get(key);
@@ -429,12 +488,20 @@ export function indexGroups(index: readonly OutlineItem[], items: readonly Item[
   const at = (time: string | undefined, routed = false) => {
     const t = ms(time);
     if (Number.isNaN(t)) return group('', null, false);
-    const message = (routed ? messages.find((m) => ms(m.time) >= t) : undefined) ?? messages.filter((m) => ms(m.time) <= t).at(-1) ?? null;
+    const message =
+      (routed ? messages.find((m) => ms(m.time) >= t) : undefined) ??
+      messages.filter((m) => ms(m.time) <= t).at(-1) ??
+      null;
     return group(message?.id ?? 'start', message, true);
   };
   for (const c of timed.commands ?? []) at(c.started_at).commands.push(c);
-  for (const f of timed.fusions ?? []) at(f.started_at ?? f.phases.find((p) => p.started_at)?.started_at, true).fusions.push(f);
+  for (const f of timed.fusions ?? [])
+    at(f.started_at ?? f.phases.find((p) => p.started_at)?.started_at, true).fusions.push(f);
   return [...groups.values()].sort((a, b) => b.at - a.at).map(({ at: _at, ...g }) => g);
 }
 
-const firstLineOf = (text: string) => text.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+const firstLineOf = (text: string) =>
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .find(Boolean) ?? '';

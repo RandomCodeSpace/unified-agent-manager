@@ -12,7 +12,29 @@ import { Sheet } from './dialog';
  * out. Inline, the column commits its width at once and the panel slides over the space it
  * left; closing slides it out, then `onClosed` lets the owner unmount it.
  */
-export function SidePanel({ id, inline, open, onClose, onClosed, label, children, className, defaultWidth = 440, preferWidth = 0 }: Readonly<{ id: string; inline: boolean; open: boolean; onClose: () => void; onClosed: () => void; label: string; children: ReactNode; className?: string; defaultWidth?: number; /** Widens the inline panel to at least this much while set, as far as the row allows (a wide view inside it). */ preferWidth?: number }>) {
+export function SidePanel({
+  id,
+  inline,
+  open,
+  onClose,
+  onClosed,
+  label,
+  children,
+  className,
+  defaultWidth = 440,
+  preferWidth = 0,
+}: Readonly<{
+  id: string;
+  inline: boolean;
+  open: boolean;
+  onClose: () => void;
+  onClosed: () => void;
+  label: string;
+  children: ReactNode;
+  className?: string;
+  defaultWidth?: number;
+  /** Widens the inline panel to at least this much while set, as far as the row allows (a wide view inside it). */ preferWidth?: number;
+}>) {
   const { narrow } = useApp();
   const { panelRef, handleProps } = useResizable(id, defaultWidth, undefined, undefined, preferWidth);
   // The slide starts one frame after mount, so the first paint is off-screen.
@@ -30,20 +52,40 @@ export function SidePanel({ id, inline, open, onClose, onClosed, label, children
   }, [inline, open]);
   if (!inline) {
     return (
-      <Sheet open={open} onOpenChange={(o) => !o && onClose()} onClosed={onClosed} side="right" label={label} className={cn('w-full max-w-none bg-canvas', !narrow && 'w-[min(var(--spacing-panel),100vw)]', className)}>
+      <Sheet
+        open={open}
+        onOpenChange={(o) => !o && onClose()}
+        onClosed={onClosed}
+        side="right"
+        label={label}
+        className={cn('w-full max-w-none bg-canvas', !narrow && 'w-[min(var(--spacing-panel),100vw)]', className)}
+      >
         {children}
       </Sheet>
     );
   }
   return (
-    <aside ref={panelRef} aria-label={label} className={cn('relative flex w-(--panel-w) shrink-0 flex-col bg-canvas', className)}>
-      <div className={cn('flex min-h-0 flex-1 flex-col transition-transform duration-240 ease-app', shown && open ? 'translate-x-0' : 'translate-x-full')} inert={!open}>
+    <aside
+      ref={panelRef}
+      aria-label={label}
+      className={cn('relative flex w-(--panel-w) shrink-0 flex-col bg-canvas', className)}
+    >
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-col transition-transform duration-240 ease-app',
+          shown && open ? 'translate-x-0' : 'translate-x-full',
+        )}
+        inert={!open}
+      >
         <div
           {...handleProps}
           className="group/handle absolute inset-y-0 -left-1 z-10 flex w-2 cursor-col-resize items-center justify-center outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus"
           title="Drag to resize · double-click to reset"
         >
-          <span aria-hidden="true" className="fade-rule-y h-full w-px flex-none transition-[background-color,scale] duration-100 group-hover/handle:scale-x-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-focus-visible/handle:scale-x-200 group-focus-visible/handle:bg-accent group-focus-visible/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none" />
+          <span
+            aria-hidden="true"
+            className="fade-rule-y h-full w-px flex-none transition-[background-color,scale] duration-100 group-hover/handle:scale-x-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-focus-visible/handle:scale-x-200 group-focus-visible/handle:bg-accent group-focus-visible/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none"
+          />
         </div>
         {children}
       </div>
@@ -52,5 +94,7 @@ export function SidePanel({ id, inline, open, onClose, onClosed, label, children
 }
 
 export function PanelHeader({ children, className }: Readonly<{ children: ReactNode; className?: string }>) {
-  return <div className={cn('pane-header flex h-header shrink-0 items-center gap-1.5 pr-2 pl-3', className)}>{children}</div>;
+  return (
+    <div className={cn('pane-header flex h-header shrink-0 items-center gap-1.5 pr-2 pl-3', className)}>{children}</div>
+  );
 }

@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { fill, openSubagentIndex, openTask, openSearch, renderApp, sidebar } from './render';
-const visibleH1s = () => Array.from(document.querySelectorAll<HTMLElement>('h1')).filter((h) => !h.closest('[inert], [aria-hidden="true"]'));
+const visibleH1s = () =>
+  Array.from(document.querySelectorAll<HTMLElement>('h1')).filter((h) => !h.closest('[inert], [aria-hidden="true"]'));
 const header = () => visibleH1s()[0] ?? screen.getByRole('heading', { level: 1 });
 const hasHeading = (name: string) => visibleH1s().some((h) => h.textContent === name);
 
@@ -9,7 +10,9 @@ const hasHeading = (name: string) => visibleH1s().some((h) => h.textContent === 
 function seen(match: (el: Element) => boolean) {
   let found = false;
   const check = (records: MutationRecord[]) => {
-    for (const r of records) for (const n of r.addedNodes) if (n instanceof Element && [n, ...n.querySelectorAll('*')].some(match)) found = true;
+    for (const r of records)
+      for (const n of r.addedNodes)
+        if (n instanceof Element && [n, ...n.querySelectorAll('*')].some(match)) found = true;
   };
   const observer = new MutationObserver(check);
   observer.observe(document.body, { childList: true, subtree: true });
@@ -67,7 +70,9 @@ describe('app shell', () => {
     const side = await sidebar();
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     const skeleton = seen((el) => el.matches('[aria-label="Loading conversation"]'));
-    await user.click(side.getByRole('button', { name: /unified-agent-manager.*Remove unused exports across packages/ }));
+    await user.click(
+      side.getByRole('button', { name: /unified-agent-manager.*Remove unused exports across packages/ }),
+    );
     await waitFor(() => expect(header().textContent).toBe('Remove unused exports across packages'));
     expect(skeleton()).toBe(false);
   });
@@ -95,7 +100,9 @@ describe('app shell', () => {
     await user.keyboard('{Control>}b{/Control}');
     await waitFor(() => expect(list.getAttribute('aria-hidden')).toBe('true'));
     expect(localStorage.getItem('uam.sidebar')).toBe('false');
-    await user.click(within(screen.getByRole('navigation', { name: 'Sidebar' })).getByRole('button', { name: /^Show sidebar/ }));
+    await user.click(
+      within(screen.getByRole('navigation', { name: 'Sidebar' })).getByRole('button', { name: /^Show sidebar/ }),
+    );
     await waitFor(() => expect(list.getAttribute('aria-hidden')).toBe('false'));
     expect(localStorage.getItem('uam.sidebar')).toBe('true');
     expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull();
@@ -176,7 +183,9 @@ describe('app shell', () => {
     await user.click(fold);
     await waitFor(() => expect(fold.getAttribute('aria-expanded')).toBe('true'));
     const side = await sidebar();
-    expect(document.querySelector('nav[aria-label="Threads"] [aria-current="true"]')?.textContent).toContain('Doctor: add terminal line');
+    expect(document.querySelector('nav[aria-label="Threads"] [aria-current="true"]')?.textContent).toContain(
+      'Doctor: add terminal line',
+    );
     await user.click(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(header().textContent).toBe('Settings'));
     expect(section.closest('[inert][aria-hidden="true"]')).not.toBeNull();
@@ -189,7 +198,9 @@ describe('app shell', () => {
     await waitFor(() => expect(hasHeading('Settings')).toBe(false));
     expect(screen.getByRole('region', { name: 'Conversation' })).toBe(section);
     expect(fold.getAttribute('aria-expanded')).toBe('true');
-    expect(document.querySelector('nav[aria-label="Threads"] [aria-current="true"]')?.textContent).toContain('Doctor: add terminal line');
+    expect(document.querySelector('nav[aria-label="Threads"] [aria-current="true"]')?.textContent).toContain(
+      'Doctor: add terminal line',
+    );
   });
 });
 
@@ -216,7 +227,7 @@ describe('sidebar list keyboard', () => {
     await waitFor(() => expect(stops()).toEqual([settled]));
   });
 
-  test('a row\'s Settle is reached with Right and left with Left', async () => {
+  test("a row's Settle is reached with Right and left with Left", async () => {
     const { user } = renderApp();
     await sidebar();
     const settle = document.querySelector<HTMLElement>('nav[aria-label="Threads"] [data-settle]')!;
@@ -235,7 +246,9 @@ describe('sidebar list keyboard', () => {
     const next = row.closest('li')!.nextElementSibling!.querySelector<HTMLElement>('[data-nav]')!;
     row.focus();
     await user.keyboard('{ArrowRight}{Enter}');
-    await waitFor(() => expect(document.querySelector('ul[aria-label="Unsettled threads"] [data-task-row="t9"]')).toBeNull());
+    await waitFor(() =>
+      expect(document.querySelector('ul[aria-label="Unsettled threads"] [data-task-row="t9"]')).toBeNull(),
+    );
     await waitFor(() => expect(document.activeElement).toBe(next));
     expect(side.getByRole('button', { name: /^Settled/ }).classList.contains('animate-flash')).toBe(true);
   });
@@ -264,7 +277,7 @@ describe('sidebar list keyboard', () => {
     expect(document.activeElement).toBe(side.getByRole('textbox', { name: 'Thread name' }));
   });
 
-  test('search opens on the sidebar\'s icon, counts its matches in words, opens the first with Enter, and starts empty again', async () => {
+  test("search opens on the sidebar's icon, counts its matches in words, opens the first with Enter, and starts empty again", async () => {
     const { user } = renderApp();
     const { box, dialog } = await openSearch(user);
     expect(document.activeElement).toBe(box);
@@ -301,7 +314,7 @@ describe('collapsed sidebar rail', () => {
     expect(document.activeElement?.closest('nav')?.getAttribute('aria-label')).toBe('Sidebar');
   });
 
-  test('New task opens the palette and the chosen project\'s draft', async () => {
+  test("New task opens the palette and the chosen project's draft", async () => {
     const { user, nav } = await rail();
     await user.click(nav.getByRole('button', { name: 'New thread' }));
     const palette = await screen.findByRole('dialog');
@@ -310,7 +323,7 @@ describe('collapsed sidebar rail', () => {
     expect(screen.getByText('New thread in notes-site')).toBeTruthy();
   });
 
-  test('Projects opens the project filter, and the choice is the sidebar\'s', async () => {
+  test("Projects opens the project filter, and the choice is the sidebar's", async () => {
     const { user, nav } = await rail();
     await user.click(nav.getByRole('button', { name: 'Project filter: all projects' }));
     const search = await screen.findByRole('combobox', { name: 'Search projects' });

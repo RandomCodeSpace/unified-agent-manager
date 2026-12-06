@@ -10,7 +10,15 @@ import { increment } from './useEventStream';
  * a change to the custom models, and checked again after a reconnect or when the page comes back into view. A newer
  * version reloads the page or, with unsent work on it, sets `updated`.
  */
-export function useMeta({ api, auth, customModels }: { api: ApiClient; auth: Auth; /** The custom models of Settings as one string, or null before the first snapshot. */ customModels: string | null }) {
+export function useMeta({
+  api,
+  auth,
+  customModels,
+}: {
+  api: ApiClient;
+  auth: Auth;
+  /** The custom models of Settings as one string, or null before the first snapshot. */ customModels: string | null;
+}) {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [metaError, setMetaError] = useState<string | null>(null);
   // The service version this page loaded with, the time of the last version check, and whether a newer
@@ -47,12 +55,18 @@ export function useMeta({ api, auth, customModels }: { api: ApiClient; auth: Aut
    * is back; a page coming back into view (a phone that slept through it) reads it too, at most
    * once a minute. A failed read keeps the providers on screen.
    */
-  const checkVersion = useCallback((force: boolean) => {
-    const now = Date.now();
-    if (!force && !checkDue(lastCheck.current, now)) return;
-    lastCheck.current = now;
-    api.meta().then(setMeta).catch(() => {});
-  }, [api]);
+  const checkVersion = useCallback(
+    (force: boolean) => {
+      const now = Date.now();
+      if (!force && !checkDue(lastCheck.current, now)) return;
+      lastCheck.current = now;
+      api
+        .meta()
+        .then(setMeta)
+        .catch(() => {});
+    },
+    [api],
+  );
   useEffect(() => {
     if (auth !== 'in') return;
     const onVisible = () => document.visibilityState === 'visible' && checkVersion(false);
@@ -65,12 +79,18 @@ export function useMeta({ api, auth, customModels }: { api: ApiClient; auth: Aut
     const version = meta?.version;
     if (!version) return;
     loadedVersion.current ??= version;
-    const decision = decideUpdate(loadedVersion.current, version, { draft: !!document.querySelector('[data-draft]') || editing(), popup: popupOpen() });
+    const decision = decideUpdate(loadedVersion.current, version, {
+      draft: !!document.querySelector('[data-draft]') || editing(),
+      popup: popupOpen(),
+    });
     if (decision === 'reload') window.location.reload();
     else if (decision === 'offer') setUpdated(true);
   }, [meta]);
 
   // A refresh with the catalogs on screen keeps them on a failure (checkVersion); without them it is a retry of the first read.
-  const refreshMeta = useCallback(() => (meta ? checkVersion(true) : setMetaAttempt((n) => n + 1)), [meta, checkVersion]);
+  const refreshMeta = useCallback(
+    () => (meta ? checkVersion(true) : setMetaAttempt((n) => n + 1)),
+    [meta, checkVersion],
+  );
   return { meta, metaError, checkVersion, refreshMeta, updated };
 }

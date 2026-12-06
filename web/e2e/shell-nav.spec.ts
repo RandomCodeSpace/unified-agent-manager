@@ -1,6 +1,11 @@
 import { conversation, expect, newThread, openHome, send, startThread, test } from './harness';
 
-test('Settings survives a reload over its Thread; reload, deep link, Back and Forward move between Threads; an unknown fragment lands on Home', async ({ page, context, project, model }) => {
+test('Settings survives a reload over its Thread; reload, deep link, Back and Forward move between Threads; an unknown fragment lands on Home', async ({
+  page,
+  context,
+  project,
+  model,
+}) => {
   model.reply('history thread one', 'Reply in history one.').title('history thread one', 'History one');
   model.reply('history thread two', 'Reply in history two.').title('history thread two', 'History two');
   const one = await startThread(page, project, 'history thread one');
@@ -23,10 +28,15 @@ test('Settings survives a reload over its Thread; reload, deep link, Back and Fo
   await expect(conversation(other).getByText('Reply in history one.')).toBeVisible();
   await expect(other.getByRole('heading', { level: 1, name: 'History one' })).toBeVisible();
   await expect(conversation(other).getByText('Reply in history two.')).toHaveCount(0);
-  await expect(other.getByRole('list', { name: 'Unsettled threads' }).getByRole('listitem').filter({ hasText: 'History one' })).toContainText(project.name);
+  await expect(
+    other.getByRole('list', { name: 'Unsettled threads' }).getByRole('listitem').filter({ hasText: 'History one' }),
+  ).toContainText(project.name);
   await other.close();
 
-  await page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Threads' })
+    .getByRole('button', { name: 'Settings', exact: true })
+    .click();
   await expect(page).toHaveURL(/#settings$/);
   await page.reload();
   await expect(page).toHaveURL(/#settings$/);
@@ -54,7 +64,13 @@ test('Settings survives a reload over its Thread; reload, deep link, Back and Fo
   await expect(page).not.toHaveURL(/#nope/);
 });
 
-test('on a phone the sidebar is a drawer: Esc closes it every time and a tap opens a Thread', async ({ browser, page: desktop, uam, project, model }) => {
+test('on a phone the sidebar is a drawer: Esc closes it every time and a tap opens a Thread', async ({
+  browser,
+  page: desktop,
+  uam,
+  project,
+  model,
+}) => {
   model.reply('drawer alpha prompt', 'Drawer alpha reply.').title('drawer alpha prompt', 'Drawer alpha');
   model.reply('drawer beta prompt', 'Drawer beta reply.').title('drawer beta prompt', 'Drawer beta');
   const context = await browser.newContext({ baseURL: uam.url, viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -99,8 +115,23 @@ test('on a phone the sidebar is a drawer: Esc closes it every time and a tap ope
   }
 });
 
-test('a narrow header shrinks the parent Thread crumb instead of drawing it over the title', async ({ page, project, model, uam }) => {
-  model.toolRound('start a helper thread', [{ id: 'call_spawn', name: 'uam_create_task', arguments: { project: project.id, prompt: 'helper thread task', name: 'Helper', worktree: false } }], 'Helper started.');
+test('a narrow header shrinks the parent Thread crumb instead of drawing it over the title', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  model.toolRound(
+    'start a helper thread',
+    [
+      {
+        id: 'call_spawn',
+        name: 'uam_create_task',
+        arguments: { project: project.id, prompt: 'helper thread task', name: 'Helper', worktree: false },
+      },
+    ],
+    'Helper started.',
+  );
   model.reply('helper thread task', 'Helper reply.');
   const url = await startThread(page, project, 'start a helper thread');
   await page.getByRole('radio', { name: 'Start thread' }).check();
@@ -111,7 +142,10 @@ test('a narrow header shrinks the parent Thread crumb instead of drawing it over
   await uam.api('PATCH', `/api/sessions/${url.split('#task=')[1]}`, { name: parent });
   await expect(page.getByRole('heading', { level: 1, name: parent })).toBeVisible();
 
-  await page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: /Finished Helper/ }).click();
+  await page
+    .getByRole('navigation', { name: 'Threads' })
+    .getByRole('button', { name: /Finished Helper/ })
+    .click();
   const title = page.getByRole('heading', { level: 1, name: 'Helper' });
   await expect(title).toBeVisible();
   // Just above the phone breakpoint, where the header has least room.
@@ -119,8 +153,10 @@ test('a narrow header shrinks the parent Thread crumb instead of drawing it over
   const crumb = page.getByRole('button', { name: parent, exact: true });
   await expect(crumb).toBeVisible();
   // How far the crumb's right edge runs past the title's left edge.
-  await expect.poll(async () => {
-    const [c, t] = [await crumb.boundingBox(), await title.boundingBox()];
-    return Math.max(0, c!.x + c!.width - t!.x);
-  }).toBeLessThanOrEqual(1);
+  await expect
+    .poll(async () => {
+      const [c, t] = [await crumb.boundingBox(), await title.boundingBox()];
+      return Math.max(0, c!.x + c!.width - t!.x);
+    })
+    .toBeLessThanOrEqual(1);
 });

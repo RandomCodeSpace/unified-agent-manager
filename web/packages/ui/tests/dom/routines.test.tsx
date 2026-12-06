@@ -13,10 +13,26 @@ import { renderApp, sidebar } from './render';
 function Routines({ scope: initial }: Readonly<{ scope: string | null }>) {
   const [fixture] = useState(seed);
   const [scope, setScope] = useState(initial);
-  const context: AppContextValue = { meta: fixture.meta, metaError: null, loaded: true, settings: fixture.settings, dispatch: () => {}, narrow: false, usage: null, refreshMeta: () => {} };
+  const context: AppContextValue = {
+    meta: fixture.meta,
+    metaError: null,
+    loaded: true,
+    settings: fixture.settings,
+    dispatch: () => {},
+    narrow: false,
+    usage: null,
+    refreshMeta: () => {},
+  };
   return (
     <AppContext.Provider value={context}>
-      <RoutinesView projects={fixture.projects} scope={scope} onScope={setScope} sessions={[]} onOpenTask={() => {}} onClose={() => {}} />
+      <RoutinesView
+        projects={fixture.projects}
+        scope={scope}
+        onScope={setScope}
+        sessions={[]}
+        onOpenTask={() => {}}
+        onClose={() => {}}
+      />
     </AppContext.Provider>
   );
 }
@@ -31,7 +47,9 @@ describe('routines', () => {
     const { user } = renderApp();
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'Project filter: all projects' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }),
+    );
     expect(await screen.findByRole('heading', { level: 1, name: 'Routines' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Project: unified-agent-manager' })).toBeTruthy();
     const card = within(await screen.findByRole('region', { name: 'Dependency check' }));
@@ -75,9 +93,16 @@ describe('routines', () => {
     await user.click(dialog.getByRole('radio', { name: 'Allow all' }));
     await user.click(autopilot);
     expect(autopilot.getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByText(/High risk\. The run keeps working, turn after turn, until the thread is done or the time limit stops it\. Nobody is there to stop it sooner, and in Allow all nothing it does waits for you\./)).toBeTruthy();
+    expect(
+      dialog.getByText(
+        /High risk\. The run keeps working, turn after turn, until the thread is done or the time limit stops it\. Nobody is there to stop it sooner, and in Allow all nothing it does waits for you\./,
+      ),
+    ).toBeTruthy();
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Nightly smoke');
-    await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Run the smoke tests and report failures.');
+    await user.type(
+      dialog.getByRole('textbox', { name: 'What the agent should do' }),
+      'Run the smoke tests and report failures.',
+    );
     await user.click(dialog.getByRole('button', { name: 'Create routine' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
     const card = within(await screen.findByRole('region', { name: 'Nightly smoke' }));
@@ -111,7 +136,9 @@ describe('routines', () => {
     await user.clear(saved);
     await user.click(dialog.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
-    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Capped sweep' })).queryByText(/budget/)).toBeNull());
+    await waitFor(() =>
+      expect(within(screen.getByRole('region', { name: 'Capped sweep' })).queryByText(/budget/)).toBeNull(),
+    );
   });
 
   // A quota limit is set through the API only; the form's copy of it may be old, so the form never sends it.
@@ -189,9 +216,19 @@ describe('routines', () => {
     // No wait for the close: the other routine's Edit is pressed while the dialog is still there.
     act(() => {
       open.getByRole('button', { name: 'Cancel' }).click();
-      within(screen.getByRole('region', { name: 'Flaky test sweep', hidden: true })).getByRole('button', { name: 'Edit', hidden: true }).click();
+      within(screen.getByRole('region', { name: 'Flaky test sweep', hidden: true }))
+        .getByRole('button', { name: 'Edit', hidden: true })
+        .click();
     });
-    await waitFor(() => expect((within(screen.getByRole('dialog', { name: 'Edit routine' })).getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Flaky test sweep'));
+    await waitFor(() =>
+      expect(
+        (
+          within(screen.getByRole('dialog', { name: 'Edit routine' })).getByRole('textbox', {
+            name: 'Name',
+          }) as HTMLInputElement
+        ).value,
+      ).toBe('Flaky test sweep'),
+    );
   });
 
   test('the sidebar’s Routines lists every project’s routines under its name, and closes again', async () => {
@@ -245,10 +282,15 @@ describe('routines', () => {
     expect(dialog.getByText('Each run starts a thread in notes-site.')).toBeTruthy();
     expect(dialog.queryByRole('combobox', { name: 'Project' })).toBeNull();
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Spell check');
-    await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Check the spelling of every page.');
+    await user.type(
+      dialog.getByRole('textbox', { name: 'What the agent should do' }),
+      'Check the spelling of every page.',
+    );
     await user.click(dialog.getByRole('button', { name: 'Create routine' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
-    expect(await within(screen.getByRole('region', { name: 'notes-site' })).findByRole('region', { name: 'Spell check' })).toBeTruthy();
+    expect(
+      await within(screen.getByRole('region', { name: 'notes-site' })).findByRole('region', { name: 'Spell check' }),
+    ).toBeTruthy();
   });
 
   test('with no routines anywhere, the view says what one is and New routine asks for the project', async () => {
@@ -305,21 +347,32 @@ describe('routines', () => {
     const menu = within(await screen.findByRole('dialog', { name: 'Worktree branch' }));
     // A run never takes over an existing branch: New branch is the only row.
     await waitFor(() => expect(menu.queryByText('Reading branches…')).toBeNull());
-    expect(menu.getAllByRole('option').map((o) => o.textContent)).toEqual(['New branch from feat/web-project-defaults-and-sidebar-revamp']);
+    expect(menu.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'New branch from feat/web-project-defaults-and-sidebar-revamp',
+    ]);
     await user.keyboard('{Escape}');
     await user.click(dialog.getByRole('button', { name: /^Local: / }));
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Nightly smoke');
-    await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Run the smoke tests and report failures.');
+    await user.type(
+      dialog.getByRole('textbox', { name: 'What the agent should do' }),
+      'Run the smoke tests and report failures.',
+    );
     await user.click(dialog.getByRole('button', { name: 'Create routine' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
-    expect(create.mock.calls[0][1].place).toEqual({ mode: 'worktree', base: 'feat/web-project-defaults-and-sidebar-revamp', remote: true });
+    expect(create.mock.calls[0][1].place).toEqual({
+      mode: 'worktree',
+      base: 'feat/web-project-defaults-and-sidebar-revamp',
+      remote: true,
+    });
     const card = within(await screen.findByRole('region', { name: 'Nightly smoke' }));
     expect(card.getByText('New worktree from feat/web-project-defaults-and-sidebar-revamp')).toBeTruthy();
     // Its form opens on the saved choice, and saves a change back to the Project folder.
     await user.click(card.getByRole('button', { name: 'Edit' }));
     const edit = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
     expect(edit.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
-    expect(edit.getByRole('button', { name: 'Branch New branch from origin/feat/web-project-defaults-and-sidebar-revamp' })).toBeTruthy();
+    expect(
+      edit.getByRole('button', { name: 'Branch New branch from origin/feat/web-project-defaults-and-sidebar-revamp' }),
+    ).toBeTruthy();
     await user.click(edit.getByRole('radio', { name: 'Project folder' }));
     await user.click(edit.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());

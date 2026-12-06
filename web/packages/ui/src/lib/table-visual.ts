@@ -16,10 +16,20 @@ export function numeric(v: Value): number | null {
 // A figure with one unit from a closed set (owner, 2026-10-28): times, sizes and counts, each scaled
 // within its family so a column of "812 ms" and "41 s" compares. "B" is billions, as in token counts.
 const UNITS: Record<string, { family: string; scale: number }> = {
-  ms: { family: 'time', scale: 1e-3 }, s: { family: 'time', scale: 1 }, min: { family: 'time', scale: 60 }, h: { family: 'time', scale: 3600 },
-  KB: { family: 'bytes', scale: 1024 }, MB: { family: 'bytes', scale: 1024 ** 2 }, GB: { family: 'bytes', scale: 1024 ** 3 }, TB: { family: 'bytes', scale: 1024 ** 4 },
-  KiB: { family: 'bytes', scale: 1024 }, MiB: { family: 'bytes', scale: 1024 ** 2 }, GiB: { family: 'bytes', scale: 1024 ** 3 },
-  K: { family: 'count', scale: 1e3 }, M: { family: 'count', scale: 1e6 }, B: { family: 'count', scale: 1e9 },
+  ms: { family: 'time', scale: 1e-3 },
+  s: { family: 'time', scale: 1 },
+  min: { family: 'time', scale: 60 },
+  h: { family: 'time', scale: 3600 },
+  KB: { family: 'bytes', scale: 1024 },
+  MB: { family: 'bytes', scale: 1024 ** 2 },
+  GB: { family: 'bytes', scale: 1024 ** 3 },
+  TB: { family: 'bytes', scale: 1024 ** 4 },
+  KiB: { family: 'bytes', scale: 1024 },
+  MiB: { family: 'bytes', scale: 1024 ** 2 },
+  GiB: { family: 'bytes', scale: 1024 ** 3 },
+  K: { family: 'count', scale: 1e3 },
+  M: { family: 'count', scale: 1e6 },
+  B: { family: 'count', scale: 1e9 },
 };
 const withUnit = /^((?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.\d+)?|0?\.\d+)\s?([a-zA-Z]{1,3})$/;
 
@@ -53,26 +63,29 @@ const MIN_ROWS = 3;
  * none), not a label header, not all years (1900–2100 integers), not the row numbers 1..n, and a
  * largest value above 0. Tables past 500 rows or 12 columns get no bars.
  */
-export function barColumns(columns: readonly { name: string }[], rows: readonly { values: readonly Value[] }[]): (number | null)[] | null {
+export function barColumns(
+  columns: readonly { name: string }[],
+  rows: readonly { values: readonly Value[] }[],
+): (number | null)[] | null {
   if (rows.length > MAX_ROWS || columns.length > MAX_COLUMNS) return null;
   return columns.map((column, index) => {
     if (LABEL_HEADER.test(column.name)) return null;
-    const cells = rows.map(row => row.values[index]).filter(v => v != null && v !== '');
+    const cells = rows.map((row) => row.values[index]).filter((v) => v != null && v !== '');
     if (cells.length < MIN_ROWS) return null;
     // Every cell a figure of one unit family ("41 s", "812 ms"), or every cell a plain number in one unit.
     const figures = cells.map(unitFigure);
-    if (figures.every(f => f && f.family === figures[0]!.family)) {
-      const max = Math.max(...figures.map(f => f!.n));
+    if (figures.every((f) => f && f.family === figures[0]!.family)) {
+      const max = Math.max(...figures.map((f) => f!.n));
       return max > 0 ? max : null;
     }
-    if (cells.some(v => unit(v) !== unit(cells[0]))) return null;
+    if (cells.some((v) => unit(v) !== unit(cells[0]))) return null;
     const values: number[] = [];
     for (const cell of cells) {
       const n = numeric(cell);
       if (n === null || n < 0) return null;
       values.push(n);
     }
-    if (values.every(n => Number.isInteger(n) && n >= 1900 && n <= 2100)) return null;
+    if (values.every((n) => Number.isInteger(n) && n >= 1900 && n <= 2100)) return null;
     if (values.every((n, i) => n === i + 1)) return null;
     const max = Math.max(...values);
     return max > 0 ? max : null;
@@ -81,28 +94,52 @@ export function barColumns(columns: readonly { name: string }[], rows: readonly 
 
 export type CellStatus = 'ok' | 'fail' | 'warn' | 'skip';
 const STATUS_WORDS: Record<string, CellStatus> = {
-  pass: 'ok', passed: 'ok', ok: 'ok', success: 'ok', succeeded: 'ok', '✓': 'ok', '✔': 'ok', '✅': 'ok',
-  fail: 'fail', failed: 'fail', failure: 'fail', error: 'fail', '✗': 'fail', '✖': 'fail', '❌': 'fail',
-  warn: 'warn', warning: 'warn', '⚠': 'warn',
-  skip: 'skip', skipped: 'skip', '⏭': 'skip',
+  pass: 'ok',
+  passed: 'ok',
+  ok: 'ok',
+  success: 'ok',
+  succeeded: 'ok',
+  '✓': 'ok',
+  '✔': 'ok',
+  '✅': 'ok',
+  fail: 'fail',
+  failed: 'fail',
+  failure: 'fail',
+  error: 'fail',
+  '✗': 'fail',
+  '✖': 'fail',
+  '❌': 'fail',
+  warn: 'warn',
+  warning: 'warn',
+  '⚠': 'warn',
+  skip: 'skip',
+  skipped: 'skip',
+  '⏭': 'skip',
 };
 
 /** A cell's status when its whole text is a status word or mark ("pass", "Failed", "✓", "⚠️"), else null. */
 export function cellStatus(v: Value): CellStatus | null {
-  return typeof v === 'string' ? STATUS_WORDS[v.trim().toLowerCase().replaceAll('\uFE0F', '')] ?? null : null;
+  return typeof v === 'string' ? (STATUS_WORDS[v.trim().toLowerCase().replaceAll('\uFE0F', '')] ?? null) : null;
 }
 
 /** Each column whose every non-empty cell, two or more, is a status (`cellStatus`): drawn as toned labels. */
-export function statusColumns(columns: readonly { name: string }[], rows: readonly { values: readonly Value[] }[]): boolean[] | null {
+export function statusColumns(
+  columns: readonly { name: string }[],
+  rows: readonly { values: readonly Value[] }[],
+): boolean[] | null {
   if (rows.length > MAX_ROWS || columns.length > MAX_COLUMNS) return null;
   return columns.map((_, index) => {
-    const cells = rows.map(row => row.values[index]).filter(v => v != null && v !== '');
-    return cells.length >= 2 && cells.every(v => cellStatus(v) !== null);
+    const cells = rows.map((row) => row.values[index]).filter((v) => v != null && v !== '');
+    return cells.length >= 2 && cells.every((v) => cellStatus(v) !== null);
   });
 }
 
 /** Rows below a scroll region's visible bottom (`tops` and `bottom` in the same coordinates); 0 unless it still has more to scroll down to. */
-export function rowsBelow(region: Readonly<{ scrollTop: number; scrollHeight: number; clientHeight: number }>, bottom: number, tops: readonly number[]): number {
+export function rowsBelow(
+  region: Readonly<{ scrollTop: number; scrollHeight: number; clientHeight: number }>,
+  bottom: number,
+  tops: readonly number[],
+): number {
   if (region.scrollHeight - region.clientHeight - region.scrollTop <= 1) return 0;
-  return tops.filter(top => top >= bottom).length;
+  return tops.filter((top) => top >= bottom).length;
 }

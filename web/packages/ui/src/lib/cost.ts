@@ -57,13 +57,32 @@ function afterWorkingDays(from: number, days: number): number {
  * Time counts working days only (`workingDays`); before the period's first working day there is no pace.
  * Unknown reset periods and stale reports must not imply a healthy pace.
  */
-export function quotaPace(quota: Quota | null, now: number, stale = false): {
-  remaining: number | null; tone: 'healthy' | 'attention' | 'danger' | 'muted';
-  daysUntilReset: number | null; daysAtPace: number | null; label: string;
+export function quotaPace(
+  quota: Quota | null,
+  now: number,
+  stale = false,
+): {
+  remaining: number | null;
+  tone: 'healthy' | 'attention' | 'danger' | 'muted';
+  daysUntilReset: number | null;
+  daysAtPace: number | null;
+  label: string;
 } {
-  const unknown = { remaining: null, tone: 'muted' as const, daysUntilReset: null, daysAtPace: null, label: 'Account usage unavailable' };
+  const unknown = {
+    remaining: null,
+    tone: 'muted' as const,
+    daysUntilReset: null,
+    daysAtPace: null,
+    label: 'Account usage unavailable',
+  };
   if (!quota) return unknown;
-  if (quota.unlimited) return { ...unknown, remaining: 100, tone: stale ? 'muted' : 'healthy', label: stale ? 'Previous unlimited allowance; refresh failed' : 'Unlimited allowance' };
+  if (quota.unlimited)
+    return {
+      ...unknown,
+      remaining: 100,
+      tone: stale ? 'muted' : 'healthy',
+      label: stale ? 'Previous unlimited allowance; refresh failed' : 'Unlimited allowance',
+    };
   if (!Number.isFinite(quota.remaining_percent)) return unknown;
   const remaining = Math.max(0, Math.min(100, quota.remaining_percent));
   const date = new Date(now);
@@ -83,9 +102,9 @@ export function quotaPace(quota: Quota | null, now: number, stale = false): {
   const used = 100 - remaining;
   // Spending slower than the budget leaves allowance at the reset: a good state, not a warning.
   if (used === 0) return { ...result, tone: 'healthy', label: 'Under pace' };
-  const daysAtPace = remaining * elapsed / used;
+  const daysAtPace = (remaining * elapsed) / used;
   // Compare average consumption with the allowance budget per working day; allow 5% either way.
-  const relativePace = (used / 100) / (elapsed / workingDays(start, next));
+  const relativePace = used / 100 / (elapsed / workingDays(start, next));
   if (relativePace < 0.95) return { ...result, daysAtPace, tone: 'healthy', label: 'Under pace' };
   if (relativePace > 1.05) return { ...result, daysAtPace, tone: 'danger', label: 'Ahead of pace' };
   return { ...result, daysAtPace, tone: 'healthy', label: 'On pace' };
@@ -98,8 +117,12 @@ export function quotaPace(quota: Quota | null, now: number, stale = false): {
  * (`runsOut`, ms, on a working day). Null where the month is not known: other providers, a reset off
  * the month's first day, the unlimited and the unreported; and before its first working day.
  */
-export function quotaBurn(quota: Quota | null, now: number): { start: number; reset: number; elapsed: number; used: number; projected: number; runsOut: number | null } | null {
-  if (!quota || quota.unlimited || quota.provider !== 'copilot' || !Number.isFinite(quota.remaining_percent)) return null;
+export function quotaBurn(
+  quota: Quota | null,
+  now: number,
+): { start: number; reset: number; elapsed: number; used: number; projected: number; runsOut: number | null } | null {
+  if (!quota || quota.unlimited || quota.provider !== 'copilot' || !Number.isFinite(quota.remaining_percent))
+    return null;
   const date = new Date(now);
   const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
   const next = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
@@ -109,7 +132,14 @@ export function quotaBurn(quota: Quota | null, now: number): { start: number; re
   const elapsed = worked / workingDays(start, next);
   const used = (100 - Math.max(0, Math.min(100, quota.remaining_percent))) / 100;
   const projected = used / elapsed;
-  return { start, reset: next, elapsed, used, projected, runsOut: projected > 1 ? afterWorkingDays(start, worked / used) : null };
+  return {
+    start,
+    reset: next,
+    elapsed,
+    used,
+    projected,
+    runsOut: projected > 1 ? afterWorkingDays(start, worked / used) : null,
+  };
 }
 
 /** First limited account allowance, otherwise the first reported allowance. */
@@ -131,7 +161,8 @@ export function formatCount(n: number): string {
 export const fullNumber = (n: number) => fullFormat.format(n);
 
 /** "+12 −3": a change's line counts, in the one format. */
-export const lineCountsText = (additions: number, deletions: number) => `+${formatCount(additions)} −${formatCount(deletions)}`;
+export const lineCountsText = (additions: number, deletions: number) =>
+  `+${formatCount(additions)} −${formatCount(deletions)}`;
 
 /** "31K of 200K tokens · 15%": the ring's value, as its popover, tooltip and accessible name carry it. */
 export function contextText(context: Pick<ContextUsage, 'used' | 'limit'>): string {
@@ -154,7 +185,11 @@ export function priceTier(prices: Prices, tokens: number, contextSize: string): 
  * share at `cache_read` (at `input` when the tier has no cache price), the rest at `input`.
  * Output is excluded. Null when the model has no input price or nothing has been reported.
  */
-export function estimateTurnCost(model: Pick<Model, 'prices'> | undefined, context: ContextUsage | undefined, contextSize = 'default'): number | null {
+export function estimateTurnCost(
+  model: Pick<Model, 'prices'> | undefined,
+  context: ContextUsage | undefined,
+  contextSize = 'default',
+): number | null {
   const prices = model?.prices;
   if (!prices || !context || !(context.used > 0)) return null;
   const tier = priceTier(prices, context.used, contextSize);
@@ -174,7 +209,12 @@ export function formatCredits(n: number): string {
   return formatCount(Math.round(n));
 }
 
-export const COST_TIER_LABEL: Record<CostTier, string> = { low: 'Low cost', medium: 'Medium cost', high: 'High cost', very_high: 'Very high cost' };
+export const COST_TIER_LABEL: Record<CostTier, string> = {
+  low: 'Low cost',
+  medium: 'Medium cost',
+  high: 'High cost',
+  very_high: 'Very high cost',
+};
 
 /**
  * "Low cost · 0.25 in, 2 out credits per 1M tokens", "10% off usage", or "" when the model reports no cost. Prices are in AI Credits.
@@ -187,7 +227,9 @@ export function modelCostLine(model: Pick<Model, 'cost_tier' | 'discount_percent
   const p = model.prices;
   if (p && (p.input !== undefined || p.output !== undefined)) {
     const batch = p.batch_size || BATCH;
-    const io = [p.input !== undefined ? `${p.input} in` : '', p.output !== undefined ? `${p.output} out` : ''].filter(Boolean).join(unit ? ', ' : ' / ');
+    const io = [p.input !== undefined ? `${p.input} in` : '', p.output !== undefined ? `${p.output} out` : '']
+      .filter(Boolean)
+      .join(unit ? ', ' : ' / ');
     if (unit) parts.push(`${io} credits per ${formatCount(batch)} tokens`);
     else parts.push(batch === BATCH ? io : `${io} per ${formatCount(batch)}`);
   }
@@ -203,7 +245,16 @@ export function quotaLabel(quota: Pick<Quota, 'type' | 'unit'>): string {
   return quota.type === 'premium_interactions' ? 'premium requests' : quota.type.replaceAll('_', ' ');
 }
 
-const PLAN_NAMES: Record<string, string> = { free: 'Free', pro: 'Pro', pro_plus: 'Pro+', max: 'Max', business: 'Business', enterprise: 'Enterprise', edu: 'Education', access: 'Access' };
+const PLAN_NAMES: Record<string, string> = {
+  free: 'Free',
+  pro: 'Pro',
+  pro_plus: 'Pro+',
+  max: 'Max',
+  business: 'Business',
+  enterprise: 'Enterprise',
+  edu: 'Education',
+  access: 'Access',
+};
 
 /** "Pro+" for Copilot's pro_plus; an unknown tier reads as words, a missing one as "". */
 export function planName(plan: string | undefined): string {

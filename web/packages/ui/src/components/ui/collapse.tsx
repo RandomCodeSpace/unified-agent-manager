@@ -26,7 +26,21 @@ export function usePresence(open: boolean): { mounted: boolean; onClosed: () => 
  * steps to 0fr (at once under reduced motion). Closed content is inert. `onClosed` fires with
  * that step, so the owner can unmount.
  */
-export function Collapse({ open, appear = false, onClosed, className, inner, children }: Readonly<{ open: boolean; /** Mounted open, reveal on the next frame (the first paint is at 0fr). */ appear?: boolean; onClosed?: () => void; className?: string; inner?: string; children: ReactNode }>) {
+export function Collapse({
+  open,
+  appear = false,
+  onClosed,
+  className,
+  inner,
+  children,
+}: Readonly<{
+  open: boolean;
+  /** Mounted open, reveal on the next frame (the first paint is at 0fr). */ appear?: boolean;
+  onClosed?: () => void;
+  className?: string;
+  inner?: string;
+  children: ReactNode;
+}>) {
   const closed = useEffectEvent(() => onClosed?.());
   // Its own window's timer and frames: a disclosure in a Picture-in-Picture pop-out must not wait on the main page's.
   const box = useRef<HTMLDivElement>(null);
@@ -53,9 +67,27 @@ export function Collapse({ open, appear = false, onClosed, className, inner, chi
   const fading = !open && !shut;
   const settled = shown ? 'open' : 'closed';
   return (
-    <div ref={box} data-state={fading ? 'closing' : settled} className={cn('grid', shown || fading ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]', fading && 'motion-reduce:grid-rows-[0fr]', className)}>
-
-      <div className={cn('min-h-0 min-w-0', shown && 'transition-[opacity,translate] duration-240 ease-app', fading && 'opacity-0 transition-opacity duration-100 ease-app motion-reduce:overflow-hidden', !shown && !fading && 'overflow-hidden -translate-y-1 opacity-0', inner)} inert={!open} aria-hidden={!open}>
+    <div
+      ref={box}
+      data-state={fading ? 'closing' : settled}
+      className={cn(
+        'grid',
+        shown || fading ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
+        fading && 'motion-reduce:grid-rows-[0fr]',
+        className,
+      )}
+    >
+      <div
+        className={cn(
+          'min-h-0 min-w-0',
+          shown && 'transition-[opacity,translate] duration-240 ease-app',
+          fading && 'opacity-0 transition-opacity duration-100 ease-app motion-reduce:overflow-hidden',
+          !shown && !fading && 'overflow-hidden -translate-y-1 opacity-0',
+          inner,
+        )}
+        inert={!open}
+        aria-hidden={!open}
+      >
         {children}
       </div>
     </div>

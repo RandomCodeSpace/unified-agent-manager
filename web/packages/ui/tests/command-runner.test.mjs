@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAX_OUTPUT, MAX_RUNS, appendChunk, capRuns, commandHistory, formatDuration, streamSse } from '../src/lib/commandRunner.ts';
+import {
+  MAX_OUTPUT,
+  MAX_RUNS,
+  appendChunk,
+  capRuns,
+  commandHistory,
+  formatDuration,
+  streamSse,
+} from '../src/lib/commandRunner.ts';
 
 /** The events `streamSse` reads from `text`, sent as byte chunks of `size`. */
 async function events(text, size) {
@@ -17,9 +25,15 @@ async function events(text, size) {
 }
 
 test('events are read whole wherever the stream is cut, a multi-byte character included', async () => {
-  const stream = 'event: start\ndata: {"cwd":"/tmp/€"}\n\nevent: output\ndata: {"data":"héllo"}\n\nevent: done\ndata: {}\n\n';
-  const want = [['start', '{"cwd":"/tmp/€"}'], ['output', '{"data":"héllo"}'], ['done', '{}']];
-  for (const size of [1, 2, 3, 7, 16, stream.length * 4]) assert.deepEqual(await events(stream, size), want, `chunks of ${size}`);
+  const stream =
+    'event: start\ndata: {"cwd":"/tmp/€"}\n\nevent: output\ndata: {"data":"héllo"}\n\nevent: done\ndata: {}\n\n';
+  const want = [
+    ['start', '{"cwd":"/tmp/€"}'],
+    ['output', '{"data":"héllo"}'],
+    ['done', '{}'],
+  ];
+  for (const size of [1, 2, 3, 7, 16, stream.length * 4])
+    assert.deepEqual(await events(stream, size), want, `chunks of ${size}`);
 });
 
 test('lines end in LF or CRLF, data lines join, and comments and unknown fields are skipped', async () => {
@@ -90,7 +104,11 @@ test('output joins the last chunk of its stream until that is long', () => {
   chunks = appendChunk(chunks, { stream: 'stdout', data: 'b' });
   chunks = appendChunk(chunks, { stream: 'stderr', data: 'c' });
   chunks = appendChunk(chunks, { stream: 'stdout', data: 'd' });
-  assert.deepEqual(chunks, [{ stream: 'stdout', data: 'ab' }, { stream: 'stderr', data: 'c' }, { stream: 'stdout', data: 'd' }]);
+  assert.deepEqual(chunks, [
+    { stream: 'stdout', data: 'ab' },
+    { stream: 'stderr', data: 'c' },
+    { stream: 'stdout', data: 'd' },
+  ]);
   const long = 'x'.repeat(16 * 1024);
   assert.equal(appendChunk([{ stream: 'stdout', data: long }], { stream: 'stdout', data: 'y' }).length, 2);
 });
@@ -102,9 +120,23 @@ test('the log keeps the newest commands and output, dropping the oldest output f
   assert.equal(capRuns(Array.from({ length: MAX_RUNS + 3 }, (_, i) => run(String(i)))).at(0).chunks[0].data, '3');
 
   const capped = capRuns([run('x'.repeat(MAX_OUTPUT)), run(''), run(`${'y'.repeat(10)}tail`)]);
-  assert.deepEqual(capped.map((r) => [r.chunks.reduce((n, c) => n + c.data.length, 0), !!r.cut]), [[MAX_OUTPUT - 14, true], [0, false], [14, false]]);
+  assert.deepEqual(
+    capped.map((r) => [r.chunks.reduce((n, c) => n + c.data.length, 0), !!r.cut]),
+    [
+      [MAX_OUTPUT - 14, true],
+      [0, false],
+      [14, false],
+    ],
+  );
   // One command over the cap on its own loses its start and keeps its end.
-  const [alone] = capRuns([{ chunks: [{ stream: 'stderr', data: 'gone' }, { stream: 'stdout', data: `${'z'.repeat(MAX_OUTPUT)}end` }] }]);
+  const [alone] = capRuns([
+    {
+      chunks: [
+        { stream: 'stderr', data: 'gone' },
+        { stream: 'stdout', data: `${'z'.repeat(MAX_OUTPUT)}end` },
+      ],
+    },
+  ]);
   assert.equal(alone.cut, true);
   assert.equal(alone.chunks.length, 1);
   assert.equal(alone.chunks[0].data.length, MAX_OUTPUT);

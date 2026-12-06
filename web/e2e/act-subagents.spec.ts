@@ -4,22 +4,63 @@ import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
 import { pickMode, script, subagentAsked } from './activity-helpers';
 
-const task = (id: string, name: string, prompt: string) => [{ id, name: 'task', arguments: { name, description: `Run ${name}`, prompt, agent_type: 'general-purpose' } }];
+const task = (id: string, name: string, prompt: string) => [
+  { id, name: 'task', arguments: { name, description: `Run ${name}`, prompt, agent_type: 'general-purpose' } },
+];
 
-test('a subagent waiting on permission says so on its row and is answered from the Thread; in yolo it is not asked', async ({ page, project, model, workdir }) => {
-  script(model, { userMessage: 'delegate the write' }, [task('call_task', 'writer', 'Write the sub file'), 'Subagent wrote it.'], {}, 'main');
-  script(model, subagentAsked('Write the sub file'), [
-    [{ id: 'call_sub_write', name: 'bash', arguments: { command: 'printf sub > sub.txt', description: 'Write it' } }],
-    'Sub file written.',
-  ], {}, 'subagent');
-  script(model, { userMessage: 'delegate again' }, [task('call_task2', 'second', 'Write the second file'), 'Second subagent wrote it.'], {}, 'main2');
-  script(model, subagentAsked('Write the second file'), [
-    [{ id: 'call_sub_write2', name: 'bash', arguments: { command: 'printf second > second.txt', description: 'Write it' } }],
-    'Second file written.',
-  ], {}, 'subagent2');
+test('a subagent waiting on permission says so on its row and is answered from the Thread; in yolo it is not asked', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  script(
+    model,
+    { userMessage: 'delegate the write' },
+    [task('call_task', 'writer', 'Write the sub file'), 'Subagent wrote it.'],
+    {},
+    'main',
+  );
+  script(
+    model,
+    subagentAsked('Write the sub file'),
+    [
+      [{ id: 'call_sub_write', name: 'bash', arguments: { command: 'printf sub > sub.txt', description: 'Write it' } }],
+      'Sub file written.',
+    ],
+    {},
+    'subagent',
+  );
+  script(
+    model,
+    { userMessage: 'delegate again' },
+    [task('call_task2', 'second', 'Write the second file'), 'Second subagent wrote it.'],
+    {},
+    'main2',
+  );
+  script(
+    model,
+    subagentAsked('Write the second file'),
+    [
+      [
+        {
+          id: 'call_sub_write2',
+          name: 'bash',
+          arguments: { command: 'printf second > second.txt', description: 'Write it' },
+        },
+      ],
+      'Second file written.',
+    ],
+    {},
+    'subagent2',
+  );
   await startThread(page, project, 'delegate the write');
   const conv = conversation(page);
-  await expect(page.getByRole('region', { name: 'Subagents at work' }).getByRole('button', { name: 'writer, running: Needs permission: Run shell command' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Subagents at work' })
+      .getByRole('button', { name: 'writer, running: Needs permission: Run shell command' }),
+  ).toBeVisible();
   await expect(threadState(page, 'Needs permission')).toBeVisible();
   expect(fs.existsSync(path.join(workdir, 'sub.txt'))).toBe(false);
   const card = conv.getByRole('group', { name: 'Run shell command' });
@@ -38,13 +79,29 @@ test('a subagent waiting on permission says so on its row and is answered from t
   expect(fs.readFileSync(path.join(workdir, 'second.txt'), 'utf8')).toBe('second');
 });
 
-test('the subagent sheet groups by reply, filters by state, and reads a subagent beside the list or in its place when narrow', async ({ page, project, model }) => {
-  script(model, { userMessage: 'delegate two jobs' }, [task('call_quick', 'quick', 'Answer at once'), task('call_slow', 'sleeper', 'Sleep a while'), 'Both back.'], {}, 'main');
+test('the subagent sheet groups by reply, filters by state, and reads a subagent beside the list or in its place when narrow', async ({
+  page,
+  project,
+  model,
+}) => {
+  script(
+    model,
+    { userMessage: 'delegate two jobs' },
+    [task('call_quick', 'quick', 'Answer at once'), task('call_slow', 'sleeper', 'Sleep a while'), 'Both back.'],
+    {},
+    'main',
+  );
   model.on(subagentAsked('Answer at once'), { content: 'Quick result here.' }, {}, 'quick');
-  script(model, subagentAsked('Sleep a while'), [
-    [{ id: 'call_sub_sleep', name: 'bash', arguments: { command: 'sleep 8; echo slept', description: 'Sleep' } }],
-    'Slept well.',
-  ], {}, 'sleeper');
+  script(
+    model,
+    subagentAsked('Sleep a while'),
+    [
+      [{ id: 'call_sub_sleep', name: 'bash', arguments: { command: 'sleep 8; echo slept', description: 'Sleep' } }],
+      'Slept well.',
+    ],
+    {},
+    'sleeper',
+  );
   await openHome(page);
   await newThread(page, project);
   await pickMode(page, 'Allow all');
@@ -95,17 +152,38 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
 });
 
 test('stopping a subagent ends its running tool call, and the Thread goes on', async ({ page, project, model }) => {
-  script(model, { userMessage: 'delegate a long sleep' }, [task('call_task', 'napper', 'Sleep for long'), 'Napper was stopped.'], {}, 'main');
-  model.on(subagentAsked('Sleep for long'), { toolCalls: [{ id: 'call_sub_nap', name: 'bash', arguments: JSON.stringify({ command: 'sleep 90', description: 'Nap' }) }] }, {}, 'napper');
+  script(
+    model,
+    { userMessage: 'delegate a long sleep' },
+    [task('call_task', 'napper', 'Sleep for long'), 'Napper was stopped.'],
+    {},
+    'main',
+  );
+  model.on(
+    subagentAsked('Sleep for long'),
+    {
+      toolCalls: [
+        { id: 'call_sub_nap', name: 'bash', arguments: JSON.stringify({ command: 'sleep 90', description: 'Nap' }) },
+      ],
+    },
+    {},
+    'napper',
+  );
   await openHome(page);
   await newThread(page, project);
   await pickMode(page, 'Allow all');
   await send(page, 'delegate a long sleep');
-  await page.getByRole('region', { name: 'Subagents at work' }).getByRole('button', { name: /^napper, running/ }).click();
+  await page
+    .getByRole('region', { name: 'Subagents at work' })
+    .getByRole('button', { name: /^napper, running/ })
+    .click();
   const transcript = page.getByRole('region', { name: /^Transcript of / });
   await expect(transcript.getByRole('button', { name: 'bash sleep 90 , running' })).toBeVisible();
   await page.getByRole('button', { name: 'Stop subagent napper' }).click();
-  await page.getByRole('alertdialog', { name: 'Stop subagent “napper”?' }).getByRole('button', { name: 'Stop subagent' }).click();
+  await page
+    .getByRole('alertdialog', { name: 'Stop subagent “napper”?' })
+    .getByRole('button', { name: 'Stop subagent' })
+    .click();
   // The call it was in ends with it: no step is left running, long before the sleep would end.
   await expect(threadState(page, 'Stopped')).toBeVisible();
   await expect(transcript.getByRole('region', { name: 'Result' })).toContainText('Stopped by you.');
@@ -120,9 +198,22 @@ test('stopping a subagent ends its running tool call, and the Thread goes on', a
   await expect(page.getByRole('region', { name: 'Subagents at work' })).toHaveCount(0);
 });
 
-test('a subagent named in a reply wraps with the words around it and opens the subagent', async ({ page, project, model }) => {
+test('a subagent named in a reply wraps with the words around it and opens the subagent', async ({
+  page,
+  project,
+  model,
+}) => {
   const name = 'reviewer of every accessibility linter finding in the templates folder';
-  script(model, { userMessage: 'delegate the review' }, [task('call_review', name, 'Review the findings'), `Done. The subagent **${name}** reported nothing worth fixing in any template.`], {}, 'main');
+  script(
+    model,
+    { userMessage: 'delegate the review' },
+    [
+      task('call_review', name, 'Review the findings'),
+      `Done. The subagent **${name}** reported nothing worth fixing in any template.`,
+    ],
+    {},
+    'main',
+  );
   model.on(subagentAsked('Review the findings'), { content: 'Nothing to fix.' }, {}, 'reviewer');
   await openHome(page);
   await newThread(page, project);

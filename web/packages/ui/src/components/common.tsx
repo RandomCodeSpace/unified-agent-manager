@@ -1,6 +1,52 @@
 import { useApi } from '../ApiContext';
-import { Archive, Ban, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDot, CircleHelp, Check, Clock, Copy, CornerDownLeft, ExternalLink, Eye, ImageIcon, ImageOff, Info, Lightbulb, MessageCircleQuestion, OctagonAlert, Pause, ShieldQuestionMark, SkipForward, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react';
-import { Children, Suspense, createContext, isValidElement, lazy, memo, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  Archive,
+  Ban,
+  ChevronRight,
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  CircleDot,
+  CircleHelp,
+  Check,
+  Clock,
+  Copy,
+  CornerDownLeft,
+  ExternalLink,
+  Eye,
+  ImageIcon,
+  ImageOff,
+  Info,
+  Lightbulb,
+  MessageCircleQuestion,
+  OctagonAlert,
+  Pause,
+  ShieldQuestionMark,
+  SkipForward,
+  Square,
+  TriangleAlert,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import {
+  Children,
+  Suspense,
+  createContext,
+  isValidElement,
+  lazy,
+  memo,
+  startTransition,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime';
 import { urlAttributes } from 'html-url-attributes';
 import { defaultUrlTransform, type Components, type ExtraProps, type Options } from 'react-markdown';
@@ -10,21 +56,56 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
-import { taskName, type AccountUsage, type Badge, type BadgeColor, type Meta, type SessionState, type SessionSummary, type Settings } from '../api';
+import {
+  taskName,
+  type AccountUsage,
+  type Badge,
+  type BadgeColor,
+  type Meta,
+  type SessionState,
+  type SessionSummary,
+  type Settings,
+} from '../api';
 import { useCopied } from '../lib/clipboard';
 import { COMPACT_FROM, formatCount, fullNumber } from '../lib/cost';
 import { cn } from '../lib/cn';
 import { DEFAULT_SETTINGS, type Action } from '../state';
 import { fenceTable, TABLE_FENCES } from '../lib/fence-table';
 import { magnitude } from '../lib/table-visual';
-import { codeFile, decodePath, fenceClosed, localPath, looksLikePath, parseSimpleParagraph, splitBlocks, taskFile } from '../lib/markdown';
-import { SEVERITY_ORDER, STATUS_ORDER, commandsOf, outlineOf, remarkRich, type CalloutKind, type Command, type Outline } from '../lib/richMarkdown';
+import {
+  codeFile,
+  decodePath,
+  fenceClosed,
+  localPath,
+  looksLikePath,
+  parseSimpleParagraph,
+  splitBlocks,
+  taskFile,
+} from '../lib/markdown';
+import {
+  SEVERITY_ORDER,
+  STATUS_ORDER,
+  commandsOf,
+  outlineOf,
+  remarkRich,
+  type CalloutKind,
+  type Command,
+  type Outline,
+} from '../lib/richMarkdown';
 import type { TodoStatus } from '../api';
 import type { HighlightTree } from '../lib/highlight';
 import { fileLabel, previewClick, tempFile } from '../lib/preview';
 import { FileIcon } from './FileIcon';
 import { hintPath } from '../lib/fileReferences';
-import { gitLabWebHost, gitLabWords, isGitLabCommitUrl, isGitLabProjectUrl, parseGitLabUrl, remarkGitLabRefs, type GitLabOrigin } from '../lib/gitlabRefs';
+import {
+  gitLabWebHost,
+  gitLabWords,
+  isGitLabCommitUrl,
+  isGitLabProjectUrl,
+  parseGitLabUrl,
+  remarkGitLabRefs,
+  type GitLabOrigin,
+} from '../lib/gitlabRefs';
 import { GitLabItemsContext } from './GitLabStrip';
 import { remarkReferences } from '../lib/references';
 import { MdCite, useCites } from './ReferenceCite';
@@ -141,8 +222,16 @@ export function useMedia(query: string): boolean {
  */
 export function Summary({ className, children }: Readonly<{ className?: string; children: ReactNode }>) {
   return (
-    <summary className={cn('-mx-1 flex cursor-pointer list-none items-center gap-1.5 rounded-sm px-1 hover:bg-fill-hover active:bg-fill-strong [&::-webkit-details-marker]:hidden', className)}>
-      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted transition-transform duration-160 [[open]>summary>&]:rotate-z-90" />
+    <summary
+      className={cn(
+        '-mx-1 flex cursor-pointer list-none items-center gap-1.5 rounded-sm px-1 hover:bg-fill-hover active:bg-fill-strong [&::-webkit-details-marker]:hidden',
+        className,
+      )}
+    >
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted transition-transform duration-160 [[open]>summary>&]:rotate-z-90"
+      />
       {children}
     </summary>
   );
@@ -158,7 +247,13 @@ export function WorkingMark({ className }: Readonly<{ className?: string }>) {
 
 /** Model work on the strip's live line: a 7px ink dot that breathes (opacity and scale only); still under reduced motion. */
 export function BreathingDot() {
-  return <span aria-hidden="true" data-breathing-dot="" className="inline-block size-[7px] shrink-0 animate-breathe rounded-full bg-ink motion-reduce:animate-none" />;
+  return (
+    <span
+      aria-hidden="true"
+      data-breathing-dot=""
+      className="inline-block size-[7px] shrink-0 animate-breathe rounded-full bg-ink motion-reduce:animate-none"
+    />
+  );
 }
 
 /**
@@ -181,10 +276,32 @@ const STATUS_MARKS = {
 export type StatusWord = keyof typeof STATUS_MARKS;
 
 /** The state label of a Thread row and of the Thread header. An unread Finished keeps the word and takes its own glyph and `ink`. */
-export function StateLabel({ status, unread = false, bare = false, text = status, icon, title, className }: Readonly<{ status: StatusWord; unread?: boolean; /** The glyph alone, the word for screen readers (the phone's Thread header). */ bare?: boolean; /** The word in place of the state's ("Stopped: credit limit"). */ text?: string; /** The glyph in place of the state's. */ icon?: ReactNode; title?: string; className?: string }>) {
+export function StateLabel({
+  status,
+  unread = false,
+  bare = false,
+  text = status,
+  icon,
+  title,
+  className,
+}: Readonly<{
+  status: StatusWord;
+  unread?: boolean;
+  /** The glyph alone, the word for screen readers (the phone's Thread header). */ bare?: boolean;
+  /** The word in place of the state's ("Stopped: credit limit"). */ text?: string;
+  /** The glyph in place of the state's. */ icon?: ReactNode;
+  title?: string;
+  className?: string;
+}>) {
   const { icon: Icon, tone, rung } = STATUS_MARKS[status];
   const fresh = unread && status === 'Finished';
-  const glyph = icon ?? (fresh ? <Eye aria-hidden="true" className="size-3.5 shrink-0 text-badge-teal" /> : <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', tone)} />);
+  const glyph =
+    icon ??
+    (fresh ? (
+      <Eye aria-hidden="true" className="size-3.5 shrink-0 text-badge-teal" />
+    ) : (
+      <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', tone)} />
+    ));
   // The glyph springs in when the state changes in place, never when the label first appears: lists and Thread switches stay immediate.
   const shown = `${status}:${fresh}`;
   const [prev, setPrev] = useState(shown);
@@ -206,7 +323,9 @@ export function StateLabel({ status, unread = false, bare = false, text = status
         className,
       )}
     >
-      <span key={shown} className={cn('flex shrink-0', swapped && 'animate-glyph-in')}>{glyph}</span>
+      <span key={shown} className={cn('flex shrink-0', swapped && 'animate-glyph-in')}>
+        {glyph}
+      </span>
       {bare ? <span className="sr-only">{text}</span> : text}
     </span>
   );
@@ -242,14 +361,32 @@ export const BADGE_TEXT: Record<BadgeColor, string> = {
 
 /** A Project's mark: an 8px dot in its tone, in a 16px slot. Decorative; the name beside it carries the meaning. */
 export function ProjectBadge({ badge, className }: Readonly<{ badge: Badge; className?: string }>) {
-  return <span aria-hidden="true" className={cn('mx-1 inline-block size-2 shrink-0 rounded-full', BADGE_BG[badge.color], className)} />;
+  return (
+    <span
+      aria-hidden="true"
+      className={cn('mx-1 inline-block size-2 shrink-0 rounded-full', BADGE_BG[badge.color], className)}
+    />
+  );
 }
 
-export const DOT_TONE: Record<BlockTone, Tone> = { success: 'success', accent: 'accent', warning: 'warning', error: 'error', attention: 'attention', none: 'muted' };
+export const DOT_TONE: Record<BlockTone, Tone> = {
+  success: 'success',
+  accent: 'accent',
+  warning: 'warning',
+  error: 'error',
+  attention: 'attention',
+  none: 'muted',
+};
 
 /** A tiny dot in a tone; used for connection status and unread marks. */
 export function Dot({ tone, className }: Readonly<{ tone: Tone; className?: string }>) {
-  return <span aria-hidden="true" data-tone={tone} className={cn('inline-block size-2 shrink-0 rounded-full', TONE_BG[tone], className)} />;
+  return (
+    <span
+      aria-hidden="true"
+      data-tone={tone}
+      className={cn('inline-block size-2 shrink-0 rounded-full', TONE_BG[tone], className)}
+    />
+  );
 }
 
 import { Spinner, StepDots } from './ui/spinner';
@@ -263,7 +400,9 @@ export function SubagentIdleIcon({ className }: Readonly<{ className?: string }>
 export function TaskTitle({ session, className }: Readonly<{ session: SessionSummary; className?: string }>) {
   const name = taskName(session);
   if (name) return <span className={className}>{name}</span>;
-  return <span className={cn('text-muted', className)}>{session.title_pending ? 'Waiting for a title…' : 'New thread'}</span>;
+  return (
+    <span className={cn('text-muted', className)}>{session.title_pending ? 'Waiting for a title…' : 'New thread'}</span>
+  );
 }
 
 /** Visually hidden separator so adjacent labels do not run together in accessible names. */
@@ -279,7 +418,16 @@ export function Num({ value, format = formatCount }: Readonly<{ value: number; f
 
 /** "+12 −3": a change's line counts, coloured, in the one format. */
 export function LineCounts({ additions, deletions }: Readonly<{ additions: number; deletions: number }>) {
-  return <><span className="text-success">+<Num value={additions} /></span> <span className="text-error">−<Num value={deletions} /></span></>;
+  return (
+    <>
+      <span className="text-success">
+        +<Num value={additions} />
+      </span>{' '}
+      <span className="text-error">
+        −<Num value={deletions} />
+      </span>
+    </>
+  );
 }
 
 export function relTime(iso: string, now = Date.now()): string {
@@ -308,7 +456,11 @@ function formatted(at: Date | string, name: string, options: Intl.DateTimeFormat
 
 /** A clock time in the browser's locale ("2:05 PM" or "14:05"); `seconds` adds them for step timelines. */
 export function clockTime(at: Date | string, seconds = false): string {
-  return formatted(at, seconds ? 'clock-seconds' : 'clock', { hour: 'numeric', minute: '2-digit', ...(seconds && { second: '2-digit' }) });
+  return formatted(at, seconds ? 'clock-seconds' : 'clock', {
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(seconds && { second: '2-digit' }),
+  });
 }
 
 /** A full date and time in the browser's locale ("Oct 5, 2026, 2:05 PM"): tooltips and records. */
@@ -332,11 +484,14 @@ export function useScrolled(): [boolean, (el: HTMLElement | null) => void] {
   const [scrolled, setScrolled] = useState(false);
   const ref = useCallback((el: HTMLElement | null) => {
     if (!el?.parentElement) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      // A pane skipped under Settings (content-visibility: hidden) reads as scrolled away; keep its last state, or the fade flashes on the way back.
-      if (el.checkVisibility?.() === false) return;
-      startTransition(() => setScrolled(!entry.isIntersecting));
-    }, { root: el.parentElement });
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        // A pane skipped under Settings (content-visibility: hidden) reads as scrolled away; keep its last state, or the fade flashes on the way back.
+        if (el.checkVisibility?.() === false) return;
+        startTransition(() => setScrolled(!entry.isIntersecting));
+      },
+      { root: el.parentElement },
+    );
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -355,13 +510,31 @@ export function ScrollSentinel({ sentinelRef }: Readonly<{ sentinelRef: (el: HTM
  */
 const SKELETON_WIDTHS = ['w-3/4', 'w-full', 'w-1/2'];
 
-export function Skeleton({ label, rows = 3, className, rowClassName, children, ...props }: Readonly<{ label: string; rows?: number; className?: string; rowClassName?: string; children?: ReactNode; 'aria-hidden'?: boolean | 'true' }>) {
+export function Skeleton({
+  label,
+  rows = 3,
+  className,
+  rowClassName,
+  children,
+  ...props
+}: Readonly<{
+  label: string;
+  rows?: number;
+  className?: string;
+  rowClassName?: string;
+  children?: ReactNode;
+  'aria-hidden'?: boolean | 'true';
+}>) {
   const hidden = !!props['aria-hidden'];
   return (
     <div aria-hidden={hidden || undefined} className={cn('flex flex-col gap-3', className)}>
       {!hidden && <Loading label={label} />}
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} aria-hidden="true" className={cn('h-4 rounded-sm bg-fill', SKELETON_WIDTHS[i % 3], rowClassName)} />
+        <div
+          key={i}
+          aria-hidden="true"
+          className={cn('h-4 rounded-sm bg-fill', SKELETON_WIDTHS[i % 3], rowClassName)}
+        />
       ))}
       {children}
     </div>
@@ -458,14 +631,21 @@ export function InlineName({
   );
 }
 
-interface MdNode { type: string; value?: string; children?: MdNode[] }
+interface MdNode {
+  type: string;
+  value?: string;
+  children?: MdNode[];
+}
 
 /** HTML comments are notes to the writer, never shown: a comment block or inline comment is dropped; other raw HTML stays as text. */
 function remarkDropComments() {
   const strip = (node: MdNode) => {
     if (!node.children) return;
     node.children = node.children.flatMap((child) => {
-      if (child.type !== 'html' || !child.value?.includes('<!--')) { strip(child); return [child]; }
+      if (child.type !== 'html' || !child.value?.includes('<!--')) {
+        strip(child);
+        return [child];
+      }
       const value = child.value.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
       return value.trim() ? [{ ...child, value }] : [];
     });
@@ -487,7 +667,9 @@ const richTransforms = {
 };
 const gitlabTransforms = new WeakMap<GitLabOrigin, (tree: MdNode) => void>();
 const referenceTransforms = new WeakMap<ReadonlyMap<string, number>, (tree: MdNode) => void>();
-interface RehypeRunner { runSync(tree: never, file?: string): unknown }
+interface RehypeRunner {
+  runSync(tree: never, file?: string): unknown;
+}
 const defaultRehype: RehypeRunner = unified().use(remarkRehype, { allowDangerousHtml: true }).freeze();
 const customRehype = new WeakMap<NonNullable<Options['rehypePlugins']>, RehypeRunner>();
 
@@ -553,7 +735,19 @@ function sanitizeHast(node: HastLike) {
 
 const TALLY_WORD = /\b(?:passed|failed|skipped|errors?)\b/i;
 
-function renderUnifiedMarkdown(text: string, opts: { breaks: boolean; streaming: boolean; first: boolean; tally: boolean; uam: boolean; origin?: GitLabOrigin; cited?: ReadonlyMap<string, number>; rehypePlugins?: Options['rehypePlugins'] }): ReactNode {
+function renderUnifiedMarkdown(
+  text: string,
+  opts: {
+    breaks: boolean;
+    streaming: boolean;
+    first: boolean;
+    tally: boolean;
+    uam: boolean;
+    origin?: GitLabOrigin;
+    cited?: ReadonlyMap<string, number>;
+    rehypePlugins?: Options['rehypePlugins'];
+  },
+): ReactNode {
   const mdast = mdParser.parse(text) as unknown as MdNode;
   if (opts.breaks) (breaksTransform as (tree: MdNode) => void)(mdast);
   dropCommentsTransform(mdast);
@@ -565,7 +759,9 @@ function renderUnifiedMarkdown(text: string, opts: { breaks: boolean; streaming:
   if (opts.uam) uamTransform(mdast);
   if (opts.cited && !opts.streaming) referenceTransformOf(opts.cited)(mdast);
   const proc = rehypeFor(opts.rehypePlugins);
-  const hast = (opts.rehypePlugins?.length ? proc.runSync(mdast as never, text) : proc.runSync(mdast as never)) as unknown as HastLike;
+  const hast = (opts.rehypePlugins?.length
+    ? proc.runSync(mdast as never, text)
+    : proc.runSync(mdast as never)) as unknown as HastLike;
   sanitizeHast(hast);
   return toJsxRuntime(hast as never, {
     Fragment: JsxFragment,
@@ -585,14 +781,33 @@ function renderUnifiedMarkdown(text: string, opts: { breaks: boolean; streaming:
  * The slots are for the diagram card: `head` is the header's middle (default: a spacer),
  * `body` replaces the `<pre>`, `foot` is a line under it.
  */
-export function CodeBlock({ language, className, text, head, body, foot, children }: Readonly<{ language?: string; className?: string; text?: string; head?: ReactNode; body?: ReactNode; foot?: ReactNode; children: ReactNode }>) {
+export function CodeBlock({
+  language,
+  className,
+  text,
+  head,
+  body,
+  foot,
+  children,
+}: Readonly<{
+  language?: string;
+  className?: string;
+  text?: string;
+  head?: ReactNode;
+  body?: ReactNode;
+  foot?: ReactNode;
+  children: ReactNode;
+}>) {
   const pre = useRef<HTMLPreElement>(null);
   const [copied, copy] = useCopied();
   const read = () => text ?? pre.current?.textContent ?? '';
   const items: ActionItem[] = [{ key: 'copy', label: 'Copy code', icon: <Copy />, onSelect: () => copy(read()) }];
   const context = useLazyContextMenu();
   return (
-    <div className={cn('group/code relative my-2.5 overflow-hidden rounded-md bg-code-bg shadow-well', className)} {...context.shell}>
+    <div
+      className={cn('group/code relative my-2.5 overflow-hidden rounded-md bg-code-bg shadow-well', className)}
+      {...context.shell}
+    >
       <div className="flex h-6 items-center gap-2 px-3 text-code-sm text-muted">
         <span className="font-mono">{language ?? 'code'}</span>
         {head ?? <span className="flex-1" />}
@@ -600,14 +815,21 @@ export function CodeBlock({ language, className, text, head, body, foot, childre
           size="icon-sm"
           variant="subtle"
           aria-label={copied ? 'Copied' : 'Copy code'}
-          className={cn('text-muted opacity-0 transition-opacity group-hover/code:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100', copied && 'opacity-100 text-success')}
+          className={cn(
+            'text-muted opacity-0 transition-opacity group-hover/code:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
+            copied && 'opacity-100 text-success',
+          )}
           onClick={() => copy(read())}
         >
           {copied ? <Check /> : <Copy />}
         </Button>
       </div>
       {body ?? (
-        <pre ref={pre} translate="no" className="!my-0 !rounded-none !shadow-none max-h-[480px] overflow-x-hidden overflow-y-auto px-3 pt-0.5 pb-2.5 font-mono text-code text-ink whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <pre
+          ref={pre}
+          translate="no"
+          className="!my-0 !rounded-none !shadow-none max-h-[480px] overflow-x-hidden overflow-y-auto px-3 pt-0.5 pb-2.5 font-mono text-code text-ink whitespace-pre-wrap [overflow-wrap:anywhere]"
+        >
           {children}
         </pre>
       )}
@@ -661,7 +883,10 @@ function hastToReact(nodes: HighlightTree['children'], prefix = ''): ReactNode[]
 /** The code with `hljs-*` spans once the highlighter has loaded and knows the language; plain until then. */
 export function Highlighted({ language, code }: { language: string; code: string }) {
   const h = useHighlighter();
-  const tree = useMemo(() => (h && code.length <= MAX_HIGHLIGHT ? h.highlight(language, code) : null), [h, language, code]);
+  const tree = useMemo(
+    () => (h && code.length <= MAX_HIGHLIGHT ? h.highlight(language, code) : null),
+    [h, language, code],
+  );
   return tree ? <>{hastToReact(tree.children)}</> : <>{code}</>;
 }
 
@@ -674,7 +899,9 @@ interface MdSource {
 const MdContext = createContext<MdSource>({ text: '', streaming: false });
 
 /** What a reply's rich blocks reach in their Thread: `plan`, the todo list's states by title key (`planKey`; the live list, else the kept one), which a reply's task list or steps tick off. */
-export interface ReplyTools { plan?: ReadonlyMap<string, TodoStatus> }
+export interface ReplyTools {
+  plan?: ReadonlyMap<string, TodoStatus>;
+}
 export const ReplyContext = createContext<ReplyTools>({});
 
 /** In a reply, the subagent its turn spawned that a whole bold (`code` false) or inline code span names, drawn as a link to it; null when it names none. */
@@ -699,7 +926,8 @@ export const MdBaseContext = createContext('');
 /** Natural sizes of local images that loaded, by URL, so a block parsed again reserves the same box before the bytes arrive. */
 const imageSizes = new Map<string, { width: number; height: number }>();
 
-const IMAGE_NOTE = 'inline-flex max-w-full items-center gap-1.5 rounded-sm bg-sunken px-2 py-1 align-middle text-caption text-body';
+const IMAGE_NOTE =
+  'inline-flex max-w-full items-center gap-1.5 rounded-sm bg-sunken px-2 py-1 align-middle text-caption text-body';
 
 /** A compact stand-in where an image cannot show: the alt text and the path, never a broken-image glyph. */
 function ImageNote({ alt, detail, href }: { alt: string; detail: string; href?: string }) {
@@ -725,17 +953,29 @@ function TempFileAction({ file, children }: Readonly<{ file: { path: string; has
   return (
     <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 gap-y-1">
       {children}
-      <button type="button" className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded-xs text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]" onClick={event => {
-        event.preventDefault();
-        event.stopPropagation();
-        preview?.({ tempPath: file.path, hash: file.hash, name: file.path.split('/').pop() || file.path, description: file.path }, event.currentTarget);
-      }}>
-        <span>Open temp file</span><code className="break-all">{file.path}</code>
+      <button
+        type="button"
+        className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded-xs text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]"
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          preview?.(
+            {
+              tempPath: file.path,
+              hash: file.hash,
+              name: file.path.split('/').pop() || file.path,
+              description: file.path,
+            },
+            event.currentTarget,
+          );
+        }}
+      >
+        <span>Open temp file</span>
+        <code className="break-all">{file.path}</code>
       </button>
     </span>
   );
 }
-
 
 /**
  * A compact resolved file label. The path remains the link's identity and accessible name; a
@@ -751,14 +991,32 @@ function FileLink({ path, url, label: words }: Readonly<{ path: string; url: str
   const line = /#L(\d+)(?:-L?\d+)?$/.exec(url)?.[1];
   const image = IMAGE_FILE.test(path);
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer" title={line ? `${label.path}:${line}` : label.path} aria-label={`Open ${label.path}${line ? ` at line ${line}` : ''}`} className={cn(chipVariants({ fill: 'well' }), 'max-w-full min-w-0 align-middle text-file-link hover:bg-sunken')} onClick={event => {
-      if (preview && previewClick(event)) {
-        event.preventDefault();
-        preview({ url, name: label.name, description: label.path, path: label.path, frameable: true, image }, event.currentTarget);
-      }
-    }}>
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={line ? `${label.path}:${line}` : label.path}
+      aria-label={`Open ${label.path}${line ? ` at line ${line}` : ''}`}
+      className={cn(chipVariants({ fill: 'well' }), 'max-w-full min-w-0 align-middle text-file-link hover:bg-sunken')}
+      onClick={(event) => {
+        if (preview && previewClick(event)) {
+          event.preventDefault();
+          preview(
+            { url, name: label.name, description: label.path, path: label.path, frameable: true, image },
+            event.currentTarget,
+          );
+        }
+      }}
+    >
       <FileIcon path={label.path} className="size-3.5" />
-      <span className="min-w-0 truncate">{words ?? <>{label.name}{line && <span className="text-muted">:{line}</span>}</>}</span>
+      <span className="min-w-0 truncate">
+        {words ?? (
+          <>
+            {label.name}
+            {line && <span className="text-muted">:{line}</span>}
+          </>
+        )}
+      </span>
     </a>
   );
 }
@@ -768,7 +1026,13 @@ function FolderLink({ path, label: words }: Readonly<{ path: string; label?: str
   const preview = usePreview();
   const name = path.split('/').pop() || path;
   return (
-    <button type="button" title={path} aria-label={`Open folder ${path}`} className={cn(chipVariants({ fill: 'well' }), 'max-w-full min-w-0 align-middle text-file-link hover:bg-sunken')} onClick={event => preview?.({ folder: path, name, description: path }, event.currentTarget)}>
+    <button
+      type="button"
+      title={path}
+      aria-label={`Open folder ${path}`}
+      className={cn(chipVariants({ fill: 'well' }), 'max-w-full min-w-0 align-middle text-file-link hover:bg-sunken')}
+      onClick={(event) => preview?.({ folder: path, name, description: path }, event.currentTarget)}
+    >
       <FileIcon path={path} folder className="size-3.5" />
       <span className="min-w-0 truncate">{words ?? `${name}/`}</span>
     </button>
@@ -777,10 +1041,27 @@ function FolderLink({ path, label: words }: Readonly<{ path: string; label?: str
 
 /** A PDF, audio or video file shown in place, with the browser's own viewer or player; null for any other kind. */
 export function FileMedia({ kind, url, name }: Readonly<{ kind: string; url: string; name: string }>) {
-  if (kind === 'pdf') return <iframe src={url} title={`Preview ${name}`} referrerPolicy="no-referrer" className="min-h-96 w-full flex-1 rounded-sm bg-raised" />;
+  if (kind === 'pdf')
+    return (
+      <iframe
+        src={url}
+        title={`Preview ${name}`}
+        referrerPolicy="no-referrer"
+        className="min-h-96 w-full flex-1 rounded-sm bg-raised"
+      />
+    );
   // A file the agent made carries no caption track to offer.
-  // eslint-disable-next-line jsx-a11y/media-has-caption
-  if (kind === 'video') return <video src={url} controls preload="metadata" className="max-h-[70vh] w-full rounded-sm bg-sunken" aria-label={name} />;
+  if (kind === 'video')
+    return (
+      // eslint-disable-next-line jsx-a11y/media-has-caption
+      <video
+        src={url}
+        controls
+        preload="metadata"
+        className="max-h-[70vh] w-full rounded-sm bg-sunken"
+        aria-label={name}
+      />
+    );
   // eslint-disable-next-line jsx-a11y/media-has-caption
   if (kind === 'audio') return <audio src={url} controls preload="metadata" className="w-full" aria-label={name} />;
   return null;
@@ -788,19 +1069,32 @@ export function FileMedia({ kind, url, name }: Readonly<{ kind: string; url: str
 
 /** The plain text of a hast element, as a link's words. */
 function nodeText(node: ExtraProps['node']): string {
-  return node?.children.map(child => child.type === 'text' ? child.value : child.type === 'element' ? nodeText(child) : '').join('') ?? '';
+  return (
+    node?.children
+      .map((child) => (child.type === 'text' ? child.value : child.type === 'element' ? nodeText(child) : ''))
+      .join('') ?? ''
+  );
 }
 
 /** A link's words when they say more than its path does: not the path, its name, or the target as written. */
 function linkWords(node: ExtraProps['node'], href: string | undefined, path: string): string | undefined {
   const words = nodeText(node).trim();
   const name = path.split('/').pop() ?? path;
-  if (!words || [href, path, name, decodePath(href ?? '', decodeURI)].includes(words) || words.replace(/:\d+(?::\d+)?$/, '').endsWith(path) || words.replace(/:\d+(?::\d+)?$/, '') === name) return undefined;
+  if (
+    !words ||
+    [href, path, name, decodePath(href ?? '', decodeURI)].includes(words) ||
+    words.replace(/:\d+(?::\d+)?$/, '').endsWith(path) ||
+    words.replace(/:\d+(?::\d+)?$/, '') === name
+  )
+    return undefined;
   return words;
 }
 
 function containsImage(node: ExtraProps['node']): boolean {
-  return !!node && (node.tagName === 'img' || node.children.some(child => child.type === 'element' && containsImage(child)));
+  return (
+    !!node &&
+    (node.tagName === 'img' || node.children.some((child) => child.type === 'element' && containsImage(child)))
+  );
 }
 
 /**
@@ -820,7 +1114,16 @@ function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path
   const name = path.split('/').pop() || path;
   return (
     <>
-      <button type="button" className="lift block max-w-full rounded-sm text-left" aria-label={`Open ${alt || name}`} onClick={event => preview ? preview({ url, name: alt || name, description: path, image: true }, event.currentTarget) : setOpen(true)}>
+      <button
+        type="button"
+        className="lift block max-w-full rounded-sm text-left"
+        aria-label={`Open ${alt || name}`}
+        onClick={(event) =>
+          preview
+            ? preview({ url, name: alt || name, description: path, image: true }, event.currentTarget)
+            : setOpen(true)
+        }
+      >
         <img
           src={url}
           alt={alt}
@@ -840,20 +1143,27 @@ function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path
           }}
         />
       </button>
-      {!preview && <Lightbox
-        open={open}
-        onOpenChange={setOpen}
-        title={alt || name}
-        description={path}
-        src={url}
-        alt={alt || name}
-        footer={
-          <a href={url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'secondary', size: 'md' })}>
-            <ExternalLink />
-            Open original
-          </a>
-        }
-      />}
+      {!preview && (
+        <Lightbox
+          open={open}
+          onOpenChange={setOpen}
+          title={alt || name}
+          description={path}
+          src={url}
+          alt={alt || name}
+          footer={
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({ variant: 'secondary', size: 'md' })}
+            >
+              <ExternalLink />
+              Open original
+            </a>
+          }
+        />
+      )}
     </>
   );
 }
@@ -890,17 +1200,41 @@ function RemoteImage({ src, alt }: Readonly<{ src: string; alt: string }>) {
       <span className={IMAGE_NOTE}>
         <ImageIcon className="size-3.5 shrink-0" aria-hidden="true" />
         <span>{alt || 'Image'}</span>
-        <a href={src} rel="noopener noreferrer" target="_blank" title={src} className="truncate text-muted hover:underline">{url.host}</a>
-        <button type="button" aria-label={`Load image from ${url.host}`} title="Images from other sites load only when you ask" className="shrink-0 rounded-xs text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]" onClick={() => {
-          loadedImages.add(src);
-          setLoaded(true);
-        }}>Load image</button>
+        <a
+          href={src}
+          rel="noopener noreferrer"
+          target="_blank"
+          title={src}
+          className="truncate text-muted hover:underline"
+        >
+          {url.host}
+        </a>
+        <button
+          type="button"
+          aria-label={`Load image from ${url.host}`}
+          title="Images from other sites load only when you ask"
+          className="shrink-0 rounded-xs text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]"
+          onClick={() => {
+            loadedImages.add(src);
+            setLoaded(true);
+          }}
+        >
+          Load image
+        </button>
       </span>
     );
   }
   return (
     <a href={src} rel="noopener noreferrer" target="_blank" className="inline-block max-w-full">
-      <img src={src} alt={alt} referrerPolicy="no-referrer" loading="lazy" decoding="async" onError={() => setFailed(true)} className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm" />
+      <img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(true)}
+        className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm"
+      />
     </a>
   );
 }
@@ -918,26 +1252,73 @@ function MdImage({ src, alt }: Readonly<{ src?: string; alt?: string }>) {
   const file = taskFile(src, workdir, base);
   const temporary = !streaming && sessionId && preview ? tempFile(src, workdir, tempRoots) : null;
   if (temporary) return <TempFileAction file={temporary}>{text && <span>{text}</span>}</TempFileAction>;
-  if (path) return sessionId && file ? <LocalImage sessionId={sessionId} path={file.path} alt={text} /> : <ImageNote alt={text} detail={path} />;
-  if (src && /^(data|blob):/i.test(src)) return <img src={src} alt={text} loading="lazy" decoding="async" className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm" />;
+  if (path)
+    return sessionId && file ? (
+      <LocalImage sessionId={sessionId} path={file.path} alt={text} />
+    ) : (
+      <ImageNote alt={text} detail={path} />
+    );
+  if (src && /^(data|blob):/i.test(src))
+    return (
+      <img
+        src={src}
+        alt={text}
+        loading="lazy"
+        decoding="async"
+        className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm"
+      />
+    );
   if (src && /^https:/i.test(src)) return <RemoteImage key={src} src={src} alt={text} />;
   return <ImageNote alt={text} detail={src ?? ''} href={src && /^https?:/i.test(src) ? src : undefined} />;
 }
 
 /** Where a link goes: a Task file through the view route once it is known to exist, a web or mail address as it is, nothing otherwise. */
-function linkTarget(api: ReturnType<typeof useApi>, href: string | undefined, file: ReturnType<typeof taskFile>, sessionId: string | undefined, exists: boolean): string | undefined {
-  if (localPath(href)) return sessionId && file && exists ? api.viewFileUrl(sessionId, file.path) + file.hash : undefined;
+function linkTarget(
+  api: ReturnType<typeof useApi>,
+  href: string | undefined,
+  file: ReturnType<typeof taskFile>,
+  sessionId: string | undefined,
+  exists: boolean,
+): string | undefined {
+  if (localPath(href))
+    return sessionId && file && exists ? api.viewFileUrl(sessionId, file.path) + file.hash : undefined;
   return typeof href === 'string' && /^(https?:|mailto:)/i.test(href) ? href : undefined;
 }
 
 /** GitLab's mark (Tabler `brand-gitlab`, MIT), drawn on Lucide's grid and stroke. */
 export function GitLabMark({ className }: Readonly<{ className?: string }>) {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className={cn('inline size-3.5 shrink-0 align-[-2px]', className)}><path d="M21 14l-9 7l-9 -7l3 -11l3 7h6l3 -7l3 11" /></svg>;
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn('inline size-3.5 shrink-0 align-[-2px]', className)}
+    >
+      <path d="M21 14l-9 7l-9 -7l3 -11l3 7h6l3 -7l3 11" />
+    </svg>
+  );
 }
 
 /** GitHub's mark (Tabler `brand-github`, MIT), drawn like GitLabMark. */
 export function GitHubMark({ className }: Readonly<{ className?: string }>) {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className={cn('inline size-3.5 shrink-0 align-[-2px]', className)}><path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5" /></svg>;
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn('inline size-3.5 shrink-0 align-[-2px]', className)}
+    >
+      <path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5" />
+    </svg>
+  );
 }
 
 /**
@@ -970,24 +1351,65 @@ function MdLink({ href, children, node }: Readonly<{ href?: string; children?: R
   const { eligible, exists, file: resolved, folder } = useFileReference(named?.path);
   // A bare name opens the one file it means.
   const file = named && resolved ? { ...named, path: resolved } : named;
-  const folderLink = folder && preview && file && !containsImage(node) ? <FolderLink path={file.path} label={linkWords(node, href, file.path)} /> : null;
+  const folderLink =
+    folder && preview && file && !containsImage(node) ? (
+      <FolderLink path={file.path} label={linkWords(node, href, file.path)} />
+    ) : null;
   const temporary = !streaming && sessionId && preview ? tempFile(href, workdir, tempRoots) : null;
-  if (temporary) return <TempFileAction file={temporary}><SubagentLinkContext.Provider value={null}>{children}</SubagentLinkContext.Provider></TempFileAction>;
-  if (href && gitlab && (parseGitLabUrl(href, gitlab.origin) || isGitLabProjectUrl(href, gitlab.origin) || isGitLabCommitUrl(href, gitlab.origin))) return <GitLabLink href={href} words={nodeText(node).trim()} />;
+  if (temporary)
+    return (
+      <TempFileAction file={temporary}>
+        <SubagentLinkContext.Provider value={null}>{children}</SubagentLinkContext.Provider>
+      </TempFileAction>
+    );
+  if (
+    href &&
+    gitlab &&
+    (parseGitLabUrl(href, gitlab.origin) ||
+      isGitLabProjectUrl(href, gitlab.origin) ||
+      isGitLabCommitUrl(href, gitlab.origin))
+  )
+    return <GitLabLink href={href} words={nodeText(node).trim()} />;
   const target = folder ? undefined : linkTarget(api, href, file, sessionId, exists);
   // A subagent's name inside a link stays text: a button inside a link is not valid.
   const inner = <SubagentLinkContext.Provider value={null}>{children}</SubagentLinkContext.Provider>;
   let link: ReactNode;
   if (folderLink) link = folderLink;
-  else if (target && file && localPath(href) && !containsImage(node)) link = <FileLink path={file.path} url={target} label={linkWords(node, href, file.path)} />;
-  else if (target) link = <a href={target} rel="noopener noreferrer" target="_blank" onClick={event => {
-    if (preview && file && localPath(href) && previewClick(event)) {
-      event.preventDefault();
-      preview({ url: target, name: file.path.split('/').pop() || file.path, description: file.path, path: file.path, frameable: true }, event.currentTarget);
-    }
-  }}>{inner}</a>;
+  else if (target && file && localPath(href) && !containsImage(node))
+    link = <FileLink path={file.path} url={target} label={linkWords(node, href, file.path)} />;
+  else if (target)
+    link = (
+      <a
+        href={target}
+        rel="noopener noreferrer"
+        target="_blank"
+        onClick={(event) => {
+          if (preview && file && localPath(href) && previewClick(event)) {
+            event.preventDefault();
+            preview(
+              {
+                url: target,
+                name: file.path.split('/').pop() || file.path,
+                description: file.path,
+                path: file.path,
+                frameable: true,
+              },
+              event.currentTarget,
+            );
+          }
+        }}
+      >
+        {inner}
+      </a>
+    );
   else link = inner;
-  return localPath(href) ? <span key={named?.path} data-file-reference={eligible ? named?.path : undefined}>{link}</span> : <>{link}</>;
+  return localPath(href) ? (
+    <span key={named?.path} data-file-reference={eligible ? named?.path : undefined}>
+      {link}
+    </span>
+  ) : (
+    <>{link}</>
+  );
 }
 
 /**
@@ -1009,7 +1431,10 @@ function InlineCode({ text, className }: Readonly<{ text: string; className?: st
   // A bare name opens the one file it means.
   const target = resolved ?? file?.path;
   const url = sessionId && target ? api.viewFileUrl(sessionId, target) : undefined;
-  const temporary = !streaming && sessionId && preview && text.startsWith('/') ? tempFile(text.split('/').map(encodeURIComponent).join('/'), workdir, tempRoots) : null;
+  const temporary =
+    !streaming && sessionId && preview && text.startsWith('/')
+      ? tempFile(text.split('/').map(encodeURIComponent).join('/'), workdir, tempRoots)
+      : null;
   const subagent = useContext(SubagentLinkContext)?.(text, true);
   if (subagent) return subagent;
   if (temporary) return <TempFileAction file={temporary} />;
@@ -1017,7 +1442,13 @@ function InlineCode({ text, className }: Readonly<{ text: string; className?: st
   if (!file) return code;
   return (
     <span key={file?.path} data-file-reference={eligible ? file?.path : undefined}>
-      {folder && preview && file ? <FolderLink path={file.path} /> : exists && !folder && url && file && target ? <FileLink path={target} url={url + file.hash} /> : code}
+      {folder && preview && file ? (
+        <FolderLink path={file.path} />
+      ) : exists && !folder && url && file && target ? (
+        <FileLink path={target} url={url + file.hash} />
+      ) : (
+        code
+      )}
     </span>
   );
 }
@@ -1027,9 +1458,14 @@ interface Span {
   end: { offset?: number };
 }
 
-function MermaidBlock({ source, position, children }: Readonly<{ source: string; position?: Span; children: ReactNode }>) {
+function MermaidBlock({
+  source,
+  position,
+  children,
+}: Readonly<{ source: string; position?: Span; children: ReactNode }>) {
   const { text, streaming } = useContext(MdContext);
-  const ready = !streaming || !position || fenceClosed(text, position.start.offset ?? 0, position.end.offset ?? text.length);
+  const ready =
+    !streaming || !position || fenceClosed(text, position.start.offset ?? 0, position.end.offset ?? text.length);
   return (
     <Suspense fallback={<CodeBlock language="mermaid">{children}</CodeBlock>}>
       <DiagramCard source={source} ready={ready}>
@@ -1078,7 +1514,10 @@ function MdQuote({ node, children }: Readonly<{ children?: ReactNode } & ExtraPr
   if (!callout) return <blockquote>{children}</blockquote>;
   return (
     <div role="note" className="md-callout" data-callout={kind}>
-      <p className="md-callout-title"><callout.Icon aria-hidden="true" className="size-3.5 shrink-0" />{callout.title}</p>
+      <p className="md-callout-title">
+        <callout.Icon aria-hidden="true" className="size-3.5 shrink-0" />
+        {callout.title}
+      </p>
       {children}
     </div>
   );
@@ -1093,7 +1532,8 @@ const PLAN_MARK: Record<TodoStatus, { Icon: LucideIcon; tone: string; words: str
 };
 
 type HastNode = NonNullable<ExtraProps['node']>;
-const checkedItem = (li: HastNode) => li.children.some((c) => c.type === 'element' && c.tagName === 'input' && !!c.properties.checked);
+const checkedItem = (li: HastNode) =>
+  li.children.some((c) => c.type === 'element' && c.tagName === 'input' && !!c.properties.checked);
 
 /** An item's state: the todo list's row of the same title when there is one, else a task item's own box. */
 function itemState(li: HastNode, plan: ReplyTools['plan']): { state?: TodoStatus; live: boolean } {
@@ -1109,7 +1549,9 @@ function PlanProgress({ done, total, live }: Readonly<{ done: number; total: num
   return (
     <p className="md-progress">
       <progress value={done} max={total} aria-label={`${done} of ${total} done`} />
-      <span className="tabular-nums">{done} of {total} done</span>
+      <span className="tabular-nums">
+        {done} of {total} done
+      </span>
       {live && <span>· from the todo list</span>}
     </p>
   );
@@ -1117,7 +1559,9 @@ function PlanProgress({ done, total, live }: Readonly<{ done: number; total: num
 
 /** A list's items' states, counted: done of total, and whether any follows the todo list. */
 function planTally(list: HastNode | undefined, plan: ReplyTools['plan']) {
-  let done = 0, total = 0, live = false;
+  let done = 0,
+    total = 0,
+    live = false;
   for (const li of list?.children ?? []) {
     if (li.type !== 'element' || li.tagName !== 'li') continue;
     const item = itemState(li, plan);
@@ -1129,13 +1573,21 @@ function planTally(list: HastNode | undefined, plan: ReplyTools['plan']) {
 }
 
 /** A status list item's state (remarkRich `statusList`): its glyph, colour and words. */
-const STATUS_MARK: Record<(typeof STATUS_ORDER)[number], { Icon: LucideIcon; tone: string; words: string; count: string }> = {
+const STATUS_MARK: Record<
+  (typeof STATUS_ORDER)[number],
+  { Icon: LucideIcon; tone: string; words: string; count: string }
+> = {
   fail: { Icon: X, tone: 'text-error', words: 'failed', count: 'failed' },
   warn: { Icon: TriangleAlert, tone: 'text-warning', words: 'warning', count: 'warning' },
   skip: { Icon: SkipForward, tone: 'text-muted', words: 'skipped', count: 'skipped' },
   ok: { Icon: Check, tone: 'text-success', words: 'passed', count: 'passed' },
 };
-const SEVERITY_TONE: Record<(typeof SEVERITY_ORDER)[number], string> = { critical: 'text-error', high: 'text-error', medium: 'text-warning', low: 'text-muted' };
+const SEVERITY_TONE: Record<(typeof SEVERITY_ORDER)[number], string> = {
+  critical: 'text-error',
+  high: 'text-error',
+  medium: 'text-warning',
+  low: 'text-muted',
+};
 
 /**
  * A status or severity list's count line: each state with rows, in the list's order, the
@@ -1147,16 +1599,20 @@ function ListCounts({ node }: Readonly<{ node?: HastNode }>) {
   if (!key || !node) return null;
   const order: readonly string[] = key === 'dataStatus' ? STATUS_ORDER : SEVERITY_ORDER;
   const counts = new Map<string, number>();
-  for (const li of node.children) if (li.type === 'element') counts.set(String(li.properties[key]), (counts.get(String(li.properties[key])) ?? 0) + 1);
-  const parts = order.filter((k) => counts.get(k)).map((k) => {
-    const n = counts.get(k)!;
-    if (key === 'dataStatus') {
-      const mark = STATUS_MARK[k as keyof typeof STATUS_MARK];
-      return { k, words: `${n} ${mark.count}`, tone: k === 'fail' || k === 'warn' ? mark.tone : '' };
-    }
-    const tone = SEVERITY_TONE[k as keyof typeof SEVERITY_TONE];
-    return { k, words: `${n} ${k}`, tone: k === 'low' ? '' : tone };
-  });
+  for (const li of node.children)
+    if (li.type === 'element')
+      counts.set(String(li.properties[key]), (counts.get(String(li.properties[key])) ?? 0) + 1);
+  const parts = order
+    .filter((k) => counts.get(k))
+    .map((k) => {
+      const n = counts.get(k)!;
+      if (key === 'dataStatus') {
+        const mark = STATUS_MARK[k as keyof typeof STATUS_MARK];
+        return { k, words: `${n} ${mark.count}`, tone: k === 'fail' || k === 'warn' ? mark.tone : '' };
+      }
+      const tone = SEVERITY_TONE[k as keyof typeof SEVERITY_TONE];
+      return { k, words: `${n} ${k}`, tone: k === 'low' ? '' : tone };
+    });
   return (
     <p className="md-counts">
       {parts.map((p, i) => (
@@ -1170,7 +1626,11 @@ function ListCounts({ node }: Readonly<{ node?: HastNode }>) {
 }
 
 /** A file row (remarkRich `fileList`): the file's icon, the item as written (its path a file link), then its line counts with a bar. */
-function FileItem({ node, className, children }: Readonly<{ node: HastNode; className?: string; children?: ReactNode }>) {
+function FileItem({
+  node,
+  className,
+  children,
+}: Readonly<{ node: HastNode; className?: string; children?: ReactNode }>) {
   const path = String(node.properties.dataPath);
   const add = node.properties.dataAdd == null ? null : Number(node.properties.dataAdd);
   const del = Number(node.properties.dataDel ?? 0);
@@ -1181,7 +1641,9 @@ function FileItem({ node, className, children }: Readonly<{ node: HastNode; clas
       {add != null && (
         <span className="md-file-counts">
           <LineCounts additions={add} deletions={del} />
-          <span aria-hidden="true" className="md-file-bar"><i style={{ width: `${add + del ? (add / (add + del)) * 100 : 0}%` }} /></span>
+          <span aria-hidden="true" className="md-file-bar">
+            <i style={{ width: `${add + del ? (add / (add + del)) * 100 : 0}%` }} />
+          </span>
         </span>
       )}
     </li>
@@ -1205,14 +1667,27 @@ function MdItem({ node, className, children }: Readonly<{ className?: string; ch
   if (severity && SEVERITY_TONE[severity]) {
     return (
       <li className={className} data-severity={severity}>
-        <span className={cn('md-level', SEVERITY_TONE[severity])}>{String(node?.properties.dataLabel ?? severity)}<span className="sr-only">:</span></span>
+        <span className={cn('md-level', SEVERITY_TONE[severity])}>
+          {String(node?.properties.dataLabel ?? severity)}
+          <span className="sr-only">:</span>
+        </span>
         <span className="min-w-0">{children}</span>
       </li>
     );
   }
-  if (node?.properties.dataPath) return <FileItem node={node} className={className}>{children}</FileItem>;
+  if (node?.properties.dataPath)
+    return (
+      <FileItem node={node} className={className}>
+        {children}
+      </FileItem>
+    );
   // A choice (remarkRich `choices`) shows its letter in the gutter and is never tied to the todo list.
-  if (node?.properties.dataOption) return <li className={className} data-option={String(node.properties.dataOption)}>{children}</li>;
+  if (node?.properties.dataOption)
+    return (
+      <li className={className} data-option={String(node.properties.dataOption)}>
+        {children}
+      </li>
+    );
   if (node?.properties.dataWhen) {
     return (
       <li className={className} data-gap={node.properties.dataGap ? true : undefined}>
@@ -1222,10 +1697,18 @@ function MdItem({ node, className, children }: Readonly<{ className?: string; ch
       </li>
     );
   }
-  return <PlanItem node={node} className={className}>{children}</PlanItem>;
+  return (
+    <PlanItem node={node} className={className}>
+      {children}
+    </PlanItem>
+  );
 }
 
-function PlanItem({ node, className, children }: Readonly<{ node?: HastNode; className?: string; children?: ReactNode }>) {
+function PlanItem({
+  node,
+  className,
+  children,
+}: Readonly<{ node?: HastNode; className?: string; children?: ReactNode }>) {
   const { plan } = useContext(ReplyContext);
   const item = node ? itemState(node, plan) : { live: false };
   if (!item.state) return <li className={className}>{children}</li>;
@@ -1233,18 +1716,35 @@ function PlanItem({ node, className, children }: Readonly<{ node?: HastNode; cla
   const rest = Children.toArray(children).filter((c) => !(isValidElement(c) && c.type === 'input'));
   return (
     <li className={className} data-state={item.state} data-live={item.live || undefined}>
-      <mark.Icon aria-hidden="true" className={cn('md-mark', mark.tone)} strokeWidth={item.state === 'done' ? 2.5 : undefined} />
+      <mark.Icon
+        aria-hidden="true"
+        className={cn('md-mark', mark.tone)}
+        strokeWidth={item.state === 'done' ? 2.5 : undefined}
+      />
       {rest}
-      <span className="sr-only">, {mark.words}{item.live && ' in the todo list'}</span>
+      <span className="sr-only">
+        , {mark.words}
+        {item.live && ' in the todo list'}
+      </span>
     </li>
   );
 }
 
 /** Steps with the progress line above them once any follows the todo list. */
-function MdOrdered({ node, children, ...props }: Readonly<{ children?: ReactNode } & ExtraProps & Omit<ComponentProps<'ol'>, 'children'>>) {
+function MdOrdered({
+  node,
+  children,
+  ...props
+}: Readonly<{ children?: ReactNode } & ExtraProps & Omit<ComponentProps<'ol'>, 'children'>>) {
   const { plan } = useContext(ReplyContext);
   const list = <ol {...props}>{children}</ol>;
-  if (/md-(status|severity)/.test(String(props.className ?? ''))) return <><ListCounts node={node} />{list}</>;
+  if (/md-(status|severity)/.test(String(props.className ?? '')))
+    return (
+      <>
+        <ListCounts node={node} />
+        {list}
+      </>
+    );
   const tally = String(props.className ?? '').includes('md-steps') ? planTally(node, plan) : null;
   if (!tally?.live) return list;
   return (
@@ -1259,7 +1759,13 @@ function MdOrdered({ node, children, ...props }: Readonly<{ children?: ReactNode
 function MdList({ node, className, children }: Readonly<{ className?: string; children?: ReactNode } & ExtraProps>) {
   const { plan } = useContext(ReplyContext);
   const list = <ul className={className}>{children}</ul>;
-  if (/md-(status|severity)/.test(className ?? '')) return <><ListCounts node={node} />{list}</>;
+  if (/md-(status|severity)/.test(className ?? ''))
+    return (
+      <>
+        <ListCounts node={node} />
+        {list}
+      </>
+    );
   if (!Number(node?.properties.dataTotal)) return list;
   return (
     <>
@@ -1276,17 +1782,25 @@ function MdList({ node, className, children }: Readonly<{ className?: string; ch
 function echoOver(e: ReactPointerEvent<HTMLDivElement>) {
   if (typeof CSS === 'undefined' || !('highlights' in CSS)) return;
   const code = e.pointerType === 'mouse' ? (e.target as Element).closest?.('code') : null;
-  const text = code && !code.closest('pre') ? code.textContent?.trim() ?? '' : '';
-  const same = text.length >= 3 ? [...e.currentTarget.querySelectorAll('code')].filter((c) => !c.closest('pre') && c.textContent?.trim() === text) : [];
+  const text = code && !code.closest('pre') ? (code.textContent?.trim() ?? '') : '';
+  const same =
+    text.length >= 3
+      ? [...e.currentTarget.querySelectorAll('code')].filter((c) => !c.closest('pre') && c.textContent?.trim() === text)
+      : [];
   if (same.length < 2) {
     CSS.highlights.delete('echo');
     return;
   }
-  CSS.highlights.set('echo', new Highlight(...same.map((c) => {
-    const range = new Range();
-    range.selectNodeContents(c);
-    return range;
-  })));
+  CSS.highlights.set(
+    'echo',
+    new Highlight(
+      ...same.map((c) => {
+        const range = new Range();
+        range.selectNodeContents(c);
+        return range;
+      }),
+    ),
+  );
 }
 
 function echoLeave() {
@@ -1296,13 +1810,16 @@ function echoLeave() {
 /** The reply's outline (`outlineOf`), when it has one: its title heading carries the section index, or the reply's top without a title. */
 const OutlineContext = createContext<Outline | null>(null);
 
-const hastText = (node: HastNode | HastNode['children'][number]): string => node.type === 'text' ? node.value : 'children' in node ? node.children.map(hastText).join('') : '';
+const hastText = (node: HastNode | HastNode['children'][number]): string =>
+  node.type === 'text' ? node.value : 'children' in node ? node.children.map(hastText).join('') : '';
 
 /** An outline's numbered section index; a click brings the section into view and flashes its heading (a repeated name finds its own heading). */
 function OutlineIndex({ sections }: Readonly<{ sections: string[] }>) {
   const show = (target: HTMLElement, i: number) => {
     const nth = sections.slice(0, i).filter((s) => s === sections[i]).length;
-    const heading = [...(target.closest('.md')?.querySelectorAll('h2') ?? [])].filter((h) => h.textContent?.trim() === sections[i])[nth];
+    const heading = [...(target.closest('.md')?.querySelectorAll('h2') ?? [])].filter(
+      (h) => h.textContent?.trim() === sections[i],
+    )[nth];
     if (!heading) return;
     heading.scrollIntoView({ block: 'start' });
     heading.classList.add('animate-flash');
@@ -1312,8 +1829,14 @@ function OutlineIndex({ sections }: Readonly<{ sections: string[] }>) {
     <ol aria-label="Sections">
       {sections.map((section, i) => (
         <li key={i}>
-          <button type="button" className="-mx-1.5 w-[calc(100%+0.75rem)] rounded-sm px-1.5 hover:bg-fill-hover hover:no-underline active:bg-fill-strong" onClick={(e) => show(e.currentTarget, i)}>
-            <span aria-hidden="true" className="md-outline-n">{String(i + 1).padStart(2, '0')}</span>
+          <button
+            type="button"
+            className="-mx-1.5 w-[calc(100%+0.75rem)] rounded-sm px-1.5 hover:bg-fill-hover hover:no-underline active:bg-fill-strong"
+            onClick={(e) => show(e.currentTarget, i)}
+          >
+            <span aria-hidden="true" className="md-outline-n">
+              {String(i + 1).padStart(2, '0')}
+            </span>
             {section}
           </button>
         </li>
@@ -1323,7 +1846,11 @@ function OutlineIndex({ sections }: Readonly<{ sections: string[] }>) {
 }
 
 /** A long reply's title with the index of its sections under it. Any other heading as written. */
-function MdTitle({ node, children, ...props }: Readonly<{ children?: ReactNode } & ExtraProps & Omit<ComponentProps<'h1'>, 'children'>>) {
+function MdTitle({
+  node,
+  children,
+  ...props
+}: Readonly<{ children?: ReactNode } & ExtraProps & Omit<ComponentProps<'h1'>, 'children'>>) {
   const outline = useContext(OutlineContext);
   if (!outline?.title || !node || hastText(node).trim() !== outline.title) return <h1 {...props}>{children}</h1>;
   return (
@@ -1338,12 +1865,21 @@ function MdTitle({ node, children, ...props }: Readonly<{ children?: ReactNode }
  * A list's head (remarkRich `heads`), its glyph in its tone when it says what was or was not verified; a
  * paragraph with a test tally gets the count line above it, failures in their tone. Any other paragraph as written.
  */
-function MdParagraph({ node, children, ...props }: Readonly<{ children?: ReactNode } & ExtraProps & Omit<ComponentProps<'p'>, 'children'>>) {
+function MdParagraph({
+  node,
+  children,
+  ...props
+}: Readonly<{ children?: ReactNode } & ExtraProps & Omit<ComponentProps<'p'>, 'children'>>) {
   const tone = node?.properties.dataTone;
   const tally = node?.properties.dataTally;
   if (tone === 'ok' || tone === 'warn') {
     const Icon = tone === 'ok' ? Check : TriangleAlert;
-    return <p {...props} data-tone={tone}><Icon aria-hidden="true" className="size-3.5 shrink-0" />{children}</p>;
+    return (
+      <p {...props} data-tone={tone}>
+        <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+        {children}
+      </p>
+    );
   }
   if (typeof tally !== 'string') return <p {...props}>{children}</p>;
   const parts = tally.split(',');
@@ -1370,8 +1906,19 @@ function CommandRow({ command }: Readonly<{ command: Command }>) {
   return (
     <li className="md-cmd">
       <div className="flex items-start gap-2">
-        <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]"><span aria-hidden="true" className="mr-2 text-faint select-none">$</span>{command.command}</code>
-        <Button size="icon-sm" variant="subtle" aria-label={copied ? 'Copied' : `Copy ${command.command}`} className={cn('text-muted', copied && 'text-success')} onClick={() => copy(command.command)}>
+        <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <span aria-hidden="true" className="mr-2 text-faint select-none">
+            $
+          </span>
+          {command.command}
+        </code>
+        <Button
+          size="icon-sm"
+          variant="subtle"
+          aria-label={copied ? 'Copied' : `Copy ${command.command}`}
+          className={cn('text-muted', copied && 'text-success')}
+          onClick={() => copy(command.command)}
+        >
           {copied ? <Check /> : <Copy />}
         </Button>
       </div>
@@ -1382,33 +1929,69 @@ function CommandRow({ command }: Readonly<{ command: Command }>) {
 
 /** A shell session fence (`commandsOf`): a row per command, so each copies alone. */
 function CommandRows({ commands }: Readonly<{ commands: Command[] }>) {
-  return <ul translate="no" className="md-cmds">{commands.map((c, i) => <CommandRow key={i} command={c} />)}</ul>;
+  return (
+    <ul translate="no" className="md-cmds">
+      {commands.map((c, i) => (
+        <CommandRow key={i} command={c} />
+      ))}
+    </ul>
+  );
 }
 
 /**
  * A csv, tsv or json fence that reads as rows (`fenceTable`) shows as the reply's sortable table, with
  * the fence as written one press away. Any other, and one still streaming, is its code block.
  */
-function DataFence({ language, source, children }: Readonly<{ language: string; source: string; children: ReactNode }>) {
+function DataFence({
+  language,
+  source,
+  children,
+}: Readonly<{ language: string; source: string; children: ReactNode }>) {
   const { streaming } = useContext(MdContext);
   const [raw, setRaw] = useState(false);
   const data = useMemo(() => {
     const table = streaming ? null : fenceTable(language, source);
     if (!table) return null;
-    const rows = table.rows.map((values, id) => ({ id, values, cells: values.map(value => value === null ? '—' : String(value)) }));
+    const rows = table.rows.map((values, id) => ({
+      id,
+      values,
+      cells: values.map((value) => (value === null ? '—' : String(value))),
+    }));
     // A column of figures is right-aligned, as in a Markdown table.
     const figures = (index: number) => {
-      const values = rows.map(row => row.values[index]).filter(value => value !== null && value !== '');
-      return values.length > 0 && values.every(value => magnitude(value) !== null);
+      const values = rows.map((row) => row.values[index]).filter((value) => value !== null && value !== '');
+      return values.length > 0 && values.every((value) => magnitude(value) !== null);
     };
-    return { columns: table.columns.map((name, index) => ({ name, align: figures(index) ? 'right' as const : undefined })), rows };
+    return {
+      columns: table.columns.map((name, index) => ({ name, align: figures(index) ? ('right' as const) : undefined })),
+      rows,
+    };
   }, [language, source, streaming]);
   if (!data) return <CodeBlock language={language}>{children}</CodeBlock>;
-  const toggle = <Button size="xs" className="text-muted" onClick={() => setRaw(!raw)}>{raw ? 'Show table' : `Show ${language.toUpperCase()}`}</Button>;
-  if (raw) return <CodeBlock language={language} head={<><span className="flex-1" />{toggle}</>}>{children}</CodeBlock>;
+  const toggle = (
+    <Button size="xs" className="text-muted" onClick={() => setRaw(!raw)}>
+      {raw ? 'Show table' : `Show ${language.toUpperCase()}`}
+    </Button>
+  );
+  if (raw)
+    return (
+      <CodeBlock
+        language={language}
+        head={
+          <>
+            <span className="flex-1" />
+            {toggle}
+          </>
+        }
+      >
+        {children}
+      </CodeBlock>
+    );
   return (
     <div className="min-w-0 max-w-full">
-      <VisualBoundary fallback={<DataTable {...data} />}><DataTable {...data} visual /></VisualBoundary>
+      <VisualBoundary fallback={<DataTable {...data} />}>
+        <DataTable {...data} visual />
+      </VisualBoundary>
       <div className="-mt-1.5 mb-2.5 flex justify-end">{toggle}</div>
     </div>
   );
@@ -1453,9 +2036,23 @@ const mdComponents: Components = {
       );
     }
     const first = code?.type === 'element' ? code.children[0] : undefined;
-    if (language && TABLE_FENCES.has(language) && first?.type === 'text') return <DataFence language={language} source={first.value}>{children}</DataFence>;
+    if (language && TABLE_FENCES.has(language) && first?.type === 'text')
+      return (
+        <DataFence language={language} source={first.value}>
+          {children}
+        </DataFence>
+      );
     const commands = language && SHELL.has(language) && first?.type === 'text' ? commandsOf(first.value) : null;
-    if (commands) return <CodeBlock language={language} text={commands.map((c) => c.command).join('\n')} body={<CommandRows commands={commands} />}>{children}</CodeBlock>;
+    if (commands)
+      return (
+        <CodeBlock
+          language={language}
+          text={commands.map((c) => c.command).join('\n')}
+          body={<CommandRows commands={commands} />}
+        >
+          {children}
+        </CodeBlock>
+      );
     // GitLab's ```suggestion:-0+0 fence: the lines a reviewer proposes.
     return <CodeBlock language={language === 'suggestion' ? 'Suggested change' : language}>{children}</CodeBlock>;
   },
@@ -1477,18 +2074,39 @@ function scrollPane(element: HTMLElement): HTMLElement | null {
  * `breaks` keeps single newlines as line breaks, for text the owner typed; provider text stays CommonMark.
  */
 /** `tally`: false for text a person wrote (a user message, a GitLab comment), whose counts get no test tally. */
-export function Markdown({ text, streaming = false, breaks = false, tally = true, uam = false, rehypePlugins, className, after }: Readonly<{ text: string; streaming?: boolean; breaks?: boolean; tally?: boolean; /** The conversation's prose: each "UAM" gets the mark. */ uam?: boolean; rehypePlugins?: Options['rehypePlugins']; className?: string; /** Inline content after the last block, on its last line when that block is a paragraph (a turn's sign-off). */ after?: ReactNode }>) {
+export function Markdown({
+  text,
+  streaming = false,
+  breaks = false,
+  tally = true,
+  uam = false,
+  rehypePlugins,
+  className,
+  after,
+}: Readonly<{
+  text: string;
+  streaming?: boolean;
+  breaks?: boolean;
+  tally?: boolean;
+  /** The conversation's prose: each "UAM" gets the mark. */ uam?: boolean;
+  rehypePlugins?: Options['rehypePlugins'];
+  className?: string;
+  /** Inline content after the last block, on its last line when that block is a paragraph (a turn's sign-off). */ after?: ReactNode;
+}>) {
   const [hasStreamed, setHasStreamed] = useState(streaming);
   if (streaming && !hasStreamed) setHasStreamed(true);
-  const blocks = useMemo(() => hasStreamed ? splitBlocks(text) : [text], [text, hasStreamed]);
+  const blocks = useMemo(() => (hasStreamed ? splitBlocks(text) : [text]), [text, hasStreamed]);
   const fileDemand = useFileDemand(text, streaming);
   // The outline needs the whole reply (a streamed one renders in blocks), and waits for it to finish like other rich blocks.
-  const outline = useMemo(() => streaming ? null : outlineOf(text), [text, streaming]);
+  const outline = useMemo(() => (streaming ? null : outlineOf(text)), [text, streaming]);
   const root = useRef<HTMLDivElement | null>(null);
-  const attach = useCallback((element: HTMLDivElement | null) => {
-    root.current = element;
-    return fileDemand(element);
-  }, [fileDemand]);
+  const attach = useCallback(
+    (element: HTMLDivElement | null) => {
+      root.current = element;
+      return fileDemand(element);
+    },
+    [fileDemand],
+  );
   // The index earns its space only when a section starts out of view: the reply, less the index, is taller than its pane.
   const [tall, setTall] = useState(false);
   useEffect(() => {
@@ -1511,9 +2129,22 @@ export function Markdown({ text, streaming = false, breaks = false, tally = true
   return (
     <OutlineContext.Provider value={shown}>
       <div ref={attach} className={cn('md', className)} onPointerOver={echoOver} onPointerLeave={echoLeave}>
-        {shown && shown.title === null && <div className="md-outline"><OutlineIndex sections={shown.sections} /></div>}
+        {shown && shown.title === null && (
+          <div className="md-outline">
+            <OutlineIndex sections={shown.sections} />
+          </div>
+        )}
         {blocks.map((block, i) => (
-          <MarkdownBlock key={i} text={block} streaming={streaming && i === blocks.length - 1} first={i === 0} breaks={breaks} tally={tally} uam={uam} rehypePlugins={rehypePlugins} />
+          <MarkdownBlock
+            key={i}
+            text={block}
+            streaming={streaming && i === blocks.length - 1}
+            first={i === 0}
+            breaks={breaks}
+            tally={tally}
+            uam={uam}
+            rehypePlugins={rehypePlugins}
+          />
         ))}
         {after}
       </div>
@@ -1524,7 +2155,11 @@ export function Markdown({ text, streaming = false, breaks = false, tally = true
 /** A path outside Markdown (a review note's `path:line`) that links as inline code would once the file is known to exist. */
 export function FileRef({ text, className }: Readonly<{ text: string; className?: string }>) {
   const fileDemand = useFileDemand(text);
-  return <span ref={fileDemand} className="min-w-0"><InlineCode text={text} className={className} /></span>;
+  return (
+    <span ref={fileDemand} className="min-w-0">
+      <InlineCode text={text} className={className} />
+    </span>
+  );
 }
 
 const FILE_MENTION = /`([^`\n]{1,300})`|\[([^\]\n]{1,300})\]\(([^)\s]{1,2048})\)/g;
@@ -1542,43 +2177,89 @@ export function PlainText({ text, className }: Readonly<{ text: string; classNam
       const file = m[1] !== undefined ? looksLikePath(m[1]) : !!localPath(m[3]);
       if (!file) continue;
       out.push(text.slice(at, m.index));
-      out.push(m[1] !== undefined ? <InlineCode key={m.index} text={m[1]} /> : <MdLink key={m.index} href={m[3]}>{m[2]}</MdLink>);
+      out.push(
+        m[1] !== undefined ? (
+          <InlineCode key={m.index} text={m[1]} />
+        ) : (
+          <MdLink key={m.index} href={m[3]}>
+            {m[2]}
+          </MdLink>
+        ),
+      );
       at = m.index + m[0].length;
     }
     out.push(text.slice(at));
     return out;
   }, [text]);
-  return <p ref={fileDemand} className={cn('break-words whitespace-pre-wrap', className)}>{parts}</p>;
+  return (
+    <p ref={fileDemand} className={cn('break-words whitespace-pre-wrap', className)}>
+      {parts}
+    </p>
+  );
 }
 
-const MarkdownBlock = memo(function MarkdownBlock({ text, streaming, first, breaks, tally, uam, rehypePlugins }: { text: string; streaming: boolean; first: boolean; breaks: boolean; tally: boolean; uam: boolean; rehypePlugins?: Options['rehypePlugins'] }) {
+const MarkdownBlock = memo(function MarkdownBlock({
+  text,
+  streaming,
+  first,
+  breaks,
+  tally,
+  uam,
+  rehypePlugins,
+}: {
+  text: string;
+  streaming: boolean;
+  first: boolean;
+  breaks: boolean;
+  tally: boolean;
+  uam: boolean;
+  rehypePlugins?: Options['rehypePlugins'];
+}) {
   const source = useMemo(() => ({ text, streaming }), [text, streaming]);
   // With the Thread's GitLab project known, "MR !72" and "pipeline #123" in the text link to it.
   const origin = useContext(GitLabItemsContext)?.origin;
   // A reply that ends its turn with its references in: each number it cites opens them.
   const cited = useCites()?.cited;
-  const canFast = !cited && !rehypePlugins && !origin && (!uam || !/\bUAM\b/.test(text)) && (streaming || !tally || !TALLY_WORD.test(text));
+  const canFast =
+    !cited &&
+    !rehypePlugins &&
+    !origin &&
+    (!uam || !/\bUAM\b/.test(text)) &&
+    (streaming || !tally || !TALLY_WORD.test(text));
   const simple = canFast ? parseSimpleParagraph(text) : null;
   let content: ReactNode;
   if (simple) {
-    content = simple.length === 1 && simple[0].kind === 'text'
-      ? <p>{simple[0].value}</p>
-      : <p>{simple.map((tok, i) => (tok.kind === 'text' ? tok.value : tok.kind === 'code' ? <InlineCode key={i} text={tok.value} /> : <MdStrong key={i}>{tok.value}</MdStrong>))}</p>;
+    content =
+      simple.length === 1 && simple[0].kind === 'text' ? (
+        <p>{simple[0].value}</p>
+      ) : (
+        <p>
+          {simple.map((tok, i) =>
+            tok.kind === 'text' ? (
+              tok.value
+            ) : tok.kind === 'code' ? (
+              <InlineCode key={i} text={tok.value} />
+            ) : (
+              <MdStrong key={i}>{tok.value}</MdStrong>
+            ),
+          )}
+        </p>
+      );
   } else {
     content = renderUnifiedMarkdown(text, { breaks, streaming, first, tally, uam, origin, cited, rehypePlugins });
   }
-  return (
-    <MdContext.Provider value={source}>
-      {content}
-    </MdContext.Provider>
-  );
+  return <MdContext.Provider value={source}>{content}</MdContext.Provider>;
 });
 
 /**
  * The quiet loading indicator: nothing for `delay` ms (a wait that short shows nothing new),
  * then a spinner and a word. Replaces skeleton placeholders; what was on screen stays.
  */
-export function Loading({ label = 'Loading…', delay = 300, className }: Readonly<{ label?: string; delay?: number; className?: string }>) {
+export function Loading({
+  label = 'Loading…',
+  delay = 300,
+  className,
+}: Readonly<{ label?: string; delay?: number; className?: string }>) {
   const late = useLate(true, delay);
   return (
     <output aria-busy="true" className={cn('flex min-h-8 items-center gap-2 text-caption text-muted', className)}>
@@ -1594,11 +2275,33 @@ export function Loading({ label = 'Loading…', delay = 300, className }: Readon
 }
 
 /** A `caption` line for feedback: `error` and `warn` are the only coloured ones. */
-export function Note({ tone = 'muted', className, children, role, id }: Readonly<{ tone?: 'muted' | 'error' | 'warn' | 'info'; className?: string; children: ReactNode; role?: 'alert' | 'status'; id?: string }>) {
+export function Note({
+  tone = 'muted',
+  className,
+  children,
+  role,
+  id,
+}: Readonly<{
+  tone?: 'muted' | 'error' | 'warn' | 'info';
+  className?: string;
+  children: ReactNode;
+  role?: 'alert' | 'status';
+  id?: string;
+}>) {
   return (
-    <p id={id} role={role} className={cn('text-caption animate-fade-in', tone === 'error' && 'text-error', tone === 'warn' && 'text-warning', tone === 'info' && 'text-info', tone === 'muted' && 'text-muted', className)}>
+    <p
+      id={id}
+      role={role}
+      className={cn(
+        'text-caption animate-fade-in',
+        tone === 'error' && 'text-error',
+        tone === 'warn' && 'text-warning',
+        tone === 'info' && 'text-info',
+        tone === 'muted' && 'text-muted',
+        className,
+      )}
+    >
       {children}
     </p>
   );
 }
-

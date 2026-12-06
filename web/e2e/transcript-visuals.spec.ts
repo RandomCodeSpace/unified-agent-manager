@@ -8,19 +8,33 @@ import { systemText, useMockUtility } from './composer-helpers';
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
 const COMMITS = {
-  title: 'Commits per day', kind: 'bar', x: 'day', y: ['commits'],
-  data: [{ day: 'Mon', commits: 3 }, { day: 'Tue', commits: 5 }, { day: 'Wed', commits: 2 }],
+  title: 'Commits per day',
+  kind: 'bar',
+  x: 'day',
+  y: ['commits'],
+  data: [
+    { day: 'Mon', commits: 3 },
+    { day: 'Tue', commits: 5 },
+    { day: 'Wed', commits: 2 },
+  ],
 };
 
-test('a Mermaid flowchart opens in the React Flow view, toggles to the Mermaid image and its code, and opens large', async ({ page, project, model }) => {
+test('a Mermaid flowchart opens in the React Flow view, toggles to the Mermaid image and its code, and opens large', async ({
+  page,
+  project,
+  model,
+}) => {
   const errors = pageErrors(page);
   model.reply('draw a flow', 'A flow:\n\n```mermaid\ngraph TD; A[Start]-->|go| B{Ready?}\nB --> C[(Store)]\n```\n');
   await startThread(page, project, 'draw a flow');
   const conv = conversation(page);
   const view = conv.getByRole('group', { name: 'View' });
-  await expect(view.getByRole('button', { name: 'React Flow' })).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+  await expect(view.getByRole('button', { name: 'React Flow' })).toHaveAttribute('aria-pressed', 'true', {
+    timeout: 30_000,
+  });
   const flow = conv.getByRole('figure', { name: 'Diagram' });
-  for (const label of ['Start', 'Ready?', 'Store', 'go']) await expect(flow.getByText(label, { exact: true })).toBeVisible();
+  for (const label of ['Start', 'Ready?', 'Store', 'go'])
+    await expect(flow.getByText(label, { exact: true })).toBeVisible();
   // A node selected lights its edges; the label of an edge it does not touch dims.
   await flow.getByText('Store', { exact: true }).click();
   await expect(flow.locator('.flow-edge.is-hot')).toHaveCount(1);
@@ -55,13 +69,22 @@ test('a Mermaid flowchart opens in the React Flow view, toggles to the Mermaid i
   expect(errors).toEqual([]);
 });
 
-test('a diagram Pele cannot read opens in React Flow through one Utility-model conversion, and one the model cannot convert falls back to Mermaid', async ({ page, project, model, uam }) => {
+test('a diagram Pele cannot read opens in React Flow through one Utility-model conversion, and one the model cannot convert falls back to Mermaid', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
   const errors = pageErrors(page);
   const restore = await useMockUtility(uam);
   try {
     const graph = {
-      direction: 'TB', groups: [],
-      nodes: [{ id: 'Idle', label: 'Idle', kind: 'step', group: '' }, { id: 'Busy', label: 'Busy', kind: 'decision', group: '' }],
+      direction: 'TB',
+      groups: [],
+      nodes: [
+        { id: 'Idle', label: 'Idle', kind: 'step', group: '' },
+        { id: 'Busy', label: 'Busy', kind: 'decision', group: '' },
+      ],
       edges: [{ from: 'Idle', to: 'Busy', label: 'start', dashed: false, thick: false, head: 'end' }],
     };
     let asked = 0;
@@ -70,7 +93,9 @@ test('a diagram Pele cannot read opens in React Flow through one Utility-model c
       response: (req) => {
         asked++;
         uam.served.push({ fixture: 'diagram graph', request: req });
-        return { content: JSON.stringify(req).includes('stateDiagram') ? JSON.stringify(graph) : 'There is no graph here.' };
+        return {
+          content: JSON.stringify(req).includes('stateDiagram') ? JSON.stringify(graph) : 'There is no graph here.',
+        };
       },
     });
     uam.apply();
@@ -79,9 +104,12 @@ test('a diagram Pele cannot read opens in React Flow through one Utility-model c
     await startThread(page, project, 'draw the states');
     const conv = conversation(page);
     const view = conv.getByRole('group', { name: 'View' });
-    await expect(view.getByRole('button', { name: 'React Flow' })).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+    await expect(view.getByRole('button', { name: 'React Flow' })).toHaveAttribute('aria-pressed', 'true', {
+      timeout: 30_000,
+    });
     const flow = conv.getByRole('figure', { name: 'Diagram' });
-    for (const label of ['Idle', 'Busy', 'start']) await expect(flow.getByText(label, { exact: true })).toBeVisible({ timeout: 60_000 });
+    for (const label of ['Idle', 'Busy', 'start'])
+      await expect(flow.getByText(label, { exact: true })).toBeVisible({ timeout: 60_000 });
     // Back and forth costs nothing more: the graph is kept per source.
     await view.getByRole('button', { name: 'Mermaid' }).click();
     await view.getByRole('button', { name: 'React Flow' }).click();
@@ -106,8 +134,16 @@ test('a diagram Pele cannot read opens in React Flow through one Utility-model c
   expect(errors).toEqual([]);
 });
 
-test('a uam_chart card draws, shows its rows as a table, copies CSV, survives a reload and retries a failed read', async ({ page, project, model }) => {
-  model.toolRound('chart the commits', [{ id: 'call_chart', name: 'uam_chart', arguments: COMMITS }], 'Here is the chart.');
+test('a uam_chart card draws, shows its rows as a table, copies CSV, survives a reload and retries a failed read', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.toolRound(
+    'chart the commits',
+    [{ id: 'call_chart', name: 'uam_chart', arguments: COMMITS }],
+    'Here is the chart.',
+  );
   await startThread(page, project, 'chart the commits');
   const conv = conversation(page);
   await expect(conv.getByText('Here is the chart.')).toBeVisible();
@@ -115,7 +151,9 @@ test('a uam_chart card draws, shows its rows as a table, copies CSV, survives a 
   const card = conv.getByRole('figure', { name: 'Chart: Commits per day' });
   const drawn = card.locator('canvas, svg').first();
   await expect(drawn).toBeVisible();
-  expect(await drawn.evaluate((el) => el.getBoundingClientRect().width * el.getBoundingClientRect().height)).toBeGreaterThan(0);
+  expect(
+    await drawn.evaluate((el) => el.getBoundingClientRect().width * el.getBoundingClientRect().height),
+  ).toBeGreaterThan(0);
 
   const tools = card.getByRole('button', { name: 'Chart tools' });
   await tools.click();
@@ -145,7 +183,11 @@ test('a uam_chart card draws, shows its rows as a table, copies CSV, survives a 
   await page.route(/\/api\/sessions\/[^/]+\/chart\?/, (route) => {
     if (failed) return route.continue();
     failed = true;
-    return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'mock chart failure' }) });
+    return route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'mock chart failure' }),
+    });
   });
   await page.reload();
   const alert = conv.getByRole('alert').filter({ hasText: 'Could not load this chart:' });
@@ -155,11 +197,23 @@ test('a uam_chart card draws, shows its rows as a table, copies CSV, survives a 
   await expect(alert).toHaveCount(0);
 });
 
-test('a chart option the library rejects shows its reason in place, and the Thread carries on', async ({ page, project, model }) => {
+test('a chart option the library rejects shows its reason in place, and the Thread carries on', async ({
+  page,
+  project,
+  model,
+}) => {
   const errors = pageErrors(page);
-  model.toolRound('chart something odd', [{
-    id: 'call_odd', name: 'uam_chart', arguments: { title: 'Odd chart', kind: 'echarts', options: { series: [{ type: 'line', data: [1, 2, 3] }] } },
-  }], 'after chart');
+  model.toolRound(
+    'chart something odd',
+    [
+      {
+        id: 'call_odd',
+        name: 'uam_chart',
+        arguments: { title: 'Odd chart', kind: 'echarts', options: { series: [{ type: 'line', data: [1, 2, 3] }] } },
+      },
+    ],
+    'after chart',
+  );
   model.reply('carry on', 'Carried on fine.');
   await startThread(page, project, 'chart something odd');
   const conv = conversation(page);
@@ -176,16 +230,25 @@ test('a chart option the library rejects shows its reason in place, and the Thre
   expect(errors).toEqual([]);
 });
 
-test('a reload restores a finished rich conversation: table, diagram, code, chart and sign-off', async ({ page, project, model }) => {
-  model.reply('rich turn one', [
-    '| Name | Size |\n|---|---|\n| alpha | 1 |\n| beta | 2 |',
-    '```mermaid\ngraph TD; A-->B\n```',
-    '```go\nfunc main() {}\n```',
-  ].join('\n\n'));
+test('a reload restores a finished rich conversation: table, diagram, code, chart and sign-off', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply(
+    'rich turn one',
+    [
+      '| Name | Size |\n|---|---|\n| alpha | 1 |\n| beta | 2 |',
+      '```mermaid\ngraph TD; A-->B\n```',
+      '```go\nfunc main() {}\n```',
+    ].join('\n\n'),
+  );
   model.toolRound('rich turn two', [{ id: 'call_rich', name: 'uam_chart', arguments: COMMITS }], 'Done');
   await startThread(page, project, 'rich turn one');
   const conv = conversation(page);
-  await expect(conv.getByRole('figure', { name: 'Diagram' }).getByText('A', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(conv.getByRole('figure', { name: 'Diagram' }).getByText('A', { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(threadState(page, 'Finished')).toBeVisible();
   await send(page, 'rich turn two');
   await expect(conv.getByText('Done', { exact: true })).toBeVisible();
@@ -195,20 +258,41 @@ test('a reload restores a finished rich conversation: table, diagram, code, char
   await page.reload();
   await expect(conv.getByRole('row', { name: /alpha\s*1/ })).toBeVisible();
   await expect(conv.getByRole('row', { name: /beta\s*2/ })).toBeVisible();
-  await expect(conv.getByRole('figure', { name: 'Diagram' }).getByText('B', { exact: true })).toBeAttached({ timeout: 30_000 });
+  await expect(conv.getByRole('figure', { name: 'Diagram' }).getByText('B', { exact: true })).toBeAttached({
+    timeout: 30_000,
+  });
   await expect(conv.locator('pre', { hasText: 'func main() {}' })).toBeAttached();
   await expect(conv.getByRole('button', { name: 'Copy code' })).toHaveCount(2);
   await expect(conv.getByRole('figure', { name: 'Chart: Commits per day' })).toBeVisible();
   await expect(conv.getByRole('button', { name: /^Took \S+\. Show this turn's waybill$/ }).last()).toBeVisible();
-  for (const prompt of ['rich turn one', 'rich turn two']) await expect(conv.getByText(prompt, { exact: true })).toHaveCount(1);
+  for (const prompt of ['rich turn one', 'rich turn two'])
+    await expect(conv.getByText(prompt, { exact: true })).toHaveCount(1);
   await expectPinned(page);
 });
 
-test('uam_chart runs no command in Safe or Yolo mode and tells the agent to use its shell tool', async ({ page, project, model, uam, workdir }) => {
-  const chart = (id: string, title: string, command: string) => ({ id, name: 'uam_chart', arguments: { title, kind: 'bar', x: 'day', y: ['commits'], format: 'csv', command } });
+test('uam_chart runs no command in Safe or Yolo mode and tells the agent to use its shell tool', async ({
+  page,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
+  const chart = (id: string, title: string, command: string) => ({
+    id,
+    name: 'uam_chart',
+    arguments: { title, kind: 'bar', x: 'day', y: ['commits'], format: 'csv', command },
+  });
   const rows = "printf 'day,commits\\nMon,3\\n'";
-  model.toolRound('chart in safe mode', [chart('call_safe', 'Safe commits', `touch ran-in-safe; ${rows}`)], 'Safe refused it.');
-  model.toolRound('chart in yolo mode', [chart('call_yolo', 'Yolo commits', `touch ran-in-yolo; ${rows}`)], 'Yolo refused it.');
+  model.toolRound(
+    'chart in safe mode',
+    [chart('call_safe', 'Safe commits', `touch ran-in-safe; ${rows}`)],
+    'Safe refused it.',
+  );
+  model.toolRound(
+    'chart in yolo mode',
+    [chart('call_yolo', 'Yolo commits', `touch ran-in-yolo; ${rows}`)],
+    'Yolo refused it.',
+  );
   await startThread(page, project, 'chart in safe mode');
   const conv = conversation(page);
   await expect(conv.getByText('Safe refused it.')).toBeVisible();
@@ -217,30 +301,53 @@ test('uam_chart runs no command in Safe or Yolo mode and tells the agent to use 
   await send(page, 'chart in yolo mode');
   await expect(conv.getByText('Yolo refused it.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  for (const [id, file, title] of [['call_safe', 'ran-in-safe', 'Safe commits'], ['call_yolo', 'ran-in-yolo', 'Yolo commits']]) {
+  for (const [id, file, title] of [
+    ['call_safe', 'ran-in-safe', 'Safe commits'],
+    ['call_yolo', 'ran-in-yolo', 'Yolo commits'],
+  ]) {
     expect(toolResult(model, id)).toContain('uam_chart runs no commands. Run the command with your shell tool');
     expect(fs.existsSync(path.join(workdir, file))).toBe(false);
     await expect(conv.getByRole('figure', { name: `Chart: ${title}` })).toHaveCount(0);
   }
 });
 
-test('the Charts panel runs no command when it opens, and only a pin the owner made has Refresh', async ({ page, project, model }) => {
+test('the Charts panel runs no command when it opens, and only a pin the owner made has Refresh', async ({
+  page,
+  project,
+  model,
+}) => {
   model.toolRound('chart to pin', [{ id: 'call_pin', name: 'uam_chart', arguments: COMMITS }], 'Ready to pin.');
   await startThread(page, project, 'chart to pin');
   const conv = conversation(page);
   await expect(conv.getByText('Ready to pin.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await conv.getByRole('figure', { name: 'Chart: Commits per day' }).getByRole('button', { name: 'Chart tools' }).click();
+  await conv
+    .getByRole('figure', { name: 'Chart: Commits per day' })
+    .getByRole('button', { name: 'Chart tools' })
+    .click();
   await page.getByRole('button', { name: 'Pin to project' }).click();
   await page.getByRole('button', { name: 'Pin', exact: true }).click();
 
   // An older peer lists a stale command pin with no by_owner; the owner's pin says by_owner.
   const stale = new Date(Date.now() - 3 * 60 * 60_000).toISOString();
   const pin = (id: string, title: string, byOwner: boolean) => ({
-    id, project_id: 'p', pinned_at: stale, at: stale, title, kind: 'bar', x: 'day', y: ['commits'], command: 'printf "day,commits\\nMon,3\\n"', format: 'csv',
-    labels: ['Mon'], series: [{ name: 'commits', values: [3] }], ...(byOwner ? { by_owner: true } : {}),
+    id,
+    project_id: 'p',
+    pinned_at: stale,
+    at: stale,
+    title,
+    kind: 'bar',
+    x: 'day',
+    y: ['commits'],
+    command: 'printf "day,commits\\nMon,3\\n"',
+    format: 'csv',
+    labels: ['Mon'],
+    series: [{ name: 'commits', values: [3] }],
+    ...(byOwner ? { by_owner: true } : {}),
   });
-  await page.route(/\/api\/projects\/[^/]+\/charts$/, (route) => route.fulfill({ json: { charts: [pin('legacy', 'Legacy pin', false), pin('owner', 'Owner pin', true)] } }));
+  await page.route(/\/api\/projects\/[^/]+\/charts$/, (route) =>
+    route.fulfill({ json: { charts: [pin('legacy', 'Legacy pin', false), pin('owner', 'Owner pin', true)] } }),
+  );
   const refreshes: string[] = [];
   await page.route(/\/api\/projects\/[^/]+\/charts\/[^/]+\/refresh$/, (route) => {
     refreshes.push(`${route.request().url().split('/').at(-2)} ${route.request().postData()}`);

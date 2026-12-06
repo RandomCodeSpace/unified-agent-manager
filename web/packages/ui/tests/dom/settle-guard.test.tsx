@@ -30,17 +30,23 @@ describe('settling or archiving with unsaved git work', () => {
     expect(stage).not.toHaveBeenCalled();
     expectAnchoredTo(dialog, 't15');
     const guard = within(dialog);
-    expect(guard.getByText('Settling moves this Thread out of Active (Reopen brings it back); this work is not saved anywhere else.')).toBeTruthy();
+    expect(
+      guard.getByText(
+        'Settling moves this Thread out of Active (Reopen brings it back); this work is not saved anywhere else.',
+      ),
+    ).toBeTruthy();
     // Counts are neutral blocks with the tone on the glyph and the word (ui/blocks), never a filled tag.
     expect(guard.getByText('2 not committed').closest<HTMLElement>('[data-tone]')!.dataset.tone).toBe('warning');
     expect(guard.getByText('3 not pushed').closest<HTMLElement>('[data-tone]')!.dataset.tone).toBe('warning');
     expect(guard.getByText('2 files not committed', { selector: '.sr-only' })).toBeTruthy();
     await user.click(guard.getByRole('button', { name: 'Settle anyway' }));
-    await waitFor(() => expect(side.queryByRole('button', { name: 'Settle Remove unused exports across packages' })).toBeNull());
+    await waitFor(() =>
+      expect(side.queryByRole('button', { name: 'Settle Remove unused exports across packages' })).toBeNull(),
+    );
     expect(stage.mock.calls).toEqual([['t15', 'settle', { force: true }]]);
   });
 
-  test('a Thread in a shared folder: the folder\'s counts do not decide, the service\'s refusal opens the confirmation with its files', async () => {
+  test("a Thread in a shared folder: the folder's counts do not decide, the service's refusal opens the confirmation with its files", async () => {
     const { user } = renderApp();
     const side = await sidebar();
     const stage = vi.spyOn(api, 'stage');
@@ -53,21 +59,37 @@ describe('settling or archiving with unsaved git work', () => {
     expectAnchoredTo(dialog, 't3');
     const guard = within(dialog);
     expect(guard.getByText('4 not committed')).toBeTruthy();
-    expect(within(guard.getByRole('list', { name: 'Not committed' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([...files.slice(0, 3), `and ${files.length - 3} more`]);
+    expect(
+      within(guard.getByRole('list', { name: 'Not committed' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([...files.slice(0, 3), `and ${files.length - 3} more`]);
     // Nothing moved yet.
-    expect(document.querySelector('ul[aria-label="Unsettled threads"] [data-task-row="t3"] [data-settle]')).not.toBeNull();
+    expect(
+      document.querySelector('ul[aria-label="Unsettled threads"] [data-task-row="t3"] [data-settle]'),
+    ).not.toBeNull();
     await user.click(guard.getByRole('button', { name: 'Settle anyway' }));
     await waitFor(() => expect(side.queryByRole('button', { name: 'Settle Doctor: add terminal line' })).toBeNull());
-    expect(stage.mock.calls).toEqual([['t3', 'settle'], ['t3', 'settle', { force: true }]]);
+    expect(stage.mock.calls).toEqual([
+      ['t3', 'settle'],
+      ['t3', 'settle', { force: true }],
+    ]);
   });
 
   test('work the summary did not know yet: the refusal opens the confirmation beside the row, and Escape keeps the Thread active', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     const real = api.stage.bind(api);
-    const stage = vi.spyOn(api, 'stage').mockImplementationOnce(async () => {
-      throw new ApiError(409, 'This Thread\'s folder has unsaved git work.', { code: 'unsaved_work', git_pending: { uncommitted: 1, unpushed: 0 }, refs: ['notes.md'] });
-    }).mockImplementation(real);
+    const stage = vi
+      .spyOn(api, 'stage')
+      .mockImplementationOnce(async () => {
+        throw new ApiError(409, "This Thread's folder has unsaved git work.", {
+          code: 'unsaved_work',
+          git_pending: { uncommitted: 1, unpushed: 0 },
+          refs: ['notes.md'],
+        });
+      })
+      .mockImplementation(real);
     await user.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' });
     expectAnchoredTo(dialog, 't10');
@@ -94,7 +116,7 @@ describe('settling or archiving with unsaved git work', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  test('Archive from the Thread menu asks the same way, and Open Changes shows the Thread\'s changes', async () => {
+  test("Archive from the Thread menu asks the same way, and Open Changes shows the Thread's changes", async () => {
     const { user } = renderApp('#task=t15');
     await screen.findByRole('region', { name: 'Conversation' });
     await user.click(await screen.findByRole('button', { name: 'Thread actions' }));
@@ -108,7 +130,7 @@ describe('settling or archiving with unsaved git work', () => {
     expect(await sheet.findByText(/by this thread/)).toBeTruthy();
   });
 
-  test('Archive in a shared folder: the dry run opens the unsaved popover directly with the Thread\'s files, and one click archives', async () => {
+  test("Archive in a shared folder: the dry run opens the unsaved popover directly with the Thread's files, and one click archives", async () => {
     const { user } = renderApp('#task=t3');
     await screen.findByRole('region', { name: 'Conversation' });
     const check = vi.spyOn(api, 'archiveCheck');
@@ -119,7 +141,11 @@ describe('settling or archiving with unsaved git work', () => {
     expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
     expect(check.mock.calls).toEqual([['t3']]);
     expect(stage).not.toHaveBeenCalled();
-    expect(within(within(dialog).getByRole('list', { name: 'Not committed' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([...files.slice(0, 3), `and ${files.length - 3} more`]);
+    expect(
+      within(within(dialog).getByRole('list', { name: 'Not committed' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([...files.slice(0, 3), `and ${files.length - 3} more`]);
     await user.click(within(dialog).getByRole('button', { name: 'Archive anyway' }));
     expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
     expect(stage.mock.calls).toEqual([['t3', 'archive', { force: true }]]);
@@ -129,9 +155,15 @@ describe('settling or archiving with unsaved git work', () => {
     const { user } = renderApp('#task=t10');
     await screen.findByRole('region', { name: 'Conversation' });
     const real = api.stage.bind(api);
-    vi.spyOn(api, 'stage').mockImplementationOnce(async () => {
-      throw new ApiError(409, 'This Thread\'s folder has unsaved git work.', { code: 'unsaved_work', git_pending: { uncommitted: 0, unpushed: 2 }, refs: [] });
-    }).mockImplementation(real);
+    vi.spyOn(api, 'stage')
+      .mockImplementationOnce(async () => {
+        throw new ApiError(409, "This Thread's folder has unsaved git work.", {
+          code: 'unsaved_work',
+          git_pending: { uncommitted: 0, unpushed: 2 },
+          refs: [],
+        });
+      })
+      .mockImplementation(real);
     const trigger = await screen.findByRole('button', { name: 'Thread actions' });
     await user.click(trigger);
     const archive = within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Archive' });

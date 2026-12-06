@@ -2,7 +2,18 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { ApiError, api, type ChildEvent, type ChildThread, type Item, type SessionDetail, type SessionSummary, type SnapshotData, type TurnTiming, type TurnTodos } from '../../src/api';
+import {
+  ApiError,
+  api,
+  type ChildEvent,
+  type ChildThread,
+  type Item,
+  type SessionDetail,
+  type SessionSummary,
+  type SnapshotData,
+  type TurnTiming,
+  type TurnTodos,
+} from '../../src/api';
 import { Markdown } from '../../src/components/common';
 import { EChart } from '../../src/components/EChart';
 import { chartOption } from '../../src/lib/chart';
@@ -17,21 +28,30 @@ function openFold(fold: HTMLDetailsElement) {
   fireEvent(fold, new Event('toggle'));
 }
 
-const conversation = () => document.querySelector<HTMLElement>('section[aria-label="Conversation"]') ?? screen.getByRole('region', { name: 'Conversation' });
+const conversation = () =>
+  document.querySelector<HTMLElement>('section[aria-label="Conversation"]') ??
+  screen.getByRole('region', { name: 'Conversation' });
 /** The sign-off of the turn `el` is in: after its last reply's last words, else at the turn's foot. */
-const headOf = (el: Element) => el.closest('[data-reply]')!.querySelector('[data-history-anchor^="turn-head-"]') as HTMLElement;
+const headOf = (el: Element) =>
+  el.closest('[data-reply]')!.querySelector('[data-history-anchor^="turn-head-"]') as HTMLElement;
 /** What holds the sign-off of the turn `el` is in: the reply's slot, else its own line. */
 const cardOf = (el: Element) => headOf(el).parentElement as HTMLElement;
 /** The ended turn's outcome in its card (copy, the turn's menu, its chips), if the card has one. */
-const outcomeOf = (el: Element) => (within(cardOf(el)).queryByRole('button', { name: 'Copy message' }) ? cardOf(el) : null);
+const outcomeOf = (el: Element) =>
+  within(cardOf(el)).queryByRole('button', { name: 'Copy message' }) ? cardOf(el) : null;
 /** A foot of the reply block `el` is in, if it has one: replies have none, the turn card copies them. */
 const footOf = (el: Element) => el.closest('.group\\/copy')?.querySelector(':scope > [data-foot]') ?? null;
 
 describe('messages', () => {
-  const notes = 'uam thread: Thread "Fix \\"login\\"" (child-1), which you started, ended its turn: completed. Files changed: 2. Its last reply:\nRaw child reply\n\nwith a second paragraph\n\nuam thread: Thread "Docs" (child-2), which you started, was settled.\nuam trail: Thread "Docs" (child-2) edited a.go 3 min ago and is still running. Re-read it first.\nuam budget: this Thread is close to the spending limit its owner set.';
-  const drawing = 'The user edited docs/b.drawio since your version (v1 → v2):\n~ node "API" renamed "Gateway"\nNow 3 nodes, 2 edges. Build on the user\'s version; uam_diagram_read for the full diagram.\n\nThe user selected in docs/b.drawio: "Gateway", edge "Gateway" → "DB" (id e1). Their message refers to these.';
+  const notes =
+    'uam thread: Thread "Fix \\"login\\"" (child-1), which you started, ended its turn: completed. Files changed: 2. Its last reply:\nRaw child reply\n\nwith a second paragraph\n\nuam thread: Thread "Docs" (child-2), which you started, was settled.\nuam trail: Thread "Docs" (child-2) edited a.go 3 min ago and is still running. Re-read it first.\nuam budget: this Thread is close to the spending limit its owner set.';
+  const drawing =
+    'The user edited docs/b.drawio since your version (v1 → v2):\n~ node "API" renamed "Gateway"\nNow 3 nodes, 2 edges. Build on the user\'s version; uam_diagram_read for the full diagram.\n\nThe user selected in docs/b.drawio: "Gateway", edge "Gateway" → "DB" (id e1). Their message refers to these.';
   // The journal hands notices back with line breaks as spaces.
-  test.each([['as sent', (s: string) => s], ['from the journal', (s: string) => s.replaceAll('\n', ' ')]])('uam notes link the thread and leave replies and drawing changes to the agent (%s)', (_, form) => {
+  test.each([
+    ['as sent', (s: string) => s],
+    ['from the journal', (s: string) => s.replaceAll('\n', ' ')],
+  ])('uam notes link the thread and leave replies and drawing changes to the agent (%s)', (_, form) => {
     const select = vi.fn();
     const items: Item[] = [
       { id: 'u', kind: 'user', time: '2026-10-09T00:00:00Z', text: 'Split the work' },
@@ -40,42 +60,89 @@ describe('messages', () => {
     ];
     const view = render(
       <TaskActionsContext.Provider value={{ select } as unknown as TaskActions}>
-        <Transcript sessionId="s" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />
+        <Transcript
+          sessionId="s"
+          items={items}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          provider="copilot"
+          workdir="/w"
+        />
       </TaskActionsContext.Provider>,
     );
     expect(view.queryByText(/Raw child reply|second paragraph|Re-read it first|renamed|uam_diagram_read/)).toBeNull();
     expect(view.getByText('ended its turn: completed. Files changed: 2.', { exact: false })).toBeTruthy();
     expect(view.getByText('was settled.', { exact: false })).toBeTruthy();
-    expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe('Thread Docs edited a.go 3 min ago and is still running.');
+    expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe(
+      'Thread Docs edited a.go 3 min ago and is still running.',
+    );
     expect(view.getByText(/^uam budget: this Thread is close/)).toBeTruthy();
     expect(view.getByText('You edited', { exact: false }).textContent).toBe('You edited docs/b.drawio (v1 → v2).');
-    expect(view.getByText('You selected', { exact: false }).textContent).toBe('You selected "Gateway", edge "Gateway" → "DB" (id e1) in docs/b.drawio.');
+    expect(view.getByText('You selected', { exact: false }).textContent).toBe(
+      'You selected "Gateway", edge "Gateway" → "DB" (id e1) in docs/b.drawio.',
+    );
     fireEvent.click(view.getByRole('button', { name: 'Fix "login"' }));
     for (const docs of view.getAllByRole('button', { name: 'Docs' })) fireEvent.click(docs);
     expect(select.mock.calls).toEqual([['child-1'], ['child-2'], ['child-2']]);
   });
 
-  test.each([['as sent', (s: string) => s], ['from the journal', (s: string) => s.replaceAll('\n', ' ')]])('a uam memory note is one line that opens to what uam pinned (%s)', (_, form) => {
-    const memory = 'uam memory: your conversation was compacted, and uam pinned what its summary may have dropped. Earlier turns stay searchable word for word.\n\nNotes quoted from the conversation:\n- constraint: "Never touch the vendored folder"';
+  test.each([
+    ['as sent', (s: string) => s],
+    ['from the journal', (s: string) => s.replaceAll('\n', ' ')],
+  ])('a uam memory note is one line that opens to what uam pinned (%s)', (_, form) => {
+    const memory =
+      'uam memory: your conversation was compacted, and uam pinned what its summary may have dropped. Earlier turns stay searchable word for word.\n\nNotes quoted from the conversation:\n- constraint: "Never touch the vendored folder"';
     const items: Item[] = [
       { id: 'u', kind: 'user', time: '2026-10-09T00:00:00Z', text: 'Go on' },
-      { id: 'n', kind: 'notice', time: '2026-10-09T00:00:01Z', text: form(`${memory}\nuam budget: this Thread is close to the spending limit its owner set.`) },
+      {
+        id: 'n',
+        kind: 'notice',
+        time: '2026-10-09T00:00:01Z',
+        text: form(`${memory}\nuam budget: this Thread is close to the spending limit its owner set.`),
+      },
     ];
-    const view = render(<Transcript sessionId="s" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
-    const summary = view.getByText('Your conversation was compacted, and uam pinned what its summary may have dropped.');
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
+    const summary = view.getByText(
+      'Your conversation was compacted, and uam pinned what its summary may have dropped.',
+    );
     expect(summary.tagName).toBe('SUMMARY');
     expect(summary.closest('details')!.textContent).toContain('constraint: "Never touch the vendored folder"');
     expect(view.getByText(/^uam budget: this Thread is close/)).toBeTruthy();
   });
 
-  test('the CLI\'s resume warning folds to one line that opens to its whole text', () => {
-    const warning = 'Warning: 1 tool call(s) had no recorded result at resume. Files or other state may be partially changed. Completed tool results were retained; unresolved operations were not automatically retried. Verify the current state before continuing.';
+  test("the CLI's resume warning folds to one line that opens to its whole text", () => {
+    const warning =
+      'Warning: 1 tool call(s) had no recorded result at resume. Files or other state may be partially changed. Completed tool results were retained; unresolved operations were not automatically retried. Verify the current state before continuing.';
     const items: Item[] = [
       { id: 'u', kind: 'user', time: '2026-10-09T00:00:00Z', text: 'Go on' },
       { id: 'n', kind: 'notice', time: '2026-10-09T00:00:01Z', text: warning },
       { id: 'n2', kind: 'notice', time: '2026-10-09T00:00:02Z', text: warning.replace('1 tool', '3 tool') },
     ];
-    const view = render(<Transcript sessionId="s" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
     const summary = view.getByText('1 tool call had no result at resume');
     expect(summary.tagName).toBe('SUMMARY');
     const details = summary.closest('details')!;
@@ -89,10 +156,27 @@ describe('messages', () => {
       { id: 'u', kind: 'user', time: '2026-10-09T00:00:00Z', text: 'Review the change' },
       { id: 's1', kind: 'notice', time: '2026-10-09T00:00:01Z', text: 'Skill: ` uam `' },
       { id: 's2', kind: 'notice', time: '2026-10-09T00:00:02Z', text: 'Skill: ` uam `' },
-      { id: 's3', kind: 'notice', time: '2026-10-09T00:00:03Z', text: 'Skill: `` my_skill*[docs](https://example.test)<b>` ``' },
+      {
+        id: 's3',
+        kind: 'notice',
+        time: '2026-10-09T00:00:03Z',
+        text: 'Skill: `` my_skill*[docs](https://example.test)<b>` ``',
+      },
       { id: 'a', kind: 'assistant', time: '2026-10-09T00:00:04Z', text: 'Reviewed.' },
     ];
-    const view = render(<Transcript sessionId="s" items={items} interactions={[]} subagents={[]} live working={false} provider="copilot" workdir="/w" liveCard />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />,
+    );
     const label = (text: string) => (_: string, el: Element | null) => el?.tagName === 'P' && el.textContent === text;
     const repeated = view.getAllByText(label('Skill: uam'));
     expect(repeated).toHaveLength(2);
@@ -110,13 +194,32 @@ describe('messages', () => {
       { id: 'u', kind: 'user', text: 'Fix the parser', time: '2026-10-09T10:00:00Z' },
       { id: 'a', kind: 'assistant', text: 'Fixed the parser.', time: '2026-10-09T10:00:01Z' },
       ...(['accepted', 'rejected', 'blocked', 'unknown'] as const).map((decision, index): Item => ({
-        id: `receipt-${index}`, kind: 'notice', time: `2026-10-09T10:00:0${index + 2}Z`,
+        id: `receipt-${index}`,
+        kind: 'notice',
+        time: `2026-10-09T10:00:0${index + 2}Z`,
         text: `${decision === 'unknown' ? 'Completion decision unknown' : `Completion ${decision}`} · Summary: \` Native summary ${index} \` · Reason: \` Exact native reason ${index} \` · Blocker kind: \` permission \` · Blocker reason: \` user_denied \` · Resumable: ${index % 2 ? 'yes' : 'no'}`,
-        completion: { decision, user_item_id: 'u', summary: `Native summary ${index}`, reason: `Exact native reason ${index}`, blocker: { kind: 'permission', reason: 'user_denied', resumable: index % 2 === 1 } },
+        completion: {
+          decision,
+          user_item_id: 'u',
+          summary: `Native summary ${index}`,
+          reason: `Exact native reason ${index}`,
+          blocker: { kind: 'permission', reason: 'user_denied', resumable: index % 2 === 1 },
+        },
         compact: { has_text: false, has_reasoning: false },
       })),
     ];
-    const view = render(<Transcript sessionId="completion-task" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    const view = render(
+      <Transcript
+        sessionId="completion-task"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
     expect(view.getByText('Fixed the parser.')).toBeTruthy();
     const rows = items.slice(2).map((item, index) => {
       // A receipt of older uam also wrote the summary into its line: it shows once, under the line.
@@ -147,9 +250,26 @@ describe('messages', () => {
     const items: Item[] = [
       { id: 'u', kind: 'user', text: 'Fix the parser', time: '2026-10-09T10:00:00Z' },
       { id: 'a', kind: 'assistant', text: 'Fixed the parser.', time: '2026-10-09T10:00:01Z' },
-      { id: 'receipt', kind: 'notice', time: '2026-10-09T10:00:02Z', text: 'Completion accepted', completion: { decision: 'accepted', user_item_id: 'u', summary } },
+      {
+        id: 'receipt',
+        kind: 'notice',
+        time: '2026-10-09T10:00:02Z',
+        text: 'Completion accepted',
+        completion: { decision: 'accepted', user_item_id: 'u', summary },
+      },
     ];
-    const view = render(<Transcript sessionId="completion-task" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    const view = render(
+      <Transcript
+        sessionId="completion-task"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
     expect(view.getByText('Completion accepted')).toBeTruthy();
     const fold = view.getByText('Summary').closest('details')!;
     expect(fold.open).toBe(false);
@@ -167,9 +287,26 @@ describe('messages', () => {
     const items: Item[] = [
       { id: 'u', kind: 'user', text: 'Fix the parser', time: '2026-10-09T10:00:00Z' },
       { id: 'completion-reply:receipt', kind: 'assistant', text: 'Fixed the parser.', time: '2026-10-09T10:00:02Z' },
-      { id: 'receipt', kind: 'notice', time: '2026-10-09T10:00:02Z', text: 'Completion accepted · Summary: ` Fixed the parser. `', completion: { decision: 'accepted', user_item_id: 'u', summary: 'Fixed the parser.' } },
+      {
+        id: 'receipt',
+        kind: 'notice',
+        time: '2026-10-09T10:00:02Z',
+        text: 'Completion accepted · Summary: ` Fixed the parser. `',
+        completion: { decision: 'accepted', user_item_id: 'u', summary: 'Fixed the parser.' },
+      },
     ];
-    const view = render(<Transcript sessionId="completion-task" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    const view = render(
+      <Transcript
+        sessionId="completion-task"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
     expect(view.getByText('Completion accepted')).toBeTruthy();
     expect(view.getAllByText('Fixed the parser.')).toHaveLength(1);
     expect(view.queryByText('Summary')).toBeNull();
@@ -183,49 +320,147 @@ describe('messages', () => {
       { id: 'b', kind: 'assistant', text: 'Step two done.', time: '2026-10-09T10:00:03Z' },
       { id: 'auto-text', kind: 'user', delivery: 'autopilot', text: 'Keep going', time: '2026-10-09T10:00:04Z' },
     ];
-    const view = render(<Transcript sessionId="autopilot-task" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    const view = render(
+      <Transcript
+        sessionId="autopilot-task"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
     expect(view.queryByText('No text')).toBeNull();
     const note = view.getByText('Autopilot continued.');
     expect(note.closest('.text-muted')).toBeTruthy();
     expect(note.closest('.bg-bubble')).toBeNull();
     // A continuation that carries text keeps its bubble and caption.
     expect(view.getByText('Keep going').closest('.bg-bubble')).toBeTruthy();
-    expect(within(view.getByText('Keep going').closest('.bg-bubble') as HTMLElement).getByText('Autopilot')).toBeTruthy();
+    expect(
+      within(view.getByText('Keep going').closest('.bg-bubble') as HTMLElement).getByText('Autopilot'),
+    ).toBeTruthy();
   });
 
   test("a turn's last reply shows receipts only for claims its record proves wrong", () => {
-    const timing: TurnTiming = { id: 't', user_item_id: 'u', started_at: '2026-10-09T00:00:00Z', ended_at: '2026-10-09T00:00:09Z', state: 'completed' };
+    const timing: TurnTiming = {
+      id: 't',
+      user_item_id: 'u',
+      started_at: '2026-10-09T00:00:00Z',
+      ended_at: '2026-10-09T00:00:09Z',
+      state: 'completed',
+    };
     const base: Item[] = [
       { id: 'u', kind: 'user', time: '2026-10-09T00:00:00Z', text: 'Fix it and test it' },
-      { id: 'e', kind: 'tool', time: '2026-10-09T00:00:01Z', tool: { name: 'edit', status: 'completed', input: JSON.stringify({ path: 'internal/web/charts.go' }) } },
+      {
+        id: 'e',
+        kind: 'tool',
+        time: '2026-10-09T00:00:01Z',
+        tool: { name: 'edit', status: 'completed', input: JSON.stringify({ path: 'internal/web/charts.go' }) },
+      },
     ];
-    const green: Item = { id: 'b', kind: 'tool', time: '2026-10-09T00:00:02Z', tool: { name: 'bash', status: 'completed', input: JSON.stringify({ command: 'go test ./internal/web' }), exit_code: 0, output: 'ok' } };
+    const green: Item = {
+      id: 'b',
+      kind: 'tool',
+      time: '2026-10-09T00:00:02Z',
+      tool: {
+        name: 'bash',
+        status: 'completed',
+        input: JSON.stringify({ command: 'go test ./internal/web' }),
+        exit_code: 0,
+        output: 'ok',
+      },
+    };
     const reply = (text: string): Item => ({ id: 'a', kind: 'assistant', time: '2026-10-09T00:00:08Z', text });
-    const view = render(<Transcript sessionId="s" items={[...base, green, reply('Changed `charts.go` and ran `go test ./internal/web`; all tests pass.')]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" turnTimings={[timing]} />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={[...base, green, reply('Changed `charts.go` and ran `go test ./internal/web`; all tests pass.')]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        turnTimings={[timing]}
+      />,
+    );
     // Every claim holds: nothing.
     expect(view.queryByText(/match the record/)).toBeNull();
     expect(view.queryByRole('list', { name: 'Receipts' })).toBeNull();
     // No test ran this turn: an earlier turn's result restated is not a contradiction, so still nothing.
-    view.rerender(<Transcript sessionId="s" items={[...base, reply('Changed `charts.go`; all tests pass.')]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" turnTimings={[timing]} />);
+    view.rerender(
+      <Transcript
+        sessionId="s"
+        items={[...base, reply('Changed `charts.go`; all tests pass.')]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        turnTimings={[timing]}
+      />,
+    );
     expect(view.queryByRole('list', { name: 'Receipts' })).toBeNull();
     // The test run failed: that claim alone is stamped.
     const red: Item = { ...green, tool: { ...green.tool!, status: 'failed', exit_code: 1, output: 'FAIL' } };
-    view.rerender(<Transcript sessionId="s" items={[...base, red, reply('Changed `charts.go`; all tests pass.')]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" turnTimings={[timing]} />);
-    const stamps = within(view.getByRole('list', { name: 'Receipts' })).getAllByRole('listitem').map((li) => li.textContent);
+    view.rerender(
+      <Transcript
+        sessionId="s"
+        items={[...base, red, reply('Changed `charts.go`; all tests pass.')]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        turnTimings={[timing]}
+      />,
+    );
+    const stamps = within(view.getByRole('list', { name: 'Receipts' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
     expect(stamps).toEqual(['all tests passlast test run exit 1']);
     // A reply that makes no claim gets nothing.
-    view.rerender(<Transcript sessionId="s" items={[...base, reply('Done.')]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" turnTimings={[timing]} />);
+    view.rerender(
+      <Transcript
+        sessionId="s"
+        items={[...base, reply('Done.')]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        turnTimings={[timing]}
+      />,
+    );
     expect(view.queryByRole('list', { name: 'Receipts' })).toBeNull();
     expect(view.queryByText(/claims? match/)).toBeNull();
   });
 
-  test('a test tally is drawn over the agent\'s counts, never over a user message', () => {
+  test("a test tally is drawn over the agent's counts, never over a user message", () => {
     const items: Item[] = [
       { id: 'u', kind: 'user', time: '2026-10-09T00:00:00Z', text: 'Last time: 3 passed, 1 failed' },
       { id: 'a', kind: 'assistant', time: '2026-10-09T00:00:01Z', text: 'Ran the suite: 5 passed, 2 skipped.' },
     ];
-    const view = render(<Transcript sessionId="s" items={items} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
-    expect([...view.container.querySelectorAll('.md-counts')].map((p) => p.textContent)).toEqual(['2 skipped · 5 passed']);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
+    expect([...view.container.querySelectorAll('.md-counts')].map((p) => p.textContent)).toEqual([
+      '2 skipped · 5 passed',
+    ]);
     expect(view.getByText('Last time: 3 passed, 1 failed')).toBeTruthy();
   });
 
@@ -252,7 +487,10 @@ describe('messages', () => {
     // The foot holds the copy button beside it, under the bubble.
     const foot = time.parentElement!;
     expect(within(foot).getByRole('button', { name: 'Copy message' })).toBeTruthy();
-    expect(within(bubble).getByText('Add a line to', { exact: false }).compareDocumentPosition(foot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      within(bubble).getByText('Add a line to', { exact: false }).compareDocumentPosition(foot) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     // Hover only, out of the flow, in the muted stamp (css.test.mjs): the row sits on the gap under the block.
   });
 
@@ -282,10 +520,40 @@ describe('messages', () => {
       { id: 'a4', kind: 'assistant', time: at(15), text: 'Patching.' },
     ];
     const turnTimings = [
-      { id: 't1', user_item_id: 'u1', started_at: at(0), ended_at: at(6), state: 'completed' as const, input_tokens: 1000, output_tokens: 940, generation_ms: 4000 },
-      { id: 't2', user_item_id: 'u2', started_at: at(10), state: 'working' as const, input_tokens: 2000, output_tokens: 610, generation_ms: 3000 },
+      {
+        id: 't1',
+        user_item_id: 'u1',
+        started_at: at(0),
+        ended_at: at(6),
+        state: 'completed' as const,
+        input_tokens: 1000,
+        output_tokens: 940,
+        generation_ms: 4000,
+      },
+      {
+        id: 't2',
+        user_item_id: 'u2',
+        started_at: at(10),
+        state: 'working' as const,
+        input_tokens: 2000,
+        output_tokens: 610,
+        generation_ms: 3000,
+      },
     ];
-    const view = render(<Transcript sessionId="s" items={items} turnTimings={turnTimings} interactions={[]} subagents={[]} live working provider="copilot" workdir="/w" liveCard />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={turnTimings}
+        interactions={[]}
+        subagents={[]}
+        live
+        working
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />,
+    );
     const took = (text: string) => within(headOf(view.getByText(text))).getByRole('button', { name: /^Took / });
     // The ended turn: its sign-off says how long it took, ended when in the tip, and copies its last reply; no reply has a foot.
     expect(footOf(view.getByText('Looking.'))).toBeNull();
@@ -297,12 +565,36 @@ describe('messages', () => {
     const working = headOf(view.getByText('Patching.'));
     expect(outcomeOf(view.getByText('Patching.'))).toBeNull();
     expect(working.closest('.md-sign')).toBeNull();
-    expect(view.getByText('Patching.').compareDocumentPosition(working) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      view.getByText('Patching.').compareDocumentPosition(working) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(working.textContent).toMatch(/^Working/);
     expect(working.textContent).toContain('610 tokens · 203 tok/s');
     expect(within(working).queryByRole('button', { name: /tokens|Took/ })).toBeNull();
     // Once it ends, its sign-off follows its last reply with the outcome.
-    view.rerender(<Transcript sessionId="s" items={items} turnTimings={[turnTimings[0], { ...turnTimings[1], ended_at: at(16), state: 'completed' as const, output_tokens: 1210, generation_ms: 5000 }]} interactions={[]} subagents={[]} live working={false} provider="copilot" workdir="/w" liveCard />);
+    view.rerender(
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={[
+          turnTimings[0],
+          {
+            ...turnTimings[1],
+            ended_at: at(16),
+            state: 'completed' as const,
+            output_tokens: 1210,
+            generation_ms: 5000,
+          },
+        ]}
+        interactions={[]}
+        subagents={[]}
+        live
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />,
+    );
     expect(footOf(view.getByText('Patching.'))).toBeNull();
     expect(outcomeOf(view.getByText('Patching.'))).toBeTruthy();
     expect(took('Patching.').textContent).toBe('Took 6s');
@@ -317,7 +609,14 @@ describe('messages', () => {
       { id: 'a2', kind: 'assistant', time: at(12), text: 'Patching' },
     ];
     const timings = [
-      { id: 't1', user_item_id: 'u1', started_at: at(0), ended_at: at(6), state: 'completed' as const, output_tokens: 940 },
+      {
+        id: 't1',
+        user_item_id: 'u1',
+        started_at: at(0),
+        ended_at: at(6),
+        state: 'completed' as const,
+        output_tokens: 940,
+      },
       { id: 't2', user_item_id: 'u2', started_at: at(10), state: 'working' as const },
     ];
     const before = replyEnds(items, timings, true);
@@ -325,24 +624,40 @@ describe('messages', () => {
     expect(streamed?.get('a1')).toBe(before?.get('a1'));
     expect(streamed?.has('a2')).toBe(false);
     // A new timing for the turn is a new foot.
-    expect(replyEnds(items, [{ ...timings[0], output_tokens: 1000 }, timings[1]], true)?.get('a1')).not.toBe(before?.get('a1'));
+    expect(replyEnds(items, [{ ...timings[0], output_tokens: 1000 }, timings[1]], true)?.get('a1')).not.toBe(
+      before?.get('a1'),
+    );
   });
 
-  test("a turn that changed the todo list shows it as blocks in its card and opens the list as the turn left it", async () => {
+  test('a turn that changed the todo list shows it as blocks in its card and opens the list as the turn left it', async () => {
     const user = userEvent.setup();
     const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
     const items: Item[] = [
       { id: 'u1', kind: 'user', time: at(0), text: 'Plan the site' },
       { id: 'a1', kind: 'assistant', time: at(5), text: 'Planned.' },
     ];
-    const timing: TurnTiming = { id: 't1', user_item_id: 'u1', started_at: at(0), ended_at: at(6), state: 'completed', output_tokens: 940, todo: { done: 1, total: 4, blocked: 1, in_progress: 1, pending: 1, open: 2 } };
+    const timing: TurnTiming = {
+      id: 't1',
+      user_item_id: 'u1',
+      started_at: at(0),
+      ended_at: at(6),
+      state: 'completed',
+      output_tokens: 940,
+      todo: { done: 1, total: 4, blocked: 1, in_progress: 1, pending: 1, open: 2 },
+    };
     const snap: TurnTodos = {
       timing_id: 't1',
       ended_at: at(6),
       counts: timing.todo!,
       todos: [
         { id: 'z', title: 'Sign in to the registry', status: 'blocked', note: 'No token on this machine' },
-        { id: 'y', title: 'Build the index page', status: 'in_progress', agent_id: 'sub-1', agent: 'Index page writer' },
+        {
+          id: 'y',
+          title: 'Build the index page',
+          status: 'in_progress',
+          agent_id: 'sub-1',
+          agent: 'Index page writer',
+        },
         { id: 'p', title: 'Write the README', status: 'pending' },
         { id: 'w', title: 'Plan the pages', status: 'done' },
       ],
@@ -350,16 +665,33 @@ describe('messages', () => {
     const turnTodos = vi.fn(async () => snap);
     const draw = (timings: TurnTiming[], sessionId = 'todo-task') => (
       <ApiContext.Provider value={{ ...api, turnTodos }}>
-        <Transcript sessionId={sessionId} items={items} turnTimings={timings} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" liveCard />
+        <Transcript
+          sessionId={sessionId}
+          items={items}
+          turnTimings={timings}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          provider="copilot"
+          workdir="/w"
+          liveCard
+        />
       </ApiContext.Provider>
     );
     const view = render(draw([timing]));
-    const button = screen.getByRole('button', { name: 'Todo at the end of this turn: 1 of 4 done, 1 in progress, 1 blocked, 1 to do' });
+    const button = screen.getByRole('button', {
+      name: 'Todo at the end of this turn: 1 of 4 done, 1 in progress, 1 blocked, 1 to do',
+    });
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');
     // "Todo", then a block per stage: its glyph and count in its tone, its words for a screen reader.
     expect(button.parentElement!.firstElementChild!.textContent).toBe('Todo');
     const block = (title: string) => within(button).getByTitle(title);
-    for (const [title, tone] of [['1 done', 'success'], ['1 blocked', 'warning'], ['1 to do', 'none']]) {
+    for (const [title, tone] of [
+      ['1 done', 'success'],
+      ['1 blocked', 'warning'],
+      ['1 to do', 'none'],
+    ]) {
       expect(block(title).dataset.tone).toBe(tone);
       // A fact: its fill is neutral (css.test.mjs), the tone is on its glyph.
       expect(block(title).querySelector('svg')).toBeTruthy();
@@ -377,10 +709,18 @@ describe('messages', () => {
     const clock = new Date(at(6)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     expect(await within(reader).findByText(`As this turn left it, ${clock} · 2 left open`)).toBeTruthy();
     expect(turnTodos).toHaveBeenCalledWith('todo-task', 't1', expect.any(AbortSignal));
-    expect(within(reader).getByRole('region', { name: 'Blocked' }).textContent).toBe('Blocked1Sign in to the registryNo token on this machine, Blocked');
+    expect(within(reader).getByRole('region', { name: 'Blocked' }).textContent).toBe(
+      'Blocked1Sign in to the registryNo token on this machine, Blocked',
+    );
     // The live reader's stages, in its order.
-    expect(within(reader).getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['In progress', 'Blocked', 'To do', 'Done']);
-    expect(within(reader).getByRole('region', { name: 'In progress' }).textContent).toBe('In progress1Build the index page, by Index page writer, In progress');
+    expect(
+      within(reader)
+        .getAllByRole('region')
+        .map((r) => r.getAttribute('aria-label')),
+    ).toEqual(['In progress', 'Blocked', 'To do', 'Done']);
+    expect(within(reader).getByRole('region', { name: 'In progress' }).textContent).toBe(
+      'In progress1Build the index page, by Index page writer, In progress',
+    );
     expect(within(reader).getByRole('region', { name: 'To do' }).textContent).toBe('To do1Write the README, To do');
     expect(within(reader).getByRole('region', { name: 'Done' }).textContent).toBe('Done1Plan the pages, Done');
     expect(within(reader).getByText('Kept by uam when the turn ended')).toBeTruthy();
@@ -406,23 +746,59 @@ describe('messages', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // Counts kept before uam split in progress from to do: the open rows stay one count.
     view.rerender(draw([{ ...timing, todo: { done: 1, total: 4, blocked: 1, open: 2 } }]));
-    expect(within(screen.getByRole('button', { name: 'Todo at the end of this turn: 1 of 4 done, 1 blocked, 2 left open' })).getByTitle('2 open').textContent).toBe('2 open2 open');
+    expect(
+      within(
+        screen.getByRole('button', { name: 'Todo at the end of this turn: 1 of 4 done, 1 blocked, 2 left open' }),
+      ).getByTitle('2 open').textContent,
+    ).toBe('2 open2 open');
     view.rerender(draw([{ ...timing, todo: undefined }]));
     expect(screen.queryByRole('button', { name: /^Todo at the end of this turn/ })).toBeNull();
-    expect(screen.getByText('Planned.').closest('[data-history-anchor]')!.parentElement!.textContent).not.toContain('Todo');
+    expect(screen.getByText('Planned.').closest('[data-history-anchor]')!.parentElement!.textContent).not.toContain(
+      'Todo',
+    );
   });
 
   test("a phone opens a turn's list as a sheet with a close button", async () => {
-    const happy = (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }).happyDOM;
+    const happy = (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } })
+      .happyDOM;
     happy.setViewport({ width: 390, height: 844 });
     try {
       const user = userEvent.setup();
       const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
-      const timing: TurnTiming = { id: 't1', user_item_id: 'u1', started_at: at(0), ended_at: at(6), state: 'completed', todo: { done: 2, total: 2 } };
-      const turnTodos = vi.fn(async (): Promise<TurnTodos> => ({ timing_id: 't1', ended_at: at(6), counts: { done: 2, total: 2 }, todos: [{ id: 'a', title: 'One', status: 'done' }, { id: 'b', title: 'Two', status: 'done' }] }));
+      const timing: TurnTiming = {
+        id: 't1',
+        user_item_id: 'u1',
+        started_at: at(0),
+        ended_at: at(6),
+        state: 'completed',
+        todo: { done: 2, total: 2 },
+      };
+      const turnTodos = vi.fn(async (): Promise<TurnTodos> => ({
+        timing_id: 't1',
+        ended_at: at(6),
+        counts: { done: 2, total: 2 },
+        todos: [
+          { id: 'a', title: 'One', status: 'done' },
+          { id: 'b', title: 'Two', status: 'done' },
+        ],
+      }));
       render(
         <ApiContext.Provider value={{ ...api, turnTodos }}>
-          <Transcript sessionId="phone-task" items={[{ id: 'u1', kind: 'user', time: at(0), text: 'Go' }, { id: 'a1', kind: 'assistant', time: at(5), text: 'Went.' }]} turnTimings={[timing]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" liveCard />
+          <Transcript
+            sessionId="phone-task"
+            items={[
+              { id: 'u1', kind: 'user', time: at(0), text: 'Go' },
+              { id: 'a1', kind: 'assistant', time: at(5), text: 'Went.' },
+            ]}
+            turnTimings={[timing]}
+            interactions={[]}
+            subagents={[]}
+            live={false}
+            working={false}
+            provider="copilot"
+            workdir="/w"
+            liveCard
+          />
         </ApiContext.Provider>,
       );
       await user.click(screen.getByRole('button', { name: 'Todo at the end of this turn: 2 of 2 done' }));
@@ -454,7 +830,9 @@ describe('messages', () => {
   });
 
   test('HTML comments are never shown; other raw HTML stays as text', () => {
-    const view = render(<Markdown text={'<!-- a note to the writer -->\n\nText <!-- inline --> after.\n\n<b>raw</b>'} />);
+    const view = render(
+      <Markdown text={'<!-- a note to the writer -->\n\nText <!-- inline --> after.\n\n<b>raw</b>'} />,
+    );
     expect(view.container.textContent).not.toContain('<!--');
     expect(view.container.textContent).not.toContain('a note to the writer');
     expect(view.container.textContent).toContain('Text  after.');
@@ -484,7 +862,13 @@ describe('messages', () => {
   });
 
   test('a tool image without a name takes the image file its call named', () => {
-    const item: Item = { id: 'v1', kind: 'tool', time: '2026-10-05T10:00:00Z', tool: { name: 'view', status: 'completed', input: '{"path":"/tmp/repo/e2e-red.png"}' }, images: [{ id: 'img1', mime: 'image/png', size: 178 }] };
+    const item: Item = {
+      id: 'v1',
+      kind: 'tool',
+      time: '2026-10-05T10:00:00Z',
+      tool: { name: 'view', status: 'completed', input: '{"path":"/tmp/repo/e2e-red.png"}' },
+      images: [{ id: 'img1', mime: 'image/png', size: 178 }],
+    };
     const row = render(<ToolRow item={item} live={false} sessionId="s" />);
     expect(row.getByRole('img', { name: 'e2e-red.png' })).toBeTruthy();
     expect(row.getByRole('button', { name: 'Open e2e-red.png' })).toBeTruthy();
@@ -507,13 +891,13 @@ describe('messages', () => {
     expect(log().getAllByText(/Shortened here to save memory\./)).toHaveLength(1);
   });
 
-  test('a failed turn shows the provider\'s notice once, without a second failure line', async () => {
+  test("a failed turn shows the provider's notice once, without a second failure line", async () => {
     await openTask('t4');
     expect(log().getByText('Error: provider process exited (code 1).')).toBeTruthy();
     expect(screen.queryByText(/^Turn failed/)).toBeNull();
   });
 
-  test('a thread another thread started names it as the header trail\'s first crumb, which opens it; the conversation does not repeat it', async () => {
+  test("a thread another thread started names it as the header trail's first crumb, which opens it; the conversation does not repeat it", async () => {
     const { user } = await openTask('t4');
     const header = screen.getByRole('group', { name: /^State: / });
     const crumb = within(header).getByRole('button', { name: 'Doctor: add terminal line' });
@@ -528,35 +912,97 @@ describe('messages', () => {
 describe('started threads', () => {
   const at = (clock: string) => `2026-12-01T${clock}Z`;
   const head = (name: string, id: string) => `uam thread: Thread "${name}" (${id}), which you started, `;
-  const spawn = (id: string, time: string): Item => ({ id, kind: 'tool', time, tool: { name: 'uam_create_task', status: 'completed', input: '{"prompt":"go"}' } });
-  const asks: ChildEvent[] = Array.from({ length: 15 }, (_, i) => ({ at: at(`16:${String(3 + i).padStart(2, '0')}:00`), kind: 'ask', ix: `q${i}`, ask: `Question ${i + 1}?`, answer: `Answer ${i + 1}` }));
+  const spawn = (id: string, time: string): Item => ({
+    id,
+    kind: 'tool',
+    time,
+    tool: { name: 'uam_create_task', status: 'completed', input: '{"prompt":"go"}' },
+  });
+  const asks: ChildEvent[] = Array.from({ length: 15 }, (_, i) => ({
+    at: at(`16:${String(3 + i).padStart(2, '0')}:00`),
+    kind: 'ask',
+    ix: `q${i}`,
+    ask: `Question ${i + 1}?`,
+    answer: `Answer ${i + 1}`,
+  }));
   const language: ChildThread = {
-    id: 'child-1', name: 'Language', call_id: 'call-1', answered: 15,
-    events: [{ at: at('16:02:11'), kind: 'started' }, ...asks, { at: at('16:19:38'), kind: 'end', end: 'owner', files: 3 }, { at: at('16:32:50'), kind: 'message' }, { at: at('16:33:15'), kind: 'ask', ix: 'q15', ask: 'What should v1 do?' }],
+    id: 'child-1',
+    name: 'Language',
+    call_id: 'call-1',
+    answered: 15,
+    events: [
+      { at: at('16:02:11'), kind: 'started' },
+      ...asks,
+      { at: at('16:19:38'), kind: 'end', end: 'owner', files: 3 },
+      { at: at('16:32:50'), kind: 'message' },
+      { at: at('16:33:15'), kind: 'ask', ix: 'q15', ask: 'What should v1 do?' },
+    ],
   };
   const tokens: ChildThread = {
-    id: 'child-2', name: 'Tokens', call_id: 'call-2', answered: 2,
-    events: [{ at: at('16:02:12'), kind: 'started' }, { at: at('16:03:05'), kind: 'ask', ix: 'a', ask: 'Which test set?', answer: 'The 40 handoffs' }, { at: at('16:36:02'), kind: 'end', end: 'completed', files: 4 }],
+    id: 'child-2',
+    name: 'Tokens',
+    call_id: 'call-2',
+    answered: 2,
+    events: [
+      { at: at('16:02:12'), kind: 'started' },
+      { at: at('16:03:05'), kind: 'ask', ix: 'a', ask: 'Which test set?', answer: 'The 40 handoffs' },
+      { at: at('16:36:02'), kind: 'end', end: 'completed', files: 4 },
+    ],
   };
   const items: Item[] = [
     { id: 'u', kind: 'user', time: at('16:02:00'), text: 'Start two threads' },
     spawn('call-1', at('16:02:10')),
     spawn('call-2', at('16:02:11')),
     { id: 'a', kind: 'assistant', time: at('16:02:13'), text: 'Started both.' },
-    { id: 'n', kind: 'notice', time: at('16:03:01'), text: `${head('Language', 'child-1')}got the owner's answer to "Question 1?": Answer 1.` },
-    { id: 'w', kind: 'user', time: at('16:36:03'), text: '[uam] A thread you started with wake ended a turn or was settled, so uam started this turn to deliver its \'uam thread:\' note.' },
-    { id: 'n2', kind: 'notice', time: at('16:36:04'), text: `uam place: this folder is now on branch main.\n${head('Tokens', 'child-2')}ended its turn: completed. Files changed: 4. Its last reply:\nRaw child reply\nuam trail: Thread "Other" (other) edited a.go 3 min ago and is still running. Re-read it first.` },
+    {
+      id: 'n',
+      kind: 'notice',
+      time: at('16:03:01'),
+      text: `${head('Language', 'child-1')}got the owner's answer to "Question 1?": Answer 1.`,
+    },
+    {
+      id: 'w',
+      kind: 'user',
+      time: at('16:36:03'),
+      text: "[uam] A thread you started with wake ended a turn or was settled, so uam started this turn to deliver its 'uam thread:' note.",
+    },
+    {
+      id: 'n2',
+      kind: 'notice',
+      time: at('16:36:04'),
+      text: `uam place: this folder is now on branch main.\n${head('Tokens', 'child-2')}ended its turn: completed. Files changed: 4. Its last reply:\nRaw child reply\nuam trail: Thread "Other" (other) edited a.go 3 min ago and is still running. Re-read it first.`,
+    },
     { id: 'a2', kind: 'assistant', time: at('16:36:10'), text: 'The token thread finished.' },
   ];
   const timings: TurnTiming[] = [
     { id: 't1', user_item_id: 'u', started_at: at('16:02:00'), ended_at: at('16:02:14'), state: 'completed' },
-    { id: 't2', user_item_id: 'w', started_at: at('16:36:03'), ended_at: at('16:36:11'), state: 'completed', woke: [{ thread: 'child-2', name: 'Tokens', end: 'finished' }] },
+    {
+      id: 't2',
+      user_item_id: 'w',
+      started_at: at('16:36:03'),
+      ended_at: at('16:36:11'),
+      state: 'completed',
+      woke: [{ thread: 'child-2', name: 'Tokens', end: 'finished' }],
+    },
   ];
   const show = (props: Partial<Parameters<typeof Transcript>[0]> = {}) => {
     const select = vi.fn();
     const view = render(
       <TaskActionsContext.Provider value={{ select } as unknown as TaskActions}>
-        <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={[language, tokens]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" onEdit={() => {}} {...props} />
+        <Transcript
+          sessionId="s"
+          items={items}
+          turnTimings={timings}
+          childThreads={[language, tokens]}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          provider="copilot"
+          workdir="/w"
+          onEdit={() => {}}
+          {...props}
+        />
       </TaskActionsContext.Provider>,
     );
     return { view, select };
@@ -567,7 +1013,12 @@ describe('started threads', () => {
     const card = within(view.getByRole('region', { name: 'Started thread Language' }));
     expect(view.getAllByRole('region', { name: /^Started thread / })).toHaveLength(2);
     // After the turn that started it, before the wake turn.
-    expect(view.getByText('Started both.').compareDocumentPosition(view.getByRole('region', { name: 'Started thread Language' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      view
+        .getByText('Started both.')
+        .compareDocumentPosition(view.getByRole('region', { name: 'Started thread Language' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(card.getByText('Waiting for you')).toBeTruthy();
     expect(card.getAllByText('What should v1 do?')).toHaveLength(2);
     const answer = card.getByRole('button', { name: 'Answer in Language' });
@@ -587,10 +1038,14 @@ describe('started threads', () => {
     expect(list.getByRole('button', { name: '12 earlier events · Show all 19' })).toBeTruthy();
     expect(list.queryByText('Question 12?', { exact: false })).toBeNull();
     expect(list.getByText('Question 13?', { exact: false }).textContent).toBe('Question 13? · you answered Answer 13');
-    expect(list.getByText('Turn ended', { exact: false }).textContent).toBe('Turn ended · stopped by you · 3 files changed');
+    expect(list.getByText('Turn ended', { exact: false }).textContent).toBe(
+      'Turn ended · stopped by you · 3 files changed',
+    );
     expect(list.getByText('· 13m idle')).toBeTruthy();
     expect(list.getByText('You sent it a message')).toBeTruthy();
-    expect(list.getByText('What should v1 do?', { exact: false }).textContent).toBe('What should v1 do? · waiting for you');
+    expect(list.getByText('What should v1 do?', { exact: false }).textContent).toBe(
+      'What should v1 do? · waiting for you',
+    );
     // The first event, the cap's row, the last six and the idle gap among them.
     expect(list.getAllByRole('listitem')).toHaveLength(9);
     fireEvent.click(list.getByRole('button', { name: /Show all 19/ }));
@@ -610,30 +1065,55 @@ describe('started threads', () => {
     expect(fold.getAttribute('aria-expanded')).toBe('false');
     expect(card.queryByRole('list')).toBeNull();
     fireEvent.click(fold);
-    expect(within(card.getByRole('list')).getByText('Turn ended', { exact: false }).textContent).toBe('Turn ended · completed · 4 files changed');
+    expect(within(card.getByRole('list')).getByText('Turn ended', { exact: false }).textContent).toBe(
+      'Turn ended · completed · 4 files changed',
+    );
   });
 
   test('the events open when the thread starts to wait and fold when it ends', () => {
     const { view } = show({ childThreads: [tokens] });
-    const waiting = { ...tokens, events: [...tokens.events, { at: at('16:40:00'), kind: 'ask', ix: 'b', ask: 'Ship it?' } as ChildEvent] };
-    const again = (childThreads: ChildThread[]) => view.rerender(
-      <TaskActionsContext.Provider value={{ select: () => {} } as unknown as TaskActions}>
-        <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={childThreads} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />
-      </TaskActionsContext.Provider>,
-    );
+    const waiting = {
+      ...tokens,
+      events: [...tokens.events, { at: at('16:40:00'), kind: 'ask', ix: 'b', ask: 'Ship it?' } as ChildEvent],
+    };
+    const again = (childThreads: ChildThread[]) =>
+      view.rerender(
+        <TaskActionsContext.Provider value={{ select: () => {} } as unknown as TaskActions}>
+          <Transcript
+            sessionId="s"
+            items={items}
+            turnTimings={timings}
+            childThreads={childThreads}
+            interactions={[]}
+            subagents={[]}
+            live={false}
+            working={false}
+            provider="copilot"
+            workdir="/w"
+          />
+        </TaskActionsContext.Provider>,
+      );
     again([waiting]);
     expect(view.getByRole('button', { name: '4 events' }).getAttribute('aria-expanded')).toBe('true');
     expect(view.getByText('Last turn completed')).toBeTruthy();
-    again([{ ...waiting, answered: 3, events: [...waiting.events.slice(0, -1), { ...waiting.events.at(-1)!, answer: 'Yes' }] }]);
+    again([
+      {
+        ...waiting,
+        answered: 3,
+        events: [...waiting.events.slice(0, -1), { ...waiting.events.at(-1)!, answer: 'Yes' }],
+      },
+    ]);
     expect(view.getByText('Working')).toBeTruthy();
     expect(view.getByRole('button', { name: '4 events' }).getAttribute('aria-expanded')).toBe('false');
   });
 
-  test('a carded thread\'s notes are no lines; other notes of the notice stay', () => {
+  test("a carded thread's notes are no lines; other notes of the notice stay", () => {
     const { view } = show();
     expect(view.queryByText(/got the owner's answer|ended its turn|Raw child reply/)).toBeNull();
     expect(view.getByText('uam place: this folder is now on branch main.')).toBeTruthy();
-    expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe('Thread Other edited a.go 3 min ago and is still running.');
+    expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe(
+      'Thread Other edited a.go 3 min ago and is still running.',
+    );
   });
 
   test('without cards (an older instance) the notes stay lines and the wake prompt a message', () => {
@@ -648,17 +1128,34 @@ describe('started threads', () => {
 
   test('a thread whose card cannot be drawn keeps its notes as lines', () => {
     // No call recorded (started before uam kept cards), and a call outside the loaded items.
-    const { view } = show({ childThreads: [{ ...language, call_id: undefined }, { ...tokens, call_id: 'call-not-loaded' }] });
+    const { view } = show({
+      childThreads: [
+        { ...language, call_id: undefined },
+        { ...tokens, call_id: 'call-not-loaded' },
+      ],
+    });
     expect(view.queryByRole('region', { name: /^Started thread / })).toBeNull();
     expect(view.getByText('got the owner\'s answer to "Question 1?": Answer 1.', { exact: false })).toBeTruthy();
     expect(view.getByText('ended its turn: completed. Files changed: 4.', { exact: false })).toBeTruthy();
   });
 
-  test('the state is the thread\'s own when this instance has it: working again after an end, waiting while any question is open', () => {
-    const summary = (id: string, more: Partial<SessionSummary>) => ({ id, name: '', title: '', state: 'completed', subagents_running: 0, ...more }) as SessionSummary;
+  test("the state is the thread's own when this instance has it: working again after an end, waiting while any question is open", () => {
+    const summary = (id: string, more: Partial<SessionSummary>) =>
+      ({ id, name: '', title: '', state: 'completed', subagents_running: 0, ...more }) as SessionSummary;
     const withList = (sessions: SessionSummary[], childThreads: ChildThread[]) => (
       <TaskList.Provider value={{ sessions, projects: [], openTask: () => {} }}>
-        <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={childThreads} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />
+        <Transcript
+          sessionId="s"
+          items={items}
+          turnTimings={timings}
+          childThreads={childThreads}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          provider="copilot"
+          workdir="/w"
+        />
       </TaskList.Provider>
     );
     // Its last event is an end, and a message from its creator started it again.
@@ -668,7 +1165,14 @@ describe('started threads', () => {
     expect(card.queryByText('Completed')).toBeNull();
     expect(card.getByText('Last turn completed')).toBeTruthy();
     // Two questions, the newer one answered first: it still waits on the older one.
-    const two: ChildThread = { ...tokens, events: [...tokens.events, { at: at('16:40:00'), kind: 'ask', ix: 'b', ask: 'Ship it?' }, { at: at('16:40:01'), kind: 'ask', ix: 'c', ask: 'Tag it?', answer: 'Yes' }] };
+    const two: ChildThread = {
+      ...tokens,
+      events: [
+        ...tokens.events,
+        { at: at('16:40:00'), kind: 'ask', ix: 'b', ask: 'Ship it?' },
+        { at: at('16:40:01'), kind: 'ask', ix: 'c', ask: 'Tag it?', answer: 'Yes' },
+      ],
+    };
     view.rerender(withList([summary('child-2', { state: 'awaiting_answer' })], [two]));
     expect(card.getByText('Waiting for you')).toBeTruthy();
     expect(card.getAllByText('Ship it?', { exact: false })).toHaveLength(2);
@@ -677,7 +1181,10 @@ describe('started threads', () => {
     view.rerender(withList([], [two]));
     expect(card.getByText('Waiting for you')).toBeTruthy();
     // A question that expired waits on nobody.
-    const expired: ChildThread = { ...two, events: two.events.map((e) => (e.ix === 'b' ? { ...e, expired: true } : e)) };
+    const expired: ChildThread = {
+      ...two,
+      events: two.events.map((e) => (e.ix === 'b' ? { ...e, expired: true } : e)),
+    };
     view.rerender(withList([], [expired]));
     expect(card.queryByText('Waiting for you')).toBeNull();
     expect(card.queryByRole('button', { name: /^Answer/ })).toBeNull();
@@ -693,24 +1200,49 @@ describe('started threads', () => {
 
   test('where the browser does not anchor the scroll, a card above the view changes only once it is in view', () => {
     let seen: (entries: { isIntersecting: boolean }[]) => void = () => {};
-    vi.stubGlobal('IntersectionObserver', class { constructor(cb: typeof seen) { seen = cb; } observe() {} disconnect() {} });
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(cb: typeof seen) {
+          seen = cb;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
     vi.stubGlobal('CSS', { supports: () => false });
     onTestFinished(() => vi.unstubAllGlobals());
     const page = (childThreads: ChildThread[], sessions: SessionSummary[] = []) => (
       <TaskList.Provider value={{ sessions, projects: [], openTask: () => {} }}>
         <div aria-label="Conversation">
-          <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={childThreads} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />
+          <Transcript
+            sessionId="s"
+            items={items}
+            turnTimings={timings}
+            childThreads={childThreads}
+            interactions={[]}
+            subagents={[]}
+            live={false}
+            working={false}
+            provider="copilot"
+            workdir="/w"
+          />
         </div>
       </TaskList.Provider>
     );
     // The Thread was renamed meanwhile: the name the card shows is held with the rest.
-    const renamed = [{ id: 'child-2', name: 'Renamed', title: '', state: 'awaiting_answer', subagents_running: 0 } as SessionSummary];
+    const renamed = [
+      { id: 'child-2', name: 'Renamed', title: '', state: 'awaiting_answer', subagents_running: 0 } as SessionSummary,
+    ];
     const view = render(page([tokens]));
     const region = view.getByRole('region', { name: 'Started thread Tokens' });
     const card = within(region);
     // The card is above the conversation's view.
     region.getBoundingClientRect = () => ({ bottom: -10 }) as DOMRect;
-    const waiting = { ...tokens, events: [...tokens.events, { at: at('16:40:00'), kind: 'ask', ix: 'b', ask: 'Ship it?' } as ChildEvent] };
+    const waiting = {
+      ...tokens,
+      events: [...tokens.events, { at: at('16:40:00'), kind: 'ask', ix: 'b', ask: 'Ship it?' } as ChildEvent],
+    };
     view.rerender(page([waiting], renamed));
     expect(card.getByText('Completed')).toBeTruthy();
     expect(card.queryByText('Waiting for you')).toBeNull();
@@ -732,10 +1264,32 @@ describe('started threads', () => {
   });
 
   test('the stage of a thread this instance lists is its state: archived after settled, and its own state once it is active again', () => {
-    const settled: ChildThread = { ...tokens, events: [...tokens.events, { at: at('16:50:00'), kind: 'end', end: 'settled' }] };
+    const settled: ChildThread = {
+      ...tokens,
+      events: [...tokens.events, { at: at('16:50:00'), kind: 'end', end: 'settled' }],
+    };
     const listed = (more: Partial<SessionSummary>) => (
-      <TaskList.Provider value={{ sessions: [{ id: 'child-2', name: '', title: '', state: 'completed', subagents_running: 0, ...more } as SessionSummary], projects: [], openTask: () => {} }}>
-        <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={[settled]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />
+      <TaskList.Provider
+        value={{
+          sessions: [
+            { id: 'child-2', name: '', title: '', state: 'completed', subagents_running: 0, ...more } as SessionSummary,
+          ],
+          projects: [],
+          openTask: () => {},
+        }}
+      >
+        <Transcript
+          sessionId="s"
+          items={items}
+          turnTimings={timings}
+          childThreads={[settled]}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          provider="copilot"
+          workdir="/w"
+        />
       </TaskList.Provider>
     );
     const view = render(listed({ stage: 'archived' }));
@@ -758,7 +1312,18 @@ describe('started threads', () => {
     expect(view.getByRole('button', { name: '2 events' }).getAttribute('aria-expanded')).toBe('true');
     view.rerender(
       <TaskActionsContext.Provider value={{ select: () => {} } as unknown as TaskActions}>
-        <Transcript sessionId="s" items={items} turnTimings={timings} childThreads={[tokens]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />
+        <Transcript
+          sessionId="s"
+          items={items}
+          turnTimings={timings}
+          childThreads={[tokens]}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          provider="copilot"
+          workdir="/w"
+        />
       </TaskActionsContext.Provider>,
     );
     expect(view.getByText('Completed')).toBeTruthy();
@@ -777,7 +1342,17 @@ describe('started threads', () => {
   });
 
   test('a wake turn a branch inherited is a caption too: the branch has its prompt and no timing of it', () => {
-    const { view } = show({ turnTimings: [], childThreads: [], forkWakes: [{ user_item_id: 'w', started_at: at('16:36:03'), woke: [{ thread: 'child-2', name: 'Tokens', end: 'finished' }] }] });
+    const { view } = show({
+      turnTimings: [],
+      childThreads: [],
+      forkWakes: [
+        {
+          user_item_id: 'w',
+          started_at: at('16:36:03'),
+          woke: [{ thread: 'child-2', name: 'Tokens', end: 'finished' }],
+        },
+      ],
+    });
     expect(view.getByRole('note').textContent).toMatch(/^uam woke this Thread: Tokens finished · \d{1,2}:36/);
     expect(view.queryByText(/^\[uam\] A thread you started/)).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
@@ -790,7 +1365,7 @@ describe('started threads', () => {
     expect(within(caption).queryByRole('button')).toBeNull();
   });
 
-  test('the wake turn is a uam caption, not the owner\'s message', () => {
+  test("the wake turn is a uam caption, not the owner's message", () => {
     const { view, select } = show();
     const caption = view.getByRole('note');
     expect(caption.textContent).toMatch(/^uam woke this Thread: Tokens finished · \d{1,2}:36/);
@@ -800,15 +1375,41 @@ describe('started threads', () => {
     fireEvent.click(within(caption).getByRole('button', { name: 'Tokens' }));
     expect(select).toHaveBeenCalledWith('child-2');
     // The reply still belongs to the wake turn.
-    expect(caption.compareDocumentPosition(view.getByText('The token thread finished.')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      caption.compareDocumentPosition(view.getByText('The token thread finished.')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });
 
 describe('activity', () => {
   test('tool progress shows its latest plain status before its body loads, as plain text: the status line is the one announcer', () => {
-    const call: Item = { id: 'call', kind: 'tool', time: '2026-10-09T00:00:01Z', compact: { has_reasoning: false, has_text: false }, tool: { name: 'mcp_fetch', status: 'running', has_input: true, has_output: false, progress: '**Reading** https://example.test' } };
+    const call: Item = {
+      id: 'call',
+      kind: 'tool',
+      time: '2026-10-09T00:00:01Z',
+      compact: { has_reasoning: false, has_text: false },
+      tool: {
+        name: 'mcp_fetch',
+        status: 'running',
+        has_input: true,
+        has_output: false,
+        progress: '**Reading** https://example.test',
+      },
+    };
     const prompt: Item = { id: 'u', kind: 'user', time: '2026-10-09T00:00:00Z', text: 'Fetch the file' };
-    const draw = (item: Item, live = true) => <Transcript sessionId="s" items={[prompt, item]} interactions={[]} subagents={[]} live={live} working={live} provider="copilot" workdir="/w" liveCard />;
+    const draw = (item: Item, live = true) => (
+      <Transcript
+        sessionId="s"
+        items={[prompt, item]}
+        interactions={[]}
+        subagents={[]}
+        live={live}
+        working={live}
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />
+    );
     const view = render(draw(call));
     const progress = () => view.getByText(/Reading\*\* https:\/\/example\.test|Waiting for file/);
     expect(progress().textContent).toContain('**Reading** https://example.test');
@@ -853,7 +1454,11 @@ describe('activity', () => {
     await user.keyboard('{Enter}');
     const head = () => heads().at(-1)!;
     // The running call is its tool row alone at the foot (its output is the strip's peek); the finished thought is counted.
-    const running = await log().findByRole('button', { name: /^bash.*go test \.\/\.\.\. -count=1.*running$/ }, { timeout: 8000 });
+    const running = await log().findByRole(
+      'button',
+      { name: /^bash.*go test \.\/\.\.\. -count=1.*running$/ },
+      { timeout: 8000 },
+    );
     // The streaming thought never stood at the foot; finished, it is the first count: the line appears, closed.
     expect(conversation().textContent).not.toContain('a small, safe change');
     expect(heads()).toHaveLength(earlier + 1);
@@ -892,10 +1497,34 @@ describe('activity', () => {
 
   test('a call a stopped turn left running is not the running step while the next turn starts', () => {
     const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
-    const bash = (id: string, s: number): Item => ({ id, kind: 'tool', time: at(s), tool: { name: 'bash', status: 'running', input: JSON.stringify({ command: 'seq 1 60' }) } });
+    const bash = (id: string, s: number): Item => ({
+      id,
+      kind: 'tool',
+      time: at(s),
+      tool: { name: 'bash', status: 'running', input: JSON.stringify({ command: 'seq 1 60' }) },
+    });
     const items: Item[] = [{ id: 'u1', kind: 'user', time: at(0), text: 'Count to 60' }, bash('c1', 2)];
-    const stopped: TurnTiming = { id: 't1', user_item_id: 'u1', started_at: at(0), ended_at: at(5), state: 'cancelled' };
-    const draw = (turnTimings: TurnTiming[], working: boolean, list = items) => <Transcript sessionId="s" items={list} turnTimings={turnTimings} interactions={[]} subagents={[]} live={working} working={working} provider="copilot" workdir="/w" liveCard />;
+    const stopped: TurnTiming = {
+      id: 't1',
+      user_item_id: 'u1',
+      started_at: at(0),
+      ended_at: at(5),
+      state: 'cancelled',
+    };
+    const draw = (turnTimings: TurnTiming[], working: boolean, list = items) => (
+      <Transcript
+        sessionId="s"
+        items={list}
+        turnTimings={turnTimings}
+        interactions={[]}
+        subagents={[]}
+        live={working}
+        working={working}
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />
+    );
     const ring = () => view.container.querySelector('[data-step-mark]');
     const view = render(draw([stopped], false));
     expect(ring()).toBeNull();
@@ -906,29 +1535,89 @@ describe('activity', () => {
     view.rerender(draw([stopped, { id: 't2', started_at: at(10), state: 'working' }], true));
     expect(ring()).toBeNull();
     // The next turn's own call is its running step.
-    view.rerender(draw([stopped, { id: 't2', user_item_id: 'u2', started_at: at(10), state: 'working' }], true, [...items, { id: 'u2', kind: 'user', time: at(10), text: 'Again' }, bash('c2', 12)]));
+    view.rerender(
+      draw([stopped, { id: 't2', user_item_id: 'u2', started_at: at(10), state: 'working' }], true, [
+        ...items,
+        { id: 'u2', kind: 'user', time: at(10), text: 'Again' },
+        bash('c2', 12),
+      ]),
+    );
     expect(ring()).toBeTruthy();
   });
 
   test('a call waiting to start is still in its row and turns only as the step in progress', () => {
-    const item: Item = { id: 'c1', kind: 'tool', time: '2026-10-05T10:00:02Z', tool: { name: 'bash', status: 'pending', input: JSON.stringify({ command: 'ls' }) } };
+    const item: Item = {
+      id: 'c1',
+      kind: 'tool',
+      time: '2026-10-05T10:00:02Z',
+      tool: { name: 'bash', status: 'pending', input: JSON.stringify({ command: 'ls' }) },
+    };
     const row = render(<ToolRow item={item} live sessionId="s" />);
     expect(row.container.querySelector('[data-step-mark]')).toBeNull();
     expect(row.container.querySelector('.lucide-circle-dashed')).not.toBeNull();
     row.unmount();
     const items: Item[] = [{ id: 'u1', kind: 'user', time: '2026-10-05T10:00:00Z', text: 'List' }, item];
-    const view = render(<Transcript sessionId="s" items={items} turnTimings={[{ id: 't1', user_item_id: 'u1', started_at: '2026-10-05T10:00:00Z', state: 'working' }]} interactions={[]} subagents={[]} live working provider="copilot" workdir="/w" liveCard />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={[{ id: 't1', user_item_id: 'u1', started_at: '2026-10-05T10:00:00Z', state: 'working' }]}
+        interactions={[]}
+        subagents={[]}
+        live
+        working
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />,
+    );
     expect(view.container.querySelectorAll('[data-step-mark]')).toHaveLength(1);
   });
 
   test('a stopped turn keeps its end and its outcome while the next turn starts', () => {
     const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
-    const bash = (id: string, s: number): Item => ({ id, kind: 'tool', time: at(s), tool: { name: 'bash', status: 'running', input: JSON.stringify({ command: 'seq 1 60' }) } });
-    const items: Item[] = [{ id: 'u1', kind: 'user', time: at(0), text: 'Count to 60' }, { id: 'a1', kind: 'assistant', time: at(2), text: 'Counting.' }, bash('c1', 3)];
-    const stopped: TurnTiming = { id: 't1', user_item_id: 'u1', started_at: at(0), ended_at: at(5), state: 'cancelled', output_tokens: 940, generation_ms: 4000 };
-    const draw = (turnTimings: TurnTiming[], working: boolean, list = items) => <Transcript sessionId="s" items={list} turnTimings={turnTimings} interactions={[]} subagents={[]} live={working} working={working} provider="copilot" workdir="/w" liveCard />;
+    const bash = (id: string, s: number): Item => ({
+      id,
+      kind: 'tool',
+      time: at(s),
+      tool: { name: 'bash', status: 'running', input: JSON.stringify({ command: 'seq 1 60' }) },
+    });
+    const items: Item[] = [
+      { id: 'u1', kind: 'user', time: at(0), text: 'Count to 60' },
+      { id: 'a1', kind: 'assistant', time: at(2), text: 'Counting.' },
+      bash('c1', 3),
+    ];
+    const stopped: TurnTiming = {
+      id: 't1',
+      user_item_id: 'u1',
+      started_at: at(0),
+      ended_at: at(5),
+      state: 'cancelled',
+      output_tokens: 940,
+      generation_ms: 4000,
+    };
+    const draw = (turnTimings: TurnTiming[], working: boolean, list = items) => (
+      <Transcript
+        sessionId="s"
+        items={list}
+        turnTimings={turnTimings}
+        interactions={[]}
+        subagents={[]}
+        live={working}
+        working={working}
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />
+    );
     const view = render(draw([stopped], false));
-    const ends = () => [view.container.textContent?.includes('Took 5s'), !!outcomeOf(view.getByText('Counting.')) && !!within(headOf(view.getByText('Counting.'))).queryByRole('button', { name: "Took 5s. Show this turn's waybill" })];
+    const ends = () => [
+      view.container.textContent?.includes('Took 5s'),
+      !!outcomeOf(view.getByText('Counting.')) &&
+        !!within(headOf(view.getByText('Counting.'))).queryByRole('button', {
+          name: "Took 5s. Show this turn's waybill",
+        }),
+    ];
     expect(ends()).toEqual([true, true]);
     // The Task works before the next turn's timing comes, then before its message lands: the stopped turn stays as it ended.
     view.rerender(draw([stopped], true));
@@ -936,17 +1625,38 @@ describe('activity', () => {
     view.rerender(draw([stopped, { id: 't2', started_at: at(10), state: 'working' }], true));
     expect(ends()).toEqual([true, true]);
     // A row begun after the end is a turn's that came without a message: it runs.
-    view.rerender(draw([stopped, { id: 't2', started_at: at(10), state: 'working' }], true, [...items, bash('c2', 12)]));
+    view.rerender(
+      draw([stopped, { id: 't2', started_at: at(10), state: 'working' }], true, [...items, bash('c2', 12)]),
+    );
     expect(view.container.textContent).not.toContain('Took 5s');
   });
 
   test('a call a turn the service cut off left running is not the running step while the next turn starts; a dropped stream keeps it', () => {
     const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
-    const bash = (id: string, s: number): Item => ({ id, kind: 'tool', time: at(s), tool: { name: 'bash', status: 'running', input: JSON.stringify({ command: 'seq 1 60' }) } });
+    const bash = (id: string, s: number): Item => ({
+      id,
+      kind: 'tool',
+      time: at(s),
+      tool: { name: 'bash', status: 'running', input: JSON.stringify({ command: 'seq 1 60' }) },
+    });
     const items: Item[] = [{ id: 'u1', kind: 'user', time: at(0), text: 'Count to 60' }, bash('c1', 2)];
     // A restart or close cut the turn off: the service marks it unknown, without an end.
     const cut: TurnTiming = { id: 't1', user_item_id: 'u1', started_at: at(0), state: 'unknown' };
-    const draw = (turnTimings: TurnTiming[], working: boolean, list = items, connected = true) => <Transcript sessionId="s" items={list} turnTimings={turnTimings} interactions={[]} subagents={[]} live={working} working={working} connected={connected} provider="copilot" workdir="/w" liveCard />;
+    const draw = (turnTimings: TurnTiming[], working: boolean, list = items, connected = true) => (
+      <Transcript
+        sessionId="s"
+        items={list}
+        turnTimings={turnTimings}
+        interactions={[]}
+        subagents={[]}
+        live={working}
+        working={working}
+        connected={connected}
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />
+    );
     const ring = () => view.container.querySelector('[data-step-mark]');
     const view = render(draw([cut], false));
     expect(ring()).toBeNull();
@@ -975,32 +1685,81 @@ describe('activity', () => {
       { id: 't1', user_item_id: 'u1', started_at: at(0), ended_at: at(4), state: 'completed' as const },
       { id: 't2', user_item_id: 'u2', started_at: at(10), ended_at: at(13), state: 'completed' as const },
     ];
-    const view = render(<Transcript sessionId="s" items={items} turnTimings={turnTimings} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" liveCard />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={turnTimings}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />,
+    );
     expect(view.container.textContent).toContain('Took 4s');
     expect(view.getByText('Took 3s · No reply')).toBeTruthy();
   });
 
   test('a tool row that runs no command offers its input to copy, decoded', async () => {
     const copy = vi.spyOn(navigator.clipboard, 'writeText');
-    const item: Item = { id: 'p1', kind: 'tool', time: new Date().toISOString(), tool: { name: 'apply_patch', status: 'completed', input: JSON.stringify('*** Begin Patch\n*** Add File: web/a.html\n+<!doctype html>\n*** End Patch\n') } };
+    const item: Item = {
+      id: 'p1',
+      kind: 'tool',
+      time: new Date().toISOString(),
+      tool: {
+        name: 'apply_patch',
+        status: 'completed',
+        input: JSON.stringify('*** Begin Patch\n*** Add File: web/a.html\n+<!doctype html>\n*** End Patch\n'),
+      },
+    };
     const { getByRole } = render(<ToolRow item={item} live={false} />);
     expect(getByRole('button', { name: /^apply_patch.*web\/a\.html.*done$/ })).toBeTruthy();
     fireEvent.click(getByRole('button', { name: 'Actions for apply_patch web/a.html' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy input' }));
-    await waitFor(() => expect(copy).toHaveBeenCalledWith('*** Begin Patch\n*** Add File: web/a.html\n+<!doctype html>\n*** End Patch\n'));
+    await waitFor(() =>
+      expect(copy).toHaveBeenCalledWith('*** Begin Patch\n*** Add File: web/a.html\n+<!doctype html>\n*** End Patch\n'),
+    );
     copy.mockRestore();
   });
 
   test('a tool output that holds a git diff is highlighted as one, in its step and its tool row; other output stays plain', async () => {
-    const run = (output: string): Item => ({ id: 'd1', kind: 'tool', time: '2026-11-08T10:00:01Z', ended_at: '2026-11-08T10:00:02Z', tool: { name: 'bash', status: 'completed', exit_code: 0, input: JSON.stringify({ command: 'git diff' }), output } });
+    const run = (output: string): Item => ({
+      id: 'd1',
+      kind: 'tool',
+      time: '2026-11-08T10:00:01Z',
+      ended_at: '2026-11-08T10:00:02Z',
+      tool: { name: 'bash', status: 'completed', exit_code: 0, input: JSON.stringify({ command: 'git diff' }), output },
+    });
     const diff = run('diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -1 +1 @@\n-old\n+new');
-    const marks = (root: ParentNode) => [...root.querySelectorAll('.hljs-addition, .hljs-deletion')].map((s) => s.textContent);
+    const marks = (root: ParentNode) =>
+      [...root.querySelectorAll('.hljs-addition, .hljs-deletion')].map((s) => s.textContent);
     const row = render(<ToolDetails item={diff} />);
     await waitFor(() => expect(marks(row.container)).toEqual(['-old', '+new']));
     row.unmount();
-    const turn: TurnTiming = { id: 't1', user_item_id: 'u1', started_at: '2026-11-08T10:00:00Z', ended_at: '2026-11-08T10:00:03Z', state: 'completed' };
+    const turn: TurnTiming = {
+      id: 't1',
+      user_item_id: 'u1',
+      started_at: '2026-11-08T10:00:00Z',
+      ended_at: '2026-11-08T10:00:03Z',
+      state: 'completed',
+    };
     const items: Item[] = [{ id: 'u1', kind: 'user', time: '2026-11-08T10:00:00Z', text: 'Show the diff' }, diff];
-    const view = render(<Transcript sessionId="s" items={items} turnTimings={[turn]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={[turn]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
     await userEvent.click(view.getAllByRole('button', { name: /activity of this turn/ })[0]);
     await userEvent.click(await view.findByRole('button', { name: /^Ran git diff/ }));
     await waitFor(() => expect(marks(view.container)).toEqual(['-old', '+new']));
@@ -1011,7 +1770,23 @@ describe('activity', () => {
   });
 
   test('a step ends in its result: its test counts, exit code or failure as a block, its edits as line counts', () => {
-    const run = (id: string, tests?: { passed: number; failed: number }, exit = tests?.failed ? 1 : 0, status: 'completed' | 'failed' = 'completed'): Item => ({ id, kind: 'tool', time: new Date().toISOString(), tool: { name: 'bash', status, exit_code: exit, input: JSON.stringify({ command: 'go test ./...' }), ...(tests && { tests }) } });
+    const run = (
+      id: string,
+      tests?: { passed: number; failed: number },
+      exit = tests?.failed ? 1 : 0,
+      status: 'completed' | 'failed' = 'completed',
+    ): Item => ({
+      id,
+      kind: 'tool',
+      time: new Date().toISOString(),
+      tool: {
+        name: 'bash',
+        status,
+        exit_code: exit,
+        input: JSON.stringify({ command: 'go test ./...' }),
+        ...(tests && { tests }),
+      },
+    });
     const failing = render(<ToolRow item={run('b1', { passed: 12, failed: 2 })} live={false} />);
     const counts = failing.getByTitle('12 passed · 2 failed');
     expect(counts.dataset.tone).toBe('error');
@@ -1030,18 +1805,42 @@ describe('activity', () => {
     expect(plain.getByTitle('exit 0').dataset.tone).toBe('success');
     plain.unmount();
     // A pipe exits with its last command: no green pass for the run before it.
-    const piped = render(<ToolRow item={{ ...run('b6'), tool: { ...run('b6').tool!, input: JSON.stringify({ command: 'go test ./... | tail -20' }) } }} live={false} />);
+    const piped = render(
+      <ToolRow
+        item={{
+          ...run('b6'),
+          tool: { ...run('b6').tool!, input: JSON.stringify({ command: 'go test ./... | tail -20' }) },
+        }}
+        live={false}
+      />,
+    );
     expect(piped.queryByTitle('exit 0')).toBeNull();
     expect(piped.getByText('exit 0 · piped').closest<HTMLElement>('[title]')!.dataset.tone).not.toBe('success');
     piped.unmount();
     const broke = render(<ToolRow item={run('b5', undefined, 2, 'failed')} live={false} />);
     expect(broke.getByTitle('exit 2').dataset.tone).toBe('error');
     broke.unmount();
-    const fetch: Item = { id: 'f1', kind: 'tool', time: new Date().toISOString(), tool: { name: 'web_fetch', status: 'failed', input: JSON.stringify({ url: 'https://example.test' }) } };
+    const fetch: Item = {
+      id: 'f1',
+      kind: 'tool',
+      time: new Date().toISOString(),
+      tool: { name: 'web_fetch', status: 'failed', input: JSON.stringify({ url: 'https://example.test' }) },
+    };
     const lost = render(<ToolRow item={fetch} live={false} />);
     expect(lost.getByTitle('failed').dataset.tone).toBe('error');
     lost.unmount();
-    const edit: Item = { id: 'e1', kind: 'tool', time: new Date().toISOString(), tool: { name: 'edit', status: 'completed', edit_event_id: 'ev', input: JSON.stringify({ path: 'a.go' }), file_edits: [{ path: 'a.go', kind: 'modified', additions: 12, deletions: 3, diff_status: 'available' }] } };
+    const edit: Item = {
+      id: 'e1',
+      kind: 'tool',
+      time: new Date().toISOString(),
+      tool: {
+        name: 'edit',
+        status: 'completed',
+        edit_event_id: 'ev',
+        input: JSON.stringify({ path: 'a.go' }),
+        file_edits: [{ path: 'a.go', kind: 'modified', additions: 12, deletions: 3, diff_status: 'available' }],
+      },
+    };
     // Its file rows carry the counts, so the step row shows none: one count per file.
     const edited = render(<ToolRow item={edit} live={false} />);
     expect(within(edited.getByRole('button', { name: /^edit/ })).queryByText('+12')).toBeNull();
@@ -1049,14 +1848,22 @@ describe('activity', () => {
     edited.unmount();
     // Counts without file rows stand on the step row.
     const bare = render(<ToolRow item={{ ...edit, tool: { ...edit.tool!, edit_event_id: undefined } }} live={false} />);
-    expect(within(bare.getByRole('button', { name: /^edit/ })).getByText('+12').parentElement!.textContent).toBe('+12 −3');
+    expect(within(bare.getByRole('button', { name: /^edit/ })).getByText('+12').parentElement!.textContent).toBe(
+      '+12 −3',
+    );
     bare.unmount();
   });
 
   test('a visual that throws while drawing leaves its fallback, not a broken transcript', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const Boom = () => { throw new Error('bad strip'); };
-    const view = render(<VisualBoundary fallback={<span>plain row</span>}><Boom /></VisualBoundary>);
+    const Boom = () => {
+      throw new Error('bad strip');
+    };
+    const view = render(
+      <VisualBoundary fallback={<span>plain row</span>}>
+        <Boom />
+      </VisualBoundary>,
+    );
     expect(view.getByText('plain row')).toBeTruthy();
     quiet.mockRestore();
   });
@@ -1066,16 +1873,26 @@ describe('activity', () => {
     // The running ones first (each followed by what it spawned), then the failed one, then the done one.
     const live = within(await log().findByRole('region', { name: 'Subagents at work' }));
     const rows = live.getAllByRole('button', { name: /, (failed|running|completed)/ });
-    expect(rows.map((row) => row.getAttribute('aria-label')?.split(',')[0])).toEqual(['Survey templates for missing alt text and labels', 'Check contrast of the theme tokens', 'Verify store callers', 'Run the accessibility linter', 'Check the heading order']);
+    expect(rows.map((row) => row.getAttribute('aria-label')?.split(',')[0])).toEqual([
+      'Survey templates for missing alt text and labels',
+      'Check contrast of the theme tokens',
+      'Verify store callers',
+      'Run the accessibility linter',
+      'Check the heading order',
+    ]);
     // A failed row's caption is why; the chip above counts them with their tokens.
     expect(live.getByText('axe-core is not installed in this project.')).toBeTruthy();
-    expect(live.getByRole('button', { name: /^5 subagents · [\d.]+M tokens · 1 done · 1 failed · 3 running/ })).toBeTruthy();
+    expect(
+      live.getByRole('button', { name: /^5 subagents · [\d.]+M tokens · 1 done · 1 failed · 3 running/ }),
+    ).toBeTruthy();
     // Nothing of them stands at their calls, and the turn line does not count them.
     expect(log().queryByRole('button', { name: 'Open' })).toBeNull();
     expect(log().queryByRole('button', { name: /activity of this turn/ })).toBeNull();
     await user.click(rows[0]);
     // It opens in the Conversation pane: what it was asked first, as a Thread's prompt, by whom.
-    const transcript = within(await screen.findByRole('region', { name: 'Transcript of Survey templates for missing alt text and labels' }));
+    const transcript = within(
+      await screen.findByRole('region', { name: 'Transcript of Survey templates for missing alt text and labels' }),
+    );
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(await transcript.findByText(/^Asked by Accessibility pass on the post template/)).toBeTruthy();
     expect(transcript.getByText(/form inputs without labels/)).toBeTruthy();
@@ -1083,45 +1900,105 @@ describe('activity', () => {
     window.history.back();
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull());
     await user.click(rows[1]);
-    expect(await screen.findByRole('region', { name: 'Transcript of Check contrast of the theme tokens' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Transcript of Survey templates for missing alt text and labels' })).toBeNull();
+    expect(
+      await screen.findByRole('region', { name: 'Transcript of Check contrast of the theme tokens' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('region', { name: 'Transcript of Survey templates for missing alt text and labels' }),
+    ).toBeNull();
   });
 });
 
 describe('turn card', () => {
   const at = (s: number) => `2026-10-05T10:00:${String(s).padStart(2, '0')}Z`;
-  const edit = (id: string, s: number, path: string): Item => ({ id, kind: 'tool', time: at(s), ended_at: at(s + 1), tool: { name: 'edit', status: 'completed', path, input: JSON.stringify({ path }) } });
+  const edit = (id: string, s: number, path: string): Item => ({
+    id,
+    kind: 'tool',
+    time: at(s),
+    ended_at: at(s + 1),
+    tool: { name: 'edit', status: 'completed', path, input: JSON.stringify({ path }) },
+  });
   const items: Item[] = [
     { id: 'u1', kind: 'user', time: at(0), text: 'Fix both files' },
     edit('e1', 1, '/w/internal/secret-a.go'),
     edit('e2', 3, '/w/internal/secret-b.go'),
     { id: 'a1', kind: 'assistant', time: at(8), text: 'Fixed both.' },
   ];
-  const ended: TurnTiming = { id: 't1', user_item_id: 'u1', started_at: at(0), ended_at: at(9), state: 'completed', output_tokens: 940, generation_ms: 4000, paused_ms: 1000 };
+  const ended: TurnTiming = {
+    id: 't1',
+    user_item_id: 'u1',
+    started_at: at(0),
+    ended_at: at(9),
+    state: 'completed',
+    output_tokens: 940,
+    generation_ms: 4000,
+    paused_ms: 1000,
+  };
 
   test("the turn's card holds one Changed total chip, never a file's name, with copy and the turn's actions; its counts leave the files to the chip", () => {
-    const view = render(<Transcript sessionId="s" items={items} turnTimings={[{ ...ended, changes: { status: 'available', event_id: 'ev', files: 2, additions: 52, deletions: 3 } }]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" onOpenChanges={vi.fn()} onOpenAllChanges={vi.fn()} />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={[
+          { ...ended, changes: { status: 'available', event_id: 'ev', files: 2, additions: 52, deletions: 3 } },
+        ]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        onOpenChanges={vi.fn()}
+        onOpenAllChanges={vi.fn()}
+      />,
+    );
     const bar = outcomeOf(view.getByText('Fixed both.')) as HTMLElement;
     // On the head once the turn has ended, after its counts: in the flow, always in view, and the head wraps, so never over the next message or past the edge.
     const row = bar.querySelector('[data-outcome]') as HTMLElement;
     const head = headOf(view.getByText('Fixed both.'));
     expect(row.parentElement).toBe(head);
-    expect(within(head).getByRole('button', { name: /activity of this turn/ }).compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      within(head)
+        .getByRole('button', { name: /activity of this turn/ })
+        .compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(within(row).getByRole('button', { name: /^Changed/ })).toBeTruthy();
-    expect(within(bar).getAllByRole('button', { name: /^Changed/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Changed 2 files +52 −3']);
+    expect(
+      within(bar)
+        .getAllByRole('button', { name: /^Changed/ })
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Changed 2 files +52 −3']);
     // The counts were only "2 files changed": they stay, the one way to the steps.
-    expect(within(headOf(view.getByText('Fixed both.'))).getByRole('button', { name: /activity of this turn/ }).textContent).toContain('2 files changed');
+    expect(
+      within(headOf(view.getByText('Fixed both.'))).getByRole('button', { name: /activity of this turn/ }).textContent,
+    ).toContain('2 files changed');
     expect(within(bar).getByRole('button', { name: 'Copy message' })).toBeTruthy();
     expect(within(bar).getByRole('button', { name: 'Turn actions' })).toBeTruthy();
     // No file's name anywhere in the card's head, not even in a tooltip; no separate changed-files line or GitLab label.
     expect(bar.textContent).not.toContain('secret');
-    expect([...bar.querySelectorAll('[title]')].map((el) => el.getAttribute('title')).join(' ')).not.toContain('secret');
+    expect([...bar.querySelectorAll('[title]')].map((el) => el.getAttribute('title')).join(' ')).not.toContain(
+      'secret',
+    );
     expect(view.queryByRole('button', { name: 'View changes' })).toBeNull();
     expect(view.container.textContent).not.toMatch(/Changed 2 files|GitLab|Changes unavailable/);
   });
 
-  test("a turn whose changes were not captured, or changed nothing, shows no chip and no stripe under its reply", () => {
-    const view = render(<Transcript sessionId="s" items={[items[0], items[3]]} turnTimings={[{ ...ended, changes: { status: 'unavailable', event_id: 'ev' } }]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" onOpenAllChanges={vi.fn()} />);
+  test('a turn whose changes were not captured, or changed nothing, shows no chip and no stripe under its reply', () => {
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={[items[0], items[3]]}
+        turnTimings={[{ ...ended, changes: { status: 'unavailable', event_id: 'ev' } }]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        onOpenAllChanges={vi.fn()}
+      />,
+    );
     expect(view.container.textContent).not.toMatch(/Changes unavailable|Changed/);
     expect(cardOf(view.getByText('Fixed both.')).querySelector('[data-outcome]')!.childElementCount).toBe(0);
     expect(footOf(view.getByText('Fixed both.'))).toBeNull();
@@ -1130,34 +2007,102 @@ describe('turn card', () => {
   test("without captured counts the chip counts the files the turn's calls named and opens Changes on them", async () => {
     const user = userEvent.setup();
     const open = vi.fn();
-    const view = render(<Transcript sessionId="s" items={items} turnTimings={[ended]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" onOpenChanges={open} liveCard />);
-    const chip = within(outcomeOf(view.getByText('Fixed both.')) as HTMLElement).getByRole('button', { name: 'Changed 2 files' });
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={[ended]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        onOpenChanges={open}
+        liveCard
+      />,
+    );
+    const chip = within(outcomeOf(view.getByText('Fixed both.')) as HTMLElement).getByRole('button', {
+      name: 'Changed 2 files',
+    });
     expect(chip.textContent).toBe('2 files');
     await user.click(chip);
     expect(open).toHaveBeenCalledWith({ files: ['/w/internal/secret-a.go', '/w/internal/secret-b.go'], latest: true });
   });
 
   test("without a capture the chip takes its line counts from the edit calls' own patches, when every one recorded them", () => {
-    const patched = (item: Item, additions: number, deletions: number): Item => ({ ...item, tool: { ...item.tool!, edit_event_id: `ev-${item.id}`, file_edits: [{ path: item.tool!.path!.slice(3), kind: 'modified', additions, deletions, diff_status: 'available' }] } });
-    const draw = (list: Item[]) => <Transcript sessionId="s" items={list} turnTimings={[ended]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" onOpenChanges={vi.fn()} />;
+    const patched = (item: Item, additions: number, deletions: number): Item => ({
+      ...item,
+      tool: {
+        ...item.tool!,
+        edit_event_id: `ev-${item.id}`,
+        file_edits: [
+          { path: item.tool!.path!.slice(3), kind: 'modified', additions, deletions, diff_status: 'available' },
+        ],
+      },
+    });
+    const draw = (list: Item[]) => (
+      <Transcript
+        sessionId="s"
+        items={list}
+        turnTimings={[ended]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        onOpenChanges={vi.fn()}
+      />
+    );
     const view = render(draw([items[0], patched(items[1], 12, 3), patched(items[2], 40, 0), items[3]]));
-    const chip = within(outcomeOf(view.getByText('Fixed both.')) as HTMLElement).getByRole('button', { name: 'Changed 2 files +52 −3' });
+    const chip = within(outcomeOf(view.getByText('Fixed both.')) as HTMLElement).getByRole('button', {
+      name: 'Changed 2 files +52 −3',
+    });
     expect(within(chip).getByText('+52')).toBeTruthy();
     expect(within(chip).getByText('−3')).toBeTruthy();
     // One call without recorded counts: the files alone, no guessed lines.
     view.rerender(draw([items[0], patched(items[1], 12, 3), items[2], items[3]]));
-    expect(within(outcomeOf(view.getByText('Fixed both.')) as HTMLElement).getByRole('button', { name: 'Changed 2 files' })).toBeTruthy();
+    expect(
+      within(outcomeOf(view.getByText('Fixed both.')) as HTMLElement).getByRole('button', { name: 'Changed 2 files' }),
+    ).toBeTruthy();
   });
 
   test('a todo block with nothing in it is left out', () => {
-    const view = render(<Transcript sessionId="s" items={[items[0], items[3]]} turnTimings={[{ ...ended, todo: { done: 0, total: 2, pending: 2, open: 2 } }]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={[items[0], items[3]]}
+        turnTimings={[{ ...ended, todo: { done: 0, total: 2, pending: 2, open: 2 } }]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
     const todo = view.getByRole('button', { name: /^Todo at the end of this turn/ });
     expect(within(todo).queryByTitle('0 done')).toBeNull();
     expect(within(todo).getByTitle('2 to do')).toBeTruthy();
   });
 
   test("a turn with no reply ending it yet has its edits' chip in its card; an ended turn without an outcome has copy alone", () => {
-    const view = render(<Transcript sessionId="s" items={items.slice(0, 3)} turnTimings={[{ id: 't1', user_item_id: 'u1', started_at: at(0), state: 'working' }]} interactions={[]} subagents={[]} live working provider="copilot" workdir="/w" onOpenChanges={vi.fn()} liveCard />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items.slice(0, 3)}
+        turnTimings={[{ id: 't1', user_item_id: 'u1', started_at: at(0), state: 'working' }]}
+        interactions={[]}
+        subagents={[]}
+        live
+        working
+        provider="copilot"
+        workdir="/w"
+        onOpenChanges={vi.fn()}
+        liveCard
+      />,
+    );
     // While it runs the sign-off is a line of its own at the turn's foot: its counts and the edits' chip, no copy, no slot for a "no record" line.
     const running = view.container.querySelector('[data-history-anchor^="turn-head-"]') as HTMLElement;
     expect(running.closest('.md-sign')).toBeNull();
@@ -1165,17 +2110,64 @@ describe('turn card', () => {
     expect(within(running).getByRole('button', { name: 'Changed 2 files' }).closest('[data-outcome]')).not.toBeNull();
     expect(within(running).queryByRole('button', { name: 'Copy message' })).toBeNull();
     expect(running.querySelector('[data-no-record]')).toBeNull();
-    view.rerender(<Transcript sessionId="s" items={[items[0], items[3]]} turnTimings={[ended]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" liveCard />);
+    view.rerender(
+      <Transcript
+        sessionId="s"
+        items={[items[0], items[3]]}
+        turnTimings={[ended]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />,
+    );
     const bar = outcomeOf(view.getByText('Fixed both.')) as HTMLElement;
-    expect(within(headOf(view.getByText('Fixed both.'))).getAllByRole('button').map((b) => b.getAttribute('aria-label')).filter(Boolean)).toEqual(["Took 8s. Show this turn's waybill", 'Copy message']);
+    expect(
+      within(headOf(view.getByText('Fixed both.')))
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label'))
+        .filter(Boolean),
+    ).toEqual(["Took 8s. Show this turn's waybill", 'Copy message']);
     expect(bar.querySelector('[data-outcome]')!.childElementCount).toBe(0);
   });
 
-  test("an ended turn's todo count and its reply's \"no record\" line stand on its head; a contradicted claim stays beside the reply", async () => {
+  test('an ended turn\'s todo count and its reply\'s "no record" line stand on its head; a contradicted claim stays beside the reply', async () => {
     const user = userEvent.setup();
-    const failed: Item = { id: 'b1', kind: 'tool', time: at(5), ended_at: at(6), tool: { name: 'bash', status: 'failed', input: JSON.stringify({ command: 'make build' }), exit_code: 2, output: 'FAIL' } };
-    const reply: Item = { id: 'a1', kind: 'assistant', time: at(8), text: 'I ran `make build` and `npm test`. Fixed both.' };
-    const draw = (timing: TurnTiming, working: boolean) => <Transcript sessionId="s" items={[items[0], failed, reply]} turnTimings={[timing]} interactions={[]} subagents={[]} live={working} working={working} provider="copilot" workdir="/w" />;
+    const failed: Item = {
+      id: 'b1',
+      kind: 'tool',
+      time: at(5),
+      ended_at: at(6),
+      tool: {
+        name: 'bash',
+        status: 'failed',
+        input: JSON.stringify({ command: 'make build' }),
+        exit_code: 2,
+        output: 'FAIL',
+      },
+    };
+    const reply: Item = {
+      id: 'a1',
+      kind: 'assistant',
+      time: at(8),
+      text: 'I ran `make build` and `npm test`. Fixed both.',
+    };
+    const draw = (timing: TurnTiming, working: boolean) => (
+      <Transcript
+        sessionId="s"
+        items={[items[0], failed, reply]}
+        turnTimings={[timing]}
+        interactions={[]}
+        subagents={[]}
+        live={working}
+        working={working}
+        provider="copilot"
+        workdir="/w"
+      />
+    );
     const view = render(draw({ ...ended, todo: { done: 1, total: 2, pending: 1, open: 1 } }, false));
     const head = headOf(view.getByText(/Fixed both/));
     expect(within(head).getByRole('button', { name: /^Todo at the end of this turn/ })).toBeTruthy();
@@ -1189,7 +2181,12 @@ describe('turn card', () => {
     const stamps = view.getByRole('list', { name: 'Receipts' });
     expect(stamps.textContent).toContain('make build');
     expect(head.contains(stamps)).toBe(false);
-    expect(view.getByText(/Fixed both/).closest('[data-history-anchor="a1"]')!.contains(stamps)).toBe(true);
+    expect(
+      view
+        .getByText(/Fixed both/)
+        .closest('[data-history-anchor="a1"]')!
+        .contains(stamps),
+    ).toBe(true);
     // Still running: no claim is judged, and nothing of an outcome is on the sign-off.
     view.rerender(draw({ id: 't1', user_item_id: 'u1', started_at: at(0), state: 'working' }, true));
     expect(view.queryByRole('button', { name: /no record in this turn/ })).toBeNull();
@@ -1209,20 +2206,41 @@ describe('turn card', () => {
       say('n4', 6, 'Checked the other file too.'),
       say('n5', 8, 'Fixed both.'),
     ];
-    const draw = (timing: TurnTiming, working: boolean) => <Transcript sessionId="s" items={talk} turnTimings={[timing]} interactions={[]} subagents={[]} live={working} working={working} provider="copilot" workdir="/w" />;
-    const noteOf = (view: ReturnType<typeof render>, text: string | RegExp) => view.getByText(text).closest('[data-note]');
+    const draw = (timing: TurnTiming, working: boolean) => (
+      <Transcript
+        sessionId="s"
+        items={talk}
+        turnTimings={[timing]}
+        interactions={[]}
+        subagents={[]}
+        live={working}
+        working={working}
+        provider="copilot"
+        workdir="/w"
+      />
+    );
+    const noteOf = (view: ReturnType<typeof render>, text: string | RegExp) =>
+      view.getByText(text).closest('[data-note]');
 
     test("an ended turn's earlier replies of prose alone read as notes on a rail; one with a list and the last reply stay whole", () => {
       const view = render(draw(ended, false));
       // Each run of notes shares one rail: the reply with a list between them stands whole and splits the runs.
       const runs = [...view.container.querySelectorAll('[data-notes]')];
-      expect(runs.map((run) => [...run.querySelectorAll('[data-note]')].map((note) => note.getAttribute('data-history-anchor')))).toEqual([['n1', 'n2'], ['n4']]);
+      expect(
+        runs.map((run) =>
+          [...run.querySelectorAll('[data-note]')].map((note) => note.getAttribute('data-history-anchor')),
+        ),
+      ).toEqual([['n1', 'n2'], ['n4']]);
       // 13px and `muted`, never `faint`, under the words (css.test.mjs).
       const note = noteOf(view, /Confirmed the bug/)!;
       // Nothing of a note is folded away: both paragraphs, its code span and its link are there to read and use.
       expect(within(note as HTMLElement).getByText('Fixing it now:')).toBeTruthy();
       expect(within(noteOf(view, /I will start with/) as HTMLElement).getByText('secret-a.go').tagName).toBe('CODE');
-      expect(within(noteOf(view, /I will start with/) as HTMLElement).getByRole('link', { name: 'the guide' }).getAttribute('href')).toBe('https://example.com/guide');
+      expect(
+        within(noteOf(view, /I will start with/) as HTMLElement)
+          .getByRole('link', { name: 'the guide' })
+          .getAttribute('href'),
+      ).toBe('https://example.com/guide');
       const list = view.getByText('Two things are left:').closest('[data-history-anchor="n3"]')!;
       expect(list.hasAttribute('data-note')).toBe(false);
       expect(list.closest('[data-notes]')).toBeNull();
@@ -1233,7 +2251,9 @@ describe('turn card', () => {
     test('while the turn runs every reply keeps its size; the notes come only once it has ended', () => {
       const view = render(draw({ id: 't1', user_item_id: 'u1', started_at: at(0), state: 'working' }, true));
       expect(view.container.querySelector('[data-note], [data-notes]')).toBeNull();
-      expect(view.getByText('Checked the other file too.').closest('[data-history-anchor="n4"]')!.hasAttribute('data-note')).toBe(false);
+      expect(
+        view.getByText('Checked the other file too.').closest('[data-history-anchor="n4"]')!.hasAttribute('data-note'),
+      ).toBe(false);
       view.rerender(draw(ended, false));
       expect(view.container.querySelectorAll('[data-note]')).toHaveLength(3);
     });
@@ -1248,25 +2268,88 @@ describe('turn card', () => {
       ['an image', 'See ![the page](shot.png) here.'],
       ['facts', '**Status:** fixed\n**Tests:** 4 passed'],
     ])('an earlier reply with %s keeps its full treatment', (_, text) => {
-      const view = render(<Transcript sessionId="s" items={[items[0], say('n1', 1, text), say('n2', 2, 'Looking further.'), say('n5', 8, 'Fixed both.')]} turnTimings={[ended]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
-      expect([...view.container.querySelectorAll('[data-note]')].map((note) => note.getAttribute('data-history-anchor'))).toEqual(['n2']);
+      const view = render(
+        <Transcript
+          sessionId="s"
+          items={[items[0], say('n1', 1, text), say('n2', 2, 'Looking further.'), say('n5', 8, 'Fixed both.')]}
+          turnTimings={[ended]}
+          interactions={[]}
+          subagents={[]}
+          live={false}
+          working={false}
+          provider="copilot"
+          workdir="/w"
+        />,
+      );
+      expect(
+        [...view.container.querySelectorAll('[data-note]')].map((note) => note.getAttribute('data-history-anchor')),
+      ).toEqual(['n2']);
       expect(view.container.querySelector('[data-history-anchor="n1"]')!.hasAttribute('data-note')).toBe(false);
     });
   });
 
   test("an ended turn's Took splits its time in its tip: the model's own, its tool calls' and the time it waited on the user", () => {
-    const view = render(<Transcript sessionId="s" items={items} turnTimings={[ended]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={[ended]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
     const head = headOf(view.getByText('Fixed both.'));
     // Two one-second edits, less the second the turn waited.
-    expect(within(head).getByRole('button', { name: /^Took 8s/ }).title).toMatch(/ · model 4s · local 1s · waiting on you 1s$/);
+    expect(within(head).getByRole('button', { name: /^Took 8s/ }).title).toMatch(
+      / · model 4s · local 1s · waiting on you 1s$/,
+    );
     // The counts are the toggle, after the time.
-    expect(within(head).getByRole('button', { name: '2 files changed. Show the activity of this turn' }).textContent).toBe('2 files changed');
+    expect(
+      within(head).getByRole('button', { name: '2 files changed. Show the activity of this turn' }).textContent,
+    ).toBe('2 files changed');
   });
 
   test("a running turn's sign-off says it works, for how long, its tokens so far and its failures, never the running command", () => {
-    const failed: Item = { id: 'x1', kind: 'tool', time: at(2), ended_at: at(3), tool: { name: 'web_fetch', status: 'failed', input: JSON.stringify({ url: 'https://example.test' }) } };
-    const running: Item = { id: 'r1', kind: 'tool', time: at(4), tool: { name: 'bash', status: 'running', input: JSON.stringify({ command: 'go test ./internal/vterm' }) } };
-    const view = render(<Transcript sessionId="s" items={[items[0], failed, running]} turnTimings={[{ id: 't1', user_item_id: 'u1', started_at: at(0), state: 'working', output_tokens: 4100, generation_ms: 79000 }]} interactions={[]} subagents={[]} live working provider="copilot" workdir="/w" liveCard />);
+    const failed: Item = {
+      id: 'x1',
+      kind: 'tool',
+      time: at(2),
+      ended_at: at(3),
+      tool: { name: 'web_fetch', status: 'failed', input: JSON.stringify({ url: 'https://example.test' }) },
+    };
+    const running: Item = {
+      id: 'r1',
+      kind: 'tool',
+      time: at(4),
+      tool: { name: 'bash', status: 'running', input: JSON.stringify({ command: 'go test ./internal/vterm' }) },
+    };
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={[items[0], failed, running]}
+        turnTimings={[
+          {
+            id: 't1',
+            user_item_id: 'u1',
+            started_at: at(0),
+            state: 'working',
+            output_tokens: 4100,
+            generation_ms: 79000,
+          },
+        ]}
+        interactions={[]}
+        subagents={[]}
+        live
+        working
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />,
+    );
     const head = view.container.querySelector('[data-history-anchor^="turn-head-"]') as HTMLElement;
     expect(head.textContent).toMatch(/^Working/);
     expect(head.textContent).toContain('4,100 tokens · 52 tok/s');
@@ -1277,12 +2360,53 @@ describe('turn card', () => {
   });
 
   test("a turn head's counts are a name with separators, its failure says what broke, and each received step shows at once while the turn runs", () => {
-    const thought: Item = { id: 'th', kind: 'reasoning', time: at(1), ended_at: at(2), text: 'Look at the tests first.' };
-    const ran: Item = { id: 'c1', kind: 'tool', time: at(2), ended_at: at(3), tool: { name: 'bash', status: 'completed', input: JSON.stringify({ command: 'ls' }) } };
-    const failed: Item = { id: 'x1', kind: 'tool', time: at(3), ended_at: at(4), tool: { name: 'bash', status: 'failed', input: JSON.stringify({ command: 'go test ./...' }), output: 'ok  pkg/a\n--- FAIL: TestRedraw (0.01s)\nexit status 1' } };
-    const running: Item = { id: 'r1', kind: 'tool', time: at(5), tool: { name: 'bash', status: 'running', input: JSON.stringify({ command: 'go vet ./...' }) } };
+    const thought: Item = {
+      id: 'th',
+      kind: 'reasoning',
+      time: at(1),
+      ended_at: at(2),
+      text: 'Look at the tests first.',
+    };
+    const ran: Item = {
+      id: 'c1',
+      kind: 'tool',
+      time: at(2),
+      ended_at: at(3),
+      tool: { name: 'bash', status: 'completed', input: JSON.stringify({ command: 'ls' }) },
+    };
+    const failed: Item = {
+      id: 'x1',
+      kind: 'tool',
+      time: at(3),
+      ended_at: at(4),
+      tool: {
+        name: 'bash',
+        status: 'failed',
+        input: JSON.stringify({ command: 'go test ./...' }),
+        output: 'ok  pkg/a\n--- FAIL: TestRedraw (0.01s)\nexit status 1',
+      },
+    };
+    const running: Item = {
+      id: 'r1',
+      kind: 'tool',
+      time: at(5),
+      tool: { name: 'bash', status: 'running', input: JSON.stringify({ command: 'go vet ./...' }) },
+    };
     const timing = [{ id: 't1', user_item_id: 'u1', started_at: at(0), state: 'working' as const }];
-    const draw = (list: Item[]) => <Transcript sessionId="s" items={[items[0], ...list]} turnTimings={timing} interactions={[]} subagents={[]} live working provider="copilot" workdir="/w" liveCard />;
+    const draw = (list: Item[]) => (
+      <Transcript
+        sessionId="s"
+        items={[items[0], ...list]}
+        turnTimings={timing}
+        interactions={[]}
+        subagents={[]}
+        live
+        working
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />
+    );
     const view = render(draw([thought, ran]));
     const counts = () => view.getByRole('button', { name: /activity of this turn/ });
     expect(counts().getAttribute('aria-label')).toBe('1 thought, 1 command. Show the activity of this turn');
@@ -1298,16 +2422,19 @@ describe('turn card', () => {
   test("a turn's end folds once: its timing ending before the state flips brings no Working row under its Took, and the next start, the queue's included, keeps its own", async () => {
     renderApp('#task=t3');
     const Source = window.EventSource;
-    onTestFinished(() => { window.EventSource = Source; });
+    onTestFinished(() => {
+      window.EventSource = Source;
+    });
     let stream: EventSource | undefined;
     let original: SnapshotData | undefined;
     window.EventSource = class extends Source {
       constructor(url: string | URL, options?: EventSourceInit) {
         super(url, options);
-        if (String(url).startsWith('/api/events?')) this.addEventListener('snapshot', (event) => {
-          stream = event.target as EventSource;
-          original ??= JSON.parse((event as MessageEvent).data) as SnapshotData;
-        });
+        if (String(url).startsWith('/api/events?'))
+          this.addEventListener('snapshot', (event) => {
+            stream = event.target as EventSource;
+            original ??= JSON.parse((event as MessageEvent).data) as SnapshotData;
+          });
       }
     };
     await waitFor(() => expect(original?.session?.id).toBe('t3'));
@@ -1317,11 +2444,19 @@ describe('turn card', () => {
     const prompt: Item = { id: 'u-next', kind: 'user', time: ago(5), text: 'Run the tests once more.' };
     const reply: Item = { id: 'a-next', kind: 'assistant', time: ago(1), text: 'Tests pass.' };
     // As the service sends them: the state and the turn's timing come apart, at the start and at the end.
-    const send = (state: SessionDetail['state'], timings: TurnTiming[], items: Item[]) => act(() => stream!.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify({
-      ...original!, seq: ++seq,
-      sessions: original!.sessions.map((s) => (s.id === 't3' ? { ...s, state } : s)),
-      session: { ...base, state, items: [...base.items, ...items], turn_timings: timings },
-    }) })));
+    const send = (state: SessionDetail['state'], timings: TurnTiming[], items: Item[]) =>
+      act(() =>
+        stream!.dispatchEvent(
+          new MessageEvent('snapshot', {
+            data: JSON.stringify({
+              ...original!,
+              seq: ++seq,
+              sessions: original!.sessions.map((s) => (s.id === 't3' ? { ...s, state } : s)),
+              session: { ...base, state, items: [...base.items, ...items], turn_timings: timings },
+            }),
+          }),
+        ),
+      );
     const working = () => log().queryAllByText('Working').length;
     const prior = base.turn_timings ?? [];
     // The start: working before its timing comes, the last timing still the previous turn's, ended. The Working row holds the slot, then the sign-off works on after the reply.
@@ -1350,7 +2485,20 @@ describe('turn card', () => {
     const start = Date.parse(at(0));
     vi.setSystemTime(start + 5000);
     const working: TurnTiming = { id: 't1', user_item_id: 'u1', started_at: at(0), state: 'working' };
-    const draw = (timing: TurnTiming) => <Transcript sessionId="s" items={[items[0]]} turnTimings={[timing]} interactions={[]} subagents={[]} live working provider="copilot" workdir="/w" liveCard />;
+    const draw = (timing: TurnTiming) => (
+      <Transcript
+        sessionId="s"
+        items={[items[0]]}
+        turnTimings={[timing]}
+        interactions={[]}
+        subagents={[]}
+        live
+        working
+        provider="copilot"
+        workdir="/w"
+        liveCard
+      />
+    );
     const view = render(draw(working));
     const clock = () => view.container.textContent!.match(/Working\s*(\S+)/)?.[1];
     act(() => vi.advanceTimersByTime(0));
@@ -1368,18 +2516,64 @@ describe('turn card', () => {
   });
 
   test('a step reads its result words apart for a screen reader, and a non-zero exit is a failure', () => {
-    const vet: Item = { id: 'v1', kind: 'tool', time: at(1), ended_at: at(2), tool: { name: 'bash', status: 'completed', exit_code: 1, input: JSON.stringify({ command: 'go vet ./...' }), output: 'redraw.go:88:2: unreachable code' } };
-    const view = render(<Transcript sessionId="s" items={[items[0], vet, items[3]]} turnTimings={[ended]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    const vet: Item = {
+      id: 'v1',
+      kind: 'tool',
+      time: at(1),
+      ended_at: at(2),
+      tool: {
+        name: 'bash',
+        status: 'completed',
+        exit_code: 1,
+        input: JSON.stringify({ command: 'go vet ./...' }),
+        output: 'redraw.go:88:2: unreachable code',
+      },
+    };
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={[items[0], vet, items[3]]}
+        turnTimings={[ended]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
     fireEvent.click(view.getByRole('button', { name: /activity of this turn/ }));
     // The dots are not read; a comma parts the words (the test DOM pads inline boundaries with a space).
-    const name = (n: string) => n.replaceAll(/\s+,/g, ',') === 'Ran go vet ./..., exit 1, redraw.go:88:2: unreachable code';
+    const name = (n: string) =>
+      n.replaceAll(/\s+,/g, ',') === 'Ran go vet ./..., exit 1, redraw.go:88:2: unreachable code';
     expect(view.getByRole('button', { name })).toBeTruthy();
   });
 
   test('"Show all N calls" puts focus on the first step it showed', async () => {
     const user = userEvent.setup();
-    const many: Item[] = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, kind: 'tool', time: at(1), tool: { name: i % 2 ? 'view' : 'bash', status: 'completed', input: JSON.stringify(i % 2 ? { path: `f${i}.go` } : { command: `echo ${i}` }) } }));
-    const view = render(<Transcript sessionId="s" items={[items[0], ...many, items[3]]} turnTimings={[ended]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    const many: Item[] = Array.from({ length: 30 }, (_, i) => ({
+      id: `m${i}`,
+      kind: 'tool',
+      time: at(1),
+      tool: {
+        name: i % 2 ? 'view' : 'bash',
+        status: 'completed',
+        input: JSON.stringify(i % 2 ? { path: `f${i}.go` } : { command: `echo ${i}` }),
+      },
+    }));
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={[items[0], ...many, items[3]]}
+        turnTimings={[ended]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
     await user.click(view.getByRole('button', { name: /activity of this turn/ }));
     expect(view.queryByRole('button', { name: /^Read f1\.go/ })).toBeNull();
     await user.click(view.getByRole('button', { name: '17 earlier steps · Show all 30 calls' }));
@@ -1388,7 +2582,19 @@ describe('turn card', () => {
 
   test('open steps are one clock-stamped timeline: a run of one kind folds, its duration on the row, its calls indented without a clock', async () => {
     const user = userEvent.setup();
-    const view = render(<Transcript sessionId="s" items={items} turnTimings={[ended]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        turnTimings={[ended]}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
     const head = view.getByRole('button', { name: /activity of this turn/ });
     // The turn line keeps counts only; durations live on the rows.
     expect(head.textContent).not.toMatch(/\(/);
@@ -1418,7 +2624,9 @@ describe('requests', () => {
     const card = within(screen.getByRole('group', { name: 'Run a shell command outside the project' }));
     expect(card.getByText('chmod 0644 ~/sky-dodge.png')).toBeTruthy();
     await user.click(card.getByRole('button', { name: 'Allow once' }));
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Run a shell command outside the project' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Run a shell command outside the project' })).toBeNull(),
+    );
     expect(await screen.findByRole('button', { name: 'Stop turn' })).toBeTruthy();
   });
 
@@ -1434,7 +2642,9 @@ describe('requests', () => {
     await user.type(texts[1], 'Mention the glyph set');
     expect(answer).toHaveProperty('disabled', false);
     await user.click(answer);
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Which terminals should the explanation cover?' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Which terminals should the explanation cover?' })).toBeNull(),
+    );
   });
 
   test('a pending permission card lists its options', async () => {
@@ -1447,34 +2657,52 @@ describe('requests', () => {
 });
 
 describe('history', () => {
-  test.each([false, true])('scrolling up a long compact task reads earlier pages (over chart: %s)', async overChart => {
-    await openTask('t15');
-    expect(await screen.findByText('Scroll up for earlier messages')).toBeTruthy();
-    expect(log().queryByText('Turn 138: check pkg138 for unused exports.')).toBeNull();
-    let target = conversation();
-    if (overChart) {
-      // A real chart's native wheel guard must not hide input from the history loader.
-      const container = conversation().appendChild(document.createElement('div'));
-      const chart = { title: 'History chart', kind: 'line' as const, labels: ['a', 'b'], series: [{ name: 'values', values: [2, 8] }] };
-      render(<EChart option={chartOption(chart, { width: 480, height: 240 })} width={480} height={240} label="History chart" />, { container });
-      target = screen.getByRole('img', { name: 'History chart' });
-      await waitFor(() => expect(target.querySelector('svg')).toBeTruthy());
-      const historyRead = vi.spyOn(api, 'history');
-      try {
-        const zoom = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 });
-        // Happy DOM omits wheel modifier fields, so set the actual browser field explicitly.
-        Object.defineProperty(zoom, 'ctrlKey', { value: true });
-        fireEvent(target, zoom);
-        expect(historyRead).not.toHaveBeenCalled();
-      } finally { historyRead.mockRestore(); }
-    }
-    fireEvent.wheel(target, { deltaY: -120 });
-    expect(await log().findByText('Turn 138: check pkg138 for unused exports.')).toBeTruthy();
-    fireEvent.keyDown(conversation(), { key: 'PageUp' });
-    expect(await log().findByText('Turn 126: check pkg126 for unused exports.')).toBeTruthy();
-  });
+  test.each([false, true])(
+    'scrolling up a long compact task reads earlier pages (over chart: %s)',
+    async (overChart) => {
+      await openTask('t15');
+      expect(await screen.findByText('Scroll up for earlier messages')).toBeTruthy();
+      expect(log().queryByText('Turn 138: check pkg138 for unused exports.')).toBeNull();
+      let target = conversation();
+      if (overChart) {
+        // A real chart's native wheel guard must not hide input from the history loader.
+        const container = conversation().appendChild(document.createElement('div'));
+        const chart = {
+          title: 'History chart',
+          kind: 'line' as const,
+          labels: ['a', 'b'],
+          series: [{ name: 'values', values: [2, 8] }],
+        };
+        render(
+          <EChart
+            option={chartOption(chart, { width: 480, height: 240 })}
+            width={480}
+            height={240}
+            label="History chart"
+          />,
+          { container },
+        );
+        target = screen.getByRole('img', { name: 'History chart' });
+        await waitFor(() => expect(target.querySelector('svg')).toBeTruthy());
+        const historyRead = vi.spyOn(api, 'history');
+        try {
+          const zoom = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 });
+          // Happy DOM omits wheel modifier fields, so set the actual browser field explicitly.
+          Object.defineProperty(zoom, 'ctrlKey', { value: true });
+          fireEvent(target, zoom);
+          expect(historyRead).not.toHaveBeenCalled();
+        } finally {
+          historyRead.mockRestore();
+        }
+      }
+      fireEvent.wheel(target, { deltaY: -120 });
+      expect(await log().findByText('Turn 138: check pkg138 for unused exports.')).toBeTruthy();
+      fireEvent.keyDown(conversation(), { key: 'PageUp' });
+      expect(await log().findByText('Turn 126: check pkg126 for unused exports.')).toBeTruthy();
+    },
+  );
 
-  test('a subagent picked from the strip\'s list opens in the pane as a conversation; its Thread crumb finds where in its reply, paging the history in', async () => {
+  test("a subagent picked from the strip's list opens in the pane as a conversation; its Thread crumb finds where in its reply, paging the history in", async () => {
     const { user } = await openTask('t15');
     const index = await openSubagentIndex(user);
     await user.click(index.getByRole('button', { name: /^Audit the remaining packages/ }));

@@ -9,8 +9,16 @@ const box = (container: HTMLElement) => container.firstElementChild as HTMLEleme
 test('a close keeps the room while the content fades, then steps to 0fr once and reports', () => {
   vi.useFakeTimers();
   const onClosed = vi.fn();
-  const { container, rerender } = render(<Collapse open onClosed={onClosed}>Body</Collapse>);
-  rerender(<Collapse open={false} onClosed={onClosed}>Body</Collapse>);
+  const { container, rerender } = render(
+    <Collapse open onClosed={onClosed}>
+      Body
+    </Collapse>,
+  );
+  rerender(
+    <Collapse open={false} onClosed={onClosed}>
+      Body
+    </Collapse>,
+  );
   // Closing keeps the room while the content fades (css.test.mjs holds the classes, and the reduced-motion snap).
   expect(box(container).dataset.state).toBe('closing');
   expect(box(container).firstElementChild?.getAttribute('aria-hidden')).toBe('true');
@@ -24,10 +32,22 @@ test('a close keeps the room while the content fades, then steps to 0fr once and
 test('reopening during the fade keeps the room and never reports closed', () => {
   vi.useFakeTimers();
   const onClosed = vi.fn();
-  const { container, rerender } = render(<Collapse open onClosed={onClosed}>Body</Collapse>);
-  rerender(<Collapse open={false} onClosed={onClosed}>Body</Collapse>);
+  const { container, rerender } = render(
+    <Collapse open onClosed={onClosed}>
+      Body
+    </Collapse>,
+  );
+  rerender(
+    <Collapse open={false} onClosed={onClosed}>
+      Body
+    </Collapse>,
+  );
   act(() => vi.advanceTimersByTime(50));
-  rerender(<Collapse open onClosed={onClosed}>Body</Collapse>);
+  rerender(
+    <Collapse open onClosed={onClosed}>
+      Body
+    </Collapse>,
+  );
   act(() => vi.advanceTimersByTime(500));
   expect(box(container).dataset.state).toBe('open');
   expect(onClosed).not.toHaveBeenCalled();

@@ -25,7 +25,9 @@ export function EmptyPane({ leading, children }: Readonly<{ leading: React.React
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {leading && <PaneHeader leading={leading} />}
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-16 text-center animate-rise">{children}</div>
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-16 text-center animate-rise">
+        {children}
+      </div>
     </div>
   );
 }
@@ -40,7 +42,23 @@ export function EmptyPane({ leading, children }: Readonly<{ leading: React.React
  * across Task switches, hides (its command running) while another view fills the pane, and ends with Close, which ends the command.
  * Its content slides up over the band once mounted and back down when `open` turns false, then `onClosed` lets the owner unmount it; the edge stays put.
  */
-export function TerminalDock({ project, thread, open, hidden, panel, onClose, onClosed }: Readonly<{ project: Project; thread?: { id: string; dir: string }; open: boolean; hidden: boolean; panel: Ref<TerminalHandle>; onClose: (to: Project | null) => void; onClosed: () => void }>) {
+export function TerminalDock({
+  project,
+  thread,
+  open,
+  hidden,
+  panel,
+  onClose,
+  onClosed,
+}: Readonly<{
+  project: Project;
+  thread?: { id: string; dir: string };
+  open: boolean;
+  hidden: boolean;
+  panel: Ref<TerminalHandle>;
+  onClose: (to: Project | null) => void;
+  onClosed: () => void;
+}>) {
   const { panelRef, handleProps } = useResizable('terminal-h', 320, 160, 'y');
   // The slide starts one frame after mount, so the first paint is below the band; hiding for another view never replays it.
   const [shown, setShown] = useState(false);
@@ -58,13 +76,28 @@ export function TerminalDock({ project, thread, open, hidden, panel, onClose, on
   const [opened] = useState(open);
   if (!opened) return null;
   return (
-    <section ref={panelRef} aria-label="Terminal" data-command-runner="" className={cn('relative flex h-[var(--panel-h,320px)] shrink-0 flex-col bg-canvas', hidden && 'hidden')}>
-      <div {...handleProps} className="group/handle absolute inset-x-0 -top-1 z-10 flex h-2 cursor-row-resize items-center outline-hidden focus-visible:outline-2 focus-visible:outline-focus" title="Drag to resize · double-click to reset">
+    <section
+      ref={panelRef}
+      aria-label="Terminal"
+      data-command-runner=""
+      className={cn('relative flex h-[var(--panel-h,320px)] shrink-0 flex-col bg-canvas', hidden && 'hidden')}
+    >
+      <div
+        {...handleProps}
+        className="group/handle absolute inset-x-0 -top-1 z-10 flex h-2 cursor-row-resize items-center outline-hidden focus-visible:outline-2 focus-visible:outline-focus"
+        title="Drag to resize · double-click to reset"
+      >
         <div className="fade-rule w-full transition-[scale] duration-100 group-hover/handle:scale-y-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-focus-visible/handle:scale-y-200 group-focus-visible/handle:bg-accent group-focus-visible/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none" />
       </div>
       {/* Clips the slide to the band, so the page never gains a scrollable overflow below it. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-clip">
-        <div className={cn('flex min-h-0 flex-1 flex-col transition-transform duration-240 ease-app', shown && open ? 'translate-y-0' : 'translate-y-full')} inert={!open}>
+        <div
+          className={cn(
+            'flex min-h-0 flex-1 flex-col transition-transform duration-240 ease-app',
+            shown && open ? 'translate-y-0' : 'translate-y-full',
+          )}
+          inert={!open}
+        >
           <CommandRunner ref={panel} project={project} thread={thread} onClose={onClose} />
         </div>
       </div>
@@ -74,7 +107,10 @@ export function TerminalDock({ project, thread, open, hidden, panel, onClose, on
 
 export function LoadingVeil({ show }: Readonly<{ show: boolean }>) {
   return (
-    <Appear show={show} className="absolute inset-x-0 top-header bottom-0 z-20 scale-100 items-center justify-center bg-canvas/70">
+    <Appear
+      show={show}
+      className="absolute inset-x-0 top-header bottom-0 z-20 scale-100 items-center justify-center bg-canvas/70"
+    >
       <output className="flex items-center gap-2 rounded-full bg-canvas px-3 py-1.5 text-caption text-muted">
         <Spinner />
         Loading…
@@ -87,7 +123,9 @@ export function LoadingVeil({ show }: Readonly<{ show: boolean }>) {
 export function ViewLoading({ leading }: Readonly<{ leading: React.ReactNode }>) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-busy="true">
-      <header className={VIEW_BAR}><div className={BAR_BOX}>{leading}</div></header>
+      <header className={VIEW_BAR}>
+        <div className={BAR_BOX}>{leading}</div>
+      </header>
       <Loading className="px-6" />
     </div>
   );
@@ -97,7 +135,9 @@ export function ViewLoading({ leading }: Readonly<{ leading: React.ReactNode }>)
 export function LoadingPane({ leading }: Readonly<{ leading: React.ReactNode }>) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-busy="true" aria-label="Loading conversation">
-      <header className={VIEW_BAR}><div className={BAR_BOX}>{leading}</div></header>
+      <header className={VIEW_BAR}>
+        <div className={BAR_BOX}>{leading}</div>
+      </header>
       <TranscriptSkeleton />
     </div>
   );
@@ -112,7 +152,15 @@ const QUIET_MS = 600;
  * `detailId` once its detail is the one on screen); the Thread the pane holds until then (`held`), and whether
  * the wait has lasted (`lateLoad`).
  */
-export function usePaneLoad({ state, settingsOpen, routinesFor }: { state: State; settingsOpen: boolean; routinesFor: string | null }) {
+export function usePaneLoad({
+  state,
+  settingsOpen,
+  routinesFor,
+}: {
+  state: State;
+  settingsOpen: boolean;
+  routinesFor: string | null;
+}) {
   // Opening a Task reopens the stream: a load that lasts veils the pane with a spinner; only a disconnect that lasts is shown as one.
   const late = useLate(state.connection !== 'connected', QUIET_MS);
   const loading = late && state.connection === 'connecting';
@@ -125,10 +173,14 @@ export function usePaneLoad({ state, settingsOpen, routinesFor }: { state: State
   // The snapshot and the detail drop the Thread select() froze as they land; the pane keeps it until the new Thread has rendered.
   // Keyed to the selection, so one made from Home or a draft holds nothing; let go once the Thread is on screen.
   const [held, setHeld] = useState<{ id: string | null; detail: SessionDetail | null }>({ id: null, detail: null });
-  if (held.id !== state.selectedId || (state.previous && state.previous !== held.detail)) setHeld({ id: state.selectedId, detail: state.previous });
+  if (held.id !== state.selectedId || (state.previous && state.previous !== held.detail))
+    setHeld({ id: state.selectedId, detail: state.previous });
   else if (held.detail && arrivedId && arrivedId === mountedId) setHeld({ id: held.id, detail: null });
 
-  const lateLoad = useLate(!!state.selectedId && (!state.detail || state.detail.id !== mountedId) && !settingsOpen && !routinesFor, QUIET_MS);
+  const lateLoad = useLate(
+    !!state.selectedId && (!state.detail || state.detail.id !== mountedId) && !settingsOpen && !routinesFor,
+    QUIET_MS,
+  );
 
   const detailId = arrivedId === mountedId ? arrivedId : undefined;
   return { loading, connection, mountedId, detailId, held, lateLoad };
@@ -148,30 +200,46 @@ export function useTerminalDock({ state }: { state: State }) {
   const [terminalOpens, setTerminalOpens] = useState(0);
   // The header's Terminal opens a closed terminal; an open one closes, or moves to the pressed Task's Project, through the panel, which confirms while a command runs.
   const terminalPanel = useRef<TerminalHandle>(null);
-  const toggleTerminal = useCallback((projectId: string) => {
-    // A Thread in a worktree opens the terminal in its worktree.
-    const pressed = state.sessions.find((s) => s.id === state.selectedId);
-    const task = pressed?.project_id === projectId && pressed.worktree ? pressed.id : null;
-    const to = terminalId === projectId && terminalTask === task ? null : state.projects.find((p) => p.id === projectId);
-    nextTerminalTask.current = task;
-    // A dock not yet mounted has no command to confirm for.
-    if (terminalId && terminalPanel.current && to !== undefined) terminalPanel.current.end(to);
-    else {
-      if (!terminalId) setTerminalOpens((n) => n + 1);
-      setTerminalId(to === null ? null : projectId);
-      setTerminalTask(to === null ? null : task);
-    }
-  }, [terminalId, terminalTask, state.projects, state.sessions, state.selectedId]);
+  const toggleTerminal = useCallback(
+    (projectId: string) => {
+      // A Thread in a worktree opens the terminal in its worktree.
+      const pressed = state.sessions.find((s) => s.id === state.selectedId);
+      const task = pressed?.project_id === projectId && pressed.worktree ? pressed.id : null;
+      const to =
+        terminalId === projectId && terminalTask === task ? null : state.projects.find((p) => p.id === projectId);
+      nextTerminalTask.current = task;
+      // A dock not yet mounted has no command to confirm for.
+      if (terminalId && terminalPanel.current && to !== undefined) terminalPanel.current.end(to);
+      else {
+        if (!terminalId) setTerminalOpens((n) => n + 1);
+        setTerminalId(to === null ? null : projectId);
+        setTerminalTask(to === null ? null : task);
+      }
+    },
+    [terminalId, terminalTask, state.projects, state.sessions, state.selectedId],
+  );
   const closeTerminal = useCallback((to: Project | null) => {
     setTerminalId(to?.id ?? null);
     setTerminalTask(to ? nextTerminalTask.current : null);
     if (!to) document.getElementById('terminal-link')?.focus();
   }, []);
   // Turning Settings → Terminal off ends every command on the service, and a removed Project takes its terminal: the dock leaves.
-  const terminalProject = terminalId && state.settings.terminal ? state.projects.find((p) => p.id === terminalId) : undefined;
+  const terminalProject =
+    terminalId && state.settings.terminal ? state.projects.find((p) => p.id === terminalId) : undefined;
   // The dock slides out showing the log it had, then unmounts (DESIGN.md Terminal).
   const terminalDock = usePresence(!!terminalProject);
   const [docked, setDocked] = useState<{ project: Project; task: string | null }>();
-  if (terminalProject && (terminalProject !== docked?.project || terminalTask !== docked.task)) setDocked({ project: terminalProject, task: terminalTask });
-  return { terminalId, setTerminalId, terminalProject, terminalOpens, docked, terminalDock, terminalPanel, toggleTerminal, closeTerminal };
+  if (terminalProject && (terminalProject !== docked?.project || terminalTask !== docked.task))
+    setDocked({ project: terminalProject, task: terminalTask });
+  return {
+    terminalId,
+    setTerminalId,
+    terminalProject,
+    terminalOpens,
+    docked,
+    terminalDock,
+    terminalPanel,
+    toggleTerminal,
+    closeTerminal,
+  };
 }

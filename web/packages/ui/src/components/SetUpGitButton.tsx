@@ -9,7 +9,11 @@ import { Button } from './ui/button';
  * "Set up git here": `git init` in the Project folder, offered only where git says the folder
  * is in no repository. The Project's frame then drops `no_git`, so Changes and Files appear.
  */
-export function SetUpGitButton({ session, busy, onDone }: Readonly<{ session: SessionSummary; busy?: string; onDone?: () => void }>) {
+export function SetUpGitButton({
+  session,
+  busy,
+  onDone,
+}: Readonly<{ session: SessionSummary; busy?: string; onDone?: () => void }>) {
   const api = useApi();
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,14 +27,28 @@ export function SetUpGitButton({ session, busy, onDone }: Readonly<{ session: Se
         onClick={() => {
           setRunning(true);
           setError(null);
-          api.gitInit(session.id).then(() => onDone?.(), (e: unknown) => setError(describeError(e))).finally(() => setRunning(false));
+          api
+            .gitInit(session.id)
+            .then(
+              () => onDone?.(),
+              (e: unknown) => setError(describeError(e)),
+            )
+            .finally(() => setRunning(false));
         }}
       >
         <FolderGit2 />
         Set up git here
       </Button>
-      {busy && <Note tone="warn" role="status">{busy}</Note>}
-      {error && <Note tone="error" role="alert">{error}</Note>}
+      {busy && (
+        <Note tone="warn" role="status">
+          {busy}
+        </Note>
+      )}
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
     </div>
   );
 }

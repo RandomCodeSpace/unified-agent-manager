@@ -59,7 +59,10 @@ export function InlinePicker({
   }, [popupRef]);
 
   // A group label heads each run of a group, unless it only repeats the popover's title.
-  const rows = items.map((item, i) => ({ item, label: item.group !== items[i - 1]?.group && item.group !== title ? item.group : undefined }));
+  const rows = items.map((item, i) => ({
+    item,
+    label: item.group !== items[i - 1]?.group && item.group !== title ? item.group : undefined,
+  }));
   return (
     <div
       ref={popupRef}
@@ -76,7 +79,16 @@ export function InlinePicker({
         </span>
       </div>
       {/* The first page's wait holds the list's full height, so the popup does not grow while it scales in. */}
-      <div ref={list} id={id} role="listbox" aria-label={title} className={cn('max-h-[min(300px,40dvh)] overflow-y-auto overflow-x-hidden p-1 pt-0', loading && items.length === 0 && 'min-h-[min(300px,40dvh)]')}>
+      <div
+        ref={list}
+        id={id}
+        role="listbox"
+        aria-label={title}
+        className={cn(
+          'max-h-[min(300px,40dvh)] overflow-y-auto overflow-x-hidden p-1 pt-0',
+          loading && items.length === 0 && 'min-h-[min(300px,40dvh)]',
+        )}
+      >
         {loading && items.length === 0 && <Loading className="px-2" />}
         {!loading && items.length === 0 && empty && <div className="px-2 py-2 text-caption text-muted">{empty}</div>}
         {rows.map(({ item, label }, i) => {
@@ -120,5 +132,9 @@ export function InlinePicker({
 
 /** A keycap in a hint line. */
 export function Key({ children }: Readonly<{ children: ReactNode }>) {
-  return <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs bg-sunken px-1 text-keycap text-muted">{children}</kbd>;
+  return (
+    <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs bg-sunken px-1 text-keycap text-muted">
+      {children}
+    </kbd>
+  );
 }

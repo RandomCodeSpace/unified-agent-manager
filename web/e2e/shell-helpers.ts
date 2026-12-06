@@ -14,9 +14,23 @@ import { binary, expect, MOCK_MODEL, startService, stopService, type Project } f
  * `bin` is the program it starts, the built binary unless a case wraps it.
  * `env` adds variables to the service's environment.
  */
-export type OwnService = { url: string; root: string; context: BrowserContext; page: Page; project: Project; restart: () => Promise<void>; stop: () => Promise<void> };
+export type OwnService = {
+  url: string;
+  root: string;
+  context: BrowserContext;
+  page: Page;
+  project: Project;
+  restart: () => Promise<void>;
+  stop: () => Promise<void>;
+};
 
-export async function ownService(browser: Browser, mockURL: string, dir: string, bin = binary(), env: Record<string, string> = {}): Promise<OwnService> {
+export async function ownService(
+  browser: Browser,
+  mockURL: string,
+  dir: string,
+  bin = binary(),
+  env: Record<string, string> = {},
+): Promise<OwnService> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-own-'));
   let proc: ChildProcess | undefined;
   let context: BrowserContext | undefined;
@@ -38,7 +52,16 @@ export async function ownService(browser: Browser, mockURL: string, dir: string,
       return res.status() === 204 ? null : res.json();
     };
     await api('PATCH', '/api/settings', {
-      custom_models: [{ name: MOCK_MODEL.name, display_name: MOCK_MODEL.displayName, base_url: `${mockURL}/v1`, model_id: MOCK_MODEL.modelId, api_key: 'mock-key', api_key_env: '' }],
+      custom_models: [
+        {
+          name: MOCK_MODEL.name,
+          display_name: MOCK_MODEL.displayName,
+          base_url: `${mockURL}/v1`,
+          model_id: MOCK_MODEL.modelId,
+          api_key: 'mock-key',
+          api_key_env: '',
+        },
+      ],
     });
     const project = (await api('POST', '/api/projects', { dir })) as Project;
     const page = await context.newPage();

@@ -1,13 +1,12 @@
 {
   "name": "uam-web",
-  "private": true,
   "version": "0.0.0",
+  "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=22.12.0"
-  },
   "scripts": {
     "dev": "vite",
+    "fmt": "oxfmt --write .",
+    "fmt:check": "oxfmt --check .",
     "lint": "oxlint .",
     "test": "node --experimental-strip-types --test packages/ui/tests/*.test.mjs",
     "test:dom": "vitest run",
@@ -37,11 +36,15 @@
     "happy-dom": "21.0.4",
     "jscpd": "5.4.3",
     "katex": "0.18.2",
+    "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
     "tailwindcss": "4.3.3",
     "typescript": "7.0.2",
     "vite": "8.4.1",
     "vitest": "5.0.5"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   },
   "packageManager": "pnpm@10.33.0"
 }

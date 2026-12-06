@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "singleQuote": true,
+  "semi": true,
+  "tabWidth": 2,
+  "trailingComma": "all",
+  "printWidth": 120,
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "coverage/**",
+    "e2e/test-results/**",
+    "e2e/playwright-report/**",
+    "pnpm-lock.yaml",
+    "**/*.snap",
+    "**/*.md",
+    "**/*.css",
+    "packages/ui/src/mock/surfaces/*.json"
+  ]
+}

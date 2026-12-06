@@ -30,11 +30,31 @@ const release: Interaction = {
     { id: 'later', label: 'Later' },
   ],
   questions: [
-    { text: 'Version', custom: true, field: { name: 'version', type: 'string', required: true, help: 'Like 1.2.3', max_length: 500 } },
+    {
+      text: 'Version',
+      custom: true,
+      field: { name: 'version', type: 'string', required: true, help: 'Like 1.2.3', max_length: 500 },
+    },
     { text: 'Notes', custom: true, field: { name: 'notes', type: 'string', multiline: true, max_length: 4000 } },
-    { text: 'Environment', custom: false, choices: ['staging', 'prod'], field: { name: 'env', type: 'string', required: true, default: ['staging'] } },
-    { text: 'Checks', custom: false, multiple: true, choices: ['lint', 'test'], field: { name: 'checks', type: 'array' } },
-    { text: 'Tag the release', custom: false, choices: ['Yes', 'No'], field: { name: 'tag', type: 'boolean', default: ['No'] } },
+    {
+      text: 'Environment',
+      custom: false,
+      choices: ['staging', 'prod'],
+      field: { name: 'env', type: 'string', required: true, default: ['staging'] },
+    },
+    {
+      text: 'Checks',
+      custom: false,
+      multiple: true,
+      choices: ['lint', 'test'],
+      field: { name: 'checks', type: 'array' },
+    },
+    {
+      text: 'Tag the release',
+      custom: false,
+      choices: ['Yes', 'No'],
+      field: { name: 'tag', type: 'boolean', default: ['No'] },
+    },
   ],
 };
 
@@ -103,7 +123,9 @@ describe('a uam form', () => {
     await user.click(card.getByRole('checkbox', { name: 'test' }));
     await user.click(card.getByRole('checkbox', { name: 'Tag the release' }));
     await user.click(card.getByRole('button', { name: 'Later' }));
-    await waitFor(() => expect(sent).toEqual([{ decision: 'later', answers: [['1.2.3'], [], ['prod'], ['test'], ['Yes']] }]));
+    await waitFor(() =>
+      expect(sent).toEqual([{ decision: 'later', answers: [['1.2.3'], [], ['prod'], ['test'], ['Yes']] }]),
+    );
   });
 
   test('Enter in a line chooses the first action, and Dismiss cancels', async () => {
@@ -114,7 +136,9 @@ describe('a uam form', () => {
     expect(first.sent).toEqual([]);
     await new Promise((resolve) => setTimeout(resolve, ARRIVAL_GUARD_MS));
     await first.user.type(version, '{Enter}');
-    await waitFor(() => expect(first.sent).toEqual([{ decision: 'deploy', answers: [['2.0'], [], ['staging'], [], ['No']] }]));
+    await waitFor(() =>
+      expect(first.sent).toEqual([{ decision: 'deploy', answers: [['2.0'], [], ['staging'], [], ['No']] }]),
+    );
   });
 
   test('Dismiss sends a cancel', async () => {
@@ -139,9 +163,23 @@ describe('a uam form', () => {
   });
 
   test('a settled call reads from its input and result alone, as after a restart', () => {
-    const input = { title: 'Release settings', fields: [{ kind: 'TextField', name: 'version', label: 'Version' }, { kind: 'CheckBox', name: 'tag', label: 'Tag' }], actions: [{ name: 'deploy', label: 'Deploy' }] };
-    const tool = (output: string, status: ToolCall['status'] = 'completed') => ({ name: 'uam_form', status, input: JSON.stringify(input), output }) as ToolCall;
-    expect(questionOf(tool('{"status":"submitted","action":"deploy","values":{"tag":true,"version":"1.2.3"}}'), undefined, false)).toMatchObject({
+    const input = {
+      title: 'Release settings',
+      fields: [
+        { kind: 'TextField', name: 'version', label: 'Version' },
+        { kind: 'CheckBox', name: 'tag', label: 'Tag' },
+      ],
+      actions: [{ name: 'deploy', label: 'Deploy' }],
+    };
+    const tool = (output: string, status: ToolCall['status'] = 'completed') =>
+      ({ name: 'uam_form', status, input: JSON.stringify(input), output }) as ToolCall;
+    expect(
+      questionOf(
+        tool('{"status":"submitted","action":"deploy","values":{"tag":true,"version":"1.2.3"}}'),
+        undefined,
+        false,
+      ),
+    ).toMatchObject({
       outcome: 'answered',
       form: true,
       answer: 'Deploy · Version: 1.2.3 · Tag: yes',

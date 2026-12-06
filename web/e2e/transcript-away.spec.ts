@@ -4,17 +4,44 @@ import path from 'node:path';
 import { conversation, expect, openHome, send, startThread, test, threadState } from './harness';
 import { line, lines, offsetOf, settledScrollTop, threadId, topItem, yolo } from './transcript-helpers';
 
-test('a Thread that worked while you were away says what happened, and Jump to where you stopped shows the first new message', async ({ page, project, model, uam, workdir }) => {
-  fs.writeFileSync(path.join(workdir, 'package.json'), JSON.stringify({ name: 'fixture', scripts: { test: 'exit 0' } }));
+test('a Thread that worked while you were away says what happened, and Jump to where you stopped shows the first new message', async ({
+  page,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
+  fs.writeFileSync(
+    path.join(workdir, 'package.json'),
+    JSON.stringify({ name: 'fixture', scripts: { test: 'exit 0' } }),
+  );
   model.reply('before you go', 'See you later.');
   const away = (n: number) => `away line ${String(n).padStart(3, '0')}`;
-  model.on({ toolCallId: 'call_test' }, { content: Array.from({ length: 60 }, (_, i) => away(i + 1)).join('\n\n') }, { chunkSize: 100_000 }, 'result of call_test');
-  model.on({ userMessage: 'work while I am away' }, {
-    toolCalls: [
-      { id: 'call_note', name: 'create', arguments: JSON.stringify({ path: path.join(workdir, 'notes.txt'), file_text: 'note\n' }) },
-      { id: 'call_test', name: 'bash', arguments: JSON.stringify({ command: 'npm test', description: 'Run the tests' }) },
-    ],
-  }, {}, 'tools for work while I am away');
+  model.on(
+    { toolCallId: 'call_test' },
+    { content: Array.from({ length: 60 }, (_, i) => away(i + 1)).join('\n\n') },
+    { chunkSize: 100_000 },
+    'result of call_test',
+  );
+  model.on(
+    { userMessage: 'work while I am away' },
+    {
+      toolCalls: [
+        {
+          id: 'call_note',
+          name: 'create',
+          arguments: JSON.stringify({ path: path.join(workdir, 'notes.txt'), file_text: 'note\n' }),
+        },
+        {
+          id: 'call_test',
+          name: 'bash',
+          arguments: JSON.stringify({ command: 'npm test', description: 'Run the tests' }),
+        },
+      ],
+    },
+    {},
+    'tools for work while I am away',
+  );
   const url = await startThread(page, project, 'before you go');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await yolo(page, uam.api);
@@ -24,16 +51,23 @@ test('a Thread that worked while you were away says what happened, and Jump to w
   // The reader goes Home, then the next prompt arrives from elsewhere and the turn runs while they are away.
   const id = threadId(page);
   await openHome(page);
-  await uam.api('POST', `/api/sessions/${id}/prompt`, { text: 'work while I am away', request_id: crypto.randomUUID() });
+  await uam.api('POST', `/api/sessions/${id}/prompt`, {
+    text: 'work while I am away',
+    request_id: crypto.randomUUID(),
+  });
   // The row read Finished before the prompt too: it counts once the turn's last model call was answered.
   await expect.poll(() => model.served().some((s) => s.fixture === 'result of call_test')).toBe(true);
-  const row = page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: new RegExp(`^${project.name} .*Finished`) });
+  const row = page
+    .getByRole('list', { name: 'Unsettled threads' })
+    .getByRole('button', { name: new RegExp(`^${project.name} .*Finished`) });
   await expect(row).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'notes.txt'), 'utf8')).toBe('note\n');
 
   await row.click();
   await expect(page).toHaveURL(url);
-  await expect(since).toHaveText(/^Since you left \(<1 min\): the agent finished, ran the tests, and changed 1 file\.\s*Jump to where you stopped/);
+  await expect(since).toHaveText(
+    /^Since you left \(<1 min\): the agent finished, ran the tests, and changed 1 file\.\s*Jump to where you stopped/,
+  );
   // Opened at the newest text; the jump goes back to the first thing not seen, the prompt sent while away.
   const first = conv.getByText('work while I am away', { exact: true });
   await expect(conv.getByText(away(60), { exact: true })).toBeInViewport();
@@ -51,8 +85,17 @@ test('a Thread that worked while you were away says what happened, and Jump to w
   await expect(since).toHaveCount(0);
 });
 
-test('Settings and Routines over a Thread give it back at its scroll position with its open rows, and are not leaving', async ({ page, project, model, uam }) => {
-  model.toolRound('long answer with steps', [{ id: 'call_seq', name: 'bash', arguments: { command: 'seq 1 3', description: 'Count to three' } }], lines(80));
+test('Settings and Routines over a Thread give it back at its scroll position with its open rows, and are not leaving', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  model.toolRound(
+    'long answer with steps',
+    [{ id: 'call_seq', name: 'bash', arguments: { command: 'seq 1 3', description: 'Count to three' } }],
+    lines(80),
+  );
   model.reply('say more', 'More, said while Routines was open.', { latency: 2000 });
   await startThread(page, project, 'long answer with steps');
   await yolo(page, uam.api);
@@ -68,7 +111,9 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
   await expect(call).toHaveAttribute('aria-expanded', 'true');
   // The reader's place: the paragraph at the top of the view and its offset.
   const toMiddle = async () => {
-    await conv.evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2); });
+    await conv.evaluate((el) => {
+      el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2);
+    });
     expect(await settledScrollTop(page)).toBeGreaterThan(0);
     return topItem(page);
   };
@@ -103,7 +148,11 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
   await expect(threadState(page, 'Working')).toBeVisible();
   await sidebar.getByRole('button', { name: 'Routines', exact: true }).click();
   await expect(conv).toBeHidden();
-  await expect(page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: new RegExp(`^${project.name} .*Finished`) })).toBeVisible();
+  await expect(
+    page
+      .getByRole('list', { name: 'Unsettled threads' })
+      .getByRole('button', { name: new RegExp(`^${project.name} .*Finished`) }),
+  ).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(conv.getByText('More, said while Routines was open.')).toBeVisible();
   await expect(counts).toHaveAttribute('aria-expanded', 'true');

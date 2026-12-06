@@ -32,20 +32,45 @@ const PAGES = 'pages';
 const META = 'meta';
 
 export type Key = [task: string, agent: string, representation: string, cursor: string];
-export interface Entry { key: Key; bytes: number; used: number }
-interface Stored { items: Item[]; before: string; after?: string }
+export interface Entry {
+  key: Key;
+  bytes: number;
+  used: number;
+}
+interface Stored {
+  items: Item[];
+  before: string;
+  after?: string;
+}
 
 export const cacheKey = (task: string, agent: string, cursor: string): Key => [task, agent, REPRESENTATION, cursor];
 export const budgetFor = (quota?: number) => (quota ? Math.min(64 * MIB, quota / 10) : 32 * MIB);
-const size = (stored: Stored) => stored.items.reduce((bytes, item) => bytes + accountItem(item), 64 + (stored.before.length + (stored.after?.length ?? 0)) * 2);
+const size = (stored: Stored) =>
+  stored.items.reduce(
+    (bytes, item) => bytes + accountItem(item),
+    64 + (stored.before.length + (stored.after?.length ?? 0)) * 2,
+  );
 
 /** A stored page as the reducers take it; see historyPage for the seq. */
 export function stamp(stored: Stored, epoch: string | undefined): HistoryPage {
-  return { items: stored.items, before: stored.before, after: stored.after, seq: -1, epoch, representation: REPRESENTATION, archive: true };
+  return {
+    items: stored.items,
+    before: stored.before,
+    after: stored.after,
+    seq: -1,
+    epoch,
+    representation: REPRESENTATION,
+    archive: true,
+  };
 }
 
 /** The keys the policy above deletes. `marked` is null when the marks are unreadable; then no Task goes for lacking one. */
-export function evictions(entries: readonly Entry[], budget: number, now: number, marked: ReadonlySet<string> | null = null): Key[] {
+export function evictions(
+  entries: readonly Entry[],
+  budget: number,
+  now: number,
+  marked: ReadonlySet<string> | null = null,
+): Key[] {
   const tasks = new Map<string, { used: number; bytes: number; entries: Entry[] }>();
   for (const entry of entries) {
     const task = tasks.get(entry.key[0]);
@@ -61,7 +86,7 @@ export function evictions(entries: readonly Entry[], budget: number, now: number
   let total = 0;
   for (const [id, task] of tasks) {
     if (now - task.used > TTL || (marked && !marked.has(id))) {
-      victims.push(...task.entries.map(entry => entry.key));
+      victims.push(...task.entries.map((entry) => entry.key));
       tasks.delete(id);
       continue;
     }
@@ -76,7 +101,7 @@ export function evictions(entries: readonly Entry[], budget: number, now: number
   if (total <= budget) return victims;
   for (const task of [...tasks.values()].sort((a, b) => a.used - b.used)) {
     if (total <= budget * 0.9) break;
-    victims.push(...task.entries.map(entry => entry.key));
+    victims.push(...task.entries.map((entry) => entry.key));
     total -= task.bytes;
   }
   return victims;
@@ -103,25 +128,36 @@ function open(): Promise<IDBDatabase> {
       const opened = request.result;
       if (failed) return opened.close();
       // A clear or a newer schema elsewhere proceeds; the next use opens again.
-      opened.onversionchange = () => { opened.close(); db = null; };
-      opened.onclose = () => { db = null; };
+      opened.onversionchange = () => {
+        opened.close();
+        db = null;
+      };
+      opened.onclose = () => {
+        db = null;
+      };
       resolve(opened);
     };
     request.onerror = () => reject(request.error ?? new Error('The history cache could not open.'));
     // An older tab holds the database open: read from the network rather than wait.
-    request.onblocked = () => { failed = true; db = null; reject(new Error('The history cache is busy.')); };
+    request.onblocked = () => {
+      failed = true;
+      db = null;
+      reject(new Error('The history cache is busy.'));
+    };
   });
   return db;
 }
 
-const settled = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => {
-  tx.oncomplete = () => resolve();
-  tx.onabort = () => reject(tx.error ?? new DOMException('The history cache write was aborted.', 'AbortError'));
-});
-const result = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error ?? new Error('The history cache request failed.'));
-});
+const settled = (tx: IDBTransaction) =>
+  new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new DOMException('The history cache write was aborted.', 'AbortError'));
+  });
+const result = <T>(request: IDBRequest<T>) =>
+  new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('The history cache request failed.'));
+  });
 
 function idle(run: () => void) {
   if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 5000 });
@@ -142,7 +178,10 @@ function schedule(wrote = false) {
 async function maintain(shrink = 0) {
   const at = clearCount();
   const opening = open();
-  quota ??= (navigator.storage?.estimate?.() ?? Promise.resolve<StorageEstimate>({})).then(e => budgetFor(e.quota), () => budgetFor());
+  quota ??= (navigator.storage?.estimate?.() ?? Promise.resolve<StorageEstimate>({})).then(
+    (e) => budgetFor(e.quota),
+    () => budgetFor(),
+  );
   const [database, budget] = await Promise.all([opening, quota]);
   if (at !== clearCount()) return;
   const time = Date.now();
@@ -152,11 +191,14 @@ async function maintain(shrink = 0) {
   evict = false;
   if (!sweep && !touches.size) return;
   const tx = database.transaction([PAGES, META], 'readwrite');
-  const pages = tx.objectStore(PAGES), meta = tx.objectStore(META);
+  const pages = tx.objectStore(PAGES),
+    meta = tx.objectStore(META);
   if (!sweep) {
     for (const key of touches.values()) {
       const request = meta.get(key) as IDBRequest<Entry | undefined>;
-      request.onsuccess = () => { if (request.result) meta.put({ ...request.result, used: time }); };
+      request.onsuccess = () => {
+        if (request.result) meta.put({ ...request.result, used: time });
+      };
     }
     return settled(tx);
   }
@@ -168,16 +210,21 @@ async function maintain(shrink = 0) {
   }
   const stored = entries.reduce((bytes, entry) => bytes + entry.bytes, 0);
   const marks = readMarks();
-  const victims = evictions(entries, shrink ? Math.min(budget, stored * shrink) : budget, time, marks && new Set(Object.keys(marks)));
+  const victims = evictions(
+    entries,
+    shrink ? Math.min(budget, stored * shrink) : budget,
+    time,
+    marks && new Set(Object.keys(marks)),
+  );
   for (const key of victims) {
     pages.delete(key);
     meta.delete(key);
   }
   await settled(tx);
   // Tasks left without pages lose their marks.
-  const gone = new Set(victims.map(key => JSON.stringify(key)));
-  const kept = new Set(entries.filter(entry => !gone.has(JSON.stringify(entry.key))).map(entry => entry.key[0]));
-  unmarkTasks(new Set(victims.map(key => key[0]).filter(task => !kept.has(task))));
+  const gone = new Set(victims.map((key) => JSON.stringify(key)));
+  const kept = new Set(entries.filter((entry) => !gone.has(JSON.stringify(entry.key))).map((entry) => entry.key[0]));
+  unmarkTasks(new Set(victims.map((key) => key[0]).filter((task) => !kept.has(task))));
 }
 
 async function put(key: Key, stored: Stored) {
@@ -199,11 +246,19 @@ async function store(key: Key, stored: Stored, at: number) {
   schedule(true);
 }
 
-export async function read(task: string, agent: string, cursor: string, epoch: string | undefined): Promise<HistoryPage | undefined> {
+export async function read(
+  task: string,
+  agent: string,
+  cursor: string,
+  epoch: string | undefined,
+): Promise<HistoryPage | undefined> {
   const at = clearCount();
   const key = cacheKey(task, agent, cursor);
-  const stored = await open().then(database => result(database.transaction(PAGES).objectStore(PAGES).get(key) as IDBRequest<Stored | undefined>));
-  if (!stored || !Array.isArray(stored.items) || typeof stored.before !== 'string' || at !== clearCount()) return undefined;
+  const stored = await open().then((database) =>
+    result(database.transaction(PAGES).objectStore(PAGES).get(key) as IDBRequest<Stored | undefined>),
+  );
+  if (!stored || !Array.isArray(stored.items) || typeof stored.before !== 'string' || at !== clearCount())
+    return undefined;
   touched.set(JSON.stringify(key), key);
   schedule();
   return stamp(stored, epoch);
@@ -213,7 +268,9 @@ export async function read(task: string, agent: string, cursor: string, epoch: s
 export function write(task: string, agent: string, cursor: string, page: HistoryPage) {
   const at = clearCount();
   const stored: Stored = { items: page.items, before: page.before, after: page.after };
-  idle(() => { if (at === clearCount()) void store(cacheKey(task, agent, cursor), stored, at).catch(() => {}); });
+  idle(() => {
+    if (at === clearCount()) void store(cacheKey(task, agent, cursor), stored, at).catch(() => {});
+  });
 }
 
 export async function forget(task: string) {
@@ -227,6 +284,9 @@ export async function forget(task: string) {
 /** A clear: pending work is dropped and the connection closes so the database can be deleted. */
 export function close() {
   touched.clear();
-  void db?.then(database => database.close(), () => {});
+  void db?.then(
+    (database) => database.close(),
+    () => {},
+  );
   db = null;
 }

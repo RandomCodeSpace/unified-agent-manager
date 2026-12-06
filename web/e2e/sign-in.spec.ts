@@ -4,7 +4,10 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './harness';
 import { ownService } from './shell-helpers';
 
-test('a wrong token is refused; the real token signs in and the session survives a reload', async ({ browser, uam }) => {
+test('a wrong token is refused; the real token signs in and the session survives a reload', async ({
+  browser,
+  uam,
+}) => {
   const context = await browser.newContext({ baseURL: uam.url, viewport: { width: 1280, height: 900 } });
   try {
     const page = await context.newPage();
@@ -36,12 +39,18 @@ test('a wrong token is refused; the real token signs in and the session survives
   }
 });
 
-test('Log out ends the session on the server, a new token ends the others, and sign-in is rate limited', async ({ browser, uam, workdir }) => {
+test('Log out ends the session on the server, a new token ends the others, and sign-in is rate limited', async ({
+  browser,
+  uam,
+  workdir,
+}) => {
   const own = await ownService(browser, uam.mock.url, workdir);
   const other = await browser.newContext({ baseURL: own.url, viewport: { width: 1280, height: 900 } });
   try {
     const tokenFile = path.join(own.root, 'config', 'web-token');
-    expect((await other.request.post('/api/login', { data: { token: fs.readFileSync(tokenFile, 'utf8').trim() } })).status()).toBe(204);
+    expect(
+      (await other.request.post('/api/login', { data: { token: fs.readFileSync(tokenFile, 'utf8').trim() } })).status(),
+    ).toBe(204);
     const { page } = own;
     const signIn = (p: Page) => p.getByRole('heading', { name: 'Sign in to UAM' });
     // The cookie as a client that kept a copy would replay it.
@@ -50,7 +59,10 @@ test('Log out ends the session on the server, a new token ends the others, and s
     expect(await replay()).toBe(200);
 
     await page.goto('/#settings');
-    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'UAM and access', exact: true }).click();
+    await page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'UAM and access', exact: true })
+      .click();
     await page.getByRole('button', { name: 'Log out' }).click();
     await expect(signIn(page)).toBeVisible();
     await expect(page).toHaveTitle('UAM');

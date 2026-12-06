@@ -4,7 +4,11 @@ import path from 'node:path';
 import { attach, sidebarRow } from './composer-helpers';
 import { conversation, expect, newThread, send, startThread, test, threadState, type Project } from './harness';
 
-test('a long message grows the box to its cap, then scrolls inside it; Send and the toolbar stay in view', async ({ page, project, model }) => {
+test('a long message grows the box to its cap, then scrolls inside it; Send and the toolbar stay in view', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('size check', 'Sized.');
   await startThread(page, project, 'size check');
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -27,7 +31,8 @@ test('a long message grows the box to its cap, then scrolls inside it; Send and 
   // The caret's line is the one in view: the box scrolled inside itself, the page did not.
   expect(await box.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
-  for (const name of ['Send', /^Attach files/, 'Model: Mock']) await expect(page.getByRole('button', { name, exact: typeof name === 'string' })).toBeInViewport({ ratio: 1 });
+  for (const name of ['Send', /^Attach files/, 'Model: Mock'])
+    await expect(page.getByRole('button', { name, exact: typeof name === 'string' })).toBeInViewport({ ratio: 1 });
 });
 
 test('typing with focus outside the box focuses it and keeps the first character', async ({ page, project, model }) => {
@@ -43,7 +48,12 @@ test('typing with focus outside the box focuses it and keeps the first character
   await expect(box).toHaveValue('hello there');
 });
 
-test('a New thread pane keeps its typed text per Project across another Thread and a reload; its attachments are not kept', async ({ page, uam, project, model }) => {
+test('a New thread pane keeps its typed text per Project across another Thread and a reload; its attachments are not kept', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   model.reply('seed thread', 'Seeded.').title('seed thread', 'Seed row');
   const dir = path.join(uam.home, 'projects', `other-${path.basename(project.dir)}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -58,7 +68,9 @@ test('a New thread pane keeps its typed text per Project across another Thread a
   const chip = page.getByRole('button', { name: 'Remove notes.txt' });
   await expect(chip).toBeVisible();
   // The draft is written shortly after the last change.
-  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k) ?? '', `uam.draft.new.${project.id}`)).toContain('kept for later');
+  await expect
+    .poll(() => page.evaluate((k) => localStorage.getItem(k) ?? '', `uam.draft.new.${project.id}`))
+    .toContain('kept for later');
 
   await sidebarRow(page, 'Seed row').click();
   await expect(conversation(page).getByText('Seeded.')).toBeVisible();
@@ -72,14 +84,28 @@ test('a New thread pane keeps its typed text per Project across another Thread a
   await expect(box).toHaveValue('');
 
   await page.reload();
-  await expect(page.getByRole('navigation', { name: 'Threads' }).or(page.getByRole('navigation', { name: 'Sidebar' })).first()).toBeVisible();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Threads' })
+      .or(page.getByRole('navigation', { name: 'Sidebar' }))
+      .first(),
+  ).toBeVisible();
   await newThread(page, project);
   await expect(box).toHaveValue('kept for later');
   await expect(chip).toHaveCount(0);
-  expect(model.served().map((s) => s.fixture).filter((f) => f.startsWith('reply'))).toEqual(['reply seed thread']);
+  expect(
+    model
+      .served()
+      .map((s) => s.fixture)
+      .filter((f) => f.startsWith('reply')),
+  ).toEqual(['reply seed thread']);
 });
 
-test('Up recalls earlier prompts newest first; Down past the newest and Esc bring the draft back', async ({ page, project, model }) => {
+test('Up recalls earlier prompts newest first; Down past the newest and Esc bring the draft back', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('first prompt', 'First answer.');
   model.reply('second prompt', 'Second answer.');
   await startThread(page, project, 'first prompt');
@@ -110,11 +136,30 @@ test('Up recalls earlier prompts newest first; Down past the newest and Esc brin
   expect(model.served()).toHaveLength(2);
 });
 
-test('with the send default After this turn, Enter queues and Ctrl+Enter sends now', async ({ page, uam, project, model, workdir }) => {
+test('with the send default After this turn, Enter queues and Ctrl+Enter sends now', async ({
+  page,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
   await uam.api('PATCH', '/api/settings', { send_default: 'queue' });
   try {
     // The turn waits on a permission request while both messages are sent.
-    model.on({ userMessage: 'hold job' }, { toolCalls: [{ id: 'call_swap', name: 'create', arguments: JSON.stringify({ path: path.join(workdir, 'swap.txt'), file_text: 'swap\n' }) }] }, {}, 'tools for hold job');
+    model.on(
+      { userMessage: 'hold job' },
+      {
+        toolCalls: [
+          {
+            id: 'call_swap',
+            name: 'create',
+            arguments: JSON.stringify({ path: path.join(workdir, 'swap.txt'), file_text: 'swap\n' }),
+          },
+        ],
+      },
+      {},
+      'tools for hold job',
+    );
     model.reply('steer this in', 'Steered in.');
     model.reply('queued by enter', 'Queued one ran.');
     await startThread(page, project, 'hold job');
@@ -146,19 +191,34 @@ test('with the send default After this turn, Enter queues and Ctrl+Enter sends n
     await expect(conversation(page).getByText('Queued one ran.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     // The steer joined the running turn (its request carries the tool result); the queued message ran as the next turn.
-    expect(model.served().map((s) => s.fixture)).toEqual(['tools for hold job', 'reply steer this in', 'reply queued by enter']);
-    expect(model.served()[1].request.messages.some((m) => m.role === 'tool' && m.tool_call_id === 'call_swap')).toBe(true);
+    expect(model.served().map((s) => s.fixture)).toEqual([
+      'tools for hold job',
+      'reply steer this in',
+      'reply queued by enter',
+    ]);
+    expect(model.served()[1].request.messages.some((m) => m.role === 'tool' && m.tool_call_id === 'call_swap')).toBe(
+      true,
+    );
   } finally {
     await uam.api('PATCH', '/api/settings', { send_default: 'steer' });
   }
 });
 
-test('a settled Thread\'s composer is one row with Reopen; Reopen gives the box back, focused', async ({ page, uam, project, model }) => {
+test("a settled Thread's composer is one row with Reopen; Reopen gives the box back, focused", async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   model.reply('settle me', 'Ready to settle.');
   const url = await startThread(page, project, 'settle me');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const box = page.getByRole('textbox', { name: 'Message' });
-  const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Model: Mock' }).or(page.getByRole('button', { name: 'Reopen', exact: true })) });
+  const form = page.locator('form').filter({
+    has: page
+      .getByRole('button', { name: 'Model: Mock' })
+      .or(page.getByRole('button', { name: 'Reopen', exact: true })),
+  });
   const open = (await form.boundingBox())!.height;
 
   await uam.api('POST', `/api/sessions/${url.split('#task=')[1]}/settle`);

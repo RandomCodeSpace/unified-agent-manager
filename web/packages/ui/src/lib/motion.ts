@@ -57,7 +57,11 @@ export const MOTION_NOTICE = 'Your system asks for reduced motion; Motion can ma
  */
 export function motionNoticeDue(): boolean {
   try {
-    return loadMotion() === 'on' && !localStorage.getItem(MOTION_NOTICED_KEY) && !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return (
+      loadMotion() === 'on' &&
+      !localStorage.getItem(MOTION_NOTICED_KEY) &&
+      !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    );
   } catch {
     return false;
   }

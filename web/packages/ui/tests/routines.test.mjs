@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ROUTINE_MODES, autopilotHint, clockText, describeSchedule, outcomeLabel, outcomeTone, placeLabel, routineModeLabel, scheduleOf, untilText } from '../src/lib/routines.ts';
+import {
+  ROUTINE_MODES,
+  autopilotHint,
+  clockText,
+  describeSchedule,
+  outcomeLabel,
+  outcomeTone,
+  placeLabel,
+  routineModeLabel,
+  scheduleOf,
+  untilText,
+} from '../src/lib/routines.ts';
 
 test('a schedule reads in plain words', () => {
   assert.equal(describeSchedule({ kind: 'weekdays', time: '09:00' }, 'en-GB'), 'Every weekday at 09:00');
@@ -26,7 +37,10 @@ test('a routine’s mode and its autopilot choice read together; the form offers
   assert.equal(routineModeLabel({ mode: 'safe', autopilot: false }), 'Safe');
   assert.equal(routineModeLabel({ mode: 'safe', autopilot: true }), 'Safe with autopilot');
   // Autopilot is a choice of its own, so no mode carries it.
-  assert.deepEqual(ROUTINE_MODES.map((m) => m.value), ['yolo', 'safe']);
+  assert.deepEqual(
+    ROUTINE_MODES.map((m) => m.value),
+    ['yolo', 'safe'],
+  );
   assert.match(autopilotHint(false), /one turn/);
   assert.match(autopilotHint(true), /turn after turn/);
 });

@@ -41,8 +41,9 @@ export function Login({ onLoggedIn }: Readonly<{ onLoggedIn: () => void }>) {
           <Brand className="[&_svg]:size-8 [&>span]:text-display-md" />
           <h1 className="text-display-md">Sign in to UAM</h1>
           <p className="text-ui text-muted">
-            Enter the access token for this server. To see it, run <code className="rounded-xs bg-sunken px-1 font-sans text-caption text-ink">uam web</code> on the server; it prints the token whether or not the service is already
-            running.
+            Enter the access token for this server. To see it, run{' '}
+            <code className="rounded-xs bg-sunken px-1 font-sans text-caption text-ink">uam web</code> on the server; it
+            prints the token whether or not the service is already running.
           </p>
         </div>
         <div className="flex flex-col gap-1">

@@ -1,5 +1,14 @@
 import { Hourglass, MessageCircleQuestion } from 'lucide-react';
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { useApi } from '../ApiContext';
 import { describeError, type ApiClient, type Aside, type AsideAnswer, type Command, type SessionDetail } from '../api';
 import { asideQuestion, asideTurn } from '../lib/aside';
@@ -15,7 +24,13 @@ import { HelpTip } from './ui/tooltip';
 /** `/btw <question>`: a question to the open conversation, answered by its current model, kept with the Task and never sent to the agent. A bare `/btw` shows the Task's asides. */
 export const ASIDE_COMMAND = 'btw';
 const CLOSED_REASON = "Ask aside needs the Thread's conversation open. Send a prompt to open it first.";
-const ASIDE: Command = { name: ASIDE_COMMAND, description: 'Ask aside, kept out of the Thread', kind: 'command', input_hint: 'question', allow_during_turn: true };
+const ASIDE: Command = {
+  name: ASIDE_COMMAND,
+  description: 'Ask aside, kept out of the Thread',
+  kind: 'command',
+  input_hint: 'question',
+  allow_during_turn: true,
+};
 const listed = new WeakMap<readonly Command[], { open: Command[]; closed: Command[] }>();
 
 /**
@@ -55,7 +70,9 @@ let pages = new WeakMap<object, Map<string, TaskAsides>>();
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => {
   listeners.add(fn);
-  return () => { listeners.delete(fn); };
+  return () => {
+    listeners.delete(fn);
+  };
 };
 const readOf = (owner: object, task: string) => pages.get(owner)?.get(task) ?? NONE;
 function write(owner: object, task: string, change: (t: TaskAsides) => TaskAsides) {
@@ -118,7 +135,16 @@ export function useAsides(session: SessionDetail, live: boolean) {
   const t = useTaskAsides(session.id, true);
   const waiting = useRef<{ controller: AbortController; owner: ApiClient; task: string } | null>(null);
   const pending = waits(t.local);
-  const scope = [session.id, session.provider, session.conversation_id, session.model, session.effort, session.context_size, session.stage, session.open].join('\u0000');
+  const scope = [
+    session.id,
+    session.provider,
+    session.conversation_id,
+    session.model,
+    session.effort,
+    session.context_size,
+    session.stage,
+    session.open,
+  ].join('\u0000');
 
   const cancel = () => {
     const w = waiting.current;
@@ -133,9 +159,15 @@ export function useAsides(session: SessionDetail, live: boolean) {
   const ask = (question: string) => {
     const text = question.trim();
     if (!text || pending) return;
-    const owner = api, task = session.id;
+    const owner = api,
+      task = session.id;
     const prior = t.kept.map((a) => ({ question: a.question, answer: a.answer }));
-    const local: LocalAside = { question: text, asked_at: new Date().toISOString(), turn: asideTurn(session.items), working: live };
+    const local: LocalAside = {
+      question: text,
+      asked_at: new Date().toISOString(),
+      turn: asideTurn(session.items),
+      working: live,
+    };
     const controller = new AbortController();
     waiting.current = { controller, owner, task };
     write(owner, task, (x) => ({ ...x, local }));
@@ -164,25 +196,69 @@ interface Row {
   error?: string;
 }
 
-const rowOf = (a: Aside): Row => ({ key: a.id, question: a.question, asked_at: a.asked_at, working: !!a.working, answer: a.answer, truncated: a.truncated });
-const localRow = (a: LocalAside): Row => ({ key: 'local', question: a.question, asked_at: a.asked_at, working: a.working, answer: a.answer?.text, truncated: a.answer?.truncated, error: a.error });
+const rowOf = (a: Aside): Row => ({
+  key: a.id,
+  question: a.question,
+  asked_at: a.asked_at,
+  working: !!a.working,
+  answer: a.answer,
+  truncated: a.truncated,
+});
+const localRow = (a: LocalAside): Row => ({
+  key: 'local',
+  question: a.question,
+  asked_at: a.asked_at,
+  working: a.working,
+  answer: a.answer?.text,
+  truncated: a.answer?.truncated,
+  error: a.error,
+});
 
 /** `code` spans in a question, the rest as typed. */
 function Question({ text }: Readonly<{ text: string }>) {
-  return <>{text.split('`').map((part, n) => (n % 2 ? <code key={n} className="rounded-xs bg-sunken px-1 font-mono text-code-sm">{part}</code> : <Fragment key={n}>{part}</Fragment>))}</>;
+  return (
+    <>
+      {text.split('`').map((part, n) =>
+        n % 2 ? (
+          <code key={n} className="rounded-xs bg-sunken px-1 font-mono text-code-sm">
+            {part}
+          </code>
+        ) : (
+          <Fragment key={n}>{part}</Fragment>
+        ),
+      )}
+    </>
+  );
 }
 
 function Entry({ row }: Readonly<{ row: Row }>) {
   return (
     <article aria-label="Aside">
-      <PanelSection label={clockTime(row.asked_at)} meta={<span title={dateTime(row.asked_at)}>{row.working ? 'while the agent worked' : 'after the turn ended'}</span>}>
-        <Clamp noun="question" height={44}><p className="break-words text-ui font-medium text-ink"><Question text={row.question} /></p></Clamp>
-        {row.error !== undefined ? <p role="status" className="text-caption text-error">{row.error}</p>
-          : row.answer !== undefined ? <>
+      <PanelSection
+        label={clockTime(row.asked_at)}
+        meta={
+          <span title={dateTime(row.asked_at)}>{row.working ? 'while the agent worked' : 'after the turn ended'}</span>
+        }
+      >
+        <Clamp noun="question" height={44}>
+          <p className="break-words text-ui font-medium text-ink">
+            <Question text={row.question} />
+          </p>
+        </Clamp>
+        {row.error !== undefined ? (
+          <p role="status" className="text-caption text-error">
+            {row.error}
+          </p>
+        ) : row.answer !== undefined ? (
+          <>
             <Markdown text={row.answer} className="text-ui" />
-            {row.truncated && <p className="text-caption text-muted">The answer was longer; only its start is shown.</p>}
+            {row.truncated && (
+              <p className="text-caption text-muted">The answer was longer; only its start is shown.</p>
+            )}
           </>
-            : <p className="text-caption text-muted">Waiting for the answer…</p>}
+        ) : (
+          <p className="text-caption text-muted">Waiting for the answer…</p>
+        )}
       </PanelSection>
     </article>
   );
@@ -201,7 +277,17 @@ export interface AsideReaderAt {
  * aside, oldest first, and a keycap foot; a bottom sheet on a phone. `newest` scrolls to the last one,
  * where a new question lands.
  */
-export function AsideReader({ at, title, facts, rows, empty, newest = false, onClose, onClosed, finalFocus }: Readonly<{
+export function AsideReader({
+  at,
+  title,
+  facts,
+  rows,
+  empty,
+  newest = false,
+  onClose,
+  onClosed,
+  finalFocus,
+}: Readonly<{
   at: AsideReaderAt;
   title: string;
   facts?: ReactNode;
@@ -224,51 +310,127 @@ export function AsideReader({ at, title, facts, rows, empty, newest = false, onC
     if (el && newest) el.scrollTop = el.scrollHeight;
   }, [newest, at.open, rows.length, settled]);
   const never = <HelpTip label="Asides">Never sent to the agent.</HelpTip>;
-  const body = (close: ReactNode) => <div className="flex min-h-0 flex-1 flex-col">
-    <PanelHead className={cn('gap-0.5 pt-2 pb-2 pl-4', sheet ? 'pr-2' : 'pr-3')}>
-      <div className="flex min-h-7 min-w-0 items-center gap-2">
-        <MessageCircleQuestion aria-hidden="true" className="size-4 shrink-0 text-muted" />
-        <h2 ref={heading} tabIndex={-1} className="min-w-0 flex-1 truncate text-title text-ink outline-hidden">{title}</h2>
-        {close}
+  const body = (close: ReactNode) => (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PanelHead className={cn('gap-0.5 pt-2 pb-2 pl-4', sheet ? 'pr-2' : 'pr-3')}>
+        <div className="flex min-h-7 min-w-0 items-center gap-2">
+          <MessageCircleQuestion aria-hidden="true" className="size-4 shrink-0 text-muted" />
+          <h2 ref={heading} tabIndex={-1} className="min-w-0 flex-1 truncate text-title text-ink outline-hidden">
+            {title}
+          </h2>
+          {close}
+        </div>
+        {facts && <p className="pl-6 text-caption text-muted">{facts}</p>}
+      </PanelHead>
+      <div
+        ref={scroller}
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
+      >
+        {rows.length
+          ? rows.map((row, n) => (
+              <Fragment key={row.key}>
+                {n > 0 && <div aria-hidden="true" className="fade-rule" />}
+                <Entry row={row} />
+              </Fragment>
+            ))
+          : empty}
       </div>
-      {facts && <p className="pl-6 text-caption text-muted">{facts}</p>}
-    </PanelHead>
-    <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-4">
-      {rows.length ? rows.map((row, n) => <Fragment key={row.key}>
-        {n > 0 && <div aria-hidden="true" className="fade-rule" />}
-        <Entry row={row} />
-      </Fragment>) : empty}
+      {sheet ? (
+        <p className="flex min-h-11 shrink-0 items-center gap-1.5 px-4 pb-2 text-caption text-muted">
+          <Key>/btw</Key>ask another{never}
+        </p>
+      ) : (
+        <PanelFoot>
+          <span className="flex items-center gap-1.5">
+            <Key>Esc</Key>close
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Key>/btw</Key>ask another
+          </span>
+          <span className="flex-1" />
+          {never}
+        </PanelFoot>
+      )}
     </div>
-    {sheet
-      ? <p className="flex min-h-11 shrink-0 items-center gap-1.5 px-4 pb-2 text-caption text-muted"><Key>/btw</Key>ask another{never}</p>
-      : <PanelFoot>
-        <span className="flex items-center gap-1.5"><Key>Esc</Key>close</span>
-        <span className="flex items-center gap-1.5"><Key>/btw</Key>ask another</span>
-        <span className="flex-1" />
-        {never}
-      </PanelFoot>}
-  </div>;
-  return <AnchoredReader id={id} open={at.open} sheet={sheet} anchor={at.anchor} lift={at.lift ?? null} side={at.lift ? 'bottom' : 'top'} sideOffset={8} label={title} className={cn('max-h-[min(70vh,var(--available-height))]', at.lift ? 'w-[560px]' : 'w-[min(640px,var(--anchor-width))]')} initialFocus={heading} finalFocus={finalFocus} onClose={onClose} onClosed={onClosed}>
-    {body}
-  </AnchoredReader>;
+  );
+  return (
+    <AnchoredReader
+      id={id}
+      open={at.open}
+      sheet={sheet}
+      anchor={at.anchor}
+      lift={at.lift ?? null}
+      side={at.lift ? 'bottom' : 'top'}
+      sideOffset={8}
+      label={title}
+      className={cn(
+        'max-h-[min(70vh,var(--available-height))]',
+        at.lift ? 'w-[560px]' : 'w-[min(640px,var(--anchor-width))]',
+      )}
+      initialFocus={heading}
+      finalFocus={finalFocus}
+      onClose={onClose}
+      onClosed={onClosed}
+    >
+      {body}
+    </AnchoredReader>
+  );
 }
 
 const count = (n: number) => (n === 1 ? '1 aside' : `${n} asides`);
 const NOT_READ = 'Earlier asides could not be read; they show after the page reconnects.';
 
 /** Bare `/btw` and a new question: every aside of the Task, oldest first, over the composer. */
-export function TaskAsideReader({ asides, at, onClose, onClosed, finalFocus }: Readonly<{ asides: ReturnType<typeof useAsides>; at: AsideReaderAt; onClose: () => void; onClosed: () => void; finalFocus: () => HTMLElement | null }>) {
+export function TaskAsideReader({
+  asides,
+  at,
+  onClose,
+  onClosed,
+  finalFocus,
+}: Readonly<{
+  asides: ReturnType<typeof useAsides>;
+  at: AsideReaderAt;
+  onClose: () => void;
+  onClosed: () => void;
+  finalFocus: () => HTMLElement | null;
+}>) {
   const rows = [...asides.kept.map(rowOf), ...(asides.local ? [localRow(asides.local)] : [])];
   const facts = `${count(rows.length)}, oldest first. ${asides.read === 'failed' ? NOT_READ : 'Answered from this conversation with its current model, without tools.'}`;
-  const empty = <p className="py-2 text-ui text-muted">{asides.read === 'reading' || asides.read === 'no' ? 'Reading the asides…' : 'No asides yet. Type /btw and a question to ask one.'}</p>;
-  return <AsideReader at={at} title="Asides in this Thread" facts={facts} rows={rows} empty={empty} newest onClose={onClose} onClosed={onClosed} finalFocus={finalFocus} />;
+  const empty = (
+    <p className="py-2 text-ui text-muted">
+      {asides.read === 'reading' || asides.read === 'no'
+        ? 'Reading the asides…'
+        : 'No asides yet. Type /btw and a question to ask one.'}
+    </p>
+  );
+  return (
+    <AsideReader
+      at={at}
+      title="Asides in this Thread"
+      facts={facts}
+      rows={rows}
+      empty={empty}
+      newest
+      onClose={onClose}
+      onClosed={onClosed}
+      finalFocus={finalFocus}
+    />
+  );
 }
 
 /**
  * The foot chip of a turn with asides (`btw 2`): those asked while it ran or after it ended, the ring
  * while one of them waits. A press lists them in the reader under the lifted chip.
  */
-export function AsideChip({ task, turn, sep = true }: Readonly<{ task: string; turn: string; /** The ` · ` before it, where it follows other words in a foot. */ sep?: boolean }>) {
+export function AsideChip({
+  task,
+  turn,
+  sep = true,
+}: Readonly<{
+  task: string;
+  turn: string;
+  /** The ` · ` before it, where it follows other words in a foot. */ sep?: boolean;
+}>) {
   const { kept, local } = useTaskAsides(task);
   const [at, setAt] = useState<AsideReaderAt | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -280,13 +442,43 @@ export function AsideChip({ task, turn, sep = true }: Readonly<{ task: string; t
   return (
     <>
       {/* A phone's foot is already full: there the chip is its glyph and count, so Turn actions stay in view. */}
-      {sep && <span aria-hidden="true" className="max-sm:hidden"> · </span>}
-      <Button ref={button} variant="secondary" size="xs" data-aside-chip="" aria-haspopup="dialog" aria-expanded={!!at?.open} aria-label={`${count(n)} in this turn${waiting ? ', one waiting for its answer' : ''}`} className="flex gap-1 text-stamp font-normal text-muted max-sm:px-1 aria-expanded:bg-fill-strong aria-expanded:text-ink [&_svg]:size-3" onClick={(e) => setAt({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget, lift: e.currentTarget })}>
-        {waiting ? <Hourglass aria-hidden="true" className="size-3 text-accent" /> : <MessageCircleQuestion aria-hidden="true" className="size-3" />}
+      {sep && (
+        <span aria-hidden="true" className="max-sm:hidden">
+          {' '}
+          ·{' '}
+        </span>
+      )}
+      <Button
+        ref={button}
+        variant="secondary"
+        size="xs"
+        data-aside-chip=""
+        aria-haspopup="dialog"
+        aria-expanded={!!at?.open}
+        aria-label={`${count(n)} in this turn${waiting ? ', one waiting for its answer' : ''}`}
+        className="flex gap-1 text-stamp font-normal text-muted max-sm:px-1 aria-expanded:bg-fill-strong aria-expanded:text-ink [&_svg]:size-3"
+        onClick={(e) =>
+          setAt({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget, lift: e.currentTarget })
+        }
+      >
+        {waiting ? (
+          <Hourglass aria-hidden="true" className="size-3 text-accent" />
+        ) : (
+          <MessageCircleQuestion aria-hidden="true" className="size-3" />
+        )}
         <span className="font-medium max-sm:hidden">btw</span>
         <span className="tabular-nums">{n}</span>
       </Button>
-      {at && <AsideReader at={at} title="Asides in this turn" rows={rows} onClose={() => setAt((a) => a && { ...a, open: false })} onClosed={() => setAt(null)} finalFocus={() => (button.current?.isConnected ? button.current : null)} />}
+      {at && (
+        <AsideReader
+          at={at}
+          title="Asides in this turn"
+          rows={rows}
+          onClose={() => setAt((a) => a && { ...a, open: false })}
+          onClosed={() => setAt(null)}
+          finalFocus={() => (button.current?.isConnected ? button.current : null)}
+        />
+      )}
     </>
   );
 }

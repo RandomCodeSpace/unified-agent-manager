@@ -7,13 +7,15 @@ import type { Reference } from '../api';
 const NOUNS = 'issue|bug|finding|item|task|step|ticket|pr|mr|problem|question|risk|todo';
 
 /** Whether a reply's text cites a numbered item: only then is the service asked. */
-export const citesReferences = (text: string) => new RegExp(`(?:^|[^\\w])[#!]\\d|\\b(?:${NOUNS})s?\\s+[#!]?\\d`, 'i').test(text);
+export const citesReferences = (text: string) =>
+  new RegExp(`(?:^|[^\\w])[#!]\\d|\\b(?:${NOUNS})s?\\s+[#!]?\\d`, 'i').test(text);
 
 /** A state the recorded state does not answer for: none recorded, or the number is not resolved to one item. */
 const unknown = (r: Reference) => r.status !== 'resolved';
 
 /** The reply's state word for an item differs from the state the Thread recorded. */
-export const mismatched = (r: Reference) => !!r.claimed && !!r.state && r.claimed.toLowerCase() !== r.state.toLowerCase();
+export const mismatched = (r: Reference) =>
+  !!r.claimed && !!r.state && r.claimed.toLowerCase() !== r.state.toLowerCase();
 
 /** What a cited item is, in words: its title, or why there is none. */
 export function referenceWords(r: Reference): string {
@@ -49,7 +51,12 @@ export function referenceSummary(refs: readonly Reference[]): string {
   ].join(' · ');
 }
 
-interface MdNode { type: string; value?: string; children?: MdNode[]; data?: Record<string, unknown> }
+interface MdNode {
+  type: string;
+  value?: string;
+  children?: MdNode[];
+  data?: Record<string, unknown>;
+}
 
 // A number in prose: "#4", "!7" or a bare "4", never part of a word, a version, a time or a path.
 const NUMBER = /(?<![\w#!&./:-])([#!]?)(\d+)(?![\w%]|[.:/-]\d)/g;
@@ -62,18 +69,29 @@ const LIST_GAP = /^\s*(?:,|,?\s*(?:and|or|&))\s*$/i;
  * numbers listed with one ("issues 4, 8 and 17"); a run of two or more cited numbers stands alone too
  * ("5 and 6 are closed"). A lone bare number ("took 5 minutes") stays text.
  */
-export function citedSpans(text: string, cited: ReadonlyMap<string, number>): { start: number; end: number; index: number }[] {
+export function citedSpans(
+  text: string,
+  cited: ReadonlyMap<string, number>,
+): { start: number; end: number; index: number }[] {
   const found = [...text.matchAll(NUMBER)].flatMap((m) => {
     const index = cited.get(m[2]);
     if (index === undefined) return [];
-    return [{ start: m.index, end: m.index + m[0].length, index, sure: !!m[1] || AFTER_NOUN.test(text.slice(Math.max(0, m.index - 16), m.index)) }];
+    return [
+      {
+        start: m.index,
+        end: m.index + m[0].length,
+        index,
+        sure: !!m[1] || AFTER_NOUN.test(text.slice(Math.max(0, m.index - 16), m.index)),
+      },
+    ];
   });
   // A cited number listed with another one stands with it.
   for (let i = 1; i < found.length; i++) {
     if (!LIST_GAP.test(text.slice(found[i - 1].end, found[i].start))) continue;
     found[i - 1].sure = found[i].sure = true;
   }
-  for (let i = found.length - 2; i >= 0; i--) if (found[i + 1].sure && LIST_GAP.test(text.slice(found[i].end, found[i + 1].start))) found[i].sure = true;
+  for (let i = found.length - 2; i >= 0; i--)
+    if (found[i + 1].sure && LIST_GAP.test(text.slice(found[i].end, found[i + 1].start))) found[i].sure = true;
   return found.filter((f) => f.sure).map(({ start, end, index }) => ({ start, end, index }));
 }
 
@@ -85,14 +103,24 @@ export function remarkReferences(cited: ReadonlyMap<string, number>) {
   const visit = (node: MdNode) => {
     if (!node.children || node.type === 'link' || node.type === 'linkReference') return;
     node.children = node.children.flatMap((child): MdNode[] => {
-      if (child.type !== 'text' || !child.value) { visit(child); return [child]; }
+      if (child.type !== 'text' || !child.value) {
+        visit(child);
+        return [child];
+      }
       const value = child.value;
       const spans = citedSpans(value, cited);
       if (!spans.length) return [child];
       const out: MdNode[] = [];
       let at = 0;
       for (const s of spans) {
-        out.push({ type: 'text', value: value.slice(at, s.start) }, { type: 'referenceCite', data: { hName: 'button', hProperties: { type: 'button', dataReference: String(s.index) } }, children: [{ type: 'text', value: value.slice(s.start, s.end) }] });
+        out.push(
+          { type: 'text', value: value.slice(at, s.start) },
+          {
+            type: 'referenceCite',
+            data: { hName: 'button', hProperties: { type: 'button', dataReference: String(s.index) } },
+            children: [{ type: 'text', value: value.slice(s.start, s.end) }],
+          },
+        );
         at = s.end;
       }
       out.push({ type: 'text', value: value.slice(at) });
@@ -105,7 +133,9 @@ export function remarkReferences(cited: ReadonlyMap<string, number>) {
 /** Each cited number's first row. */
 export function citedNumbers(refs: readonly Reference[]): Map<string, number> {
   const out = new Map<string, number>();
-  refs.forEach((r, i) => { if (!out.has(r.number)) out.set(r.number, i); });
+  refs.forEach((r, i) => {
+    if (!out.has(r.number)) out.set(r.number, i);
+  });
   return out;
 }
 

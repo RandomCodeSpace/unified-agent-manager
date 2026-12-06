@@ -27,13 +27,25 @@ test('a long diff mounts its rows a slice at a time and ends complete', async ()
 });
 
 test('a renamed file names the path it came from', () => {
-  const edited: FileDiff = { path: 'docs/new.md', old_path: 'docs/old.md', additions: 1, deletions: 0,
-    patch: 'diff --git a/docs/old.md b/docs/new.md\nsimilarity index 80%\nrename from docs/old.md\nrename to docs/new.md\n--- a/docs/old.md\n+++ b/docs/new.md\n@@ -1 +1,2 @@\n a\n+b\n' };
+  const edited: FileDiff = {
+    path: 'docs/new.md',
+    old_path: 'docs/old.md',
+    additions: 1,
+    deletions: 0,
+    patch:
+      'diff --git a/docs/old.md b/docs/new.md\nsimilarity index 80%\nrename from docs/old.md\nrename to docs/new.md\n--- a/docs/old.md\n+++ b/docs/new.md\n@@ -1 +1,2 @@\n a\n+b\n',
+  };
   const { unmount } = render(<FileView path="docs/new.md" file={edited} error={null} />);
   expect(document.querySelector('.diff .head')?.textContent).toContain('docs/old.md → docs/new.md');
   unmount();
-  const pure: FileDiff = { path: 'docs/new.md', old_path: 'docs/old.md', additions: 0, deletions: 0,
-    patch: 'diff --git a/docs/old.md b/docs/new.md\nsimilarity index 100%\nrename from docs/old.md\nrename to docs/new.md\n' };
+  const pure: FileDiff = {
+    path: 'docs/new.md',
+    old_path: 'docs/old.md',
+    additions: 0,
+    deletions: 0,
+    patch:
+      'diff --git a/docs/old.md b/docs/new.md\nsimilarity index 100%\nrename from docs/old.md\nrename to docs/new.md\n',
+  };
   render(<FileView path="docs/new.md" file={pure} error={null} />);
   expect(screen.getByText(/Renamed from docs\/old\.md/)).toBeTruthy();
 });

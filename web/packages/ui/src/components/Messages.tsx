@@ -1,6 +1,14 @@
 import { MessagesSquare, Minus, Plus } from 'lucide-react';
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
-import { LIVE, describeError, type MessagePair, type PeerMessage, type PeerStatus, type SessionDetail, type SessionSummary } from '../api';
+import {
+  LIVE,
+  describeError,
+  type MessagePair,
+  type PeerMessage,
+  type PeerStatus,
+  type SessionDetail,
+  type SessionSummary,
+} from '../api';
 import { useApi } from '../ApiContext';
 import { cn } from '../lib/cn';
 import { Summary } from './common';
@@ -51,7 +59,9 @@ const ordinal = (n: number) => `${n}${SUFFIX[new Intl.PluralRules('en', { type: 
  * undelivered; `count` is both, `waiting` the pairs holding a message: the strip's badge.
  */
 export function useLinks(id: string) {
-  const records = useContext(MessagePairsContext).filter((p) => (p.a === id || p.b === id) && (p.state !== 'pending' || !!p.held));
+  const records = useContext(MessagePairsContext).filter(
+    (p) => (p.a === id || p.b === id) && (p.state !== 'pending' || !!p.held),
+  );
   const outcomes = useContext(MessageOutcomesContext).filter((o) => o.from === id || o.to === id);
   const pairs = records.filter((p) => p.state !== 'unlinked');
   const ended = records.flatMap((p) => {
@@ -59,7 +69,14 @@ export function useLinks(id: string) {
     const last = p.messages.findIndex((m) => m.id === p.ended_through);
     return last < 0 ? [] : [{ ...p, messages: p.messages.slice(0, last + 1) }];
   });
-  return { pairs, ended, outcomes, available: !!(records.length || outcomes.length), count: pairs.length + outcomes.length, waiting: pairs.filter((p) => p.held).length };
+  return {
+    pairs,
+    ended,
+    outcomes,
+    available: !!(records.length || outcomes.length),
+    count: pairs.length + outcomes.length,
+    waiting: pairs.filter((p) => p.held).length,
+  };
 }
 
 /** "3" or "3 · 1 waiting". */
@@ -70,7 +87,15 @@ export const linkWords = (count: number, waiting: number) => (waiting ? `${count
  * pair with its deliveries (the limit a stepper), where its message stands and Deny, each declined pair with Reset,
  * then each message a dropped pair left undelivered. Beside `anchor`, or on a phone (`phone`) the bottom sheet.
  */
-export function LinkedReader({ id, open, phone, anchor, session, onClose, onClosed }: Readonly<{
+export function LinkedReader({
+  id,
+  open,
+  phone,
+  anchor,
+  session,
+  onClose,
+  onClosed,
+}: Readonly<{
   id: string;
   open: boolean;
   phone: boolean;
@@ -82,32 +107,61 @@ export function LinkedReader({ id, open, phone, anchor, session, onClose, onClos
   const heading = useRef<HTMLHeadingElement>(null);
   const { pairs, ended, outcomes, count, waiting } = useLinks(session.id);
   return (
-    <AnchoredReader id={id} open={open} sheet={phone} anchor={anchor} side="top" align="end" label="Linked threads" className="w-[440px]" initialFocus={heading} finalFocus={() => anchor} onClose={onClose} onClosed={onClosed}>
+    <AnchoredReader
+      id={id}
+      open={open}
+      sheet={phone}
+      anchor={anchor}
+      side="top"
+      align="end"
+      label="Linked threads"
+      className="w-[440px]"
+      initialFocus={heading}
+      finalFocus={() => anchor}
+      onClose={onClose}
+      onClosed={onClosed}
+    >
       {(close) => (
         <div className="flex min-h-0 flex-col">
           <PanelHead className={cn('pt-2 pb-2 pl-4', phone ? 'pr-2' : 'pr-3')}>
             <div className="flex min-h-7 min-w-0 items-center gap-2">
               <MessagesSquare aria-hidden="true" className="size-4 shrink-0 text-muted" />
-              <h2 ref={heading} tabIndex={-1} className="min-w-0 truncate text-title text-ink outline-hidden">Linked threads</h2>
-              <span className="min-w-0 flex-1 truncate text-caption tabular-nums text-muted">{linkWords(count, waiting)}</span>
+              <h2 ref={heading} tabIndex={-1} className="min-w-0 truncate text-title text-ink outline-hidden">
+                Linked threads
+              </h2>
+              <span className="min-w-0 flex-1 truncate text-caption tabular-nums text-muted">
+                {linkWords(count, waiting)}
+              </span>
               {close}
             </div>
           </PanelHead>
           <ul className="flex min-h-0 flex-col divide-y divide-hairline overflow-y-auto overscroll-contain">
-            {pairs.map((p) => (p.held ? <HeldMessage key={p.held.id} pair={p} self={session.id} /> : <PairRow key={p.id} pair={p} session={session} />))}
-            {outcomes.map((o) => <OutcomeRow key={o.id} outcome={o} self={session.id} />)}
+            {pairs.map((p) =>
+              p.held ? (
+                <HeldMessage key={p.held.id} pair={p} self={session.id} />
+              ) : (
+                <PairRow key={p.id} pair={p} session={session} />
+              ),
+            )}
+            {outcomes.map((o) => (
+              <OutcomeRow key={o.id} outcome={o} self={session.id} />
+            ))}
             {ended.length > 0 && (
               <li>
                 <details>
                   <Summary className="mx-0 px-4 py-2.5 text-ui text-body">Ended</Summary>
                   <ul className="divide-y divide-hairline">
-                    {ended.map((p) => <EndedPair key={p.id} pair={p} self={session.id} />)}
+                    {ended.map((p) => (
+                      <EndedPair key={p.id} pair={p} self={session.id} />
+                    ))}
                   </ul>
                 </details>
               </li>
             )}
           </ul>
-          <p className="shrink-0 bg-sunken px-4 py-2.5 text-caption text-muted">A message and its reply each use one delivery.</p>
+          <p className="shrink-0 bg-sunken px-4 py-2.5 text-caption text-muted">
+            A message and its reply each use one delivery.
+          </p>
         </div>
       )}
     </AnchoredReader>
@@ -124,11 +178,25 @@ function EndedPair({ pair, self }: Readonly<{ pair: MessagePair; self: string }>
       <div className="flex items-center gap-2">
         <ThreadButton id={other} name={name(other)} className="truncate text-ui text-ink" />
         <Chip fill="outline">unlinked</Chip>
-        {pair.state === 'unlinked' && <Button size="xs" variant="secondary" className="ml-auto" loading={busy === 'reset'} disabled={!!busy} onClick={() => void run('reset', () => api.messagePair(pair.id, 'reset'))}>Reset</Button>}
+        {pair.state === 'unlinked' && (
+          <Button
+            size="xs"
+            variant="secondary"
+            className="ml-auto"
+            loading={busy === 'reset'}
+            disabled={!!busy}
+            onClick={() => void run('reset', () => api.messagePair(pair.id, 'reset'))}
+          >
+            Reset
+          </Button>
+        )}
       </div>
       <ol className="text-caption text-muted">
         {pair.messages.map((m) => (
-          <li key={m.id}>{m.from === self ? 'Sent' : 'Received'} · <span>{STATUS[m.status]}</span>{m.detail && ` · ${m.detail}`}</li>
+          <li key={m.id}>
+            {m.from === self ? 'Sent' : 'Received'} · <span>{STATUS[m.status]}</span>
+            {m.detail && ` · ${m.detail}`}
+          </li>
         ))}
       </ol>
       <RowError error={error} />
@@ -193,20 +261,45 @@ function usePairLabels(from: string, to: string) {
 
 function ThreadButton({ id, name, className }: Readonly<{ id: string; name: string; className?: string }>) {
   const actions = useTaskActions();
-  return <button type="button" className={cn('underline decoration-hairline-strong underline-offset-2 hover:text-ink', className)} onClick={() => actions.select(id)}>{name}</button>;
+  return (
+    <button
+      type="button"
+      className={cn('underline decoration-hairline-strong underline-offset-2 hover:text-ink', className)}
+      onClick={() => actions.select(id)}
+    >
+      {name}
+    </button>
+  );
 }
 
 /** An even number of deliveries, LIMIT_MIN to LIMIT_MAX, in steps of two. */
-function Stepper({ value, label, disabled, onChange }: Readonly<{ value: number; label: string; disabled?: boolean; onChange: (n: number) => void }>) {
+function Stepper({
+  value,
+  label,
+  disabled,
+  onChange,
+}: Readonly<{ value: number; label: string; disabled?: boolean; onChange: (n: number) => void }>) {
   const down = Math.max(LIMIT_MIN, value + (value % 2) - 2);
   const up = Math.min(LIMIT_MAX, value - (value % 2) + 2);
   return (
     <span role="group" aria-label={label} className="flex h-7 shrink-0 items-center rounded-sm bg-fill">
-      <Button size="icon-sm" variant="subtle" aria-label="Fewer" disabled={disabled || value <= LIMIT_MIN} onClick={() => onChange(down)}>
+      <Button
+        size="icon-sm"
+        variant="subtle"
+        aria-label="Fewer"
+        disabled={disabled || value <= LIMIT_MIN}
+        onClick={() => onChange(down)}
+      >
         <Minus />
       </Button>
       <output className="min-w-[3ch] text-center text-ui tabular-nums text-ink">{value}</output>
-      <Button size="icon-sm" variant="subtle" aria-label="More" disabled={disabled || value >= LIMIT_MAX} onClick={() => onChange(up)}>
+      <Button
+        size="icon-sm"
+        variant="subtle"
+        aria-label="More"
+        disabled={disabled || value >= LIMIT_MAX}
+        onClick={() => onChange(up)}
+      >
         <Plus />
       </Button>
     </span>
@@ -214,7 +307,13 @@ function Stepper({ value, label, disabled, onChange }: Readonly<{ value: number;
 }
 
 function RowError({ error }: Readonly<{ error: string | null }>): ReactNode {
-  return error && <p role="alert" className="text-caption text-error">{error}</p>;
+  return (
+    error && (
+      <p role="alert" className="text-caption text-error">
+        {error}
+      </p>
+    )
+  );
 }
 
 function HeldMessage({ pair, self }: Readonly<{ pair: MessagePair; self: string }>) {
@@ -230,26 +329,71 @@ function HeldMessage({ pair, self }: Readonly<{ pair: MessagePair; self: string 
   const other = sent ? held.to : held.from;
   const allow = (linked: boolean) => run('allow', () => api.messagePair(pair.id, 'allow', linked, limit, held.id));
   return (
-    <li className="flex flex-col gap-2 bg-attention-wash px-4 py-3" aria-label={`Message waiting ${sent ? 'to' : 'from'} ${label(other)}`}>
+    <li
+      className="flex flex-col gap-2 bg-attention-wash px-4 py-3"
+      aria-label={`Message waiting ${sent ? 'to' : 'from'} ${label(other)}`}
+    >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui text-body">
-        <Chip tone="attention" className="bg-raised">Message waiting</Chip>
+        <Chip tone="attention" className="bg-raised">
+          Message waiting
+        </Chip>
         <span className="min-w-0 flex-1 truncate">
-          {sent ? 'to' : 'from'} <ThreadButton id={other} name={label(other)} className="text-ink" /> <span className="text-muted">({project(other)})</span>
+          {sent ? 'to' : 'from'} <ThreadButton id={other} name={label(other)} className="text-ink" />{' '}
+          <span className="text-muted">({project(other)})</span>
         </span>
-        {pair.linked && <Chip tone="success" fill="well">linked</Chip>}
+        {pair.linked && (
+          <Chip tone="success" fill="well">
+            linked
+          </Chip>
+        )}
       </div>
-      <pre translate="no" className="max-h-48 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink">{held.text}</pre>
+      <pre
+        translate="no"
+        className="max-h-48 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink"
+      >
+        {held.text}
+      </pre>
       <p className="text-caption text-muted">{reasons(limit)[held.reason]}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Stepper value={limit} label="Deliveries to allow" disabled={!!busy} onChange={setLimit} />
         <span className="text-caption text-muted">more</span>
         <span className="flex-1" />
-        {pair.state === 'allowed' && <Button size="sm" variant="secondary" loading={busy === 'unlink'} disabled={!!busy} onClick={() => void run('unlink', () => api.messagePair(pair.id, 'unlink'))}>Unlink</Button>}
-        <Button size="sm" variant="secondary" loading={busy === 'deny'} disabled={!!busy} onClick={() => void run('deny', () => api.messagePair(pair.id, 'deny'))}>Deny</Button>
+        {pair.state === 'allowed' && (
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={busy === 'unlink'}
+            disabled={!!busy}
+            onClick={() => void run('unlink', () => api.messagePair(pair.id, 'unlink'))}
+          >
+            Unlink
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={busy === 'deny'}
+          disabled={!!busy}
+          onClick={() => void run('deny', () => api.messagePair(pair.id, 'deny'))}
+        >
+          Deny
+        </Button>
         {link ? (
-          <Button size="sm" variant="primary" loading={busy === 'allow'} disabled={!!busy} onClick={() => confirm.ask(true)}>{`Link and allow ${limit}`}</Button>
+          <Button
+            size="sm"
+            variant="primary"
+            loading={busy === 'allow'}
+            disabled={!!busy}
+            onClick={() => confirm.ask(true)}
+          >{`Link and allow ${limit}`}</Button>
         ) : (
-          <Button size="sm" variant="primary" loading={busy === 'allow'} disabled={!!busy} onClick={() => void allow(false)}>{`Allow ${limit}`}</Button>
+          <Button
+            size="sm"
+            variant="primary"
+            loading={busy === 'allow'}
+            disabled={!!busy}
+            onClick={() => void allow(false)}
+          >{`Allow ${limit}`}</Button>
         )}
       </div>
       <RowError error={error} />
@@ -260,7 +404,10 @@ function HeldMessage({ pair, self }: Readonly<{ pair: MessagePair; self: string 
         description={`${label(held.from)} (${project(held.from)}) and ${label(held.to)} (${project(held.to)}) keep messaging while either runs unattended, so their messages can start actions nobody approves. Deny ends it at any time.`}
         confirmLabel="Link and allow"
         busy={busy !== null}
-        onConfirm={() => { confirm.close(); void allow(true); }}
+        onConfirm={() => {
+          confirm.close();
+          void allow(true);
+        }}
       />
     </li>
   );
@@ -279,7 +426,16 @@ function PairRow({ pair, session }: Readonly<{ pair: MessagePair; session: Sessi
           {thread}
           <span className="flex-1" />
           <Chip fill="outline">declined</Chip>
-          <Button size="xs" variant="secondary" className="px-2 text-ui" loading={busy === 'reset'} disabled={!!busy} onClick={() => void run('reset', () => api.messagePair(pair.id, 'reset'))}>Reset</Button>
+          <Button
+            size="xs"
+            variant="secondary"
+            className="px-2 text-ui"
+            loading={busy === 'reset'}
+            disabled={!!busy}
+            onClick={() => void run('reset', () => api.messagePair(pair.id, 'reset'))}
+          >
+            Reset
+          </Button>
         </div>
         <RowError error={error} />
       </li>
@@ -287,18 +443,25 @@ function PairRow({ pair, session }: Readonly<{ pair: MessagePair; session: Sessi
   }
   // Its message (or the reply to this Thread's) waiting in this Thread's queue: where it stands, and while a turn runs it can go now.
   const queue = session.queue ?? [];
-  const at = queue.findIndex((q) => pair.messages.some((m) => q.request_id === `uam-peer-${m.id}` || q.request_id === `uam-reply-${m.id}`));
+  const at = queue.findIndex((q) =>
+    pair.messages.some((m) => q.request_id === `uam-peer-${m.id}` || q.request_id === `uam-reply-${m.id}`),
+  );
   const last = pair.messages.at(-1);
   return (
     <li className="flex flex-col gap-1.5 px-4 py-2.5">
       <div className="flex min-w-0 items-center gap-2">
         {thread}
-        {pair.linked && <Chip tone="success" fill="well">linked</Chip>}
+        {pair.linked && (
+          <Chip tone="success" fill="well">
+            linked
+          </Chip>
+        )}
         <span className="flex-1" />
         {at >= 0 ? (
           <Chip tone="accent" fill="well">{`queued · ${ordinal(at + 1)}`}</Chip>
         ) : (
-          last && last.status !== 'queued' && (
+          last &&
+          last.status !== 'queued' && (
             <span className="min-w-0 truncate text-caption text-body">
               {STATUS[last.status]}
               {last.detail && <span className="text-muted"> ({last.detail})</span>}
@@ -309,13 +472,45 @@ function PairRow({ pair, session }: Readonly<{ pair: MessagePair; session: Sessi
       <div className="flex flex-wrap items-center gap-2">
         <Meter share={pair.limit ? pair.used / pair.limit : 0} fill="bg-accent" className="w-16" />
         <span className="text-caption tabular-nums text-muted">{`${pair.used} of`}</span>
-        <Stepper value={pair.limit} label="Deliveries allowed" disabled={!!busy} onChange={(n) => void run('limit', () => api.messagePairLimit(pair.id, n))} />
+        <Stepper
+          value={pair.limit}
+          label="Deliveries allowed"
+          disabled={!!busy}
+          onChange={(n) => void run('limit', () => api.messagePairLimit(pair.id, n))}
+        />
         <span className="flex-1" />
         {at >= 0 && LIVE.includes(session.state) && (
-          <Button size="xs" variant="secondary" className="px-2 text-ui" loading={busy === 'steer'} disabled={!!busy} onClick={() => void run('steer', () => api.steerQueued(session.id, queue[at].request_id))}>Send now</Button>
+          <Button
+            size="xs"
+            variant="secondary"
+            className="px-2 text-ui"
+            loading={busy === 'steer'}
+            disabled={!!busy}
+            onClick={() => void run('steer', () => api.steerQueued(session.id, queue[at].request_id))}
+          >
+            Send now
+          </Button>
         )}
-        <Button size="xs" variant="secondary" className="px-2 text-ui" loading={busy === 'unlink'} disabled={!!busy} onClick={() => void run('unlink', () => api.messagePair(pair.id, 'unlink'))}>Unlink</Button>
-        <Button size="xs" variant="secondary" className="px-2 text-ui" loading={busy === 'deny'} disabled={!!busy} onClick={() => void run('deny', () => api.messagePair(pair.id, 'deny'))}>Deny</Button>
+        <Button
+          size="xs"
+          variant="secondary"
+          className="px-2 text-ui"
+          loading={busy === 'unlink'}
+          disabled={!!busy}
+          onClick={() => void run('unlink', () => api.messagePair(pair.id, 'unlink'))}
+        >
+          Unlink
+        </Button>
+        <Button
+          size="xs"
+          variant="secondary"
+          className="px-2 text-ui"
+          loading={busy === 'deny'}
+          disabled={!!busy}
+          onClick={() => void run('deny', () => api.messagePair(pair.id, 'deny'))}
+        >
+          Deny
+        </Button>
       </div>
       <RowError error={error} />
     </li>

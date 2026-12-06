@@ -8,15 +8,56 @@ import { ToolRow } from '../../src/components/Transcript';
 import { EditDiffCache, EDIT_DIFF_BYTES, EDIT_DIFF_LIMIT } from '../../src/lib/edit-diff-cache';
 
 const path = '/work/file.txt';
-const patch = 'diff --git a/work/file.txt b/work/file.txt\n--- a/work/file.txt\n+++ b/work/file.txt\n@@ -1 +1 @@\n-before\n+recorded-first\n';
-const row: Item = { id: 'tool', agent_id: 'agent', kind: 'tool', time: '2026-10-09T00:00:00Z', tool: { name: 'edit', status: 'failed', edit_event_id: 'completion', file_edits: [{ path, kind: 'edit', additions: 1, deletions: 1, diff_status: 'available' }] } };
+const patch =
+  'diff --git a/work/file.txt b/work/file.txt\n--- a/work/file.txt\n+++ b/work/file.txt\n@@ -1 +1 @@\n-before\n+recorded-first\n';
+const row: Item = {
+  id: 'tool',
+  agent_id: 'agent',
+  kind: 'tool',
+  time: '2026-10-09T00:00:00Z',
+  tool: {
+    name: 'edit',
+    status: 'failed',
+    edit_event_id: 'completion',
+    file_edits: [{ path, kind: 'edit', additions: 1, deletions: 1, diff_status: 'available' }],
+  },
+};
 const session = { id: 'task', epoch: 'epoch', items: [], interactions: [], subagents: [] } as unknown as SessionDetail;
-const response = (text = patch): ItemDiffData => ({ session_id: 'task', epoch: 'epoch', agent_id: 'agent', item_id: 'tool', event_id: 'completion', path, status: 'available', patch: text });
+const response = (text = patch): ItemDiffData => ({
+  session_id: 'task',
+  epoch: 'epoch',
+  agent_id: 'agent',
+  item_id: 'tool',
+  event_id: 'completion',
+  path,
+  status: 'available',
+  patch: text,
+});
 function harness(read = vi.fn(async () => response())) {
   const body = vi.fn(api.itemBody);
   const client = { ...api, itemDiff: read, itemBody: body };
-  function View({ active = true, generation = 0, visible = true, mounted = true, item = row }: { active?: boolean; generation?: number; visible?: boolean; mounted?: boolean; item?: Item }) {
-    return <ApiContext.Provider value={client}><DetailsProvider session={session} active={active} generation={generation} versions={{}} onAuthLost={() => {}}><DetailVisibility open={visible}>{mounted && <ToolRow item={item} live={false} sessionId="task" />}</DetailVisibility></DetailsProvider></ApiContext.Provider>;
+  function View({
+    active = true,
+    generation = 0,
+    visible = true,
+    mounted = true,
+    item = row,
+  }: {
+    active?: boolean;
+    generation?: number;
+    visible?: boolean;
+    mounted?: boolean;
+    item?: Item;
+  }) {
+    return (
+      <ApiContext.Provider value={client}>
+        <DetailsProvider session={session} active={active} generation={generation} versions={{}} onAuthLost={() => {}}>
+          <DetailVisibility open={visible}>
+            {mounted && <ToolRow item={item} live={false} sessionId="task" />}
+          </DetailVisibility>
+        </DetailsProvider>
+      </ApiContext.Provider>
+    );
   }
   return { View, read, body };
 }
@@ -44,7 +85,8 @@ test('a failed committed edit fetches only its exact recorded patch when opened 
   await screen.findByRole('table');
   expect(read).toHaveBeenCalledTimes(1);
   // Native patch text is absent from both storage systems' synchronous keys.
-  expect(localStorage.length).toBe(0); expect(sessionStorage.length).toBe(0);
+  expect(localStorage.length).toBe(0);
+  expect(sessionStorage.length).toBe(0);
 });
 
 test('unsupported native detail keeps unknown counts and never requests a substitute patch', async () => {
@@ -58,7 +100,10 @@ test('unsupported native detail keeps unknown counts and never requests a substi
 });
 
 test('failed reads retry and reject a response for another agent or event', async () => {
-  const read = vi.fn().mockResolvedValueOnce({ ...response(), event_id: 'other' }).mockResolvedValueOnce(response());
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ ...response(), event_id: 'other' })
+    .mockResolvedValueOnce(response());
   const { View } = harness(read);
   render(<View />);
   await userEvent.click(editButton());
@@ -72,14 +117,17 @@ test('failed reads retry and reject a response for another agent or event', asyn
 test('inactivity, a folded parent, and a new history generation release readers and cached viewers', async () => {
   const { View, read } = harness();
   const view = render(<View />);
-  fireEvent.click(editButton()); await screen.findByRole('table');
+  fireEvent.click(editButton());
+  await screen.findByRole('table');
   view.rerender(<View visible={false} />);
   expect(screen.queryByRole('table')).toBeNull();
   view.rerender(<View active={false} />);
   expect(screen.queryByRole('table')).toBeNull();
-  view.rerender(<View />); await screen.findByRole('table');
+  view.rerender(<View />);
+  await screen.findByRole('table');
   expect(read).toHaveBeenCalledTimes(2);
-  view.rerender(<View generation={1} />); await screen.findByRole('table');
+  view.rerender(<View generation={1} />);
+  await screen.findByRole('table');
   expect(read).toHaveBeenCalledTimes(3);
 });
 
@@ -88,7 +136,8 @@ test('an inline patch renders at most 400 rows until Show all and supports keybo
   const large = `--- /dev/null\n+++ b/work/file.txt\n@@ -0,0 +1,450 @@\n${lines}\n`;
   const { View } = harness(vi.fn(async () => response(large)));
   render(<View />);
-  editButton().focus(); await userEvent.keyboard('{Enter}');
+  editButton().focus();
+  await userEvent.keyboard('{Enter}');
   const table = await screen.findByRole('table');
   expect(within(table).getAllByRole('row')).toHaveLength(400);
   await userEvent.click(screen.getByRole('button', { name: 'Show all 451 lines' }));
@@ -110,19 +159,29 @@ test('the independent cache evicts by entries and retained bytes and ignores lat
   expect(cache.get('a').status).toBe('unloaded');
   let resolve!: (value: ItemDiffData) => void;
   let signal!: AbortSignal;
-  cache.load('late', value => { signal = value; return new Promise(done => { resolve = done; }); });
-  cache.clear(); expect(signal.aborted).toBe(true);
-  await act(async () => { resolve(response()); await Promise.resolve(); });
+  cache.load('late', (value) => {
+    signal = value;
+    return new Promise((done) => {
+      resolve = done;
+    });
+  });
+  cache.clear();
+  expect(signal.aborted).toBe(true);
+  await act(async () => {
+    resolve(response());
+    await Promise.resolve();
+  });
   expect(cache.get('late').status).toBe('unloaded');
 });
-
 
 test('an oversized read error is bounded, copied and charged against the same cache byte budget', async () => {
   const cache = new EditDiffCache();
   const text = 'x'.repeat(Math.floor((EDIT_DIFF_BYTES - 1024) / 2));
   cache.load('retained', async () => response(text));
   await waitFor(() => expect(cache.get('retained').status).toBe('loaded'));
-  cache.load('error', async () => { throw new Error('E'.repeat(EDIT_DIFF_BYTES)); });
+  cache.load('error', async () => {
+    throw new Error('E'.repeat(EDIT_DIFF_BYTES));
+  });
   await waitFor(() => expect(cache.get('error').status).toBe('error'));
   const state = cache.get('error');
   expect(state.status === 'error' && state.error).toBe('E'.repeat(512));

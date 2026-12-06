@@ -6,14 +6,15 @@ import { composer, openMenu, openTask, renderApp, sidebar, type User } from './r
 
 describe('changes', () => {
   type Sheet = ReturnType<typeof within>;
-  const row = (sheet: Sheet, path: string) => sheet.findByRole('button', { name: new RegExp(`^Go to ${path.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)},`) });
+  const row = (sheet: Sheet, path: string) =>
+    sheet.findByRole('button', { name: new RegExp(`^Go to ${path.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)},`) });
   /** Opens one changed file from the list. */
   const openFile = async (user: User, sheet: Sheet, path: string) => {
     await user.click(await row(sheet, path));
     return within(await sheet.findByRole('region', { name: path }));
   };
 
-  test('the header count opens the Thread\'s changes as a list of files, and a file opens with its diff', async () => {
+  test("the header count opens the Thread's changes as a list of files, and a file opens with its diff", async () => {
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: /^Open changes, 3 files$/ }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
@@ -23,7 +24,9 @@ describe('changes', () => {
     expect(sheet.queryByRole('region', { name: 'Commit' })).toBeNull();
     expect(sheet.getByRole('navigation', { name: 'Changed files' })).toBeTruthy();
     await user.click(sheet.getByRole('radio', { name: /^Committed/ }));
-    await waitFor(() => expect(sheet.queryByRole('button', { name: /^Go to \.github\/workflows\/ci\.yml,/ })).toBeNull());
+    await waitFor(() =>
+      expect(sheet.queryByRole('button', { name: /^Go to \.github\/workflows\/ci\.yml,/ })).toBeNull(),
+    );
     expect(await row(sheet, 'internal/vterm/redraw_test.go')).toBeTruthy();
     expect(sheet.getByText('test(vterm): replay focus events on redraw')).toBeTruthy();
     await user.click(sheet.getByRole('radio', { name: /^All/ }));
@@ -41,23 +44,35 @@ describe('changes', () => {
     await waitFor(() => expect(document.activeElement?.id).toBe('changes-link'));
   });
 
-  test('the header count is read again when a turn\'s captured changes arrive after the turn ended', async () => {
+  test("the header count is read again when a turn's captured changes arrive after the turn ended", async () => {
     const { mock } = await openTask('t1');
     await screen.findByRole('button', { name: /^Open changes, 3 files$/ });
     const fetch = vi.spyOn(window, 'fetch');
     onTestFinished(() => fetch.mockRestore());
-    const reads = () => fetch.mock.calls.filter(([input]) => String(input).includes('/api/sessions/t1/changes?scope=task')).length;
+    const reads = () =>
+      fetch.mock.calls.filter(([input]) => String(input).includes('/api/sessions/t1/changes?scope=task')).length;
     // A shell command changed the files, so no file tool completed: the capture is the only sign the count is stale.
     const at = new Date().toISOString();
-    mock.broadcast('turn_timing', { session_id: 't1', turn_timing: { id: 'late-capture', started_at: at, ended_at: at, state: 'completed', changes: { status: 'available', event_id: 'capture-1', files: 2, additions: 2, deletions: 0 } } });
+    mock.broadcast('turn_timing', {
+      session_id: 't1',
+      turn_timing: {
+        id: 'late-capture',
+        started_at: at,
+        ended_at: at,
+        state: 'completed',
+        changes: { status: 'available', event_id: 'capture-1', files: 2, additions: 2, deletions: 0 },
+      },
+    });
     await waitFor(() => expect(reads()).toBe(1), { timeout: 3000 });
   });
 
-  test('Previous and Next step through the files in the list\'s order, and going back puts focus on the file\'s row', async () => {
+  test("Previous and Next step through the files in the list's order, and going back puts focus on the file's row", async () => {
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: /^Open changes, 3 files$/ }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
-    const paths = within(await sheet.findByRole('navigation', { name: 'Changed files' })).getAllByRole('button').map((b) => /^Go to (.*?), /.exec(b.getAttribute('aria-label') ?? '')?.[1] ?? '');
+    const paths = within(await sheet.findByRole('navigation', { name: 'Changed files' }))
+      .getAllByRole('button')
+      .map((b) => /^Go to (.*?), /.exec(b.getAttribute('aria-label') ?? '')?.[1] ?? '');
     expect(paths).toHaveLength(3);
     await openFile(user, sheet, paths[0]);
     expect(sheet.getByText('1 of 3')).toBeTruthy();
@@ -78,7 +93,10 @@ describe('changes', () => {
 
   test('a shell write the session tracking lists is labelled, and other changes in the folder sit apart, read-only', async () => {
     const changes = vi.spyOn(api, 'changes').mockResolvedValue({
-      scope: 'task', label: '', supported: true, counts: { task: 2, turn: 1, workspace: 3 },
+      scope: 'task',
+      label: '',
+      supported: true,
+      counts: { task: 2, turn: 1, workspace: 3 },
       files: [
         { path: 'src/app.ts', status: 'modified', additions: 1, deletions: 0 },
         { path: 'data/regions.json', status: 'modified', additions: 2, deletions: 2, session_tracked: true },
@@ -110,7 +128,9 @@ describe('changes', () => {
     await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     // A row shows the name under its folder's head, with the whole path in the tip; the count wraps (css.test.mjs).
-    expect((await row(sheet, 'internal/vterm/redraw_test.go')).getAttribute('title')).toBe('internal/vterm/redraw_test.go');
+    expect((await row(sheet, 'internal/vterm/redraw_test.go')).getAttribute('title')).toBe(
+      'internal/vterm/redraw_test.go',
+    );
     expect(sheet.getAllByText('internal/vterm/').length).toBeGreaterThan(0);
     expect(sheet.getByText(/^\d+ of \d+ viewed$/)).toBeTruthy();
     // Open, the path is whole: ink after a muted folder (css.test.mjs).
@@ -118,7 +138,7 @@ describe('changes', () => {
     expect(card.getByText('redraw_test.go').parentElement!.textContent).toBe('internal/vterm/redraw_test.go');
   });
 
-  test('the open file\'s menu copies its path and reverts the whole file only once confirmed; the list comes back once it is gone', async () => {
+  test("the open file's menu copies its path and reverts the whole file only once confirmed; the list comes back once it is gone", async () => {
     const revert = vi.spyOn(api, 'revertChange');
     try {
       const { user } = await openTask('t8');
@@ -137,7 +157,9 @@ describe('changes', () => {
       await user.click(menu.getByRole('menuitem', { name: 'Revert file…' }));
       await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Revert file' }));
       // The listed file's digest goes with it, so the service can refuse a file that changed since.
-      await waitFor(() => expect(revert).toHaveBeenCalledWith('t8', 'assets/theme.css', undefined, expect.stringMatching(/^\d+$/)));
+      await waitFor(() =>
+        expect(revert).toHaveBeenCalledWith('t8', 'assets/theme.css', undefined, expect.stringMatching(/^\d+$/)),
+      );
       await waitFor(() => expect(sheet.queryByRole('region', { name: 'assets/theme.css' })).toBeNull());
       // The list is back, and focus is on a row of it, not lost with the file.
       const list = await sheet.findByRole('navigation', { name: 'Changed files' });
@@ -147,12 +169,16 @@ describe('changes', () => {
     }
   });
 
-  test('a hunk\'s Revert puts back that change alone', async () => {
+  test("a hunk's Revert puts back that change alone", async () => {
     const revert = vi.spyOn(api, 'revertChange');
     try {
       const { user } = await openTask('t8');
       await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
-      const card = await openFile(user, within(await screen.findByRole('dialog', { name: 'Changes' })), 'templates/post.html');
+      const card = await openFile(
+        user,
+        within(await screen.findByRole('dialog', { name: 'Changes' })),
+        'templates/post.html',
+      );
       await user.click(await card.findByRole('button', { name: 'Revert' }));
       await waitFor(() => expect(revert).toHaveBeenCalledTimes(1));
       const [id, path, hunk] = revert.mock.calls[0];
@@ -165,13 +191,23 @@ describe('changes', () => {
 
   test('a hunk bar names the one line skipped before it, or the lines it covers when none are', async () => {
     const real = api.changeFile.bind(api);
-    const patch = '--- a/templates/post.html\n+++ b/templates/post.html\n@@ -1,2 +1,2 @@\n-a\n+b\n c\n@@ -4,2 +4,2 @@\n-d\n+e\n f';
-    const read = vi.spyOn(api, 'changeFile').mockImplementation((id, scope, path, signal) =>
-      path === 'templates/post.html' ? Promise.resolve({ path, additions: 2, deletions: 2, patch }) : real(id, scope, path, signal));
+    const patch =
+      '--- a/templates/post.html\n+++ b/templates/post.html\n@@ -1,2 +1,2 @@\n-a\n+b\n c\n@@ -4,2 +4,2 @@\n-d\n+e\n f';
+    const read = vi
+      .spyOn(api, 'changeFile')
+      .mockImplementation((id, scope, path, signal) =>
+        path === 'templates/post.html'
+          ? Promise.resolve({ path, additions: 2, deletions: 2, patch })
+          : real(id, scope, path, signal),
+      );
     try {
       const { user } = await openTask('t8');
       await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
-      const card = await openFile(user, within(await screen.findByRole('dialog', { name: 'Changes' })), 'templates/post.html');
+      const card = await openFile(
+        user,
+        within(await screen.findByRole('dialog', { name: 'Changes' })),
+        'templates/post.html',
+      );
       expect(await card.findByText('Lines 1–2')).toBeTruthy();
       expect(card.getByText('1 unchanged line')).toBeTruthy();
     } finally {
@@ -179,7 +215,7 @@ describe('changes', () => {
     }
   });
 
-  test('a turn\'s Changed chip opens the same sheet on that turn\'s file, and focus comes back to it', async () => {
+  test("a turn's Changed chip opens the same sheet on that turn's file, and focus comes back to it", async () => {
     const { user } = await openTask('t1');
     const latest = screen.getAllByRole('button', { name: /^Changed \d+ files?$/ }).at(-1)!;
     await user.click(latest);
@@ -192,9 +228,11 @@ describe('changes', () => {
     await waitFor(() => expect(document.activeElement).toBe(latest));
   });
 
-  test('inline, Changes stays open for presses on the composer and the conversation\'s controls; a press on empty canvas closes it', async () => {
+  test("inline, Changes stays open for presses on the composer and the conversation's controls; a press on empty canvas closes it", async () => {
     const width = window.innerWidth;
-    onTestFinished(() => { window.innerWidth = width; });
+    onTestFinished(() => {
+      window.innerWidth = width;
+    });
     window.innerWidth = 1440;
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
@@ -209,7 +247,13 @@ describe('changes', () => {
   });
 
   test('a Viewed mark made while comments send survives the send', async () => {
-    localStorage.setItem('uam.review.t1', JSON.stringify({ viewed: {}, comments: [{ id: 'c1', path: '.github/workflows/ci.yml', line: 1, side: 'new', code: 'x', body: 'Please fix' }] }));
+    localStorage.setItem(
+      'uam.review.t1',
+      JSON.stringify({
+        viewed: {},
+        comments: [{ id: 'c1', path: '.github/workflows/ci.yml', line: 1, side: 'new', code: 'x', body: 'Please fix' }],
+      }),
+    );
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
@@ -220,13 +264,22 @@ describe('changes', () => {
     expect(box.getAttribute('aria-checked')).toBe('true');
     await sheet.findByText(/Comments (sent|queued)/);
     expect(box.getAttribute('aria-checked')).toBe('true');
-    const stored = JSON.parse(localStorage.getItem('uam.review.t1') ?? 'null') as { viewed: Record<string, string>; comments: unknown[] } | null;
+    const stored = JSON.parse(localStorage.getItem('uam.review.t1') ?? 'null') as {
+      viewed: Record<string, string>;
+      comments: unknown[];
+    } | null;
     expect(Object.keys(stored?.viewed ?? {})).toHaveLength(1);
     expect(stored?.comments).toEqual([]);
   });
 
   test('comments the Thread refuses keep a note saying so', async () => {
-    localStorage.setItem('uam.review.t1', JSON.stringify({ viewed: {}, comments: [{ id: 'c1', path: '.github/workflows/ci.yml', line: 1, side: 'new', code: 'x', body: 'Please fix' }] }));
+    localStorage.setItem(
+      'uam.review.t1',
+      JSON.stringify({
+        viewed: {},
+        comments: [{ id: 'c1', path: '.github/workflows/ci.yml', line: 1, side: 'new', code: 'x', body: 'Please fix' }],
+      }),
+    );
     const prompt = vi.spyOn(api, 'prompt').mockResolvedValueOnce({ status: 'rejected' } as never);
     try {
       const { user } = await openTask('t1');
@@ -248,7 +301,13 @@ describe('changes', () => {
 
   test('inline, a panel replaced by another leaves at once; a plain close still slides it out first', async () => {
     const original = window.matchMedia.bind(window);
-    const wide = vi.spyOn(window, 'matchMedia').mockImplementation((query) => (query === '(min-width: 1280px)' ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList) : original(query)));
+    const wide = vi
+      .spyOn(window, 'matchMedia')
+      .mockImplementation((query) =>
+        query === '(min-width: 1280px)'
+          ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+          : original(query),
+      );
     const aside = (label: string) => document.querySelector(`aside[aria-label="${label}"]`);
     try {
       const { user } = await openTask('t-chart');
@@ -272,7 +331,13 @@ describe('changes', () => {
 
   test('inline, a side panel stands back from Esc while Settings covers the Thread; the next Esc closes it', async () => {
     const original = window.matchMedia.bind(window);
-    const wide = vi.spyOn(window, 'matchMedia').mockImplementation((query) => (query === '(min-width: 1280px)' ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList) : original(query)));
+    const wide = vi
+      .spyOn(window, 'matchMedia')
+      .mockImplementation((query) =>
+        query === '(min-width: 1280px)'
+          ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+          : original(query),
+      );
     const aside = (label: string) => document.querySelector(`aside[aria-label="${label}"]`);
     const overSettings = async (user: User, label: string) => {
       await user.click((await sidebar()).getByRole('button', { name: 'Settings' }));
@@ -299,17 +364,20 @@ describe('changes', () => {
   });
 });
 
-
 describe('one working ring per place', () => {
   const rings = (root: ParentNode) => [...root.querySelectorAll('[data-spinner]')];
 
-  test('while subagents run, only the live line\'s mark moves: the header, their rows, the strip\'s subagent blocks and the Changes dot are still', async () => {
+  test("while subagents run, only the live line's mark moves: the header, their rows, the strip's subagent blocks and the Changes dot are still", async () => {
     await openTask('t8');
     const pane = document.querySelector('main')!;
     const header = pane.querySelector('header')!;
     // The header: Working as a still label; the strip says how many run in a still block.
     expect(rings(header)).toHaveLength(0);
-    expect(within(within(header).getByRole('group', { name: 'State: Working' })).getByText('Working').getAttribute('data-rung')).toBe('live');
+    expect(
+      within(within(header).getByRole('group', { name: 'State: Working' }))
+        .getByText('Working')
+        .getAttribute('data-rung'),
+    ).toBe('live');
     const strip = screen.getByRole('button', { name: /Subagents: 5, 1 failed, 3 running, 1 done/ });
     expect(strip.querySelector<HTMLElement>('[title="3 running"]')!.dataset.tone).toBe('accent');
     expect(rings(strip)).toHaveLength(0);
@@ -322,7 +390,9 @@ describe('one working ring per place', () => {
     // Their `task` calls are no step at the foot in Compact (the live set shows them), so the conversation does not turn.
     expect(rings(screen.getByRole('region', { name: 'Conversation' }))).toHaveLength(0);
     // Changed files keep a steady amber dot (once the changes load), and the status line's dot is still: nothing in the pane pulses.
-    await waitFor(() => expect(document.getElementById('changes-link')!.querySelector('[data-tone="warning"]')).not.toBeNull());
+    await waitFor(() =>
+      expect(document.getElementById('changes-link')!.querySelector('[data-tone="warning"]')).not.toBeNull(),
+    );
     // t8 waits on the model: the live line breathes (or, once the wait passes its threshold, holds a still clock), and nothing in the pane turns.
     expect(rings(pane)).toHaveLength(0);
     expect(screen.getByText(/^Waiting for the model, /, { selector: '.sr-only' })).toBeTruthy();
@@ -333,7 +403,9 @@ describe('one working ring per place', () => {
     const { user } = await openTask('t8');
     const live = within(screen.getByRole('region', { name: 'Subagents at work' }));
     await user.click(live.getByRole('button', { name: /^Survey templates for missing alt text and labels, running/ }));
-    const transcript = await screen.findByRole('region', { name: 'Transcript of Survey templates for missing alt text and labels' });
+    const transcript = await screen.findByRole('region', {
+      name: 'Transcript of Survey templates for missing alt text and labels',
+    });
     const bar = screen.getByRole('group', { name: /^State: / });
     expect(bar.getAttribute('aria-label')).toBe('State: Running');
     expect(within(bar).getByText('Running')).toBeTruthy();
@@ -345,7 +417,7 @@ describe('one working ring per place', () => {
     await waitFor(() => expect(transcript.querySelector('[data-step-mark]')).toBeNull(), { timeout: 3000 });
     expect(within(transcript).queryByText('Thinking…')).toBeNull();
   });
-  test('between steps a subagent\'s foot is blank: no filler verb, no mark', async () => {
+  test("between steps a subagent's foot is blank: no filler verb, no mark", async () => {
     const { user } = await openTask('t8');
     const live = within(screen.getByRole('region', { name: 'Subagents at work' }));
     await user.click(live.getByRole('button', { name: /^Verify store callers, running/ }));
@@ -374,7 +446,9 @@ describe('the Task header', () => {
     expect(headerRoom(616, 238)).toBe('tight');
     // A very long title counts only up to its cap.
     expect(headerRoom(1200, 2000)).toBe('wide');
-    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
       return this.tagName === 'HEADER' ? 520 : 0;
     });
     try {

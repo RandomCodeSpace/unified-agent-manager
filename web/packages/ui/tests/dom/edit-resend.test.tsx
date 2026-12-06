@@ -1,27 +1,60 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { api, ApiError, type Interaction, type ResendResult, type RewindPreview, type SnapshotData } from '../../src/api';
+import {
+  api,
+  ApiError,
+  type Interaction,
+  type ResendResult,
+  type RewindPreview,
+  type SnapshotData,
+} from '../../src/api';
 import * as data from '../../src/mock/data';
 import { composer, openTask, renderApp } from './render';
 
 function fixture() {
   const state = data.seed();
-  const source = state.tasks.find(t => t.id === 't3')!;
+  const source = state.tasks.find((t) => t.id === 't3')!;
   source.capabilities.rewind = true;
   vi.spyOn(data, 'seed').mockReturnValue(state);
-  const preview: RewindPreview = { user_item_id: 'i5', token: 'token-1', turns: 1, files_available: true, files: { status: 'available', files: 1, additions: 2, deletions: 0, entries: [{ path: `${source.workdir}/cmd/doctor.go`, kind: 'modified', additions: 2 }] } };
-  vi.spyOn(api, 'itemBody').mockImplementation(async (_id, itemId) => ({ seq: 1, epoch: 'e', session_id: 't3', item: source.items.find(i => i.id === itemId)! }));
+  const preview: RewindPreview = {
+    user_item_id: 'i5',
+    token: 'token-1',
+    turns: 1,
+    files_available: true,
+    files: {
+      status: 'available',
+      files: 1,
+      additions: 2,
+      deletions: 0,
+      entries: [{ path: `${source.workdir}/cmd/doctor.go`, kind: 'modified', additions: 2 }],
+    },
+  };
+  vi.spyOn(api, 'itemBody').mockImplementation(async (_id, itemId) => ({
+    seq: 1,
+    epoch: 'e',
+    session_id: 't3',
+    item: source.items.find((i) => i.id === itemId)!,
+  }));
   const read = vi.spyOn(api, 'rewindPreview').mockResolvedValue(preview);
   return { source, preview, read };
 }
 
 const sent: ResendResult = {
-  rewind: { request_id: 'r', user_item_id: 'i5', mode: 'conversation-and-files', state: 'applied', result: { outcome: 'success', events_removed: 4, restored_files: [], skipped_files: [] } },
+  rewind: {
+    request_id: 'r',
+    user_item_id: 'i5',
+    mode: 'conversation-and-files',
+    state: 'applied',
+    result: { outcome: 'success', events_removed: 4, restored_files: [], skipped_files: [] },
+  },
   submission: { request_id: 'p', status: 'accepted', time: new Date().toISOString() } as ResendResult['submission'],
 };
 
 /** Edit on the second turn's message (the prompt with attachments). */
-const editButton = () => within(document.querySelector<HTMLElement>('[data-history-anchor="i5"]')!).getByRole('button', { name: 'Edit message' });
+const editButton = () =>
+  within(document.querySelector<HTMLElement>('[data-history-anchor="i5"]')!).getByRole('button', {
+    name: 'Edit message',
+  });
 
 /** Opens Edit and resend on that message. */
 async function startEdit() {
@@ -55,14 +88,14 @@ describe('edit and resend', () => {
     await waitFor(() => expect(composer().value).toBe('My other draft'));
     expect(resend).not.toHaveBeenCalled();
     expect(rewind).not.toHaveBeenCalled();
-    expect(mock.received.filter(r => r.route === 'prompt')).toHaveLength(0);
+    expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
   });
 
   test('a message of attachments alone keeps Edit and its time, with nothing to copy', async () => {
     const { source } = fixture();
     // The fixture's state stays the mock's seed until restored: the next test starts from a fresh one.
     onTestFinished(() => vi.restoreAllMocks());
-    source.items.find(i => i.id === 'i5')!.text = '';
+    source.items.find((i) => i.id === 'i5')!.text = '';
     await openTask('t3');
     const row = within(document.querySelector<HTMLElement>('[data-history-anchor="i5"]')!);
     expect(row.getByRole('button', { name: 'Edit message' })).toBeTruthy();
@@ -88,7 +121,11 @@ describe('edit and resend', () => {
     const { user, strip } = await startEdit();
     await user.click(strip.getByRole('radio', { name: 'Conversation and files' }));
     await strip.findByText(/restores 1 file/);
-    await user.click(within(document.querySelector<HTMLElement>('[data-history-anchor="i1"]')!).getByRole('button', { name: 'Edit message' }));
+    await user.click(
+      within(document.querySelector<HTMLElement>('[data-history-anchor="i1"]')!).getByRole('button', {
+        name: 'Edit message',
+      }),
+    );
     await waitFor(() => expect(composer().value).not.toContain('TERM=dumb'));
     await user.click(editButton());
     const again = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
@@ -119,31 +156,56 @@ describe('edit and resend', () => {
   });
 
   test.each([
-    ['uncertain', { ...sent, submission: undefined, rewind: { ...sent.rewind, state: 'uncertain', result: undefined } }, /result was lost.*not sent/],
-    ['partial', { ...sent, submission: undefined, rewind: { ...sent.rewind, result: { outcome: 'truncation-failed', restored_files: ['/w/a'], skipped_files: [] } } }, /conversation was not rewound\. Your edited prompt was not sent\./],
-    ['send rejected', { ...sent, submission: undefined, send_error: 'attachment is missing' }, /not sent: attachment is missing/],
-  ] as [string, ResendResult, RegExp][])('%s keeps the edited draft and never resends by itself', async (_name, result, message) => {
-    fixture();
-    const resend = vi.spyOn(api, 'resend').mockResolvedValue(result);
-    const { user, strip } = await startEdit();
-    await user.type(composer(), ' edited');
-    await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
-    await strip.findByText(message);
-    expect(composer().value).toContain(' edited');
-    await new Promise(resolve => setTimeout(resolve, 50));
-    expect(resend).toHaveBeenCalledTimes(1);
-  });
+    [
+      'uncertain',
+      { ...sent, submission: undefined, rewind: { ...sent.rewind, state: 'uncertain', result: undefined } },
+      /result was lost.*not sent/,
+    ],
+    [
+      'partial',
+      {
+        ...sent,
+        submission: undefined,
+        rewind: {
+          ...sent.rewind,
+          result: { outcome: 'truncation-failed', restored_files: ['/w/a'], skipped_files: [] },
+        },
+      },
+      /conversation was not rewound\. Your edited prompt was not sent\./,
+    ],
+    [
+      'send rejected',
+      { ...sent, submission: undefined, send_error: 'attachment is missing' },
+      /not sent: attachment is missing/,
+    ],
+  ] as [string, ResendResult, RegExp][])(
+    '%s keeps the edited draft and never resends by itself',
+    async (_name, result, message) => {
+      fixture();
+      const resend = vi.spyOn(api, 'resend').mockResolvedValue(result);
+      const { user, strip } = await startEdit();
+      await user.type(composer(), ' edited');
+      await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
+      await strip.findByText(message);
+      expect(composer().value).toContain(' edited');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(resend).toHaveBeenCalledTimes(1);
+    },
+  );
 
   test('after a rewind whose send was refused, a fixed edit reuses that rewind and sends as a new prompt', async () => {
     fixture();
-    const resend = vi.spyOn(api, 'resend').mockResolvedValueOnce({ ...sent, submission: undefined, send_error: 'attachment is missing' }).mockResolvedValueOnce(sent);
+    const resend = vi
+      .spyOn(api, 'resend')
+      .mockResolvedValueOnce({ ...sent, submission: undefined, send_error: 'attachment is missing' })
+      .mockResolvedValueOnce(sent);
     const { user, strip } = await startEdit();
     await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
     await strip.findByText(/not sent: attachment is missing/);
     await user.type(composer(), ' fixed');
     await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
     await waitFor(() => expect(composer().value).toBe('My other draft'));
-    const [first, second] = resend.mock.calls.map(c => c[1]);
+    const [first, second] = resend.mock.calls.map((c) => c[1]);
     expect(second.rewind.request_id).toBe(first.rewind.request_id);
     expect(second.prompt.request_id).not.toBe(first.prompt.request_id);
     expect(second.prompt.text).toContain(' fixed');
@@ -151,8 +213,16 @@ describe('edit and resend', () => {
 
   test('a fixed edit after an uncertain send keeps neither request', async () => {
     fixture();
-    const resend = vi.spyOn(api, 'resend')
-      .mockResolvedValueOnce({ ...sent, submission: { request_id: 'p', status: 'uncertain', time: new Date().toISOString() } as ResendResult['submission'] })
+    const resend = vi
+      .spyOn(api, 'resend')
+      .mockResolvedValueOnce({
+        ...sent,
+        submission: {
+          request_id: 'p',
+          status: 'uncertain',
+          time: new Date().toISOString(),
+        } as ResendResult['submission'],
+      })
       .mockResolvedValueOnce(sent);
     const { user, strip } = await startEdit();
     await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
@@ -160,13 +230,16 @@ describe('edit and resend', () => {
     await user.type(composer(), ' fixed');
     await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
     await waitFor(() => expect(resend).toHaveBeenCalledTimes(2));
-    const [first, second] = resend.mock.calls.map(c => c[1]);
+    const [first, second] = resend.mock.calls.map((c) => c[1]);
     expect(second.rewind.request_id).not.toBe(first.rewind.request_id);
   });
 
   test('a stale preview is read again and the edit waits for a new send', async () => {
     const { read } = fixture();
-    const resend = vi.spyOn(api, 'resend').mockRejectedValueOnce(new ApiError(409, 'changed', { code: 'rewind_stale' })).mockResolvedValueOnce(sent);
+    const resend = vi
+      .spyOn(api, 'resend')
+      .mockRejectedValueOnce(new ApiError(409, 'changed', { code: 'rewind_stale' }))
+      .mockResolvedValueOnce(sent);
     const { user } = await startEdit();
     const reads = read.mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
@@ -174,7 +247,11 @@ describe('edit and resend', () => {
     await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(reads));
     expect(resend).toHaveBeenCalledTimes(1);
     expect(composer().value).toContain('Does it handle');
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Rewind and send' }) as HTMLButtonElement).getAttribute('aria-disabled')).toBeNull());
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: 'Rewind and send' }) as HTMLButtonElement).getAttribute('aria-disabled'),
+      ).toBeNull(),
+    );
     await user.click(screen.getByRole('button', { name: 'Rewind and send' }));
     await waitFor(() => expect(composer().value).toBe('My other draft'));
     expect(resend.mock.calls[1][1].rewind.request_id).not.toBe(resend.mock.calls[0][1].rewind.request_id);
@@ -189,10 +266,11 @@ describe('edit and resend', () => {
     window.EventSource = class extends Source {
       constructor(url: string | URL, options?: EventSourceInit) {
         super(url, options);
-        if (String(url).startsWith('/api/events?')) this.addEventListener('snapshot', (event) => {
-          stream = event.target as EventSource;
-          snapshot = JSON.parse((event as MessageEvent).data) as SnapshotData;
-        });
+        if (String(url).startsWith('/api/events?'))
+          this.addEventListener('snapshot', (event) => {
+            stream = event.target as EventSource;
+            snapshot = JSON.parse((event as MessageEvent).data) as SnapshotData;
+          });
       }
     };
     try {
@@ -201,12 +279,41 @@ describe('edit and resend', () => {
       await opened.user.click(editButton());
       await screen.findByRole('group', { name: 'Editing a past prompt' });
       const original = snapshot!;
-      const plan: Interaction = { id: 'plan-review', kind: 'plan_review', title: 'Plan ready', state: 'pending', time: new Date().toISOString(), plan: { request_id: 'plan-review', summary: 'Keep data', revision: 1, content: '# Plan', actions: ['interactive'], recommended: 'interactive' } };
-      act(() => stream!.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify({
-        ...original, seq: 1_000_000,
-        sessions: original.sessions.map((session) => session.id === 't3' ? { ...session, state: 'awaiting_answer', pending: 1 } : session),
-        session: { ...original.session!, state: 'awaiting_answer', pending: 1, capabilities: { ...original.session!.capabilities, plan: true }, interactions: [plan] },
-      }) })));
+      const plan: Interaction = {
+        id: 'plan-review',
+        kind: 'plan_review',
+        title: 'Plan ready',
+        state: 'pending',
+        time: new Date().toISOString(),
+        plan: {
+          request_id: 'plan-review',
+          summary: 'Keep data',
+          revision: 1,
+          content: '# Plan',
+          actions: ['interactive'],
+          recommended: 'interactive',
+        },
+      };
+      act(() =>
+        stream!.dispatchEvent(
+          new MessageEvent('snapshot', {
+            data: JSON.stringify({
+              ...original,
+              seq: 1_000_000,
+              sessions: original.sessions.map((session) =>
+                session.id === 't3' ? { ...session, state: 'awaiting_answer', pending: 1 } : session,
+              ),
+              session: {
+                ...original.session!,
+                state: 'awaiting_answer',
+                pending: 1,
+                capabilities: { ...original.session!.capabilities, plan: true },
+                interactions: [plan],
+              },
+            }),
+          }),
+        ),
+      );
       const form = within(composer().form!);
       await form.findByText('Plan ready');
       expect(screen.queryByRole('group', { name: 'Editing a past prompt' })).toBeNull();

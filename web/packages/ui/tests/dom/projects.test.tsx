@@ -46,7 +46,8 @@ describe('add project', () => {
   test('a typed directory is reviewed before creation and Back preserves its name and folder', async () => {
     const { user } = renderApp();
     const requests = vi.spyOn(window, 'fetch');
-    const projectWrites = () => requests.mock.calls.filter(([url, init]) => url === '/api/projects' && init?.method === 'POST');
+    const projectWrites = () =>
+      requests.mock.calls.filter(([url, init]) => url === '/api/projects' && init?.method === 'POST');
     const dialog = await addProjectDialog(user);
     const path = await folderPath(dialog);
     await user.clear(path);
@@ -94,7 +95,11 @@ describe('add project', () => {
     await user.type(path, 'relative/path');
     expect(dialog.getByRole('button', { name: 'Open folder path' })).toHaveProperty('disabled', true);
     expect(dialog.getByRole('button', { name: 'Continue' })).toHaveProperty('disabled', true);
-    expect(dialog.getByRole('textbox', { name: 'Folder path', description: 'Enter an absolute folder path.' }).getAttribute('aria-invalid')).toBe('true');
+    expect(
+      dialog
+        .getByRole('textbox', { name: 'Folder path', description: 'Enter an absolute folder path.' })
+        .getAttribute('aria-invalid'),
+    ).toBe('true');
     await user.click(dialog.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Choose a project folder' })).toBeNull());
   });
@@ -104,7 +109,9 @@ describe('add project', () => {
     // The cap left archive out of the projects folder's listing.
     const list = vi.spyOn(api, 'listDirs').mockImplementation(async (path, hidden, filter) => {
       const listing = await original(path, hidden, filter);
-      return filter || !path?.endsWith('/projects') ? listing : { ...listing, entries: listing.entries.filter((e) => e.name !== 'archive'), truncated: true };
+      return filter || !path?.endsWith('/projects')
+        ? listing
+        : { ...listing, entries: listing.entries.filter((e) => e.name !== 'archive'), truncated: true };
     });
     try {
       const { user, dialog } = await addProjectAlone();
@@ -201,7 +208,9 @@ describe('add project', () => {
     const projects = await within(list).findByRole('option', { name: /^projects/ });
     const fetch = window.fetch;
     let release!: () => void;
-    const pending = new Promise<void>(resolve => { release = resolve; });
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const requests = vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
       if (String(input).includes('/api/fs/dirs?path=%2Fhome%2Fuser%2Fprojects')) await pending;
       return fetch(input, init);
@@ -259,16 +268,33 @@ describe('edit project', () => {
     const dialog = await editProjectDialog(user, 'notes-site');
     await user.click(dialog.getByRole('button', { name: 'Remove project' }));
     const confirm = within(await screen.findByRole('alertdialog', { name: 'Remove notes-site?' }));
-    expect(confirm.getByText(/threads are not archived\. Archive every thread before removing this project\./)).toBeTruthy();
+    expect(
+      confirm.getByText(/threads are not archived\. Archive every thread before removing this project\./),
+    ).toBeTruthy();
     expect(confirm.getByRole('button', { name: 'Remove project' })).toHaveProperty('disabled', true);
   });
 
   test('a removal the server refuses shows its reason', async () => {
-    const reason = '1 worktree of this project is still on disk (/home/user/dotfiles.worktrees/uam-x). Remove it under Settings → Projects & worktrees first.';
+    const reason =
+      '1 worktree of this project is still on disk (/home/user/dotfiles.worktrees/uam-x). Remove it under Settings → Projects & worktrees first.';
     const refuse = vi.spyOn(api, 'deleteProject').mockRejectedValue(new ApiError(409, reason));
     const onRemoved = vi.fn();
     try {
-      render(<RemoveProjectDialog open onClose={() => {}} project={{ id: 'p2', name: 'dotfiles', dir: '/home/user/dotfiles', created_at: '', badge: { text: 'DF', color: 'teal' } }} tasks={[]} onRemoved={onRemoved} />);
+      render(
+        <RemoveProjectDialog
+          open
+          onClose={() => {}}
+          project={{
+            id: 'p2',
+            name: 'dotfiles',
+            dir: '/home/user/dotfiles',
+            created_at: '',
+            badge: { text: 'DF', color: 'teal' },
+          }}
+          tasks={[]}
+          onRemoved={onRemoved}
+        />,
+      );
       const confirm = within(await screen.findByRole('alertdialog', { name: 'Remove dotfiles?' }));
       fireEvent.click(confirm.getByRole('button', { name: 'Remove project' }));
       expect((await confirm.findByRole('alert')).textContent).toBe(reason);
@@ -301,7 +327,9 @@ describe('edit project', () => {
     await user.click(previous.getByRole('button', { name: 'Import all (5)' }));
     expect(await previous.findByText(/Importing \d of 5…/)).toBeTruthy();
     const alert = await previous.findByRole('alert', {}, { timeout: 8000 });
-    expect(alert.textContent).toMatch(/^1 of 5 could not be imported\. Sketch the web attach flow: the recorded history could not be read/);
+    expect(alert.textContent).toMatch(
+      /^1 of 5 could not be imported\. Sketch the web attach flow: the recorded history could not be read/,
+    );
     expect(await previous.findByRole('button', { name: 'Import Rename the tmux package' })).toBeTruthy();
     expect(previous.queryByRole('button', { name: 'Import Explain the vterm replay order' })).toBeNull();
     await user.click(previous.getByRole('button', { name: 'Refresh' }));
@@ -347,7 +375,11 @@ describe('project filter', () => {
     expect(screen.getByRole('combobox', { name: 'Search projects' })).toBeTruthy();
     await user.clear(screen.getByRole('combobox', { name: 'Search projects' }));
     await user.keyboard('{ArrowDown}{Enter}');
-    expect(await side.findByRole('button', { name: `Project filter: ${options[1].querySelector('.truncate')!.textContent}` })).toBeTruthy();
+    expect(
+      await side.findByRole('button', {
+        name: `Project filter: ${options[1].querySelector('.truncate')!.textContent}`,
+      }),
+    ).toBeTruthy();
   });
 
   test('the task search lists only the matching Threads, and leaves the list as it is', async () => {

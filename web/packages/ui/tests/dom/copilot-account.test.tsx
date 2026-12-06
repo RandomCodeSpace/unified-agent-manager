@@ -49,13 +49,17 @@ describe('GitHub Copilot sign-in', () => {
     expect(card.queryByRole('button', { name: 'Sign in with GitHub' })).toBeNull();
     const field = card.getByLabelText('Sign in with a token') as HTMLInputElement;
     expect(field.type).toBe('password');
-    expect(card.getByRole('link', { name: 'Create one on GitHub' }).getAttribute('href')).toBe('https://github.com/settings/personal-access-tokens/new');
+    expect(card.getByRole('link', { name: 'Create one on GitHub' }).getAttribute('href')).toBe(
+      'https://github.com/settings/personal-access-tokens/new',
+    );
     expect(card.getByText(/every thread on this server/)).toBeTruthy();
     expect(card.getByText(/not supported here/)).toBeTruthy();
 
     await fill(user, field, 'not-a-token');
     await user.click(card.getByRole('button', { name: 'Sign in' }));
-    expect((await card.findByRole('alert')).textContent).toMatch(/^Could not sign in: Failed to fetch Copilot user info: 401/);
+    expect((await card.findByRole('alert')).textContent).toMatch(
+      /^Could not sign in: Failed to fetch Copilot user info: 401/,
+    );
     expect(field.value).toBe('');
 
     await fill(user, field, 'github_pat_example');
@@ -73,7 +77,9 @@ describe('GitHub Copilot sign-in', () => {
     const box = await screen.findByRole('textbox', { name: 'Message' });
     await fill(user, box, 'Add a sitemap');
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText(/Could not start the thread: GitHub Copilot is signed out\. Sign in in Settings\./)).toBeTruthy();
+    expect(
+      await screen.findByText(/Could not start the thread: GitHub Copilot is signed out\. Sign in in Settings\./),
+    ).toBeTruthy();
     await user.click(await screen.findByRole('button', { name: /^Model: / }));
     await user.click(within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: /Qwen3 Coder/ }));
     await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
@@ -93,9 +99,19 @@ describe('GitHub Copilot sign-in', () => {
 
     const opened: unknown[][] = [];
     const open = window.open;
-    window.open = (...args: unknown[]) => { opened.push(args); return null; };
+    window.open = (...args: unknown[]) => {
+      opened.push(args);
+      return null;
+    };
     const written: string[] = [];
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (t: string) => {
+          written.push(t);
+        },
+      },
+    });
     await user.click(start);
     const code = within(await card.findByRole('group', { name: 'Device code' }));
     expect(code.getByText('B4F2-9C1D')).toBeTruthy();
@@ -103,7 +119,11 @@ describe('GitHub Copilot sign-in', () => {
     await waitFor(() => expect(opened).toEqual([['https://github.com/login/device', '_blank', 'noopener,noreferrer']]));
     expect(written).toEqual(['B4F2-9C1D']);
     window.open = open;
-    expect(card.getByText('The code is copied. GitHub opened in a new tab: paste the code there and approve Copilot CLI. No tab? Use Open GitHub. This page updates when you are done.')).toBeTruthy();
+    expect(
+      card.getByText(
+        'The code is copied. GitHub opened in a new tab: paste the code there and approve Copilot CLI. No tab? Use Open GitHub. This page updates when you are done.',
+      ),
+    ).toBeTruthy();
     const copy = code.getByRole('button', { name: 'Copy code' });
     await waitFor(() => expect(document.activeElement).toBe(copy));
     const link = card.getByRole('link', { name: 'Open GitHub' });
@@ -132,7 +152,9 @@ describe('GitHub Copilot sign-in', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(await card.findByText('K7Q3-2M8P', {}, { timeout: 5000 })).toBeTruthy();
     expect(card.getByText(/^This server has no system keychain/)).toBeTruthy();
-    expect(card.getByText('Enter the code on GitHub and approve Copilot CLI. This page updates when you are done.')).toBeTruthy();
+    expect(
+      card.getByText('Enter the code on GitHub and approve Copilot CLI. This page updates when you are done.'),
+    ).toBeTruthy();
     await vi.advanceTimersByTimeAsync(2000);
     expect(await card.findByText(SIGNED_IN, {}, { timeout: 5000 })).toBeTruthy();
     window.open = open;
@@ -144,7 +166,9 @@ describe('GitHub Copilot sign-in', () => {
     await user.click(await card.findByRole('button', { name: 'Sign in with GitHub' }));
     expect(await card.findByText('B4F2-9C1D')).toBeTruthy();
     await vi.advanceTimersByTimeAsync(2000);
-    expect((await card.findByRole('alert')).textContent).toMatch(/^Could not sign in: the code expired before it was approved on GitHub/);
+    expect((await card.findByRole('alert')).textContent).toMatch(
+      /^Could not sign in: the code expired before it was approved on GitHub/,
+    );
     await user.click(card.getByRole('button', { name: 'Try again' }));
     expect(await card.findByText('B4F2-9C1D')).toBeTruthy();
     expect(card.queryByRole('alert')).toBeNull();
@@ -213,7 +237,8 @@ describe('GitHub Copilot sign-in', () => {
 });
 
 describe('one linked Copilot account', () => {
-  const MISMATCH = 'GitHub Copilot is signed in as octocat, but this server is linked to monalisa. Sign in as monalisa, or unlink the account.';
+  const MISMATCH =
+    'GitHub Copilot is signed in as octocat, but this server is linked to monalisa. Sign in as monalisa, or unlink the account.';
 
   const NOT_LINKED = 'This server is linked to Copilot account monalisa. Sign in with that account.';
 
@@ -226,7 +251,11 @@ describe('one linked Copilot account', () => {
     expect(card.queryByText(MISMATCH)).toBeNull();
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(dialog.getByText('Unlink octocat?')).toBeTruthy();
-    expect(dialog.getByText('Copilot signs out on this server, and the next sign-in links its account. Every thread on this server uses that account.')).toBeTruthy();
+    expect(
+      dialog.getByText(
+        'Copilot signs out on this server, and the next sign-in links its account. Every thread on this server uses that account.',
+      ),
+    ).toBeTruthy();
     expect(unlink).not.toHaveBeenCalled();
     await user.click(dialog.getByRole('button', { name: 'Unlink' }));
     expect(unlink).toHaveBeenCalledWith('copilot');
@@ -270,7 +299,9 @@ describe('the app while Copilot is signed in to another account', () => {
     const { user } = renderApp('?mismatch=1');
     const aside = await sidebar();
     expect(await blocked()).toBeTruthy();
-    expect(screen.getByText(/^GitHub Copilot is signed in as octocat, but this server is linked to monalisa\./)).toBeTruthy();
+    expect(
+      screen.getByText(/^GitHub Copilot is signed in as octocat, but this server is linked to monalisa\./),
+    ).toBeTruthy();
     await user.click(aside.getByRole('button', { name: /Fix re-attach redraw regression/ }));
     expect(await blocked()).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Conversation' })).toBeNull();
@@ -292,7 +323,9 @@ describe('the app while Copilot is signed in to another account', () => {
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Unlink' }));
     expect(await card.findByText(/^Unlinked monalisa and signed out\./)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Close settings' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Copilot is signed in to another account' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Copilot is signed in to another account' })).toBeNull(),
+    );
     expect(await screen.findByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeTruthy();
   });
 });

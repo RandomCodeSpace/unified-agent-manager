@@ -1,9 +1,29 @@
 import { useApi } from '../ApiContext';
-import { BarChart3, Check, ChevronDown, Copy, Ellipsis, LineChart, Pin, PinOff, RefreshCw, Table2, X } from 'lucide-react';
+import {
+  BarChart3,
+  Check,
+  ChevronDown,
+  Copy,
+  Ellipsis,
+  LineChart,
+  Pin,
+  PinOff,
+  RefreshCw,
+  Table2,
+  X,
+} from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { describeError, isStatus, type Chart, type PinnedChart, type Project } from '../api';
 import { useInlineEscape } from '../lib/overlays';
-import { chartCsv, chartHeight, chartOption, formatNumber, headline, seriesColorIndexes, type ChartLook } from '../lib/chart';
+import {
+  chartCsv,
+  chartHeight,
+  chartOption,
+  formatNumber,
+  headline,
+  seriesColorIndexes,
+  type ChartLook,
+} from '../lib/chart';
 import { chartTable, type ChartTable } from '../lib/chart-table';
 import { DataTable, useRovingFocus } from './DataTable';
 import { useCopied } from '../lib/clipboard';
@@ -19,32 +39,98 @@ import { Popover } from './ui/popover';
 type ChartRows = Pick<Chart, 'title' | 'kind' | 'x_label' | 'y_label' | 'x' | 'labels' | 'series' | 'options'>;
 
 /** Swatches in the order of SERIES_TOKENS (lib/chart), spelled out so the classes are generated. */
-const SWATCHES = ['bg-badge-blue', 'bg-badge-orange', 'bg-badge-teal', 'bg-badge-pink', 'bg-badge-violet', 'bg-badge-cyan', 'bg-badge-green'];
+const SWATCHES = [
+  'bg-badge-blue',
+  'bg-badge-orange',
+  'bg-badge-teal',
+  'bg-badge-pink',
+  'bg-badge-violet',
+  'bg-badge-cyan',
+  'bg-badge-green',
+];
 
 /** A script's first line and an ellipsis; the whole command is in the title and the pin prompt. */
 
 /** The chart's data is rendered directly, with the same drawing used for pinned sparklines. */
-export function ChartImage({ chart, look: { width, height, spark }, className, hidden, zoomControls = true, controlsContainer, legend }: Readonly<{ chart: ChartRows; look: ChartLook; className?: string; hidden?: ReadonlySet<string>; zoomControls?: boolean; controlsContainer?: HTMLElement | null; legend?: ReactNode }>) {
+export function ChartImage({
+  chart,
+  look: { width, height, spark },
+  className,
+  hidden,
+  zoomControls = true,
+  controlsContainer,
+  legend,
+}: Readonly<{
+  chart: ChartRows;
+  look: ChartLook;
+  className?: string;
+  hidden?: ReadonlySet<string>;
+  zoomControls?: boolean;
+  controlsContainer?: HTMLElement | null;
+  legend?: ReactNode;
+}>) {
   const compact = legend !== undefined;
   const scheme = useScheme();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the option reads token colours from the page, which change with the scheme.
-  const option = useMemo(() => chartOption(chart, { width, height, spark, compact }, hidden), [chart, width, height, spark, compact, hidden, scheme]);
-  const label = chart.kind === 'echarts' ? `Chart: ${chart.title}` : `${chart.kind === 'bar' ? 'Bar' : 'Line'} chart: ${chart.title}, ${chart.labels.length} ${chart.labels.length === 1 ? 'point' : 'points'}`;
-  return <EChart option={option} width={width} height={height} label={label} className={className} zoomControls={zoomControls && !spark} controlsContainer={controlsContainer} legend={legend} />;
+  const option = useMemo(
+    () => chartOption(chart, { width, height, spark, compact }, hidden),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the option reads token colours from the page, which change with the scheme.
+    [chart, width, height, spark, compact, hidden, scheme],
+  );
+  const label =
+    chart.kind === 'echarts'
+      ? `Chart: ${chart.title}`
+      : `${chart.kind === 'bar' ? 'Bar' : 'Line'} chart: ${chart.title}, ${chart.labels.length} ${chart.labels.length === 1 ? 'point' : 'points'}`;
+  return (
+    <EChart
+      option={option}
+      width={width}
+      height={height}
+      label={label}
+      className={className}
+      zoomControls={zoomControls && !spark}
+      controlsContainer={controlsContainer}
+      legend={legend}
+    />
+  );
 }
 
 /** Each series' colour and name, when there is more than one; a bar chart's first series is its bars. */
-function Legend({ chart, hidden, onToggle }: Readonly<{ chart: ChartRows; hidden: ReadonlySet<string>; onToggle: (name: string) => void }>) {
+function Legend({
+  chart,
+  hidden,
+  onToggle,
+}: Readonly<{ chart: ChartRows; hidden: ReadonlySet<string>; onToggle: (name: string) => void }>) {
   const roving = useRovingFocus(chart.series.length);
   if (chart.series.length < 2) return null;
   const colors = seriesColorIndexes(chart.series);
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Arrow keys move focus between the list's toggles.
-    <ul className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1 text-caption text-body" aria-label="Series" onKeyDown={roving.onKeyDown}>
+    <ul
+      className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1 text-caption text-body"
+      aria-label="Series"
+      onKeyDown={roving.onKeyDown}
+    >
       {chart.series.map((s, i) => (
         <li key={s.name} className="min-w-0 max-w-full">
-          <button type="button" {...roving.item(i)} aria-pressed={!hidden.has(s.name)} aria-label={`Show ${s.name} series`} className={cn('flex min-h-7 max-w-full items-center gap-1.5 rounded-xs px-1 text-left pointer-coarse:min-h-11', hidden.has(s.name) && 'text-muted line-through')} onClick={() => onToggle(s.name)}>
-            <span aria-hidden="true" className={cn('inline-block shrink-0 rounded-full', chart.kind === 'bar' && i === 0 ? 'h-2.5 w-2.5 rounded-xs' : 'h-0.5 w-3', SWATCHES[colors[i]])} />
+          <button
+            type="button"
+            {...roving.item(i)}
+            aria-pressed={!hidden.has(s.name)}
+            aria-label={`Show ${s.name} series`}
+            className={cn(
+              'flex min-h-7 max-w-full items-center gap-1.5 rounded-xs px-1 text-left pointer-coarse:min-h-11',
+              hidden.has(s.name) && 'text-muted line-through',
+            )}
+            onClick={() => onToggle(s.name)}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'inline-block shrink-0 rounded-full',
+                chart.kind === 'bar' && i === 0 ? 'h-2.5 w-2.5 rounded-xs' : 'h-0.5 w-3',
+                SWATCHES[colors[i]],
+              )}
+            />
             <span className="[overflow-wrap:anywhere]">{s.name}</span>
           </button>
         </li>
@@ -54,23 +140,54 @@ function Legend({ chart, hidden, onToggle }: Readonly<{ chart: ChartRows; hidden
 }
 
 function RowsTable({ data, title }: Readonly<{ data: ChartTable; title: string }>) {
-  const columns = useMemo(() => data.columns.map((name, index) => ({ name, align: data.rows.some(row => typeof row[index] === 'number') ? 'right' as const : 'left' as const })), [data]);
-  const rows = useMemo(() => data.rows.map((values, id) => ({ id, values, cells: values.map(value => typeof value === 'number' ? formatNumber(value) : value ?? '—') })), [data]);
-  return <div className="px-3"><DataTable columns={columns} rows={rows} label={`Rows of ${title}`} rowHeaders /></div>;
+  const columns = useMemo(
+    () =>
+      data.columns.map((name, index) => ({
+        name,
+        align: data.rows.some((row) => typeof row[index] === 'number') ? ('right' as const) : ('left' as const),
+      })),
+    [data],
+  );
+  const rows = useMemo(
+    () =>
+      data.rows.map((values, id) => ({
+        id,
+        values,
+        cells: values.map((value) => (typeof value === 'number' ? formatNumber(value) : (value ?? '—'))),
+      })),
+    [data],
+  );
+  return (
+    <div className="px-3">
+      <DataTable columns={columns} rows={rows} label={`Rows of ${title}`} rowHeaders />
+    </div>
+  );
 }
 
 /** The original data and chart configuration remain available to inspect and copy. */
 function ChartData({ chart }: Readonly<{ chart: ChartRows }>) {
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The labelled data region accepts keyboard scrolling.
-    <div role="region" aria-label={`Data for ${chart.title}`} tabIndex={0} className="max-h-80 overflow-y-auto overflow-x-hidden px-5">
-      <pre className="font-mono text-code-sm whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{JSON.stringify(chart.options, null, 2)}</pre>
+    <div
+      role="region"
+      aria-label={`Data for ${chart.title}`}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The labelled data region accepts keyboard scrolling.
+      tabIndex={0}
+      className="max-h-80 overflow-y-auto overflow-x-hidden px-5"
+    >
+      <pre className="font-mono text-code-sm whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
+        {JSON.stringify(chart.options, null, 2)}
+      </pre>
     </div>
   );
 }
 
 /** Pin asks first: pinning approves the command Refresh will run again. */
-function PinButton({ sessionId, callId, chart, onPinned }: Readonly<{ sessionId: string; callId: string; chart: Chart; onPinned: (id: string) => void }>) {
+function PinButton({
+  sessionId,
+  callId,
+  chart,
+  onPinned,
+}: Readonly<{ sessionId: string; callId: string; chart: Chart; onPinned: (id: string) => void }>) {
   const api = useApi();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -96,7 +213,13 @@ function PinButton({ sessionId, callId, chart, onPinned }: Readonly<{ sessionId:
     }
   };
   return (
-    <Popover.Root open={open} onOpenChange={(o) => { setOpen(o); setError(''); }}>
+    <Popover.Root
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        setError('');
+      }}
+    >
       <Popover.Trigger render={<Button size="md" className="w-full justify-start px-2 text-muted" />}>
         <Pin />
         <span>Pin to project</span>
@@ -105,16 +228,37 @@ function PinButton({ sessionId, callId, chart, onPinned }: Readonly<{ sessionId:
         <Popover.Title>Pin to project</Popover.Title>
         {chart.command ? (
           <>
-            <Popover.Description>Refresh runs this command again in the project folder, with no agent and no model call, where the instance records who pinned the chart:</Popover.Description>
-            <pre translate="no" className="max-h-60 overflow-y-auto overflow-x-hidden rounded-xs bg-code-bg px-2 py-1 font-mono text-code-sm whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{chart.command}</pre>
+            <Popover.Description>
+              Refresh runs this command again in the project folder, with no agent and no model call, where the instance
+              records who pinned the chart:
+            </Popover.Description>
+            <pre
+              translate="no"
+              className="max-h-60 overflow-y-auto overflow-x-hidden rounded-xs bg-code-bg px-2 py-1 font-mono text-code-sm whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"
+            >
+              {chart.command}
+            </pre>
           </>
         ) : (
-          <Popover.Description>{chart.kind === 'echarts' ? 'The agent supplied this chart’s data' : `The agent gave these ${chart.labels.length} rows itself`}, so the pinned chart is a snapshot: it has no command and does not refresh.</Popover.Description>
+          <Popover.Description>
+            {chart.kind === 'echarts'
+              ? 'The agent supplied this chart’s data'
+              : `The agent gave these ${chart.labels.length} rows itself`}
+            , so the pinned chart is a snapshot: it has no command and does not refresh.
+          </Popover.Description>
         )}
-        {error && <Note tone="error" role="alert">{error}</Note>}
+        {error && (
+          <Note tone="error" role="alert">
+            {error}
+          </Note>
+        )}
         <div className="flex justify-end gap-1.5 pt-1">
-          <Button size="md" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button size="md" variant="primary" loading={busy} disabled={busy} onClick={() => void pin()}>Pin</Button>
+          <Button size="md" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <Button size="md" variant="primary" loading={busy} disabled={busy} onClick={() => void pin()}>
+            Pin
+          </Button>
         </div>
       </Popover.Content>
     </Popover.Root>
@@ -131,7 +275,9 @@ function useDrawWidth(fallback: number) {
   const ref = useCallback((el: HTMLElement | null) => {
     observer.current?.disconnect();
     if (!el) return;
-    observer.current = new ResizeObserver(([entry]) => setWidth(Math.max(280, Math.floor(entry.contentRect.width / 40) * 40)));
+    observer.current = new ResizeObserver(([entry]) =>
+      setWidth(Math.max(280, Math.floor(entry.contentRect.width / 40) * 40)),
+    );
     observer.current.observe(el);
   }, []);
   useEffect(() => () => observer.current?.disconnect(), []);
@@ -143,7 +289,10 @@ function useDrawWidth(fallback: number) {
  * demand, Copy CSV and Pin to project, and where the rows came from. The rows are kept with
  * the Task, so the card reads the same after a reload.
  */
-export const ChartCard = memo(function ChartCard({ sessionId, callId }: Readonly<{ sessionId: string; callId: string }>) {
+export const ChartCard = memo(function ChartCard({
+  sessionId,
+  callId,
+}: Readonly<{ sessionId: string; callId: string }>) {
   const api = useApi();
   const phone = useMedia(PHONE);
   const [box, width] = useDrawWidth(phone ? 360 : 840);
@@ -152,7 +301,7 @@ export const ChartCard = memo(function ChartCard({ sessionId, callId }: Readonly
   const [table, setTable] = useState(false);
   const [controlsContainer, setControlsContainer] = useState<HTMLDivElement | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
-  const data = useMemo(() => chart ? chartTable(chart) : null, [chart]);
+  const data = useMemo(() => (chart ? chartTable(chart) : null), [chart]);
   const [copied, copy] = useCopied();
   const [gone, setGone] = useState(false);
   // Bumped by Retry to read the chart again.
@@ -168,48 +317,129 @@ export const ChartCard = memo(function ChartCard({ sessionId, callId }: Readonly
   }, [sessionId, callId, api, attempt]);
   if (gone) return <Note>This chart is no longer kept.</Note>;
   // A failed read says what failed and reads it again on request.
-  if (error) return <Note tone="error" role="alert">Could not load this chart: {error} <Button size="sm" onClick={() => { setError(''); setAttempt((n) => n + 1); }}>Retry</Button></Note>;
-  if (!chart) return <Skeleton label="Loading the chart…" rows={3} className="rounded-lg bg-raised p-4 shadow-raised" />;
+  if (error)
+    return (
+      <Note tone="error" role="alert">
+        Could not load this chart: {error}{' '}
+        <Button
+          size="sm"
+          onClick={() => {
+            setError('');
+            setAttempt((n) => n + 1);
+          }}
+        >
+          Retry
+        </Button>
+      </Note>
+    );
+  if (!chart)
+    return <Skeleton label="Loading the chart…" rows={3} className="rounded-lg bg-raised p-4 shadow-raised" />;
   const advanced = chart.kind === 'echarts';
   const Icon = chart.kind === 'line' ? LineChart : BarChart3;
   const rows = chart.labels.length;
   // Keep the plotted area after removing the toolbar row and excess axis padding.
   const height = chartHeight(chart, (phone ? 260 : 320) - (advanced ? 0 : 56));
-  const legend = advanced ? undefined : <Legend chart={chart} hidden={hidden} onToggle={(name) => setHidden((previous) => { const next = new Set(previous); if (next.has(name)) next.delete(name); else next.add(name); return next; })} />;
+  const legend = advanced ? undefined : (
+    <Legend
+      chart={chart}
+      hidden={hidden}
+      onToggle={(name) =>
+        setHidden((previous) => {
+          const next = new Set(previous);
+          if (next.has(name)) next.delete(name);
+          else next.add(name);
+          return next;
+        })
+      }
+    />
+  );
   return (
-    <figure aria-label={`Chart: ${chart.title}`} className="flex flex-col gap-2 rounded-lg bg-raised pt-2 shadow-raised">
+    <figure
+      aria-label={`Chart: ${chart.title}`}
+      className="flex flex-col gap-2 rounded-lg bg-raised pt-2 shadow-raised"
+    >
       <header className="flex items-center gap-2 pr-2 pl-5">
         <Icon aria-hidden="true" className="size-4 shrink-0 text-accent" />
-        <figcaption className="min-w-0 flex-1 truncate text-ui font-medium text-ink" title={chart.title}>{chart.title}</figcaption>
+        <figcaption className="min-w-0 flex-1 truncate text-ui font-medium text-ink" title={chart.title}>
+          {chart.title}
+        </figcaption>
         <Popover.Root>
-          <Popover.Trigger openOnHover render={<Button size="icon-md" aria-label="Chart tools" className="text-muted" />}><Ellipsis /></Popover.Trigger>
+          <Popover.Trigger
+            openOnHover
+            render={<Button size="icon-md" aria-label="Chart tools" className="text-muted" />}
+          >
+            <Ellipsis />
+          </Popover.Trigger>
           <Popover.Content side="bottom" align="end" className="w-56 gap-2">
             <Popover.Title className="sr-only">Chart tools</Popover.Title>
             <div className="flex flex-col items-stretch gap-1">
-              <Button size="md" aria-pressed={table} className="justify-start px-2 text-muted" onClick={() => setTable((t) => !t)}>
+              <Button
+                size="md"
+                aria-pressed={table}
+                className="justify-start px-2 text-muted"
+                onClick={() => setTable((t) => !t)}
+              >
                 {table ? <Icon /> : <Table2 />}
                 <span>{table ? 'Chart' : data ? 'Table' : 'Data'}</span>
               </Button>
-              <Button size="md" className="justify-start px-2 text-muted" onClick={() => copy(advanced ? JSON.stringify(chart.options, null, 2) : chartCsv(chart))}>
+              <Button
+                size="md"
+                className="justify-start px-2 text-muted"
+                onClick={() => copy(advanced ? JSON.stringify(chart.options, null, 2) : chartCsv(chart))}
+              >
                 {copied ? <Check /> : <Copy />}
                 <span>{copied ? 'Copied' : advanced ? 'Copy JSON' : 'Copy CSV'}</span>
               </Button>
-              <PinButton sessionId={sessionId} callId={callId} chart={chart} onPinned={(id) => setChart({ ...chart, pinned_id: id })} />
+              <PinButton
+                sessionId={sessionId}
+                callId={callId}
+                chart={chart}
+                onPinned={(id) => setChart({ ...chart, pinned_id: id })}
+              />
             </div>
             <div ref={setControlsContainer} className="border-t border-hairline pt-2 empty:hidden" />
           </Popover.Content>
         </Popover.Root>
       </header>
-      {table ? data ? <RowsTable data={data} title={chart.title} /> : <ChartData chart={chart} /> : <div ref={box} className="px-3"><ChartImage chart={chart} look={{ width, height }} hidden={hidden} legend={legend} controlsContainer={controlsContainer} /></div>}
+      {table ? (
+        data ? (
+          <RowsTable data={data} title={chart.title} />
+        ) : (
+          <ChartData chart={chart} />
+        )
+      ) : (
+        <div ref={box} className="px-3">
+          <ChartImage
+            chart={chart}
+            look={{ width, height }}
+            hidden={hidden}
+            legend={legend}
+            controlsContainer={controlsContainer}
+          />
+        </div>
+      )}
       <p className="flex flex-wrap items-center gap-x-1 gap-y-1 border-t border-hairline px-5 py-2.5 text-meta text-muted">
-        <span>{chart.command ? 'From a command' : advanced ? 'From data the agent gave' : 'From rows the agent gave'}, {timeAgo(chart.at)}</span>
-        {!advanced && <span>· Drawn from {rows} {rows === 1 ? 'row' : 'rows'}</span>}
+        <span>
+          {chart.command ? 'From a command' : advanced ? 'From data the agent gave' : 'From rows the agent gave'},{' '}
+          {timeAgo(chart.at)}
+        </span>
+        {!advanced && (
+          <span>
+            · Drawn from {rows} {rows === 1 ? 'row' : 'rows'}
+          </span>
+        )}
       </p>
     </figure>
   );
 });
 
-function PinnedCard({ chart, busy, notice, onRefresh, onUnpin }: Readonly<{ chart: PinnedChart; busy: boolean; notice?: string; onRefresh: () => void; onUnpin: () => void }>) {
+function PinnedCard({
+  chart,
+  busy,
+  notice,
+  onRefresh,
+  onUnpin,
+}: Readonly<{ chart: PinnedChart; busy: boolean; notice?: string; onRefresh: () => void; onUnpin: () => void }>) {
   const [expanded, setExpanded] = useState(false);
   // Unpinning removes the saved rows, so it is confirmed first (DESIGN.md Confirmations); Pin keeps its popover, which shows the command.
   const unpin = useConfirm<true>();
@@ -219,10 +449,18 @@ function PinnedCard({ chart, busy, notice, onRefresh, onUnpin }: Readonly<{ char
   return (
     <section aria-label={chart.title} className="flex flex-col gap-1 rounded-lg bg-raised p-3.5 shadow-raised">
       <div className="flex items-center gap-1">
-        <h3 className="min-w-0 flex-1 truncate text-caption text-muted" title={chart.title}>{chart.title}</h3>
+        <h3 className="min-w-0 flex-1 truncate text-caption text-muted" title={chart.title}>
+          {chart.title}
+        </h3>
         {/* Only the owner's pin may re-run its command; a peer that does not say so gets none. */}
         {chart.by_owner && chart.command ? (
-          <Button size="sm" aria-label={`Refresh ${chart.title}, refreshed ${refreshed}`} disabled={busy} className="px-1.5 text-meta font-normal text-muted" onClick={onRefresh}>
+          <Button
+            size="sm"
+            aria-label={`Refresh ${chart.title}, refreshed ${refreshed}`}
+            disabled={busy}
+            className="px-1.5 text-meta font-normal text-muted"
+            onClick={onRefresh}
+          >
             {busy ? <Spinner /> : <RefreshCw className="size-3!" />}
             {refreshed}
           </Button>
@@ -235,9 +473,16 @@ function PinnedCard({ chart, busy, notice, onRefresh, onUnpin }: Readonly<{ char
         <AlertDialog
           {...unpin.props}
           title="Unpin this chart?"
-          description={chart.command ? 'Its saved command and rows are removed. The chart stays in its thread.' : 'Its rows are removed. The chart stays in its thread.'}
+          description={
+            chart.command
+              ? 'Its saved command and rows are removed. The chart stays in its thread.'
+              : 'Its rows are removed. The chart stays in its thread.'
+          }
           confirmLabel="Unpin"
-          onConfirm={() => { unpin.close(); onUnpin(); }}
+          onConfirm={() => {
+            unpin.close();
+            onUnpin();
+          }}
         />
       </div>
       {head && (
@@ -248,14 +493,49 @@ function PinnedCard({ chart, busy, notice, onRefresh, onUnpin }: Readonly<{ char
       )}
       {(chart.kind === 'echarts' ? !!chart.options : chart.labels.length > 0) && (
         <div ref={box} className="relative -mx-1 px-1 pt-1">
-          <ChartImage chart={chart} look={expanded ? { width, height: 320 } : chart.kind === 'echarts' ? { width, height: 180 } : { width: 300, height: 64, spark: true }} zoomControls={expanded} />
-          <button type="button" aria-expanded={expanded} aria-label={expanded ? `Show ${chart.title} small` : `Show ${chart.title} large`} className={cn('group/spark absolute rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-focus', expanded ? 'right-0 bottom-0 grid size-7 place-items-center bg-raised pointer-coarse:size-11' : 'inset-0')} onClick={() => setExpanded((e) => !e)}>
-            <ChevronDown aria-hidden="true" className={cn('size-3.5 text-faint transition-[opacity,transform] duration-160', expanded ? 'rotate-z-180' : 'absolute right-0 bottom-0 opacity-0 group-hover/spark:opacity-100 group-focus-visible/spark:opacity-100')} />
+          <ChartImage
+            chart={chart}
+            look={
+              expanded
+                ? { width, height: 320 }
+                : chart.kind === 'echarts'
+                  ? { width, height: 180 }
+                  : { width: 300, height: 64, spark: true }
+            }
+            zoomControls={expanded}
+          />
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-label={expanded ? `Show ${chart.title} small` : `Show ${chart.title} large`}
+            className={cn(
+              'group/spark absolute rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-focus',
+              expanded ? 'right-0 bottom-0 grid size-7 place-items-center bg-raised pointer-coarse:size-11' : 'inset-0',
+            )}
+            onClick={() => setExpanded((e) => !e)}
+          >
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(
+                'size-3.5 text-faint transition-[opacity,transform] duration-160',
+                expanded
+                  ? 'rotate-z-180'
+                  : 'absolute right-0 bottom-0 opacity-0 group-hover/spark:opacity-100 group-focus-visible/spark:opacity-100',
+              )}
+            />
           </button>
         </div>
       )}
-      {chart.error && <Note tone="warn" className="[overflow-wrap:anywhere]">Last refresh failed{chart.error_at ? `, ${timeAgo(chart.error_at)}` : ''}: {chart.error}</Note>}
-      {notice && <Note tone="warn" role="status">{notice}</Note>}
+      {chart.error && (
+        <Note tone="warn" className="[overflow-wrap:anywhere]">
+          Last refresh failed{chart.error_at ? `, ${timeAgo(chart.error_at)}` : ''}: {chart.error}
+        </Note>
+      )}
+      {notice && (
+        <Note tone="warn" role="status">
+          {notice}
+        </Note>
+      )}
     </section>
   );
 }
@@ -265,7 +545,13 @@ function PinnedCard({ chart, busy, notice, onRefresh, onUnpin }: Readonly<{ char
  * the saved command of a chart the owner pinned, on demand, at most once a minute, with no agent
  * or model.
  */
-export function PinnedChartsPanel({ project, inline, open, onClose, onClosed }: Readonly<{
+export function PinnedChartsPanel({
+  project,
+  inline,
+  open,
+  onClose,
+  onClosed,
+}: Readonly<{
   project: Project;
   inline: boolean;
   /** False while the panel leaves; `onClosed` follows, and the owner unmounts it. */
@@ -290,7 +576,11 @@ export function PinnedChartsPanel({ project, inline, open, onClose, onClosed }: 
     } catch (err) {
       setNotices((n) => ({ ...n, [chart.id]: describeError(err) }));
     } finally {
-      setBusy((b) => { const n = new Set(b); n.delete(chart.id); return n; });
+      setBusy((b) => {
+        const n = new Set(b);
+        n.delete(chart.id);
+        return n;
+      });
     }
   };
 
@@ -302,7 +592,9 @@ export function PinnedChartsPanel({ project, inline, open, onClose, onClosed }: 
         setCharts(list);
         setError('');
       },
-      (err: unknown) => { if (!controller.signal.aborted) setError(describeError(err)); },
+      (err: unknown) => {
+        if (!controller.signal.aborted) setError(describeError(err));
+      },
     );
     return () => controller.abort();
   }, [projectId, count, api]);
@@ -319,7 +611,15 @@ export function PinnedChartsPanel({ project, inline, open, onClose, onClosed }: 
   };
 
   return (
-    <SidePanel id="pinned-charts" inline={inline} open={open} onClose={onClose} onClosed={onClosed} label="Pinned charts" defaultWidth={380}>
+    <SidePanel
+      id="pinned-charts"
+      inline={inline}
+      open={open}
+      onClose={onClose}
+      onClosed={onClosed}
+      label="Pinned charts"
+      defaultWidth={380}
+    >
       <PanelHeader>
         <Pin aria-hidden="true" className="size-4 shrink-0 text-muted" />
         <span className="min-w-0 truncate text-title text-ink">Pinned for {project.name}</span>
@@ -328,16 +628,41 @@ export function PinnedChartsPanel({ project, inline, open, onClose, onClosed }: 
           <X />
         </Button>
       </PanelHeader>
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling. */}
-      <div role="region" aria-label={`Charts pinned to ${project.name}`} tabIndex={0} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-1 pb-4">
-        {error && <Note tone="error" role="alert">Could not load the pinned charts: {error}</Note>}
+      <div
+        role="region"
+        aria-label={`Charts pinned to ${project.name}`}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.
+        tabIndex={0}
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pt-1 pb-4"
+      >
+        {error && (
+          <Note tone="error" role="alert">
+            Could not load the pinned charts: {error}
+          </Note>
+        )}
         {!charts && !error && <Skeleton label="Loading the pinned charts…" rows={4} />}
-        {charts?.length === 0 && <Note>No charts are pinned to {project.name}. Pin one from a chart an agent drew in a thread.</Note>}
-        {charts?.map((c) => <PinnedCard key={c.id} chart={c} busy={busy.has(c.id)} notice={notices[c.id]} onRefresh={() => void refresh(c)} onUnpin={() => void unpin(c)} />)}
+        {charts?.length === 0 && (
+          <Note>No charts are pinned to {project.name}. Pin one from a chart an agent drew in a thread.</Note>
+        )}
+        {charts?.map((c) => (
+          <PinnedCard
+            key={c.id}
+            chart={c}
+            busy={busy.has(c.id)}
+            notice={notices[c.id]}
+            onRefresh={() => void refresh(c)}
+            onUnpin={() => void unpin(c)}
+          />
+        ))}
         <div className="rounded-md bg-sunken p-3 text-caption text-body">
           <p className="font-medium text-ink">What refreshing costs</p>
-          <p className="mt-1">Refresh re-runs the saved command in the project folder and redraws. <b>No model call.</b> Only asking a thread a new question uses the agent.</p>
-          <p className="mt-2 text-muted">Opening this panel runs nothing. Only a chart you pinned with a command has Refresh; others are snapshots.</p>
+          <p className="mt-1">
+            Refresh re-runs the saved command in the project folder and redraws. <b>No model call.</b> Only asking a
+            thread a new question uses the agent.
+          </p>
+          <p className="mt-2 text-muted">
+            Opening this panel runs nothing. Only a chart you pinned with a command has Refresh; others are snapshots.
+          </p>
         </div>
       </div>
     </SidePanel>

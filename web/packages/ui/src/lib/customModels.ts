@@ -20,7 +20,15 @@ export function customProviders(models: readonly CustomModel[]): CustomProvider[
   for (const m of models) {
     let p = out.find((g) => g.name === m.name);
     if (!p) {
-      p = { name: m.name, base_url: m.base_url, api_key_env: m.api_key_env, wire_api: m.wire_api, key_present: m.key_present, key_error: m.key_error, models: [] };
+      p = {
+        name: m.name,
+        base_url: m.base_url,
+        api_key_env: m.api_key_env,
+        wire_api: m.wire_api,
+        key_present: m.key_present,
+        key_error: m.key_error,
+        models: [],
+      };
       out.push(p);
     }
     p.models.push(m);
@@ -39,14 +47,29 @@ export function storedModels(models: readonly CustomModel[]): CustomModel[] {
  * named by its ID. `vision` replaces the image-enabled IDs when supplied, otherwise their
  * saved settings are kept. No IDs removes the provider.
  */
-export function withProvider(models: readonly CustomModel[], original: string | undefined, provider: Omit<CustomProvider, 'models' | 'key_present'>, ids: readonly string[], vision?: readonly string[]): CustomModel[] {
+export function withProvider(
+  models: readonly CustomModel[],
+  original: string | undefined,
+  provider: Omit<CustomProvider, 'models' | 'key_present'>,
+  ids: readonly string[],
+  vision?: readonly string[],
+): CustomModel[] {
   const stored = storedModels(models);
   const old = stored.filter((m) => m.name === original);
   const entries: CustomModel[] = [...new Set(ids)].map((model_id) => {
     const previous = old.find((m) => m.model_id === model_id);
     const display_name = previous?.display_name || model_id;
     const images = vision ? vision.includes(model_id) : previous?.vision;
-    return { name: provider.name, base_url: provider.base_url, api_key_env: provider.api_key_env, ...(provider.api_key ? { api_key: provider.api_key } : {}), ...(provider.wire_api ? { wire_api: provider.wire_api } : {}), model_id, display_name, ...(images ? { vision: true } : {}) };
+    return {
+      name: provider.name,
+      base_url: provider.base_url,
+      api_key_env: provider.api_key_env,
+      ...(provider.api_key ? { api_key: provider.api_key } : {}),
+      ...(provider.wire_api ? { wire_api: provider.wire_api } : {}),
+      model_id,
+      display_name,
+      ...(images ? { vision: true } : {}),
+    };
   });
   const at = stored.findIndex((m) => m.name === original);
   const rest = stored.filter((m) => m.name !== original);

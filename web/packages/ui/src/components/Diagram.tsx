@@ -17,11 +17,14 @@ type View = 'flow' | 'mermaid' | 'code';
 const VIEW_LABELS: Record<View, string> = { flow: 'React Flow', mermaid: 'Mermaid', code: 'Code' };
 
 /** A diagram's header, after any front matter, directives and comments. */
-const header = (types: string) => new RegExp(String.raw`^(?:\s*---\n[\s\S]*?\n---\s*\n)?(?:\s*%%.*\n|\s*\n)*\s*(?:${types})\b`);
+const header = (types: string) =>
+  new RegExp(String.raw`^(?:\s*---\n[\s\S]*?\n---\s*\n)?(?:\s*%%.*\n|\s*\n)*\s*(?:${types})\b`);
 /** A flowchart: the React Flow view reads it itself. */
 const FLOWCHART = header('flowchart|graph');
 /** A box-and-arrow diagram: the Utility model can turn one the view cannot read into its graph. */
-const GRAPH = header('flowchart|graph|stateDiagram|classDiagram|erDiagram|mindmap|block|architecture|requirementDiagram|C4\\w*');
+const GRAPH = header(
+  'flowchart|graph|stateDiagram|classDiagram|erDiagram|mindmap|block|architecture|requirementDiagram|C4\\w*',
+);
 
 /** Why the React Flow view could not draw the source: Pele cannot read it, it is too big, or the model's conversion failed. */
 export type FlowMiss = 'unreadable' | 'too-big' | { error: string };
@@ -47,7 +50,11 @@ function convertGraph(api: ApiClient, sessionId: string, source: string): Promis
  * only once its view is shown. Until the fence has closed (`ready`), and whenever Mermaid cannot
  * parse the source in its view, the code shows instead, the latter with a quiet note.
  */
-export function DiagramCard({ source, ready, children }: Readonly<{ source: string; ready: boolean; children: ReactNode }>) {
+export function DiagramCard({
+  source,
+  ready,
+  children,
+}: Readonly<{ source: string; ready: boolean; children: ReactNode }>) {
   const preview = usePreview();
   const api = useApi();
   const sessionId = useContext(SessionContext);
@@ -56,12 +63,16 @@ export function DiagramCard({ source, ready, children }: Readonly<{ source: stri
   const failed = miss !== null && typeof miss === 'object';
   const flowable = readable || (GRAPH.test(source) && !!sessionId && miss !== 'too-big');
   const [chosen, setView] = useState<View | null>(null);
-  const view: View = chosen === 'flow' && !flowable ? 'mermaid' : (chosen ?? (flowable && !failed ? 'flow' : 'mermaid'));
+  const view: View =
+    chosen === 'flow' && !flowable ? 'mermaid' : (chosen ?? (flowable && !failed ? 'flow' : 'mermaid'));
   const unavailable = useCallback((why: FlowMiss) => {
     setMiss(why);
     if (typeof why === 'object') setView(null);
   }, []);
-  const convert = useMemo(() => (sessionId ? () => convertGraph(api, sessionId, source) : undefined), [sessionId, api, source]);
+  const convert = useMemo(
+    () => (sessionId ? () => convertGraph(api, sessionId, source) : undefined),
+    [sessionId, api, source],
+  );
   const [result, setResult] = useState<{ source: string; rendered?: Rendered; error?: string } | null>(null);
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(false);
@@ -72,13 +83,25 @@ export function DiagramCard({ source, ready, children }: Readonly<{ source: stri
   useEffect(() => {
     if (near || !ready || view !== 'flow') return;
     const el = flowSlot.current;
-    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return; }
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setNear(true);
+      return;
+    }
     // Headless DOM environments without a layout engine report 0×0 boxes and never fire IntersectionObserver.
     const rect = el.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) { setNear(true); return; }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) { setNear(true); observer.disconnect(); }
-    }, { rootMargin: '600px 0px' });
+    if (rect.width === 0 && rect.height === 0) {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '600px 0px' },
+    );
     observer.observe(el);
     return () => observer.disconnect();
   }, [near, ready, view]);
@@ -90,7 +113,8 @@ export function DiagramCard({ source, ready, children }: Readonly<{ source: stri
     let on = true;
     renderDiagram(source).then(
       (rendered) => on && setResult({ source, rendered }),
-      (err: unknown) => on && setResult({ source, error: err instanceof DiagramError ? err.message : 'Rendering failed' }),
+      (err: unknown) =>
+        on && setResult({ source, error: err instanceof DiagramError ? err.message : 'Rendering failed' }),
     );
     return () => {
       on = false;
@@ -107,30 +131,56 @@ export function DiagramCard({ source, ready, children }: Readonly<{ source: stri
       type="button"
       className="block w-full cursor-zoom-in px-3 py-3 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 animate-fade-in"
       aria-label="Open diagram"
-      onClick={event => {
+      onClick={(event) => {
         if (preview) {
-          preview({ url, name: 'Diagram', description: 'mermaid', image: true, original: false, size: { width: rendered.width, height: rendered.height } }, event.currentTarget);
+          preview(
+            {
+              url,
+              name: 'Diagram',
+              description: 'mermaid',
+              image: true,
+              original: false,
+              size: { width: rendered.width, height: rendered.height },
+            },
+            event.currentTarget,
+          );
           return;
         }
         setShown(true);
         setOpen(true);
       }}
     >
-      <img src={url} width={rendered.width} height={rendered.height} alt="Diagram" decoding="async" className="mx-auto block h-auto max-h-[480px] w-auto max-w-full object-contain" />
+      <img
+        src={url}
+        width={rendered.width}
+        height={rendered.height}
+        alt="Diagram"
+        decoding="async"
+        className="mx-auto block h-auto max-h-[480px] w-auto max-w-full object-contain"
+      />
     </button>
   );
-  const flow = ready && view === 'flow' && (
-    near ? (
+  const flow =
+    ready &&
+    view === 'flow' &&
+    (near ? (
       <Suspense fallback={<div className="h-[120px]" />}>
         <FlowDiagram source={source} onUnavailable={unavailable} convert={convert} />
       </Suspense>
-    ) : <div ref={flowSlot} className="h-[120px]" />
-  );
+    ) : (
+      <div ref={flowSlot} className="h-[120px]" />
+    ));
   const views: View[] = flowable ? ['flow', 'mermaid', 'code'] : ['mermaid', 'code'];
   const toggle = ready && (
     <div role="group" aria-label="View" className="flex items-center gap-0.5">
       {views.map((v) => (
-        <Button key={v} size="sm" className="h-5 px-1.5 text-code-sm font-normal text-muted" aria-pressed={view === v} onClick={() => setView(v)}>
+        <Button
+          key={v}
+          size="sm"
+          className="h-5 px-1.5 text-code-sm font-normal text-muted"
+          aria-pressed={view === v}
+          onClick={() => setView(v)}
+        >
           {VIEW_LABELS[v]}
         </Button>
       ))}
@@ -150,7 +200,8 @@ export function DiagramCard({ source, ready, children }: Readonly<{ source: stri
         }
         body={flow || image || undefined}
         foot={
-          view === 'mermaid' && (error || failed) && (
+          view === 'mermaid' &&
+          (error || failed) && (
             <>
               {error && <Note className={cn('px-3 py-1.5')}>Diagram could not be rendered: {errorReason(error)}</Note>}
               {failed && <Note className={cn('px-3 py-1.5')}>React Flow view unavailable: {miss.error}</Note>}
@@ -160,7 +211,18 @@ export function DiagramCard({ source, ready, children }: Readonly<{ source: stri
       >
         {children}
       </CodeBlock>
-      {!preview && shown && rendered && <Lightbox open={open} onOpenChange={setOpen} onClosed={() => setShown(false)} title="Diagram" description="mermaid" src={url} alt="Diagram" size={{ width: rendered.width, height: rendered.height }} />}
+      {!preview && shown && rendered && (
+        <Lightbox
+          open={open}
+          onOpenChange={setOpen}
+          onClosed={() => setShown(false)}
+          title="Diagram"
+          description="mermaid"
+          src={url}
+          alt="Diagram"
+          size={{ width: rendered.width, height: rendered.height }}
+        />
+      )}
     </>
   );
 }

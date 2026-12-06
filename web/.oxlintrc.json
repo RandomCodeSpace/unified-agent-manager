@@ -1,17 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": [
-    "typescript"
-  ],
+  "plugins": ["typescript"],
   "categories": {
     "correctness": "error"
   },
-  "ignorePatterns": [
-    "**/node_modules/**",
-    "coverage/**",
-    "e2e/test-results/**",
-    "e2e/playwright-report/**"
-  ],
+  "ignorePatterns": ["**/node_modules/**", "coverage/**", "e2e/test-results/**", "e2e/playwright-report/**"],
   "rules": {
     "constructor-super": "error",
     "for-direction": "error",
@@ -21,10 +14,7 @@
     "no-case-declarations": "error",
     "no-class-assign": "error",
     "no-compare-neg-zero": "error",
-    "no-cond-assign": [
-      "error",
-      "except-parens"
-    ],
+    "no-cond-assign": ["error", "except-parens"],
     "no-const-assign": "error",
     "no-constant-binary-expression": "error",
     "no-constant-condition": [
@@ -105,12 +95,7 @@
   },
   "overrides": [
     {
-      "files": [
-        "**/*.ts",
-        "**/*.tsx",
-        "**/*.mts",
-        "**/*.cts"
-      ],
+      "files": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
       "rules": {
         "constructor-super": "off",
         "getter-return": "off",
@@ -136,15 +121,8 @@
       }
     },
     {
-      "files": [
-        "src/**/*.{ts,tsx}",
-        "packages/ui/src/**/*.{ts,tsx}"
-      ],
-      "plugins": [
-        "typescript",
-        "react",
-        "jsx-a11y"
-      ],
+      "files": ["src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
+      "plugins": ["typescript", "react", "jsx-a11y"],
       "env": {
         "browser": true
       },
@@ -174,15 +152,7 @@
         "jsx-a11y/interactive-supports-focus": [
           "error",
           {
-            "tabbable": [
-              "button",
-              "checkbox",
-              "link",
-              "searchbox",
-              "spinbutton",
-              "switch",
-              "textbox"
-            ]
+            "tabbable": ["button", "checkbox", "link", "searchbox", "spinbutton", "switch", "textbox"]
           }
         ],
         "jsx-a11y/label-has-associated-control": [
@@ -199,13 +169,8 @@
         "jsx-a11y/no-interactive-element-to-noninteractive-role": [
           "error",
           {
-            "tr": [
-              "none",
-              "presentation"
-            ],
-            "canvas": [
-              "img"
-            ]
+            "tr": ["none", "presentation"],
+            "canvas": ["img"]
           }
         ],
         "jsx-a11y/no-noninteractive-element-interactions": [
@@ -221,79 +186,29 @@
               "onKeyDown",
               "onKeyUp"
             ],
-            "alert": [
-              "onKeyUp",
-              "onKeyDown",
-              "onKeyPress"
-            ],
-            "body": [
-              "onError",
-              "onLoad"
-            ],
-            "dialog": [
-              "onKeyUp",
-              "onKeyDown",
-              "onKeyPress"
-            ],
-            "iframe": [
-              "onError",
-              "onLoad"
-            ],
-            "img": [
-              "onError",
-              "onLoad"
-            ]
+            "alert": ["onKeyUp", "onKeyDown", "onKeyPress"],
+            "body": ["onError", "onLoad"],
+            "dialog": ["onKeyUp", "onKeyDown", "onKeyPress"],
+            "iframe": ["onError", "onLoad"],
+            "img": ["onError", "onLoad"]
           }
         ],
         "jsx-a11y/no-noninteractive-element-to-interactive-role": [
           "error",
           {
-            "ul": [
-              "listbox",
-              "menu",
-              "menubar",
-              "radiogroup",
-              "tablist",
-              "tree",
-              "treegrid"
-            ],
-            "ol": [
-              "listbox",
-              "menu",
-              "menubar",
-              "radiogroup",
-              "tablist",
-              "tree",
-              "treegrid"
-            ],
-            "li": [
-              "menuitem",
-              "menuitemradio",
-              "menuitemcheckbox",
-              "option",
-              "row",
-              "tab",
-              "treeitem"
-            ],
-            "table": [
-              "grid"
-            ],
-            "td": [
-              "gridcell"
-            ],
-            "fieldset": [
-              "radiogroup",
-              "presentation"
-            ]
+            "ul": ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"],
+            "ol": ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"],
+            "li": ["menuitem", "menuitemradio", "menuitemcheckbox", "option", "row", "tab", "treeitem"],
+            "table": ["grid"],
+            "td": ["gridcell"],
+            "fieldset": ["radiogroup", "presentation"]
           }
         ],
         "jsx-a11y/no-noninteractive-tabindex": [
           "error",
           {
             "tags": [],
-            "roles": [
-              "tabpanel"
-            ],
+            "roles": ["tabpanel"],
             "allowExpressionValues": true
           }
         ],
@@ -302,14 +217,7 @@
           "error",
           {
             "allowExpressionValues": true,
-            "handlers": [
-              "onClick",
-              "onMouseDown",
-              "onMouseUp",
-              "onKeyPress",
-              "onKeyDown",
-              "onKeyUp"
-            ]
+            "handlers": ["onClick", "onMouseDown", "onMouseUp", "onKeyPress", "onKeyDown", "onKeyUp"]
           }
         ],
         "jsx-a11y/role-has-required-aria-props": "error",
@@ -425,23 +333,11 @@
             ],
             "patterns": [
               {
-                "group": [
-                  "@radix-ui/*",
-                  "@headlessui/*",
-                  "@mui/*",
-                  "@chakra-ui/*",
-                  "@mantine/*"
-                ],
+                "group": ["@radix-ui/*", "@headlessui/*", "@mui/*", "@chakra-ui/*", "@mantine/*"],
                 "message": "Primitives are Base UI (@base-ui/react); Radix injects <style>, which the CSP blocks."
               },
               {
-                "group": [
-                  "react-icons",
-                  "react-icons/*",
-                  "@heroicons/*",
-                  "@phosphor-icons/*",
-                  "@tabler/icons-react"
-                ],
+                "group": ["react-icons", "react-icons/*", "@heroicons/*", "@phosphor-icons/*", "@tabler/icons-react"],
                 "message": "Icons are lucide-react."
               },
               {
@@ -454,44 +350,31 @@
       }
     },
     {
-      "files": [
-        "packages/ui/src/diagram-frame/**/*.ts"
-      ],
+      "files": ["packages/ui/src/diagram-frame/**/*.ts"],
       "rules": {
         "no-restricted-imports": "off"
       }
     },
     {
-      "files": [
-        "packages/ui/public/sw.js"
-      ],
+      "files": ["packages/ui/public/sw.js"],
       "env": {
         "serviceworker": true
       }
     },
     {
-      "files": [
-        "packages/ui/src/theme.js"
-      ],
+      "files": ["packages/ui/src/theme.js"],
       "env": {
         "browser": true
       }
     },
     {
-      "files": [
-        "packages/ui/tests/**/*.mjs",
-        "scripts/**/*.mjs",
-        "vite.config.ts",
-        "vitest.config.ts"
-      ],
+      "files": ["packages/ui/tests/**/*.mjs", "scripts/**/*.mjs", "vite.config.ts", "vitest.config.ts"],
       "env": {
         "node": true
       }
     },
     {
-      "files": [
-        "scripts/perf.mjs"
-      ],
+      "files": ["scripts/perf.mjs"],
       "globals": {
         "window": "readonly",
         "document": "readonly",
@@ -499,9 +382,7 @@
       }
     },
     {
-      "files": [
-        "e2e/**/*.ts"
-      ],
+      "files": ["e2e/**/*.ts"],
       "env": {
         "node": true
       },

@@ -124,12 +124,21 @@ export function UamService() {
               </Note>
             )}
             {status.restart === 'pending' && <Note>Restarts when no thread is working or waiting.</Note>}
-            {status.restart === 'restarting' && <Note className="[overflow-wrap:anywhere]">Restarting onto UAM {newer ?? status.installed}…</Note>}
-            {status.error && <Note className="[overflow-wrap:anywhere]">Could not read the installed UAM: {status.error}</Note>}
+            {status.restart === 'restarting' && (
+              <Note className="[overflow-wrap:anywhere]">Restarting onto UAM {newer ?? status.installed}…</Note>
+            )}
+            {status.error && (
+              <Note className="[overflow-wrap:anywhere]">Could not read the installed UAM: {status.error}</Note>
+            )}
           </div>
         </div>
         {(status.restart === 'available' || status.restart === 'restarting') && (
-          <Button size="md" variant="primary" loading={starting || status.restart === 'restarting'} onClick={() => void restart()}>
+          <Button
+            size="md"
+            variant="primary"
+            loading={starting || status.restart === 'restarting'}
+            onClick={() => void restart()}
+          >
             Restart
           </Button>
         )}

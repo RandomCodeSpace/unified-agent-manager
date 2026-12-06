@@ -1,24 +1,73 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { api, type ContextAttribution, type ContextBreakdown, type ContextInfo, type SessionDetail } from '../../src/api';
+import {
+  api,
+  type ContextAttribution,
+  type ContextBreakdown,
+  type ContextInfo,
+  type SessionDetail,
+} from '../../src/api';
 import type { AppContextValue } from '../../src/components/common';
 import { drawTools, toolsApp, toolsTree } from './tools';
 
-beforeEach(() => { vi.spyOn(api, 'contextHeaviest').mockResolvedValue(null); vi.spyOn(api, 'contextPrefix').mockResolvedValue(undefined); });
+beforeEach(() => {
+  vi.spyOn(api, 'contextHeaviest').mockResolvedValue(null);
+  vi.spyOn(api, 'contextPrefix').mockResolvedValue(undefined);
+});
 afterEach(() => vi.restoreAllMocks());
 
-const session = { id: 'task-1', conversation_id: 'conv-1', provider: 'copilot', model: 'auto', open: true, context: { used: 50, limit: 200 }, capabilities: { context_breakdown: true } } as unknown as SessionDetail;
-const info: ContextInfo = { model: 'resolved-model', total_tokens: 75, limit: 200, prompt_token_limit: 160, compaction_threshold: 128, buffer_tokens: 40, system_tokens: 10, conversation_tokens: 50, tool_definition_tokens: 15, mcp_tools_tokens: 5 };
-const attribution: ContextAttribution = { model: 'resolved-model', model_source: 'autoResolved', total_tokens: 75, limit: 200, prompt_token_limit: 160, compaction_threshold: 128, buffer_tokens: 40, compactions: 2, categories: { system_prompt: 5, custom_instructions: 5, system_tools: 10, mcp_tools: 5, messages: 50, free_space: 85, buffer: 40 }, entries: [
-  { id: 'plugin:tools', kind: 'plugin', label: 'Shared tools', tokens: 30 },
-  { id: 'future:child', kind: 'future-kind', label: 'Nested tool', parent_id: 'plugin:tools', tokens: 20 },
-] };
+const session = {
+  id: 'task-1',
+  conversation_id: 'conv-1',
+  provider: 'copilot',
+  model: 'auto',
+  open: true,
+  context: { used: 50, limit: 200 },
+  capabilities: { context_breakdown: true },
+} as unknown as SessionDetail;
+const info: ContextInfo = {
+  model: 'resolved-model',
+  total_tokens: 75,
+  limit: 200,
+  prompt_token_limit: 160,
+  compaction_threshold: 128,
+  buffer_tokens: 40,
+  system_tokens: 10,
+  conversation_tokens: 50,
+  tool_definition_tokens: 15,
+  mcp_tools_tokens: 5,
+};
+const attribution: ContextAttribution = {
+  model: 'resolved-model',
+  model_source: 'autoResolved',
+  total_tokens: 75,
+  limit: 200,
+  prompt_token_limit: 160,
+  compaction_threshold: 128,
+  buffer_tokens: 40,
+  compactions: 2,
+  categories: {
+    system_prompt: 5,
+    custom_instructions: 5,
+    system_tools: 10,
+    mcp_tools: 5,
+    messages: 50,
+    free_space: 85,
+    buffer: 40,
+  },
+  entries: [
+    { id: 'plugin:tools', kind: 'plugin', label: 'Shared tools', tokens: 30 },
+    { id: 'future:child', kind: 'future-kind', label: 'Nested tool', parent_id: 'plugin:tools', tokens: 20 },
+  ],
+};
 
 const draw = (selected = session, client = api) => drawTools(selected, client);
 
 test('context categories and sources read only when requested and never sum capacity or parents', async () => {
-  const read = vi.spyOn(api, 'contextBreakdown').mockImplementation(async (_id, sources) => sources ? { attribution } : { info });
+  const read = vi
+    .spyOn(api, 'contextBreakdown')
+    .mockImplementation(async (_id, sources) => (sources ? { attribution } : { info }));
   const view = draw({ ...session, context: { used: 50, limit: 200, prompt: 60, cached: 20 } });
   expect(read).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
@@ -27,7 +76,12 @@ test('context categories and sources read only when requested and never sum capa
   expect(screen.getByText('Latest prompt: 60 tokens')).toBeTruthy();
   expect(screen.getByText('Cached in latest call: 20 tokens')).toBeTruthy();
   // One Context section: no second "Latest report" disagreeing with the breakdown.
-  expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Context', 'Capacity', 'Sources', 'Largest messages']);
+  expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
+    'Context',
+    'Capacity',
+    'Sources',
+    'Largest messages',
+  ]);
   expect(screen.queryByText(/not reported yet|occupied|MCP tools are included/)).toBeNull();
   expect(read).toHaveBeenCalledTimes(1);
   expect(read.mock.calls[0].slice(0, 2)).toEqual(['task-1', false]);
@@ -60,7 +114,17 @@ test('context categories and sources read only when requested and never sum capa
 
 test('the model is named as the picker names it, with the route that chose it, and compaction uses the CLI threshold', async () => {
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
-  const meta = { providers: [{ name: 'copilot', models: [{ id: 'auto', name: 'Auto' }, { id: 'resolved-model', name: 'Resolved-Model' }] }] };
+  const meta = {
+    providers: [
+      {
+        name: 'copilot',
+        models: [
+          { id: 'auto', name: 'Auto' },
+          { id: 'resolved-model', name: 'Resolved-Model' },
+        ],
+      },
+    ],
+  };
   render(toolsTree({ session, app: { ...toolsApp, meta } as unknown as AppContextValue }));
   await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
   const name = await screen.findByText('Auto → Resolved-Model');
@@ -107,7 +171,15 @@ test('missing native context is unavailable and an error remains an error', asyn
 
 test('selection changes and closing abort reads and ignore late results', async () => {
   let deliver!: (data: ContextBreakdown) => void;
-  const read = vi.spyOn(api, 'contextBreakdown').mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; })).mockResolvedValue({ info });
+  const read = vi
+    .spyOn(api, 'contextBreakdown')
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          deliver = resolve;
+        }),
+    )
+    .mockResolvedValue({ info });
   const view = draw();
   await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
@@ -157,8 +229,12 @@ test('changing the owning API closes and disposes the old reader before another 
 
 test('the largest messages read once per opening and Compact now runs /compact only between turns', async () => {
   const command = vi.spyOn(api, 'command').mockResolvedValue({ request_id: 'r', status: 'accepted', time: '' });
-  vi.spyOn(api, 'contextBreakdown').mockImplementation(async () => ({ info: { ...info, total_tokens: command.mock.calls.length ? 30 : 75 } }));
-  const heaviest = vi.spyOn(api, 'contextHeaviest').mockResolvedValue({ total_tokens: 75, messages: [{ id: 'm1', role: 'tool', label: 'tool: bash', tokens: 40 }] });
+  vi.spyOn(api, 'contextBreakdown').mockImplementation(async () => ({
+    info: { ...info, total_tokens: command.mock.calls.length ? 30 : 75 },
+  }));
+  const heaviest = vi
+    .spyOn(api, 'contextHeaviest')
+    .mockResolvedValue({ total_tokens: 75, messages: [{ id: 'm1', role: 'tool', label: 'tool: bash', tokens: 40 }] });
   const view = draw({ ...session, state: 'working' } as SessionDetail);
   await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
   expect(await screen.findByText('tool: bash')).toBeTruthy();
@@ -182,19 +258,53 @@ test('the largest messages read once per opening and Compact now runs /compact o
 test('the prompt prefix lists MCP tool cost by server and the loaded instruction files, and leaves out what the runtime cannot report', async () => {
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   const prefix = vi.spyOn(api, 'contextPrefix').mockResolvedValue({
-    mcp_servers: [{ name: 'docs', tokens: 1200, tools: [{ name: 'search', tokens: 1200 }, { name: 'fetch', tokens: 0, deferred: true }] }, { name: 'tiny', tokens: 30, tools: [{ name: 'ping', tokens: 30 }] }],
-    instructions: [{ label: 'AGENTS.md', path: 'AGENTS.md', location: 'repository', chars: 2400 }, { label: 'go', path: '.github/instructions/go.instructions.md', location: 'future-place', chars: 80, conditional: true }],
+    mcp_servers: [
+      {
+        name: 'docs',
+        tokens: 1200,
+        tools: [
+          { name: 'search', tokens: 1200 },
+          { name: 'fetch', tokens: 0, deferred: true },
+        ],
+      },
+      { name: 'tiny', tokens: 30, tools: [{ name: 'ping', tokens: 30 }] },
+    ],
+    instructions: [
+      { label: 'AGENTS.md', path: 'AGENTS.md', location: 'repository', chars: 2400 },
+      {
+        label: 'go',
+        path: '.github/instructions/go.instructions.md',
+        location: 'future-place',
+        chars: 80,
+        conditional: true,
+      },
+    ],
   });
   const view = draw();
   await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
   const cost = await screen.findByRole('region', { name: 'MCP tool cost' });
-  expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Context', 'Capacity', 'Sources', 'MCP tool cost', 'Instruction files', 'Largest messages']);
-  expect([...cost.querySelectorAll('summary')].map((s) => s.textContent)).toEqual(['docs(2)1,200 tokens', 'tiny(1)30 tokens']);
+  expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
+    'Context',
+    'Capacity',
+    'Sources',
+    'MCP tool cost',
+    'Instruction files',
+    'Largest messages',
+  ]);
+  expect([...cost.querySelectorAll('summary')].map((s) => s.textContent)).toEqual([
+    'docs(2)1,200 tokens',
+    'tiny(1)30 tokens',
+  ]);
   expect(cost.querySelector('details')!.open).toBe(false);
   await userEvent.click(screen.getByText('docs'));
-  expect([...screen.getByRole('list', { name: 'docs tools' }).querySelectorAll('li')].map((li) => li.textContent)).toEqual(['search1,200 tokens', 'fetchOn demand']);
+  expect(
+    [...screen.getByRole('list', { name: 'docs tools' }).querySelectorAll('li')].map((li) => li.textContent),
+  ).toEqual(['search1,200 tokens', 'fetchOn demand']);
   const files = screen.getByRole('region', { name: 'Instruction files' });
-  expect([...files.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['AGENTS.mdRepository2,400 chars', '.github/instructions/go.instructions.mdfuture-place · only for matching files80 chars']);
+  expect([...files.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+    'AGENTS.mdRepository2,400 chars',
+    '.github/instructions/go.instructions.mdfuture-place · only for matching files80 chars',
+  ]);
   // Read once per opening: token churn does not poll it.
   view.select({ ...session, context: { used: 60, limit: 200 } } as SessionDetail);
   expect(prefix).toHaveBeenCalledTimes(1);
@@ -214,5 +324,10 @@ test('the prompt prefix lists MCP tool cost by server and the loaded instruction
   expect(screen.queryByRole('region', { name: 'Instruction files' })).toBeNull();
   await reopen(undefined);
   await screen.findByRole('region', { name: 'Largest messages' });
-  expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Context', 'Capacity', 'Sources', 'Largest messages']);
+  expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
+    'Context',
+    'Capacity',
+    'Sources',
+    'Largest messages',
+  ]);
 });

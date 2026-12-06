@@ -27,7 +27,16 @@ let cache: Cache | null = null;
 let clears = 0;
 
 function load(): Promise<Cache> {
-  loading ??= import('./historyCache.ts').then(module => { cache = module; return module; }, error => { loading = null; throw error; });
+  loading ??= import('./historyCache.ts').then(
+    (module) => {
+      cache = module;
+      return module;
+    },
+    (error) => {
+      loading = null;
+      throw error;
+    },
+  );
   return loading;
 }
 
@@ -36,7 +45,11 @@ export const clearCount = () => clears;
 
 /** The marks, or null when storage is unavailable (then nothing is written, and nothing is swept for being unmarked). */
 export function readMarks(): Marks | null {
-  try { return JSON.parse(localStorage.getItem(MARKS) ?? '{}') as Marks; } catch { return null; }
+  try {
+    return JSON.parse(localStorage.getItem(MARKS) ?? '{}') as Marks;
+  } catch {
+    return null;
+  }
 }
 
 function saveMarks(marks: Marks): boolean {
@@ -44,7 +57,9 @@ function saveMarks(marks: Marks): boolean {
     if (Object.keys(marks).length) localStorage.setItem(MARKS, JSON.stringify(marks));
     else localStorage.removeItem(MARKS);
     return true;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 /** Tasks the sweep dropped whole lose their marks. */
@@ -52,7 +67,11 @@ export function unmarkTasks(tasks: Iterable<string>) {
   const marks = readMarks();
   if (!marks) return false;
   let changed = false;
-  for (const task of tasks) if (task in marks) { delete marks[task]; changed = true; }
+  for (const task of tasks)
+    if (task in marks) {
+      delete marks[task];
+      changed = true;
+    }
   return !changed || saveMarks(marks);
 }
 
@@ -72,10 +91,20 @@ function mark(task: string): boolean {
  * (`historyItemSeq`/`itemSeq` > -1), so it never discards live data. A newer-direction read and a
  * read before a retained cursor pass through.
  */
-export async function historyPage(task: string, agent: string, before: string, direction: 'older' | 'newer', epoch: string | undefined, fetch: () => Promise<HistoryPage>): Promise<HistoryPage> {
+export async function historyPage(
+  task: string,
+  agent: string,
+  before: string,
+  direction: 'older' | 'newer',
+  epoch: string | undefined,
+  fetch: () => Promise<HistoryPage>,
+): Promise<HistoryPage> {
   if (direction !== 'older' || !before.startsWith(ARCHIVE_CURSOR)) return fetch();
   // A read slower than this (a busy database, a slow chunk) yields to the network.
-  const hit = await Promise.race([load().then(c => c.read(task, agent, before, epoch)), new Promise<undefined>(resolve => setTimeout(resolve, 1000))]).catch(() => undefined);
+  const hit = await Promise.race([
+    load().then((c) => c.read(task, agent, before, epoch)),
+    new Promise<undefined>((resolve) => setTimeout(resolve, 1000)),
+  ]).catch(() => undefined);
   if (hit) return hit;
   let page: HistoryPage;
   try {
@@ -87,7 +116,11 @@ export async function historyPage(task: string, agent: string, before: string, d
   }
   if (page.archive && page.representation === 'compact-v1' && mark(task)) {
     const at = clears;
-    void load().then(c => { if (at === clears) c.write(task, agent, before, page); }).catch(() => {});
+    void load()
+      .then((c) => {
+        if (at === clears) c.write(task, agent, before, page);
+      })
+      .catch(() => {});
   }
   return page;
 }
@@ -97,7 +130,10 @@ export function forgetArchive(task: string) {
   const marks = readMarks();
   const marked = !!marks && task in marks;
   const unmarked = !marked || unmarkTasks([task]);
-  if (marked || cache) void load().then(c => c.forget(task)).catch(() => {});
+  if (marked || cache)
+    void load()
+      .then((c) => c.forget(task))
+      .catch(() => {});
   return !!marks && unmarked;
 }
 
@@ -115,6 +151,14 @@ export function retainArchive(tasks: readonly string[]) {
 export function clearArchive() {
   clears++;
   cache?.close();
-  try { localStorage.removeItem(MARKS); } catch { /* unavailable: nothing was written */ }
-  try { indexedDB.deleteDatabase(ARCHIVE_DB); } catch { /* unavailable: nothing was stored */ }
+  try {
+    localStorage.removeItem(MARKS);
+  } catch {
+    /* unavailable: nothing was written */
+  }
+  try {
+    indexedDB.deleteDatabase(ARCHIVE_DB);
+  } catch {
+    /* unavailable: nothing was stored */
+  }
 }

@@ -29,14 +29,17 @@ const rail = () => screen.findByRole('navigation', { name: 'Sidebar' });
 const taskList = () => screen.findByRole('navigation', { name: 'Threads' });
 
 describe('empty-workspace sidebar', () => {
-  test.each([false, true])('starts collapsed when projects exist: %s, without overwriting the preference', async (projects) => {
-    localStorage.setItem('uam.sidebar', 'true');
-    workspace(projects);
-    const nav = within(await rail());
-    expect(nav.getByRole('status').textContent).toContain('Connected');
-    expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
-    expect(localStorage.getItem('uam.sidebar')).toBe('true');
-  });
+  test.each([false, true])(
+    'starts collapsed when projects exist: %s, without overwriting the preference',
+    async (projects) => {
+      localStorage.setItem('uam.sidebar', 'true');
+      workspace(projects);
+      const nav = within(await rail());
+      expect(nav.getByRole('status').textContent).toContain('Connected');
+      expect(screen.queryByRole('navigation', { name: 'Threads' })).toBeNull();
+      expect(localStorage.getItem('uam.sidebar')).toBe('true');
+    },
+  );
 
   test('waits for a snapshot before treating the workspace as empty', async () => {
     workspace(false, false, '?slow=300');
@@ -50,7 +53,19 @@ describe('empty-workspace sidebar', () => {
     const { user, state, streams } = workspace();
     await user.click(within(await rail()).getByRole('button', { name: /^Show sidebar/ }));
     await taskList();
-    act(() => streams.at(-1)!.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify({ seq: 100, projects: state.projects, sessions: [], settings: state.settings, session: null }) })));
+    act(() =>
+      streams.at(-1)!.dispatchEvent(
+        new MessageEvent('snapshot', {
+          data: JSON.stringify({
+            seq: 100,
+            projects: state.projects,
+            sessions: [],
+            settings: state.settings,
+            session: null,
+          }),
+        }),
+      ),
+    );
     expect(await taskList()).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull();
     await user.click(within(await taskList()).getByRole('button', { name: /^Hide sidebar/ }));
@@ -74,7 +89,9 @@ describe('empty-workspace sidebar', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
     expect(await screen.findByRole('heading', { name: 'New thread' })).toBeTruthy();
     expect(await rail()).toBeTruthy();
-    await act(async () => { await api.createSession({ project_id: 'p3', provider: 'copilot', request_id: 'empty-sidebar-first-task' }); });
+    await act(async () => {
+      await api.createSession({ project_id: 'p3', provider: 'copilot', request_id: 'empty-sidebar-first-task' });
+    });
     expect(await taskList()).toBeTruthy();
     expect(localStorage.getItem('uam.sidebar')).toBe('true');
   });
@@ -86,7 +103,9 @@ describe('empty-workspace sidebar', () => {
     state.tasks = [archived];
     const nav = within(await taskList());
     await waitFor(() => expect(nav.getByRole('status').textContent).toContain('Connected'));
-    await act(async () => { await api.deleteSession(archived.id); });
+    await act(async () => {
+      await api.deleteSession(archived.id);
+    });
     expect(await rail()).toBeTruthy();
     expect(localStorage.getItem('uam.sidebar')).toBe('true');
   });
@@ -96,7 +115,9 @@ describe('empty-workspace sidebar', () => {
     await user.click(within(await rail()).getByRole('button', { name: /^Show sidebar/ }));
     await taskList();
     vi.spyOn(window, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 401 }));
-    await act(async () => { await expect(api.meta()).rejects.toThrow(); });
+    await act(async () => {
+      await expect(api.meta()).rejects.toThrow();
+    });
     // The existing service mock has no login route; only its successful auth result is needed here.
     vi.spyOn(api, 'login').mockResolvedValueOnce(undefined);
     await user.type(await screen.findByLabelText('Access token'), 'mock-token');

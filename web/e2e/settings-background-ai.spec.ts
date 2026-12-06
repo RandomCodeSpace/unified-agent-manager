@@ -8,7 +8,12 @@ type UtilityLog = { calls: UtilityCall[] };
 const callsFor = async (uam: { api: (m: string, r: string) => Promise<unknown> }, id: string) =>
   ((await uam.api('GET', '/api/utility')) as UtilityLog).calls.filter((c) => c.task_id === id);
 
-test('with no priced model the Thread\'s own model writes its title; Utility model None keeps the first message and asks nothing', async ({ page, uam, project, model }) => {
+test("with no priced model the Thread's own model writes its title; Utility model None keeps the first message and asks nothing", async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const restore = await keepSettings(uam, ['title_model', 'suggest_replies']);
   try {
     await uam.api('PATCH', '/api/settings', { title_model: { copilot: '' }, suggest_replies: false });
@@ -16,10 +21,17 @@ test('with no priced model the Thread\'s own model writes its title; Utility mod
     await openSettings(page, 'Background AI');
     await expect(utility).toHaveText('Cheapest (none priced)');
 
-    model.reply('utility model titles this thread', 'Titled by the utility model.').title('utility model titles this thread', 'Utility default title');
+    model
+      .reply('utility model titles this thread', 'Titled by the utility model.')
+      .title('utility model titles this thread', 'Utility default title');
     await startThread(page, project, 'utility model titles this thread');
     await expect(page.getByRole('heading', { level: 1, name: 'Utility default title' })).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Unsettled threads' }).getByRole('listitem').filter({ hasText: 'Utility default title' })).toHaveCount(1);
+    await expect(
+      page
+        .getByRole('list', { name: 'Unsettled threads' })
+        .getByRole('listitem')
+        .filter({ hasText: 'Utility default title' }),
+    ).toHaveCount(1);
     const titled = model.served().find((s) => s.fixture === 'title utility model titles this thread')!;
     expect(titled.request.model).toBe('mock-1');
     expect(titled.request.tools ?? []).toEqual([]);
@@ -33,7 +45,9 @@ test('with no priced model the Thread\'s own model writes its title; Utility mod
     await openSettings(page, 'Background AI');
     await expect(utility).toHaveText('None (no utility AI)');
 
-    model.reply('utility none keeps this message', 'No title asked for.').title('utility none keeps this message', 'A title nobody asked for');
+    model
+      .reply('utility none keeps this message', 'No title asked for.')
+      .title('utility none keeps this message', 'A title nobody asked for');
     await openHome(page);
     await newThread(page, project);
     await send(page, 'utility none keeps this message');
@@ -48,19 +62,36 @@ test('with no priced model the Thread\'s own model writes its title; Utility mod
   }
 });
 
-test('Background AI logs a title call with its Thread; a daily limit of 0 skips the next and logs why; No daily limit keeps the limit', async ({ page, uam, project, model }) => {
-  const restore = await keepSettings(uam, ['title_model', 'suggest_replies', 'utility_daily_limit', 'utility_unlimited']);
+test('Background AI logs a title call with its Thread; a daily limit of 0 skips the next and logs why; No daily limit keeps the limit', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
+  const restore = await keepSettings(uam, [
+    'title_model',
+    'suggest_replies',
+    'utility_daily_limit',
+    'utility_unlimited',
+  ]);
   try {
     await uam.api('PATCH', '/api/settings', { title_model: { copilot: '' }, suggest_replies: false });
-    model.reply('background log records this title', 'Reply before the logged title.').title('background log records this title', 'Logged title thread');
+    model
+      .reply('background log records this title', 'Reply before the logged title.')
+      .title('background log records this title', 'Logged title thread');
     const first = await startThread(page, project, 'background log records this title');
     await expect(page.getByRole('heading', { level: 1, name: 'Logged title thread' })).toBeVisible();
     const firstId = threadId(page);
-    await expect.poll(async () => (await callsFor(uam, firstId)).map((c) => [c.purpose, c.outcome ?? ''])).toEqual([['title', 'ok']]);
+    await expect
+      .poll(async () => (await callsFor(uam, firstId)).map((c) => [c.purpose, c.outcome ?? '']))
+      .toEqual([['title', 'ok']]);
 
     await openSettings(page, 'Background AI');
     await page.getByRole('button', { name: 'Show log' }).click();
-    const entry = page.locator('#utility-log').getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Logged title thread' }) });
+    const entry = page
+      .locator('#utility-log')
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('button', { name: 'Logged title thread' }) });
     await expect(entry).toHaveCount(1);
     await expect(entry).toContainText('Thread title');
     // The model, the sizes and the tokens the provider reported (no ≈).
@@ -75,19 +106,26 @@ test('Background AI logs a title call with its Thread; a daily limit of 0 skips 
     await limit.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('main').getByRole('status').filter({ hasText: 'Background AI is off.' })).toBeVisible();
 
-    model.reply('background off keeps this message', 'Reply with Background AI off.').title('background off keeps this message', 'A title past the limit');
+    model
+      .reply('background off keeps this message', 'Reply with Background AI off.')
+      .title('background off keeps this message', 'A title past the limit');
     await openHome(page);
     await newThread(page, project);
     await send(page, 'background off keeps this message');
     await expect(threadState(page, 'Finished')).toBeVisible();
     const offId = threadId(page);
-    await expect.poll(async () => (await callsFor(uam, offId)).map((c) => [c.purpose, c.outcome, c.reason])).toEqual([['title', 'skipped', 'off']]);
+    await expect
+      .poll(async () => (await callsFor(uam, offId)).map((c) => [c.purpose, c.outcome, c.reason]))
+      .toEqual([['title', 'skipped', 'off']]);
     await expect(page.getByRole('heading', { level: 1, name: 'background off keeps this message' })).toBeVisible();
     expect(model.served().map((s) => s.fixture)).not.toContain('title background off keeps this message');
 
     await openSettings(page, 'Background AI');
     await page.getByRole('button', { name: 'Show log' }).click();
-    const skipped = page.locator('#utility-log').getByRole('listitem').filter({ has: page.getByRole('button', { name: 'background off keeps this message' }) });
+    const skipped = page
+      .locator('#utility-log')
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('button', { name: 'background off keeps this message' }) });
     await expect(skipped).toContainText('Skipped: Background AI off');
     await page.getByRole('switch', { name: 'No daily limit' }).click();
     await expect(page.getByRole('switch', { name: 'No daily limit' })).toBeChecked();

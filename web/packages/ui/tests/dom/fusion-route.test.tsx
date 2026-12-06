@@ -15,10 +15,30 @@ test('a Critique turn names its route on the head and lists its phases, the revi
   task.turn_activity = {
     ...task.turn_activity!,
     fusion: {
-      level: 'high', pattern: 'critique', hint: 'Using Critique: a solver will draft a result, a critic will review it.', models: ['kimi-k3', 'gpt-5.6-luna'],
+      level: 'high',
+      pattern: 'critique',
+      hint: 'Using Critique: a solver will draft a result, a critic will review it.',
+      models: ['kimi-k3', 'gpt-5.6-luna'],
       phases: [
-        { id: 'f:phase:0', kind: 'draft', role: 'solver', model: 'kimi-k3', status: 'succeeded', started_at: ago(90), ended_at: ago(20), tokens: 148298 },
-        { id: 'f:critic', kind: 'critic', role: 'critic', model: 'gpt-5.6-luna', effort: 'high', status: 'running', started_at: ago(20) },
+        {
+          id: 'f:phase:0',
+          kind: 'draft',
+          role: 'solver',
+          model: 'kimi-k3',
+          status: 'succeeded',
+          started_at: ago(90),
+          ended_at: ago(20),
+          tokens: 148298,
+        },
+        {
+          id: 'f:critic',
+          kind: 'critic',
+          role: 'critic',
+          model: 'gpt-5.6-luna',
+          effort: 'high',
+          status: 'running',
+          started_at: ago(20),
+        },
         { kind: 'revision', role: 'solver', status: 'planned', conditional: true },
       ],
     },
@@ -27,10 +47,12 @@ test('a Critique turn names its route on the head and lists its phases, the revi
   await openTask('t8');
   const route = await waitFor(() => log().getByText('Fusion High · Critique · 2 models'));
   expect(route.getAttribute('title')).toMatch(/^Using Critique/);
-  const foot = await screen.findByRole("region", { name: /at work$/ });
+  const foot = await screen.findByRole('region', { name: /at work$/ });
   expect(foot.querySelector('[aria-label^="Fusion Draft (Kimi K3), succeeded: Done"]')).not.toBeNull();
   expect(foot.querySelector('[aria-label^="Fusion Critic (GPT-5.6 Luna · high), running: Reviewing"]')).not.toBeNull();
-  expect(foot.querySelector('[aria-label="Fusion Revision, planned: Runs only if the review asks for changes"]')).not.toBeNull();
+  expect(
+    foot.querySelector('[aria-label="Fusion Revision, planned: Runs only if the review asks for changes"]'),
+  ).not.toBeNull();
   await waitFor(() => expect(screen.getByText(/^Critic reviewing, /, { selector: '.sr-only' })).toBeTruthy());
 });
 
@@ -39,7 +61,13 @@ test('a Fusion Standard turn names the model it picked and why on the head, with
   const task = state.tasks.find((t) => t.id === 't8')!;
   task.turn_activity = {
     ...task.turn_activity!,
-    fusion: { level: 'standard', pattern: 'single', hint: 'Copilot Fusion selected Kimi K3 since the task has medium complexity.', models: ['kimi-k3'], phases: [] },
+    fusion: {
+      level: 'standard',
+      pattern: 'single',
+      hint: 'Copilot Fusion selected Kimi K3 since the task has medium complexity.',
+      models: ['kimi-k3'],
+      phases: [],
+    },
   };
   vi.spyOn(data, 'seed').mockReturnValue(state);
   await openTask('t8');

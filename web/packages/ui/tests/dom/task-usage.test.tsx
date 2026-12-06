@@ -4,11 +4,56 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { api, type SessionDetail, type TaskUsageMetrics, type TimeSplit, type UsageMetricModel } from '../../src/api';
 import { drawTools } from './tools';
 
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
-const session = { id: 'task-1', conversation_id: 'conv-1', provider: 'copilot', model: 'auto', open: true, usage: { ai_units: 9 }, context: { used: 50, limit: 200 }, capabilities: { usage: true, usage_metrics: true } } as unknown as SessionDetail;
-const model: UsageMetricModel = { model: 'model-a', requests: 3, premium_request_cost: .5, input: 100, output: 20, cache_read: 80, cache_write: 10, token_details: [{ type: 'future', tokens: 11 }] };
-const metrics: TaskUsageMetrics = { started_at: '2026-10-09T00:00:00Z', current_model: 'native-current', user_requests: 1, premium_request_cost: .5, api_duration_ms: 700, ai_units: 2, last_input: 100, last_output: 20, code_changes: { files: 1, added: 5, removed: 2 }, token_details: [], models: [model], agents: [{ id: 'main', ai_units: 2, api_duration_ms: 700, models: [model] }] };
-const split: TimeSplit = { model_ms: 252_000, model_calls: 47, local_ms: 411_000, local_runs: 112, waiting_ms: 178_000, waits: 3, tools: [{ name: 'bash', ms: 340_000, runs: 38 }, { name: 'edit', ms: 38_000, runs: 41 }] };
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+const session = {
+  id: 'task-1',
+  conversation_id: 'conv-1',
+  provider: 'copilot',
+  model: 'auto',
+  open: true,
+  usage: { ai_units: 9 },
+  context: { used: 50, limit: 200 },
+  capabilities: { usage: true, usage_metrics: true },
+} as unknown as SessionDetail;
+const model: UsageMetricModel = {
+  model: 'model-a',
+  requests: 3,
+  premium_request_cost: 0.5,
+  input: 100,
+  output: 20,
+  cache_read: 80,
+  cache_write: 10,
+  token_details: [{ type: 'future', tokens: 11 }],
+};
+const metrics: TaskUsageMetrics = {
+  started_at: '2026-10-09T00:00:00Z',
+  current_model: 'native-current',
+  user_requests: 1,
+  premium_request_cost: 0.5,
+  api_duration_ms: 700,
+  ai_units: 2,
+  last_input: 100,
+  last_output: 20,
+  code_changes: { files: 1, added: 5, removed: 2 },
+  token_details: [],
+  models: [model],
+  agents: [{ id: 'main', ai_units: 2, api_duration_ms: 700, models: [model] }],
+};
+const split: TimeSplit = {
+  model_ms: 252_000,
+  model_calls: 47,
+  local_ms: 411_000,
+  local_runs: 112,
+  waiting_ms: 178_000,
+  waits: 3,
+  tools: [
+    { name: 'bash', ms: 340_000, runs: 38 },
+    { name: 'edit', ms: 38_000, runs: 41 },
+  ],
+};
 
 /** Opens Tools on its Usage tab; the panel keeps the last tab, so a reopen lands there too. */
 async function openUsage() {
@@ -37,7 +82,9 @@ test('native usage reads on open, on pushed usage changes and on Refresh, preser
   expect(screen.getAllByText('2.0').length).toBe(1); // the agent's row; the model's AI credits are not reported
   await userEvent.click(screen.getByText('By model'));
   // The cost unit is the premium column's tip; the counter caveats live in docs/guide/usage-and-budgets.md.
-  expect(screen.getByRole('button', { name: 'About Premium request cost', description: 'A multiplier, not USD.' })).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: 'About Premium request cost', description: 'A multiplier, not USD.' }),
+  ).toBeTruthy();
   expect(screen.queryByText(/Do not add the two views together|not added to input or output here/)).toBeNull();
   expect(screen.getAllByText('Not reported').length).toBe(2); // the model's AI credits and its reasoning remain unknown
   expect(read).toHaveBeenCalledTimes(1);
@@ -65,43 +112,115 @@ test('native usage reads on open, on pushed usage changes and on Refresh, preser
 });
 
 test('the tab leads with the budget, then six figures for this Thread, then four folded tables', async () => {
-  const rich: UsageMetricModel = { model: 'model-b', requests: 40, premium_request_cost: 1.5, ai_units: 7.5, input: 1_180_000, output: 41_900, cache_read: 900_000, cache_write: 20_000, reasoning: 12_000, cache_expires_at: '2026-10-22T10:00:00Z', token_details: [{ type: 'image', tokens: 4_321 }] };
-  vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue({ ...metrics, user_requests: 12, token_details: [{ type: 'prompt', tokens: 1_234_567 }], code_changes: { files: 4, added: 120, removed: 33 }, models: [model, rich], agents: [{ id: 'main', ai_units: 2, api_duration_ms: 58_200, models: [model] }, { id: 'agent-1', name: 'explore', ai_units: 7.5, api_duration_ms: 5_000, models: [rich] }] });
+  const rich: UsageMetricModel = {
+    model: 'model-b',
+    requests: 40,
+    premium_request_cost: 1.5,
+    ai_units: 7.5,
+    input: 1_180_000,
+    output: 41_900,
+    cache_read: 900_000,
+    cache_write: 20_000,
+    reasoning: 12_000,
+    cache_expires_at: '2026-10-22T10:00:00Z',
+    token_details: [{ type: 'image', tokens: 4_321 }],
+  };
+  vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue({
+    ...metrics,
+    user_requests: 12,
+    token_details: [{ type: 'prompt', tokens: 1_234_567 }],
+    code_changes: { files: 4, added: 120, removed: 33 },
+    models: [model, rich],
+    agents: [
+      { id: 'main', ai_units: 2, api_duration_ms: 58_200, models: [model] },
+      { id: 'agent-1', name: 'explore', ai_units: 7.5, api_duration_ms: 5_000, models: [rich] },
+    ],
+  });
   vi.spyOn(api, 'taskTimeSplit').mockResolvedValue(split);
-  draw({ ...session, state: 'working', budget: { credits: 20, spent: 12.4, quota_percent: 80, quota_used: 41 } } as SessionDetail);
+  draw({
+    ...session,
+    state: 'working',
+    budget: { credits: 20, spent: 12.4, quota_percent: 80, quota_used: 41 },
+  } as SessionDetail);
   await openUsage();
   await screen.findByText('Current model: auto → native-current');
   const panel = screen.getByRole('tabpanel');
   expect([...panel.children].map((el) => el.getAttribute('aria-label'))).toEqual(['Budget', 'This Thread', null]);
   // The budget is a meter with its line, and the form waits behind Change.
   const budget = within(screen.getByRole('region', { name: 'Budget' }));
-  expect(budget.getByText('stops at 20').parentElement!.textContent).toBe('12.4 of 20 AI credits since set · 62%stops at 20');
+  expect(budget.getByText('stops at 20').parentElement!.textContent).toBe(
+    '12.4 of 20 AI credits since set · 62%stops at 20',
+  );
   expect(budget.getByText('stops at 80%').parentElement!.textContent).toBe('Account quota 41% usedstops at 80%');
   expect(budget.queryByLabelText(/Stop after/)).toBeNull();
   await userEvent.click(budget.getByRole('button', { name: 'Change' }));
   expect((budget.getByLabelText(/Stop after/) as HTMLInputElement).value).toBe('20');
   expect(budget.getByRole('button', { name: 'Set budget' })).toBeTruthy();
   // Six tiles, in order, with token counts in the one format and the code delta in two tones (css.test.mjs).
-  const tiles = [...within(panel).getByText('Model time', { selector: 'p' }).parentElement!.parentElement!.children].map((el) => el.textContent);
-  expect(tiles).toEqual(['AI credits9.012 requests', 'Model time4m 12s47 calls · 38%', 'Local time6m 51s112 runs · 62%', 'Tokens in1.2M900.1K from cache', 'Tokens out41.9K12K reasoning', 'Code4 files+120 −33']);
-  expect(screen.getByRole('region', { name: 'This Thread' }).textContent).toContain('2m 58s waiting on you (3 requests), not counted');
+  const tiles = [
+    ...within(panel).getByText('Model time', { selector: 'p' }).parentElement!.parentElement!.children,
+  ].map((el) => el.textContent);
+  expect(tiles).toEqual([
+    'AI credits9.012 requests',
+    'Model time4m 12s47 calls · 38%',
+    'Local time6m 51s112 runs · 62%',
+    'Tokens in1.2M900.1K from cache',
+    'Tokens out41.9K12K reasoning',
+    'Code4 files+120 −33',
+  ]);
+  expect(screen.getByRole('region', { name: 'This Thread' }).textContent).toContain(
+    '2m 58s waiting on you (3 requests), not counted',
+  );
   // Four native details, closed, each with its table.
   const folds = [...panel.querySelectorAll(':scope > div > details')] as HTMLDetailsElement[];
-  expect(folds.map((d) => [d.querySelector('summary')!.textContent, d.open])).toEqual([['By model2 models', false], ['By agent2 agents', false], ['Local time by tool2 tools', false], ['Tokensby model and type', false]]);
-  const rows = (d: HTMLElement) => [...d.querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => c.textContent));
-  expect(rows(folds[0])).toEqual([['Model', 'Requests', 'PremiumA multiplier, not USD.', 'AI credits', 'In', 'Out'], ['model-a', '3', '0.5', 'Not reported', '100', '20'], ['model-b', '40', '1.5', '7.5', '1.2M', '41.9K']]);
+  expect(folds.map((d) => [d.querySelector('summary')!.textContent, d.open])).toEqual([
+    ['By model2 models', false],
+    ['By agent2 agents', false],
+    ['Local time by tool2 tools', false],
+    ['Tokensby model and type', false],
+  ]);
+  const rows = (d: HTMLElement) =>
+    [...d.querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => c.textContent));
+  expect(rows(folds[0])).toEqual([
+    ['Model', 'Requests', 'PremiumA multiplier, not USD.', 'AI credits', 'In', 'Out'],
+    ['model-a', '3', '0.5', 'Not reported', '100', '20'],
+    ['model-b', '40', '1.5', '7.5', '1.2M', '41.9K'],
+  ]);
   expect(folds[0].textContent).toContain('model-b: last reported prompt cache expiry');
-  expect(rows(folds[1])).toEqual([['Agent', 'AI credits', 'Model time', 'Model'], ['Main agent', '2.0', '58s', 'model-a'], ['explore(agent-1)', '7.5', '5s', 'model-b']]);
+  expect(rows(folds[1])).toEqual([
+    ['Agent', 'AI credits', 'Model time', 'Model'],
+    ['Main agent', '2.0', '58s', 'model-a'],
+    ['explore(agent-1)', '7.5', '5s', 'model-b'],
+  ]);
   expect(folds[2].textContent).toContain('bash');
-  expect(rows(folds[3])).toEqual([['Model', 'In', 'Out', 'Cache read', 'Cache write', 'Reasoning'], ['model-a', '100', '20', '80', '10', 'Not reported'], ['model-b', '1.2M', '41.9K', '900K', '20K', '12K']]);
+  expect(rows(folds[3])).toEqual([
+    ['Model', 'In', 'Out', 'Cache read', 'Cache write', 'Reasoning'],
+    ['model-a', '100', '20', '80', '10', 'Not reported'],
+    ['model-b', '1.2M', '41.9K', '900K', '20K', '12K'],
+  ]);
   // Compact counts keep their exact value in the title.
   expect(folds[3].querySelector('[title="1,180,000"]')?.textContent).toBe('1.2M');
-  expect([...folds[3].querySelectorAll('dl > div')].map((el) => el.textContent)).toEqual(['prompt1.2M', 'model-a · future11', 'model-b · image4,321', 'Latest main input tokens100', 'Latest main output tokens20']);
+  expect([...folds[3].querySelectorAll('dl > div')].map((el) => el.textContent)).toEqual([
+    'prompt1.2M',
+    'model-a · future11',
+    'model-b · image4,321',
+    'Latest main input tokens100',
+    'Latest main output tokens20',
+  ]);
 });
 
 test('a subagent row is named by what it was asked to do, with its kind, not its ID', async () => {
-  vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue({ ...metrics, agents: [{ id: 'agent-1', name: 'general-purpose', ai_units: 1, api_duration_ms: 5, models: [] }, { id: 'agent-2', name: 'explore', ai_units: 1, api_duration_ms: 5, models: [] }] });
-  draw({ ...session, subagents: [{ id: 'agent-1', name: 'general-purpose', description: 'Explore the auth flow', status: 'completed' }] } as unknown as SessionDetail);
+  vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue({
+    ...metrics,
+    agents: [
+      { id: 'agent-1', name: 'general-purpose', ai_units: 1, api_duration_ms: 5, models: [] },
+      { id: 'agent-2', name: 'explore', ai_units: 1, api_duration_ms: 5, models: [] },
+    ],
+  });
+  draw({
+    ...session,
+    subagents: [{ id: 'agent-1', name: 'general-purpose', description: 'Explore the auth flow', status: 'completed' }],
+  } as unknown as SessionDetail);
   await openUsage();
   const named = await screen.findByText('Explore the auth flow');
   expect(named.closest('td')!.textContent).toBe('Explore the auth flow(general-purpose)');
@@ -144,10 +263,17 @@ test('closed and inactive Tasks never read or resume, while unsupported services
 
 test('a closed Thread takes its tokens from the session log, with cache and reasoning only where recorded; Code stays unavailable', async () => {
   const read = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
-  vi.spyOn(api, 'taskTimeSplit').mockResolvedValue({ ...split, tokens: { input: 1_500_000, output: 42_000, cache_read: 900_000 } });
+  vi.spyOn(api, 'taskTimeSplit').mockResolvedValue({
+    ...split,
+    tokens: { input: 1_500_000, output: 42_000, cache_read: 900_000 },
+  });
   draw({ ...session, open: false });
   await openUsage();
-  expect(await screen.findByText('Native usage metrics are unavailable for a closed or inactive Thread; tokens are from the session log.')).toBeTruthy();
+  expect(
+    await screen.findByText(
+      'Native usage metrics are unavailable for a closed or inactive Thread; tokens are from the session log.',
+    ),
+  ).toBeTruthy();
   expect(tile('Tokens in')).toBe('Tokens in1.5M900K from cache');
   expect(tile('Tokens out')).toBe('Tokens out42K');
   expect(tile('Code')).toBe('CodeNot available');
@@ -155,7 +281,13 @@ test('a closed Thread takes its tokens from the session log, with cache and reas
 });
 
 test('native optional counters remain unknown and failures never become zero totals', async () => {
-  const read = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue({ ...metrics, ai_units: undefined, premium_request_cost: .000001, agents: [], truncated: true });
+  const read = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue({
+    ...metrics,
+    ai_units: undefined,
+    premium_request_cost: 0.000001,
+    agents: [],
+    truncated: true,
+  });
   draw({ ...session, usage: undefined });
   await openUsage();
   await screen.findByText(/^Native AI credits Not reported · Premium request cost 0\.000001 · /);
@@ -171,7 +303,15 @@ test('native optional counters remain unknown and failures never become zero tot
 
 test('Task selection and close abort native reads and ignore late snapshots', async () => {
   let deliver!: (data: TaskUsageMetrics) => void;
-  const read = vi.spyOn(api, 'taskUsageMetrics').mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; })).mockResolvedValue(metrics);
+  const read = vi
+    .spyOn(api, 'taskUsageMetrics')
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          deliver = resolve;
+        }),
+    )
+    .mockResolvedValue(metrics);
   const view = draw();
   await openUsage();
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
@@ -219,7 +359,6 @@ test('changing API owner disposes the reader before a new native read', async ()
   expect(local).toHaveBeenCalledTimes(1);
 });
 
-
 test('an active wire Task with omitted stage reads native metrics', async () => {
   const read = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   expect(Object.hasOwn(session, 'stage')).toBe(false);
@@ -264,13 +403,36 @@ test('a running Thread takes a budget in AI credits and quota percent, shows wha
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Set budget' })).toBeNull());
 
   // At the limit a running turn wraps up first, then its handoff ends the conversation.
-  view.select({ ...session, state: 'working', budget: { credits: 2.5, spent: 2.6, reached: true, wrapping_up: true } } as SessionDetail);
-  expect(screen.getByText(/Budget reached: the Thread is wrapping up\. A tool already running finishes; uam denies new ones and has the agent write a handoff\./)).toBeTruthy();
-  view.select({ ...session, state: 'completed', budget: { credits: 2.5, spent: 2.6, reached: true }, handoff: { at: '2026-10-17T00:00:00Z', reply_id: 'r', facts: '## Facts' } } as SessionDetail);
-  expect(screen.getByText(/Budget reached: the handoff is at the end of the conversation\. Raise or remove the budget to send more\./)).toBeTruthy();
+  view.select({
+    ...session,
+    state: 'working',
+    budget: { credits: 2.5, spent: 2.6, reached: true, wrapping_up: true },
+  } as SessionDetail);
+  expect(
+    screen.getByText(
+      /Budget reached: the Thread is wrapping up\. A tool already running finishes; uam denies new ones and has the agent write a handoff\./,
+    ),
+  ).toBeTruthy();
+  view.select({
+    ...session,
+    state: 'completed',
+    budget: { credits: 2.5, spent: 2.6, reached: true },
+    handoff: { at: '2026-10-17T00:00:00Z', reply_id: 'r', facts: '## Facts' },
+  } as SessionDetail);
+  expect(
+    screen.getByText(
+      /Budget reached: the handoff is at the end of the conversation\. Raise or remove the budget to send more\./,
+    ),
+  ).toBeTruthy();
 
-  view.select({ ...session, state: 'cancelled', budget: { credits: 2.5, spent: 2.6, quota_percent: 80, reached: true } } as SessionDetail);
-  expect(screen.getByText('stops at 2.5').parentElement!.textContent).toBe('2.6 of 2.5 AI credits since set · 104%stops at 2.5');
+  view.select({
+    ...session,
+    state: 'cancelled',
+    budget: { credits: 2.5, spent: 2.6, quota_percent: 80, reached: true },
+  } as SessionDetail);
+  expect(screen.getByText('stops at 2.5').parentElement!.textContent).toBe(
+    '2.6 of 2.5 AI credits since set · 104%stops at 2.5',
+  );
   expect(screen.getByText('stops at 80%').parentElement!.textContent).toBe('Account quota not read yetstops at 80%');
   expect(screen.getByText(/Budget reached: uam stopped this Thread/)).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Change' }));

@@ -2,8 +2,29 @@ import { useApi } from './ApiContext';
 import { recentProjection } from './lib/historyState';
 import { DetailsProvider } from './components/Details';
 import { X } from 'lucide-react';
-import { Suspense, lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { describeError, newRequestId, onUnauthorized, readOnly, taskName, type Interaction, type Project, type SessionDetail, type SessionSummary } from './api';
+import {
+  Suspense,
+  lazy,
+  startTransition,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
+import {
+  describeError,
+  newRequestId,
+  onUnauthorized,
+  readOnly,
+  taskName,
+  type Interaction,
+  type Project,
+  type SessionDetail,
+  type SessionSummary,
+} from './api';
 import { initialState, loggedIn, reducer, type Auth } from './state';
 import { AppContext, Dot, useMedia } from './components/common';
 import { ModelCallsContext } from './components/ModelPhase';
@@ -13,7 +34,14 @@ import { Home } from './components/Home';
 import { NewTaskPalette } from './components/ProjectPicker';
 const AddProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.AddProjectDialog })));
 const EditProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.EditProjectDialog })));
-import { Brand, CONNECTION_TEXT, Sidebar, SidebarRail, SidebarToggle, type WorkspaceActions } from './components/Sidebar';
+import {
+  Brand,
+  CONNECTION_TEXT,
+  Sidebar,
+  SidebarRail,
+  SidebarToggle,
+  type WorkspaceActions,
+} from './components/Sidebar';
 import { cn } from './lib/cn';
 import { newTaskKey, parseDraft, serializeDraft } from './lib/drafts';
 import { needsYouCount, putAwayWork, tasksOf } from './lib/tasks';
@@ -43,7 +71,16 @@ import { useTypeToCompose } from './lib/useTypeToCompose';
 import { conversation, useViewFocus } from './lib/useViewFocus';
 import { Contained } from './components/VisualBoundary';
 import { editing, keysTaken, sessionsUpdate } from './lib/overlays';
-import { EmptyPane, LoadingPane, LoadingVeil, PaneHeader, TerminalDock, ViewLoading, usePaneLoad, useTerminalDock } from './components/Panes';
+import {
+  EmptyPane,
+  LoadingPane,
+  LoadingVeil,
+  PaneHeader,
+  TerminalDock,
+  ViewLoading,
+  usePaneLoad,
+  useTerminalDock,
+} from './components/Panes';
 
 export { keysTaken, popupOpen, sessionsUpdate, threadCovered } from './lib/overlays';
 
@@ -72,7 +109,8 @@ const VIEWED_KEY = 'uam.viewed';
 // iOS paints the status bar in the colour of a full-width fixed element at the page's top edge, so
 // the drawer's dim (grey there) starts at the drawer's edge, which covers the rest; the bar keeps the page's colour.
 const DRAWER_BACKDROP = 'supports-[-webkit-touch-callout:none]:left-[min(360px,calc(100vw-44px))]';
-const SHELL = 'grid h-[var(--app-height,100dvh)] mt-[var(--app-top,0px)] overflow-x-clip pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] in-data-keyboard:pb-0';
+const SHELL =
+  'grid h-[var(--app-height,100dvh)] mt-[var(--app-top,0px)] overflow-x-clip pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] in-data-keyboard:pb-0';
 
 export default function App() {
   const api = useApi();
@@ -80,13 +118,16 @@ export default function App() {
   const [authRequired, setAuthRequired] = useState(true);
   const [state, dispatch] = useReducer(reducer, initialState, (s) => ({ ...s, selectedId: hashSelection() }));
   const latestSessions = useRef(state.sessions);
-  useLayoutEffect(() => { latestSessions.current = state.sessions; }, [state.sessions]);
+  useLayoutEffect(() => {
+    latestSessions.current = state.sessions;
+  }, [state.sessions]);
   const [recentTasks] = useState(() => new RecentTasks());
   // Selection restarts the stream; only a changed membership needs another full storage sweep.
   const sweptMembership = useRef<SweptMembership>(null);
   const confirmedDetail = useRef<SessionDetail | null>(null);
   useLayoutEffect(() => {
-    confirmedDetail.current = auth === 'in' && state.connection === 'connected' ? state.detail && recentProjection(state.detail) : null;
+    confirmedDetail.current =
+      auth === 'in' && state.connection === 'connected' ? state.detail && recentProjection(state.detail) : null;
   }, [auth, state.connection, state.detail]);
   const narrow = useMedia(NARROW);
   const sheetInline = useMedia(SHEET_INLINE);
@@ -122,7 +163,17 @@ export default function App() {
   const focusTask = useRef<string | null>(null);
   const [selectTick, setSelectTick] = useState(0);
 
-  const { terminalId, setTerminalId, terminalProject, terminalOpens, docked, terminalDock, terminalPanel, toggleTerminal, closeTerminal } = useTerminalDock({ state });
+  const {
+    terminalId,
+    setTerminalId,
+    terminalProject,
+    terminalOpens,
+    docked,
+    terminalDock,
+    terminalPanel,
+    toggleTerminal,
+    closeTerminal,
+  } = useTerminalDock({ state });
 
   useEffect(() => {
     onUnauthorized(() => {
@@ -141,7 +192,9 @@ export default function App() {
       .catch(() => setAuth('out'));
   }, [api, recentTasks]);
 
-  useEffect(() => { if (auth !== 'in') recentTasks.clear(); }, [auth, recentTasks]);
+  useEffect(() => {
+    if (auth !== 'in') recentTasks.clear();
+  }, [auth, recentTasks]);
   // Signed out for any reason (sign-out, a 401, sign-in required): no transcript stays in this browser.
   useEffect(() => {
     if (auth === 'out') {
@@ -150,7 +203,11 @@ export default function App() {
     }
   }, [auth]);
 
-  const { meta, metaError, checkVersion, refreshMeta, updated } = useMeta({ api, auth, customModels: state.loaded ? JSON.stringify(state.settings.custom_models ?? []) : null });
+  const { meta, metaError, checkVersion, refreshMeta, updated } = useMeta({
+    api,
+    auth,
+    customModels: state.loaded ? JSON.stringify(state.settings.custom_models ?? []) : null,
+  });
 
   const { sidebarOpen, toggleSidebar, aside } = useSidebar({ auth, narrow, emptyWorkspace, setDrawerOpen });
 
@@ -161,17 +218,47 @@ export default function App() {
   // Settings or Routines over the selected Task: the owner is not looking at it, as if the page were hidden.
   const viewOpen = settingsOpen || !!routinesFor;
   const viewShown = useRef(false);
-  const { setViewed, markViewed, hasNews, opened } = useReadMarks({ selectedId: state.selectedId, sessions: state.sessions, viewOpen, viewShown, LOOKED_KEY, VIEWED_KEY });
-  const setStreamKey = useEventStream({ api, auth, selectedId: state.selectedId, dispatch, recentTasks, sweptMembership, confirmedDetail, checkVersion, markViewed, setAuth, setNotice, setFilter, setViewed, FILTER_KEY, LOOKED_KEY, VIEWED_KEY });
+  const { setViewed, markViewed, hasNews, opened } = useReadMarks({
+    selectedId: state.selectedId,
+    sessions: state.sessions,
+    viewOpen,
+    viewShown,
+    LOOKED_KEY,
+    VIEWED_KEY,
+  });
+  const setStreamKey = useEventStream({
+    api,
+    auth,
+    selectedId: state.selectedId,
+    dispatch,
+    recentTasks,
+    sweptMembership,
+    confirmedDetail,
+    checkVersion,
+    markViewed,
+    setAuth,
+    setNotice,
+    setFilter,
+    setViewed,
+    FILTER_KEY,
+    LOOKED_KEY,
+    VIEWED_KEY,
+  });
 
-  const { loading, connection, mountedId, detailId, held, lateLoad } = usePaneLoad({ state, settingsOpen, routinesFor });
+  const { loading, connection, mountedId, detailId, held, lateLoad } = usePaneLoad({
+    state,
+    settingsOpen,
+    routinesFor,
+  });
 
   const openUsage = useCallback(() => {
     if (narrow) setDrawerOpen(true);
     // The drawer's portal mounts before the next frame.
     requestAnimationFrame(() => {
       const buttons = document.querySelectorAll<HTMLElement>('[data-account-usage]');
-      Array.from(buttons).find((button) => !button.closest('[inert], [aria-hidden="true"]'))?.click();
+      Array.from(buttons)
+        .find((button) => !button.closest('[inert], [aria-hidden="true"]'))
+        ?.click();
     });
   }, [narrow, setDrawerOpen]);
 
@@ -188,17 +275,27 @@ export default function App() {
     recentTasks.clear();
     confirmedDetail.current = null;
     // Log out is in Settings: closing it leaves the sign-in screen the plain title and no fragment, as a fresh one has.
-    void api.logout().finally(() => { dispatch({ type: 'reset' }); setSettingsOpen(false); setAuth('out'); });
+    void api.logout().finally(() => {
+      dispatch({ type: 'reset' });
+      setSettingsOpen(false);
+      setAuth('out');
+    });
   }, [api, recentTasks]);
   const onSessionUpdate = useCallback((s: SessionSummary) => dispatch({ type: 'upsert_session', session: s }), []);
-  const onInteractionUpdate = useCallback((sessionId: string, interaction: Interaction) => dispatch({ type: 'upsert_interaction', sessionId, interaction }), []);
+  const onInteractionUpdate = useCallback(
+    (sessionId: string, interaction: Interaction) => dispatch({ type: 'upsert_interaction', sessionId, interaction }),
+    [],
+  );
 
   // The drawer closes first: a dialog's backdrop sits under the drawer's own layer.
-  const openDialog = useCallback((d: Exclude<ProjectDialog, null>) => {
-    setDrawerOpen(false);
-    setDialog(d);
-    setDialogOpen(true);
-  }, [setDrawerOpen]);
+  const openDialog = useCallback(
+    (d: Exclude<ProjectDialog, null>) => {
+      setDrawerOpen(false);
+      setDialog(d);
+      setDialogOpen(true);
+    },
+    [setDrawerOpen],
+  );
   const openTaskDialog = useCallback((d: Exclude<TaskDialog, null>) => {
     setTaskDialog(d);
     setTaskDialogOpen(true);
@@ -211,31 +308,37 @@ export default function App() {
     viewShown.current = viewOpen;
   });
 
-  const select = useCallback((id: string | null) => {
-    pushView.current = true;
-    // Choosing a Task is an invitation to type: its composer takes focus, except on a touch screen, where a keyboard would rise over the conversation.
-    if (id && !window.matchMedia(COARSE).matches) {
-      focusTask.current = id;
-      setSelectTick((t) => t + 1);
-    }
-    // Capture only on leaving a confirmed task, not on every streamed token.
-    const current = confirmedDetail.current;
-    if (current && current.id !== id) recentTasks.remember(current);
-    dispatch({ type: 'select', id, cached: id ? recentTasks.get(id) : undefined });
-    setNotice(null);
-    setSheetOpen(false);
-    setDrawerOpen(false);
-    setSettingsOpen(false);
-    setRoutinesFor(null);
-    setNewTask(null);
-  }, [recentTasks, setSheetOpen, setDrawerOpen]);
+  const select = useCallback(
+    (id: string | null) => {
+      pushView.current = true;
+      // Choosing a Task is an invitation to type: its composer takes focus, except on a touch screen, where a keyboard would rise over the conversation.
+      if (id && !window.matchMedia(COARSE).matches) {
+        focusTask.current = id;
+        setSelectTick((t) => t + 1);
+      }
+      // Capture only on leaving a confirmed task, not on every streamed token.
+      const current = confirmedDetail.current;
+      if (current && current.id !== id) recentTasks.remember(current);
+      dispatch({ type: 'select', id, cached: id ? recentTasks.get(id) : undefined });
+      setNotice(null);
+      setSheetOpen(false);
+      setDrawerOpen(false);
+      setSettingsOpen(false);
+      setRoutinesFor(null);
+      setNewTask(null);
+    },
+    [recentTasks, setSheetOpen, setDrawerOpen],
+  );
 
   const openTask = useCallback((id: string) => select(id), [select]);
   /** Opens one of the selected Thread's subagents in its Conversation pane, or (null) goes back to the Thread: a move between views. */
-  const showAgent = useCallback((agent: string | null) => {
-    pushView.current = true;
-    setAgentView(agent && state.selectedId ? { task: state.selectedId, agent } : null);
-  }, [state.selectedId]);
+  const showAgent = useCallback(
+    (agent: string | null) => {
+      pushView.current = true;
+      setAgentView(agent && state.selectedId ? { task: state.selectedId, agent } : null);
+    },
+    [state.selectedId],
+  );
   // Esc goes back from a subagent to its Thread, as ← does; not while typing, in the terminal, in a side panel or with a popup open.
   useEffect(() => {
     if (!shownAgent || viewOpen) return;
@@ -249,7 +352,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [shownAgent, viewOpen, showAgent]);
   const { noteOpener, closeView } = useViewFocus({ viewOpen, viewShown, pushView, setSettingsOpen, setRoutinesFor });
-  const taskList = useMemo(() => ({ sessions: state.sessions, projects: state.projects, openTask }), [state.sessions, state.projects, openTask]);
+  const taskList = useMemo(
+    () => ({ sessions: state.sessions, projects: state.projects, openTask }),
+    [state.sessions, state.projects, openTask],
+  );
   /** Settings in the main pane, from the signed-out banner (like the sidebar's gear, it keeps the selected Task behind it). */
   const showSettings = useCallback(() => {
     noteOpener();
@@ -268,31 +374,48 @@ export default function App() {
   // A provider signed in as another account than the one this server is linked to blocks the app: only Settings stays open.
   const mismatched = useMemo(() => (meta?.providers ?? []).find((p) => p.account_mismatch) ?? null, [meta]);
   /** Settings on the provider's account section, its title focused. */
-  const openAccount = useCallback((name: string) => {
-    noteOpener();
-    setDrawerOpen(false);
-    startTransition(() => {
-      setTokenPricesRequest(0);
-      setAccountFocus(name);
-      setSettingsOpen(true);
-      setRoutinesFor(null);
-      setNewTask(null);
-    });
-  }, [noteOpener, setDrawerOpen]);
+  const openAccount = useCallback(
+    (name: string) => {
+      noteOpener();
+      setDrawerOpen(false);
+      startTransition(() => {
+        setTokenPricesRequest(0);
+        setAccountFocus(name);
+        setSettingsOpen(true);
+        setRoutinesFor(null);
+        setNewTask(null);
+      });
+    },
+    [noteOpener, setDrawerOpen],
+  );
   const ctx = useMemo(
-    () => ({ meta, metaError, loaded: state.loaded, dispatch, narrow, settings: state.settings, usage: state.usage, refreshMeta, openUsage, openAccount }),
+    () => ({
+      meta,
+      metaError,
+      loaded: state.loaded,
+      dispatch,
+      narrow,
+      settings: state.settings,
+      usage: state.usage,
+      refreshMeta,
+      openUsage,
+      openAccount,
+    }),
     [meta, metaError, state.loaded, narrow, state.settings, state.usage, refreshMeta, openUsage, openAccount],
   );
   /** Routines in the main pane, one Project's or `all` (like Settings, it keeps the selected Task behind it). */
-  const showRoutines = useCallback((projectId: string) => {
-    noteOpener();
-    setDrawerOpen(false);
-    startTransition(() => {
-      setRoutinesFor(projectId);
-      setSettingsOpen(false);
-      setNewTask(null);
-    });
-  }, [noteOpener, setDrawerOpen]);
+  const showRoutines = useCallback(
+    (projectId: string) => {
+      noteOpener();
+      setDrawerOpen(false);
+      startTransition(() => {
+        setRoutinesFor(projectId);
+        setSettingsOpen(false);
+        setNewTask(null);
+      });
+    },
+    [noteOpener, setDrawerOpen],
+  );
 
   useEffect(() => {
     if (auth === 'in') return startNotifications();
@@ -302,9 +425,30 @@ export default function App() {
     if (auth === 'in') setViewing(settingsOpen || routinesFor || mismatched ? null : state.selectedId);
   }, [auth, state.selectedId, settingsOpen, routinesFor, mismatched]);
 
-  useHashRoute({ pushView, selectedId: state.selectedId, shownAgent, settingsOpen, routinesFor, select, showSettings, showRoutines, setAgentView });
+  useHashRoute({
+    pushView,
+    selectedId: state.selectedId,
+    shownAgent,
+    settingsOpen,
+    routinesFor,
+    select,
+    showSettings,
+    showRoutines,
+    setAgentView,
+  });
 
-  const { startTask, latestStartTask, createTask } = useNewTask({ api, meta, projects: state.projects, settings: state.settings, select, setNotice, newTask, setNewTask, refreshMeta, dispatch });
+  const { startTask, latestStartTask, createTask } = useNewTask({
+    api,
+    meta,
+    projects: state.projects,
+    settings: state.settings,
+    select,
+    setNotice,
+    newTask,
+    setNewTask,
+    refreshMeta,
+    dispatch,
+  });
 
   /** New task: the palette chooses the Project, unless there is only one. */
   const projectCount = state.projects.length;
@@ -315,7 +459,16 @@ export default function App() {
     else if (onlyProject) startTask(onlyProject.id);
     else if (projectCount > 0) setPaletteOpen(true);
   }, [mismatched, select, onlyProject, projectCount, startTask]);
-  useThreadKeys({ auth, openNewTask, projects: state.projects, sessions: state.sessions, filter, hasNews, selectedId: state.selectedId, select });
+  useThreadKeys({
+    auth,
+    openNewTask,
+    projects: state.projects,
+    sessions: state.sessions,
+    filter,
+    hasNews,
+    selectedId: state.selectedId,
+    select,
+  });
 
   /** Runs one lifecycle request; the result is dispatched, a failure becomes the notice line. */
   const runTask = useCallback(async (id: string, op: () => Promise<SessionSummary | void>, verb: string) => {
@@ -334,24 +487,50 @@ export default function App() {
 
   const { guard, askUnsaved, askArchive, changesRequest, setChangesRequest, setUnsavedOpen } = useUnsavedGuard();
   /** This machine's Thread in the confirmation: its forced request, and Open Changes. */
-  const localTarget = useCallback((id: string, kind: UnsavedTarget['kind']) => (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>): UnsavedTarget => ({
-    kind,
-    ...refused,
-    force: () => runTask(id, () => api.stage(id, kind, { force: true }), `${kind} the thread`),
-    openChanges: () => {
-      setUnsavedOpen(false);
-      select(id);
-      setChangesRequest({ id, at: Date.now() });
-    },
-  }), [runTask, api, select, setUnsavedOpen, setChangesRequest]);
-  const putAway = useCallback((id: string, kind: UnsavedTarget['kind']) => runTask(id, () => askUnsaved(putAwayWork(latestSessions.current.find((s) => s.id === id)), () => api.stage(id, kind), localTarget(id, kind), () => api.changes(id, 'workspace')), `${kind} the thread`), [runTask, askUnsaved, api, localTarget]);
+  const localTarget = useCallback(
+    (id: string, kind: UnsavedTarget['kind']) =>
+      (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>): UnsavedTarget => ({
+        kind,
+        ...refused,
+        force: () => runTask(id, () => api.stage(id, kind, { force: true }), `${kind} the thread`),
+        openChanges: () => {
+          setUnsavedOpen(false);
+          select(id);
+          setChangesRequest({ id, at: Date.now() });
+        },
+      }),
+    [runTask, api, select, setUnsavedOpen, setChangesRequest],
+  );
+  const putAway = useCallback(
+    (id: string, kind: UnsavedTarget['kind']) =>
+      runTask(
+        id,
+        () =>
+          askUnsaved(
+            putAwayWork(latestSessions.current.find((s) => s.id === id)),
+            () => api.stage(id, kind),
+            localTarget(id, kind),
+            () => api.changes(id, 'workspace'),
+          ),
+        `${kind} the thread`,
+      ),
+    [runTask, askUnsaved, api, localTarget],
+  );
 
   /** Run again and Try with another model: the new Task opens; a refusal becomes the notice line. */
-  const rerun = useCallback((id: string, model?: string) => runTask(id, async () => {
-    const s = await api.rerun(id, { model, request_id: newRequestId() });
-    dispatch({ type: 'upsert_session', session: s });
-    select(s.id);
-  }, 'run the thread again'), [api, runTask, select]);
+  const rerun = useCallback(
+    (id: string, model?: string) =>
+      runTask(
+        id,
+        async () => {
+          const s = await api.rerun(id, { model, request_id: newRequestId() });
+          dispatch({ type: 'upsert_session', session: s });
+          select(s.id);
+        },
+        'run the thread again',
+      ),
+    [api, runTask, select],
+  );
   const [tryModel, setTryModel] = useState<string | null>(null);
 
   const taskActions: TaskActions = useMemo(
@@ -369,36 +548,74 @@ export default function App() {
       regenerateTitle: (id) => void runTask(id, () => api.regenerateTitle(id), 'regenerate the title').catch(() => {}),
       settle: (id) => void putAway(id, 'settle').catch(() => {}),
       reopen: (id) => void runTask(id, () => api.stage(id, 'reopen'), 'reopen the thread').catch(() => {}),
-      unarchive: (id) => void runTask(id, async () => {
-        const s = await api.stage(id, 'unarchive');
-        markViewed(id, s.updated_at);
-        select(id);
-        return s;
-      }, 'unarchive the thread').catch(() => {}),
+      unarchive: (id) =>
+        void runTask(
+          id,
+          async () => {
+            const s = await api.stage(id, 'unarchive');
+            markViewed(id, s.updated_at);
+            select(id);
+            return s;
+          },
+          'unarchive the thread',
+        ).catch(() => {}),
       // Known unsaved work goes straight to its confirmation; otherwise the dry run decides which one opens.
       archive: (id) => {
         const s = latestSessions.current.find((x) => x.id === id);
         if (s && putAwayWork(s)) void putAway(id, 'archive').catch(() => {});
-        else askArchive(() => api.archiveCheck(id), localTarget(id, 'archive'), () => putAway(id, 'archive'));
+        else
+          askArchive(
+            () => api.archiveCheck(id),
+            localTarget(id, 'archive'),
+            () => putAway(id, 'archive'),
+          );
       },
       remove: (id) => openTaskDialog({ kind: 'delete', id }),
       close: (id) => openTaskDialog({ kind: 'close', id }),
       busy: busyTasks,
       runAgain: (id) => void rerun(id).catch(() => {}),
       tryModel: setTryModel,
-      exportMarkdown: (id) => void runTask(id, async () => { const f = await api.exportMarkdown(id); saveBlob(f.blob, f.name); }, 'export the thread').catch(() => {}),
+      exportMarkdown: (id) =>
+        void runTask(
+          id,
+          async () => {
+            const f = await api.exportMarkdown(id);
+            saveBlob(f.blob, f.name);
+          },
+          'export the thread',
+        ).catch(() => {}),
       // A handoff's Continue: the Project's new-Thread draft gets the handoff (after any text already in it), then opens.
       continueFrom: (projectId, text) => {
         const key = newTaskKey(projectId);
         try {
           const old = parseDraft(localStorage.getItem(key));
-          const raw = serializeDraft({ ...old, text: old?.text.trim() ? `${old.text}\n\n${text}` : text, files: old?.files ?? [], attachments: old?.attachments ?? [] });
+          const raw = serializeDraft({
+            ...old,
+            text: old?.text.trim() ? `${old.text}\n\n${text}` : text,
+            files: old?.files ?? [],
+            attachments: old?.attachments ?? [],
+          });
           if (raw) localStorage.setItem(key, raw);
-        } catch { /* Without storage the draft opens empty. */ }
+        } catch {
+          /* Without storage the draft opens empty. */
+        }
         latestStartTask.current(projectId);
       },
     }),
-    [renaming, busyTasks, select, runTask, api, openTaskDialog, rerun, markViewed, putAway, askArchive, localTarget, latestStartTask],
+    [
+      renaming,
+      busyTasks,
+      select,
+      runTask,
+      api,
+      openTaskDialog,
+      rerun,
+      markViewed,
+      putAway,
+      askArchive,
+      localTarget,
+      latestStartTask,
+    ],
   );
 
   const actions: WorkspaceActions = useMemo(
@@ -422,15 +639,29 @@ export default function App() {
         noteOpener();
         setDrawerOpen(false);
         startTransition(() => {
-          setTokenPricesRequest((request) => target === 'token-prices' ? request + 1 : 0);
+          setTokenPricesRequest((request) => (target === 'token-prices' ? request + 1 : 0));
           setAccountFocus(null);
-          setSettingsOpen((o) => target ? true : !o);
+          setSettingsOpen((o) => (target ? true : !o));
           setRoutinesFor(null);
           setNewTask(null);
         });
       },
     }),
-    [filter, narrow, drawerOpen, sidebarOpen, settingsOpen, openNewTask, openDialog, toggleSidebar, showRoutines, routinesFor, noteOpener, applyFilter, setDrawerOpen],
+    [
+      filter,
+      narrow,
+      drawerOpen,
+      sidebarOpen,
+      settingsOpen,
+      openNewTask,
+      openDialog,
+      toggleSidebar,
+      showRoutines,
+      routinesFor,
+      noteOpener,
+      applyFilter,
+      setDrawerOpen,
+    ],
   );
 
   const selected = state.sessions.find((s) => s.id === state.selectedId) ?? null;
@@ -439,7 +670,20 @@ export default function App() {
   const needsYouTasks = useMemo(() => needsYouCount(state.sessions, hasNews), [state.sessions, hasNews]);
   // On a narrow screen the main pane's header starts with the drawer toggle; a collapsed wide sidebar keeps its toggle on the rail.
   // Held across renders, so the memoised Task header holds while the Task streams.
-  const leading = useMemo(() => (narrow ? <SidebarToggle id="sidebar-show" size="icon-md" open={drawerOpen} count={needsYouTasks} onToggle={() => setDrawerOpen((o) => !o)} className="-ml-1 pointer-coarse:-ml-2.5" /> : null), [narrow, drawerOpen, needsYouTasks, setDrawerOpen]);
+  const leading = useMemo(
+    () =>
+      narrow ? (
+        <SidebarToggle
+          id="sidebar-show"
+          size="icon-md"
+          open={drawerOpen}
+          count={needsYouTasks}
+          onToggle={() => setDrawerOpen((o) => !o)}
+          className="-ml-1 pointer-coarse:-ml-2.5"
+        />
+      ) : null,
+    [narrow, drawerOpen, needsYouTasks, setDrawerOpen],
+  );
   const attention = needsYouTasks;
   // The title names what the pane shows, in the pane's own order; a new or untitled Task shows as "New task". Only real Tasks count as needing you.
   let shownName: string | null = null;
@@ -518,14 +762,35 @@ export default function App() {
   );
 
   // The sidebar's column steps between its width and the rail's; the track never animates.
-  const columns = sidebarOpen ? 'grid-cols-[var(--spacing-rail)_minmax(0,1fr)]' : 'grid-cols-[var(--spacing-rail-collapsed)_minmax(0,1fr)]';
+  const columns = sidebarOpen
+    ? 'grid-cols-[var(--spacing-rail)_minmax(0,1fr)]'
+    : 'grid-cols-[var(--spacing-rail-collapsed)_minmax(0,1fr)]';
 
   // Settings and Routines are a layer over the pane: the Thread beneath stays mounted (scroll, open rows, side panels) and comes back as it was.
   let view: React.ReactNode = null;
   if (settingsOpen) {
-    view = <SettingsView leading={leading} onClose={closeView} onLogout={authRequired ? logout : undefined} tokenPricesRequest={tokenPricesRequest} focusAccount={accountFocus ?? undefined} threadProject={selected?.project_id} />;
+    view = (
+      <SettingsView
+        leading={leading}
+        onClose={closeView}
+        onLogout={authRequired ? logout : undefined}
+        tokenPricesRequest={tokenPricesRequest}
+        focusAccount={accountFocus ?? undefined}
+        threadProject={selected?.project_id}
+      />
+    );
   } else if (routinesShown && !mismatched) {
-    view = <RoutinesView leading={leading} projects={state.projects} scope={routinesFor === ALL_ROUTINES ? null : routinesFor} onScope={(id) => setRoutinesFor(id ?? ALL_ROUTINES)} sessions={state.sessions} onOpenTask={openTask} onClose={closeView} />;
+    view = (
+      <RoutinesView
+        leading={leading}
+        projects={state.projects}
+        scope={routinesFor === ALL_ROUTINES ? null : routinesFor}
+        onScope={(id) => setRoutinesFor(id ?? ALL_ROUTINES)}
+        sessions={state.sessions}
+        onOpenTask={openTask}
+        onClose={closeView}
+      />
+    );
   }
   let pane: React.ReactNode;
   // The terminal dock shows under a Task only; elsewhere (and under a view) it is hidden, its shell kept.
@@ -543,41 +808,71 @@ export default function App() {
       </EmptyPane>
     );
   } else if (newTask && newTaskProject) {
-    pane = <NewTaskPane key={newTask.projectId} project={newTaskProject} defaults={newTask.defaults} onSend={createTask} leading={leading} />;
+    pane = (
+      <NewTaskPane
+        key={newTask.projectId}
+        project={newTaskProject}
+        defaults={newTask.defaults}
+        onSend={createTask}
+        leading={leading}
+      />
+    );
   } else if (shown) {
     taskPane = !view;
     pane = (
-      <DetailsProvider key={shown.id} session={shown} active={!stale && state.connection === 'connected'} generation={state.detailGeneration} versions={state.bodyVersions} onAuthLost={() => { recentTasks.clear(); confirmedDetail.current = null; dispatch({ type: 'reset' }); setAuth('out'); }}>
-      <Task
+      <DetailsProvider
         key={shown.id}
         session={shown}
-        project={project}
-        agents={state.agents}
-        agentSteps={state.agentSteps}
-        snapshotSeq={state.snapshotSeq}
-        historyGeneration={state.detailGeneration}
-        active={!stale}
-        connected={state.connection === 'connected'}
-        historyRequest={state.historyRequest}
-        historyItemSeq={state.historyItemSeq}
-        itemSeq={state.itemSeq}
-        onHistoryReset={() => { recentTasks.remove(shown.id); confirmedDetail.current = null; setStreamKey(k => k + 1); }}
-        sheetOpen={sheetOpen}
-        sidePanelInline={sheetInline}
-        onSheet={onSheet}
-        changesRequest={changesRequest}
-        terminalOpen={!!terminalProject}
-        onTerminal={toggleTerminal}
-        onSessionUpdate={onSessionUpdate}
-        onInteractionUpdate={onInteractionUpdate}
-        leading={leading}
-        spawnedBy={spawner && { id: spawner.id, name: taskName(spawner), badge: state.projects.find((p) => p.id === spawner.project_id)?.badge }}
-        since={opened.id === shown.id ? opened.mark : undefined}
-        rerunOf={taskName(state.sessions.find((s) => s.id === shown.rerun_of) ?? { name: '', title: '' })}
-        subagent={shown.id === state.selectedId ? shownAgent : null}
-        onSubagent={showAgent}
-        leaving={shown.id !== state.selectedId}
-      />
+        active={!stale && state.connection === 'connected'}
+        generation={state.detailGeneration}
+        versions={state.bodyVersions}
+        onAuthLost={() => {
+          recentTasks.clear();
+          confirmedDetail.current = null;
+          dispatch({ type: 'reset' });
+          setAuth('out');
+        }}
+      >
+        <Task
+          key={shown.id}
+          session={shown}
+          project={project}
+          agents={state.agents}
+          agentSteps={state.agentSteps}
+          snapshotSeq={state.snapshotSeq}
+          historyGeneration={state.detailGeneration}
+          active={!stale}
+          connected={state.connection === 'connected'}
+          historyRequest={state.historyRequest}
+          historyItemSeq={state.historyItemSeq}
+          itemSeq={state.itemSeq}
+          onHistoryReset={() => {
+            recentTasks.remove(shown.id);
+            confirmedDetail.current = null;
+            setStreamKey((k) => k + 1);
+          }}
+          sheetOpen={sheetOpen}
+          sidePanelInline={sheetInline}
+          onSheet={onSheet}
+          changesRequest={changesRequest}
+          terminalOpen={!!terminalProject}
+          onTerminal={toggleTerminal}
+          onSessionUpdate={onSessionUpdate}
+          onInteractionUpdate={onInteractionUpdate}
+          leading={leading}
+          spawnedBy={
+            spawner && {
+              id: spawner.id,
+              name: taskName(spawner),
+              badge: state.projects.find((p) => p.id === spawner.project_id)?.badge,
+            }
+          }
+          since={opened.id === shown.id ? opened.mark : undefined}
+          rerunOf={taskName(state.sessions.find((s) => s.id === shown.rerun_of) ?? { name: '', title: '' })}
+          subagent={shown.id === state.selectedId ? shownAgent : null}
+          onSubagent={showAgent}
+          leaving={shown.id !== state.selectedId}
+        />
       </DetailsProvider>
     );
   } else if (state.selectedId && state.snapshotSeq >= 0 && !selected) {
@@ -614,173 +909,270 @@ export default function App() {
   return (
     <AppContext.Provider value={ctx}>
       <ModelCallsContext.Provider value={state.modelCalls}>
-      <MessagePairsContext.Provider value={state.messagePairs}>
-      <MessageOutcomesContext.Provider value={state.messageOutcomes}>
-      <TaskList.Provider value={taskList}>
-      <TaskActionsContext.Provider value={taskActions}>
-        <TooltipProvider delay={400} closeDelay={0}>
-          {/* The first stop for the keyboard: past the sidebar to the conversation, else the main pane (a button, not a link: the fragment holds the view). */}
-          <button type="button" className="sr-only z-60 rounded-sm bg-raised px-3 py-2 text-ui text-ink shadow-float focus-visible:not-sr-only focus-visible:fixed focus-visible:top-2 focus-visible:left-2" onClick={() => conversation()?.focus()}>
-            Skip to main content
-          </button>
-          <div
-            className={cn(
-              SHELL,
-              narrow ? 'grid-cols-1' : columns,
-            )}
-          >
-            {/* The column steps to the collapsed rail's width at once (its width never animates); the sidebar keeps its width inside, fades in when it opens, and is inert once collapsed, under the rail that fades in. */}
-            {!narrow && (
-              <aside ref={aside} className="rail-edge relative min-h-0 overflow-clip">
-                <div className={cn('h-full w-rail transition-opacity duration-240 ease-app', !sidebarOpen && 'opacity-0')} inert={!sidebarOpen} aria-hidden={!sidebarOpen}>{sidebar}</div>
-                {!sidebarOpen && (
-                  <div className="absolute inset-y-0 left-0 animate-fade-in">
-                    <SidebarRail projects={state.projects} actions={actions} connection={connection} count={needsYouTasks} />
+        <MessagePairsContext.Provider value={state.messagePairs}>
+          <MessageOutcomesContext.Provider value={state.messageOutcomes}>
+            <TaskList.Provider value={taskList}>
+              <TaskActionsContext.Provider value={taskActions}>
+                <TooltipProvider delay={400} closeDelay={0}>
+                  {/* The first stop for the keyboard: past the sidebar to the conversation, else the main pane (a button, not a link: the fragment holds the view). */}
+                  <button
+                    type="button"
+                    className="sr-only z-60 rounded-sm bg-raised px-3 py-2 text-ui text-ink shadow-float focus-visible:not-sr-only focus-visible:fixed focus-visible:top-2 focus-visible:left-2"
+                    onClick={() => conversation()?.focus()}
+                  >
+                    Skip to main content
+                  </button>
+                  <div className={cn(SHELL, narrow ? 'grid-cols-1' : columns)}>
+                    {/* The column steps to the collapsed rail's width at once (its width never animates); the sidebar keeps its width inside, fades in when it opens, and is inert once collapsed, under the rail that fades in. */}
+                    {!narrow && (
+                      <aside ref={aside} className="rail-edge relative min-h-0 overflow-clip">
+                        <div
+                          className={cn(
+                            'h-full w-rail transition-opacity duration-240 ease-app',
+                            !sidebarOpen && 'opacity-0',
+                          )}
+                          inert={!sidebarOpen}
+                          aria-hidden={!sidebarOpen}
+                        >
+                          {sidebar}
+                        </div>
+                        {!sidebarOpen && (
+                          <div className="absolute inset-y-0 left-0 animate-fade-in">
+                            <SidebarRail
+                              projects={state.projects}
+                              actions={actions}
+                              connection={connection}
+                              count={needsYouTasks}
+                            />
+                          </div>
+                        )}
+                      </aside>
+                    )}
+                    {narrow && (
+                      <Sheet
+                        open={drawerOpen}
+                        onOpenChange={setDrawerOpen}
+                        side="left"
+                        label="Projects"
+                        className="w-rail"
+                        backdropClassName={DRAWER_BACKDROP}
+                        keepMounted
+                        ref={drawer}
+                        initialFocus={drawer}
+                      >
+                        {drawerKept && sidebar}
+                      </Sheet>
+                    )}
+                    <main tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-col bg-canvas outline-hidden">
+                      {connection !== 'connected' && (
+                        <output
+                          className={cn(
+                            'flex items-center gap-2 px-4 py-1.5 text-caption animate-fade-in',
+                            connection === 'offline' ? 'bg-error-wash text-error' : 'bg-warning-wash text-warning',
+                          )}
+                        >
+                          <Dot tone={connection === 'offline' ? 'error' : 'warning'} />
+                          {CONNECTION_TEXT[connection]}
+                        </output>
+                      )}
+                      {signedOut.map((p) => (
+                        <output
+                          key={p.name}
+                          className="flex items-center gap-2 bg-warning-wash px-4 py-1 text-caption text-warning animate-fade-in"
+                        >
+                          <Dot tone="warning" />
+                          <span className="flex-1">
+                            {p.reason || `${p.display_name} is signed out. Sign in in Settings.`}
+                          </span>
+                          {!settingsOpen && (
+                            <Button size="sm" variant="secondary" onClick={showSettings}>
+                              Open Settings
+                            </Button>
+                          )}
+                        </output>
+                      ))}
+                      {state.saveError && (
+                        <output className="flex items-center gap-2 bg-error-wash px-4 py-1 text-caption text-error animate-fade-in">
+                          <Dot tone="error" />
+                          {/* shortcut: matches the store's ErrSetAside text, whose message says what to do instead; a typed field if more kinds need their own advice */}
+                          <span className="flex-1">
+                            Threads could not be saved: {state.saveError}.
+                            {state.saveError.includes('was set aside') ? '' : ' UAM tries again with the next change.'}
+                          </span>
+                        </output>
+                      )}
+                      {notice && (
+                        <p
+                          className="flex items-center gap-2 bg-error-wash px-4 py-1.5 text-caption text-error animate-fade-in"
+                          role="alert"
+                        >
+                          <span className="flex-1">{notice}</span>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            aria-label="Dismiss"
+                            className="text-error hover:bg-error-wash hover:text-error"
+                            onClick={() => setNotice(null)}
+                          >
+                            <X />
+                          </Button>
+                        </p>
+                      )}
+                      <div className="relative flex min-h-0 flex-1 flex-col">
+                        {/* Notices float over the pane under the header bar, so nothing above them moves. */}
+                        <div className="pointer-events-none absolute top-14 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto">
+                          {updated && (
+                            <output className="flex items-center gap-3 rounded-full bg-raised py-1 pr-1 pl-3 text-caption text-body shadow-float animate-fade-in">
+                              <Dot tone="accent" />
+                              UAM was updated.
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                className="rounded-full"
+                                onClick={() => window.location.reload()}
+                              >
+                                Reload
+                              </Button>
+                            </output>
+                          )}
+                          {stale && state.previousCached && (
+                            <output className="flex items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-muted shadow-float animate-fade-in">
+                              <Dot tone="accent" /> Refreshing thread…
+                            </output>
+                          )}
+                        </div>
+                        {/* A cached page is presentation only; actions and typing wait for confirmation. Under a view the pane is skipped, not unmounted: content-visibility keeps its scroll, display:none would not. */}
+                        <div
+                          className={cn('flex min-h-0 flex-1 flex-col', !!view && '[content-visibility:hidden]')}
+                          inert={stale || !!view}
+                          aria-hidden={!!view || undefined}
+                          aria-busy={stale || undefined}
+                        >
+                          <CoveredContext.Provider value={!!view}>
+                            <Contained what="This view" of={shown?.id ?? newTask?.projectId ?? mismatched}>
+                              <Suspense fallback={<ViewLoading leading={leading} />}>{pane}</Suspense>
+                            </Contained>
+                          </CoveredContext.Provider>
+                        </div>
+                        {/* Always mounted, so a view that opens in a transition waits here for its code instead of showing the fallback. */}
+                        <Suspense
+                          fallback={
+                            <div className="absolute inset-0 flex flex-col bg-canvas">
+                              <ViewLoading leading={leading} />
+                            </div>
+                          }
+                        >
+                          {view && (
+                            <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
+                              <Contained what="This view" of={settingsOpen ? 'settings' : routinesFor}>
+                                {view}
+                              </Contained>
+                            </div>
+                          )}
+                        </Suspense>
+                        {/* Settings, routines and a new Task do not wait on the stream; the skeleton's own loading line is its one ring. */}
+                        <LoadingVeil
+                          show={loading && !skeletonPane && !settingsOpen && !mismatched && !routinesShown && !newTask}
+                        />
+                      </div>
+                      {terminalDock.mounted && docked && (
+                        <TerminalDock
+                          key={`${terminalOpens}:${docked.project.id}:${docked.task ?? ''}`}
+                          project={docked.project}
+                          thread={
+                            docked.task
+                              ? {
+                                  id: docked.task,
+                                  dir: state.sessions.find((s) => s.id === docked.task)?.workdir ?? docked.project.dir,
+                                }
+                              : undefined
+                          }
+                          open={!!terminalProject}
+                          hidden={!taskPane}
+                          panel={terminalPanel}
+                          onClose={closeTerminal}
+                          onClosed={terminalDock.onClosed}
+                        />
+                      )}
+                    </main>
+
+                    <NewTaskPalette
+                      open={paletteOpen && !mismatched}
+                      onOpenChange={setPaletteOpen}
+                      projects={state.projects}
+                      sessions={state.sessions}
+                      selectedId={state.selectedId}
+                      filter={filter}
+                      onPick={startTask}
+                      onAddProject={actions.onAddProject}
+                    />
+                    {dialog?.kind === 'add' && (
+                      <Suspense fallback={null}>
+                        <AddProjectDialog
+                          open={dialogOpen}
+                          onClose={() => setDialogOpen(false)}
+                          onClosed={() => setDialog(null)}
+                          onAdded={(p) => {
+                            dispatch({ type: 'upsert_project', project: p });
+                            select(null);
+                          }}
+                          onExisting={showProject}
+                        />
+                      </Suspense>
+                    )}
+                    {dialog?.kind === 'edit' && (
+                      <Suspense fallback={null}>
+                        <EditProjectDialog
+                          open={dialogOpen}
+                          onClose={() => setDialogOpen(false)}
+                          onClosed={() => setDialog(null)}
+                          project={dialog.project}
+                          tasks={tasksOf(state.sessions, dialog.project.id)}
+                          onRoutines={() => showRoutines(dialog.project.id)}
+                          onUpdated={(p) => dispatch({ type: 'upsert_project', project: p })}
+                          onRemoved={(id) => {
+                            sweptMembership.current = null;
+                            recentTasks.removeProject(id);
+                            if (confirmedDetail.current?.project_id === id) confirmedDetail.current = null;
+                            dispatch({ type: 'remove_project', id });
+                          }}
+                        />
+                      </Suspense>
+                    )}
+
+                    <AlertDialog
+                      open={taskDialogOpen && taskDialog?.kind === 'delete'}
+                      onOpenChange={(o) => !o && setTaskDialogOpen(false)}
+                      onClosed={() => setTaskDialog(null)}
+                      title={`Delete ${dialogTaskName}?`}
+                      description="This removes the thread from UAM and cannot be undone; the provider conversation on the host is untouched."
+                      confirmLabel="Delete thread"
+                      busy={dialogBusy}
+                      onConfirm={() => void confirmTaskDialog()}
+                    />
+                    <AlertDialog
+                      open={taskDialogOpen && taskDialog?.kind === 'close'}
+                      onOpenChange={(o) => !o && setTaskDialogOpen(false)}
+                      onClosed={() => setTaskDialog(null)}
+                      title="Close this conversation?"
+                      description="Closing disconnects the provider conversation. The thread and its conversation ID are kept, so nothing is deleted; sending another prompt reopens the same conversation. To interrupt the current turn without closing, use Stop instead."
+                      confirmLabel="Close conversation"
+                      danger={false}
+                      busy={dialogBusy}
+                      onConfirm={() => void confirmTaskDialog()}
+                    />
+                    <SettleGuard {...guard} />
+                    <TryModelDialog
+                      session={state.sessions.find((s) => s.id === tryModel) ?? null}
+                      onClose={() => setTryModel(null)}
+                      onRun={(model) => rerun(tryModel ?? '', model)}
+                    />
                   </div>
-                )}
-              </aside>
-            )}
-            {narrow && (
-              <Sheet open={drawerOpen} onOpenChange={setDrawerOpen} side="left" label="Projects" className="w-rail" backdropClassName={DRAWER_BACKDROP} keepMounted ref={drawer} initialFocus={drawer}>
-                {drawerKept && sidebar}
-              </Sheet>
-            )}
-            <main tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-col bg-canvas outline-hidden">
-              {connection !== 'connected' && (
-                <output className={cn('flex items-center gap-2 px-4 py-1.5 text-caption animate-fade-in', connection === 'offline' ? 'bg-error-wash text-error' : 'bg-warning-wash text-warning')}>
-                  <Dot tone={connection === 'offline' ? 'error' : 'warning'} />
-                  {CONNECTION_TEXT[connection]}
-                </output>
-              )}
-              {signedOut.map((p) => (
-                <output key={p.name} className="flex items-center gap-2 bg-warning-wash px-4 py-1 text-caption text-warning animate-fade-in">
-                  <Dot tone="warning" />
-                  <span className="flex-1">{p.reason || `${p.display_name} is signed out. Sign in in Settings.`}</span>
-                  {!settingsOpen && (
-                    <Button size="sm" variant="secondary" onClick={showSettings}>
-                      Open Settings
-                    </Button>
-                  )}
-                </output>
-              ))}
-              {state.saveError && (
-                <output className="flex items-center gap-2 bg-error-wash px-4 py-1 text-caption text-error animate-fade-in">
-                  <Dot tone="error" />
-                  {/* shortcut: matches the store's ErrSetAside text, whose message says what to do instead; a typed field if more kinds need their own advice */}
-                  <span className="flex-1">Threads could not be saved: {state.saveError}.{state.saveError.includes('was set aside') ? '' : ' UAM tries again with the next change.'}</span>
-                </output>
-              )}
-              {notice && (
-                <p className="flex items-center gap-2 bg-error-wash px-4 py-1.5 text-caption text-error animate-fade-in" role="alert">
-                  <span className="flex-1">{notice}</span>
-                  <Button size="icon" variant="ghost" aria-label="Dismiss" className="text-error hover:bg-error-wash hover:text-error" onClick={() => setNotice(null)}>
-                    <X />
-                  </Button>
-                </p>
-              )}
-              <div className="relative flex min-h-0 flex-1 flex-col">
-                {/* Notices float over the pane under the header bar, so nothing above them moves. */}
-                <div className="pointer-events-none absolute top-14 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto">
-                  {updated && (
-                    <output className="flex items-center gap-3 rounded-full bg-raised py-1 pr-1 pl-3 text-caption text-body shadow-float animate-fade-in">
-                      <Dot tone="accent" />
-                      UAM was updated.
-                      <Button size="sm" variant="primary" className="rounded-full" onClick={() => window.location.reload()}>
-                        Reload
-                      </Button>
-                    </output>
-                  )}
-                  {stale && state.previousCached && (
-                    <output className="flex items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-muted shadow-float animate-fade-in">
-                      <Dot tone="accent" /> Refreshing thread…
-                    </output>
-                  )}
-                </div>
-                {/* A cached page is presentation only; actions and typing wait for confirmation. Under a view the pane is skipped, not unmounted: content-visibility keeps its scroll, display:none would not. */}
-                <div className={cn('flex min-h-0 flex-1 flex-col', !!view && '[content-visibility:hidden]')} inert={stale || !!view} aria-hidden={!!view || undefined} aria-busy={stale || undefined}>
-                  <CoveredContext.Provider value={!!view}>
-                    <Contained what="This view" of={shown?.id ?? newTask?.projectId ?? mismatched}><Suspense fallback={<ViewLoading leading={leading} />}>{pane}</Suspense></Contained>
-                  </CoveredContext.Provider>
-                </div>
-                {/* Always mounted, so a view that opens in a transition waits here for its code instead of showing the fallback. */}
-                <Suspense fallback={<div className="absolute inset-0 flex flex-col bg-canvas"><ViewLoading leading={leading} /></div>}>
-                  {view && <div data-view="" className="absolute inset-0 flex flex-col bg-canvas"><Contained what="This view" of={settingsOpen ? 'settings' : routinesFor}>{view}</Contained></div>}
-                </Suspense>
-                {/* Settings, routines and a new Task do not wait on the stream; the skeleton's own loading line is its one ring. */}
-                <LoadingVeil show={loading && !skeletonPane && !settingsOpen && !mismatched && !routinesShown && !newTask} />
-              </div>
-              {terminalDock.mounted && docked && <TerminalDock key={`${terminalOpens}:${docked.project.id}:${docked.task ?? ''}`} project={docked.project} thread={docked.task ? { id: docked.task, dir: state.sessions.find((s) => s.id === docked.task)?.workdir ?? docked.project.dir } : undefined} open={!!terminalProject} hidden={!taskPane} panel={terminalPanel} onClose={closeTerminal} onClosed={terminalDock.onClosed} />}
-            </main>
-
-            <NewTaskPalette
-              open={paletteOpen && !mismatched}
-              onOpenChange={setPaletteOpen}
-              projects={state.projects}
-              sessions={state.sessions}
-              selectedId={state.selectedId}
-              filter={filter}
-              onPick={startTask}
-              onAddProject={actions.onAddProject}
-            />
-            {dialog?.kind === 'add' && (
-              <Suspense fallback={null}><AddProjectDialog
-                open={dialogOpen}
-                onClose={() => setDialogOpen(false)}
-                onClosed={() => setDialog(null)}
-                onAdded={(p) => {
-                  dispatch({ type: 'upsert_project', project: p });
-                  select(null);
-                }}
-                onExisting={showProject}
-              /></Suspense>
-            )}
-            {dialog?.kind === 'edit' && (
-              <Suspense fallback={null}><EditProjectDialog
-                open={dialogOpen}
-                onClose={() => setDialogOpen(false)}
-                onClosed={() => setDialog(null)}
-                project={dialog.project}
-                tasks={tasksOf(state.sessions, dialog.project.id)}
-                onRoutines={() => showRoutines(dialog.project.id)}
-                onUpdated={(p) => dispatch({ type: 'upsert_project', project: p })}
-                onRemoved={(id) => {
-                  sweptMembership.current = null;
-                  recentTasks.removeProject(id);
-                  if (confirmedDetail.current?.project_id === id) confirmedDetail.current = null;
-                  dispatch({ type: 'remove_project', id });
-                }}
-              /></Suspense>
-            )}
-
-            <AlertDialog
-              open={taskDialogOpen && taskDialog?.kind === 'delete'}
-              onOpenChange={(o) => !o && setTaskDialogOpen(false)}
-              onClosed={() => setTaskDialog(null)}
-              title={`Delete ${dialogTaskName}?`}
-              description="This removes the thread from UAM and cannot be undone; the provider conversation on the host is untouched."
-              confirmLabel="Delete thread"
-              busy={dialogBusy}
-              onConfirm={() => void confirmTaskDialog()}
-            />
-            <AlertDialog
-              open={taskDialogOpen && taskDialog?.kind === 'close'}
-              onOpenChange={(o) => !o && setTaskDialogOpen(false)}
-              onClosed={() => setTaskDialog(null)}
-              title="Close this conversation?"
-              description="Closing disconnects the provider conversation. The thread and its conversation ID are kept, so nothing is deleted; sending another prompt reopens the same conversation. To interrupt the current turn without closing, use Stop instead."
-              confirmLabel="Close conversation"
-              danger={false}
-              busy={dialogBusy}
-              onConfirm={() => void confirmTaskDialog()}
-            />
-            <SettleGuard {...guard} />
-            <TryModelDialog session={state.sessions.find((s) => s.id === tryModel) ?? null} onClose={() => setTryModel(null)} onRun={(model) => rerun(tryModel ?? '', model)} />
-          </div>
-        </TooltipProvider>
-      </TaskActionsContext.Provider>
-      </TaskList.Provider>
-      </MessageOutcomesContext.Provider>
-      </MessagePairsContext.Provider>
+                </TooltipProvider>
+              </TaskActionsContext.Provider>
+            </TaskList.Provider>
+          </MessageOutcomesContext.Provider>
+        </MessagePairsContext.Provider>
       </ModelCallsContext.Provider>
     </AppContext.Provider>
   );

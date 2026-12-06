@@ -9,7 +9,12 @@ const started = { text: 'sleep 60', waiting: false };
 test('a call waiting on permission says it never ran, and Ask again sends once', async () => {
   const user = userEvent.setup();
   let finish = () => {};
-  const send = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+  const send = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
   const draft = vi.fn();
   render(<InterruptedCard lead="Stopped." call={waiting} onRunAgain={draft} onAskAgain={send} />);
   expect(screen.getByText(/Not run: it was waiting for your permission\./)).toBeTruthy();
@@ -25,7 +30,9 @@ test('a call waiting on permission says it never ran, and Ask again sends once',
 test('Ask again is disabled with the reason at a reached budget, and a refused send shows why', async () => {
   const user = userEvent.setup();
   const send = vi.fn(() => Promise.reject(new Error('Thread is busy')));
-  const { rerender } = render(<InterruptedCard lead="Stopped." call={waiting} onAskAgain={send} blocked="The budget is reached." />);
+  const { rerender } = render(
+    <InterruptedCard lead="Stopped." call={waiting} onAskAgain={send} blocked="The budget is reached." />,
+  );
   expect((screen.getByRole('button', { name: 'Ask again' }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText('The budget is reached.')).toBeTruthy();
   rerender(<InterruptedCard lead="Stopped." call={waiting} onAskAgain={send} />);
@@ -45,7 +52,9 @@ test('a started call keeps the draft-only Run again; a read-only Thread gets no 
   await user.click(screen.getByRole('button', { name: 'Run again' }));
   expect(draft).toHaveBeenCalledTimes(1);
   // A drafted request leaves Run again usable.
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Run again' }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: 'Run again' }) as HTMLButtonElement).disabled).toBe(false),
+  );
   expect(send).not.toHaveBeenCalled();
   rerender(<InterruptedCard lead="Stopped." call={waiting} />);
   expect(screen.queryByRole('button')).toBeNull();

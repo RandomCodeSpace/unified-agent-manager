@@ -2,7 +2,11 @@ import { conversation, expect, startThread, test, threadState } from './harness'
 
 const line = (n: number) => `stream line ${String(n).padStart(3, '0')}`;
 
-test('a streaming reply stays pinned to the bottom, and a reload shows the conversation once', async ({ page, project, model }) => {
+test('a streaming reply stays pinned to the bottom, and a reload shows the conversation once', async ({
+  page,
+  project,
+  model,
+}) => {
   // 150 chunks of one line each, 60 ms apart: several screens of text over about 9 s.
   const lines = Array.from({ length: 150 }, (_, i) => line(i + 1));
   model.reply('stream please', lines.join('\n\n'), { latency: 60, chunkSize: line(1).length + 2 });
@@ -10,11 +14,13 @@ test('a streaming reply stays pinned to the bottom, and a reload shows the conve
   const conv = conversation(page);
   // Without touching the page, the view follows: once a line has arrived, the
   // scroller holding it reaches its bottom (within one line).
-  const gap = (n: number) => conv.getByText(line(n), { exact: true }).evaluate((el) => {
-    let s: HTMLElement | null = el.parentElement;
-    while (s && !(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement;
-    return s ? s.scrollHeight - s.scrollTop - s.clientHeight : Number.POSITIVE_INFINITY;
-  });
+  const gap = (n: number) =>
+    conv.getByText(line(n), { exact: true }).evaluate((el) => {
+      let s: HTMLElement | null = el.parentElement;
+      while (s && !(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight))
+        s = s.parentElement;
+      return s ? s.scrollHeight - s.scrollTop - s.clientHeight : Number.POSITIVE_INFINITY;
+    });
   for (const n of [40, 80, 120]) {
     await expect(conv.getByText(line(n), { exact: true })).toBeAttached();
     await expect.poll(() => gap(n)).toBeLessThan(32);

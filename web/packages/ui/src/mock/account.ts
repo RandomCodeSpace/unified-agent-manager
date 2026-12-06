@@ -19,7 +19,13 @@ function json(status: number, body?: unknown): Response {
 
 const fail = (status: number, error: string, code?: string) => json(status, code ? { error, code } : { error });
 
-const SIGNED_IN: ProviderAccount = { signed_in: true, login: 'octocat', host: 'https://github.com', source: 'stored', message: 'octocat' };
+const SIGNED_IN: ProviderAccount = {
+  signed_in: true,
+  login: 'octocat',
+  host: 'https://github.com',
+  source: 'stored',
+  message: 'octocat',
+};
 const SIGNED_OUT: ProviderAccount = { signed_in: false, message: 'Not authenticated' };
 const REASON = 'GitHub Copilot is signed out. Sign in in Settings.';
 const GITHUB = 'https://github.com';
@@ -37,22 +43,33 @@ export function accountMock(meta: Meta) {
   const query = new URLSearchParams(window.location.search);
   let account = initial(query.get('copilot'));
   const linkedLogin = query.get('linked') || (query.get('mismatch') === '1' ? 'monalisa' : null);
-  let linked: ProviderAccount['linked'] = linkedLogin ? { login: linkedLogin, host: GITHUB, linked_at: new Date().toISOString() } : undefined;
+  let linked: ProviderAccount['linked'] = linkedLogin
+    ? { login: linkedLogin, host: GITHUB, linked_at: new Date().toISOString() }
+    : undefined;
   /** The account a sign-in would bring is not the linked one. */
-  const other = (a: ProviderAccount) => !!linked && a.signed_in && (a.login?.toLowerCase() !== linked.login.toLowerCase() || (a.host ?? GITHUB) !== linked.host);
+  const other = (a: ProviderAccount) =>
+    !!linked &&
+    a.signed_in &&
+    (a.login?.toLowerCase() !== linked.login.toLowerCase() || (a.host ?? GITHUB) !== linked.host);
   /** A signed-in account links the server when nothing is linked yet. */
   function link() {
-    if (!linked && account.signed_in && account.login) linked = { login: account.login, host: account.host ?? GITHUB, linked_at: new Date().toISOString() };
+    if (!linked && account.signed_in && account.login)
+      linked = { login: account.login, host: account.host ?? GITHUB, linked_at: new Date().toISOString() };
   }
   const view = (): ProviderAccount => (linked ? { ...account, linked } : account);
   const deviceMode = query.get('device');
-  const WAITING: DeviceSignIn = { state: 'waiting', verification_uri: 'https://github.com/login/device', user_code: 'B4F2-9C1D' };
+  const WAITING: DeviceSignIn = {
+    state: 'waiting',
+    verification_uri: 'https://github.com/login/device',
+    user_code: 'B4F2-9C1D',
+  };
   let device: DeviceSignIn = deviceMode === 'waiting' ? WAITING : { state: 'idle' };
   // When the waiting sign-in started; one waiting at load starts at its first read.
   let began = 0;
   const copilot = meta.providers.find((p) => p.name === 'copilot');
   if (copilot) copilot.capabilities = { ...copilot.capabilities, account: true, device_sign_in: deviceMode !== 'off' };
-  const mismatchReason = () => `GitHub Copilot is signed in as ${account.login}, but this server is linked to ${linked?.login}. Sign in as ${linked?.login}, or unlink the account in Settings.`;
+  const mismatchReason = () =>
+    `GitHub Copilot is signed in as ${account.login}, but this server is linked to ${linked?.login}. Sign in as ${linked?.login}, or unlink the account in Settings.`;
   function sync() {
     if (!copilot) return;
     const mismatch = other(account);
@@ -88,16 +105,25 @@ export function accountMock(meta: Meta) {
       return json(200, view());
     }
     if (path === `${base}/sign-in` && method === 'POST') {
-      if (account.env_var) return fail(409, `${account.env_var} in the service environment takes precedence over a sign-in made here; change or remove it where the service starts`);
+      if (account.env_var)
+        return fail(
+          409,
+          `${account.env_var} in the service environment takes precedence over a sign-in made here; change or remove it where the service starts`,
+        );
       const token = String(body.token ?? '').trim();
       if (!token) return fail(400, 'enter a token');
-      if (!token.startsWith('github_pat_')) return fail(400, 'Failed to fetch Copilot user info: 401 Unauthorized: {"message":"Bad credentials"}');
+      if (!token.startsWith('github_pat_'))
+        return fail(400, 'Failed to fetch Copilot user info: 401 Unauthorized: {"message":"Bad credentials"}');
       const refused = signInAs({ ...SIGNED_IN, stored: true });
       if (refused) return fail(409, refused, 'account_not_linked');
       return json(200, view());
     }
     if (path === `${base}/device` && method === 'POST') {
-      if (account.env_var) return fail(409, `${account.env_var} in the service environment takes precedence over a sign-in made here; change or remove it where the service starts`);
+      if (account.env_var)
+        return fail(
+          409,
+          `${account.env_var} in the service environment takes precedence over a sign-in made here; change or remove it where the service starts`,
+        );
       if (device.state !== 'waiting') {
         device = WAITING;
         began = Date.now();
@@ -108,12 +134,17 @@ export function accountMock(meta: Meta) {
       if (device.state === 'waiting') {
         began ||= Date.now();
         if (deviceMode !== 'hold' && Date.now() - began >= 1500) {
-          if (deviceMode === 'fail') device = { state: 'failed', error: 'the code expired before it was approved on GitHub' };
+          if (deviceMode === 'fail')
+            device = { state: 'failed', error: 'the code expired before it was approved on GitHub' };
           else if (deviceMode === 'keychain' && !device.notice) {
-            device = { ...WAITING, user_code: 'K7Q3-2M8P', notice: 'This server has no system keychain, so Copilot will keep the sign-in in its own settings folder, readable only by this user. Approve this new code to finish.' };
+            device = {
+              ...WAITING,
+              user_code: 'K7Q3-2M8P',
+              notice:
+                'This server has no system keychain, so Copilot will keep the sign-in in its own settings folder, readable only by this user. Approve this new code to finish.',
+            };
             began = Date.now();
-          }
-          else {
+          } else {
             const refused = signInAs({ ...SIGNED_IN, stored: true });
             device = refused ? { state: 'failed', error: refused } : { state: 'signed_in', account: view() };
           }
@@ -126,8 +157,13 @@ export function accountMock(meta: Meta) {
       return json(204);
     }
     if (path === `${base}/sign-out` && method === 'POST') {
-      if (account.env_var) return fail(409, `${account.env_var} in the service environment takes precedence over a sign-in made here; change or remove it where the service starts`);
-      if (account.signed_in && account.source !== 'stored') return fail(400, 'only a sign-in stored by Copilot can be signed out here');
+      if (account.env_var)
+        return fail(
+          409,
+          `${account.env_var} in the service environment takes precedence over a sign-in made here; change or remove it where the service starts`,
+        );
+      if (account.signed_in && account.source !== 'stored')
+        return fail(400, 'only a sign-in stored by Copilot can be signed out here');
       account = SIGNED_OUT;
       sync();
       return json(200, view());

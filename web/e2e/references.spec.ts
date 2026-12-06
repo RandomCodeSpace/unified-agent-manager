@@ -14,7 +14,11 @@ const FOUND = [
 ].join('\n');
 const STATUS = 'Issues 4, 8, 9 and 17 are still open; 5 and 6 are closed. Issue 31 came up last week.';
 
-test('the sign-off lists the numbered issues a reply cites and each jumps to its definition', async ({ page, project, model }) => {
+test('the sign-off lists the numbered issues a reply cites and each jumps to its definition', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('list the tracker issues', FOUND);
   model.reply('where are we on them', STATUS);
   await startThread(page, project, 'list the tracker issues');
@@ -25,7 +29,9 @@ test('the sign-off lists the numbered issues a reply cites and each jumps to its
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // One disclosure on the sign-off: 7 cited; 4, 5, 8, 9 and 17 recorded Open, 6 Closed; 31 is nowhere in the Thread.
-  const ledger = conversation(page).getByRole('button', { name: /^7 issues, 5 open, 1 closed, 1 unknown\. Show the references this reply cites$/ });
+  const ledger = conversation(page).getByRole('button', {
+    name: /^7 issues, 5 open, 1 closed, 1 unknown\. Show the references this reply cites$/,
+  });
   await expect(ledger).toHaveText('7 issues · 5 open · 1 closed · 1 unknown');
   await expect(ledger).toHaveAttribute('aria-expanded', 'false');
   await ledger.click();
@@ -62,7 +68,9 @@ test('the sign-off lists the numbered issues a reply cites and each jumps to its
   // A cited number in the prose opens the list again on its row.
   await ledger.click();
   await expect(ledger).toHaveAttribute('aria-expanded', 'false');
-  await conversation(page).getByRole('button', { name: /^#31: no definition in this Thread/ }).click();
+  await conversation(page)
+    .getByRole('button', { name: /^#31: no definition in this Thread/ })
+    .click();
   await expect(ledger).toHaveAttribute('aria-expanded', 'true');
   await expect(rows.nth(6)).toBeVisible();
 });

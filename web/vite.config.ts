@@ -9,7 +9,11 @@ export default defineConfig({
   // The theme script must run before the first paint, so it stays a classic script, which Vite
   // does not bundle (and warns so): a build copies it to assets/ under a content hash instead,
   // cached for good like the bundle.
-  html: { additionalAssetSources: { script: { srcAttributes: ['src'], filter: ({ attributes }) => attributes.type !== 'module' } } },
+  html: {
+    additionalAssetSources: {
+      script: { srcAttributes: ['src'], filter: ({ attributes }) => attributes.type !== 'module' },
+    },
+  },
   build: {
     outDir: '../internal/web/dist',
     emptyOutDir: true,
@@ -24,12 +28,23 @@ export default defineConfig({
           // chart and highlighting code keeps its existing on-demand loading.
           // React comes first so recursive dependency capture keeps one runtime.
           groups: [
-            { name: 'vendor-react', test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/, tags: ['$initial'] },
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+              tags: ['$initial'],
+            },
             { name: 'vendor-ui', test: /[\\/]node_modules[\\/]@(?:base-ui|floating-ui)[\\/]/, tags: ['$initial'] },
-            { name: 'vendor-markdown', test: /[\\/]node_modules[\\/](?:react-markdown|remark-breaks|remark-gfm|remark-parse|remark-rehype|hast-util-to-jsx-runtime|html-url-attributes|unified)[\\/]/, tags: ['$initial'] },
+            {
+              name: 'vendor-markdown',
+              test: /[\\/]node_modules[\\/](?:react-markdown|remark-breaks|remark-gfm|remark-parse|remark-rehype|hast-util-to-jsx-runtime|html-url-attributes|unified)[\\/]/,
+              tags: ['$initial'],
+            },
             // On demand: ECharts but its chart types in one chunk, rather than dozens of fragments
             // the types share; each drawing loads its types beside it (EChart.tsx).
-            { name: 'echarts', test: /[\\/]node_modules[\\/](?:tslib|zrender|echarts(?![\\/]lib[\\/]chart[\\/]))[\\/]/ },
+            {
+              name: 'echarts',
+              test: /[\\/]node_modules[\\/](?:tslib|zrender|echarts(?![\\/]lib[\\/]chart[\\/]))[\\/]/,
+            },
           ],
         },
       },
@@ -98,24 +113,35 @@ function diagramFrame(): Plugin {
             modulePreload: false,
             rolldownOptions: {
               input: { 'diagram-frame': FRAME_ENTRY },
-              output: { format: 'iife', codeSplitting: false, entryFileNames: 'assets/[name]-[hash].js', assetFileNames: 'assets/[name]-[hash][extname]' },
+              output: {
+                format: 'iife',
+                codeSplitting: false,
+                entryFileNames: 'assets/[name]-[hash].js',
+                assetFileNames: 'assets/[name]-[hash][extname]',
+              },
             },
           },
           plugins: [
             {
               name: 'uam-diagram-frame-document',
               generateBundle(_options, bundle) {
-                const entry = Object.values(bundle).find((f): f is Rollup.OutputChunk => f.type === 'chunk' && f.isEntry);
+                const entry = Object.values(bundle).find(
+                  (f): f is Rollup.OutputChunk => f.type === 'chunk' && f.isEntry,
+                );
                 if (!entry) throw new Error('diagram frame: no entry chunk');
                 // A script tag would end or nest the element early; a CR or NUL is rewritten by the
                 // HTML parser, so the browser would hash other text than the service does.
                 const unsafe = /<\/?script|[\r\0]/i.exec(entry.code);
-                if (unsafe) throw new Error(`diagram frame: cannot inline the script, it contains ${JSON.stringify(unsafe[0])}`);
+                if (unsafe)
+                  throw new Error(`diagram frame: cannot inline the script, it contains ${JSON.stringify(unsafe[0])}`);
                 delete bundle[entry.fileName];
                 // The sub-build writes nothing (write: false); only the inlined script reaches the
                 // document, so any other file it made (a stylesheet, an image) would be lost.
                 const extra = Object.keys(bundle);
-                if (extra.length) throw new Error(`diagram frame: the frame build also made ${extra.join(', ')}, which the inline document would drop`);
+                if (extra.length)
+                  throw new Error(
+                    `diagram frame: the frame build also made ${extra.join(', ')}, which the inline document would drop`,
+                  );
                 html = frameHtml(`<script>${entry.code}</script>`);
               },
             },
@@ -161,7 +187,11 @@ function mockAttachmentRoute(): Plugin {
     configureServer(server) {
       server.middlewares.use((rawReq, rawRes, next) => {
         const req = rawReq as unknown as { url?: string; method?: string };
-        const res = rawRes as unknown as { statusCode: number; setHeader(name: string, value: string): void; end(body?: string | Uint8Array): void };
+        const res = rawRes as unknown as {
+          statusCode: number;
+          setHeader(name: string, value: string): void;
+          end(body?: string | Uint8Array): void;
+        };
         // The Cards Thread's media (mock/surfaces.ts) by file name, whatever folder the card names, from the mock's media folder.
         const media = /^\/api\/sessions\/t-cards\/files\/raw\?path=(?:[\w.-]+%2F)*([\w.-]+)$/.exec(req.url ?? '');
         if (media && req.method === 'GET') {
@@ -181,7 +211,9 @@ function mockAttachmentRoute(): Plugin {
         }
         if (id.includes('pdf')) {
           res.setHeader('Content-Type', 'application/pdf');
-          res.end('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+          res.end(
+            '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+          );
           return;
         }
         res.setHeader('Content-Type', 'image/png');
@@ -231,7 +263,16 @@ function zlibStored(data: Uint8Array): Uint8Array {
   for (let at = 0; at < data.length || at === 0; at += 65535) {
     const slice = data.subarray(at, Math.min(at + 65535, data.length));
     const last = at + 65535 >= data.length ? 1 : 0;
-    blocks.push(new Uint8Array([last, slice.length & 0xff, slice.length >>> 8, ~slice.length & 0xff, (~slice.length >>> 8) & 0xff]), slice);
+    blocks.push(
+      new Uint8Array([
+        last,
+        slice.length & 0xff,
+        slice.length >>> 8,
+        ~slice.length & 0xff,
+        (~slice.length >>> 8) & 0xff,
+      ]),
+      slice,
+    );
     if (data.length === 0) break;
   }
   blocks.push(u32(adler32(data)));
@@ -256,11 +297,17 @@ function png(seed: number, w = 320, h = 200): Uint8Array {
       const band = Math.abs(x - y * 1.1 - w * 0.3) < 22 ? 0.55 : 1;
       let r: number, g: number, b: number;
       if (tint === 0) {
-        r = 205 - 50 * t; g = 195 - 20 * u; b = 170 + 50 * t;
+        r = 205 - 50 * t;
+        g = 195 - 20 * u;
+        b = 170 + 50 * t;
       } else if (tint === 1) {
-        r = 170 + 40 * u; g = 185 - 40 * t; b = 160 + 30 * t;
+        r = 170 + 40 * u;
+        g = 185 - 40 * t;
+        b = 160 + 30 * t;
       } else {
-        r = 190 - 30 * u; g = 200 - 60 * t; b = 175 + 40 * u;
+        r = 190 - 30 * u;
+        g = 200 - 60 * t;
+        b = 175 + 40 * u;
       }
       raw[i] = Math.round(r * band);
       raw[i + 1] = Math.round(g * band);
@@ -268,5 +315,10 @@ function png(seed: number, w = 320, h = 200): Uint8Array {
     }
   }
   const ihdr = concat([u32(w), u32(h), new Uint8Array([8, 2, 0, 0, 0])]);
-  return concat([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlibStored(raw)), chunk('IEND', new Uint8Array())]);
+  return concat([
+    new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlibStored(raw)),
+    chunk('IEND', new Uint8Array()),
+  ]);
 }

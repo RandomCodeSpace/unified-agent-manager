@@ -5,9 +5,23 @@ import { conversation, expect, startThread, test, threadState } from './harness'
 import { yolo } from './transcript-helpers';
 import { startYoloThread } from './workspace-helpers';
 
-test('the turn shows Working with a live clock, then signs off after the reply with its time and counts', async ({ page, project, model }) => {
+test('the turn shows Working with a live clock, then signs off after the reply with its time and counts', async ({
+  page,
+  project,
+  model,
+}) => {
   const reply = Array.from({ length: 20 }, (_, i) => `sign-off line ${i + 1}`).join('\n\n');
-  model.toolRound('run then sign off', [{ id: 'call_sleep', name: 'bash', arguments: { command: 'sleep 3; echo slept', description: 'Wait three seconds' } }], reply);
+  model.toolRound(
+    'run then sign off',
+    [
+      {
+        id: 'call_sleep',
+        name: 'bash',
+        arguments: { command: 'sleep 3; echo slept', description: 'Wait three seconds' },
+      },
+    ],
+    reply,
+  );
   await startYoloThread(page, project, 'run then sign off');
   const conv = conversation(page);
   const working = conv.getByText('Working', { exact: true }).first();
@@ -26,7 +40,12 @@ test('the turn shows Working with a live clock, then signs off after the reply w
   // On the last line's own line when it fits, else under it: never above it.
   const [lastBox, tookBox] = [await last.boundingBox(), await took.boundingBox()];
   expect(tookBox!.y).toBeGreaterThanOrEqual(lastBox!.y - 1);
-  expect(await last.evaluate((el, sign) => !!(el.compareDocumentPosition(sign!) & Node.DOCUMENT_POSITION_FOLLOWING), await took.elementHandle())).toBe(true);
+  expect(
+    await last.evaluate(
+      (el, sign) => !!(el.compareDocumentPosition(sign!) & Node.DOCUMENT_POSITION_FOLLOWING),
+      await took.elementHandle(),
+    ),
+  ).toBe(true);
 
   await took.hover();
   await expect(conv.getByRole('button', { name: 'Copy message' }).last()).toBeVisible();
@@ -38,12 +57,25 @@ test('the turn shows Working with a live clock, then signs off after the reply w
   await expect(waybill).toHaveCount(0);
 });
 
-test('receipts stamp the claims the turn record contradicts, list the unrecorded, and open the evidence', async ({ page, project, model, uam, workdir }) => {
-  fs.writeFileSync(path.join(workdir, 'package.json'), JSON.stringify({ name: 'fixture', scripts: { test: 'exit 1' } }));
-  model.toolRound('claim things', [
-    { id: 'call_create', name: 'create', arguments: { path: path.join(workdir, 'a.py'), file_text: 'x=1\n' } },
-    { id: 'call_test', name: 'bash', arguments: { command: 'npm test', description: 'Run the tests' } },
-  ], 'I updated `b.py` and created `a.py`. I ran `npm test` and all tests pass.');
+test('receipts stamp the claims the turn record contradicts, list the unrecorded, and open the evidence', async ({
+  page,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
+  fs.writeFileSync(
+    path.join(workdir, 'package.json'),
+    JSON.stringify({ name: 'fixture', scripts: { test: 'exit 1' } }),
+  );
+  model.toolRound(
+    'claim things',
+    [
+      { id: 'call_create', name: 'create', arguments: { path: path.join(workdir, 'a.py'), file_text: 'x=1\n' } },
+      { id: 'call_test', name: 'bash', arguments: { command: 'npm test', description: 'Run the tests' } },
+    ],
+    'I updated `b.py` and created `a.py`. I ran `npm test` and all tests pass.',
+  );
   await startThread(page, project, 'claim things');
   await yolo(page, uam.api);
   const conv = conversation(page);
@@ -78,12 +110,23 @@ test('receipts stamp the claims the turn record contradicts, list the unrecorded
 });
 
 // A reference renders only once its block stops streaming: that alone, with no new text, must ask for it.
-test('a file reference tag opens the preview at the cited line, and a Markdown link to a file previews it', async ({ page, project, model, workdir }) => {
+test('a file reference tag opens the preview at the cited line, and a Markdown link to a file previews it', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   fs.mkdirSync(path.join(workdir, 'src'));
-  fs.writeFileSync(path.join(workdir, 'src', 'app.go'), Array.from({ length: 40 }, (_, i) => `// line ${i + 1}`).join('\n') + '\n');
+  fs.writeFileSync(
+    path.join(workdir, 'src', 'app.go'),
+    Array.from({ length: 40 }, (_, i) => `// line ${i + 1}`).join('\n') + '\n',
+  );
   fs.mkdirSync(path.join(workdir, 'app', '[id]'), { recursive: true });
   fs.writeFileSync(path.join(workdir, 'app', '[id]', 'page.tsx'), 'export default function Page() {}\n');
-  model.reply('cite a file', 'See `src/app.go:12`, `src/app.go:20-25`, `app/[id]/page.tsx` and [the readme](README.md).');
+  model.reply(
+    'cite a file',
+    'See `src/app.go:12`, `src/app.go:20-25`, `app/[id]/page.tsx` and [the readme](README.md).',
+  );
   await startThread(page, project, 'cite a file');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -108,14 +151,30 @@ test('a file reference tag opens the preview at the cited line, and a Markdown l
   await expect(page.getByRole('complementary', { name: /^Preview / })).toHaveCount(1);
 });
 
-test('a background command\'s output opens in the Command output panel, and Jump to latest shows its end', async ({ page, project, model }) => {
-  model.toolRound('count in the background', [{ id: 'call_bg', name: 'bash', arguments: { command: 'seq 1 5000; sleep 20', description: 'Count to 5000', mode: 'async', detach: true } }], 'Started the count.');
+test("a background command's output opens in the Command output panel, and Jump to latest shows its end", async ({
+  page,
+  project,
+  model,
+}) => {
+  model.toolRound(
+    'count in the background',
+    [
+      {
+        id: 'call_bg',
+        name: 'bash',
+        arguments: { command: 'seq 1 5000; sleep 20', description: 'Count to 5000', mode: 'async', detach: true },
+      },
+    ],
+    'Started the count.',
+  );
   await startYoloThread(page, project, 'count in the background');
   const conv = conversation(page);
   await expect(conv.getByText('Started the count.')).toBeVisible();
   await page.getByRole('button', { name: /^Background tasks: 1 running/ }).click();
   await page.getByRole('button', { name: 'Show output of background task: Count to 5000' }).click();
-  const panel = page.getByRole('complementary', { name: 'Command output' }).or(page.getByRole('dialog', { name: 'Command output' }));
+  const panel = page
+    .getByRole('complementary', { name: 'Command output' })
+    .or(page.getByRole('dialog', { name: 'Command output' }));
   const out = panel.getByRole('region', { name: 'Output of seq 1 5000; sleep 20' });
   // The panel reads from the start in chunks; Jump to latest reads the newest chunk and stays at the end.
   await expect(out.locator('pre')).toContainText(/^1\n2\n3\n/);
@@ -129,24 +188,64 @@ test('a background command\'s output opens in the Command output panel, and Jump
   expect(Math.abs((await conv.evaluate((el) => el.scrollTop)) - before)).toBeLessThanOrEqual(2);
 });
 
-test('Finish evidence: Changes opens with the checks, the claims and what nothing backs, and the turn\'s files', async ({ page, project, model, uam, workdir }) => {
-  fs.writeFileSync(path.join(workdir, 'package.json'), JSON.stringify({ name: 'fixture', scripts: { test: 'exit 0', build: 'exit 1' } }));
+test("Finish evidence: Changes opens with the checks, the claims and what nothing backs, and the turn's files", async ({
+  page,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
+  fs.writeFileSync(
+    path.join(workdir, 'package.json'),
+    JSON.stringify({ name: 'fixture', scripts: { test: 'exit 0', build: 'exit 1' } }),
+  );
   // The edit first, then the checks, so the test run comes after every change.
-  model.on({ toolCallId: 'call_build' }, { content: 'I created `b.py`. All tests pass. The build passes. I updated the README.' }, {}, 'result of call_build');
-  model.on({ toolCallId: 'call_edit' }, {
-    toolCalls: [
-      { id: 'call_tests', name: 'bash', arguments: JSON.stringify({ command: 'npm test', description: 'Run the tests' }) },
-      { id: 'call_build', name: 'bash', arguments: JSON.stringify({ command: 'npm run build', description: 'Build' }) },
-    ],
-  }, {}, 'checks after call_edit');
-  model.on({ userMessage: 'finish with evidence' }, {
-    toolCalls: [{ id: 'call_edit', name: 'create', arguments: JSON.stringify({ path: path.join(workdir, 'b.py'), file_text: 'y=2\n' }) }],
-  }, {}, 'edit for finish with evidence');
+  model.on(
+    { toolCallId: 'call_build' },
+    { content: 'I created `b.py`. All tests pass. The build passes. I updated the README.' },
+    {},
+    'result of call_build',
+  );
+  model.on(
+    { toolCallId: 'call_edit' },
+    {
+      toolCalls: [
+        {
+          id: 'call_tests',
+          name: 'bash',
+          arguments: JSON.stringify({ command: 'npm test', description: 'Run the tests' }),
+        },
+        {
+          id: 'call_build',
+          name: 'bash',
+          arguments: JSON.stringify({ command: 'npm run build', description: 'Build' }),
+        },
+      ],
+    },
+    {},
+    'checks after call_edit',
+  );
+  model.on(
+    { userMessage: 'finish with evidence' },
+    {
+      toolCalls: [
+        {
+          id: 'call_edit',
+          name: 'create',
+          arguments: JSON.stringify({ path: path.join(workdir, 'b.py'), file_text: 'y=2\n' }),
+        },
+      ],
+    },
+    {},
+    'edit for finish with evidence',
+  );
   await startThread(page, project, 'finish with evidence');
   await yolo(page, uam.api);
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  const changes = page.getByRole('group', { name: 'Version control' }).getByRole('button', { name: /^Open changes.+evidence available/ });
+  const changes = page
+    .getByRole('group', { name: 'Version control' })
+    .getByRole('button', { name: /^Open changes.+evidence available/ });
   await changes.click();
   const card = page.getByRole('region', { name: 'Finished — check the evidence' });
   await expect(card).toContainText('2 claims not verified');
@@ -168,6 +267,8 @@ test('Finish evidence: Changes opens with the checks, the claims and what nothin
   await expect(rows.filter({ hasText: 'b.py' })).toHaveText(/b\.py\s*\+1 −0/);
 
   await rows.nth(0).getByRole('button', { name: 'Show output' }).click();
-  const output = page.getByRole('complementary', { name: 'Command output' }).or(page.getByRole('dialog', { name: 'Command output' }));
+  const output = page
+    .getByRole('complementary', { name: 'Command output' })
+    .or(page.getByRole('dialog', { name: 'Command output' }));
   await expect(output.getByRole('region', { name: 'Output of npm run build' })).toContainText('exit 1');
 });

@@ -33,9 +33,18 @@ test('the service limits are refused before an upload starts', () => {
   assert.equal(checkUpload(pdf(LIMITS.pdf + 1), undefined, [], 'Auto'), 'PDF files can be at most 10 MiB');
   assert.equal(checkUpload(txt(LIMITS.text + 1), undefined, [], 'Auto'), 'Text files can be at most 256 KiB');
   assert.equal(checkUpload(txt(0), undefined, [], 'Auto'), 'The file is empty');
-  assert.equal(checkUpload({ name: 'a.svg', type: 'image/svg+xml', size: 10 }, undefined, [], 'Auto'), 'SVG images cannot be attached');
-  assert.match(checkUpload({ name: 'a.zip', type: 'application/zip', size: 10 }, undefined, [], 'Auto'), /^Only png, jpeg/);
-  assert.equal(checkUpload(txt(), undefined, ['text', 'text', 'text', 'text', 'text'], 'Auto'), 'A prompt carries at most 5 attachments');
+  assert.equal(
+    checkUpload({ name: 'a.svg', type: 'image/svg+xml', size: 10 }, undefined, [], 'Auto'),
+    'SVG images cannot be attached',
+  );
+  assert.match(
+    checkUpload({ name: 'a.zip', type: 'application/zip', size: 10 }, undefined, [], 'Auto'),
+    /^Only png, jpeg/,
+  );
+  assert.equal(
+    checkUpload(txt(), undefined, ['text', 'text', 'text', 'text', 'text'], 'Auto'),
+    'A prompt carries at most 5 attachments',
+  );
 });
 
 test('the model gate refuses images and PDFs per model and counts images', () => {
@@ -44,7 +53,10 @@ test('the model gate refuses images and PDFs per model and counts images', () =>
   assert.equal(checkUpload(txt(), textOnly, [], 'Kimi K3'), null);
   assert.equal(checkUpload(png(), vision, ['image'], 'Haiku'), null);
   assert.equal(checkUpload(png(), vision, ['image', 'image'], 'Haiku'), 'Haiku accepts at most 2 images per prompt');
-  assert.equal(checkUpload(png(), { images: true, pdf: false, max_images: 1 }, ['image'], 'Mini'), 'Mini accepts at most 1 image per prompt');
+  assert.equal(
+    checkUpload(png(), { images: true, pdf: false, max_images: 1 }, ['image'], 'Mini'),
+    'Mini accepts at most 1 image per prompt',
+  );
   assert.equal(checkUpload(pdf(), { images: true, pdf: false }, [], 'Mini'), 'Mini does not accept PDF files');
 });
 

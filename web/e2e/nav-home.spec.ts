@@ -6,9 +6,26 @@ import { ownService } from './shell-helpers';
 const MOCK_MODEL_ID = 'mock/mock-1';
 
 // Its own service: the Needs you count and Home's lists cover every Thread of the service.
-test('Home and the Needs you count: no Project, nothing needs you with New thread in the header, Budgets, then two Threads that need you grouped under Permissions, in the title, the toggle, the app badge and Alt+J / Alt+K', async ({ browser, uam, workdir, model }) => {
-  model.title('needs you one', 'Waiting one').toolRound('needs you one', [{ id: 'call_one', name: 'create', arguments: { path: path.join(workdir, 'one.txt'), file_text: 'one\n' } }], 'One written.');
-  model.title('needs you two', 'Waiting two').toolRound('needs you two', [{ id: 'call_two', name: 'create', arguments: { path: path.join(workdir, 'two.txt'), file_text: 'two\n' } }], 'Two written.');
+test('Home and the Needs you count: no Project, nothing needs you with New thread in the header, Budgets, then two Threads that need you grouped under Permissions, in the title, the toggle, the app badge and Alt+J / Alt+K', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  model
+    .title('needs you one', 'Waiting one')
+    .toolRound(
+      'needs you one',
+      [{ id: 'call_one', name: 'create', arguments: { path: path.join(workdir, 'one.txt'), file_text: 'one\n' } }],
+      'One written.',
+    );
+  model
+    .title('needs you two', 'Waiting two')
+    .toolRound(
+      'needs you two',
+      [{ id: 'call_two', name: 'create', arguments: { path: path.join(workdir, 'two.txt'), file_text: 'two\n' } }],
+      'Two written.',
+    );
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     const { page, context } = own;
@@ -20,8 +37,18 @@ test('Home and the Needs you count: no Project, nothing needs you with New threa
     await context.addInitScript(() => {
       const w = window as unknown as { badges: number[] };
       w.badges = [];
-      Object.defineProperty(navigator, 'setAppBadge', { configurable: true, value: async (n: number) => { w.badges.push(n); } });
-      Object.defineProperty(navigator, 'clearAppBadge', { configurable: true, value: async () => { w.badges.push(0); } });
+      Object.defineProperty(navigator, 'setAppBadge', {
+        configurable: true,
+        value: async (n: number) => {
+          w.badges.push(n);
+        },
+      });
+      Object.defineProperty(navigator, 'clearAppBadge', {
+        configurable: true,
+        value: async () => {
+          w.badges.push(0);
+        },
+      });
     });
     const badge = () => page.evaluate(() => (window as unknown as { badges: number[] }).badges.at(-1) ?? 0);
     const home = page.getByRole('region', { name: 'Home' });
@@ -39,7 +66,12 @@ test('Home and the Needs you count: no Project, nothing needs you with New threa
 
     // A Project with a budgeted Thread, and nothing that needs you.
     const project = (await api('POST', '/api/projects', { dir: workdir })) as Project;
-    const budgeted = (await api('POST', '/api/sessions', { project_id: project.id, provider: 'copilot', model: MOCK_MODEL_ID, name: 'Budgeted idle' })) as { id: string };
+    const budgeted = (await api('POST', '/api/sessions', {
+      project_id: project.id,
+      provider: 'copilot',
+      model: MOCK_MODEL_ID,
+      name: 'Budgeted idle',
+    })) as { id: string };
     await api('PATCH', `/api/sessions/${budgeted.id}`, { budget: { credits: 50 } });
     await page.reload();
     // No hero: the page opens on Needs you, and New thread is its header button.
@@ -50,7 +82,9 @@ test('Home and the Needs you count: no Project, nothing needs you with New threa
     await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
     await page.goto('/');
-    await expect(home.getByRole('region', { name: 'Budgets' }).getByRole('button', { name: /Budgeted idle/ })).toContainText('of 50 AI credits');
+    await expect(
+      home.getByRole('region', { name: 'Budgets' }).getByRole('button', { name: /Budgeted idle/ }),
+    ).toContainText('of 50 AI credits');
     await expect(page).toHaveTitle('UAM');
 
     // Two Threads that wait on a permission.
@@ -70,7 +104,9 @@ test('Home and the Needs you count: no Project, nothing needs you with New threa
     await expect(needs.getByRole('heading', { level: 2, name: 'Permissions 2' })).toBeVisible();
     await expect(needs.getByText('Allow or deny one action')).toBeVisible();
     await expect(needs.getByRole('region', { name: 'Answers' })).toHaveCount(0);
-    await expect(needs.getByRole('region', { name: 'Permissions' }).getByRole('button', { name: /Waiting two/ })).toContainText('Write a file');
+    await expect(
+      needs.getByRole('region', { name: 'Permissions' }).getByRole('button', { name: /Waiting two/ }),
+    ).toContainText('Write a file');
     await expect(needs.getByText(/Needs permission/)).toHaveCount(0);
     await expect(home.getByText('Nothing needs you.')).toHaveCount(0);
     await expect.poll(badge).toBe(2);

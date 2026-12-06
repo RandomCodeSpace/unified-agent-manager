@@ -1,5 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch, type SetStateAction } from 'react';
-import { ACCOUNT_NOT_LINKED, SIGNED_OUT, assistedUnavailable, describeError, errorCode, newRequestId, provider, resolveTaskDefaults, type ApiClient, type Meta, type Project, type SessionSummary, type Settings, type TaskDefaults } from '../api';
+import {
+  ACCOUNT_NOT_LINKED,
+  SIGNED_OUT,
+  assistedUnavailable,
+  describeError,
+  errorCode,
+  newRequestId,
+  provider,
+  resolveTaskDefaults,
+  type ApiClient,
+  type Meta,
+  type Project,
+  type SessionSummary,
+  type Settings,
+  type TaskDefaults,
+} from '../api';
 import type { FirstMessage } from '../components/Composer';
 import type { Action } from '../state';
 import { kindOf } from './attachments';
@@ -10,13 +25,28 @@ import { sessionsUpdate } from './overlays';
 export const COARSE = '(pointer: coarse)';
 
 /** A new Thread's draft: its Project, the settings it starts on, and `tick`, which refocuses its composer when New thread is chosen again. */
-export interface NewTaskDraft { projectId: string; defaults: TaskDefaults; tick: number }
+export interface NewTaskDraft {
+  projectId: string;
+  defaults: TaskDefaults;
+  tick: number;
+}
 
 /**
  * A new Thread, from its draft to its first Send: `startTask` opens the draft for a Project, its composer takes
  * focus, and `createTask` creates the Thread and sends the message when the draft is sent.
  */
-export function useNewTask({ api, meta, projects, settings, select, setNotice, newTask, setNewTask, refreshMeta, dispatch }: {
+export function useNewTask({
+  api,
+  meta,
+  projects,
+  settings,
+  select,
+  setNotice,
+  newTask,
+  setNewTask,
+  refreshMeta,
+  dispatch,
+}: {
   api: ApiClient;
   meta: Meta | null;
   projects: Project[];
@@ -37,7 +67,9 @@ export function useNewTask({ api, meta, projects, settings, select, setNotice, n
       const project = projects.find((p) => p.id === projectId);
       const defaults = project && resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
       if (!defaults) {
-        setNotice(`Could not start a thread: ${meta ? 'No provider is available.' : 'The provider list has not loaded yet.'}`);
+        setNotice(
+          `Could not start a thread: ${meta ? 'No provider is available.' : 'The provider list has not loaded yet.'}`,
+        );
         return;
       }
       select(null);
@@ -50,10 +82,13 @@ export function useNewTask({ api, meta, projects, settings, select, setNotice, n
   );
   // Read at a press, so the Thread actions keep their identity (and the rows their renders) as Projects or Settings change.
   const latestStartTask = useRef(startTask);
-  useLayoutEffect(() => { latestStartTask.current = startTask; }, [startTask]);
+  useLayoutEffect(() => {
+    latestStartTask.current = startTask;
+  }, [startTask]);
   const draftTick = newTask?.tick;
   useEffect(() => {
-    if (draftTick !== undefined && !window.matchMedia(COARSE).matches) document.getElementById('composer-text')?.focus();
+    if (draftTick !== undefined && !window.matchMedia(COARSE).matches)
+      document.getElementById('composer-text')?.focus();
   }, [draftTick]);
 
   /**
@@ -71,8 +106,12 @@ export function useNewTask({ api, meta, projects, settings, select, setNotice, n
       try {
         const info = provider(meta, first.settings.provider);
         // Signed out, the service decides: a custom model runs without the sign-in.
-        if (info && !info.available && !info.signed_out) throw new Error(`${info.display_name} is unavailable: ${info.reason || 'not installed'}`);
-        s = await api.createSession({ ...createRequest(projectId, first.settings, entry.id), ...(first.place && { place: first.place }) });
+        if (info && !info.available && !info.signed_out)
+          throw new Error(`${info.display_name} is unavailable: ${info.reason || 'not installed'}`);
+        s = await api.createSession({
+          ...createRequest(projectId, first.settings, entry.id),
+          ...(first.place && { place: first.place }),
+        });
       } catch (e) {
         creating.current.set(projectId, { ...entry, busy: false });
         if (errorCode(e) === SIGNED_OUT || errorCode(e) === ACCOUNT_NOT_LINKED) refreshMeta();
@@ -93,7 +132,10 @@ export function useNewTask({ api, meta, projects, settings, select, setNotice, n
           // The kind the service sniffed, not the name's: a draft kept after a failed Send shows it.
           sent.push({ id: a.id, name: a.name, size: a.size ?? u.file.size, kind: kindOf(a.mime) });
         }
-        const extras = { ...(first.files.length ? { files: first.files } : {}), ...(sent.length ? { attachments: sent.map((a) => a.id) } : {}) };
+        const extras = {
+          ...(first.files.length ? { files: first.files } : {}),
+          ...(sent.length ? { attachments: sent.map((a) => a.id) } : {}),
+        };
         const sub = await api.prompt(s.id, first.text, newRequestId(), 'send', extras);
         if (sub.status !== 'accepted' && sub.status !== 'queued') failed = sub.error || `the message was ${sub.status}`;
       } catch (e) {
@@ -108,7 +150,10 @@ export function useNewTask({ api, meta, projects, settings, select, setNotice, n
         }
       }
       select(s.id);
-      if (failed) setNotice(`The thread was created, but its first message was not sent: ${failed}. The message is in its composer.`);
+      if (failed)
+        setNotice(
+          `The thread was created, but its first message was not sent: ${failed}. The message is in its composer.`,
+        );
     },
     [select, meta, api, refreshMeta, dispatch, setNotice],
   );

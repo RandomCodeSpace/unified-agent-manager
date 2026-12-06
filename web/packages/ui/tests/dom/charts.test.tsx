@@ -9,14 +9,23 @@ import { openTask } from './render';
 describe('charts', () => {
   test('one header tool button opens by touch, hover and keyboard without redrawing or fetching', async () => {
     const chart: Chart = {
-      title: 'Trend', kind: 'line', x: 'day', y: [], at: '2026-10-04T12:00:00Z',
+      title: 'Trend',
+      kind: 'line',
+      x: 'day',
+      y: [],
+      at: '2026-10-04T12:00:00Z',
       labels: Array.from({ length: 21 }, (_, i) => String(i)),
       series: [{ name: 'commits', values: Array.from({ length: 21 }, (_, i) => i) }],
     };
     const read = vi.spyOn(api, 'chart').mockResolvedValue(chart);
     const user = userEvent.setup();
     try {
-      render(<><ChartCard sessionId="chart-task" callId="trend" /><button>Outside</button></>);
+      render(
+        <>
+          <ChartCard sessionId="chart-task" callId="trend" />
+          <button>Outside</button>
+        </>,
+      );
       const figure = within(await screen.findByRole('figure', { name: 'Chart: Trend' }));
       const host = figure.getByRole('img');
       await waitFor(() => expect(getInstanceByDom(host)).toBeTruthy());
@@ -63,13 +72,35 @@ describe('charts', () => {
       expect(redraw).not.toHaveBeenCalled();
       expect(read).toHaveBeenCalledTimes(1);
       redraw.mockRestore();
-    } finally { read.mockRestore(); }
+    } finally {
+      read.mockRestore();
+    }
   });
 
   test('a heatmap has a sortable table of its category labels and values without another request', async () => {
     const chart: Chart = {
-      title: 'Activity by day and hour', kind: 'echarts', x: '', y: [], labels: [], series: [], at: '2026-10-03T12:00:00Z',
-      options: { xAxis: { type: 'category', name: 'Day', data: ['Mon', 'Tue'] }, yAxis: { type: 'category', name: 'Hour', data: ['09:00'] }, visualMap: { min: 0, max: 12 }, series: [{ type: 'heatmap', name: 'Count', data: [[0, 0, 12], [1, 0, 0]] }] },
+      title: 'Activity by day and hour',
+      kind: 'echarts',
+      x: '',
+      y: [],
+      labels: [],
+      series: [],
+      at: '2026-10-03T12:00:00Z',
+      options: {
+        xAxis: { type: 'category', name: 'Day', data: ['Mon', 'Tue'] },
+        yAxis: { type: 'category', name: 'Hour', data: ['09:00'] },
+        visualMap: { min: 0, max: 12 },
+        series: [
+          {
+            type: 'heatmap',
+            name: 'Count',
+            data: [
+              [0, 0, 12],
+              [1, 0, 0],
+            ],
+          },
+        ],
+      },
     };
     const read = vi.spyOn(api, 'chart').mockResolvedValue(chart);
     const user = userEvent.setup();
@@ -88,16 +119,29 @@ describe('charts', () => {
       await user.click(screen.getByRole('button', { name: 'Sort ascending' }));
       expect(table.getAllByRole('rowheader')[0].textContent).toBe('Tue');
       await user.click(figure.getByRole('button', { name: 'Chart tools' }));
-      await user.click(within(await screen.findByRole('dialog', { name: 'Chart tools' })).getByRole('button', { name: 'Chart', exact: true }));
+      await user.click(
+        within(await screen.findByRole('dialog', { name: 'Chart tools' })).getByRole('button', {
+          name: 'Chart',
+          exact: true,
+        }),
+      );
       expect(figure.queryByRole('table')).toBeNull();
       expect(figure.getByRole('img')).toBeTruthy();
       expect(read).toHaveBeenCalledTimes(1);
-    } finally { read.mockRestore(); }
+    } finally {
+      read.mockRestore();
+    }
   });
 
   test('a saved chart with malformed zoom entries still draws its data', async () => {
     const chart: Chart = {
-      title: 'Saved pie', kind: 'echarts', x: '', y: [], labels: [], series: [], at: '2026-10-03T12:00:00Z',
+      title: 'Saved pie',
+      kind: 'echarts',
+      x: '',
+      y: [],
+      labels: [],
+      series: [],
+      at: '2026-10-03T12:00:00Z',
       options: JSON.parse('{"series":[{"type":"pie","data":[1]}],"dataZoom":[null]}'),
     };
     const read = vi.spyOn(api, 'chart').mockResolvedValue(chart);
@@ -113,8 +157,24 @@ describe('charts', () => {
 
   test('an advanced chart renders its series and exposes original JSON without an empty row table', async () => {
     const chart: Chart = {
-      title: 'Files by language', kind: 'echarts', x: '', y: [], labels: [], series: [], at: '2026-10-03T12:00:00Z',
-      options: { series: [{ type: 'pie', data: [{ name: 'Go', value: 8 }, { name: 'TypeScript', value: 5 }] }] },
+      title: 'Files by language',
+      kind: 'echarts',
+      x: '',
+      y: [],
+      labels: [],
+      series: [],
+      at: '2026-10-03T12:00:00Z',
+      options: {
+        series: [
+          {
+            type: 'pie',
+            data: [
+              { name: 'Go', value: 8 },
+              { name: 'TypeScript', value: 5 },
+            ],
+          },
+        ],
+      },
     };
     const read = vi.spyOn(api, 'chart').mockResolvedValue(chart);
     const user = userEvent.setup();
@@ -135,7 +195,11 @@ describe('charts', () => {
       await user.click(tools.getByRole('button', { name: 'Copy JSON' }));
       expect(copy).toHaveBeenCalledWith(JSON.stringify(chart.options, null, 2));
       await user.click(tools.getByRole('button', { name: 'Pin to project' }));
-      expect(within(await screen.findByRole('dialog', { name: 'Pin to project' })).getByText(/The agent supplied this chart’s data/)).toBeTruthy();
+      expect(
+        within(await screen.findByRole('dialog', { name: 'Pin to project' })).getByText(
+          /The agent supplied this chart’s data/,
+        ),
+      ).toBeTruthy();
     } finally {
       read.mockRestore();
       copy.mockRestore();
@@ -144,9 +208,19 @@ describe('charts', () => {
 
   test('a chart the drawing library rejects says why, and its data still opens', async () => {
     const chart: Chart = {
-      title: 'Spend by day', kind: 'echarts', x: '', y: [], labels: [], series: [], at: '2026-10-03T12:00:00Z',
+      title: 'Spend by day',
+      kind: 'echarts',
+      x: '',
+      y: [],
+      labels: [],
+      series: [],
+      at: '2026-10-03T12:00:00Z',
       // A model's series data as an object: ECharts throws while drawing and again when disposed.
-      options: { xAxis: { type: 'category', data: ['Mon'] }, yAxis: { type: 'value' }, series: [{ type: 'line', data: { Mon: 1 } }] } as never,
+      options: {
+        xAxis: { type: 'category', data: ['Mon'] },
+        yAxis: { type: 'value' },
+        series: [{ type: 'line', data: { Mon: 1 } }],
+      } as never,
     };
     const read = vi.spyOn(api, 'chart').mockResolvedValue(chart);
     const user = userEvent.setup();
@@ -164,7 +238,15 @@ describe('charts', () => {
   });
 
   test('a chart whose read failed says so and reads it again on Retry', async () => {
-    const chart: Chart = { title: 'Sales', kind: 'bar', x: 'region', y: [], at: '2026-10-04T12:00:00Z', labels: ['North'], series: [{ name: 'total', values: [1] }] };
+    const chart: Chart = {
+      title: 'Sales',
+      kind: 'bar',
+      x: 'region',
+      y: [],
+      at: '2026-10-04T12:00:00Z',
+      labels: ['North'],
+      series: [{ name: 'total', values: [1] }],
+    };
     const read = vi.spyOn(api, 'chart').mockRejectedValueOnce(new Error('injected failure')).mockResolvedValue(chart);
     const user = userEvent.setup();
     try {
@@ -189,24 +271,53 @@ describe('charts', () => {
     expect(control.getAttribute('aria-pressed')).toBe('true');
     await user.click(control);
     expect(control.getAttribute('aria-pressed')).toBe('false');
-    await waitFor(() => expect((getInstanceByDom(host)!.getOption().legend as { selected: Record<string, boolean> }[])[0].selected.web).toBe(false));
+    await waitFor(() =>
+      expect(
+        (getInstanceByDom(host)!.getOption().legend as { selected: Record<string, boolean> }[])[0].selected.web,
+      ).toBe(false),
+    );
     await user.click(control);
-    await waitFor(() => expect((getInstanceByDom(host)!.getOption().legend as { selected: Record<string, boolean> }[])[0].selected.web).toBe(true));
+    await waitFor(() =>
+      expect(
+        (getInstanceByDom(host)!.getOption().legend as { selected: Record<string, boolean> }[])[0].selected.web,
+      ).toBe(true),
+    );
     // One tab stop; arrow keys move between the series.
-    expect(figure.getAllByRole('button', { name: /^Show .* series$/ }).map((button) => button.tabIndex)).toEqual([0, -1, -1, -1]);
+    expect(figure.getAllByRole('button', { name: /^Show .* series$/ }).map((button) => button.tabIndex)).toEqual([
+      0, -1, -1, -1,
+    ]);
     control.focus();
     await user.keyboard('{ArrowRight}');
     expect(document.activeElement).toBe(figure.getByRole('button', { name: 'Show go series' }));
     // The legend belongs to the drawing: Table view has none.
     await user.click(figure.getByRole('button', { name: 'Chart tools' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Chart tools' })).getByRole('button', { name: 'Table', exact: true }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Chart tools' })).getByRole('button', {
+        name: 'Table',
+        exact: true,
+      }),
+    );
     expect(figure.queryByRole('list', { name: 'Series' })).toBeNull();
   });
 
   test('an ECharts legend is repeated as keyboard toggles in the chart tools', async () => {
     const chart: Chart = {
-      title: 'Spend by model', kind: 'echarts', x: '', y: [], labels: [], series: [], at: '2026-10-03T12:00:00Z',
-      options: { legend: { top: 0 }, xAxis: { type: 'category', data: ['a', 'b'] }, yAxis: { type: 'value' }, series: [{ type: 'line', name: 'opus', data: [1, 2] }, { type: 'line', name: 'astra', data: [2, 1] }] },
+      title: 'Spend by model',
+      kind: 'echarts',
+      x: '',
+      y: [],
+      labels: [],
+      series: [],
+      at: '2026-10-03T12:00:00Z',
+      options: {
+        legend: { top: 0 },
+        xAxis: { type: 'category', data: ['a', 'b'] },
+        yAxis: { type: 'value' },
+        series: [
+          { type: 'line', name: 'opus', data: [1, 2] },
+          { type: 'line', name: 'astra', data: [2, 1] },
+        ],
+      },
     };
     const read = vi.spyOn(api, 'chart').mockResolvedValue(chart);
     const user = userEvent.setup();
@@ -221,8 +332,12 @@ describe('charts', () => {
       expect(astra.getAttribute('aria-pressed')).toBe('true');
       await user.click(astra);
       await waitFor(() => expect(astra.getAttribute('aria-pressed')).toBe('false'));
-      expect((getInstanceByDom(host)!.getOption().legend as { selected: Record<string, boolean> }[])[0].selected.astra).toBe(false);
-    } finally { read.mockRestore(); }
+      expect(
+        (getInstanceByDom(host)!.getOption().legend as { selected: Record<string, boolean> }[])[0].selected.astra,
+      ).toBe(false);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   test('a chart call shows its card; pinning asks with the command, then the header counts it', async () => {
@@ -263,7 +378,9 @@ describe('charts', () => {
     const zoomIn = commits.getByRole('button', { name: 'Zoom in on chart' });
     await waitFor(() => expect(zoomIn.hasAttribute('disabled')).toBe(false));
     await user.click(zoomIn);
-    expect((getInstanceByDom(commits.getByRole('img'))!.getOption().dataZoom as { start: number }[])[0].start).toBeGreaterThan(0);
+    expect(
+      (getInstanceByDom(commits.getByRole('img'))!.getOption().dataZoom as { start: number }[])[0].start,
+    ).toBeGreaterThan(0);
     await user.click(commits.getByRole('img'));
     expect(commits.getByRole('button', { name: 'Show Commits per day, September small' })).toBeTruthy();
     await user.click(commits.getByRole('button', { name: 'Show Commits per day, September small' }));
@@ -276,7 +393,11 @@ describe('charts', () => {
     expect(await commits.findByText(/less than a minute ago/)).toBeTruthy();
 
     await user.click(commits.getByRole('button', { name: 'Unpin Commits per day, September' }));
-    await user.click(within(await screen.findByRole('alertdialog', { name: 'Unpin this chart?' })).getByRole('button', { name: 'Unpin' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Unpin this chart?' })).getByRole('button', {
+        name: 'Unpin',
+      }),
+    );
     await waitFor(() => expect(panel.queryByRole('region', { name: 'Commits per day, September' })).toBeNull());
   });
 });

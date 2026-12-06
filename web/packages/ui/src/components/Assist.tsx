@@ -63,7 +63,13 @@ export function SuggestionGhost({ text, onUse }: Readonly<{ text: string; onUse:
         Suggestion: {text}, press Right Arrow to use it
       </span>
       <Tip label="Use suggestion (Right Arrow)">
-        <Button size="icon" variant="subtle" aria-label="Use suggestion" className="pointer-events-auto shrink-0 text-muted" onClick={onUse}>
+        <Button
+          size="icon"
+          variant="subtle"
+          aria-label="Use suggestion"
+          className="pointer-events-auto shrink-0 text-muted"
+          onClick={onUse}
+        >
           <ArrowRight />
         </Button>
       </Tip>
@@ -77,7 +83,11 @@ export function SuggestionGhost({ text, onUse }: Readonly<{ text: string; onUse:
  * Picks the model a Task's last message runs again on, in a new Task with its other settings.
  * Open while `session` is set; `onRun` starts the Task, and the dialog closes once it has.
  */
-export function TryModelDialog({ session, onClose, onRun }: Readonly<{ session: SessionSummary | null; onClose: () => void; onRun: (model: string) => Promise<void> }>) {
+export function TryModelDialog({
+  session,
+  onClose,
+  onRun,
+}: Readonly<{ session: SessionSummary | null; onClose: () => void; onRun: (model: string) => Promise<void> }>) {
   const { meta, settings } = useApp();
   // The last Task shown stays through the exit transition, so the copy never changes on screen.
   const [shown, setShown] = useState(session);
@@ -86,7 +96,10 @@ export function TryModelDialog({ session, onClose, onRun }: Readonly<{ session: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const info = shown ? provider(meta, shown.provider) : undefined;
-  const choices = shown && info ? modelChoices(info.models, settings.hidden_models?.[info.name], '').filter((c) => c.model.id !== shown.model) : [];
+  const choices =
+    shown && info
+      ? modelChoices(info.models, settings.hidden_models?.[info.name], '').filter((c) => c.model.id !== shown.model)
+      : [];
   const chosen = model || choices[0]?.model.id || '';
   return (
     <Dialog
@@ -100,7 +113,9 @@ export function TryModelDialog({ session, onClose, onRun }: Readonly<{ session: 
       description="Starts a new thread in the same project with this thread's last message and settings, on the model you choose. Attachments are not sent again."
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
           <Button
             variant="primary"
             loading={busy}
@@ -108,7 +123,9 @@ export function TryModelDialog({ session, onClose, onRun }: Readonly<{ session: 
             onClick={() => {
               setBusy(true);
               setError('');
-              onRun(chosen).then(onClose, (e: unknown) => setError(describeError(e))).finally(() => setBusy(false));
+              onRun(chosen)
+                .then(onClose, (e: unknown) => setError(describeError(e)))
+                .finally(() => setBusy(false));
             }}
           >
             Start thread
@@ -120,9 +137,18 @@ export function TryModelDialog({ session, onClose, onRun }: Readonly<{ session: 
         {choices.length === 0 ? (
           <Note>No other model is offered.</Note>
         ) : (
-          <Select aria-label="Model" value={chosen} onValueChange={setModel} items={choices.map(({ model: m }) => ({ value: m.id, label: m.name || m.id }))} />
+          <Select
+            aria-label="Model"
+            value={chosen}
+            onValueChange={setModel}
+            items={choices.map(({ model: m }) => ({ value: m.id, label: m.name || m.id }))}
+          />
         )}
-        {error && <Note tone="error" role="alert">{error}</Note>}
+        {error && (
+          <Note tone="error" role="alert">
+            {error}
+          </Note>
+        )}
       </div>
     </Dialog>
   );

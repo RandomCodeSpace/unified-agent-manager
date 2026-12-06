@@ -7,7 +7,9 @@ const rail = (page: Page) => page.getByRole('navigation', { name: 'Settings sect
 const find = (page: Page) => rail(page).getByRole('searchbox', { name: 'Find a setting' });
 const railPage = (page: Page, label: string) => rail(page).getByRole('button', { name: label, exact: true });
 
-test('the rail lists the pages by group; Find a setting narrows them by words, Enter opens the first, and a page keeps its form once shown', async ({ page }) => {
+test('the rail lists the pages by group; Find a setting narrows them by words, Enter opens the first, and a page keeps its form once shown', async ({
+  page,
+}) => {
   await page.goto('/#settings');
   const pagesOf = (group: string) => rail(page).getByRole('group', { name: group, exact: true }).getByRole('button');
   await expect(pagesOf('Threads')).toHaveText(['New threads', 'Conversation', 'Projects & worktrees', 'Archived']);
@@ -60,12 +62,17 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
 test.describe('at phone width', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('Settings is a list of pages with their current values; a page opens with focus on its back button, and back returns focus to its row', async ({ page, uam }) => {
+  test('Settings is a list of pages with their current values; a page opens with focus on its back button, and back returns focus to its row', async ({
+    page,
+    uam,
+  }) => {
     const restore = await keepSettings(uam, ['suggest_replies']);
     try {
       await page.goto('/#settings');
       const conversation = railPage(page, 'Conversation');
-      await expect(conversation).toHaveAccessibleDescription('Enter while running: Send now · Suggested replies on · Autopilot off');
+      await expect(conversation).toHaveAccessibleDescription(
+        'Enter while running: Send now · Suggested replies on · Autopilot off',
+      );
       await expect(railPage(page, 'UAM and access')).toHaveAccessibleDescription(/^Running \S+ · Terminal off$/);
       await expect(railPage(page, 'Appearance & alerts')).toHaveAccessibleDescription('Theme: Match system');
       await expect(railPage(page, 'Custom providers')).toHaveAccessibleDescription(/^mock · \d+ models?$/);
@@ -83,7 +90,9 @@ test.describe('at phone width', () => {
 
       await back.click();
       await expect(conversation).toBeFocused();
-      await expect(conversation).toHaveAccessibleDescription('Enter while running: Send now · Suggested replies off · Autopilot off');
+      await expect(conversation).toHaveAccessibleDescription(
+        'Enter while running: Send now · Suggested replies off · Autopilot off',
+      );
       await expect(page.getByRole('region', { name: 'Composer' })).toBeHidden();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
     } finally {
@@ -96,7 +105,9 @@ test.describe('help tips', () => {
   // A tap needs a touch screen; the mouse and the keyboard work beside it.
   test.use({ hasTouch: true });
 
-  test('a help tip beside a label opens on hover, on keyboard focus and on a tap; a disabled control\'s reason stays on the page', async ({ page }) => {
+  test("a help tip beside a label opens on hover, on keyboard focus and on a tap; a disabled control's reason stays on the page", async ({
+    page,
+  }) => {
     await openSettings(page, 'Conversation');
     const composer = page.getByRole('region', { name: 'Composer' });
     const help = composer.getByRole('button', { name: 'About Suggest replies' });
@@ -142,7 +153,10 @@ test.describe('help tips', () => {
   });
 });
 
-test('Theme and Motion are kept in this browser, applied at once and still after a reload; Match system follows the OS', async ({ page, uam }) => {
+test('Theme and Motion are kept in this browser, applied at once and still after a reload; Match system follows the OS', async ({
+  page,
+  uam,
+}) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await openSettings(page, 'Appearance & alerts');
   const section = page.getByRole('region', { name: 'Appearance & alerts' });
@@ -167,7 +181,9 @@ test('Theme and Motion are kept in this browser, applied at once and still after
 
   // The scheme the page has before React runs: no flash of the OS scheme on a reload.
   await page.addInitScript(() => {
-    document.addEventListener('DOMContentLoaded', () => { (window as unknown as { early: string }).early = document.documentElement.dataset.theme ?? ''; });
+    document.addEventListener('DOMContentLoaded', () => {
+      (window as unknown as { early: string }).early = document.documentElement.dataset.theme ?? '';
+    });
   });
   await page.reload();
   expect(await page.evaluate(() => (window as unknown as { early: string }).early)).toBe('dark');

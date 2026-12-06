@@ -2,10 +2,28 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
-import { ApiError, type ApiClient, type Submission, type Item, type Surface, type SurfaceAction, type SurfaceComponent } from '../../src/api';
+import {
+  ApiError,
+  type ApiClient,
+  type Submission,
+  type Item,
+  type Surface,
+  type SurfaceAction,
+  type SurfaceComponent,
+} from '../../src/api';
 import { SurfaceCard, SurfaceView } from '../../src/components/Surface';
 import { SurfaceActionChip } from '../../src/components/SurfaceActionChip';
-import { applyMessage, cardTitle, drawnCount, filled, isSurfaceCall, parseActionLine, rememberSurface, set, SurfaceVersions } from '../../src/lib/surface';
+import {
+  applyMessage,
+  cardTitle,
+  drawnCount,
+  filled,
+  isSurfaceCall,
+  parseActionLine,
+  rememberSurface,
+  set,
+  SurfaceVersions,
+} from '../../src/lib/surface';
 import board from '../../src/mock/surfaces/board.json';
 import liveRelease from '../../src/mock/surfaces/live-release.json';
 import liveReview from '../../src/mock/surfaces/live-review.json';
@@ -18,8 +36,12 @@ import review from '../../src/mock/surfaces/review.json';
 import { openTask } from './render';
 
 const media = (path: string) => `/api/sessions/t/files/raw?path=${encodeURIComponent(path)}`;
-const build = (payload: { messages: object[] }, from: Surface | null = null) => payload.messages.reduce<Surface | null>((s, m) => applyMessage(s, m, 'call'), from)!;
-const draw = (surface: Surface, onAction = vi.fn().mockResolvedValue(undefined)) => ({ onAction, ...render(<SurfaceView surface={surface} onAction={onAction} media={media} />) });
+const build = (payload: { messages: object[] }, from: Surface | null = null) =>
+  payload.messages.reduce<Surface | null>((s, m) => applyMessage(s, m, 'call'), from)!;
+const draw = (surface: Surface, onAction = vi.fn().mockResolvedValue(undefined)) => ({
+  onAction,
+  ...render(<SurfaceView surface={surface} onAction={onAction} media={media} />),
+});
 
 describe('uam_surface', () => {
   test('a list template binds each row relatively, and a data patch updates it in place', () => {
@@ -43,7 +65,9 @@ describe('uam_surface', () => {
     const groups = screen.getAllByRole('radiogroup');
     expect(groups).toHaveLength(6);
     // Unlabelled pickers are named by their row's words.
-    expect(groups[0].getAttribute('aria-label')).toBe('Action context is posted without checking the surface still exists');
+    expect(groups[0].getAttribute('aria-label')).toBe(
+      'Action context is posted without checking the surface still exists',
+    );
     expect(groups.some((g) => g.getAttribute('aria-invalid'))).toBe(false);
     await user.click(send);
     expect(onAction).not.toHaveBeenCalled();
@@ -61,23 +85,35 @@ describe('uam_surface', () => {
     expect(endpoint.getAttribute('aria-invalid')).toBe('true');
     expect(document.getElementById(endpoint.getAttribute('aria-describedby')!)!.className).toContain('text-error');
     params.unmount();
-    for (const [i, g] of groups.entries()) await user.click(within(g).getByRole('radio', { name: i % 2 ? 'Skip' : 'Fix' }));
+    for (const [i, g] of groups.entries())
+      await user.click(within(g).getByRole('radio', { name: i % 2 ? 'Skip' : 'Fix' }));
     expect(screen.queryByText('Required')).toBeNull();
     await user.click(send);
     expect(onAction).toHaveBeenCalledWith({
-      surface_id: 'review-surface-pr', name: 'review_decisions', source_component_id: 'send',
+      surface_id: 'review-surface-pr',
+      name: 'review_decisions',
+      source_component_id: 'send',
       context: { F1: ['fix'], F2: ['skip'], F3: ['fix'], F4: ['skip'], F5: ['fix'], F6: ['skip'] },
-      base_path: '', request_id: expect.stringMatching(/^[0-9a-f-]{36}$/), version: 1,
+      base_path: '',
+      request_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      version: 1,
     });
   });
 
   test('media load only through the raw file route, icons draw, the date writes back, and the changelog dialog keeps its Button', async () => {
     const user = userEvent.setup();
     const { container, onAction } = draw(build(release.create));
-    expect(screen.getByRole('img', { name: 'A migration board drawn as a card in a Thread' }).getAttribute('src')).toBe('/api/sessions/t/files/raw?path=release%2Fscreenshot.jpg');
+    expect(screen.getByRole('img', { name: 'A migration board drawn as a card in a Thread' }).getAttribute('src')).toBe(
+      '/api/sessions/t/files/raw?path=release%2Fscreenshot.jpg',
+    );
     const video = container.querySelector('video')!;
-    expect([video.getAttribute('src'), video.getAttribute('poster')]).toEqual(['/api/sessions/t/files/raw?path=release%2Fdemo.mp4', '/api/sessions/t/files/raw?path=release%2Fdemo-poster.jpg']);
-    expect(container.querySelector('audio')!.getAttribute('src')).toBe('/api/sessions/t/files/raw?path=release%2Fvoice-note.mp3');
+    expect([video.getAttribute('src'), video.getAttribute('poster')]).toEqual([
+      '/api/sessions/t/files/raw?path=release%2Fdemo.mp4',
+      '/api/sessions/t/files/raw?path=release%2Fdemo-poster.jpg',
+    ]);
+    expect(container.querySelector('audio')!.getAttribute('src')).toBe(
+      '/api/sessions/t/files/raw?path=release%2Fvoice-note.mp3',
+    );
     expect(container.querySelectorAll('svg.lucide')).toHaveLength(4);
     const date = screen.getByLabelText('Release date') as HTMLInputElement;
     expect([date.type, date.value, date.min]).toEqual(['date', '2026-11-18', '2026-11-14']);
@@ -87,7 +123,15 @@ describe('uam_surface', () => {
     // The trigger has no action: opening the dialog sends nothing.
     expect(onAction).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: 'Approve release' }));
-    expect(onAction).toHaveBeenCalledWith({ surface_id: 'release-notes', name: 'approve_release', source_component_id: 'approve', context: { date: '2026-11-20' }, base_path: '', request_id: expect.any(String), version: 1 });
+    expect(onAction).toHaveBeenCalledWith({
+      surface_id: 'release-notes',
+      name: 'approve_release',
+      source_component_id: 'approve',
+      context: { date: '2026-11-20' },
+      base_path: '',
+      request_id: expect.any(String),
+      version: 1,
+    });
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(within(dialog).getByText('Card from the agent')).toBeTruthy();
     expect(within(dialog).getByText('Sent to the agent')).toBeTruthy();
@@ -100,7 +144,9 @@ describe('the card keeps its design whatever the model sends', () => {
     const card = screen.getByRole('region', { name: 'Release sign-off · v0.23.0' });
     expect(card.classList.contains('shadow-raised')).toBe(true);
     // No box in a box: nothing inside carries a fill or a shadow of its own but the media and the inputs.
-    expect(container.querySelectorAll('section div.bg-sunken, section div[class*="shadow"], section div.rounded-md')).toHaveLength(0);
+    expect(
+      container.querySelectorAll('section div.bg-sunken, section div[class*="shadow"], section div.rounded-md'),
+    ).toHaveLength(0);
   });
 
   test('a short lead line titles the card, a marked title too; a long instruction stays body text', () => {
@@ -127,13 +173,16 @@ describe('the card keeps its design whatever the model sends', () => {
     const image = screen.getByRole('img', { name: 'Settings page screenshot' });
     expect(image.getAttribute('src')).toBe('/api/sessions/t/files/raw?path=shots%2Fsettings-page.png');
     // At its own shape, up to the column's width and 448px high: never letterboxed.
-    for (const name of ['w-auto', 'max-w-full', 'max-h-[28rem]', 'object-contain', 'rounded-md']) expect(image.classList.contains(name)).toBe(true);
+    for (const name of ['w-auto', 'max-w-full', 'max-h-[28rem]', 'object-contain', 'rounded-md'])
+      expect(image.classList.contains(name)).toBe(true);
   });
 
   test('template rows share one grid, a missing note keeps its cell, and Progress shows its share instead of its own name', () => {
     draw(build(realBoard.create, null));
     const list = screen.getByRole('list');
-    expect((list as HTMLElement).style.gridTemplateColumns).toBe('fit-content(24rem) auto minmax(6rem,1fr) fit-content(16rem)');
+    expect((list as HTMLElement).style.gridTemplateColumns).toBe(
+      'fit-content(24rem) auto minmax(6rem,1fr) fit-content(16rem)',
+    );
     const rows = within(list).getAllByRole('listitem');
     expect(rows).toHaveLength(8);
     for (const row of rows) expect(row.children).toHaveLength(4);
@@ -162,7 +211,12 @@ describe('the card keeps its design whatever the model sends', () => {
 });
 
 describe('the transcript', () => {
-  const call = (tool: Partial<NonNullable<Item['tool']>>): Item => ({ id: 'c', kind: 'tool', time: '', tool: { name: 'uam_surface', status: 'completed', ...tool } });
+  const call = (tool: Partial<NonNullable<Item['tool']>>): Item => ({
+    id: 'c',
+    kind: 'tool',
+    time: '',
+    tool: { name: 'uam_surface', status: 'completed', ...tool },
+  });
 
   test('only a call that created a surface shows a card', () => {
     expect(isSurfaceCall(call({ surface_id: 'board' }))).toBe(true);
@@ -171,7 +225,8 @@ describe('the transcript', () => {
   });
 
   test('an action line reads as the chip, named from the card, with every value it sent in view', async () => {
-    const line = '[uam_surface action] {"version":"1.0","action":{"name":"approve","surfaceId":"release-signoff-v0230","sourceComponentId":"approve-button","timestamp":"2026-11-13T18:00:00Z","context":{"releaseAt":"2026-11-20T10:00:00"}}}';
+    const line =
+      '[uam_surface action] {"version":"1.0","action":{"name":"approve","surfaceId":"release-signoff-v0230","sourceComponentId":"approve-button","timestamp":"2026-11-13T18:00:00Z","context":{"releaseAt":"2026-11-20T10:00:00"}}}';
     const action = parseActionLine(line)!;
     expect(parseActionLine('[uam_surface action] not json')).toBeNull();
     const { rerender } = render(<SurfaceActionChip action={action} sessionId="s" />);
@@ -184,18 +239,23 @@ describe('the transcript', () => {
   });
 
   test('a press names each value by the field that asked for it, and a press without values is one line', () => {
-    const line = '[uam_surface action] {"version":"1.0","action":{"name":"run","surfaceId":"load","sourceComponentId":"run","label":"Run","title":"Load test configuration","context":{"users":250,"env":["staging"],"traces":true},"fields":{"users":"Concurrent users","traces":"Record traces","env":" "}}}';
+    const line =
+      '[uam_surface action] {"version":"1.0","action":{"name":"run","surfaceId":"load","sourceComponentId":"run","label":"Run","title":"Load test configuration","context":{"users":250,"env":["staging"],"traces":true},"fields":{"users":"Concurrent users","traces":"Record traces","env":" "}}}';
     render(<SurfaceActionChip action={parseActionLine(line)!} sessionId="s3" />);
     const chip = screen.getByRole('group', { name: 'You: Pressed Run · Load test configuration' });
-    const rows = [...chip.querySelectorAll('dt')].map((dt) => `${dt.textContent}=${dt.nextElementSibling!.textContent}`);
+    const rows = [...chip.querySelectorAll('dt')].map(
+      (dt) => `${dt.textContent}=${dt.nextElementSibling!.textContent}`,
+    );
     expect(rows).toEqual(['Concurrent users=250', 'env=staging', 'Record traces=true']);
-    const bare = '[uam_surface action] {"version":"1.0","action":{"name":"retry","surfaceId":"ci","sourceComponentId":"retry","label":"Retry","context":{}}}';
+    const bare =
+      '[uam_surface action] {"version":"1.0","action":{"name":"retry","surfaceId":"ci","sourceComponentId":"retry","label":"Retry","context":{}}}';
     render(<SurfaceActionChip action={parseActionLine(bare)!} sessionId="s3" />);
     expect(screen.getByRole('group', { name: 'You: Pressed Retry' }).querySelector('dl')).toBeNull();
   });
 
   test('the words uam froze in the action line at the press win over the card as it reads now', () => {
-    const line = '[uam_surface action] {"version":"1.0","action":{"name":"approve","surfaceId":"release-signoff-v0230","sourceComponentId":"approve-button","label":"Ship it","title":"Release v0.23.0","context":{}}}';
+    const line =
+      '[uam_surface action] {"version":"1.0","action":{"name":"approve","surfaceId":"release-signoff-v0230","sourceComponentId":"approve-button","label":"Ship it","title":"Release v0.23.0","context":{}}}';
     rememberSurface('s2', build(realRelease.create));
     render(<SurfaceActionChip action={parseActionLine(line)!} sessionId="s2" />);
     expect(screen.getByRole('group', { name: 'You: Pressed Ship it · Release v0.23.0' })).toBeTruthy();
@@ -206,22 +266,41 @@ describe('the transcript', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-surface]')).toHaveLength(9), { timeout: 5000 });
     expect(screen.getAllByText('Removed by the agent')).toHaveLength(1);
     expect(screen.queryByText(/no longer kept/)).toBeNull();
-    const chip = await screen.findByRole('group', { name: 'You: Pressed Send decisions · Review of #863: 6 findings' }, { timeout: 5000 });
+    const chip = await screen.findByRole(
+      'group',
+      { name: 'You: Pressed Send decisions · Review of #863: 6 findings' },
+      { timeout: 5000 },
+    );
     expect(screen.queryByText(/\[uam_surface action\]/)).toBeNull();
     const copy = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(within(chip.closest<HTMLElement>('[data-history-anchor]')!).getByRole('button', { name: 'Copy message' }));
-    await waitFor(() => expect(copy).toHaveBeenCalledWith(expect.stringMatching(/^\[uam_surface action\] \{"version":"1\.0","action":\{"name":"review_decisions"/)));
+    await user.click(
+      within(chip.closest<HTMLElement>('[data-history-anchor]')!).getByRole('button', { name: 'Copy message' }),
+    );
+    await waitFor(() =>
+      expect(copy).toHaveBeenCalledWith(
+        expect.stringMatching(/^\[uam_surface action\] \{"version":"1\.0","action":\{"name":"review_decisions"/),
+      ),
+    );
     copy.mockRestore();
   }, 20000);
 });
 
 const text = (id: string, words: string): SurfaceComponent => ({ id, component: 'Text', text: words });
-const surfaceOf = (components: SurfaceComponent[], data_model: Record<string, unknown> = {}, version = 1): Surface => ({ surface_id: 's', call_id: 'c', catalog_id: 'urn:uam:catalog:v1', version, deleted: false, components, data_model });
+const surfaceOf = (components: SurfaceComponent[], data_model: Record<string, unknown> = {}, version = 1): Surface => ({
+  surface_id: 's',
+  call_id: 'c',
+  catalog_id: 'urn:uam:catalog:v1',
+  version,
+  deleted: false,
+  components,
+  data_model,
+});
 
 describe('the review fixes', () => {
   test('a shared child doubling 24 levels deep stops at the budget with one quiet line', () => {
     const components: SurfaceComponent[] = [{ id: 'root', component: 'Column', children: ['n0', 'n0'] }];
-    for (let i = 0; i < 24; i++) components.push({ id: `n${i}`, component: 'Column', children: [`n${i + 1}`, `n${i + 1}`] });
+    for (let i = 0; i < 24; i++)
+      components.push({ id: `n${i}`, component: 'Column', children: [`n${i + 1}`, `n${i + 1}`] });
     components.push(text('n24', 'leaf'));
     const started = performance.now();
     expect(drawnCount(new Map(components.map((c) => [c.id, c])), {}, 2000)).toBe(2001);
@@ -232,7 +311,10 @@ describe('the review fixes', () => {
   });
 
   test('a template counts once per item: 2,000 rows are too many, 100 are drawn', () => {
-    const components = [{ id: 'root', component: 'List', children: { componentId: 'row', path: '/rows' } }, { id: 'row', component: 'Text', text: { '@path': 'name' } }];
+    const components = [
+      { id: 'root', component: 'List', children: { componentId: 'row', path: '/rows' } },
+      { id: 'row', component: 'Text', text: { '@path': 'name' } },
+    ];
     const rows = (n: number) => ({ rows: Array.from({ length: n }, (_, i) => ({ name: `row ${i}` })) });
     const { unmount } = draw(surfaceOf(components, rows(2000)));
     expect(screen.getByText('This card is too large to show')).toBeTruthy();
@@ -241,7 +323,7 @@ describe('the review fixes', () => {
     expect(screen.getByText('row 99')).toBeTruthy();
   });
 
-  test('every card and its dialogs carry uam\'s own line first, and a row of buttons never sits at the end like uam\'s prompts', () => {
+  test("every card and its dialogs carry uam's own line first, and a row of buttons never sits at the end like uam's prompts", () => {
     const { container } = draw(build(review.create));
     expect(container.querySelector('section')!.firstElementChild!.textContent).toBe('Card from the agent');
     const foot = screen.getByRole('button', { name: 'Send decisions' }).closest('div.flex-row')!;
@@ -249,10 +331,15 @@ describe('the review fixes', () => {
   });
 
   test('a Card directly inside the root Card draws flat; one inside that is a hairline group', () => {
-    const { container } = draw(surfaceOf([
-      { id: 'root', component: 'Card', child: 'col' }, { id: 'col', component: 'Column', children: ['outer'] },
-      { id: 'outer', component: 'Card', child: 'inner' }, { id: 'inner', component: 'Card', child: 'words' }, text('words', 'grouped'),
-    ]));
+    const { container } = draw(
+      surfaceOf([
+        { id: 'root', component: 'Card', child: 'col' },
+        { id: 'col', component: 'Column', children: ['outer'] },
+        { id: 'outer', component: 'Card', child: 'inner' },
+        { id: 'inner', component: 'Card', child: 'words' },
+        text('words', 'grouped'),
+      ]),
+    );
     const groups = container.querySelectorAll('section div.border-hairline');
     expect(groups).toHaveLength(1);
     expect(groups[0].textContent).toBe('grouped');
@@ -264,10 +351,18 @@ describe('the review fixes', () => {
       { id: 'root', component: 'Column', children: ['name', 'note', 'go'] },
       { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/name' } },
       { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } },
-      { id: 'go', component: 'Button', child: 'go-label', action: { event: { name: 'go', context: { name: { '@path': '/name' } } } } }, text('go-label', 'Go'),
+      {
+        id: 'go',
+        component: 'Button',
+        child: 'go-label',
+        action: { event: { name: 'go', context: { name: { '@path': '/name' } } } },
+      },
+      text('go-label', 'Go'),
     ];
     const onAction = vi.fn().mockResolvedValue(undefined);
-    const view = (model: Record<string, unknown>, version: number) => <SurfaceView surface={surfaceOf(components, model, version)} onAction={onAction} media={media} />;
+    const view = (model: Record<string, unknown>, version: number) => (
+      <SurfaceView surface={surfaceOf(components, model, version)} onAction={onAction} media={media} />
+    );
     const { rerender } = render(view({ name: 'a', note: 'x', status: 1 }, 1));
     await user.type(screen.getByLabelText('Name'), 'b');
     await user.type(screen.getByLabelText('Note'), 'y');
@@ -288,12 +383,30 @@ describe('the review fixes', () => {
 
   test('one action in flight per card: rows from one template are separate Buttons, and a second press waits', async () => {
     let finish = () => {};
-    const onAction = vi.fn(() => new Promise<void>((r) => { finish = r; }));
-    draw(surfaceOf([
-      { id: 'root', component: 'List', children: { componentId: 'row', path: '/rows' } },
-      { id: 'row', component: 'Row', children: ['label', 'run'] }, { id: 'label', component: 'Text', text: { '@path': 'name' } },
-      { id: 'run', component: 'Button', child: 'run-label', action: { event: { name: 'run', context: { name: { '@path': 'name' } } } } }, text('run-label', 'Run'),
-    ], { rows: [{ name: 'first' }, { name: 'second' }] }), onAction);
+    const onAction = vi.fn(
+      () =>
+        new Promise<void>((r) => {
+          finish = r;
+        }),
+    );
+    draw(
+      surfaceOf(
+        [
+          { id: 'root', component: 'List', children: { componentId: 'row', path: '/rows' } },
+          { id: 'row', component: 'Row', children: ['label', 'run'] },
+          { id: 'label', component: 'Text', text: { '@path': 'name' } },
+          {
+            id: 'run',
+            component: 'Button',
+            child: 'run-label',
+            action: { event: { name: 'run', context: { name: { '@path': 'name' } } } },
+          },
+          text('run-label', 'Run'),
+        ],
+        { rows: [{ name: 'first' }, { name: 'second' }] },
+      ),
+      onAction,
+    );
     const [first, second] = screen.getAllByRole('button', { name: 'Run' }) as HTMLButtonElement[];
     fireEvent.click(first);
     fireEvent.click(first);
@@ -310,8 +423,21 @@ describe('the review fixes', () => {
   });
 
   test('a press names the version shown; pressed again after a lost answer it keeps its request id, after an answer it gets a new one', async () => {
-    const onAction = vi.fn<(body: SurfaceAction) => Promise<void>>().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
-    draw(surfaceOf([{ id: 'root', component: 'Button', child: 'go-label', action: { event: { name: 'go' } } }, text('go-label', 'Go')], {}, 4), onAction);
+    const onAction = vi
+      .fn<(body: SurfaceAction) => Promise<void>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(undefined);
+    draw(
+      surfaceOf(
+        [
+          { id: 'root', component: 'Button', child: 'go-label', action: { event: { name: 'go' } } },
+          text('go-label', 'Go'),
+        ],
+        {},
+        4,
+      ),
+      onAction,
+    );
     const go = screen.getByRole('button', { name: 'Go' });
     fireEvent.click(go);
     await screen.findByText('Could not send: offline');
@@ -320,24 +446,48 @@ describe('the review fixes', () => {
     fireEvent.click(go);
     await waitFor(() => expect(onAction).toHaveBeenCalledTimes(3));
     const [first, retried, next] = onAction.mock.calls.map(([body]) => body);
-    expect(first).toMatchObject({ surface_id: 's', name: 'go', source_component_id: 'root', base_path: '', version: 4 });
+    expect(first).toMatchObject({
+      surface_id: 's',
+      name: 'go',
+      source_component_id: 'root',
+      base_path: '',
+      version: 4,
+    });
     expect(retried.request_id).toBe(first.request_id);
     expect(next.request_id).not.toBe(first.request_id);
   });
 
   test('a press with no answer at all keeps its id for the same press; a refusal or changed values make a new press', async () => {
-    const onAction = vi.fn<(body: SurfaceAction) => Promise<void>>()
+    const onAction = vi
+      .fn<(body: SurfaceAction) => Promise<void>>()
       .mockRejectedValueOnce(new ApiError(0, 'offline'))
       .mockRejectedValueOnce(new ApiError(0, 'offline'))
       .mockRejectedValueOnce(new ApiError(400, 'refused'))
       .mockResolvedValue(undefined);
-    draw(surfaceOf([
-      { id: 'root', component: 'Column', children: ['note', 'go'] },
-      { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } },
-      { id: 'go', component: 'Button', child: 'go-label', action: { event: { name: 'go', context: { note: { '@path': '/note' } } } } }, text('go-label', 'Go'),
-    ], { note: 'a' }, 2), onAction);
+    draw(
+      surfaceOf(
+        [
+          { id: 'root', component: 'Column', children: ['note', 'go'] },
+          { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } },
+          {
+            id: 'go',
+            component: 'Button',
+            child: 'go-label',
+            action: { event: { name: 'go', context: { note: { '@path': '/note' } } } },
+          },
+          text('go-label', 'Go'),
+        ],
+        { note: 'a' },
+        2,
+      ),
+      onAction,
+    );
     const go = screen.getByRole('button', { name: 'Go' });
-    const press = async (n: number) => { fireEvent.click(go); await waitFor(() => expect(onAction).toHaveBeenCalledTimes(n)); await waitFor(() => expect(go.hasAttribute('disabled')).toBe(false)); };
+    const press = async (n: number) => {
+      fireEvent.click(go);
+      await waitFor(() => expect(onAction).toHaveBeenCalledTimes(n));
+      await waitFor(() => expect(go.hasAttribute('disabled')).toBe(false));
+    };
     await press(1);
     await press(2);
     fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'b' } });
@@ -350,17 +500,26 @@ describe('the review fixes', () => {
     expect(ids[3]).not.toBe(ids[2]);
   });
 
-  test('a press the Thread did not take keeps the owner\'s values; one that got no answer is sent again as it was, even after the card moved on', async () => {
-    const onAction = vi.fn<(body: SurfaceAction) => Promise<Submission | undefined>>()
+  test("a press the Thread did not take keeps the owner's values; one that got no answer is sent again as it was, even after the card moved on", async () => {
+    const onAction = vi
+      .fn<(body: SurfaceAction) => Promise<Submission | undefined>>()
       .mockResolvedValueOnce({ request_id: 'r', status: 'rejected', error: 'the Thread is stopped', time: '' })
       .mockRejectedValueOnce(new ApiError(0, 'offline'))
       .mockResolvedValue({ request_id: 'r', status: 'queued', time: '' });
     const parts: SurfaceComponent[] = [
       { id: 'root', component: 'Column', children: ['note', 'go'] },
       { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } },
-      { id: 'go', component: 'Button', child: 'go-label', action: { event: { name: 'go', context: { note: { '@path': '/note' } } } } }, text('go-label', 'Go'),
+      {
+        id: 'go',
+        component: 'Button',
+        child: 'go-label',
+        action: { event: { name: 'go', context: { note: { '@path': '/note' } } } },
+      },
+      text('go-label', 'Go'),
     ];
-    const { rerender } = render(<SurfaceView surface={surfaceOf(parts, { note: 'a', n: 1 }, 2)} onAction={onAction} media={media} />);
+    const { rerender } = render(
+      <SurfaceView surface={surfaceOf(parts, { note: 'a', n: 1 }, 2)} onAction={onAction} media={media} />,
+    );
     fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'b' } });
     const go = screen.getByRole('button', { name: 'Go' });
     fireEvent.click(go);
@@ -381,13 +540,32 @@ describe('the review fixes', () => {
   test('a long text field, a check box and the list pickers use the shared controls and write what the person picks', async () => {
     const user = userEvent.setup();
     const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((v) => ({ label: v.toUpperCase(), value: v }));
-    draw(surfaceOf([
-      { id: 'root', component: 'Column', children: ['note', 'agree', 'many', 'one'] },
-      { id: 'note', component: 'TextField', label: 'Note', variant: 'longText', value: { '@path': '/note' } },
-      { id: 'agree', component: 'CheckBox', label: 'Agree', value: { '@path': '/agree' } },
-      { id: 'many', component: 'ChoicePicker', label: 'Tags', options: six, value: { '@path': '/tags' }, variant: 'multipleSelection' },
-      { id: 'one', component: 'ChoicePicker', label: 'Letter', options: six, value: { '@path': '/letter' }, variant: 'mutuallyExclusive' },
-    ], { note: '', agree: false, tags: ['a'], letter: 'b' }));
+    draw(
+      surfaceOf(
+        [
+          { id: 'root', component: 'Column', children: ['note', 'agree', 'many', 'one'] },
+          { id: 'note', component: 'TextField', label: 'Note', variant: 'longText', value: { '@path': '/note' } },
+          { id: 'agree', component: 'CheckBox', label: 'Agree', value: { '@path': '/agree' } },
+          {
+            id: 'many',
+            component: 'ChoicePicker',
+            label: 'Tags',
+            options: six,
+            value: { '@path': '/tags' },
+            variant: 'multipleSelection',
+          },
+          {
+            id: 'one',
+            component: 'ChoicePicker',
+            label: 'Letter',
+            options: six,
+            value: { '@path': '/letter' },
+            variant: 'mutuallyExclusive',
+          },
+        ],
+        { note: '', agree: false, tags: ['a'], letter: 'b' },
+      ),
+    );
     const note = screen.getByRole('textbox', { name: 'Note' });
     expect(note.tagName).toBe('TEXTAREA');
     await user.type(note, 'hi');
@@ -399,33 +577,77 @@ describe('the review fixes', () => {
     const tags = screen.getByRole('group', { name: 'Tags' });
     expect(within(tags).getByRole('checkbox', { name: 'A' }).getAttribute('aria-checked')).toBe('true');
     await user.click(within(tags).getByRole('checkbox', { name: 'C' }));
-    expect(within(screen.getByRole('group', { name: 'Tags' })).getByRole('checkbox', { name: 'C' }).getAttribute('aria-checked')).toBe('true');
+    expect(
+      within(screen.getByRole('group', { name: 'Tags' }))
+        .getByRole('checkbox', { name: 'C' })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
     await user.click(within(screen.getByRole('group', { name: 'Tags' })).getByRole('checkbox', { name: 'A' }));
-    expect(within(screen.getByRole('group', { name: 'Tags' })).getByRole('checkbox', { name: 'A' }).getAttribute('aria-checked')).toBe('false');
+    expect(
+      within(screen.getByRole('group', { name: 'Tags' }))
+        .getByRole('checkbox', { name: 'A' })
+        .getAttribute('aria-checked'),
+    ).toBe('false');
     const letter = screen.getByRole('group', { name: 'Letter' });
     expect(within(letter).getByRole('radio', { name: 'B' }).getAttribute('aria-checked')).toBe('true');
     await user.click(within(letter).getByRole('radio', { name: 'E' }));
-    expect(within(screen.getByRole('group', { name: 'Letter' })).getByRole('radio', { name: 'E' }).getAttribute('aria-checked')).toBe('true');
+    expect(
+      within(screen.getByRole('group', { name: 'Letter' }))
+        .getByRole('radio', { name: 'E' })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
   });
 
-  test('a picker whose value is blank or no option\'s shows no segment as picked', () => {
-    const { container } = draw(surfaceOf([
-      { id: 'root', component: 'List', children: { componentId: 'pick', path: '/rows' } },
-      { id: 'pick', component: 'ChoicePicker', label: 'Decision', options: [{ label: 'Fix', value: 'Fix' }, { label: 'Skip', value: 'Skip' }], value: { '@path': 'choice' }, variant: 'mutuallyExclusive' },
-    ], { rows: [{ choice: '' }, { choice: 'later' }, { choice: [] }, { choice: ['Skip'] }] }));
-    const hidden = [...container.querySelectorAll('[role=radiogroup]')].map((g) => g.className.includes('[&>span:first-child]:opacity-0'));
+  test("a picker whose value is blank or no option's shows no segment as picked", () => {
+    const { container } = draw(
+      surfaceOf(
+        [
+          { id: 'root', component: 'List', children: { componentId: 'pick', path: '/rows' } },
+          {
+            id: 'pick',
+            component: 'ChoicePicker',
+            label: 'Decision',
+            options: [
+              { label: 'Fix', value: 'Fix' },
+              { label: 'Skip', value: 'Skip' },
+            ],
+            value: { '@path': 'choice' },
+            variant: 'mutuallyExclusive',
+          },
+        ],
+        { rows: [{ choice: '' }, { choice: 'later' }, { choice: [] }, { choice: ['Skip'] }] },
+      ),
+    );
+    const hidden = [...container.querySelectorAll('[role=radiogroup]')].map((g) =>
+      g.className.includes('[&>span:first-child]:opacity-0'),
+    );
     expect(hidden).toEqual([true, true, true, false]);
   });
 
   test('a list picker bound to nothing marks its rows disabled, so they do not look pressable', () => {
     const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((v) => ({ label: v.toUpperCase(), value: v }));
-    draw(surfaceOf([
-      { id: 'root', component: 'Column', children: ['many', 'one', 'bound'] },
-      { id: 'many', component: 'ChoicePicker', label: 'Tags', options: six, variant: 'multipleSelection' },
-      { id: 'one', component: 'ChoicePicker', label: 'Letter', options: six, variant: 'mutuallyExclusive' },
-      { id: 'bound', component: 'ChoicePicker', label: 'Bound', options: six, value: { '@path': '/bound' }, variant: 'multipleSelection' },
-    ], { bound: [] }));
-    const rows = (group: string, role: 'checkbox' | 'radio') => within(screen.getByRole('group', { name: group })).getAllByRole(role).map((c) => c.closest('label')!.hasAttribute('data-disabled'));
+    draw(
+      surfaceOf(
+        [
+          { id: 'root', component: 'Column', children: ['many', 'one', 'bound'] },
+          { id: 'many', component: 'ChoicePicker', label: 'Tags', options: six, variant: 'multipleSelection' },
+          { id: 'one', component: 'ChoicePicker', label: 'Letter', options: six, variant: 'mutuallyExclusive' },
+          {
+            id: 'bound',
+            component: 'ChoicePicker',
+            label: 'Bound',
+            options: six,
+            value: { '@path': '/bound' },
+            variant: 'multipleSelection',
+          },
+        ],
+        { bound: [] },
+      ),
+    );
+    const rows = (group: string, role: 'checkbox' | 'radio') =>
+      within(screen.getByRole('group', { name: group }))
+        .getAllByRole(role)
+        .map((c) => c.closest('label')!.hasAttribute('data-disabled'));
     expect(rows('Tags', 'checkbox')).toEqual(Array(6).fill(true));
     expect(rows('Letter', 'radio')).toEqual(Array(6).fill(true));
     expect(rows('Bound', 'checkbox')).toEqual(Array(6).fill(false));
@@ -434,11 +656,28 @@ describe('the review fixes', () => {
   test('typing in one template row redraws that row, not the others', async () => {
     const user = userEvent.setup();
     const seen = vi.fn(media);
-    render(<SurfaceView surface={surfaceOf([
-      { id: 'root', component: 'List', children: { componentId: 'row', path: '/rows' } },
-      { id: 'row', component: 'Row', children: ['pic', 'note'] }, { id: 'pic', component: 'Image', url: { '@path': 'pic' }, variant: 'icon' },
-      { id: 'note', component: 'TextField', value: { '@path': 'note' } },
-    ], { rows: [{ pic: 'a.png', note: '' }, { pic: 'b.png', note: '' }, { pic: 'c.png', note: '' }], title: 't' })} onAction={vi.fn()} media={seen} />);
+    render(
+      <SurfaceView
+        surface={surfaceOf(
+          [
+            { id: 'root', component: 'List', children: { componentId: 'row', path: '/rows' } },
+            { id: 'row', component: 'Row', children: ['pic', 'note'] },
+            { id: 'pic', component: 'Image', url: { '@path': 'pic' }, variant: 'icon' },
+            { id: 'note', component: 'TextField', value: { '@path': 'note' } },
+          ],
+          {
+            rows: [
+              { pic: 'a.png', note: '' },
+              { pic: 'b.png', note: '' },
+              { pic: 'c.png', note: '' },
+            ],
+            title: 't',
+          },
+        )}
+        onAction={vi.fn()}
+        media={seen}
+      />,
+    );
     seen.mockClear();
     await user.type(screen.getAllByRole('textbox')[1], 'x');
     expect(seen.mock.calls.map(([p]) => p)).toEqual(['b.png']);
@@ -447,10 +686,30 @@ describe('the review fixes', () => {
   });
 
   test('icons are looked up by own name only, required reads blanks and false as empty and 0 as filled, and Progress clamps its value', () => {
-    expect(() => draw(surfaceOf([{ id: 'root', component: 'Row', children: ['a', 'b'] }, { id: 'a', component: 'Icon', name: '__proto__' }, { id: 'b', component: 'Icon', name: 'toString' }]))).not.toThrow();
+    expect(() =>
+      draw(
+        surfaceOf([
+          { id: 'root', component: 'Row', children: ['a', 'b'] },
+          { id: 'a', component: 'Icon', name: '__proto__' },
+          { id: 'b', component: 'Icon', name: 'toString' },
+        ]),
+      ),
+    ).not.toThrow();
     expect(document.querySelectorAll('section svg')).toHaveLength(0);
-    expect([filled('  '), filled(false), filled(0), filled([]), filled('x')]).toEqual([false, false, true, false, true]);
-    draw(surfaceOf([{ id: 'root', component: 'Column', children: ['p', 'q'] }, { id: 'p', component: 'Progress', value: 150, max: 100 }, { id: 'q', component: 'Progress', value: -5 }]));
+    expect([filled('  '), filled(false), filled(0), filled([]), filled('x')]).toEqual([
+      false,
+      false,
+      true,
+      false,
+      true,
+    ]);
+    draw(
+      surfaceOf([
+        { id: 'root', component: 'Column', children: ['p', 'q'] },
+        { id: 'p', component: 'Progress', value: 150, max: 100 },
+        { id: 'q', component: 'Progress', value: -5 },
+      ]),
+    );
     const [over, under] = screen.getAllByRole('progressbar');
     expect([over.getAttribute('aria-valuenow'), under.getAttribute('aria-valuenow')]).toEqual(['100', '0']);
   });
@@ -461,7 +720,11 @@ describe('the review fixes', () => {
     expect(set(model, '/list/1', 'b')).toEqual({ list: ['a', 'b'] });
     expect(set(model, '/list/-', 'b')).toEqual({ list: ['a', 'b'] });
     const s = surfaceOf([], { old: 1 });
-    for (const path of ['/', undefined]) expect(applyMessage(s, { updateDataModel: { surfaceId: 's', ...(path ? { path } : {}), value: { fresh: 2 } } })!.data_model).toEqual({ fresh: 2 });
+    for (const path of ['/', undefined])
+      expect(
+        applyMessage(s, { updateDataModel: { surfaceId: 's', ...(path ? { path } : {}), value: { fresh: 2 } } })!
+          .data_model,
+      ).toEqual({ fresh: 2 });
   });
 });
 
@@ -469,12 +732,26 @@ describe('review 4 and the live run', () => {
   test('an edit made while a press is in flight stays protected after the press succeeds', async () => {
     const user = userEvent.setup();
     let finish = () => {};
-    const onAction = vi.fn(() => new Promise<void>((r) => { finish = r; }));
+    const onAction = vi.fn(
+      () =>
+        new Promise<void>((r) => {
+          finish = r;
+        }),
+    );
     const components = [
-      { id: 'root', component: 'Column', children: ['name', 'go'] }, { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/name' } },
-      { id: 'go', component: 'Button', child: 'go-label', action: { event: { name: 'go', context: { name: { '@path': '/name' } } } } }, text('go-label', 'Go'),
+      { id: 'root', component: 'Column', children: ['name', 'go'] },
+      { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/name' } },
+      {
+        id: 'go',
+        component: 'Button',
+        child: 'go-label',
+        action: { event: { name: 'go', context: { name: { '@path': '/name' } } } },
+      },
+      text('go-label', 'Go'),
     ];
-    const view = (model: Record<string, unknown>, version: number) => <SurfaceView surface={surfaceOf(components, model, version)} onAction={onAction} media={media} />;
+    const view = (model: Record<string, unknown>, version: number) => (
+      <SurfaceView surface={surfaceOf(components, model, version)} onAction={onAction} media={media} />
+    );
     const { rerender } = render(view({ name: 'a' }, 1));
     const name = screen.getByLabelText('Name') as HTMLInputElement;
     await user.type(name, 'b');
@@ -488,26 +765,48 @@ describe('review 4 and the live run', () => {
 
   test('a template row names an unlabelled input through the Columns, Rows and Cards around it', () => {
     const field = { id: 'field', component: 'TextField', label: '', value: { '@path': 'note' } };
-    const rows = { rows: [{ name: 'alpha', note: '' }, { name: 'beta', note: '' }] };
-    const { unmount } = draw(surfaceOf([
-      { id: 'root', component: 'List', children: { componentId: 'row', path: '/rows' } },
-      { id: 'row', component: 'Row', children: ['words', 'box'] }, { id: 'words', component: 'Text', text: { '@path': 'name' } },
-      { id: 'box', component: 'Column', children: ['field'] }, field,
-    ], rows));
+    const rows = {
+      rows: [
+        { name: 'alpha', note: '' },
+        { name: 'beta', note: '' },
+      ],
+    };
+    const { unmount } = draw(
+      surfaceOf(
+        [
+          { id: 'root', component: 'List', children: { componentId: 'row', path: '/rows' } },
+          { id: 'row', component: 'Row', children: ['words', 'box'] },
+          { id: 'words', component: 'Text', text: { '@path': 'name' } },
+          { id: 'box', component: 'Column', children: ['field'] },
+          field,
+        ],
+        rows,
+      ),
+    );
     expect(screen.getAllByRole('textbox').map((t) => t.getAttribute('aria-label'))).toEqual(['alpha', 'beta']);
     unmount();
-    draw(surfaceOf([
-      { id: 'root', component: 'Column', children: { componentId: 'item', path: '/rows' } },
-      { id: 'item', component: 'Column', children: ['words', 'group'] }, { id: 'words', component: 'Text', text: { '@path': 'name' } },
-      { id: 'group', component: 'Card', child: 'inner' }, { id: 'inner', component: 'Column', children: ['field'] }, field,
-    ], rows));
+    draw(
+      surfaceOf(
+        [
+          { id: 'root', component: 'Column', children: { componentId: 'item', path: '/rows' } },
+          { id: 'item', component: 'Column', children: ['words', 'group'] },
+          { id: 'words', component: 'Text', text: { '@path': 'name' } },
+          { id: 'group', component: 'Card', child: 'inner' },
+          { id: 'inner', component: 'Column', children: ['field'] },
+          field,
+        ],
+        rows,
+      ),
+    );
     expect(screen.getAllByRole('textbox').map((t) => t.getAttribute('aria-label'))).toEqual(['alpha', 'beta']);
   });
 
   test('"Updated by the agent" is announced by a live region mounted with the card', async () => {
     const user = userEvent.setup();
     const components = [{ id: 'root', component: 'TextField', label: 'Note', value: { '@path': '/note' } }];
-    const view = (model: Record<string, unknown>, version: number) => <SurfaceView surface={surfaceOf(components, model, version)} onAction={vi.fn()} media={media} />;
+    const view = (model: Record<string, unknown>, version: number) => (
+      <SurfaceView surface={surfaceOf(components, model, version)} onAction={vi.fn()} media={media} />
+    );
     const { container, rerender } = render(view({ note: 'x' }, 1));
     const region = container.querySelector('section > [role="status"].sr-only');
     expect(region?.textContent).toBe('');
@@ -516,13 +815,22 @@ describe('review 4 and the live run', () => {
     expect(region!.isConnected && region!.textContent).toBe('Updated by the agent');
   });
 
-  test('a dialog in a template row is titled by that row\'s line', async () => {
+  test("a dialog in a template row is titled by that row's line", async () => {
     const user = userEvent.setup();
-    draw(surfaceOf([
-      { id: 'root', component: 'List', children: { componentId: 'item', path: '/items' } },
-      { id: 'item', component: 'Modal', trigger: 'open', content: 'body' }, { id: 'open', component: 'Button', child: 'open-label' }, text('open-label', 'Details'),
-      { id: 'body', component: 'Column', children: ['head', 'line'] }, { id: 'head', component: 'Text', text: { '@path': 'title' } }, { id: 'line', component: 'Text', text: { '@path': 'detail' } },
-    ], { items: [{ title: 'Alpha release', detail: 'Ships Friday' }] }));
+    draw(
+      surfaceOf(
+        [
+          { id: 'root', component: 'List', children: { componentId: 'item', path: '/items' } },
+          { id: 'item', component: 'Modal', trigger: 'open', content: 'body' },
+          { id: 'open', component: 'Button', child: 'open-label' },
+          text('open-label', 'Details'),
+          { id: 'body', component: 'Column', children: ['head', 'line'] },
+          { id: 'head', component: 'Text', text: { '@path': 'title' } },
+          { id: 'line', component: 'Text', text: { '@path': 'detail' } },
+        ],
+        { items: [{ title: 'Alpha release', detail: 'Ships Friday' }] },
+      ),
+    );
     await user.click(screen.getByRole('button', { name: 'Details' }));
     expect(within(await screen.findByRole('dialog', { name: 'Alpha release' })).getByText('Ships Friday')).toBeTruthy();
   });
@@ -531,7 +839,11 @@ describe('review 4 and the live run', () => {
     draw(build(review.create));
     const row = screen.getAllByRole('listitem')[0];
     expect([...row.querySelectorAll<HTMLElement>('[style]')].filter((n) => n.style.minWidth)).toHaveLength(0);
-    expect(within(row).getByText('Action context is posted without checking the surface still exists').closest('.basis-full')).toBeTruthy();
+    expect(
+      within(row)
+        .getByText('Action context is posted without checking the surface still exists')
+        .closest('.basis-full'),
+    ).toBeTruthy();
   });
 
   test('the live review: words over a picker per item read as table rows, the repeated label read with the row, not shown, the picker sized to its words', () => {
@@ -540,7 +852,9 @@ describe('review 4 and the live run', () => {
     expect((list as HTMLElement).style.gridTemplateColumns).toBe('minmax(0,1fr) auto');
     const groups = within(list).getAllByRole('radiogroup');
     expect(groups).toHaveLength(6);
-    expect(groups[0].getAttribute('aria-label')).toBe('Decision: 1. High — action context is posted without checking the surface still exists');
+    expect(groups[0].getAttribute('aria-label')).toBe(
+      'Decision: 1. High — action context is posted without checking the surface still exists',
+    );
     expect(screen.getAllByText('Decision').every((n) => n.classList.contains('sr-only'))).toBe(true);
     expect(groups.every((g) => g.classList.contains('self-start'))).toBe(true);
     // A lone labelled picker in a form keeps its label shown, and is sized to its words too.
@@ -563,12 +877,27 @@ describe('review 4 and the live run', () => {
 });
 
 describe('the card in the transcript', () => {
-  const client = (surface: (signal?: AbortSignal) => Promise<Surface>) => ({ surface: (_: string, __: string, signal?: AbortSignal) => surface(signal), surfaceAction: vi.fn(), rawFileUrl: (_: string, p: string) => p }) as unknown as ApiClient;
-  const mount = (api: ApiClient, version: number) => <ApiContext.Provider value={api}><SurfaceVersions value={{ c: version }}><SurfaceCard sessionId="t" callId="c" /></SurfaceVersions></ApiContext.Provider>;
+  const client = (surface: (signal?: AbortSignal) => Promise<Surface>) =>
+    ({
+      surface: (_: string, __: string, signal?: AbortSignal) => surface(signal),
+      surfaceAction: vi.fn(),
+      rawFileUrl: (_: string, p: string) => p,
+    }) as unknown as ApiClient;
+  const mount = (api: ApiClient, version: number) => (
+    <ApiContext.Provider value={api}>
+      <SurfaceVersions value={{ c: version }}>
+        <SurfaceCard sessionId="t" callId="c" />
+      </SurfaceVersions>
+    </ApiContext.Provider>
+  );
 
   test('a failed refresh keeps the card and says it may be out of date, with Retry', async () => {
     const user = userEvent.setup();
-    const answers = [() => Promise.resolve(build(review.create)), () => Promise.reject(new Error('offline')), () => Promise.resolve(build(review.create))];
+    const answers = [
+      () => Promise.resolve(build(review.create)),
+      () => Promise.reject(new Error('offline')),
+      () => Promise.resolve(build(review.create)),
+    ];
     const api = client(() => answers.shift()!());
     const { rerender } = render(mount(api, 1));
     await screen.findByRole('region', { name: 'Review of #863: 6 findings' });
@@ -583,17 +912,31 @@ describe('the card in the transcript', () => {
     const user = userEvent.setup();
     const components = [
       { id: 'root', component: 'Column', children: ['name', 'state', 'go'] },
-      { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/name' } }, { id: 'state', component: 'Text', text: { '@path': '/state' } },
-      { id: 'go', component: 'Button', child: 'go-label', action: { event: { name: 'go', context: { name: { '@path': '/name' } } } } }, text('go-label', 'Go'),
+      { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/name' } },
+      { id: 'state', component: 'Text', text: { '@path': '/state' } },
+      {
+        id: 'go',
+        component: 'Button',
+        child: 'go-label',
+        action: { event: { name: 'go', context: { name: { '@path': '/name' } } } },
+      },
+      text('go-label', 'Go'),
     ];
-    const answers = [surfaceOf(components, { name: 'a', state: 'old' }, 1), surfaceOf(components, { name: 'a', state: 'new' }, 2)];
+    const answers = [
+      surfaceOf(components, { name: 'a', state: 'old' }, 1),
+      surfaceOf(components, { name: 'a', state: 'new' }, 2),
+    ];
     const api = client(() => Promise.resolve(answers.shift()!));
-    vi.mocked(api.surfaceAction).mockRejectedValueOnce(new ApiError(409, 'the card changed; review it and press again'));
+    vi.mocked(api.surfaceAction).mockRejectedValueOnce(
+      new ApiError(409, 'the card changed; review it and press again'),
+    );
     render(mount(api, 1));
     await user.type(await screen.findByLabelText('Name'), 'b');
     await user.click(screen.getByRole('button', { name: 'Go' }));
     expect(vi.mocked(api.surfaceAction).mock.calls[0][1]).toMatchObject({ version: 1, context: { name: 'ab' } });
-    expect((await screen.findByText('the card changed; review it and press again')).getAttribute('role')).toBe('status');
+    expect((await screen.findByText('the card changed; review it and press again')).getAttribute('role')).toBe(
+      'status',
+    );
     await screen.findByText('new');
     expect(screen.queryByRole('alert')).toBeNull();
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('ab');
@@ -602,7 +945,11 @@ describe('the card in the transcript', () => {
   test('an unsent edit survives a failed refresh and the one after it', async () => {
     const user = userEvent.setup();
     const components = [{ id: 'root', component: 'TextField', label: 'Name', value: { '@path': '/name' } }];
-    const answers = [() => Promise.resolve(surfaceOf(components, { name: 'a' }, 1)), () => Promise.reject(new Error('offline')), () => Promise.resolve(surfaceOf(components, { name: 'a' }, 3))];
+    const answers = [
+      () => Promise.resolve(surfaceOf(components, { name: 'a' }, 1)),
+      () => Promise.reject(new Error('offline')),
+      () => Promise.resolve(surfaceOf(components, { name: 'a' }, 3)),
+    ];
     const api = client(() => answers.shift()!());
     const { rerender } = render(mount(api, 1));
     await user.type(await screen.findByLabelText('Name'), 'b');
@@ -615,11 +962,21 @@ describe('the card in the transcript', () => {
   });
 
   test('a surface the server does not know draws nothing; only a tombstone says the agent removed it', async () => {
-    const { container, unmount } = render(mount(client(() => Promise.reject(new ApiError(404, 'no surface'))), 1));
+    const { container, unmount } = render(
+      mount(
+        client(() => Promise.reject(new ApiError(404, 'no surface'))),
+        1,
+      ),
+    );
     await waitFor(() => expect(container.querySelector('[aria-busy], [role="status"]')).toBeNull());
     expect(container.textContent).toBe('');
     unmount();
-    render(mount(client(() => Promise.resolve({ ...build(review.create), deleted: true })), 1));
+    render(
+      mount(
+        client(() => Promise.resolve({ ...build(review.create), deleted: true })),
+        1,
+      ),
+    );
     expect(await screen.findByText('Removed by the agent')).toBeTruthy();
   });
 });

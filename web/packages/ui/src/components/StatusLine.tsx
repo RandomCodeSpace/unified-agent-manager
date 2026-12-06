@@ -17,16 +17,70 @@
 // on the strip is still. A subagent's retry stands under its row instead (`SubagentRetry`).
 
 import { Popover as BasePopover } from '@base-ui/react/popover';
-import { ArrowDown, Ban, Check, Circle, CircleDot, CircleSmall, CircleStop, Clock as ClockIcon, History, ListChecks, MessagesSquare, Minus, Pause, RotateCw, ShieldQuestionMark, Workflow, X, type LucideProps } from 'lucide-react';
-import { Suspense, forwardRef, lazy, memo, useCallback, useEffect, useId, useRef, useState, type MouseEventHandler, type ReactNode, type RefObject } from 'react';
+import {
+  ArrowDown,
+  Ban,
+  Check,
+  Circle,
+  CircleDot,
+  CircleSmall,
+  CircleStop,
+  Clock as ClockIcon,
+  History,
+  ListChecks,
+  MessagesSquare,
+  Minus,
+  Pause,
+  RotateCw,
+  ShieldQuestionMark,
+  Workflow,
+  X,
+  type LucideProps,
+} from 'lucide-react';
+import {
+  Suspense,
+  forwardRef,
+  lazy,
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type MouseEventHandler,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { sameOutsideTranscript } from '../state';
-import { ATTENTION, LIVE, describeError, readOnly, type Item, type Retry, type SessionDetail, type Subagent, type TodoHistory, type TodoView } from '../api';
+import {
+  ATTENTION,
+  LIVE,
+  describeError,
+  readOnly,
+  type Item,
+  type Retry,
+  type SessionDetail,
+  type Subagent,
+  type TodoHistory,
+  type TodoView,
+} from '../api';
 import { useApi } from '../ApiContext';
 import { cn } from '../lib/cn';
 import { retryWords, stopWords } from '../lib/stop';
 import { backgroundCommands, commandRunning, countSubagents } from '../lib/subagents';
 import { fusionStep, reviews } from '../lib/fusion';
-import { ledgerSections, ledgerStamp, tallyWords, todoLedger, todoLine, todoSections, todoSentence, todoTally, type TodoLine, type TodoTally } from '../lib/todos';
+import {
+  ledgerSections,
+  ledgerStamp,
+  tallyWords,
+  todoLedger,
+  todoLine,
+  todoSections,
+  todoSentence,
+  todoTally,
+  type TodoLine,
+  type TodoTally,
+} from '../lib/todos';
 import { askShown, awaitsUser, elapsedSince, isSubagentCall, toolKind } from '../lib/transcript';
 import { openCall, turnState } from '../lib/turnState';
 import { BreathingDot, Markdown, STATE_LABELS, WorkingMark, clockTime } from './common';
@@ -49,7 +103,16 @@ import { Tip } from './ui/tooltip';
 
 /** What the line says. */
 export type Line =
-  | { kind: 'working'; lead: string; compacting: boolean; retry?: Retry; todo?: TodoLine; plan?: boolean; /** Automatic compaction runs beside the turn. */ background?: boolean; /** What happens now, in place of the slot's "Now:" (`liveLine`). */ live?: Live | null }
+  | {
+      kind: 'working';
+      lead: string;
+      compacting: boolean;
+      retry?: Retry;
+      todo?: TodoLine;
+      plan?: boolean;
+      /** Automatic compaction runs beside the turn. */ background?: boolean;
+      /** What happens now, in place of the slot's "Now:" (`liveLine`). */ live?: Live | null;
+    }
   | { kind: 'stopped'; short: string; long: string; notYours: boolean }
   | { kind: 'paused'; text: string };
 
@@ -59,17 +122,33 @@ export type Line =
  * `connected`: the event stream is up, so a timing marked unknown is the service's (a turn a
  * restart or close cut off), not the running one this page lost track of while it reconnects.
  */
-export function statusLine(session: SessionDetail, working: boolean, compacting: boolean, connected = true): Line | null {
+export function statusLine(
+  session: SessionDetail,
+  working: boolean,
+  compacting: boolean,
+  connected = true,
+): Line | null {
   // A turn waiting on you still runs: the live line says "Needs answer" or "Needs permission" where the work was.
   if (working || (ATTENTION.includes(session.state) && session.turn_activity?.phase?.kind === 'waiting')) {
-    if (compacting) return { kind: 'working', lead: 'Compacting the conversation', compacting, live: liveLine(session, compacting) };
+    if (compacting)
+      return { kind: 'working', lead: 'Compacting the conversation', compacting, live: liveLine(session, compacting) };
     const turn = session.turn_timings?.at(-1);
     // The Thread runs a turn whose timing has not come yet: all there is belongs to the last turn, which ended or was cut off, so the line says "Working" alone.
     const last = turnState(turn, connected);
-    if ((last === 'ended' || last === 'cut') && LIVE.includes(session.state)) return { kind: 'working', lead: '', compacting };
+    if ((last === 'ended' || last === 'cut') && LIVE.includes(session.state))
+      return { kind: 'working', lead: '', compacting };
     const activity = session.turn_activity;
     const todo = todoLine(activity?.todos, turn?.started_at);
-    return { kind: 'working', lead: activity?.intent ?? '', compacting, retry: activity?.retry, ...(activity?.plan && todo?.kind === 'list' ? { plan: true } : {}), ...(session.compacting_background ? { background: true } : {}), todo, live: liveLine(session, compacting) };
+    return {
+      kind: 'working',
+      lead: activity?.intent ?? '',
+      compacting,
+      retry: activity?.retry,
+      ...(activity?.plan && todo?.kind === 'list' ? { plan: true } : {}),
+      ...(session.compacting_background ? { background: true } : {}),
+      todo,
+      live: liveLine(session, compacting),
+    };
   }
   if (readOnly(session)) return null;
   if (session.state === 'cancelled' && session.stop_reason) {
@@ -77,7 +156,8 @@ export function statusLine(session: SessionDetail, working: boolean, compacting:
     return { kind: 'stopped', short, long, notYours };
   }
   const objective = session.execution?.objective;
-  if (session.execution?.mode === 'autopilot' && objective?.status === 'paused' && objective.pause_reason) return { kind: 'paused', text: `Autopilot paused: ${objective.pause_reason}` };
+  if (session.execution?.mode === 'autopilot' && objective?.status === 'paused' && objective.pause_reason)
+    return { kind: 'paused', text: `Autopilot paused: ${objective.pause_reason}` };
   return null;
 }
 
@@ -88,7 +168,13 @@ export function statusLine(session: SessionDetail, working: boolean, compacting:
 export type LiveMark = 'dot' | 'ring' | 'wait' | 'you' | 'subagents';
 
 /** What the turn does now, as the strip's one live line: [mark] phase · detail · elapsed (since `since`); `item` is the running command or the streaming thought the peek shows. */
-export interface Live { mark: LiveMark; phase: string; detail?: string; since?: string; item?: Item }
+export interface Live {
+  mark: LiveMark;
+  phase: string;
+  detail?: string;
+  since?: string;
+  item?: Item;
+}
 
 /** A model call silent this long reads as a wait, not work: its mark stops. */
 export const WAIT_STILL_MS = 60_000;
@@ -111,13 +197,23 @@ const READS = new Set(['view', 'read', 'list']);
  */
 export function liveLine(session: SessionDetail, compacting: boolean): Live | null {
   const phase = session.turn_activity?.phase;
-  if (compacting || phase?.by === 'compaction') return { mark: 'dot', phase: 'Compacting the conversation', since: phase?.by === 'compaction' ? phase.since : undefined };
+  if (compacting || phase?.by === 'compaction')
+    return {
+      mark: 'dot',
+      phase: 'Compacting the conversation',
+      since: phase?.by === 'compaction' ? phase.since : undefined,
+    };
   if (phase?.kind === 'waiting') {
     // The request's card (the composer, for one question) says what is asked: the line keeps the wait's clock, which nothing else shows.
     if (askShown(session.interactions)) return { mark: 'you', phase: 'Waiting on you', since: phase.since };
     // Only a plan review is left to wait on here, and it is an answer.
     const permission = session.state === 'awaiting_permission' && !session.interactions.some(awaitsUser);
-    return { mark: 'you', phase: STATE_LABELS[permission ? 'awaiting_permission' : 'awaiting_answer'], detail: phase.detail, since: phase.since };
+    return {
+      mark: 'you',
+      phase: STATE_LABELS[permission ? 'awaiting_permission' : 'awaiting_answer'],
+      detail: phase.detail,
+      since: phase.since,
+    };
   }
   // A Fusion phase reviewing the draft calls no tool and writes nothing in the conversation.
   const review = session.turn_activity?.fusion?.phases.find((p) => p.status === 'running' && reviews(p));
@@ -125,7 +221,8 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
   const running = session.subagents.filter((s) => s.status === 'running').length;
   const commands = backgroundCommands(session.background_tasks).filter(commandRunning).length;
   const waiting = `Waiting on ${plural(running, 'subagent')}${commands ? ` · ${plural(commands, 'command')} running` : ''}`;
-  if (running && phase && (phase.by === 'subagent' || (!!phase.calls && phase.calls === phase.subagents))) return { mark: 'subagents', phase: waiting };
+  if (running && phase && (phase.by === 'subagent' || (!!phase.calls && phase.calls === phase.subagents)))
+    return { mark: 'subagents', phase: waiting };
   if (!phase) return null;
   const items = (session.recent_items ?? session.items).filter((i) => !i.agent_id);
   if (phase.kind === 'local') {
@@ -136,16 +233,24 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
     const reads = calls.filter((i) => READS.has(i.tool?.name.toLowerCase() ?? '')).length;
     const kind = toolKind(tool);
     const arg = phase.detail || tool;
-    const words = READS.has(tool.toLowerCase()) ? (reads > 1 ? `Reading ${plural(reads, 'file')}` : `Reading ${arg}`)
-      : kind === 'file' ? `Editing ${arg}`
-      : kind === 'search' ? `Searching ${arg}`
-      : kind === 'command' ? `Running ${arg}`
-      : `Running ${[tool, phase.detail].filter(Boolean).join(' ')}`;
+    const words = READS.has(tool.toLowerCase())
+      ? reads > 1
+        ? `Reading ${plural(reads, 'file')}`
+        : `Reading ${arg}`
+      : kind === 'file'
+        ? `Editing ${arg}`
+        : kind === 'search'
+          ? `Searching ${arg}`
+          : kind === 'command'
+            ? `Running ${arg}`
+            : `Running ${[tool, phase.detail].filter(Boolean).join(' ')}`;
     // The phase names the oldest running tool, so the peek's output is the oldest running command's.
     const item = kind === 'command' ? calls.find((i) => toolKind(i.tool?.name ?? '') === 'command') : undefined;
     // A call on a background shell (a read of it) counts from the shell's start, as the shell's own row does: one command, one clock.
     const shell = calls.find((i) => i.tool?.name === tool)?.tool?.shell_id;
-    const started = shell ? backgroundCommands(session.background_tasks).find((c) => c.id === shell && commandRunning(c))?.started_at : undefined;
+    const started = shell
+      ? backgroundCommands(session.background_tasks).find((c) => c.id === shell && commandRunning(c))?.started_at
+      : undefined;
     return { mark: 'ring', phase: words, since: started ?? phase.since, ...(item ? { item } : {}) };
   }
   // The model: what its newest item since the call began is says whether it thinks or writes; nothing yet is a wait.
@@ -178,7 +283,13 @@ export function todoBlocks(tally: TodoTally): Block[] {
   const n = (status: string) => tally.stages.find((s) => s.status === status)?.n ?? 0;
   const blocks: Block[] = [
     { key: 'done', tone: 'success', Icon: Check, label: tally.done, title: `${tally.done} done` },
-    { key: 'in_progress', tone: 'accent', Icon: CircleDot, label: n('in_progress'), title: `${n('in_progress')} in progress` },
+    {
+      key: 'in_progress',
+      tone: 'accent',
+      Icon: CircleDot,
+      label: n('in_progress'),
+      title: `${n('in_progress')} in progress`,
+    },
     { key: 'blocked', tone: 'warning', Icon: Ban, label: n('blocked'), title: `${n('blocked')} blocked` },
     { key: 'pending', tone: 'none', Icon: Circle, label: n('pending'), title: `${n('pending')} to do` },
     { key: 'open', tone: 'none', label: `${tally.open} open`, title: `${tally.open} open` },
@@ -196,9 +307,17 @@ function TodoCountLine({ tally }: Readonly<{ tally: TodoTally }>) {
   const blocked = n('blocked');
   return (
     <span className="shrink-0 tabular-nums">
-      <span className="text-body">{`${tally.done} of ${tally.total}`}<span className="max-sm:hidden"> done</span></span>
+      <span className="text-body">
+        {`${tally.done} of ${tally.total}`}
+        <span className="max-sm:hidden"> done</span>
+      </span>
       {working > 0 && <span className="max-sm:hidden">{` · ${working} in progress`}</span>}
-      {blocked > 0 && <>{' · '}<span className="text-warning">{`${blocked} blocked`}</span></>}
+      {blocked > 0 && (
+        <>
+          {' · '}
+          <span className="text-warning">{`${blocked} blocked`}</span>
+        </>
+      )}
       {tally.open > 0 && <span className="max-sm:hidden">{` · ${tally.open} open`}</span>}
     </span>
   );
@@ -218,7 +337,9 @@ export function subagentBlocks(subagents: readonly Subagent[]): Block[] {
 
 /** "Subagents: 5, 1 failed, 3 running, 1 done" for the strip's name; "or more" while older ones wait in the record. */
 function subagentSentence(subagents: readonly Subagent[], before?: string): string {
-  return `Subagents: ${subagents.length}${before ? ' or more' : ''}${subagentBlocks(subagents).map((b) => `, ${b.title}`).join('')}`;
+  return `Subagents: ${subagents.length}${before ? ' or more' : ''}${subagentBlocks(subagents)
+    .map((b) => `, ${b.title}`)
+    .join('')}`;
 }
 
 const Sep = () => <span className="shrink-0 text-faint">·</span>;
@@ -231,7 +352,12 @@ const todoTurns = (session: SessionDetail) => (session.turn_timings ?? []).filte
  * commands, or runs on Copilot Fusion (whose turns the list reads from the record) and has had a turn.
  */
 export function stripHasAgents(session: SessionDetail): boolean {
-  return session.subagents.length > 0 || backgroundCommands(session.background_tasks).length > 0 || !!session.turn_activity?.fusion || (session.model === 'auto' && !!session.turn_timings?.length);
+  return (
+    session.subagents.length > 0 ||
+    backgroundCommands(session.background_tasks).length > 0 ||
+    !!session.turn_activity?.fusion ||
+    (session.model === 'auto' && !!session.turn_timings?.length)
+  );
 }
 
 /** The strip draws a todo button, working or idle: a known list with rows, or turns that changed one (the history). Task.tsx keeps the jump arrow on the row then. */
@@ -244,7 +370,8 @@ export function stripHasTodos(session: SessionDetail): boolean {
  * A strip button: the ghost Button's tonal ramp (`fill-hover`, pressed and open `fill-strong`), switched at once. Not a
  * `Button`: its `[&_svg]` size would resize the Blocks glyphs inside.
  */
-const STRIP = 'flex h-8 items-center rounded-sm px-2 text-left text-caption text-muted hover:bg-fill-hover active:bg-fill-strong aria-expanded:bg-fill-strong pointer-coarse:h-11';
+const STRIP =
+  'flex h-8 items-center rounded-sm px-2 text-left text-caption text-muted hover:bg-fill-hover active:bg-fill-strong aria-expanded:bg-fill-strong pointer-coarse:h-11';
 
 /**
  * The strip in three sections on one row: the todo list, the progress line and the subagents,
@@ -257,278 +384,416 @@ const STRIP = 'flex h-8 items-center rounded-sm px-2 text-left text-caption text
  * opens from the bottom, and the arrow stands alone). `error`: why the last jump to a subagent
  * did not land, said in the sheet.
  */
-export const StatusLine = memo(function StatusLine({ line: given, session, since, hidden, hideTodos = false, error, jump, onJump, onKept }: Readonly<{
-  line: Line | null;
-  session: SessionDetail;
-  /** When the subagents that outlived the turn started, which the clock then counts from. */
-  since?: string;
-  hidden: boolean;
-  /** A subagent fills the Conversation pane: the Thread's todo list and its history are not its own. */
-  hideTodos?: boolean;
-  error?: string;
-  /** The reader is away from the bottom: the arrow shows. */
-  jump: boolean;
-  onJump: MouseEventHandler<HTMLButtonElement>;
-  /** The kept list that stands in for an unknown live one, as it changes: a reply's plan ticks off from it too. */
-  onKept?: (view: TodoView | undefined) => void;
-}>) {
-  // A working line with nothing of its own (no list, no stated intent, no compaction, no retry) says "Working":
-  // the strip is never blank while a turn works. Subagents that outlived the turn (`since`) also count their time.
-  // Between a tool's end and the next model call nothing is live for a moment: the last live line holds for LIVE_HOLD_MS, so the strip does not blink.
-  const held = useHeld(given?.kind === 'working' ? given.live : null, given?.kind === 'working', LIVE_HOLD_MS);
-  const line = given?.kind === 'working' && !given.live && held ? { ...given, live: held } : given;
-  const shownLine = hidden ? null : line;
-  const index = useSubagentIndex();
-  const any = !!index?.subagents.length;
-  const subagents = hidden || !any ? undefined : index!.subagents;
-  // Only inside a Thread, whose scope holds the list it opens.
-  const listable = !!index && (any || stripHasAgents(session));
-  const agents = !hidden && listable;
-  const timing = session.turn_timings?.at(-1);
-  // The live region still says a turn started when the strip draws nothing for it.
-  const spoken = hidden ? null : line;
-  const cue = useCue(spoken, timing?.id ?? '');
-  const api = useApi();
-  const activity = session.turn_activity?.todos;
-  const known = activity?.known && activity.counts.total ? activity : undefined;
-  const turns = hideTodos ? [] : todoTurns(session);
-  // The history read: with the list unknown (a closed Thread) the last list uam wrote stands in for it, and the ledger reads the records afresh each time it opens.
-  const [history, setHistory] = useState<{ id: string; data?: TodoHistory; error?: string } | null>(null);
-  const kept = history?.id === session.id ? history : null;
-  const reading = useRef<AbortController | null>(null);
-  const read = useCallback((id: string) => {
-    reading.current?.abort();
-    const controller = new AbortController();
-    reading.current = controller;
-    api.todoHistory(id, controller.signal).then(
-      (data) => setHistory({ id, data }),
-      (err: unknown) => {
-        if (!controller.signal.aborted) setHistory({ id, error: describeError(err) });
+export const StatusLine = memo(
+  function StatusLine({
+    line: given,
+    session,
+    since,
+    hidden,
+    hideTodos = false,
+    error,
+    jump,
+    onJump,
+    onKept,
+  }: Readonly<{
+    line: Line | null;
+    session: SessionDetail;
+    /** When the subagents that outlived the turn started, which the clock then counts from. */
+    since?: string;
+    hidden: boolean;
+    /** A subagent fills the Conversation pane: the Thread's todo list and its history are not its own. */
+    hideTodos?: boolean;
+    error?: string;
+    /** The reader is away from the bottom: the arrow shows. */
+    jump: boolean;
+    onJump: MouseEventHandler<HTMLButtonElement>;
+    /** The kept list that stands in for an unknown live one, as it changes: a reply's plan ticks off from it too. */
+    onKept?: (view: TodoView | undefined) => void;
+  }>) {
+    // A working line with nothing of its own (no list, no stated intent, no compaction, no retry) says "Working":
+    // the strip is never blank while a turn works. Subagents that outlived the turn (`since`) also count their time.
+    // Between a tool's end and the next model call nothing is live for a moment: the last live line holds for LIVE_HOLD_MS, so the strip does not blink.
+    const held = useHeld(given?.kind === 'working' ? given.live : null, given?.kind === 'working', LIVE_HOLD_MS);
+    const line = given?.kind === 'working' && !given.live && held ? { ...given, live: held } : given;
+    const shownLine = hidden ? null : line;
+    const index = useSubagentIndex();
+    const any = !!index?.subagents.length;
+    const subagents = hidden || !any ? undefined : index!.subagents;
+    // Only inside a Thread, whose scope holds the list it opens.
+    const listable = !!index && (any || stripHasAgents(session));
+    const agents = !hidden && listable;
+    const timing = session.turn_timings?.at(-1);
+    // The live region still says a turn started when the strip draws nothing for it.
+    const spoken = hidden ? null : line;
+    const cue = useCue(spoken, timing?.id ?? '');
+    const api = useApi();
+    const activity = session.turn_activity?.todos;
+    const known = activity?.known && activity.counts.total ? activity : undefined;
+    const turns = hideTodos ? [] : todoTurns(session);
+    // The history read: with the list unknown (a closed Thread) the last list uam wrote stands in for it, and the ledger reads the records afresh each time it opens.
+    const [history, setHistory] = useState<{ id: string; data?: TodoHistory; error?: string } | null>(null);
+    const kept = history?.id === session.id ? history : null;
+    const reading = useRef<AbortController | null>(null);
+    const read = useCallback(
+      (id: string) => {
+        reading.current?.abort();
+        const controller = new AbortController();
+        reading.current = controller;
+        api.todoHistory(id, controller.signal).then(
+          (data) => setHistory({ id, data }),
+          (err: unknown) => {
+            if (!controller.signal.aborted) setHistory({ id, error: describeError(err) });
+          },
+        );
       },
+      [api],
     );
-  }, [api]);
-  useEffect(() => () => reading.current?.abort(), []);
-  const wantLive = !known && turns.length > 0;
-  useEffect(() => {
-    if (wantLive) read(session.id);
-  }, [wantLive, turns.length, session.id, read]);
-  const keptView = kept?.data?.live?.known && kept.data.live.counts.total ? kept.data.live : undefined;
-  useEffect(() => onKept?.(keptView), [keptView, onKept]);
-  const shownView = known ?? keptView;
-  const working = line?.kind === 'working';
-  // Idle, the latest turn's card states these same counts (TurnTodo): the strip leaves them to it and keeps the history.
-  const latest = session.turn_timings?.at(-1);
-  const told = !working && !!shownView && !!latest?.ended_at && latest === turns.at(-1) && tallyWords(todoTally(latest.todo!)) === tallyWords(todoTally(shownView.counts));
-  const view = hideTodos || told ? undefined : shownView;
-  const list = line?.kind === 'working' ? line.todo : undefined;
-  // Idle, or working with a list the line says nothing of (untouched, all done), the counts alone draw the blocks.
-  const tally = view ? (list ?? todoTally(view.counts)) : undefined;
-  const plan = shownLine?.kind === 'working' && shownLine.plan;
-  const todoId = useId();
-  const historyId = useId();
-  const readerId = useId();
-  const linksId = useId();
-  const links = useLinks(session.id);
-  const row = useRef<HTMLDivElement>(null);
-  // Phone or not is chosen as a reader opens, so a resize does not remount it. The todo and history readers hang off their buttons.
-  const [todoReader, setTodoReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(null);
-  const [historyReader, setHistoryReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(null);
-  const [linksReader, setLinksReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(null);
-  // The sheet: `opener` takes the focus back, `lift` is the strip button drawn above the dim, `to` where it opens;
-  // `n` counts the openings, so a new one starts afresh; `leaving`: it closes for a jump into the conversation.
-  const [reader, setReader] = useState<{ open: boolean; phone: boolean; opener: HTMLElement | null; lift: HTMLElement | null; to: SheetTo | null; n: number; leaving: boolean } | null>(null);
-  const confirming = useStopConfirming();
-  // With nothing left to show (the turn ended, the conversation closed), a reader goes too.
-  if (reader && !listable) setReader(null);
-  if (todoReader && !view) setTodoReader(null);
-  if (historyReader && !turns.length) setHistoryReader(null);
-  if (linksReader && !links.available) setLinksReader(null);
-  const sheetMode = () => window.matchMedia(PHONE).matches || hidden;
-  // A subagent row or chip in the conversation opens the same sheet, on the subagent or the reply's list; a jump closes it.
-  const request = useSheetRequest();
-  const [seen, setSeen] = useState(request?.n);
-  if (request && request.n !== seen) {
-    setSeen(request.n);
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (request.to) setReader({ open: true, phone: sheetMode(), opener, lift: document.getElementById('subagents-link'), to: request.to, n: (reader?.n ?? 0) + 1, leaving: false });
-    else if (reader?.open) setReader({ ...reader, open: false, leaving: true });
-  }
-  // A stop's confirmation sits outside the sheet: a press there is not a press away from it.
-  const close = () => {
-    if (!confirming) setReader((r) => r && { ...r, open: false });
-  };
-  const closed = () => setReader(null);
-  const rowShown = !!(shownLine || agents || (!hidden && (view || turns.length || links.available)));
-  const arrow = (
-    <Appear show={jump} className={cn('shrink-0', !rowShown && 'ml-auto')}>
-      <Tip label="Jump to bottom">
-        <Button variant="secondary" size="icon" aria-label="Jump to bottom" className="shadow-float" onClick={onJump}>
-          <ArrowDown />
-        </Button>
-      </Tip>
-    </Appear>
-  );
-  const names = new Map(session.subagents.map((s) => [s.id, s.label || s.name]));
-  // The ledger: every row the turns kept, the live list (this page's, when known) as its newest state.
-  const records = kept?.data ? { ...kept.data, live: known ?? kept.data.live } : null;
-  const ledger = records ? todoLedger(records, session.turn_timings) : [];
-  const byId = new Map(ledger.map((r) => [r.todo.id, r]));
-  const lastTurn = turns.at(-1);
-  const parts: ReaderParts | null = view && tally ? {
-    todos: view.todos,
-    counts: view.counts,
-    facts: [
-      working ? (view.touched ? '' : 'Left by the last turn; this turn has not changed it yet') : lastTurn?.ended_at ? `As the last turn left it, ${clockTime(lastTurn.ended_at)}` : '',
-      view.omitted ? `${view.omitted} more not shown` : '',
-    ].filter(Boolean),
-    sections: todoSections(view),
-    rows: view.todos,
-    now: working ? view.now : undefined,
-    foot: 'Read only · to change it, ask in the chat',
-    name: (t) => names.get(t.agent_id ?? ''),
-    blocks: <Blocks items={todoBlocks(tally)} className="self-start" />,
-    history: records,
-    timings: session.turn_timings,
-    pending: !kept,
-  } : null;
-  const ledgerParts: ReaderParts = {
-    todos: [],
-    counts: {},
-    glyph: History,
-    right: <span className="shrink-0 text-caption tabular-nums text-muted">{`${plural(ledger.length, 'row')} · ${plural(kept?.data?.turns.length ?? turns.length, 'turn')}`}</span>,
-    facts: [kept?.data ? 'Every row the agents kept, with when it changed; rows they removed stay here' : (kept?.error ?? '…')],
-    sections: ledgerSections(ledger),
-    rows: ledger.map((r) => r.todo),
-    foot: 'Kept by uam when each turn ended',
-    history: records,
-    timings: session.turn_timings,
-    name: (t) => byId.get(t.id)?.todo.agent ?? names.get(t.agent_id ?? ''),
-    stamp: (t) => {
-      const r = byId.get(t.id);
-      return r && (
-        <>
-          {ledgerStamp(r, r.at ? clockTime(r.at) : '')}
-          {r.removed && <span className="text-muted"> · removed from the list since</span>}
-        </>
-      );
-    },
-  };
-  return (
-    <>
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {spoken ? cue : ''}
-      </div>
-      {rowShown ? (
-        // Three sections on one row: the list and its history, the progress line, then the arrow and the subagents, each lit and lifted on its own.
-        <div ref={row} className="flex h-8 min-w-0 flex-1 items-center gap-1 bg-canvas pointer-coarse:h-11">
-          {view && tally && (
-            <button
-              type="button"
-              onClick={(e) => {
-                setTodoReader({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget });
-                // The reader groups the rows by the turn that added each, which only the kept records say.
-                read(session.id);
-              }}
-              aria-haspopup="dialog"
-              aria-expanded={todoReader?.open === true}
-              aria-controls={todoReader?.open ? todoId : undefined}
-              className={cn(STRIP, 'shrink-0 gap-2')}
-            >
-              {/* The blocks dim while a working turn has not touched the last turn's list; a phone keeps the glyph and the count. */}
-              <span aria-hidden="true" className={cn('flex items-center gap-2', list?.kind === 'carried' && 'opacity-55')}>
-                <ListChecks className="size-3.5 shrink-0 text-muted" />
-                <TodoCountLine tally={tally} />
-              </span>
-              <span className="sr-only">{`${list ? todoWords(list, plan) : `Todo ${tallyWords(tally)}`}. Show the list`}</span>
-            </button>
-          )}
-          {turns.length > 0 && (
-            <button
-              type="button"
-              onClick={(e) => {
-                setHistoryReader({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget });
-                read(session.id);
-              }}
-              aria-haspopup="dialog"
-              aria-expanded={historyReader?.open === true}
-              aria-controls={historyReader?.open ? historyId : undefined}
-              className={cn(STRIP, 'shrink-0 gap-2')}
-            >
-              <span aria-hidden="true" className="flex items-center gap-2">
-                <History className="size-3.5 shrink-0 text-muted" />
-                <span className="shrink-0 tabular-nums">
-                  <span className="max-sm:hidden">{plural(turns.length, 'turn')}</span>
-                  <span className="sm:hidden">{turns.length}</span>
-                </span>
-              </span>
-              <span className="sr-only">{`Todo history: ${plural(turns.length, 'turn')} changed the list. Show the history`}</span>
-            </button>
-          )}
-          <div className="flex min-w-0 flex-1 justify-center">{shownLine && <Progress line={shownLine} since={since} />}</div>
-          {arrow}
-          {!hidden && links.available && (
-            <button
-              type="button"
-              onClick={(e) => setLinksReader({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget })}
-              aria-haspopup="dialog"
-              aria-expanded={linksReader?.open === true}
-              aria-controls={linksReader?.open ? linksId : undefined}
-              className={cn(STRIP, 'shrink-0 gap-2', links.waiting > 0 && 'bg-attention-wash text-attention hover:bg-attention-wash active:bg-attention-wash aria-expanded:bg-attention-wash')}
-            >
-              <MessagesSquare aria-hidden="true" className={cn('size-3.5 shrink-0', !links.waiting && 'text-muted')} />
-              {/* A phone keeps the glyph, the count and the tone. */}
-              <span aria-hidden="true" className="shrink-0 tabular-nums">
-                {links.count}
-                {links.waiting > 0 && <span className="max-sm:hidden">{` · ${links.waiting} waiting`}</span>}
-              </span>
-              <span className="sr-only">{`Linked threads, ${links.count}${links.waiting ? `, ${links.waiting} waiting` : ''}`}</span>
-            </button>
-          )}
-          {agents && (
-            <button
-              id="subagents-link"
-              type="button"
-              onClick={(e) => setReader({ open: true, phone: sheetMode(), opener: e.currentTarget, lift: e.currentTarget, to: null, n: (reader?.n ?? 0) + 1, leaving: false })}
-              aria-haspopup="dialog"
-              aria-expanded={reader?.open === true}
-              aria-controls={reader?.open ? readerId : undefined}
-              className={cn(STRIP, 'shrink-0 gap-2')}
-            >
-              <Workflow aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
-              {subagents ? (
-                <>
-                  {/* A phone keeps the glyph, a failed cell and "3/5" (running of all), so the live line keeps its room. */}
-                  <Blocks aria-hidden="true" items={subagentBlocks(subagents)} className="max-sm:hidden" />
-                  <Blocks aria-hidden="true" items={subagentBlocks(subagents).filter((b) => b.key === 'failed')} className="sm:hidden" />
-                  <span aria-hidden="true" className="shrink-0 tabular-nums sm:hidden">{`${countSubagents(subagents).running}/${subagents.length}`}</span>
-                  <span className="sr-only">{`${subagentSentence(subagents, index?.before)}. Show the subagents`}</span>
-                </>
-              ) : (
-                <span className="sr-only">Show the agents and commands</span>
-              )}
-            </button>
-          )}
+    useEffect(() => () => reading.current?.abort(), []);
+    const wantLive = !known && turns.length > 0;
+    useEffect(() => {
+      if (wantLive) read(session.id);
+    }, [wantLive, turns.length, session.id, read]);
+    const keptView = kept?.data?.live?.known && kept.data.live.counts.total ? kept.data.live : undefined;
+    useEffect(() => onKept?.(keptView), [keptView, onKept]);
+    const shownView = known ?? keptView;
+    const working = line?.kind === 'working';
+    // Idle, the latest turn's card states these same counts (TurnTodo): the strip leaves them to it and keeps the history.
+    const latest = session.turn_timings?.at(-1);
+    const told =
+      !working &&
+      !!shownView &&
+      !!latest?.ended_at &&
+      latest === turns.at(-1) &&
+      tallyWords(todoTally(latest.todo!)) === tallyWords(todoTally(shownView.counts));
+    const view = hideTodos || told ? undefined : shownView;
+    const list = line?.kind === 'working' ? line.todo : undefined;
+    // Idle, or working with a list the line says nothing of (untouched, all done), the counts alone draw the blocks.
+    const tally = view ? (list ?? todoTally(view.counts)) : undefined;
+    const plan = shownLine?.kind === 'working' && shownLine.plan;
+    const todoId = useId();
+    const historyId = useId();
+    const readerId = useId();
+    const linksId = useId();
+    const links = useLinks(session.id);
+    const row = useRef<HTMLDivElement>(null);
+    // Phone or not is chosen as a reader opens, so a resize does not remount it. The todo and history readers hang off their buttons.
+    const [todoReader, setTodoReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(null);
+    const [historyReader, setHistoryReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(
+      null,
+    );
+    const [linksReader, setLinksReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(null);
+    // The sheet: `opener` takes the focus back, `lift` is the strip button drawn above the dim, `to` where it opens;
+    // `n` counts the openings, so a new one starts afresh; `leaving`: it closes for a jump into the conversation.
+    const [reader, setReader] = useState<{
+      open: boolean;
+      phone: boolean;
+      opener: HTMLElement | null;
+      lift: HTMLElement | null;
+      to: SheetTo | null;
+      n: number;
+      leaving: boolean;
+    } | null>(null);
+    const confirming = useStopConfirming();
+    // With nothing left to show (the turn ended, the conversation closed), a reader goes too.
+    if (reader && !listable) setReader(null);
+    if (todoReader && !view) setTodoReader(null);
+    if (historyReader && !turns.length) setHistoryReader(null);
+    if (linksReader && !links.available) setLinksReader(null);
+    const sheetMode = () => window.matchMedia(PHONE).matches || hidden;
+    // A subagent row or chip in the conversation opens the same sheet, on the subagent or the reply's list; a jump closes it.
+    const request = useSheetRequest();
+    const [seen, setSeen] = useState(request?.n);
+    if (request && request.n !== seen) {
+      setSeen(request.n);
+      const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (request.to)
+        setReader({
+          open: true,
+          phone: sheetMode(),
+          opener,
+          lift: document.getElementById('subagents-link'),
+          to: request.to,
+          n: (reader?.n ?? 0) + 1,
+          leaving: false,
+        });
+      else if (reader?.open) setReader({ ...reader, open: false, leaving: true });
+    }
+    // A stop's confirmation sits outside the sheet: a press there is not a press away from it.
+    const close = () => {
+      if (!confirming) setReader((r) => r && { ...r, open: false });
+    };
+    const closed = () => setReader(null);
+    const rowShown = !!(shownLine || agents || (!hidden && (view || turns.length || links.available)));
+    const arrow = (
+      <Appear show={jump} className={cn('shrink-0', !rowShown && 'ml-auto')}>
+        <Tip label="Jump to bottom">
+          <Button variant="secondary" size="icon" aria-label="Jump to bottom" className="shadow-float" onClick={onJump}>
+            <ArrowDown />
+          </Button>
+        </Tip>
+      </Appear>
+    );
+    const names = new Map(session.subagents.map((s) => [s.id, s.label || s.name]));
+    // The ledger: every row the turns kept, the live list (this page's, when known) as its newest state.
+    const records = kept?.data ? { ...kept.data, live: known ?? kept.data.live } : null;
+    const ledger = records ? todoLedger(records, session.turn_timings) : [];
+    const byId = new Map(ledger.map((r) => [r.todo.id, r]));
+    const lastTurn = turns.at(-1);
+    const parts: ReaderParts | null =
+      view && tally
+        ? {
+            todos: view.todos,
+            counts: view.counts,
+            facts: [
+              working
+                ? view.touched
+                  ? ''
+                  : 'Left by the last turn; this turn has not changed it yet'
+                : lastTurn?.ended_at
+                  ? `As the last turn left it, ${clockTime(lastTurn.ended_at)}`
+                  : '',
+              view.omitted ? `${view.omitted} more not shown` : '',
+            ].filter(Boolean),
+            sections: todoSections(view),
+            rows: view.todos,
+            now: working ? view.now : undefined,
+            foot: 'Read only · to change it, ask in the chat',
+            name: (t) => names.get(t.agent_id ?? ''),
+            blocks: <Blocks items={todoBlocks(tally)} className="self-start" />,
+            history: records,
+            timings: session.turn_timings,
+            pending: !kept,
+          }
+        : null;
+    const ledgerParts: ReaderParts = {
+      todos: [],
+      counts: {},
+      glyph: History,
+      right: (
+        <span className="shrink-0 text-caption tabular-nums text-muted">{`${plural(ledger.length, 'row')} · ${plural(kept?.data?.turns.length ?? turns.length, 'turn')}`}</span>
+      ),
+      facts: [
+        kept?.data
+          ? 'Every row the agents kept, with when it changed; rows they removed stay here'
+          : (kept?.error ?? '…'),
+      ],
+      sections: ledgerSections(ledger),
+      rows: ledger.map((r) => r.todo),
+      foot: 'Kept by uam when each turn ended',
+      history: records,
+      timings: session.turn_timings,
+      name: (t) => byId.get(t.id)?.todo.agent ?? names.get(t.agent_id ?? ''),
+      stamp: (t) => {
+        const r = byId.get(t.id);
+        return (
+          r && (
+            <>
+              {ledgerStamp(r, r.at ? clockTime(r.at) : '')}
+              {r.removed && <span className="text-muted"> · removed from the list since</span>}
+            </>
+          )
+        );
+      },
+    };
+    return (
+      <>
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {spoken ? cue : ''}
         </div>
-      ) : (
-        arrow
-      )}
-      {todoReader && parts && (
-        <Reader id={todoId} open={todoReader.open} phone={todoReader.phone} anchor={todoReader.anchor} side="top" label={plan ? 'Plan' : 'Todo'} title={plan ? 'Plan' : 'Todo'} parts={parts} onClose={() => setTodoReader((r) => r && { ...r, open: false })} onClosed={() => setTodoReader(null)} />
-      )}
-      {historyReader && (
-        <Reader id={historyId} open={historyReader.open} phone={historyReader.phone} anchor={historyReader.anchor} side="top" label="Todo history" title="Todo history" parts={ledgerParts} onClose={() => setHistoryReader((r) => r && { ...r, open: false })} onClosed={() => setHistoryReader(null)} />
-      )}
-      {linksReader && (
-        <LinkedReader id={linksId} open={linksReader.open} phone={linksReader.phone} anchor={linksReader.anchor} session={session} onClose={() => setLinksReader((r) => r && { ...r, open: false })} onClosed={() => setLinksReader(null)} />
-      )}
-      {reader && (
-        <StripReader id={readerId} open={reader.open} phone={reader.phone} row={row} lift={reader.lift} back={reader.leaving ? null : reader.opener} body={<Suspense fallback={null}><SubagentSheetBody key={reader.n} to={reader.to} error={error} phone={reader.phone} /></Suspense>} onClose={close} onClosed={closed} />
-      )}
-    </>
-  );
-}, (a, b) => (Object.keys(a) as (keyof typeof a)[]).every((key) => a[key] === b[key]
-  // The line and the Task are new objects on every streamed frame; the strip reads neither's transcript rows.
-  || (key === 'session' && sameOutsideTranscript(a.session, b.session)) || (key === 'line' && JSON.stringify(a.line) === JSON.stringify(b.line))));
+        {rowShown ? (
+          // Three sections on one row: the list and its history, the progress line, then the arrow and the subagents, each lit and lifted on its own.
+          <div ref={row} className="flex h-8 min-w-0 flex-1 items-center gap-1 bg-canvas pointer-coarse:h-11">
+            {view && tally && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  setTodoReader({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget });
+                  // The reader groups the rows by the turn that added each, which only the kept records say.
+                  read(session.id);
+                }}
+                aria-haspopup="dialog"
+                aria-expanded={todoReader?.open === true}
+                aria-controls={todoReader?.open ? todoId : undefined}
+                className={cn(STRIP, 'shrink-0 gap-2')}
+              >
+                {/* The blocks dim while a working turn has not touched the last turn's list; a phone keeps the glyph and the count. */}
+                <span
+                  aria-hidden="true"
+                  className={cn('flex items-center gap-2', list?.kind === 'carried' && 'opacity-55')}
+                >
+                  <ListChecks className="size-3.5 shrink-0 text-muted" />
+                  <TodoCountLine tally={tally} />
+                </span>
+                <span className="sr-only">{`${list ? todoWords(list, plan) : `Todo ${tallyWords(tally)}`}. Show the list`}</span>
+              </button>
+            )}
+            {turns.length > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  setHistoryReader({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget });
+                  read(session.id);
+                }}
+                aria-haspopup="dialog"
+                aria-expanded={historyReader?.open === true}
+                aria-controls={historyReader?.open ? historyId : undefined}
+                className={cn(STRIP, 'shrink-0 gap-2')}
+              >
+                <span aria-hidden="true" className="flex items-center gap-2">
+                  <History className="size-3.5 shrink-0 text-muted" />
+                  <span className="shrink-0 tabular-nums">
+                    <span className="max-sm:hidden">{plural(turns.length, 'turn')}</span>
+                    <span className="sm:hidden">{turns.length}</span>
+                  </span>
+                </span>
+                <span className="sr-only">{`Todo history: ${plural(turns.length, 'turn')} changed the list. Show the history`}</span>
+              </button>
+            )}
+            <div className="flex min-w-0 flex-1 justify-center">
+              {shownLine && <Progress line={shownLine} since={since} />}
+            </div>
+            {arrow}
+            {!hidden && links.available && (
+              <button
+                type="button"
+                onClick={(e) =>
+                  setLinksReader({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget })
+                }
+                aria-haspopup="dialog"
+                aria-expanded={linksReader?.open === true}
+                aria-controls={linksReader?.open ? linksId : undefined}
+                className={cn(
+                  STRIP,
+                  'shrink-0 gap-2',
+                  links.waiting > 0 &&
+                    'bg-attention-wash text-attention hover:bg-attention-wash active:bg-attention-wash aria-expanded:bg-attention-wash',
+                )}
+              >
+                <MessagesSquare
+                  aria-hidden="true"
+                  className={cn('size-3.5 shrink-0', !links.waiting && 'text-muted')}
+                />
+                {/* A phone keeps the glyph, the count and the tone. */}
+                <span aria-hidden="true" className="shrink-0 tabular-nums">
+                  {links.count}
+                  {links.waiting > 0 && <span className="max-sm:hidden">{` · ${links.waiting} waiting`}</span>}
+                </span>
+                <span className="sr-only">{`Linked threads, ${links.count}${links.waiting ? `, ${links.waiting} waiting` : ''}`}</span>
+              </button>
+            )}
+            {agents && (
+              <button
+                id="subagents-link"
+                type="button"
+                onClick={(e) =>
+                  setReader({
+                    open: true,
+                    phone: sheetMode(),
+                    opener: e.currentTarget,
+                    lift: e.currentTarget,
+                    to: null,
+                    n: (reader?.n ?? 0) + 1,
+                    leaving: false,
+                  })
+                }
+                aria-haspopup="dialog"
+                aria-expanded={reader?.open === true}
+                aria-controls={reader?.open ? readerId : undefined}
+                className={cn(STRIP, 'shrink-0 gap-2')}
+              >
+                <Workflow aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
+                {subagents ? (
+                  <>
+                    {/* A phone keeps the glyph, a failed cell and "3/5" (running of all), so the live line keeps its room. */}
+                    <Blocks aria-hidden="true" items={subagentBlocks(subagents)} className="max-sm:hidden" />
+                    <Blocks
+                      aria-hidden="true"
+                      items={subagentBlocks(subagents).filter((b) => b.key === 'failed')}
+                      className="sm:hidden"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="shrink-0 tabular-nums sm:hidden"
+                    >{`${countSubagents(subagents).running}/${subagents.length}`}</span>
+                    <span className="sr-only">{`${subagentSentence(subagents, index?.before)}. Show the subagents`}</span>
+                  </>
+                ) : (
+                  <span className="sr-only">Show the agents and commands</span>
+                )}
+              </button>
+            )}
+          </div>
+        ) : (
+          arrow
+        )}
+        {todoReader && parts && (
+          <Reader
+            id={todoId}
+            open={todoReader.open}
+            phone={todoReader.phone}
+            anchor={todoReader.anchor}
+            side="top"
+            label={plan ? 'Plan' : 'Todo'}
+            title={plan ? 'Plan' : 'Todo'}
+            parts={parts}
+            onClose={() => setTodoReader((r) => r && { ...r, open: false })}
+            onClosed={() => setTodoReader(null)}
+          />
+        )}
+        {historyReader && (
+          <Reader
+            id={historyId}
+            open={historyReader.open}
+            phone={historyReader.phone}
+            anchor={historyReader.anchor}
+            side="top"
+            label="Todo history"
+            title="Todo history"
+            parts={ledgerParts}
+            onClose={() => setHistoryReader((r) => r && { ...r, open: false })}
+            onClosed={() => setHistoryReader(null)}
+          />
+        )}
+        {linksReader && (
+          <LinkedReader
+            id={linksId}
+            open={linksReader.open}
+            phone={linksReader.phone}
+            anchor={linksReader.anchor}
+            session={session}
+            onClose={() => setLinksReader((r) => r && { ...r, open: false })}
+            onClosed={() => setLinksReader(null)}
+          />
+        )}
+        {reader && (
+          <StripReader
+            id={readerId}
+            open={reader.open}
+            phone={reader.phone}
+            row={row}
+            lift={reader.lift}
+            back={reader.leaving ? null : reader.opener}
+            body={
+              <Suspense fallback={null}>
+                <SubagentSheetBody key={reader.n} to={reader.to} error={error} phone={reader.phone} />
+              </Suspense>
+            }
+            onClose={close}
+            onClosed={closed}
+          />
+        )}
+      </>
+    );
+  },
+  (a, b) =>
+    (Object.keys(a) as (keyof typeof a)[]).every(
+      (key) =>
+        a[key] === b[key] ||
+        // The line and the Task are new objects on every streamed frame; the strip reads neither's transcript rows.
+        (key === 'session' && sameOutsideTranscript(a.session, b.session)) ||
+        (key === 'line' && JSON.stringify(a.line) === JSON.stringify(b.line)),
+    ),
+);
 
 /** Where the sheet hangs: the strip's own right end (inside its padding), not the subagents button. */
 function stripEnd(row: RefObject<HTMLDivElement | null>) {
@@ -538,7 +803,12 @@ function stripEnd(row: RefObject<HTMLDivElement | null>) {
     return {
       getBoundingClientRect: () => {
         const r = strip.getBoundingClientRect();
-        return DOMRect.fromRect({ x: r.x, y: r.y, width: r.width - Number.parseFloat(getComputedStyle(strip).paddingRight), height: r.height });
+        return DOMRect.fromRect({
+          x: r.x,
+          y: r.y,
+          width: r.width - Number.parseFloat(getComputedStyle(strip).paddingRight),
+          height: r.height,
+        });
       },
     };
   };
@@ -552,7 +822,17 @@ function stripEnd(row: RefObject<HTMLDivElement | null>) {
  * It opens with focus on the list (on a subagent's detail, its way back to the list); Esc, the
  * close button or a press outside close it and give focus back to `back`.
  */
-function StripReader({ id, open, phone, row, lift, back, body, onClose, onClosed }: Readonly<{
+function StripReader({
+  id,
+  open,
+  phone,
+  row,
+  lift,
+  back,
+  body,
+  onClose,
+  onClosed,
+}: Readonly<{
   id: string;
   open: boolean;
   phone: boolean;
@@ -566,12 +846,17 @@ function StripReader({ id, open, phone, row, lift, back, body, onClose, onClosed
 }>) {
   const heading = useRef<HTMLHeadingElement>(null);
   const finalFocus = () => (back?.isConnected ? back : false);
-  const initialFocus = () => document.getElementById(id)?.querySelector<HTMLElement>('[data-index-row]') ?? heading.current;
+  const initialFocus = () =>
+    document.getElementById(id)?.querySelector<HTMLElement>('[data-index-row]') ?? heading.current;
   const content = (closeButton: ReactNode) => (
     <div className="flex min-h-0 flex-1 flex-col">
       <PanelHead className="pt-2 pr-2 pb-1.5 pl-2.5">
         <div className="flex min-h-7 min-w-0 items-center gap-1">
-          <h2 ref={heading} tabIndex={-1} className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-2.5 text-ui font-medium text-ink outline-hidden">
+          <h2
+            ref={heading}
+            tabIndex={-1}
+            className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-2.5 text-ui font-medium text-ink outline-hidden"
+          >
             <Workflow aria-hidden="true" className="size-3.5 shrink-0" />
             Agents and commands
           </h2>
@@ -636,8 +921,19 @@ function Progress({ line, since }: Readonly<{ line: Line; since?: string }>) {
   const item = live?.item;
   const words = (
     <>
-      <span key={line.kind} aria-hidden="true" data-progress-words="" className="flex min-w-0 animate-fade-in items-center gap-2 sm:gap-2.5">
-        {line.kind === 'working' ? <Working line={line} since={since} /> : line.kind === 'stopped' ? <Stopped line={line} /> : <Paused text={line.text} />}
+      <span
+        key={line.kind}
+        aria-hidden="true"
+        data-progress-words=""
+        className="flex min-w-0 animate-fade-in items-center gap-2 sm:gap-2.5"
+      >
+        {line.kind === 'working' ? (
+          <Working line={line} since={since} />
+        ) : line.kind === 'stopped' ? (
+          <Stopped line={line} />
+        ) : (
+          <Paused text={line.text} />
+        )}
       </span>
       <span className="sr-only">
         {line.kind === 'working' ? (
@@ -647,16 +943,27 @@ function Progress({ line, since }: Readonly<{ line: Line; since?: string }>) {
             {line.retry && retrySentence(line.retry)}
             {line.background && '. Compacting in background'}
           </>
-        ) : line.kind === 'stopped' ? line.long.replaceAll(' · ', ', ') : line.text}
+        ) : line.kind === 'stopped' ? (
+          line.long.replaceAll(' · ', ', ')
+        ) : (
+          line.text
+        )}
         {item && (item.kind === 'reasoning' ? '. Show the thought' : '. Show the output')}
       </span>
     </>
   );
-  if (!item || !live) return <span className="flex h-8 min-w-0 items-center px-2 text-caption text-muted pointer-coarse:h-11">{words}</span>;
+  if (!item || !live)
+    return (
+      <span className="flex h-8 min-w-0 items-center px-2 text-caption text-muted pointer-coarse:h-11">{words}</span>
+    );
   return (
     // A new step starts the popover afresh: a peek open on the step that ended closes with it.
     <BasePopover.Root key={item.id}>
-      <BasePopover.Trigger openOnHover delay={PEEK_DELAY_MS} render={<button type="button" className={cn(STRIP, 'min-w-0')} />}>
+      <BasePopover.Trigger
+        openOnHover
+        delay={PEEK_DELAY_MS}
+        render={<button type="button" className={cn(STRIP, 'min-w-0')} />}
+      >
         {words}
       </BasePopover.Trigger>
       <Peek live={live} item={item} />
@@ -679,8 +986,18 @@ function Peek({ live, item }: Readonly<{ live: Live; item: Item }>) {
   const facts = [thought ? '' : plural(lines.length, 'line'), elapsed].filter(Boolean);
   return (
     <BasePopover.Portal>
-      <BasePopover.Positioner side="top" align="center" sideOffset={6} collisionPadding={12} className="z-50 outline-hidden">
-        <BasePopover.Popup data-popup="" aria-label={thought ? 'The thought so far' : 'The newest output'} className={cn(popupClass, 'flex w-[min(36rem,var(--available-width))] flex-col p-0 pb-2')}>
+      <BasePopover.Positioner
+        side="top"
+        align="center"
+        sideOffset={6}
+        collisionPadding={12}
+        className="z-50 outline-hidden"
+      >
+        <BasePopover.Popup
+          data-popup=""
+          aria-label={thought ? 'The thought so far' : 'The newest output'}
+          className={cn(popupClass, 'flex w-[min(36rem,var(--available-width))] flex-col p-0 pb-2')}
+        >
           <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-caption text-muted">
             <span className="shrink-0 text-eyebrow uppercase">{thought ? 'Thinking' : 'Output'}</span>
             <span className="min-w-0 truncate tabular-nums">{facts.map((f) => `· ${f}`).join(' ')}</span>
@@ -732,7 +1049,9 @@ function Working({ line, since }: Readonly<{ line: Extract<Line, { kind: 'workin
           <Sep />
           <RotateCw className="size-3 shrink-0 text-muted" />
           <span className="shrink-0 text-body">{retry.lead}</span>
-          {retry.parts.length > 0 && <span className="min-w-0 shrink-[2] truncate max-sm:hidden">· {retry.parts.join(' · ')}</span>}
+          {retry.parts.length > 0 && (
+            <span className="min-w-0 shrink-[2] truncate max-sm:hidden">· {retry.parts.join(' · ')}</span>
+          )}
         </>
       )}
       {/* Words only: the turn goes on, so the line keeps saying what it does. */}
@@ -752,7 +1071,11 @@ function Stopped({ line }: Readonly<{ line: Extract<Line, { kind: 'stopped' }> }
   const tone = line.notYours ? 'font-medium text-warning' : 'text-body';
   return (
     <>
-      {line.notYours ? <CircleStop className="size-3.5 shrink-0 text-warning" /> : <Minus className="size-3.5 shrink-0 text-muted" strokeWidth={2.5} />}
+      {line.notYours ? (
+        <CircleStop className="size-3.5 shrink-0 text-warning" />
+      ) : (
+        <Minus className="size-3.5 shrink-0 text-muted" strokeWidth={2.5} />
+      )}
       <span className={cn('min-w-0 truncate sm:hidden', tone)}>{line.short}</span>
       <span className="min-w-0 truncate max-sm:hidden">
         <span className={tone}>{head}</span>
@@ -772,7 +1095,13 @@ function Paused({ text }: Readonly<{ text: string }>) {
 }
 
 /** A running subagent's model call being retried, under its row: "Retrying, attempt 2 · HTTP 429 · rate limited". It leaves once the call goes through. */
-export function SubagentRetry({ retry, className }: Readonly<{ retry: Retry; /** Where the row's name starts (its left padding), so the line sits under it. */ className?: string }>) {
+export function SubagentRetry({
+  retry,
+  className,
+}: Readonly<{
+  retry: Retry;
+  /** Where the row's name starts (its left padding), so the line sits under it. */ className?: string;
+}>) {
   const { lead, parts } = retryWords(retry);
   const text = [lead, ...parts].join(' · ');
   return (
@@ -817,7 +1146,7 @@ function useHeld<T>(value: T | null | undefined, on: boolean, ms: number): T | n
     const timer = window.setTimeout(() => setHeld(null), ms);
     return () => window.clearTimeout(timer);
   }, [value, on, ms]);
-  return on ? value ?? held : null;
+  return on ? (value ?? held) : null;
 }
 
 /** True while `el` is off screen (the dock under a phone's keyboard), so its animation pauses. */
@@ -846,15 +1175,36 @@ function LiveSlot({ live }: Readonly<{ live: Live }>) {
   const elapsed = Number.isFinite(ms) ? liveClock(ms) : '';
   const waited = live.mark === 'wait' && ms >= WAIT_STILL_MS;
   const you = live.mark === 'you';
-  const mark = you ? <ShieldQuestionMark className="size-3.5" />
-    : live.mark === 'subagents' ? <Workflow className="size-3.5" />
-    : waited ? <ClockIcon className="size-3.5" />
-    : live.mark === 'ring' ? <WorkingMark />
-    : <BreathingDot />;
+  const mark = you ? (
+    <ShieldQuestionMark className="size-3.5" />
+  ) : live.mark === 'subagents' ? (
+    <Workflow className="size-3.5" />
+  ) : waited ? (
+    <ClockIcon className="size-3.5" />
+  ) : live.mark === 'ring' ? (
+    <WorkingMark />
+  ) : (
+    <BreathingDot />
+  );
   return (
-    <span ref={setEl} className={cn('flex min-w-0 items-center gap-2 overflow-hidden text-ui whitespace-nowrap', you ? 'text-attention' : 'text-body', off && '[&_*]:[animation-play-state:paused]')}>
+    <span
+      ref={setEl}
+      className={cn(
+        'flex min-w-0 items-center gap-2 overflow-hidden text-ui whitespace-nowrap',
+        you ? 'text-attention' : 'text-body',
+        off && '[&_*]:[animation-play-state:paused]',
+      )}
+    >
       <span className={cn('grid size-3.5 shrink-0 place-items-center', !you && 'text-muted')}>{mark}</span>
-      <span className={cn('min-w-0 truncate', live.detail && 'shrink-0', you ? 'font-semibold' : waited ? 'text-muted' : 'text-ink')}>{live.phase}</span>
+      <span
+        className={cn(
+          'min-w-0 truncate',
+          live.detail && 'shrink-0',
+          you ? 'font-semibold' : waited ? 'text-muted' : 'text-ink',
+        )}
+      >
+        {live.phase}
+      </span>
       {live.detail && (
         <>
           <Sep />
@@ -887,7 +1237,9 @@ function ClockWords({ since }: Readonly<{ since?: string }>) {
 /** "5s", "3m" or "1h 5m" as a screen reader hears it, by the minute: "under a minute", "3 minutes". */
 function elapsedWords(elapsed: string): string {
   const unit = (n: string | undefined, word: string) => (n && n !== '0' ? `${n} ${word}${n === '1' ? '' : 's'}` : '');
-  const words = [unit(/(\d+)h/.exec(elapsed)?.[1], 'hour'), unit(/(\d+)m/.exec(elapsed)?.[1], 'minute')].filter(Boolean).join(' ');
+  const words = [unit(/(\d+)h/.exec(elapsed)?.[1], 'hour'), unit(/(\d+)m/.exec(elapsed)?.[1], 'minute')]
+    .filter(Boolean)
+    .join(' ');
   return words || 'under a minute';
 }
 
@@ -923,11 +1275,14 @@ function useCue(line: Line | null, turnId: string): string {
       return;
     }
     if (seen.has(key)) return;
-    const timer = window.setTimeout(() => {
-      seen.add(key);
-      last.current = Date.now();
-      setSaid({ key, text: words });
-    }, Math.max(0, last.current + CUE_MS - Date.now()));
+    const timer = window.setTimeout(
+      () => {
+        seen.add(key);
+        last.current = Date.now();
+        setSaid({ key, text: words });
+      },
+      Math.max(0, last.current + CUE_MS - Date.now()),
+    );
     return () => window.clearTimeout(timer);
   }, [key, words]);
   // Once the line moved on the region empties, unspoken, so the next words are a change.

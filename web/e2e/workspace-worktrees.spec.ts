@@ -12,8 +12,17 @@ async function settle(page: Page) {
   await page.getByRole('menuitem', { name: /^Settle/ }).click();
 }
 
-test("a Thread in a new worktree works on its own uam/ branch, and the Project folder's branch is untouched", async ({ page, project, model, workdir }) => {
-  model.toolRound('work in a worktree', [bash('call_where', 'pwd > where.txt && echo w > b.txt')], 'Worked in the worktree.');
+test("a Thread in a new worktree works on its own uam/ branch, and the Project folder's branch is untouched", async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  model.toolRound(
+    'work in a worktree',
+    [bash('call_where', 'pwd > where.txt && echo w > b.txt')],
+    'Worked in the worktree.',
+  );
   const tree = await startWorktreeThread(page, project, 'work in a worktree');
   await allowEach(page, 1);
   await expect(conversation(page).getByText('Worked in the worktree.')).toBeVisible();
@@ -27,15 +36,25 @@ test("a Thread in a new worktree works on its own uam/ branch, and the Project f
   expect(fs.existsSync(path.join(workdir, 'where.txt'))).toBe(false);
   expect(git(workdir, 'branch', '--show-current')).toBe('main');
 
-  await expect(page.getByRole('button', { name: `Worktree from main, branch ${tree.branch}`, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: `Worktree from main, branch ${tree.branch}`, exact: true }),
+  ).toBeVisible();
   await page.getByRole('button', { name: /^Open changes, 2 files/ }).click();
-  const files = page.getByRole('complementary', { name: 'Changes' }).getByRole('navigation', { name: 'Changed files' }).getByRole('button');
+  const files = page
+    .getByRole('complementary', { name: 'Changes' })
+    .getByRole('navigation', { name: 'Changed files' })
+    .getByRole('button');
   await expect(files).toHaveCount(2);
   await expect(files.nth(0)).toHaveAccessibleName(/^Go to b\.txt/);
   await expect(files.nth(1)).toHaveAccessibleName(/^Go to where\.txt/);
 });
 
-test('a new worktree takes its branch prefix from Settings, and its folder keeps the uam- name', async ({ page, project, model, uam }) => {
+test('a new worktree takes its branch prefix from Settings, and its folder keeps the uam- name', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
   const restore = await keepSettings(uam, ['branch_prefix']);
   try {
     await uam.api('PATCH', '/api/settings', { branch_prefix: 'feat' });
@@ -49,12 +68,24 @@ test('a new worktree takes its branch prefix from Settings, and its folder keeps
   }
 });
 
-test('New worktree on an existing branch checks that branch out: its commits land there, no uam/ branch is made, and settling keeps it', async ({ page, project, model, workdir }) => {
+test('New worktree on an existing branch checks that branch out: its commits land there, no uam/ branch is made, and settling keeps it', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   git(workdir, 'branch', 'feature/x');
-  model.toolRound('work on feature x', [bash('call_fx', `echo x > x.txt && ${commit('feat: x', 'x.txt')}`)], 'Committed on feature x.');
+  model.toolRound(
+    'work on feature x',
+    [bash('call_fx', `echo x > x.txt && ${commit('feat: x', 'x.txt')}`)],
+    'Committed on feature x.',
+  );
   await openHome(page);
   await newThread(page, project);
-  await page.getByRole('radiogroup', { name: 'Where this Thread runs' }).getByRole('radio', { name: 'New worktree' }).click();
+  await page
+    .getByRole('radiogroup', { name: 'Where this Thread runs' })
+    .getByRole('radio', { name: 'New worktree' })
+    .click();
   await page.getByRole('button', { name: 'Branch New branch from main', exact: true }).click();
   const menu = page.getByRole('dialog', { name: 'Worktree branch' });
   await expect(menu.getByRole('option').first()).toHaveText('New branch from main');
@@ -80,10 +111,18 @@ test('New worktree on an existing branch checks that branch out: its commits lan
   expect(git(workdir, 'log', '-1', '--format=%s', 'feature/x')).toBe('feat: x');
 });
 
-test('settling a worktree Thread asks over uncommitted work; once committed it settles, removes the worktree, keeps the branch, and Reopen brings it back', async ({ page, project, model }) => {
+test('settling a worktree Thread asks over uncommitted work; once committed it settles, removes the worktree, keeps the branch, and Reopen brings it back', async ({
+  page,
+  project,
+  model,
+}) => {
   model.toolRound('leave dirty work', [bash('call_dirty', 'echo dirty >> README.md')], 'Left a dirty file.');
   model.toolRound('commit the work', [bash('call_commit', commit('feat: d', 'README.md'))], 'Committed the work.');
-  model.toolRound('where am I now', [bash('call_back', 'git branch --show-current > br.txt && pwd >> br.txt')], 'Back in the worktree.');
+  model.toolRound(
+    'where am I now',
+    [bash('call_back', 'git branch --show-current > br.txt && pwd >> br.txt')],
+    'Back in the worktree.',
+  );
   const tree = await startWorktreeThread(page, project, 'leave dirty work');
   const conv = conversation(page);
   await allowEach(page, 1);
@@ -123,11 +162,17 @@ test('settling a worktree Thread asks over uncommitted work; once committed it s
   expect(fs.readFileSync(path.join(tree.path, 'br.txt'), 'utf8')).toBe(`${tree.branch}\n${tree.path}\n`);
   expect(fs.readFileSync(path.join(tree.path, 'README.md'), 'utf8')).toBe('# Fixture\ndirty\n');
   expect(git(project.dir, 'branch', '--list', 'uam/*').split('\n')).toHaveLength(1);
-  await expect(page.getByRole('button', { name: `Worktree from main, branch ${tree.branch}`, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: `Worktree from main, branch ${tree.branch}`, exact: true }),
+  ).toBeVisible();
 });
 
 test('Settle anyway on a worktree with uncommitted work keeps its folder', async ({ page, project, model }) => {
-  model.toolRound('leave work behind', [bash('call_left', 'echo left >> README.md && echo new > new.txt')], 'Left work behind.');
+  model.toolRound(
+    'leave work behind',
+    [bash('call_left', 'echo left >> README.md && echo new > new.txt')],
+    'Left work behind.',
+  );
   const tree = await startWorktreeThread(page, project, 'leave work behind');
   await allowEach(page, 1);
   await expect(conversation(page).getByText('Left work behind.')).toBeVisible();
@@ -144,11 +189,20 @@ test('Settle anyway on a worktree with uncommitted work keeps its folder', async
   expect(fs.readFileSync(path.join(tree.path, 'new.txt'), 'utf8')).toBe('new\n');
 });
 
-test('settling keeps a worktree that holds an ignored file, and Settings counts the file as not committed', async ({ page, project, model, workdir }) => {
+test('settling keeps a worktree that holds an ignored file, and Settings counts the file as not committed', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   fs.writeFileSync(path.join(workdir, '.gitignore'), 'out/\nnode_modules/\n');
   git(workdir, 'add', '.gitignore');
   git(workdir, 'commit', '-q', '-m', 'ignore out');
-  model.toolRound('write a report', [bash('call_report', 'mkdir -p out node_modules && echo r > out/report.csv && echo x > node_modules/x')], 'Wrote the report.');
+  model.toolRound(
+    'write a report',
+    [bash('call_report', 'mkdir -p out node_modules && echo r > out/report.csv && echo x > node_modules/x')],
+    'Wrote the report.',
+  );
   const tree = await startWorktreeThread(page, project, 'write a report');
   await allowEach(page, 1);
   await expect(conversation(page).getByText('Wrote the report.')).toBeVisible();
@@ -173,7 +227,13 @@ test('settling keeps a worktree that holds an ignored file, and Settings counts 
   expect(fs.existsSync(path.join(tree.path, 'out/report.csv'))).toBe(true);
 });
 
-test("a new worktree starts where the repository's worktreeBaseRef says and goes where the user's worktreePathTemplate says", async ({ page, uam, project, model, workdir }) => {
+test("a new worktree starts where the repository's worktreeBaseRef says and goes where the user's worktreePathTemplate says", async ({
+  page,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
   // origin's default branch is main; the Project folder works on topic, a commit ahead.
   const origin = `${workdir}-origin.git`;
   git(path.dirname(workdir), 'clone', '-q', '--bare', workdir, origin);
@@ -183,7 +243,10 @@ test("a new worktree starts where the repository's worktreeBaseRef says and goes
   git(workdir, 'switch', '-q', '-c', 'topic');
   fs.mkdirSync(path.join(workdir, '.github', 'copilot'), { recursive: true });
   // A repository cannot choose where it is checked out: its template is not used.
-  fs.writeFileSync(path.join(workdir, '.github', 'copilot', 'settings.json'), JSON.stringify({ worktreeBaseRef: 'defaultBranch', worktreePathTemplate: `${workdir}-repo-says/{branchSlug}` }));
+  fs.writeFileSync(
+    path.join(workdir, '.github', 'copilot', 'settings.json'),
+    JSON.stringify({ worktreeBaseRef: 'defaultBranch', worktreePathTemplate: `${workdir}-repo-says/{branchSlug}` }),
+  );
   fs.writeFileSync(path.join(workdir, 'topic.txt'), 'topic\n');
   git(workdir, 'add', '.github/copilot/settings.json', 'topic.txt');
   git(workdir, 'commit', '-q', '-m', 'topic');
@@ -211,11 +274,25 @@ test("a new worktree starts where the repository's worktreeBaseRef says and goes
   }
 });
 
-test('Branch from here on a worktree Thread makes a new worktree on a new branch at its commit, with its uncommitted files', async ({ page, project, model, workdir }) => {
+test('Branch from here on a worktree Thread makes a new worktree on a new branch at its commit, with its uncommitted files', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   fs.writeFileSync(path.join(workdir, '.gitignore'), '*.log\n');
   git(workdir, 'add', '.gitignore');
   git(workdir, 'commit', '-q', '-m', 'ignore logs');
-  model.toolRound('work to branch from', [bash('call_work', `echo c > c.txt && ${commit('feat: c', 'c.txt')} && echo dirty >> README.md && echo u > u.txt && echo ignored > x.log`)], 'Work to branch from.');
+  model.toolRound(
+    'work to branch from',
+    [
+      bash(
+        'call_work',
+        `echo c > c.txt && ${commit('feat: c', 'c.txt')} && echo dirty >> README.md && echo u > u.txt && echo ignored > x.log`,
+      ),
+    ],
+    'Work to branch from.',
+  );
   const source = await startWorktreeThread(page, project, 'work to branch from', true);
   const conv = conversation(page);
   await expect(conv.getByText('Work to branch from.')).toBeVisible();
@@ -240,14 +317,20 @@ test('Branch from here on a worktree Thread makes a new worktree on a new branch
   expect(fs.readFileSync(path.join(branched.path, 'README.md'), 'utf8')).toBe('# Fixture\ndirty\n');
   expect(fs.readFileSync(path.join(branched.path, 'u.txt'), 'utf8')).toBe('u\n');
   expect(fs.existsSync(path.join(branched.path, 'x.log'))).toBe(false);
-  await expect(page.getByRole('button', { name: `Worktree from main, branch ${branched.branch}`, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: `Worktree from main, branch ${branched.branch}`, exact: true }),
+  ).toBeVisible();
   // The source is as it was.
   expect(git(source.path, 'rev-parse', 'HEAD')).toBe(head);
   expect(git(source.path, 'status', '--porcelain')).toBe(status);
   expect(fs.readFileSync(path.join(source.path, 'x.log'), 'utf8')).toBe('ignored\n');
 });
 
-test('Settings lists the worktrees biggest first, with each Thread, its stage and what is not saved', async ({ page, project, model }) => {
+test('Settings lists the worktrees biggest first, with each Thread, its stage and what is not saved', async ({
+  page,
+  project,
+  model,
+}) => {
   model.title('make a big tree', 'Big tree');
   model.title('make a small tree', 'Small tree');
   model.toolRound('make a big tree', [bash('call_big', 'head -c 3000000 /dev/zero > big.bin')], 'Big tree made.');
@@ -259,7 +342,10 @@ test('Settings lists the worktrees biggest first, with each Thread, its stage an
   await expect(conversation(page).getByText('Small tree made.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await settle(page);
-  await page.getByRole('alertdialog', { name: 'Settle with unsaved work?' }).getByRole('button', { name: 'Settle anyway' }).click();
+  await page
+    .getByRole('alertdialog', { name: 'Settle with unsaved work?' })
+    .getByRole('button', { name: 'Settle anyway' })
+    .click();
   await expect(threadState(page, 'Settled')).toBeVisible();
 
   await openSettings(page, 'Projects & worktrees');
@@ -274,7 +360,10 @@ test('Settings lists the worktrees biggest first, with each Thread, its stage an
   await expect(smallRow).toContainText('Settled');
   await expect(smallRow).toContainText('1 not committed');
   // Other tests of this worker may have left worktrees; these two keep their order among them.
-  const order = await rows.evaluateAll((items, branches) => branches.map((b) => items.findIndex((li) => li.textContent?.includes(b))), [big.branch, small.branch]);
+  const order = await rows.evaluateAll(
+    (items, branches) => branches.map((b) => items.findIndex((li) => li.textContent?.includes(b))),
+    [big.branch, small.branch],
+  );
   expect(order[0]).toBeGreaterThanOrEqual(0);
   expect(order[0]).toBeLessThan(order[1]);
 });

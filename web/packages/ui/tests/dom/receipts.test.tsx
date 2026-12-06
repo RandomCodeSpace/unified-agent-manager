@@ -16,13 +16,32 @@ vi.mock('../../src/components/Details', async (original) => ({
 }));
 const { Receipts } = await import('../../src/components/Receipts');
 
-const bash = (id: string, command: string, extra: Partial<NonNullable<Item['tool']>> = {}, item: Partial<Item> = {}): Item => ({ id, kind: 'tool', time: '2026-10-12T00:00:01Z', tool: { name: 'bash', status: 'completed', input: JSON.stringify({ command }), exit_code: 0, ...extra }, ...item });
-const stampTexts = () => within(screen.getByRole('list', { name: 'Receipts' })).getAllByRole('listitem').map((li) => li.textContent);
+const bash = (
+  id: string,
+  command: string,
+  extra: Partial<NonNullable<Item['tool']>> = {},
+  item: Partial<Item> = {},
+): Item => ({
+  id,
+  kind: 'tool',
+  time: '2026-10-12T00:00:01Z',
+  tool: { name: 'bash', status: 'completed', input: JSON.stringify({ command }), exit_code: 0, ...extra },
+  ...item,
+});
+const stampTexts = () =>
+  within(screen.getByRole('list', { name: 'Receipts' }))
+    .getAllByRole('listitem')
+    .map((li) => li.textContent);
 
 describe('receipts', () => {
   test('a test claim on a run whose output is held back waits, reads the whole output, then settles', async () => {
     // As the compact view sends it: output held back, no counts.
-    const held = bash('b1', 'go test ./... 2>&1 | tail -3', { input: undefined, display_arg: 'go test ./... 2>&1 | tail -3', has_output: true }, { compact: { has_text: false, has_reasoning: false } });
+    const held = bash(
+      'b1',
+      'go test ./... 2>&1 | tail -3',
+      { input: undefined, display_arg: 'go test ./... 2>&1 | tail -3', has_output: true },
+      { compact: { has_text: false, has_reasoning: false } },
+    );
     bodies.set('b1', bash('b1', 'go test ./... 2>&1 | tail -3', { output: '--- FAIL: TestX\nFAIL' }));
     const stamps = receipts('Fixed it; all 4 tests pass.', [held]);
     render(<Receipts stamps={stamps} />);
@@ -35,7 +54,8 @@ describe('receipts', () => {
   test('only contradicted claims show; past the first twelve the rest wait behind Show N more; claims that hold or were not seen say nothing', async () => {
     const commands = Array.from({ length: 15 }, (_, i) => `make t${i}`);
     const text = `Ran ${commands.map((c) => `\`${c}\``).join(', ')}.`;
-    const runs = (exit: number) => commands.map((c, i) => bash(`b${i}`, c, { exit_code: exit, status: exit ? 'failed' : 'completed' }));
+    const runs = (exit: number) =>
+      commands.map((c, i) => bash(`b${i}`, c, { exit_code: exit, status: exit ? 'failed' : 'completed' }));
     const { rerender, container } = render(<Receipts stamps={receipts(text, runs(2))} />);
     expect(stampTexts()).toHaveLength(13);
     await userEvent.click(screen.getByRole('button', { name: 'Show 3 more' }));
@@ -58,13 +78,17 @@ describe('receipts', () => {
     expect(screen.queryByRole('list', { name: 'Claims with no record in this turn' })).toBeNull();
     await userEvent.click(line);
     expect(line.getAttribute('aria-expanded')).toBe('true');
-    const rows = within(screen.getByRole('list', { name: 'Claims with no record in this turn' })).getAllByRole('listitem').map((li) => li.textContent);
+    const rows = within(screen.getByRole('list', { name: 'Claims with no record in this turn' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
     // `ls` is only named, not said to have run: not listed.
     expect(rows).toEqual(['npm test· not run this turn', 'inventory.py· not changed this turn']);
   });
 
   test('why a stamp is red is a tip its focusable stamp shows on focus, not a native title', async () => {
-    render(<Receipts stamps={receipts('Ran `make t1`.', [bash('b9', 'make t1', { exit_code: 2, status: 'failed' })])} />);
+    render(
+      <Receipts stamps={receipts('Ran `make t1`.', [bash('b9', 'make t1', { exit_code: 2, status: 'failed' })])} />,
+    );
     const stamp = within(screen.getByRole('listitem')).getByRole('button', { name: /make t1/ });
     expect(stamp.hasAttribute('title')).toBe(false);
     await userEvent.tab();
@@ -73,7 +97,12 @@ describe('receipts', () => {
   });
 
   test('the line waits until no stamp is pending', async () => {
-    const held = bash('b2', 'go test ./... 2>&1 | tail -3', { input: undefined, display_arg: 'go test ./... 2>&1 | tail -3', has_output: true }, { compact: { has_text: false, has_reasoning: false } });
+    const held = bash(
+      'b2',
+      'go test ./... 2>&1 | tail -3',
+      { input: undefined, display_arg: 'go test ./... 2>&1 | tail -3', has_output: true },
+      { compact: { has_text: false, has_reasoning: false } },
+    );
     bodies.set('b2', bash('b2', 'go test ./... 2>&1 | tail -3', { output: 'ok  \tpkg\t0.2s' }));
     render(<Receipts stamps={receipts('Updated `inventory.py`; all tests pass.', [held])} />);
     expect(screen.queryByRole('button', { name: /no record/ })).toBeNull();

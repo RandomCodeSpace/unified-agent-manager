@@ -20,7 +20,18 @@ function Settings({ initialMeta }: Readonly<{ initialMeta: Meta }>) {
   // The app reads the catalogs again when the custom models change.
   const customModels = JSON.stringify(settings.custom_models ?? []);
   useEffect(() => refreshMeta(), [refreshMeta, customModels]);
-  const context: AppContextValue = { meta, metaError: null, loaded: true, settings, dispatch: (a) => { if (a.type === 'settings') setSettings(a.settings); }, narrow: false, usage: null, refreshMeta };
+  const context: AppContextValue = {
+    meta,
+    metaError: null,
+    loaded: true,
+    settings,
+    dispatch: (a) => {
+      if (a.type === 'settings') setSettings(a.settings);
+    },
+    narrow: false,
+    usage: null,
+    refreshMeta,
+  };
   return (
     <AppContext.Provider value={context}>
       <TaskList.Provider value={{ sessions: [], projects: fixture.projects, openTask: () => {} }}>
@@ -46,7 +57,11 @@ async function openSettings(page = 'New threads', cardName = page, inApp = false
 }
 
 /** The Settings rail navigation landmark. */
-const settingsRail = () => within(document.querySelector<HTMLElement>('nav[aria-label="Settings sections"]') ?? screen.getByRole('navigation', { name: 'Settings sections' }));
+const settingsRail = () =>
+  within(
+    document.querySelector<HTMLElement>('nav[aria-label="Settings sections"]') ??
+      screen.getByRole('navigation', { name: 'Settings sections' }),
+  );
 
 /** A page's button in the Settings rail. */
 const page_ = (name: string) => settingsRail().getByRole('button', { name, exact: true });
@@ -54,7 +69,13 @@ const page_ = (name: string) => settingsRail().getByRole('button', { name, exact
 /** A wide screen (the rail beside the page) until the returned spy is restored. */
 function wide() {
   const original = window.matchMedia.bind(window);
-  return vi.spyOn(window, 'matchMedia').mockImplementation((query) => (query === '(min-width: 768px)' ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList) : original(query)));
+  return vi
+    .spyOn(window, 'matchMedia')
+    .mockImplementation((query) =>
+      query === '(min-width: 768px)'
+        ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+        : original(query),
+    );
 }
 
 /** A settings card once its content (not the loading skeleton) is on screen. */
@@ -150,7 +171,9 @@ describe('settings', () => {
     // The cap left archive out of the projects folder's listing.
     const list = vi.spyOn(api, 'listDirs').mockImplementation(async (path, hidden, filter) => {
       const listing = await original(path, hidden, filter);
-      return filter || !path?.endsWith('/projects') ? listing : { ...listing, entries: listing.entries.filter((e) => e.name !== 'archive'), truncated: true };
+      return filter || !path?.endsWith('/projects')
+        ? listing
+        : { ...listing, entries: listing.entries.filter((e) => e.name !== 'archive'), truncated: true };
     });
     try {
       const { user, card } = await openSettings('Projects & worktrees', 'Folders');
@@ -184,7 +207,9 @@ describe('settings', () => {
       expect((await api.listDirs()).path).toBe('/home/user');
       await user.keyboard('{Enter}');
       await waitFor(async () => expect((await api.listDirs()).path).toBe('/home/user/projects'));
-    } finally { update.mockRestore(); }
+    } finally {
+      update.mockRestore();
+    }
   });
 
   test('branch prefix saves the normalized prefix, keeps a refused draft, and empty means no prefix', async () => {
@@ -224,7 +249,11 @@ describe('settings', () => {
     const logout = vi.spyOn(api, 'logout').mockResolvedValue(undefined);
     try {
       const { user, card: access } = await openSettings('UAM and access', 'Access', true);
-      expect(within(document.querySelector<HTMLElement>('nav[aria-label="Threads"]')!).queryByRole('button', { name: 'Log out' })).toBeNull();
+      expect(
+        within(document.querySelector<HTMLElement>('nav[aria-label="Threads"]')!).queryByRole('button', {
+          name: 'Log out',
+        }),
+      ).toBeNull();
       expect(access.getByRole('button', { name: 'Log out' })).toBeTruthy();
       await user.click(page_('Custom providers'));
       expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull();
@@ -232,7 +261,10 @@ describe('settings', () => {
       await user.click(screen.getByRole('button', { name: 'Log out' }));
       expect(await screen.findByRole('heading', { name: 'Sign in to UAM' })).toBeTruthy();
       expect(logout).toHaveBeenCalledTimes(1);
-    } finally { auth.mockRestore(); logout.mockRestore(); }
+    } finally {
+      auth.mockRestore();
+      logout.mockRestore();
+    }
   });
 
   test('UAM and access omits Log out when the server does not require sign in', async () => {
@@ -244,10 +276,23 @@ describe('settings', () => {
   test('Background AI says which model it uses and why when it moved off the expected one', async () => {
     install();
     const fixture = seed();
-    const context: AppContextValue = { meta: fixture.meta, metaError: null, loaded: true, settings: fixture.settings, dispatch: vi.fn(), narrow: false, usage: null, refreshMeta: vi.fn() };
+    const context: AppContextValue = {
+      meta: fixture.meta,
+      metaError: null,
+      loaded: true,
+      settings: fixture.settings,
+      dispatch: vi.fn(),
+      narrow: false,
+      usage: null,
+      refreshMeta: vi.fn(),
+    };
     const note = 'GPT-6 Luna, the cheapest model, is hidden in Settings, so Background AI uses GPT-5 mini.';
     context.meta!.providers.find((p) => p.name === 'copilot')!.utility_note = note;
-    render(<AppContext.Provider value={context}><SettingsView onClose={() => {}} /></AppContext.Provider>);
+    render(
+      <AppContext.Provider value={context}>
+        <SettingsView onClose={() => {}} />
+      </AppContext.Provider>,
+    );
     await userEvent.setup().click(page_('Background AI'));
     const utility = await section('Utility model');
     expect(utility.getByRole('status').textContent).toBe(note);
@@ -256,8 +301,21 @@ describe('settings', () => {
   test('choosing a Utility model, or None, reloads the providers so the Background AI note follows', async () => {
     install();
     const fixture = seed();
-    const context: AppContextValue = { meta: fixture.meta, metaError: null, loaded: true, settings: fixture.settings, dispatch: vi.fn(), narrow: false, usage: null, refreshMeta: vi.fn() };
-    render(<AppContext.Provider value={context}><SettingsView onClose={() => {}} /></AppContext.Provider>);
+    const context: AppContextValue = {
+      meta: fixture.meta,
+      metaError: null,
+      loaded: true,
+      settings: fixture.settings,
+      dispatch: vi.fn(),
+      narrow: false,
+      usage: null,
+      refreshMeta: vi.fn(),
+    };
+    render(
+      <AppContext.Provider value={context}>
+        <SettingsView onClose={() => {}} />
+      </AppContext.Provider>,
+    );
     const user = userEvent.setup();
     await user.click(page_('Background AI'));
     const utility = await section('Utility model');
@@ -278,11 +336,35 @@ describe('settings', () => {
   async function customModelSettings(change?: (context: AppContextValue) => void) {
     install();
     const fixture = seed();
-    const context: AppContextValue = { meta: fixture.meta, metaError: null, loaded: true, settings: fixture.settings, dispatch: vi.fn(), narrow: false, usage: null, refreshMeta: vi.fn() };
-    context.settings.custom_models = [{ name: 'ollama', base_url: 'https://ollama.com/v1', api_key_env: 'UAM_BYOM_OLLAMA', model_id: 'deepseek-v4.1-flash', display_name: 'DeepSeek V4.1 Flash', key_present: true }];
-    context.meta!.providers.find((p) => p.name === 'copilot')!.models.push({ id: 'ollama/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' });
+    const context: AppContextValue = {
+      meta: fixture.meta,
+      metaError: null,
+      loaded: true,
+      settings: fixture.settings,
+      dispatch: vi.fn(),
+      narrow: false,
+      usage: null,
+      refreshMeta: vi.fn(),
+    };
+    context.settings.custom_models = [
+      {
+        name: 'ollama',
+        base_url: 'https://ollama.com/v1',
+        api_key_env: 'UAM_BYOM_OLLAMA',
+        model_id: 'deepseek-v4.1-flash',
+        display_name: 'DeepSeek V4.1 Flash',
+        key_present: true,
+      },
+    ];
+    context
+      .meta!.providers.find((p) => p.name === 'copilot')!
+      .models.push({ id: 'ollama/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' });
     change?.(context);
-    render(<AppContext.Provider value={context}><SettingsView onClose={() => {}} /></AppContext.Provider>);
+    render(
+      <AppContext.Provider value={context}>
+        <SettingsView onClose={() => {}} />
+      </AppContext.Provider>,
+    );
     const user = userEvent.setup();
     await user.click(page_('Models'));
     return { user, context, models: await section('Models') };
@@ -295,49 +377,63 @@ describe('settings', () => {
     const custom = within(models.getByRole('group', { name: 'ollama models' }));
     expect(custom.getByText('DeepSeek V4.1 Flash')).toBeTruthy();
     expect(models.getAllByRole('switch', { name: 'Show DeepSeek V4.1 Flash' })).toHaveLength(1);
-    expect(within(models.getByRole('group', { name: 'GitHub Copilot models' })).queryByText('DeepSeek V4.1 Flash')).toBeNull();
+    expect(
+      within(models.getByRole('group', { name: 'GitHub Copilot models' })).queryByText('DeepSeek V4.1 Flash'),
+    ).toBeNull();
     const save = vi.spyOn(api, 'updateWebSettings').mockResolvedValue(context.settings);
     try {
       await user.click(custom.getByRole('switch', { name: 'Show DeepSeek V4.1 Flash' }));
-      await waitFor(() => expect(save).toHaveBeenCalledWith({ hidden_models: { copilot: ['old-native-model', 'ollama/deepseek-v4.1-flash'], another: ['other-hidden-model'] } }));
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith({
+          hidden_models: {
+            copilot: ['old-native-model', 'ollama/deepseek-v4.1-flash'],
+            another: ['other-hidden-model'],
+          },
+        }),
+      );
       expect(context.refreshMeta).toHaveBeenCalled();
     } finally {
       save.mockRestore();
     }
   });
 
-  test.each(['stale', 'failed'] as const)('configured custom models remain listed, their switch disabled, with a %s catalog and missing credentials', async (state) => {
-    const { user, context, models } = await customModelSettings((context) => {
-      context.settings.custom_models![0].key_present = false;
-      context.settings.hidden_models = { copilot: ['ollama/deepseek-v4.1-flash'] };
-      if (state === 'failed') {
-        context.meta = null;
-        context.metaError = 'Catalog unavailable';
-      } else {
-        const copilot = context.meta!.providers.find((p) => p.name === 'copilot')!;
-        copilot.models = copilot.models.filter((m) => m.id !== 'ollama/deepseek-v4.1-flash');
+  test.each(['stale', 'failed'] as const)(
+    'configured custom models remain listed, their switch disabled, with a %s catalog and missing credentials',
+    async (state) => {
+      const { user, context, models } = await customModelSettings((context) => {
+        context.settings.custom_models![0].key_present = false;
+        context.settings.hidden_models = { copilot: ['ollama/deepseek-v4.1-flash'] };
+        if (state === 'failed') {
+          context.meta = null;
+          context.metaError = 'Catalog unavailable';
+        } else {
+          const copilot = context.meta!.providers.find((p) => p.name === 'copilot')!;
+          copilot.models = copilot.models.filter((m) => m.id !== 'ollama/deepseek-v4.1-flash');
+        }
+      });
+      const custom = within(models.getByRole('group', { name: 'ollama models' }));
+      expect(custom.getByText('DeepSeek V4.1 Flash')).toBeTruthy();
+      expect(custom.getByText('ollama/deepseek-v4.1-flash · not offered now')).toBeTruthy();
+      expect(custom.getByText(/UAM_BYOM_OLLAMA is not set/)).toBeTruthy();
+      expect(models.getAllByRole('switch', { name: /Show .*deepseek/i })).toHaveLength(1);
+      const visibility = custom.getByRole('switch', { name: 'Show DeepSeek V4.1 Flash' });
+      expect(visibility.getAttribute('aria-checked')).toBe('false');
+      // Not offered: no live toggle, and the line beside it says why.
+      expect(visibility.getAttribute('aria-disabled')).toBe('true');
+      expect(document.getElementById(visibility.getAttribute('aria-describedby')!)?.textContent).toBe(
+        'ollama/deepseek-v4.1-flash · not offered now',
+      );
+      // The stale hidden entry stays removable.
+      const save = vi.spyOn(api, 'updateWebSettings').mockResolvedValue(context.settings);
+      try {
+        await user.click(custom.getByRole('button', { name: 'Remove DeepSeek V4.1 Flash from hidden models' }));
+        await waitFor(() => expect(save).toHaveBeenCalledWith({ hidden_models: { copilot: [] } }));
+      } finally {
+        save.mockRestore();
       }
-    });
-    const custom = within(models.getByRole('group', { name: 'ollama models' }));
-    expect(custom.getByText('DeepSeek V4.1 Flash')).toBeTruthy();
-    expect(custom.getByText('ollama/deepseek-v4.1-flash · not offered now')).toBeTruthy();
-    expect(custom.getByText(/UAM_BYOM_OLLAMA is not set/)).toBeTruthy();
-    expect(models.getAllByRole('switch', { name: /Show .*deepseek/i })).toHaveLength(1);
-    const visibility = custom.getByRole('switch', { name: 'Show DeepSeek V4.1 Flash' });
-    expect(visibility.getAttribute('aria-checked')).toBe('false');
-    // Not offered: no live toggle, and the line beside it says why.
-    expect(visibility.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(visibility.getAttribute('aria-describedby')!)?.textContent).toBe('ollama/deepseek-v4.1-flash · not offered now');
-    // The stale hidden entry stays removable.
-    const save = vi.spyOn(api, 'updateWebSettings').mockResolvedValue(context.settings);
-    try {
-      await user.click(custom.getByRole('button', { name: 'Remove DeepSeek V4.1 Flash from hidden models' }));
-      await waitFor(() => expect(save).toHaveBeenCalledWith({ hidden_models: { copilot: [] } }));
-    } finally {
-      save.mockRestore();
-    }
-    if (state === 'failed') expect(models.getByRole('alert').textContent).toContain('Catalog unavailable');
-  });
+      if (state === 'failed') expect(models.getByRole('alert').textContent).toContain('Catalog unavailable');
+    },
+  );
 
   test('Subagent models shows only for a provider that can limit them', async () => {
     await customModelSettings();
@@ -356,15 +452,23 @@ describe('settings', () => {
   }
 
   test('adding a subagent model saves the list in order, offering only visible models not listed yet', async () => {
-    const { user, save, subagents } = await subagentSettings(['gpt-5-mini'], (context) => { context.settings.hidden_models = { copilot: ['kimi-k3'] }; });
+    const { user, save, subagents } = await subagentSettings(['gpt-5-mini'], (context) => {
+      context.settings.hidden_models = { copilot: ['kimi-k3'] };
+    });
     try {
       expect(subagents.getByText('Fallback')).toBeTruthy();
       await user.click(subagents.getByRole('combobox', { name: 'Add a GitHub Copilot subagent model' }));
       expect(screen.queryByRole('option', { name: 'Kimi K3' })).toBeNull();
       expect(screen.queryByRole('option', { name: 'GPT-5 mini' })).toBeNull();
       await user.click(await screen.findByRole('option', { name: 'DeepSeek V4.1 Flash' }));
-      await waitFor(() => expect(save).toHaveBeenCalledWith({ subagent_models: { copilot: ['gpt-5-mini', 'ollama/deepseek-v4.1-flash'] } }));
-    } finally { save.mockRestore(); }
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith({
+          subagent_models: { copilot: ['gpt-5-mini', 'ollama/deepseek-v4.1-flash'] },
+        }),
+      );
+    } finally {
+      save.mockRestore();
+    }
   });
 
   test('Make fallback moves a subagent model to the front, and an ID no longer offered keeps its row', async () => {
@@ -373,8 +477,12 @@ describe('settings', () => {
       expect(subagents.getByText('Not offered now')).toBeTruthy();
       expect(subagents.queryByRole('button', { name: 'Make GPT-5 mini the fallback' })).toBeNull();
       await user.click(subagents.getByRole('button', { name: 'Make Kimi K3 the fallback' }));
-      await waitFor(() => expect(save).toHaveBeenCalledWith({ subagent_models: { copilot: ['kimi-k3', 'gpt-5-mini', 'retired-model'] } }));
-    } finally { save.mockRestore(); }
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith({ subagent_models: { copilot: ['kimi-k3', 'gpt-5-mini', 'retired-model'] } }),
+      );
+    } finally {
+      save.mockRestore();
+    }
   });
 
   test('removing the last subagent model lifts the limit', async () => {
@@ -382,7 +490,9 @@ describe('settings', () => {
     try {
       await user.click(subagents.getByRole('button', { name: 'Remove retired-model from subagent models' }));
       await waitFor(() => expect(save).toHaveBeenCalledWith({ subagent_models: { copilot: [] } }));
-    } finally { save.mockRestore(); }
+    } finally {
+      save.mockRestore();
+    }
   });
 
   test('each page shows only its own cards, with where they are saved', async () => {
@@ -430,8 +540,14 @@ describe('settings', () => {
   test('the rail marks the pages that need the user, said in words', async () => {
     await openSettings();
     // The mock's openrouter key is not set, and its Background AI used all 40 calls today.
-    await waitFor(() => expect(settingsRail().getByRole('button', { name: 'Background AI', description: 'Background AI is paused for today' })).toBeTruthy());
-    expect(settingsRail().getByRole('button', { name: 'Custom providers', description: 'API key missing: openrouter' })).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        settingsRail().getByRole('button', { name: 'Background AI', description: 'Background AI is paused for today' }),
+      ).toBeTruthy(),
+    );
+    expect(
+      settingsRail().getByRole('button', { name: 'Custom providers', description: 'API key missing: openrouter' }),
+    ).toBeTruthy();
     expect(settingsRail().getByRole('button', { name: 'Conversation', description: '' })).toBeTruthy();
   });
 
@@ -453,7 +569,9 @@ describe('settings', () => {
     const name = providers.getByRole('textbox', { name: 'Provider name' }) as HTMLInputElement;
     await waitFor(() => expect(document.activeElement).toBe(name));
     expect(name.placeholder).toBe('my-provider');
-    expect((providers.getByRole('textbox', { name: 'Base URL' }) as HTMLInputElement).placeholder).toBe('https://api.example.com/v1');
+    expect((providers.getByRole('textbox', { name: 'Base URL' }) as HTMLInputElement).placeholder).toBe(
+      'https://api.example.com/v1',
+    );
     expect(providers.getByText('Save or cancel this form to edit another provider.')).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(providers.queryByRole('form', { name: 'Add a provider' })).toBeNull();
@@ -476,7 +594,9 @@ describe('settings', () => {
     const steer = composer.getByRole('radio', { name: 'Send now' });
     expect(steer.getAttribute('aria-checked')).toBe('true');
     await user.click(composer.getByRole('radio', { name: 'After this turn' }));
-    await waitFor(() => expect(composer.getByRole('radio', { name: 'After this turn' }).getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() =>
+      expect(composer.getByRole('radio', { name: 'After this turn' }).getAttribute('aria-checked')).toBe('true'),
+    );
     expect(composer.getByText(/Send now stays on Ctrl\+Enter/)).toBeTruthy();
   });
 
@@ -498,7 +618,9 @@ describe('settings', () => {
     await user.click(threshold);
     await user.click(await screen.findByRole('option', { name: '60%' }));
     await waitFor(async () => expect(await stored()).toBe(60));
-    expect(tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' }).textContent).toContain('60%');
+    expect(
+      tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' }).textContent,
+    ).toContain('60%');
     await user.click(tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' }));
     await user.click(await screen.findByRole('option', { name: '80% (default)' }));
     await waitFor(async () => expect(await stored()).toBeUndefined());
@@ -508,8 +630,12 @@ describe('settings', () => {
     const { user, card: models } = await openSettings('Models');
     // The mock service knows no hidden_models setting, so hiding a model is refused.
     await user.click(models.getByRole('switch', { name: 'Show Kimi K3' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Could not save the setting: unknown setting "hidden_models"');
-    await waitFor(() => expect(models.getByRole('switch', { name: 'Show Kimi K3' }).getAttribute('aria-checked')).toBe('true'));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not save the setting: unknown setting "hidden_models"',
+    );
+    await waitFor(() =>
+      expect(models.getByRole('switch', { name: 'Show Kimi K3' }).getAttribute('aria-checked')).toBe('true'),
+    );
     expect(models.queryByText('Hidden')).toBeNull();
   });
 
@@ -535,7 +661,9 @@ describe('settings', () => {
     await user.click(form.getByRole('button', { name: 'Select all' }));
     expect(form.getByText('2 selected')).toBeTruthy();
     await user.clear(form.getByRole('searchbox', { name: 'Search models' }));
-    expect(list.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }).getAttribute('aria-disabled')).toBe('true');
+    expect(list.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
     await user.click(list.getByRole('checkbox', { name: 'gemma3:27b' }));
     await user.click(list.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }));
     await fill(user, form.getByRole('textbox', { name: 'Add a model ID the endpoint does not list' }), 'llama4:scout');
@@ -548,20 +676,34 @@ describe('settings', () => {
     expect(saved.getByText('gpt-oss:120b')).toBeTruthy();
     const offered = (await api.webSettings()).custom_models!.filter((m) => m.name === 'ollama');
     expect(offered.filter((m) => m.vision).map((m) => m.model_id)).toEqual(['gemma3:27b', 'llama4:scout']);
-    expect((await api.meta()).providers[0].models.find((m) => m.id === 'ollama/gemma3:27b')?.media).toEqual({ images: true, pdf: false });
+    expect((await api.meta()).providers[0].models.find((m) => m.id === 'ollama/gemma3:27b')?.media).toEqual({
+      images: true,
+      pdf: false,
+    });
 
     await user.click(saved.getByRole('button', { name: 'Edit', exact: true }));
     const edit = within(models.getByRole('form', { name: 'Edit provider ollama' }));
-    expect(edit.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }).getAttribute('aria-checked')).toBe('true');
-    expect(edit.getByRole('checkbox', { name: 'Enable vision for gpt-oss:120b' }).getAttribute('aria-checked')).toBe('false');
+    expect(edit.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    expect(edit.getByRole('checkbox', { name: 'Enable vision for gpt-oss:120b' }).getAttribute('aria-checked')).toBe(
+      'false',
+    );
     await user.click(edit.getByRole('button', { name: 'Load models' }));
     await waitFor(() => expect(edit.getByRole('button', { name: 'Load models' }).hasAttribute('disabled')).toBe(false));
-    expect(edit.getByRole('checkbox', { name: 'Enable vision for llama4:scout' }).getAttribute('aria-checked')).toBe('true');
+    expect(edit.getByRole('checkbox', { name: 'Enable vision for llama4:scout' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
     await user.click(edit.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }));
     await user.click(edit.getByRole('button', { name: 'Save provider' }));
     await waitFor(() => expect(models.queryByRole('form')).toBeNull());
-    expect((await api.webSettings()).custom_models!.filter((m) => m.vision).map((m) => m.model_id)).toEqual(['llama4:scout']);
-    expect((await api.meta()).providers[0].models.find((m) => m.id === 'ollama/gemma3:27b')?.media).toEqual({ images: false, pdf: false });
+    expect((await api.webSettings()).custom_models!.filter((m) => m.vision).map((m) => m.model_id)).toEqual([
+      'llama4:scout',
+    ]);
+    expect((await api.meta()).providers[0].models.find((m) => m.id === 'ollama/gemma3:27b')?.media).toEqual({
+      images: false,
+      pdf: false,
+    });
   });
 
   test('custom providers accept a direct key, keep it private on edit, and can switch to an environment variable', async () => {
@@ -614,7 +756,9 @@ describe('settings', () => {
 
   test.each(['deselect', 'rename'])('provider edits confirm removed model IDs before saving: %s', async (action) => {
     const { user, card: providers } = await openSettings('Custom providers');
-    await user.click(within(providers.getByRole('region', { name: 'openrouter models' })).getByRole('button', { name: 'Edit' }));
+    await user.click(
+      within(providers.getByRole('region', { name: 'openrouter models' })).getByRole('button', { name: 'Edit' }),
+    );
     const form = within(providers.getByRole('form', { name: 'Edit provider openrouter' }));
     const before = (await api.webSettings()).custom_models!;
     if (action === 'deselect') await user.click(form.getByRole('button', { name: 'None' }));
@@ -638,12 +782,16 @@ describe('settings', () => {
       await waitFor(() => expect(providers.queryByRole('form')).toBeNull());
       expect(save).toHaveBeenCalledTimes(1);
       expect(((await api.webSettings()).custom_models ?? []).some((model) => model.name === 'openrouter')).toBe(false);
-    } finally { save.mockRestore(); }
+    } finally {
+      save.mockRestore();
+    }
   });
 
   test('editing a provider keeps its saved models selected', async () => {
     const { user, card: models } = await openSettings('Custom providers');
-    await user.click(within(models.getByRole('region', { name: 'openrouter models' })).getByRole('button', { name: 'Edit' }));
+    await user.click(
+      within(models.getByRole('region', { name: 'openrouter models' })).getByRole('button', { name: 'Edit' }),
+    );
     const form = within(models.getByRole('form', { name: 'Edit provider openrouter' }));
     expect(form.getByText('1 selected')).toBeTruthy();
     await user.click(form.getByRole('button', { name: 'None' }));
@@ -652,10 +800,12 @@ describe('settings', () => {
     expect(models.queryByRole('form')).toBeNull();
   });
 
-  test('the terminal switch and this browser\'s theme and motion without an activity selector', async () => {
+  test("the terminal switch and this browser's theme and motion without an activity selector", async () => {
     const { user, card: shell } = await openSettings('UAM and access', 'Access');
     await user.click(shell.getByRole('switch', { name: 'Terminal' }));
-    await waitFor(() => expect(shell.getByRole('switch', { name: 'Terminal' }).getAttribute('aria-checked')).toBe('false'));
+    await waitFor(() =>
+      expect(shell.getByRole('switch', { name: 'Terminal' }).getAttribute('aria-checked')).toBe('false'),
+    );
     await user.click(page_('Appearance & alerts'));
     const browser = await section('Appearance & alerts');
     const theme = within(browser.getByRole('radiogroup', { name: 'Theme' }));
@@ -665,7 +815,9 @@ describe('settings', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
     await user.click(theme.getByRole('radio', { name: 'Light' }));
     expect(document.documentElement.dataset.theme).toBe('light');
-    await user.click(within(browser.getByRole('radiogroup', { name: 'Motion' })).getByRole('radio', { name: 'Match system' }));
+    await user.click(
+      within(browser.getByRole('radiogroup', { name: 'Motion' })).getByRole('radio', { name: 'Match system' }),
+    );
     expect(localStorage.getItem('uam.motion')).toBe('system');
     // How todo dependencies are drawn: rails until the board is chosen; it keeps the graph's stored value.
     const graph = within(browser.getByRole('radiogroup', { name: 'Todo dependencies' }));

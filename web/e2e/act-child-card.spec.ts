@@ -14,9 +14,26 @@ async function start(page: Page) {
   await expect(answer).toBeHidden();
 }
 
-test('a started Thread is one live card in its parent: its question with Answer, then its end and events; its notes are no lines and the wake turn is a uam caption', async ({ page, project, model }) => {
-  script(model, { userMessage: 'start a port helper' }, [spawn('call_card', project.id, 'find the port', 'Port helper', { wake: true }), 'Helper started.']);
-  model.toolRound('find the port', [{ id: 'call_port', name: 'ask_user', arguments: { question: 'Which port?', choices: ['8080 (Recommended)', '9090'] } }], 'Port noted.');
+test('a started Thread is one live card in its parent: its question with Answer, then its end and events; its notes are no lines and the wake turn is a uam caption', async ({
+  page,
+  project,
+  model,
+}) => {
+  script(model, { userMessage: 'start a port helper' }, [
+    spawn('call_card', project.id, 'find the port', 'Port helper', { wake: true }),
+    'Helper started.',
+  ]);
+  model.toolRound(
+    'find the port',
+    [
+      {
+        id: 'call_port',
+        name: 'ask_user',
+        arguments: { question: 'Which port?', choices: ['8080 (Recommended)', '9090'] },
+      },
+    ],
+    'Port noted.',
+  );
   model.reply(WAKE, 'Child finished.');
   const parent = await startThread(page, project, 'start a port helper');
   await start(page);
@@ -35,7 +52,13 @@ test('a started Thread is one live card in its parent: its question with Answer,
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(card).toBeVisible();
   await expect(answer).toBeInViewport();
-  expect(await conv.evaluate((el) => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  expect(
+    await conv.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth &&
+        document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
   expect((await answer.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await page.setViewportSize({ width: 1280, height: 720 });
 
@@ -70,9 +93,19 @@ test('a started Thread is one live card in its parent: its question with Answer,
   expect(woke).toMatch(/Which port\?[\\"]+ → 8080/);
 });
 
-test('stopping a started Thread does not wake its parent: the card says Stopped by you, and the note comes with the owner\'s next message', async ({ page, project, model }) => {
-  script(model, { userMessage: 'start a slow helper' }, [spawn('call_slow', project.id, 'count slowly', 'Slow helper', { wake: true }), 'Slow helper started.']);
-  model.reply('count slowly', 'one two three four five six seven eight nine ten '.repeat(40), { latency: 400, chunkSize: 8 });
+test("stopping a started Thread does not wake its parent: the card says Stopped by you, and the note comes with the owner's next message", async ({
+  page,
+  project,
+  model,
+}) => {
+  script(model, { userMessage: 'start a slow helper' }, [
+    spawn('call_slow', project.id, 'count slowly', 'Slow helper', { wake: true }),
+    'Slow helper started.',
+  ]);
+  model.reply('count slowly', 'one two three four five six seven eight nine ten '.repeat(40), {
+    latency: 400,
+    chunkSize: 8,
+  });
   model.reply(WAKE, 'Woken.');
   model.reply('what happened', 'Noted.');
   const parent = await startThread(page, project, 'start a slow helper');
@@ -96,7 +129,9 @@ test('stopping a started Thread does not wake its parent: the card says Stopped 
   // The owner's next message brings the note; no wake turn ran before it.
   await send(page, 'what happened');
   await expect(conv.getByText('Noted.')).toBeVisible();
-  expect(JSON.stringify(model.served().find((s) => s.fixture === 'reply what happened')!.request.messages)).toContain('stopped by the owner');
+  expect(JSON.stringify(model.served().find((s) => s.fixture === 'reply what happened')!.request.messages)).toContain(
+    'stopped by the owner',
+  );
   expect(model.served().filter((s) => s.fixture === `reply ${WAKE}`)).toHaveLength(0);
   await expect(conv.getByText(/stopped by the owner/)).toHaveCount(0);
 });

@@ -34,13 +34,21 @@ export interface StopWords {
  */
 export function stopWords(s: Pick<SessionSummary, 'stop_reason' | 'state_detail' | 'execution'>): StopWords {
   const reason = s.stop_reason && s.stop_reason in SHORT ? s.stop_reason : undefined;
-  if (!reason || reason === 'owner') return { short: 'Stopped', long: 'Stopped', title: reason ? 'You stopped it' : s.state_detail || 'Stopped', notYours: false };
+  if (!reason || reason === 'owner')
+    return {
+      short: 'Stopped',
+      long: 'Stopped',
+      title: reason ? 'You stopped it' : s.state_detail || 'Stopped',
+      notYours: false,
+    };
   const short = SHORT[reason];
   const title = s.state_detail || short;
-  if (reason !== 'credit_limit') return { short, long: reason === 'time_limit' || reason === 'budget' ? title : short, title, notYours: true };
+  if (reason !== 'credit_limit')
+    return { short, long: reason === 'time_limit' || reason === 'budget' ? title : short, title, notYours: true };
   const objective = s.execution?.objective;
   const parts = ['Autopilot stopped: credit limit reached'];
-  if (objective?.credits_used !== undefined && objective.credit_limit !== undefined) parts.push(`${formatCredits(objective.credits_used)} of ${formatCredits(objective.credit_limit)} credits used`);
+  if (objective?.credits_used !== undefined && objective.credit_limit !== undefined)
+    parts.push(`${formatCredits(objective.credits_used)} of ${formatCredits(objective.credit_limit)} credits used`);
   if (objective) parts.push(`${objective.turn_count} ${objective.turn_count === 1 ? 'turn' : 'turns'}`);
   const long = parts.join(' · ');
   return { short, long, title: long, notYours: true };
@@ -51,5 +59,9 @@ export function retryWords(r: Retry): { lead: string; parts: string[]; cue: stri
   const status = r.network ? 'connection failed' : r.status ? `HTTP ${r.status}` : '';
   const reason = r.reason?.replaceAll('_', ' ') ?? '';
   const why = reason || status;
-  return { lead: `Retrying, attempt ${r.count + 1}`, parts: [status, reason].filter(Boolean), cue: why ? `Retrying: ${why}` : 'Retrying' };
+  return {
+    lead: `Retrying, attempt ${r.count + 1}`,
+    parts: [status, reason].filter(Boolean),
+    cue: why ? `Retrying: ${why}` : 'Retrying',
+  };
 }

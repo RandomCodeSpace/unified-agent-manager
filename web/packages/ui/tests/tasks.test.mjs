@@ -1,23 +1,60 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { filteredProject, groupTasks, mostRecentProject, newsReader, showsFinish, shownState, tasksOf, visibleProjects } from '../src/lib/tasks.ts';
+import {
+  filteredProject,
+  groupTasks,
+  mostRecentProject,
+  newsReader,
+  showsFinish,
+  shownState,
+  tasksOf,
+  visibleProjects,
+} from '../src/lib/tasks.ts';
 
 const p1 = { id: 'p1', name: 'one', dir: '/one', created_at: '2026-09-20T10:00:00Z' };
 const p2 = { id: 'p2', name: 'two', dir: '/two', created_at: '2026-09-23T10:00:00Z' };
-const s = (id, project_id, created_at, extra = {}) => ({ id, project_id, created_at, updated_at: created_at, state: 'completed', ...extra });
+const s = (id, project_id, created_at, extra = {}) => ({
+  id,
+  project_id,
+  created_at,
+  updated_at: created_at,
+  state: 'completed',
+  ...extra,
+});
 
 test('a project lists its tasks newest first', () => {
-  const list = [s('a', 'p1', '2026-09-21T00:00:00Z'), s('b', 'p2', '2026-09-22T00:00:00Z'), s('c', 'p1', '2026-09-24T00:00:00Z')];
-  assert.deepEqual(tasksOf(list, 'p1').map((t) => t.id), ['c', 'a']);
+  const list = [
+    s('a', 'p1', '2026-09-21T00:00:00Z'),
+    s('b', 'p2', '2026-09-22T00:00:00Z'),
+    s('c', 'p1', '2026-09-24T00:00:00Z'),
+  ];
+  assert.deepEqual(
+    tasksOf(list, 'p1').map((t) => t.id),
+    ['c', 'a'],
+  );
 });
 
 test('active tasks come first; settled and archived go to their shelves', () => {
-  const list = [s('a', 'p1', '1'), s('b', 'p1', '2', { stage: 'settled' }), s('c', 'p1', '3', { stage: 'archived' }), s('d', 'p1', '4', { stage: 'active' })];
+  const list = [
+    s('a', 'p1', '1'),
+    s('b', 'p1', '2', { stage: 'settled' }),
+    s('c', 'p1', '3', { stage: 'archived' }),
+    s('d', 'p1', '4', { stage: 'active' }),
+  ];
   const g = groupTasks(list);
-  assert.deepEqual(g.active.map((t) => t.id), ['a', 'd']);
-  assert.deepEqual(g.settled.map((t) => t.id), ['b']);
-  assert.deepEqual(g.archived.map((t) => t.id), ['c']);
+  assert.deepEqual(
+    g.active.map((t) => t.id),
+    ['a', 'd'],
+  );
+  assert.deepEqual(
+    g.settled.map((t) => t.id),
+    ['b'],
+  );
+  assert.deepEqual(
+    g.archived.map((t) => t.id),
+    ['c'],
+  );
 });
 
 test('Settled lists the newest settled first; records without a settled time go last', () => {
@@ -26,7 +63,10 @@ test('Settled lists the newest settled first; records without a settled time go 
     s('b', 'p1', '2', { stage: 'settled', settled_at: '2026-10-08T10:00:00Z' }),
     s('c', 'p1', '3', { stage: 'settled', settled_at: '2026-10-09T10:00:00Z' }),
   ];
-  assert.deepEqual(groupTasks(list).settled.map((t) => t.id), ['c', 'b', 'a']);
+  assert.deepEqual(
+    groupTasks(list).settled.map((t) => t.id),
+    ['c', 'b', 'a'],
+  );
 });
 
 test('the project filter shows one project while it exists, else every project', () => {
@@ -39,14 +79,13 @@ test('the project filter shows one project while it exists, else every project',
   assert.equal(filteredProject([p1, p2], null), null);
 });
 
-test('New task targets the open task\'s project, else the project with the newest activity', () => {
+test("New task targets the open task's project, else the project with the newest activity", () => {
   const list = [s('a', 'p1', '2026-09-24T09:00:00Z')];
   assert.equal(mostRecentProject([p1, p2], list, 'a')?.id, 'p1');
   assert.equal(mostRecentProject([p1, p2], list, null)?.id, 'p1');
   assert.equal(mostRecentProject([p1, p2], [], null)?.id, 'p2');
   assert.equal(mostRecentProject([], [], null), undefined);
 });
-
 
 test('sidebar search combines title, project and branch words, including shelved tasks', async () => {
   const { matchesTask } = await import('../src/lib/tasks.ts');
@@ -58,21 +97,49 @@ test('sidebar search combines title, project and branch words, including shelved
   assert.equal(matchesTask(task, project, '  '), true);
 });
 
-
 test('flat sidebar retains every lifecycle, filters projects and searches without regrouping by project', async () => {
   const { sidebarTasks } = await import('../src/lib/tasks.ts');
-  const projects = [{ id: 'a', name: 'Alpha', dir: '/a', branch: 'main' }, { id: 'b', name: 'Beta', dir: '/b', branch: 'topic' }];
+  const projects = [
+    { id: 'a', name: 'Alpha', dir: '/a', branch: 'main' },
+    { id: 'b', name: 'Beta', dir: '/b', branch: 'topic' },
+  ];
   const sessions = [
     { id: 'old', project_id: 'a', title: 'Older', created_at: '2026-01-01', updated_at: '2026-01-01', stage: 'active' },
-    { id: 'new', project_id: 'b', title: 'Newest', created_at: '2026-03-01', updated_at: '2026-03-01', stage: 'settled' },
-    { id: 'archived', project_id: 'a', title: 'Archive', created_at: '2026-02-01', updated_at: '2026-02-01', stage: 'archived' },
+    {
+      id: 'new',
+      project_id: 'b',
+      title: 'Newest',
+      created_at: '2026-03-01',
+      updated_at: '2026-03-01',
+      stage: 'settled',
+    },
+    {
+      id: 'archived',
+      project_id: 'a',
+      title: 'Archive',
+      created_at: '2026-02-01',
+      updated_at: '2026-02-01',
+      stage: 'archived',
+    },
     { id: 'orphan', project_id: 'missing', title: 'Unavailable', created_at: '2026-04-01', updated_at: '2026-04-01' },
   ];
-  assert.deepEqual(sidebarTasks(projects, sessions, null).map((t) => t.id), ['new', 'archived', 'old']);
-  assert.deepEqual(sidebarTasks(projects, sessions, 'a').map((t) => t.id), ['archived', 'old']);
-  assert.deepEqual(sidebarTasks(projects, sessions, null, 'topic newest').map((t) => t.id), ['new']);
+  assert.deepEqual(
+    sidebarTasks(projects, sessions, null).map((t) => t.id),
+    ['new', 'archived', 'old'],
+  );
+  assert.deepEqual(
+    sidebarTasks(projects, sessions, 'a').map((t) => t.id),
+    ['archived', 'old'],
+  );
+  assert.deepEqual(
+    sidebarTasks(projects, sessions, null, 'topic newest').map((t) => t.id),
+    ['new'],
+  );
   assert.deepEqual(sidebarTasks(projects, sessions, 'a', 'topic'), []);
-  assert.deepEqual(sidebarTasks(projects, sessions, 'deleted').map((t) => t.id), ['new', 'archived', 'old']);
+  assert.deepEqual(
+    sidebarTasks(projects, sessions, 'deleted').map((t) => t.id),
+    ['new', 'archived', 'old'],
+  );
   assert.equal(sessions[0].id, 'old');
 });
 
@@ -103,11 +170,23 @@ test('project search matches every word in the name or directory, names first', 
     { id: 'b', name: 'notes-site', dir: '/home/dev/projects/notes-site' },
     { id: 'c', name: 'uam', dir: '/home/dev/projects/unified-agent-manager' },
   ];
-  assert.deepEqual(searchProjects(projects, '').map((p) => p.id), ['a', 'b', 'c']);
-  assert.deepEqual(searchProjects(projects, 'Notes').map((p) => p.id), ['b']);
+  assert.deepEqual(
+    searchProjects(projects, '').map((p) => p.id),
+    ['a', 'b', 'c'],
+  );
+  assert.deepEqual(
+    searchProjects(projects, 'Notes').map((p) => p.id),
+    ['b'],
+  );
   // A directory-only hit ranks after a name hit.
-  assert.deepEqual(searchProjects(projects, 'projects').map((p) => p.id), ['b', 'c']);
-  assert.deepEqual(searchProjects(projects, 'unified manager').map((p) => p.id), ['c']);
+  assert.deepEqual(
+    searchProjects(projects, 'projects').map((p) => p.id),
+    ['b', 'c'],
+  );
+  assert.deepEqual(
+    searchProjects(projects, 'unified manager').map((p) => p.id),
+    ['c'],
+  );
   assert.deepEqual(searchProjects(projects, 'missing'), []);
 });
 
@@ -141,11 +220,18 @@ test('a task whose turn ended shows Working while a subagent still runs', () => 
 
 test('a compacting Task shows Working, compacting in its detail', async () => {
   const { taskStatus } = await import('../src/lib/tasks.ts');
-  for (const state of ['idle', 'completed', 'working', 'cancelled']) assert.equal(shownState({ state, subagents_running: 0, compacting: true }), 'working');
+  for (const state of ['idle', 'completed', 'working', 'cancelled'])
+    assert.equal(shownState({ state, subagents_running: 0, compacting: true }), 'working');
   // A request waiting for the user still wins.
   assert.equal(shownState({ state: 'awaiting_answer', subagents_running: 0, compacting: true }), 'awaiting_answer');
-  assert.equal(taskStatus(s('t', 'p1', '2026-10-01T12:00:00Z', { state: 'completed', compacting: true }), true).text, 'Working · compacting');
-  assert.equal(taskStatus(s('t', 'p1', '2026-10-01T12:00:00Z', { state: 'awaiting_permission', compacting: true })).text, 'Needs permission to continue');
+  assert.equal(
+    taskStatus(s('t', 'p1', '2026-10-01T12:00:00Z', { state: 'completed', compacting: true }), true).text,
+    'Working · compacting',
+  );
+  assert.equal(
+    taskStatus(s('t', 'p1', '2026-10-01T12:00:00Z', { state: 'awaiting_permission', compacting: true })).text,
+    'Needs permission to continue',
+  );
 });
 
 test('the Tasks that need the user: a waiting request, or a failure not opened since', async () => {
@@ -161,7 +247,10 @@ test('the Tasks that need the user: a waiting request, or a failure not opened s
     s('done*', 'p1', '6', { state: 'completed' }),
     s('work', 'p1', '9', { state: 'working' }),
   ];
-  assert.deepEqual(list.filter((t) => needsYouNow(t, unread)).map((t) => t.id), ['ask', 'pending', 'held', 'failed*', 'broke*']);
+  assert.deepEqual(
+    list.filter((t) => needsYouNow(t, unread)).map((t) => t.id),
+    ['ask', 'pending', 'held', 'failed*', 'broke*'],
+  );
   assert.equal(needsYouCount(list, unread), 5);
   assert.equal(needsYouCount([s('x*', 'p1', '1', { state: 'failed', stage: 'settled' })], unread), 0);
 });
@@ -175,7 +264,10 @@ test('the Task list puts the latest activity first whatever the state, newest fi
     s('mid-works', 'p1', '2026-10-05T09:00:00Z', { state: 'working', updated_at: '2026-10-05T11:00:00Z' }),
     s('tie', 'p1', '2026-10-05T07:00:00Z', { state: 'completed', updated_at: '2026-10-05T10:00:00Z' }),
   ];
-  assert.deepEqual(sidebarTasks(projects, list, null).map((t) => t.id), ['old-asks', 'mid-works', 'new-idle', 'tie']);
+  assert.deepEqual(
+    sidebarTasks(projects, list, null).map((t) => t.id),
+    ['old-asks', 'mid-works', 'new-idle', 'tie'],
+  );
 });
 
 test('a Task row says in plain words what it needs or how it stands', async () => {
@@ -183,21 +275,49 @@ test('a Task row says in plain words what it needs or how it stands', async () =
   const now = Date.parse('2026-10-01T12:00:00Z');
   const at = (min) => new Date(now - min * 60000).toISOString();
   const status = (extra, unread = false) => taskStatus(s('t', 'p1', at(60), extra), unread, now).text;
-  assert.equal(status({ state: 'awaiting_answer', ask: { id: 'q', kind: 'question', title: 'Which option?' } }), 'Needs answer: Which option?');
   assert.equal(
-    status({ state: 'awaiting_answer', ask: { id: 'q2', kind: 'question', title: 'A `darwin` target is **not** __ready__ — see [docs](https://example.com) for `linux/*` and `__init__`' } }),
+    status({ state: 'awaiting_answer', ask: { id: 'q', kind: 'question', title: 'Which option?' } }),
+    'Needs answer: Which option?',
+  );
+  assert.equal(
+    status({
+      state: 'awaiting_answer',
+      ask: {
+        id: 'q2',
+        kind: 'question',
+        title: 'A `darwin` target is **not** __ready__ — see [docs](https://example.com) for `linux/*` and `__init__`',
+      },
+    }),
     'Needs answer: A darwin target is not ready — see docs for linux/* and __init__',
   );
-  assert.equal(status({ state: 'awaiting_permission', ask: { id: 'p', kind: 'permission', title: 'Run shell command' } }), 'Needs permission to run a shell command');
-  assert.equal(status({ state: 'awaiting_permission', ask: { id: 'p', kind: 'permission', title: 'Confirm deploy' } }), 'Needs permission to confirm deploy');
+  assert.equal(
+    status({ state: 'awaiting_permission', ask: { id: 'p', kind: 'permission', title: 'Run shell command' } }),
+    'Needs permission to run a shell command',
+  );
+  assert.equal(
+    status({ state: 'awaiting_permission', ask: { id: 'p', kind: 'permission', title: 'Confirm deploy' } }),
+    'Needs permission to confirm deploy',
+  );
   assert.equal(status({ state: 'awaiting_permission' }), 'Needs permission to continue');
   assert.equal(status({ state: 'awaiting_answer' }), 'Needs answer');
-  assert.equal(status({ state: 'awaiting_answer', ask: { id: 'r', kind: 'plan_review', title: 'Plan ready' } }), 'Needs answer: plan ready');
+  assert.equal(
+    status({ state: 'awaiting_answer', ask: { id: 'r', kind: 'plan_review', title: 'Plan ready' } }),
+    'Needs answer: plan ready',
+  );
   // Home groups rows by kind and shows the request alone.
   const need = (over) => taskNeed(s('t', 'p1', '2026-10-01T12:00:00Z', over));
-  assert.deepEqual(need({ state: 'awaiting_answer', ask: { id: 'q', kind: 'question', title: 'Pick `darwin` or **linux**' } }), { kind: 'answer', text: 'Pick darwin or linux' });
-  assert.deepEqual(need({ state: 'awaiting_answer', ask: { id: 'r', kind: 'plan_review', title: 'Plan ready' } }), { kind: 'answer', text: 'plan ready' });
-  assert.deepEqual(need({ state: 'awaiting_permission', ask: { id: 'p', kind: 'permission', title: 'Run shell command' } }), { kind: 'permission', text: 'run a shell command' });
+  assert.deepEqual(
+    need({ state: 'awaiting_answer', ask: { id: 'q', kind: 'question', title: 'Pick `darwin` or **linux**' } }),
+    { kind: 'answer', text: 'Pick darwin or linux' },
+  );
+  assert.deepEqual(need({ state: 'awaiting_answer', ask: { id: 'r', kind: 'plan_review', title: 'Plan ready' } }), {
+    kind: 'answer',
+    text: 'plan ready',
+  });
+  assert.deepEqual(
+    need({ state: 'awaiting_permission', ask: { id: 'p', kind: 'permission', title: 'Run shell command' } }),
+    { kind: 'permission', text: 'run a shell command' },
+  );
   assert.deepEqual(need({ state: 'awaiting_permission' }), { kind: 'permission', text: '' });
   assert.equal(need({ state: 'failed' }), null);
   assert.equal(status({ state: 'working', updated_at: at(30), event_at: at(12) }), 'Working · quiet 12m');
@@ -205,34 +325,75 @@ test('a Task row says in plain words what it needs or how it stands', async () =
   assert.equal(status({ state: 'working', updated_at: at(90) }), 'Working · quiet 1h');
   assert.equal(status({ state: 'completed' }, true), 'Finished, unread');
   assert.equal(status({ state: 'completed' }), 'Finished');
-  assert.equal(status({ state: 'completed', outcome: 'Fixed the test; tests pass' }), 'Finished · Fixed the test; tests pass');
+  assert.equal(
+    status({ state: 'completed', outcome: 'Fixed the test; tests pass' }),
+    'Finished · Fixed the test; tests pass',
+  );
   // "Answered" is how the turn ended, not a state: Home and the row tip read Finished.
   assert.equal(status({ state: 'completed', outcome: 'Answered' }), 'Finished');
   assert.equal(status({ state: 'interrupted' }), 'Interrupted');
   assert.equal(status({ state: 'completed', outcome: 'Fixed the test' }, true), 'Finished, unread · Fixed the test');
   // What the turn found is detail, never a state: failing tests and commands read in the outcome's words.
-  assert.equal(status({ state: 'completed', outcome: 'Tests fail; 2 commands failed' }, true), 'Finished, unread · Tests fail; 2 commands failed');
-  assert.equal(status({ state: 'completed', outcome: 'Fixed the test; tests pass; 1 command failed' }, true), 'Finished, unread · Fixed the test; tests pass; 1 command failed');
-  assert.equal(status({ state: 'completed', outcome: 'Explained why tests fail; tests pass' }), 'Finished · Explained why tests fail; tests pass');
-  assert.equal(taskStatus(s('t', 'p1', at(60), { state: 'completed', outcome: 'tests fail' }), false, now).label, 'Finished');
-  assert.equal(taskStatus(s('t', 'p1', at(60), { state: 'completed', outcome: '3 commands failed' }), false, now).label, 'Finished');
+  assert.equal(
+    status({ state: 'completed', outcome: 'Tests fail; 2 commands failed' }, true),
+    'Finished, unread · Tests fail; 2 commands failed',
+  );
+  assert.equal(
+    status({ state: 'completed', outcome: 'Fixed the test; tests pass; 1 command failed' }, true),
+    'Finished, unread · Fixed the test; tests pass; 1 command failed',
+  );
+  assert.equal(
+    status({ state: 'completed', outcome: 'Explained why tests fail; tests pass' }),
+    'Finished · Explained why tests fail; tests pass',
+  );
+  assert.equal(
+    taskStatus(s('t', 'p1', at(60), { state: 'completed', outcome: 'tests fail' }), false, now).label,
+    'Finished',
+  );
+  assert.equal(
+    taskStatus(s('t', 'p1', at(60), { state: 'completed', outcome: '3 commands failed' }), false, now).label,
+    'Finished',
+  );
   assert.equal(status({ state: 'failed' }), 'Stopped with an error');
   // The provider's category names the cause; one it does not name leaves the plain words.
   assert.equal(status({ state: 'failed', failure_kind: 'rate_limit' }), 'Rate limit reached');
   assert.equal(status({ state: 'failed', failure_kind: 'authentication' }), 'Sign-in needed');
   assert.equal(status({ state: 'failed', failure_kind: 'other' }), 'Stopped with an error');
   assert.equal(status({ state: 'failed', failure_kind: 'something_new' }), 'Stopped with an error');
-  assert.equal(status({ state: 'failed', failure_kind: 'query', state_detail: 'HTTP 401 Bad credentials' }), 'Sign-in needed');
+  assert.equal(
+    status({ state: 'failed', failure_kind: 'query', state_detail: 'HTTP 401 Bad credentials' }),
+    'Sign-in needed',
+  );
   assert.equal(status({ state: 'completed', failure_kind: 'rate_limit' }), 'Finished');
   // No reason is not proof it was you: Copilot reports uam's own Stop and any other as user_initiated.
   assert.equal(status({ state: 'cancelled' }), 'Stopped');
   assert.equal(status({ state: 'cancelled', stop_reason: 'owner' }), 'You stopped it');
   // uam stopped it, not the owner: the service says what did.
-  assert.equal(status({ state: 'cancelled', state_detail: "Stopped at the routine's time limit (5 min)" }), "Stopped at the routine's time limit (5 min)");
-  assert.equal(status({ state: 'cancelled', stop_reason: 'time_limit', state_detail: "Stopped at the routine's time limit (5 min)" }), "Stopped at the routine's time limit (5 min)");
+  assert.equal(
+    status({ state: 'cancelled', state_detail: "Stopped at the routine's time limit (5 min)" }),
+    "Stopped at the routine's time limit (5 min)",
+  );
+  assert.equal(
+    status({
+      state: 'cancelled',
+      stop_reason: 'time_limit',
+      state_detail: "Stopped at the routine's time limit (5 min)",
+    }),
+    "Stopped at the routine's time limit (5 min)",
+  );
   assert.equal(status({ state: 'cancelled', stop_reason: 'remote' }), 'Stopped: remote command');
-  const objective = { id: 1, objective: 'Notes', status: 'paused', turn_count: 6, credits_used: 300, credit_limit: 300 };
-  assert.equal(status({ state: 'cancelled', stop_reason: 'credit_limit', execution: { known: true, objective } }), 'Autopilot stopped: credit limit reached · 300 of 300 credits used · 6 turns');
+  const objective = {
+    id: 1,
+    objective: 'Notes',
+    status: 'paused',
+    turn_count: 6,
+    credits_used: 300,
+    credit_limit: 300,
+  };
+  assert.equal(
+    status({ state: 'cancelled', stop_reason: 'credit_limit', execution: { known: true, objective } }),
+    'Autopilot stopped: credit limit reached · 300 of 300 credits used · 6 turns',
+  );
   assert.equal(status({ state: 'cancelled', stop_reason: 'credit_limit' }), 'Autopilot stopped: credit limit reached');
   assert.equal(taskStatus(s('t', 'p1', at(60), { state: 'cancelled', stop_reason: 'mcp' })).label, 'Stopped');
   assert.equal(status({ state: 'completed', stage: 'settled' }), 'Settled');
@@ -252,15 +413,30 @@ test('compact Task labels retain request priority and distinguish working and fi
   assert.equal(label({ state: 'working', event_at: '2020-01-01T00:00:00Z' }), 'Working');
   assert.equal(label({ state: 'completed', outcome: 'A long outcome' }, true), 'Finished');
   assert.equal(label({ state: 'completed', outcome: 'A long outcome' }), 'Finished');
-  for (const [state, expected] of Object.entries({ starting: 'Starting', failed: 'Error', interrupted: 'Interrupted', cancelled: 'Stopped', closed: 'Idle', idle: 'Idle' })) assert.equal(label({ state }), expected);
+  for (const [state, expected] of Object.entries({
+    starting: 'Starting',
+    failed: 'Error',
+    interrupted: 'Interrupted',
+    cancelled: 'Stopped',
+    closed: 'Idle',
+    idle: 'Idle',
+  }))
+    assert.equal(label({ state }), expected);
   assert.equal(label({ state: 'completed', stage: 'settled' }), 'Settled');
   assert.equal(label({ state: 'completed', stage: 'archived' }), 'Archived');
 });
 
-test('a finished Task stays in the active list and reads Finished, even with an older service\'s done fields', async () => {
+test("a finished Task stays in the active list and reads Finished, even with an older service's done fields", async () => {
   const { taskStatus } = await import('../src/lib/tasks.ts');
-  const old = s('t', 'p1', '2026-10-01T12:00:00Z', { done_at: '2026-10-01T12:05:00Z', done_line: 'Tests pass.', outcome: 'Fixed it' });
-  assert.deepEqual(groupTasks([old]).active.map((t) => t.id), ['t']);
+  const old = s('t', 'p1', '2026-10-01T12:00:00Z', {
+    done_at: '2026-10-01T12:05:00Z',
+    done_line: 'Tests pass.',
+    outcome: 'Fixed it',
+  });
+  assert.deepEqual(
+    groupTasks([old]).active.map((t) => t.id),
+    ['t'],
+  );
   assert.equal('done' in groupTasks([old]), false);
   assert.deepEqual(taskStatus(old, true), { label: 'Finished', text: 'Finished, unread · Fixed it', tone: 'success' });
   assert.deepEqual(taskStatus(old, false), { label: 'Finished', text: 'Finished · Fixed it', tone: 'muted' });
@@ -277,15 +453,25 @@ test('Alt+J and Alt+K cycle through the Needs you Tasks and wrap', async () => {
 });
 
 test('the finish card follows a completed turn, not while a subagent or compaction keeps the Task working', () => {
-  const items = [{ id: 'u', kind: 'user', time: 't' }, { id: 'a', kind: 'assistant', time: 't', text: 'Done.' }];
-  const done = { state: 'completed', subagents_running: 0, turn_timings: [{ id: 'tt', started_at: 't', ended_at: 't', state: 'completed' }] };
+  const items = [
+    { id: 'u', kind: 'user', time: 't' },
+    { id: 'a', kind: 'assistant', time: 't', text: 'Done.' },
+  ];
+  const done = {
+    state: 'completed',
+    subagents_running: 0,
+    turn_timings: [{ id: 'tt', started_at: 't', ended_at: 't', state: 'completed' }],
+  };
   assert.equal(showsFinish(done, items, false), true);
   // The turn completed, but a subagent still runs or the conversation compacts: Working, no card yet.
   assert.equal(showsFinish({ ...done, subagents_running: 1 }, items, false), false);
   assert.equal(showsFinish({ ...done, compacting: true }, items, false), false);
   assert.equal(showsFinish(done, items, true), false);
   assert.equal(showsFinish({ ...done, history_after: 'c' }, items, false), false);
-  assert.equal(showsFinish({ ...done, turn_timings: [{ id: 'tt', started_at: 't', state: 'failed' }] }, items, false), false);
+  assert.equal(
+    showsFinish({ ...done, turn_timings: [{ id: 'tt', started_at: 't', state: 'failed' }] }, items, false),
+    false,
+  );
   assert.equal(showsFinish(done, items.slice(0, 1), false), false);
 });
 
@@ -293,20 +479,33 @@ test('unsaved git work at zero is no marker', async () => {
   const { pendingWork } = await import('../src/lib/tasks.ts');
   assert.equal(pendingWork(s('a', 'p1', '1', { git_pending: { uncommitted: 0, unpushed: 0 } })), null);
   assert.equal(pendingWork(s('a', 'p1', '1')), null);
-  assert.deepEqual(pendingWork(s('a', 'p1', '1', { git_pending: { uncommitted: 1, unpushed: 0 } })), { uncommitted: 1, unpushed: 0 });
+  assert.deepEqual(pendingWork(s('a', 'p1', '1', { git_pending: { uncommitted: 1, unpushed: 0 } })), {
+    uncommitted: 1,
+    unpushed: 0,
+  });
 });
 
-test('only a Thread in its own worktree has its folder\'s work stop Settle', async () => {
+test("only a Thread in its own worktree has its folder's work stop Settle", async () => {
   const { putAwayWork } = await import('../src/lib/tasks.ts');
   const pending = { git_pending: { uncommitted: 2, unpushed: 1 } };
   assert.equal(putAwayWork(s('a', 'p1', '1', pending)), null);
-  assert.deepEqual(putAwayWork(s('a', 'p1', '1', { ...pending, worktree: { path: '/wt', branch: 'uam/x' } })), pending.git_pending);
+  assert.deepEqual(
+    putAwayWork(s('a', 'p1', '1', { ...pending, worktree: { path: '/wt', branch: 'uam/x' } })),
+    pending.git_pending,
+  );
   assert.equal(putAwayWork(s('a', 'p1', '1', { worktree: { path: '/wt', branch: 'uam/x' } })), null);
 });
 
 test('"Input" is no Thread state label: waiting states read Needs answer or Needs permission', () => {
   // "Needs you" is only the aggregate count, never one Thread's state.
-  for (const file of ['components/common.tsx', 'components/Sidebar.tsx', 'components/StatusLine.tsx', 'components/SubagentView.tsx', 'lib/tasks.ts', 'lib/routines.ts']) {
+  for (const file of [
+    'components/common.tsx',
+    'components/Sidebar.tsx',
+    'components/StatusLine.tsx',
+    'components/SubagentView.tsx',
+    'lib/tasks.ts',
+    'lib/routines.ts',
+  ]) {
     const src = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /'Input'/, file);
     assert.doesNotMatch(src, /\bInput: \{/, file);

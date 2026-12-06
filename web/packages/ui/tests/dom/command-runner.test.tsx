@@ -11,7 +11,13 @@ async function openDock(id = 't3') {
   await rendered.user.click(screen.getByRole('button', { name: 'Terminal' }));
   const region = await screen.findByRole('region', { name: 'Terminal' });
   const dock = within(region);
-  return { ...rendered, region, dock, input: dock.getByRole<HTMLInputElement>('textbox', { name: 'Command' }), log: dock.getByRole('log') };
+  return {
+    ...rendered,
+    region,
+    dock,
+    input: dock.getByRole<HTMLInputElement>('textbox', { name: 'Command' }),
+    log: dock.getByRole('log'),
+  };
 }
 
 type Dock = Awaited<ReturnType<typeof openDock>>;
@@ -67,7 +73,7 @@ test('the folder a command ends in is where the next one runs, and a failed cd k
   expect(printed(d.log).at(-1)).toBe(`${DIR}\n`);
 });
 
-test('a worktree Thread\'s commands run in its worktree', async () => {
+test("a worktree Thread's commands run in its worktree", async () => {
   const d = await openDock('t15');
   await run(d, 'pwd', 'Exit 0');
   expect(printed(d.log)).toEqual(['/home/user/.uam/worktrees/unified-agent-manager/uam-remove-unused-exports\n']);
@@ -114,7 +120,9 @@ test('Stop and Ctrl+C cancel the running command; Ctrl+C with a selection is lef
     // Idle, Ctrl+C is the browser's.
     await d.user.keyboard('{Control>}c{/Control}');
     expect(cancel).toHaveBeenCalledTimes(2);
-  } finally { cancel.mockRestore(); }
+  } finally {
+    cancel.mockRestore();
+  }
 });
 
 test('Clear and Ctrl+L empty the log; a running command stays', async () => {
@@ -144,7 +152,9 @@ test('a refused command says why in the log, and the next starts from the Projec
     await run(d, 'pwd', 'Exit 0');
     expect(printed(d.log)).toEqual([`${DIR}\n`]);
     expect(refuse.mock.calls.map(([, body]) => body.cwd)).toEqual([`${DIR}/docs`, undefined]);
-  } finally { refuse.mockRestore(); }
+  } finally {
+    refuse.mockRestore();
+  }
 });
 
 test('the header Terminal button closes an idle terminal at once, and confirms while a command runs', async () => {
@@ -179,7 +189,9 @@ test("in another Project's Thread, the Terminal button moves an idle terminal at
   await show(d.user, 't6', 'Tidy zsh startup');
   expect(screen.getByRole('button', { name: 'Terminal' }).getAttribute('aria-pressed')).toBe('true');
   await d.user.click(screen.getByRole('button', { name: 'Terminal' }));
-  await waitFor(() => expect(within(screen.getByRole('region', { name: 'Terminal' })).getByText('/home/user/dotfiles')).toBeTruthy());
+  await waitFor(() =>
+    expect(within(screen.getByRole('region', { name: 'Terminal' })).getByText('/home/user/dotfiles')).toBeTruthy(),
+  );
   expect(screen.queryByRole('alertdialog')).toBeNull();
   // The moved terminal starts over: no log, and commands run in the new folder.
   let dock = within(screen.getByRole('region', { name: 'Terminal' }));
@@ -191,7 +203,9 @@ test("in another Project's Thread, the Terminal button moves an idle terminal at
   await d.user.click(screen.getByRole('button', { name: 'Terminal' }));
   const confirm = within(await screen.findByRole('alertdialog'));
   expect(confirm.getByText('Move the terminal?')).toBeTruthy();
-  expect(confirm.getByText('This stops the running command, then moves the terminal to unified-agent-manager.')).toBeTruthy();
+  expect(
+    confirm.getByText('This stops the running command, then moves the terminal to unified-agent-manager.'),
+  ).toBeTruthy();
   await d.user.click(confirm.getByRole('button', { name: 'Move terminal' }));
   await waitFor(() => expect(within(screen.getByRole('region', { name: 'Terminal' })).getByText(DIR)).toBeTruthy());
   dock = within(screen.getByRole('region', { name: 'Terminal' }));
@@ -229,7 +243,11 @@ test('the dock keeps its height across Threads and resizes from the keyboard', a
 test('a drag on the dock edge hands focus back, and typing on the edge never reaches the composer', async () => {
   const d = await openDock();
   const handle = d.dock.getByRole('separator');
-  await d.user.pointer([{ keys: '[MouseLeft>]', target: handle, coords: { clientY: 400 } }, { target: handle, coords: { clientY: 340 } }, { keys: '[/MouseLeft]', target: handle, coords: { clientY: 340 } }]);
+  await d.user.pointer([
+    { keys: '[MouseLeft>]', target: handle, coords: { clientY: 400 } },
+    { target: handle, coords: { clientY: 340 } },
+    { keys: '[/MouseLeft]', target: handle, coords: { clientY: 340 } },
+  ]);
   expect(document.activeElement).toBe(d.input);
   handle.focus();
   await d.user.keyboard('zz');
@@ -259,15 +277,26 @@ test('turning Settings → Terminal off takes the dock and its command with it',
 });
 
 test('after Log out, signing in again in the same page brings back no dock for the old terminal', async () => {
-  const spies = [vi.spyOn(api, 'auth').mockResolvedValue({ authenticated: true, required: true }), vi.spyOn(api, 'logout').mockResolvedValue(undefined), vi.spyOn(api, 'login').mockResolvedValue(undefined)];
+  const spies = [
+    vi.spyOn(api, 'auth').mockResolvedValue({ authenticated: true, required: true }),
+    vi.spyOn(api, 'logout').mockResolvedValue(undefined),
+    vi.spyOn(api, 'login').mockResolvedValue(undefined),
+  ];
   try {
     const d = await openDock();
     await run(d, 'sleep 30', 'Running');
     await d.user.click(screen.getByRole('button', { name: 'Settings' }));
-    await d.user.click(within(await screen.findByRole('navigation', { name: 'Settings sections' })).getByRole('button', { name: 'UAM and access', exact: true }));
+    await d.user.click(
+      within(await screen.findByRole('navigation', { name: 'Settings sections' })).getByRole('button', {
+        name: 'UAM and access',
+        exact: true,
+      }),
+    );
     await d.user.click(await screen.findByRole('button', { name: 'Log out' }));
     await d.user.type(await screen.findByLabelText('Access token'), 'token{Enter}');
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Sign in to UAM' })).toBeNull());
     expect(document.querySelector('section[aria-label="Terminal"]')).toBeNull();
-  } finally { for (const spy of spies) spy.mockRestore(); }
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
 });

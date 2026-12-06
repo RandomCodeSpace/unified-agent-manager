@@ -9,7 +9,12 @@ import { cn } from '../lib/cn';
 import { Spinner } from './ui/spinner';
 import { Switch } from './ui/switch';
 
-interface Options { key: string; skills: SkillOption[] | null; project?: string[]; error: string }
+interface Options {
+  key: string;
+  skills: SkillOption[] | null;
+  project?: string[];
+  error: string;
+}
 
 /** The skills a Thread of the Project can be offered and the Project's own list, read once per Project. */
 function useSkillOptions(projectId: string): Options {
@@ -21,7 +26,9 @@ function useSkillOptions(projectId: string): Options {
       (r) => current && setState({ key: projectId, skills: r.skills, project: r.project_skills, error: '' }),
       (e: unknown) => current && setState({ key: projectId, skills: null, error: describeError(e) }),
     );
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [api, projectId]);
   return state.key === projectId ? state : { key: projectId, skills: null, error: '' };
 }
@@ -32,7 +39,13 @@ function useSkillOptions(projectId: string): Options {
  * list saves context. For a Thread (`thread`), absent `value` inherits the Project's list; picking
  * every skill while the Project has a list names every skill found now.
  */
-export function SkillChoices({ projectId, value, thread, reason, onChange }: Readonly<{
+export function SkillChoices({
+  projectId,
+  value,
+  thread,
+  reason,
+  onChange,
+}: Readonly<{
   projectId: string;
   /** The chosen names; absent offers every skill (for a Thread: the Project's list). */
   value?: string[];
@@ -46,7 +59,13 @@ export function SkillChoices({ projectId, value, thread, reason, onChange }: Rea
   const effective = value ?? (thread ? project : undefined);
   const names = skills?.map((s) => s.name) ?? [];
   // Over a Project list a Thread says every skill by naming each one found.
-  const everyNamed = !!thread && project !== undefined && value !== undefined && names.length > 0 && value.length === names.length && names.every((n) => value.includes(n));
+  const everyNamed =
+    !!thread &&
+    project !== undefined &&
+    value !== undefined &&
+    names.length > 0 &&
+    value.length === names.length &&
+    names.every((n) => value.includes(n));
   const every = effective === undefined || everyNamed;
   const setEvery = (on: boolean) => {
     if (on) onChange(thread && project ? names : undefined);
@@ -61,9 +80,19 @@ export function SkillChoices({ projectId, value, thread, reason, onChange }: Rea
     <div className="flex flex-col gap-2">
       <div className="flex min-h-8 items-center gap-2">
         <span className="flex-1 text-ui text-ink">Every skill</span>
-        <Switch aria-label="Every skill" aria-describedby={`${id}-note`} checked={every} disabled={!!reason || !skills} onCheckedChange={setEvery} />
+        <Switch
+          aria-label="Every skill"
+          aria-describedby={`${id}-note`}
+          checked={every}
+          disabled={!!reason || !skills}
+          onCheckedChange={setEvery}
+        />
       </div>
-      {error && <Note tone="error" role="alert">{error}</Note>}
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
       {!skills && !error && <Spinner className="size-4 self-center text-muted" />}
       {skills && !every && (
         <ul aria-label="Skills" className="-mx-2 flex flex-col">
@@ -72,8 +101,22 @@ export function SkillChoices({ projectId, value, thread, reason, onChange }: Rea
             const on = effective.includes(s.name);
             return (
               <li key={s.name}>
-                <button type="button" role="checkbox" aria-checked={on} disabled={!!reason} onClick={() => toggle(s.name)} className={cn(rowClass, 'min-h-8 cursor-default items-start py-1.5 text-[length:inherit] text-[color:inherit] outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-coarse:min-h-11')}>
-                  <Check aria-hidden="true" strokeWidth={2.5} className={on ? 'mt-0.5 size-3.5 shrink-0 text-accent' : 'invisible mt-0.5 size-3.5 shrink-0'} />
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={on}
+                  disabled={!!reason}
+                  onClick={() => toggle(s.name)}
+                  className={cn(
+                    rowClass,
+                    'min-h-8 cursor-default items-start py-1.5 text-[length:inherit] text-[color:inherit] outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-coarse:min-h-11',
+                  )}
+                >
+                  <Check
+                    aria-hidden="true"
+                    strokeWidth={2.5}
+                    className={on ? 'mt-0.5 size-3.5 shrink-0 text-accent' : 'invisible mt-0.5 size-3.5 shrink-0'}
+                  />
                   <span className="flex min-w-0 flex-col">
                     <span className="text-ui text-ink">{s.name}</span>
                     {s.description && <span className="line-clamp-2 text-caption text-muted">{s.description}</span>}
@@ -82,7 +125,11 @@ export function SkillChoices({ projectId, value, thread, reason, onChange }: Rea
               </li>
             );
           })}
-          {missing.map((n) => <li key={n} className="px-2 py-1.5 text-ui text-muted">{n} <span className="text-caption">(not installed)</span></li>)}
+          {missing.map((n) => (
+            <li key={n} className="px-2 py-1.5 text-ui text-muted">
+              {n} <span className="text-caption">(not installed)</span>
+            </li>
+          ))}
         </ul>
       )}
       <p id={`${id}-note`} className="text-caption text-muted">

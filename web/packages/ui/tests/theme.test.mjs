@@ -5,7 +5,8 @@ import vm from 'node:vm';
 import { THEME_KEY, parseTheme, resolveTheme } from '../src/lib/theme.ts';
 
 const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
-const colors = (block) => Object.fromEntries([...block.matchAll(/--color-([a-z-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+const colors = (block) =>
+  Object.fromEntries([...block.matchAll(/--color-([a-z-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 const light = colors(css.match(/@theme \{([\s\S]*?)--font-sans/)[1]);
 const dark = colors(css.match(/:root\[data-theme='dark'\] \{([\s\S]*?)\n {2}\}/)[1]);
 
@@ -32,7 +33,11 @@ test('the pre-paint script picks the scheme lib/theme.ts does', () => {
         window: { matchMedia: () => ({ matches: systemDark }) },
         document: { documentElement: root },
       });
-      assert.equal(root.dataset.theme, resolveTheme(parseTheme(stored), systemDark), `stored ${stored}, system dark ${systemDark}`);
+      assert.equal(
+        root.dataset.theme,
+        resolveTheme(parseTheme(stored), systemDark),
+        `stored ${stored}, system dark ${systemDark}`,
+      );
     }
   }
 });
@@ -43,7 +48,9 @@ test('every colour token has a dark value', () => {
 
 const sources = () => {
   const src = new URL('../src/', import.meta.url);
-  return readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.tsx') && !f.startsWith('mock')).map((file) => [file, readFileSync(new URL(file, src), 'utf8')]);
+  return readdirSync(src, { recursive: true })
+    .filter((f) => f.endsWith('.tsx') && !f.startsWith('mock'))
+    .map((file) => [file, readFileSync(new URL(file, src), 'utf8')]);
 };
 
 test('"phone" is one width: the JavaScript media query is the stylesheet\'s sm breakpoint', () => {
@@ -55,7 +62,12 @@ test('"phone" is one width: the JavaScript media query is the stylesheet\'s sm b
 test('shadows and tints are ink from the tokens: the old cool ink is gone', () => {
   const cool = /20,\s*28,\s*45/;
   assert.doesNotMatch(css, cool);
-  assert.deepEqual(sources().filter(([, text]) => cool.test(text)).map(([file]) => file), []);
+  assert.deepEqual(
+    sources()
+      .filter(([, text]) => cool.test(text))
+      .map(([file]) => file),
+    [],
+  );
 });
 
 test('every native disclosure draws the app chevron', () => {
@@ -67,10 +79,12 @@ test('every native disclosure draws the app chevron', () => {
   assert.deepEqual(bare, ['components/Composer.tsx']);
 });
 
-test('a page heading is `title` in a view\'s bar or `display-md` on an empty state, and every view header is the shared bar', () => {
-  const sizes = [], headers = [];
+test("a page heading is `title` in a view's bar or `display-md` on an empty state, and every view header is the shared bar", () => {
+  const sizes = [],
+    headers = [];
   for (const [file, text] of sources()) {
-    for (const [, className] of text.matchAll(/<h1\b[^>]*?className="([^"]*)"/g)) if (!/\btext-(title|display-md)\b/.test(className)) sizes.push(`${file}: ${className}`);
+    for (const [, className] of text.matchAll(/<h1\b[^>]*?className="([^"]*)"/g))
+      if (!/\btext-(title|display-md)\b/.test(className)) sizes.push(`${file}: ${className}`);
     if (/<header className="[^"]*h-header/.test(text)) headers.push(file);
   }
   assert.deepEqual(sizes, []);
@@ -78,9 +92,13 @@ test('a page heading is `title` in a view\'s bar or `display-md` on an empty sta
 });
 
 // WCAG relative luminance and contrast. A colour is a token value (#rrggbb or rgba()) or an [r, g, b] triple.
-const rgba = (c) => (c.startsWith('#') ? [...[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), 1] : c.match(/[\d.]+/g).map(Number));
+const rgba = (c) =>
+  c.startsWith('#') ? [...[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), 1] : c.match(/[\d.]+/g).map(Number);
 const luminance = (c) => {
-  const [r, g, b] = (typeof c === 'string' ? rgba(c) : c).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  const [r, g, b] = (typeof c === 'string' ? rgba(c) : c)
+    .slice(0, 3)
+    .map((v) => v / 255)
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 const contrast = (a, b) => {
@@ -93,24 +111,63 @@ const over = (fill, ground) => {
   return [r, g, b].map((v, i) => v * a + rgba(ground)[i] * (1 - a));
 };
 
-for (const [scheme, tokens] of [['light', light], ['dark', dark]]) {
+for (const [scheme, tokens] of [
+  ['light', light],
+  ['dark', dark],
+]) {
   test(`${scheme} text keeps AA on every surface, and non-text faint keeps 3:1`, () => {
-    const grounds = ['rail', 'canvas', 'surface', 'raised', 'float', 'sunken', 'bubble', 'code-bg', 'tint-hover', 'tint-selected', 'tint-well'];
+    const grounds = [
+      'rail',
+      'canvas',
+      'surface',
+      'raised',
+      'float',
+      'sunken',
+      'bubble',
+      'code-bg',
+      'tint-hover',
+      'tint-selected',
+      'tint-well',
+    ];
     const pairs = [];
-    for (const text of ['ink', 'body', 'muted', 'accent', 'link', 'file-link', 'attention', 'success', 'warning', 'error']) for (const ground of grounds) pairs.push([text, ground, 4.5]);
-    for (const signal of ['attention', 'success', 'warning', 'error', 'info', 'accent']) pairs.push([signal, `${signal}-wash`, 4.5]);
+    for (const text of [
+      'ink',
+      'body',
+      'muted',
+      'accent',
+      'link',
+      'file-link',
+      'attention',
+      'success',
+      'warning',
+      'error',
+    ])
+      for (const ground of grounds) pairs.push([text, ground, 4.5]);
+    for (const signal of ['attention', 'success', 'warning', 'error', 'info', 'accent'])
+      pairs.push([signal, `${signal}-wash`, 4.5]);
     // Faint draws glyphs; focus draws the focus ring.
     for (const ground of grounds) pairs.push(['faint', ground, 3], ['focus', ground, 3]);
     // A switch's off track and the primary button's fill are shapes: 3:1 against what they sit on.
     for (const ground of ['rail', 'canvas', 'raised', 'float']) pairs.push(['track', ground, 3]);
     for (const ground of ['rail', 'canvas', 'raised']) pairs.push(['accent-fill', ground, 3]);
-    pairs.push(['on-primary', 'primary', 4.5], ['on-accent', 'accent', 4.5], ['on-accent-fill', 'accent-fill', 4.5], ['on-accent-fill', 'accent-fill-hover', 4.5], ['on-accent-fill', 'accent-fill-press', 4.5], ['diff-add-text', 'diff-add-bg', 4.5], ['diff-del-text', 'diff-del-bg', 4.5]);
+    pairs.push(
+      ['on-primary', 'primary', 4.5],
+      ['on-accent', 'accent', 4.5],
+      ['on-accent-fill', 'accent-fill', 4.5],
+      ['on-accent-fill', 'accent-fill-hover', 4.5],
+      ['on-accent-fill', 'accent-fill-press', 4.5],
+      ['diff-add-text', 'diff-add-bg', 4.5],
+      ['diff-del-text', 'diff-del-bg', 4.5],
+    );
     for (const badge of Object.keys(tokens).filter((k) => k.startsWith('badge-'))) {
       pairs.push(['on-primary', badge, 4.5]);
       // The tone as text: Project names on Thread rows, subagent names in the conversation.
-      for (const ground of ['rail', 'canvas', 'raised', 'tint-hover', 'tint-selected', 'tint-well']) pairs.push([badge, ground, 4.5]);
+      for (const ground of ['rail', 'canvas', 'raised', 'tint-hover', 'tint-selected', 'tint-well'])
+        pairs.push([badge, ground, 4.5]);
     }
-    const low = pairs.filter(([fg, bg, min]) => contrast(tokens[fg], tokens[bg]) < min).map(([fg, bg, min]) => `${fg} on ${bg}: ${contrast(tokens[fg], tokens[bg]).toFixed(2)} < ${min}`);
+    const low = pairs
+      .filter(([fg, bg, min]) => contrast(tokens[fg], tokens[bg]) < min)
+      .map(([fg, bg, min]) => `${fg} on ${bg}: ${contrast(tokens[fg], tokens[bg]).toFixed(2)} < ${min}`);
     assert.deepEqual(low, []);
   });
 
@@ -119,8 +176,10 @@ for (const [scheme, tokens] of [['light', light], ['dark', dark]]) {
     const pairs = [];
     for (const ground of grounds) {
       // A control or a row at hover, at rest and selected; an input's placeholder and a strip's label are muted.
-      for (const fill of ['fill-hover', 'fill', 'fill-strong']) for (const text of ['ink', 'body', 'muted']) pairs.push([text, fill, ground, 4.5]);
-      for (const fill of ['fill-hover', 'fill', 'fill-strong']) pairs.push(['faint', fill, ground, 3], ['focus', fill, ground, 3]);
+      for (const fill of ['fill-hover', 'fill', 'fill-strong'])
+        for (const text of ['ink', 'body', 'muted']) pairs.push([text, fill, ground, 4.5]);
+      for (const fill of ['fill-hover', 'fill', 'fill-strong'])
+        pairs.push(['faint', fill, ground, 3], ['focus', fill, ground, 3]);
       // The destructive button and a destructive menu item, at rest and hover.
       pairs.push(['error', 'error-tint', ground, 4.5], ['error', 'error-tint-hover', ground, 4.5]);
       // Pressed lasts only while the pointer is down: the label stays legible at 3:1.
@@ -128,8 +187,18 @@ for (const [scheme, tokens] of [['light', light], ['dark', dark]]) {
       pairs.push(['error', 'error-tint-press', ground, 3]);
     }
     // A hovered and a selected row carry coloured words: a Project name in its tone, a state, a link. Rows are not laid on a sunken well.
-    const coloured = ['accent', 'link', 'file-link', 'attention', 'success', 'warning', 'error', ...Object.keys(tokens).filter((k) => k.startsWith('badge-'))];
-    for (const ground of grounds.filter((g) => g !== 'sunken')) for (const fill of ['fill-hover', 'fill']) for (const text of coloured) pairs.push([text, fill, ground, 4.5]);
+    const coloured = [
+      'accent',
+      'link',
+      'file-link',
+      'attention',
+      'success',
+      'warning',
+      'error',
+      ...Object.keys(tokens).filter((k) => k.startsWith('badge-')),
+    ];
+    for (const ground of grounds.filter((g) => g !== 'sunken'))
+      for (const fill of ['fill-hover', 'fill']) for (const text of coloured) pairs.push([text, fill, ground, 4.5]);
     const low = [];
     for (const [fg, fill, ground, min] of pairs) {
       const ratio = contrast(tokens[fg], over(tokens[fill], tokens[ground]));
@@ -140,7 +209,12 @@ for (const [scheme, tokens] of [['light', light], ['dark', dark]]) {
 }
 
 test('the tinted button has no caller: its accent-tint pairs join the contrast test with its first one', () => {
-  assert.deepEqual(sources().filter(([, text]) => /variant(="|: ')tinted|(accent|warning)-tint/.test(text)).map(([file]) => file), ['components/ui/button.tsx']);
+  assert.deepEqual(
+    sources()
+      .filter(([, text]) => /variant(="|: ')tinted|(accent|warning)-tint/.test(text))
+      .map(([file]) => file),
+    ['components/ui/button.tsx'],
+  );
 });
 
 test('faint never colours words: text that reads as faint is muted', () => {
@@ -150,7 +224,8 @@ test('faint never colours words: text that reads as faint is muted', () => {
   const words = [];
   for (const file of readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.tsx'))) {
     for (const [, name, attrs, self, text] of readFileSync(new URL(file, src), 'utf8').matchAll(tag)) {
-      if (!self && name !== 'Button' && !attrs.includes('aria-hidden') && /[\p{L}\p{N}{]/u.test(text)) words.push(`${file}: <${name}>${text.trim()}`);
+      if (!self && name !== 'Button' && !attrs.includes('aria-hidden') && /[\p{L}\p{N}{]/u.test(text))
+        words.push(`${file}: <${name}>${text.trim()}`);
     }
   }
   assert.deepEqual(words, []);
@@ -166,8 +241,11 @@ test('a control that hides the outline and styles its focus draws the ring itsel
   const bad = [];
   for (const file of readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.tsx'))) {
     for (const [, , classes] of readFileSync(new URL(file, src), 'utf8').matchAll(literal)) {
-      const focus = classes.split(/\s+/).filter((c) => c.startsWith('focus-visible:') && !/^focus-visible:outline-(?:none|hidden)$/.test(c));
-      if (focus.length && !focus.some((c) => /^focus-visible:(?:after:)?(?:-?outline-|ring)/.test(c))) bad.push(`${file}: ${focus.join(' ')}`);
+      const focus = classes
+        .split(/\s+/)
+        .filter((c) => c.startsWith('focus-visible:') && !/^focus-visible:outline-(?:none|hidden)$/.test(c));
+      if (focus.length && !focus.some((c) => /^focus-visible:(?:after:)?(?:-?outline-|ring)/.test(c)))
+        bad.push(`${file}: ${focus.join(' ')}`);
     }
   }
   assert.deepEqual(bad, []);

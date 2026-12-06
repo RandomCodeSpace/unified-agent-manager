@@ -8,13 +8,15 @@ import { plural } from './TimeSplit';
  */
 export const ModelCallsContext = createContext<ModelCalls | null>(null);
 
-
 /** The Usage and AI button's words for the work in flight, line by line: whether a model works now, for what, and what runs locally. */
 export function modelCallsLines(calls: ModelCalls): string[] {
   const count = calls.threads + calls.subagents + calls.background;
   const lines = [count ? 'Model working now' : 'No model calls now'];
   if (count) {
-    const parts = [calls.threads && plural(calls.threads, 'Thread'), calls.subagents && plural(calls.subagents, 'subagent')].filter(Boolean);
+    const parts = [
+      calls.threads && plural(calls.threads, 'Thread'),
+      calls.subagents && plural(calls.subagents, 'subagent'),
+    ].filter(Boolean);
     parts.push(calls.background ? `Background AI: ${plural(calls.background, 'call')}` : 'Background AI idle');
     lines.push(parts.join(' · '));
   }

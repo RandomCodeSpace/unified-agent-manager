@@ -9,11 +9,54 @@ const items: Item[] = [
   { id: 'owner', kind: 'user', text: 'Fix it', time: at(0) },
   { id: 'answer', kind: 'assistant', text: 'Fixed.', time: at(5) },
 ];
-const luna: TurnTiming = { id: 'luna', user_item_id: 'owner', started_at: at(0), ended_at: at(54), paused_ms: 6000, state: 'completed', model: 'gpt-6-luna', input_tokens: 128412, cache_read_tokens: 116894, output_tokens: 1214, calls: 3, generation_ms: 31200, nano_aiu: 421_500_000, premium_cost: 1 };
-const flash: TurnTiming = { id: 'flash', user_item_id: 'owner', started_at: at(0), ended_at: at(6), state: 'completed', model: 'ollama/deepseek-v4.1-flash', input_tokens: 16838, cache_read_tokens: 8514, output_tokens: 61, calls: 1, generation_ms: 1825 };
+const luna: TurnTiming = {
+  id: 'luna',
+  user_item_id: 'owner',
+  started_at: at(0),
+  ended_at: at(54),
+  paused_ms: 6000,
+  state: 'completed',
+  model: 'gpt-6-luna',
+  input_tokens: 128412,
+  cache_read_tokens: 116894,
+  output_tokens: 1214,
+  calls: 3,
+  generation_ms: 31200,
+  nano_aiu: 421_500_000,
+  premium_cost: 1,
+};
+const flash: TurnTiming = {
+  id: 'flash',
+  user_item_id: 'owner',
+  started_at: at(0),
+  ended_at: at(6),
+  state: 'completed',
+  model: 'ollama/deepseek-v4.1-flash',
+  input_tokens: 16838,
+  cache_read_tokens: 8514,
+  output_tokens: 61,
+  calls: 1,
+  generation_ms: 1825,
+};
 
-const show = (timing: TurnTiming) => render(<Transcript sessionId="task" items={items} turnTimings={[timing]} interactions={[]} subagents={[]} live={false} working={false} provider="copilot" workdir="/w" />);
-const sections = (dialog: HTMLElement) => Object.fromEntries([...dialog.querySelectorAll('dt')].map(dt => [dt.textContent, dt.nextElementSibling?.textContent]));
+const show = (timing: TurnTiming) =>
+  render(
+    <Transcript
+      sessionId="task"
+      items={items}
+      turnTimings={[timing]}
+      interactions={[]}
+      subagents={[]}
+      live={false}
+      working={false}
+      provider="copilot"
+      workdir="/w"
+    />,
+  );
+const sections = (dialog: HTMLElement) =>
+  Object.fromEntries(
+    [...dialog.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]),
+  );
 
 test("the sign-off's Took is a dialog button that opens nothing until pressed, after the reply's last words", () => {
   show(luna);

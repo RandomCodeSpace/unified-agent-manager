@@ -43,7 +43,10 @@ export function Segmented({
   'aria-describedby'?: string;
   'aria-invalid'?: boolean;
 }>) {
-  const index = Math.max(0, items.findIndex((it) => it.value === value));
+  const index = Math.max(
+    0,
+    items.findIndex((it) => it.value === value),
+  );
   const vars = { '--seg-n': items.length, '--seg-i': index } as CSSProperties;
   return (
     <RadioGroup
@@ -55,19 +58,29 @@ export function Segmented({
       aria-describedby={describedBy}
       aria-invalid={invalid || undefined}
       style={vars}
-      className={cn('group/seg relative isolate grid h-7 shrink-0 auto-cols-fr grid-flow-col bg-fill p-0.5 shadow-well pointer-coarse:h-9', corner.sm, className)}
+      className={cn(
+        'group/seg relative isolate grid h-7 shrink-0 auto-cols-fr grid-flow-col bg-fill p-0.5 shadow-well pointer-coarse:h-9',
+        corner.sm,
+        className,
+      )}
       data-size={size}
     >
       <span
         aria-hidden="true"
-        className={cn('pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 w-[calc((100%-4px)/var(--seg-n))] translate-x-[calc(100%*var(--seg-i))] bg-raised shadow-thumb transition-[translate,scale] duration-(--spring-base) ease-spring group-[:active:not([data-disabled])]/seg:scale-95 in-data-[theme=dark]:bg-fill-press', corner.xs)}
+        className={cn(
+          'pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 w-[calc((100%-4px)/var(--seg-n))] translate-x-[calc(100%*var(--seg-i))] bg-raised shadow-thumb transition-[translate,scale] duration-(--spring-base) ease-spring group-[:active:not([data-disabled])]/seg:scale-95 in-data-[theme=dark]:bg-fill-press',
+          corner.xs,
+        )}
       />
       {items.map((it) => (
         <Radio.Root
           key={it.value}
           value={it.value}
           disabled={it.disabled}
-          className={cn('flex h-full cursor-pointer items-center justify-center px-2.5 text-center text-caption font-medium whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-checked:text-ink data-disabled:cursor-not-allowed data-disabled:opacity-45', corner.xs)}
+          className={cn(
+            'flex h-full cursor-pointer items-center justify-center px-2.5 text-center text-caption font-medium whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-checked:text-ink data-disabled:cursor-not-allowed data-disabled:opacity-45',
+            corner.xs,
+          )}
         >
           {it.label}
         </Radio.Root>

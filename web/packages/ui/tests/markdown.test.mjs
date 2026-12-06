@@ -4,7 +4,15 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { codeFile, localPath, looksLikePath, parseSimpleParagraph, registerRealWorkdir, splitBlocks, taskFile } from '../src/lib/markdown.ts';
+import {
+  codeFile,
+  localPath,
+  looksLikePath,
+  parseSimpleParagraph,
+  registerRealWorkdir,
+  splitBlocks,
+  taskFile,
+} from '../src/lib/markdown.ts';
 
 const html = (text) => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, text));
 
@@ -39,7 +47,8 @@ test('every streamed prefix renders as the whole prefix, and finished blocks nev
       const blocks = splitBlocks(prefix);
       assert.equal(blocks.map(html).join('\n'), html(prefix), JSON.stringify(prefix));
       // All but the last block of the previous split are final: same text, same place.
-      if (!merges) for (let i = 0; i < previous.length - 1; i++) assert.equal(blocks[i], previous[i], JSON.stringify(prefix));
+      if (!merges)
+        for (let i = 0; i < previous.length - 1; i++) assert.equal(blocks[i], previous[i], JSON.stringify(prefix));
       previous = blocks;
     }
   }
@@ -61,7 +70,16 @@ test('a src or href is a host path unless it has a web scheme', () => {
   assert.equal(localPath('/home/dev/shots/a%20b.png'), '/home/dev/shots/a b.png');
   assert.equal(localPath('a%2520b.png'), 'a%20b.png');
   assert.equal(localPath('100%.png'), '100%.png');
-  for (const web of ['https://example.com/a.png', 'http://h/a.png', 'data:image/png;base64,AAAA', 'blob:http://h/x', 'mailto:a@b', 'javascript:alert(1)', '', undefined]) {
+  for (const web of [
+    'https://example.com/a.png',
+    'http://h/a.png',
+    'data:image/png;base64,AAAA',
+    'blob:http://h/x',
+    'mailto:a@b',
+    'javascript:alert(1)',
+    '',
+    undefined,
+  ]) {
     assert.equal(localPath(web), null, String(web));
   }
 });
@@ -85,28 +103,86 @@ test('a link names a file of the Task folder by its path relative to it', () => 
   assert.deepEqual(file('a.go:12:5'), { path: 'a.go', hash: '#L12' });
   assert.deepEqual(file('/home/dev/proj/a.go:7'), { path: 'a.go', hash: '#L7' });
   assert.equal(file('tel:123'), null);
-  for (const outside of ['/home/dev/project2/x.html', '/home/dev/proj', '/etc/passwd', '../x.html', 'out/../../x', '.', '#top', 'file:///etc/passwd', 'https://example.com/r.html', 'mailto:a@b', undefined]) {
+  for (const outside of [
+    '/home/dev/project2/x.html',
+    '/home/dev/proj',
+    '/etc/passwd',
+    '../x.html',
+    'out/../../x',
+    '.',
+    '#top',
+    'file:///etc/passwd',
+    'https://example.com/r.html',
+    'mailto:a@b',
+    undefined,
+  ]) {
     assert.equal(file(outside), null, String(outside));
   }
   assert.equal(taskFile('/home/dev/proj/x.html', undefined), null);
   assert.deepEqual(taskFile('x.html', undefined), { path: 'x.html', hash: '' });
 });
 
-test('a link in a rendered Markdown file resolves from that file\'s folder', () => {
+test("a link in a rendered Markdown file resolves from that file's folder", () => {
   const dir = '/home/dev/proj';
   const file = (ref) => taskFile(ref, dir, 'docs/guide');
   assert.deepEqual(file('img/a.png'), { path: 'docs/guide/img/a.png', hash: '' });
   assert.deepEqual(file('../README.md#top'), { path: 'docs/README.md', hash: '#top' });
   assert.deepEqual(file('../../Makefile'), { path: 'Makefile', hash: '' });
   assert.deepEqual(file('/home/dev/proj/src/a.ts'), { path: 'src/a.ts', hash: '' });
-  for (const outside of ['../../../x.md', '#top', 'https://example.com/a.md']) assert.equal(file(outside), null, outside);
+  for (const outside of ['../../../x.md', '#top', 'https://example.com/a.md'])
+    assert.equal(file(outside), null, outside);
 });
 
 test('inline code looks like a path when it has a slash or a file extension, and is no call, glob, flag or version', () => {
-  for (const path of ['ai-news.html', 'out/report.html', 'package.json', '.gitignore', 'src/lib', '/home/dev/proj/a.ts', './x.md', 'docs/README.md#install', 'a.tar.gz', '100%.txt', 'a.ts:42', 'src/a.go:12:5', 'out/', 'internal/web/', 'a'.repeat(295) + '.html']) {
+  for (const path of [
+    'ai-news.html',
+    'out/report.html',
+    'package.json',
+    '.gitignore',
+    'src/lib',
+    '/home/dev/proj/a.ts',
+    './x.md',
+    'docs/README.md#install',
+    'a.tar.gz',
+    '100%.txt',
+    'a.ts:42',
+    'src/a.go:12:5',
+    'out/',
+    'internal/web/',
+    'a'.repeat(295) + '.html',
+  ]) {
     assert.equal(looksLikePath(path), true, path);
   }
-  for (const other of ['useState', 'Makefile', 'foo()', 'a.b.c()', '--flag', '-v', '*.ts', 'src/**/*.ts', 'v1.2.3', '1.2', '~/notes.md', '~', '~/x/', '/', 'a//', 'https://example.com/a.html', 'file:///home/dev/proj/a.html', 'mailto:a@b.co', 'npm run build', 'a b.md', 'x.', '.x-y', 'Map<string>', '$HOME/a.md', '{a,b}.md', 'a[0].b', 'a'.repeat(296) + '.html', '']) {
+  for (const other of [
+    'useState',
+    'Makefile',
+    'foo()',
+    'a.b.c()',
+    '--flag',
+    '-v',
+    '*.ts',
+    'src/**/*.ts',
+    'v1.2.3',
+    '1.2',
+    '~/notes.md',
+    '~',
+    '~/x/',
+    '/',
+    'a//',
+    'https://example.com/a.html',
+    'file:///home/dev/proj/a.html',
+    'mailto:a@b.co',
+    'npm run build',
+    'a b.md',
+    'x.',
+    '.x-y',
+    'Map<string>',
+    '$HOME/a.md',
+    '{a,b}.md',
+    'a[0].b',
+    'a'.repeat(296) + '.html',
+    '',
+  ]) {
     assert.equal(looksLikePath(other), false, other);
   }
 });
@@ -137,17 +213,27 @@ test('inline code names a file of the Task folder only when it is inside it', ()
     ['app/routes/$id.tsx', 'app/routes/$id.tsx', ''],
     ['src/', 'src', ''],
     ['./internal/web/', 'internal/web', ''],
-  ]) assert.deepEqual(codeFile(text, dir), { path, hash }, text);
+  ])
+    assert.deepEqual(codeFile(text, dir), { path, hash }, text);
   assert.deepEqual(taskFile('main.go:12-20', dir), { path: 'main.go', hash: '#L12' });
   assert.equal(localPath('main.go:12-20'), 'main.go:12-20');
-  for (const other of ['foo(a/b)', 'useState()', 'a[0]', '$id.tsx', '$HOME/bin/x.sh', 'tel:', 'a.go#L1#L2']) assert.equal(codeFile(other, dir), null, other);
-  for (const outside of ['/etc/passwd', '/home/dev/project2/a.html', '../x.html', 'out/../../x.md', '~/a.md', 'useState', 'foo()']) {
+  for (const other of ['foo(a/b)', 'useState()', 'a[0]', '$id.tsx', '$HOME/bin/x.sh', 'tel:', 'a.go#L1#L2'])
+    assert.equal(codeFile(other, dir), null, other);
+  for (const outside of [
+    '/etc/passwd',
+    '/home/dev/project2/a.html',
+    '../x.html',
+    'out/../../x.md',
+    '~/a.md',
+    'useState',
+    'foo()',
+  ]) {
     assert.equal(codeFile(outside, dir), null, outside);
   }
   assert.equal(codeFile('/home/dev/proj/a.html', undefined), null);
 });
 
-test('an absolute path through the Task folder\'s real path names the same file', () => {
+test("an absolute path through the Task folder's real path names the same file", () => {
   assert.equal(taskFile('/real/proj/src/a.ts', '/home/dev/linked'), null);
   registerRealWorkdir('/home/dev/linked', '/real/proj');
   assert.deepEqual(taskFile('/real/proj/src/a.ts', '/home/dev/linked'), { path: 'src/a.ts', hash: '' });
@@ -161,9 +247,16 @@ test('a run of label paragraphs stays one block', () => {
 });
 
 test('parseSimpleParagraph matches unified/remarkGfm on every accepted line and rejects complex syntax', () => {
-  const renderSimple = (tokens) => renderToStaticMarkup(createElement('p', null, ...tokens.map((t, i) => (
-    t.kind === 'text' ? t.value : createElement(t.kind === 'code' ? 'code' : 'strong', { key: i }, t.value)
-  ))));
+  const renderSimple = (tokens) =>
+    renderToStaticMarkup(
+      createElement(
+        'p',
+        null,
+        ...tokens.map((t, i) =>
+          t.kind === 'text' ? t.value : createElement(t.kind === 'code' ? 'code' : 'strong', { key: i }, t.value),
+        ),
+      ),
+    );
   const accepted = [
     'Plain sentence with punctuation: a, b; c?',
     'Step 1: the `pkg0` exports are checked against every caller, and **all** callers updated.',

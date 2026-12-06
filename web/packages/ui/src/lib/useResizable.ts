@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
 
 /** The chat column keeps at least this much room beside an inline panel. */
 const COLUMN_MIN = 480;
@@ -38,7 +47,13 @@ export interface Resizable {
  * (64 with Shift); Home/End go to the limits. `prefer` widens the panel to at least that much
  * while it is set, as far as the row allows, without changing the stored size.
  */
-export function useResizable(key: string, fallback: number, minWidth = 320, axis: 'x' | 'y' = 'x', prefer = 0): Resizable {
+export function useResizable(
+  key: string,
+  fallback: number,
+  minWidth = 320,
+  axis: 'x' | 'y' = 'x',
+  prefer = 0,
+): Resizable {
   const y = axis === 'y';
   const storageKey = `uam.panel.${key}`;
   const panelRef = useRef<HTMLElement | null>(null);
@@ -66,9 +81,12 @@ export function useResizable(key: string, fallback: number, minWidth = 320, axis
     };
   }, [minWidth, y]);
 
-  const apply = useCallback((w: number) => {
-    panelRef.current?.style.setProperty(y ? '--panel-h' : '--panel-w', `${w}px`);
-  }, [y]);
+  const apply = useCallback(
+    (w: number) => {
+      panelRef.current?.style.setProperty(y ? '--panel-h' : '--panel-w', `${w}px`);
+    },
+    [y],
+  );
 
   // Keep the element in step with the effective width (mount, reset, keyboard, viewport change).
   useEffect(() => {
@@ -138,7 +156,10 @@ export function useResizable(key: string, fallback: number, minWidth = 320, axis
 
 /** The widest a side panel may be: its row (the main pane beside the sidebar, open or collapsed) less the chat column's minimum. */
 function maxWidth(min: number, row: HTMLElement | null | undefined): number {
-  const room = row?.clientWidth || window.innerWidth - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--spacing-rail')) || 0);
+  const room =
+    row?.clientWidth ||
+    window.innerWidth -
+      (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--spacing-rail')) || 0);
   return Math.max(min, Math.min(880, room - COLUMN_MIN));
 }
 
@@ -148,7 +169,14 @@ function maxHeight(min: number): number {
 
 /** Hands focus back from the handle to what had it before a drag (a terminal keeps its keys), if that is still on screen. */
 function restoreFocus(from: Element | null, handle: HTMLElement) {
-  if (from instanceof HTMLElement && from !== handle && from !== document.body && from.isConnected && document.activeElement === handle) from.focus({ preventScroll: true });
+  if (
+    from instanceof HTMLElement &&
+    from !== handle &&
+    from !== document.body &&
+    from.isConnected &&
+    document.activeElement === handle
+  )
+    from.focus({ preventScroll: true });
 }
 
 function clamp(v: number, lo: number, hi: number): number {

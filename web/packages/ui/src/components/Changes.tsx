@@ -1,12 +1,65 @@
 import { useApi } from '../ApiContext';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, FileDiff, GitCommitHorizontal, MessageSquare, MessageSquarePlus, RefreshCw, ShieldAlert, Undo2, X } from 'lucide-react';
-import { Fragment, memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Copy,
+  Ellipsis,
+  Eye,
+  FileDiff,
+  GitCommitHorizontal,
+  MessageSquare,
+  MessageSquarePlus,
+  RefreshCw,
+  ShieldAlert,
+  Undo2,
+  X,
+} from 'lucide-react';
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { diffWordsWithSpace, parsePatch, structuredPatch, type StructuredPatch } from 'diff';
-import { LIVE, describeError, newRequestId, readOnly, type ChangeFile, type Changes as ChangesData, type FileDiff as FileDiffData, type SessionSummary } from '../api';
+import {
+  LIVE,
+  describeError,
+  newRequestId,
+  readOnly,
+  type ChangeFile,
+  type Changes as ChangesData,
+  type FileDiff as FileDiffData,
+  type SessionSummary,
+} from '../api';
 import { useCopied } from '../lib/clipboard';
 import { cn } from '../lib/cn';
 import { hunkText } from '../lib/lens';
-import { LARGE_CHANGE, commentsMessage, emptyReview, fileDigest, parseReview, reviewKey, riskOf, serializeReview, statusLetter, turnFile, viewState, type Review, type ReviewComment } from '../lib/review';
+import {
+  LARGE_CHANGE,
+  commentsMessage,
+  emptyReview,
+  fileDigest,
+  parseReview,
+  reviewKey,
+  riskOf,
+  serializeReview,
+  statusLetter,
+  turnFile,
+  viewState,
+  type Review,
+  type ReviewComment,
+} from '../lib/review';
 import { Highlighted, LineCounts, Note, Skeleton } from './common';
 import { lineCountsText } from '../lib/cost';
 import { FileIcon } from './FileIcon';
@@ -29,11 +82,15 @@ export interface ChangesTurn {
 }
 
 /** Where the list of Changes was left in a Thread: the next open from the header scrolls back to it. */
-export interface ChangesPlace { scrollTop: number }
+export interface ChangesPlace {
+  scrollTop: number;
+}
 
 /** Scrolls `el` back to `top` while its content grows in over the next frames (diff slices, a late image), until it holds or the reader scrolls. */
 export function restoreScroll(el: HTMLElement, top: number): () => void {
-  let frame = 0, tries = 0, last = -1;
+  let frame = 0,
+    tries = 0,
+    last = -1;
   const apply = () => {
     if (last >= 0 && el.scrollTop !== last) return;
     el.scrollTop = top;
@@ -124,27 +181,36 @@ export function ChangesSheet({
   const [tick, setTick] = useState(0);
   const request = useRef<AbortController | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { closeRef.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    closeRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const current = view?.sessionId === session.id ? view : null;
   const data = current?.list ?? changes;
   const error = current ? current.error : changesError;
   // By folder, then name: the list reads like the tree it came from.
-  const files = useMemo(() => [...(data?.supported ? data.files : [])].sort((a, b) => cmp(splitPath(a.path).dir, splitPath(b.path).dir) || cmp(a.path, b.path)), [data]);
-  const countsKnown = files.every(f => !f.counts_unknown);
+  const files = useMemo(
+    () =>
+      [...(data?.supported ? data.files : [])].sort(
+        (a, b) => cmp(splitPath(a.path).dir, splitPath(b.path).dir) || cmp(a.path, b.path),
+      ),
+    [data],
+  );
+  const countsKnown = files.every((f) => !f.counts_unknown);
   const adds = files.reduce((n, f) => n + f.additions, 0);
-  const committedCount = files.filter(f => f.committed === 'committed').length;
+  const committedCount = files.filter((f) => f.committed === 'committed').length;
   // Files whose whole change is committed go below the rest, which still need a look; the filter narrows to one group.
   const [filter, setFilter] = useState<'all' | 'open' | 'committed'>('all');
   const groups = useMemo(() => {
     if (!committedCount) return [{ key: 'all' as const, files }];
-    const pending = files.filter(f => f.committed !== 'committed'), done = files.filter(f => f.committed === 'committed');
+    const pending = files.filter((f) => f.committed !== 'committed'),
+      done = files.filter((f) => f.committed === 'committed');
     return [
       ...(filter !== 'committed' && pending.length ? [{ key: 'open' as const, files: pending }] : []),
       ...(filter !== 'open' && done.length ? [{ key: 'committed' as const, files: done }] : []),
     ];
   }, [files, committedCount, filter]);
-  const listed = useMemo(() => groups.flatMap(g => g.files), [groups]);
+  const listed = useMemo(() => groups.flatMap((g) => g.files), [groups]);
   const dels = files.reduce((n, f) => n + f.deletions, 0);
 
   // Viewed marks and line comments, per Task in localStorage; every change writes through.
@@ -152,20 +218,24 @@ export function ChangesSheet({
   const review = stored.id === session.id ? stored.review : readReview(session.id);
   // The latest review, for a change that lands later (a comment send resolving): it must not undo marks made meanwhile.
   const latest = useRef(stored);
-  const updateReview = useCallback((change: (r: Review) => Review) => {
-    const id = session.id;
-    const next = change(latest.current.id === id ? latest.current.review : readReview(id));
-    writeReview(id, next);
-    latest.current = { id, review: next };
-    setStored(latest.current);
-  }, [session.id]);
+  const updateReview = useCallback(
+    (change: (r: Review) => Review) => {
+      const id = session.id;
+      const next = change(latest.current.id === id ? latest.current.review : readReview(id));
+      writeReview(id, next);
+      latest.current = { id, review: next };
+      setStored(latest.current);
+    },
+    [session.id],
+  );
   const viewedCount = files.filter((f) => viewState(review, f) === 'viewed').length;
-  const toggleViewed = (f: ChangeFile, viewed: boolean) => updateReview((r) => {
-    const marks = { ...r.viewed };
-    if (viewed) marks[f.path] = fileDigest(f);
-    else delete marks[f.path];
-    return { ...r, viewed: marks };
-  });
+  const toggleViewed = (f: ChangeFile, viewed: boolean) =>
+    updateReview((r) => {
+      const marks = { ...r.viewed };
+      if (viewed) marks[f.path] = fileDigest(f);
+      else delete marks[f.path];
+      return { ...r, viewed: marks };
+    });
   const editable = !readOnly(session);
   const comments = review.comments;
   const working = LIVE.includes(session.state);
@@ -180,24 +250,38 @@ export function ChangesSheet({
     setSending(true);
     setSendNote(null);
     // Queue mode sends at once to an idle Task and waits for the end of a running turn.
-    api.prompt(session.id, text, pendingSend.current.id, 'queue').then((sub) => {
-      if (sub.status !== 'accepted' && sub.status !== 'queued') {
-        setSendNote({ tone: 'error', text: sub.error || 'The thread did not take the comments.' });
-        return;
-      }
-      pendingSend.current = null;
-      const sent = new Set(batch.map((c) => c.id));
-      updateReview((r) => ({ ...r, comments: r.comments.filter((c) => !sent.has(c.id)) }));
-      setSendNote({ tone: 'info', text: sub.status === 'queued' ? 'Comments queued: they go out after this turn.' : 'Comments sent to the thread.' });
-    }).catch((e: unknown) => {
-      setSendNote({ tone: 'error', text: `Could not send the comments: ${describeError(e)}` });
-    }).finally(() => setSending(false));
+    api
+      .prompt(session.id, text, pendingSend.current.id, 'queue')
+      .then((sub) => {
+        if (sub.status !== 'accepted' && sub.status !== 'queued') {
+          setSendNote({ tone: 'error', text: sub.error || 'The thread did not take the comments.' });
+          return;
+        }
+        pendingSend.current = null;
+        const sent = new Set(batch.map((c) => c.id));
+        updateReview((r) => ({ ...r, comments: r.comments.filter((c) => !sent.has(c.id)) }));
+        setSendNote({
+          tone: 'info',
+          text:
+            sub.status === 'queued' ? 'Comments queued: they go out after this turn.' : 'Comments sent to the thread.',
+        });
+      })
+      .catch((e: unknown) => {
+        setSendNote({ tone: 'error', text: `Could not send the comments: ${describeError(e)}` });
+      })
+      .finally(() => setSending(false));
   };
-  const addComment = useCallback((c: Omit<ReviewComment, 'id'>) => {
-    setSendNote(null);
-    updateReview((r) => ({ ...r, comments: [...r.comments, { ...c, id: newRequestId() }] }));
-  }, [updateReview]);
-  const removeComment = useCallback((id: string) => updateReview((r) => ({ ...r, comments: r.comments.filter((c) => c.id !== id) })), [updateReview]);
+  const addComment = useCallback(
+    (c: Omit<ReviewComment, 'id'>) => {
+      setSendNote(null);
+      updateReview((r) => ({ ...r, comments: [...r.comments, { ...c, id: newRequestId() }] }));
+    },
+    [updateReview],
+  );
+  const removeComment = useCallback(
+    (id: string) => updateReview((r) => ({ ...r, comments: r.comments.filter((c) => c.id !== id) })),
+    [updateReview],
+  );
 
   const stop = useEffectEvent(() => {
     request.current?.abort();
@@ -207,20 +291,28 @@ export function ChangesSheet({
     if (!open || !active || document.visibilityState !== 'visible' || request.current || isDefaultPending()) return;
     const controller = new AbortController();
     request.current = controller;
-    api.changes(session.id, 'task', controller.signal).then((list) => {
-      if (controller.signal.aborted) return;
-      setView({ sessionId: session.id, list, error: null });
-      onChanges(list);
-    }).catch((e: unknown) => {
-      if (!controller.signal.aborted) setView({ sessionId: session.id, list: data, error: describeError(e) });
-    }).finally(() => {
-      if (request.current === controller) request.current = null;
-    });
+    api
+      .changes(session.id, 'task', controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+        setView({ sessionId: session.id, list, error: null });
+        onChanges(list);
+      })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) setView({ sessionId: session.id, list: data, error: describeError(e) });
+      })
+      .finally(() => {
+        if (request.current === controller) request.current = null;
+      });
   });
   useEffect(() => {
     if (!open || !active) return;
     let timer: number | undefined;
-    const schedule = () => { timer = window.setInterval(() => { refresh(); }, 5000); };
+    const schedule = () => {
+      timer = window.setInterval(() => {
+        refresh();
+      }, 5000);
+    };
     const visibility = () => {
       window.clearInterval(timer);
       timer = undefined;
@@ -237,25 +329,35 @@ export function ChangesSheet({
       stop();
     };
   }, [session.id, open, active]);
-  useEffect(() => { if (tick) { stop(); refresh(); } }, [tick]);
-  const reread = useCallback(() => setTick(t => t + 1), []);
+  useEffect(() => {
+    if (tick) {
+      stop();
+      refresh();
+    }
+  }, [tick]);
+  const reread = useCallback(() => setTick((t) => t + 1), []);
 
   // One file at a time: the list is the panel until a file opens in its place.
   const [opened, setOpened] = useState<{ id: string; path: string } | null>(null);
-  const at = opened?.id === session.id ? listed.findIndex(f => f.path === opened.path) : -1;
+  const at = opened?.id === session.id ? listed.findIndex((f) => f.path === opened.path) : -1;
   const openFile = at >= 0 ? listed[at] : null;
   // A file that left the list is closed for good: it does not take the panel back when it changes again.
   if (opened && (opened.id !== session.id || (data && at < 0))) setOpened(null);
   const show = (path: string) => {
-    if (!listed.some(f => f.path === path)) setFilter('all');
+    if (!listed.some((f) => f.path === path)) setFilter('all');
     setOpened({ id: session.id, path });
     used();
   };
   // A turn's ask: its first listed file opens.
-  const target = turn ? turnFile(files.map(f => f.path), turn.files) : null;
+  const target = turn
+    ? turnFile(
+        files.map((f) => f.path),
+        turn.files,
+      )
+    : null;
   const [shown, setShown] = useState<{ at: number; path: string } | null>(null);
   // Leaving the file ends the ask: its comment box does not open again on the next visit.
-  const used = () => setShown(s => s && { ...s, path: '' });
+  const used = () => setShown((s) => s && { ...s, path: '' });
   if (turn && target && shown?.at !== turn.at) {
     setShown({ at: turn.at, path: target });
     setFilter('all');
@@ -263,9 +365,14 @@ export function ChangesSheet({
   }
   const body = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
-  const [left] = useState(() => (turn ? null : memory?.current ?? null));
+  const [left] = useState(() => (turn ? null : (memory?.current ?? null)));
   const scrolled = useRef(left?.scrollTop ?? 0);
-  useEffect(() => () => { if (memory) memory.current = { scrollTop: scrolled.current }; }, [memory]);
+  useEffect(
+    () => () => {
+      if (memory) memory.current = { scrollTop: scrolled.current };
+    },
+    [memory],
+  );
   // Back on the list: it is where it was left. Focus the open file held goes to its row, or to the first row
   // when the file is gone (reverted, say); focus elsewhere on the page stays where it is.
   const closed = useRef<string | null>(null);
@@ -284,20 +391,26 @@ export function ChangesSheet({
       closed.current = null;
       const active = el.ownerDocument.activeElement;
       if (!active || active === el.ownerDocument.body) {
-        const row = (from && el.querySelector<HTMLElement>(`[data-change-file="${CSS.escape(from)}"]`)) || el.querySelector<HTMLElement>('[data-change-file]');
+        const row =
+          (from && el.querySelector<HTMLElement>(`[data-change-file="${CSS.escape(from)}"]`)) ||
+          el.querySelector<HTMLElement>('[data-change-file]');
         (row ?? closeRef.current)?.focus({ preventScroll: true });
       }
     }
     if (files.length) return restoreScroll(el, scrolled.current);
   }, [listShown, files.length]);
-  useEffect(() => { if (!listShown) backRef.current?.focus({ preventScroll: true }); }, [listShown]);
+  useEffect(() => {
+    if (!listShown) backRef.current?.focus({ preventScroll: true });
+  }, [listShown]);
   const toList = () => {
     closed.current = openFile?.path ?? null;
     setOpened(null);
     used();
   };
   // At an end of the list a step button reads disabled and keeps its tip and its focus.
-  const step = (by: number) => { if (listed[at + by]) show(listed[at + by].path); };
+  const step = (by: number) => {
+    if (listed[at + by]) show(listed[at + by].path);
+  };
 
   const confirm = useConfirm<ChangeFile>();
   const [reverting, setReverting] = useState(false);
@@ -316,53 +429,112 @@ export function ChangesSheet({
     const f = confirm.target;
     if (!f) return;
     setReverting(true);
-    revert(f.path, undefined, f.digest).then(confirm.close, () => confirm.close()).finally(() => setReverting(false));
+    revert(f.path, undefined, f.digest)
+      .then(confirm.close, () => confirm.close())
+      .finally(() => setReverting(false));
   };
 
   return (
-    <SidePanel id="changes" inline={inline} open={open} onClose={onClose} onClosed={onClosed} label="Changes" defaultWidth={560}>
+    <SidePanel
+      id="changes"
+      inline={inline}
+      open={open}
+      onClose={onClose}
+      onClosed={onClosed}
+      label="Changes"
+      defaultWidth={560}
+    >
       <PanelHeader>
-        {openFile ? <>
-          <Tip label="All changed files">
-            <Button ref={backRef} size="icon-md" aria-label="All changed files" className="-ml-1.5 text-muted" onClick={toList}>
-              <ChevronLeft />
-            </Button>
-          </Tip>
-          <span className="text-title text-ink">Changes</span>
-          <span className="flex-1" />
-          <span className="shrink-0 px-1 text-caption tabular-nums text-muted">{at + 1} of {listed.length}</span>
-          <Tip label="Previous file">
-            <Button size="icon-md" aria-label="Previous file" className="text-muted" aria-disabled={at === 0 || undefined} onClick={() => step(-1)}>
-              <ChevronUp />
-            </Button>
-          </Tip>
-          <Tip label="Next file">
-            <Button size="icon-md" aria-label="Next file" className="text-muted" aria-disabled={at === listed.length - 1 || undefined} onClick={() => step(1)}>
-              <ChevronDown />
-            </Button>
-          </Tip>
-        </> : <>
-          <FileDiff aria-hidden="true" className="size-4 text-muted" />
-          <span className="text-title text-ink">Changes</span>
-          {data?.supported && (
-            <span className="line-clamp-2 min-w-0 text-caption leading-tight tabular-nums text-muted">
-              <span className="whitespace-nowrap">{files.length} {files.length === 1 ? 'file' : 'files'} by this thread{countsKnown && (adds > 0 || dels > 0) && <> · <LineCounts additions={adds} deletions={dels} /></>}</span>
-              {committedCount > 0 && <> · <span className="whitespace-nowrap">{committedCount} committed</span></>}
-              {files.length > 0 && <> · <span className="whitespace-nowrap">{viewedCount} of {files.length} viewed</span></>}
+        {openFile ? (
+          <>
+            <Tip label="All changed files">
+              <Button
+                ref={backRef}
+                size="icon-md"
+                aria-label="All changed files"
+                className="-ml-1.5 text-muted"
+                onClick={toList}
+              >
+                <ChevronLeft />
+              </Button>
+            </Tip>
+            <span className="text-title text-ink">Changes</span>
+            <span className="flex-1" />
+            <span className="shrink-0 px-1 text-caption tabular-nums text-muted">
+              {at + 1} of {listed.length}
             </span>
-          )}
-          <span className="flex-1" />
-          <Tip label="Refresh">
-            <Button size="icon-md" aria-label="Refresh" className="text-muted" onClick={reread}>
-              <RefreshCw />
-            </Button>
-          </Tip>
-        </>}
+            <Tip label="Previous file">
+              <Button
+                size="icon-md"
+                aria-label="Previous file"
+                className="text-muted"
+                aria-disabled={at === 0 || undefined}
+                onClick={() => step(-1)}
+              >
+                <ChevronUp />
+              </Button>
+            </Tip>
+            <Tip label="Next file">
+              <Button
+                size="icon-md"
+                aria-label="Next file"
+                className="text-muted"
+                aria-disabled={at === listed.length - 1 || undefined}
+                onClick={() => step(1)}
+              >
+                <ChevronDown />
+              </Button>
+            </Tip>
+          </>
+        ) : (
+          <>
+            <FileDiff aria-hidden="true" className="size-4 text-muted" />
+            <span className="text-title text-ink">Changes</span>
+            {data?.supported && (
+              <span className="line-clamp-2 min-w-0 text-caption leading-tight tabular-nums text-muted">
+                <span className="whitespace-nowrap">
+                  {files.length} {files.length === 1 ? 'file' : 'files'} by this thread
+                  {countsKnown && (adds > 0 || dels > 0) && (
+                    <>
+                      {' '}
+                      · <LineCounts additions={adds} deletions={dels} />
+                    </>
+                  )}
+                </span>
+                {committedCount > 0 && (
+                  <>
+                    {' '}
+                    · <span className="whitespace-nowrap">{committedCount} committed</span>
+                  </>
+                )}
+                {files.length > 0 && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <span className="whitespace-nowrap">
+                      {viewedCount} of {files.length} viewed
+                    </span>
+                  </>
+                )}
+              </span>
+            )}
+            <span className="flex-1" />
+            <Tip label="Refresh">
+              <Button size="icon-md" aria-label="Refresh" className="text-muted" onClick={reread}>
+                <RefreshCw />
+              </Button>
+            </Tip>
+          </>
+        )}
         <Button ref={closeRef} size="icon-md" aria-label="Close changes" className="text-muted" onClick={onClose}>
           <X />
         </Button>
       </PanelHeader>
-      {revertError && <Note tone="error" role="alert" className="shrink-0 px-3 pb-1">{revertError}</Note>}
+      {revertError && (
+        <Note tone="error" role="alert" className="shrink-0 px-3 pb-1">
+          {revertError}
+        </Note>
+      )}
       {openFile ? (
         <OpenFile
           key={openFile.path}
@@ -371,75 +543,162 @@ export function ChangesSheet({
           viewed={viewState(review, openFile)}
           onViewed={(v) => toggleViewed(openFile, v)}
           // Files are repository paths; the viewer opens them in the Thread's folder, and nothing outside it.
-          onOpenFile={openFile.path.startsWith(data?.prefix ?? '') ? (opener) => onOpenFile(openFile.path.slice(data?.prefix?.length ?? 0), opener) : undefined}
+          onOpenFile={
+            openFile.path.startsWith(data?.prefix ?? '')
+              ? (opener) => onOpenFile(openFile.path.slice(data?.prefix?.length ?? 0), opener)
+              : undefined
+          }
           comments={comments}
           onComment={editable ? addComment : undefined}
           onRemoveComment={removeComment}
           // Session tracking does not prove who wrote a file, so only edit-tool changes revert.
           onRevert={editable && !openFile.session_tracked ? (hunk) => revert(openFile.path, hunk) : undefined}
           onRevertFile={editable && !openFile.session_tracked ? () => confirm.ask(openFile) : undefined}
-          draftLine={turn?.line !== undefined && shown?.at === turn.at && shown.path === openFile.path ? turn.line : undefined}
+          draftLine={
+            turn?.line !== undefined && shown?.at === turn.at && shown.path === openFile.path ? turn.line : undefined
+          }
         />
-      ) : <>
-        {evidence}
-        {data?.supported && data.reason && <Note tone="warn" className="shrink-0 px-3 pb-1">{data.reason.charAt(0).toUpperCase() + data.reason.slice(1)}.</Note>}
-        {countsKnown && adds + dels > LARGE_CHANGE && (
-          <Note tone="warn" className="shrink-0 px-3 pb-1">Large change: {adds + dels} lines. Reviews catch the most under about {LARGE_CHANGE} lines, so go file by file and mark each one viewed.</Note>
-        )}
-        {committedCount > 0 && (
-          <Segmented
-            size="sm"
-            aria-label="Show files"
-            className="mx-3 mb-2 self-start"
-            value={filter}
-            onValueChange={(v) => setFilter(v as typeof filter)}
-            items={[
-              { value: 'all', label: <>All <span className="ml-1 text-muted tabular-nums">{files.length}</span></> },
-              { value: 'open', label: <>Not committed <span className="ml-1 text-muted tabular-nums">{files.length - committedCount}</span></>, disabled: files.length === committedCount },
-              { value: 'committed', label: <>Committed <span className="ml-1 text-muted tabular-nums">{committedCount}</span></> },
-            ]}
-          />
-        )}
-        <div ref={body} className="min-h-40 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3" aria-busy={!data && !error ? true : undefined} onScroll={(e) => { scrolled.current = e.currentTarget.scrollTop; }}>
-          {error && (
-            <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1">Could not load the changes: {error}</span>
-              <Button size="sm" variant="secondary" onClick={reread}>Retry</Button>
+      ) : (
+        <>
+          {evidence}
+          {data?.supported && data.reason && (
+            <Note tone="warn" className="shrink-0 px-3 pb-1">
+              {data.reason.charAt(0).toUpperCase() + data.reason.slice(1)}.
             </Note>
           )}
-          {!data && !error && <Skeleton label="Loading the changes…" rows={3} className="gap-2" rowClassName="h-6 w-full" />}
-          {data && !data.supported && <Note>{data.reason || 'Not available for this thread.'}</Note>}
-          {data?.supported && files.length === 0 && <Note>No changes attributed to this thread: no file its edit tools touched or its session tracking listed still differs from how it was when the thread started.</Note>}
-          {listed.length > 0 && (
-            <nav aria-label="Changed files" className="-mx-2 flex flex-col gap-2">
-              {groups.map(g => (
-                <div key={g.key} className="flex flex-col">
-                  {g.key !== 'all' && <GroupHead group={g.key} files={g.files} commits={g.key === 'committed' ? data?.commits : undefined} />}
-                  {byFolder(g.files).map(folder => (
-                    <Fragment key={folder.dir}>
-                      {folder.dir && <p className="truncate px-2 pt-1.5 pb-0.5 font-mono text-code-sm text-muted" translate="no" title={folder.dir}>{folder.dir}</p>}
-                      <ul className="flex flex-col">
-                        {folder.files.map(f => (
-                          <FileRow key={f.path} file={f} viewed={viewState(review, f)} comments={comments.filter(c => c.path === f.path).length} onOpen={() => show(f.path)} onViewed={(v) => toggleViewed(f, v)} />
-                        ))}
-                      </ul>
-                    </Fragment>
-                  ))}
-                </div>
-              ))}
-            </nav>
+          {countsKnown && adds + dels > LARGE_CHANGE && (
+            <Note tone="warn" className="shrink-0 px-3 pb-1">
+              Large change: {adds + dels} lines. Reviews catch the most under about {LARGE_CHANGE} lines, so go file by
+              file and mark each one viewed.
+            </Note>
           )}
-          {data?.supported && !!data.others?.length && <OtherFiles files={data.others} />}
-        </div>
-      </>}
+          {committedCount > 0 && (
+            <Segmented
+              size="sm"
+              aria-label="Show files"
+              className="mx-3 mb-2 self-start"
+              value={filter}
+              onValueChange={(v) => setFilter(v as typeof filter)}
+              items={[
+                {
+                  value: 'all',
+                  label: (
+                    <>
+                      All <span className="ml-1 text-muted tabular-nums">{files.length}</span>
+                    </>
+                  ),
+                },
+                {
+                  value: 'open',
+                  label: (
+                    <>
+                      Not committed{' '}
+                      <span className="ml-1 text-muted tabular-nums">{files.length - committedCount}</span>
+                    </>
+                  ),
+                  disabled: files.length === committedCount,
+                },
+                {
+                  value: 'committed',
+                  label: (
+                    <>
+                      Committed <span className="ml-1 text-muted tabular-nums">{committedCount}</span>
+                    </>
+                  ),
+                },
+              ]}
+            />
+          )}
+          <div
+            ref={body}
+            className="min-h-40 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3"
+            aria-busy={!data && !error ? true : undefined}
+            onScroll={(e) => {
+              scrolled.current = e.currentTarget.scrollTop;
+            }}
+          >
+            {error && (
+              <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1">Could not load the changes: {error}</span>
+                <Button size="sm" variant="secondary" onClick={reread}>
+                  Retry
+                </Button>
+              </Note>
+            )}
+            {!data && !error && (
+              <Skeleton label="Loading the changes…" rows={3} className="gap-2" rowClassName="h-6 w-full" />
+            )}
+            {data && !data.supported && <Note>{data.reason || 'Not available for this thread.'}</Note>}
+            {data?.supported && files.length === 0 && (
+              <Note>
+                No changes attributed to this thread: no file its edit tools touched or its session tracking listed
+                still differs from how it was when the thread started.
+              </Note>
+            )}
+            {listed.length > 0 && (
+              <nav aria-label="Changed files" className="-mx-2 flex flex-col gap-2">
+                {groups.map((g) => (
+                  <div key={g.key} className="flex flex-col">
+                    {g.key !== 'all' && (
+                      <GroupHead
+                        group={g.key}
+                        files={g.files}
+                        commits={g.key === 'committed' ? data?.commits : undefined}
+                      />
+                    )}
+                    {byFolder(g.files).map((folder) => (
+                      <Fragment key={folder.dir}>
+                        {folder.dir && (
+                          <p
+                            className="truncate px-2 pt-1.5 pb-0.5 font-mono text-code-sm text-muted"
+                            translate="no"
+                            title={folder.dir}
+                          >
+                            {folder.dir}
+                          </p>
+                        )}
+                        <ul className="flex flex-col">
+                          {folder.files.map((f) => (
+                            <FileRow
+                              key={f.path}
+                              file={f}
+                              viewed={viewState(review, f)}
+                              comments={comments.filter((c) => c.path === f.path).length}
+                              onOpen={() => show(f.path)}
+                              onViewed={(v) => toggleViewed(f, v)}
+                            />
+                          ))}
+                        </ul>
+                      </Fragment>
+                    ))}
+                  </div>
+                ))}
+              </nav>
+            )}
+            {data?.supported && !!data.others?.length && <OtherFiles files={data.others} />}
+          </div>
+        </>
+      )}
       {editable && (comments.length > 0 || sendNote) && (
-        <CommentBatch comments={comments} working={working} sending={sending} note={sendNote} onOpen={show} onRemove={removeComment} onSend={sendComments} />
+        <CommentBatch
+          comments={comments}
+          working={working}
+          sending={sending}
+          note={sendNote}
+          onOpen={show}
+          onRemove={removeComment}
+          onSend={sendComments}
+        />
       )}
       <AlertDialog
         {...confirm.props}
         className="max-w-88"
         title="Revert this file?"
-        description={confirm.target ? `${confirm.target.path} goes back to how it was before this thread ${confirm.target.committed ? 'committed or changed' : 'changed'} it${confirm.target.status === 'untracked' || confirm.target.status === 'added' ? ': the new file is deleted' : ''}. Changes anything else made to it are lost too.` : undefined}
+        description={
+          confirm.target
+            ? `${confirm.target.path} goes back to how it was before this thread ${confirm.target.committed ? 'committed or changed' : 'changed'} it${confirm.target.status === 'untracked' || confirm.target.status === 'added' ? ': the new file is deleted' : ''}. Changes anything else made to it are lost too.`
+            : undefined
+        }
         confirmLabel="Revert file"
         busy={reverting}
         onConfirm={revertFile}
@@ -453,44 +712,84 @@ function OtherFiles({ files }: Readonly<{ files: ChangeFile[] }>) {
   const [open, setOpen] = useState(false);
   return (
     <section aria-label="Also changed in this folder" className="-mx-2 mt-3 flex flex-col">
-      <button type="button" aria-expanded={open} className={cn(rowClass, 'text-caption text-muted pointer-coarse:min-h-11')} onClick={() => setOpen(o => !o)}>
-        <ChevronRight aria-hidden="true" className={cn('size-3.5 shrink-0 transition-transform duration-100', open && 'rotate-90')} />
-        <span className="min-w-0 flex-1"><span className="tabular-nums">{files.length}</span> other changed {files.length === 1 ? 'file' : 'files'} in this folder, not by this thread</span>
+      <button
+        type="button"
+        aria-expanded={open}
+        className={cn(rowClass, 'text-caption text-muted pointer-coarse:min-h-11')}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className={cn('size-3.5 shrink-0 transition-transform duration-100', open && 'rotate-90')}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="tabular-nums">{files.length}</span> other changed {files.length === 1 ? 'file' : 'files'} in
+          this folder, not by this thread
+        </span>
       </button>
-      {open && <>
-        <Note className="px-2 pb-1">Not attributed to this thread: neither its edit tools nor its session tracking list these files.</Note>
-        <ul className="flex flex-col">
-          {files.map((f) => (
-            <li key={f.path} className="flex min-h-7 items-center gap-2 px-2 text-ui">
-              <FileIcon path={f.path} />
-              <span className="min-w-0 flex-1 truncate text-muted" title={f.path}>{f.path}</span>
-              <span className="shrink-0 text-caption tabular-nums text-muted">{changeCounts(f)}</span>
-            </li>
-          ))}
-        </ul>
-      </>}
+      {open && (
+        <>
+          <Note className="px-2 pb-1">
+            Not attributed to this thread: neither its edit tools nor its session tracking list these files.
+          </Note>
+          <ul className="flex flex-col">
+            {files.map((f) => (
+              <li key={f.path} className="flex min-h-7 items-center gap-2 px-2 text-ui">
+                <FileIcon path={f.path} />
+                <span className="min-w-0 flex-1 truncate text-muted" title={f.path}>
+                  {f.path}
+                </span>
+                <span className="shrink-0 text-caption tabular-nums text-muted">{changeCounts(f)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }
 
-const changeCounts = (f: ChangeFile) => (f.binary ? 'binary' : f.counts_unknown ? 'counts unknown' : lineCountsText(f.additions, f.deletions));
+const changeCounts = (f: ChangeFile) =>
+  f.binary ? 'binary' : f.counts_unknown ? 'counts unknown' : lineCountsText(f.additions, f.deletions);
 
 const STATUS_TONE: Record<string, string> = { A: 'text-success', U: 'text-success', D: 'text-error', M: 'text-accent' };
 
 /** A file's status as git's letter, in its tone. */
 function StatusLetter({ status }: Readonly<{ status: string }>) {
   const letter = statusLetter(status);
-  return <span aria-hidden="true" title={status} className={cn('w-3 shrink-0 text-center font-mono text-code-sm font-semibold', STATUS_TONE[letter] ?? 'text-muted')}>{letter}</span>;
+  return (
+    <span
+      aria-hidden="true"
+      title={status}
+      className={cn(
+        'w-3 shrink-0 text-center font-mono text-code-sm font-semibold',
+        STATUS_TONE[letter] ?? 'text-muted',
+      )}
+    >
+      {letter}
+    </span>
+  );
 }
 
 /** What a file's line counts say, or why it has none. */
 function Counts({ file: f }: Readonly<{ file: ChangeFile }>) {
-  if (f.binary || f.counts_unknown) return <span className="shrink-0 text-caption text-muted">{f.binary ? 'binary' : '—'}</span>;
-  return <span className="shrink-0 text-caption tabular-nums"><LineCounts additions={f.additions} deletions={f.deletions} /></span>;
+  if (f.binary || f.counts_unknown)
+    return <span className="shrink-0 text-caption text-muted">{f.binary ? 'binary' : '—'}</span>;
+  return (
+    <span className="shrink-0 text-caption tabular-nums">
+      <LineCounts additions={f.additions} deletions={f.deletions} />
+    </span>
+  );
 }
 
 /** One changed file in the list: what happened to it, its name, what to know before opening it, its counts, and Viewed. */
-function FileRow({ file: f, viewed, comments, onOpen, onViewed }: Readonly<{
+function FileRow({
+  file: f,
+  viewed,
+  comments,
+  onOpen,
+  onViewed,
+}: Readonly<{
   file: ChangeFile;
   viewed: 'viewed' | 'changed' | 'unviewed';
   comments: number;
@@ -505,16 +804,44 @@ function FileRow({ file: f, viewed, comments, onOpen, onViewed }: Readonly<{
     f.session_tracked && 'Session tracking',
   ].filter(Boolean);
   // The row's name says all the row shows: the label stands in for its content.
-  const label = [`Go to ${f.path}`, changeCounts(f), f.status, risk?.label, ...notes, comments > 0 && `${comments} ${comments === 1 ? 'comment' : 'comments'}`].filter(Boolean).join(', ');
+  const label = [
+    `Go to ${f.path}`,
+    changeCounts(f),
+    f.status,
+    risk?.label,
+    ...notes,
+    comments > 0 && `${comments} ${comments === 1 ? 'comment' : 'comments'}`,
+  ]
+    .filter(Boolean)
+    .join(', ');
   return (
     <li className="flex items-center">
-      <button type="button" data-change-file={f.path} aria-label={label} title={f.path} className={cn(rowClass, 'min-h-8 flex-1 pointer-coarse:min-h-11')} onClick={onOpen}>
+      <button
+        type="button"
+        data-change-file={f.path}
+        aria-label={label}
+        title={f.path}
+        className={cn(rowClass, 'min-h-8 flex-1 pointer-coarse:min-h-11')}
+        onClick={onOpen}
+      >
         <StatusLetter status={f.status} />
-        <span className={cn('min-w-0 truncate', viewed === 'viewed' ? 'text-muted' : 'font-medium text-ink')}>{splitPath(f.path).name}</span>
-        {risk && <span className="inline-flex shrink-0 items-center gap-1 text-meta text-error" title={risk.detail}><ShieldAlert aria-hidden="true" className="size-3" />{risk.label}</span>}
+        <span className={cn('min-w-0 truncate', viewed === 'viewed' ? 'text-muted' : 'font-medium text-ink')}>
+          {splitPath(f.path).name}
+        </span>
+        {risk && (
+          <span className="inline-flex shrink-0 items-center gap-1 text-meta text-error" title={risk.detail}>
+            <ShieldAlert aria-hidden="true" className="size-3" />
+            {risk.label}
+          </span>
+        )}
         {/* The notes give way before the name does. */}
         <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-muted">{notes.join(' · ')}</span>
-        {comments > 0 && <span className="inline-flex shrink-0 items-center gap-1 text-meta font-medium text-accent tabular-nums"><MessageSquare aria-hidden="true" className="size-3" />{comments}</span>}
+        {comments > 0 && (
+          <span className="inline-flex shrink-0 items-center gap-1 text-meta font-medium text-accent tabular-nums">
+            <MessageSquare aria-hidden="true" className="size-3" />
+            {comments}
+          </span>
+        )}
         <Counts file={f} />
       </button>
       <span className="flex size-8 shrink-0 items-center justify-center pointer-coarse:size-11">
@@ -525,26 +852,46 @@ function FileRow({ file: f, viewed, comments, onOpen, onViewed }: Readonly<{
 }
 
 /** A group's head: what it holds and its line counts, and for committed files the Thread's commits holding them. */
-function GroupHead({ group, files, commits }: Readonly<{ group: 'open' | 'committed'; files: ChangeFile[]; commits?: { hash: string; subject: string; files: number }[] }>) {
-  const known = files.every(f => !f.counts_unknown);
-  const adds = files.reduce((n, f) => n + f.additions, 0), dels = files.reduce((n, f) => n + f.deletions, 0);
+function GroupHead({
+  group,
+  files,
+  commits,
+}: Readonly<{
+  group: 'open' | 'committed';
+  files: ChangeFile[];
+  commits?: { hash: string; subject: string; files: number }[];
+}>) {
+  const known = files.every((f) => !f.counts_unknown);
+  const adds = files.reduce((n, f) => n + f.additions, 0),
+    dels = files.reduce((n, f) => n + f.deletions, 0);
   return (
     <div className="flex flex-col gap-1 px-2 pt-1">
       <h3 className="flex items-baseline gap-1.5 text-caption">
-        <span className="text-meta font-medium tracking-wide text-muted uppercase">{group === 'open' ? 'Not committed' : 'Committed'}</span>
+        <span className="text-meta font-medium tracking-wide text-muted uppercase">
+          {group === 'open' ? 'Not committed' : 'Committed'}
+        </span>
         <span className="text-muted tabular-nums">
           {files.length} {files.length === 1 ? 'file' : 'files'}
           {commits?.length ? ` · ${commits.length} ${commits.length === 1 ? 'commit' : 'commits'}` : ''}
-          {known && <> · <LineCounts additions={adds} deletions={dels} /></>}
+          {known && (
+            <>
+              {' '}
+              · <LineCounts additions={adds} deletions={dels} />
+            </>
+          )}
         </span>
       </h3>
       {commits && commits.length > 0 && (
         <ul className="flex flex-col">
-          {commits.map(c => (
+          {commits.map((c) => (
             <li key={c.hash} className="flex items-baseline gap-2 text-caption">
               <code className="shrink-0 font-mono text-code-sm text-muted">{c.hash}</code>
-              <span className="min-w-0 flex-1 truncate text-ink" title={c.subject}>{c.subject}</span>
-              <span className="shrink-0 text-muted tabular-nums">{c.files} {c.files === 1 ? 'file' : 'files'}</span>
+              <span className="min-w-0 flex-1 truncate text-ink" title={c.subject}>
+                {c.subject}
+              </span>
+              <span className="shrink-0 text-muted tabular-nums">
+                {c.files} {c.files === 1 ? 'file' : 'files'}
+              </span>
             </li>
           ))}
         </ul>
@@ -554,7 +901,19 @@ function GroupHead({ group, files, commits }: Readonly<{ group: 'open' | 'commit
 }
 
 /** The open file: its path and what to know about it, Viewed and its actions, and its diff with Revert and Comment on each change. */
-function OpenFile({ sessionId, file: f, viewed, onViewed, onOpenFile, comments, onComment, onRemoveComment, onRevert, onRevertFile, draftLine }: Readonly<{
+function OpenFile({
+  sessionId,
+  file: f,
+  viewed,
+  onViewed,
+  onOpenFile,
+  comments,
+  onComment,
+  onRemoveComment,
+  onRevert,
+  onRevertFile,
+  draftLine,
+}: Readonly<{
   sessionId: string;
   file: ChangeFile;
   viewed: 'viewed' | 'changed' | 'unviewed';
@@ -578,7 +937,9 @@ function OpenFile({ sessionId, file: f, viewed, onViewed, onOpenFile, comments, 
     const controller = new AbortController();
     api.changeFile(sessionId, 'task', f.path, controller.signal).then(
       (file) => setDiff({ key, file, error: null }),
-      (e: unknown) => { if (!controller.signal.aborted) setDiff({ key, file: diff?.file ?? null, error: describeError(e) }); },
+      (e: unknown) => {
+        if (!controller.signal.aborted) setDiff({ key, file: diff?.file ?? null, error: describeError(e) });
+      },
     );
     return () => controller.abort();
   }, [api, sessionId, f.path, key, diff?.key, diff?.file]);
@@ -586,7 +947,18 @@ function OpenFile({ sessionId, file: f, viewed, onViewed, onOpenFile, comments, 
   const items: ActionItem[] = [
     { key: 'copy', label: 'Copy path', icon: <Copy />, onSelect: () => copy(f.path) },
     ...(onRevertFile ? [{ key: 'revert', label: 'Revert file…', icon: <Undo2 />, onSelect: onRevertFile }] : []),
-    ...(f.session_tracked ? [{ key: 'revert', label: 'Revert file…', icon: <Undo2 />, onSelect: () => {}, disabled: true, reason: 'Recorded by session tracking; revert is only offered for edit-tool changes' }] : []),
+    ...(f.session_tracked
+      ? [
+          {
+            key: 'revert',
+            label: 'Revert file…',
+            icon: <Undo2 />,
+            onSelect: () => {},
+            disabled: true,
+            reason: 'Recorded by session tracking; revert is only offered for edit-tool changes',
+          },
+        ]
+      : []),
   ];
   const risk = riskOf(f.path);
   const { dir, name } = splitPath(f.path);
@@ -594,15 +966,36 @@ function OpenFile({ sessionId, file: f, viewed, onViewed, onOpenFile, comments, 
   return (
     <section data-change-file={f.path} aria-label={f.path} className="flex min-h-40 flex-1 flex-col">
       <div className="shrink-0 px-3 pb-1.5">
-        <p className="font-mono text-code-sm break-all text-muted" translate="no">{dir}<span className="font-semibold text-ink">{name}</span></p>
+        <p className="font-mono text-code-sm break-all text-muted" translate="no">
+          {dir}
+          <span className="font-semibold text-ink">{name}</span>
+        </p>
         <div className="flex min-h-8 flex-wrap items-center gap-x-2 text-caption text-muted">
-          <span className="inline-flex shrink-0 items-center gap-1.5"><StatusLetter status={f.status} />{f.status}{f.old_path && ` from ${f.old_path}`}</span>
+          <span className="inline-flex shrink-0 items-center gap-1.5">
+            <StatusLetter status={f.status} />
+            {f.status}
+            {f.old_path && ` from ${f.old_path}`}
+          </span>
           <Counts file={f} />
-          {risk && <span className="inline-flex shrink-0 items-center gap-1 text-meta text-error" title={risk.detail}><ShieldAlert aria-hidden="true" className="size-3" />{risk.label}</span>}
+          {risk && (
+            <span className="inline-flex shrink-0 items-center gap-1 text-meta text-error" title={risk.detail}>
+              <ShieldAlert aria-hidden="true" className="size-3" />
+              {risk.label}
+            </span>
+          )}
           {viewed === 'changed' && <span className="shrink-0 text-meta text-warning">Changed since viewed</span>}
           {f.committed && (
-            <Tip label={f.committed === 'committed' ? 'All of this change is in commits.' : 'Part of this change is in commits; the rest is not committed yet.'}>
-              <span className="inline-flex shrink-0 items-center gap-1 text-meta text-muted"><GitCommitHorizontal aria-hidden="true" className="size-3" />{f.committed === 'committed' ? 'Committed' : 'Partly committed'}</span>
+            <Tip
+              label={
+                f.committed === 'committed'
+                  ? 'All of this change is in commits.'
+                  : 'Part of this change is in commits; the rest is not committed yet.'
+              }
+            >
+              <span className="inline-flex shrink-0 items-center gap-1 text-meta text-muted">
+                <GitCommitHorizontal aria-hidden="true" className="size-3" />
+                {f.committed === 'committed' ? 'Committed' : 'Partly committed'}
+              </span>
             </Tip>
           )}
           {f.session_tracked && (
@@ -612,23 +1005,54 @@ function OpenFile({ sessionId, file: f, viewed, onViewed, onOpenFile, comments, 
           )}
           <span className="flex-1" />
           <div className="flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-1 hover:bg-fill-hover pointer-coarse:min-h-11">
-            <Checkbox id={viewedId} aria-label={`Viewed ${f.path}`} checked={viewed === 'viewed'} onCheckedChange={onViewed} />
-            <label htmlFor={viewedId} className="cursor-pointer" aria-hidden="true">Viewed</label>
+            <Checkbox
+              id={viewedId}
+              aria-label={`Viewed ${f.path}`}
+              checked={viewed === 'viewed'}
+              onCheckedChange={onViewed}
+            />
+            <label htmlFor={viewedId} className="cursor-pointer" aria-hidden="true">
+              Viewed
+            </label>
           </div>
           {onOpenFile && (
             <Tip label="Open file">
-              <Button size="icon-sm" aria-label={`Open ${f.path}`} className="text-muted" disabled={f.status === 'deleted'} onClick={(e) => onOpenFile(e.currentTarget)}><Eye /></Button>
+              <Button
+                size="icon-sm"
+                aria-label={`Open ${f.path}`}
+                className="text-muted"
+                disabled={f.status === 'deleted'}
+                onClick={(e) => onOpenFile(e.currentTarget)}
+              >
+                <Eye />
+              </Button>
             </Tip>
           )}
           <Menu.Root modal={false}>
-            <Menu.Trigger render={<Button size="icon-sm" aria-label={`Actions for ${f.path}`} className="text-muted" />}><Ellipsis /></Menu.Trigger>
-            <Menu.Content align="end"><Menu.Actions items={items} /></Menu.Content>
+            <Menu.Trigger
+              render={<Button size="icon-sm" aria-label={`Actions for ${f.path}`} className="text-muted" />}
+            >
+              <Ellipsis />
+            </Menu.Trigger>
+            <Menu.Content align="end">
+              <Menu.Actions items={items} />
+            </Menu.Content>
           </Menu.Root>
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3">
         <div className="overflow-hidden rounded-md bg-raised shadow-raised">
-          <FileView path={f.path} file={diff?.file ?? null} error={diff?.error ?? null} bare comments={fileComments} onComment={onComment} onRemoveComment={onRemoveComment} onRevert={onRevert} draftLine={draftLine} />
+          <FileView
+            path={f.path}
+            file={diff?.file ?? null}
+            error={diff?.error ?? null}
+            bare
+            comments={fileComments}
+            onComment={onComment}
+            onRemoveComment={onRemoveComment}
+            onRevert={onRevert}
+            draftLine={draftLine}
+          />
         </div>
       </div>
     </section>
@@ -636,7 +1060,15 @@ function OpenFile({ sessionId, file: f, viewed, onViewed, onOpenFile, comments, 
 }
 
 /** The collected line comments and the one action that sends them to the Task as a single message. */
-function CommentBatch({ comments, working, sending, note, onOpen, onRemove, onSend }: Readonly<{
+function CommentBatch({
+  comments,
+  working,
+  sending,
+  note,
+  onOpen,
+  onRemove,
+  onSend,
+}: Readonly<{
   comments: ReviewComment[];
   working: boolean;
   sending: boolean;
@@ -653,10 +1085,23 @@ function CommentBatch({ comments, working, sending, note, onOpen, onRemove, onSe
         <ul className="max-h-32 overflow-y-auto overflow-x-hidden px-1 pt-1">
           {comments.map((c) => (
             <li key={c.id} className="flex items-center gap-1 text-caption">
-              <button type="button" className={cn(rowClass, 'block w-auto flex-1 truncate text-caption pointer-coarse:min-h-11')} title={c.body} onClick={() => onOpen(c.path)}>
-                <span className="font-mono text-code-sm text-ink">{c.path.split('/').at(-1)}:{c.line}</span> {c.body}
+              <button
+                type="button"
+                className={cn(rowClass, 'block w-auto flex-1 truncate text-caption pointer-coarse:min-h-11')}
+                title={c.body}
+                onClick={() => onOpen(c.path)}
+              >
+                <span className="font-mono text-code-sm text-ink">
+                  {c.path.split('/').at(-1)}:{c.line}
+                </span>{' '}
+                {c.body}
               </button>
-              <Button size="icon-sm" aria-label={`Remove comment on ${c.path} line ${c.line}`} className="text-muted" onClick={() => onRemove(c.id)}>
+              <Button
+                size="icon-sm"
+                aria-label={`Remove comment on ${c.path} line ${c.line}`}
+                className="text-muted"
+                onClick={() => onRemove(c.id)}
+              >
                 <X />
               </Button>
             </li>
@@ -665,9 +1110,15 @@ function CommentBatch({ comments, working, sending, note, onOpen, onRemove, onSe
       )}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
         {n > 0 && (
-          <span className="min-w-0 flex-1 text-caption text-muted">{working ? 'Goes out after this turn, as one message.' : 'Goes to the thread as one message.'}</span>
+          <span className="min-w-0 flex-1 text-caption text-muted">
+            {working ? 'Goes out after this turn, as one message.' : 'Goes to the thread as one message.'}
+          </span>
         )}
-        {note && <Note tone={note.tone} role={note.tone === 'error' ? 'alert' : 'status'} className="min-w-0 flex-1">{note.text}</Note>}
+        {note && (
+          <Note tone={note.tone} role={note.tone === 'error' ? 'alert' : 'status'} className="min-w-0 flex-1">
+            {note.text}
+          </Note>
+        )}
         {n > 0 && (
           <Button variant="primary" size="md" loading={sending} onClick={onSend}>
             Send {n} {n === 1 ? 'comment' : 'comments'} to the thread
@@ -682,7 +1133,19 @@ function CommentBatch({ comments, working, sending, note, onOpen, onRemove, onSe
 type Anchor = Pick<ReviewComment, 'line' | 'side' | 'code'>;
 
 /** One file's diff; the file panel's Diff view shows it without review marks or comments. */
-export function FileView({ path, file, error, viewed, onViewed, comments = [], onComment, onRemoveComment, onRevert, bare = false, draftLine }: Readonly<{
+export function FileView({
+  path,
+  file,
+  error,
+  viewed,
+  onViewed,
+  comments = [],
+  onComment,
+  onRemoveComment,
+  onRevert,
+  bare = false,
+  draftLine,
+}: Readonly<{
   path: string;
   file: FileDiffData | null;
   error: string | null;
@@ -712,66 +1175,127 @@ export function FileView({ path, file, error, viewed, onViewed, comments = [], o
   const [asked, setAsked] = useState<number | undefined>(undefined);
   if (draftLine !== asked && patch && !(patch instanceof Error)) {
     setAsked(draftLine);
-    const at = draftLine === undefined ? undefined : patch.hunks.flatMap((h) => numberedLines(h)).find((l) => l.side === 'new' && l.line === draftLine);
+    const at =
+      draftLine === undefined
+        ? undefined
+        : patch.hunks.flatMap((h) => numberedLines(h)).find((l) => l.side === 'new' && l.line === draftLine);
     if (at) setDraft({ side: at.side, line: at.line, code: at.code });
   }
   const [reverting, setReverting] = useState<number | null>(null);
   // The comment glyph is drawn once (below) and referenced from every line: thousands of inline icons are what makes a long diff slow to mount.
   const glyph = useId();
   // One object per change, so the mounted slices of a long diff are left alone until a comment moves.
-  const lines = useMemo<LineNotes>(() => ({
-    glyph,
-    comments,
-    draft,
-    open: onComment ? (anchor) => {
-      // A click that ends a text selection is for copying, not commenting.
-      if (globalThis.getSelection?.()?.toString()) return;
-      setDraft(anchor);
-    } : undefined,
-    save: (body) => {
-      if (draft && onComment) onComment({ path, ...draft, body });
-      setDraft(null);
-    },
-    cancel: () => setDraft(null),
-    remove: onRemoveComment,
-    reverting,
-    revert: onRevert ? (hi, text) => {
-      setReverting(hi);
-      onRevert(text).catch(() => {}).finally(() => setReverting(null));
-    } : undefined,
-  }), [comments, draft, glyph, onComment, onRemoveComment, path, onRevert, reverting]);
+  const lines = useMemo<LineNotes>(
+    () => ({
+      glyph,
+      comments,
+      draft,
+      open: onComment
+        ? (anchor) => {
+            // A click that ends a text selection is for copying, not commenting.
+            if (globalThis.getSelection?.()?.toString()) return;
+            setDraft(anchor);
+          }
+        : undefined,
+      save: (body) => {
+        if (draft && onComment) onComment({ path, ...draft, body });
+        setDraft(null);
+      },
+      cancel: () => setDraft(null),
+      remove: onRemoveComment,
+      reverting,
+      revert: onRevert
+        ? (hi, text) => {
+            setReverting(hi);
+            onRevert(text)
+              .catch(() => {})
+              .finally(() => setReverting(null));
+          }
+        : undefined,
+    }),
+    [comments, draft, glyph, onComment, onRemoveComment, path, onRevert, reverting],
+  );
 
-  const warning = error ? <Note tone="error" role="alert" className="p-3">{error}</Note> : null;
+  const warning = error ? (
+    <Note tone="error" role="alert" className="p-3">
+      {error}
+    </Note>
+  ) : null;
   if (!file) return warning ?? <Skeleton label="Loading the diff…" rows={6} className="gap-2 p-3" />;
-  if (file.truncated) return <>{warning}<Note className="p-3">The diff exceeded its size limit and is unavailable.</Note></>;
-  if (file.binary) return <>{warning}<Note className="p-3">Binary file: no textual diff is available.</Note></>;
-  if (file.counts_unknown) return <>{warning}<Note className="p-3">Line counts and a textual diff are unavailable for this change.</Note></>;
-  if (patch instanceof Error) return <>{warning}<Note tone="error" className="p-3">Could not parse diff: {patch.message}</Note></>;
+  if (file.truncated)
+    return (
+      <>
+        {warning}
+        <Note className="p-3">The diff exceeded its size limit and is unavailable.</Note>
+      </>
+    );
+  if (file.binary)
+    return (
+      <>
+        {warning}
+        <Note className="p-3">Binary file: no textual diff is available.</Note>
+      </>
+    );
+  if (file.counts_unknown)
+    return (
+      <>
+        {warning}
+        <Note className="p-3">Line counts and a textual diff are unavailable for this change.</Note>
+      </>
+    );
+  if (patch instanceof Error)
+    return (
+      <>
+        {warning}
+        <Note tone="error" className="p-3">
+          Could not parse diff: {patch.message}
+        </Note>
+      </>
+    );
   if (!patch || patch.hunks.length === 0) {
-    return <>{warning}<Note className="p-3">{file.old_path ? `Renamed from ${file.old_path}: no textual changes.` : `No textual changes in ${path}.`}</Note></>;
+    return (
+      <>
+        {warning}
+        <Note className="p-3">
+          {file.old_path ? `Renamed from ${file.old_path}: no textual changes.` : `No textual changes in ${path}.`}
+        </Note>
+      </>
+    );
   }
 
   // The gutter is as wide as the longest line number, so its columns can stay put while a long line scrolls (index.css .diff).
-  const digits = Math.max(2, ...patch.hunks.map((h) => String(Math.max(h.oldStart + h.oldLines, h.newStart + h.newLines)).length));
+  const digits = Math.max(
+    2,
+    ...patch.hunks.map((h) => String(Math.max(h.oldStart + h.oldLines, h.newStart + h.newLines)).length),
+  );
   return (
     <>
       {warning}
       <div className="diff animate-fade-in" translate="no" style={{ '--num': `${digits}ch` } as CSSProperties}>
-        {!bare && <div className="head">
-          <span className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate">{file.old_path ? `${file.old_path} → ${file.path}` : file.path}</span>
-            {onViewed && (
-              <label htmlFor={`${glyph}-viewed`} className="flex shrink-0 cursor-pointer items-center gap-1.5 font-sans text-caption pointer-coarse:min-h-11">
-                <Checkbox id={`${glyph}-viewed`} checked={!!viewed} onCheckedChange={onViewed} />
-                Viewed
-              </label>
-            )}
-          </span>
-          {onComment && <span className="block font-sans text-meta">Select a line to comment on it.</span>}
-        </div>}
+        {!bare && (
+          <div className="head">
+            <span className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate">
+                {file.old_path ? `${file.old_path} → ${file.path}` : file.path}
+              </span>
+              {onViewed && (
+                <label
+                  htmlFor={`${glyph}-viewed`}
+                  className="flex shrink-0 cursor-pointer items-center gap-1.5 font-sans text-caption pointer-coarse:min-h-11"
+                >
+                  <Checkbox id={`${glyph}-viewed`} checked={!!viewed} onCheckedChange={onViewed} />
+                  Viewed
+                </label>
+              )}
+            </span>
+            {onComment && <span className="block font-sans text-meta">Select a line to comment on it.</span>}
+          </div>
+        )}
         {onComment && (
           <svg width="0" height="0" aria-hidden="true" className="absolute">
-            <symbol id={glyph} viewBox="0 0 24 24"><MessageSquarePlus /></symbol>
+            <symbol id={glyph} viewBox="0 0 24 24">
+              <MessageSquarePlus />
+            </symbol>
           </svg>
         )}
         <DiffRows hunks={patch.hunks} notes={lines} />
@@ -806,18 +1330,28 @@ function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hunks']; 
 }
 
 /** The rows of lines [from, to) of the diff, counting across its hunks; a hunk's header comes with its first line. */
-const DiffSlice = memo(function DiffSlice({ hunks, from, to, notes }: Readonly<{ hunks: StructuredPatch['hunks']; from: number; to: number; notes: LineNotes }>) {
+const DiffSlice = memo(function DiffSlice({
+  hunks,
+  from,
+  to,
+  notes,
+}: Readonly<{ hunks: StructuredPatch['hunks']; from: number; to: number; notes: LineNotes }>) {
   const rows: ReactNode[] = [];
   let start = 0;
   for (const [hi, h] of hunks.entries()) {
     const end = start + h.lines.length;
-    if (end > from && start < to) rows.push(...renderHunk(h, hi, notes, Math.max(from, start) - start, Math.min(to, end) - start, false, hunks[hi - 1]));
+    if (end > from && start < to)
+      rows.push(
+        ...renderHunk(h, hi, notes, Math.max(from, start) - start, Math.min(to, end) - start, false, hunks[hi - 1]),
+      );
     start = end;
     if (start >= to) break;
   }
   return (
     <div className="slice" style={{ containIntrinsicSize: `auto ${(to - from) * LINE_PX}px` }}>
-      <table><tbody>{rows}</tbody></table>
+      <table>
+        <tbody>{rows}</tbody>
+      </table>
     </div>
   );
 });
@@ -825,10 +1359,15 @@ const DiffSlice = memo(function DiffSlice({ hunks, from, to, notes }: Readonly<{
 /** The same diff renderer as Changes, mounted only for an open native edit. */
 export function InlinePatch({ path, text }: Readonly<{ path: string; text: string }>) {
   const patch = useMemo(() => {
-    try { return parsePatch(text)[0] ?? null; } catch { return null; }
+    try {
+      return parsePatch(text)[0] ?? null;
+    } catch {
+      return null;
+    }
   }, [text]);
   const [all, setAll] = useState(false);
-  if (!patch || !patch.hunks.length) return <p className="text-caption text-muted">This recorded diff has no supported textual hunks.</p>;
+  if (!patch || !patch.hunks.length)
+    return <p className="text-caption text-muted">This recorded diff has no supported textual hunks.</p>;
   const total = patch.hunks.reduce((n, h) => n + h.lines.length + 1, 0);
   let remaining = all ? Infinity : 400;
   const rows: ReactNode[] = [];
@@ -838,13 +1377,23 @@ export function InlinePatch({ path, text }: Readonly<{ path: string; text: strin
     remaining -= shown + 1;
     rows.push(...renderHunk(h, index, undefined, 0, shown, true));
   }
-  const digits = Math.max(2, ...patch.hunks.map(h => String(Math.max(h.oldStart + h.oldLines, h.newStart + h.newLines)).length));
-  return <div style={{ contentVisibility: 'auto' }}>
-    <table className="diff" translate="no" style={{ '--num': `${digits}ch` } as CSSProperties}>
-      <caption>{path}</caption><tbody>{rows}</tbody>
-    </table>
-    {!all && total > 400 && <Button size="sm" variant="subtle" onClick={() => setAll(true)}>Show all {total} lines</Button>}
-  </div>;
+  const digits = Math.max(
+    2,
+    ...patch.hunks.map((h) => String(Math.max(h.oldStart + h.oldLines, h.newStart + h.newLines)).length),
+  );
+  return (
+    <div style={{ contentVisibility: 'auto' }}>
+      <table className="diff" translate="no" style={{ '--num': `${digits}ch` } as CSSProperties}>
+        <caption>{path}</caption>
+        <tbody>{rows}</tbody>
+      </table>
+      {!all && total > 400 && (
+        <Button size="sm" variant="subtle" onClick={() => setAll(true)}>
+          Show all {total} lines
+        </Button>
+      )}
+    </div>
+  );
 }
 
 interface LineNotes {
@@ -866,7 +1415,8 @@ type DiffHunk = StructuredPatch['hunks'][number];
 
 /** Each line's comment anchor: its new-side number, or its old-side one for a removed line; `changed` for added and removed lines. */
 function numberedLines(h: DiffHunk): (Anchor & { changed: boolean })[] {
-  let oldNo = h.oldStart, newNo = h.newStart;
+  let oldNo = h.oldStart,
+    newNo = h.newStart;
   return h.lines.flatMap((line): (Anchor & { changed: boolean })[] => {
     const sign = line[0] ?? ' ';
     if (sign === '\\') return [];
@@ -888,24 +1438,43 @@ const WORD_RUN = 40;
 function changedWords(h: DiffHunk): Map<number, { text: string; changed: boolean }[]> {
   const out = new Map<number, { text: string; changed: boolean }[]>();
   for (let i = 0; i < h.lines.length;) {
-    if (h.lines[i][0] !== '-') { i++; continue; }
-    const dels: number[] = [], adds: number[] = [];
+    if (h.lines[i][0] !== '-') {
+      i++;
+      continue;
+    }
+    const dels: number[] = [],
+      adds: number[] = [];
     while (i < h.lines.length && h.lines[i][0] === '-') dels.push(i++);
     while (i < h.lines.length && h.lines[i][0] === '+') adds.push(i++);
     if (dels.length > WORD_RUN || adds.length > WORD_RUN) continue;
     for (let k = 0; k < Math.min(dels.length, adds.length); k++) {
-      const before = h.lines[dels[k]].slice(1), after = h.lines[adds[k]].slice(1);
+      const before = h.lines[dels[k]].slice(1),
+        after = h.lines[adds[k]].slice(1);
       if (before.length > WORD_LINE || after.length > WORD_LINE) continue;
       const parts = diffWordsWithSpace(before, after);
-      out.set(dels[k], parts.filter((p) => !p.added).map((p) => ({ text: p.value, changed: !!p.removed })));
-      out.set(adds[k], parts.filter((p) => !p.removed).map((p) => ({ text: p.value, changed: !!p.added })));
+      out.set(
+        dels[k],
+        parts.filter((p) => !p.added).map((p) => ({ text: p.value, changed: !!p.removed })),
+      );
+      out.set(
+        adds[k],
+        parts.filter((p) => !p.removed).map((p) => ({ text: p.value, changed: !!p.added })),
+      );
     }
   }
   return out;
 }
 
 /** The rows of hunk h's lines [from, to), with the hunk's bar when from is 0: the unchanged lines before it, Comment and Revert. */
-function renderHunk(h: DiffHunk, hi: number, notes?: LineNotes, from = 0, to = h.lines.length, highlight = false, prev?: DiffHunk) {
+function renderHunk(
+  h: DiffHunk,
+  hi: number,
+  notes?: LineNotes,
+  from = 0,
+  to = h.lines.length,
+  highlight = false,
+  prev?: DiffHunk,
+) {
   let oldNo = h.oldStart;
   let newNo = h.newStart;
   // The numbers the first shown line has, counted over the lines before it.
@@ -913,7 +1482,10 @@ function renderHunk(h: DiffHunk, hi: number, notes?: LineNotes, from = 0, to = h
     const sign = line[0] ?? ' ';
     if (sign === '+') newNo++;
     else if (sign === '-') oldNo++;
-    else if (sign !== '\\') { oldNo++; newNo++; }
+    else if (sign !== '\\') {
+      oldNo++;
+      newNo++;
+    }
   }
   const rows: ReactNode[] = [];
   if (from === 0) {
@@ -924,11 +1496,37 @@ function renderHunk(h: DiffHunk, hi: number, notes?: LineNotes, from = 0, to = h
         <td colSpan={3}>
           {notes?.revert || notes?.open ? (
             <span className="sticky left-3 flex items-center gap-2 pr-3 font-sans">
-              <span className="w-0 min-w-0 flex-1 truncate">{skipped > 0 ? `${skipped} unchanged ${skipped === 1 ? 'line' : 'lines'}` : `Lines ${h.newStart}–${h.newStart + Math.max(0, h.newLines - 1)}`}</span>
-              {first && <Button size="xs" variant="subtle" onClick={() => notes.open?.({ side: first.side, line: first.line, code: first.code })}><MessageSquarePlus />Comment</Button>}
-              {notes.revert && <Button size="xs" variant="subtle" loading={notes.reverting === hi} disabled={notes.reverting != null} onClick={() => notes.revert?.(hi, hunkText(h))}><Undo2 />Revert</Button>}
+              <span className="w-0 min-w-0 flex-1 truncate">
+                {skipped > 0
+                  ? `${skipped} unchanged ${skipped === 1 ? 'line' : 'lines'}`
+                  : `Lines ${h.newStart}–${h.newStart + Math.max(0, h.newLines - 1)}`}
+              </span>
+              {first && (
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  onClick={() => notes.open?.({ side: first.side, line: first.line, code: first.code })}
+                >
+                  <MessageSquarePlus />
+                  Comment
+                </Button>
+              )}
+              {notes.revert && (
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  loading={notes.reverting === hi}
+                  disabled={notes.reverting != null}
+                  onClick={() => notes.revert?.(hi, hunkText(h))}
+                >
+                  <Undo2 />
+                  Revert
+                </Button>
+              )}
             </span>
-          ) : <span className="sticky left-3 inline-block">{`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`}</span>}
+          ) : (
+            <span className="sticky left-3 inline-block">{`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`}</span>
+          )}
         </td>
       </tr>,
     );
@@ -953,23 +1551,60 @@ function renderHunk(h: DiffHunk, hi: number, notes?: LineNotes, from = 0, to = h
       left = oldNo++;
       right = newNo++;
     }
-    const anchor: Anchor | null = right !== '' ? { side: 'new', line: right, code: text } : left !== '' ? { side: 'old', line: left, code: text } : null;
+    const anchor: Anchor | null =
+      right !== ''
+        ? { side: 'new', line: right, code: text }
+        : left !== ''
+          ? { side: 'old', line: left, code: text }
+          : null;
     const open = anchor && notes?.open;
     const label = anchor && `Comment on ${anchor.side === 'old' ? 'removed line' : 'line'} ${anchor.line}`;
     rows.push(
-      <tr key={`${hi}-${li}`} className={cn(cls, open && 'group/row cursor-pointer')} onClick={open ? () => open(anchor) : undefined}>
+      <tr
+        key={`${hi}-${li}`}
+        className={cn(cls, open && 'group/row cursor-pointer')}
+        onClick={open ? () => open(anchor) : undefined}
+      >
         <td className="num">{left}</td>
         <td className="num">
           {open ? (
-            <button type="button" aria-label={label ?? undefined} className="group/line inline-flex w-full items-center justify-end gap-1.5 text-inherit focus-visible:-outline-offset-2" onClick={(e) => { e.stopPropagation(); open(anchor); }}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-3 text-accent opacity-0 group-hover/row:opacity-100 group-focus-visible/line:opacity-100"><use href={`#${notes.glyph}`} /></svg>
+            <button
+              type="button"
+              aria-label={label ?? undefined}
+              className="group/line inline-flex w-full items-center justify-end gap-1.5 text-inherit focus-visible:-outline-offset-2"
+              onClick={(e) => {
+                e.stopPropagation();
+                open(anchor);
+              }}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="size-3 text-accent opacity-0 group-hover/row:opacity-100 group-focus-visible/line:opacity-100"
+              >
+                <use href={`#${notes.glyph}`} />
+              </svg>
               {right}
             </button>
-          ) : right}
+          ) : (
+            right
+          )}
         </td>
         <td className="code-cell">
           <span className="sign">{highlight ? '' : sign}</span>
-          {highlight ? <Highlighted language="diff" code={line} /> : words?.get(li)?.map((p, i) => (p.changed ? <mark key={i} className={cn('rounded-xs text-inherit', sign === '+' ? 'bg-success/25' : 'bg-error/25')}>{p.text}</mark> : p.text)) ?? text}
+          {highlight ? (
+            <Highlighted language="diff" code={line} />
+          ) : (
+            (words?.get(li)?.map((p, i) =>
+              p.changed ? (
+                <mark key={i} className={cn('rounded-xs text-inherit', sign === '+' ? 'bg-success/25' : 'bg-error/25')}>
+                  {p.text}
+                </mark>
+              ) : (
+                p.text
+              ),
+            ) ?? text)
+          )}
         </td>
       </tr>,
     );
@@ -983,7 +1618,11 @@ function renderHunk(h: DiffHunk, hi: number, notes?: LineNotes, from = 0, to = h
               <p className="whitespace-pre-wrap text-ink">{c.body}</p>
               <p className="mt-1 flex items-center gap-2 text-meta text-muted">
                 <span className="flex-1">Your comment · goes out with the batch</span>
-                {notes.remove && <Button size="sm" variant="subtle" onClick={() => notes.remove?.(c.id)}>Remove</Button>}
+                {notes.remove && (
+                  <Button size="sm" variant="subtle" onClick={() => notes.remove?.(c.id)}>
+                    Remove
+                  </Button>
+                )}
               </p>
             </div>
           </td>
@@ -1003,7 +1642,11 @@ function renderHunk(h: DiffHunk, hi: number, notes?: LineNotes, from = 0, to = h
   return rows;
 }
 
-function CommentBox({ label, onSave, onCancel }: Readonly<{ label: string; onSave: (body: string) => void; onCancel: () => void }>) {
+function CommentBox({
+  label,
+  onSave,
+  onCancel,
+}: Readonly<{ label: string; onSave: (body: string) => void; onCancel: () => void }>) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
@@ -1015,7 +1658,10 @@ function CommentBox({ label, onSave, onCancel }: Readonly<{ label: string; onSav
   return (
     <form
       className="ml-6 mr-2 flex flex-col gap-1.5 rounded-md bg-raised p-2 shadow-raised"
-      onSubmit={(e) => { e.preventDefault(); save(); }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
     >
       <Textarea
         ref={ref}
@@ -1024,13 +1670,23 @@ function CommentBox({ label, onSave, onCancel }: Readonly<{ label: string; onSav
         placeholder="What should the agent change here?"
         className="min-h-0 px-2 py-1.5"
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
-          if (e.key === 'Escape') { e.stopPropagation(); onCancel(); }
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            save();
+          }
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            onCancel();
+          }
         }}
       />
       <span className="flex items-center justify-end gap-1.5">
-        <Button size="sm" variant="subtle" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" variant="primary" type="submit">Add comment</Button>
+        <Button size="sm" variant="subtle" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="sm" variant="primary" type="submit">
+          Add comment
+        </Button>
       </span>
     </form>
   );

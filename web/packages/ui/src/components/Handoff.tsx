@@ -11,12 +11,15 @@ const FACTS_HEAD = /^## Facts\s*\n+(?:_[^\n]*_\s*\n+)?/;
  * The first message of a new Thread that continues from a handoff: a line naming the Thread it
  * comes from, the agent's handoff reply when it is loaded, then uam's facts.
  */
-export function handoffPrompt(session: Pick<SessionSummary, 'name' | 'title' | 'handoff'>, items: readonly Item[]): string {
+export function handoffPrompt(
+  session: Pick<SessionSummary, 'name' | 'title' | 'handoff'>,
+  items: readonly Item[],
+): string {
   const h = session.handoff;
   if (!h) return '';
   const reply = h.reply_id ? items.find((i) => i.id === h.reply_id)?.text?.trim() : undefined;
   const from = `Continue the work from this handoff. It comes from the Thread "${taskName(session) || 'New thread'}", which stopped at its budget.`;
-  const missing = h.reply_id && !reply ? 'The agent\'s handoff is the last reply of that Thread.' : '';
+  const missing = h.reply_id && !reply ? "The agent's handoff is the last reply of that Thread." : '';
   return [from, reply, missing, h.facts].filter(Boolean).join('\n\n');
 }
 
@@ -25,7 +28,11 @@ export function handoffPrompt(session: Pick<SessionSummary, 'name' | 'title' | '
  * its place), and the suggestion to continue in a new Thread. Continue only opens a draft in this
  * Project with the handoff as its message; nothing starts until the owner sends it.
  */
-export function HandoffCard({ session, items, onContinue }: Readonly<{
+export function HandoffCard({
+  session,
+  items,
+  onContinue,
+}: Readonly<{
   session: Pick<SessionSummary, 'name' | 'title' | 'handoff'>;
   items: readonly Item[];
   /** Absent where a draft cannot be opened (a read-only Thread). */
@@ -37,14 +44,23 @@ export function HandoffCard({ session, items, onContinue }: Readonly<{
     ? 'The reply above is the agent’s handoff. uam recorded these facts:'
     : `The agent wrote no handoff${h.no_reply ? ` (${h.no_reply})` : ''}. uam recorded these facts:`;
   return (
-    <section aria-label="Handoff" className="flex min-w-0 flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised">
+    <section
+      aria-label="Handoff"
+      className="flex min-w-0 flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised"
+    >
       <h3 className="text-eyebrow uppercase text-muted">Handoff</h3>
       <p className="text-ui text-body">{lead}</p>
       <Markdown text={h.facts.replace(FACTS_HEAD, '')} className="text-ui" />
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-        {onContinue && <Button size="sm" variant="primary" onClick={() => onContinue(handoffPrompt(session, items))}>Continue in a new Thread</Button>}
+        {onContinue && (
+          <Button size="sm" variant="primary" onClick={() => onContinue(handoffPrompt(session, items))}>
+            Continue in a new Thread
+          </Button>
+        )}
         <p className="min-w-48 flex-1 text-caption text-muted">
-          {onContinue ? 'Opens a draft in this Project with the handoff as its message; nothing is sent until you send it. ' : ''}
+          {onContinue
+            ? 'Opens a draft in this Project with the handoff as its message; nothing is sent until you send it. '
+            : ''}
           To go on here, raise the budget in Tools → Usage.
         </p>
       </div>
@@ -58,7 +74,13 @@ export function HandoffCard({ session, items, onContinue }: Readonly<{
  * never ran: Ask again sends the request at once, so the permission prompt comes back as usual.
  * The caller builds the request when clicked (from the call's whole input, never the label here).
  */
-export function InterruptedCard({ lead, call, onRunAgain, onAskAgain, blocked = '' }: Readonly<{
+export function InterruptedCard({
+  lead,
+  call,
+  onRunAgain,
+  onAskAgain,
+  blocked = '',
+}: Readonly<{
   lead: string;
   call: { text: string; waiting: boolean };
   /** Both absent where the Thread takes no message (read-only). */
@@ -83,23 +105,48 @@ export function InterruptedCard({ lead, call, onRunAgain, onAskAgain, blocked = 
     setAsking(false);
   }
   return (
-    <section aria-label="Interrupted" className="flex min-w-0 flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised">
+    <section
+      aria-label="Interrupted"
+      className="flex min-w-0 flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised"
+    >
       <h3 className="text-eyebrow uppercase text-muted">Interrupted</h3>
-      <p className="text-ui text-body">{uamText(lead)} {call.waiting ? 'Not run: it was waiting for your permission.' : 'This call had started and did not finish:'}</p>
-      <code className="block truncate rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink" title={call.text}>{call.text}</code>
+      <p className="text-ui text-body">
+        {uamText(lead)}{' '}
+        {call.waiting ? 'Not run: it was waiting for your permission.' : 'This call had started and did not finish:'}
+      </p>
+      <code className="block truncate rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink" title={call.text}>
+        {call.text}
+      </code>
       {call.waiting && onAskAgain && (
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Button size="sm" variant="primary" disabled={asking || !!blocked} onClick={() => void run(blocked ? undefined : onAskAgain, false)}>Ask again</Button>
-          <p className="min-w-48 flex-1 text-caption text-muted">{blocked || 'Sends a request to run it again; you are asked for permission as usual.'}</p>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={asking || !!blocked}
+            onClick={() => void run(blocked ? undefined : onAskAgain, false)}
+          >
+            Ask again
+          </Button>
+          <p className="min-w-48 flex-1 text-caption text-muted">
+            {blocked || 'Sends a request to run it again; you are asked for permission as usual.'}
+          </p>
         </div>
       )}
       {!call.waiting && onRunAgain && (
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Button size="sm" variant="primary" disabled={asking} onClick={() => void run(onRunAgain, true)}>Run again</Button>
-          <p className="min-w-48 flex-1 text-caption text-muted">Puts a prompt to run it again in the composer; nothing runs until you send it.</p>
+          <Button size="sm" variant="primary" disabled={asking} onClick={() => void run(onRunAgain, true)}>
+            Run again
+          </Button>
+          <p className="min-w-48 flex-1 text-caption text-muted">
+            Puts a prompt to run it again in the composer; nothing runs until you send it.
+          </p>
         </div>
       )}
-      {error && <p role="alert" className="text-caption text-error">{error}</p>}
+      {error && (
+        <p role="alert" className="text-caption text-error">
+          {error}
+        </p>
+      )}
     </section>
   );
 }

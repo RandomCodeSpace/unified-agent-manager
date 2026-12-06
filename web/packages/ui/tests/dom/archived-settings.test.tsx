@@ -15,7 +15,8 @@ async function openArchived(hash = '#settings') {
   return { ...rendered, list: within(list) };
 }
 
-const titles = (list: ReturnType<typeof within>) => list.getAllByRole('listitem').map((li) => li.querySelector('button')!.textContent);
+const titles = (list: ReturnType<typeof within>) =>
+  list.getAllByRole('listitem').map((li) => li.querySelector('button')!.textContent);
 
 describe('Settings → Archived', () => {
   test('lists the archived Tasks newest archived first, each with its Project and when', async () => {
@@ -31,12 +32,14 @@ describe('Settings → Archived', () => {
   test('a row opens its Task and closes Settings', async () => {
     const { user, list } = await openArchived();
     await user.click(list.getByRole('button', { name: /Node 24.*archived/ }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Pin GitHub Actions to Node 24'));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Pin GitHub Actions to Node 24'),
+    );
     expect(window.location.hash).toBe('#task=t12');
     expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
   });
 
-  test('a row\'s menu holds the Task actions; Delete confirms, then the row leaves', async () => {
+  test("a row's menu holds the Task actions; Delete confirms, then the row leaves", async () => {
     const { user, list } = await openArchived();
     const menu = await openMenu(user, 'Actions for Pin GitHub Actions to Node 24');
     expect(menu.getByRole('menuitem', { name: 'Run again' })).toBeTruthy();
@@ -74,7 +77,14 @@ describe('Settings → Archived', () => {
   test('a long list offers a filter', async () => {
     const state = data.seed();
     const base = state.tasks.find((t) => t.id === 't13')!;
-    for (let i = 0; i < 9; i++) state.tasks.push({ ...base, id: `x${i}`, name: `Old chore ${i}`, title: '', archived_at: new Date(Date.now() - (10 + i) * 86400000).toISOString() });
+    for (let i = 0; i < 9; i++)
+      state.tasks.push({
+        ...base,
+        id: `x${i}`,
+        name: `Old chore ${i}`,
+        title: '',
+        archived_at: new Date(Date.now() - (10 + i) * 86400000).toISOString(),
+      });
     vi.spyOn(data, 'seed').mockReturnValue(state);
     const { user, list } = await openArchived();
     expect(titles(list)).toHaveLength(11);

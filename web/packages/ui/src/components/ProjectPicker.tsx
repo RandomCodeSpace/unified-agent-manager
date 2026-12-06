@@ -30,7 +30,23 @@ const inputClass = 'h-8 min-w-0 flex-1 bg-transparent text-ui text-ink outline-n
  * It opens a searchable list with All projects first; each Project row
  * carries a gear that opens Edit project once the list has closed, so focus returns to the button.
  */
-export function ProjectFilterPicker({ projects, filter, onFilter, onEdit, onRoutines, side = 'bottom' }: Readonly<{ projects: Project[]; filter: string | null; onFilter: (id: string | null) => void; onEdit: (p: Project) => void; onRoutines?: (p: Project) => void; /** Where the list opens: below the sidebar header's icon, or right of the collapsed rail's. */ side?: 'bottom' | 'right' }>) {
+export function ProjectFilterPicker({
+  projects,
+  filter,
+  onFilter,
+  onEdit,
+  onRoutines,
+  side = 'bottom',
+}: Readonly<{
+  projects: Project[];
+  filter: string | null;
+  onFilter: (id: string | null) => void;
+  onEdit: (p: Project) => void;
+  onRoutines?: (p: Project) => void;
+  /** Where the list opens: below the sidebar header's icon, or right of the collapsed rail's. */ side?:
+    | 'bottom'
+    | 'right';
+}>) {
   const chosen = filteredProject(projects, filter);
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -51,13 +67,39 @@ export function ProjectFilterPicker({ projects, filter, onFilter, onEdit, onRout
         run?.();
       }}
     >
-      <Tip side={side === 'right' ? 'right' : undefined} label={chosen ? <>Project filter<span className="block text-on-primary/70">{chosen.name}</span></> : 'All projects'}>
-        <Popover.Trigger render={<Button size="icon" aria-label={chosen ? `Project filter: ${chosen.name}` : 'Project filter: all projects'} className="text-muted" />}>
+      <Tip
+        side={side === 'right' ? 'right' : undefined}
+        label={
+          chosen ? (
+            <>
+              Project filter<span className="block text-on-primary/70">{chosen.name}</span>
+            </>
+          ) : (
+            'All projects'
+          )
+        }
+      >
+        <Popover.Trigger
+          render={
+            <Button
+              size="icon"
+              aria-label={chosen ? `Project filter: ${chosen.name}` : 'Project filter: all projects'}
+              className="text-muted"
+            />
+          }
+        >
           {chosen ? <ProjectBadge badge={chosen.badge} /> : <Layers />}
         </Popover.Trigger>
       </Tip>
       {/* Wider than the Routines picker's list: each row also carries its Routines and Edit buttons. */}
-      <Popover.Content aria-label="Project filter" side={side} align="start" sideOffset={side === 'right' ? 8 : 4} initialFocus={input} className="w-88 max-w-(--available-width) gap-0 p-1">
+      <Popover.Content
+        aria-label="Project filter"
+        side={side}
+        align="start"
+        sideOffset={side === 'right' ? 8 : 4}
+        initialFocus={input}
+        className="w-88 max-w-(--available-width) gap-0 p-1"
+      >
         <FilterList
           projects={projects}
           filter={chosen?.id ?? null}
@@ -75,19 +117,32 @@ export function ProjectFilterPicker({ projects, filter, onFilter, onEdit, onRout
 }
 
 /** The Routines header's Project filter: the filter's list, opening below, with All projects first (`value` null). */
-export function RoutinesProjectPicker({ projects, value, onPick }: Readonly<{ projects: Project[]; value: string | null; onPick: (id: string | null) => void }>) {
+export function RoutinesProjectPicker({
+  projects,
+  value,
+  onPick,
+}: Readonly<{ projects: Project[]; value: string | null; onPick: (id: string | null) => void }>) {
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const project = projects.find((p) => p.id === value);
   const name = project?.name ?? 'All projects';
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger render={<Button size="md" aria-label={`Project: ${name}`} className="min-w-0 max-w-64 shrink px-2 sm:ml-1" />}>
+      <Popover.Trigger
+        render={<Button size="md" aria-label={`Project: ${name}`} className="min-w-0 max-w-64 shrink px-2 sm:ml-1" />}
+      >
         {project ? <ProjectBadge badge={project.badge} /> : <Layers className="text-muted" />}
         <span className="min-w-0 truncate max-[480px]:hidden">{name}</span>
         <ChevronDown className="text-muted" />
       </Popover.Trigger>
-      <Popover.Content aria-label="Project filter" side="bottom" align="start" sideOffset={4} initialFocus={input} className="w-72 max-w-(--available-width) gap-0 p-1">
+      <Popover.Content
+        aria-label="Project filter"
+        side="bottom"
+        align="start"
+        sideOffset={4}
+        initialFocus={input}
+        className="w-72 max-w-(--available-width) gap-0 p-1"
+      >
         <FilterList
           projects={projects}
           filter={project?.id ?? null}
@@ -123,7 +178,14 @@ interface ShownRow extends FilterRow {
  * The searchable Project list, headed by All projects. The sidebar filter gives each
  * Project its Routines and gear buttons.
  */
-function FilterList({ projects, filter, input, onPick, onEdit, onRoutines }: Readonly<{
+function FilterList({
+  projects,
+  filter,
+  input,
+  onPick,
+  onEdit,
+  onRoutines,
+}: Readonly<{
   projects: Project[];
   filter: string | null;
   input: RefObject<HTMLInputElement | null>;
@@ -133,25 +195,47 @@ function FilterList({ projects, filter, input, onPick, onEdit, onRoutines }: Rea
 }>) {
   const [query, setQuery] = useState('');
   const q = query.trim().toLocaleLowerCase();
-  const rows = useMemo((): ShownRow[] => [
-    // All projects heads the list unless a search is on.
-    ...(!q ? [{ id: null, key: 'all', label: 'All projects', icon: <Layers />, current: filter === null, pick: () => onPick(null) }] : []),
-    ...searchProjects(projects, query).map((p) => ({
-      id: p.id,
-      key: p.id,
-      label: p.name,
-      project: p,
-      current: p.id === filter,
-      pick: () => onPick(p.id),
-      onEdit: onEdit && (() => onEdit(p)),
-      onRoutines: onRoutines && (() => onRoutines(p)),
-    })),
-  ], [q, query, projects, filter, onPick, onEdit, onRoutines]);
+  const rows = useMemo(
+    (): ShownRow[] => [
+      // All projects heads the list unless a search is on.
+      ...(!q
+        ? [
+            {
+              id: null,
+              key: 'all',
+              label: 'All projects',
+              icon: <Layers />,
+              current: filter === null,
+              pick: () => onPick(null),
+            },
+          ]
+        : []),
+      ...searchProjects(projects, query).map((p) => ({
+        id: p.id,
+        key: p.id,
+        label: p.name,
+        project: p,
+        current: p.id === filter,
+        pick: () => onPick(p.id),
+        onEdit: onEdit && (() => onEdit(p)),
+        onRoutines: onRoutines && (() => onRoutines(p)),
+      })),
+    ],
+    [q, query, projects, filter, onPick, onEdit, onRoutines],
+  );
   const renderRow = (row: ShownRow) => {
     const p = row.project;
     return (
       // The row holds the option (the Project, named by it alone) and, beside it, its buttons. The option is reached through the search box (`aria-activedescendant`), never focused itself.
-      <div key={row.key} role="none" className={cn(itemClass, 'pr-1 has-data-highlighted:bg-fill has-data-highlighted:text-ink has-data-highlighted:[&_svg]:text-ink', row.current && 'text-ink')}>
+      <div
+        key={row.key}
+        role="none"
+        className={cn(
+          itemClass,
+          'pr-1 has-data-highlighted:bg-fill has-data-highlighted:text-ink has-data-highlighted:[&_svg]:text-ink',
+          row.current && 'text-ink',
+        )}
+      >
         <Autocomplete.Item
           value={row.key}
           aria-current={row.current || undefined}
@@ -197,14 +281,36 @@ function FilterList({ projects, filter, input, onPick, onEdit, onRoutines }: Rea
   };
   return (
     // Inline: the popover around it is the surface, so Esc bubbles to it. A row press would fill the box with its value; the list closes instead.
-    <Autocomplete.Root inline open mode="none" autoHighlight="always" keepHighlight loopFocus={false} value={query} onValueChange={(v, d) => d.reason !== 'item-press' && setQuery(v)}>
+    <Autocomplete.Root
+      inline
+      open
+      mode="none"
+      autoHighlight="always"
+      keepHighlight
+      loopFocus={false}
+      value={query}
+      onValueChange={(v, d) => d.reason !== 'item-press' && setQuery(v)}
+    >
       <div className="flex items-center gap-1.5 px-2 pb-1 text-muted">
         <Search aria-hidden="true" className="size-3.5 shrink-0" />
-        <Autocomplete.Input ref={input} type="search" aria-label="Search projects" placeholder="Search projects…" className={inputClass} />
+        <Autocomplete.Input
+          ref={input}
+          type="search"
+          aria-label="Search projects"
+          placeholder="Search projects…"
+          className={inputClass}
+        />
       </div>
-      <Autocomplete.List aria-label="Projects" className="max-h-[min(60dvh,360px)] overflow-y-auto overflow-x-hidden overscroll-contain pt-1">
+      <Autocomplete.List
+        aria-label="Projects"
+        className="max-h-[min(60dvh,360px)] overflow-y-auto overflow-x-hidden overscroll-contain pt-1"
+      >
         {rows.map(renderRow)}
-        {rows.length === 0 && <p role="status" className="px-2 py-2 text-caption text-muted">No project matches</p>}
+        {rows.length === 0 && (
+          <p role="status" className="px-2 py-2 text-caption text-muted">
+            No project matches
+          </p>
+        )}
       </Autocomplete.List>
     </Autocomplete.Root>
   );
@@ -220,7 +326,25 @@ const DIGIT = /^Digit([1-9])$/;
  * (each Project's place in the full list, kept while searching) pick one; the draft opens once
  * the palette has closed, and its composer keeps the focus. A search that matches nothing offers Add project.
  */
-export function NewTaskPalette({ open, onOpenChange, projects, sessions, selectedId, filter, onPick, onAddProject }: Readonly<{ open: boolean; onOpenChange: (open: boolean) => void; projects: Project[]; sessions: SessionSummary[]; selectedId: string | null; filter: string | null; onPick: (projectId: string) => void; onAddProject: () => void }>) {
+export function NewTaskPalette({
+  open,
+  onOpenChange,
+  projects,
+  sessions,
+  selectedId,
+  filter,
+  onPick,
+  onAddProject,
+}: Readonly<{
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  projects: Project[];
+  sessions: SessionSummary[];
+  selectedId: string | null;
+  filter: string | null;
+  onPick: (projectId: string) => void;
+  onAddProject: () => void;
+}>) {
   const input = useRef<HTMLInputElement>(null);
   const pending = useRef<PaletteEntry | null>(null);
   const adding = useRef(false);
@@ -270,20 +394,55 @@ interface PaletteEntry {
   project: Project;
 }
 
-function PaletteBody({ entries, start, input, onClose, onPick, onAddProject }: Readonly<{ entries: PaletteEntry[]; start: string | undefined; input: RefObject<HTMLInputElement | null>; onClose: () => void; onPick: (entry: PaletteEntry) => void; onAddProject: () => void }>) {
+function PaletteBody({
+  entries,
+  start,
+  input,
+  onClose,
+  onPick,
+  onAddProject,
+}: Readonly<{
+  entries: PaletteEntry[];
+  start: string | undefined;
+  input: RefObject<HTMLInputElement | null>;
+  onClose: () => void;
+  onPick: (entry: PaletteEntry) => void;
+  onAddProject: () => void;
+}>) {
   const id = useId();
   const { loaded } = useApp();
   const [query, setQuery] = useState('');
-  const matches = useMemo(() => searchProjects(entries.map((e) => e.project), query).map((project) => entries.find((e) => e.project === project)!), [entries, query]);
+  const matches = useMemo(
+    () =>
+      searchProjects(
+        entries.map((e) => e.project),
+        query,
+      ).map((project) => entries.find((e) => e.project === project)!),
+    [entries, query],
+  );
   // Rows off screen skip style, layout and paint (content-visibility): with 300 Projects the palette opens about 10 frames sooner at 4x CPU throttle.
   const option = (e: PaletteEntry) => (
-    <Combobox.Item key={e.key} value={e.key} className={cn(itemClass, 'gap-2.5 px-2.5 py-1.5 text-left [contain-intrinsic-size:auto_42px] [content-visibility:auto]')} onClick={() => onPick(e)}>
+    <Combobox.Item
+      key={e.key}
+      value={e.key}
+      className={cn(
+        itemClass,
+        'gap-2.5 px-2.5 py-1.5 text-left [contain-intrinsic-size:auto_42px] [content-visibility:auto]',
+      )}
+      onClick={() => onPick(e)}
+    >
       <ProjectBadge badge={e.project.badge} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-ink">{e.project.name}</span>
-        <span className="truncate text-meta text-muted" title={e.project.dir}>{e.project.dir}</span>
+        <span className="truncate text-meta text-muted" title={e.project.dir}>
+          {e.project.dir}
+        </span>
       </span>
-      {entries.indexOf(e) < 9 && <span className="contents pointer-coarse:hidden"><Key>Alt+{entries.indexOf(e) + 1}</Key></span>}
+      {entries.indexOf(e) < 9 && (
+        <span className="contents pointer-coarse:hidden">
+          <Key>Alt+{entries.indexOf(e) + 1}</Key>
+        </span>
+      )}
     </Combobox.Item>
   );
   return (
@@ -321,13 +480,15 @@ function PaletteBody({ entries, start, input, onClose, onPick, onAddProject }: R
         <p id={`${id}-label`} className={labelClass}>
           Projects
         </p>
-        <Combobox.List aria-labelledby={`${id}-label`}>
-          {matches.map(option)}
-        </Combobox.List>
-        {matches.length === 0 && !loaded && <Skeleton label="Loading projects…" rows={3} className="gap-1 px-1 pb-1" rowClassName="h-10 w-full" />}
+        <Combobox.List aria-labelledby={`${id}-label`}>{matches.map(option)}</Combobox.List>
+        {matches.length === 0 && !loaded && (
+          <Skeleton label="Loading projects…" rows={3} className="gap-1 px-1 pb-1" rowClassName="h-10 w-full" />
+        )}
         {matches.length === 0 && loaded && (
           <div className="flex flex-col items-start gap-2 px-2 py-3">
-            <p role="status" className="text-caption text-muted">No project matches</p>
+            <p role="status" className="text-caption text-muted">
+              No project matches
+            </p>
             <Button variant="secondary" size="sm" onClick={onAddProject}>
               <FolderPlus />
               Add project
@@ -338,9 +499,16 @@ function PaletteBody({ entries, start, input, onClose, onPick, onAddProject }: R
       {/* Keys mean nothing on a touch screen. */}
       <div className="fade-rule mx-3 pointer-coarse:hidden" aria-hidden="true" />
       <footer className="pointer-coarse:hidden flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-caption text-muted">
-        <span className="flex items-center gap-1"><Key>↑</Key><Key>↓</Key> Navigate</span>
-        <span className="flex items-center gap-1"><Key>Enter</Key> Select</span>
-        <span className="flex items-center gap-1"><Key>Esc</Key> Close</span>
+        <span className="flex items-center gap-1">
+          <Key>↑</Key>
+          <Key>↓</Key> Navigate
+        </span>
+        <span className="flex items-center gap-1">
+          <Key>Enter</Key> Select
+        </span>
+        <span className="flex items-center gap-1">
+          <Key>Esc</Key> Close
+        </span>
       </footer>
     </Combobox.Root>
   );

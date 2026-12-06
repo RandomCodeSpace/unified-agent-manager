@@ -2,7 +2,17 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, startThread, test, threadState, type Project } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  type Project,
+} from './harness';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
 const MOCK_MODEL_ID = 'mock/mock-1';
@@ -11,14 +21,26 @@ type Api = (method: string, route: string, body?: unknown) => Promise<unknown>;
 
 /** Makes a Thread with no message yet (Idle) and returns its ID. */
 const idleThread = async (api: Api, project: Project, name: string) =>
-  ((await api('POST', '/api/sessions', { project_id: project.id, provider: 'copilot', model: MOCK_MODEL_ID, name })) as { id: string }).id;
+  (
+    (await api('POST', '/api/sessions', {
+      project_id: project.id,
+      provider: 'copilot',
+      model: MOCK_MODEL_ID,
+      name,
+    })) as { id: string }
+  ).id;
 
 const threads = (page: Page) => page.getByRole('navigation', { name: 'Threads' });
 const unsettled = (page: Page) => page.getByRole('list', { name: 'Unsettled threads' });
 /** A sidebar row by its Thread's title: its name is "<project> [branch] [changes] <state> <title> <time>", the branch only off the Project folder's. */
 const rowOf = (page: Page, title: string) => unsettled(page).getByRole('button', { name: new RegExp(` ${title} `) });
 
-test('one flat list across Projects, latest activity first whatever the state; the Project filter is kept; search finds names, titles, Projects, branches and archived Threads', async ({ page, uam, project, model }) => {
+test('one flat list across Projects, latest activity first whatever the state; the Project filter is kept; search finds names, titles, Projects, branches and archived Threads', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   // A second Project on its own branch.
   const dir = path.join(uam.home, 'projects', `other-${Math.random().toString(36).slice(2, 8)}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -85,7 +107,10 @@ test('one flat list across Projects, latest activity first whatever the state; t
 /** Opens the Thread search from the sidebar's search icon: its box and the dialog its results show in. */
 function openSearch(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Search threads' });
-  return threads(page).getByRole('button', { name: 'Search threads' }).click().then(() => ({ dialog, search: dialog.getByRole('searchbox', { name: 'Search threads' }) }));
+  return threads(page)
+    .getByRole('button', { name: 'Search threads' })
+    .click()
+    .then(() => ({ dialog, search: dialog.getByRole('searchbox', { name: 'Search threads' }) }));
 }
 
 /** Shows only `project`'s Threads, so the list holds no other test's rows. */
@@ -98,7 +123,11 @@ async function filterTo(page: Page, project: Project) {
   await expect(page.getByRole('dialog', { name: 'Project filter' })).toBeHidden();
 }
 
-test('the list is one tab stop moved by arrows, End and Enter; a Thread renames from the row menu, F2, a double-click and the header menu, kept after a reload', async ({ page, uam, project }) => {
+test('the list is one tab stop moved by arrows, End and Enter; a Thread renames from the row menu, F2, a double-click and the header menu, kept after a reload', async ({
+  page,
+  uam,
+  project,
+}) => {
   const alpha = await idleThread(uam.api, project, 'Kbd alpha');
   const beta = await idleThread(uam.api, project, 'Kbd beta');
   const settled = await idleThread(uam.api, project, 'Kbd settled');
@@ -186,9 +215,18 @@ async function tipOf(page: Page, title: string) {
   return text;
 }
 
-test('a Thread that finishes while another is open is unread until opened, in each browser on its own', async ({ browser, page, uam, project, model }) => {
+test('a Thread that finishes while another is open is unread until opened, in each browser on its own', async ({
+  browser,
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const other = await idleThread(uam.api, project, 'Quiet bystander');
-  model.reply('slow late prompt', Array.from({ length: 8 }, (_, i) => `late line ${i + 1}`).join('\n\n'), { latency: 100, chunkSize: 4 });
+  model.reply('slow late prompt', Array.from({ length: 8 }, (_, i) => `late line ${i + 1}`).join('\n\n'), {
+    latency: 100,
+    chunkSize: 4,
+  });
   model.title('slow late prompt', 'Late worker');
   // A second browser that visited before the turn.
   const second = await browser.newContext({ baseURL: uam.url, viewport: { width: 1280, height: 900 } });
@@ -222,9 +260,24 @@ test('a Thread that finishes while another is open is unread until opened, in ea
   }
 });
 
-test('a row counts only the files its own Thread changed, at page load and when a turn ends', async ({ page, project, model, workdir }) => {
+test('a row counts only the files its own Thread changed, at page load and when a turn ends', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   model.title('make the counted file', 'Counted thread');
-  model.toolRound('make the counted file', [{ id: 'call_counted', name: 'create', arguments: { path: path.join(workdir, 'counted.txt'), file_text: 'counted\n' } }], 'Counted file made.');
+  model.toolRound(
+    'make the counted file',
+    [
+      {
+        id: 'call_counted',
+        name: 'create',
+        arguments: { path: path.join(workdir, 'counted.txt'), file_text: 'counted\n' },
+      },
+    ],
+    'Counted file made.',
+  );
   model.reply('nothing more to change', 'Nothing changed.');
   await startThread(page, project, 'make the counted file');
   await conversation(page).getByRole('button', { name: 'Allow once' }).click();
@@ -244,7 +297,11 @@ test('a row counts only the files its own Thread changed, at page load and when 
   await expect(threads(page)).not.toContainText(/not committed|not pushed/);
 });
 
-test('Settled: settling while it is closed flashes its header; open, it lists the newest ten, then Show all, scrolling within 40% of the height', async ({ page, uam, project }) => {
+test('Settled: settling while it is closed flashes its header; open, it lists the newest ten, then Show all, scrolling within 40% of the height', async ({
+  page,
+  uam,
+  project,
+}) => {
   await page.setViewportSize({ width: 1280, height: 600 });
   const names = Array.from({ length: 11 }, (_, i) => `Shelf ${String(i + 1).padStart(2, '0')}`);
   for (const name of names.slice(0, 10)) {
@@ -255,7 +312,8 @@ test('Settled: settling while it is closed flashes its header; open, it lists th
   await openHome(page);
   await filterTo(page, project);
   const header = threads(page).getByRole('button', { name: /^Settled \d+/ });
-  const shelfRow = (name: string) => threads(page).getByRole('button', { name: `${project.name}, ${name}`, exact: true });
+  const shelfRow = (name: string) =>
+    threads(page).getByRole('button', { name: `${project.name}, ${name}`, exact: true });
   await expect(header).toHaveAccessibleName('Settled 10');
   await expect(header).toHaveAttribute('aria-expanded', 'false');
   await expect(shelfRow(names[9])).toBeHidden();
@@ -299,7 +357,12 @@ test('Settled: settling while it is closed flashes its header; open, it lists th
   await expect(shelfRow(names[5])).toBeHidden();
 });
 
-test('from 3 characters search also lists the Threads whose conversation holds every word, from the CLI index', async ({ page, uam, project, model }) => {
+test('from 3 characters search also lists the Threads whose conversation holds every word, from the CLI index', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   model.reply('name a rare fruit', 'The answer is the quuxberry from the hills.');
   const url = await startThread(page, project, 'name a rare fruit');
   await expect(conversation(page).getByText('The answer is the quuxberry from the hills.')).toBeVisible();
@@ -328,7 +391,13 @@ test('from 3 characters search also lists the Threads whose conversation holds e
   await expect(dialog).toBeHidden();
 });
 
-test('the draft picks where the Thread runs; a Thread in its own worktree shows the worktree\'s branch in its row, one on the folder\'s branch shows none', async ({ page, uam, project, model, workdir }) => {
+test("the draft picks where the Thread runs; a Thread in its own worktree shows the worktree's branch in its row, one on the folder's branch shows none", async ({
+  page,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
   model.title('run me in a worktree', 'Worktree row thread').reply('run me in a worktree', 'Running in the worktree.');
   // Made first, so it stays under the worktree's row: later activity there cannot move a row from under the pointer.
   await idleThread(uam.api, project, 'Folder row thread');
@@ -341,30 +410,50 @@ test('the draft picks where the Thread runs; a Thread in its own worktree shows 
   await expect(place.getByRole('radio', { name: 'New worktree' })).toBeChecked();
   await send(page, 'run me in a worktree');
   await expect(conversation(page).getByText('Running in the worktree.')).toBeVisible();
-  const trees = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: workdir }).toString().split('\n\n').slice(1).filter(Boolean);
+  const trees = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: workdir })
+    .toString()
+    .split('\n\n')
+    .slice(1)
+    .filter(Boolean);
   expect(trees).toHaveLength(1);
   const branch = /^branch refs\/heads\/(.*)$/m.exec(trees[0])![1];
   expect(branch).toMatch(/^uam\//);
   // The branch follows the Project's name, before the state.
-  await expect(rowOf(page, 'Worktree row thread')).toHaveAccessibleName(new RegExp(`^${project.name} ${branch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')} `));
+  await expect(rowOf(page, 'Worktree row thread')).toHaveAccessibleName(
+    new RegExp(`^${project.name} ${branch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')} `),
+  );
   expect(execFileSync('git', ['branch', '--show-current'], { cwd: workdir }).toString().trim()).toBe('main');
   // A Thread in the folder is on the folder's branch (main, which has no origin to call it the default): only its tip names it.
-  await expect(rowOf(page, 'Folder row thread')).toHaveAccessibleName(new RegExp(`^${project.name} Idle Folder row thread \\S+$`));
+  await expect(rowOf(page, 'Folder row thread')).toHaveAccessibleName(
+    new RegExp(`^${project.name} Idle Folder row thread \\S+$`),
+  );
   await rowOf(page, 'Folder row thread').hover();
   await expect(page.getByRole('tooltip')).toContainText('main');
 });
 
-test('the header keeps its buttons as icons, each named in its tip: Search, the Project filter, Routines, Add project and New thread, in the phone\'s drawer too', async ({ page, uam, project }) => {
+test("the header keeps its buttons as icons, each named in its tip: Search, the Project filter, Routines, Add project and New thread, in the phone's drawer too", async ({
+  page,
+  uam,
+  project,
+}) => {
   // An empty workspace opens on the collapsed rail: one Thread keeps the sidebar open.
   await idleThread(uam.api, project, 'Header thread');
   await openHome(page);
   const named = (name: string) => threads(page).getByRole('button', { name, exact: true });
-  const tips: [string, string][] = [['Search threads', 'Search'], ['Project filter: all projects', 'All projects'], ['Routines', 'Routines'], ['Add project', 'Add project'], ['New thread', 'New thread']];
+  const tips: [string, string][] = [
+    ['Search threads', 'Search'],
+    ['Project filter: all projects', 'All projects'],
+    ['Routines', 'Routines'],
+    ['Add project', 'Add project'],
+    ['New thread', 'New thread'],
+  ];
   const check = async () => {
-    const boxes = await Promise.all(tips.map(async ([name]) => {
-      await expect(named(name)).toHaveText('');
-      return (await named(name).boundingBox())!;
-    }));
+    const boxes = await Promise.all(
+      tips.map(async ([name]) => {
+        await expect(named(name)).toHaveText('');
+        return (await named(name).boundingBox())!;
+      }),
+    );
     const side = (await threads(page).boundingBox())!;
     // One row inside the sidebar's width, in this order.
     for (const [i, box] of boxes.entries()) {

@@ -35,9 +35,20 @@ const QUIET: ReadonlySet<BlockTone> = new Set<BlockTone>(['success', 'accent']);
 export function Blocks({ items, className, ...props }: { items: Block[] } & ComponentProps<'span'>) {
   if (!items.length) return null;
   return (
-    <span className={cn('inline-flex h-5 shrink-0 gap-px overflow-hidden rounded-full align-middle', className)} {...props}>
+    <span
+      className={cn('inline-flex h-5 shrink-0 gap-px overflow-hidden rounded-full align-middle', className)}
+      {...props}
+    >
       {items.map(({ key, tone, Icon, label, title }) => (
-        <span key={key} title={title} data-tone={tone} className={cn('inline-flex items-center gap-1 bg-tint-hover px-1.5 text-caption font-medium whitespace-nowrap tabular-nums', Icon && QUIET.has(tone) ? 'text-ink' : TONES[tone])}>
+        <span
+          key={key}
+          title={title}
+          data-tone={tone}
+          className={cn(
+            'inline-flex items-center gap-1 bg-tint-hover px-1.5 text-caption font-medium whitespace-nowrap tabular-nums',
+            Icon && QUIET.has(tone) ? 'text-ink' : TONES[tone],
+          )}
+        >
           {Icon && <Icon aria-hidden className={cn('size-2.75 shrink-0', TONES[tone])} strokeWidth={2.5} />}
           <span aria-hidden>{label}</span>
           <span className="sr-only">{title}</span>

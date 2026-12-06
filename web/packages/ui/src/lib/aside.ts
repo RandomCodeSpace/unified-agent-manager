@@ -24,7 +24,10 @@ const bytes = (text: string) => encoder.encode(text).length;
 export function asideQuestion(prior: readonly PriorAside[], question: string): string {
   const recent = prior.slice(-ASIDE_FOLLOW_UPS);
   for (let from = 0; from < recent.length; from++) {
-    const earlier = recent.slice(from).map((p) => `Q: ${p.question}\nA: ${p.answer}`).join('\n\n');
+    const earlier = recent
+      .slice(from)
+      .map((p) => `Q: ${p.question}\nA: ${p.answer}`)
+      .join('\n\n');
     const text = `Earlier by-the-way questions in this Thread and their answers:\n${earlier}\n\nNew question: ${question}`;
     if (bytes(text) <= ASIDE_QUESTION_BYTES) return text;
   }

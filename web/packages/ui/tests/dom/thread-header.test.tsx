@@ -33,7 +33,7 @@ test.each([
   expect(within(bar()).queryByText(word)).toBeNull();
 });
 
-test('an idle Thread\'s header label has no colour', async () => {
+test("an idle Thread's header label has no colour", async () => {
   const state = data.seed();
   state.tasks.find((t) => t.id === 't-chart')!.state = 'idle';
   vi.spyOn(data, 'seed').mockReturnValue(state);
@@ -44,10 +44,14 @@ test('an idle Thread\'s header label has no colour', async () => {
 
 const onPhone = () => {
   const original = window.matchMedia.bind(window);
-  vi.spyOn(window, 'matchMedia').mockImplementation((query) => (query === PHONE ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList) : original(query)));
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+    query === PHONE
+      ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+      : original(query),
+  );
 };
 
-test('on a phone the state is also a glyph after the title, the Thread list\'s own', async () => {
+test("on a phone the state is also a glyph after the title, the Thread list's own", async () => {
   onPhone();
   await openTask('t4');
   const word = within(bar()).getByText('Error', { selector: '.sr-only' });

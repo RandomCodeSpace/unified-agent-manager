@@ -2,7 +2,14 @@ import { MousePointerClick } from 'lucide-react';
 import { Fragment } from 'react';
 import { actionLabel, useKnownSurface, type SurfaceActionLine } from '../lib/surface';
 
-const shown = (v: unknown): string => (Array.isArray(v) ? v.map(shown).join(', ') : v && typeof v === 'object' ? JSON.stringify(v) : v === null || v === undefined || v === '' ? '—' : String(v));
+const shown = (v: unknown): string =>
+  Array.isArray(v)
+    ? v.map(shown).join(', ')
+    : v && typeof v === 'object'
+      ? JSON.stringify(v)
+      : v === null || v === undefined || v === ''
+        ? '—'
+        : String(v);
 
 /**
  * A user message a card's Button sent (`[uam_surface action] {…}`, the line the model reads):
@@ -15,7 +22,11 @@ export function SurfaceActionChip({ action, sessionId }: Readonly<{ action: Surf
   const values = Object.entries(action.context);
   const name = `You: Pressed ${button}${card ? ` · ${card}` : ''}`;
   return (
-    <div role="group" aria-label={name} className="flex max-w-full min-w-0 flex-col gap-1 rounded-lg bg-bubble px-3.5 py-1.5 text-chat text-ink">
+    <div
+      role="group"
+      aria-label={name}
+      className="flex max-w-full min-w-0 flex-col gap-1 rounded-lg bg-bubble px-3.5 py-1.5 text-chat text-ink"
+    >
       <p className="flex min-w-0 items-center gap-2">
         <MousePointerClick aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
         <span className="min-w-0 truncate" title={card ? `${button} · ${card}` : button}>
@@ -28,7 +39,9 @@ export function SurfaceActionChip({ action, sessionId }: Readonly<{ action: Surf
           {values.map(([key, value]) => (
             <Fragment key={key}>
               <dt className="text-muted">{action.fields[key] ?? key}</dt>
-              <dd className="line-clamp-3 [overflow-wrap:anywhere] whitespace-pre-wrap text-ink" title={shown(value)}>{shown(value)}</dd>
+              <dd className="line-clamp-3 [overflow-wrap:anywhere] whitespace-pre-wrap text-ink" title={shown(value)}>
+                {shown(value)}
+              </dd>
             </Fragment>
           ))}
         </dl>

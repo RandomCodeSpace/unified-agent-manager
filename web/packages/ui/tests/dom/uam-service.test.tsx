@@ -58,10 +58,14 @@ describe('UAM version and restart', () => {
   });
 
   test('a refused restart shows the server message', async () => {
-    vi.spyOn(api, 'restartService').mockRejectedValue(new ApiError(409, 'cannot restart: run uam version: exit status 2'));
+    vi.spyOn(api, 'restartService').mockRejectedValue(
+      new ApiError(409, 'cannot restart: run uam version: exit status 2'),
+    );
     const { user } = renderApp('?uam=installed#settings');
     const group = await card();
     await user.click(await group.findByRole('button', { name: 'Restart' }));
-    expect((await group.findByRole('alert')).textContent).toBe('Could not restart: cannot restart: run uam version: exit status 2');
+    expect((await group.findByRole('alert')).textContent).toBe(
+      'Could not restart: cannot restart: run uam version: exit status 2',
+    );
   });
 });

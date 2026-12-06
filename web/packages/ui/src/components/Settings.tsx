@@ -1,7 +1,30 @@
 import { useApi } from '../ApiContext';
 import { ChevronLeft, ChevronRight, FolderOpen, LogOut, X } from 'lucide-react';
-import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
-import { DEFAULT_BRANCH_PREFIX, DEFAULT_COMPACT_THRESHOLD, describeError, resolveTaskDefaults, type ConfigurationKind, type CustomModel, type Model, type ProviderInfo, type SendDefault, type Settings, type SettingsPatch } from '../api';
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type SubmitEvent,
+} from 'react';
+import {
+  DEFAULT_BRANCH_PREFIX,
+  DEFAULT_COMPACT_THRESHOLD,
+  describeError,
+  resolveTaskDefaults,
+  type ConfigurationKind,
+  type CustomModel,
+  type Model,
+  type ProviderInfo,
+  type SendDefault,
+  type Settings,
+  type SettingsPatch,
+} from '../api';
 import { ArchivedTasks } from './ArchivedTasks';
 import { BackgroundAI } from './BackgroundAI';
 import { CopilotAccount } from './CopilotAccount';
@@ -14,11 +37,28 @@ import { ConfigurationSettings } from './ConfigurationSettings';
 import { McpServersSettings } from './McpServers';
 import { TaskList } from './taskActions';
 import { BAR_BOX, Note, Skeleton, Spinner, VIEW_BAR, useApp, useMedia, useScrolled, ScrollSentinel } from './common';
-import { SETTINGS_PAGES, SettingsRail, pageMatches, type PageAttention, type SettingsPage, type SettingsScope } from './SettingsNav';
+import {
+  SETTINGS_PAGES,
+  SettingsRail,
+  pageMatches,
+  type PageAttention,
+  type SettingsPage,
+  type SettingsScope,
+} from './SettingsNav';
 import { cn } from '../lib/cn';
 import { byCodeUnit } from '../lib/order';
 
-import { Field, FieldHelpProvider, ROW_GRID, Row, SectionAction, SectionActionSlot, TaskDefaultsFields, choiceLabel, useInlineForm } from './TaskDefaults';
+import {
+  Field,
+  FieldHelpProvider,
+  ROW_GRID,
+  Row,
+  SectionAction,
+  SectionActionSlot,
+  TaskDefaultsFields,
+  choiceLabel,
+  useInlineForm,
+} from './TaskDefaults';
 import { customProviders, matchingIds, withProvider, type CustomProvider } from '../lib/customModels';
 import { MODEL_PRICE_UNIT, modelCostLine } from '../lib/cost';
 import { TokenPricing } from './TokenPricing';
@@ -52,25 +92,60 @@ const WIDE = '(min-width: 768px)';
  * A card that is one switch or one select takes it as `control`: the title labels it, in the rows' column system. Its
  * Add button reaches the header's right through `SectionAction`.
  */
-function Section({ id, title, subtitle, help, control, hidden = false, children }: Readonly<{ id: string; title: string; subtitle?: string; help?: ReactNode; control?: ReactNode; hidden?: boolean; children?: ReactNode }>) {
+function Section({
+  id,
+  title,
+  subtitle,
+  help,
+  control,
+  hidden = false,
+  children,
+}: Readonly<{
+  id: string;
+  title: string;
+  subtitle?: string;
+  help?: ReactNode;
+  control?: ReactNode;
+  hidden?: boolean;
+  children?: ReactNode;
+}>) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const heading = (
     <div className="flex min-w-0 flex-col gap-0.5">
       <div className={control ? 'flex min-h-8 items-center gap-1' : 'flex items-center gap-1'}>
-        <h2 id={`${id}-title`} tabIndex={id === 'token-prices' || id.startsWith('account-') ? -1 : undefined} className="text-title text-ink">
+        <h2
+          id={`${id}-title`}
+          tabIndex={id === 'token-prices' || id.startsWith('account-') ? -1 : undefined}
+          className="text-title text-ink"
+        >
           {title}
         </h2>
-        {help && <HelpTip label={title} id={`${id}-help`}>{help}</HelpTip>}
+        {help && (
+          <HelpTip label={title} id={`${id}-help`}>
+            {help}
+          </HelpTip>
+        )}
       </div>
       {subtitle && <p className="text-caption text-muted">{subtitle}</p>}
     </div>
   );
   return (
     // Plain `flex`: `not-hidden:flex` never applied (the cards stayed display block and lost their gaps); preflight keeps `[hidden]` at display none.
-    <section hidden={hidden} aria-labelledby={`${id}-title`} className="flex flex-col gap-4 rounded-lg bg-raised p-5 shadow-raised">
+    <section
+      hidden={hidden}
+      aria-labelledby={`${id}-title`}
+      className="flex flex-col gap-4 rounded-lg bg-raised p-5 shadow-raised"
+    >
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          {control ? <div className={ROW_GRID}>{heading}<div className="flex min-h-8 items-center">{control}</div></div> : heading}
+          {control ? (
+            <div className={ROW_GRID}>
+              {heading}
+              <div className="flex min-h-8 items-center">{control}</div>
+            </div>
+          ) : (
+            heading
+          )}
         </div>
         <div ref={setSlot} className="flex shrink-0 items-center gap-2 empty:hidden" />
       </div>
@@ -80,9 +155,19 @@ function Section({ id, title, subtitle, help, control, hidden = false, children 
 }
 
 /** A section whose content is still on its way (the first snapshot, the catalogs): the card with its title over a skeleton. */
-function PendingSection({ id, title, label, hidden = false }: Readonly<{ id: string; title: string; label: string; hidden?: boolean }>) {
+function PendingSection({
+  id,
+  title,
+  label,
+  hidden = false,
+}: Readonly<{ id: string; title: string; label: string; hidden?: boolean }>) {
   return (
-    <section hidden={hidden} aria-labelledby={`${id}-title`} aria-busy="true" className="flex flex-col gap-4 rounded-lg bg-raised p-5 shadow-raised">
+    <section
+      hidden={hidden}
+      aria-labelledby={`${id}-title`}
+      aria-busy="true"
+      className="flex flex-col gap-4 rounded-lg bg-raised p-5 shadow-raised"
+    >
       <h2 id={`${id}-title`} className="text-title text-ink">
         {title}
       </h2>
@@ -91,51 +176,126 @@ function PendingSection({ id, title, label, hidden = false }: Readonly<{ id: str
   );
 }
 
-
-const UTILITY_HELP = "The model UAM uses to title new threads, summarize completed subagent results, suggest replies, phrase turn outcomes and draft agents, skills and hooks. Utility calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles and result excerpts without utility AI calls.";
+const UTILITY_HELP =
+  "The model UAM uses to title new threads, summarize completed subagent results, suggest replies, phrase turn outcomes and draft agents, skills and hooks. Utility calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles and result excerpts without utility AI calls.";
 
 /** The Utility model menu of one provider: Cheapest (the default), None, then its visible models with their prices. */
-function UtilitySelect({ provider: p, settings, saving, describedBy, onSave }: Readonly<{ provider: ProviderInfo; settings: Settings; saving: boolean; describedBy: string; onSave: (patch: Partial<Settings>) => void }>) {
+function UtilitySelect({
+  provider: p,
+  settings,
+  saving,
+  describedBy,
+  onSave,
+}: Readonly<{
+  provider: ProviderInfo;
+  settings: Settings;
+  saving: boolean;
+  describedBy: string;
+  onSave: (patch: Partial<Settings>) => void;
+}>) {
   const current = settings.title_model?.[p.name] ?? '';
   const choices = modelChoices(p.models, settings.hidden_models?.[p.name], current === UTILITY_NONE ? '' : current);
   const cost = (m: Model) => (p.capabilities.usage ? modelCostLine(m) : '');
   const cheapest = p.models.find((m) => m.id === p.cheapest_model);
-  return <Select aria-label={`${p.display_name} utility model`} aria-describedby={describedBy} value={current} disabled={saving} className="sm:w-72" items={[
-    { value: '', label: cheapestLabel(p), description: cheapest && cost(cheapest) },
-    { value: UTILITY_NONE, label: 'None (no utility AI)' },
-    ...choices.map(({ model, note }) => ({ value: model.id, label: choiceLabel(model.name, note), description: cost(model), hidden: !!note })),
-  ]} onValueChange={(id) => onSave({ title_model: { ...settings.title_model, [p.name]: id } })} />;
+  return (
+    <Select
+      aria-label={`${p.display_name} utility model`}
+      aria-describedby={describedBy}
+      value={current}
+      disabled={saving}
+      className="sm:w-72"
+      items={[
+        { value: '', label: cheapestLabel(p), description: cheapest && cost(cheapest) },
+        { value: UTILITY_NONE, label: 'None (no utility AI)' },
+        ...choices.map(({ model, note }) => ({
+          value: model.id,
+          label: choiceLabel(model.name, note),
+          description: cost(model),
+          hidden: !!note,
+        })),
+      ]}
+      onValueChange={(id) => onSave({ title_model: { ...settings.title_model, [p.name]: id } })}
+    />
+  );
 }
 
-const SUBAGENT_HELP = "Subagents run only on the models listed. The first is the fallback, used when neither the requested model nor the thread's model is listed. An empty list allows any model.";
+const SUBAGENT_HELP =
+  "Subagents run only on the models listed. The first is the fallback, used when neither the requested model nor the thread's model is listed. An empty list allows any model.";
 
 /**
  * The models one provider's subagents may use, the fallback first, and a menu adding its visible models not listed yet.
  * An ID the catalog no longer lists keeps its row, so it can be removed.
  */
-function SubagentModels({ provider: p, settings, saving, onSave }: Readonly<{ provider: ProviderInfo; settings: Settings; saving: boolean; onSave: (patch: Partial<Settings>) => void }>) {
+function SubagentModels({
+  provider: p,
+  settings,
+  saving,
+  onSave,
+}: Readonly<{
+  provider: ProviderInfo;
+  settings: Settings;
+  saving: boolean;
+  onSave: (patch: Partial<Settings>) => void;
+}>) {
   const allowed = settings.subagent_models?.[p.name] ?? [];
   const change = (next: string[]) => onSave({ subagent_models: { ...settings.subagent_models, [p.name]: next } });
-  const addable = visibleModels(p.models, settings.hidden_models?.[p.name]).filter((m) => !allowed.includes(m.id)).sort(byModelName);
-  return <div className="flex flex-col gap-1">
-    {allowed.length === 0 && <Note>Any model</Note>}
-    {allowed.map((id, index) => {
-      const listed = p.models.find((m) => m.id === id);
-      const name = listed?.name || id;
-      return <div key={id} className="flex min-h-12 items-center gap-3 py-2">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="flex items-center gap-2 text-ui font-medium text-ink">{name}{index === 0 && <Chip tone="accent">Fallback</Chip>}</span>
-          {(!listed || name !== id) && <span className="min-w-0 break-all text-meta text-muted">{listed ? id : 'Not offered now'}</span>}
-        </div>
-        {index > 0 && <Button size="sm" disabled={saving} aria-label={`Make ${name} the fallback`} onClick={() => change([id, ...allowed.filter((a) => a !== id)])}>Make fallback</Button>}
-        <Button size="sm" variant="danger" disabled={saving} aria-label={`Remove ${name} from subagent models`} onClick={() => change(allowed.filter((a) => a !== id))}>Remove</Button>
-      </div>;
-    })}
-    <Select aria-label={`Add a ${p.display_name} subagent model`} value="" disabled={saving || addable.length === 0} className="mt-1 sm:w-72" items={[
-      { value: '', label: 'Add a model', hidden: true },
-      ...addable.map((m) => ({ value: m.id, label: m.name || m.id })),
-    ]} onValueChange={(id) => { if (id) change([...allowed, id]); }} />
-  </div>;
+  const addable = visibleModels(p.models, settings.hidden_models?.[p.name])
+    .filter((m) => !allowed.includes(m.id))
+    .sort(byModelName);
+  return (
+    <div className="flex flex-col gap-1">
+      {allowed.length === 0 && <Note>Any model</Note>}
+      {allowed.map((id, index) => {
+        const listed = p.models.find((m) => m.id === id);
+        const name = listed?.name || id;
+        return (
+          <div key={id} className="flex min-h-12 items-center gap-3 py-2">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="flex items-center gap-2 text-ui font-medium text-ink">
+                {name}
+                {index === 0 && <Chip tone="accent">Fallback</Chip>}
+              </span>
+              {(!listed || name !== id) && (
+                <span className="min-w-0 break-all text-meta text-muted">{listed ? id : 'Not offered now'}</span>
+              )}
+            </div>
+            {index > 0 && (
+              <Button
+                size="sm"
+                disabled={saving}
+                aria-label={`Make ${name} the fallback`}
+                onClick={() => change([id, ...allowed.filter((a) => a !== id)])}
+              >
+                Make fallback
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={saving}
+              aria-label={`Remove ${name} from subagent models`}
+              onClick={() => change(allowed.filter((a) => a !== id))}
+            >
+              Remove
+            </Button>
+          </div>
+        );
+      })}
+      <Select
+        aria-label={`Add a ${p.display_name} subagent model`}
+        value=""
+        disabled={saving || addable.length === 0}
+        className="mt-1 sm:w-72"
+        items={[
+          { value: '', label: 'Add a model', hidden: true },
+          ...addable.map((m) => ({ value: m.id, label: m.name || m.id })),
+        ]}
+        onValueChange={(id) => {
+          if (id) change([...allowed, id]);
+        }}
+      />
+    </div>
+  );
 }
 
 /** The compaction thresholds Settings offers, in percent. */
@@ -158,7 +318,18 @@ interface ProviderDraft {
   manual: string;
 }
 
-const newProvider: ProviderDraft = { name: '', base_url: '', api_key_env: '', api_key: '', key_source: 'direct', ids: [], selected: [], vision: [], query: '', manual: '' };
+const newProvider: ProviderDraft = {
+  name: '',
+  base_url: '',
+  api_key_env: '',
+  api_key: '',
+  key_source: 'direct',
+  ids: [],
+  selected: [],
+  vision: [],
+  query: '',
+  manual: '',
+};
 
 /** What Remove is about to take away: one of a provider's models, or the provider with all of them. */
 interface Removal {
@@ -168,7 +339,9 @@ interface Removal {
 
 function removalTitle(pending: Removal | null): string {
   if (!pending) return 'Remove?';
-  return pending.model ? `Remove ${pending.provider.name}/${pending.model}?` : `Remove provider ${pending.provider.name}?`;
+  return pending.model
+    ? `Remove ${pending.provider.name}/${pending.model}?`
+    : `Remove provider ${pending.provider.name}?`;
 }
 
 function removalDescription(pending: Removal | null): string | undefined {
@@ -184,7 +357,11 @@ function removalDescription(pending: Removal | null): string | undefined {
  * from what it lists (the service loads the list) or typed in. Direct keys are write-only;
  * the edit form can keep a saved key without receiving its value.
  */
-function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomModel[]; disabled: boolean; onSave: (next: CustomModel[]) => Promise<boolean> }>) {
+function CustomModels({
+  models,
+  disabled,
+  onSave,
+}: Readonly<{ models: CustomModel[]; disabled: boolean; onSave: (next: CustomModel[]) => Promise<boolean> }>) {
   const api = useApi();
   const [draft, setDraft] = useState<ProviderDraft | null>(null);
   const [loading, setLoading] = useState(false);
@@ -199,18 +376,53 @@ function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomMod
     const r = removal.target;
     if (!r) return;
     removal.close();
-    void onSave(withProvider(models, r.provider.name, r.provider, r.model ? r.provider.models.filter((o) => o.model_id !== r.model).map((o) => o.model_id) : []));
+    void onSave(
+      withProvider(
+        models,
+        r.provider.name,
+        r.provider,
+        r.model ? r.provider.models.filter((o) => o.model_id !== r.model).map((o) => o.model_id) : [],
+      ),
+    );
   }
 
   function edit(p?: CustomProvider) {
     setLoadError(null);
-    setDraft(p ? { ...newProvider, original: p.name, name: p.name, base_url: p.base_url, api_key_env: p.api_key_env, key_source: p.api_key_env ? 'env' : 'direct', wire_api: p.wire_api, ids: p.models.map((m) => m.model_id), selected: p.models.map((m) => m.model_id), vision: p.models.filter((m) => m.vision).map((m) => m.model_id) } : newProvider);
+    setDraft(
+      p
+        ? {
+            ...newProvider,
+            original: p.name,
+            name: p.name,
+            base_url: p.base_url,
+            api_key_env: p.api_key_env,
+            key_source: p.api_key_env ? 'env' : 'direct',
+            wire_api: p.wire_api,
+            ids: p.models.map((m) => m.model_id),
+            selected: p.models.map((m) => m.model_id),
+            vision: p.models.filter((m) => m.vision).map((m) => m.model_id),
+          }
+        : newProvider,
+    );
   }
   function connection(d: ProviderDraft) {
-    return { name: d.name.trim(), base_url: d.base_url.trim(), wire_api: d.wire_api, api_key_env: d.key_source === 'env' ? d.api_key_env.trim() : '', ...(d.key_source === 'direct' && d.api_key.trim() ? { api_key: d.api_key.trim() } : {}) };
+    return {
+      name: d.name.trim(),
+      base_url: d.base_url.trim(),
+      wire_api: d.wire_api,
+      api_key_env: d.key_source === 'env' ? d.api_key_env.trim() : '',
+      ...(d.key_source === 'direct' && d.api_key.trim() ? { api_key: d.api_key.trim() } : {}),
+    };
   }
   function keepsKey(d: ProviderDraft) {
-    return models.some((m) => m.name === d.name.trim() && m.base_url === d.base_url.trim() && m.wire_api === d.wire_api && !m.api_key_env && m.key_present);
+    return models.some(
+      (m) =>
+        m.name === d.name.trim() &&
+        m.base_url === d.base_url.trim() &&
+        m.wire_api === d.wire_api &&
+        !m.api_key_env &&
+        m.key_present,
+    );
   }
   async function load(d: ProviderDraft) {
     setLoading(true);
@@ -229,11 +441,15 @@ function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomMod
     e.preventDefault();
     const provider = connection(d);
     const next = withProvider(models, d.original, provider, d.selected, d.vision);
-    const removed = models.filter((model) => !next.some((entry) => entry.name === model.name && entry.model_id === model.model_id)).map((model) => `${model.name}/${model.model_id}`);
+    const removed = models
+      .filter((model) => !next.some((entry) => entry.name === model.name && entry.model_id === model.model_id))
+      .map((model) => `${model.name}/${model.model_id}`);
     if (removed.length) replacement.ask({ next, removed });
     else if (await onSave(next)) setDraft(null);
   }
-  const formRef = useInlineForm<HTMLFormElement>(() => { if (!loading) setDraft(null); }, !!draft);
+  const formRef = useInlineForm<HTMLFormElement>(() => {
+    if (!loading) setDraft(null);
+  }, !!draft);
   const field = (d: ProviderDraft, key: 'name' | 'base_url' | 'api_key_env', label: string, placeholder: string) => (
     <Field id={`custom-${key}`} label={label}>
       <Input
@@ -254,7 +470,10 @@ function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomMod
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-1">
         <h3 className="text-ui font-medium">Custom models</h3>
-        <HelpTip label="Custom models">OpenAI-compatible endpoints, offered with GitHub Copilot's models. Enter an API key here, or use a UAM_BYOM_&lt;NAME&gt; environment variable from the service.</HelpTip>
+        <HelpTip label="Custom models">
+          OpenAI-compatible endpoints, offered with GitHub Copilot's models. Enter an API key here, or use a
+          UAM_BYOM_&lt;NAME&gt; environment variable from the service.
+        </HelpTip>
       </div>
       {!draft && (
         <SectionAction>
@@ -264,17 +483,35 @@ function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomMod
         </SectionAction>
       )}
       {providers.map((p) => (
-        <section key={p.name} aria-label={`${p.name} models`} className="flex flex-col rounded-md bg-tint-well px-3 py-2">
+        <section
+          key={p.name}
+          aria-label={`${p.name} models`}
+          className="flex flex-col rounded-md bg-tint-well px-3 py-2"
+        >
           <div className="flex min-h-8 items-center gap-2">
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="text-ui font-medium text-ink">{p.name}</span>
               <span className="min-w-0 break-all text-meta text-muted">{p.base_url}</span>
-              <Note tone={p.key_present ? 'muted' : 'warn'}>{p.api_key_env ? (p.key_present ? `Key from ${p.api_key_env}` : `${p.api_key_env} is not set in the service's environment`) : (p.key_present ? 'API key saved' : (p.key_error ?? 'API key missing'))}</Note>
+              <Note tone={p.key_present ? 'muted' : 'warn'}>
+                {p.api_key_env
+                  ? p.key_present
+                    ? `Key from ${p.api_key_env}`
+                    : `${p.api_key_env} is not set in the service's environment`
+                  : p.key_present
+                    ? 'API key saved'
+                    : (p.key_error ?? 'API key missing')}
+              </Note>
             </div>
             <Button size="sm" disabled={busy || !!draft} onClick={() => edit(p)}>
               Edit
             </Button>
-            <Button size="sm" variant="danger" disabled={busy} aria-label={`Remove provider ${p.name}`} onClick={() => removal.ask({ provider: p })}>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={busy}
+              aria-label={`Remove provider ${p.name}`}
+              onClick={() => removal.ask({ provider: p })}
+            >
               Remove
             </Button>
           </div>
@@ -282,9 +519,17 @@ function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomMod
             <div key={m.model_id} className="flex min-h-8 items-center gap-2 pl-3">
               <span className="min-w-0 flex-1 truncate text-ui text-ink" title={`${p.name}/${m.model_id}`}>
                 {m.display_name || m.model_id}
-                {m.display_name && m.display_name !== m.model_id && <span className="ml-2 text-meta text-muted">{m.model_id}</span>}
+                {m.display_name && m.display_name !== m.model_id && (
+                  <span className="ml-2 text-meta text-muted">{m.model_id}</span>
+                )}
               </span>
-              <Button size="sm" variant="danger" disabled={busy} aria-label={`Remove ${p.name}/${m.model_id}`} onClick={() => removal.ask({ provider: p, model: m.model_id })}>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={busy}
+                aria-label={`Remove ${p.name}/${m.model_id}`}
+                onClick={() => removal.ask({ provider: p, model: m.model_id })}
+              >
                 Remove
               </Button>
             </div>
@@ -298,26 +543,94 @@ function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomMod
         confirmLabel={pending?.model ? 'Remove model' : 'Remove provider'}
         onConfirm={remove}
       />
-      <AlertDialog {...replacement.props} title="Remove models from this provider?" description={<>Saving these changes removes the following model IDs from the selection menus. Threads already using them keep their current model.<span className="mt-2 block">{replacement.target?.removed.map((id) => <span key={id} className="block break-all font-mono text-meta">{id}</span>)}</span></>} confirmLabel="Save and remove models" busy={busy} onConfirm={() => {
-        const next = replacement.target?.next;
-        if (next) void onSave(next).then((saved) => { if (saved) setDraft(null); replacement.close(); });
-      }} />
+      <AlertDialog
+        {...replacement.props}
+        title="Remove models from this provider?"
+        description={
+          <>
+            Saving these changes removes the following model IDs from the selection menus. Threads already using them
+            keep their current model.
+            <span className="mt-2 block">
+              {replacement.target?.removed.map((id) => (
+                <span key={id} className="block break-all font-mono text-meta">
+                  {id}
+                </span>
+              ))}
+            </span>
+          </>
+        }
+        confirmLabel="Save and remove models"
+        busy={busy}
+        onConfirm={() => {
+          const next = replacement.target?.next;
+          if (next)
+            void onSave(next).then((saved) => {
+              if (saved) setDraft(null);
+              replacement.close();
+            });
+        }}
+      />
       {draft && (
-        <form ref={formRef} aria-label={draft.original ? `Edit provider ${draft.original}` : 'Add a provider'} className="flex flex-col gap-3 rounded-md bg-tint-well p-3" onSubmit={(e) => void save(e, draft)}>
+        <form
+          ref={formRef}
+          aria-label={draft.original ? `Edit provider ${draft.original}` : 'Add a provider'}
+          className="flex flex-col gap-3 rounded-md bg-tint-well p-3"
+          onSubmit={(e) => void save(e, draft)}
+        >
           <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
             {field(draft, 'name', 'Provider name', 'my-provider')}
             {field(draft, 'base_url', 'Base URL', 'https://api.example.com/v1')}
           </div>
-          <Segmented aria-label="API key source" value={draft.key_source} disabled={busy} items={[{ value: 'direct', label: 'API key' }, { value: 'env', label: 'Environment variable' }]} onValueChange={(value) => { setDraft({ ...draft, key_source: value as ProviderDraft['key_source'], api_key: '' }); setLoadError(null); }} />
-          {draft.key_source === 'env' ? <>
-            {field(draft, 'api_key_env', 'API key variable', 'UAM_BYOM_MY_PROVIDER')}
-            <Note>Export this variable where the service starts, then restart the service.</Note>
-          </> : <Field id="custom-api-key" label="API key">
-            <Input id="custom-api-key" type="password" autoComplete="new-password" spellCheck={false} disabled={busy} required={!keepsKey(draft)} value={draft.api_key} placeholder={keepsKey(draft) ? 'Leave blank to keep the saved key' : 'Enter API key'} onChange={(e) => setDraft({ ...draft, api_key: e.target.value })} />
-            <Note>{keepsKey(draft) ? 'Leave blank to keep the saved key, or enter a new key to replace it.' : 'Saved privately on the server. The key is never shown again.'}</Note>
-          </Field>}
+          <Segmented
+            aria-label="API key source"
+            value={draft.key_source}
+            disabled={busy}
+            items={[
+              { value: 'direct', label: 'API key' },
+              { value: 'env', label: 'Environment variable' },
+            ]}
+            onValueChange={(value) => {
+              setDraft({ ...draft, key_source: value as ProviderDraft['key_source'], api_key: '' });
+              setLoadError(null);
+            }}
+          />
+          {draft.key_source === 'env' ? (
+            <>
+              {field(draft, 'api_key_env', 'API key variable', 'UAM_BYOM_MY_PROVIDER')}
+              <Note>Export this variable where the service starts, then restart the service.</Note>
+            </>
+          ) : (
+            <Field id="custom-api-key" label="API key">
+              <Input
+                id="custom-api-key"
+                type="password"
+                autoComplete="new-password"
+                spellCheck={false}
+                disabled={busy}
+                required={!keepsKey(draft)}
+                value={draft.api_key}
+                placeholder={keepsKey(draft) ? 'Leave blank to keep the saved key' : 'Enter API key'}
+                onChange={(e) => setDraft({ ...draft, api_key: e.target.value })}
+              />
+              <Note>
+                {keepsKey(draft)
+                  ? 'Leave blank to keep the saved key, or enter a new key to replace it.'
+                  : 'Saved privately on the server. The key is never shown again.'}
+              </Note>
+            </Field>
+          )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="secondary" loading={loading} disabled={busy || !draft.base_url.trim() || (draft.key_source === 'env' ? !draft.api_key_env.trim() : !draft.api_key.trim() && !keepsKey(draft))} onClick={() => void load(draft)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={loading}
+              disabled={
+                busy ||
+                !draft.base_url.trim() ||
+                (draft.key_source === 'env' ? !draft.api_key_env.trim() : !draft.api_key.trim() && !keepsKey(draft))
+              }
+              onClick={() => void load(draft)}
+            >
               Load models
             </Button>
             <Input
@@ -330,17 +643,42 @@ function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomMod
               value={draft.query}
               onChange={(e) => setDraft({ ...draft, query: e.target.value })}
             />
-            <Button size="sm" disabled={busy || !draft.ids.length} onClick={() => setDraft({ ...draft, selected: [...new Set([...draft.selected, ...matchingIds(draft.ids, draft.query)])] })}>
+            <Button
+              size="sm"
+              disabled={busy || !draft.ids.length}
+              onClick={() =>
+                setDraft({
+                  ...draft,
+                  selected: [...new Set([...draft.selected, ...matchingIds(draft.ids, draft.query)])],
+                })
+              }
+            >
               Select all
             </Button>
-            <Button size="sm" disabled={busy || !draft.selected.length} onClick={() => setDraft({ ...draft, selected: draft.selected.filter((id) => !matchingIds(draft.ids, draft.query).includes(id)) })}>
+            <Button
+              size="sm"
+              disabled={busy || !draft.selected.length}
+              onClick={() =>
+                setDraft({
+                  ...draft,
+                  selected: draft.selected.filter((id) => !matchingIds(draft.ids, draft.query).includes(id)),
+                })
+              }
+            >
               None
             </Button>
             <Chip className="tabular-nums">{draft.selected.length} selected</Chip>
           </div>
-          {loadError && <Note tone="warn" role="alert">{loadError}</Note>}
+          {loadError && (
+            <Note tone="warn" role="alert">
+              {loadError}
+            </Note>
+          )}
           {draft.ids.length > 0 && (
-            <fieldset aria-label="Models to offer" className="flex max-h-64 flex-col overflow-y-auto overflow-x-hidden rounded-sm bg-raised px-2 py-1 shadow-well">
+            <fieldset
+              aria-label="Models to offer"
+              className="flex max-h-64 flex-col overflow-y-auto overflow-x-hidden rounded-sm bg-raised px-2 py-1 shadow-well"
+            >
               {matchingIds(draft.ids, draft.query).map((id) => (
                 <div key={id} className="flex min-h-7 items-center gap-3 text-ui text-ink">
                   <label htmlFor={`custom-model-${id}`} className="flex min-w-0 flex-1 items-center gap-2">
@@ -348,7 +686,12 @@ function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomMod
                       id={`custom-model-${id}`}
                       disabled={busy}
                       checked={draft.selected.includes(id)}
-                      onCheckedChange={(checked) => setDraft({ ...draft, selected: checked ? [...draft.selected, id] : draft.selected.filter((s) => s !== id) })}
+                      onCheckedChange={(checked) =>
+                        setDraft({
+                          ...draft,
+                          selected: checked ? [...draft.selected, id] : draft.selected.filter((s) => s !== id),
+                        })
+                      }
                     />
                     <span className="break-all">{id}</span>
                   </label>
@@ -359,7 +702,12 @@ function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomMod
                         aria-label={`Enable vision for ${id}`}
                         disabled={busy || !draft.selected.includes(id)}
                         checked={draft.vision.includes(id)}
-                        onCheckedChange={(checked) => setDraft({ ...draft, vision: checked ? [...draft.vision, id] : draft.vision.filter((s) => s !== id) })}
+                        onCheckedChange={(checked) =>
+                          setDraft({
+                            ...draft,
+                            vision: checked ? [...draft.vision, id] : draft.vision.filter((s) => s !== id),
+                          })
+                        }
                       />
                       Vision
                     </label>
@@ -385,7 +733,12 @@ function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomMod
               disabled={busy || !draft.manual.trim()}
               onClick={() => {
                 const id = draft.manual.trim();
-                setDraft({ ...draft, manual: '', ids: [...new Set([...draft.ids, id])].sort(byCodeUnit), selected: [...new Set([...draft.selected, id])] });
+                setDraft({
+                  ...draft,
+                  manual: '',
+                  ids: [...new Set([...draft.ids, id])].sort(byCodeUnit),
+                  selected: [...new Set([...draft.selected, id])],
+                });
               }}
             >
               Add ID
@@ -398,7 +751,9 @@ function CustomModels({ models, disabled, onSave }: Readonly<{ models: CustomMod
             <Button size="lg" disabled={loading} onClick={() => setDraft(null)}>
               Cancel
             </Button>
-            {providers.some((p) => p.name !== draft.original) && <Note>Save or cancel this form to edit another provider.</Note>}
+            {providers.some((p) => p.name !== draft.original) && (
+              <Note>Save or cancel this form to edit another provider.</Note>
+            )}
           </div>
         </form>
       )}
@@ -433,15 +788,24 @@ function NotifyRow() {
       setBusy(false);
     }
   }
-  let help = 'When a thread asks you something, needs your permission, fails or finishes, unless you are looking at it.';
-  if (support === 'home-screen') help = 'On iPhone and iPad this works in the Home Screen app only: tap Share, then Add to Home Screen, open UAM from there and turn this on.';
+  let help =
+    'When a thread asks you something, needs your permission, fails or finishes, unless you are looking at it.';
+  if (support === 'home-screen')
+    help =
+      'On iPhone and iPad this works in the Home Screen app only: tap Share, then Add to Home Screen, open UAM from there and turn this on.';
   else if (support === 'none') help = 'This browser cannot show notifications.';
   else if (mode === 'push') help += ' They arrive even with UAM closed.';
   else if (mode === 'page') help += ' This browser shows them only while UAM is open in a tab.';
   return (
     <>
       <Row id="notify" label="Notify me when a thread needs me or finishes" help={help} helpVisible={support !== 'ok'}>
-        <Switch aria-label="Notify me when a thread needs me or finishes" aria-describedby="notify-help" checked={mode !== null} disabled={busy || support !== 'ok'} onCheckedChange={(on) => void toggle(on)} />
+        <Switch
+          aria-label="Notify me when a thread needs me or finishes"
+          aria-describedby="notify-help"
+          checked={mode !== null}
+          disabled={busy || support !== 'ok'}
+          onCheckedChange={(on) => void toggle(on)}
+        />
       </Row>
       {problem && (
         <Note tone="error" role="alert">
@@ -455,12 +819,37 @@ function NotifyRow() {
 type Catalog = ReturnType<typeof useApp>['meta'];
 
 /** What needs the user, marked on its page in the rail. */
-function pageAttention({ utilityPaused, pausedPurposes, repliesPaused, missingKeys, accounts, cliUpdate, restart, meta, motionNotice }: Readonly<{ utilityPaused: boolean; pausedPurposes: string[]; repliesPaused: boolean; missingKeys: CustomProvider[]; accounts: ProviderInfo[]; cliUpdate: ProviderInfo['cli_update']; restart: boolean; meta: Catalog; motionNotice: boolean }>): Partial<Record<SettingsPage, PageAttention>> {
+function pageAttention({
+  utilityPaused,
+  pausedPurposes,
+  repliesPaused,
+  missingKeys,
+  accounts,
+  cliUpdate,
+  restart,
+  meta,
+  motionNotice,
+}: Readonly<{
+  utilityPaused: boolean;
+  pausedPurposes: string[];
+  repliesPaused: boolean;
+  missingKeys: CustomProvider[];
+  accounts: ProviderInfo[];
+  cliUpdate: ProviderInfo['cli_update'];
+  restart: boolean;
+  meta: Catalog;
+  motionNotice: boolean;
+}>): Partial<Record<SettingsPage, PageAttention>> {
   const attention: Partial<Record<SettingsPage, PageAttention>> = {};
   if (utilityPaused) attention['background-ai'] = { tone: 'warning', text: 'Background AI is paused for today' };
-  else if (pausedPurposes.length) attention['background-ai'] = { tone: 'warning', text: `Paused for today: ${pausedPurposes.map(purposeLabel).join(', ')}` };
+  else if (pausedPurposes.length)
+    attention['background-ai'] = {
+      tone: 'warning',
+      text: `Paused for today: ${pausedPurposes.map(purposeLabel).join(', ')}`,
+    };
   if (repliesPaused) attention.composer = { tone: 'warning', text: 'Suggested replies are paused for today' };
-  if (missingKeys.length) attention.providers = { tone: 'error', text: `API key missing: ${missingKeys.map((p) => p.name).join(', ')}` };
+  if (missingKeys.length)
+    attention.providers = { tone: 'error', text: `API key missing: ${missingKeys.map((p) => p.name).join(', ')}` };
   if (accounts.some((p) => p.signed_out)) attention.copilot = { tone: 'error', text: 'Signed out' };
   else if (cliUpdate) attention.copilot = { tone: 'warning', text: 'Copilot CLI update available' };
   if (restart) attention.uam = { tone: 'warning', text: 'Restart available' };
@@ -481,14 +870,28 @@ function DecisionLine({ info }: Readonly<{ info: ProviderInfo | undefined }>) {
   const caps = info?.capabilities;
   if (caps?.decision_model) return <Note className="-mt-1 mb-1">Decision API · {caps.decision_model}</Note>;
   if (!caps?.decision_unavailable) return null;
-  return <Note tone="warn" className="-mt-1 mb-1">Decision API unavailable: {caps.decision_unavailable}. Suggested replies and CI failure kinds don't run without it.</Note>;
+  return (
+    <Note tone="warn" className="-mt-1 mb-1">
+      Decision API unavailable: {caps.decision_unavailable}. Suggested replies and CI failure kinds don't run without
+      it.
+    </Note>
+  );
 }
 
 /** New threads' line: the default model, effort and mode, once the defaults resolve. */
-function newThreadsSummary(taskDefaults: ReturnType<typeof resolveTaskDefaults>, defaultModel: Model | null | undefined): string | undefined {
+function newThreadsSummary(
+  taskDefaults: ReturnType<typeof resolveTaskDefaults>,
+  defaultModel: Model | null | undefined,
+): string | undefined {
   if (!taskDefaults) return undefined;
   const mode = { safe: 'Safe', assisted: 'Assisted', yolo: 'Allow all' }[taskDefaults.mode];
-  return [defaultModel?.name ?? 'Provider default', taskDefaults.effort && `${effortLabel(taskDefaults.effort)} effort`, mode].filter(Boolean).join(' · ');
+  return [
+    defaultModel?.name ?? 'Provider default',
+    taskDefaults.effort && `${effortLabel(taskDefaults.effort)} effort`,
+    mode,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** GitHub Copilot's line: signed in or out, and a CLI update when one waits; none without an account. */
@@ -499,18 +902,46 @@ function accountSummary(accounts: ProviderInfo[], cliUpdate: ProviderInfo['cli_u
 }
 
 /** The current values under each page's name in the phone's list. */
-function pageSummary({ settings, meta, taskDefaults, defaultModel, menuModels, utility, accounts, cliUpdate, configured, theme }: Readonly<{ settings: Settings; meta: Catalog; taskDefaults: ReturnType<typeof resolveTaskDefaults>; defaultModel: Model | null | undefined; menuModels: { owner: string; id: string }[]; utility: ProviderInfo | undefined; accounts: ProviderInfo[]; cliUpdate: ProviderInfo['cli_update']; configured: CustomProvider[]; theme: Theme }>): Partial<Record<SettingsPage, string>> {
-  const utilityChoice = utility ? settings.title_model?.[utility.name] ?? '' : '';
+function pageSummary({
+  settings,
+  meta,
+  taskDefaults,
+  defaultModel,
+  menuModels,
+  utility,
+  accounts,
+  cliUpdate,
+  configured,
+  theme,
+}: Readonly<{
+  settings: Settings;
+  meta: Catalog;
+  taskDefaults: ReturnType<typeof resolveTaskDefaults>;
+  defaultModel: Model | null | undefined;
+  menuModels: { owner: string; id: string }[];
+  utility: ProviderInfo | undefined;
+  accounts: ProviderInfo[];
+  cliUpdate: ProviderInfo['cli_update'];
+  configured: CustomProvider[];
+  theme: Theme;
+}>): Partial<Record<SettingsPage, string>> {
+  const utilityChoice = utility ? (settings.title_model?.[utility.name] ?? '') : '';
   const customCount = configured.reduce((n, p) => n + p.models.length, 0);
   const customNoun = customCount === 1 ? 'model' : 'models';
   return {
     'new-tasks': newThreadsSummary(taskDefaults, defaultModel),
     composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'} · Autopilot ${settings.autopilot ? 'on' : 'off'}`,
-    models: meta ? `${menuModels.filter((m) => !settings.hidden_models?.[m.owner]?.includes(m.id)).length} of ${menuModels.length} in the menus` : undefined,
+    models: meta
+      ? `${menuModels.filter((m) => !settings.hidden_models?.[m.owner]?.includes(m.id)).length} of ${menuModels.length} in the menus`
+      : undefined,
     'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
     copilot: accountSummary(accounts, cliUpdate),
-    providers: configured.length ? `${configured.map((p) => p.name).join(', ')} · ${customCount} ${customNoun}` : 'None added',
-    uam: [meta?.service && `Running ${meta.service.running}`, `Terminal ${settings.terminal ? 'on' : 'off'}`].filter(Boolean).join(' · '),
+    providers: configured.length
+      ? `${configured.map((p) => p.name).join(', ')} · ${customCount} ${customNoun}`
+      : 'None added',
+    uam: [meta?.service && `Running ${meta.service.running}`, `Terminal ${settings.terminal ? 'on' : 'off'}`]
+      .filter(Boolean)
+      .join(' · '),
     browser: `Theme: ${{ light: 'Light', dark: 'Dark', system: 'Match system' }[theme]}`,
     worktrees: meta?.disk && `${sizeText(meta.disk.free_bytes)} free · ${percentFree(meta.disk)}%`,
   };
@@ -532,7 +963,12 @@ function initialToolkitScope(threadProject: string | undefined, projects: readon
 }
 
 /** The rail's current page: while searching, the open page when it is listed, else the first match (what Enter opens). */
-function railCurrentPage(searching: boolean, shown: SettingsPage | null, visible: ReadonlySet<SettingsPage>, matches: readonly { id: SettingsPage }[]): SettingsPage | null {
+function railCurrentPage(
+  searching: boolean,
+  shown: SettingsPage | null,
+  visible: ReadonlySet<SettingsPage>,
+  matches: readonly { id: SettingsPage }[],
+): SettingsPage | null {
   if (!searching) return shown;
   if (shown && visible.has(shown)) return shown;
   return matches[0]?.id ?? null;
@@ -552,22 +988,56 @@ function pageMounted(id: SettingsPage, on: boolean, visited: ReadonlySet<Setting
 }
 
 /** One page in the scroll area: its breadcrumb while searching (a button to open it), else its line; then its cards. */
-function PageSlot({ page, on, searching, line, onOpen, children }: Readonly<{ page: (typeof SETTINGS_PAGES)[number]; on: boolean; searching: boolean; line: string; onOpen: (id: SettingsPage) => void; children: ReactNode }>) {
+function PageSlot({
+  page,
+  on,
+  searching,
+  line,
+  onOpen,
+  children,
+}: Readonly<{
+  page: (typeof SETTINGS_PAGES)[number];
+  on: boolean;
+  searching: boolean;
+  line: string;
+  onOpen: (id: SettingsPage) => void;
+  children: ReactNode;
+}>) {
   let head: ReactNode = null;
   if (searching) {
-    head = <Button size="xs" className="h-auto gap-1 self-start px-1 font-normal text-muted" onClick={() => onOpen(page.id)}>
-      {page.group.label}<ChevronRight aria-hidden="true" className="size-3.5" /><span className="font-medium text-ink">{page.label}</span>
-    </Button>;
+    head = (
+      <Button size="xs" className="h-auto gap-1 self-start px-1 font-normal text-muted" onClick={() => onOpen(page.id)}>
+        {page.group.label}
+        <ChevronRight aria-hidden="true" className="size-3.5" />
+        <span className="font-medium text-ink">{page.label}</span>
+      </Button>
+    );
   } else if (line) {
     head = <p className="px-1 text-caption text-muted">{line}</p>;
   }
-  return <div hidden={!on} className="flex flex-col gap-4">
-    {head}
-    {children}
-  </div>;
+  return (
+    <div hidden={!on} className="flex flex-col gap-4">
+      {head}
+      {children}
+    </div>
+  );
 }
 
-export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 0, focusAccount, threadProject }: Readonly<{ leading?: ReactNode; onClose: () => void; onLogout?: () => void; tokenPricesRequest?: number; focusAccount?: string; /** The project of the Thread open behind Settings: the Agent toolkit pages start at its scope. */ threadProject?: string }>) {
+export function SettingsView({
+  leading,
+  onClose,
+  onLogout,
+  tokenPricesRequest = 0,
+  focusAccount,
+  threadProject,
+}: Readonly<{
+  leading?: ReactNode;
+  onClose: () => void;
+  onLogout?: () => void;
+  tokenPricesRequest?: number;
+  focusAccount?: string;
+  /** The project of the Thread open behind Settings: the Agent toolkit pages start at its scope. */ threadProject?: string;
+}>) {
   const api = useApi();
   const { settings, dispatch, meta, metaError, loaded, refreshMeta } = useApp();
   const [projectDir, setProjectDir] = useState<string | null>(null);
@@ -628,20 +1098,33 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
   const restart = restartOffered(meta?.service);
   const [utilityPaused, setUtilityPaused] = useState(false);
   // Background AI purposes paused after unusable answers, and when they resume.
-  const [pausedPurposes, setPausedPurposes] = useState<{ purposes: string[]; resetsAt: string }>({ purposes: [], resetsAt: '' });
-  const onPausedPurposes = useCallback((purposes: string[], resetsAt: string) => setPausedPurposes({ purposes, resetsAt }), []);
+  const [pausedPurposes, setPausedPurposes] = useState<{ purposes: string[]; resetsAt: string }>({
+    purposes: [],
+    resetsAt: '',
+  });
+  const onPausedPurposes = useCallback(
+    (purposes: string[], resetsAt: string) => setPausedPurposes({ purposes, resetsAt }),
+    [],
+  );
   const repliesPaused = settings.suggest_replies !== false && pausedPurposes.purposes.includes('suggest-replies');
   // Agents, Skills, Hooks and Instructions share one scope, the Thread's project to start with; a kind with a form open holds it.
   const [toolkitScope, setToolkitScope] = useState(() => initialToolkitScope(threadProject, projects));
   const [held, setHeld] = useState<readonly ConfigurationKind[]>([]);
-  const hold = useCallback((kind: ConfigurationKind, on: boolean) => setHeld((before) => (before.includes(kind) === on ? before : on ? [...before, kind] : before.filter((k) => k !== kind))), []);
+  const hold = useCallback(
+    (kind: ConfigurationKind, on: boolean) =>
+      setHeld((before) =>
+        before.includes(kind) === on ? before : on ? [...before, kind] : before.filter((k) => k !== kind),
+      ),
+    [],
+  );
   // A phone opening a page moves focus to its back button; going back returns it to the page's row.
   const back = useRef<HTMLButtonElement>(null);
   const returnTo = useRef<SettingsPage | null>(null);
   useEffect(() => {
     if (wide) return;
     if (page) back.current?.focus();
-    else if (returnTo.current) document.querySelector<HTMLElement>(`[data-settings-page="${returnTo.current}"]`)?.focus();
+    else if (returnTo.current)
+      document.querySelector<HTMLElement>(`[data-settings-page="${returnTo.current}"]`)?.focus();
     returnTo.current = null;
   }, [page, wide]);
   function open(id: SettingsPage) {
@@ -704,14 +1187,35 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
   const customIds = new Set(configured.flatMap((p) => p.models.map((m) => `${p.name}/${m.model_id}`)));
   const copilotModels = meta?.providers.find((p) => p.name === 'copilot')?.models ?? [];
   // Custom providers own their display groups, but Copilot still owns their selection IDs and visibility settings.
-  const modelGroups: { key: string; label: string; owner: string; models: Model[]; offered: Model[]; usage: boolean; custom?: CustomProvider }[] = [
+  const modelGroups: {
+    key: string;
+    label: string;
+    owner: string;
+    models: Model[];
+    offered: Model[];
+    usage: boolean;
+    custom?: CustomProvider;
+  }[] = [
     ...(meta?.providers ?? []).map((p) => ({
-      key: p.name, label: p.display_name, owner: p.name, offered: p.models, usage: !!p.capabilities.usage,
-      models: [...p.models, ...(settings.hidden_models?.[p.name] ?? []).filter((id) => !p.models.some((m) => m.id === id)).map((id) => ({ id, name: id }))]
-        .filter((m) => p.name !== 'copilot' || !customIds.has(m.id)),
+      key: p.name,
+      label: p.display_name,
+      owner: p.name,
+      offered: p.models,
+      usage: !!p.capabilities.usage,
+      models: [
+        ...p.models,
+        ...(settings.hidden_models?.[p.name] ?? [])
+          .filter((id) => !p.models.some((m) => m.id === id))
+          .map((id) => ({ id, name: id })),
+      ].filter((m) => p.name !== 'copilot' || !customIds.has(m.id)),
     })),
     ...configured.map((p) => ({
-      key: `custom:${p.name}`, label: p.name, owner: 'copilot', offered: copilotModels, usage: false, custom: p,
+      key: `custom:${p.name}`,
+      label: p.name,
+      owner: 'copilot',
+      offered: copilotModels,
+      usage: false,
+      custom: p,
       models: p.models.map((m) => {
         const id = `${p.name}/${m.model_id}`;
         return copilotModels.find((offered) => offered.id === id) ?? { id, name: m.display_name || m.model_id };
@@ -721,10 +1225,33 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
 
   const accounts = (meta?.providers ?? []).filter((p) => p.capabilities.account);
   const missingKeys = configured.filter((p) => !p.key_present);
-  const attention = pageAttention({ utilityPaused, pausedPurposes: pausedPurposes.purposes, repliesPaused, missingKeys, accounts, cliUpdate, restart, meta, motionNotice: motionDue && !visited.has('browser') });
-  const defaultModel = taskDefaults && meta?.providers.find((p) => p.name === taskDefaults.provider)?.models.find((m) => m.id === taskDefaults.model);
+  const attention = pageAttention({
+    utilityPaused,
+    pausedPurposes: pausedPurposes.purposes,
+    repliesPaused,
+    missingKeys,
+    accounts,
+    cliUpdate,
+    restart,
+    meta,
+    motionNotice: motionDue && !visited.has('browser'),
+  });
+  const defaultModel =
+    taskDefaults &&
+    meta?.providers.find((p) => p.name === taskDefaults.provider)?.models.find((m) => m.id === taskDefaults.model);
   const menuModels = modelGroups.flatMap((g) => g.models.map((m) => ({ owner: g.owner, id: m.id })));
-  const summary = pageSummary({ settings, meta, taskDefaults, defaultModel, menuModels, utility: titled[0], accounts, cliUpdate, configured, theme });
+  const summary = pageSummary({
+    settings,
+    meta,
+    taskDefaults,
+    defaultModel,
+    menuModels,
+    utility: titled[0],
+    accounts,
+    cliUpdate,
+    configured,
+    theme,
+  });
   const pages = offeredPages(meta, accounts.length > 0);
   // On screen: the matches while searching on a wide screen (stacked), else the page shown.
   const matches = searching && wide ? pages.filter((p) => pageMatches(p, query, summary[p.id])) : [];
@@ -745,22 +1272,51 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
     if (scope === 'copilot') return "Copilot's own files on the server, global or for one project.";
     return '';
   };
-  const pageLine = (p: (typeof pages)[number]) => [!wide && p.blurb, scopeLine(p.group.scope)].filter(Boolean).join(' ');
+  const pageLine = (p: (typeof pages)[number]) =>
+    [!wide && p.blurb, scopeLine(p.group.scope)].filter(Boolean).join(' ');
   const current = pages.find((p) => p.id === shown);
 
   const savedPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
-  const branchPrefix = loaded && <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />;
+  const branchPrefix = loaded && (
+    <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />
+  );
 
   // Where Add project starts browsing: the first field of Projects & worktrees' Folders card.
   const projectFolder = loaded && (
-    <form className="flex flex-col gap-3" onSubmit={(e) => {
-      e.preventDefault();
-      if (!saving && !projectBrowsing) void save({ default_project_dir: (projectDir ?? settings.default_project_dir ?? '').trim() });
-    }}>
-      <Field id="default-project-dir" label="Default project location" hint={`Add project starts browsing here on this instance. Use this folder saves your choice; press Enter to save a typed path. Leave empty to use the home directory. Existing projects stay where they are.`}>
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!saving && !projectBrowsing)
+          void save({ default_project_dir: (projectDir ?? settings.default_project_dir ?? '').trim() });
+      }}
+    >
+      <Field
+        id="default-project-dir"
+        label="Default project location"
+        hint={`Add project starts browsing here on this instance. Use this folder saves your choice; press Enter to save a typed path. Leave empty to use the home directory. Existing projects stay where they are.`}
+      >
         <div className="flex flex-wrap items-center gap-2">
-          <Input ref={projectInput} id="default-project-dir" className="min-w-0 flex-1 basis-full text-ui sm:basis-48" spellCheck={false} autoComplete="off" placeholder="/path/to/projects" aria-describedby="default-project-dir-hint" value={projectDir ?? settings.default_project_dir ?? ''} readOnly={saving} onChange={(e) => setProjectDir(e.target.value)} />
-          <Button ref={projectBrowse} variant="secondary" disabled={saving} aria-expanded={projectBrowsing} aria-controls={projectBrowsing ? 'default-project-dir-picker' : undefined} onClick={() => setProjectBrowsing(!projectBrowsing)}>
+          <Input
+            ref={projectInput}
+            id="default-project-dir"
+            className="min-w-0 flex-1 basis-full text-ui sm:basis-48"
+            spellCheck={false}
+            autoComplete="off"
+            placeholder="/path/to/projects"
+            aria-describedby="default-project-dir-hint"
+            value={projectDir ?? settings.default_project_dir ?? ''}
+            readOnly={saving}
+            onChange={(e) => setProjectDir(e.target.value)}
+          />
+          <Button
+            ref={projectBrowse}
+            variant="secondary"
+            disabled={saving}
+            aria-expanded={projectBrowsing}
+            aria-controls={projectBrowsing ? 'default-project-dir-picker' : undefined}
+            onClick={() => setProjectBrowsing(!projectBrowsing)}
+          >
             <FolderOpen />
             Browse
           </Button>
@@ -769,15 +1325,20 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
       {projectPicker.mounted && (
         <Collapse open={projectBrowsing} appear onClosed={projectPicker.onClosed}>
           <Suspense fallback={null}>
-            <FolderPicker id="default-project-dir-picker" start={projectDir ?? settings.default_project_dir ?? ''} onUse={(path) => {
-              setProjectDir(path);
-              void save({ default_project_dir: path });
-              setProjectBrowsing(false);
-              projectInput.current?.focus();
-            }} onClose={() => {
-              setProjectBrowsing(false);
-              projectBrowse.current?.focus();
-            }} />
+            <FolderPicker
+              id="default-project-dir-picker"
+              start={projectDir ?? settings.default_project_dir ?? ''}
+              onUse={(path) => {
+                setProjectDir(path);
+                void save({ default_project_dir: path });
+                setProjectBrowsing(false);
+                projectInput.current?.focus();
+              }}
+              onClose={() => {
+                setProjectBrowsing(false);
+                projectBrowse.current?.focus();
+              }}
+            />
           </Suspense>
         </Collapse>
       )}
@@ -787,272 +1348,671 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
   // Token costs on Models; Background AI from the start (the rail's dot reads it); the rest from their first showing,
   // then stay mounted, hidden.
   const cards: Record<SettingsPage, ReactNode> = {
-    gitlab: <Section id="gitlab" title="GitLab"><GitLabSettings automatic={loaded ? { on: !!settings.gitlab_auto_investigate, saving, onChange: (gitlab_auto_investigate) => void save({ gitlab_auto_investigate }) } : undefined} hosts={loaded ? { list: settings.gitlab_hosts ?? [], saving, onSave: (gitlab_hosts) => saveList({ gitlab_hosts }, 'the GitLab hosts') } : undefined} /></Section>,
-    'new-tasks': !loaded || catalogPending ? <PendingSection id="new-tasks" title="New threads" label={loaded ? 'Loading the model catalog…' : ''} /> : taskDefaults && (
-      <Section id="new-tasks" title="New threads" help="What a new thread starts with, in every project. The composer can still change each one before the first message.">
-        {/* One stacked column of fields, the compaction threshold with them rather than out at the card's edge. */}
-        <div className="flex max-w-xl flex-col gap-3">
-          <TaskDefaultsFields prefix="new-tasks" value={taskDefaults} disabled={saving} onChange={(next) => void save({ task_defaults: next })} />
-          <Field id="compact-threshold" label="Compact the conversation when its context reaches" hint="Compacting earlier keeps answers faster and cheaper but drops older detail sooner. A thread already open picks up a change the next time it reopens.">
-            <Select id="compact-threshold" aria-describedby="compact-threshold-hint" value={String(settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD)} disabled={saving} items={COMPACT_THRESHOLDS.map((n) => ({ value: String(n), label: n === DEFAULT_COMPACT_THRESHOLD ? `${n}% (default)` : `${n}%` }))} onValueChange={(v) => void save({ compact_threshold: Number(v) === DEFAULT_COMPACT_THRESHOLD ? null : Number(v) })} />
-          </Field>
-        </div>
+    gitlab: (
+      <Section id="gitlab" title="GitLab">
+        <GitLabSettings
+          automatic={
+            loaded
+              ? {
+                  on: !!settings.gitlab_auto_investigate,
+                  saving,
+                  onChange: (gitlab_auto_investigate) => void save({ gitlab_auto_investigate }),
+                }
+              : undefined
+          }
+          hosts={
+            loaded
+              ? {
+                  list: settings.gitlab_hosts ?? [],
+                  saving,
+                  onSave: (gitlab_hosts) => saveList({ gitlab_hosts }, 'the GitLab hosts'),
+                }
+              : undefined
+          }
+        />
       </Section>
     ),
-    composer: loaded ? <><Section id="composer" title="Composer">
-      <Row
-        id="send-default"
-        label="Enter while a thread is running"
-        help={
-          <>
-            Send now adds the message to the running turn; After this turn holds it until the turn ends. {other} stays on Ctrl+Enter (⌘+Enter on a Mac) and in the menu beside the send button.
-          </>
-        }
-      >
-        <Segmented
-          aria-labelledby="send-default-label"
-          aria-describedby="send-default-help"
-          disabled={saving}
-          value={settings.send_default}
-          onValueChange={(v) => void save({ send_default: v as SendDefault })}
-          items={[
-            { value: 'steer', label: 'Send now' },
-            { value: 'queue', label: 'After this turn' },
-          ]}
-        />
-      </Row>
-      <Row id="suggest-replies" label="Suggest replies" help="Suggests the reply you would likely send next, written by the Utility model; none when no reply is clearly likely.">
-        <Switch aria-label="Suggest replies" aria-describedby="suggest-replies-help" checked={settings.suggest_replies !== false} disabled={saving} onCheckedChange={(suggest_replies) => void save({ suggest_replies })} />
-      </Row>
-      <Row id="thread-messages" label="Threads can message each other" help="Threads get a tool to message another thread; its final reply comes back the same way. You allow the first message of each pair, link pairs with an unattended thread, and allow more after 6 deliveries. An open thread gets the tool only after its conversation reopens.">
-        <Switch aria-label="Threads can message each other" aria-describedby="thread-messages-help" checked={!!settings.thread_messages} disabled={saving} onCheckedChange={(thread_messages) => void save({ thread_messages })} />
-      </Row>
-      {repliesPaused && (
-        <Note tone="warn" role="status" className="max-w-3xl">
-          {`Paused until tomorrow (${resumeText(pausedPurposes.resetsAt)}) after repeated unusable answers from the Utility model. Settings → Background AI lists them in its log.`}
-        </Note>
-      )}
-    </Section>
-    <Section id="high-risk" title="High risk">
-      <Row id="autopilot" label="Autopilot" helpVisible help="Lets you put a thread in Autopilot: the agent keeps working, turn after turn, without waiting for you, and in Allow all nothing it does waits for you. While off, Autopilot is not offered in a thread and every way to turn it on is refused; a thread already in Autopilot finishes its run. A routine keeps its own Autopilot choice.">
-        <Switch aria-label="Autopilot" aria-describedby="autopilot-help" checked={!!settings.autopilot} disabled={saving} onCheckedChange={(autopilot) => void save({ autopilot })} />
-      </Row>
-      <Row id="review-held" label="Review held requests in Allow all" helpVisible help="In Allow all, a few requests still wait for you: commands UAM cannot read in full and, in a Thread with its own worktree, requests outside that worktree. While on, a reviewer model approves the routine ones; the rest wait for you as before. Requests that name a credential file or UAM's own API always wait for you. Each review is a Background AI call.">
-        <Switch aria-label="Review held requests in Allow all" aria-describedby="review-held-help" checked={settings.review_held !== false} disabled={saving} onCheckedChange={(review_held) => void save({ review_held })} />
-      </Row>
-    </Section>
-    </> : <PendingSection id="composer" title="Composer" label="Loading settings…" />,
+    'new-tasks':
+      !loaded || catalogPending ? (
+        <PendingSection id="new-tasks" title="New threads" label={loaded ? 'Loading the model catalog…' : ''} />
+      ) : (
+        taskDefaults && (
+          <Section
+            id="new-tasks"
+            title="New threads"
+            help="What a new thread starts with, in every project. The composer can still change each one before the first message."
+          >
+            {/* One stacked column of fields, the compaction threshold with them rather than out at the card's edge. */}
+            <div className="flex max-w-xl flex-col gap-3">
+              <TaskDefaultsFields
+                prefix="new-tasks"
+                value={taskDefaults}
+                disabled={saving}
+                onChange={(next) => void save({ task_defaults: next })}
+              />
+              <Field
+                id="compact-threshold"
+                label="Compact the conversation when its context reaches"
+                hint="Compacting earlier keeps answers faster and cheaper but drops older detail sooner. A thread already open picks up a change the next time it reopens."
+              >
+                <Select
+                  id="compact-threshold"
+                  aria-describedby="compact-threshold-hint"
+                  value={String(settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD)}
+                  disabled={saving}
+                  items={COMPACT_THRESHOLDS.map((n) => ({
+                    value: String(n),
+                    label: n === DEFAULT_COMPACT_THRESHOLD ? `${n}% (default)` : `${n}%`,
+                  }))}
+                  onValueChange={(v) =>
+                    void save({ compact_threshold: Number(v) === DEFAULT_COMPACT_THRESHOLD ? null : Number(v) })
+                  }
+                />
+              </Field>
+            </div>
+          </Section>
+        )
+      ),
+    composer: loaded ? (
+      <>
+        <Section id="composer" title="Composer">
+          <Row
+            id="send-default"
+            label="Enter while a thread is running"
+            help={
+              <>
+                Send now adds the message to the running turn; After this turn holds it until the turn ends. {other}{' '}
+                stays on Ctrl+Enter (⌘+Enter on a Mac) and in the menu beside the send button.
+              </>
+            }
+          >
+            <Segmented
+              aria-labelledby="send-default-label"
+              aria-describedby="send-default-help"
+              disabled={saving}
+              value={settings.send_default}
+              onValueChange={(v) => void save({ send_default: v as SendDefault })}
+              items={[
+                { value: 'steer', label: 'Send now' },
+                { value: 'queue', label: 'After this turn' },
+              ]}
+            />
+          </Row>
+          <Row
+            id="suggest-replies"
+            label="Suggest replies"
+            help="Suggests the reply you would likely send next, written by the Utility model; none when no reply is clearly likely."
+          >
+            <Switch
+              aria-label="Suggest replies"
+              aria-describedby="suggest-replies-help"
+              checked={settings.suggest_replies !== false}
+              disabled={saving}
+              onCheckedChange={(suggest_replies) => void save({ suggest_replies })}
+            />
+          </Row>
+          <Row
+            id="thread-messages"
+            label="Threads can message each other"
+            help="Threads get a tool to message another thread; its final reply comes back the same way. You allow the first message of each pair, link pairs with an unattended thread, and allow more after 6 deliveries. An open thread gets the tool only after its conversation reopens."
+          >
+            <Switch
+              aria-label="Threads can message each other"
+              aria-describedby="thread-messages-help"
+              checked={!!settings.thread_messages}
+              disabled={saving}
+              onCheckedChange={(thread_messages) => void save({ thread_messages })}
+            />
+          </Row>
+          {repliesPaused && (
+            <Note tone="warn" role="status" className="max-w-3xl">
+              {`Paused until tomorrow (${resumeText(pausedPurposes.resetsAt)}) after repeated unusable answers from the Utility model. Settings → Background AI lists them in its log.`}
+            </Note>
+          )}
+        </Section>
+        <Section id="high-risk" title="High risk">
+          <Row
+            id="autopilot"
+            label="Autopilot"
+            helpVisible
+            help="Lets you put a thread in Autopilot: the agent keeps working, turn after turn, without waiting for you, and in Allow all nothing it does waits for you. While off, Autopilot is not offered in a thread and every way to turn it on is refused; a thread already in Autopilot finishes its run. A routine keeps its own Autopilot choice."
+          >
+            <Switch
+              aria-label="Autopilot"
+              aria-describedby="autopilot-help"
+              checked={!!settings.autopilot}
+              disabled={saving}
+              onCheckedChange={(autopilot) => void save({ autopilot })}
+            />
+          </Row>
+          <Row
+            id="review-held"
+            label="Review held requests in Allow all"
+            helpVisible
+            help="In Allow all, a few requests still wait for you: commands UAM cannot read in full and, in a Thread with its own worktree, requests outside that worktree. While on, a reviewer model approves the routine ones; the rest wait for you as before. Requests that name a credential file or UAM's own API always wait for you. Each review is a Background AI call."
+          >
+            <Switch
+              aria-label="Review held requests in Allow all"
+              aria-describedby="review-held-help"
+              checked={settings.review_held !== false}
+              disabled={saving}
+              onCheckedChange={(review_held) => void save({ review_held })}
+            />
+          </Row>
+        </Section>
+      </>
+    ) : (
+      <PendingSection id="composer" title="Composer" label="Loading settings…" />
+    ),
     worktrees: <WorktreesSettings projectFolder={projectFolder} branchPrefix={branchPrefix} />,
-    archived: loaded ? <Section id="archived" title="Archived" help="Open an archived thread to read its conversation. Choose Unarchive from its menu to return it to Finished. Search in the sidebar finds archived threads too.">
-      <ArchivedTasks />
-    </Section> : <PendingSection id="archived" title="Archived" label="Loading threads…" />,
-    models: <>
-      {!loaded || catalogPending ? <PendingSection id="models" title="Models" label="" /> : <Section id="models" title="Models" help="Hidden models leave the selection menus. Threads already using one keep it. New models appear automatically.">
+    archived: loaded ? (
+      <Section
+        id="archived"
+        title="Archived"
+        help="Open an archived thread to read its conversation. Choose Unarchive from its menu to return it to Finished. Search in the sidebar finds archived threads too."
+      >
+        <ArchivedTasks />
+      </Section>
+    ) : (
+      <PendingSection id="archived" title="Archived" label="Loading threads…" />
+    ),
+    models: (
+      <>
+        {!loaded || catalogPending ? (
+          <PendingSection id="models" title="Models" label="" />
+        ) : (
+          <Section
+            id="models"
+            title="Models"
+            help="Hidden models leave the selection menus. Threads already using one keep it. New models appear automatically."
+          >
+            {metaError && (
+              <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1">Could not load the model catalog: {metaError}</span>
+                <Button size="sm" variant="secondary" onClick={refreshMeta}>
+                  Retry
+                </Button>
+              </Note>
+            )}
+            {modelGroups.map((p) => {
+              const hidden = settings.hidden_models?.[p.owner] ?? [];
+              return (
+                <div key={p.key} role="group" aria-label={`${p.label} models`} className="flex flex-col gap-1">
+                  <h3 className="mb-1 flex flex-wrap items-baseline gap-x-2 text-ui font-medium">
+                    {p.label}
+                    {p.custom && <span className="text-meta font-normal text-muted">Custom provider</span>}
+                    {p.usage && <span className="text-meta font-normal text-muted">Prices in {MODEL_PRICE_UNIT}</span>}
+                  </h3>
+                  {!p.custom && <DecisionLine info={meta?.providers.find((x) => x.name === p.owner)} />}
+                  {p.custom?.key_present === false && (
+                    <Note tone="error">
+                      {p.custom.api_key_env
+                        ? `${p.custom.api_key_env} is not set in the service's environment.`
+                        : p.custom.key_error
+                          ? `${p.custom.key_error}.`
+                          : 'The API key is missing.'}{' '}
+                      Check it in Custom providers.
+                    </Note>
+                  )}
+                  <div className="grid grid-cols-1 gap-x-6 lg:grid-cols-2 xl:grid-cols-3">
+                    {[...p.models].sort(byModelName).map((m) => {
+                      const shown = !hidden.includes(m.id);
+                      const offered = p.offered.some((v) => v.id === m.id);
+                      // A hidden ID the catalog no longer lists has no display name: its ID is the name, said once.
+                      const idLine = m.name === m.id ? '' : m.id;
+                      return (
+                        <div key={m.id} className="flex min-h-12 items-center gap-3 py-2">
+                          <div className="flex min-w-0 flex-1 flex-col">
+                            <span className="text-ui font-medium text-ink">{m.name}</span>
+                            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-meta text-muted">
+                              <span id={`model-${p.key}-${m.id}-offer`} className="min-w-0 break-all">
+                                {[idLine, !offered && (idLine ? 'not offered now' : 'Not offered now')]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </span>
+                              {p.usage && <span className="tabular-nums">{modelCostLine(m, false)}</span>}
+                            </div>
+                          </div>
+                          {/* A model the catalog does not offer has nothing to show or hide: its switch is off-limits until it returns, the line above saying why. A stale hidden entry stays removable. */}
+                          {!offered && !shown && (
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              disabled={saving}
+                              aria-label={`Remove ${m.name} from hidden models`}
+                              onClick={() =>
+                                void save({
+                                  hidden_models: {
+                                    ...settings.hidden_models,
+                                    [p.owner]: hidden.filter((id) => id !== m.id),
+                                  },
+                                })
+                              }
+                            >
+                              Remove
+                            </Button>
+                          )}
+                          <Switch
+                            aria-label={`Show ${m.name}`}
+                            aria-describedby={offered ? undefined : `model-${p.key}-${m.id}-offer`}
+                            checked={shown}
+                            disabled={saving || !offered}
+                            onCheckedChange={(value) =>
+                              void save({
+                                hidden_models: {
+                                  ...settings.hidden_models,
+                                  [p.owner]: value ? hidden.filter((id) => id !== m.id) : [...hidden, m.id],
+                                },
+                              })
+                            }
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </Section>
+        )}
+        {/* As Utility model: one provider is the card's secondary line; several get a group each, named by provider. */}
+        {loaded && !catalogPending && limited.length > 0 && (
+          <Section
+            id="subagent-models"
+            title="Subagent models"
+            help={SUBAGENT_HELP}
+            subtitle={limited.length === 1 ? limited[0].display_name : undefined}
+          >
+            {limited.length === 1 ? (
+              <SubagentModels
+                provider={limited[0]}
+                settings={settings}
+                saving={saving}
+                onSave={(patch) => void save(patch)}
+              />
+            ) : (
+              limited.map((p) => (
+                <div
+                  key={p.name}
+                  role="group"
+                  aria-label={`${p.display_name} subagent models`}
+                  className="flex flex-col gap-1"
+                >
+                  <h3 className="mb-1 text-ui font-medium">{p.display_name}</h3>
+                  <SubagentModels
+                    provider={p}
+                    settings={settings}
+                    saving={saving}
+                    onSave={(patch) => void save(patch)}
+                  />
+                </div>
+              ))
+            )}
+          </Section>
+        )}
+        {loaded && visible.has('models') && (
+          <Section
+            id="token-prices"
+            title="Token costs"
+            help="Usage estimates use these current base rates for every period, not provider bills or Copilot credits."
+          >
+            <TokenPricing />
+          </Section>
+        )}
+      </>
+    ),
+    'background-ai': loaded && (
+      <>
+        {/* One provider (the usual case): the card's title labels its select and the provider is the secondary line; several get a row each, named by provider. */}
+        {catalogPending ? (
+          <PendingSection id="utility" title="Utility model" label="" />
+        ) : (
+          titled.length > 0 && (
+            <Section
+              id="utility"
+              title="Utility model"
+              help={titled.length === 1 ? UTILITY_HELP : undefined}
+              subtitle={titled.length === 1 ? titled[0].display_name : undefined}
+              control={
+                titled.length === 1 ? (
+                  <UtilitySelect
+                    provider={titled[0]}
+                    settings={settings}
+                    saving={saving}
+                    describedBy="utility-help"
+                    onSave={(patch) => void save(patch)}
+                  />
+                ) : undefined
+              }
+            >
+              {titled.length === 1 && titled[0].utility_note && (
+                <Note tone="warn" role="status">
+                  {titled[0].utility_note}
+                </Note>
+              )}
+              {titled.length > 1 &&
+                titled.map((p) => (
+                  <Fragment key={p.name}>
+                    <Row id={`utility-${p.name}`} label={p.display_name} help={UTILITY_HELP}>
+                      <UtilitySelect
+                        provider={p}
+                        settings={settings}
+                        saving={saving}
+                        describedBy={`utility-${p.name}-help`}
+                        onSave={(patch) => void save(patch)}
+                      />
+                    </Row>
+                    {p.utility_note && (
+                      <Note tone="warn" role="status">
+                        {p.utility_note}
+                      </Note>
+                    )}
+                  </Fragment>
+                ))}
+            </Section>
+          )
+        )}
+        <Section
+          id="background-ai"
+          title="Background AI"
+          help="UAM's own AI calls on the Utility model: thread titles, suggested replies, and agent, skill and hook drafts. Each one costs AI credits. Every call is kept here for 30 days."
+        >
+          <BackgroundAI
+            limitSetting={settings.utility_daily_limit}
+            unlimited={!!settings.utility_unlimited}
+            saving={saving}
+            onSaveLimit={(utility_daily_limit) => save({ utility_daily_limit })}
+            onSaveUnlimited={(utility_unlimited) => save({ utility_unlimited })}
+            onPaused={setUtilityPaused}
+            onPausedPurposes={onPausedPurposes}
+          />
+        </Section>
+      </>
+    ),
+    copilot: (
+      <>
+        {accounts.map((p) => (
+          <Section key={p.name} id={`account-${p.name}`} title={p.display_name}>
+            <CopilotAccount provider={p} />
+            {p.capabilities.cli_update && <CopilotCli provider={p} />}
+          </Section>
+        ))}
+      </>
+    ),
+    providers: loaded ? (
+      <Section
+        id="providers"
+        title="Custom providers"
+        help="OpenAI-compatible endpoints and their keys. Choose which of their models the menus offer in Models."
+      >
+        {catalogPending && <Note role="status">Loading provider accounts…</Note>}
         {metaError && (
-          <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 flex-1">Could not load the model catalog: {metaError}</span>
-            <Button size="sm" variant="secondary" onClick={refreshMeta}>
+          <Note tone="error" role="alert">
+            Could not load provider accounts: {metaError}{' '}
+            <Button size="sm" onClick={refreshMeta}>
               Retry
             </Button>
           </Note>
         )}
-        {modelGroups.map((p) => {
-          const hidden = settings.hidden_models?.[p.owner] ?? [];
-          return <div key={p.key} role="group" aria-label={`${p.label} models`} className="flex flex-col gap-1">
-            <h3 className="mb-1 flex flex-wrap items-baseline gap-x-2 text-ui font-medium">{p.label}{p.custom && <span className="text-meta font-normal text-muted">Custom provider</span>}{p.usage && <span className="text-meta font-normal text-muted">Prices in {MODEL_PRICE_UNIT}</span>}</h3>
-            {!p.custom && <DecisionLine info={meta?.providers.find((x) => x.name === p.owner)} />}
-            {p.custom?.key_present === false && <Note tone="error">{p.custom.api_key_env ? `${p.custom.api_key_env} is not set in the service's environment.` : (p.custom.key_error ? `${p.custom.key_error}.` : 'The API key is missing.')} Check it in Custom providers.</Note>}
-            <div className="grid grid-cols-1 gap-x-6 lg:grid-cols-2 xl:grid-cols-3">
-            {[...p.models].sort(byModelName).map((m) => {
-              const shown = !hidden.includes(m.id);
-              const offered = p.offered.some((v) => v.id === m.id);
-              // A hidden ID the catalog no longer lists has no display name: its ID is the name, said once.
-              const idLine = m.name === m.id ? '' : m.id;
-              return <div key={m.id} className="flex min-h-12 items-center gap-3 py-2">
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-ui font-medium text-ink">{m.name}</span>
-                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-meta text-muted">
-                    <span id={`model-${p.key}-${m.id}-offer`} className="min-w-0 break-all">{[idLine, !offered && (idLine ? 'not offered now' : 'Not offered now')].filter(Boolean).join(' · ')}</span>
-                    {p.usage && <span className="tabular-nums">{modelCostLine(m, false)}</span>}
-                  </div>
-                </div>
-                {/* A model the catalog does not offer has nothing to show or hide: its switch is off-limits until it returns, the line above saying why. A stale hidden entry stays removable. */}
-                {!offered && !shown && <Button size="sm" variant="danger" disabled={saving} aria-label={`Remove ${m.name} from hidden models`} onClick={() => void save({ hidden_models: { ...settings.hidden_models, [p.owner]: hidden.filter((id) => id !== m.id) } })}>Remove</Button>}
-                <Switch aria-label={`Show ${m.name}`} aria-describedby={offered ? undefined : `model-${p.key}-${m.id}-offer`} checked={shown} disabled={saving || !offered} onCheckedChange={(value) => void save({ hidden_models: { ...settings.hidden_models, [p.owner]: value ? hidden.filter((id) => id !== m.id) : [...hidden, m.id] } })} />
-              </div>;
-            })}
-            </div>
-          </div>;
-        })}
-      </Section>}
-      {/* As Utility model: one provider is the card's secondary line; several get a group each, named by provider. */}
-      {loaded && !catalogPending && limited.length > 0 && <Section id="subagent-models" title="Subagent models" help={SUBAGENT_HELP} subtitle={limited.length === 1 ? limited[0].display_name : undefined}>
-        {limited.length === 1 ? <SubagentModels provider={limited[0]} settings={settings} saving={saving} onSave={(patch) => void save(patch)} /> : limited.map((p) => (
-          <div key={p.name} role="group" aria-label={`${p.display_name} subagent models`} className="flex flex-col gap-1">
-            <h3 className="mb-1 text-ui font-medium">{p.display_name}</h3>
-            <SubagentModels provider={p} settings={settings} saving={saving} onSave={(patch) => void save(patch)} />
-          </div>
-        ))}
-      </Section>}
-      {loaded && visible.has('models') && <Section id="token-prices" title="Token costs" help="Usage estimates use these current base rates for every period, not provider bills or Copilot credits."><TokenPricing /></Section>}
-    </>,
-    'background-ai': loaded && <>
-      {/* One provider (the usual case): the card's title labels its select and the provider is the secondary line; several get a row each, named by provider. */}
-      {catalogPending ? <PendingSection id="utility" title="Utility model" label="" /> : titled.length > 0 && <Section id="utility" title="Utility model" help={titled.length === 1 ? UTILITY_HELP : undefined} subtitle={titled.length === 1 ? titled[0].display_name : undefined} control={titled.length === 1 ? <UtilitySelect provider={titled[0]} settings={settings} saving={saving} describedBy="utility-help" onSave={(patch) => void save(patch)} /> : undefined}>
-        {titled.length === 1 && titled[0].utility_note && <Note tone="warn" role="status">{titled[0].utility_note}</Note>}
-        {titled.length > 1 && titled.map((p) => (
-          <Fragment key={p.name}>
-            <Row id={`utility-${p.name}`} label={p.display_name} help={UTILITY_HELP}>
-              <UtilitySelect provider={p} settings={settings} saving={saving} describedBy={`utility-${p.name}-help`} onSave={(patch) => void save(patch)} />
-            </Row>
-            {p.utility_note && <Note tone="warn" role="status">{p.utility_note}</Note>}
-          </Fragment>
-        ))}
-      </Section>}
-      <Section id="background-ai" title="Background AI" help="UAM's own AI calls on the Utility model: thread titles, suggested replies, and agent, skill and hook drafts. Each one costs AI credits. Every call is kept here for 30 days.">
-        <BackgroundAI limitSetting={settings.utility_daily_limit} unlimited={!!settings.utility_unlimited} saving={saving} onSaveLimit={(utility_daily_limit) => save({ utility_daily_limit })} onSaveUnlimited={(utility_unlimited) => save({ utility_unlimited })} onPaused={setUtilityPaused} onPausedPurposes={onPausedPurposes} />
+        <CustomModels
+          models={settings.custom_models ?? []}
+          disabled={saving}
+          onSave={(custom_models) => saveList({ custom_models }, 'the custom models')}
+        />
       </Section>
-    </>,
-    copilot: <>
-      {accounts.map((p) => (
-        <Section key={p.name} id={`account-${p.name}`} title={p.display_name}>
-          <CopilotAccount provider={p} />
-          {p.capabilities.cli_update && <CopilotCli provider={p} />}
-        </Section>
-      ))}
-    </>,
-    providers: loaded ? <Section id="providers" title="Custom providers" help="OpenAI-compatible endpoints and their keys. Choose which of their models the menus offer in Models.">
-      {catalogPending && <Note role="status">Loading provider accounts…</Note>}
-      {metaError && <Note tone="error" role="alert">Could not load provider accounts: {metaError} <Button size="sm" onClick={refreshMeta}>Retry</Button></Note>}
-      <CustomModels models={settings.custom_models ?? []} disabled={saving} onSave={(custom_models) => saveList({ custom_models }, 'the custom models')} />
-    </Section> : <PendingSection id="providers" title="Custom providers" label="Loading settings…" />,
+    ) : (
+      <PendingSection id="providers" title="Custom providers" label="Loading settings…" />
+    ),
     agents: null,
     skills: null,
     hooks: null,
     instructions: null,
-    'output-styles': loaded ? <Section id="output-style" title="Output styles" help="How agents write their replies: tone, length, formatting. A style replaces Copilot's own style instructions rather than adding to them, so it costs only its own length in the context. New Threads use a change; a started Thread keeps the style it began with.">
-      <OutputStyleSettings settings={settings} builtin={meta?.output_styles} saving={saving} onSave={(patch) => void save(patch)} />
-    </Section> : <PendingSection id="output-style" title="Output styles" label="Loading settings…" />,
-    mcp: loaded && (meta?.providers ?? []).some((p) => p.capabilities.mcp) && <Section id="mcp" title="MCP servers">
-      <McpServersSettings terminal={!!settings.terminal} githubMcp={(meta?.providers ?? []).some((p) => p.capabilities.github_mcp) ? { on: !!settings.github_mcp, saving, onChange: (github_mcp) => void save({ github_mcp }) } : undefined} />
-    </Section>,
-    uam: <>
-      {/* A service too old to report its binary has no card: nothing to show or restart. */}
-      {meta?.service && <Section id="uam" title="UAM">
-        <UamService />
-      </Section>}
-      {loaded && <Section id="access" title="Access">
-        <Row id="terminal" label="Terminal" help="Run shell commands in the project folder from a Thread's header. Anyone signed in can then run them on this machine as the uam user, without the agent's permission prompts.">
-          <Switch aria-label="Terminal" aria-describedby="terminal-help" checked={!!settings.terminal} disabled={saving} onCheckedChange={(terminal) => void save({ terminal })} />
+    'output-styles': loaded ? (
+      <Section
+        id="output-style"
+        title="Output styles"
+        help="How agents write their replies: tone, length, formatting. A style replaces Copilot's own style instructions rather than adding to them, so it costs only its own length in the context. New Threads use a change; a started Thread keeps the style it began with."
+      >
+        <OutputStyleSettings
+          settings={settings}
+          builtin={meta?.output_styles}
+          saving={saving}
+          onSave={(patch) => void save(patch)}
+        />
+      </Section>
+    ) : (
+      <PendingSection id="output-style" title="Output styles" label="Loading settings…" />
+    ),
+    mcp: loaded && (meta?.providers ?? []).some((p) => p.capabilities.mcp) && (
+      <Section id="mcp" title="MCP servers">
+        <McpServersSettings
+          terminal={!!settings.terminal}
+          githubMcp={
+            (meta?.providers ?? []).some((p) => p.capabilities.github_mcp)
+              ? { on: !!settings.github_mcp, saving, onChange: (github_mcp) => void save({ github_mcp }) }
+              : undefined
+          }
+        />
+      </Section>
+    ),
+    uam: (
+      <>
+        {/* A service too old to report its binary has no card: nothing to show or restart. */}
+        {meta?.service && (
+          <Section id="uam" title="UAM">
+            <UamService />
+          </Section>
+        )}
+        {loaded && (
+          <Section id="access" title="Access">
+            <Row
+              id="terminal"
+              label="Terminal"
+              help="Run shell commands in the project folder from a Thread's header. Anyone signed in can then run them on this machine as the uam user, without the agent's permission prompts."
+            >
+              <Switch
+                aria-label="Terminal"
+                aria-describedby="terminal-help"
+                checked={!!settings.terminal}
+                disabled={saving}
+                onCheckedChange={(terminal) => void save({ terminal })}
+              />
+            </Row>
+            {onLogout && (
+              <Row id="logout" label="This browser" help="Log out ends this browser's sign-in to UAM.">
+                <Button variant="secondary" onClick={onLogout}>
+                  <LogOut aria-hidden="true" />
+                  Log out
+                </Button>
+              </Row>
+            )}
+          </Section>
+        )}
+      </>
+    ),
+    'session-stats': (
+      <Section
+        id="session-stats"
+        title="Session stats"
+        help="Counts from every Copilot session on this server: prompts, turns, tools, stops, failures and permission prompts. No prompt or reply text is read into it. Take a screenshot to share it."
+      >
+        <SessionStatsSettings />
+      </Section>
+    ),
+    browser: (
+      <Section id="browser" title="Appearance & alerts">
+        <NotifyRow />
+        <Row id="theme" label="Theme" help="Match system follows your OS's light or dark setting as it changes.">
+          <Segmented
+            aria-labelledby="theme-label"
+            aria-describedby="theme-help"
+            value={theme}
+            onValueChange={(v) => {
+              setTheme(v as Theme);
+              saveTheme(v as Theme);
+            }}
+            items={[
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' },
+              { value: 'system', label: 'Match system' },
+            ]}
+          />
         </Row>
-        {onLogout && <Row id="logout" label="This browser" help="Log out ends this browser's sign-in to UAM.">
-          <Button variant="secondary" onClick={onLogout}><LogOut aria-hidden="true" />Log out</Button>
-        </Row>}
-      </Section>}
-    </>,
-    'session-stats': <Section id="session-stats" title="Session stats" help="Counts from every Copilot session on this server: prompts, turns, tools, stops, failures and permission prompts. No prompt or reply text is read into it. Take a screenshot to share it."><SessionStatsSettings /></Section>,
-    browser: <Section id="browser" title="Appearance & alerts">
-      <NotifyRow />
-      <Row id="theme" label="Theme" help="Match system follows your OS's light or dark setting as it changes.">
-        <Segmented
-          aria-labelledby="theme-label"
-          aria-describedby="theme-help"
-          value={theme}
-          onValueChange={(v) => {
-            setTheme(v as Theme);
-            saveTheme(v as Theme);
-          }}
-          items={[
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
-            { value: 'system', label: 'Match system' },
-          ]}
-        />
-      </Row>
-      <Row id="motion" label="Motion" help="Always on animates even when the OS asks for reduced motion; Match system follows your OS setting.">
-        <Segmented
-          aria-labelledby="motion-label"
-          aria-describedby="motion-help"
-          value={motion}
-          onValueChange={(v) => {
-            setMotion(v as Motion);
-            saveMotion(v as Motion);
-          }}
-          items={[
-            { value: 'on', label: 'Always on' },
-            { value: 'system', label: 'Match system' },
-          ]}
-        />
-      </Row>
-      <Row id="todo-graph" label="Todo dependencies" help="How a todo list whose steps wait on others is drawn: rails beside the list, which keep every row in place, or a board of the turns that added the steps and the agents that wrote them.">
-        <Segmented
-          aria-labelledby="todo-graph-label"
-          aria-describedby="todo-graph-help"
-          value={todoGraph}
-          onValueChange={(v) => {
-            setTodoGraph(v as TodoGraphStyle);
-            saveTodoGraph(v as TodoGraphStyle);
-          }}
-          items={[
-            { value: 'rails', label: 'Rails' },
-            { value: 'graph', label: 'Board' },
-          ]}
-        />
-      </Row>
-    </Section>,
+        <Row
+          id="motion"
+          label="Motion"
+          help="Always on animates even when the OS asks for reduced motion; Match system follows your OS setting."
+        >
+          <Segmented
+            aria-labelledby="motion-label"
+            aria-describedby="motion-help"
+            value={motion}
+            onValueChange={(v) => {
+              setMotion(v as Motion);
+              saveMotion(v as Motion);
+            }}
+            items={[
+              { value: 'on', label: 'Always on' },
+              { value: 'system', label: 'Match system' },
+            ]}
+          />
+        </Row>
+        <Row
+          id="todo-graph"
+          label="Todo dependencies"
+          help="How a todo list whose steps wait on others is drawn: rails beside the list, which keep every row in place, or a board of the turns that added the steps and the agents that wrote them."
+        >
+          <Segmented
+            aria-labelledby="todo-graph-label"
+            aria-describedby="todo-graph-help"
+            value={todoGraph}
+            onValueChange={(v) => {
+              setTodoGraph(v as TodoGraphStyle);
+              saveTodoGraph(v as TodoGraphStyle);
+            }}
+            items={[
+              { value: 'rails', label: 'Rails' },
+              { value: 'graph', label: 'Board' },
+            ]}
+          />
+        </Row>
+      </Section>
+    ),
   };
-  for (const kind of ['agents', 'skills', 'hooks', 'instructions'] as const) cards[kind] = <Section id={kind} title={SETTINGS_PAGES.find((p) => p.id === kind)!.label}><ConfigurationSettings kind={kind} projects={projects} terminal={!!settings.terminal} scope={toolkitScope} onScope={setToolkitScope} heldBy={held.find((k) => k !== kind)} onHold={hold} /></Section>;
+  for (const kind of ['agents', 'skills', 'hooks', 'instructions'] as const)
+    cards[kind] = (
+      <Section id={kind} title={SETTINGS_PAGES.find((p) => p.id === kind)!.label}>
+        <ConfigurationSettings
+          kind={kind}
+          projects={projects}
+          terminal={!!settings.terminal}
+          scope={toolkitScope}
+          onScope={setToolkitScope}
+          heldBy={held.find((k) => k !== kind)}
+          onHold={hold}
+        />
+      </Section>
+    );
   // UAM's own rules for commits and pull requests, beside the instruction files but saved on the server for every project.
-  cards.instructions = <>
-    {cards.instructions}
-    {loaded ? <Section id="git" title="Commits & pull requests" help="UAM's own rules for every project, whatever the scope above. Agents and their subagents follow them when they commit and open pull or merge requests. A thread already open picks up a change the next time it reopens.">
-      <GitSettings settings={settings} saving={saving} onSave={(patch) => void save(patch)} />
-    </Section> : <PendingSection id="git" title="Commits & pull requests" label="Loading settings…" />}
-  </>;
+  cards.instructions = (
+    <>
+      {cards.instructions}
+      {loaded ? (
+        <Section
+          id="git"
+          title="Commits & pull requests"
+          help="UAM's own rules for every project, whatever the scope above. Agents and their subagents follow them when they commit and open pull or merge requests. A thread already open picks up a change the next time it reopens."
+        >
+          <GitSettings settings={settings} saving={saving} onSave={(patch) => void save(patch)} />
+        </Section>
+      ) : (
+        <PendingSection id="git" title="Commits & pull requests" label="Loading settings…" />
+      )}
+    </>
+  );
 
   return (
-    <FieldHelpProvider><div className={cn('flex min-h-0 flex-1 flex-col', 'animate-rise')}>
-      <header className={VIEW_BAR} data-scrolled={((wide || shown) && scrolled) || undefined}>
-        <div className={BAR_BOX}>
-          {leading}
-          <div className="flex min-w-0 flex-1 items-center gap-1">
-            {!wide && current ? <>
-              <Tip label="All settings">
-                <Button ref={back} size="icon-md" aria-label="All settings" className="-ml-1 text-muted" onClick={() => { returnTo.current = current.id; setPage(null); }}>
-                  <ChevronLeft />
-                </Button>
-              </Tip>
-              <h1 className="min-w-0 truncate text-title text-ink">{current.label}<span className="sr-only"> · Settings</span></h1>
-            </> : <h1 className="shrink-0 text-title text-ink">Settings</h1>}
+    <FieldHelpProvider>
+      <div className={cn('flex min-h-0 flex-1 flex-col', 'animate-rise')}>
+        <header className={VIEW_BAR} data-scrolled={((wide || shown) && scrolled) || undefined}>
+          <div className={BAR_BOX}>
+            {leading}
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              {!wide && current ? (
+                <>
+                  <Tip label="All settings">
+                    <Button
+                      ref={back}
+                      size="icon-md"
+                      aria-label="All settings"
+                      className="-ml-1 text-muted"
+                      onClick={() => {
+                        returnTo.current = current.id;
+                        setPage(null);
+                      }}
+                    >
+                      <ChevronLeft />
+                    </Button>
+                  </Tip>
+                  <h1 className="min-w-0 truncate text-title text-ink">
+                    {current.label}
+                    <span className="sr-only"> · Settings</span>
+                  </h1>
+                </>
+              ) : (
+                <h1 className="shrink-0 text-title text-ink">Settings</h1>
+              )}
+            </div>
+            {saving && <Spinner className="shrink-0" />}
+            <Tip label="Close settings">
+              <Button size="icon-md" aria-label="Close settings" className="text-muted" onClick={onClose}>
+                <X />
+              </Button>
+            </Tip>
           </div>
-          {saving && <Spinner className="shrink-0" />}
-          <Tip label="Close settings">
-            <Button size="icon-md" aria-label="Close settings" className="text-muted" onClick={onClose}>
-              <X />
-            </Button>
-          </Tip>
-        </div>
-      </header>
-      <div className="flex min-h-0 flex-1">
-        {(wide || !shown) && <SettingsRail pages={pages} current={railCurrent} query={query} onQuery={setQuery} onOpen={open} attention={attention} summary={summary} list={!wide} />}
-        {/* Mounted under the phone's list too: hidden cards keep their forms, and Background AI keeps reading today's state for the rail. */}
-        <div ref={scrollArea} hidden={!shown && !wide} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-gutter:stable]">
-          <ScrollSentinel sentinelRef={sentinel} />
-          <div className={cn('flex w-full min-w-0 flex-col px-4 py-4 md:pr-6 md:pl-2', searching ? 'gap-6' : 'gap-4')}>
-            {searching && visible.size === 0 && <Note role="status">No setting matches “{query.trim()}”.</Note>}
-            {pages.map((p) => {
-              const on = visible.has(p.id);
-              if (!pageMounted(p.id, on, visited)) return null;
-              return <PageSlot key={p.id} page={p} on={on} searching={searching} line={pageLine(p)} onOpen={open}>{cards[p.id]}</PageSlot>;
-            })}
-            {error && (
-              <Note tone="error" role="alert">
-                {error}
-              </Note>
-            )}
+        </header>
+        <div className="flex min-h-0 flex-1">
+          {(wide || !shown) && (
+            <SettingsRail
+              pages={pages}
+              current={railCurrent}
+              query={query}
+              onQuery={setQuery}
+              onOpen={open}
+              attention={attention}
+              summary={summary}
+              list={!wide}
+            />
+          )}
+          {/* Mounted under the phone's list too: hidden cards keep their forms, and Background AI keeps reading today's state for the rail. */}
+          <div
+            ref={scrollArea}
+            hidden={!shown && !wide}
+            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-gutter:stable]"
+          >
+            <ScrollSentinel sentinelRef={sentinel} />
+            <div
+              className={cn('flex w-full min-w-0 flex-col px-4 py-4 md:pr-6 md:pl-2', searching ? 'gap-6' : 'gap-4')}
+            >
+              {searching && visible.size === 0 && <Note role="status">No setting matches “{query.trim()}”.</Note>}
+              {pages.map((p) => {
+                const on = visible.has(p.id);
+                if (!pageMounted(p.id, on, visited)) return null;
+                return (
+                  <PageSlot key={p.id} page={p} on={on} searching={searching} line={pageLine(p)} onOpen={open}>
+                    {cards[p.id]}
+                  </PageSlot>
+                );
+              })}
+              {error && (
+                <Note tone="error" role="alert">
+                  {error}
+                </Note>
+              )}
+            </div>
           </div>
         </div>
       </div>
-    </div></FieldHelpProvider>
+    </FieldHelpProvider>
   );
 }

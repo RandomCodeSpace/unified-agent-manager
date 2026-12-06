@@ -10,7 +10,17 @@ import { PreviewContext } from '../../src/lib/previewContext';
 
 const path = 'CODE-REVIEW-2026-10-05.md';
 const items: Item[] = [
-  { id: 'call', kind: 'tool', time: '2026-10-05T10:00:00Z', tool: { name: 'uam_show_file', status: 'completed', file_paths: [`/repo/${path}`], declaration: { artifact_id: 'report', path: `/repo/${path}`, title: 'Code review' } } },
+  {
+    id: 'call',
+    kind: 'tool',
+    time: '2026-10-05T10:00:00Z',
+    tool: {
+      name: 'uam_show_file',
+      status: 'completed',
+      file_paths: [`/repo/${path}`],
+      declaration: { artifact_id: 'report', path: `/repo/${path}`, title: 'Code review' },
+    },
+  },
   { id: 'reply', kind: 'assistant', time: '2026-10-05T10:00:01Z', text: `Written to \`${path}\`.` },
 ];
 const text = '# Code review\n\nThe report contents are available.';
@@ -19,31 +29,71 @@ const openPanel = () => {};
 function Conversation({ entries = items, working = false }: { entries?: Item[]; working?: boolean }) {
   const fallback = useRef<HTMLDivElement>(null);
   const preview = useFilePreview('task', 'history', true, openPanel, fallback);
-  return <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={entries}>
-    <PreviewContext.Provider value={preview.open}>
-      <Transcript sessionId="task" workdir="/repo" items={entries} interactions={[]} subagents={[]} live={working} working={working} />
-      {preview.selection && <FilePreview selection={preview.selection} open sessionId="task" workdir="/repo" inline onClose={preview.close} onClosed={() => {}} onReload={preview.reload} />}
-    </PreviewContext.Provider>
-  </FileReferencesProvider>;
+  return (
+    <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={entries}>
+      <PreviewContext.Provider value={preview.open}>
+        <Transcript
+          sessionId="task"
+          workdir="/repo"
+          items={entries}
+          interactions={[]}
+          subagents={[]}
+          live={working}
+          working={working}
+        />
+        {preview.selection && (
+          <FilePreview
+            selection={preview.selection}
+            open
+            sessionId="task"
+            workdir="/repo"
+            inline
+            onClose={preview.close}
+            onClosed={() => {}}
+            onReload={preview.reload}
+          />
+        )}
+      </PreviewContext.Provider>
+    </FileReferencesProvider>
+  );
 }
 
 beforeEach(() => {
-  vi.stubGlobal('IntersectionObserver', class {
-    constructor(private callback: IntersectionObserverCallback) {}
-    observe(target: Element) { this.callback([{ target, isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver); }
-    unobserve() {}
-    disconnect() {}
-  });
-  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([new DOMRect(0, 0, 100, 20)] as unknown as DOMRectList);
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, isIntersecting: true } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([
+    new DOMRect(0, 0, 100, 20),
+  ] as unknown as DOMRectList);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith('/files/resolve')) return Response.json({ files: [{ path, exists: true, kind: 'file' }] });
-    if (url.endsWith(`/files/view/${path}`)) return new Response(init?.method === 'HEAD' ? null : text, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(new TextEncoder().encode(text).length) } });
+    if (url.endsWith(`/files/view/${path}`))
+      return new Response(init?.method === 'HEAD' ? null : text, {
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Content-Length': String(new TextEncoder().encode(text).length),
+        },
+      });
     throw new Error(`Unexpected request: ${url}`);
   });
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 test('keeps the inline file preview without a declaration card', async () => {
   render(<Conversation />);
@@ -90,7 +140,9 @@ test('a path with a cited line links to the file and marks the line in the previ
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith('/files/resolve')) return Response.json({ files: [{ path: code, exists: true, kind: 'file' }] });
-    return new Response(init?.method === 'HEAD' ? null : 'package a\n\nfunc A() {}\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '26' } });
+    return new Response(init?.method === 'HEAD' ? null : 'package a\n\nfunc A() {}\n', {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '26' },
+    });
   });
   render(<Conversation entries={[{ ...items[1], text: `See \`${code}:3\`.` }]} />);
   const link = await screen.findByRole('link', { name: `Open ${code} at line 3` });
@@ -104,8 +156,16 @@ test('a path with a cited line links to the file and marks the line in the previ
 test('a bare name opens the one file the server says it means', async () => {
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const url = String(input);
-    if (url.endsWith('/files/resolve')) return Response.json({ files: [{ path: 'gen.py', exists: false, kind: 'file', target: 'tools/gen.py' }, { path: 'dup.txt', exists: false, kind: 'unavailable' }] });
-    return new Response(init?.method === 'HEAD' ? null : 'print(1)\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '9' } });
+    if (url.endsWith('/files/resolve'))
+      return Response.json({
+        files: [
+          { path: 'gen.py', exists: false, kind: 'file', target: 'tools/gen.py' },
+          { path: 'dup.txt', exists: false, kind: 'unavailable' },
+        ],
+      });
+    return new Response(init?.method === 'HEAD' ? null : 'print(1)\n', {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '9' },
+    });
   });
   render(<Conversation entries={[{ ...items[1], text: 'Ran `gen.py:1` and `dup.txt`.' }]} />);
   const link = await screen.findByRole('link', { name: 'Open tools/gen.py at line 1' });
@@ -123,7 +183,8 @@ test('a link keeps its own words on the chip', async () => {
 test('a link to a file whose name holds a bad percent escape renders as written', async () => {
   const odd = 'coverage-50%off.md';
   vi.mocked(fetch).mockImplementation(async (input) => {
-    if (String(input).endsWith('/files/resolve')) return Response.json({ files: [{ path: odd, exists: true, kind: 'file' }] });
+    if (String(input).endsWith('/files/resolve'))
+      return Response.json({ files: [{ path: odd, exists: true, kind: 'file' }] });
     throw new Error(`Unexpected request: ${String(input)}`);
   });
   render(<Conversation entries={[{ ...items[1], text: `See [Results](${odd}).` }]} />);
@@ -136,13 +197,20 @@ test('an open preview reloads when a tool in the Thread changes its file', async
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith('/files/resolve')) return Response.json({ files: [{ path, exists: true, kind: 'file' }] });
-    return new Response(init?.method === 'HEAD' ? null : body, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(body.length) } });
+    return new Response(init?.method === 'HEAD' ? null : body, {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(body.length) },
+    });
   });
   const view = render(<Conversation />);
   fireEvent.click(await screen.findByRole('link', { name: `Open ${path}` }));
   expect(await screen.findByText('first version')).toBeTruthy();
   body = 'second version';
-  const edit: Item = { id: 'edit', kind: 'tool', time: '2026-10-05T10:00:02Z', tool: { name: 'edit', status: 'completed', file_paths: [`/repo/${path}`] } };
+  const edit: Item = {
+    id: 'edit',
+    kind: 'tool',
+    time: '2026-10-05T10:00:02Z',
+    tool: { name: 'edit', status: 'completed', file_paths: [`/repo/${path}`] },
+  };
   view.rerender(<Conversation entries={[...items, edit]} />);
   expect(await screen.findByText('second version')).toBeTruthy();
   body = 'third version';
@@ -163,9 +231,15 @@ test('a PDF opens in place', async () => {
 });
 
 test('a whole message too large for Markdown still links its files', async () => {
-  render(<FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={items}>
-    <SessionContext.Provider value="task"><WorkdirContext.Provider value="/repo"><PlainText text={`Long text naming \`${path}\` and [it again](${path}).`} /></WorkdirContext.Provider></SessionContext.Provider>
-  </FileReferencesProvider>);
+  render(
+    <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={items}>
+      <SessionContext.Provider value="task">
+        <WorkdirContext.Provider value="/repo">
+          <PlainText text={`Long text naming \`${path}\` and [it again](${path}).`} />
+        </WorkdirContext.Provider>
+      </SessionContext.Provider>
+    </FileReferencesProvider>,
+  );
   await waitFor(() => expect(screen.getAllByRole('link', { name: `Open ${path}` })).toHaveLength(2));
   expect(screen.getByText(/Long text naming/)).toBeTruthy();
 });
@@ -173,32 +247,45 @@ test('a whole message too large for Markdown still links its files', async () =>
 test('a reply that stops streaming with its text unchanged still asks for its references', async () => {
   const code = 'src/app.go';
   vi.mocked(fetch).mockImplementation(async (input) => {
-    if (String(input).endsWith('/files/resolve')) return Response.json({ files: [{ path: code, exists: true, kind: 'file' }] });
+    if (String(input).endsWith('/files/resolve'))
+      return Response.json({ files: [{ path: code, exists: true, kind: 'file' }] });
     throw new Error(`Unexpected request: ${String(input)}`);
   });
   // The last delta and the end of streaming arrive in separate renders: only the second shows references.
-  const reply = (streaming: boolean) => <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={[]}>
-    <SessionContext.Provider value="task"><WorkdirContext.Provider value="/repo"><Markdown text={`See \`${code}\`.`} streaming={streaming} /></WorkdirContext.Provider></SessionContext.Provider>
-  </FileReferencesProvider>;
+  const reply = (streaming: boolean) => (
+    <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={[]}>
+      <SessionContext.Provider value="task">
+        <WorkdirContext.Provider value="/repo">
+          <Markdown text={`See \`${code}\`.`} streaming={streaming} />
+        </WorkdirContext.Provider>
+      </SessionContext.Provider>
+    </FileReferencesProvider>
+  );
   const view = render(reply(true));
   expect(screen.getByText(code).tagName).toBe('CODE');
   // The lookup's first scan, while streaming, finds nothing to ask.
-  await act(() => new Promise(resolve => setTimeout(resolve, 20)));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   view.rerender(reply(false));
   expect(await screen.findByRole('link', { name: `Open ${code}` })).toBeTruthy();
 });
 
 test('streamed deltas scan for no references; the end of streaming scans once', async () => {
-  const reply = (body: string, streaming: boolean) => <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={[]}>
-    <SessionContext.Provider value="task"><WorkdirContext.Provider value="/repo"><Markdown text={body} streaming={streaming} /></WorkdirContext.Provider></SessionContext.Provider>
-  </FileReferencesProvider>;
+  const reply = (body: string, streaming: boolean) => (
+    <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={[]}>
+      <SessionContext.Provider value="task">
+        <WorkdirContext.Provider value="/repo">
+          <Markdown text={body} streaming={streaming} />
+        </WorkdirContext.Provider>
+      </SessionContext.Provider>
+    </FileReferencesProvider>
+  );
   const view = render(reply('Reading', true));
-  await act(() => new Promise(resolve => setTimeout(resolve, 20)));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   const scans = vi.spyOn(Element.prototype, 'querySelectorAll');
   const scanned = () => scans.mock.calls.filter(([selector]) => selector === '[data-file-reference]').length;
   for (const body of ['Reading the', 'Reading the file', `Reading the file \`${path}\`.`]) {
     view.rerender(reply(body, true));
-    await act(() => new Promise(resolve => setTimeout(resolve, 5)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
   }
   expect(scanned()).toBe(0);
   view.rerender(reply(`Reading the file \`${path}\`.`, false));
@@ -211,7 +298,9 @@ test('a cited line range links the file and marks its first line', async () => {
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith('/files/resolve')) return Response.json({ files: [{ path: code, exists: true, kind: 'file' }] });
-    return new Response(init?.method === 'HEAD' ? null : 'package a\n\nfunc A() {}\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '26' } });
+    return new Response(init?.method === 'HEAD' ? null : 'package a\n\nfunc A() {}\n', {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '26' },
+    });
   });
   render(<Conversation entries={[{ ...items[1], text: `See \`${code}:2-3\` and [the range](${code}#L2-L3).` }]} />);
   const links = await screen.findAllByRole('link', { name: `Open ${code} at line 2` });
@@ -227,16 +316,28 @@ test('a page reloads when a file in its folder changes, and shows its source or 
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith('/files/resolve')) return Response.json({ files: [{ path: page, exists: true, kind: 'file' }] });
-    return new Response(init?.method === 'HEAD' ? null : html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': String(html.length) } });
+    return new Response(init?.method === 'HEAD' ? null : html, {
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': String(html.length) },
+    });
   });
   const entries: Item[] = [{ ...items[1], text: `Built \`${page}\`.` }];
   const view = render(<Conversation entries={entries} />);
   fireEvent.click(await screen.findByRole('link', { name: `Open ${page}` }));
   const frame = await screen.findByTitle('Preview index.html');
-  const style: Item = { id: 'style', kind: 'tool', time: '2026-10-05T10:00:02Z', tool: { name: 'edit', status: 'completed', file_paths: ['/repo/site/style.css'] } };
+  const style: Item = {
+    id: 'style',
+    kind: 'tool',
+    time: '2026-10-05T10:00:02Z',
+    tool: { name: 'edit', status: 'completed', file_paths: ['/repo/site/style.css'] },
+  };
   view.rerender(<Conversation entries={[...entries, style]} />);
   await waitFor(() => expect(screen.getByTitle('Preview index.html')).not.toBe(frame));
-  const elsewhere: Item = { id: 'other', kind: 'tool', time: '2026-10-05T10:00:03Z', tool: { name: 'edit', status: 'completed', file_paths: ['/repo/other/a.css'] } };
+  const elsewhere: Item = {
+    id: 'other',
+    kind: 'tool',
+    time: '2026-10-05T10:00:03Z',
+    tool: { name: 'edit', status: 'completed', file_paths: ['/repo/other/a.css'] },
+  };
   const reloaded = screen.getByTitle('Preview index.html');
   view.rerender(<Conversation entries={[...entries, style, elsewhere]} />);
   expect(screen.getByTitle('Preview index.html')).toBe(reloaded);
@@ -255,20 +356,34 @@ test('a folder reference opens its listing in the preview: files open, folders l
     const url = new URL(String(input), 'http://localhost');
     if (url.pathname.endsWith('/files/resolve')) {
       const { paths } = JSON.parse(String(init?.body)) as { paths: string[] };
-      return Response.json({ files: paths.map(p => (p === 'src' ? { path: p, exists: false, kind: 'directory' } : { path: p, exists: false, kind: 'unavailable' })) });
+      return Response.json({
+        files: paths.map((p) =>
+          p === 'src' ? { path: p, exists: false, kind: 'directory' } : { path: p, exists: false, kind: 'unavailable' },
+        ),
+      });
     }
     if (url.pathname.endsWith('/files/tree')) {
       const dir = url.searchParams.get('dir') ?? '';
       trees.push(dir);
-      const files = { src: [{ path: 'src/lib', type: 'directory' }, { path: 'src/app.go', type: 'file', status: 'modified' }], 'src/lib': [{ path: 'src/lib/util.go', type: 'file' }], '': [{ path: 'src', type: 'directory' }] }[dir];
+      const files = {
+        src: [
+          { path: 'src/lib', type: 'directory' },
+          { path: 'src/app.go', type: 'file', status: 'modified' },
+        ],
+        'src/lib': [{ path: 'src/lib/util.go', type: 'file' }],
+        '': [{ path: 'src', type: 'directory' }],
+      }[dir];
       return Response.json({ files, reason: '' });
     }
-    if (url.pathname.endsWith('/files/view/src/app.go')) return new Response(init?.method === 'HEAD' ? null : 'package app\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '12' } });
+    if (url.pathname.endsWith('/files/view/src/app.go'))
+      return new Response(init?.method === 'HEAD' ? null : 'package app\n', {
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '12' },
+      });
     throw new Error(`Unexpected request: ${url}`);
   });
   render(<Conversation entries={[{ ...items[1], text: 'See `src/` and [the sources](src/).' }]} />);
   const chips = await screen.findAllByRole('button', { name: 'Open folder src' });
-  expect(chips.map(chip => chip.textContent)).toEqual(['src/', 'the sources']);
+  expect(chips.map((chip) => chip.textContent)).toEqual(['src/', 'the sources']);
   fireEvent.click(chips[0]);
   const listing = await screen.findByRole('list', { name: 'Files in src' });
   expect(screen.getByRole('complementary', { name: 'Preview src' })).toBeTruthy();
@@ -282,7 +397,9 @@ test('a folder reference opens its listing in the preview: files open, folders l
   expect(screen.queryByRole('button', { name: /^Up to/ })).toBeNull();
   expect(trees).toEqual(['src', 'src/lib', 'src', '']);
   fireEvent.click(screen.getByRole('button', { name: 'src/' }));
-  fireEvent.click(within(await screen.findByRole('list', { name: 'Files in src' })).getByRole('button', { name: /app\.go/ }));
+  fireEvent.click(
+    within(await screen.findByRole('list', { name: 'Files in src' })).getByRole('button', { name: /app\.go/ }),
+  );
   const file = await screen.findByRole('complementary', { name: 'Preview app.go' });
   await waitFor(() => expect(file.textContent).toContain('package app'));
 });

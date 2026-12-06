@@ -1,5 +1,13 @@
 import { useLayoutEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { UPDATE_EVENTS, isStatus, type ApiClient, type Aside, type SessionDetail, type SnapshotData, type UpdateData } from '../api';
+import {
+  UPDATE_EVENTS,
+  isStatus,
+  type ApiClient,
+  type Aside,
+  type SessionDetail,
+  type SnapshotData,
+  type UpdateData,
+} from '../api';
 import { loggedIn, type Action, type Auth } from '../state';
 import { keepAside, rereadAsides } from '../components/AskAside';
 import { staleDraftKeys, sweepsStale } from './drafts';
@@ -24,7 +32,24 @@ export type SweptMembership = { tasks: Set<string>; projects: Set<string> } | nu
  * The service's event stream for the selected Thread: it feeds the reducer, keeps this browser's caches, drafts and marks in step with what the service lists, and reopens itself
  * after a stall or a lost connection. Returns the setter that reopens it.
  */
-export function useEventStream({ api, auth, selectedId, dispatch, recentTasks, sweptMembership, confirmedDetail, checkVersion, markViewed, setAuth, setNotice, setFilter, setViewed, FILTER_KEY, LOOKED_KEY, VIEWED_KEY }: {
+export function useEventStream({
+  api,
+  auth,
+  selectedId,
+  dispatch,
+  recentTasks,
+  sweptMembership,
+  confirmedDetail,
+  checkVersion,
+  markViewed,
+  setAuth,
+  setNotice,
+  setFilter,
+  setViewed,
+  FILTER_KEY,
+  LOOKED_KEY,
+  VIEWED_KEY,
+}: {
   api: ApiClient;
   auth: Auth;
   selectedId: string | null;
@@ -87,14 +112,26 @@ export function useEventStream({ api, auth, selectedId, dispatch, recentTasks, s
       // link, one deleted elsewhere) is dropped with a notice; otherwise re-check auth, then reopen.
       const later = () => {
         if (!alive) return;
-        retry = window.setTimeout(() => { if (alive) setStreamKey(increment); }, 5000);
+        retry = window.setTimeout(() => {
+          if (alive) setStreamKey(increment);
+        }, 5000);
       };
       const reconnect = () => {
         if (!alive) return;
         dispatch({ type: 'connection', status: 'offline' });
         api
           .auth()
-          .then((r) => { if (alive) { if (loggedIn(r)) later(); else { recentTasks.clear(); confirmedDetail.current = null; dispatch({ type: 'reset' }); setAuth('out'); } } })
+          .then((r) => {
+            if (alive) {
+              if (loggedIn(r)) later();
+              else {
+                recentTasks.clear();
+                confirmedDetail.current = null;
+                dispatch({ type: 'reset' });
+                setAuth('out');
+              }
+            }
+          })
           .catch(later);
       };
       const opened = selectedId;
@@ -145,7 +182,13 @@ export function useEventStream({ api, auth, selectedId, dispatch, recentTasks, s
       const taskIds = data.sessions.map((s) => s.id);
       const projectIds = data.projects.map((p) => p.id);
       const previous = sweptMembership.current;
-      if (!previous || previous.tasks.size !== taskIds.length || previous.projects.size !== projectIds.length || !taskIds.every(id => previous.tasks.has(id)) || !projectIds.every(id => previous.projects.has(id))) {
+      if (
+        !previous ||
+        previous.tasks.size !== taskIds.length ||
+        previous.projects.size !== projectIds.length ||
+        !taskIds.every((id) => previous.tasks.has(id)) ||
+        !projectIds.every((id) => previous.projects.has(id))
+      ) {
         // A failed sweep must retry even if the next snapshot lists the same IDs.
         sweptMembership.current = null;
         let swept = true;
@@ -164,7 +207,11 @@ export function useEventStream({ api, auth, selectedId, dispatch, recentTasks, s
       const live = new Set(taskIds);
       try {
         const looked = readJSON<Record<string, string>>(LOOKED_KEY, {});
-        if (!Object.keys(looked).every((id) => live.has(id))) localStorage.setItem(LOOKED_KEY, JSON.stringify(Object.fromEntries(Object.entries(looked).filter(([id]) => live.has(id)))));
+        if (!Object.keys(looked).every((id) => live.has(id)))
+          localStorage.setItem(
+            LOOKED_KEY,
+            JSON.stringify(Object.fromEntries(Object.entries(looked).filter(([id]) => live.has(id)))),
+          );
       } catch {
         // Storage unavailable: nothing to prune.
       }
@@ -201,8 +248,13 @@ export function useEventStream({ api, auth, selectedId, dispatch, recentTasks, s
         // Invalidations precede React's commit. A click in between must not
         // put the old confirmed reference straight back into the cache.
         const current = confirmedDetail.current;
-        if (current && (((data.name === 'history' || data.name === 'items_trimmed' || data.name === 'session_removed') && current.id === data.session_id)
-          || (data.name === 'project_removed' && current.project_id === data.project_id))) confirmedDetail.current = null;
+        if (
+          current &&
+          (((data.name === 'history' || data.name === 'items_trimmed' || data.name === 'session_removed') &&
+            current.id === data.session_id) ||
+            (data.name === 'project_removed' && current.project_id === data.project_id))
+        )
+          confirmedDetail.current = null;
         // A hidden tab gets no animation frames: apply at once there.
         if ((data.name === 'delta' || data.name === 'tool_output' || data.name === 'item') && !document.hidden) {
           queue.push(data);
@@ -211,7 +263,8 @@ export function useEventStream({ api, auth, selectedId, dispatch, recentTasks, s
         }
         flush();
         // Task row changes render in a transition; everything else commits at once.
-        if (data.name === 'session' || data.name === 'session_removed') sessionsUpdate(() => dispatch({ type: 'update', data }));
+        if (data.name === 'session' || data.name === 'session_removed')
+          sessionsUpdate(() => dispatch({ type: 'update', data }));
         else dispatch({ type: 'update', data });
         if (data.name === 'project_removed') {
           setFilter((current) => {
@@ -231,6 +284,24 @@ export function useEventStream({ api, auth, selectedId, dispatch, recentTasks, s
       // Deltas still queued belong to this stream; the next one starts with a snapshot.
       cancelAnimationFrame(frame);
     };
-  }, [auth, selectedId, streamKey, markViewed, checkVersion, recentTasks, api, FILTER_KEY, LOOKED_KEY, VIEWED_KEY, dispatch, setAuth, setNotice, setFilter, setViewed, sweptMembership, confirmedDetail]);
+  }, [
+    auth,
+    selectedId,
+    streamKey,
+    markViewed,
+    checkVersion,
+    recentTasks,
+    api,
+    FILTER_KEY,
+    LOOKED_KEY,
+    VIEWED_KEY,
+    dispatch,
+    setAuth,
+    setNotice,
+    setFilter,
+    setViewed,
+    sweptMembership,
+    confirmedDetail,
+  ]);
   return setStreamKey;
 }

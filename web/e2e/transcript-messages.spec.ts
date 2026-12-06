@@ -8,7 +8,12 @@ test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
-test('Copy message copies a message and the reply as written, and a link opens outside the app', async ({ page, project, model, context }) => {
+test('Copy message copies a message and the reply as written, and a link opens outside the app', async ({
+  page,
+  project,
+  model,
+  context,
+}) => {
   const reply = 'Here is **bold**, `code` and [the docs](http://127.0.0.1:9/docs).\n\n- item one\n- item two';
   model.reply('copy **this** prompt', reply);
   const url = await startThread(page, project, 'copy **this** prompt');
@@ -37,7 +42,9 @@ test('Copy message copies a message and the reply as written, and a link opens o
   await expect(link).toHaveAttribute('target', '_blank');
   await expect(link).toHaveAttribute('rel', /noopener/);
   // Nothing listens there: the new tab gets a stand-in page, so the case stays on loopback.
-  await context.route('http://127.0.0.1:9/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Outside</title>' }));
+  await context.route('http://127.0.0.1:9/**', (r) =>
+    r.fulfill({ contentType: 'text/html', body: '<title>Outside</title>' }),
+  );
   const popup = context.waitForEvent('page');
   await link.click();
   const opened = await popup;
@@ -48,22 +55,29 @@ test('Copy message copies a message and the reply as written, and a link opens o
   await opened.close();
 });
 
-test('rich blocks render from exact Markdown shapes, and a list that breaks its shape stays a list', async ({ page, project, model }) => {
-  model.reply('show rich blocks', [
-    '> [!WARNING]\n> The cache is stale.',
-    '- **Branch:** `main`\n- **Owner:** the web team\n- **SDK:** v1.0.26 → v1.0.28',
-    'Stats:',
-    '- **Tests:** 742\n- **Coverage:** 81%\n- **Time:** 1.2 s',
-    '1. **Build** the binary\n2. **Deploy** it',
-    'Tasks:',
-    '- [x] write\n- [x] test\n- [ ] ship',
-    'Checks:',
-    '- ✅ Go tests\n- ❌ Sonar gate\n- ⚠️ Not tried live',
-    'Findings:',
-    '- **Medium:** retry has no cap\n- **High:** token in the log\n- **Low:** typo',
-    'Plain:',
-    '- **Label:** one\n- plain item',
-  ].join('\n\n'));
+test('rich blocks render from exact Markdown shapes, and a list that breaks its shape stays a list', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply(
+    'show rich blocks',
+    [
+      '> [!WARNING]\n> The cache is stale.',
+      '- **Branch:** `main`\n- **Owner:** the web team\n- **SDK:** v1.0.26 → v1.0.28',
+      'Stats:',
+      '- **Tests:** 742\n- **Coverage:** 81%\n- **Time:** 1.2 s',
+      '1. **Build** the binary\n2. **Deploy** it',
+      'Tasks:',
+      '- [x] write\n- [x] test\n- [ ] ship',
+      'Checks:',
+      '- ✅ Go tests\n- ❌ Sonar gate\n- ⚠️ Not tried live',
+      'Findings:',
+      '- **Medium:** retry has no cap\n- **High:** token in the log\n- **Low:** typo',
+      'Plain:',
+      '- **Label:** one\n- plain item',
+    ].join('\n\n'),
+  );
   await startThread(page, project, 'show rich blocks');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -90,7 +104,11 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   // A task list counts what is done.
   await expect(reply.getByRole('progressbar', { name: '2 of 3 done' })).toBeVisible();
   // Status marks: failures first, a count line, each mark said in words.
-  await expect(reply.locator('ul.md-status > li')).toHaveText(['Sonar gate, failed', 'Not tried live, warning', 'Go tests, passed']);
+  await expect(reply.locator('ul.md-status > li')).toHaveText([
+    'Sonar gate, failed',
+    'Not tried live, warning',
+    'Go tests, passed',
+  ]);
   await expect(reply.locator('.md-counts').filter({ hasText: 'passed' })).toHaveText('1 failed · 1 warning · 1 passed');
   // Severity labels: most severe first.
   await expect(reply.locator('ul.md-severity > li .md-level')).toHaveText(['High:', 'Medium:', 'Low:']);
@@ -101,15 +119,33 @@ test('rich blocks render from exact Markdown shapes, and a list that breaks its 
   await expect(reply.locator('dl')).toHaveCount(2);
 });
 
-test('the turn line counts thoughts and calls; each step is one line with its result, opening onto its text or its input and output', async ({ page, project, model, uam }) => {
+test('the turn line counts thoughts and calls; each step is one line with its result, opening onto its text or its input and output', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
   model.on({ toolCallId: 'call_fail' }, { content: 'Counted and listed.', reasoning: 'Both ran.' });
-  model.on({ userMessage: 'think then run' }, {
-    reasoning: 'I should count first.\nThen list the folder.',
-    toolCalls: [
-      { id: 'call_count', name: 'bash', arguments: JSON.stringify({ command: 'seq 1 10', description: 'Count to ten' }) },
-      { id: 'call_fail', name: 'bash', arguments: JSON.stringify({ command: 'ls /no-such-dir', description: 'List a missing folder' }) },
-    ],
-  }, {}, 'tools for think then run');
+  model.on(
+    { userMessage: 'think then run' },
+    {
+      reasoning: 'I should count first.\nThen list the folder.',
+      toolCalls: [
+        {
+          id: 'call_count',
+          name: 'bash',
+          arguments: JSON.stringify({ command: 'seq 1 10', description: 'Count to ten' }),
+        },
+        {
+          id: 'call_fail',
+          name: 'bash',
+          arguments: JSON.stringify({ command: 'ls /no-such-dir', description: 'List a missing folder' }),
+        },
+      ],
+    },
+    {},
+    'tools for think then run',
+  );
   await startThread(page, project, 'think then run');
   await yolo(page, uam.api);
   const conv = conversation(page);
@@ -158,9 +194,15 @@ test('the turn line counts thoughts and calls; each step is one line with its re
   await expect(steps.nth(2)).toContainText('No such file or directory');
 });
 
-test('a reply too long to keep whole shows its start and Show full message, which shows it all as plain text; Copy copies it all', async ({ page, project, model }) => {
+test('a reply too long to keep whole shows its start and Show full message, which shows it all as plain text; Copy copies it all', async ({
+  page,
+  project,
+  model,
+}) => {
   // Just over the service's 4 MiB bound on one message's text (internal/web/items.go, maxItemText).
-  const body = Array.from({ length: 4400 }, (_, i) => `row ${String(i).padStart(5, '0')} ${'y'.repeat(1000)}`).join('\n\n');
+  const body = Array.from({ length: 4400 }, (_, i) => `row ${String(i).padStart(5, '0')} ${'y'.repeat(1000)}`).join(
+    '\n\n',
+  );
   const reply = `A **long** start.\n\n${body}\n\nThe very end.`;
   model.reply('too long to keep', reply, { chunkSize: 1 << 20 });
   await startThread(page, project, 'too long to keep');

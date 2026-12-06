@@ -10,14 +10,20 @@ const openReader = async () => {
   await user.click(await screen.findByRole('button', { name: /^Todo .*Show the list$/ }));
   const reader = await screen.findByRole('dialog', { name: 'Todo' });
   // The sections wait for the kept records.
-  await waitFor(() => expect(within(reader).getAllByRole('region')[0].getAttribute('aria-label')).toMatch(/^Turn 4 · /));
+  await waitFor(() =>
+    expect(within(reader).getAllByRole('region')[0].getAttribute('aria-label')).toMatch(/^Turn 4 · /),
+  );
   return { user, reader };
 };
 
 test('the live reader groups the rows by the turn that added them, newest first, each with its tally and prompt', async () => {
   const { reader } = await openReader();
   const regions = within(reader).getAllByRole('region');
-  expect(regions.map((r) => r.getAttribute('aria-label')!.replace(/ · .*/, ''))).toEqual(['Turn 4', 'Turn 2', 'Turn 1']);
+  expect(regions.map((r) => r.getAttribute('aria-label')!.replace(/ · .*/, ''))).toEqual([
+    'Turn 4',
+    'Turn 2',
+    'Turn 1',
+  ]);
   expect(within(reader).getByText('3 turns', { selector: 'p' })).toBeTruthy();
   // One gutter across the sections links the open rows: the linter's two waits and the summary's three (a wait on a done row is met).
   await waitFor(() => expect(reader.querySelectorAll('svg[aria-hidden] > g')).toHaveLength(5));
@@ -26,7 +32,11 @@ test('the live reader groups the rows by the turn that added them, newest first,
   expect(latest.getAllByRole('listitem').map((li) => li.getAttribute('data-row'))).toEqual(['install', 'tokens']);
   expect(latest.getByText('1 done · 1 open')).toBeTruthy();
   expect(latest.getByText(/^“Audit templates\/post.html/)).toBeTruthy();
-  expect(second.getAllByRole('listitem').map((li) => li.getAttribute('data-row'))).toEqual(['contrast', 'lint', 'headings']);
+  expect(second.getAllByRole('listitem').map((li) => li.getAttribute('data-row'))).toEqual([
+    'contrast',
+    'lint',
+    'headings',
+  ]);
   expect(second.getByText('1 done · 1 open · 1 blocked')).toBeTruthy();
   expect(second.getByText('“Fixing the markup”')).toBeTruthy();
   expect(first.getAllByRole('listitem').map((li) => li.getAttribute('data-row'))).toEqual(['alt', 'summary', 'plan']);
@@ -37,7 +47,9 @@ test('the list waits for the kept records, so it opens by turn without showing t
   // The mock service installs fetch with the app; the history read waits on it.
   const original = globalThis.fetch;
   let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     if (String(input instanceof Request ? input.url : input).endsWith('/todos/history')) await held;
     return original(input, init);
@@ -47,7 +59,9 @@ test('the list waits for the kept records, so it opens by turn without showing t
   expect(within(reader).queryAllByRole('region')).toHaveLength(0);
   expect(within(reader).queryAllByRole('listitem')).toHaveLength(0);
   release();
-  await waitFor(() => expect(within(reader).getAllByRole('region')[0].getAttribute('aria-label')).toMatch(/^Turn 4 · /));
+  await waitFor(() =>
+    expect(within(reader).getAllByRole('region')[0].getAttribute('aria-label')).toMatch(/^Turn 4 · /),
+  );
 });
 
 test('a row opens its detail: what it waits on and unblocks, each opening its own row, its history and the subagent', async () => {
@@ -73,17 +87,25 @@ test('Go to turn closes the reader and lands on the prompt that started the turn
   const { user, reader } = await openReader();
   await user.click(within(within(reader).getAllByRole('region')[0]).getByRole('button', { name: /^Go to turn/ }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Todo' })).toBeNull());
-  await waitFor(() => expect(document.querySelector('[data-reply="i1"] .animate-flash, [data-reply="i1"].animate-flash')).toBeTruthy());
+  await waitFor(() =>
+    expect(document.querySelector('[data-reply="i1"] .animate-flash, [data-reply="i1"].animate-flash')).toBeTruthy(),
+  );
 });
 
-test('with the Board setting the reader is a board: a card sits in its turn\'s column and its agent\'s lane, and a lane opens its subagent', async () => {
+test("with the Board setting the reader is a board: a card sits in its turn's column and its agent's lane, and a lane opens its subagent", async () => {
   localStorage.setItem('uam.todoGraph', 'graph');
   try {
     const { user } = renderApp('#task=t8');
     await user.click(await screen.findByRole('button', { name: /^Todo .*Show the list$/ }));
     const reader = await screen.findByRole('dialog', { name: 'Todo' });
     const board = await within(reader).findByRole('group', { name: 'Todo board' });
-    await waitFor(() => expect(within(board).getAllByText(/^Turn \d/).map((h) => h.textContent!.replace(/ · .*/, ''))).toEqual(['Turn 1', 'Turn 2', 'Turn 4']));
+    await waitFor(() =>
+      expect(
+        within(board)
+          .getAllByText(/^Turn \d/)
+          .map((h) => h.textContent!.replace(/ · .*/, '')),
+      ).toEqual(['Turn 1', 'Turn 2', 'Turn 4']),
+    );
     // After the arrows, rows of four cells (the lane name, then three turns), the head first; lanes: the main agent, then subagents in their rows' order.
     const cells = [...board.children].slice(1);
     const at = (id: string) => {

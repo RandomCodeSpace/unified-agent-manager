@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ACTIVE_BYTES, ACTIVE_ITEMS, TAIL_ITEMS, accountItem, boundItems, itemCursor, mergeItems } from '../src/lib/historyWindow.ts';
+import {
+  ACTIVE_BYTES,
+  ACTIVE_ITEMS,
+  TAIL_ITEMS,
+  accountItem,
+  boundItems,
+  itemCursor,
+  mergeItems,
+} from '../src/lib/historyWindow.ts';
 
 const item = (id, text = id) => ({ id, kind: 'assistant', time: '', text });
-const ids = items => items.map(item => item.id);
-const accounted = items => items.reduce((bytes, item) => bytes + accountItem(item), 0);
+const ids = (items) => items.map((item) => item.id);
+const accounted = (items) => items.reduce((bytes, item) => bytes + accountItem(item), 0);
 
 test('provider page confirms an idle steer receipt at its real position while other live items win', () => {
   const start = { id: 'start', kind: 'user', time: '00' };
@@ -41,9 +49,21 @@ test('byte accounting includes UTF-16 strings and nested tool/image records with
   const short = item('text', 'x');
   const large = { ...short, text: '界🙂'.repeat(100_000) };
   assert.equal(accountItem(large) - accountItem(short), (large.text.length - short.text.length) * 2);
-  const tool = { ...short, kind: 'tool', tool: { name: 'shell', input: 'echo test', output: 'y'.repeat(100_000), status: 'completed' }, images: [{ id: 'image', mime: 'image/png', size: 1234 }] };
+  const tool = {
+    ...short,
+    kind: 'tool',
+    tool: { name: 'shell', input: 'echo test', output: 'y'.repeat(100_000), status: 'completed' },
+    images: [{ id: 'image', mime: 'image/png', size: 1234 }],
+  };
   assert.ok(accountItem(tool) > accountItem(short) + 200_000);
-  assert.doesNotThrow(() => accountItem({ ...large, toJSON: () => { throw new Error('must not serialize'); } }));
+  assert.doesNotThrow(() =>
+    accountItem({
+      ...large,
+      toJSON: () => {
+        throw new Error('must not serialize');
+      },
+    }),
+  );
 });
 
 test('the byte ceiling can limit a page before the item cap in either direction', () => {
@@ -61,7 +81,10 @@ test('the byte ceiling can limit a page before the item cap in either direction'
 test('an oversized edge item stays intact, while a later oversized item remains outside the contiguous window', () => {
   const huge = item('huge', 'x'.repeat(ACTIVE_BYTES));
   const small = item('small');
-  for (const [direction, transcript] of [['older', [huge, small]], ['newer', [small, huge]]]) {
+  for (const [direction, transcript] of [
+    ['older', [huge, small]],
+    ['newer', [small, huge]],
+  ]) {
     const result = boundItems(transcript, direction);
     assert.equal(result.items.length, 1);
     assert.equal(result.items[0], huge);
@@ -74,7 +97,8 @@ test('an oversized edge item stays intact, while a later oversized item remains 
 
 test('empty pages and exact byte boundaries make progress without retaining dropped records internally', () => {
   assert.deepEqual(boundItems([], 'older'), { items: [], droppedBefore: [], droppedAfter: [] });
-  const first = item('first'), second = item('second');
+  const first = item('first'),
+    second = item('second');
   const result = boundItems([first, second], 'older', 150, accountItem(first));
   assert.deepEqual(result.items, [first]);
   assert.deepEqual(result.droppedAfter, [second]);
@@ -93,7 +117,7 @@ test('item cursors preserve Unicode and use unpadded base64url', () => {
 
 test('opposite-direction restoration preserves order and existing live values across page overlap', () => {
   const all = Array.from({ length: 8 }, (_, index) => item(String(index)));
-  const current = all.slice(4).map(entry => entry.id === '4' ? { ...entry, text: 'live correction' } : entry);
+  const current = all.slice(4).map((entry) => (entry.id === '4' ? { ...entry, text: 'live correction' } : entry));
   const older = boundItems(mergeItems(current, all.slice(0, 6), 'older'), 'older', 5);
   assert.deepEqual(ids(older.items), ['0', '1', '2', '3', '4']);
   assert.equal(older.items.at(-1).text, 'live correction');
@@ -119,8 +143,17 @@ test('duplicate page records appear once and an existing live record wins in bot
 import { groupIdentities, indexPage } from '../src/lib/historyState.ts';
 
 test('declarations stay in their turn, so the index replays its key without their metadata', () => {
-  const ordinary = id => ({ id, kind: 'tool', time: id, tool: { name: 'view', status: 'completed' } });
-  const declared = { id: 'b', kind: 'tool', time: 'b', tool: { name: 'uam_show_file', status: 'completed', declaration: { artifact_id: 'artifact-1', path: '/repo/README' } } };
+  const ordinary = (id) => ({ id, kind: 'tool', time: id, tool: { name: 'view', status: 'completed' } });
+  const declared = {
+    id: 'b',
+    kind: 'tool',
+    time: 'b',
+    tool: {
+      name: 'uam_show_file',
+      status: 'completed',
+      declaration: { artifact_id: 'artifact-1', path: '/repo/README' },
+    },
+  };
   const all = [ordinary('a'), declared, ordinary('c')];
   const index = indexPage([], all);
   assert.equal(index[1].tool.declaration, undefined, 'the lightweight index must not retain path metadata');
@@ -134,17 +167,28 @@ test('declarations stay in their turn, so the index replays its key without thei
 });
 
 test('metadata pages update known IDs in place and add only unknown boundary IDs', () => {
-  const rows = ['a', 'b', 'c', 'd'].map(id => ({ id, kind: 'assistant', text: 'old text', time: '' }));
+  const rows = ['a', 'b', 'c', 'd'].map((id) => ({ id, kind: 'assistant', text: 'old text', time: '' }));
   const incoming = [rows[1], { ...rows[2], ended_at: 'fresh' }];
   const updated = indexPage(rows, incoming, 'older');
-  assert.deepEqual(updated.map(item => item.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(
+    updated.map((item) => item.id),
+    ['a', 'b', 'c', 'd'],
+  );
   assert.equal(updated[2].ended_at, 'fresh');
   assert.equal(updated[2].text, undefined);
-  assert.deepEqual(indexPage(updated, [{ id: 'earlier', kind: 'user', time: '' }, rows[0]], 'older').map(item => item.id), ['earlier', 'a', 'b', 'c', 'd']);
+  assert.deepEqual(
+    indexPage(updated, [{ id: 'earlier', kind: 'user', time: '' }, rows[0]], 'older').map((item) => item.id),
+    ['earlier', 'a', 'b', 'c', 'd'],
+  );
 });
 
 test('backward turn extension preserves the established disclosure identity', () => {
-  const items = ['a', 'b', 'c', 'd'].map(id => ({ id, kind: 'tool', time: '', tool: { name: 'read', status: 'completed' } }));
+  const items = ['a', 'b', 'c', 'd'].map((id) => ({
+    id,
+    kind: 'tool',
+    time: '',
+    tool: { name: 'read', status: 'completed' },
+  }));
   const before = groupIdentities(items.slice(2));
   const after = groupIdentities(items, before);
   assert.deepEqual([...after.values()], ['c', 'c', 'c', 'c']);
@@ -153,9 +197,15 @@ test('backward turn extension preserves the established disclosure identity', ()
 });
 
 test('discovering the parent user preserves a partial compact turn disclosure key', () => {
-  const content = ['c', 'd'].map(id => ({ id, kind: 'assistant', time: '' }));
+  const content = ['c', 'd'].map((id) => ({ id, kind: 'assistant', time: '' }));
   const before = groupIdentities(content);
-  const items = [{ id: 'parent', kind: 'user', time: '' }, { id: 'a', kind: 'reasoning', time: '' }, ...content, { id: 'next-user', kind: 'user', time: '' }, { id: 'next-answer', kind: 'assistant', time: '' }];
+  const items = [
+    { id: 'parent', kind: 'user', time: '' },
+    { id: 'a', kind: 'reasoning', time: '' },
+    ...content,
+    { id: 'next-user', kind: 'user', time: '' },
+    { id: 'next-answer', kind: 'assistant', time: '' },
+  ];
   const after = groupIdentities(items, before);
   assert.equal(after.get('a'), 'c');
   assert.equal(after.get('c'), 'c');
@@ -164,11 +214,13 @@ test('discovering the parent user preserves a partial compact turn disclosure ke
 });
 
 test('folded work takes a fifth of a row, so a window of tool calls spans more of the transcript', () => {
-  const tool = id => ({ id, kind: 'tool', time: '', tool: { name: 'bash', status: 'completed' } });
+  const tool = (id) => ({ id, kind: 'tool', time: '', tool: { name: 'bash', status: 'completed' } });
   const work = Array.from({ length: 1000 }, (_, index) => tool(String(index)));
   assert.equal(boundItems(work, 'newer').items.length, ACTIVE_ITEMS * 5);
   // One answer after every four calls: the window fills to 150 rows, a call counting a fifth.
-  const turns = Array.from({ length: 1000 }, (_, index) => index % 5 === 4 ? item(String(index)) : tool(String(index)));
+  const turns = Array.from({ length: 1000 }, (_, index) =>
+    index % 5 === 4 ? item(String(index)) : tool(String(index)),
+  );
   const bounded = boundItems(turns, 'newer');
   const rows = bounded.items.reduce((sum, entry) => sum + (entry.kind === 'tool' ? 1 / 5 : 1), 0);
   assert.ok(rows <= ACTIVE_ITEMS && rows > ACTIVE_ITEMS - 1, String(rows));

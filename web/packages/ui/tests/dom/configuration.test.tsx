@@ -16,7 +16,18 @@ import { fill, openTask, sidebar, type User } from './render';
 function Settings() {
   const [fixture] = useState(seed);
   const [settings, setSettings] = useState(fixture.settings);
-  const context: AppContextValue = { meta: fixture.meta, metaError: null, loaded: true, settings, dispatch: (a) => { if (a.type === 'settings') setSettings(a.settings); }, narrow: false, usage: null, refreshMeta: () => {} };
+  const context: AppContextValue = {
+    meta: fixture.meta,
+    metaError: null,
+    loaded: true,
+    settings,
+    dispatch: (a) => {
+      if (a.type === 'settings') setSettings(a.settings);
+    },
+    narrow: false,
+    usage: null,
+    refreshMeta: () => {},
+  };
   return (
     <AppContext.Provider value={context}>
       <TaskList.Provider value={{ sessions: [], projects: fixture.projects, openTask: () => {} }}>
@@ -31,7 +42,16 @@ function Card({ title }: Readonly<{ title: string }>) {
   const [fixture] = useState(seed);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [scope, setScope] = useState('');
-  const context: AppContextValue = { meta: fixture.meta, metaError: null, loaded: true, settings: fixture.settings, dispatch: () => {}, narrow: false, usage: null, refreshMeta: () => {} };
+  const context: AppContextValue = {
+    meta: fixture.meta,
+    metaError: null,
+    loaded: true,
+    settings: fixture.settings,
+    dispatch: () => {},
+    narrow: false,
+    usage: null,
+    refreshMeta: () => {},
+  };
   return (
     <AppContext.Provider value={context}>
       <FieldHelpProvider>
@@ -39,7 +59,14 @@ function Card({ title }: Readonly<{ title: string }>) {
           <h2 id="card-title">{title}</h2>
           <div ref={setSlot} />
           <SectionActionSlot value={slot}>
-            <ConfigurationSettings kind={title.toLowerCase() as ConfigurationKind} projects={fixture.projects} terminal={!!fixture.settings.terminal} scope={scope} onScope={setScope} onHold={() => {}} />
+            <ConfigurationSettings
+              kind={title.toLowerCase() as ConfigurationKind}
+              projects={fixture.projects}
+              terminal={!!fixture.settings.terminal}
+              scope={scope}
+              onScope={setScope}
+              onHold={() => {}}
+            />
           </SectionActionSlot>
         </section>
       </FieldHelpProvider>
@@ -84,7 +111,9 @@ const settled = () => waitFor(() => expect(document.querySelector('[role="dialog
 describe('native configuration', () => {
   test('native configuration guidance opens beside its reference link', async () => {
     const { user, card } = await open('Skills');
-    expect(card.getByRole('link', { name: 'Native skills reference' }).getAttribute('href')).toContain('skill-frontmatter-fields');
+    expect(card.getByRole('link', { name: 'Native skills reference' }).getAttribute('href')).toContain(
+      'skill-frontmatter-fields',
+    );
     expect(document.querySelector('[data-popup="tooltip"]')).toBeNull();
     await user.click(card.getByRole('button', { name: 'About skill configuration' }));
     await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).not.toBeNull());
@@ -101,58 +130,72 @@ describe('native configuration', () => {
     { kind: 'skills', tab: 'Skills', action: 'View skill release-check' },
     { kind: 'hooks', tab: 'Hooks', action: 'View hook file audit' },
     { kind: 'instructions', tab: 'Instructions', action: 'View copilot-instructions.md' },
-  ] as const)('reads imported $kind with Terminal off and keeps the exact source without mutations', async ({ kind, tab, action }) => {
-    const original = api.configuration;
-    let expected = '';
-    let name = '';
-    let path = '';
-    const read = vi.spyOn(api, 'configuration').mockImplementation(async (projectId) => {
-      const result = await original(projectId);
-      const file = kind === 'instructions' ? result.instruction_files![0] : result[kind][0];
-      file.editable = false;
-      file.read_only_reason = 'Bundled configuration is read only.';
-      if (kind !== 'hooks') file.content += '\n## Review checklist\n\n- Check the requested change.\n';
-      expected = file.content; name = file.name; path = file.path;
-      return result;
-    });
-    const save = vi.spyOn(api, 'saveConfiguration');
-    const remove = vi.spyOn(api, 'deleteConfiguration');
-    try {
-      const { user, card } = await open(tab, true);
-      expect(within(card.getByRole('button', { name: action }).closest('li')!).getByText('Read only')).toBeTruthy();
-      const first = await openCard(user, card, action);
-      expect(first.getByText('Bundled configuration is read only.')).toBeTruthy();
-      expect(first.queryByRole('button', { name: /^(Edit|Add|Disable|Remove)/ })).toBeNull();
-      await user.keyboard('{Escape}');
-      await settled();
-      await user.click(screen.getByRole('button', { name: 'UAM and access', exact: true }));
-      await user.click(screen.getByRole('switch', { name: 'Terminal' }));
-      await waitFor(() => expect(screen.getByRole('switch', { name: 'Terminal' }).getAttribute('aria-checked')).toBe('false'));
-      await user.click(screen.getByRole('button', { name: tab, exact: true }));
-      const trigger = card.getByRole('button', { name: action });
-      await user.click(trigger);
-      const dialog = within(await screen.findByRole('dialog'));
-      expect(dialog.getByText(path)).toBeTruthy();
-      expect(dialog.getByText('Bundled configuration is read only.')).toBeTruthy();
-      expect(dialog.queryByRole('textbox')).toBeNull();
-      if (kind !== 'hooks') {
-        expect(dialog.getByRole('heading', { name: 'Review checklist' })).toBeTruthy();
-        if (kind === 'agents') expect(dialog.getByRole('region', { name: `${name} configuration` }).textContent).toContain('custom-field: keep-this');
-        await user.click(dialog.getByRole('radio', { name: 'Source', exact: true }));
+  ] as const)(
+    'reads imported $kind with Terminal off and keeps the exact source without mutations',
+    async ({ kind, tab, action }) => {
+      const original = api.configuration;
+      let expected = '';
+      let name = '';
+      let path = '';
+      const read = vi.spyOn(api, 'configuration').mockImplementation(async (projectId) => {
+        const result = await original(projectId);
+        const file = kind === 'instructions' ? result.instruction_files![0] : result[kind][0];
+        file.editable = false;
+        file.read_only_reason = 'Bundled configuration is read only.';
+        if (kind !== 'hooks') file.content += '\n## Review checklist\n\n- Check the requested change.\n';
+        expected = file.content;
+        name = file.name;
+        path = file.path;
+        return result;
+      });
+      const save = vi.spyOn(api, 'saveConfiguration');
+      const remove = vi.spyOn(api, 'deleteConfiguration');
+      try {
+        const { user, card } = await open(tab, true);
+        expect(within(card.getByRole('button', { name: action }).closest('li')!).getByText('Read only')).toBeTruthy();
+        const first = await openCard(user, card, action);
+        expect(first.getByText('Bundled configuration is read only.')).toBeTruthy();
+        expect(first.queryByRole('button', { name: /^(Edit|Add|Disable|Remove)/ })).toBeNull();
+        await user.keyboard('{Escape}');
+        await settled();
+        await user.click(screen.getByRole('button', { name: 'UAM and access', exact: true }));
+        await user.click(screen.getByRole('switch', { name: 'Terminal' }));
+        await waitFor(() =>
+          expect(screen.getByRole('switch', { name: 'Terminal' }).getAttribute('aria-checked')).toBe('false'),
+        );
+        await user.click(screen.getByRole('button', { name: tab, exact: true }));
+        const trigger = card.getByRole('button', { name: action });
+        await user.click(trigger);
+        const dialog = within(await screen.findByRole('dialog'));
+        expect(dialog.getByText(path)).toBeTruthy();
+        expect(dialog.getByText('Bundled configuration is read only.')).toBeTruthy();
+        expect(dialog.queryByRole('textbox')).toBeNull();
+        if (kind !== 'hooks') {
+          expect(dialog.getByRole('heading', { name: 'Review checklist' })).toBeTruthy();
+          if (kind === 'agents')
+            expect(dialog.getByRole('region', { name: `${name} configuration` }).textContent).toContain(
+              'custom-field: keep-this',
+            );
+          await user.click(dialog.getByRole('radio', { name: 'Source', exact: true }));
+        }
+        expect(dialog.getByRole('region', { name: `${name} source` }).textContent).toBe(expected);
+        expect(save).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+        await user.keyboard('{Escape}');
+        await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+        expect(document.activeElement).toBe(trigger);
+      } finally {
+        read.mockRestore();
+        save.mockRestore();
+        remove.mockRestore();
       }
-      expect(dialog.getByRole('region', { name: `${name} source` }).textContent).toBe(expected);
-      expect(save).not.toHaveBeenCalled();
-      expect(remove).not.toHaveBeenCalled();
-      await user.keyboard('{Escape}');
-      await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
-      expect(document.activeElement).toBe(trigger);
-    } finally { read.mockRestore(); save.mockRestore(); remove.mockRestore(); }
-  });
+    },
+  );
 
   test('viewing a saved agent leaves an unfinished edit intact', async () => {
     const { user, card } = await open('Agents');
     await editCard(user, card, 'View agent reviewer');
-    const editor = await card.findByLabelText('Full native document') as HTMLTextAreaElement;
+    const editor = (await card.findByLabelText('Full native document')) as HTMLTextAreaElement;
     await user.type(editor, '\nMy unsaved rule.');
     const before = editor.value;
     const dialog = await openCard(user, card, 'View agent reviewer');
@@ -166,49 +209,71 @@ describe('native configuration', () => {
     expect((await api.configuration()).agents[0].content).not.toContain('My unsaved rule.');
   });
 
-  test.each([false, true])('an empty document viewer reports whether the file could be read (error: %s)', async (failed) => {
-    const original = api.configuration;
-    const read = vi.spyOn(api, 'configuration').mockImplementation(async (projectId) => {
-      const result = await original(projectId);
-      result.agents[0].content = '';
-      if (failed) result.agents[0].error = 'Could not read this file.';
-      return result;
-    });
-    try {
-      const { user, card } = await open('Agents');
-      if (failed) expect(within(card.getByRole('button', { name: 'View agent reviewer' }).closest('li')!).getByText('Error')).toBeTruthy();
-      const dialog = await openCard(user, card, 'View agent reviewer');
-      expect(dialog.getByText(failed ? 'No document content is available.' : 'This file is empty.')).toBeTruthy();
-      if (failed) expect(dialog.getByText('Could not read this file.')).toBeTruthy();
-      await user.click(dialog.getByRole('radio', { name: 'Source', exact: true }));
-      expect(dialog.getByRole('region', { name: 'reviewer source' }).textContent).toBe('');
-    } finally { read.mockRestore(); }
-  });
+  test.each([false, true])(
+    'an empty document viewer reports whether the file could be read (error: %s)',
+    async (failed) => {
+      const original = api.configuration;
+      const read = vi.spyOn(api, 'configuration').mockImplementation(async (projectId) => {
+        const result = await original(projectId);
+        result.agents[0].content = '';
+        if (failed) result.agents[0].error = 'Could not read this file.';
+        return result;
+      });
+      try {
+        const { user, card } = await open('Agents');
+        if (failed)
+          expect(
+            within(card.getByRole('button', { name: 'View agent reviewer' }).closest('li')!).getByText('Error'),
+          ).toBeTruthy();
+        const dialog = await openCard(user, card, 'View agent reviewer');
+        expect(dialog.getByText(failed ? 'No document content is available.' : 'This file is empty.')).toBeTruthy();
+        if (failed) expect(dialog.getByText('Could not read this file.')).toBeTruthy();
+        await user.click(dialog.getByRole('radio', { name: 'Source', exact: true }));
+        expect(dialog.getByRole('region', { name: 'reviewer source' }).textContent).toBe('');
+      } finally {
+        read.mockRestore();
+      }
+    },
+  );
 
   test('existing project and task deletion stay bodyless', async () => {
     const fetchBefore = globalThis.fetch;
     const requests: RequestInit[] = [];
-    globalThis.fetch = vi.fn(async (_input, init) => { requests.push(init!); return new Response(null, { status: 204 }); });
+    globalThis.fetch = vi.fn(async (_input, init) => {
+      requests.push(init!);
+      return new Response(null, { status: 204 });
+    });
     try {
       await api.deleteProject('example');
       await api.deleteSession('example');
       expect(requests).toHaveLength(2);
-      for (const request of requests) { expect(request.body).toBeUndefined(); expect(request.headers).toBeUndefined(); }
-    } finally { globalThis.fetch = fetchBefore; }
+      for (const request of requests) {
+        expect(request.body).toBeUndefined();
+        expect(request.headers).toBeUndefined();
+      }
+    } finally {
+      globalThis.fetch = fetchBefore;
+    }
   });
 
   test('Terminal off disables skill creation while instructions remain editable', async () => {
     const { user } = renderSettings();
     await user.click(await screen.findByRole('button', { name: 'UAM and access', exact: true }));
     await user.click(await screen.findByRole('switch', { name: 'Terminal' }));
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'Terminal' }).getAttribute('aria-checked')).toBe('false'));
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Terminal' }).getAttribute('aria-checked')).toBe('false'),
+    );
     await user.click(screen.getByRole('button', { name: 'Skills', exact: true }));
-    expect((await screen.findByRole('button', { name: 'Add skill', exact: true }) as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      ((await screen.findByRole('button', { name: 'Add skill', exact: true })) as HTMLButtonElement).disabled,
+    ).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Instructions', exact: true }));
     const instructions = within(await screen.findByRole('region', { name: 'Instructions', exact: true }));
     await instructions.findByRole('button', { name: 'View copilot-instructions.md' });
     const reader = await openCard(user, instructions, 'View copilot-instructions.md');
-    expect((reader.getByRole('button', { name: 'Add copilot-instructions.md', exact: true }) as HTMLButtonElement).disabled).toBe(false);
+    expect(
+      (reader.getByRole('button', { name: 'Add copilot-instructions.md', exact: true }) as HTMLButtonElement).disabled,
+    ).toBe(false);
   });
 
   test('creates a guided agent and retains advanced fields when editing its native document', async () => {
@@ -229,15 +294,21 @@ describe('native configuration', () => {
     expect(created?.content).toContain('tools: ["read","search"]');
     expect(created?.content).toContain('model: "gpt-5-mini"');
     await editCard(user, card, 'View agent reviewer');
-    const editor = await card.findByLabelText('Full native document') as HTMLTextAreaElement;
+    const editor = (await card.findByLabelText('Full native document')) as HTMLTextAreaElement;
     expect(editor.value).toContain('custom-field: keep-this');
     await user.type(editor, '\nCheck race conditions.');
     await user.click(card.getByRole('button', { name: 'Save agent' }));
     await card.findByText('reviewer saved. New and reopened threads use the updated file.');
-    expect((await api.configuration()).agents.find((entry) => entry.name === 'reviewer')?.content).toContain('custom-field: keep-this');
+    expect((await api.configuration()).agents.find((entry) => entry.name === 'reviewer')?.content).toContain(
+      'custom-field: keep-this',
+    );
   });
 
-  test.each([['Agents', 'Add agent'], ['Skills', 'Add skill'], ['Hooks', 'Add hook file']])('the %s Name pattern is valid where browsers check it with the v flag', async (kind, add) => {
+  test.each([
+    ['Agents', 'Add agent'],
+    ['Skills', 'Add skill'],
+    ['Hooks', 'Add hook file'],
+  ])('the %s Name pattern is valid where browsers check it with the v flag', async (kind, add) => {
     const { user, card } = await open(kind);
     await user.click(card.getByRole('button', { name: add }));
     const pattern = (card.getByLabelText('Name') as HTMLInputElement).pattern;
@@ -246,7 +317,10 @@ describe('native configuration', () => {
     expect(valid.test('good-name-2')).toBe(true);
   });
 
-  test.each([['Agents', 'Add agent'], ['Hooks', 'Add hook file']])('the %s Name field allows what the service allows, and says so', async (kind, add) => {
+  test.each([
+    ['Agents', 'Add agent'],
+    ['Hooks', 'Add hook file'],
+  ])('the %s Name field allows what the service allows, and says so', async (kind, add) => {
     const { user, card } = await open(kind);
     await user.click(card.getByRole('button', { name: add }));
     const input = card.getByLabelText('Name') as HTMLInputElement;
@@ -260,7 +334,9 @@ describe('native configuration', () => {
 
   test('a new agent whose name is taken says so without offering to reload a saved version', async () => {
     const { user, card } = await open('Agents');
-    const save = vi.spyOn(api, 'saveConfiguration').mockRejectedValueOnce(new ApiError(409, 'another agent is already named "reviewer"; choose another name'));
+    const save = vi
+      .spyOn(api, 'saveConfiguration')
+      .mockRejectedValueOnce(new ApiError(409, 'another agent is already named "reviewer"; choose another name'));
     try {
       await user.click(card.getByRole('button', { name: 'Add agent' }));
       const form = within(card.getByRole('form', { name: 'Add agent' }));
@@ -283,7 +359,9 @@ describe('native configuration', () => {
     await fill(user, form.getByLabelText('Name'), 'manual-check');
     await fill(user, form.getByLabelText('Description'), 'A controlled review checklist.');
     await fill(user, form.getByLabelText('Skill instructions'), 'Review the diff.');
-    expect(form.getByRole('checkbox', { name: 'Allow automatic skill invocation' }).closest('details')?.open).toBe(false);
+    expect(form.getByRole('checkbox', { name: 'Allow automatic skill invocation' }).closest('details')?.open).toBe(
+      false,
+    );
     await user.click(form.getByText('Advanced settings'));
     await fill(user, form.getByLabelText('Argument hint (optional)'), '[target]');
     await fill(user, form.getByLabelText('Allowed tools (optional, one per line)'), 'read\nsearch');
@@ -397,8 +475,16 @@ describe('native configuration', () => {
     expect((await api.configuration()).instructions.content).toBe('');
     const project = await api.configuration('p1');
     expect(project.instructions.content).toBe('Keep changes focused.');
-    expect(project.instruction_files?.find((file) => file.name === 'agents')?.content).toBe('Run the nearest focused tests.');
-    await waitFor(() => expect(within(card.getByRole('button', { name: 'View AGENTS.md' }).closest('li')!).queryByText('No saved file at this path.')).toBeNull());
+    expect(project.instruction_files?.find((file) => file.name === 'agents')?.content).toBe(
+      'Run the nearest focused tests.',
+    );
+    await waitFor(() =>
+      expect(
+        within(card.getByRole('button', { name: 'View AGENTS.md' }).closest('li')!).queryByText(
+          'No saved file at this path.',
+        ),
+      ).toBeNull(),
+    );
     expect((await openCard(user, card, 'View AGENTS.md')).getByRole('button', { name: 'Edit AGENTS.md' })).toBeTruthy();
   });
 
@@ -408,7 +494,7 @@ describe('native configuration', () => {
     await user.click(await screen.findByRole('option', { name: 'unified-agent-manager', exact: true }));
     await card.findByRole('button', { name: 'View AGENTS.md' });
     await editCard(user, card, 'View AGENTS.md', 'Add AGENTS.md');
-    const editor = await card.findByLabelText('AGENTS.md (Markdown)') as HTMLTextAreaElement;
+    const editor = (await card.findByLabelText('AGENTS.md (Markdown)')) as HTMLTextAreaElement;
     await fill(user, editor, 'My AGENTS draft.');
     await api.saveConfiguration('instructions', 'agents', { content: 'External AGENTS change.', revision: '' }, 'p1');
     await user.click(card.getByRole('button', { name: 'Save AGENTS.md' }));
@@ -436,7 +522,9 @@ describe('native configuration', () => {
       await user.click(card.getByRole('button', { name: 'Save copilot-instructions.md' }));
       await card.findByText('copilot-instructions.md saved. New and reopened threads use the updated file.');
       expect((await original()).instructions.content).toBe('Global rules.');
-    } finally { read.mockRestore(); }
+    } finally {
+      read.mockRestore();
+    }
   });
 
   test('creates command hooks and enforces the Terminal gate', async () => {
@@ -455,48 +543,72 @@ describe('native configuration', () => {
     expect(JSON.parse(hook!.content).hooks.preToolUse).toEqual([{ type: 'command', bash: 'echo ready' }]);
     await user.click(screen.getByRole('button', { name: 'UAM and access', exact: true }));
     await user.click(screen.getByRole('switch', { name: 'Terminal' }));
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'Terminal' }).getAttribute('aria-checked')).toBe('false'));
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Terminal' }).getAttribute('aria-checked')).toBe('false'),
+    );
     await user.click(screen.getByRole('button', { name: 'Hooks', exact: true }));
     expect((card.getByRole('button', { name: 'Add hook file' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  test.each(['exec', 'http'] as const)('switching a hook to %s saves only that mode and keeps the other draft inputs', async (mode) => {
-    const { user, card } = await open('Hooks');
-    await user.click(card.getByRole('button', { name: 'Add hook file' }));
-    const form = within(card.getByRole('form', { name: 'Add hook file' }));
-    await fill(user, form.getByLabelText('Name'), `notify-${mode}`);
-    await user.click(form.getByRole('combobox', { name: 'Event' }));
-    await user.click(await screen.findByRole('option', { name: 'notification', exact: true }));
-    await fill(user, form.getByLabelText('Bash command'), 'echo shell');
-    await user.click(form.getByText('Advanced settings'));
-    await fill(user, form.getByLabelText('Fallback command'), 'echo fallback');
-    await fill(user, form.getByLabelText('Working folder (optional)'), '/repo');
-    await fill(user, form.getByLabelText('Environment variables (optional JSON)'), '{"MODE":"check"}');
-    await user.click(form.getByRole('combobox', { name: 'Command mode' }));
-    await user.click(await screen.findByRole('option', { name: 'Direct executable', exact: true }));
-    await fill(user, form.getByLabelText('Executable'), 'node');
-    await fill(user, form.getByLabelText('Executable arguments (optional JSON)'), '["--check", "file name"]');
-    await user.click(form.getByRole('combobox', { name: 'Hook type' }));
-    await user.click(await screen.findByRole('option', { name: 'HTTP request', exact: true }));
-    await fill(user, form.getByLabelText('Webhook URL'), 'https://example.com/hook');
-    await fill(user, form.getByLabelText('HTTP headers (optional JSON)'), '{"X-Mode":"check"}');
-    await fill(user, form.getByLabelText('Header environment variables (one per line)'), 'HOOK_TOKEN');
-    await fill(user, form.getByLabelText('Event matcher (optional regex)'), '^permission');
-    await fill(user, form.getByLabelText('Timeout (seconds)'), '45');
-    await user.click(form.getByRole('checkbox', { name: 'Disable hooks in this file' }));
-    if (mode === 'exec') {
+  test.each(['exec', 'http'] as const)(
+    'switching a hook to %s saves only that mode and keeps the other draft inputs',
+    async (mode) => {
+      const { user, card } = await open('Hooks');
+      await user.click(card.getByRole('button', { name: 'Add hook file' }));
+      const form = within(card.getByRole('form', { name: 'Add hook file' }));
+      await fill(user, form.getByLabelText('Name'), `notify-${mode}`);
+      await user.click(form.getByRole('combobox', { name: 'Event' }));
+      await user.click(await screen.findByRole('option', { name: 'notification', exact: true }));
+      await fill(user, form.getByLabelText('Bash command'), 'echo shell');
+      await user.click(form.getByText('Advanced settings'));
+      await fill(user, form.getByLabelText('Fallback command'), 'echo fallback');
+      await fill(user, form.getByLabelText('Working folder (optional)'), '/repo');
+      await fill(user, form.getByLabelText('Environment variables (optional JSON)'), '{"MODE":"check"}');
+      await user.click(form.getByRole('combobox', { name: 'Command mode' }));
+      await user.click(await screen.findByRole('option', { name: 'Direct executable', exact: true }));
+      await fill(user, form.getByLabelText('Executable'), 'node');
+      await fill(user, form.getByLabelText('Executable arguments (optional JSON)'), '["--check", "file name"]');
       await user.click(form.getByRole('combobox', { name: 'Hook type' }));
-      await user.click(await screen.findByRole('option', { name: 'Command', exact: true }));
-      expect((form.getByLabelText('Executable') as HTMLInputElement).value).toBe('node');
-    }
-    await user.click(form.getByRole('button', { name: 'Add hook file' }));
-    await card.findByText(`notify-${mode} saved. New and reopened threads use the updated file.`);
-    const content = JSON.parse((await api.configuration()).hooks.find((entry) => entry.name === `notify-${mode}`)!.content);
-    expect(content.disableAllHooks).toBe(true);
-    expect(content.hooks.notification).toEqual([mode === 'exec'
-      ? { type: 'command', exec: 'node', args: ['--check', 'file name'], cwd: '/repo', env: { MODE: 'check' }, matcher: '^permission', timeoutSec: 45 }
-      : { type: 'http', url: 'https://example.com/hook', headers: { 'X-Mode': 'check' }, allowedEnvVars: ['HOOK_TOKEN'], matcher: '^permission', timeoutSec: 45 }]);
-  });
+      await user.click(await screen.findByRole('option', { name: 'HTTP request', exact: true }));
+      await fill(user, form.getByLabelText('Webhook URL'), 'https://example.com/hook');
+      await fill(user, form.getByLabelText('HTTP headers (optional JSON)'), '{"X-Mode":"check"}');
+      await fill(user, form.getByLabelText('Header environment variables (one per line)'), 'HOOK_TOKEN');
+      await fill(user, form.getByLabelText('Event matcher (optional regex)'), '^permission');
+      await fill(user, form.getByLabelText('Timeout (seconds)'), '45');
+      await user.click(form.getByRole('checkbox', { name: 'Disable hooks in this file' }));
+      if (mode === 'exec') {
+        await user.click(form.getByRole('combobox', { name: 'Hook type' }));
+        await user.click(await screen.findByRole('option', { name: 'Command', exact: true }));
+        expect((form.getByLabelText('Executable') as HTMLInputElement).value).toBe('node');
+      }
+      await user.click(form.getByRole('button', { name: 'Add hook file' }));
+      await card.findByText(`notify-${mode} saved. New and reopened threads use the updated file.`);
+      const content = JSON.parse(
+        (await api.configuration()).hooks.find((entry) => entry.name === `notify-${mode}`)!.content,
+      );
+      expect(content.disableAllHooks).toBe(true);
+      expect(content.hooks.notification).toEqual([
+        mode === 'exec'
+          ? {
+              type: 'command',
+              exec: 'node',
+              args: ['--check', 'file name'],
+              cwd: '/repo',
+              env: { MODE: 'check' },
+              matcher: '^permission',
+              timeoutSec: 45,
+            }
+          : {
+              type: 'http',
+              url: 'https://example.com/hook',
+              headers: { 'X-Mode': 'check' },
+              allowedEnvVars: ['HOOK_TOKEN'],
+              matcher: '^permission',
+              timeoutSec: 45,
+            },
+      ]);
+    },
+  );
 
   test('a malformed hook matcher keeps the draft and prevents saving', async () => {
     const save = vi.spyOn(api, 'saveConfiguration');
@@ -514,34 +626,44 @@ describe('native configuration', () => {
       expect((await form.findByRole('alert')).textContent).toBe('Matcher must be a valid regular expression.');
       expect((form.getByLabelText('Bash command') as HTMLTextAreaElement).value).toBe('echo ready');
       expect(save).not.toHaveBeenCalled();
-    } finally { save.mockRestore(); }
+    } finally {
+      save.mockRestore();
+    }
   });
 
-  test.each([false, true])('unreadable skills appear only as Skills notices with structured details: %s', async (structured) => {
-    const original = api.configuration;
-    const path = '/home/demo/.claude/skills/missing/SKILL.md';
-    const message = 'The skill link target does not exist.';
-    const read = vi.spyOn(api, 'configuration').mockImplementation(async (projectId) => {
-      const result = await original(projectId);
-      result.skills.push({ name: 'missing', path, content: '', revision: '', editable: false, error: message });
-      result.conflict_warnings = ['Some skills files could not be checked for duplicate definitions.'];
-      if (structured) result.conflict_details = [{ kind: 'skills', path, message }];
-      return result;
-    });
-    try {
-      const { user, card } = await open('Skills', true);
-      expect(within(card.getByRole('group', { name: 'skills in this scope' })).getAllByRole('listitem')).toHaveLength(1);
-      expect(card.queryByRole('button', { name: 'View skill missing' })).toBeNull();
-      const notice = card.getAllByRole('status').find((entry) => entry.textContent?.includes(message))!;
-      expect(within(notice).getByText(path)).toBeTruthy();
-      await user.click(screen.getByRole('button', { name: 'Agents', exact: true }));
-      const agents = within(await screen.findByRole('region', { name: 'Agents', exact: true }));
-      await agents.findByRole('group', { name: 'agents in this scope' });
-      expect(agents.queryByText(path)).toBeNull();
-      expect(agents.queryByText(/skill link target|Some skills files|Duplicate definition check is incomplete/)).toBeNull();
-    } finally { read.mockRestore(); }
-  });
-
+  test.each([false, true])(
+    'unreadable skills appear only as Skills notices with structured details: %s',
+    async (structured) => {
+      const original = api.configuration;
+      const path = '/home/demo/.claude/skills/missing/SKILL.md';
+      const message = 'The skill link target does not exist.';
+      const read = vi.spyOn(api, 'configuration').mockImplementation(async (projectId) => {
+        const result = await original(projectId);
+        result.skills.push({ name: 'missing', path, content: '', revision: '', editable: false, error: message });
+        result.conflict_warnings = ['Some skills files could not be checked for duplicate definitions.'];
+        if (structured) result.conflict_details = [{ kind: 'skills', path, message }];
+        return result;
+      });
+      try {
+        const { user, card } = await open('Skills', true);
+        expect(within(card.getByRole('group', { name: 'skills in this scope' })).getAllByRole('listitem')).toHaveLength(
+          1,
+        );
+        expect(card.queryByRole('button', { name: 'View skill missing' })).toBeNull();
+        const notice = card.getAllByRole('status').find((entry) => entry.textContent?.includes(message))!;
+        expect(within(notice).getByText(path)).toBeTruthy();
+        await user.click(screen.getByRole('button', { name: 'Agents', exact: true }));
+        const agents = within(await screen.findByRole('region', { name: 'Agents', exact: true }));
+        await agents.findByRole('group', { name: 'agents in this scope' });
+        expect(agents.queryByText(path)).toBeNull();
+        expect(
+          agents.queryByText(/skill link target|Some skills files|Duplicate definition check is incomplete/),
+        ).toBeNull();
+      } finally {
+        read.mockRestore();
+      }
+    },
+  );
 });
 
 describe('native discovery metadata', () => {
@@ -549,31 +671,72 @@ describe('native discovery metadata', () => {
     const original = api.configuration;
     const read = vi.spyOn(api, 'configuration').mockImplementation(async (projectId) => {
       const result = await original(projectId);
-      result.discovery = { skills: { supported: true, ready: false, warnings: ['Malformed native skill definition'] }, agents: { supported: false, ready: false } };
+      result.discovery = {
+        skills: { supported: true, ready: false, warnings: ['Malformed native skill definition'] },
+        agents: { supported: false, ready: false },
+      };
       return result;
     });
     try {
       const { user, card } = await open('Skills', true);
       expect(card.getByText('Native skills discovery is incomplete. Managed files remain available.')).toBeTruthy();
       expect(card.getByText('Malformed native skill definition')).toBeTruthy();
-      expect((await openCard(user, card, 'View skill release-check')).getByRole('button', { name: 'Edit', exact: true })).toBeTruthy();
+      expect(
+        (await openCard(user, card, 'View skill release-check')).getByRole('button', { name: 'Edit', exact: true }),
+      ).toBeTruthy();
       await user.keyboard('{Escape}');
       await settled();
       await user.click(screen.getByRole('button', { name: 'Agents', exact: true }));
       const agents = within(await screen.findByRole('region', { name: 'Agents', exact: true }));
-      expect(await agents.findByText('Native agents discovery is unavailable in this Copilot version. Showing managed files.')).toBeTruthy();
-      expect((await openCard(user, agents, 'View agent reviewer')).getByRole('button', { name: 'Edit', exact: true })).toBeTruthy();
-    } finally { read.mockRestore(); }
+      expect(
+        await agents.findByText(
+          'Native agents discovery is unavailable in this Copilot version. Showing managed files.',
+        ),
+      ).toBeTruthy();
+      expect(
+        (await openCard(user, agents, 'View agent reviewer')).getByRole('button', { name: 'Edit', exact: true }),
+      ).toBeTruthy();
+    } finally {
+      read.mockRestore();
+    }
   });
 
   test('hook actions and instruction sources stay metadata beside managed files', async () => {
     const original = api.configuration;
     const read = vi.spyOn(api, 'configuration').mockImplementation(async (projectId) => {
       const result = await original(projectId);
-      result.discovery = { hooks: { supported: true, ready: false, warnings: ['Hook file could not be parsed'] }, instructions: { supported: true, ready: true } };
+      result.discovery = {
+        hooks: { supported: true, ready: false, warnings: ['Hook file could not be parsed'] },
+        instructions: { supported: true, ready: true },
+      };
       result.hooks[0].native = { id: 'pre', name: 'preToolUse', source: 'repository', enabled: false };
-      result.hooks.push({ name: 'sessionStart', path: '', content: '', revision: '', editable: false, metadata_only: true, native: { id: 'plugin-hook', name: 'sessionStart', source: 'plugin', description: 'audit-plugin', enabled: true } });
-      result.instruction_files = [...(result.instruction_files ?? [result.instructions]), { name: 'Plugin rules', path: '', content: '', revision: '', editable: false, metadata_only: true, native: { id: 'rules', name: 'Plugin rules', source: 'plugin' } }];
+      result.hooks.push({
+        name: 'sessionStart',
+        path: '',
+        content: '',
+        revision: '',
+        editable: false,
+        metadata_only: true,
+        native: {
+          id: 'plugin-hook',
+          name: 'sessionStart',
+          source: 'plugin',
+          description: 'audit-plugin',
+          enabled: true,
+        },
+      });
+      result.instruction_files = [
+        ...(result.instruction_files ?? [result.instructions]),
+        {
+          name: 'Plugin rules',
+          path: '',
+          content: '',
+          revision: '',
+          editable: false,
+          metadata_only: true,
+          native: { id: 'rules', name: 'Plugin rules', source: 'plugin' },
+        },
+      ];
       return result;
     });
     try {
@@ -581,7 +744,9 @@ describe('native discovery metadata', () => {
       expect(card.getByText('Native hooks discovery is incomplete. Managed files remain available.')).toBeTruthy();
       expect(card.getByText('Hook file could not be parsed')).toBeTruthy();
       expect(within(card.getByText('audit-plugin').closest('li')!).getAllByRole('button')).toHaveLength(1);
-      expect(within(card.getByRole('button', { name: 'View hook file audit' }).closest('li')!).getByText('postToolUse')).toBeTruthy();
+      expect(
+        within(card.getByRole('button', { name: 'View hook file audit' }).closest('li')!).getByText('postToolUse'),
+      ).toBeTruthy();
       const audit = await openCard(user, card, 'View hook file audit');
       expect(audit.getByText('Copilot: preToolUse · Repository')).toBeTruthy();
       expect(audit.getByText('Disabled globally in Copilot. This is separate from the file toggle.')).toBeTruthy();
@@ -603,6 +768,8 @@ describe('native discovery metadata', () => {
       await user.keyboard('{Escape}');
       await settled();
       expect(instructions.getByRole('button', { name: 'View copilot-instructions.md' })).toBeTruthy();
-    } finally { read.mockRestore(); }
+    } finally {
+      read.mockRestore();
+    }
   });
 });

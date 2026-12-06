@@ -5,7 +5,22 @@
 
 import '@xyflow/react/dist/style.css';
 import './FlowDiagram.css';
-import { Background, BackgroundVariant, ControlButton, Controls, EdgeLabelRenderer, getSmoothStepPath, Handle, Position, ReactFlow, useNodesState, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
+import {
+  Background,
+  BackgroundVariant,
+  ControlButton,
+  Controls,
+  EdgeLabelRenderer,
+  getSmoothStepPath,
+  Handle,
+  Position,
+  ReactFlow,
+  useNodesState,
+  type Edge,
+  type EdgeProps,
+  type Node,
+  type NodeProps,
+} from '@xyflow/react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { flowGraph, type FlowGraph } from '../lib/flowGraph';
 import { Spinner } from './common';
@@ -20,14 +35,25 @@ const PAD = 24;
 const READABLE = 0.75;
 
 /** The zoom the card draws `layout` at: fitted to the card's width and its tallest height, never above 1. */
-const fit = (layout: FlowLayout, width: number) => Math.min(1, (width - PAD) / layout.width, (MAX_HEIGHT - PAD) / layout.height);
+const fit = (layout: FlowLayout, width: number) =>
+  Math.min(1, (width - PAD) / layout.width, (MAX_HEIGHT - PAD) / layout.height);
 
 // Edges are drawn from ELK's points; the handles exist only because React Flow anchors every edge end.
 function Anchors({ dir }: Readonly<{ dir: 'LR' | 'TB' }>) {
   return (
     <>
-      <Handle type="target" position={dir === 'LR' ? Position.Left : Position.Top} isConnectable={false} className="flow-anchor" />
-      <Handle type="source" position={dir === 'LR' ? Position.Right : Position.Bottom} isConnectable={false} className="flow-anchor" />
+      <Handle
+        type="target"
+        position={dir === 'LR' ? Position.Left : Position.Top}
+        isConnectable={false}
+        className="flow-anchor"
+      />
+      <Handle
+        type="source"
+        position={dir === 'LR' ? Position.Right : Position.Bottom}
+        isConnectable={false}
+        className="flow-anchor"
+      />
     </>
   );
 }
@@ -106,11 +132,27 @@ function arrowHead(tip: Pt, from: Pt): string {
 
 /** A point just outside a handle on `side`, so an arrow head at the handle points into the node. */
 function behind(at: Pt, side: Position): Pt {
-  const [dx, dy] = { [Position.Top]: [0, -10], [Position.Bottom]: [0, 10], [Position.Left]: [-10, 0], [Position.Right]: [10, 0] }[side];
+  const [dx, dy] = {
+    [Position.Top]: [0, -10],
+    [Position.Bottom]: [0, 10],
+    [Position.Left]: [-10, 0],
+    [Position.Right]: [10, 0],
+  }[side];
   return { x: at.x + dx, y: at.y + dy };
 }
 
-const ElkEdge = memo(function ElkEdge({ id, data, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition }: EdgeProps<Edge<FlowEdgeData>>) {
+const ElkEdge = memo(function ElkEdge({
+  id,
+  data,
+  source,
+  target,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+}: EdgeProps<Edge<FlowEdgeData>>) {
   const { points, label, labelPos, dashed, thick, head, hot, free } = data!;
   if (!free && points.length < 2) return null;
   const state = !hot ? '' : hot === source || hot === target ? ' is-hot' : ' is-dim';
@@ -118,8 +160,15 @@ const ElkEdge = memo(function ElkEdge({ id, data, source, target, sourceX, sourc
   const [d, labelX, labelY] = free
     ? getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 8 })
     : [roundedPath(points), labelPos?.x, labelPos?.y];
-  const [start, end] = free ? [{ x: sourceX, y: sourceY }, { x: targetX, y: targetY }] : [points[0], points.at(-1)!];
-  const [afterStart, beforeEnd] = free ? [behind(start, sourcePosition), behind(end, targetPosition)] : [points[1], points.at(-2)!];
+  const [start, end] = free
+    ? [
+        { x: sourceX, y: sourceY },
+        { x: targetX, y: targetY },
+      ]
+    : [points[0], points.at(-1)!];
+  const [afterStart, beforeEnd] = free
+    ? [behind(start, sourcePosition), behind(end, targetPosition)]
+    : [points[1], points.at(-2)!];
   return (
     <>
       <g className={`flow-edge${dashed ? ' is-dashed' : ''}${thick ? ' is-thick' : ''}${state}`}>
@@ -129,7 +178,12 @@ const ElkEdge = memo(function ElkEdge({ id, data, source, target, sourceX, sourc
       </g>
       {label && labelX !== undefined && labelY !== undefined && (
         <EdgeLabelRenderer>
-          <div className={`flow-edge-label nodrag nopan${state}`} style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>{label}</div>
+          <div
+            className={`flow-edge-label nodrag nopan${state}`}
+            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
+          >
+            {label}
+          </div>
         </EdgeLabelRenderer>
       )}
     </>
@@ -152,7 +206,8 @@ function Flow({ layout }: Readonly<{ layout: FlowLayout }>) {
   const [hot, setHot] = useState<string | null>(null);
   const [moved, setMoved] = useState<ReadonlySet<string>>(new Set());
   const edges = useMemo(
-    () => layout.edges.map((e) => ({ ...e, data: { ...e.data!, hot, free: moved.has(e.source) || moved.has(e.target) } })),
+    () =>
+      layout.edges.map((e) => ({ ...e, data: { ...e.data!, hot, free: moved.has(e.source) || moved.has(e.target) } })),
     [layout.edges, hot, moved],
   );
   // A drag moves a node or pans with a mouse; on touch it scrolls the conversation, as over any other block.
@@ -163,7 +218,9 @@ function Flow({ layout }: Readonly<{ layout: FlowLayout }>) {
       edges={edges}
       onNodesChange={onNodesChange}
       onSelectionChange={({ nodes: selected }) => setHot(selected[0]?.id ?? null)}
-      onNodeDragStart={(_, node) => setMoved((m) => (m.has(node.id) ? m : new Set([...m, ...withInside(layout.nodes, node.id)])))}
+      onNodeDragStart={(_, node) =>
+        setMoved((m) => (m.has(node.id) ? m : new Set([...m, ...withInside(layout.nodes, node.id)])))
+      }
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       forceColorMode="light"
@@ -193,7 +250,16 @@ function Flow({ layout }: Readonly<{ layout: FlowLayout }>) {
               setMoved(new Set());
             }}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </ControlButton>
         )}
       </Controls>
@@ -207,7 +273,11 @@ function Flow({ layout }: Readonly<{ layout: FlowLayout }>) {
  * `convert` when given (in a Thread), else reported. `onUnavailable` says why the
  * view cannot draw it, so the card shows the Mermaid view.
  */
-export default function FlowDiagram({ source, onUnavailable, convert }: Readonly<{ source: string; onUnavailable: (why: FlowMiss) => void; convert?: () => Promise<FlowGraph> }>) {
+export default function FlowDiagram({
+  source,
+  onUnavailable,
+  convert,
+}: Readonly<{ source: string; onUnavailable: (why: FlowMiss) => void; convert?: () => Promise<FlowGraph> }>) {
   const read = useMemo(() => flowGraph(source), [source]);
   const box = useRef<HTMLDivElement>(null);
   const [laid, setLaid] = useState<{ layout: FlowLayout; height: number } | null>(null);
@@ -231,8 +301,18 @@ export default function FlowDiagram({ source, onUnavailable, convert }: Readonly
         if (fit(other, width) > fit(layout, width)) layout = other;
       }
       const scale = fit(layout, width);
-      if (on) setLaid({ layout, height: Math.round(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, layout.height * scale + PAD))) });
-    })().catch((err: unknown) => on && onUnavailable(read === null ? { error: err instanceof Error ? err.message : 'Conversion failed' } : 'unreadable'));
+      if (on)
+        setLaid({
+          layout,
+          height: Math.round(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, layout.height * scale + PAD))),
+        });
+    })().catch(
+      (err: unknown) =>
+        on &&
+        onUnavailable(
+          read === null ? { error: err instanceof Error ? err.message : 'Conversion failed' } : 'unreadable',
+        ),
+    );
     return () => {
       on = false;
     };
@@ -240,7 +320,14 @@ export default function FlowDiagram({ source, onUnavailable, convert }: Readonly
 
   return (
     // Pele's line breaks only wrap a label; the model's put details under a name.
-    <div ref={box} role="figure" aria-label="Diagram" aria-busy={converting} className={read === null ? 'flow-diagram flow-details' : 'flow-diagram'} style={{ height: laid?.height ?? MIN_HEIGHT }}>
+    <div
+      ref={box}
+      role="figure"
+      aria-label="Diagram"
+      aria-busy={converting}
+      className={read === null ? 'flow-diagram flow-details' : 'flow-diagram'}
+      style={{ height: laid?.height ?? MIN_HEIGHT }}
+    >
       {laid && <Flow layout={laid.layout} />}
       {converting && (
         <p className="flex h-full items-center justify-center gap-2 text-caption text-muted">

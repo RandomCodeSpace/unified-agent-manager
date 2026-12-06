@@ -19,7 +19,10 @@ export interface FailureWords {
 }
 
 const WORDS: Partial<Record<FailureKind, FailureWords>> = {
-  rate_limit: { cause: 'Rate limit reached', sentence: 'Rate limit reached; wait a moment, then send your message again.' },
+  rate_limit: {
+    cause: 'Rate limit reached',
+    sentence: 'Rate limit reached; wait a moment, then send your message again.',
+  },
   authentication: {
     cause: 'Sign-in needed',
     sentence: 'Sign in to your account in Settings, then send your message again.',
@@ -72,7 +75,8 @@ export function classifyFailure(
   for (const it of lastTurnItems(items)) {
     if (it.agent_id) continue;
     if (it.kind === 'notice' && it.text && AUTH_ERROR.test(it.text)) return 'authentication';
-    if (it.kind === 'tool' && it.tool?.status === 'failed' && it.tool.output && AUTH_ERROR.test(it.tool.output)) return 'authentication';
+    if (it.kind === 'tool' && it.tool?.status === 'failed' && it.tool.output && AUTH_ERROR.test(it.tool.output))
+      return 'authentication';
   }
   if (s.failure_kind && WORDS[s.failure_kind]) return s.failure_kind;
   return null;

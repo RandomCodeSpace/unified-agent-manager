@@ -7,10 +7,13 @@ import { renderApp, sidebar } from './render';
 const rowRenders = vi.hoisted(() => [] as string[]);
 vi.mock('../../src/components/taskActions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/components/taskActions')>();
-  return { ...actual, taskMenuItems: (...args: Parameters<typeof actual.taskMenuItems>) => {
-    if (args[2] === 'row') rowRenders.push(args[0].id);
-    return actual.taskMenuItems(...args);
-  } };
+  return {
+    ...actual,
+    taskMenuItems: (...args: Parameters<typeof actual.taskMenuItems>) => {
+      if (args[2] === 'row') rowRenders.push(args[0].id);
+      return actual.taskMenuItems(...args);
+    },
+  };
 });
 
 // happy-dom has no View Transitions API: this stand-in counts the transitions React starts and runs their update.
@@ -38,10 +41,11 @@ async function home() {
     constructor(url: string | URL, options?: EventSourceInit) {
       super(url, options);
       // The Task list's own stream; the connected-instances notification stream sends a snapshot too.
-      if (String(url).startsWith('/api/events?')) this.addEventListener('snapshot', (e) => {
-        stream = e.target as EventSource;
-        sessions = (JSON.parse((e as MessageEvent).data) as { sessions: SessionSummary[] }).sessions;
-      });
+      if (String(url).startsWith('/api/events?'))
+        this.addEventListener('snapshot', (e) => {
+          stream = e.target as EventSource;
+          sessions = (JSON.parse((e as MessageEvent).data) as { sessions: SessionSummary[] }).sessions;
+        });
     }
   };
   await sidebar();
@@ -50,9 +54,10 @@ async function home() {
   await act(async () => {});
   startViewTransition.mockClear();
   let seq = 1_000_000;
-  const send = (name: string, payload: object) => act(() => {
-    stream!.dispatchEvent(new MessageEvent(name, { data: JSON.stringify({ seq: ++seq, ...payload }) }));
-  });
+  const send = (name: string, payload: object) =>
+    act(() => {
+      stream!.dispatchEvent(new MessageEvent(name, { data: JSON.stringify({ seq: ++seq, ...payload }) }));
+    });
   const active = sessions.find((s) => (s.stage ?? 'active') === 'active' && s.state !== 'failed')!;
   return { send, active, completed: sessions.find((s) => s.id === 't3')! };
 }
@@ -74,7 +79,9 @@ describe('Task list quiet regrouping', () => {
       startViewTransition.mockClear();
 
       clock.mockReturnValue(now + 60_000);
-      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
       expect(row(active.id)?.querySelector('time')?.textContent).toBe('4m');
       expect(row(active.id)?.querySelector('time')?.getAttribute('datetime')).toBe(updatedAt);
       expect(startViewTransition).not.toHaveBeenCalled();
@@ -86,7 +93,9 @@ describe('Task list quiet regrouping', () => {
 
   test('a Task changing in place (state, title, time) repaints its row without one', async () => {
     const { send, active } = await home();
-    send('session', { session: { ...active, state: 'failed', name: 'Changed in place', updated_at: new Date().toISOString() } });
+    send('session', {
+      session: { ...active, state: 'failed', name: 'Changed in place', updated_at: new Date().toISOString() },
+    });
     await waitFor(() => expect(row(active.id)?.textContent).toMatch(/Error.*Changed in place/));
     await act(async () => {});
     expect(startViewTransition).not.toHaveBeenCalled();
@@ -96,14 +105,24 @@ describe('Task list quiet regrouping', () => {
     const { send, completed } = await home();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      send('session', { session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() } });
+      send('session', {
+        session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() },
+      });
       await act(async () => {});
-      expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`)).not.toBeNull();
+      expect(
+        document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
+      ).not.toBeNull();
       expect(row(completed.id)?.textContent).toContain('Settled');
       expect(startViewTransition).not.toHaveBeenCalled();
-      await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
-      expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`)).not.toBeNull();
-      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4999);
+      });
+      expect(
+        document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
+      ).not.toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
       expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`)).toBeNull();
       expect(startViewTransition).not.toHaveBeenCalled();
     } finally {
@@ -116,14 +135,26 @@ describe('Task list quiet regrouping', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       row(completed.id)!.querySelector<HTMLButtonElement>('[data-nav]')!.focus();
-      send('session', { session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() } });
+      send('session', {
+        session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() },
+      });
       await act(async () => {});
-      await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
-      expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`)).not.toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000);
+      });
+      expect(
+        document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
+      ).not.toBeNull();
       document.querySelector<HTMLButtonElement>('button[aria-label="Search threads"]')!.focus();
-      await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
-      expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`)).not.toBeNull();
-      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4999);
+      });
+      expect(
+        document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
+      ).not.toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
       expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`)).toBeNull();
       expect(startViewTransition).not.toHaveBeenCalled();
     } finally {
@@ -135,13 +166,21 @@ describe('Task list quiet regrouping', () => {
     const { send, completed } = await home();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      send('session', { session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() } });
+      send('session', {
+        session: { ...completed, stage: 'settled', settled_by: 'auto', settled_at: new Date().toISOString() },
+      });
       await act(async () => {});
-      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
       send('session', { session: { ...completed, state: 'working' } });
       await act(async () => {});
-      await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
-      expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`)).not.toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000);
+      });
+      expect(
+        document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${completed.id}"]`),
+      ).not.toBeNull();
       expect(row(completed.id)?.textContent).toContain('Working');
       expect(startViewTransition).not.toHaveBeenCalled();
     } finally {
@@ -166,7 +205,9 @@ describe('Task list quiet regrouping', () => {
   test('a manually settled Task moves immediately without a view transition', async () => {
     const { send, active } = await home();
     send('session', { session: { ...active, stage: 'settled', settled_at: new Date().toISOString() } });
-    await waitFor(() => expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${active.id}"]`)).toBeNull());
+    await waitFor(() =>
+      expect(document.querySelector(`ul[aria-label="Unsettled threads"] [data-task-row="${active.id}"]`)).toBeNull(),
+    );
     expect(startViewTransition).not.toHaveBeenCalled();
   });
 });
@@ -175,12 +216,16 @@ describe('Task list rendering', () => {
   test('opening a Thread re-renders only the rows it selects and unselects, though its stream starts with a new snapshot', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
     const first = document.querySelector('nav[aria-label="Threads"] [data-task-row]')!.getAttribute('data-task-row')!;
     rowRenders.length = 0;
     await user.click(side.getByRole('button', { name: /Set up the dependency lockfile/ }));
     await waitFor(() => expect(document.querySelector('main section[aria-label="Conversation"]')).not.toBeNull());
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
     expect(rowRenders.length).toBeGreaterThan(0);
     // The opened row, and the first row, which held the list's one tab stop.
     expect(new Set(rowRenders).difference(new Set(['t17', first]))).toEqual(new Set());

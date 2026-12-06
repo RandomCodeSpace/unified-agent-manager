@@ -53,9 +53,13 @@ function measure(text: string, font: string): number {
 function nodeSize(n: FlowGraph['nodes'][number]) {
   const text = measure(n.label, FONT);
   const lines = n.label.split('\n').length;
-  if (n.kind === 'decision') return { width: Math.max(140, Math.round(text * 1.6 + 48)), height: 72 + (lines - 1) * LINE };
+  if (n.kind === 'decision')
+    return { width: Math.max(140, Math.round(text * 1.6 + 48)), height: 72 + (lines - 1) * LINE };
   // padding 14 + (store icon 22 + gap 8) + text + padding 14; the rule under a name with details takes DETAIL_RULE.
-  return { width: Math.max(96, 28 + (n.kind === 'store' ? 30 : 0) + text), height: 26 + lines * LINE + (lines > 1 ? DETAIL_RULE : 0) };
+  return {
+    width: Math.max(96, 28 + (n.kind === 'store' ? 30 : 0) + text),
+    height: 26 + lines * LINE + (lines > 1 ? DETAIL_RULE : 0),
+  };
 }
 
 /** The flowchart laid out in `dir`, as React Flow nodes and edges in ELK's coordinates. */
@@ -86,7 +90,12 @@ export async function layoutFlow(graph: FlowGraph, dir: 'LR' | 'TB'): Promise<Fl
     edges: [],
   };
   const elkNodes = new Map<string, ElkNode>();
-  for (const g of graph.groups) elkNodes.set(g.id, { id: g.id, children: [], layoutOptions: { 'elk.padding': '[top=36,left=14,bottom=14,right=14]' } });
+  for (const g of graph.groups)
+    elkNodes.set(g.id, {
+      id: g.id,
+      children: [],
+      layoutOptions: { 'elk.padding': '[top=36,left=14,bottom=14,right=14]' },
+    });
   const [inSide, outSide] = dir === 'LR' ? ['WEST', 'EAST'] : ['NORTH', 'SOUTH'];
   for (const n of graph.nodes) {
     const node: ElkNode = { id: n.id, ...nodeSize(n) };
@@ -100,11 +109,19 @@ export async function layoutFlow(graph: FlowGraph, dir: 'LR' | 'TB'): Promise<Fl
     }
     elkNodes.set(n.id, node);
   }
-  for (const item of [...graph.groups, ...graph.nodes]) ((item.group && elkNodes.get(item.group)) || root).children!.push(elkNodes.get(item.id)!);
+  for (const item of [...graph.groups, ...graph.nodes])
+    ((item.group && elkNodes.get(item.group)) || root).children!.push(elkNodes.get(item.id)!);
   const decisions = new Set(graph.nodes.filter((n) => n.kind === 'decision').map((n) => n.id));
   graph.edges.forEach((e, i) => {
-    const edge: ElkExtendedEdge = { id: `e${i}`, sources: [decisions.has(e.from) ? `${e.from}:out` : e.from], targets: [decisions.has(e.to) ? `${e.to}:in` : e.to] };
-    if (e.label) edge.labels = [{ text: e.label, width: measure(e.label, LABEL_FONT) + 12, height: 4 + e.label.split('\n').length * 14 }];
+    const edge: ElkExtendedEdge = {
+      id: `e${i}`,
+      sources: [decisions.has(e.from) ? `${e.from}:out` : e.from],
+      targets: [decisions.has(e.to) ? `${e.to}:in` : e.to],
+    };
+    if (e.label)
+      edge.labels = [
+        { text: e.label, width: measure(e.label, LABEL_FONT) + 12, height: 4 + e.label.split('\n').length * 14 },
+      ];
     root.edges!.push(edge);
   });
 
@@ -122,10 +139,29 @@ export async function layoutFlow(graph: FlowGraph, dir: 'LR' | 'TB'): Promise<Fl
       abs.set(c.id, { x: origin.x + position.x, y: origin.y + position.y });
       const n = byId.get(c.id);
       // A node dragged to its group's edge grows the group.
-      const common = { id: c.id, position, width: c.width, height: c.height, ...(parent.id === '__root' ? {} : { parentId: parent.id, expandParent: true }) };
-      nodes.push(n
-        ? { ...common, type: n.kind === 'decision' ? 'decision' : 'box', data: { label: n.label, kind: n.kind, dir } satisfies FlowNodeData, ariaLabel: n.label.replaceAll('\n', ' ') }
-        : { ...common, type: 'group', data: { label: groupLabel.get(c.id) ?? c.id, dir }, selectable: false, focusable: false });
+      const common = {
+        id: c.id,
+        position,
+        width: c.width,
+        height: c.height,
+        ...(parent.id === '__root' ? {} : { parentId: parent.id, expandParent: true }),
+      };
+      nodes.push(
+        n
+          ? {
+              ...common,
+              type: n.kind === 'decision' ? 'decision' : 'box',
+              data: { label: n.label, kind: n.kind, dir } satisfies FlowNodeData,
+              ariaLabel: n.label.replaceAll('\n', ' '),
+            }
+          : {
+              ...common,
+              type: 'group',
+              data: { label: groupLabel.get(c.id) ?? c.id, dir },
+              selectable: false,
+              focusable: false,
+            },
+      );
       walk(c, abs.get(c.id)!);
     }
   };
@@ -135,7 +171,9 @@ export async function layoutFlow(graph: FlowGraph, dir: 'LR' | 'TB'): Promise<Fl
     const source = graph.edges[i];
     const o = abs.get((e as { container?: string }).container ?? '__root') ?? { x: 0, y: 0 };
     const s = e.sections?.[0];
-    const points = s ? [s.startPoint, ...(s.bendPoints ?? []), s.endPoint].map((p) => ({ x: p.x + o.x, y: p.y + o.y })) : [];
+    const points = s
+      ? [s.startPoint, ...(s.bendPoints ?? []), s.endPoint].map((p) => ({ x: p.x + o.x, y: p.y + o.y }))
+      : [];
     const l = e.labels?.[0];
     return {
       id: e.id,
@@ -147,7 +185,9 @@ export async function layoutFlow(graph: FlowGraph, dir: 'LR' | 'TB'): Promise<Fl
       data: {
         points,
         label: source.label,
-        labelPos: l ? { x: (l.x ?? 0) + o.x + (l.width ?? 0) / 2, y: (l.y ?? 0) + o.y + (l.height ?? 0) / 2 } : undefined,
+        labelPos: l
+          ? { x: (l.x ?? 0) + o.x + (l.width ?? 0) / 2, y: (l.y ?? 0) + o.y + (l.height ?? 0) / 2 }
+          : undefined,
         dashed: source.dashed,
         thick: source.thick,
         head: source.head,

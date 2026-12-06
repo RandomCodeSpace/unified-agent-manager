@@ -10,9 +10,27 @@ import { composer, log, openTask } from './render';
 function fixture(overrides: Partial<PlanReview> = {}) {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't16')!;
-  const plan: PlanReview = { request_id: 'plan-review', summary: 'Keep data and validate it', revision: 2, content: '# Plan\n\n1. Keep data.\n2. Validate it.', previous: '# Plan\n\n1. Keep data.', actions: ['autopilot', 'autopilot_fleet', 'interactive', 'exit_only'], recommended: 'interactive', ...overrides };
+  const plan: PlanReview = {
+    request_id: 'plan-review',
+    summary: 'Keep data and validate it',
+    revision: 2,
+    content: '# Plan\n\n1. Keep data.\n2. Validate it.',
+    previous: '# Plan\n\n1. Keep data.',
+    actions: ['autopilot', 'autopilot_fleet', 'interactive', 'exit_only'],
+    recommended: 'interactive',
+    ...overrides,
+  };
   task.capabilities.plan = true;
-  task.interactions = [{ id: plan.request_id, kind: 'plan_review', title: 'Plan ready', state: 'pending', time: new Date().toISOString(), plan }];
+  task.interactions = [
+    {
+      id: plan.request_id,
+      kind: 'plan_review',
+      title: 'Plan ready',
+      state: 'pending',
+      time: new Date().toISOString(),
+      plan,
+    },
+  ];
   task.state = 'awaiting_answer';
   task.pending = 1;
   vi.spyOn(data, 'seed').mockReturnValue(state);
@@ -25,7 +43,14 @@ describe('native plan review', () => {
   test('a question that waits while the plan holds the composer is a card, not hidden', async () => {
     const { task } = fixture();
     task.capabilities.questions = true;
-    task.interactions.push({ id: 'question-beside-plan', kind: 'question', title: 'Which database?', state: 'pending', time: new Date().toISOString(), questions: [{ text: 'Which database?', custom: true, choices: ['Postgres', 'SQLite'] }] });
+    task.interactions.push({
+      id: 'question-beside-plan',
+      kind: 'question',
+      title: 'Which database?',
+      state: 'pending',
+      time: new Date().toISOString(),
+      questions: [{ text: 'Which database?', custom: true, choices: ['Postgres', 'SQLite'] }],
+    });
     task.pending = 2;
     await openTask('t16');
     await box().findByText('Plan ready');
@@ -80,22 +105,31 @@ describe('native plan review', () => {
     expect(draft).toHaveBeenCalledTimes(2);
   });
 
-  test.each(['empty', 'deleted', 'error'] as const)('current draft %s stays distinct and the reviewed snapshot remains available', async (state) => {
-    fixture();
-    const draft = vi.spyOn(api, 'planDraft');
-    if (state === 'error') draft.mockRejectedValue(new Error('Current draft read failed'));
-    else draft.mockResolvedValue({ exists: state === 'empty', content: '' });
-    const { user } = await openTask('t16');
-    await user.click(box().getByRole('button', { name: 'Read plan' }));
-    const reader = within(await screen.findByRole('dialog', { name: 'Plan' }));
-    await user.click(reader.getByRole('button', { name: 'Current draft' }));
-    await reader.findByText(state === 'error' ? 'Current draft read failed' : state === 'empty' ? 'The current draft is empty.' : 'The current draft is missing or was deleted. The reviewed snapshot is still available.');
-    await user.click(reader.getByRole('button', { name: 'Current draft', pressed: true }));
-    expect(reader.getByText('Validate it.')).toBeTruthy();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Plan' })).toBeNull());
-    expect(box().getByRole('radio', { name: 'Implement interactively' }).getAttribute('aria-checked')).toBe('true');
-  });
+  test.each(['empty', 'deleted', 'error'] as const)(
+    'current draft %s stays distinct and the reviewed snapshot remains available',
+    async (state) => {
+      fixture();
+      const draft = vi.spyOn(api, 'planDraft');
+      if (state === 'error') draft.mockRejectedValue(new Error('Current draft read failed'));
+      else draft.mockResolvedValue({ exists: state === 'empty', content: '' });
+      const { user } = await openTask('t16');
+      await user.click(box().getByRole('button', { name: 'Read plan' }));
+      const reader = within(await screen.findByRole('dialog', { name: 'Plan' }));
+      await user.click(reader.getByRole('button', { name: 'Current draft' }));
+      await reader.findByText(
+        state === 'error'
+          ? 'Current draft read failed'
+          : state === 'empty'
+            ? 'The current draft is empty.'
+            : 'The current draft is missing or was deleted. The reviewed snapshot is still available.',
+      );
+      await user.click(reader.getByRole('button', { name: 'Current draft', pressed: true }));
+      expect(reader.getByText('Validate it.')).toBeTruthy();
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Plan' })).toBeNull());
+      expect(box().getByRole('radio', { name: 'Implement interactively' }).getAttribute('aria-checked')).toBe('true');
+    },
+  );
 
   test('shortened previous revision is labelled without disabling the complete current review', async () => {
     fixture({ previous_truncated: true });
@@ -105,11 +139,17 @@ describe('native plan review', () => {
     expect(reader.getByText('The previous revision is shortened. These changes are incomplete.')).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Plan' })).toBeNull());
-    expect(box().getByRole('radio', { name: 'Implement interactively' }).closest('fieldset')).toHaveProperty('disabled', false);
+    expect(box().getByRole('radio', { name: 'Implement interactively' }).closest('fieldset')).toHaveProperty(
+      'disabled',
+      false,
+    );
   });
   test('on a phone a long summary scrolls on its own, so every offered action stays reachable', async () => {
     const [width, height] = [window.innerWidth, window.innerHeight];
-    onTestFinished(() => { window.innerWidth = width; window.innerHeight = height; });
+    onTestFinished(() => {
+      window.innerWidth = width;
+      window.innerHeight = height;
+    });
     window.innerWidth = 390;
     window.innerHeight = 844;
     fixture({ summary: 'Create the fixture file and its nested plan, then verify both markers. '.repeat(20) });
@@ -142,7 +182,11 @@ describe('native plan review', () => {
     localStorage.setItem('uam.draft.t16', JSON.stringify({ text: 'next thread message', files: [], attachments: [] }));
     const { user, mock } = await openTask('t16');
     await user.type(composer(), 'Add a rollback check');
-    expect(box().getAllByRole('radio').some((r) => r.getAttribute('aria-checked') === 'true')).toBe(false);
+    expect(
+      box()
+        .getAllByRole('radio')
+        .some((r) => r.getAttribute('aria-checked') === 'true'),
+    ).toBe(false);
     // The plan review arrived over a saved draft, activating the arrival guard for ARRIVAL_GUARD_MS.
     await new Promise((r) => setTimeout(r, ARRIVAL_GUARD_MS + 50));
     await user.keyboard('{Enter}');
@@ -154,7 +198,11 @@ describe('native plan review', () => {
   test('an unoffered recommendation selects nothing; choosing an action clears feedback', async () => {
     fixture({ actions: ['interactive', 'exit_only'], recommended: 'autopilot' });
     const { user, mock } = await openTask('t16');
-    expect(box().getAllByRole('radio').some((r) => r.getAttribute('aria-checked') === 'true')).toBe(false);
+    expect(
+      box()
+        .getAllByRole('radio')
+        .some((r) => r.getAttribute('aria-checked') === 'true'),
+    ).toBe(false);
     expect(box().getByRole('button', { name: 'Approve plan' }).getAttribute('aria-disabled')).toBe('true');
     await user.type(composer(), 'Maybe revise');
     await user.click(box().getByRole('radio', { name: 'Leave planning' }));
@@ -187,7 +235,10 @@ describe('native plan review', () => {
   test('Stop stays available while reviewing, and a shortened plan cannot be approved', async () => {
     fixture({ truncated: true });
     const { user, mock } = await openTask('t16');
-    expect(box().getByRole('radio', { name: 'Implement interactively' }).closest('fieldset')).toHaveProperty('disabled', true);
+    expect(box().getByRole('radio', { name: 'Implement interactively' }).closest('fieldset')).toHaveProperty(
+      'disabled',
+      true,
+    );
     expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Stop turn' }));
     await waitFor(() => expect(box().queryByText('Plan ready')).toBeNull());
@@ -200,7 +251,15 @@ describe('native plan review', () => {
     task.pending = 0;
     task.interactions[0].state = 'answered';
     task.interactions[0].resolution = 'interactive';
-    task.items = [{ id: 'plan-native-id', kind: 'notice', time: new Date().toISOString(), text: 'Plan approved · Keep data\nImplement interactively', plan: { request_id: 'native-id', summary: plan.summary } }];
+    task.items = [
+      {
+        id: 'plan-native-id',
+        kind: 'notice',
+        time: new Date().toISOString(),
+        text: 'Plan approved · Keep data\nImplement interactively',
+        plan: { request_id: 'native-id', summary: plan.summary },
+      },
+    ];
     const read = vi.spyOn(api, 'planReview').mockResolvedValue({ ...plan, request_id: 'native-id' });
     const { user } = await openTask('t16');
     expect(log().getByText('Plan approved · Keep data Implement interactively')).toBeTruthy();

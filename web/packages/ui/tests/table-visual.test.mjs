@@ -3,7 +3,7 @@ import test from 'node:test';
 import { barColumns, cellStatus, magnitude, numeric, rowsBelow, statusColumns } from '../src/lib/table-visual.ts';
 
 // A table as MarkdownTable builds it: column names and each row's cell text.
-const table = (names, ...rows) => [names.map(name => ({ name })), rows.map(values => ({ values }))];
+const table = (names, ...rows) => [names.map((name) => ({ name })), rows.map((values) => ({ values }))];
 const bars = (names, ...rows) => barColumns(...table(names, ...rows));
 
 test('numeric reads numbers as tables print them and leaves IDs, dates and units as text', () => {
@@ -16,18 +16,34 @@ test('numeric reads numbers as tables print them and leaves IDs, dates and units
 });
 
 test('quantity columns get their largest value; label and zero columns get none', () => {
-  assert.deepEqual(bars(['package', 'requests', 'p95 ms', 'errors', 'retries'],
-    ['router', '48,210', '182', '37', '0'],
-    ['auth', '31,904', '41', '3', '0'],
-    ['health', '864', '2', '0', '0'],
-  ), [null, 48210, 182, 37, null]);
+  assert.deepEqual(
+    bars(
+      ['package', 'requests', 'p95 ms', 'errors', 'retries'],
+      ['router', '48,210', '182', '37', '0'],
+      ['auth', '31,904', '41', '3', '0'],
+      ['health', '864', '2', '0', '0'],
+    ),
+    [null, 48210, 182, 37, null],
+  );
   // Empty cells are skipped, not counted as zero or as doubt.
   assert.deepEqual(bars(['a'], ['5'], [''], ['7'], ['2']), [7]);
 });
 
 test('ID, port, pid, line, year, version and # headers stay plain', () => {
   const rows = [['4127'], ['4213'], ['4388']];
-  for (const name of ['id', 'ID', 'user_id', 'Ticket IDs', 'port', 'PID', 'line', 'year', 'Version', '#', '# of runs']) {
+  for (const name of [
+    'id',
+    'ID',
+    'user_id',
+    'Ticket IDs',
+    'port',
+    'PID',
+    'line',
+    'year',
+    'Version',
+    '#',
+    '# of runs',
+  ]) {
     assert.deepEqual(bars([name], ...rows), [null], name);
   }
   // A word that merely contains those letters is a quantity.
@@ -66,20 +82,40 @@ test('figures with one unit family get bars scaled within it; mixed families and
 test('fewer than 3 numbers, more than 500 rows or more than 12 columns get no bars', () => {
   assert.deepEqual(bars(['count'], ['5'], ['7']), [null]);
   assert.deepEqual(bars(['count'], ['5'], [''], ['7']), [null]);
-  const many = Array.from({ length: 600 }, (_, i) => [String((i * 7) % 600 + 3)]);
+  const many = Array.from({ length: 600 }, (_, i) => [String(((i * 7) % 600) + 3)]);
   assert.equal(bars(['count'], ...many), null);
   const capped = many.slice(0, 500);
   assert.deepEqual(bars(['count'], ...capped), [Math.max(...capped.map(([v]) => Number(v)))]);
   const wide = Array.from({ length: 13 }, (_, i) => `c${i}`);
-  assert.equal(bars(wide, wide.map(() => '5'), wide.map(() => '6'), wide.map(() => '8')), null);
+  assert.equal(
+    bars(
+      wide,
+      wide.map(() => '5'),
+      wide.map(() => '6'),
+      wide.map(() => '8'),
+    ),
+    null,
+  );
 });
 
 test('status columns: every non-empty cell, two or more, is a status word or mark', () => {
-  assert.deepEqual(statusColumns(...table(['Suite', 'Result', 'Note'], ['web', 'pass', 'ok'], ['go', 'Failed', 'slow'], ['lint', '', ''])), [false, true, false]);
+  assert.deepEqual(
+    statusColumns(
+      ...table(['Suite', 'Result', 'Note'], ['web', 'pass', 'ok'], ['go', 'Failed', 'slow'], ['lint', '', '']),
+    ),
+    [false, true, false],
+  );
   assert.deepEqual(statusColumns(...table(['Check'], ['✅'], ['❌'], ['⚠️'])), [true]);
   assert.deepEqual(statusColumns(...table(['Breaking?'], ['yes'], ['no'])), [false]);
   assert.deepEqual(statusColumns(...table(['Result'], ['pass'])), [false]);
-  assert.deepEqual(['pass', ' FAILED ', '✓', '⚠️', 'skipped', 'maybe'].map(cellStatus), ['ok', 'fail', 'ok', 'warn', 'skip', null]);
+  assert.deepEqual(['pass', ' FAILED ', '✓', '⚠️', 'skipped', 'maybe'].map(cellStatus), [
+    'ok',
+    'fail',
+    'ok',
+    'warn',
+    'skip',
+    null,
+  ]);
 });
 
 test('rowsBelow counts rows starting at or past the visible bottom, and none at the end or without overflow', () => {
@@ -87,6 +123,13 @@ test('rowsBelow counts rows starting at or past the visible bottom, and none at 
   assert.equal(rowsBelow({ scrollTop: 0, scrollHeight: 150, clientHeight: 90 }, 90, tops), 2);
   assert.equal(rowsBelow({ scrollTop: 0, scrollHeight: 150, clientHeight: 89 }, 89, tops), 2);
   // Scrolled to within a pixel of the end, or not overflowing at all.
-  assert.equal(rowsBelow({ scrollTop: 59.5, scrollHeight: 150, clientHeight: 90 }, 90, tops.map(top => top - 59.5)), 0);
+  assert.equal(
+    rowsBelow(
+      { scrollTop: 59.5, scrollHeight: 150, clientHeight: 90 },
+      90,
+      tops.map((top) => top - 59.5),
+    ),
+    0,
+  );
   assert.equal(rowsBelow({ scrollTop: 0, scrollHeight: 90, clientHeight: 90 }, 90, tops), 0);
 });

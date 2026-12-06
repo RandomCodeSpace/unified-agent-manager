@@ -4,10 +4,36 @@ import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState } from './harness';
 import { threadId, yolo } from './transcript-helpers';
 
-test('a Markdown preview renders and toggles to source, reloads in place when a tool edits the file, and Reload reads other changes', async ({ page, project, model, uam, workdir }) => {
+test('a Markdown preview renders and toggles to source, reloads in place when a tool edits the file, and Reload reads other changes', async ({
+  page,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
   const file = path.join(workdir, 'notes.md');
-  model.toolRound('write notes', [{ id: 'call_md', name: 'create', arguments: { path: file, file_text: '# Notes title\n\n- first point\n- second point\n' } }], 'Wrote the notes.');
-  model.toolRound('edit notes', [{ id: 'call_edit', name: 'edit', arguments: { path: file, old_str: '- second point', new_str: '- edited point' } }], 'Edited the notes.');
+  model.toolRound(
+    'write notes',
+    [
+      {
+        id: 'call_md',
+        name: 'create',
+        arguments: { path: file, file_text: '# Notes title\n\n- first point\n- second point\n' },
+      },
+    ],
+    'Wrote the notes.',
+  );
+  model.toolRound(
+    'edit notes',
+    [
+      {
+        id: 'call_edit',
+        name: 'edit',
+        arguments: { path: file, old_str: '- second point', new_str: '- edited point' },
+      },
+    ],
+    'Edited the notes.',
+  );
   await startThread(page, project, 'write notes');
   await yolo(page, uam.api);
   const conv = conversation(page);
@@ -44,15 +70,54 @@ test('a Markdown preview renders and toggles to source, reloads in place when a 
   await expect(preview.getByRole('listitem')).toHaveText(['changed outside']);
 });
 
-test('a page built from several files runs in the preview, reloads when its style sheet changes, shows its source and a phone width, and its folder opens in a tab', async ({ page, project, model, uam, workdir }) => {
+test('a page built from several files runs in the preview, reloads when its style sheet changes, shows its source and a phone width, and its folder opens in a tab', async ({
+  page,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
   const site = path.join(workdir, 'site');
   fs.mkdirSync(site);
-  model.toolRound('build the site', [
-    { id: 'call_html', name: 'create', arguments: { path: path.join(site, 'index.html'), file_text: '<!doctype html><link rel="stylesheet" href="style.css"><h1>Site title</h1><p id="out"></p><script src="app.js"></script>\n' } },
-    { id: 'call_css', name: 'create', arguments: { path: path.join(site, 'style.css'), file_text: 'h1 { color: rgb(200, 0, 0) }\n' } },
-    { id: 'call_js', name: 'create', arguments: { path: path.join(site, 'app.js'), file_text: "document.getElementById('out').textContent = 'ran by app.js';\n" } },
-  ], 'Built `site/index.html`.');
-  model.toolRound('recolour the title', [{ id: 'call_recolour', name: 'edit', arguments: { path: path.join(site, 'style.css'), old_str: 'rgb(200, 0, 0)', new_str: 'rgb(0, 0, 200)' } }], 'Recoloured the title.');
+  model.toolRound(
+    'build the site',
+    [
+      {
+        id: 'call_html',
+        name: 'create',
+        arguments: {
+          path: path.join(site, 'index.html'),
+          file_text:
+            '<!doctype html><link rel="stylesheet" href="style.css"><h1>Site title</h1><p id="out"></p><script src="app.js"></script>\n',
+        },
+      },
+      {
+        id: 'call_css',
+        name: 'create',
+        arguments: { path: path.join(site, 'style.css'), file_text: 'h1 { color: rgb(200, 0, 0) }\n' },
+      },
+      {
+        id: 'call_js',
+        name: 'create',
+        arguments: {
+          path: path.join(site, 'app.js'),
+          file_text: "document.getElementById('out').textContent = 'ran by app.js';\n",
+        },
+      },
+    ],
+    'Built `site/index.html`.',
+  );
+  model.toolRound(
+    'recolour the title',
+    [
+      {
+        id: 'call_recolour',
+        name: 'edit',
+        arguments: { path: path.join(site, 'style.css'), old_str: 'rgb(200, 0, 0)', new_str: 'rgb(0, 0, 200)' },
+      },
+    ],
+    'Recoloured the title.',
+  );
   await startThread(page, project, 'build the site');
   await yolo(page, uam.api);
   const conv = conversation(page);
@@ -62,7 +127,7 @@ test('a page built from several files runs in the preview, reloads when its styl
   const preview = page.getByRole('complementary', { name: 'Preview index.html' });
   const frame = preview.locator('iframe').contentFrame();
   await expect(frame.getByText('ran by app.js')).toBeVisible();
-  const colour = () => frame.getByRole('heading', { name: 'Site title' }).evaluate(el => getComputedStyle(el).color);
+  const colour = () => frame.getByRole('heading', { name: 'Site title' }).evaluate((el) => getComputedStyle(el).color);
   await expect.poll(colour).toBe('rgb(200, 0, 0)');
 
   // The agent edits only the style sheet: the page loads again with it.
@@ -84,7 +149,12 @@ test('a page built from several files runs in the preview, reloads when its styl
   await tab.close();
 });
 
-test('a folder reference lists the folder in the preview; a file in it opens, ignored files and folders outside the Thread\'s folder do not', async ({ page, project, model, workdir }) => {
+test("a folder reference lists the folder in the preview; a file in it opens, ignored files and folders outside the Thread's folder do not", async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   fs.mkdirSync(path.join(workdir, 'src', 'lib'), { recursive: true });
   fs.writeFileSync(path.join(workdir, '.gitignore'), '*.log\n');
   fs.writeFileSync(path.join(workdir, 'src', 'app.go'), 'package app\n');
@@ -112,9 +182,14 @@ test('a folder reference lists the folder in the preview; a file in it opens, ig
   await expect(list.getByRole('button')).toHaveText([/^lib\//, /^app\.go/]);
   await expect(list).not.toContainText('debug.log');
   await list.getByRole('button', { name: /^lib\// }).click();
-  await expect(page.getByRole('complementary', { name: 'Preview lib' }).getByRole('list', { name: 'Files in src/lib' })).toContainText('util.go');
+  await expect(
+    page.getByRole('complementary', { name: 'Preview lib' }).getByRole('list', { name: 'Files in src/lib' }),
+  ).toContainText('util.go');
   await page.getByRole('button', { name: 'Up to src' }).click();
-  await preview.getByRole('list', { name: 'Files in src' }).getByRole('button', { name: /^app\.go/ }).click();
+  await preview
+    .getByRole('list', { name: 'Files in src' })
+    .getByRole('button', { name: /^app\.go/ })
+    .click();
   await expect(page.getByRole('complementary', { name: 'Preview app.go' })).toContainText('package app');
   fs.rmSync(outside, { recursive: true, force: true });
 });

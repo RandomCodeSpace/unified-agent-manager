@@ -37,7 +37,9 @@ test('a rate limit reads as one plain sentence, folds raw detail into Details, a
   const state = await screen.findByRole('group', { name: 'State: Error' });
   expect(within(state).getByText('Error').closest('[title]')?.getAttribute('title')).toBe('Rate limit reached');
   await user.hover(row().querySelector('button[data-nav]')!);
-  await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toContain('Rate limit reached'));
+  await waitFor(() =>
+    expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toContain('Rate limit reached'),
+  );
 });
 
 test('mock t4 (401 Bad credentials) shows one sentence, folds the raw notice into Details, and offers Sign in again before Resend', async () => {
@@ -63,7 +65,9 @@ test('a backend-classified authentication failure offers Sign in again and opens
     t.items = t.items.filter((i) => i.kind === 'user');
   });
   const { user } = await openTask('t4');
-  expect((await screen.findByRole('alert')).textContent).toBe('Sign in to your account in Settings, then send your message again.');
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Sign in to your account in Settings, then send your message again.',
+  );
   const signIn = screen.getByRole('button', { name: 'Sign in again' });
   const resend = screen.getByRole('button', { name: 'Resend last prompt' });
   expect(signIn.compareDocumentPosition(resend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

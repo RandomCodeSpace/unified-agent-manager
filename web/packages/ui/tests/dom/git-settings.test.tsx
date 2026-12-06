@@ -25,11 +25,15 @@ test.each([
     await user.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(save).toHaveBeenLastCalledWith({ [key]: 'Be brief.' }));
     const reset = form.getByRole('button', { name: 'Reset to default' });
-    await waitFor(() => expect(reset.hasAttribute('disabled') || reset.getAttribute('aria-disabled') === 'true').toBe(false));
+    await waitFor(() =>
+      expect(reset.hasAttribute('disabled') || reset.getAttribute('aria-disabled') === 'true').toBe(false),
+    );
     await user.click(reset);
     await waitFor(() => expect(save).toHaveBeenLastCalledWith({ [key]: '' }));
     await waitFor(() => expect(prompt.value).toBe(''));
-  } finally { save.mockRestore(); }
+  } finally {
+    save.mockRestore();
+  }
 });
 
 test('the co-author name appears once the switch is on, and an empty one leaves it to Copilot', async () => {
@@ -45,10 +49,16 @@ test('the co-author name appears once the switch is on, and an empty one leaves 
     await waitFor(() => expect(name.readOnly).toBe(false));
     await user.type(name, ' Ada <ada@example.com> ');
     await user.click(within(name.closest('form')!).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(save).toHaveBeenLastCalledWith({ coauthor: { enabled: true, name: 'Ada <ada@example.com>' } }));
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith({ coauthor: { enabled: true, name: 'Ada <ada@example.com>' } }),
+    );
     await waitFor(() => expect(toggle.hasAttribute('data-disabled')).toBe(false));
     await user.click(toggle);
-    await waitFor(() => expect(save).toHaveBeenLastCalledWith({ coauthor: { enabled: false, name: 'Ada <ada@example.com>' } }));
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith({ coauthor: { enabled: false, name: 'Ada <ada@example.com>' } }),
+    );
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Co-author name' })).toBeNull());
-  } finally { save.mockRestore(); }
+  } finally {
+    save.mockRestore();
+  }
 });

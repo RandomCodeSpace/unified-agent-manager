@@ -6,11 +6,24 @@ import { composer, openTask } from './render';
 
 function fixture() {
   const state = data.seed();
-  const source = state.tasks.find(t => t.id === 't3')!;
+  const source = state.tasks.find((t) => t.id === 't3')!;
   source.capabilities.fork = true;
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const forked = () => {
-    const target = { ...source, id: 'native-branch', name: 'Native branch', fork_of: source.id, stage: 'active' as const, open: false, state: 'closed' as const, not_started: true, pending: 0, interactions: [], queue: [], items: source.items.map(it => ({ ...it })) };
+    const target = {
+      ...source,
+      id: 'native-branch',
+      name: 'Native branch',
+      fork_of: source.id,
+      stage: 'active' as const,
+      open: false,
+      state: 'closed' as const,
+      not_started: true,
+      pending: 0,
+      interactions: [],
+      queue: [],
+      items: source.items.map((it) => ({ ...it })),
+    };
     state.tasks.push(target);
     return target;
   };
@@ -32,7 +45,7 @@ describe('native task branching', () => {
     await user.click(within(picker).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Branch from here' })).toBeNull());
     expect(fork).not.toHaveBeenCalled();
-    expect(mock.received.filter(r => r.route === 'prompt')).toHaveLength(0);
+    expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
@@ -56,17 +69,20 @@ describe('native task branching', () => {
     expect(row.textContent).not.toContain('Closed');
     const [sourceId, request] = fork.mock.calls[0];
     expect(sourceId).toBe(source.id);
-    expect(source.items.some(it => it.kind === 'user' && !it.delivery && it.id === request.user_item_id)).toBe(true);
+    expect(source.items.some((it) => it.kind === 'user' && !it.delivery && it.id === request.user_item_id)).toBe(true);
     expect(request.model).toBe(source.model);
     expect(request.request_id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(mock.received.filter(r => r.route === 'prompt')).toHaveLength(0);
+    expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
     await user.click(await screen.findByRole('button', { name: 'the source thread' }));
     await waitFor(() => expect(composer().value).toBe('Draft stays on the source'));
   });
 
   test('Default is an explicit target choice and a transport retry keeps its request identity', async () => {
     const { forked } = fixture();
-    const fork = vi.spyOn(api, 'fork').mockRejectedValueOnce(new Error('Connection lost')).mockImplementationOnce(async () => forked());
+    const fork = vi
+      .spyOn(api, 'fork')
+      .mockRejectedValueOnce(new Error('Connection lost'))
+      .mockImplementationOnce(async () => forked());
     const { user } = await openTask('t3');
     await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
@@ -85,7 +101,9 @@ describe('native task branching', () => {
 
   test('an unresolved native result disables blind refork and preserves the request', async () => {
     fixture();
-    const fork = vi.spyOn(api, 'fork').mockRejectedValue(new ApiError(409, 'Branch outcome is unknown', { code: 'fork_uncertain' }));
+    const fork = vi
+      .spyOn(api, 'fork')
+      .mockRejectedValue(new ApiError(409, 'Branch outcome is unknown', { code: 'fork_uncertain' }));
     const { user } = await openTask('t3');
     await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
@@ -102,8 +120,13 @@ describe('native task branching', () => {
 
   test('Dismiss clears only the unresolved request for this reply and model, never reforking', async () => {
     fixture();
-    const fork = vi.spyOn(api, 'fork').mockRejectedValue(new ApiError(409, 'Branch outcome is unknown', { code: 'fork_uncertain' }));
-    const dismiss = vi.spyOn(api, 'dismissFork').mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValueOnce(undefined);
+    const fork = vi
+      .spyOn(api, 'fork')
+      .mockRejectedValue(new ApiError(409, 'Branch outcome is unknown', { code: 'fork_uncertain' }));
+    const dismiss = vi
+      .spyOn(api, 'dismissFork')
+      .mockRejectedValueOnce(new Error('Connection lost'))
+      .mockResolvedValueOnce(undefined);
     const { user } = await openTask('t3');
     await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
     await user.click(await screen.findByRole('menuitem', { name: 'Branch from here' }));
@@ -124,7 +147,11 @@ describe('native task branching', () => {
   test('a saved result that could not be added offers Add the existing branch, then Dismiss', async () => {
     const { forked } = fixture();
     const saved = new ApiError(404, 'could not add the existing branch: unknown project', { code: 'fork_saved' });
-    const fork = vi.spyOn(api, 'fork').mockRejectedValueOnce(saved).mockRejectedValueOnce(saved).mockImplementationOnce(async () => forked());
+    const fork = vi
+      .spyOn(api, 'fork')
+      .mockRejectedValueOnce(saved)
+      .mockRejectedValueOnce(saved)
+      .mockImplementationOnce(async () => forked());
     const dismiss = vi.spyOn(api, 'dismissFork');
     const { user } = await openTask('t3');
     await user.click(screen.getAllByRole('button', { name: 'Turn actions' })[0]);
@@ -138,7 +165,7 @@ describe('native task branching', () => {
     await user.click(picker.getByRole('button', { name: 'Add the existing branch' }));
     await screen.findByRole('heading', { level: 1, name: 'Native branch' });
     expect(fork).toHaveBeenCalledTimes(3);
-    expect(new Set(fork.mock.calls.map(call => JSON.stringify(call[1]))).size).toBe(1);
+    expect(new Set(fork.mock.calls.map((call) => JSON.stringify(call[1]))).size).toBe(1);
     expect(dismiss).not.toHaveBeenCalled();
   });
 });

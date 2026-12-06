@@ -23,7 +23,10 @@ async function backgroundAI() {
 }
 
 /** Opens the log and waits for its first page. */
-async function openLog(card: Awaited<ReturnType<typeof backgroundAI>>['card'], user: Awaited<ReturnType<typeof backgroundAI>>['user']) {
+async function openLog(
+  card: Awaited<ReturnType<typeof backgroundAI>>['card'],
+  user: Awaited<ReturnType<typeof backgroundAI>>['user'],
+) {
   await user.click(card.getByRole('button', { name: 'Show log' }));
   await waitFor(() => expect(card.getAllByRole('listitem')).toHaveLength(25));
 }
@@ -115,15 +118,29 @@ describe('Background AI', () => {
     const mocked = window.fetch;
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const res = await mocked(input, init);
-      if (new URL(String(input instanceof Request ? input.url : input), location.href).pathname !== '/api/utility') return res;
+      if (new URL(String(input instanceof Request ? input.url : input), location.href).pathname !== '/api/utility')
+        return res;
       const page = (await res.json()) as UtilityLog;
-      return new Response(JSON.stringify({ ...page, today: { ...page.today, paused_purposes: ['suggest-replies'] } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ ...page, today: { ...page.today, paused_purposes: ['suggest-replies'] } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
     };
     await openLog(card, user);
-    expect(card.getByText(/^Paused until tomorrow \(midnight on the server, .+ here\) after repeated unusable answers: Suggested replies\./)).toBeTruthy();
+    expect(
+      card.getByText(
+        /^Paused until tomorrow \(midnight on the server, .+ here\) after repeated unusable answers: Suggested replies\./,
+      ),
+    ).toBeTruthy();
     const rail = within(screen.getByRole('navigation', { name: 'Settings sections' }));
-    await user.click(await rail.findByRole('button', { name: 'Conversation', description: 'Suggested replies are paused for today' }));
+    await user.click(
+      await rail.findByRole('button', { name: 'Conversation', description: 'Suggested replies are paused for today' }),
+    );
     const composer = within(await screen.findByRole('region', { name: 'Composer' }));
-    expect(composer.getByText(/^Paused until tomorrow \(midnight on the server, .+ here\) after repeated unusable answers from the Utility model\./)).toBeTruthy();
+    expect(
+      composer.getByText(
+        /^Paused until tomorrow \(midnight on the server, .+ here\) after repeated unusable answers from the Utility model\./,
+      ),
+    ).toBeTruthy();
   });
 });

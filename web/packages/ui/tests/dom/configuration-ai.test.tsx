@@ -17,9 +17,22 @@ function Scoped(props: Omit<ComponentProps<typeof ConfigurationSettings>, 'scope
 async function creator(kind: ConfigurationKind = 'agents', change?: (context: AppContextValue) => void) {
   install();
   const fixture = seed();
-  const context: AppContextValue = { meta: fixture.meta, metaError: null, loaded: true, settings: fixture.settings, dispatch: () => {}, narrow: false, usage: null, refreshMeta: vi.fn() };
+  const context: AppContextValue = {
+    meta: fixture.meta,
+    metaError: null,
+    loaded: true,
+    settings: fixture.settings,
+    dispatch: () => {},
+    narrow: false,
+    usage: null,
+    refreshMeta: vi.fn(),
+  };
   change?.(context);
-  const tree = () => <AppContext.Provider value={{ ...context }}><Scoped kind={kind} projects={fixture.projects} terminal={!!context.settings.terminal} /></AppContext.Provider>;
+  const tree = () => (
+    <AppContext.Provider value={{ ...context }}>
+      <Scoped kind={kind} projects={fixture.projects} terminal={!!context.settings.terminal} />
+    </AppContext.Provider>
+  );
   const view = render(tree());
   await screen.findByRole('group', { name: `${kind} in this scope` });
   return { context, user: userEvent.setup(), update: () => view.rerender(tree()) };
@@ -34,7 +47,10 @@ describe('AI configuration creator', () => {
     const { user } = await creator(kind);
     const original = window.fetch;
     const draftCalls: string[] = [];
-    window.fetch = (input, init) => { if (String(input).endsWith('/draft')) draftCalls.push(String(input)); return original(input, init); };
+    window.fetch = (input, init) => {
+      if (String(input).endsWith('/draft')) draftCalls.push(String(input));
+      return original(input, init);
+    };
     const before = (await api.configuration())[kind].length;
     await user.click(screen.getByText('Create with AI'));
     await user.type(screen.getByLabelText(`Describe your ${label}`), 'Help review a focused change.');
@@ -64,7 +80,11 @@ describe('AI configuration creator', () => {
     const saved = (await api.configuration())[kind].find((file) => file.name === name)!;
     expect(saved.content).toContain('Reviewed by the user');
     if (kind === 'agents') expect(saved.content).toContain('model: "gpt-5-mini"');
-    if (kind === 'hooks') expect(JSON.parse(saved.content).hooks.postToolUse[0]).toMatchObject({ env: { LOG_LEVEL: 'info' }, timeoutSec: 10 });
+    if (kind === 'hooks')
+      expect(JSON.parse(saved.content).hooks.postToolUse[0]).toMatchObject({
+        env: { LOG_LEVEL: 'info' },
+        timeoutSec: 10,
+      });
   });
 
   test('generation locks conflicting controls, keeps a failed brief, and retries without saving', async () => {
@@ -75,10 +95,17 @@ describe('AI configuration creator', () => {
     await user.type(brief, 'Review my changes.');
     const original = window.fetch;
     let finish!: (response: Response) => void;
-    window.fetch = vi.fn((input, init) => String(input).includes('/skills/draft') ? new Promise<Response>((resolve) => { finish = resolve; }) : original(input, init));
+    window.fetch = vi.fn((input, init) =>
+      String(input).includes('/skills/draft')
+        ? new Promise<Response>((resolve) => {
+            finish = resolve;
+          })
+        : original(input, init),
+    );
     await user.click(screen.getByRole('button', { name: 'Generate draft' }));
     expect(screen.getByRole('status').textContent).toContain('Nothing has been saved');
-    for (const name of ['Generate draft', 'Add skill', 'List skills', 'Install skills']) expect((screen.getByRole('button', { name, exact: true }) as HTMLButtonElement).disabled).toBe(true);
+    for (const name of ['Generate draft', 'Add skill', 'List skills', 'Install skills'])
+      expect((screen.getByRole('button', { name, exact: true }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('combobox', { name: 'Scope' }) as HTMLButtonElement).disabled).toBe(true);
     expect(brief.disabled).toBe(true);
     await act(async () => finish(Response.json({ error: 'Provider timed out. Try again.' }, { status: 502 })));
@@ -104,13 +131,19 @@ describe('AI configuration creator', () => {
     await user.type(screen.getByLabelText('Describe your hook file'), 'Log completed tools.');
     const original = window.fetch;
     const requests: string[] = [];
-    window.fetch = (input, init) => { if (String(input).includes('/hooks/draft')) requests.push(String(input)); return original(input, init); };
+    window.fetch = (input, init) => {
+      if (String(input).includes('/hooks/draft')) requests.push(String(input));
+      return original(input, init);
+    };
     await user.click(screen.getByRole('button', { name: 'Generate draft' }));
     await screen.findByRole('form', { name: 'Add hook file' });
     expect(requests).toEqual(['/api/configuration/hooks/draft?project_id=p1']);
     expect((await api.configuration('p1')).hooks).toHaveLength(0);
     const scopeReads: string[] = [];
-    window.fetch = (input, init) => { if (String(input).startsWith('/api/configuration') && init?.method === 'GET') scopeReads.push(String(input)); return original(input, init); };
+    window.fetch = (input, init) => {
+      if (String(input).startsWith('/api/configuration') && init?.method === 'GET') scopeReads.push(String(input));
+      return original(input, init);
+    };
     await user.click(screen.getByRole('button', { name: 'View existing skill release-check' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText('Inspect the release checklist.')).toBeTruthy();
@@ -167,7 +200,12 @@ describe('AI configuration creator', () => {
     const original = window.fetch;
     const response = await original('/api/configuration', { method: 'GET' });
     let finish!: (response: Response) => void;
-    window.fetch = (input, init) => String(input) === '/api/configuration' ? new Promise<Response>((resolve) => { finish = resolve; }) : original(input, init);
+    window.fetch = (input, init) =>
+      String(input) === '/api/configuration'
+        ? new Promise<Response>((resolve) => {
+            finish = resolve;
+          })
+        : original(input, init);
     await user.click(screen.getByRole('button', { name: 'View existing skill release-check' }));
     expect(screen.getByText('Loading the existing skill…')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
@@ -177,8 +215,18 @@ describe('AI configuration creator', () => {
   });
 
   test.each([
-    { kind: 'agents', label: 'agent', automatic: 'Allow automatic agent selection', manual: 'Allow manual agent selection' },
-    { kind: 'skills', label: 'skill', automatic: 'Allow automatic skill invocation', manual: 'Allow manual skill invocation' },
+    {
+      kind: 'agents',
+      label: 'agent',
+      automatic: 'Allow automatic agent selection',
+      manual: 'Allow manual agent selection',
+    },
+    {
+      kind: 'skills',
+      label: 'skill',
+      automatic: 'Allow automatic skill invocation',
+      manual: 'Allow manual skill invocation',
+    },
   ] as const)('keeps AI invocation choices editable in the $kind draft', async ({ kind, label, automatic, manual }) => {
     const { user } = await creator(kind);
     await user.click(screen.getByText('Create with AI'));
@@ -197,12 +245,42 @@ describe('AI configuration creator', () => {
   });
 
   test.each([
-    { reason: 'Terminal', change: (c: AppContextValue) => { c.settings.terminal = false; } },
-    { reason: 'No available Utility model', change: (c: AppContextValue) => { c.settings.title_model = { copilot: 'none' }; } },
-    { reason: 'Background AI is off', change: (c: AppContextValue) => { c.settings.utility_daily_limit = 0; } },
-    { reason: 'model catalog could not be loaded', change: (c: AppContextValue) => { c.metaError = 'Network error'; } },
-    { reason: 'Loading Utility AI settings', change: (c: AppContextValue) => { c.meta = null; } },
-    { reason: 'No available provider supports Utility AI', change: (c: AppContextValue) => { c.meta!.providers[0].available = false; } },
+    {
+      reason: 'Terminal',
+      change: (c: AppContextValue) => {
+        c.settings.terminal = false;
+      },
+    },
+    {
+      reason: 'No available Utility model',
+      change: (c: AppContextValue) => {
+        c.settings.title_model = { copilot: 'none' };
+      },
+    },
+    {
+      reason: 'Background AI is off',
+      change: (c: AppContextValue) => {
+        c.settings.utility_daily_limit = 0;
+      },
+    },
+    {
+      reason: 'model catalog could not be loaded',
+      change: (c: AppContextValue) => {
+        c.metaError = 'Network error';
+      },
+    },
+    {
+      reason: 'Loading Utility AI settings',
+      change: (c: AppContextValue) => {
+        c.meta = null;
+      },
+    },
+    {
+      reason: 'No available provider supports Utility AI',
+      change: (c: AppContextValue) => {
+        c.meta!.providers[0].available = false;
+      },
+    },
   ])('explains the $reason gate before generation', async ({ reason, change }) => {
     const { user } = await creator('agents', change);
     await user.click(screen.getByText('Create with AI'));
@@ -223,7 +301,9 @@ describe('AI configuration creator', () => {
   });
 
   test('only offers available visible Copilot models and blocks a choice that disappears', async () => {
-    const { user, context, update } = await creator('agents', (c) => { c.settings.hidden_models = { copilot: ['gpt-5-mini'] }; });
+    const { user, context, update } = await creator('agents', (c) => {
+      c.settings.hidden_models = { copilot: ['gpt-5-mini'] };
+    });
     await user.click(screen.getByRole('button', { name: 'Add agent' }));
     const form = within(screen.getByRole('form', { name: 'Add agent' }));
     expect(form.queryByRole('textbox', { name: 'Model (optional)' })).toBeNull();
@@ -238,7 +318,9 @@ describe('AI configuration creator', () => {
     expect((await form.findByRole('alert')).textContent).toContain('no longer available');
     expect((form.getByRole('button', { name: 'Add agent' }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(form.getByText('Advanced settings'));
-    expect((form.getByRole('button', { name: 'Edit full document for advanced options' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (form.getByRole('button', { name: 'Edit full document for advanced options' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
     await user.click(form.getByRole('combobox', { name: 'Model (optional)' }));
     await user.click(screen.getByRole('option', { name: 'Inherit thread model' }));
     await waitFor(() => expect(form.queryByRole('alert')).toBeNull());

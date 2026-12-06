@@ -61,8 +61,12 @@ describe('model token prices', () => {
     // Zero is an explicit cache rate; it must not be treated as an absent one.
     await user.type(reopened.getByRole('spinbutton', { name: 'Cache read', exact: true }), '0');
     await user.click(reopened.getByRole('button', { name: 'Save token prices' }));
-    await waitFor(() => expect(reopened.getByRole('button', { name: 'Remove override' })).toHaveProperty('disabled', false));
-    await waitFor(() => expect(reopened.getByRole('spinbutton', { name: 'Cache read', exact: true })).toHaveProperty('value', '0'));
+    await waitFor(() =>
+      expect(reopened.getByRole('button', { name: 'Remove override' })).toHaveProperty('disabled', false),
+    );
+    await waitFor(() =>
+      expect(reopened.getByRole('spinbutton', { name: 'Cache read', exact: true })).toHaveProperty('value', '0'),
+    );
     await user.click(reopened.getByRole('button', { name: 'Remove override' }));
     await reopened.findByText('Unpriced. Add input and output prices to estimate cost.');
     await user.click(reopened.getByRole('checkbox', { name: 'Show all models' }));

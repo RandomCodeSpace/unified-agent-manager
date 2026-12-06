@@ -10,13 +10,27 @@ const MOCK_MODEL_ID = 'mock/mock-1';
 type Api = (method: string, route: string, body?: unknown) => Promise<unknown>;
 
 const idleThread = async (api: Api, project: Project, name: string) =>
-  ((await api('POST', '/api/sessions', { project_id: project.id, provider: 'copilot', model: MOCK_MODEL_ID, name })) as { id: string }).id;
+  (
+    (await api('POST', '/api/sessions', {
+      project_id: project.id,
+      provider: 'copilot',
+      model: MOCK_MODEL_ID,
+      name,
+    })) as { id: string }
+  ).id;
 
 const threads = (page: Page) => page.getByRole('navigation', { name: 'Threads' });
 const LOST = 'Connection lost, reconnecting. Work continues on the server.';
 
-test('four tabs on plain HTTP each take live updates over one WebSocket, with no EventSource', async ({ context, page, project, model }) => {
-  model.title('four tabs prompt', 'Four tabs thread').reply('four tabs prompt', 'one two three', { latency: 200, chunkSize: 4 });
+test('four tabs on plain HTTP each take live updates over one WebSocket, with no EventSource', async ({
+  context,
+  page,
+  project,
+  model,
+}) => {
+  model
+    .title('four tabs prompt', 'Four tabs thread')
+    .reply('four tabs prompt', 'one two three', { latency: 200, chunkSize: 4 });
   const url = await startThread(page, project, 'four tabs prompt');
   await expect(threadState(page, 'Finished')).toBeVisible();
   model.reply('second for all tabs', 'Every tab sees this.', { latency: 100, chunkSize: 4 });
@@ -29,7 +43,9 @@ test('four tabs on plain HTTP each take live updates over one WebSocket, with no
     const own: string[] = [];
     sockets.push(own);
     tab.on('websocket', (ws) => own.push(new URL(ws.url()).pathname));
-    tab.on('request', (r) => { if (r.resourceType() === 'eventsource') sources.push(r.url()); });
+    tab.on('request', (r) => {
+      if (r.resourceType() === 'eventsource') sources.push(r.url());
+    });
     await tab.goto(url);
     await expect(conversation(tab).getByText('one two three')).toBeVisible();
     tabs.push(tab);
@@ -45,7 +61,12 @@ test('four tabs on plain HTTP each take live updates over one WebSocket, with no
   for (const tab of tabs) await tab.close();
 });
 
-test('a stream that goes silent without closing is shown as lost and reopened, and live updates resume', async ({ page, uam, project, model }) => {
+test('a stream that goes silent without closing is shown as lost and reopened, and live updates resume', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const id = await idleThread(uam.api, project, 'Silent stream thread');
   model.reply('after the silence', 'Live again after the silence.');
   // The sockets open when `silent` is set stop passing the service's frames on; a socket opened later is left alone.
@@ -109,10 +130,16 @@ async function notifyingContext(context: BrowserContext) {
     Object.defineProperty(window, 'Notification', { configurable: true, value: Recorded });
   });
 }
-const shown = (page: Page) => page.evaluate(() => (window as unknown as { shown: { title: string }[] }).shown.map((n) => n.title));
+const shown = (page: Page) =>
+  page.evaluate(() => (window as unknown as { shown: { title: string }[] }).shown.map((n) => n.title));
 const asked = (page: Page) => page.evaluate(() => (window as unknown as { asked: number }).asked);
 
-test('notifications: permission is asked only when turned on; a Thread finishing off screen is announced once across tabs, never while on screen; clicking opens it', async ({ browser, uam, project, model }) => {
+test('notifications: permission is asked only when turned on; a Thread finishing off screen is announced once across tabs, never while on screen; clicking opens it', async ({
+  browser,
+  uam,
+  project,
+  model,
+}) => {
   const context = await browser.newContext({ baseURL: uam.url, viewport: { width: 1280, height: 900 } });
   try {
     expect((await context.request.post('/api/login', { data: { token: uam.token } })).status()).toBe(204);
@@ -122,13 +149,22 @@ test('notifications: permission is asked only when turned on; a Thread finishing
     // Named by hand: the notice carries the name the Thread has when its turn ends, and a background title may land later.
     const target = await idleThread(uam.api, project, 'Notify target');
     const url = `${uam.url}/#task=${target}`;
-    model.reply('notify me later', Array.from({ length: 6 }, (_, i) => `notify line ${i + 1}`).join('\n\n'), { latency: 100, chunkSize: 4 });
+    model.reply('notify me later', Array.from({ length: 6 }, (_, i) => `notify line ${i + 1}`).join('\n\n'), {
+      latency: 100,
+      chunkSize: 4,
+    });
     model.reply('again while watching', 'Watched reply.');
-    model.reply('third off screen', Array.from({ length: 6 }, (_, i) => `third line ${i + 1}`).join('\n\n'), { latency: 100, chunkSize: 4 });
+    model.reply('third off screen', Array.from({ length: 6 }, (_, i) => `third line ${i + 1}`).join('\n\n'), {
+      latency: 100,
+      chunkSize: 4,
+    });
     const a = await context.newPage();
     const b = await context.newPage();
     await a.goto('/#settings');
-    await a.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Appearance & alerts', exact: true }).click();
+    await a
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Appearance & alerts', exact: true })
+      .click();
     const toggle = a.getByRole('switch', { name: 'Notify me when a thread needs me or finishes' });
     await expect(toggle).not.toBeChecked();
     expect(await asked(a)).toBe(0);
@@ -143,7 +179,7 @@ test('notifications: permission is asked only when turned on; a Thread finishing
     await expect(conversation(a).getByText('notify me later')).toBeVisible();
     await a.goto(`/#task=${bystander}`);
     await expect(a.getByRole('heading', { level: 1, name: 'Notify bystander' })).toBeVisible();
-    await expect.poll(async () => [...await shown(a), ...await shown(b)]).toEqual(['Notify target: Finished']);
+    await expect.poll(async () => [...(await shown(a)), ...(await shown(b))]).toEqual(['Notify target: Finished']);
 
     // On screen in a visible page: not announced.
     await a.goto(url);
@@ -153,11 +189,15 @@ test('notifications: permission is asked only when turned on; a Thread finishing
     // A turn that ends off screen afterwards is announced: the watched one before it was not.
     await send(a, 'third off screen');
     await a.goto(`/#task=${bystander}`);
-    await expect.poll(async () => [...await shown(a), ...await shown(b)]).toEqual(['Notify target: Finished', 'Notify target: Finished']);
+    await expect
+      .poll(async () => [...(await shown(a)), ...(await shown(b))])
+      .toEqual(['Notify target: Finished', 'Notify target: Finished']);
 
     // A click on the notice opens its Thread in the tab that showed it.
     const holder = (await shown(a)).length ? a : b;
-    await holder.evaluate(() => (window as unknown as { shown: { note: { onclick: () => void } }[] }).shown[0].note.onclick());
+    await holder.evaluate(() =>
+      (window as unknown as { shown: { note: { onclick: () => void } }[] }).shown[0].note.onclick(),
+    );
     await expect(holder).toHaveURL(url);
     await expect(holder.getByRole('heading', { level: 1, name: 'Notify target' })).toBeVisible();
   } finally {
@@ -165,7 +205,10 @@ test('notifications: permission is asked only when turned on; a Thread finishing
   }
 });
 
-test('the app manifest is served and the service worker registers when notifications are turned on', async ({ browser, uam }) => {
+test('the app manifest is served and the service worker registers when notifications are turned on', async ({
+  browser,
+  uam,
+}) => {
   const context = await browser.newContext({ baseURL: uam.url, viewport: { width: 1280, height: 900 } });
   try {
     expect((await context.request.post('/api/login', { data: { token: uam.token } })).status()).toBe(204);
@@ -173,27 +216,46 @@ test('the app manifest is served and the service worker registers when notificat
     const page = await context.newPage();
     await page.goto('/#settings');
     const href = await page.locator('link[rel="manifest"]').getAttribute('href');
-    const manifest = await (await context.request.get(href!)).json() as { name: string; start_url: string; display: string; icons: { src: string }[] };
+    const manifest = (await (await context.request.get(href!)).json()) as {
+      name: string;
+      start_url: string;
+      display: string;
+      icons: { src: string }[];
+    };
     expect(manifest).toMatchObject({ name: 'UAM', start_url: '/', display: 'standalone' });
     for (const icon of manifest.icons) expect((await context.request.get(icon.src)).status()).toBe(200);
-    expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/')) === undefined)).toBe(true);
+    expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/')) === undefined)).toBe(
+      true,
+    );
 
-    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Appearance & alerts', exact: true }).click();
+    await page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Appearance & alerts', exact: true })
+      .click();
     const toggle = page.getByRole('switch', { name: 'Notify me when a thread needs me or finishes' });
     await toggle.click();
     await expect(toggle).toBeChecked();
-    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/'))?.active?.scriptURL ?? '')).toMatch(/\/sw\.js$/);
+    await expect
+      .poll(() =>
+        page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/'))?.active?.scriptURL ?? ''),
+      )
+      .toMatch(/\/sw\.js$/);
   } finally {
     await context.close();
   }
 });
 
-test('a save the service refuses shows a strip over the pane until a save succeeds', async ({ browser, uam, workdir }) => {
+test('a save the service refuses shows a strip over the pane until a save succeeds', async ({
+  browser,
+  uam,
+  workdir,
+}) => {
   const own = await ownService(browser, uam.mock.url, workdir);
   const config = path.join(own.root, 'config');
   try {
     const { page } = own;
-    const api = async (method: string, route: string, data?: unknown) => (await own.context.request.fetch(route, { method, data })).json();
+    const api = async (method: string, route: string, data?: unknown) =>
+      (await own.context.request.fetch(route, { method, data })).json();
     const id = await idleThread(api, own.project, 'Save target');
     await page.goto(`/#task=${id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Save target' })).toBeVisible();
@@ -215,7 +277,11 @@ test('a save the service refuses shows a strip over the pane until a save succee
   }
 });
 
-test('with browser storage refusing every read and write the app renders, opens Threads and shelves', async ({ browser, uam, project }) => {
+test('with browser storage refusing every read and write the app renders, opens Threads and shelves', async ({
+  browser,
+  uam,
+  project,
+}) => {
   const open = await idleThread(uam.api, project, 'Storage open thread');
   const settled = await idleThread(uam.api, project, 'Storage settled thread');
   await uam.api('POST', `/api/sessions/${settled}/settle`, {});
@@ -223,7 +289,9 @@ test('with browser storage refusing every read and write the app renders, opens 
   try {
     expect((await context.request.post('/api/login', { data: { token: uam.token } })).status()).toBe(204);
     await context.addInitScript(() => {
-      const refuse = () => { throw new DOMException('Access is denied.', 'SecurityError'); };
+      const refuse = () => {
+        throw new DOMException('Access is denied.', 'SecurityError');
+      };
       Storage.prototype.getItem = refuse;
       Storage.prototype.setItem = refuse;
       Storage.prototype.removeItem = refuse;
@@ -232,7 +300,9 @@ test('with browser storage refusing every read and write the app renders, opens 
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await openHome(page);
-    await threads(page).getByRole('button', { name: / Storage open thread / }).click();
+    await threads(page)
+      .getByRole('button', { name: / Storage open thread / })
+      .click();
     await expect(page).toHaveURL(new RegExp(`#task=${open}$`));
     await expect(page.getByRole('heading', { level: 1, name: 'Storage open thread' })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
@@ -246,4 +316,3 @@ test('with browser storage refusing every read and write the app renders, opens 
     await context.close();
   }
 });
-

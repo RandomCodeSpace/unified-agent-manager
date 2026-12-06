@@ -25,14 +25,36 @@ test('the library saves as a whole, trimmed, and refuses duplicate or reserved n
   await userEvent.type(names[1], ' Warm ');
   expect(save.hasAttribute('disabled')).toBe(false);
   await userEvent.click(save);
-  expect(onSave).toHaveBeenCalledWith({ output_styles: [{ name: 'Terse', text: 'Be terse.' }, { name: 'Warm', text: 'Be warm.' }] });
+  expect(onSave).toHaveBeenCalledWith({
+    output_styles: [
+      { name: 'Terse', text: 'Be terse.' },
+      { name: 'Warm', text: 'Be warm.' },
+    ],
+  });
 });
 
-test('removing a row keeps the other rows\' text, and Discard puts the saved library back', async () => {
-  render(<OutputStyleSettings settings={{ output_styles: [{ name: 'A', text: 'One.' }, { name: 'B', text: 'Two.' }] } as Settings} saving={false} onSave={vi.fn()} />);
+test("removing a row keeps the other rows' text, and Discard puts the saved library back", async () => {
+  render(
+    <OutputStyleSettings
+      settings={
+        {
+          output_styles: [
+            { name: 'A', text: 'One.' },
+            { name: 'B', text: 'Two.' },
+          ],
+        } as Settings
+      }
+      saving={false}
+      onSave={vi.fn()}
+    />,
+  );
   await userEvent.click(screen.getByRole('button', { name: 'Remove A' }));
-  expect(screen.getAllByRole('textbox', { name: 'Style name' }).map((e) => (e as HTMLInputElement).value)).toEqual(['B']);
-  expect(screen.getAllByRole('textbox', { name: 'Style text' }).map((e) => (e as HTMLTextAreaElement).value)).toEqual(['Two.']);
+  expect(screen.getAllByRole('textbox', { name: 'Style name' }).map((e) => (e as HTMLInputElement).value)).toEqual([
+    'B',
+  ]);
+  expect(screen.getAllByRole('textbox', { name: 'Style text' }).map((e) => (e as HTMLTextAreaElement).value)).toEqual([
+    'Two.',
+  ]);
   await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
   expect(screen.getAllByRole('textbox', { name: 'Style name' })).toHaveLength(2);
 });

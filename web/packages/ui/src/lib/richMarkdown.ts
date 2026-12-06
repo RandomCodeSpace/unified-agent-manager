@@ -22,7 +22,11 @@ export type CalloutKind = (typeof CALLOUTS)[number];
 
 const ALERT = /^\[!(note|tip|important|warning|caution|question|blocker)\][ \t]*(?:\r?\n|$)/i;
 /** A plan item's or todo's title as a match key: lower case, letters and digits only, single spaces. */
-export const planKey = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const planKey = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
 // A short figure: "12", "98%", "1.2 s", "$40k", "~3 min", "1,024 KiB".
 const FIGURE = /^[~≈<>]?[$€£]?[-+−]?\d[\d,.]*(?:\s?(?:%|[a-zA-Z]{1,5}))?$/;
 
@@ -52,7 +56,11 @@ function boldLead(item: MdNode): MdNode | null {
 
 const plain = (nodes: MdNode[] = []): string => nodes.map((n) => n.value ?? plain(n.children)).join('');
 
-interface Fact { label: MdNode[]; value: MdNode[]; rest: MdNode[] }
+interface Fact {
+  label: MdNode[];
+  value: MdNode[];
+  rest: MdNode[];
+}
 
 // "**Label** — value": an em or en dash between spaces (a hyphen stays prose).
 const DASH = /^\s+[—–]\s+/;
@@ -80,7 +88,9 @@ function labelled(para: MdNode | undefined): Omit<Fact, 'rest'> | null {
 /** A figure split into its number and unit: "14.6 MB" → 14.6, "MB"; null when it is not one. */
 function figureOf(text: string): { n: number; unit: string; decimals: number } | null {
   const m = /^([-+−]?\d[\d,]*(?:\.(\d+))?)\s?(%|[a-zA-Z]{1,5})?$/.exec(text.trim());
-  return m ? { n: Number(m[1].replaceAll(',', '').replace('−', '-')), unit: m[3] ?? '', decimals: m[2]?.length ?? 0 } : null;
+  return m
+    ? { n: Number(m[1].replaceAll(',', '').replace('−', '-')), unit: m[3] ?? '', decimals: m[2]?.length ?? 0 }
+    : null;
 }
 
 /**
@@ -95,21 +105,34 @@ function change(value: MdNode[]): MdNode[] {
   if (!m) return value;
   const out: MdNode[] = [
     { type: 'delete', children: [{ type: 'text', value: m[1] }] },
-    { type: 'arrow', data: { hName: 'span', hProperties: { className: ['md-arrow'], ariaLabel: 'to' } }, children: [{ type: 'text', value: '→' }] },
+    {
+      type: 'arrow',
+      data: { hName: 'span', hProperties: { className: ['md-arrow'], ariaLabel: 'to' } },
+      children: [{ type: 'text', value: '→' }],
+    },
     { type: 'strong', children: [{ type: 'text', value: m[2] }] },
   ];
   const [a, b] = [figureOf(m[1]), figureOf(m[2])];
   if (a && b && a.unit === b.unit && a.n !== b.n) {
     const d = b.n - a.n;
     const words = `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(Math.max(a.decimals, b.decimals))}${b.unit ? (b.unit === '%' ? '%' : ` ${b.unit}`) : ''}`;
-    out.push({ type: 'delta', data: { hName: 'span', hProperties: { className: ['md-delta'] } }, children: [{ type: 'text', value: words }] });
+    out.push({
+      type: 'delta',
+      data: { hName: 'span', hProperties: { className: ['md-delta'] } },
+      children: [{ type: 'text', value: words }],
+    });
   }
   return out;
 }
 
 /** Facts as a label/value grid; two to four that are each one short figure: stat tiles. */
 function factsNode(node: MdNode, rows: Fact[]) {
-  const tiles = rows.length <= 4 && rows.every((r) => !r.rest.length && r.value.length === 1 && r.value[0].type === 'text' && FIGURE.test(r.value[0].value!.trim()));
+  const tiles =
+    rows.length <= 4 &&
+    rows.every(
+      (r) =>
+        !r.rest.length && r.value.length === 1 && r.value[0].type === 'text' && FIGURE.test(r.value[0].value!.trim()),
+    );
   markProps(node, { className: tiles ? ['md-facts', 'md-tiles'] : ['md-facts'] }, 'dl');
   node.children = rows.map((row) => ({
     type: 'fact',
@@ -142,10 +165,11 @@ function lines(nodes: MdNode[]): MdNode[][] {
   for (const n of nodes) {
     if (n.type === 'break') out.push([]);
     else if (n.type !== 'text' || !n.value?.includes('\n')) out.at(-1)!.push(n);
-    else n.value.split('\n').forEach((part, i) => {
-      if (i) out.push([]);
-      if (part) out.at(-1)!.push({ ...n, value: part });
-    });
+    else
+      n.value.split('\n').forEach((part, i) => {
+        if (i) out.push([]);
+        if (part) out.at(-1)!.push({ ...n, value: part });
+      });
   }
   return out;
 }
@@ -166,11 +190,17 @@ function factParagraphs(parent: MdNode) {
     run = [];
   };
   for (const child of parent.children ?? []) {
-    const rows = child.type === 'paragraph' ? lines(child.children ?? []).map((line) => labelled({ type: 'paragraph', children: line })) : [];
+    const rows =
+      child.type === 'paragraph'
+        ? lines(child.children ?? []).map((line) => labelled({ type: 'paragraph', children: line }))
+        : [];
     if (rows.length >= 2 && rows.every((r) => r?.value.length)) {
       flush();
       const node: MdNode = { type: 'facts' };
-      factsNode(node, rows.map((r) => ({ ...r!, rest: [] })));
+      factsNode(
+        node,
+        rows.map((r) => ({ ...r!, rest: [] })),
+      );
       out.push(node);
       continue;
     }
@@ -191,12 +221,26 @@ function leadText(item: MdNode): MdNode | undefined {
 }
 
 const STATUS_LEAD = /^(✅|✔|☑|❌|✖|✗|❎|⚠|⏭)\uFE0F?\s*/u;
-const STATUS_OF: Record<string, string> = { '✅': 'ok', '✔': 'ok', '☑': 'ok', '❌': 'fail', '✖': 'fail', '✗': 'fail', '❎': 'fail', '⚠': 'warn', '⏭': 'skip' };
+const STATUS_OF: Record<string, string> = {
+  '✅': 'ok',
+  '✔': 'ok',
+  '☑': 'ok',
+  '❌': 'fail',
+  '✖': 'fail',
+  '✗': 'fail',
+  '❎': 'fail',
+  '⚠': 'warn',
+  '⏭': 'skip',
+};
 /** The order a status list's items take: what failed first, what passed last. */
 export const STATUS_ORDER = ['fail', 'warn', 'skip', 'ok'] as const;
 
 /** Stable order by `rank`, lowest first. */
-const ranked = (items: MdNode[], rank: (item: MdNode) => number) => items.map((item, i) => ({ item, i })).sort((a, b) => rank(a.item) - rank(b.item) || a.i - b.i).map(({ item }) => item);
+const ranked = (items: MdNode[], rank: (item: MdNode) => number) =>
+  items
+    .map((item, i) => ({ item, i }))
+    .sort((a, b) => rank(a.item) - rank(b.item) || a.i - b.i)
+    .map(({ item }) => item);
 
 /** A bullet list whose every item opens with ✅ ❌ ⚠️ (or ✔ ✗ ⏭): each item's mark gives way to its state, failures first. */
 function statusList(list: MdNode): boolean {
@@ -213,12 +257,23 @@ function statusList(list: MdNode): boolean {
     text.value = text.value!.slice(m[0].length);
     markProps(item, { dataStatus: STATUS_OF[m[1]] });
   });
-  list.children = ranked(items, (i) => STATUS_ORDER.indexOf(i.data!.hProperties!.dataStatus as (typeof STATUS_ORDER)[number]));
+  list.children = ranked(items, (i) =>
+    STATUS_ORDER.indexOf(i.data!.hProperties!.dataStatus as (typeof STATUS_ORDER)[number]),
+  );
   markProps(list, { className: ['md-status'] });
   return true;
 }
 
-const SEVERITY: Record<string, string> = { critical: 'critical', high: 'high', medium: 'medium', low: 'low', p0: 'critical', p1: 'high', p2: 'medium', p3: 'low' };
+const SEVERITY: Record<string, string> = {
+  critical: 'critical',
+  high: 'high',
+  medium: 'medium',
+  low: 'low',
+  p0: 'critical',
+  p1: 'high',
+  p2: 'medium',
+  p3: 'low',
+};
 /** The order findings take, most severe first. */
 export const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low'] as const;
 
@@ -237,7 +292,9 @@ function severityList(list: MdNode): boolean {
     item.children![0].children = row.value;
     markProps(item, { dataSeverity: level, dataLabel: plain(row.label).trim() });
   });
-  list.children = ranked(items, (i) => SEVERITY_ORDER.indexOf(i.data!.hProperties!.dataSeverity as (typeof SEVERITY_ORDER)[number]));
+  list.children = ranked(items, (i) =>
+    SEVERITY_ORDER.indexOf(i.data!.hProperties!.dataSeverity as (typeof SEVERITY_ORDER)[number]),
+  );
   markProps(list, { className: ['md-severity'] });
   return true;
 }
@@ -269,7 +326,8 @@ function fileList(list: MdNode): boolean {
 }
 
 // A clock time ("06:58", "14:02:10", "9:05 pm") or a date ("2026-10-28"), optionally with a time.
-const WHEN = /^(\d{4}-[01]\d-[0-3]\d(?:[ T](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?|(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:\s?[ap]m)?)(?=$|[\s,:—–-])/i;
+const WHEN =
+  /^(\d{4}-[01]\d-[0-3]\d(?:[ T](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?|(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:\s?[ap]m)?)(?=$|[\s,:—–-])/i;
 // What may sit between the time and the event: "06:58 — merged", "06:58: merged", "06:58 - merged".
 const WHEN_GAP = /^\s*(?:[—–:-]\s*)?/;
 
@@ -279,7 +337,8 @@ function minutesOf(when: string): { n: number; clock: boolean } | null {
   if (date) return { n: Date.UTC(+date[1], +date[2] - 1, +date[3], +date[4], +date[5]) / 60000, clock: false };
   const clock = /^(\d{1,2}):(\d{2})(?::\d{2})?\s?([ap]m)?$/i.exec(when);
   if (!clock) return null;
-  const pm = clock[3]?.toLowerCase() === 'pm', am = clock[3]?.toLowerCase() === 'am';
+  const pm = clock[3]?.toLowerCase() === 'pm',
+    am = clock[3]?.toLowerCase() === 'am';
   const h = (+clock[1] % (am || pm ? 12 : 24)) + (pm ? 12 : 0);
   return { n: h * 60 + +clock[2], clock: true };
 }
@@ -293,11 +352,24 @@ function whenOf(item: MdNode): { when: string; strip: () => void } | null {
     const text = plain(first.children).trim();
     const m = WHEN.exec(text);
     if (!m || m[0] !== text) return null;
-    return { when: text, strip: () => { para.children!.shift(); const next = para.children![0]; if (next?.type === 'text') next.value = next.value!.replace(WHEN_GAP, ''); } };
+    return {
+      when: text,
+      strip: () => {
+        para.children!.shift();
+        const next = para.children![0];
+        if (next?.type === 'text') next.value = next.value!.replace(WHEN_GAP, '');
+      },
+    };
   }
   const m = first.type === 'text' ? WHEN.exec(first.value ?? '') : null;
   if (!m) return null;
-  return { when: m[1], strip: () => { first.value = first.value!.slice(m[0].length).replace(WHEN_GAP, ''); if (!first.value) para.children!.shift(); } };
+  return {
+    when: m[1],
+    strip: () => {
+      first.value = first.value!.slice(m[0].length).replace(WHEN_GAP, '');
+      if (!first.value) para.children!.shift();
+    },
+  };
 }
 
 /** A list whose every item opens with a time or date: a timeline, each item's time on the rail, a gap of more than an hour to the next marked. */
@@ -361,7 +433,11 @@ function tally(para: MdNode) {
     counts.set(kind, (counts.get(kind) ?? 0) + Number(m[1].replaceAll(',', '')));
   }
   if (counts.size < 2) return;
-  markProps(para, { dataTally: TALLY_ORDER.filter((k) => counts.has(k)).map((k) => `${counts.get(k)} ${k}`).join(',') });
+  markProps(para, {
+    dataTally: TALLY_ORDER.filter((k) => counts.has(k))
+      .map((k) => `${counts.get(k)} ${k}`)
+      .join(','),
+  });
 }
 
 // Section heads that say what was not proven, in warning; only these two vouch, in success.
@@ -418,7 +494,8 @@ function numberedSteps(parent: MdNode) {
       // The text on the lines under the title stays under it, not run on after it.
       const para = group[0].children!;
       const after = para[1];
-      if (after?.type === 'text' && after.value?.startsWith('\n')) para.splice(1, 1, { type: 'break' }, { ...after, value: after.value.slice(1) });
+      if (after?.type === 'text' && after.value?.startsWith('\n'))
+        para.splice(1, 1, { type: 'break' }, { ...after, value: after.value.slice(1) });
       return { type: 'listItem', checked: null, children: group };
     });
     const list: MdNode = { type: 'list', ordered: true, children: items };
@@ -449,13 +526,24 @@ function tasks(list: MdNode) {
 }
 
 // Two lists side by side: the first label of a pair opens the left column, its partner the right.
-const PAIRS: Record<string, string> = { pros: 'cons', keep: 'drop', do: "don't", advantages: 'disadvantages', for: 'against' };
+const PAIRS: Record<string, string> = {
+  pros: 'cons',
+  keep: 'drop',
+  do: "don't",
+  advantages: 'disadvantages',
+  for: 'against',
+};
 
 /** A paragraph that is bold text alone ("**Pros**", "**Pros:**", "**Pros**:"): its label in lower case, else null. */
 function boldLine(node: MdNode | undefined): string | null {
   if (node?.type !== 'paragraph') return null;
   const [lead, after] = node.children ?? [];
-  if (lead?.type !== 'strong' || node.children!.length > 2 || (after && (after.type !== 'text' || after.value!.trim() !== ':'))) return null;
+  if (
+    lead?.type !== 'strong' ||
+    node.children!.length > 2 ||
+    (after && (after.type !== 'text' || after.value!.trim() !== ':'))
+  )
+    return null;
   return plain(lead.children).trim().replace(/:$/, '').replace('’', "'").toLowerCase();
 }
 
@@ -465,9 +553,18 @@ function pairs(parent: MdNode) {
   for (let i = 0; i + 3 < kids.length; i++) {
     const left = boldLine(kids[i]);
     const right = boldLine(kids[i + 2]);
-    if (!left || !right || PAIRS[left] !== right || kids[i + 1].type !== 'list' || kids[i + 3].type !== 'list') continue;
-    const column = (label: MdNode, list: MdNode): MdNode => ({ type: 'side', data: { hName: 'div' }, children: [{ ...label, data: { hProperties: { className: ['md-pair-label'] } } }, list] });
-    kids.splice(i, 4, { type: 'pair', data: { hName: 'div', hProperties: { className: ['md-pair'] } }, children: [column(kids[i], kids[i + 1]), column(kids[i + 2], kids[i + 3])] });
+    if (!left || !right || PAIRS[left] !== right || kids[i + 1].type !== 'list' || kids[i + 3].type !== 'list')
+      continue;
+    const column = (label: MdNode, list: MdNode): MdNode => ({
+      type: 'side',
+      data: { hName: 'div' },
+      children: [{ ...label, data: { hProperties: { className: ['md-pair-label'] } } }, list],
+    });
+    kids.splice(i, 4, {
+      type: 'pair',
+      data: { hName: 'div', hProperties: { className: ['md-pair'] } },
+      children: [column(kids[i], kids[i + 1]), column(kids[i + 2], kids[i + 3])],
+    });
   }
 }
 
@@ -502,7 +599,16 @@ export function remarkRich(options: { first?: boolean; tally?: boolean } = {}) {
     if (node.type === 'paragraph' && options.tally !== false) tally(node);
     // Lists from their parent, so a list sees the line before it ("pick one:").
     node.children?.forEach((list, i) => {
-      if (list.type !== 'list' || statusList(list) || severityList(list) || fileList(list) || timeline(list) || choices(list, node.children![i - 1]) || factList(list)) return;
+      if (
+        list.type !== 'list' ||
+        statusList(list) ||
+        severityList(list) ||
+        fileList(list) ||
+        timeline(list) ||
+        choices(list, node.children![i - 1]) ||
+        factList(list)
+      )
+        return;
       steps(list);
       tasks(list);
     });
@@ -525,7 +631,8 @@ export function remarkRich(options: { first?: boolean; tally?: boolean } = {}) {
 
 // A reply's text parsed as its view parses it: the same grammar, then the rich rules.
 const parsed = unified().use(remarkParse).use(remarkGfm).use(remarkRich).freeze();
-const hasImage = (node: MdNode): boolean => node.type === 'image' || node.type === 'imageReference' || !!node.children?.some(hasImage);
+const hasImage = (node: MdNode): boolean =>
+  node.type === 'image' || node.type === 'imageReference' || !!node.children?.some(hasImage);
 
 /**
  * Whether a reply is prose alone (DESIGN.md process notes): every block of its parsed Markdown is a plain
@@ -534,11 +641,16 @@ const hasImage = (node: MdNode): boolean => node.type === 'image' || node.type =
  */
 export function proseOnly(text: string): boolean {
   const tree = parsed.runSync(parsed.parse(text)) as MdNode;
-  return !!tree.children?.length && tree.children.every((node) => node.type === 'paragraph' && !node.data && !hasImage(node));
+  return (
+    !!tree.children?.length && tree.children.every((node) => node.type === 'paragraph' && !node.data && !hasImage(node))
+  );
 }
 
 /** One command of a shell fence and the output lines under it. */
-export interface Command { command: string; output: string[] }
+export interface Command {
+  command: string;
+  output: string[];
+}
 
 /**
  * A shell fence written as a session: its first line and at least one more start with `$ `, each
@@ -556,10 +668,18 @@ export function commandsOf(text: string): Command[] | null {
 }
 
 /** A long reply's sections, for an index above them, and its title when it opens with a `# Title`. */
-export interface Outline { title: string | null; sections: string[] }
+export interface Outline {
+  title: string | null;
+  sections: string[];
+}
 
 /** Heading text as it reads: emphasis, code marks and link targets dropped. */
-const headingText = (raw: string) => raw.replace(/\s+#+\s*$/, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, '').trim();
+const headingText = (raw: string) =>
+  raw
+    .replace(/\s+#+\s*$/, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`]/g, '')
+    .trim();
 
 /**
  * A reply with three or more `## Section` headings (outside code fences): its outline, titled when its first

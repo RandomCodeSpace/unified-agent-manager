@@ -13,7 +13,9 @@ test('a word only a conversation holds lists its Thread under In conversations, 
   const hit = await found.findByRole('button', { name: /Accessibility pass on the post template/ });
   expect(within(hit).getByText('contrast', { selector: 'mark' })).toBeTruthy();
   await user.click(hit);
-  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Accessibility pass on the post template'));
+  await waitFor(() =>
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Accessibility pass on the post template'),
+  );
   // Opening it closes the search.
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search threads' })).toBeNull());
 });

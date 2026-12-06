@@ -1,6 +1,10 @@
 import { conversation, expect, startThread, test, threadState } from './harness';
 
-test('a credentials error shows one sentence, folds detail, and opens Settings at the account section', async ({ page, project, model }) => {
+test('a credentials error shows one sentence, folds detail, and opens Settings at the account section', async ({
+  page,
+  project,
+  model,
+}) => {
   model.on(
     { userMessage: 'check credentials' },
     { status: 401, error: { message: 'Bad credentials', type: 'authentication_error' } },
@@ -9,7 +13,9 @@ test('a credentials error shows one sentence, folds detail, and opens Settings a
   );
   await startThread(page, project, 'check credentials');
   await expect(threadState(page, 'Error')).toBeVisible({ timeout: 45_000 });
-  await expect(conversation(page).getByRole('alert')).toHaveText('Sign in to your account in Settings, then send your message again.');
+  await expect(conversation(page).getByRole('alert')).toHaveText(
+    'Sign in to your account in Settings, then send your message again.',
+  );
   await expect(conversation(page).getByText(/HTTP 401/)).toBeHidden();
   await conversation(page).getByText('Details', { exact: true }).click();
   await expect(conversation(page).getByText(/HTTP 401/)).toBeVisible();

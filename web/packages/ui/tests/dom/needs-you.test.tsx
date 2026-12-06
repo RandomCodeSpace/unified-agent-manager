@@ -36,10 +36,16 @@ describe('the Task list', () => {
     expect(side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll('[data-task-row]')).toHaveLength(21);
     const you = within(side.getByRole('list', { name: 'Unsettled threads' }));
     expect(you.getByRole('button', { name: /Error.*Bump GitHub Actions pins/ })).toBeTruthy();
-    expect(await tipOf(user, you.getByRole('button', { name: /Needs permission.*Tidy zsh startup/ }))).toContain('Needs permission to run a shell command outside the project');
-    expect(await tipOf(user, you.getByRole('button', { name: /Finished.*Doctor: add terminal line/ }))).toContain('Finished, unread · Explained how a dumb terminal');
+    expect(await tipOf(user, you.getByRole('button', { name: /Needs permission.*Tidy zsh startup/ }))).toContain(
+      'Needs permission to run a shell command outside the project',
+    );
+    expect(await tipOf(user, you.getByRole('button', { name: /Finished.*Doctor: add terminal line/ }))).toContain(
+      'Finished, unread · Explained how a dumb terminal',
+    );
     // Unread, it reads Finished like any other finished Thread and keeps its own eye mark.
-    expect(you.getByRole('button', { name: /Finished.*Doctor: add terminal line/ }).querySelector('.lucide-eye')).not.toBeNull();
+    expect(
+      you.getByRole('button', { name: /Finished.*Doctor: add terminal line/ }).querySelector('.lucide-eye'),
+    ).not.toBeNull();
     // The title and app badge still count only Tasks needing attention.
     await waitFor(() => expect(document.title).toBe('(9) UAM'));
   });
@@ -100,7 +106,9 @@ describe('the Task list', () => {
       expect(first.querySelector('[aria-hidden="true"] + span')?.classList.contains('sr-only')).toBe(false);
       expect(first.querySelector('time')).toBeNull();
       expect(second.querySelector('time')?.getAttribute('dateTime')).toBeTruthy();
-      expect(status.textContent!.replace(/^, /, '')).toMatch(/^(Needs answer|Needs permission|Starting|Working|Compacting|Review|Finished|Error|Interrupted|Stopped|Closed|Idle)$/);
+      expect(status.textContent!.replace(/^, /, '')).toMatch(
+        /^(Needs answer|Needs permission|Starting|Working|Compacting|Review|Finished|Error|Interrupted|Stopped|Closed|Idle)$/,
+      );
       expect(status.querySelector('svg[aria-hidden="true"], span[aria-hidden="true"]')).toBeTruthy();
       expect(button.hasAttribute('title')).toBe(false);
     }
@@ -121,7 +129,9 @@ describe('the Task list', () => {
     // Only Needs answer appears on the row; its tip holds the complete request.
     expect(row('t19').getByText('Needs answer')).toBeTruthy();
     expect(row('t19').queryByText(/Pick every platform/)).toBeNull();
-    expect(await tipOf(user, row('t19').getByRole('button', { name: /Cross-compile the release binaries/ }))).toMatch(/Needs answer: Pick every platform the release should ship\. Each one is a CI job/);
+    expect(await tipOf(user, row('t19').getByRole('button', { name: /Cross-compile the release binaries/ }))).toMatch(
+      /Needs answer: Pick every platform the release should ship\. Each one is a CI job/,
+    );
   });
 
   test('a Thread in its own worktree shows its branch, not the Project folder’s', async () => {
@@ -174,10 +184,14 @@ describe('the Task list', () => {
     await user.click(row('t17').getByRole('button', { name: /Set up the dependency lockfile/ }));
     await waitFor(() => expect(header().textContent).toBe('Set up the dependency lockfile'));
     {
-      const rows = side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll<HTMLElement>('[data-task-row]');
+      const rows = side
+        .getByRole('list', { name: 'Unsettled threads' })
+        .querySelectorAll<HTMLElement>('[data-task-row]');
       expect(rows.length).toBeGreaterThan(0);
       // Flat on the rail, only the open one tinted (css.test.mjs): the open one is the one current row.
-      expect([...rows].filter((el) => el.querySelector('button[data-nav]')!.getAttribute('aria-current') === 'true')).toHaveLength(1);
+      expect(
+        [...rows].filter((el) => el.querySelector('button[data-nav]')!.getAttribute('aria-current') === 'true'),
+      ).toHaveLength(1);
     }
     expect(document.querySelector('[data-task-row="t17"] button[data-nav]')!.getAttribute('aria-current')).toBe('true');
   });
@@ -189,7 +203,8 @@ describe('the Task list', () => {
       .filter((el) => within(el as HTMLElement).queryByText(/^Needs (answer|permission)$/))
       .map((el) => el.getAttribute('data-task-row'));
     expect(ids.length).toBeGreaterThan(2);
-    const press = (code: 'KeyJ' | 'KeyK', target: Element = document.body, key = code === 'KeyJ' ? 'j' : 'k') => fireEvent.keyDown(target, { code, key, altKey: true });
+    const press = (code: 'KeyJ' | 'KeyK', target: Element = document.body, key = code === 'KeyJ' ? 'j' : 'k') =>
+      fireEvent.keyDown(target, { code, key, altKey: true });
     press('KeyJ');
     await waitFor(() => expect(window.location.hash).toBe(`#task=${ids[0]}`));
     press('KeyJ');
@@ -206,7 +221,9 @@ describe('the Task list', () => {
   test('Alt+J, Alt+K and Alt+N still work while a tooltip is open', async () => {
     const { user } = renderApp();
     const side = await sidebar();
-    const first = Array.from(side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll('[data-task-row]')).find((el) => within(el as HTMLElement).queryByText(/^Needs (answer|permission)$/))!.getAttribute('data-task-row');
+    const first = Array.from(side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll('[data-task-row]'))
+      .find((el) => within(el as HTMLElement).queryByText(/^Needs (answer|permission)$/))!
+      .getAttribute('data-task-row');
     // Base UI opens a tip on hover or keyboard focus; it is no menu or dialog.
     await user.hover(side.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')).not.toBeNull());
@@ -221,7 +238,10 @@ describe('the Task list', () => {
   test('Alt+J pressed the moment the Needs you rows appear opens the first of them', async () => {
     renderApp();
     // Pressed from the commit that adds the rows, before React's passive effects run.
-    const firstRow = () => Array.from(document.querySelectorAll('[aria-label="Unsettled threads"] [data-task-row]')).find((el) => within(el as HTMLElement).queryByText(/^Needs (answer|permission)$/));
+    const firstRow = () =>
+      Array.from(document.querySelectorAll('[aria-label="Unsettled threads"] [data-task-row]')).find((el) =>
+        within(el as HTMLElement).queryByText(/^Needs (answer|permission)$/),
+      );
     let first: string | null = null;
     const seen = new MutationObserver(() => {
       const row = first === null && firstRow();
@@ -237,8 +257,18 @@ describe('the Task list', () => {
 
   test('the app badge is written by a visible page only; a hidden one leaves it to the service worker', async () => {
     const badges: number[] = [];
-    Object.defineProperty(navigator, 'setAppBadge', { configurable: true, value: async (n: number) => { badges.push(n); } });
-    Object.defineProperty(navigator, 'clearAppBadge', { configurable: true, value: async () => { badges.push(0); } });
+    Object.defineProperty(navigator, 'setAppBadge', {
+      configurable: true,
+      value: async (n: number) => {
+        badges.push(n);
+      },
+    });
+    Object.defineProperty(navigator, 'clearAppBadge', {
+      configurable: true,
+      value: async () => {
+        badges.push(0);
+      },
+    });
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     try {
       localStorage.setItem('uam.viewedSince', JSON.stringify('2020-01-01T00:00:00Z'));
@@ -270,7 +300,9 @@ describe('the Task list', () => {
       visibility.mockReturnValue('visible');
       hidden.mockReturnValue(false);
       document.dispatchEvent(new Event('visibilitychange'));
-      await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem('uam.viewed') ?? '{}') as object)).toEqual(['t3']));
+      await waitFor(() =>
+        expect(Object.keys(JSON.parse(localStorage.getItem('uam.viewed') ?? '{}') as object)).toEqual(['t3']),
+      );
       expect(Object.keys(JSON.parse(localStorage.getItem('uam.looked') ?? '{}') as object)).toEqual(['t3']);
     } finally {
       visibility.mockRestore();

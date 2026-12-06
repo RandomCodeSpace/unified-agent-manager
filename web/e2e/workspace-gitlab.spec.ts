@@ -21,7 +21,16 @@ const TRACE = 'Running tests\n--- FAIL: TestWidget\nFAIL\n';
 async function fakeGitLab() {
   const requests: { path: string; authorized: boolean }[] = [];
   let web = '';
-  const pipeline = (sha: string, ref: string) => ({ id: PIPELINE_ID, project_id: PROJECT_ID, status: 'failed', sha, ref, web_url: `${web}/-/pipelines/${PIPELINE_ID}`, created_at: new Date(Date.now() - 120_000).toISOString(), updated_at: new Date().toISOString() });
+  const pipeline = (sha: string, ref: string) => ({
+    id: PIPELINE_ID,
+    project_id: PROJECT_ID,
+    status: 'failed',
+    sha,
+    ref,
+    web_url: `${web}/-/pipelines/${PIPELINE_ID}`,
+    created_at: new Date(Date.now() - 120_000).toISOString(),
+    updated_at: new Date().toISOString(),
+  });
   const seen = { sha: '', ref: 'main' };
   const server = http.createServer((req, res) => {
     // The raw path keeps `group%2Fproj` encoded, as GitLab reads it.
@@ -36,16 +45,46 @@ async function fakeGitLab() {
     if (!authorized) return send(401, { message: '401 Unauthorized' });
     const project = `/api/v4/projects/${PROJECT_ID}`;
     if (path === '/api/v4/user') return send(200, { id: 7, username: 'tester', name: 'Test Er' });
-    if (path === '/api/v4/personal_access_tokens/self') return send(200, { id: 3, scopes: ['api', 'read_repository'], expires_at: '2027-01-31' });
-    if (path === '/api/v4/projects/group%2Fproj') return send(200, { id: PROJECT_ID, path_with_namespace: 'group/proj', web_url: web, permissions: { project_access: { access_level: 30 } } });
+    if (path === '/api/v4/personal_access_tokens/self')
+      return send(200, { id: 3, scopes: ['api', 'read_repository'], expires_at: '2027-01-31' });
+    if (path === '/api/v4/projects/group%2Fproj')
+      return send(200, {
+        id: PROJECT_ID,
+        path_with_namespace: 'group/proj',
+        web_url: web,
+        permissions: { project_access: { access_level: 30 } },
+      });
     if (path === `${project}/pipelines`) {
       seen.sha = params.get('sha') ?? seen.sha;
       seen.ref = params.get('ref') ?? seen.ref;
       return send(200, [pipeline(seen.sha, seen.ref)]);
     }
     if (path === `${project}/pipelines/${PIPELINE_ID}`) return send(200, pipeline(seen.sha, seen.ref));
-    if (path === `${project}/pipelines/${PIPELINE_ID}/jobs`) return send(200, [{ id: JOB_ID, name: 'unit', stage: 'test', status: 'failed', allow_failure: false, failure_reason: 'script_failure', web_url: `${web}/-/jobs/${JOB_ID}`, pipeline: { id: PIPELINE_ID, project_id: PROJECT_ID, sha: seen.sha, ref: seen.ref } }]);
-    if (new RegExp(`^${project}/repository/commits/[0-9a-f]+/merge_requests$`).test(path)) return send(200, [{ iid: MR_IID, title: 'Add widget', state: 'opened', draft: false, web_url: `${web}/-/merge_requests/${MR_IID}`, source_branch: seen.ref, source_project_id: PROJECT_ID }]);
+    if (path === `${project}/pipelines/${PIPELINE_ID}/jobs`)
+      return send(200, [
+        {
+          id: JOB_ID,
+          name: 'unit',
+          stage: 'test',
+          status: 'failed',
+          allow_failure: false,
+          failure_reason: 'script_failure',
+          web_url: `${web}/-/jobs/${JOB_ID}`,
+          pipeline: { id: PIPELINE_ID, project_id: PROJECT_ID, sha: seen.sha, ref: seen.ref },
+        },
+      ]);
+    if (new RegExp(`^${project}/repository/commits/[0-9a-f]+/merge_requests$`).test(path))
+      return send(200, [
+        {
+          iid: MR_IID,
+          title: 'Add widget',
+          state: 'opened',
+          draft: false,
+          web_url: `${web}/-/merge_requests/${MR_IID}`,
+          source_branch: seen.ref,
+          source_project_id: PROJECT_ID,
+        },
+      ]);
     if (path === `${project}/jobs/${JOB_ID}/trace`) return send(200, TRACE);
     send(404, { message: '404 Not found' });
   });
@@ -63,11 +102,30 @@ async function gitlabService(browser: Browser, mockURL: string, dir: string) {
   git(dir, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
   const own = await ownService(browser, mockURL, dir);
   /** Saves the personal access token for the stand-in's host through the API. */
-  const signIn = async () => expect((await own.page.request.patch('/api/settings', { data: { gitlab_hosts: [{ host: HOST, auth_source: 'pat', token: TOKEN }] } })).ok()).toBe(true);
-  return { ...own, gitlab, signIn, stop: async () => { await own.stop(); await gitlab.close(); } };
+  const signIn = async () =>
+    expect(
+      (
+        await own.page.request.patch('/api/settings', {
+          data: { gitlab_hosts: [{ host: HOST, auth_source: 'pat', token: TOKEN }] },
+        })
+      ).ok(),
+    ).toBe(true);
+  return {
+    ...own,
+    gitlab,
+    signIn,
+    stop: async () => {
+      await own.stop();
+      await gitlab.close();
+    },
+  };
 }
 
-test('Settings → GitLab saves a personal access token for a host, shows it only as Saved, and Check access signs in with it', async ({ browser, uam, workdir }) => {
+test('Settings → GitLab saves a personal access token for a host, shows it only as Saved, and Check access signs in with it', async ({
+  browser,
+  uam,
+  workdir,
+}) => {
   const own = await gitlabService(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
@@ -85,7 +143,9 @@ test('Settings → GitLab saves a personal access token for a host, shows it onl
     await expect(host.locator('input[type="password"]')).toHaveCount(0);
     // The token goes to the server once and never comes back, to the page or the API.
     const settings = (await (await page.request.get('/api/settings')).json()) as { gitlab_hosts?: unknown[] };
-    expect(settings.gitlab_hosts).toEqual([expect.objectContaining({ host: HOST, auth_source: 'pat', token_present: true })]);
+    expect(settings.gitlab_hosts).toEqual([
+      expect.objectContaining({ host: HOST, auth_source: 'pat', token_present: true }),
+    ]);
     expect(JSON.stringify(settings)).not.toContain(TOKEN);
     expect(await page.content()).not.toContain(TOKEN);
 
@@ -100,12 +160,26 @@ test('Settings → GitLab saves a personal access token for a host, shows it onl
   }
 });
 
-test('a branch\'s HEAD pipeline and merge request show in the Thread header as direct GitLab links; its failed job\'s log opens; Investigate is offered or explained', async ({ browser, uam, model, workdir }) => {
+test("a branch's HEAD pipeline and merge request show in the Thread header as direct GitLab links; its failed job's log opens; Investigate is offered or explained", async ({
+  browser,
+  uam,
+  model,
+  workdir,
+}) => {
   const own = await gitlabService(browser, uam.mock.url, workdir);
   const WEB = `${own.gitlab.web}/-`;
   model.reply('gitlab pipeline', `Pushed: ${WEB}/merge_requests/${MR_IID}.`);
   // An investigation Thread, if the service starts one, gets an answer rather than an unscripted call.
-  model.on({ predicate: (req) => JSON.stringify(req.messages).includes(`${PIPELINE_ID}`) && !JSON.stringify(req.messages).includes('gitlab pipeline') }, { content: 'Investigated.' }, {}, 'investigation');
+  model.on(
+    {
+      predicate: (req) =>
+        JSON.stringify(req.messages).includes(`${PIPELINE_ID}`) &&
+        !JSON.stringify(req.messages).includes('gitlab pipeline'),
+    },
+    { content: 'Investigated.' },
+    {},
+    'investigation',
+  );
   try {
     const { page } = own;
     await own.signIn();
@@ -113,7 +187,9 @@ test('a branch\'s HEAD pipeline and merge request show in the Thread header as d
     await expect(threadState(page, 'Finished')).toBeVisible();
 
     // The reply's merge request is a link straight to GitLab.
-    const chip = conversation(page).getByRole('group', { name: 'GitLab items in this turn' }).getByRole('link', { name: `!${MR_IID}` });
+    const chip = conversation(page)
+      .getByRole('group', { name: 'GitLab items in this turn' })
+      .getByRole('link', { name: `!${MR_IID}` });
     await expect(chip).toHaveAttribute('href', `${WEB}/merge_requests/${MR_IID}`);
     await expect(chip).toHaveAttribute('target', '_blank');
     await expect(chip).toHaveAttribute('rel', 'noopener noreferrer');
@@ -121,12 +197,22 @@ test('a branch\'s HEAD pipeline and merge request show in the Thread header as d
     // UAM made no commit: the branch's HEAD is found and its pipeline read.
     const id = threadId(page);
     const head = git(workdir, 'rev-parse', 'HEAD');
-    type State = { commit?: { sha: string; source?: string }; pipeline?: { id: number }; can_investigate: boolean; reason?: string };
+    type State = {
+      commit?: { sha: string; source?: string };
+      pipeline?: { id: number };
+      can_investigate: boolean;
+      reason?: string;
+    };
     let state: State = { can_investigate: false };
-    await expect.poll(async () => {
-      state = (await (await page.request.post(`/api/sessions/${id}/gitlab/refresh`, { data: {} })).json()) as State;
-      return state.pipeline?.id;
-    }, { timeout: 30_000 }).toBe(PIPELINE_ID);
+    await expect
+      .poll(
+        async () => {
+          state = (await (await page.request.post(`/api/sessions/${id}/gitlab/refresh`, { data: {} })).json()) as State;
+          return state.pipeline?.id;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(PIPELINE_ID);
     expect(state.commit).toMatchObject({ sha: head, source: 'head' });
     await page.reload();
 
@@ -136,7 +222,10 @@ test('a branch\'s HEAD pipeline and merge request show in the Thread header as d
     await expect(mr).toHaveAttribute('target', '_blank');
     await header.getByRole('button', { name: `Pipeline #${PIPELINE_ID}: failed` }).click();
     const panel = page.getByRole('dialog', { name: `Pipeline #${PIPELINE_ID}` });
-    await expect(panel.getByRole('link', { name: `Pipeline #${PIPELINE_ID}` })).toHaveAttribute('href', `${WEB}/pipelines/${PIPELINE_ID}`);
+    await expect(panel.getByRole('link', { name: `Pipeline #${PIPELINE_ID}` })).toHaveAttribute(
+      'href',
+      `${WEB}/pipelines/${PIPELINE_ID}`,
+    );
     await expect(panel.getByText(/^Latest commit on/)).toBeVisible();
     await expect(panel.getByRole('link', { name: 'unit' })).toHaveAttribute('href', `${WEB}/jobs/${JOB_ID}`);
 

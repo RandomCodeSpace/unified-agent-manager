@@ -6,11 +6,12 @@ import { HelpTip } from '../../src/components/ui/tooltip';
 import { renderApp } from './render';
 
 const tooltip = () => document.querySelector<HTMLElement>('[data-popup="tooltip"]');
-const openTooltip = () => waitFor(() => {
-  const popup = tooltip();
-  expect(popup).not.toBeNull();
-  return popup!;
-});
+const openTooltip = () =>
+  waitFor(() => {
+    const popup = tooltip();
+    expect(popup).not.toBeNull();
+    return popup!;
+  });
 
 describe('settings help', () => {
   test('field help opens on keyboard focus and Escape closes it without changing the control', async () => {
@@ -54,7 +55,12 @@ describe('settings help', () => {
 
   test('touch taps toggle help and an outside press dismisses it', async () => {
     const user = userEvent.setup();
-    render(<><HelpTip label="A setting">Touch guidance.</HelpTip><button type="button">Elsewhere</button></>);
+    render(
+      <>
+        <HelpTip label="A setting">Touch guidance.</HelpTip>
+        <button type="button">Elsewhere</button>
+      </>,
+    );
     const help = screen.getByRole('button', { name: 'About A setting' });
     const tap = () => user.pointer([{ keys: '[TouchA]', target: help }]);
     await tap();
@@ -68,14 +74,18 @@ describe('settings help', () => {
   });
 
   test('field guidance outside Settings and disabled reasons stay inline', () => {
-    render(<>
-      <Field id="project" label="Project" hint="Required project guidance."><input id="project" /></Field>
-      <FieldHelpProvider>
-        <Field id="unavailable" label="Unavailable" hint="This model does not offer this option." hintVisible>
-          <input id="unavailable" disabled aria-describedby="unavailable-hint" />
+    render(
+      <>
+        <Field id="project" label="Project" hint="Required project guidance.">
+          <input id="project" />
         </Field>
-      </FieldHelpProvider>
-    </>);
+        <FieldHelpProvider>
+          <Field id="unavailable" label="Unavailable" hint="This model does not offer this option." hintVisible>
+            <input id="unavailable" disabled aria-describedby="unavailable-hint" />
+          </Field>
+        </FieldHelpProvider>
+      </>,
+    );
     expect(screen.queryByRole('button', { name: /^About / })).toBeNull();
     expect(document.getElementById('project-hint')?.classList.contains('sr-only')).toBe(false);
     expect(document.getElementById('unavailable-hint')?.classList.contains('sr-only')).toBe(false);
@@ -103,6 +113,8 @@ describe('settings help', () => {
     await user.click(screen.getByRole('button', { name: 'Custom providers', exact: true }));
     const providers = within(screen.getByRole('region', { name: 'Custom providers', exact: true }));
     expect(providers.getByRole('button', { name: 'About Custom providers' })).toBeTruthy();
-    expect(providers.getByText("UAM_BYOM_OPENROUTER is not set in the service's environment").classList.contains('sr-only')).toBe(false);
+    expect(
+      providers.getByText("UAM_BYOM_OPENROUTER is not set in the service's environment").classList.contains('sr-only'),
+    ).toBe(false);
   });
 });

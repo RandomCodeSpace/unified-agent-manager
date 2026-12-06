@@ -12,7 +12,8 @@ type Entry = ScheduleSnapshot['entries'][number];
 function cadence(entry: Entry): string {
   if (entry.self_paced) return 'Self-paced';
   if (entry.cron) return `Cron ${entry.cron}`;
-  if (entry.interval_ms) return `${entry.recurring ? 'Every' : 'Once, after'} ${formatMs(entry.interval_ms) ?? `${entry.interval_ms} ms`}`;
+  if (entry.interval_ms)
+    return `${entry.recurring ? 'Every' : 'Once, after'} ${formatMs(entry.interval_ms) ?? `${entry.interval_ms} ms`}`;
   return entry.recurring ? 'Recurring' : 'Once';
 }
 
@@ -34,7 +35,10 @@ function nextRun(entry: Entry, at: string): string {
  * Display only: no prompts, no actions, no reads or timers of its own. The provider runs them, and
  * only while the conversation is open; an unknown list, an empty one or a closed Task shows nothing.
  */
-export function Schedules({ snapshot, open }: Readonly<{ snapshot: ScheduleSnapshot | null | undefined; open: boolean }>) {
+export function Schedules({
+  snapshot,
+  open,
+}: Readonly<{ snapshot: ScheduleSnapshot | null | undefined; open: boolean }>) {
   const [popover, setPopover] = useState(false);
   const entries = snapshot?.entries ?? [];
   const shown = open && !!snapshot && entries.length > 0 && (snapshot.known || !!snapshot.truncated);
@@ -43,21 +47,36 @@ export function Schedules({ snapshot, open }: Readonly<{ snapshot: ScheduleSnaps
   const count = snapshot.known ? String(entries.length) : `${entries.length}+`;
   return (
     <Popover.Root open={popover} onOpenChange={setPopover}>
-      <Popover.Trigger render={<Button size="sm" variant="subtle" aria-label={`Scheduled in this Thread: ${count}`} className="shrink-0 bg-canvas px-1.5 text-caption tabular-nums text-muted pointer-coarse:min-w-11" />}>
+      <Popover.Trigger
+        render={
+          <Button
+            size="sm"
+            variant="subtle"
+            aria-label={`Scheduled in this Thread: ${count}`}
+            className="shrink-0 bg-canvas px-1.5 text-caption tabular-nums text-muted pointer-coarse:min-w-11"
+          />
+        }
+      >
         <CalendarClock aria-hidden="true" className="text-faint" />
         <span className="max-sm:hidden">Scheduled in this Thread ·</span> {count}
       </Popover.Trigger>
       <Popover.Content className="w-80 gap-2">
         <Popover.Title>Scheduled in this Thread</Popover.Title>
         <Popover.Description>
-          {snapshot.known ? 'The provider runs these while this conversation is open.' : `Showing the first ${entries.length}; this list is incomplete.`}
+          {snapshot.known
+            ? 'The provider runs these while this conversation is open.'
+            : `Showing the first ${entries.length}; this list is incomplete.`}
         </Popover.Description>
         <ul className="max-h-64 space-y-2 overflow-y-auto overflow-x-hidden overscroll-contain text-caption text-muted">
           {entries.map((entry) => (
             <li key={entry.id} className="min-w-0">
-              <span className="block truncate text-body" title={cadence(entry)}>{cadence(entry)}</span>
+              <span className="block truncate text-body" title={cadence(entry)}>
+                {cadence(entry)}
+              </span>
               <span className="block truncate">
-                {entry.next_run_at ? `Next run ${nextRun(entry, entry.next_run_at)}` : `Next run not set${entry.timezone ? ` · ${entry.timezone}` : ''}`}
+                {entry.next_run_at
+                  ? `Next run ${nextRun(entry, entry.next_run_at)}`
+                  : `Next run not set${entry.timezone ? ` · ${entry.timezone}` : ''}`}
               </span>
             </li>
           ))}

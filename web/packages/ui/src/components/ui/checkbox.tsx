@@ -19,7 +19,10 @@ const box = cn(
   "pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5 pointer-coarse:after:content-['']",
 );
 
-export function Checkbox({ className, ...props }: Omit<ComponentProps<typeof BaseCheckbox.Root>, 'className'> & { className?: string }) {
+export function Checkbox({
+  className,
+  ...props
+}: Omit<ComponentProps<typeof BaseCheckbox.Root>, 'className'> & { className?: string }) {
   return (
     <BaseCheckbox.Root className={cn(box, 'rounded-xs', className)} {...props}>
       <BaseCheckbox.Indicator className="flex">
@@ -30,7 +33,10 @@ export function Checkbox({ className, ...props }: Omit<ComponentProps<typeof Bas
 }
 
 /** One option of a RadioGroup: the same box, round, with a 6px dot when chosen. */
-export function Radio({ className, ...props }: Omit<ComponentProps<typeof BaseRadio.Root>, 'className'> & { className?: string }) {
+export function Radio({
+  className,
+  ...props
+}: Omit<ComponentProps<typeof BaseRadio.Root>, 'className'> & { className?: string }) {
   return (
     <BaseRadio.Root className={cn(box, 'rounded-full', className)} {...props}>
       <BaseRadio.Indicator className="size-1.5 rounded-full bg-current" />

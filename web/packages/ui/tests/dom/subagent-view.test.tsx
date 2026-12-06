@@ -15,13 +15,23 @@ test('a subagent has an address: the URL opens it, and its composer stays, locke
   // Its type and time at the right of the bar, Stop while it runs.
   const bar = screen.getByRole('group', { name: 'State: Running' });
   expect(within(bar).getByText('explore')).toBeTruthy();
-  expect(within(bar).getByRole('button', { name: 'Stop subagent Survey templates for missing alt text and labels' })).toBeTruthy();
+  expect(
+    within(bar).getByRole('button', { name: 'Stop subagent Survey templates for missing alt text and labels' }),
+  ).toBeTruthy();
   // The real composer, read-only: no message, its model and effort locked with why, the Thread's mode inherited, no Thread Stop or Send.
   expect((document.getElementById('composer-text') as HTMLTextAreaElement).disabled).toBe(true);
-  expect(screen.getByRole('button', { name: /^Model: Claude Haiku 4\.5\. Set when the Thread spawned it/ }).getAttribute('aria-disabled')).toBe('true');
+  expect(
+    screen
+      .getByRole('button', { name: /^Model: Claude Haiku 4\.5\. Set when the Thread spawned it/ })
+      .getAttribute('aria-disabled'),
+  ).toBe('true');
   expect(screen.getByRole('button', { name: /^Effort: Medium\. Locked\./ })).toBeTruthy();
-  expect(screen.getByRole('button', { name: /^Permissions and execution: Safe.*, inherited from the Thread\. Locked\.$/ })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Send. Subagents take no messages' }).getAttribute('aria-disabled')).toBe('true');
+  expect(
+    screen.getByRole('button', { name: /^Permissions and execution: Safe.*, inherited from the Thread\. Locked\.$/ }),
+  ).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Send. Subagents take no messages' }).getAttribute('aria-disabled')).toBe(
+    'true',
+  );
   expect(screen.queryByRole('button', { name: 'Stop turn' })).toBeNull();
   // Its link goes back to the Thread to write.
   await user.click(screen.getByRole('button', { name: 'Write to Accessibility pass on the post template ↖' }));
@@ -32,15 +42,22 @@ test('a subagent has an address: the URL opens it, and its composer stays, locke
 
 test('on a phone the trail folds the levels above into "…"', async () => {
   const original = window.matchMedia.bind(window);
-  vi.spyOn(window, 'matchMedia').mockImplementation((query) => (query === PHONE ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList) : original(query)));
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+    query === PHONE
+      ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+      : original(query),
+  );
   const { user } = renderApp('#task=t8&agent=a6');
   await transcript('Verify store callers');
   const trail = within(screen.getByRole('navigation', { name: 'Trail' }));
   await user.click(trail.getByRole('button', { name: 'Show the levels above' }));
-  expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Accessibility pass on the post template', 'Check contrast of the theme tokens']);
+  expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
+    'Accessibility pass on the post template',
+    'Check contrast of the theme tokens',
+  ]);
 });
 
-test('the strip keeps the subagents as in the Thread, without the Thread\'s todo list', async () => {
+test("the strip keeps the subagents as in the Thread, without the Thread's todo list", async () => {
   renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
   expect(screen.getByRole('button', { name: /Show the subagents$/ })).toBeTruthy();
@@ -53,7 +70,19 @@ test('the strip keeps the subagents as in the Thread, without the Thread\'s todo
 test('a subagent waiting on the owner reads as the Thread does: Needs permission, the waiting fill', async () => {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't8')!;
-  task.interactions = [...task.interactions, { id: 'perm-a1', kind: 'permission', title: 'Run a shell command', detail: 'npx html-validate templates/', state: 'pending', time: new Date().toISOString(), agent_id: 'a1', options: [{ id: 'once', label: 'Allow once' }] }];
+  task.interactions = [
+    ...task.interactions,
+    {
+      id: 'perm-a1',
+      kind: 'permission',
+      title: 'Run a shell command',
+      detail: 'npx html-validate templates/',
+      state: 'pending',
+      time: new Date().toISOString(),
+      agent_id: 'a1',
+      options: [{ id: 'once', label: 'Allow once' }],
+    },
+  ];
   vi.spyOn(data, 'seed').mockReturnValue(state);
   renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
@@ -77,11 +106,12 @@ test('Tools → Agent copies the agent ID', async () => {
 });
 
 // A subagent by name (DESIGN.md Transcript): the identity dot and its name, a button that shows it.
-test('a reply\'s whole bold name or inline-code id of one of its subagents opens it; a shared name or more words stay text', async () => {
+test("a reply's whole bold name or inline-code id of one of its subagents opens it; a shared name or more words stay text", async () => {
   const state = data.seed();
   const t8 = state.tasks.find((t) => t.id === 't8')!;
   const reply = t8.items.find((i) => i.id === 'i2')!;
-  reply.text += '\n\n**Run the accessibility linter** stopped and **Run the accessibility linter again** waits; `a4` is done. **Verify store callers** and **Check contrast of the theme tokens** are running. Log: [**Verify store callers**](https://example.com/log).';
+  reply.text +=
+    '\n\n**Run the accessibility linter** stopped and **Run the accessibility linter again** waits; `a4` is done. **Verify store callers** and **Check contrast of the theme tokens** are running. Log: [**Verify store callers**](https://example.com/log).';
   // Two of the reply's subagents share a name: it names neither.
   t8.subagents!.find((s) => s.id === 'a1')!.name = 'Check contrast of the theme tokens';
   vi.spyOn(data, 'seed').mockReturnValue(state);
@@ -92,7 +122,11 @@ test('a reply\'s whole bold name or inline-code id of one of its subagents opens
     return el!;
   });
   const links = within(turn).getAllByRole('button', { name: /^Open subagent / });
-  expect(links.map((b) => b.getAttribute('aria-label'))).toEqual(['Open subagent Run the accessibility linter', 'Open subagent Check the heading order', 'Open subagent Verify store callers']);
+  expect(links.map((b) => b.getAttribute('aria-label'))).toEqual([
+    'Open subagent Run the accessibility linter',
+    'Open subagent Check the heading order',
+    'Open subagent Verify store callers',
+  ]);
   // A name inside a link stays text: no button inside a link.
   expect(within(turn).getByRole('link', { name: 'Verify store callers' }).querySelector('button')).toBeNull();
   // The reply's own emphasis stays inside: bold as bold, code as code.
@@ -110,7 +144,7 @@ test('a reply\'s whole bold name or inline-code id of one of its subagents opens
   await waitFor(() => expect(window.location.hash).toBe('#task=t8&agent=a3'));
 });
 
-test('a todo row\'s subagent is a button that shows it', async () => {
+test("a todo row's subagent is a button that shows it", async () => {
   const { user } = renderApp('#task=t8');
   await user.click(await screen.findByRole('button', { name: /^Todo .*Show the list$/ }));
   const reader = await screen.findByRole('dialog', { name: 'Todo' });

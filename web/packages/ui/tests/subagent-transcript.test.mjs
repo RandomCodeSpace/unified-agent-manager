@@ -25,11 +25,25 @@ let scopeReplies;
 let liveIds;
 const disclosureValues = new Map();
 const disclosureKeys = [];
-const shell = ({ children, render }) => render ? React.cloneElement(render, {}, children) : children;
+const shell = ({ children, render }) => (render ? React.cloneElement(render, {}, children) : children);
 const menu = { Root: shell, Trigger: shell, Content: shell, Actions: () => null };
-const element = tag => ({ children }) => React.createElement(tag, null, children);
+const element =
+  (tag) =>
+  ({ children }) =>
+    React.createElement(tag, null, children);
 const modules = {
-  './Details': { DetailVisibility: shell, useDetailVisibility: () => true, BodyNotice: () => null, useBodyCopy: () => ({}), useDisclosure: key => { disclosureKeys.push(key); return React.useState(disclosureValues.get(key) ?? expanded); }, useItemBody: item => ({ item }), useWholeText: item => ({ status: 'held', text: item.text ?? '', show() {}, read: async () => item.text ?? '' }) },
+  './Details': {
+    DetailVisibility: shell,
+    useDetailVisibility: () => true,
+    BodyNotice: () => null,
+    useBodyCopy: () => ({}),
+    useDisclosure: (key) => {
+      disclosureKeys.push(key);
+      return React.useState(disclosureValues.get(key) ?? expanded);
+    },
+    useItemBody: (item) => ({ item }),
+    useWholeText: (item) => ({ status: 'held', text: item.text ?? '', show() {}, read: async () => item.text ?? '' }),
+  },
   '../api': { modelName: (_meta, _provider, model) => model },
   '../ApiContext': { useApi: () => ({ viewFileUrl: (id, path) => `/api/sessions/${id}/files/view/${path}` }) },
   '../lib/fileReferences': { localHints: () => [] },
@@ -39,7 +53,7 @@ const modules = {
   './Chart': { ChartCard: () => null },
   './SurfaceActionChip': { SurfaceActionChip: () => null },
   '../lib/clipboard': { useCopied: () => [false, () => {}] },
-  '../lib/cn': { cn: (...values) => values.filter(value => typeof value === 'string').join(' ') },
+  '../lib/cn': { cn: (...values) => values.filter((value) => typeof value === 'string').join(' ') },
   '../lib/transcript': transcript,
   '../lib/cost': { formatCount: (n) => String(n) },
   '../lib/historyState': history,
@@ -51,10 +65,23 @@ const modules = {
   './GitLabStrip': { GitLabItemsContext: React.createContext(null), TurnStrip: () => null },
   './ReferenceCite': { ReferenceProse: ({ children }) => children },
   './References': { useReferenceLedger: () => ({ open: false, opened: false, toggle() {}, listId: '', list: null }) },
-  './Receipts': { NoRecordSlot: React.createContext(null), Receipts: ({ stamps }) => React.createElement('ul', { 'aria-label': 'Receipts' }, stamps.map((st) => React.createElement('li', { key: `${st.kind}:${st.claim}` }, `${st.verdict} ${st.claim}`))) },
+  './Receipts': {
+    NoRecordSlot: React.createContext(null),
+    Receipts: ({ stamps }) =>
+      React.createElement(
+        'ul',
+        { 'aria-label': 'Receipts' },
+        stamps.map((st) => React.createElement('li', { key: `${st.kind}:${st.claim}` }, `${st.verdict} ${st.claim}`)),
+      ),
+  },
   // The subagent UI itself needs its Task scope; here it only reports what the transcript hands it.
   './Subagents': {
-    SubagentChip: ({ subagents, calls, tones, reply }) => React.createElement('button', { 'data-reply-key': reply, 'data-tones': subagents.map((s) => tones.get(s.id) ?? '-').join(',') }, `CHIP ${subagents.map((s) => s.name).join(',')} OF ${calls}`),
+    SubagentChip: ({ subagents, calls, tones, reply }) =>
+      React.createElement(
+        'button',
+        { 'data-reply-key': reply, 'data-tones': subagents.map((s) => tones.get(s.id) ?? '-').join(',') },
+        `CHIP ${subagents.map((s) => s.name).join(',')} OF ${calls}`,
+      ),
     LiveSubagents: () => React.createElement('section', null, 'LIVE'),
     useSubagentReplies: () => scopeReplies,
     useLiveSubagentIds: () => liveIds,
@@ -64,7 +91,22 @@ const modules = {
   },
   './AskAside': { AsideChip: () => null, useTurnHasAsides: () => false },
   './Attachments': { ImageThumbs: () => null, ItemAttachments: () => null },
-  './common': { CodeBlock: element('pre'), Markdown: ({ text }) => React.createElement('p', null, text), PlainText: ({ text }) => React.createElement('p', null, text), SessionContext: React.createContext(''), SubagentLinkContext: React.createContext(null), WorkdirContext: React.createContext(''), Spinner: () => null, StepDots: () => null, Dot: () => null, SubagentIdleIcon: () => null, WorkingMark: () => null, useApp: () => ({ meta: null }), clockTime: (at) => new Date(at).toISOString().slice(11, 19), dateTime: (at) => new Date(at).toISOString() },
+  './common': {
+    CodeBlock: element('pre'),
+    Markdown: ({ text }) => React.createElement('p', null, text),
+    PlainText: ({ text }) => React.createElement('p', null, text),
+    SessionContext: React.createContext(''),
+    SubagentLinkContext: React.createContext(null),
+    WorkdirContext: React.createContext(''),
+    Spinner: () => null,
+    StepDots: () => null,
+    Dot: () => null,
+    SubagentIdleIcon: () => null,
+    WorkingMark: () => null,
+    useApp: () => ({ meta: null }),
+    clockTime: (at) => new Date(at).toISOString().slice(11, 19),
+    dateTime: (at) => new Date(at).toISOString(),
+  },
   './Interactions': { DecidedRow: ({ interaction }) => React.createElement('p', null, interaction.id) },
   './LiveOutput': { LiveOutput: () => null },
   './Todos': { TurnTodo: () => null },
@@ -75,21 +117,49 @@ const modules = {
   './TurnWaybill': { TurnWaybill: () => null },
   './VisualBoundary': { VisualBoundary: ({ children }) => children, Contained: ({ children }) => children },
   './Plan': { PlanNotice: () => null },
-  './ui/blocks': { Blocks: ({ items }) => React.createElement('span', null, items.map((block) => block.title).join(' ')) },
-  './ui/button': { Button: (props) => React.createElement('button', { type: 'button', ...props, variant: undefined, size: undefined, loading: undefined }), rowClass: '' },
+  './ui/blocks': {
+    Blocks: ({ items }) => React.createElement('span', null, items.map((block) => block.title).join(' ')),
+  },
+  './ui/button': {
+    Button: (props) =>
+      React.createElement('button', {
+        type: 'button',
+        ...props,
+        variant: undefined,
+        size: undefined,
+        loading: undefined,
+      }),
+    rowClass: '',
+  },
   './ui/chip': { Chip: element('span') },
   './ui/dialog': { PHONE: '(width < 481px)' },
-  './ui/collapse': { Collapse: ({ open, children }) => open ? children : null, usePresence: open => ({ mounted: open, onClosed: () => {} }) },
+  './ui/collapse': {
+    Collapse: ({ open, children }) => (open ? children : null),
+    usePresence: (open) => ({ mounted: open, onClosed: () => {} }),
+  },
   './ui/menu': { ContextMenu: menu, Menu: menu, useLazyContextMenu: () => ({ shell: {}, menu: () => null }) },
   './ui/tooltip': { Tip: shell },
   './taskActions': { useTaskActions: () => ({ select: () => {} }) },
 };
-Object.defineProperties(exports, Object.getOwnPropertyDescriptors(await runModule(source, 'Transcript.tsx', {
-  jsx: { runtime: 'automatic' }, context: { sessionStorage: { getItem: () => null } }, load: name => modules[name] ?? require(name),
-})));
+Object.defineProperties(
+  exports,
+  Object.getOwnPropertyDescriptors(
+    await runModule(source, 'Transcript.tsx', {
+      jsx: { runtime: 'automatic' },
+      context: { sessionStorage: { getItem: () => null } },
+      load: (name) => modules[name] ?? require(name),
+    }),
+  ),
+);
 
 test('subagent transcripts use turn heads, follow-up boundaries and lazy timelines', () => {
-  const item = (id, kind, rest = {}) => ({ id, kind, agent_id: 'child', time: `2026-09-26T12:00:0${id.slice(-1)}Z`, ...rest });
+  const item = (id, kind, rest = {}) => ({
+    id,
+    kind,
+    agent_id: 'child',
+    time: `2026-09-26T12:00:0${id.slice(-1)}Z`,
+    ...rest,
+  });
   const items = [
     item('user1', 'user', { text: 'First request' }),
     item('think2', 'reasoning', { text: 'Private thought body' }),
@@ -99,9 +169,29 @@ test('subagent transcripts use turn heads, follow-up boundaries and lazy timelin
     item('tool6', 'tool', { tool: { name: 'view', input: 'PRIVATE_PATH', status: 'completed' } }),
     item('answer7', 'assistant', { text: 'Follow-up answer' }),
   ];
-  const question = (id, text, agent_id) => ({ id, kind: 'question', state: 'answered', agent_id, time: '2026-09-26T12:00:06Z', questions: [{ text, choices: [], custom: true }], resolution: 'Answered' });
-  const interactions = [question('own-question', 'Child question', 'child'), question('parent-question', 'Parent question', undefined), question('other-question', 'Other child question', 'sibling')];
-  const props = { sessionId: 'task', provider: 'copilot', workdir: '/project', agentId: 'child', items, interactions, live: false };
+  const question = (id, text, agent_id) => ({
+    id,
+    kind: 'question',
+    state: 'answered',
+    agent_id,
+    time: '2026-09-26T12:00:06Z',
+    questions: [{ text, choices: [], custom: true }],
+    resolution: 'Answered',
+  });
+  const interactions = [
+    question('own-question', 'Child question', 'child'),
+    question('parent-question', 'Parent question', undefined),
+    question('other-question', 'Other child question', 'sibling'),
+  ];
+  const props = {
+    sessionId: 'task',
+    provider: 'copilot',
+    workdir: '/project',
+    agentId: 'child',
+    items,
+    interactions,
+    live: false,
+  };
   const draw = () => renderToStaticMarkup(React.createElement(exports.AgentItems, props));
   const compact = draw();
   assert.equal((compact.match(/activity of this turn/g) ?? []).length, 2);
@@ -117,13 +207,17 @@ test('subagent transcripts use turn heads, follow-up boundaries and lazy timelin
   } finally {
     expanded = false;
   }
-  assert.ok(items.every(entry => entry.agent_id === 'child'));
+  assert.ok(items.every((entry) => entry.agent_id === 'child'));
   const running = { ...items[5], tool: { ...items[5].tool, status: 'running' } };
-  const live = renderToStaticMarkup(React.createElement(exports.AgentItems, { ...props, items: [...items.slice(0, 5), running], live: true }));
+  const live = renderToStaticMarkup(
+    React.createElement(exports.AgentItems, { ...props, items: [...items.slice(0, 5), running], live: true }),
+  );
   // The running call is the panel's live step: its tool row, unfolded at the foot.
   assert.match(live, /animate-rise[\s\S]*>view<[\s\S]*, running/);
   assert.doesNotMatch(live, /Busy for|Took /);
-  const main = renderToStaticMarkup(React.createElement(exports.Transcript, { ...props, agentId: undefined, items: [], subagents: [], working: false }));
+  const main = renderToStaticMarkup(
+    React.createElement(exports.Transcript, { ...props, agentId: undefined, items: [], subagents: [], working: false }),
+  );
   assert.match(main, /Parent question/);
   assert.doesNotMatch(main, /Child question|Other child question/);
 });
@@ -131,10 +225,34 @@ test('subagent transcripts use turn heads, follow-up boundaries and lazy timelin
 test('a compact turn line with nothing counted yet draws no bare chevron; the foot leaves a call waiting for permission to the strip', () => {
   const items = [
     { id: 'u1', kind: 'user', time: '2026-09-26T12:00:01Z', text: 'Clean up' },
-    { id: 'c2', kind: 'tool', time: '2026-09-26T12:00:02Z', tool: { name: 'bash', input: '{"command":"rm -rf build"}', status: 'running' } },
+    {
+      id: 'c2',
+      kind: 'tool',
+      time: '2026-09-26T12:00:02Z',
+      tool: { name: 'bash', input: '{"command":"rm -rf build"}', status: 'running' },
+    },
   ];
-  const waiting = { id: 'p1', kind: 'permission', state: 'pending', tool_call_id: 'c2', title: 'Run shell command', time: '2026-09-26T12:00:03Z' };
-  const draw = interactions => renderToStaticMarkup(React.createElement(exports.Transcript, { sessionId: 'task', provider: 'copilot', workdir: '/project', items, interactions, subagents: [], live: true, working: true }));
+  const waiting = {
+    id: 'p1',
+    kind: 'permission',
+    state: 'pending',
+    tool_call_id: 'c2',
+    title: 'Run shell command',
+    time: '2026-09-26T12:00:03Z',
+  };
+  const draw = (interactions) =>
+    renderToStaticMarkup(
+      React.createElement(exports.Transcript, {
+        sessionId: 'task',
+        provider: 'copilot',
+        workdir: '/project',
+        items,
+        interactions,
+        subagents: [],
+        live: true,
+        working: true,
+      }),
+    );
   const pending = draw([waiting]);
   assert.doesNotMatch(pending, /activity of this turn/);
   // "Needs you" is the strip's live line, said once: the foot draws no label for it.
@@ -151,8 +269,23 @@ test('same-ID main and child turns keep disclosure state and DOM targets indepen
     { id: 'shared', kind: 'reasoning', text: 'Private thought', time: '2026-09-26T12:00:01Z' },
     { id: 'answer', kind: 'assistant', text: 'Answer', time: '2026-09-26T12:00:02Z' },
   ];
-  const props = { sessionId: 'task', provider: 'copilot', workdir: '/project', interactions: [], live: false, working: false, subagents: [] };
-  const draw = child => renderToStaticMarkup(React.createElement(exports.Transcript, { ...props, agentId: child ? 'child' : undefined, items: child ? mainItems.map(item => ({ ...item, agent_id: 'child' })) : mainItems }));
+  const props = {
+    sessionId: 'task',
+    provider: 'copilot',
+    workdir: '/project',
+    interactions: [],
+    live: false,
+    working: false,
+    subagents: [],
+  };
+  const draw = (child) =>
+    renderToStaticMarkup(
+      React.createElement(exports.Transcript, {
+        ...props,
+        agentId: child ? 'child' : undefined,
+        items: child ? mainItems.map((item) => ({ ...item, agent_id: 'child' })) : mainItems,
+      }),
+    );
   disclosureValues.set('turn:shared', true);
   disclosureKeys.length = 0;
   try {
@@ -169,11 +302,11 @@ test('same-ID main and child turns keep disclosure state and DOM targets indepen
     assert.doesNotMatch(child, /id="[^"]*-timeline"/);
     disclosureValues.set(childKey, true);
     const openChild = draw(true);
-    const target = markup => /aria-controls="([^"]+)"/.exec(markup)?.[1];
+    const target = (markup) => /aria-controls="([^"]+)"/.exec(markup)?.[1];
     assert.equal(target(main), 'turn-shared-timeline');
     assert.notEqual(target(openChild), target(main));
     assert.ok(openChild.includes(`id="${target(openChild)}"`));
-    const ids = [...(main + openChild).matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
+    const ids = [...(main + openChild).matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
     assert.equal(new Set(ids).size, ids.length);
     // Scroll restoration remains keyed to the original item/group identity.
     assert.match(main, /data-history-anchor="turn-head-shared"/);
@@ -185,7 +318,12 @@ test('same-ID main and child turns keep disclosure state and DOM targets indepen
 });
 
 test('subagents use a turn chip, which opens the strip sheet on its reply, and the live rows at the foot', () => {
-  const task = (id, description) => ({ id, kind: 'tool', time: `2026-09-26T12:00:0${id.slice(-1)}Z`, tool: { name: 'task', input: JSON.stringify({ description }), status: id === 'call2' ? 'running' : 'completed' } });
+  const task = (id, description) => ({
+    id,
+    kind: 'tool',
+    time: `2026-09-26T12:00:0${id.slice(-1)}Z`,
+    tool: { name: 'task', input: JSON.stringify({ description }), status: id === 'call2' ? 'running' : 'completed' },
+  });
   const items = [
     { id: 'request1', kind: 'user', text: 'Request', time: '2026-09-26T12:00:01Z' },
     task('call2', 'RUNNING_AGENT'),
@@ -196,10 +334,26 @@ test('subagents use a turn chip, which opens the strip sheet on its reply, and t
     { id: 'a2', name: 'RUNNING_AGENT', status: 'running', parent_tool_call_id: 'call2' },
     { id: 'a3', name: 'SETTLED_AGENT', status: 'completed', parent_tool_call_id: 'call3' },
   ];
-  const draw = (liveCard = true) => renderToStaticMarkup(React.createElement(exports.Transcript, { sessionId: 'task', provider: 'copilot', workdir: '/project', items, interactions: [], subagents, live: true, working: true, liveCard }));
+  const draw = (liveCard = true) =>
+    renderToStaticMarkup(
+      React.createElement(exports.Transcript, {
+        sessionId: 'task',
+        provider: 'copilot',
+        workdir: '/project',
+        items,
+        interactions: [],
+        subagents,
+        live: true,
+        working: true,
+        liveCard,
+      }),
+    );
   const compact = draw();
   // One chip for the reply, in spawn order with identity tones, keyed to its message; no row at the running call, no count on the turn line.
-  assert.match(compact, /data-reply-key="request1" data-tones="violet,pink"[^>]*>CHIP RUNNING_AGENT,SETTLED_AGENT OF 2</);
+  assert.match(
+    compact,
+    /data-reply-key="request1" data-tones="violet,pink"[^>]*>CHIP RUNNING_AGENT,SETTLED_AGENT OF 2</,
+  );
   assert.doesNotMatch(compact, /ROW |LISTED |subagent/);
   // The live rows sit after the reply's answer, before the foot.
   assert.match(compact, /Answer[\s\S]*LIVE/);
@@ -207,7 +361,17 @@ test('subagents use a turn chip, which opens the strip sheet on its reply, and t
   // No list unfolds under the line: the chip opens the strip's sheet instead.
   assert.doesNotMatch(compact, /item-call/);
   // A subagent's own transcript draws none of it.
-  const child = renderToStaticMarkup(React.createElement(exports.AgentItems, { sessionId: 'task', provider: 'copilot', workdir: '/project', agentId: 'a2', items: items.map((item) => ({ ...item, agent_id: 'a2' })), interactions: [], live: true }));
+  const child = renderToStaticMarkup(
+    React.createElement(exports.AgentItems, {
+      sessionId: 'task',
+      provider: 'copilot',
+      workdir: '/project',
+      agentId: 'a2',
+      items: items.map((item) => ({ ...item, agent_id: 'a2' })),
+      interactions: [],
+      live: true,
+    }),
+  );
   assert.doesNotMatch(child, /CHIP |LIVE<|ROW /);
 });
 
@@ -215,21 +379,58 @@ test('a reply past five subagents draws them neutral; a turn of only subagent ca
   const items = [{ id: 'u1', kind: 'user', text: 'Fan out', time: '2026-09-26T12:00:00Z' }];
   const subagents = [];
   for (let n = 1; n <= 6; n++) {
-    items.push({ id: `c${n}`, kind: 'tool', time: `2026-09-26T12:00:0${n}Z`, tool: { name: 'task', status: 'completed' } });
+    items.push({
+      id: `c${n}`,
+      kind: 'tool',
+      time: `2026-09-26T12:00:0${n}Z`,
+      tool: { name: 'task', status: 'completed' },
+    });
     subagents.push({ id: `a${n}`, name: `AGENT_${n}`, status: 'completed', parent_tool_call_id: `c${n}` });
   }
-  const html = renderToStaticMarkup(React.createElement(exports.Transcript, { sessionId: 'task', provider: 'copilot', workdir: '/project', items, interactions: [], subagents, live: false, working: false }));
+  const html = renderToStaticMarkup(
+    React.createElement(exports.Transcript, {
+      sessionId: 'task',
+      provider: 'copilot',
+      workdir: '/project',
+      items,
+      interactions: [],
+      subagents,
+      live: false,
+      working: false,
+    }),
+  );
   assert.match(html, /data-tones="-,-,-,-,-,-"[^>]*>CHIP AGENT_1/);
   assert.doesNotMatch(html, /activity of this turn/);
 });
 
-test('reply membership comes from the scope\'s identity index: a partly loaded reply says how many calls it has', () => {
-  const items = [{ id: 'u1', kind: 'user', text: 'Fan out', time: '2026-09-26T12:00:00Z' }, { id: 'c3', kind: 'tool', time: '2026-09-26T12:00:03Z', tool: { name: 'task', status: 'completed' } }];
-  const index = [items[0], ...[1, 2, 3].map((n) => ({ id: `c${n}`, kind: 'tool', time: `2026-09-26T12:00:0${n}Z`, tool: { name: 'task' } }))];
-  const subagents = [{ id: 'a1', name: 'AGENT_1', status: 'running', parent_tool_call_id: 'c1' }, { id: 'a3', name: 'AGENT_3', status: 'completed', parent_tool_call_id: 'c3' }];
+test("reply membership comes from the scope's identity index: a partly loaded reply says how many calls it has", () => {
+  const items = [
+    { id: 'u1', kind: 'user', text: 'Fan out', time: '2026-09-26T12:00:00Z' },
+    { id: 'c3', kind: 'tool', time: '2026-09-26T12:00:03Z', tool: { name: 'task', status: 'completed' } },
+  ];
+  const index = [
+    items[0],
+    ...[1, 2, 3].map((n) => ({ id: `c${n}`, kind: 'tool', time: `2026-09-26T12:00:0${n}Z`, tool: { name: 'task' } })),
+  ];
+  const subagents = [
+    { id: 'a1', name: 'AGENT_1', status: 'running', parent_tool_call_id: 'c1' },
+    { id: 'a3', name: 'AGENT_3', status: 'completed', parent_tool_call_id: 'c3' },
+  ];
   scopeReplies = subagentsLib.replyIndex(index, subagents);
   try {
-    const html = renderToStaticMarkup(React.createElement(exports.Transcript, { sessionId: 'task', provider: 'copilot', workdir: '/project', items, identityItems: index, interactions: [], subagents, live: false, working: false }));
+    const html = renderToStaticMarkup(
+      React.createElement(exports.Transcript, {
+        sessionId: 'task',
+        provider: 'copilot',
+        workdir: '/project',
+        items,
+        identityItems: index,
+        interactions: [],
+        subagents,
+        live: false,
+        working: false,
+      }),
+    );
     // AGENT_1's call is outside the window, yet it belongs to this reply; the chip counts all three calls.
     assert.match(html, /CHIP AGENT_1,AGENT_3 OF 3/);
   } finally {
@@ -237,10 +438,30 @@ test('reply membership comes from the scope\'s identity index: a partly loaded r
   }
 });
 
-test('while the live rows show every subagent of a reply, that reply\'s chip waits', () => {
-  const items = [{ id: 'u1', kind: 'user', text: 'Go', time: '2026-09-26T12:00:00Z' }, { id: 'c1', kind: 'tool', time: '2026-09-26T12:00:01Z', tool: { name: 'task', status: 'running' } }, { id: 'c2', kind: 'tool', time: '2026-09-26T12:00:02Z', tool: { name: 'task', status: 'running' } }];
-  const subagents = [{ id: 'a1', name: 'AGENT_1', status: 'running', parent_tool_call_id: 'c1' }, { id: 'a2', name: 'AGENT_2', status: 'running', parent_tool_call_id: 'c2' }];
-  const draw = (liveCard) => renderToStaticMarkup(React.createElement(exports.Transcript, { sessionId: 'task', provider: 'copilot', workdir: '/project', items, interactions: [], subagents, live: true, working: true, liveCard }));
+test("while the live rows show every subagent of a reply, that reply's chip waits", () => {
+  const items = [
+    { id: 'u1', kind: 'user', text: 'Go', time: '2026-09-26T12:00:00Z' },
+    { id: 'c1', kind: 'tool', time: '2026-09-26T12:00:01Z', tool: { name: 'task', status: 'running' } },
+    { id: 'c2', kind: 'tool', time: '2026-09-26T12:00:02Z', tool: { name: 'task', status: 'running' } },
+  ];
+  const subagents = [
+    { id: 'a1', name: 'AGENT_1', status: 'running', parent_tool_call_id: 'c1' },
+    { id: 'a2', name: 'AGENT_2', status: 'running', parent_tool_call_id: 'c2' },
+  ];
+  const draw = (liveCard) =>
+    renderToStaticMarkup(
+      React.createElement(exports.Transcript, {
+        sessionId: 'task',
+        provider: 'copilot',
+        workdir: '/project',
+        items,
+        interactions: [],
+        subagents,
+        live: true,
+        working: true,
+        liveCard,
+      }),
+    );
   liveIds = new Set(['a1', 'a2']);
   try {
     assert.doesNotMatch(draw(true), /CHIP /);
@@ -252,4 +473,3 @@ test('while the live rows show every subagent of a reply, that reply\'s chip wai
     liveIds = undefined;
   }
 });
-

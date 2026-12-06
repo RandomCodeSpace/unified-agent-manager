@@ -5,7 +5,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Item, Phase, SessionDetail, SnapshotData } from '../../src/api';
-import { LIVE_HOLD_MS, StatusLine, WAIT_STILL_MS, liveClock, liveLine, statusLine } from '../../src/components/StatusLine';
+import {
+  LIVE_HOLD_MS,
+  StatusLine,
+  WAIT_STILL_MS,
+  liveClock,
+  liveLine,
+  statusLine,
+} from '../../src/components/StatusLine';
 import { initialState, reducer } from '../../src/state';
 import { openTask } from './render';
 
@@ -14,12 +21,29 @@ afterEach(() => vi.useRealTimers());
 const NOW = Date.parse('2026-10-17T12:00:00Z');
 const ago = (s: number) => new Date(NOW - s * 1000).toISOString();
 const task = (phase: Phase | undefined, extra: Partial<SessionDetail> = {}) =>
-  ({ id: 't', state: 'working', items: [], interactions: [], subagents: [], turn_activity: { todos: { known: false }, phase }, ...extra }) as unknown as SessionDetail;
-const tool = (id: string, name: string, status = 'running', extra: Partial<Item['tool']> = {}) => ({ id, kind: 'tool', time: ago(3), tool: { name, status, ...extra } }) as unknown as Item;
+  ({
+    id: 't',
+    state: 'working',
+    items: [],
+    interactions: [],
+    subagents: [],
+    turn_activity: { todos: { known: false }, phase },
+    ...extra,
+  }) as unknown as SessionDetail;
+const tool = (id: string, name: string, status = 'running', extra: Partial<Item['tool']> = {}) =>
+  ({ id, kind: 'tool', time: ago(3), tool: { name, status, ...extra } }) as unknown as Item;
 
 /** The strip's live line as it draws: its words, and what moves (`breathe`, `spin` or nothing). */
 function strip(session: SessionDetail) {
-  const view = render(<StatusLine line={statusLine(session, session.state === 'working', !!session.compacting)} session={session} hidden={false} jump={false} onJump={() => {}} />);
+  const view = render(
+    <StatusLine
+      line={statusLine(session, session.state === 'working', !!session.compacting)}
+      session={session}
+      hidden={false}
+      jump={false}
+      onJump={() => {}}
+    />,
+  );
   const moving = view.container.querySelectorAll('[data-breathing-dot], [data-spinner]');
   const shown = view.container.querySelector('[data-progress-words]')?.textContent ?? '';
   return { view, shown, moves: [...moving].map((n) => (n.hasAttribute('data-breathing-dot') ? 'breathe' : 'spin')) };
@@ -32,30 +56,116 @@ describe('the live line at the strip', () => {
   test('each phase in words, with one mark: model work breathes, local work turns, you and subagents are still', () => {
     const thought = { id: 'r', kind: 'reasoning', time: ago(10) } as Item;
     // The thought and a running command carry their item: the peek shows it.
-    expect(liveLine(task({ kind: 'model', since: ago(12), calls: 1 }, { items: [thought] }), false)).toEqual({ mark: 'dot', phase: 'Thinking', since: ago(12), item: thought });
-    const writing = task({ kind: 'model', since: ago(5), calls: 1 }, { items: [{ id: 'a', kind: 'assistant', time: ago(2) } as Item], turn_timings: [{ id: 'x', state: 'working', started_at: ago(60), output_tokens: 520, generation_ms: 10_000 }] as SessionDetail['turn_timings'] });
+    expect(liveLine(task({ kind: 'model', since: ago(12), calls: 1 }, { items: [thought] }), false)).toEqual({
+      mark: 'dot',
+      phase: 'Thinking',
+      since: ago(12),
+      item: thought,
+    });
+    const writing = task(
+      { kind: 'model', since: ago(5), calls: 1 },
+      {
+        items: [{ id: 'a', kind: 'assistant', time: ago(2) } as Item],
+        turn_timings: [
+          { id: 'x', state: 'working', started_at: ago(60), output_tokens: 520, generation_ms: 10_000 },
+        ] as SessionDetail['turn_timings'],
+      },
+    );
     expect(liveLine(writing, false)).toEqual({ mark: 'dot', phase: 'Writing the reply', detail: '52 tok/s' });
     // A newest item from before this call began is the last call's: nothing back yet is a wait.
-    expect(liveLine(task({ kind: 'model', since: ago(64), calls: 1 }, { items: [{ id: 'a', kind: 'assistant', time: ago(90) } as Item] }), false)).toEqual({ mark: 'wait', phase: 'Waiting for the model', since: ago(64) });
-    const call = tool('c', 'bash', 'running', { tail: [{ text: 'ok' }, { text: '=== RUN   TestRedrawReplaysFocusEvents' }] });
-    const command = task({ kind: 'local', since: ago(41), tool: 'bash', detail: 'go test ./internal/vterm/...' }, { items: [call] });
-    expect(liveLine(command, false)).toEqual({ mark: 'ring', phase: 'Running go test ./internal/vterm/...', since: ago(41), item: call });
-    const reads = task({ kind: 'local', since: ago(2), tool: 'view', detail: 'redraw_test.go' }, { items: [tool('1', 'view'), tool('2', 'view'), tool('3', 'view', 'pending')] });
+    expect(
+      liveLine(
+        task(
+          { kind: 'model', since: ago(64), calls: 1 },
+          { items: [{ id: 'a', kind: 'assistant', time: ago(90) } as Item] },
+        ),
+        false,
+      ),
+    ).toEqual({ mark: 'wait', phase: 'Waiting for the model', since: ago(64) });
+    const call = tool('c', 'bash', 'running', {
+      tail: [{ text: 'ok' }, { text: '=== RUN   TestRedrawReplaysFocusEvents' }],
+    });
+    const command = task(
+      { kind: 'local', since: ago(41), tool: 'bash', detail: 'go test ./internal/vterm/...' },
+      { items: [call] },
+    );
+    expect(liveLine(command, false)).toEqual({
+      mark: 'ring',
+      phase: 'Running go test ./internal/vterm/...',
+      since: ago(41),
+      item: call,
+    });
+    const reads = task(
+      { kind: 'local', since: ago(2), tool: 'view', detail: 'redraw_test.go' },
+      { items: [tool('1', 'view'), tool('2', 'view'), tool('3', 'view', 'pending')] },
+    );
     expect(liveLine(reads, false)?.phase).toBe('Reading 3 files');
-    expect(liveLine(task({ kind: 'local', since: ago(2), tool: 'view', detail: 'redraw_test.go' }, { items: [tool('1', 'view')] }), false)?.phase).toBe('Reading redraw_test.go');
-    const you = task({ kind: 'waiting', since: ago(72), detail: 'approve bash' }, { state: 'awaiting_permission', interactions: [{ id: 'p', kind: 'permission', title: 'Run shell command', detail: 'rm -rf build/', state: 'pending', time: ago(72) }] as SessionDetail['interactions'] });
+    expect(
+      liveLine(
+        task({ kind: 'local', since: ago(2), tool: 'view', detail: 'redraw_test.go' }, { items: [tool('1', 'view')] }),
+        false,
+      )?.phase,
+    ).toBe('Reading redraw_test.go');
+    const you = task(
+      { kind: 'waiting', since: ago(72), detail: 'approve bash' },
+      {
+        state: 'awaiting_permission',
+        interactions: [
+          {
+            id: 'p',
+            kind: 'permission',
+            title: 'Run shell command',
+            detail: 'rm -rf build/',
+            state: 'pending',
+            time: ago(72),
+          },
+        ] as SessionDetail['interactions'],
+      },
+    );
     // The permission card says what is asked: the line keeps the wait's clock and repeats neither the state nor the tool.
     expect(liveLine(you, false)).toEqual({ mark: 'you', phase: 'Waiting on you', since: ago(72) });
     // A read of a background shell counts from the shell's start, as the shell's own row does.
     const read = tool('r', 'read_bash', 'running', { shell_id: '3' });
-    const shell = task({ kind: 'local', since: ago(45), tool: 'read_bash', detail: '3' }, { items: [read], background_tasks: { known: true, tasks: [{ id: '3', command: 'npm test', status: 'running', started_at: ago(184) }] } });
+    const shell = task(
+      { kind: 'local', since: ago(45), tool: 'read_bash', detail: '3' },
+      {
+        items: [read],
+        background_tasks: {
+          known: true,
+          tasks: [{ id: '3', command: 'npm test', status: 'running', started_at: ago(184) }],
+        },
+      },
+    );
     expect(liveLine(shell, false)).toEqual({ mark: 'ring', phase: 'Running read_bash 3', since: ago(184) });
-    const agents = task({ kind: 'model', since: ago(5), calls: 3, subagents: 3 }, { subagents: [{ id: 'a', status: 'running' }, { id: 'b', status: 'running' }, { id: 'c', status: 'running' }, { id: 'd', status: 'completed' }] as SessionDetail['subagents'] });
+    const agents = task(
+      { kind: 'model', since: ago(5), calls: 3, subagents: 3 },
+      {
+        subagents: [
+          { id: 'a', status: 'running' },
+          { id: 'b', status: 'running' },
+          { id: 'c', status: 'running' },
+          { id: 'd', status: 'completed' },
+        ] as SessionDetail['subagents'],
+      },
+    );
     expect(liveLine(agents, false)).toEqual({ mark: 'subagents', phase: 'Waiting on 3 subagents' });
     // A background command running beside them is said too; an ended one is not.
-    const shells: SessionDetail['background_tasks'] = { known: true, tasks: [{ id: 'x', command: 'sleep 60', status: 'running' }, { id: 'y', command: 'true', status: 'completed' }] };
-    expect(liveLine({ ...agents, background_tasks: shells }, false)).toEqual({ mark: 'subagents', phase: 'Waiting on 3 subagents · 1 command running' });
-    expect(liveLine(task({ kind: 'model', by: 'compaction', since: ago(18), calls: 1 }), false)).toEqual({ mark: 'dot', phase: 'Compacting the conversation', since: ago(18) });
+    const shells: SessionDetail['background_tasks'] = {
+      known: true,
+      tasks: [
+        { id: 'x', command: 'sleep 60', status: 'running' },
+        { id: 'y', command: 'true', status: 'completed' },
+      ],
+    };
+    expect(liveLine({ ...agents, background_tasks: shells }, false)).toEqual({
+      mark: 'subagents',
+      phase: 'Waiting on 3 subagents · 1 command running',
+    });
+    expect(liveLine(task({ kind: 'model', by: 'compaction', since: ago(18), calls: 1 }), false)).toEqual({
+      mark: 'dot',
+      phase: 'Compacting the conversation',
+      since: ago(18),
+    });
     // Nothing holds: no live line, so the slot's "Now:" or the intent comes back.
     expect(liveLine(task(undefined), false)).toBeNull();
   });
@@ -63,22 +173,36 @@ describe('the live line at the strip', () => {
   test('the line draws [mark] phase · detail · elapsed with exactly one moving mark, or none', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     vi.setSystemTime(NOW);
-    const command = strip(task({ kind: 'local', since: ago(41), tool: 'bash', detail: 'go test ./...' }, { items: [tool('c', 'bash', 'running', { tail: [{ text: 'PASS' }] })] }));
+    const command = strip(
+      task(
+        { kind: 'local', since: ago(41), tool: 'bash', detail: 'go test ./...' },
+        { items: [tool('c', 'bash', 'running', { tail: [{ text: 'PASS' }] })] },
+      ),
+    );
     // The output line is not on the line any more: it is the peek's.
     expect(command.shown).toBe('Running go test ./...·41s');
     expect(command.moves).toEqual(['spin']);
-    await act(async () => { vi.advanceTimersByTime(1000); });
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
     expect(command.view.container.textContent).toContain('42s');
     expect(screen.queryByText('PASS')).toBeNull();
     // A phone hides the elapsed (css.test.mjs).
     expect(screen.getByText('42s')).toBeTruthy();
     command.view.unmount();
     vi.setSystemTime(NOW);
-    const thinking = strip(task({ kind: 'model', since: ago(12), calls: 1 }, { items: [{ id: 'r', kind: 'reasoning', time: ago(10) } as Item] }));
+    const thinking = strip(
+      task(
+        { kind: 'model', since: ago(12), calls: 1 },
+        { items: [{ id: 'r', kind: 'reasoning', time: ago(10) } as Item] },
+      ),
+    );
     expect(thinking.shown).toBe('Thinking·12s');
     expect(thinking.moves).toEqual(['breathe']);
     thinking.view.unmount();
-    const you = strip(task({ kind: 'waiting', since: ago(72), detail: 'approve bash' }, { state: 'awaiting_permission' }));
+    const you = strip(
+      task({ kind: 'waiting', since: ago(72), detail: 'approve bash' }, { state: 'awaiting_permission' }),
+    );
     expect(you.shown).toBe('Needs permission·approve bash·1m 12s');
     expect(you.moves).toEqual([]);
     // The owner's turn: the permission glyph, in the attention tone (css.test.mjs).
@@ -99,23 +223,47 @@ describe('the live line at the strip', () => {
     expect(late.view.container.querySelector('.lucide-clock')).not.toBeNull();
   });
 
-  test('a subagent\'s tool mid-turn (a plain local phase) is not the main agent\'s: with only its task call running, the main agent waits on it', () => {
+  test("a subagent's tool mid-turn (a plain local phase) is not the main agent's: with only its task call running, the main agent waits on it", () => {
     const subagents = [{ id: 'a', status: 'running' }] as SessionDetail['subagents'];
-    const session = task({ kind: 'local', since: ago(41), tool: 'bash', detail: 'go test ./...' }, { subagents, items: [tool('t', 'task', 'running'), { ...tool('c', 'bash'), agent_id: 'a' } as Item] });
+    const session = task(
+      { kind: 'local', since: ago(41), tool: 'bash', detail: 'go test ./...' },
+      { subagents, items: [tool('t', 'task', 'running'), { ...tool('c', 'bash'), agent_id: 'a' } as Item] },
+    );
     expect(liveLine(session, false)).toEqual({ mark: 'subagents', phase: 'Waiting on 1 subagent' });
     // A running call of the main agent's own is its work.
-    expect(liveLine({ ...session, items: [...session.items, tool('m', 'bash')] }, false)?.phase).toBe('Running go test ./...');
+    expect(liveLine({ ...session, items: [...session.items, tool('m', 'bash')] }, false)?.phase).toBe(
+      'Running go test ./...',
+    );
   });
 
-  test('the peek\'s command is the oldest running one, the one the phase names', () => {
-    const session = task({ kind: 'local', since: ago(41), tool: 'bash', detail: 'go test ./...' }, { items: [tool('old', 'bash', 'running', { tail: [{ text: 'ok  pkg/a' }] }), tool('new', 'bash', 'running', { tail: [{ text: 'newer' }] })] });
+  test("the peek's command is the oldest running one, the one the phase names", () => {
+    const session = task(
+      { kind: 'local', since: ago(41), tool: 'bash', detail: 'go test ./...' },
+      {
+        items: [
+          tool('old', 'bash', 'running', { tail: [{ text: 'ok  pkg/a' }] }),
+          tool('new', 'bash', 'running', { tail: [{ text: 'newer' }] }),
+        ],
+      },
+    );
     expect(liveLine(session, false)?.item?.id).toBe('old');
   });
 
   test('a running command makes the line a button whose peek shows its newest lines; a wait for the model is plain words with no peek', async () => {
     const lines = Array.from({ length: 8 }, (_, i) => ({ text: `line ${i + 1}`, err: i === 6 }));
-    const session = task({ kind: 'local', since: ago(41), tool: 'bash', detail: 'go test ./...' }, { items: [tool('c', 'bash', 'running', { tail: lines })] });
-    const view = render(<StatusLine line={statusLine(session, true, false)} session={session} hidden={false} jump={false} onJump={() => {}} />);
+    const session = task(
+      { kind: 'local', since: ago(41), tool: 'bash', detail: 'go test ./...' },
+      { items: [tool('c', 'bash', 'running', { tail: lines })] },
+    );
+    const view = render(
+      <StatusLine
+        line={statusLine(session, true, false)}
+        session={session}
+        hidden={false}
+        jump={false}
+        onJump={() => {}}
+      />,
+    );
     const line = screen.getByRole('button', { name: /^Running go test \.\/\.\.\., .*\. Show the output$/ });
     expect(line.getAttribute('aria-haspopup')).toBe('dialog');
     expect(line.getAttribute('aria-expanded')).toBe('false');
@@ -129,22 +277,50 @@ describe('the live line at the strip', () => {
     expect(within(peek).getByText('Esc')).toBeTruthy();
     // The newest six, oldest first, stderr marked in words.
     const out = within(peek).getByRole('group', { name: 'Live output, last lines' });
-    expect([...out.children].map((l) => l.textContent)).toEqual(['line 3', 'line 4', 'line 5', 'line 6', 'errstderr: line 7', 'line 8']);
+    expect([...out.children].map((l) => l.textContent)).toEqual([
+      'line 3',
+      'line 4',
+      'line 5',
+      'line 6',
+      'errstderr: line 7',
+      'line 8',
+    ]);
     // Nothing in the peek moves: the line's mark is the one animation.
     expect(peek.querySelector('[data-spinner], [data-breathing-dot]')).toBeNull();
     expect(view.container.querySelectorAll('[data-spinner]').length).toBe(1);
     fireEvent.keyDown(peek, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // The step ends: the line waits for the model, plain words.
-    view.rerender(<StatusLine line={statusLine(task({ kind: 'model', since: ago(2), calls: 1 }), true, false)} session={session} hidden={false} jump={false} onJump={() => {}} />);
+    view.rerender(
+      <StatusLine
+        line={statusLine(task({ kind: 'model', since: ago(2), calls: 1 }), true, false)}
+        session={session}
+        hidden={false}
+        jump={false}
+        onJump={() => {}}
+      />,
+    );
     expect(shown()).toMatch(/^Waiting for the model/);
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  test('a streaming thought\'s peek is its text so far', async () => {
-    const thought = { id: 'r', kind: 'reasoning', time: ago(10), text: 'The first attach works, so the mode is applied once.' } as Item;
+  test("a streaming thought's peek is its text so far", async () => {
+    const thought = {
+      id: 'r',
+      kind: 'reasoning',
+      time: ago(10),
+      text: 'The first attach works, so the mode is applied once.',
+    } as Item;
     const session = task({ kind: 'model', since: ago(12), calls: 1 }, { items: [thought] });
-    render(<StatusLine line={statusLine(session, true, false)} session={session} hidden={false} jump={false} onJump={() => {}} />);
+    render(
+      <StatusLine
+        line={statusLine(session, true, false)}
+        session={session}
+        hidden={false}
+        jump={false}
+        onJump={() => {}}
+      />,
+    );
     fireEvent.click(screen.getByRole('button', { name: /^Thinking, .*\. Show the thought$/ }));
     const peek = await screen.findByRole('dialog', { name: 'The thought so far' });
     expect(within(peek).getByText('Thinking')).toBeTruthy();
@@ -152,33 +328,48 @@ describe('the live line at the strip', () => {
     expect(within(peek).queryByRole('group')).toBeNull();
   });
 
-  test('the strip\'s name counts the live line\'s own time, as it shows, not the outlived subagents\'', () => {
+  test("the strip's name counts the live line's own time, as it shows, not the outlived subagents'", () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     vi.setSystemTime(NOW);
     const session = task({ kind: 'waiting', since: ago(72), detail: 'approve bash' }, { state: 'awaiting_permission' });
-    render(<StatusLine line={statusLine(session, false, false)} session={session} since={ago(540)} hidden={false} jump={false} onJump={() => {}} />);
+    render(
+      <StatusLine
+        line={statusLine(session, false, false)}
+        session={session}
+        since={ago(540)}
+        hidden={false}
+        jump={false}
+        onJump={() => {}}
+      />,
+    );
     expect(screen.getByText('Needs permission, approve bash, 1 minute')).toBeTruthy();
     expect(screen.getByText('1m 12s')).toBeTruthy();
   });
 
-  test('between a tool\'s end and the next model call the last live line holds a moment, so the strip does not blink', async () => {
+  test("between a tool's end and the next model call the last live line holds a moment, so the strip does not blink", async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     vi.setSystemTime(NOW);
-    const draw = (s: SessionDetail) => <StatusLine line={statusLine(s, true, false)} session={s} hidden={false} jump={false} onJump={() => {}} />;
+    const draw = (s: SessionDetail) => (
+      <StatusLine line={statusLine(s, true, false)} session={s} hidden={false} jump={false} onJump={() => {}} />
+    );
     const running = task({ kind: 'local', since: ago(5), tool: 'bash', detail: 'go test ./...' });
     const view = render(draw(running));
     expect(shown()).toMatch(/^Running go test \.\/\.\.\./);
     // The tool ended; no model call yet: nothing is live, and the turn has nothing else to say.
     view.rerender(draw(task(undefined)));
     expect(shown()).toMatch(/^Running go test \.\/\.\.\./);
-    await act(async () => { vi.advanceTimersByTime(LIVE_HOLD_MS - 100); });
+    await act(async () => {
+      vi.advanceTimersByTime(LIVE_HOLD_MS - 100);
+    });
     expect(shown()).not.toBeNull();
     // The next call comes within the hold: the line moves on without the strip leaving.
     view.rerender(draw(task({ kind: 'model', since: ago(0), calls: 1 })));
     expect(shown()).toMatch(/^Waiting for the model/);
     // Nothing comes: once the hold passes, the strip says "Working", never blank while the turn works.
     view.rerender(draw(task(undefined)));
-    await act(async () => { vi.advanceTimersByTime(LIVE_HOLD_MS); });
+    await act(async () => {
+      vi.advanceTimersByTime(LIVE_HOLD_MS);
+    });
     expect(shown()).toBe('Working');
     // A turn that ended drops it at once.
     view.rerender(draw(running));
@@ -187,10 +378,17 @@ describe('the live line at the strip', () => {
   });
 
   test('the clock reads seconds, then minutes and seconds, then hours and minutes', () => {
-    expect([liveClock(0), liveClock(41_999), liveClock(64_000), liveClock(605_000), liveClock(3_729_000), liveClock(-5)]).toEqual(['0s', '41s', '1m 04s', '10m 05s', '1h 02m', '0s']);
+    expect([
+      liveClock(0),
+      liveClock(41_999),
+      liveClock(64_000),
+      liveClock(605_000),
+      liveClock(3_729_000),
+      liveClock(-5),
+    ]).toEqual(['0s', '41s', '1m 04s', '10m 05s', '1h 02m', '0s']);
   });
 
-  test('the branch sits on the composer\'s control row with no phase block and no time split (Tools > Usage has it)', async () => {
+  test("the branch sits on the composer's control row with no phase block and no time split (Tools > Usage has it)", async () => {
     await openTask('t1');
     await waitFor(() => expect(document.querySelector('[data-composer-foot] [data-place]')).not.toBeNull());
     expect(document.querySelector('[aria-label^="Time in this Thread"]')).toBeNull();
@@ -218,12 +416,23 @@ describe('the live line at the strip', () => {
 
 describe('the model calls in flight', () => {
   test('follows the snapshot and the model_calls frames', () => {
-    const snap = { seq: 1, projects: [], sessions: [], session: null, model_calls: { threads: 1, subagents: 0, background: 0, local: 0 } } as unknown as SnapshotData;
+    const snap = {
+      seq: 1,
+      projects: [],
+      sessions: [],
+      session: null,
+      model_calls: { threads: 1, subagents: 0, background: 0, local: 0 },
+    } as unknown as SnapshotData;
     let state = reducer(initialState, { type: 'snapshot', data: snap });
     expect(state.modelCalls).toEqual({ threads: 1, subagents: 0, background: 0, local: 0 });
-    state = reducer(state, { type: 'update', data: { name: 'model_calls', seq: 2, model_calls: { threads: 0, subagents: 0, background: 1, local: 2 } } });
+    state = reducer(state, {
+      type: 'update',
+      data: { name: 'model_calls', seq: 2, model_calls: { threads: 0, subagents: 0, background: 1, local: 2 } },
+    });
     expect(state.modelCalls).toEqual({ threads: 0, subagents: 0, background: 1, local: 2 });
     // An older service's snapshot carries none.
-    expect(reducer(state, { type: 'snapshot', data: { ...snap, seq: 3, model_calls: undefined } }).modelCalls).toBeNull();
+    expect(
+      reducer(state, { type: 'snapshot', data: { ...snap, seq: 3, model_calls: undefined } }).modelCalls,
+    ).toBeNull();
   });
 });

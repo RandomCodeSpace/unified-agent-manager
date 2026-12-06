@@ -142,10 +142,21 @@ export interface ContextInfo {
   mcp_tools_tokens: number;
 }
 
-export interface ContextAttribution extends Pick<ContextInfo, 'model' | 'total_tokens' | 'limit' | 'prompt_token_limit' | 'compaction_threshold' | 'buffer_tokens'> {
+export interface ContextAttribution extends Pick<
+  ContextInfo,
+  'model' | 'total_tokens' | 'limit' | 'prompt_token_limit' | 'compaction_threshold' | 'buffer_tokens'
+> {
   model_source: string;
   compactions: number;
-  categories: { system_prompt: number; custom_instructions: number; system_tools: number; mcp_tools: number; messages: number; free_space: number; buffer: number };
+  categories: {
+    system_prompt: number;
+    custom_instructions: number;
+    system_tools: number;
+    mcp_tools: number;
+    messages: number;
+    free_space: number;
+    buffer: number;
+  };
   /** A parent's count includes its children; entries are not additive totals. */
   entries: { id: string; kind: string; label: string; parent_id?: string; tokens: number }[];
   truncated?: boolean;
@@ -239,7 +250,10 @@ export interface TaskUsageMetrics {
   agents: UsageMetricAgent[];
   truncated?: boolean;
 }
-export interface UsageTokenDetail { type: string; tokens: number }
+export interface UsageTokenDetail {
+  type: string;
+  tokens: number;
+}
 /**
  * GET /api/sessions/{id}/time-split: where a Thread's time went, from its Copilot session journal (ms). Model time is
  * the sum of the model calls' own durations, subagents included; null when the CLI did not record them. Local time is
@@ -289,12 +303,15 @@ export interface TokenUsageReport {
     updated_at?: string;
     copilot_since: string;
   };
-  periods: Record<TokenPeriodKey, {
-    models: (TokenCounts & { provider: string; model: string; cost_usd: number | null; cost_partial?: boolean })[];
-    total: TokenCounts;
-    cost_usd: number | null;
-    unpriced_models: number;
-  }>;
+  periods: Record<
+    TokenPeriodKey,
+    {
+      models: (TokenCounts & { provider: string; model: string; cost_usd: number | null; cost_partial?: boolean })[];
+      total: TokenCounts;
+      cost_usd: number | null;
+      unpriced_models: number;
+    }
+  >;
 }
 
 export interface TokenPrice {
@@ -596,7 +613,18 @@ export interface TaskDefaults {
   mode: PermissionMode;
 }
 
-export const BADGE_COLORS = ['red', 'orange', 'amber', 'lime', 'green', 'teal', 'cyan', 'blue', 'violet', 'pink'] as const;
+export const BADGE_COLORS = [
+  'red',
+  'orange',
+  'amber',
+  'lime',
+  'green',
+  'teal',
+  'cyan',
+  'blue',
+  'violet',
+  'pink',
+] as const;
 export type BadgeColor = (typeof BADGE_COLORS)[number];
 
 /** A Project's badge: two uppercase characters on one of the ten palette tones (DESIGN.md Badges). */
@@ -673,9 +701,19 @@ export interface Settings {
 
 export type GitLabAuthSource = '' | 'auto' | 'pat' | 'env' | 'gcm' | 'glab';
 /** A GitLab host's sign-in; the token itself is never sent back. */
-export interface GitLabHostSetting { host: string; auth_source?: GitLabAuthSource; token_present: boolean; token_error?: string }
+export interface GitLabHostSetting {
+  host: string;
+  auth_source?: GitLabAuthSource;
+  token_present: boolean;
+  token_error?: string;
+}
 /** `token` omitted or `''` keeps the saved one; `clear_token` drops it. A host left out of the list loses its token. */
-export interface GitLabHostPatch { host: string; auth_source?: string; token?: string; clear_token?: boolean }
+export interface GitLabHostPatch {
+  host: string;
+  auth_source?: string;
+  token?: string;
+  clear_token?: boolean;
+}
 export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts'>> & { gitlab_hosts?: GitLabHostPatch[] };
 
 /** The prefix of new Thread branches while `Settings.branch_prefix` is absent. */
@@ -743,7 +781,15 @@ export interface UtilityDay {
 export interface UtilityLog {
   /** `unlimited` is set while the limit is lifted; the day never pauses for it then. `paused_purposes` are paused until
    * `resets_at` after repeated unusable answers. */
-  today: { day: string; calls: number; limit: number; unlimited?: boolean; paused: boolean; paused_purposes?: string[]; resets_at: string };
+  today: {
+    day: string;
+    calls: number;
+    limit: number;
+    unlimited?: boolean;
+    paused: boolean;
+    paused_purposes?: string[];
+    resets_at: string;
+  };
   days: UtilityDay[];
   calls: UtilityCall[];
   /** Pass as `before` for the next page; absent on the last. */
@@ -845,13 +891,20 @@ export interface Configuration {
 }
 
 /** One named response style; `text` replaces the provider's own style instructions. */
-export interface OutputStyle { name: string; text: string }
+export interface OutputStyle {
+  name: string;
+  text: string;
+}
 
 /** The name a Thread or Project picks for the provider's own style; absent (or '') inherits instead. */
 export const PROVIDER_STYLE = 'Copilot';
 
 /** A suggested branch link: `source` says whether it was built from the GitLab project's web address glab read (`gitlab_url`) or from the origin remote; an older server sends neither. */
-export interface BranchLinkDetection { branch_link: string; source?: 'gitlab' | 'remote'; gitlab_url?: string }
+export interface BranchLinkDetection {
+  branch_link: string;
+  source?: 'gitlab' | 'remote';
+  gitlab_url?: string;
+}
 
 export interface Project {
   id: string;
@@ -878,7 +931,11 @@ export interface Project {
 }
 
 /** One component of a surface: its `id`, its catalog name and the catalog's props for it. */
-export interface SurfaceComponent { id: string; component: string; [prop: string]: unknown }
+export interface SurfaceComponent {
+  id: string;
+  component: string;
+  [prop: string]: unknown;
+}
 /** A surface an agent drew with `uam_surface` (A2UI v1.0); `version` goes up with every applied message, and a surface the agent deleted answers `deleted`. */
 export interface Surface {
   surface_id: string;
@@ -894,15 +951,38 @@ export interface Surface {
  * template item it was pressed in ("" outside a template), and `request_id` stays the same when the press is retried,
  * so a retry after a lost answer is queued once.
  */
-export interface SurfaceAction { surface_id: string; name: string; source_component_id: string; context: Record<string, unknown>; base_path: string; request_id: string; version: number }
+export interface SurfaceAction {
+  surface_id: string;
+  name: string;
+  source_component_id: string;
+  context: Record<string, unknown>;
+  base_path: string;
+  request_id: string;
+  version: number;
+}
 
 /** A skill a Thread's skill list can name (`thread-skills-v1`). */
-export interface SkillOption { name: string; description?: string }
+export interface SkillOption {
+  name: string;
+  description?: string;
+}
 
 /** One published snapshot of an artifact; `entry` is its page, `call_id` the `uam_publish` call that made it. */
-export interface ArtifactVersion { version: number; at: string; entry: string; files: number; bytes: number; call_id?: string }
+export interface ArtifactVersion {
+  version: number;
+  at: string;
+  entry: string;
+  files: number;
+  bytes: number;
+  call_id?: string;
+}
 /** A page a Thread published with `uam_publish`, its versions oldest first. */
-export interface Artifact { id: string; title: string; source: string; versions: ArtifactVersion[] }
+export interface Artifact {
+  id: string;
+  title: string;
+  source: string;
+  versions: ArtifactVersion[];
+}
 
 /** A chart an agent drew with `uam_chart`: what it shows, where its rows came from, and the rows column-wise. */
 export interface Chart {
@@ -963,7 +1043,13 @@ export interface SessionSummary {
   branch_link_url?: string;
   branch_link_branch?: string;
   /** The Thread's own worktree when it runs in one; absent when it runs in the Project folder. */
-  worktree?: { path: string; branch: string; /** The branch is an existing one the owner chose, not one made for the Thread. */ existing?: boolean; /** The branch it started from, when known. */ base?: string; /** Bytes on disk, once measured in the background. */ size_bytes?: number };
+  worktree?: {
+    path: string;
+    branch: string;
+    /** The branch is an existing one the owner chose, not one made for the Thread. */ existing?: boolean;
+    /** The branch it started from, when known. */ base?: string;
+    /** Bytes on disk, once measured in the background. */ size_bytes?: number;
+  };
   /** Work in the Thread's working tree saved nowhere else, shared by every Thread in its repository: changed tracked files and commits on no remote; absent outside a repository or before the first read. */
   git_pending?: GitPending;
   conversation_id: string;
@@ -990,7 +1076,15 @@ export interface SessionSummary {
    * and the account quota used up to `quota_percent` (`quota_used` now, while known). Once `reached`, a running turn
    * wraps up (`wrapping_up`: tools denied, the agent writes a handoff), and uam refuses sends until the budget changes.
    */
-  budget?: { credits?: number; spent: number; left?: number; quota_percent?: number; quota_used?: number; reached?: boolean; wrapping_up?: boolean };
+  budget?: {
+    credits?: number;
+    spent: number;
+    left?: number;
+    quota_percent?: number;
+    quota_used?: number;
+    reached?: boolean;
+    wrapping_up?: boolean;
+  };
   /** What the Thread left at its budget: `reply_id` is the agent's handoff reply (`no_reply` says why there is none), `facts` uam's Markdown. Gone once the Thread works again. */
   handoff?: Handoff;
   mode?: PermissionMode;
@@ -1031,7 +1125,15 @@ export interface SessionSummary {
   /** Why the last turn was cancelled, while the Task is (lib/stop): your Stop, a routine's time limit, autopilot's credit limit, a remote command or an MCP server; absent otherwise, also when the provider gave no reason. */
   stop_reason?: 'owner' | 'time_limit' | 'credit_limit' | 'budget' | 'remote' | 'mcp';
   /** Why the last turn failed, while the Task is Failed (lib/failure): the provider's category for the error in `state_detail`, `other` for one it does not name; absent when the failure has none. */
-  failure_kind?: 'authentication' | 'authorization' | 'policy' | 'quota' | 'rate_limit' | 'context_limit' | 'query' | 'other';
+  failure_kind?:
+    | 'authentication'
+    | 'authorization'
+    | 'policy'
+    | 'quota'
+    | 'rate_limit'
+    | 'context_limit'
+    | 'query'
+    | 'other';
   queued?: number;
   state: SessionState;
   state_detail?: string;
@@ -1201,7 +1303,9 @@ export interface Item {
 export type SubagentStatus = 'running' | 'idle' | 'completed' | 'failed' | 'cancelled';
 
 /** An outline entry: a user message (its first line) or a subagent's tool call (its name; its status when it is an item held here). */
-export type OutlineItem = Pick<Item, 'id' | 'kind' | 'time' | 'text' | 'delivery'> & { tool?: { name: string; status?: ToolStatus } };
+export type OutlineItem = Pick<Item, 'id' | 'kind' | 'time' | 'text' | 'delivery'> & {
+  tool?: { name: string; status?: ToolStatus };
+};
 
 export interface Subagent {
   preview?: string;
@@ -1243,15 +1347,38 @@ export interface Subagent {
 }
 
 /** A model call the provider is retrying: how many times so far, its reason code, and the failed attempt's HTTP status or a network failure. */
-export interface Retry { count: number; reason?: string; status?: number; network?: boolean; at: string }
+export interface Retry {
+  count: number;
+  reason?: string;
+  status?: number;
+  network?: boolean;
+  at: string;
+}
 
 export type TodoStatus = 'pending' | 'in_progress' | 'done' | 'blocked';
 
 /** One row of the agents' todo list: `note` says why a blocked row is blocked; `agent_id` is the subagent that first wrote it, when uam could tell; `changed_at` is when its status last changed, as far as uam saw; `depends_on` the ids of the rows it waits on; `reopened` how many times uam saw it leave done. */
-export interface Todo { id: string; title: string; status: TodoStatus; note?: string; agent_id?: string; changed_at?: string; depends_on?: string[]; reopened?: number }
+export interface Todo {
+  id: string;
+  title: string;
+  status: TodoStatus;
+  note?: string;
+  agent_id?: string;
+  changed_at?: string;
+  depends_on?: string[];
+  reopened?: number;
+}
 
 /** Rows by status over the whole list: `open` is `in_progress` plus `pending`, and counts kept before uam split those two carry `open` alone. */
-export interface TodoCounts { done?: number; total?: number; blocked?: number; in_progress?: number; pending?: number; open?: number; omitted?: number }
+export interface TodoCounts {
+  done?: number;
+  total?: number;
+  blocked?: number;
+  in_progress?: number;
+  pending?: number;
+  open?: number;
+  omitted?: number;
+}
 
 /**
  * The open conversation's todo list, which the agents keep in Copilot's session `todos` table:
@@ -1259,16 +1386,39 @@ export interface TodoCounts { done?: number; total?: number; blocked?: number; i
  * running turn changed it (the last turn's answer between turns); at most 100 rows in the
  * provider's order, the latest open ones then the latest done, `omitted` the rest; `counts` over all; `now` the id of the row the work is at.
  */
-export interface TodoView { known: boolean; touched: boolean; todos: Todo[]; omitted?: number; counts: TodoCounts; now?: string }
+export interface TodoView {
+  known: boolean;
+  touched: boolean;
+  todos: Todo[];
+  omitted?: number;
+  counts: TodoCounts;
+  now?: string;
+}
 
 /** A turn's todo list as uam kept it when the turn ended: the rows it changed and those still open, at most 50 (`counts.omitted` past them), each with the name its subagent had then. */
-export interface TurnTodos { timing_id: string; ended_at: string; intent?: string; todos: (Todo & { agent?: string })[]; counts: TodoCounts }
+export interface TurnTodos {
+  timing_id: string;
+  ended_at: string;
+  intent?: string;
+  todos: (Todo & { agent?: string })[];
+  counts: TodoCounts;
+}
 
 /** Every todo list uam kept for a Thread: `live`, the open conversation's list, else the last one uam wrote when a turn ended, else null; `turns`, the last record of each held turn that changed the list, in the turns' order. */
-export interface TodoHistory { live: TodoView | null; turns: TurnTodos[] }
+export interface TodoHistory {
+  live: TodoView | null;
+  turns: TurnTodos[];
+}
 
 /** The running turn's live activity: what the main agent says it is doing (`assistant.intent`), a model call being retried, the todo list and the phase; never persisted. */
-export interface TurnActivity { plan?: boolean; intent?: string; retry?: Retry; todos: TodoView; phase?: Phase; fusion?: Fusion }
+export interface TurnActivity {
+  plan?: boolean;
+  intent?: string;
+  retry?: Retry;
+  todos: TodoView;
+  phase?: Phase;
+  fusion?: Fusion;
+}
 
 /**
  * How Copilot Fusion runs a turn (live on the turn's activity until it completes; recorded ones from `fusionTurns`):
@@ -1278,8 +1428,31 @@ export interface TurnActivity { plan?: boolean; intent?: string; retry?: Retry; 
  * found wrong, or `note` a failure's reason; `tokens` are input plus output. A recorded phase's start is its end
  * less its duration.
  */
-export interface Fusion { id?: string; started_at?: string; level?: string; pattern: string; hint?: string; models?: string[]; phases: FusionPhase[] }
-export interface FusionPhase { id?: string; kind: string; role?: string; model?: string; effort?: string; status: string; conditional?: boolean; started_at?: string; ended_at?: string; tokens?: number; nano_aiu?: number; verdict?: string; note?: string; defect?: string }
+export interface Fusion {
+  id?: string;
+  started_at?: string;
+  level?: string;
+  pattern: string;
+  hint?: string;
+  models?: string[];
+  phases: FusionPhase[];
+}
+export interface FusionPhase {
+  id?: string;
+  kind: string;
+  role?: string;
+  model?: string;
+  effort?: string;
+  status: string;
+  conditional?: boolean;
+  started_at?: string;
+  ended_at?: string;
+  tokens?: number;
+  nano_aiu?: number;
+  verdict?: string;
+  note?: string;
+  defect?: string;
+}
 
 /**
  * What the running turn, or between turns a subagent that outlived it or compaction, waits on now, from Copilot's
@@ -1309,29 +1482,66 @@ export interface Phase {
  * them by ID (at most 50 each): whose main agent calls the model, which have subagent calls, which run a tool; `busy`
  * counts those Threads once each. An older service leaves them out.
  */
-export interface ModelCalls { threads: number; subagents: number; background: number; local: number; busy?: number; model_threads?: string[]; subagent_threads?: string[]; local_threads?: string[] }
+export interface ModelCalls {
+  threads: number;
+  subagents: number;
+  background: number;
+  local: number;
+  busy?: number;
+  model_threads?: string[];
+  subagent_threads?: string[];
+  local_threads?: string[];
+}
 
 /** Live provider-owned shells. Unknown snapshots retain the last observation only. */
 export interface BackgroundTasks {
   known: boolean;
   /** `output_unreadable`: the provider keeps no output for that shell, so it has no Output; absent from older servers. */
-  tasks: { id: string; description?: string; command: string; status: string; started_at?: string; ended_at?: string; output_unreadable?: boolean; /** A shell its agent waits on (a subagent's ordinary command), not a background command. */ sync?: boolean; /** The provider refused to stop it and still lists it as running: it is not counted as running, and has no Stop. */ stop_refused?: boolean }[];
+  tasks: {
+    id: string;
+    description?: string;
+    command: string;
+    status: string;
+    started_at?: string;
+    ended_at?: string;
+    output_unreadable?: boolean;
+    /** A shell its agent waits on (a subagent's ordinary command), not a background command. */ sync?: boolean;
+    /** The provider refused to stop it and still lists it as running: it is not counted as running, and has no Stop. */ stop_refused?: boolean;
+  }[];
 }
 
 /**
  * One read of a background shell's output, 8 KB at most: `cursor` continues after `text`, `more`
  * says output already waits after it, and `done` that the shell ended and `text` reaches the end.
  */
-export interface BackgroundOutput { text: string; cursor: string; more: boolean; done: boolean }
+export interface BackgroundOutput {
+  text: string;
+  cursor: string;
+  more: boolean;
+  done: boolean;
+}
 
 /** One event of a Terminal command's stream: it started in `cwd`, it printed `data`, or it ended and the next command starts in `cwd`. */
 export type CommandRunEvent =
   | { type: 'start'; run_id: string; cwd: string }
   | { type: 'output'; stream: 'stdout' | 'stderr'; data: string }
-  | { type: 'done'; run_id: string; exit_code: number; duration_ms: number; cwd: string; canceled: boolean; error: string };
+  | {
+      type: 'done';
+      run_id: string;
+      exit_code: number;
+      duration_ms: number;
+      cwd: string;
+      canceled: boolean;
+      error: string;
+    };
 
 /** A Terminal command to run: in `cwd` when given, else in the worktree Thread `taskId`'s folder, else in the Project's. */
-export interface CommandRun { command: string; cwd?: string; taskId?: string; runId: string }
+export interface CommandRun {
+  command: string;
+  cwd?: string;
+  taskId?: string;
+  runId: string;
+}
 
 /** Prefixed to a background output cursor, the read skips to the newest chunk of the output. */
 export const BACKGROUND_OUTPUT_LATEST = 'latest:';
@@ -1345,7 +1555,15 @@ export interface ScheduleSnapshot {
   known: boolean;
   truncated?: boolean;
   reason?: string;
-  entries: { id: string; recurring: boolean; self_paced?: boolean; interval_ms?: number; cron?: string; timezone?: string; next_run_at?: string }[];
+  entries: {
+    id: string;
+    recurring: boolean;
+    self_paced?: boolean;
+    interval_ms?: number;
+    cron?: string;
+    timezone?: string;
+    next_run_at?: string;
+  }[];
 }
 
 /** Subagents recorded before a cursor, read from Copilot's record on request, oldest first. */
@@ -1383,7 +1601,11 @@ export interface PlanReview {
   previous_unavailable?: boolean;
 }
 
-export interface PlanDraft { exists: boolean; content?: string; truncated?: boolean }
+export interface PlanDraft {
+  exists: boolean;
+  content?: string;
+  truncated?: boolean;
+}
 
 export interface Option {
   id: string;
@@ -1503,7 +1725,18 @@ export interface TurnPeer {
   reply?: boolean;
 }
 
-export type PeerStatus = 'held' | 'queued' | 'working' | 'replying' | 'replied' | 'stopped' | 'failed' | 'interrupted' | 'cancelled' | 'declined' | 'undelivered';
+export type PeerStatus =
+  | 'held'
+  | 'queued'
+  | 'working'
+  | 'replying'
+  | 'replied'
+  | 'stopped'
+  | 'failed'
+  | 'interrupted'
+  | 'cancelled'
+  | 'declined'
+  | 'undelivered';
 
 /** One message between the Threads of a pair (`uam_send`). */
 export interface PeerMessage {
@@ -1628,9 +1861,17 @@ export interface TurnChanges {
 }
 
 /** A Thread a wake turn delivered the end note of: `thread` is "" for a note an older uam wrote, and for a Thread that was not created. */
-export interface TurnWoke { thread: string; name?: string; end: 'finished' | 'settled' | 'archived' | 'not created' }
+export interface TurnWoke {
+  thread: string;
+  name?: string;
+  end: 'finished' | 'settled' | 'archived' | 'not created';
+}
 /** A wake turn a branch inherited from its source: the branch has its prompt and no timing of it (store.ForkWake). */
-export interface ForkWake { user_item_id: string; started_at: string; woke: TurnWoke[] }
+export interface ForkWake {
+  user_item_id: string;
+  started_at: string;
+  woke: TurnWoke[];
+}
 
 /** One event of a Thread this one started (store.WebChildEvent). */
 export interface ChildEvent {
@@ -1691,9 +1932,31 @@ export interface Representation {
   detail_stream?: boolean;
 }
 
-export interface BodyReference { agentId: string; itemId: string; coveredSeq?: number }
-export interface BodyData { seq: number; epoch: string; session_id: string; agent_id?: string; item: Item }
-export interface DetailSnapshot { seq: number; epoch: string; session_id: string; agent_id?: string; subagent?: Subagent; items?: Item[]; before?: string; after?: string; range?: boolean; range_reset?: boolean; scope?: 'window' }
+export interface BodyReference {
+  agentId: string;
+  itemId: string;
+  coveredSeq?: number;
+}
+export interface BodyData {
+  seq: number;
+  epoch: string;
+  session_id: string;
+  agent_id?: string;
+  item: Item;
+}
+export interface DetailSnapshot {
+  seq: number;
+  epoch: string;
+  session_id: string;
+  agent_id?: string;
+  subagent?: Subagent;
+  items?: Item[];
+  before?: string;
+  after?: string;
+  range?: boolean;
+  range_reset?: boolean;
+  scope?: 'window';
+}
 export type DetailFrame =
   | ({ name: 'detail_snapshot' | 'detail_page' } & DetailSnapshot)
   | ({ name: 'body' } & BodyData)
@@ -1701,7 +1964,16 @@ export type DetailFrame =
   | { name: 'body_unavailable'; seq: number; epoch: string; session_id: string; agent_id?: string; item_id: string }
   | { name: 'detail_ready'; seq: number; epoch: string; session_id: string }
   | { name: 'detail_reset'; seq: number; epoch: string; session_id: string }
-  | { name: 'body_delta' | 'body_output'; seq: number; epoch: string; session_id: string; agent_id?: string; item_id: string; kind?: ItemKind; text: string }
+  | {
+      name: 'body_delta' | 'body_output';
+      seq: number;
+      epoch: string;
+      session_id: string;
+      agent_id?: string;
+      item_id: string;
+      kind?: ItemKind;
+      text: string;
+    }
   | (Extract<UpdateData, { name: 'item' | 'delta' | 'items_trimmed' }> & { epoch?: string });
 
 /** A skill the Thread's agents loaded: its SKILL.md description, never its body. */
@@ -1938,7 +2210,18 @@ export interface SnapshotData extends Representation {
 }
 
 export type UpdateData =
-  | { name: 'history'; seq: number; session_id: string; history: 'loaded' | 'loading' | 'unavailable'; history_reason?: string; history_before?: string; history_truncated: boolean; items: Item[]; subagents: Subagent[]; subagents_before?: string }
+  | {
+      name: 'history';
+      seq: number;
+      session_id: string;
+      history: 'loaded' | 'loading' | 'unavailable';
+      history_reason?: string;
+      history_before?: string;
+      history_truncated: boolean;
+      items: Item[];
+      subagents: Subagent[];
+      subagents_before?: string;
+    }
   | { name: 'queue'; seq: number; session_id: string; queue: QueuedPrompt[]; paused: boolean }
   | { name: 'session'; seq: number; session: SessionSummary }
   | { name: 'session_removed'; seq: number; session_id: string }
@@ -2030,10 +2313,12 @@ let unauthorized: () => void = () => {};
 const authLossListeners = new Set<() => void>();
 export function subscribeAuthLoss(listener: () => void): () => void {
   authLossListeners.add(listener);
-  return () => { authLossListeners.delete(listener); };
+  return () => {
+    authLossListeners.delete(listener);
+  };
 }
 function notifyUnauthorized() {
-  authLossListeners.forEach(listener => listener());
+  authLossListeners.forEach((listener) => listener());
   unauthorized();
 }
 
@@ -2059,7 +2344,6 @@ export function isStatus(e: unknown, status: number): e is ApiError {
 }
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-
 
 async function errorBody(res: Response): Promise<{ message: string; body: Record<string, unknown> }> {
   try {
@@ -2088,13 +2372,23 @@ function dirsQuery(path: string | undefined, hidden: boolean, filter = ''): stri
 }
 
 /** The detail stream's query: the agent window's cursors only when given, then one `item` per body. */
-function detailEventsQuery(id: string, agentId: string, bodies: BodyReference[], agentBefore?: string, epoch?: string, agentUntil?: string): string {
+function detailEventsQuery(
+  id: string,
+  agentId: string,
+  bodies: BodyReference[],
+  agentBefore?: string,
+  epoch?: string,
+  agentUntil?: string,
+): string {
   const query = [`session=${enc(id)}`];
   if (agentId) query.push(`agent=${enc(agentId)}`);
   if (agentBefore) query.push(`agent_before=${enc(agentBefore)}`);
   if (epoch) query.push(`epoch=${enc(epoch)}`);
   if (agentUntil) query.push(`agent_until=${enc(agentUntil)}`);
-  for (const b of bodies) query.push(`item=${enc(JSON.stringify(b.coveredSeq === undefined ? [b.agentId, b.itemId] : [b.agentId, b.itemId, b.coveredSeq]))}`);
+  for (const b of bodies)
+    query.push(
+      `item=${enc(JSON.stringify(b.coveredSeq === undefined ? [b.agentId, b.itemId] : [b.agentId, b.itemId, b.coveredSeq]))}`,
+    );
   return query.join('&');
 }
 
@@ -2193,7 +2487,6 @@ export interface McpSignIn {
   callback?: boolean;
 }
 
-
 /** When a routine runs, in the service's local time: `time` is HH:MM, `weekday` 0 (Sunday) to 6. */
 export type RoutineSchedule =
   | { kind: 'daily' | 'weekdays'; time: string }
@@ -2275,10 +2568,29 @@ export interface GitLabPipelineState {
   auto_investigate: boolean;
   /** `source: 'head'`: the branch's latest commit, found for a branch UAM did not commit (its `task_id` is the Thread itself). */
   commit?: { sha: string; branch: string; task_id: string; task_name: string; created_at: string; source?: 'head' };
-  pipeline?: { id: number; status: string; sha: string; ref: string; web_url: string; duration?: number; created_at?: string; updated_at?: string };
+  pipeline?: {
+    id: number;
+    status: string;
+    sha: string;
+    ref: string;
+    web_url: string;
+    duration?: number;
+    created_at?: string;
+    updated_at?: string;
+  };
   merge_requests?: { iid: number; title: string; state: string; draft: boolean; web_url: string }[];
   /** A failed job's `failure_kind` ("Tests failed") and `failure_detail` ("2 tests"). */
-  jobs?: { id: number; name: string; stage: string; status: string; allow_failure: boolean; web_url: string; duration?: number; failure_kind?: string; failure_detail?: string }[];
+  jobs?: {
+    id: number;
+    name: string;
+    stage: string;
+    status: string;
+    allow_failure: boolean;
+    web_url: string;
+    duration?: number;
+    failure_kind?: string;
+    failure_detail?: string;
+  }[];
   investigation_task_id?: string;
   can_investigate: boolean;
   reason?: string;
@@ -2310,7 +2622,12 @@ export function createApiClient() {
    * holding its place among the reads (lib/reads.ts). `signal` cancels it as before. The service may still
    * finish a `write` given up on, so its error says the outcome is not known, and nothing here sends it again.
    */
-  async function bounded<T>(signal: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>, limit = READ_TIMEOUT_MS, write = false): Promise<T> {
+  async function bounded<T>(
+    signal: AbortSignal | undefined,
+    run: (signal: AbortSignal) => Promise<T>,
+    limit = READ_TIMEOUT_MS,
+    write = false,
+  ): Promise<T> {
     const late = new AbortController();
     const cancel = () => late.abort(signal?.reason);
     if (signal?.aborted) cancel();
@@ -2320,7 +2637,12 @@ export function createApiClient() {
       return await run(late.signal);
     } catch (error) {
       if (late.signal.aborted && !signal?.aborted) {
-        throw new ApiError(0, write ? `The server did not answer in ${limit / 60_000} minutes, so it is not known whether this was done` : `The server did not answer in ${limit / 1000} seconds`);
+        throw new ApiError(
+          0,
+          write
+            ? `The server did not answer in ${limit / 60_000} minutes, so it is not known whether this was done`
+            : `The server did not answer in ${limit / 1000} seconds`,
+        );
       }
       throw error;
     } finally {
@@ -2329,20 +2651,40 @@ export function createApiClient() {
     }
   }
   /** A read is every GET, and a POST that only reads; anything else is a write, bounded by `limit`. */
-  function call<T>(method: Method, path: string, body?: unknown, omitBody = false, signal?: AbortSignal, read = method === 'GET', limit = read ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS): Promise<T> {
+  function call<T>(
+    method: Method,
+    path: string,
+    body?: unknown,
+    omitBody = false,
+    signal?: AbortSignal,
+    read = method === 'GET',
+    limit = read ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS,
+  ): Promise<T> {
     return bounded(signal, (limited) => exchange<T>(method, path, body, omitBody, limited), limit, !read);
   }
   /** A write that may run long by design (see LONG_WRITE_TIMEOUT_MS). */
   function slow<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     return call<T>('POST', path, body, false, signal, false, LONG_WRITE_TIMEOUT_MS);
   }
-  async function exchange<T>(method: Method, path: string, body: unknown, omitBody: boolean, signal?: AbortSignal): Promise<T> {
+  async function exchange<T>(
+    method: Method,
+    path: string,
+    body: unknown,
+    omitBody: boolean,
+    signal?: AbortSignal,
+  ): Promise<T> {
     const res = await send(method, path, body, omitBody, signal);
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   }
   /** The response to a request the service did not refuse. */
-  async function send(method: Method, path: string, body: unknown, omitBody: boolean, signal?: AbortSignal): Promise<Response> {
+  async function send(
+    method: Method,
+    path: string,
+    body: unknown,
+    omitBody: boolean,
+    signal?: AbortSignal,
+  ): Promise<Response> {
     // Existing DELETE routes are bodyless; revision-checked deletes carry JSON.
     const bodyless = method === 'GET' || (method === 'DELETE' && body === undefined);
     let res: Response;
@@ -2369,14 +2711,25 @@ export function createApiClient() {
    * Runs a Terminal command, calling `onEvent` as it streams, until the stream ends; `signal` drops the
    * connection, which ends the command. It runs as long as the command does, so no time limit applies.
    */
-  async function runCommand(projectId: string, { command, cwd, taskId, runId }: CommandRun, onEvent: (event: CommandRunEvent) => void, signal?: AbortSignal): Promise<void> {
-    const res = await send('POST', `/api/projects/${enc(projectId)}/terminal/run`, { command, cwd, task_id: taskId, run_id: runId }, false, signal);
+  async function runCommand(
+    projectId: string,
+    { command, cwd, taskId, runId }: CommandRun,
+    onEvent: (event: CommandRunEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const res = await send(
+      'POST',
+      `/api/projects/${enc(projectId)}/terminal/run`,
+      { command, cwd, task_id: taskId, run_id: runId },
+      false,
+      signal,
+    );
     if (!res.body) return;
     await streamSse(res.body, (type, data) => {
-      if (type === 'start' || type === 'output' || type === 'done') onEvent({ type, ...JSON.parse(data) } as CommandRunEvent);
+      if (type === 'start' || type === 'output' || type === 'done')
+        onEvent({ type, ...JSON.parse(data) } as CommandRunEvent);
     });
   }
-
 
   /** A file read whole, headers and body, bounded as a read. */
   function download(path: string, signal?: AbortSignal): Promise<{ blob: Blob; name: string }> {
@@ -2398,43 +2751,57 @@ export function createApiClient() {
     });
   }
 
-
   /** `source` reads an HTML page's text too. */
-  async function filePreview(path: string, cancelled: AbortSignal, knownMetadata?: PreviewMetadata, source = false): Promise<PreviewMetadata & Partial<TextPreview>> {
-    return foregroundRead(() => bounded(cancelled, async (signal) => {
-      const request = async (method: 'HEAD' | 'GET'): Promise<Response> => {
-        let response: Response;
-        try {
-          response = await fetch(path, { method, credentials: 'same-origin', signal, headers: method === 'GET' ? { Range: `bytes=0-${PREVIEW_BYTES - 1}` } : undefined });
-        } catch (error) {
-          if (signal.aborted) throw error;
-          throw new ApiError(0, 'Could not reach the server');
-        }
-        signal.throwIfAborted();
-        if (response.status === 401) notifyUnauthorized();
-        // A failed HEAD has no body to explain it: ask again with GET for the server's message
-        // and code. A file that turned readable in between is opened afresh.
-        if (!response.ok && method === 'HEAD' && response.status !== 401) {
-          await (await request('GET')).body?.cancel();
-          throw new ApiError(409, 'The file changed while opening. Close and open the preview again.');
-        }
-        if (!response.ok && !(method === 'GET' && response.status === 416)) {
-          const parsed = await errorBody(response);
-          throw response.status === 404 ? new ApiError(404, 'This file is no longer available.', parsed.body) : new ApiError(response.status, parsed.message, parsed.body);
-        }
-        return response;
-      };
-      const metadata = knownMetadata ?? previewMetadata((await request('HEAD')).headers);
-      if (metadata.kind !== 'text' && !(source && metadata.kind === 'html')) return metadata;
-      const response = await request('GET');
-      if (response.status !== 416 && previewMetadata(response.headers).kind !== metadata.kind) {
-        await response.body?.cancel();
-        throw new Error('The file type changed. Close and open the preview again.');
-      }
-      return { ...metadata, ...await readTextPreview(response, signal) };
-    }), cancelled);
+  async function filePreview(
+    path: string,
+    cancelled: AbortSignal,
+    knownMetadata?: PreviewMetadata,
+    source = false,
+  ): Promise<PreviewMetadata & Partial<TextPreview>> {
+    return foregroundRead(
+      () =>
+        bounded(cancelled, async (signal) => {
+          const request = async (method: 'HEAD' | 'GET'): Promise<Response> => {
+            let response: Response;
+            try {
+              response = await fetch(path, {
+                method,
+                credentials: 'same-origin',
+                signal,
+                headers: method === 'GET' ? { Range: `bytes=0-${PREVIEW_BYTES - 1}` } : undefined,
+              });
+            } catch (error) {
+              if (signal.aborted) throw error;
+              throw new ApiError(0, 'Could not reach the server');
+            }
+            signal.throwIfAborted();
+            if (response.status === 401) notifyUnauthorized();
+            // A failed HEAD has no body to explain it: ask again with GET for the server's message
+            // and code. A file that turned readable in between is opened afresh.
+            if (!response.ok && method === 'HEAD' && response.status !== 401) {
+              await (await request('GET')).body?.cancel();
+              throw new ApiError(409, 'The file changed while opening. Close and open the preview again.');
+            }
+            if (!response.ok && !(method === 'GET' && response.status === 416)) {
+              const parsed = await errorBody(response);
+              throw response.status === 404
+                ? new ApiError(404, 'This file is no longer available.', parsed.body)
+                : new ApiError(response.status, parsed.message, parsed.body);
+            }
+            return response;
+          };
+          const metadata = knownMetadata ?? previewMetadata((await request('HEAD')).headers);
+          if (metadata.kind !== 'text' && !(source && metadata.kind === 'html')) return metadata;
+          const response = await request('GET');
+          if (response.status !== 416 && previewMetadata(response.headers).kind !== metadata.kind) {
+            await response.body?.cancel();
+            throw new Error('The file type changed. Close and open the preview again.');
+          }
+          return { ...metadata, ...(await readTextPreview(response, signal)) };
+        }),
+      cancelled,
+    );
   }
-
 
   function uploadFile(id: string, file: File, onProgress: (fraction: number) => void, model?: string): Upload {
     const xhr = new XMLHttpRequest();
@@ -2454,7 +2821,8 @@ export function createApiClient() {
         }
         if (xhr.status === 401) notifyUnauthorized();
         if (xhr.status < 200 || xhr.status >= 300) {
-          const message = typeof body.error === 'string' && body.error ? body.error : `${xhr.status} ${xhr.statusText}`.trim();
+          const message =
+            typeof body.error === 'string' && body.error ? body.error : `${xhr.status} ${xhr.statusText}`.trim();
           reject(new ApiError(xhr.status, message, body));
           return;
         }
@@ -2467,7 +2835,6 @@ export function createApiClient() {
     return { done, abort: () => xhr.abort() };
   }
 
-
   return {
     auth: () => call<{ authenticated: boolean; required?: boolean }>('GET', '/api/auth'),
     login: (token: string) => call<void>('POST', '/api/login', { token }),
@@ -2479,81 +2846,194 @@ export function createApiClient() {
     restartService: () => call<ServiceStatus>('POST', '/api/service/restart', {}),
     account: (provider: string) => call<ProviderAccount>('GET', `/api/providers/${enc(provider)}/account`),
     /** The token goes to the provider's runtime only; nothing here keeps it. */
-    signIn: (provider: string, token: string) => call<ProviderAccount>('POST', `/api/providers/${enc(provider)}/account/sign-in`, { token }),
+    signIn: (provider: string, token: string) =>
+      call<ProviderAccount>('POST', `/api/providers/${enc(provider)}/account/sign-in`, { token }),
     signOut: (provider: string) => call<ProviderAccount>('POST', `/api/providers/${enc(provider)}/account/sign-out`),
     /** Starts a device-code sign-in, or returns the one in progress. */
-    startDeviceSignIn: (provider: string) => call<DeviceSignIn>('POST', `/api/providers/${enc(provider)}/account/device`),
+    startDeviceSignIn: (provider: string) =>
+      call<DeviceSignIn>('POST', `/api/providers/${enc(provider)}/account/device`),
     deviceSignIn: (provider: string) => call<DeviceSignIn>('GET', `/api/providers/${enc(provider)}/account/device`),
     cancelDeviceSignIn: (provider: string) => call<void>('DELETE', `/api/providers/${enc(provider)}/account/device`),
     /** Clears the linked account and signs out a sign-in the runtime stored; the next sign-in links its account. */
     unlink: (provider: string) => call<ProviderAccount>('DELETE', `/api/providers/${enc(provider)}/account/link`),
     /** The CLI's versions and update job, as last checked; `refresh` checks for a newer release first. */
-    providerCli: (provider: string, refresh = false) => call<ProviderCLI>('GET', `/api/providers/${enc(provider)}/cli${refresh ? '?refresh=1' : ''}`),
+    providerCli: (provider: string, refresh = false) =>
+      call<ProviderCLI>('GET', `/api/providers/${enc(provider)}/cli${refresh ? '?refresh=1' : ''}`),
     /** Starts the update to the release the server picked, or returns the one running. */
-    updateProviderCli: (provider: string) => call<ProviderCLI>('POST', `/api/providers/${enc(provider)}/cli/update`, {}),
+    updateProviderCli: (provider: string) =>
+      call<ProviderCLI>('POST', `/api/providers/${enc(provider)}/cli/update`, {}),
     /** Stops the provider's runtime whatever runs on it; working Threads stop, idle ones reopen on their next use. */
-    restartProviderCli: (provider: string) => call<CLIRestart>('POST', `/api/providers/${enc(provider)}/cli/restart`, {}),
+    restartProviderCli: (provider: string) =>
+      call<CLIRestart>('POST', `/api/providers/${enc(provider)}/cli/restart`, {}),
     /** Every Thread on this server, as the sidebar lists them. */
     sessions: () => call<SessionSummary[]>('GET', '/api/sessions'),
 
     session: (id: string) => call<SessionDetail>('GET', `/api/sessions/${enc(id)}?history=recent&view=compact-v1`),
-    history: (id: string, before: string, signal?: AbortSignal, direction: 'older' | 'newer' = 'older') => foregroundRead(() => call<HistoryPage>('GET', `/api/sessions/${enc(id)}/history?${direction === 'older' ? 'before' : 'after'}=${enc(before)}&view=compact-v1`, undefined, false, signal), signal),
+    history: (id: string, before: string, signal?: AbortSignal, direction: 'older' | 'newer' = 'older') =>
+      foregroundRead(
+        () =>
+          call<HistoryPage>(
+            'GET',
+            `/api/sessions/${enc(id)}/history?${direction === 'older' ? 'before' : 'after'}=${enc(before)}&view=compact-v1`,
+            undefined,
+            false,
+            signal,
+          ),
+        signal,
+      ),
     previous: (id: string) => call<PreviousSession[]>('GET', `/api/projects/${enc(id)}/previous`),
-    importPrevious: (id: string, conversationId: string) => call<SessionSummary>('POST', `/api/projects/${enc(id)}/previous/${enc(conversationId)}/import`),
+    importPrevious: (id: string, conversationId: string) =>
+      call<SessionSummary>('POST', `/api/projects/${enc(id)}/previous/${enc(conversationId)}/import`),
 
     projects: async () => (await call<{ projects: Project[] }>('GET', '/api/projects')).projects,
     createProject: (body: { dir: string; name?: string }) => call<Project>('POST', '/api/projects', body),
-    updateProject: (id: string, body: { name: string; branch_link?: string; output_style?: string; skills?: string[] | null; branch_prefix?: string }) => call<Project>('PATCH', `/api/projects/${enc(id)}`, body),
+    updateProject: (
+      id: string,
+      body: {
+        name: string;
+        branch_link?: string;
+        output_style?: string;
+        skills?: string[] | null;
+        branch_prefix?: string;
+      },
+    ) => call<Project>('PATCH', `/api/projects/${enc(id)}`, body),
     detectBranchLink: (id: string) => call<BranchLinkDetection>('POST', `/api/projects/${enc(id)}/branch-link/detect`),
     deleteProject: (id: string) => call<void>('DELETE', `/api/projects/${enc(id)}`),
     /** Subdirectories of an absolute directory; the service user's home without `path`. Dot-folders only with `hidden`; the 1,000 cap counts what is listed. */
-    listDirs: (path?: string, hidden = false, filter = '') => call<DirList>('GET', `/api/fs/dirs${dirsQuery(path, hidden, filter)}`),
+    listDirs: (path?: string, hidden = false, filter = '') =>
+      call<DirList>('GET', `/api/fs/dirs${dirsQuery(path, hidden, filter)}`),
     makeDir: (parent: string, name: string) => call<{ path: string }>('POST', '/api/fs/dirs', { parent, name }),
 
     webSettings: () => call<Settings>('GET', '/api/settings'),
-    gitlabStatus: (projectId = '') => call<GitLabStatus>('GET', `/api/glab${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`),
+    gitlabStatus: (projectId = '') =>
+      call<GitLabStatus>('GET', `/api/glab${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`),
     /** The Thread's pipeline state and its GitLab project (`origin`): a local read that asks GitLab nothing. */
-    gitlabPipeline: (id: string, signal?: AbortSignal) => call<GitLabPipelineState>('GET', `/api/sessions/${enc(id)}/gitlab`, undefined, false, signal),
+    gitlabPipeline: (id: string, signal?: AbortSignal) =>
+      call<GitLabPipelineState>('GET', `/api/sessions/${enc(id)}/gitlab`, undefined, false, signal),
     /** The numbered items a reply that ends a turn cites, in the reply's order, each resolved from the Thread's own record. */
-    references: (id: string, reply: string, signal?: AbortSignal) => call<{ references?: Reference[] }>('GET', `/api/sessions/${enc(id)}/references?reply=${encodeURIComponent(reply)}`, undefined, false, signal),
-    refreshGitlabPipeline: (id: string, signal?: AbortSignal) => call<GitLabPipelineState>('POST', `/api/sessions/${enc(id)}/gitlab/refresh`, undefined, false, signal),
-    investigateGitlabPipeline: (id: string, commitSHA: string, pipelineId: number) => slow<{ task_id: string }>(`/api/sessions/${enc(id)}/gitlab/investigate`, { commit_sha: commitSHA, pipeline_id: pipelineId }),
-    gitlabJobTrace: (id: string, jobId: number, commitSHA: string, pipelineId: number, signal?: AbortSignal) => call<{ text: string; truncated: boolean }>('GET', `/api/sessions/${enc(id)}/gitlab/jobs/${jobId}/trace?commit_sha=${enc(commitSHA)}&pipeline_id=${pipelineId}`, undefined, false, signal),
+    references: (id: string, reply: string, signal?: AbortSignal) =>
+      call<{ references?: Reference[] }>(
+        'GET',
+        `/api/sessions/${enc(id)}/references?reply=${encodeURIComponent(reply)}`,
+        undefined,
+        false,
+        signal,
+      ),
+    refreshGitlabPipeline: (id: string, signal?: AbortSignal) =>
+      call<GitLabPipelineState>('POST', `/api/sessions/${enc(id)}/gitlab/refresh`, undefined, false, signal),
+    investigateGitlabPipeline: (id: string, commitSHA: string, pipelineId: number) =>
+      slow<{ task_id: string }>(`/api/sessions/${enc(id)}/gitlab/investigate`, {
+        commit_sha: commitSHA,
+        pipeline_id: pipelineId,
+      }),
+    gitlabJobTrace: (id: string, jobId: number, commitSHA: string, pipelineId: number, signal?: AbortSignal) =>
+      call<{ text: string; truncated: boolean }>(
+        'GET',
+        `/api/sessions/${enc(id)}/gitlab/jobs/${jobId}/trace?commit_sha=${enc(commitSHA)}&pipeline_id=${pipelineId}`,
+        undefined,
+        false,
+        signal,
+      ),
     /** Without `bodies`, agents and skills are listed without `content` (hook and instruction files keep theirs). */
     configuration: (projectId = '', bodies = true) => {
-      const query = [projectId ? `project_id=${encodeURIComponent(projectId)}` : '', bodies ? '' : 'content=0'].filter(Boolean).join('&');
+      const query = [projectId ? `project_id=${encodeURIComponent(projectId)}` : '', bodies ? '' : 'content=0']
+        .filter(Boolean)
+        .join('&');
       return call<Configuration>('GET', `/api/configuration${query ? `?${query}` : ''}`);
     },
     /** One listed file with its content; `path` selects it when several in the scope share the name. */
     configurationFile: (kind: ConfigurationKind, name: string, projectId = '', path?: string) => {
-      const query = [projectId ? `project_id=${encodeURIComponent(projectId)}` : '', path ? `path=${encodeURIComponent(path)}` : ''].filter(Boolean).join('&');
-      return call<ConfigurationFile>('GET', `/api/configuration/${kind}/${encodeURIComponent(name)}${query ? `?${query}` : ''}`);
+      const query = [
+        projectId ? `project_id=${encodeURIComponent(projectId)}` : '',
+        path ? `path=${encodeURIComponent(path)}` : '',
+      ]
+        .filter(Boolean)
+        .join('&');
+      return call<ConfigurationFile>(
+        'GET',
+        `/api/configuration/${kind}/${encodeURIComponent(name)}${query ? `?${query}` : ''}`,
+      );
     },
-    draftConfiguration: (kind: Exclude<ConfigurationKind, 'instructions'>, brief: string, projectId = '') => call<ConfigurationDraft>('POST', `/api/configuration/${kind}/draft${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`, { brief }),
-    saveConfiguration: (kind: ConfigurationKind, name: string, body: { content: string; revision: string; path?: string }, projectId = '') => call<ConfigurationFile>('PUT', `/api/configuration/${kind}/${encodeURIComponent(name)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`, body),
-    setConfigurationDisabled: (kind: ConfigurationKind, name: string, body: { disabled: boolean; revision: string; path: string }, projectId = '') => call<ConfigurationFile>('PUT', `/api/configuration/${kind}/${encodeURIComponent(name)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`, body),
-    deleteConfiguration: (kind: ConfigurationKind, name: string, revision: string, projectId = '', path?: string) => call<void>('DELETE', `/api/configuration/${kind}/${encodeURIComponent(name)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`, { revision, ...(path ? { path } : {}) }),
+    draftConfiguration: (kind: Exclude<ConfigurationKind, 'instructions'>, brief: string, projectId = '') =>
+      call<ConfigurationDraft>(
+        'POST',
+        `/api/configuration/${kind}/draft${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
+        { brief },
+      ),
+    saveConfiguration: (
+      kind: ConfigurationKind,
+      name: string,
+      body: { content: string; revision: string; path?: string },
+      projectId = '',
+    ) =>
+      call<ConfigurationFile>(
+        'PUT',
+        `/api/configuration/${kind}/${encodeURIComponent(name)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
+        body,
+      ),
+    setConfigurationDisabled: (
+      kind: ConfigurationKind,
+      name: string,
+      body: { disabled: boolean; revision: string; path: string },
+      projectId = '',
+    ) =>
+      call<ConfigurationFile>(
+        'PUT',
+        `/api/configuration/${kind}/${encodeURIComponent(name)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
+        body,
+      ),
+    deleteConfiguration: (kind: ConfigurationKind, name: string, revision: string, projectId = '', path?: string) =>
+      call<void>(
+        'DELETE',
+        `/api/configuration/${kind}/${encodeURIComponent(name)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
+        { revision, ...(path ? { path } : {}) },
+      ),
     /** Copilot's global disabled-skills setting for one name; applies to every skill with that name and changes no file. */
-    setSkillGloballyDisabled: (name: string, disabled: boolean, projectId = '') => call<void>('POST', `/api/configuration/skills/global-disabled${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`, { name, disabled }),
-    listSkills: (source: string, projectId = '') => slow<{ output: string }>(`/api/configuration/skills/list${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`, { source }),
-    installSkills: (source: string, skills: string[], projectId = '') => slow<{ output: string; installed: string[] }>(`/api/configuration/skills/install${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`, { source, skills }),
+    setSkillGloballyDisabled: (name: string, disabled: boolean, projectId = '') =>
+      call<void>(
+        'POST',
+        `/api/configuration/skills/global-disabled${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
+        { name, disabled },
+      ),
+    listSkills: (source: string, projectId = '') =>
+      slow<{ output: string }>(
+        `/api/configuration/skills/list${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
+        { source },
+      ),
+    installSkills: (source: string, skills: string[], projectId = '') =>
+      slow<{ output: string; installed: string[] }>(
+        `/api/configuration/skills/install${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
+        { source, skills },
+      ),
     /** The service refuses an unknown key or value with 400 and changes nothing. */
     updateWebSettings: (body: SettingsPatch) => call<Settings>('PATCH', '/api/settings', body),
     /** The model IDs an OpenAI-compatible endpoint lists; the service fetches them with the named key variable. */
-    discoverModels: (body: { name?: string; base_url: string; api_key_env: string; api_key?: string; wire_api?: string }) =>
-      call<{ models: string[]; truncated?: boolean; key_present: boolean }>('POST', '/api/settings/custom-models/discover', body),
+    discoverModels: (body: {
+      name?: string;
+      base_url: string;
+      api_key_env: string;
+      api_key?: string;
+      wire_api?: string;
+    }) =>
+      call<{ models: string[]; truncated?: boolean; key_present: boolean }>(
+        'POST',
+        '/api/settings/custom-models/discover',
+        body,
+      ),
     /** The cached account quotas; never calls the provider. */
     usage: () => call<AccountUsage>('GET', '/api/usage'),
     tokenUsage: () => call<TokenUsageReport>('GET', '/api/usage/tokens'),
     tokenPrices: () => call<TokenPriceCatalog>('GET', '/api/usage/prices'),
-    utility: (before?: number, limit = 25) => call<UtilityLog>('GET', `/api/utility?limit=${limit}${before ? `&before=${before}` : ''}`),
+    utility: (before?: number, limit = 25) =>
+      call<UtilityLog>('GET', `/api/utility?limit=${limit}${before ? `&before=${before}` : ''}`),
     /** Web Push: the service's public key, and this browser's subscription (lib/notify.ts). */
     /** Settings → Worktrees: the Thread worktrees, the disk and the ones removed on settling. */
     worktrees: () => call<Worktrees>('GET', '/api/worktrees'),
     /** Removes a listed worktree, keeping its branch; one with changes needs `force` (409 `worktree_unsaved` without). */
     removeWorktree: (path: string, force: boolean) => slow<void>('/api/worktrees/remove', { path, force }),
     /** Settings → Session stats: scans every Copilot session journal on the server and rewrites its key=value file. */
-    sessionStats: (scan = false) => call<SessionStats>('GET', scan ? '/api/session-stats?scan=1' : '/api/session-stats'),
+    sessionStats: (scan = false) =>
+      call<SessionStats>('GET', scan ? '/api/session-stats?scan=1' : '/api/session-stats'),
     pushKey: () => call<{ public_key: string }>('GET', '/api/push'),
     pushSubscribe: (subscription: PushSubscriptionJSON) => call<void>('POST', '/api/push/subscribe', subscription),
     pushUnsubscribe: (endpoint: string) => call<void>('POST', '/api/push/unsubscribe', { endpoint }),
@@ -2581,61 +3061,129 @@ export function createApiClient() {
     /** Asks the Utility model for a new title from the conversation; it replaces the name too. 409 while a title is being made. */
     regenerateTitle: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/title`),
     setModel: (id: string, model: string) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, { model }),
-    settings: (id: string, body: { model?: string; effort?: string; context_size?: string; mode?: PermissionMode; agent?: string; budget?: { credits: number; quota_percent: number } }) =>
-      call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, body),
+    settings: (
+      id: string,
+      body: {
+        model?: string;
+        effort?: string;
+        context_size?: string;
+        mode?: PermissionMode;
+        agent?: string;
+        budget?: { credits: number; quota_percent: number };
+      },
+    ) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, body),
     /** The custom agents a Task of the Project can run as with this provider: user-invocable ones, metadata only. */
     taskAgents: (projectId: string, provider: string) =>
-      call<{ agents: ConfigurationDefinition[] }>('GET', `/api/projects/${enc(projectId)}/agents?provider=${encodeURIComponent(provider)}`),
+      call<{ agents: ConfigurationDefinition[] }>(
+        'GET',
+        `/api/projects/${enc(projectId)}/agents?provider=${encodeURIComponent(provider)}`,
+      ),
     /** The skills a Thread of the Project can be offered, without uam's own, and the Project's own list, absent for every skill (`thread-skills-v1`). */
-    projectSkills: (projectId: string) => call<{ skills: SkillOption[]; project_skills?: string[] }>('GET', `/api/projects/${enc(projectId)}/skills`),
+    projectSkills: (projectId: string) =>
+      call<{ skills: SkillOption[]; project_skills?: string[] }>('GET', `/api/projects/${enc(projectId)}/skills`),
     /** `force`: settle or archive even though the Thread has unsaved git work (otherwise a 409 `unsaved_work`, see `unsavedRefusal`). */
-    stage: (id: string, action: 'settle' | 'reopen' | 'archive' | 'unarchive', body?: { force: true }) => slow<SessionSummary>(`/api/sessions/${enc(id)}/${action}`, body),
+    stage: (id: string, action: 'settle' | 'reopen' | 'archive' | 'unarchive', body?: { force: true }) =>
+      slow<SessionSummary>(`/api/sessions/${enc(id)}/${action}`, body),
     /** Archive's dry run: the 409 `unsaved_work` an unforced Archive would meet now (see `unsavedRefusal`), else nothing; nothing moves. */
     archiveCheck: (id: string) => call<void>('GET', `/api/sessions/${enc(id)}/archive`),
     /** `limit`: how many deliveries the allow covers (the service's default when absent). */
-    messagePair: (id: string, action: 'allow' | 'deny' | 'reset' | 'unlink', link = false, limit?: number, messageId?: string) =>
-      call<MessagePair | undefined>('POST', `/api/message-pairs/${enc(id)}/${action}`, action === 'allow' ? { link, limit, message_id: messageId } : undefined),
+    messagePair: (
+      id: string,
+      action: 'allow' | 'deny' | 'reset' | 'unlink',
+      link = false,
+      limit?: number,
+      messageId?: string,
+    ) =>
+      call<MessagePair | undefined>(
+        'POST',
+        `/api/message-pairs/${enc(id)}/${action}`,
+        action === 'allow' ? { link, limit, message_id: messageId } : undefined,
+      ),
     /** Changes how many deliveries an allowed pair's allowance covers. */
-    messagePairLimit: (id: string, limit: number) => call<MessagePair | undefined>('POST', `/api/message-pairs/${enc(id)}/limit`, { limit }),
+    messagePairLimit: (id: string, limit: number) =>
+      call<MessagePair | undefined>('POST', `/api/message-pairs/${enc(id)}/limit`, { limit }),
     /** Sends a queued prompt into the running turn now, as a steer. */
-    steerQueued: (id: string, requestId: string) => call<void>('POST', `/api/sessions/${enc(id)}/queue/${enc(requestId)}/steer`),
-    queueAction: (id: string, action: 'resume' | 'clear') => call<void>('POST', `/api/sessions/${enc(id)}/queue/${action}`),
+    steerQueued: (id: string, requestId: string) =>
+      call<void>('POST', `/api/sessions/${enc(id)}/queue/${enc(requestId)}/steer`),
+    queueAction: (id: string, action: 'resume' | 'clear') =>
+      call<void>('POST', `/api/sessions/${enc(id)}/queue/${action}`),
     /** Replaces the text of one of the owner's waiting messages where it waits. */
-    editQueued: (id: string, requestId: string, text: string) => call<void>('PUT', `/api/sessions/${enc(id)}/queue/${enc(requestId)}`, { text }),
-    cancelQueued: (id: string, requestId: string) => call<void>('DELETE', `/api/sessions/${enc(id)}/queue/${enc(requestId)}`),
-    cancelSubagent: (id: string, agentId: string) => call<Subagent>('POST', `/api/sessions/${enc(id)}/subagents/${enc(agentId)}/cancel`, undefined, true),
+    editQueued: (id: string, requestId: string, text: string) =>
+      call<void>('PUT', `/api/sessions/${enc(id)}/queue/${enc(requestId)}`, { text }),
+    cancelQueued: (id: string, requestId: string) =>
+      call<void>('DELETE', `/api/sessions/${enc(id)}/queue/${enc(requestId)}`),
+    cancelSubagent: (id: string, agentId: string) =>
+      call<Subagent>('POST', `/api/sessions/${enc(id)}/subagents/${enc(agentId)}/cancel`, undefined, true),
     deleteSession: (id: string) => call<void>('DELETE', `/api/sessions/${enc(id)}`),
     /** Replies to send next for the Task's last completed turn; the service asks the Utility model once per state. */
-    suggestions: (id: string, signal?: AbortSignal) => call<Suggestions>('POST', `/api/sessions/${enc(id)}/suggestions`, undefined, false, signal),
+    suggestions: (id: string, signal?: AbortSignal) =>
+      call<Suggestions>('POST', `/api/sessions/${enc(id)}/suggestions`, undefined, false, signal),
     /** A new Task in the same Project with the same settings (or `model`) whose first message is this Task's last one. */
-    rerun: (id: string, body: { model?: string; request_id: string }) => slow<SessionSummary>(`/api/sessions/${enc(id)}/rerun`, body),
-    fork: (id: string, body: { user_item_id: string; model: string; request_id: string }) => slow<SessionSummary>(`/api/sessions/${enc(id)}/fork`, body),
+    rerun: (id: string, body: { model?: string; request_id: string }) =>
+      slow<SessionSummary>(`/api/sessions/${enc(id)}/rerun`, body),
+    fork: (id: string, body: { user_item_id: string; model: string; request_id: string }) =>
+      slow<SessionSummary>(`/api/sessions/${enc(id)}/fork`, body),
     /** Clears the unresolved branch request for this reply and model; a Copilot session may still exist for it. */
-    dismissFork: (id: string, body: { user_item_id: string; model: string }) => call<void>('POST', `/api/sessions/${enc(id)}/fork/dismiss`, body),
+    dismissFork: (id: string, body: { user_item_id: string; model: string }) =>
+      call<void>('POST', `/api/sessions/${enc(id)}/fork/dismiss`, body),
     /** Readonly: what rewinding to before this owner message would remove and restore. */
-    rewindPreview: (id: string, userItemId: string, signal?: AbortSignal) => call<RewindPreview>('GET', `/api/sessions/${enc(id)}/rewind/preview?user_item_id=${enc(userItemId)}`, undefined, false, signal),
+    rewindPreview: (id: string, userItemId: string, signal?: AbortSignal) =>
+      call<RewindPreview>(
+        'GET',
+        `/api/sessions/${enc(id)}/rewind/preview?user_item_id=${enc(userItemId)}`,
+        undefined,
+        false,
+        signal,
+      ),
     /** Executes a confirmed preview once; a repeated request ID returns its receipt. */
-    rewind: (id: string, body: { user_item_id: string; mode: RewindMode; token: string; request_id: string }) => slow<RewindReceipt>(`/api/sessions/${enc(id)}/rewind`, body),
+    rewind: (id: string, body: { user_item_id: string; mode: RewindMode; token: string; request_id: string }) =>
+      slow<RewindReceipt>(`/api/sessions/${enc(id)}/rewind`, body),
     /** Rereads the conversation and releases a Task held by an applied or uncertain rewind; never rewinds again. */
     /** Rewinds to before an owner prompt, then sends the edited prompt once; nothing is sent unless history was truncated. */
-    resend: (id: string, body: { rewind: { user_item_id: string; mode: RewindMode; token: string; request_id: string }; prompt: { text: string; request_id: string; files?: string[]; attachments?: string[]; settings?: PromptSettings } }) =>
-      slow<ResendResult>(`/api/sessions/${enc(id)}/resend`, body),
-    reconcileRewind: (id: string, requestId: string) => slow<RewindReceipt>(`/api/sessions/${enc(id)}/rewind/reconcile`, { request_id: requestId }),
+    resend: (
+      id: string,
+      body: {
+        rewind: { user_item_id: string; mode: RewindMode; token: string; request_id: string };
+        prompt: {
+          text: string;
+          request_id: string;
+          files?: string[];
+          attachments?: string[];
+          settings?: PromptSettings;
+        };
+      },
+    ) => slow<ResendResult>(`/api/sessions/${enc(id)}/resend`, body),
+    reconcileRewind: (id: string, requestId: string) =>
+      slow<RewindReceipt>(`/api/sessions/${enc(id)}/rewind/reconcile`, { request_id: requestId }),
     /** Only after a failed reconcile: clears the hold with the outcome unknown; no history request is made. */
-    releaseRewind: (id: string, requestId: string) => call<RewindReceipt>('POST', `/api/sessions/${enc(id)}/rewind/release`, { request_id: requestId }),
+    releaseRewind: (id: string, requestId: string) =>
+      call<RewindReceipt>('POST', `/api/sessions/${enc(id)}/rewind/release`, { request_id: requestId }),
     /** The whole conversation as a Markdown file. */
     exportMarkdown: (id: string, signal?: AbortSignal) => download(`/api/sessions/${enc(id)}/export`, signal),
     /**
      * A send that has no answer in PROMPT_TIMEOUT_MS fails, so the composer shows it instead of waiting for good. The service
      * may still take it; sending again with the same `request_id` returns that outcome instead of a second message.
      */
-    prompt: async (id: string, text: string, request_id: string, mode: PromptMode = 'send', extras: PromptExtras & { settings?: PromptSettings } = {}) => {
+    prompt: async (
+      id: string,
+      text: string,
+      request_id: string,
+      mode: PromptMode = 'send',
+      extras: PromptExtras & { settings?: PromptSettings } = {},
+    ) => {
       const late = new AbortController();
       const timer = setTimeout(() => late.abort(), PROMPT_TIMEOUT_MS);
       try {
-        return await call<Submission>('POST', `/api/sessions/${enc(id)}/prompt`, { text, request_id, mode, ...extras }, false, late.signal);
+        return await call<Submission>(
+          'POST',
+          `/api/sessions/${enc(id)}/prompt`,
+          { text, request_id, mode, ...extras },
+          false,
+          late.signal,
+        );
       } catch (error) {
-        if (late.signal.aborted) throw new ApiError(0, `The server did not answer in ${PROMPT_TIMEOUT_MS / 1000} seconds`);
+        if (late.signal.aborted)
+          throw new ApiError(0, `The server did not answer in ${PROMPT_TIMEOUT_MS / 1000} seconds`);
         throw error;
       } finally {
         clearTimeout(timer);
@@ -2644,59 +3192,131 @@ export function createApiClient() {
     /** Runs a listed command; the rules of a send (409 while a turn runs, no queue or steer). */
     command: (id: string, name: string, args: string, request_id: string, extras: PromptExtras = {}) =>
       slow<Submission>(`/api/sessions/${enc(id)}/command`, { request_id, name, arguments: args, ...extras }),
-    commands: async (id: string) => (await call<{ commands: Command[] }>('GET', `/api/sessions/${enc(id)}/commands`)).commands,
-    files: (id: string, q: string, limit = 50, signal?: AbortSignal) => call<FileList>('GET', `/api/sessions/${enc(id)}/files?q=${enc(q)}&limit=${limit}`, undefined, false, signal),
+    commands: async (id: string) =>
+      (await call<{ commands: Command[] }>('GET', `/api/sessions/${enc(id)}/commands`)).commands,
+    files: (id: string, q: string, limit = 50, signal?: AbortSignal) =>
+      call<FileList>('GET', `/api/sessions/${enc(id)}/files?q=${enc(q)}&limit=${limit}`, undefined, false, signal),
     /** The same listing for a Project's directory: a new Task's `@` picker, before the Task exists. */
     projectFiles: (id: string, q: string, limit = 50, base?: string) =>
-      call<FileList>('GET', `/api/projects/${enc(id)}/files?q=${enc(q)}&limit=${limit}${base ? `&base=${enc(base)}` : ''}`),
+      call<FileList>(
+        'GET',
+        `/api/projects/${enc(id)}/files?q=${enc(q)}&limit=${limit}${base ? `&base=${enc(base)}` : ''}`,
+      ),
     /** The branches a new worktree can start from, local and remote, most recently committed first. */
-    projectBranches: (id: string, signal?: AbortSignal) => call<BranchList>('GET', `/api/projects/${enc(id)}/branches`, undefined, false, signal),
+    projectBranches: (id: string, signal?: AbortSignal) =>
+      call<BranchList>('GET', `/api/projects/${enc(id)}/branches`, undefined, false, signal),
     /** Switches the Project folder a started Thread runs in to a new `uam/…` branch or an existing one, at once; 409 with the reason while it cannot (`branch_busy`, `branch_dirty`). */
-    switchBranch: (id: string, place: { mode: 'branch' } | { mode: 'switch'; branch: string; remote?: boolean }) => slow<SessionSummary>(`/api/sessions/${enc(id)}/git/branch`, place),
+    switchBranch: (id: string, place: { mode: 'branch' } | { mode: 'switch'; branch: string; remote?: boolean }) =>
+      slow<SessionSummary>(`/api/sessions/${enc(id)}/git/branch`, place),
     /** The entries directly inside one folder of the Task's directory ("" is the top), folders first; git decides what is listed. */
-    tree: (id: string, dir: string, signal?: AbortSignal) => call<FileList>('GET', `/api/sessions/${enc(id)}/files/tree?dir=${enc(dir)}`, undefined, false, signal),
+    tree: (id: string, dir: string, signal?: AbortSignal) =>
+      call<FileList>('GET', `/api/sessions/${enc(id)}/files/tree?dir=${enc(dir)}`, undefined, false, signal),
     upload: uploadFile,
     filePreview,
-    createFileGrant: (id: string, path: string, signal: AbortSignal) => call<FileGrant>('POST', `/api/sessions/${enc(id)}/file-grants`, { path }, false, signal),
-    revokeFileGrant: (id: string, grantId: string) => call<void>('DELETE', `/api/sessions/${enc(id)}/file-grants/${enc(grantId)}`),
-    resolveFiles: (id: string, paths: string[], signal?: AbortSignal) => foregroundRead(() => call<{ files: { path: string; exists: boolean; kind: 'file' | 'directory' | 'unavailable'; target?: string }[] }>('POST', `/api/sessions/${enc(id)}/files/resolve`, { paths }, false, signal, true), signal, 'low'),
+    createFileGrant: (id: string, path: string, signal: AbortSignal) =>
+      call<FileGrant>('POST', `/api/sessions/${enc(id)}/file-grants`, { path }, false, signal),
+    revokeFileGrant: (id: string, grantId: string) =>
+      call<void>('DELETE', `/api/sessions/${enc(id)}/file-grants/${enc(grantId)}`),
+    resolveFiles: (id: string, paths: string[], signal?: AbortSignal) =>
+      foregroundRead(
+        () =>
+          call<{
+            files: { path: string; exists: boolean; kind: 'file' | 'directory' | 'unavailable'; target?: string }[];
+          }>('POST', `/api/sessions/${enc(id)}/files/resolve`, { paths }, false, signal, true),
+        signal,
+        'low',
+      ),
     attachmentUrl: (id: string, attachmentId: string) => `/api/sessions/${enc(id)}/attachments/${enc(attachmentId)}`,
     /** An image file of the Task's directory, by absolute path or one relative to it. */
     rawFileUrl: (id: string, path: string) => `/api/sessions/${enc(id)}/files/raw?path=${enc(path)}`,
     /** Any file of the Task's directory by its "/"-separated path relative to it, as a path so a page's relative links resolve to its siblings. */
-    viewFileUrl: (id: string, path: string) => `/api/sessions/${enc(id)}/files/view/${path.split('/').map(enc).join('/')}`,
+    viewFileUrl: (id: string, path: string) =>
+      `/api/sessions/${enc(id)}/files/view/${path.split('/').map(enc).join('/')}`,
     /** A published artifact's page: that version's, or without one the latest's (the stable link). */
-    artifactUrl: (id: string, artifactId: string, version?: number) => `/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}/${version ? `v/${version}/` : ''}`,
-    artifacts: async (id: string, signal?: AbortSignal) => (await call<{ artifacts: Artifact[] }>('GET', `/api/sessions/${enc(id)}/artifacts`, undefined, false, signal)).artifacts,
+    artifactUrl: (id: string, artifactId: string, version?: number) =>
+      `/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}/${version ? `v/${version}/` : ''}`,
+    artifacts: async (id: string, signal?: AbortSignal) =>
+      (await call<{ artifacts: Artifact[] }>('GET', `/api/sessions/${enc(id)}/artifacts`, undefined, false, signal))
+        .artifacts,
     /** Deletes one version, or without one the whole artifact. */
-    deleteArtifact: (id: string, artifactId: string, version?: number) => call<void>('DELETE', `/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}${version ? `/versions/${version}` : ''}`),
+    deleteArtifact: (id: string, artifactId: string, version?: number) =>
+      call<void>(
+        'DELETE',
+        `/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}${version ? `/versions/${version}` : ''}`,
+      ),
     /** A background shell's output after `cursor`; from its start with an empty cursor. */
-    backgroundOutput: (id: string, taskId: string, cursor: string) => call<BackgroundOutput>('GET', `/api/sessions/${enc(id)}/background-tasks/${enc(taskId)}/output?cursor=${enc(cursor)}`),
+    backgroundOutput: (id: string, taskId: string, cursor: string) =>
+      call<BackgroundOutput>(
+        'GET',
+        `/api/sessions/${enc(id)}/background-tasks/${enc(taskId)}/output?cursor=${enc(cursor)}`,
+      ),
     runCommand,
-    cancelCommand: (projectId: string, runId: string) => call<void>('POST', `/api/projects/${enc(projectId)}/terminal/cancel`, { run_id: runId }),
-    cancelBackgroundTask: (id: string, taskId: string) => call<{ accepted: true; background_tasks: BackgroundTasks }>('POST', `/api/sessions/${enc(id)}/background-tasks/${enc(taskId)}/cancel`),
+    cancelCommand: (projectId: string, runId: string) =>
+      call<void>('POST', `/api/projects/${enc(projectId)}/terminal/cancel`, { run_id: runId }),
+    cancelBackgroundTask: (id: string, taskId: string) =>
+      call<{ accepted: true; background_tasks: BackgroundTasks }>(
+        'POST',
+        `/api/sessions/${enc(id)}/background-tasks/${enc(taskId)}/cancel`,
+      ),
     cancel: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/cancel`),
     close: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/close`),
-    planReview: (id: string, requestId: string, signal?: AbortSignal) => call<PlanReview>('GET', `/api/sessions/${enc(id)}/plan-reviews/${enc(requestId)}`, undefined, false, signal),
-    planDraft: (id: string, signal?: AbortSignal) => call<PlanDraft>('GET', `/api/sessions/${enc(id)}/plan`, undefined, false, signal),
+    planReview: (id: string, requestId: string, signal?: AbortSignal) =>
+      call<PlanReview>('GET', `/api/sessions/${enc(id)}/plan-reviews/${enc(requestId)}`, undefined, false, signal),
+    planDraft: (id: string, signal?: AbortSignal) =>
+      call<PlanDraft>('GET', `/api/sessions/${enc(id)}/plan`, undefined, false, signal),
     respond: (id: string, iid: string, answer: Answer) =>
       call<Interaction>('POST', `/api/sessions/${enc(id)}/interactions/${enc(iid)}`, answer),
     /** The latest turn's evidence; with `since`, also what changed between `since` and `until`. */
-    turnChanges: (id: string, timingId: string, signal?: AbortSignal) => call<TurnChanges>('GET', `/api/sessions/${enc(id)}/turns/${enc(timingId)}/changes`, undefined, false, signal),
-    turnTodos: (id: string, timingId: string, signal?: AbortSignal) => call<TurnTodos>('GET', `/api/sessions/${enc(id)}/turns/${enc(timingId)}/todos`, undefined, false, signal),
-    todoHistory: (id: string, signal?: AbortSignal) => call<TodoHistory>('GET', `/api/sessions/${enc(id)}/todos/history`, undefined, false, signal),
+    turnChanges: (id: string, timingId: string, signal?: AbortSignal) =>
+      call<TurnChanges>('GET', `/api/sessions/${enc(id)}/turns/${enc(timingId)}/changes`, undefined, false, signal),
+    turnTodos: (id: string, timingId: string, signal?: AbortSignal) =>
+      call<TurnTodos>('GET', `/api/sessions/${enc(id)}/turns/${enc(timingId)}/todos`, undefined, false, signal),
+    todoHistory: (id: string, signal?: AbortSignal) =>
+      call<TodoHistory>('GET', `/api/sessions/${enc(id)}/todos/history`, undefined, false, signal),
     /** The provider's estimate of one prompt's AI credits on a credit-budget Thread's model; no `credits` without one. */
-    budgetPrediction: (id: string, signal?: AbortSignal) => call<{ credits?: number }>('GET', `/api/sessions/${enc(id)}/budget/prediction`, undefined, false, signal),
-    contextBreakdown: (id: string, attribution = false, signal?: AbortSignal) => call<ContextBreakdown>('GET', `/api/sessions/${enc(id)}/context${attribution ? '?attribution=true' : ''}`, undefined, false, signal),
+    budgetPrediction: (id: string, signal?: AbortSignal) =>
+      call<{ credits?: number }>('GET', `/api/sessions/${enc(id)}/budget/prediction`, undefined, false, signal),
+    contextBreakdown: (id: string, attribution = false, signal?: AbortSignal) =>
+      call<ContextBreakdown>(
+        'GET',
+        `/api/sessions/${enc(id)}/context${attribution ? '?attribution=true' : ''}`,
+        undefined,
+        false,
+        signal,
+      ),
     /** Undefined where the runtime reports no prompt prefix. */
-    contextPrefix: async (id: string, signal?: AbortSignal) => (await call<ContextBreakdown>('GET', `/api/sessions/${enc(id)}/context?prefix=true`, undefined, false, signal)).prefix,
+    contextPrefix: async (id: string, signal?: AbortSignal) =>
+      (await call<ContextBreakdown>('GET', `/api/sessions/${enc(id)}/context?prefix=true`, undefined, false, signal))
+        .prefix,
     /** Null until the conversation has initialized its context. */
-    contextHeaviest: async (id: string, signal?: AbortSignal) => (await call<{ heaviest: ContextHeaviest | null }>('GET', `/api/sessions/${enc(id)}/context/heaviest`, undefined, false, signal)).heaviest,
+    contextHeaviest: async (id: string, signal?: AbortSignal) =>
+      (
+        await call<{ heaviest: ContextHeaviest | null }>(
+          'GET',
+          `/api/sessions/${enc(id)}/context/heaviest`,
+          undefined,
+          false,
+          signal,
+        )
+      ).heaviest,
     evidence: (id: string, look?: { since: string; until: string }, signal?: AbortSignal) =>
-      call<TurnEvidence>('GET', `/api/sessions/${enc(id)}/evidence${look ? `?since=${enc(look.since)}&until=${enc(look.until)}` : ''}`, undefined, false, signal),
-    changes: (id: string, scope: Scope, signal?: AbortSignal) => call<Changes>('GET', `/api/sessions/${enc(id)}/changes?scope=${scope}`, undefined, false, signal),
+      call<TurnEvidence>(
+        'GET',
+        `/api/sessions/${enc(id)}/evidence${look ? `?since=${enc(look.since)}&until=${enc(look.until)}` : ''}`,
+        undefined,
+        false,
+        signal,
+      ),
+    changes: (id: string, scope: Scope, signal?: AbortSignal) =>
+      call<Changes>('GET', `/api/sessions/${enc(id)}/changes?scope=${scope}`, undefined, false, signal),
     changeFile: (id: string, scope: Scope, path: string, signal?: AbortSignal) =>
-      call<FileDiff>('GET', `/api/sessions/${enc(id)}/changes/file?scope=${scope}&path=${enc(path)}`, undefined, false, signal),
+      call<FileDiff>(
+        'GET',
+        `/api/sessions/${enc(id)}/changes/file?scope=${scope}&path=${enc(path)}`,
+        undefined,
+        false,
+        signal,
+      ),
     /**
      * Puts back one hunk (as the task scope's patch shows it, from its @@ line), or without one the whole file, which `digest`
      * (the listed file's) guards; 409 when the file changed since, or when no commit holds it and the Thread did not create it.
@@ -2704,52 +3324,143 @@ export function createApiClient() {
     revertChange: (id: string, path: string, hunk?: string, digest?: string, signal?: AbortSignal) =>
       call<void>('POST', `/api/sessions/${enc(id)}/changes/revert`, { path, hunk, digest }, false, signal),
     gitInit: (id: string) => slow<GitState>(`/api/sessions/${enc(id)}/git/init`),
-    search: (q: string, signal?: AbortSignal) => call<SearchResults>('GET', `/api/search?q=${enc(q)}`, undefined, false, signal),
+    search: (q: string, signal?: AbortSignal) =>
+      call<SearchResults>('GET', `/api/search?q=${enc(q)}`, undefined, false, signal),
     subagent: (id: string, agentId: string, signal?: AbortSignal) =>
-      foregroundRead(() => call<SubagentDetail>('GET', `/api/sessions/${enc(id)}/subagents/${enc(agentId)}`, undefined, false, signal), signal),
+      foregroundRead(
+        () =>
+          call<SubagentDetail>('GET', `/api/sessions/${enc(id)}/subagents/${enc(agentId)}`, undefined, false, signal),
+        signal,
+      ),
     /** The Copilot Fusion turns the Thread's conversation recorded, oldest first. */
-    fusionTurns: (id: string, signal?: AbortSignal) => foregroundRead(() => call<{ turns: Fusion[] }>('GET', `/api/sessions/${enc(id)}/fusion`, undefined, false, signal), signal),
-    olderSubagents: (id: string, before: string, signal?: AbortSignal) => foregroundRead(() => call<SubagentPage>('GET', `/api/sessions/${enc(id)}/subagents?before=${enc(before)}`, undefined, false, signal), signal),
-    subagentHistory: (id: string, agentId: string, before: string, signal?: AbortSignal, direction: 'older' | 'newer' = 'older') => foregroundRead(() => call<HistoryPage>('GET', `/api/sessions/${enc(id)}/subagents/${enc(agentId)}/history?${direction === 'older' ? 'before' : 'after'}=${enc(before)}&view=compact-v1`, undefined, false, signal), signal),
-    itemDiff: (id: string, itemId: string, agentId: string, eventId: string, path: string, signal?: AbortSignal) => foregroundRead(() => call<ItemDiffData>('GET', `/api/sessions/${enc(id)}/items/${enc(itemId)}/diff?agent_id=${enc(agentId)}&event_id=${enc(eventId)}&path=${enc(path)}`, undefined, false, signal), signal),
-    itemBody: (id: string, itemId: string, agentId: string, signal?: AbortSignal) => foregroundRead(() => call<BodyData>('GET', `/api/sessions/${enc(id)}/items/${enc(itemId)}?agent_id=${enc(agentId)}`, undefined, false, signal), signal),
-    detailEventsUrl: (id: string, agentId: string, bodies: BodyReference[], agentBefore?: string, epoch?: string, agentUntil?: string) => `/api/events/detail?${detailEventsQuery(id, agentId, bodies, agentBefore, epoch, agentUntil)}`,
-    eventsUrl: (id: string | null) => id ? `/api/events?session=${enc(id)}&tool_output=delta&history=recent&view=compact-v1&page=${PAGE_ID}` : `/api/events?page=${PAGE_ID}`,
+    fusionTurns: (id: string, signal?: AbortSignal) =>
+      foregroundRead(
+        () => call<{ turns: Fusion[] }>('GET', `/api/sessions/${enc(id)}/fusion`, undefined, false, signal),
+        signal,
+      ),
+    olderSubagents: (id: string, before: string, signal?: AbortSignal) =>
+      foregroundRead(
+        () =>
+          call<SubagentPage>(
+            'GET',
+            `/api/sessions/${enc(id)}/subagents?before=${enc(before)}`,
+            undefined,
+            false,
+            signal,
+          ),
+        signal,
+      ),
+    subagentHistory: (
+      id: string,
+      agentId: string,
+      before: string,
+      signal?: AbortSignal,
+      direction: 'older' | 'newer' = 'older',
+    ) =>
+      foregroundRead(
+        () =>
+          call<HistoryPage>(
+            'GET',
+            `/api/sessions/${enc(id)}/subagents/${enc(agentId)}/history?${direction === 'older' ? 'before' : 'after'}=${enc(before)}&view=compact-v1`,
+            undefined,
+            false,
+            signal,
+          ),
+        signal,
+      ),
+    itemDiff: (id: string, itemId: string, agentId: string, eventId: string, path: string, signal?: AbortSignal) =>
+      foregroundRead(
+        () =>
+          call<ItemDiffData>(
+            'GET',
+            `/api/sessions/${enc(id)}/items/${enc(itemId)}/diff?agent_id=${enc(agentId)}&event_id=${enc(eventId)}&path=${enc(path)}`,
+            undefined,
+            false,
+            signal,
+          ),
+        signal,
+      ),
+    itemBody: (id: string, itemId: string, agentId: string, signal?: AbortSignal) =>
+      foregroundRead(
+        () =>
+          call<BodyData>(
+            'GET',
+            `/api/sessions/${enc(id)}/items/${enc(itemId)}?agent_id=${enc(agentId)}`,
+            undefined,
+            false,
+            signal,
+          ),
+        signal,
+      ),
+    detailEventsUrl: (
+      id: string,
+      agentId: string,
+      bodies: BodyReference[],
+      agentBefore?: string,
+      epoch?: string,
+      agentUntil?: string,
+    ) => `/api/events/detail?${detailEventsQuery(id, agentId, bodies, agentBefore, epoch, agentUntil)}`,
+    eventsUrl: (id: string | null) =>
+      id
+        ? `/api/events?session=${enc(id)}&tool_output=delta&history=recent&view=compact-v1&page=${PAGE_ID}`
+        : `/api/events?page=${PAGE_ID}`,
 
     /** The chart a Task drew with the `uam_chart` call `callId`. */
-    chart: (id: string, callId: string, signal?: AbortSignal) => call<Chart>('GET', `/api/sessions/${enc(id)}/chart?call=${enc(callId)}`, undefined, false, signal),
+    chart: (id: string, callId: string, signal?: AbortSignal) =>
+      call<Chart>('GET', `/api/sessions/${enc(id)}/chart?call=${enc(callId)}`, undefined, false, signal),
     /** The surface the `uam_surface` call `callId` created, and a Button's action (queued as the user's message). */
-    surface: (id: string, callId: string, signal?: AbortSignal) => call<Surface>('GET', `/api/sessions/${enc(id)}/surface?call=${enc(callId)}`, undefined, false, signal),
+    surface: (id: string, callId: string, signal?: AbortSignal) =>
+      call<Surface>('GET', `/api/sessions/${enc(id)}/surface?call=${enc(callId)}`, undefined, false, signal),
     /** The press's submission; undefined when a 202 carried no body, which still means queued. */
-    surfaceAction: (id: string, body: SurfaceAction) => call<Submission>('POST', `/api/sessions/${enc(id)}/surface/action`, body).catch((err: unknown): undefined => { if (!(err instanceof SyntaxError)) throw err; }),
-    pinChart: (id: string, callId: string) => call<PinnedChart>('POST', `/api/sessions/${enc(id)}/chart/pin`, { call_id: callId }),
-    pinnedCharts: async (projectId: string, signal?: AbortSignal) => (await call<{ charts: PinnedChart[] }>('GET', `/api/projects/${enc(projectId)}/charts`, undefined, false, signal)).charts,
+    surfaceAction: (id: string, body: SurfaceAction) =>
+      call<Submission>('POST', `/api/sessions/${enc(id)}/surface/action`, body).catch((err: unknown): undefined => {
+        if (!(err instanceof SyntaxError)) throw err;
+      }),
+    pinChart: (id: string, callId: string) =>
+      call<PinnedChart>('POST', `/api/sessions/${enc(id)}/chart/pin`, { call_id: callId }),
+    pinnedCharts: async (projectId: string, signal?: AbortSignal) =>
+      (await call<{ charts: PinnedChart[] }>('GET', `/api/projects/${enc(projectId)}/charts`, undefined, false, signal))
+        .charts,
     /** Runs an owner-pinned chart's command again, no model involved: at most once a minute (429 sooner). */
-    refreshChart: (projectId: string, chartId: string) => call<PinnedChart>('POST', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}/refresh`, {}),
-    unpinChart: (projectId: string, chartId: string) => call<void>('DELETE', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}`),
+    refreshChart: (projectId: string, chartId: string) =>
+      call<PinnedChart>('POST', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}/refresh`, {}),
+    unpinChart: (projectId: string, chartId: string) =>
+      call<void>('DELETE', `/api/projects/${enc(projectId)}/charts/${enc(chartId)}`),
     mcpServers: () => call<McpServers>('GET', '/api/mcp'),
     addMcpServer: (body: McpServerInput) => call<McpServers>('POST', '/api/mcp/servers', body),
-    updateMcpServer: (name: string, body: McpServerInput) => call<McpServers>('PUT', `/api/mcp/servers/${enc(name)}`, body),
-    enableMcpServer: (name: string, enabled: boolean) => call<McpServers>('PATCH', `/api/mcp/servers/${enc(name)}`, { enabled }),
+    updateMcpServer: (name: string, body: McpServerInput) =>
+      call<McpServers>('PUT', `/api/mcp/servers/${enc(name)}`, body),
+    enableMcpServer: (name: string, enabled: boolean) =>
+      call<McpServers>('PATCH', `/api/mcp/servers/${enc(name)}`, { enabled }),
     removeMcpServer: (name: string) => call<McpServers>('DELETE', `/api/mcp/servers/${enc(name)}`),
-    taskUsageMetrics: (id: string, signal?: AbortSignal) => call<TaskUsageMetrics>('GET', `/api/sessions/${enc(id)}/usage-metrics`, undefined, false, signal),
-    taskTimeSplit: (id: string, signal?: AbortSignal) => call<TimeSplit>('GET', `/api/sessions/${enc(id)}/time-split`, undefined, false, signal),
+    taskUsageMetrics: (id: string, signal?: AbortSignal) =>
+      call<TaskUsageMetrics>('GET', `/api/sessions/${enc(id)}/usage-metrics`, undefined, false, signal),
+    taskTimeSplit: (id: string, signal?: AbortSignal) =>
+      call<TimeSplit>('GET', `/api/sessions/${enc(id)}/time-split`, undefined, false, signal),
     /** `question` goes to the model; `typed`, what the owner asked, is what the Task keeps. */
-    askAside: (id: string, question: string, typed: string, signal?: AbortSignal) => slow<AsideAnswer>(`/api/sessions/${enc(id)}/aside`, { question, typed }, signal),
+    askAside: (id: string, question: string, typed: string, signal?: AbortSignal) =>
+      slow<AsideAnswer>(`/api/sessions/${enc(id)}/aside`, { question, typed }, signal),
     /** A mermaid diagram as the React Flow view's graph, written by the Utility model (cached per source on the server). */
     diagramGraph: (id: string, source: string) => slow<FlowGraph>(`/api/sessions/${enc(id)}/diagram-graph`, { source }),
     asides: (id: string) => call<{ asides: Aside[] }>('GET', `/api/sessions/${enc(id)}/asides`).then((r) => r.asides),
-    taskMcp: (id: string, summary = false) => call<McpTaskStatus>('GET', `/api/sessions/${enc(id)}/mcp${summary ? '?summary=1' : ''}`),
-    taskMcpAction: (id: string, name: string, action: 'enable' | 'disable' | 'restart') => call<McpTaskStatus>('POST', `/api/sessions/${enc(id)}/mcp/servers/${enc(name)}/${action}?summary=1`),
+    taskMcp: (id: string, summary = false) =>
+      call<McpTaskStatus>('GET', `/api/sessions/${enc(id)}/mcp${summary ? '?summary=1' : ''}`),
+    taskMcpAction: (id: string, name: string, action: 'enable' | 'disable' | 'restart') =>
+      call<McpTaskStatus>('POST', `/api/sessions/${enc(id)}/mcp/servers/${enc(name)}/${action}?summary=1`),
     reconnectTaskMcp: (id: string) => call<McpTaskStatus>('POST', `/api/sessions/${enc(id)}/mcp/reconnect?summary=1`),
-    taskMcpTools: (id: string, name: string) => call<{ tools: McpTool[] }>('GET', `/api/sessions/${enc(id)}/mcp/servers/${enc(name)}/tools`),
-    startMcpSignIn: (id: string, name: string, again: boolean) => call<McpSignIn>('POST', `/api/sessions/${enc(id)}/mcp/servers/${enc(name)}/sign-in`, { again }),
-    finishMcpSignIn: (id: string, name: string, url: string) => call<void>('POST', `/api/sessions/${enc(id)}/mcp/servers/${enc(name)}/sign-in/finish`, { url }),
+    taskMcpTools: (id: string, name: string) =>
+      call<{ tools: McpTool[] }>('GET', `/api/sessions/${enc(id)}/mcp/servers/${enc(name)}/tools`),
+    startMcpSignIn: (id: string, name: string, again: boolean) =>
+      call<McpSignIn>('POST', `/api/sessions/${enc(id)}/mcp/servers/${enc(name)}/sign-in`, { again }),
+    finishMcpSignIn: (id: string, name: string, url: string) =>
+      call<void>('POST', `/api/sessions/${enc(id)}/mcp/servers/${enc(name)}/sign-in/finish`, { url }),
     routines: (projectId: string) => call<{ routines: Routine[] }>('GET', `/api/projects/${enc(projectId)}/routines`),
     /** Every Project's routines, oldest first. */
     allRoutines: () => call<{ routines: Routine[] }>('GET', '/api/routines'),
-    createRoutine: (projectId: string, body: RoutineInput) => call<Routine>('POST', `/api/projects/${enc(projectId)}/routines`, body),
-    updateRoutine: (id: string, body: Partial<RoutineInput>) => call<Routine>('PATCH', `/api/routines/${enc(id)}`, body),
+    createRoutine: (projectId: string, body: RoutineInput) =>
+      call<Routine>('POST', `/api/projects/${enc(projectId)}/routines`, body),
+    updateRoutine: (id: string, body: Partial<RoutineInput>) =>
+      call<Routine>('PATCH', `/api/routines/${enc(id)}`, body),
     deleteRoutine: (id: string) => call<void>('DELETE', `/api/routines/${enc(id)}`),
     runRoutine: (id: string) => call<Routine>('POST', `/api/routines/${enc(id)}/run`),
   };
@@ -2811,10 +3522,16 @@ export function modelCatalog(meta: Meta | null, providerName: string): Model[] {
  * first visible model) with effort cleared and context size `default`. With the setting unset:
  * `auto`, no effort, `default`, safe. Null until the provider list has loaded.
  */
-export function resolveTaskDefaults(meta: Meta | null, defaults?: TaskDefaults, hidden?: Settings['hidden_models']): TaskDefaults | null {
+export function resolveTaskDefaults(
+  meta: Meta | null,
+  defaults?: TaskDefaults,
+  hidden?: Settings['hidden_models'],
+): TaskDefaults | null {
   const providers = meta?.providers ?? [];
   const chosen =
-    (defaults && providers.find((p) => p.name === defaults.provider && p.available)) ?? providers.find((p) => p.available) ?? providers[0];
+    (defaults && providers.find((p) => p.name === defaults.provider && p.available)) ??
+    providers.find((p) => p.available) ??
+    providers[0];
   if (!chosen) return null;
   const mode = defaults?.mode ?? 'safe';
   const offered = visibleModels(chosen.models, hidden?.[chosen.name]);
@@ -2823,7 +3540,8 @@ export function resolveTaskDefaults(meta: Meta | null, defaults?: TaskDefaults, 
     const first = offered.some((m) => m.id === 'auto') ? 'auto' : (offered[0]?.id ?? '');
     return { provider: chosen.name, model: first, effort: '', context_size: 'default', mode };
   }
-  const contextOffered = !!chosen.capabilities.context_size && !!model.context_sizes?.some((s) => s.id === defaults.context_size);
+  const contextOffered =
+    !!chosen.capabilities.context_size && !!model.context_sizes?.some((s) => s.id === defaults.context_size);
   return {
     provider: chosen.name,
     model: model.id,

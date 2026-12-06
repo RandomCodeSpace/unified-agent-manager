@@ -1,12 +1,23 @@
 import { conversation, expect, newThread, send, test, threadState } from './harness';
 
-test('a custom provider added in Settings with Load models runs a Thread and survives a reload', async ({ page, uam, project, model }) => {
+test('a custom provider added in Settings with Load models runs a Thread and survives a reload', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   // Each run adds its own provider: the service is shared by the tests of a worker.
   const name = `ui${Math.random().toString(36).slice(2, 8)}`;
-  model.on({ userMessage: 'use the new provider', model: 'gpt-4o' }, { content: 'Reply from the provider added in Settings.' });
+  model.on(
+    { userMessage: 'use the new provider', model: 'gpt-4o' },
+    { content: 'Reply from the provider added in Settings.' },
+  );
 
   await page.goto('/#settings');
-  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Custom providers' }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('button', { name: 'Custom providers' })
+    .click();
   const section = page.getByRole('region', { name: 'Custom providers' });
   await section.getByRole('button', { name: 'Add provider' }).click();
   const form = section.getByRole('form', { name: 'Add a provider' });
@@ -36,6 +47,9 @@ test('a custom provider added in Settings with Load models runs a Thread and sur
 
   await page.goto('/#settings');
   await page.reload();
-  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Custom providers' }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('button', { name: 'Custom providers' })
+    .click();
   await expect(section.getByRole('region', { name: `${name} models` }).getByText('API key saved')).toBeVisible();
 });

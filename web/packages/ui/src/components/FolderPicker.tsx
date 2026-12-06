@@ -1,5 +1,17 @@
 import { useApi } from '../ApiContext';
-import { Check, ChevronRight, Eye, EyeOff, Folder, FolderOpen, FolderPlus, FolderUp, GitBranch, Link, X } from 'lucide-react';
+import {
+  Check,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  FolderUp,
+  GitBranch,
+  Link,
+  X,
+} from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ApiError, describeError, isStatus, type DirList } from '../api';
 import { cn } from '../lib/cn';
@@ -46,7 +58,14 @@ function nextIndex(key: string, current: number, last: number): number {
  * name, Ctrl/Cmd+Enter uses. Escape cancels the New folder row first, then calls onClose.
  * The project variant reports its target to the dialog's Continue action.
  */
-export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', onTargetChange }: Readonly<{
+export function FolderPicker({
+  id,
+  start,
+  onUse,
+  onClose,
+  variant = 'inline',
+  onTargetChange,
+}: Readonly<{
   id: string;
   start: string;
   onUse: (path: string) => void;
@@ -61,7 +80,11 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
   const list = useRef<HTMLDivElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const typed = useRef({ text: '', at: 0 });
-  const [want, setWant] = useState<Want>(() => ({ path: cleanPath(start) || undefined, hidden: false, fallback: variant === 'inline' }));
+  const [want, setWant] = useState<Want>(() => ({
+    path: cleanPath(start) || undefined,
+    hidden: false,
+    fallback: variant === 'inline',
+  }));
   /** The request in flight or answered last; a create that finishes after the user moved on must not undo the move. */
   const latest = useRef(want);
   const [listing, setListing] = useState<Listing | null>(null);
@@ -82,7 +105,8 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
   const pathValue = pathDraft ?? want.path ?? listing?.path ?? '';
   const absolutePath = cleanPath(pathValue).startsWith('/');
   const pathChanged = pathDraft !== null && cleanPath(pathDraft) !== listing?.path;
-  const projectTarget = !loading && !listing?.error && !creating && !createBusy && !pathChanged ? target ?? null : null;
+  const projectTarget =
+    !loading && !listing?.error && !creating && !createBusy && !pathChanged ? (target ?? null) : null;
 
   useEffect(() => {
     onTargetChange?.(projectTarget);
@@ -103,7 +127,14 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
           return;
         }
         const path = want.path ?? '';
-        setListing({ for: want, path, parent: parentOf(path), entries: [], truncated: false, error: listingError(status, describeError(e)) });
+        setListing({
+          for: want,
+          path,
+          parent: parentOf(path),
+          entries: [],
+          truncated: false,
+          error: listingError(status, describeError(e)),
+        });
       });
     return () => {
       live = false;
@@ -114,7 +145,10 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
   const serverFilter = listing?.truncated || want.filter ? filter.trim() : '';
   useEffect(() => {
     if ((want.filter ?? '') === serverFilter) return;
-    const timer = window.setTimeout(() => setWant((w) => ({ path: w.path, hidden: w.hidden, ...(serverFilter && { filter: serverFilter }) })), FILTER_MS);
+    const timer = window.setTimeout(
+      () => setWant((w) => ({ path: w.path, hidden: w.hidden, ...(serverFilter && { filter: serverFilter }) })),
+      FILTER_MS,
+    );
     return () => window.clearTimeout(timer);
   }, [serverFilter, want.filter]);
 
@@ -269,7 +303,9 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
     <div ref={root} id={id} className="flex flex-col gap-2 animate-fade-in" onKeyDown={onRootKey}>
       {variant === 'project' && (
         <div className="mb-2">
-          <label htmlFor={`${id}-path`} className="mb-1.5 block text-ui text-ink">Folder path</label>
+          <label htmlFor={`${id}-path`} className="mb-1.5 block text-ui text-ink">
+            Folder path
+          </label>
           <div className="flex gap-2">
             <Input
               id={`${id}-path`}
@@ -278,7 +314,7 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
               spellCheck={false}
               autoComplete="off"
               value={pathValue}
-              aria-invalid={pathDraft !== null && !absolutePath || undefined}
+              aria-invalid={(pathDraft !== null && !absolutePath) || undefined}
               aria-describedby={pathDraft !== null && !absolutePath ? `${id}-path-error` : undefined}
               onChange={(e) => setPathDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -288,12 +324,21 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
                 }
               }}
             />
-            <Button variant="secondary" aria-label="Open folder path" disabled={!absolutePath} onClick={() => open(cleanPath(pathValue))}>
+            <Button
+              variant="secondary"
+              aria-label="Open folder path"
+              disabled={!absolutePath}
+              onClick={() => open(cleanPath(pathValue))}
+            >
               <FolderOpen />
               Open
             </Button>
           </div>
-          {pathDraft !== null && !absolutePath && <Note id={`${id}-path-error`} tone="error" className="mt-2">Enter an absolute folder path.</Note>}
+          {pathDraft !== null && !absolutePath && (
+            <Note id={`${id}-path-error`} tone="error" className="mt-2">
+              Enter an absolute folder path.
+            </Note>
+          )}
         </div>
       )}
       <div className="flex items-start gap-2">
@@ -371,10 +416,22 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
                   }
                 }}
               />
-              <Button size="icon" variant="subtle" aria-label="Create folder" disabled={loading || createBusy || !newName.trim()} onClick={() => void create()}>
+              <Button
+                size="icon"
+                variant="subtle"
+                aria-label="Create folder"
+                disabled={loading || createBusy || !newName.trim()}
+                onClick={() => void create()}
+              >
                 <Check />
               </Button>
-              <Button size="icon" variant="subtle" aria-label="Cancel new folder" disabled={createBusy} onClick={cancelCreate}>
+              <Button
+                size="icon"
+                variant="subtle"
+                aria-label="Cancel new folder"
+                disabled={createBusy}
+                onClick={cancelCreate}
+              >
                 <X />
               </Button>
             </div>
@@ -386,12 +443,10 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
           </div>
         )}
         {loading && !listing && <Loading className="shrink-0 px-2" />}
-        {listing?.error && (
-          <output className={statusClass}>
-            {listing.error}
-          </output>
+        {listing?.error && <output className={statusClass}>{listing.error}</output>}
+        {listing && !listing.error && !loading && entries.length === 0 && (
+          <p className={statusClass}>{filter ? 'No matching folders' : 'No folders here'}</p>
         )}
-        {listing && !listing.error && !loading && entries.length === 0 && <p className={statusClass}>{filter ? 'No matching folders' : 'No folders here'}</p>}
         <div
           ref={list}
           id={`${id}-list`}
@@ -425,7 +480,9 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
                 onDoubleClick={() => open(e.path)}
               >
                 <Folder aria-hidden="true" className="size-4 shrink-0 text-muted" />
-                <span className="min-w-0 flex-1 truncate text-ui" title={e.name}>{e.name}</span>
+                <span className="min-w-0 flex-1 truncate text-ui" title={e.name}>
+                  {e.name}
+                </span>
                 {e.git && (
                   <span className={markClass}>
                     <GitBranch aria-hidden="true" className="size-3" />
@@ -449,7 +506,13 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
             );
           })}
         </div>
-        {listing?.truncated && <p className={cn(statusClass, 'py-1.5')}>{want.filter ? 'Showing the first 1,000 matches' : 'Showing the first 1,000. Filter folders to search them all.'}</p>}
+        {listing?.truncated && (
+          <p className={cn(statusClass, 'py-1.5')}>
+            {want.filter
+              ? 'Showing the first 1,000 matches'
+              : 'Showing the first 1,000. Filter folders to search them all.'}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 max-sm:[&>button]:flex-1">
@@ -464,7 +527,11 @@ export function FolderPicker({ id, start, onUse, onClose, variant = 'inline', on
         {variant === 'inline' && (
           <>
             {/* RTL keeps the folder's own name visible when the path is truncated; bdi keeps the path left-to-right. */}
-            <span dir="rtl" className="min-w-0 flex-1 truncate text-caption text-muted max-sm:order-first max-sm:basis-full max-sm:text-left" title={target}>
+            <span
+              dir="rtl"
+              className="min-w-0 flex-1 truncate text-caption text-muted max-sm:order-first max-sm:basis-full max-sm:text-left"
+              title={target}
+            >
               <bdi>{target}</bdi>
             </span>
             <Button variant="secondary" disabled={!target} onClick={choose}>

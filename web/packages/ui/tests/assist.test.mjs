@@ -3,7 +3,11 @@ import test from 'node:test';
 import { suggestionKey } from '../src/lib/assist.ts';
 
 test('replies are suggested only after a completed turn that ends with the answer', () => {
-  const items = [{ id: 'u', kind: 'user' }, { id: 'a', kind: 'assistant' }, { id: 's', kind: 'assistant', agent_id: 'sub' }];
+  const items = [
+    { id: 'u', kind: 'user' },
+    { id: 'a', kind: 'assistant' },
+    { id: 's', kind: 'assistant', agent_id: 'sub' },
+  ];
   const done = { stage: 'active', state: 'completed', queued: 0, pending: 0 };
   assert.equal(suggestionKey(done, items), 'a');
   assert.equal(suggestionKey({ ...done, state: 'working' }, items), '');

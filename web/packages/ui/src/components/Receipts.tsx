@@ -30,15 +30,34 @@ function useSubagentEvidence(stamps: readonly Stamp[]): [readonly Stamp[], boole
   const calls = stamps.find((s) => s.subagentCalls)?.subagentCalls;
   const sessionId = useScope((d) => d.task.id);
   // The subagents those calls started (and the ones they spawned) as a string, so a session update that leaves them alone reads nothing again.
-  const spawned = useScope((d) => (calls ? JSON.stringify(d.subagents.filter((s) => calls.includes(mainCall(s, d.subagents) ?? '')).map((s) => [s.id, s.name, s.status])) : ''));
+  const spawned = useScope((d) =>
+    calls
+      ? JSON.stringify(
+          d.subagents
+            .filter((s) => calls.includes(mainCall(s, d.subagents) ?? ''))
+            .map((s) => [s.id, s.name, s.status]),
+        )
+      : '',
+  );
   const [judged, setJudged] = useState<{ of: readonly Stamp[]; stamps: readonly Stamp[] } | null>(null);
   useEffect(() => {
     const list = spawned ? (JSON.parse(spawned) as [string, string, string][]) : [];
     if (!sessionId || !list.length) return;
     const controller = new AbortController();
     // A transcript that cannot be read is no evidence: its claims stay unseen.
-    void Promise.all(list.map(([id]) => api.subagent(sessionId, id, controller.signal).then((d) => d.items, (): Item[] => []))).then((lists) => {
-      if (!controller.signal.aborted) setJudged({ of: stamps, stamps: bySubagents(stamps, lists.flat(), new Map(list.map(([id, name]) => [id, name]))) });
+    void Promise.all(
+      list.map(([id]) =>
+        api.subagent(sessionId, id, controller.signal).then(
+          (d) => d.items,
+          (): Item[] => [],
+        ),
+      ),
+    ).then((lists) => {
+      if (!controller.signal.aborted)
+        setJudged({
+          of: stamps,
+          stamps: bySubagents(stamps, lists.flat(), new Map(list.map(([id, name]) => [id, name]))),
+        });
     });
     return () => controller.abort();
   }, [api, sessionId, spawned, stamps]);
@@ -60,13 +79,25 @@ export function Receipts({ stamps: given }: Readonly<{ stamps: readonly Stamp[] 
     for (const stamp of stamps) {
       if (!stamp.awaits) continue;
       const body = stamp.awaits;
-      (read ? read(body) : Promise.resolve(body)).then(
-        (whole) => settle(stamp, whole),
-        // A read the Task's change aborted is not an answer; the stamp waits for the next render's.
-        (reason: unknown) => (reason instanceof DOMException && reason.name === 'AbortError' ? undefined : { ...stamp, verdict: 'unseen' as const, note: 'test output could not be read', awaits: undefined }),
-      ).then((done) => { if (alive && done) setSettled((held) => new Map(held).set(stamp, done)); }, () => {});
+      (read ? read(body) : Promise.resolve(body))
+        .then(
+          (whole) => settle(stamp, whole),
+          // A read the Task's change aborted is not an answer; the stamp waits for the next render's.
+          (reason: unknown) =>
+            reason instanceof DOMException && reason.name === 'AbortError'
+              ? undefined
+              : { ...stamp, verdict: 'unseen' as const, note: 'test output could not be read', awaits: undefined },
+        )
+        .then(
+          (done) => {
+            if (alive && done) setSettled((held) => new Map(held).set(stamp, done));
+          },
+          () => {},
+        );
     }
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, [stamps, read]);
   const now = stamps.map((s) => settled.get(s) ?? s);
   const shown = now.filter((s) => s.verdict === 'contradicted');
@@ -82,29 +113,46 @@ export function Receipts({ stamps: given }: Readonly<{ stamps: readonly Stamp[] 
             const body = (
               <>
                 <X aria-hidden="true" className="size-3 shrink-0 text-error" strokeWidth={2.5} />
-                <span className={cn('min-w-0 truncate', s.kind === 'tests' ? '' : 'font-mono text-code-sm')}>{s.claim}</span>
+                <span className={cn('min-w-0 truncate', s.kind === 'tests' ? '' : 'font-mono text-code-sm')}>
+                  {s.claim}
+                </span>
                 <span className="shrink-0 text-muted">{s.by ? `${s.note} · by ${s.by.name}` : s.note}</span>
               </>
             );
-            const className = 'flex h-6 max-w-full items-center gap-1.5 rounded-sm bg-error-tint px-1.5 text-meta tabular-nums text-error';
+            const className =
+              'flex h-6 max-w-full items-center gap-1.5 rounded-sm bg-error-tint px-1.5 text-meta tabular-nums text-error';
             return (
               <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
                 {s.by && show ? (
                   <Tip label="Contradicted by the record. Show the subagent.">
-                    <Button variant="danger" size="xs" className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')} onClick={() => show(s.by!.agentId)}>
+                    <Button
+                      variant="danger"
+                      size="xs"
+                      className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
+                      onClick={() => show(s.by!.agentId)}
+                    >
                       {body}
                     </Button>
                   </Tip>
                 ) : s.itemId && locate ? (
                   <Tip label="Contradicted by the record. Show the call.">
-                    <Button variant="danger" size="xs" className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')} onClick={() => void locate(s.itemId!)}>
+                    <Button
+                      variant="danger"
+                      size="xs"
+                      className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
+                      onClick={() => void locate(s.itemId!)}
+                    >
                       {body}
                     </Button>
                   </Tip>
                 ) : (
                   // Nothing to open: a press only shows the reason, so it reaches a touch screen and the keyboard too.
                   <Tip label="Contradicted by the record" openOnClick>
-                    <Button variant="danger" size="xs" className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}>
+                    <Button
+                      variant="danger"
+                      size="xs"
+                      className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
+                    >
                       {body}
                     </Button>
                   </Tip>
@@ -121,7 +169,12 @@ export function Receipts({ stamps: given }: Readonly<{ stamps: readonly Stamp[] 
           )}
         </ul>
       )}
-      {unrecorded.length > 0 && (slot ? createPortal(<NoRecord stamps={unrecorded} className="contents" />, slot) : <NoRecord stamps={unrecorded} className={shown.length ? 'mt-1' : 'mt-2'} />)}
+      {unrecorded.length > 0 &&
+        (slot ? (
+          createPortal(<NoRecord stamps={unrecorded} className="contents" />, slot)
+        ) : (
+          <NoRecord stamps={unrecorded} className={shown.length ? 'mt-1' : 'mt-2'} />
+        ))}
     </>
   );
 }
@@ -135,7 +188,13 @@ function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Stamp[]; cl
   const glyph = <CircleDashed aria-hidden="true" className="size-3 shrink-0 text-faint" />;
   return (
     <div className={cn('text-caption text-muted', className)}>
-      <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} className="flex h-6 max-w-full items-center gap-1.5 transition-colors duration-100 hover:text-ink pointer-coarse:min-h-11" onClick={() => setOpen((o) => !o)}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        className="flex h-6 max-w-full items-center gap-1.5 transition-colors duration-100 hover:text-ink pointer-coarse:min-h-11"
+        onClick={() => setOpen((o) => !o)}
+      >
         {glyph}
         <span className="min-w-0 truncate">{`${n} ${n === 1 ? 'claim has' : 'claims have'} no record in this turn`}</span>
         <ChevronRight aria-hidden="true" className={cn('size-3 shrink-0 text-faint', open && 'rotate-90')} />
@@ -146,7 +205,9 @@ function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Stamp[]; cl
             const body = (
               <>
                 {glyph}
-                <span className={cn('min-w-0 truncate text-ink', s.kind === 'tests' ? '' : 'font-mono text-code-sm')}>{s.claim}</span>
+                <span className={cn('min-w-0 truncate text-ink', s.kind === 'tests' ? '' : 'font-mono text-code-sm')}>
+                  {s.claim}
+                </span>
                 <span className="shrink-0">{`· ${s.note}`}</span>
               </>
             );
@@ -154,7 +215,12 @@ function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Stamp[]; cl
             return (
               <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
                 {s.itemId && locate ? (
-                  <button type="button" className={cn(className, 'hover:text-ink pointer-coarse:min-h-11')} title="Show the call." onClick={() => void locate(s.itemId!)}>
+                  <button
+                    type="button"
+                    className={cn(className, 'hover:text-ink pointer-coarse:min-h-11')}
+                    title="Show the call."
+                    onClick={() => void locate(s.itemId!)}
+                  >
                     {body}
                   </button>
                 ) : (

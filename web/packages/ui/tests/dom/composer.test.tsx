@@ -73,7 +73,11 @@ describe('sending', () => {
     const menu = await openMenu(user, 'More send options');
     await user.click(menu.getByRole('menuitem', { name: 'Send now Ctrl+Enter' }));
     expect(await log().findByText('Steer from the menu')).toBeTruthy();
-    expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual(['queue', 'steer', 'steer']);
+    expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual([
+      'queue',
+      'steer',
+      'steer',
+    ]);
   });
 
   test('Stop ends the turn and pauses the queue; Resume sends the queued prompt', async () => {
@@ -89,9 +93,14 @@ describe('sending', () => {
   test('Stop says "Stopping…" at once, while the service takes the stop and until the turn ends', async () => {
     await openTask('t1');
     let release = () => {};
-    const gate = new Promise<void>((r) => { release = r; });
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
     const cancel = api.cancel.bind(api);
-    const spy = vi.spyOn(api, 'cancel').mockImplementation(async (id) => { await gate; return cancel(id); });
+    const spy = vi.spyOn(api, 'cancel').mockImplementation(async (id) => {
+      await gate;
+      return cancel(id);
+    });
     onTestFinished(() => spy.mockRestore());
     fireEvent.click(screen.getByRole('button', { name: 'Stop turn' }));
     // In the same task as the press, before the service answers.
@@ -112,10 +121,16 @@ describe('sending', () => {
   test('Stop gives focus back even when the turn ends before the cancel request answers', async () => {
     const { user } = await openTask('t1');
     let release = () => {};
-    const gate = new Promise<void>((r) => { release = r; });
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
     const cancel = api.cancel.bind(api);
     // The service ends the turn (its events arrive) and only then answers the POST.
-    const spy = vi.spyOn(api, 'cancel').mockImplementation(async (id) => { const done = await cancel(id); await gate; return done; });
+    const spy = vi.spyOn(api, 'cancel').mockImplementation(async (id) => {
+      const done = await cancel(id);
+      await gate;
+      return done;
+    });
     onTestFinished(() => spy.mockRestore());
     await user.click(box().getByRole('button', { name: 'Stop turn' }));
     expect(await log().findByText('Turn stopped.')).toBeTruthy();
@@ -127,7 +142,10 @@ describe('sending', () => {
   test("a turn uam queued itself has no Edit: only the owner's waiting messages are reworded", async () => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;
-    task.queue = [...(task.queue ?? []), { ...task.queue![0], request_id: 'uam-wake-1', text: '[uam] A thread you started ended a turn.' }];
+    task.queue = [
+      ...(task.queue ?? []),
+      { ...task.queue![0], request_id: 'uam-wake-1', text: '[uam] A thread you started ended a turn.' },
+    ];
     const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => spy.mockRestore());
     await openTask('t1');
@@ -153,7 +171,9 @@ describe('sending', () => {
     const { user } = await openTask('t4');
     expect(screen.getByText('Error: provider process exited (code 1).')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Resend last prompt' }));
-    expect(composer().value).toBe('Bump every action in .github/workflows to the current release and keep the SHA pins.');
+    expect(composer().value).toBe(
+      'Bump every action in .github/workflows to the current release and keep the SHA pins.',
+    );
     expect(screen.queryByRole('button', { name: 'Resend last prompt' })).toBeNull();
   });
 
@@ -202,9 +222,13 @@ describe('pickers', () => {
   test('a command that cannot run is dimmed and says why', async () => {
     const { user } = await openTask('t3');
     await user.type(composer(), '/share');
-    const row = await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', { name: /^\/share/ });
+    const row = await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', {
+      name: /^\/share/,
+    });
     expect(row.getAttribute('aria-disabled')).toBe('true');
-    expect(await screen.findAllByText('Publishing and remote sessions are not supported by the web client')).not.toHaveLength(0);
+    expect(
+      await screen.findAllByText('Publishing and remote sessions are not supported by the web client'),
+    ).not.toHaveLength(0);
   });
 
   test('a longer command output opens in the side panel, in mono with its lines, not in the composer', async () => {
@@ -225,14 +249,17 @@ describe('pickers', () => {
   });
 
   test('beside the conversation, the output panel keeps composer focus on Esc and gives way to Changes', async () => {
-    const happy = (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }).happyDOM;
+    const happy = (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } })
+      .happyDOM;
     happy.setViewport({ width: 1440, height: 900 });
     try {
       const { user } = await openTask('t3');
       const run = async () => {
         await user.click(composer());
         await user.type(composer(), '/context');
-        await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', { name: /^\/context/ });
+        await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', {
+          name: /^\/context/,
+        });
         await user.keyboard('{Enter}{Enter}');
         return screen.findByRole('region', { name: 'Output of /context' });
       };
@@ -287,4 +314,3 @@ describe('pickers', () => {
     expect(await screen.findByText('This directory is not in a Git working tree')).toBeTruthy();
   });
 });
-

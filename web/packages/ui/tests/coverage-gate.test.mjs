@@ -28,13 +28,7 @@ test('mergeLcov merges sharded DOM LCOV and credits unit hits without inflating 
     'DA:1,0',
     'end_of_record',
   ].join('\n');
-  const shard2 = [
-    'SF:web/packages/ui/src/lib/a.ts',
-    'DA:1,0',
-    'DA:2,3',
-    'DA:3,0',
-    'end_of_record',
-  ].join('\n');
+  const shard2 = ['SF:web/packages/ui/src/lib/a.ts', 'DA:1,0', 'DA:2,3', 'DA:3,0', 'end_of_record'].join('\n');
   const unit = [
     'SF:web/packages/ui/src/lib/a.ts',
     'DA:3,2',

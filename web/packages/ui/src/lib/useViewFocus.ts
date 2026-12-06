@@ -1,4 +1,12 @@
-import { startTransition, useCallback, useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useRef,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import { editing, keysTaken } from './overlays';
 
 /** Where focus lands when the view it came from is gone: the open Task's conversation, else the main pane (also while a view covers the Thread). */
@@ -11,7 +19,13 @@ export const conversation = () => {
  * Focus around Settings and Routines, the views that open over the Thread: `noteOpener` remembers what opened one,
  * and `closeView` (their ×, or Esc) closes it and gives that element focus back once the view has left the screen.
  */
-export function useViewFocus({ viewOpen, viewShown, pushView: pushViewRef, setSettingsOpen, setRoutinesFor }: {
+export function useViewFocus({
+  viewOpen,
+  viewShown,
+  pushView: pushViewRef,
+  setSettingsOpen,
+  setRoutinesFor,
+}: {
   viewOpen: boolean;
   /** The same, as of the last commit. */
   viewShown: RefObject<boolean>;
