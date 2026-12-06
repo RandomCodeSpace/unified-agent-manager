@@ -10,6 +10,7 @@ import (
 )
 
 func TestWebGitLabReceiptsSurviveReopenAndTaskDeletion(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "sessions.json")
 	st, err := Open(path)
 	ok(t, err)
@@ -50,6 +51,7 @@ func TestWebGitLabReceiptsSurviveReopenAndTaskDeletion(t *testing.T) {
 }
 
 func TestWebGitLabKnownFieldsDoNotShadowClearedValues(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "sessions.json")
 	doc := []byte(`{"schema_version":4,"profiles":{},"sessions":{},"root_extension":{"keep":true},"web_settings":{"gitlab_auto_investigate":true,"settings_extension":{"keep":true}},"web_gitlab":{"old":{"task_id":"source"}}}`)
 	ok(t, os.WriteFile(path, doc, 0o600))
@@ -72,5 +74,44 @@ func TestWebGitLabKnownFieldsDoNotShadowClearedValues(t *testing.T) {
 	ok(t, json.Unmarshal([]byte(`{}`), &empty))
 	if empty.GitLabAutoInvestigate {
 		t.Fatal("automatic investigation must default to disabled")
+	}
+	if len(empty.GitLabHosts) != 0 {
+		t.Fatalf("gitlab_hosts must default to empty, got %#v", empty.GitLabHosts)
+	}
+}
+
+func TestWebGitLabHostsNormalizationAndOmitEmpty(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	st, err := Open(path)
+	ok(t, err)
+	// Empty GitLabHosts omits the key from sessions.json for backward compatibility.
+	ok(t, st.Update(func(cfg *Config) error {
+		cfg.WebSettings.GitLabAutoInvestigate = true
+		return nil
+	}))
+	raw, err := os.ReadFile(path)
+	ok(t, err)
+	if hasJSONPath(t, raw, "web_settings", "gitlab_hosts") {
+		t.Fatalf("empty gitlab_hosts should be omitted from sessions.json: %s", raw)
+	}
+
+	ok(t, st.Update(func(cfg *Config) error {
+		cfg.WebSettings.GitLabHosts = []WebGitLabHost{
+			{Host: "  GitLab.Example.COM  ", AuthSource: "  GCM "},
+			{Host: "\tgitlab.com\n", AuthSource: " Auto "},
+		}
+		return nil
+	}))
+	reopened, err := Open(path)
+	ok(t, err)
+	loaded, err := reopened.Load()
+	ok(t, err)
+	want := []WebGitLabHost{
+		{Host: "gitlab.example.com", AuthSource: "gcm"},
+		{Host: "gitlab.com", AuthSource: "auto"},
+	}
+	if !reflect.DeepEqual(loaded.WebSettings.GitLabHosts, want) {
+		t.Fatalf("normalized hosts = %#v, want %#v", loaded.WebSettings.GitLabHosts, want)
 	}
 }

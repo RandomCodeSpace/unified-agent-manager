@@ -1,19 +1,14 @@
 import { FolderPlus, SquarePen } from 'lucide-react';
 import { Fragment, useMemo, type ReactNode } from 'react';
 import { readOnly, type Project, type SessionSummary } from '../api';
-import type { Machine } from '../FederationContext';
 import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
 import { byActivity, needsYouNow, taskNeed, taskStatus, type Unread } from '../lib/tasks';
 import { Num, ProjectBadge, Sep, TaskTitle, TONE_TEXT, dateTime, timeAgo, useMinuteTick, type Tone } from './common';
 import { Brand } from './Sidebar';
 import { Button, rowClass } from './ui/button';
-import { InstanceBadge } from './InstanceBadge';
 
-/** What Home reads of a machine: without connected instances, this one alone. */
-type HomeMachine = Pick<Machine, 'id' | 'short' | 'hasNews'> & { state: { projects: Project[]; sessions: SessionSummary[] } };
-
-export function Home({ projects, sessions, hasNews, newTaskReady = true, onNewTask, onAddProject, onSelect, machines, scope, onOpen }: Readonly<{
+export function Home({ projects, sessions, hasNews, newTaskReady = true, onNewTask, onAddProject, onSelect }: Readonly<{
   projects: Project[];
   sessions: SessionSummary[];
   hasNews: Unread;
@@ -21,32 +16,23 @@ export function Home({ projects, sessions, hasNews, newTaskReady = true, onNewTa
   onNewTask: () => void;
   onAddProject: () => void;
   onSelect: (id: string) => void;
-  /** With connected instances: every machine, the one on screen with its live state; the lists then span them, each row naming its machine. */
-  machines?: Machine[];
-  /** The instance the Task list is scoped to, whose Tasks `machines` holds alone. */
-  scope?: string;
-  onOpen?: (machine: string, id: string) => void;
 }>) {
   useMinuteTick();
-  const own = useMemo(() => (machines ?? [{ id: '', short: '', state: { projects, sessions }, hasNews } satisfies HomeMachine] as HomeMachine[]).map((m) => ({ machine: m, projects: new Map(m.state.projects.map((project) => [project.id, project])), sessions: m.state.sessions })), [machines, projects, sessions, hasNews]);
-  // Active Threads only, newest first; the sidebar lists them all for the instance on screen, so Home keeps what it cannot show.
-  const active = useMemo(() => own
-    .flatMap(({ machine, projects: projectById, sessions: list }) => list
-      .filter((session) => !readOnly(session) && projectById.has(session.project_id))
-      .map((session) => ({ machine, session, project: projectById.get(session.project_id)! })))
-    .sort((a, b) => byActivity(a.session, b.session)), [own]);
-  const needs = active.filter(({ machine, session }) => needsYouNow(session, machine.hasNews));
+  const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
+  // Active Threads only, newest first; the sidebar lists them all, so Home keeps what it cannot show.
+  const active = useMemo(() => sessions
+    .filter((session) => !readOnly(session) && projectById.has(session.project_id))
+    .map((session) => ({ session, project: projectById.get(session.project_id)! }))
+    .sort((a, b) => byActivity(a.session, b.session)), [sessions, projectById]);
+  const needs = active.filter(({ session }) => needsYouNow(session, hasNews));
   const budgets = active.filter(({ session }) => session.budget?.credits || session.budget?.quota_percent);
-  const projectCount = own.reduce((n, m) => n + m.projects.size, 0);
+  const projectCount = projectById.size;
   const hasProjects = projectCount > 0;
-  const hasTasks = own.some((m) => m.sessions.some((session) => m.projects.has(session.project_id)));
+  const hasTasks = sessions.some((session) => projectById.has(session.project_id));
   let introduction = '';
   if (!hasTasks) introduction = projectCount === 1 ? 'Start your first thread in this project.' : 'Choose a project and start your first thread.';
   else if (!needs.length) introduction = 'Nothing needs you.';
-  // "Across all instances" only while the rows come from more than one.
-  const instances = new Set([...needs, ...budgets].map(({ machine }) => machine.id)).size;
-  const where = scope ? `On ${scope}` : machines && instances > 1 ? 'Across all instances' : 'Across all projects';
-  const open = (machine: HomeMachine, id: string) => (machines && onOpen ? onOpen(machine.id, id) : onSelect(id));
+  const where = 'Across all projects';
 
   return (
     <section aria-label="Home" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
@@ -70,14 +56,14 @@ export function Home({ projects, sessions, hasNews, newTaskReady = true, onNewTa
           </div>
         )}
 
-        {needs.length > 0 && <NeedsYou rows={needs} named={!!machines} onOpen={open} />}
+        {needs.length > 0 && <NeedsYou rows={needs} hasNews={hasNews} onOpen={onSelect} />}
         {budgets.length > 0 && (
           <section aria-label="Budgets" className="mt-8">
             <div className="mb-1 flex items-center justify-between px-1 min-[960px]:px-2.5">
               <h2 className="text-title font-semibold text-ink">Budgets</h2>
               <p className="text-caption text-muted">{where}</p>
             </div>
-            <Rows rows={budgets} named={!!machines} onOpen={open} line={({ session }) => budgetStatus(session.budget!)} />
+            <Rows rows={budgets} onOpen={onSelect} line={({ session }) => budgetStatus(session.budget!)} />
           </section>
         )}
       </div>
@@ -85,7 +71,7 @@ export function Home({ projects, sessions, hasNews, newTaskReady = true, onNewTa
   );
 }
 
-type Row = { machine: HomeMachine; session: SessionSummary; project: Project };
+type Row = { session: SessionSummary; project: Project };
 type Line = { text: ReactNode; tone: Tone };
 
 /** The Needs you groups, in order. The heading says what a row owes, in the attention tone, so the row carries the request alone. */
@@ -97,7 +83,7 @@ const GROUPS = [
 ] as const;
 
 /** Needs you, grouped by what you owe, each group in the list's order; a group without rows is not shown. */
-function NeedsYou({ rows, named, onOpen }: Readonly<{ rows: Row[]; named: boolean; onOpen: (machine: HomeMachine, id: string) => void }>) {
+function NeedsYou({ rows, hasNews, onOpen }: Readonly<{ rows: Row[]; hasNews: Unread; onOpen: (id: string) => void }>) {
   return (
     <section aria-label="Needs you">
       {GROUPS.map(({ kind, label, note }) => {
@@ -109,7 +95,7 @@ function NeedsYou({ rows, named, onOpen }: Readonly<{ rows: Row[]; named: boolea
               <h2 className="font-semibold text-attention">{label} <span className="font-medium text-muted tabular-nums">{owed.length}</span></h2>
               <p className="text-muted">{note}</p>
             </div>
-            <Rows rows={owed} named={named} onOpen={onOpen} line={needLine} />
+            <Rows rows={owed} onOpen={onOpen} line={(row) => needLine(row, hasNews)} />
           </section>
         );
       })}
@@ -118,8 +104,8 @@ function NeedsYou({ rows, named, onOpen }: Readonly<{ rows: Row[]; named: boolea
 }
 
 /** What a Needs you row says under its title: the request alone, else (nothing asked) the Thread's status. */
-function needLine({ machine, session }: Row): Line {
-  const text = taskNeed(session)?.text ?? taskStatus(session, machine.hasNews(session)).text;
+function needLine({ session }: Row, hasNews: Unread): Line {
+  const text = taskNeed(session)?.text ?? taskStatus(session, hasNews(session)).text;
   return { text: text.charAt(0).toUpperCase() + text.slice(1), tone: 'muted' };
 }
 
@@ -134,22 +120,22 @@ function budgetStatus(b: NonNullable<SessionSummary['budget']>): { text: ReactNo
 
 /**
  * A Home list: a Thread per row, opening it. Title and Project on one line, `line` on one line under it, the time
- * opposite; with connected instances each row names its machine. Under 960px nothing hovers, so the Project moves
+ * opposite. Under 960px nothing hovers, so the Project moves
  * into the second line, which wraps to two.
  */
-function Rows({ rows, named, onOpen, line }: Readonly<{ rows: Row[]; named: boolean; onOpen: (machine: HomeMachine, id: string) => void; line: (row: Row) => Line }>) {
+function Rows({ rows, onOpen, line }: Readonly<{ rows: Row[]; onOpen: (id: string) => void; line: (row: Row) => Line }>) {
   return (
     <ul>
       {rows.map((row) => {
-        const { machine, session, project } = row;
+        const { session, project } = row;
         const shown = line(row);
-        const place = <><Sep />{project.name}{named && <><Sep /> <InstanceBadge id={machine.id} label={machine.short} /><span className="sr-only">{machine.short}</span></>}</>;
+        const place = <><Sep />{project.name}</>;
         return (
-          <li key={named ? `${machine.id}\n${session.id}` : session.id}>
+          <li key={session.id}>
             <button
               type="button"
               className={cn(rowClass, 'grid grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-0.5 px-1 py-3 focus-visible:-outline-offset-2 min-[960px]:grid-cols-[24px_minmax(0,1fr)_58px] min-[960px]:items-center min-[960px]:p-2.5')}
-              onClick={() => onOpen(machine, session.id)}
+              onClick={() => onOpen(session.id)}
             >
               <ProjectBadge badge={project.badge} className="mt-2 justify-self-center min-[960px]:mt-0" />
               <span className="contents min-[960px]:block min-[960px]:min-w-0">

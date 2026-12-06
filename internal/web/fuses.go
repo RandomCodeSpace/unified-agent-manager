@@ -95,14 +95,6 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		out.Deny = keys
 	}
 	if out.Deny == "" {
-		glab := m.glabPre(ctx, s, use)
-		out.Context = strings.TrimSpace(out.Context + "\n" + glab.Context)
-		out.Deny, out.Args = glab.Deny, glab.Args
-	}
-	if out.Deny == "" {
-		if out.Args != nil {
-			use.Args = out.Args
-		}
 		if args := m.stampGitLabCommit(ctx, s, use); args != nil {
 			out.Args = args
 		}

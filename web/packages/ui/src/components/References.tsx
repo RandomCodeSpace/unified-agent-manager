@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
-import type { GitLabItemSummary, Item, Reference } from '../api';
+import type { Item, Reference } from '../api';
 import { cn } from '../lib/cn';
-import { refKey, type GitLabRef } from '../lib/gitlabRefs';
-import { citesReferences, gitLabKind, mismatched, referenceName, referenceSummary, referenceWords } from '../lib/references';
+import { citesReferences, mismatched, referenceName, referenceSummary, referenceWords } from '../lib/references';
 import { useDisclosure } from './Details';
 import { held, put, useHeld } from './ReferenceCite';
-import { stateBlocks, useSummaries, useTurnGitLabRefs } from './GitLabStrip';
 import { useLocateItem } from './Subagents';
 import { Blocks, type Block, type BlockTone } from './ui/blocks';
 import { rowClass } from './ui/button';
@@ -27,21 +25,16 @@ export interface Ledger {
   opened: boolean;
   toggle: () => void;
   listId: string;
-  /** The GitLab items the list shows, by `refKey`: the turn's GitLab chips leave them out. */
-  hide?: ReadonlySet<string>;
   /** The list, for under the sign-off. */
   list: ReactNode;
 }
 
-const NO_CALLS: Item[] = [];
-
 /**
  * The references of `reply`, the main agent's reply that ends its turn (undefined otherwise), read
  * when its text cites a numbered item and again when that text or the turn's end changes. A failed
- * read shows nothing. `calls` are the turn's GitLab candidates: a cited issue or merge request the
- * turn touched shows the state its GitLab chip read, and that chip goes.
+ * read shows nothing.
  */
-export function useReferenceLedger({ id, sessionId, reply, end, calls, anchor }: Readonly<{ /** The sign-off's DOM id: the list's is made from it. */ id: string; sessionId?: string; reply?: Item; end?: string; calls?: Item[]; anchor: RefObject<HTMLElement | null> }>): Ledger {
+export function useReferenceLedger({ id, sessionId, reply, end }: Readonly<{ /** The sign-off's DOM id: the list's is made from it. */ id: string; sessionId?: string; reply?: Item; end?: string }>): Ledger {
   const api = useApi();
   const replyId = reply && !reply.agent_id ? reply.id : undefined;
   const text = reply?.text ?? '';
@@ -61,20 +54,6 @@ export function useReferenceLedger({ id, sessionId, reply, end, calls, anchor }:
   }, [api, key, want, sessionId, replyId, text, ended]);
   const answered = entry?.refs;
   const refs = useMemo(() => (want ? answered ?? [] : []), [want, answered]);
-
-  // A cited issue or merge request the turn's GitLab calls touched: its row shows the chip's state, read for the chip anyway.
-  const touched = useTurnGitLabRefs(calls ?? NO_CALLS);
-  const matched = useMemo(() => {
-    const out = new Map<number, GitLabRef>();
-    refs.forEach((r, i) => {
-      const kind = gitLabKind(r);
-      const found = kind && touched.find((g) => g.kind === kind && String(g.id) === r.number);
-      if (found) out.set(i, found);
-    });
-    return out;
-  }, [refs, touched]);
-  const summaries = useSummaries(sessionId ?? '', [...matched.values()], anchor);
-  const hide = useMemo(() => (matched.size ? new Set([...matched.values()].map(refKey)) : undefined), [matched]);
 
   const [open, setOpen] = useDisclosure(`references:${key}`);
   const [opened, setOpened] = useState(open);
@@ -110,11 +89,11 @@ export function useReferenceLedger({ id, sessionId, reply, end, calls, anchor }:
     <Collapse open={open} appear className="-mt-3" inner="pt-3">
       <div aria-hidden="true" className="fade-rule" />
       <ul id={listId} aria-label="References this reply cites" className="flex flex-col py-1 text-caption">
-        {refs.map((r, i) => <ReferenceRow key={`${r.label}:${i}`} id={`${listId}-${i}`} r={r} gitlab={matched.has(i) ? summaries.get(refKey(matched.get(i)!)) : undefined} />)}
+        {refs.map((r, i) => <ReferenceRow key={`${r.label}:${i}`} id={`${listId}-${i}`} r={r} />)}
       </ul>
     </Collapse>
   );
-  return { summary: refs.length ? referenceSummary(refs) : undefined, open, opened, toggle, listId, hide, list };
+  return { summary: refs.length ? referenceSummary(refs) : undefined, open, opened, toggle, listId, list };
 }
 
 /** A recorded state's tone: open is `success`, a closed or finished one `accent`, the rest neutral. */
@@ -128,12 +107,12 @@ const DOT: Record<BlockTone, string> = { success: 'bg-success', accent: 'bg-acce
 const ROW = 'flex w-full min-w-0 min-h-7 items-center gap-2 rounded-sm px-1 py-0.5 text-left pointer-coarse:min-h-11';
 
 /** One cited item: state dot · "#4" · title · state; a mismatch with the reply's own state word in `error`. */
-function ReferenceRow({ id, r, gitlab }: Readonly<{ id: string; r: Reference; gitlab?: GitLabItemSummary }>) {
+function ReferenceRow({ id, r }: Readonly<{ id: string; r: Reference }>) {
   const locate = useLocateItem();
   const bad = mismatched(r);
   const tone: BlockTone = bad ? 'error' : stateTone(r.state ?? '');
   const state = r.state ?? '';
-  const chip: Block[] = gitlab ? stateBlocks(gitlab) : state ? [{ key: 'state', tone, label: state.charAt(0).toUpperCase() + state.slice(1), title: bad ? `${state}, the reply says ${r.claimed}` : state }] : [];
+  const chip: Block[] = state ? [{ key: 'state', tone, label: state.charAt(0).toUpperCase() + state.slice(1), title: bad ? `${state}, the reply says ${r.claimed}` : state }] : [];
   const resolved = r.status === 'resolved';
   const words = referenceWords(r);
   const body = (

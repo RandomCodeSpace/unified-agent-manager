@@ -1,12 +1,11 @@
-// Settings about the server itself: the Copilot CLI card, the UAM version, session stats and connected instances.
+// Settings about the server itself: the Copilot CLI card, the UAM version and session stats.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { binary, conversation, expect, startService, startThread, stopService, test, threadState } from './harness';
-import { binaryWith, openSettings, quietBackground, threadId, tlsFront } from './settings-helpers';
-import { ownService } from './shell-helpers';
+import { openSettings, quietBackground, threadId } from './settings-helpers';
 
 type Api = { api: (method: string, route: string, body?: unknown) => Promise<unknown> };
 
@@ -173,107 +172,4 @@ test.describe('session stats', () => {
       await quiet();
     }
   });
-});
-
-test('Connected instances: a pairing that fails says why, clears the access key and saves nothing; a private address needs its switch', async ({ page, uam }) => {
-  const listed = async () => ((await uam.api('GET', '/api/connections')) as { connections: unknown[] }).connections;
-  expect(await listed()).toEqual([]);
-  await openSettings(page, 'Connected instances');
-  const section = page.getByRole('region', { name: 'Connected instances', exact: true });
-  await expect(section.getByText('No connected instances yet. Your local threads are available as usual.')).toBeVisible();
-  await section.getByRole('button', { name: 'Add instance' }).click();
-  const form = section.getByRole('form', { name: 'Add an instance' });
-  const connect = form.getByRole('button', { name: 'Connect instance' });
-  const key = form.getByRole('textbox', { name: 'Access key' });
-  const failure = section.getByRole('alert').filter({ hasText: 'Could not update connected instances:' });
-  await expect(connect).toBeDisabled();
-  await form.getByRole('textbox', { name: 'Name' }).fill('Pack peer');
-  // Nothing listens there.
-  await form.getByRole('textbox', { name: 'Web URL' }).fill('https://127.0.0.1:1');
-  await key.fill(uam.token);
-  await expect(form.getByRole('switch', { name: 'Allow a private network address' })).not.toBeChecked();
-  await connect.click();
-  // A loopback or private address is dialled only once the switch allows it.
-  await expect(failure).toHaveText('Could not update connected instances: this instance uses a private address; explicitly allow this destination');
-  await expect(key).toHaveValue('');
-  await expect(form.getByRole('textbox', { name: 'Name' })).toHaveValue('Pack peer');
-  await expect(form.getByRole('textbox', { name: 'Web URL' })).toHaveValue('https://127.0.0.1:1');
-  expect(await listed()).toEqual([]);
-
-  await form.getByRole('switch', { name: 'Allow a private network address' }).click();
-  await key.fill(uam.token);
-  await connect.click();
-  await expect(failure).toHaveText('Could not update connected instances: could not securely connect to the target instance');
-  await expect(connect).toBeDisabled();
-  await expect(key).toHaveValue('');
-  expect(await listed()).toEqual([]);
-  await form.getByRole('button', { name: 'Cancel' }).click();
-  await expect(form).toHaveCount(0);
-  await page.reload();
-  await openSettings(page, 'Connected instances');
-  await expect(section.getByText('No connected instances yet. Your local threads are available as usual.')).toBeVisible();
-});
-
-test('Connected instances: a pairing over HTTPS lists the instance as Connected; it is disabled, enabled, renamed and removed', async ({ browser, uam, workdir }) => {
-  // This instance trusts the certificate of an HTTPS front on the worker's service, which it pairs with.
-  const front = await tlsFront(uam.url);
-  const wrapped = binaryWith({ SSL_CERT_FILE: front.cert });
-  const own = await ownService(browser, uam.mock.url, workdir, wrapped.bin);
-  try {
-    const { page } = own;
-    const listed = async () => ((await (await own.context.request.get(`${own.url}/api/connections`)).json()) as { connections: Record<string, unknown>[] }).connections;
-    await openSettings(page, 'Connected instances');
-    const section = page.getByRole('region', { name: 'Connected instances', exact: true });
-    await section.getByRole('button', { name: 'Add instance' }).click();
-    const form = section.getByRole('form', { name: 'Add an instance' });
-    await form.getByRole('textbox', { name: 'Name' }).fill('Pack peer');
-    await form.getByRole('textbox', { name: 'Web URL' }).fill(front.url);
-    await form.getByRole('textbox', { name: 'Access key' }).fill(uam.token);
-    await form.getByRole('switch', { name: 'Allow a private network address' }).click();
-    await form.getByRole('button', { name: 'Connect instance' }).click();
-    await expect(form).toHaveCount(0);
-    const card = section.getByRole('region', { name: 'Pack peer', exact: true });
-    await expect(card.getByText(front.url, { exact: true })).toBeVisible();
-    await expect(card.getByRole('status')).toHaveText('Connected');
-    const peer = card.getByRole('switch', { name: 'Enable Pack peer' });
-    await expect(peer).toBeChecked();
-    expect(await listed()).toMatchObject([{ label: 'Pack peer', base_url: front.url, enabled: true, allow_private: true }]);
-    // The access key was spent on the pairing: the saved record holds none.
-    expect(JSON.stringify(await listed())).not.toContain(uam.token);
-
-    await peer.click();
-    await expect(peer).not.toBeChecked();
-    await expect(card.getByRole('status')).toHaveText('Disabled');
-    await expect.poll(async () => (await listed())[0].enabled).toBe(false);
-    await peer.click();
-    await expect(peer).toBeChecked();
-    await expect(card.getByRole('status')).toHaveText('Connected');
-    await expect.poll(async () => (await listed())[0].enabled).toBe(true);
-
-    await card.getByRole('button', { name: 'Edit connection' }).click();
-    const edit = section.getByRole('form', { name: 'Edit Pack peer' });
-    await expect(edit.getByRole('textbox', { name: 'Web URL' })).toHaveValue(front.url);
-    await expect(edit.getByRole('textbox', { name: 'New access key (optional)' })).toHaveValue('');
-    await edit.getByRole('textbox', { name: 'Name' }).fill('Pack peer renamed');
-    await edit.getByRole('button', { name: 'Save connection' }).click();
-    const renamed = section.getByRole('region', { name: 'Pack peer renamed', exact: true });
-    await expect(renamed.getByRole('status')).toHaveText('Connected');
-    await expect(card).toHaveCount(0);
-    expect(await listed()).toMatchObject([{ label: 'Pack peer renamed', base_url: front.url, enabled: true }]);
-    await page.reload();
-    await openSettings(page, 'Connected instances');
-    await expect(renamed.getByRole('status')).toHaveText('Connected');
-
-    await renamed.getByRole('button', { name: 'Remove connection' }).click();
-    const confirm = page.getByRole('alertdialog', { name: 'Remove Pack peer renamed?' });
-    await expect(confirm).toContainText('Threads and files on the other instance are not deleted.');
-    await confirm.getByRole('button', { name: 'Remove connection' }).click();
-    await expect(renamed).toHaveCount(0);
-    await expect(section.getByText('No connected instances yet. Your local threads are available as usual.')).toBeVisible();
-    expect(await listed()).toEqual([]);
-  } finally {
-    await own.stop();
-    wrapped.remove();
-    await front.close();
-  }
 });

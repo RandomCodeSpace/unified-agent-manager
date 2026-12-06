@@ -273,46 +273,6 @@ describe('routines', () => {
     expect(await screen.findByRole('region', { name: 'Broken link check' })).toBeTruthy();
   });
 
-  test.each(['routines', 'settings'] as const)('a local %s link survives navigation before the connection registry responds', async (kind) => {
-    let release!: () => void;
-    const held = new Promise<void>(resolve => { release = resolve; });
-    const readConnections = api.connections.bind(api);
-    const registry = vi.spyOn(api, 'connections').mockImplementation(async () => {
-      await held;
-      return readConnections();
-    });
-    const view = renderApp();
-    const hash = kind === 'routines' ? '#routines=p3' : '#settings';
-    const checkView = async () => {
-      if (kind === 'routines') {
-        expect(await screen.findByRole('button', { name: 'Project: notes-site' })).toBeTruthy();
-        expect(await screen.findByRole('region', { name: 'Broken link check' })).toBeTruthy();
-      } else expect(await screen.findByRole('heading', { name: 'Settings', level: 1 })).toBeTruthy();
-      expect(window.location.hash).toBe(hash);
-    };
-    try {
-      await sidebar();
-      await waitFor(() => expect(registry).toHaveBeenCalled());
-      // Deliver the actual browser event while the registry response is still held.
-      await act(async () => {
-        await new Promise<void>(resolve => {
-          window.addEventListener('hashchange', () => resolve(), { once: true });
-          window.location.hash = hash;
-        });
-      });
-      await checkView();
-      await act(async () => {
-        release();
-        await Promise.all(registry.mock.results.map(result => result.value));
-      });
-      await checkView();
-    } finally {
-      release();
-      view.unmount();
-      registry.mockRestore();
-    }
-  });
-
   test('Edit project → Routines opens that project’s routines', async () => {
     const { user } = renderApp();
     const side = await sidebar();
@@ -383,21 +343,6 @@ describe('routines', () => {
     await user.click(dialog.getByRole('button', { name: 'Create routine' }));
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0][1].place).toEqual({ mode: 'current' });
-  });
-
-  test('a connected instance without the choice gets no place field, and none is sent', async () => {
-    vi.spyOn(api, 'supports').mockImplementation((capability) => capability !== 'routine-place-v1');
-    const create = vi.spyOn(api, 'createRoutine');
-    const { user } = renderRoutines('p1');
-    await screen.findByRole('region', { name: 'Dependency check' });
-    await user.click(screen.getByRole('button', { name: 'New routine' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    expect(dialog.queryByRole('radiogroup', { name: 'Where each run works' })).toBeNull();
-    await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Nightly smoke');
-    await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Run the smoke tests.');
-    await user.click(dialog.getByRole('button', { name: 'Create routine' }));
-    await waitFor(() => expect(create).toHaveBeenCalled());
-    expect('place' in create.mock.calls[0][1]).toBe(false);
   });
 
   test('Delete asks first, then removes the routine', async () => {

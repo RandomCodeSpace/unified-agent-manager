@@ -6,10 +6,7 @@ import { cn } from '../lib/cn';
 import { modelChoices } from '../lib/models';
 import { ROUTINE_MODES, SCHEDULE_KINDS, TRIGGER_LABEL, WEEKDAYS, clockText, describeSchedule, outcomeLabel, outcomeTone, placeLabel, autopilotHint, routineModeLabel, runTime, scheduleOf, untilText, type OutcomeTone, type RoutineMode, type ScheduleKind } from '../lib/routines';
 import { BAR_BOX, Note, ProjectBadge, ScrollSentinel, Skeleton, VIEW_BAR, useApp, useMinuteTick, useScrolled } from './common';
-import { DraftPlaceFoot, ROUTINE_PLACE_CAPABILITY } from './PlacePicker';
-
-/** The service takes a routine's `budget` (connection_handlers.go); an older connected instance would drop it unsaid. */
-const ROUTINE_BUDGET_CAPABILITY = 'routine-budget-v1';
+import { DraftPlaceFoot } from './PlacePicker';
 import { RoutinesProjectPicker } from './ProjectPicker';
 import { Field, choiceLabel } from './TaskDefaults';
 import { Button } from './ui/button';
@@ -373,10 +370,8 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
   const modeHint = ROUTINE_MODES.find((m) => m.value === mode)?.hint;
   const [perDay, setPerDay] = useState(String(routine?.max_runs_per_day ?? 24));
   const [minutes, setMinutes] = useState(String(routine?.max_minutes ?? 30));
-  const budgetable = api.supports(ROUTINE_BUDGET_CAPABILITY);
   const [credits, setCredits] = useState(routine?.budget?.credits ? String(routine.budget.credits) : '');
   const [chosenPlace, setPlace] = useState<ThreadPlace>(routine?.place ?? { mode: 'current' });
-  const placeable = api.supports(ROUTINE_PLACE_CAPABILITY);
   // Without Git there is no worktree to make: the choice is off, on the Project folder.
   const noGit = target?.no_git;
   const place: ThreadPlace = noGit ? { mode: 'current' } : chosenPlace;
@@ -400,10 +395,10 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
       autopilot,
       max_runs_per_day: Number(perDay),
       max_minutes: Number(minutes),
-      ...(placeable ? { place } : {}),
+      place,
       // Only a credit limit this form changed is sent, and alone: the service keeps the limits a request leaves out, so a
       // quota limit set through the API meanwhile is not written over. Emptied, it is 0, which removes the credit limit.
-      ...(budgetable && Number(credits) !== (routine?.budget?.credits ?? 0) ? { budget: { credits: Number(credits) } } : {}),
+      ...(Number(credits) !== (routine?.budget?.credits ?? 0) ? { budget: { credits: Number(credits) } } : {}),
     };
     try {
       onSaved(routine ? await api.updateRoutine(routine.id, body) : await api.createRoutine(projectId, { ...body, enabled: true }));
@@ -518,7 +513,7 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
             <Note id="routine-autopilot-hint">{autopilotHint(false)}</Note>
           )}
         </div>
-        {placeable && target && (
+        {target && (
           <div className="flex flex-col gap-1">
             <span className="text-caption text-muted">Runs in</span>
             <DraftPlaceFoot routine project={target} place={place} onPlace={setPlace} />
@@ -532,13 +527,11 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
           <Field id="routine-minutes" label="Stop a run after (minutes)" hint="A turn still running then is cancelled.">
             <Input id="routine-minutes" type="number" inputMode="numeric" min={1} max={720} required aria-describedby="routine-minutes-hint" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
           </Field>
-          {budgetable && (
-            <div className="sm:col-span-2">
-              <Field id="routine-budget" label="Budget for each run (AI credits)" hint="At it the run's thread wraps up with a handoff and takes no more messages. Empty is no limit.">
-                <Input id="routine-budget" type="number" inputMode="decimal" min={0} max={1000000} step="any" placeholder="No limit" aria-describedby="routine-budget-hint" value={credits} onChange={(e) => setCredits(e.target.value)} />
-              </Field>
-            </div>
-          )}
+          <div className="sm:col-span-2">
+            <Field id="routine-budget" label="Budget for each run (AI credits)" hint="At it the run's thread wraps up with a handoff and takes no more messages. Empty is no limit.">
+              <Input id="routine-budget" type="number" inputMode="decimal" min={0} max={1000000} step="any" placeholder="No limit" aria-describedby="routine-budget-hint" value={credits} onChange={(e) => setCredits(e.target.value)} />
+            </Field>
+          </div>
         </div>
         {error && (
           <Note tone="error" role="alert">

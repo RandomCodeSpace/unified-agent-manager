@@ -129,3 +129,186 @@ func TestLoadWithoutKeyFileKeepsSealedKey(t *testing.T) {
 		t.Fatalf("after restoring the key file: APIKey %q, KeyError %q", m.APIKey, m.KeyError)
 	}
 }
+
+const testGitLabPAT = "glpat-plain-token-0123456789"
+
+func testGitLabHost() WebGitLabHost {
+	return WebGitLabHost{Host: "gitlab.example.com", AuthSource: "pat", Token: testGitLabPAT}
+}
+
+func TestSaveStoresGitLabTokenEncrypted(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sessions.json")
+	s, err := Open(path)
+	ok(t, err)
+	hosts := []WebGitLabHost{{Host: "  GitLab.Example.COM ", AuthSource: " PAT ", Token: testGitLabPAT}}
+	ok(t, s.Update(func(cfg *Config) error {
+		cfg.WebSettings.GitLabHosts = hosts
+		return nil
+	}))
+	if data := readState(t, path); strings.Contains(data, testGitLabPAT) || !strings.Contains(data, `"token": "`+sealedKeyPrefix) {
+		t.Fatal("state file holds the GitLab token in clear or without the sealed prefix")
+	}
+	info, err := os.Stat(filepath.Join(dir, customKeyFileName))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("key file: %v, mode %v", err, info.Mode())
+	}
+	// The caller's slice is left in clear for use.
+	if hosts[0].Token != testGitLabPAT {
+		t.Fatal("Update mutated the caller's GitLab host token")
+	}
+	loaded, err := s.Load()
+	ok(t, err)
+	h := loaded.WebSettings.GitLabHosts[0]
+	if h.Host != "gitlab.example.com" || h.AuthSource != "pat" || h.Token != testGitLabPAT || h.SealedToken != "" || h.TokenError != "" {
+		t.Fatalf("loaded GitLab host = %+v", h)
+	}
+}
+
+func TestLoadMigratesPlaintextGitLabToken(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sessions.json")
+	legacy := fmt.Sprintf(`{"schema_version": %d, "web_settings": {"gitlab_hosts": [{"host": "  GitLab.Example.COM ", "auth_source": " PAT ", "token": %q}]}}`, CurrentSchemaVersion, testGitLabPAT)
+	ok(t, os.WriteFile(path, []byte(legacy), 0o600))
+	s, err := Open(path)
+	ok(t, err)
+	cfg, err := s.Load()
+	ok(t, err)
+	h := cfg.WebSettings.GitLabHosts[0]
+	if h.Host != "gitlab.example.com" || h.AuthSource != "pat" || h.Token != testGitLabPAT || h.TokenError != "" {
+		t.Fatalf("loaded GitLab host = %+v", h)
+	}
+	if data := readState(t, path); strings.Contains(data, testGitLabPAT) || !strings.Contains(data, `"token": "`+sealedKeyPrefix) {
+		t.Fatal("plaintext GitLab token was not re-saved encrypted on load")
+	}
+	if _, err := os.Stat(filepath.Join(dir, customKeyFileName)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadUnreadableGitLabTokenPreservesSealed(t *testing.T) {
+	t.Parallel()
+	t.Run("missing key file", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		path := filepath.Join(dir, "sessions.json")
+		s, err := Open(path)
+		ok(t, err)
+		ok(t, s.Update(func(cfg *Config) error {
+			cfg.WebSettings.GitLabHosts = []WebGitLabHost{testGitLabHost()}
+			return nil
+		}))
+		keyFile := filepath.Join(dir, customKeyFileName)
+		keyBytes, err := os.ReadFile(keyFile)
+		ok(t, err)
+		ok(t, os.Remove(keyFile))
+
+		loaded, err := s.Load()
+		ok(t, err)
+		h := loaded.WebSettings.GitLabHosts[0]
+		if h.Token != "" || h.SealedToken == "" || !strings.Contains(h.TokenError, "missing") {
+			t.Fatalf("missing key: Token=%q SealedToken set=%v TokenError=%q", h.Token, h.SealedToken != "", h.TokenError)
+		}
+		// Unrelated save preserves SealedToken verbatim and never creates a new key file.
+		ok(t, s.Update(func(cfg *Config) error {
+			cfg.WebSettings.SendDefault = WebSendSteer
+			return nil
+		}))
+		if data := readState(t, path); !strings.Contains(data, h.SealedToken) || strings.Contains(data, testGitLabPAT) {
+			t.Fatal("unrelated save without key file dropped or exposed the sealed GitLab token")
+		}
+		if _, err := os.Stat(keyFile); err == nil {
+			t.Fatal("unrelated save without a plain token created a new key file")
+		}
+		ok(t, os.WriteFile(keyFile, keyBytes, 0o600))
+		restored, err := s.Load()
+		ok(t, err)
+		if rh := restored.WebSettings.GitLabHosts[0]; rh.Token != testGitLabPAT || rh.SealedToken != "" || rh.TokenError != "" {
+			t.Fatalf("after restoring key file: %+v", rh)
+		}
+	})
+
+	t.Run("wrong key file", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		path := filepath.Join(dir, "sessions.json")
+		s, err := Open(path)
+		ok(t, err)
+		ok(t, s.Update(func(cfg *Config) error {
+			cfg.WebSettings.GitLabHosts = []WebGitLabHost{testGitLabHost()}
+			return nil
+		}))
+		keyFile := filepath.Join(dir, customKeyFileName)
+		ok(t, os.WriteFile(keyFile, []byte(strings.Repeat("cd", 32)+"\n"), 0o600))
+
+		loaded, err := s.Load()
+		ok(t, err)
+		h := loaded.WebSettings.GitLabHosts[0]
+		if h.Token != "" || h.SealedToken == "" || h.TokenError == "" {
+			t.Fatalf("wrong key: %+v", h)
+		}
+		ok(t, s.Update(func(cfg *Config) error {
+			cfg.WebSettings.SendDefault = WebSendQueue
+			return nil
+		}))
+		if data := readState(t, path); !strings.Contains(data, h.SealedToken) || strings.Contains(data, testGitLabPAT) {
+			t.Fatal("unrelated save with wrong key dropped or exposed the sealed GitLab token")
+		}
+	})
+
+	t.Run("corrupt sealed token", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		path := filepath.Join(dir, "sessions.json")
+		const corruptSealed = sealedKeyPrefix + "!!!not-valid-ciphertext!!!"
+		doc := fmt.Sprintf(`{"schema_version": %d, "web_settings": {"gitlab_hosts": [{"host": "gitlab.example.com", "auth_source": "pat", "token": %q}]}}`, CurrentSchemaVersion, corruptSealed)
+		ok(t, os.WriteFile(path, []byte(doc), 0o600))
+		ok(t, os.WriteFile(filepath.Join(dir, customKeyFileName), []byte(strings.Repeat("ef", 32)+"\n"), 0o600))
+
+		s, err := Open(path)
+		ok(t, err)
+		loaded, err := s.Load()
+		ok(t, err)
+		h := loaded.WebSettings.GitLabHosts[0]
+		if h.Token != "" || h.SealedToken != corruptSealed || h.TokenError == "" {
+			t.Fatalf("corrupt sealed token: %+v", h)
+		}
+		ok(t, s.Update(func(cfg *Config) error {
+			cfg.WebSettings.SendDefault = WebSendSteer
+			return nil
+		}))
+		if data := readState(t, path); !strings.Contains(data, corruptSealed) {
+			t.Fatalf("unrelated save dropped corrupt sealed token: %s", data)
+		}
+	})
+}
+
+func TestSaveGitLabHostWithoutTokenSkipsKeyFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sessions.json")
+	s, err := Open(path)
+	ok(t, err)
+	ok(t, s.Update(func(cfg *Config) error {
+		cfg.WebSettings.GitLabHosts = []WebGitLabHost{
+			{Host: "gitlab.example.com", AuthSource: "gcm"},
+			{Host: "gitlab.com", AuthSource: "auto"},
+		}
+		return nil
+	}))
+	if _, err := os.Stat(filepath.Join(dir, customKeyFileName)); err == nil {
+		t.Fatal("saving GitLab hosts without tokens unexpectedly created byom.key")
+	}
+	if data := readState(t, path); strings.Contains(data, `"token"`) {
+		t.Fatalf("empty tokens should be omitted from state file: %s", data)
+	}
+	loaded, err := s.Load()
+	ok(t, err)
+	for _, h := range loaded.WebSettings.GitLabHosts {
+		if h.Token != "" || h.SealedToken != "" || h.TokenError != "" {
+			t.Fatalf("unexpected token state for host without PAT: %+v", h)
+		}
+	}
+}

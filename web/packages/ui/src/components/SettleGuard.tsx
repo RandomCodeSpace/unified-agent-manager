@@ -18,7 +18,7 @@ export interface UnsavedTarget {
   paths: string[];
   /** Puts the Thread away anyway (`force`); without `pending`, the plain request, whose refusal fills this target in. */
   force: () => Promise<unknown>;
-  /** Opens the Thread's Changes; absent for another machine's Thread. */
+  /** Opens the Thread's Changes. */
   openChanges?: () => void;
 }
 

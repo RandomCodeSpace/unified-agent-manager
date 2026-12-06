@@ -52,19 +52,6 @@ describe('Home', () => {
     expect(spent.getAttribute('title')).toBe('12,345');
   });
 
-  test('with connected instances, a Thread that needs you on another instance shows on Home', () => {
-    const { projects, tasks } = data.seed();
-    const asks = { ...tasks[0], id: 'far', name: 'Waiting on the peer', state: 'awaiting_permission', pending: 1 } satisfies SessionSummary;
-    const machine = (id: string, sessions: SessionSummary[]) => ({ id, short: id, label: id, hasNews: () => false, state: { projects, sessions } });
-    render(<Home projects={projects} sessions={[]} hasNews={() => false} onNewTask={() => {}} onAddProject={() => {}} onSelect={() => {}}
-      machines={[machine('here', []), machine('peer', [asks])] as never} />);
-    const needs = within(screen.getByRole('region', { name: 'Needs you' }));
-    expect(needs.getByRole('button', { name: /Waiting on the peer.*peer/ })).toBeTruthy();
-    // A group with no rows is not shown.
-    expect(needs.getByRole('heading', { name: 'Permissions 1' })).toBeTruthy();
-    expect(needs.queryByRole('region', { name: 'Answers' })).toBeNull();
-  });
-
   test('New task opens the project picker and composer without creating a task', async () => {
     const create = vi.spyOn(api, 'createSession');
     const { user } = renderApp();

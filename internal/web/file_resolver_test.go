@@ -77,7 +77,7 @@ func TestResolveFilesConfinedReadableAndCanceled(t *testing.T) {
 	sum, realDir, outside := rawImageTask(t, ts)
 	literal := "文%#.bin"
 	noErr(t, os.WriteFile(filepath.Join(realDir, literal), []byte{0, 1, 2}, 0600))
-	// Names the connected file route refuses are never offered, on any instance.
+	// Names with a backslash or line break are never offered.
 	for _, name := range []string{`back\slash.txt`, "line\nbreak.txt"} {
 		noErr(t, os.WriteFile(filepath.Join(realDir, name), []byte("x"), 0600))
 	}

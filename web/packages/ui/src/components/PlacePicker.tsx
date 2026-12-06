@@ -11,12 +11,6 @@ import { itemClass, labelClass, popupClass, separatorClass } from './ui/menu';
 import { Segmented } from './ui/segmented';
 import { Tip } from './ui/tooltip';
 
-/** What a service that runs new Threads in a new branch or worktree advertises to connected instances. */
-export const PLACE_CAPABILITY = 'worktrees-v1';
-/** What a service whose routines take a place advertises: `place` on a routine. */
-export const ROUTINE_PLACE_CAPABILITY = 'routine-place-v1';
-/** What a service that switches the Project folder to an existing branch advertises: the `switch` place and POST …/git/branch. */
-export const SWITCH_CAPABILITY = 'branch-switch-v1';
 
 const TEXT = 'flex h-7 min-w-0 items-center gap-1.5 px-2 text-caption text-body [&_svg]:size-3.5 [&_svg]:shrink-0';
 
@@ -165,7 +159,6 @@ function BranchButton({ refFn, open, onClick, children, name }: Readonly<{ refFn
  * never takes over an existing one), and a Project without Git turns the choice off.
  */
 export function DraftPlaceFoot({ project, place, onPlace, routine }: Readonly<{ project: Project; place: ThreadPlace; onPlace: (place: ThreadPlace) => void; routine?: boolean }>) {
-  const api = useApi();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const worktree = place.mode === 'worktree';
@@ -203,7 +196,7 @@ export function DraftPlaceFoot({ project, place, onPlace, routine }: Readonly<{ 
           <span className="truncate font-medium text-ink">{worktree && value === 'new' ? newFrom : name}</span>
         </BranchButton>
         <BranchMenu anchor={anchor} open={open} onClose={() => setOpen(false)} projectId={project.id} from={worktree && !onBranch ? newFrom : from} switching={!worktree}
-          existing={worktree ? !routine : api.supports(SWITCH_CAPABILITY)} value={value} onPick={pick} />
+          existing={!worktree || !routine} value={value} onPick={pick} />
       </>}
       {worktree && !onBranch && (
         <Tip label={remote ? 'From origin, fetched first. Press for the local branch.' : 'From the local branch. Press for origin, fetched first.'}>
@@ -258,7 +251,7 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
   }
   const branchText = <span className={TEXT} title={branch}><GitBranch aria-hidden="true" className="text-muted" /><span className="truncate font-medium text-ink">{branch}</span></span>;
   if (!session.id) return <div data-place="" className="flex min-w-0 items-center">{branchText}</div>;
-  const switchable = api.supports(SWITCH_CAPABILITY) && !readOnly(session);
+  const switchable = !readOnly(session);
   const pick = async (p: Pick) => {
     if (p.kind === 'existing' && !p.branch.remote && p.branch.name === branch) { setOpen(false); return; }
     setBusy(true);

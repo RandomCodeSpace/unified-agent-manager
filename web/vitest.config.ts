@@ -8,15 +8,12 @@ import { BaseSequencer, type TestSpecification } from 'vitest/node';
 // shards evenly by time instead of hashing file paths. Any unlisted file gets
 // DEFAULT_FILE_MS; longest files also run first within each shard.
 const FILE_DURATION_MS: Record<string, number> = {
-  'federation-navigation.test.tsx': 44_500,
   'panels-subagents.test.tsx': 39_200,
-  'federation.test.tsx': 39_000,
   'composer-controls.test.tsx': 38_300,
   'transcript.test.tsx': 36_600,
   'composer.test.tsx': 36_100,
   'settings.test.tsx': 34_800,
   'configuration.test.tsx': 33_500,
-  'federation-settings.test.tsx': 33_100,
   'panels.test.tsx': 26_300,
   'app.test.tsx': 26_000,
   'copilot-account.test.tsx': 25_600,
@@ -27,7 +24,6 @@ const FILE_DURATION_MS: Record<string, number> = {
   'projects.test.tsx': 20_900,
   'configuration-files.test.tsx': 20_300,
   'routines.test.tsx': 20_200,
-  'federation-lifecycle.test.tsx': 20_100,
   'edit-resend.test.tsx': 19_700,
   'mcp.test.tsx': 19_300,
   'copilot-cli.test.tsx': 16_300,
@@ -38,7 +34,7 @@ const FILE_DURATION_MS: Record<string, number> = {
   'configuration-ai.test.tsx': 12_300,
   'needs-you.test.tsx': 12_100,
   'settle-guard.test.tsx': 10_200,
-  'terminal.test.tsx': 10_100,
+  'command-runner.test.tsx': 10_100,
   'background-output.test.tsx': 10_000,
   'fork.test.tsx': 9_900,
   'handoff.test.tsx': 9_900,

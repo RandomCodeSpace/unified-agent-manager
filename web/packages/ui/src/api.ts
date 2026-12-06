@@ -7,6 +7,7 @@ import { visibleModels } from './lib/models';
 import { foregroundRead } from './lib/reads';
 import { PREVIEW_BYTES, previewMetadata, readTextPreview, type PreviewMetadata, type TextPreview } from './lib/preview';
 import type { FlowGraph } from './lib/flowGraph';
+import { streamSse } from './lib/commandRunner.ts';
 
 export type SessionState =
   | 'idle'
@@ -491,9 +492,6 @@ export const ACCOUNT_NOT_LINKED = 'account_not_linked';
 export interface Meta {
   /** Output styles built into uam (`output-style-v1`), read only and offered next to `Settings.output_styles`. */
   output_styles?: OutputStyle[];
-  instance_id?: string;
-  protocol_major?: number;
-  capabilities?: string[];
   version: string;
   providers: ProviderInfo[];
   recent_workdirs: string[];
@@ -598,9 +596,6 @@ export interface TaskDefaults {
   mode: PermissionMode;
 }
 
-/** The service takes Assisted as the new-Thread default. */
-export const ASSISTED_DEFAULT = 'assisted-default-v1';
-
 export const BADGE_COLORS = ['red', 'orange', 'amber', 'lime', 'green', 'teal', 'cyan', 'blue', 'violet', 'pink'] as const;
 export type BadgeColor = (typeof BADGE_COLORS)[number];
 
@@ -658,6 +653,8 @@ export interface Settings {
   review_held?: boolean;
   /** Investigate failed pipelines for commits made through UAM, starting with the Utility model. Off by default. */
   gitlab_auto_investigate?: boolean;
+  /** How UAM signs in to each GitLab host; omitted when there are none. PATCH `GitLabHostPatch[]` replaces the whole list. */
+  gitlab_hosts?: GitLabHostSetting[];
   /** Agents' pull and merge request instructions, which the Utility model also writes GitLab merge request descriptions with; absent for `DEFAULT_MR_PROMPT`. PATCH `''` puts the default back. */
   gitlab_mr_prompt?: string;
   /** Agents' commit message instructions (`git-rules-v1`); absent for `DEFAULT_COMMIT_PROMPT`. PATCH `''` puts the default back. */
@@ -673,6 +670,13 @@ export interface Settings {
   /** What the names of new Thread branches start with (`branch-prefix-v1`): `''` for none; absent for `DEFAULT_BRANCH_PREFIX`. A prefix not ending in `/` or `-` gets a `/`. Existing branches keep their names. */
   branch_prefix?: string;
 }
+
+export type GitLabAuthSource = '' | 'auto' | 'pat' | 'env' | 'gcm' | 'glab';
+/** A GitLab host's sign-in; the token itself is never sent back. */
+export interface GitLabHostSetting { host: string; auth_source?: GitLabAuthSource; token_present: boolean; token_error?: string }
+/** `token` omitted or `''` keeps the saved one; `clear_token` drops it. A host left out of the list loses its token. */
+export interface GitLabHostPatch { host: string; auth_source?: string; token?: string; clear_token?: boolean }
+export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts'>> & { gitlab_hosts?: GitLabHostPatch[] };
 
 /** The prefix of new Thread branches while `Settings.branch_prefix` is absent. */
 export const DEFAULT_BRANCH_PREFIX = 'uam/';
@@ -1319,6 +1323,15 @@ export interface BackgroundTasks {
  * says output already waits after it, and `done` that the shell ended and `text` reaches the end.
  */
 export interface BackgroundOutput { text: string; cursor: string; more: boolean; done: boolean }
+
+/** One event of a Terminal command's stream: it started in `cwd`, it printed `data`, or it ended and the next command starts in `cwd`. */
+export type CommandRunEvent =
+  | { type: 'start'; run_id: string; cwd: string }
+  | { type: 'output'; stream: 'stdout' | 'stderr'; data: string }
+  | { type: 'done'; run_id: string; exit_code: number; duration_ms: number; cwd: string; canceled: boolean; error: string };
+
+/** A Terminal command to run: in `cwd` when given, else in the worktree Thread `taskId`'s folder, else in the Project's. */
+export interface CommandRun { command: string; cwd?: string; taskId?: string; runId: string }
 
 /** Prefixed to a background output cursor, the read skips to the newest chunk of the output. */
 export const BACKGROUND_OUTPUT_LATEST = 'latest:';
@@ -2238,29 +2251,12 @@ export interface Upload {
  * progress over HTTP/1.1. `onProgress` gets 0…1.
  */
 
-export interface ConnectedInstance {
-  id: string;
-  instance_id: string;
-  label: string;
-  base_url: string;
-  enabled: boolean;
-  generation: number;
-  has_key: boolean;
-  version: string;
-  protocol_major: number;
-  capabilities: string[];
-  allow_private: boolean;
-  /** Set while the instance breaks the one-Copilot-account rule; its workload routes are refused. */
-  status?: 'account_mismatch';
-  reason?: string;
-}
-export interface AddConnectionInput { label: string; base_url: string; token: string; allow_private?: boolean }
-export type UpdateConnectionInput = Partial<AddConnectionInput> & { enabled?: boolean };
-export interface ConnectedStatus { status: 'connecting' | 'online' | 'offline' | 'auth-required' | 'unsupported' | 'account-mismatch'; error?: string }
-
-/** A read-only check using the selected UAM server's glab credentials. Omitted token details are unknown. */
+/** A read-only check using the selected UAM server's GitLab credentials. Omitted token details are unknown. */
 export interface GitLabStatus {
+  /** Only whether the glab CLI is on the server's PATH; GitLab works without it. */
   installed: boolean;
+  /** The credential source the check signed in with. */
+  auth_source?: 'pat' | 'env' | 'gcm' | 'glab' | 'none';
   checked_at: string;
   hostname?: string;
   authenticated: boolean;
@@ -2277,43 +2273,21 @@ export interface GitLabPipelineState {
   message?: string;
   /** The failed pipeline opens its investigation by itself; false for a runner-only failure, which offers Investigate. */
   auto_investigate: boolean;
-  commit?: { sha: string; branch: string; task_id: string; task_name: string; created_at: string };
+  /** `source: 'head'`: the branch's latest commit, found for a branch UAM did not commit (its `task_id` is the Thread itself). */
+  commit?: { sha: string; branch: string; task_id: string; task_name: string; created_at: string; source?: 'head' };
   pipeline?: { id: number; status: string; sha: string; ref: string; web_url: string; duration?: number; created_at?: string; updated_at?: string };
   merge_requests?: { iid: number; title: string; state: string; draft: boolean; web_url: string }[];
-  jobs?: { id: number; name: string; stage: string; status: string; allow_failure: boolean; web_url: string; duration?: number }[];
+  /** A failed job's `failure_kind` ("Tests failed") and `failure_detail` ("2 tests"). */
+  jobs?: { id: number; name: string; stage: string; status: string; allow_failure: boolean; web_url: string; duration?: number; failure_kind?: string; failure_detail?: string }[];
   investigation_task_id?: string;
   can_investigate: boolean;
   reason?: string;
   checked_at?: string;
   error?: string;
-  /** The Thread's signed-in GitLab project: its items in the conversation open in the side panel. */
+  /** The Thread's signed-in GitLab project: its items in the conversation link to it. */
   origin?: { host: string; path: string; web_url?: string };
 }
 
-/** One GitLab item a conversation names: `ref` is `mr:2`, `issue:14`, `epic:3[:group/path]`, `pipeline:91` or `job:7`. */
-export interface GitLabItemSummary {
-  ref: string;
-  kind: string;
-  title?: string;
-  state?: string;
-  draft?: boolean;
-  /** A job's pipeline, or a merge request's head pipeline. */
-  pipeline_id?: number;
-  /** A merge request's head pipeline status. */
-  pipeline_state?: string;
-  /** A merge request's readiness: GitLab's detailed_merge_status ("not_approved", "mergeable"…), conflicts, unresolved blocking threads, auto-merge set. */
-  merge_status?: string;
-  conflicts?: boolean;
-  threads_open?: boolean;
-  auto_merge?: boolean;
-  web_url?: string;
-  error?: string;
-  /** The last known state, kept while GitLab rate limits reads. */
-  stale?: boolean;
-  /** A failed job's failure kind ("Tests failed") and its detail ("2 tests"), read from the job log. */
-  failure_kind?: string;
-  failure_detail?: string;
-}
 /** A numbered item a reply cites ("issue 4", "#4"), resolved to where the Thread itself defined it. */
 export interface Reference {
   label: string;
@@ -2329,95 +2303,8 @@ export interface Reference {
   /** An ambiguous number's matches. */
   candidates?: { title: string; noun?: string; item_id?: string }[];
 }
-export interface GitLabWorkItemLink { ref?: string; iid: number; kind: string; title: string; state: string; web_url?: string }
-export interface GitLabWorkItem {
-  ref: string;
-  iid: number;
-  kind: string;
-  title: string;
-  state: string;
-  web_url?: string;
-  author?: { name: string; username: string };
-  created_at?: string;
-  labels: string[];
-  assignees: { name: string; username: string }[];
-  milestone?: string;
-  description?: string;
-  parent?: GitLabWorkItemLink;
-  children: GitLabWorkItemLink[];
-  child_count: number;
-}
-export interface GitLabPipelineDetail {
-  pipeline: NonNullable<GitLabPipelineState['pipeline']>;
-  jobs: NonNullable<GitLabPipelineState['jobs']>;
-}
 
-export interface GitLabReviewNote {
-  id: number;
-  body: string;
-  author: { name: string; username: string };
-  created_at: string;
-  updated_at: string;
-  resolvable: boolean;
-  resolved: boolean;
-  system: boolean;
-  position?: { old_path: string; new_path: string; old_line?: number; new_line?: number; base_sha: string; head_sha: string; start_sha: string };
-}
-export interface GitLabDiscussion { id: string; individual_note: boolean; notes: GitLabReviewNote[] }
-export interface GitLabReview {
-  merge_request: { iid: number; title: string; state: string; draft: boolean; web_url: string; source_branch: string; target_branch: string; head_sha?: string; author?: { name: string; username: string }; head_pipeline?: NonNullable<GitLabPipelineState['pipeline']> };
-  discussions: GitLabDiscussion[];
-  truncated: boolean;
-  checked_at: string;
-}
-export type GitLabReviewAction = 'investigate' | 'fix' | 'draft_reply';
-
-/** The capability a connected instance must have for a route family; the first match wins. */
-const CAPABILITY_FAMILIES: ReadonlyArray<readonly [string, (path: string) => boolean]> = [
-  ['gitlab-items-v1', (path) => /^\/api\/sessions\/[^/]+\/gitlab\/(?:items|work-items|pipelines)(?:[/?]|$)/.test(path)],
-  ['gitlab-reviews-v1', (path) => /^\/api\/sessions\/[^/]+\/gitlab\/merge-requests(?:[/?]|$)/.test(path)],
-  ['gitlab-pipelines-v1', (path) => /^\/api\/sessions\/[^/]+\/gitlab(?:[/?]|$)/.test(path)],
-  ['gitlab-status-v1', (path) => /^\/api\/glab(?:[?]|$)/.test(path)],
-  ['configuration-v1', (path) => path.startsWith('/api/configuration')],
-  ['provider-accounts-v1', (path) => /^\/api\/providers\/[^/]+\/account/.test(path)],
-  ['routines-v1', (path) => /^\/api\/(?:projects\/[^/]+\/)?routines(?:[/?]|$)/.test(path)],
-  ['usage-v1', (path) => path.startsWith('/api/usage')],
-  ['branch-switch-v1', (path) => /^\/api\/sessions\/[^/]+\/git\/branch(?:[?]|$)/.test(path)],
-  ['session-stats-v1', (path) => /^\/api\/session-stats(?:[?]|$)/.test(path)],
-  ['thread-messages-v1', (path) => path.startsWith('/api/message-pairs/')],
-  ['worktrees-v1', (path) => /^\/api\/(?:worktrees|projects\/[^/]+\/branches)(?:[/?]|$)/.test(path)],
-  ['terminal-v1', (path) => /\/terminal(?:[?]|$)/.test(path)],
-  ['files-v1', (path) => /^\/api\/fs(?:[/?]|$)/.test(path) || /\/(?:files|attachments|file-grants)(?:[/?]|$)/.test(path)],
-];
-
-/** A client owns one immutable connection generation. It is never retargeted. */
-export function createApiClient(connection: ConnectedInstance | null = null, valid: () => boolean = () => true, onError?: (error: ApiError) => void) {
-  const owner = connection && { ...connection };
-  function url(path: string): string {
-    if (!owner) return path;
-
-    // Grants returned by the home server already include signed generation authority.
-    if (path.startsWith(`/api/connected/${enc(owner.id)}/`)) return path;
-    if (!path.startsWith('/api/')) throw new ApiError(400, 'Invalid connected resource URL');
-    return `/api/connected/${enc(owner.id)}${path}${path.includes('?') ? '&' : '?'}uam_generation=${owner.generation}`;
-  }
-  function admit(path: string): void {
-    if (!owner) return;
-    if (!valid()) throw new ApiError(409, 'This connection changed. Select the instance again.', { code: 'connection_changed' });
-    const family = CAPABILITY_FAMILIES.find(([, matches]) => matches(path))?.[0] ?? null;
-    if (family && !owner.capabilities.includes(family)) throw new ApiError(412, `This instance does not support ${family.replace('-v1', '').replaceAll('-', ' ')}.`, { code: 'feature_unavailable' });
-  }
-  function report(error: ApiError): ApiError { onError?.(error); return error; }
-  /** An older instance refuses a route it predates: that is a missing feature there, not a failure. */
-  function failure(status: number, message: string, body: Record<string, unknown>): ApiError {
-    if (owner && status === 403 && message === 'this route is not available to connected instances') {
-      return new ApiError(412, 'This instance does not support this yet. Update uam there to use it.', { code: 'feature_unavailable' });
-    }
-    return new ApiError(status, message, body);
-  }
-  function homeCall<T>(method: Method, path: string, body?: unknown): Promise<T> {
-    return owner ? homeTransport<T>(method, path, body) : call<T>(method, path, body);
-  }
+export function createApiClient() {
   /**
    * `run` is given up on after `limit`: on a connection that died without a close it would wait for good,
    * holding its place among the reads (lib/reads.ts). `signal` cancels it as before. The service may still
@@ -2433,7 +2320,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
       return await run(late.signal);
     } catch (error) {
       if (late.signal.aborted && !signal?.aborted) {
-        throw report(new ApiError(0, write ? `The server did not answer in ${limit / 60_000} minutes, so it is not known whether this was done` : `The server did not answer in ${limit / 1000} seconds`));
+        throw new ApiError(0, write ? `The server did not answer in ${limit / 60_000} minutes, so it is not known whether this was done` : `The server did not answer in ${limit / 1000} seconds`);
       }
       throw error;
     } finally {
@@ -2450,12 +2337,17 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     return call<T>('POST', path, body, false, signal, false, LONG_WRITE_TIMEOUT_MS);
   }
   async function exchange<T>(method: Method, path: string, body: unknown, omitBody: boolean, signal?: AbortSignal): Promise<T> {
+    const res = await send(method, path, body, omitBody, signal);
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  }
+  /** The response to a request the service did not refuse. */
+  async function send(method: Method, path: string, body: unknown, omitBody: boolean, signal?: AbortSignal): Promise<Response> {
     // Existing DELETE routes are bodyless; revision-checked deletes carry JSON.
     const bodyless = method === 'GET' || (method === 'DELETE' && body === undefined);
     let res: Response;
     try {
-      admit(path);
-      res = await fetch(url(path), {
+      res = await fetch(path, {
         method,
         credentials: 'same-origin',
         signal,
@@ -2464,16 +2356,25 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
       });
     } catch (error) {
       if (signal?.aborted) throw error;
-      if (error instanceof ApiError) throw report(error);
-      throw report(new ApiError(0, 'Could not reach the server'));
+      throw new ApiError(0, 'Could not reach the server');
     }
     if (res.status === 401 && path !== '/api/login') notifyUnauthorized();
     if (!res.ok) {
       const parsed = await errorBody(res);
-      throw report(failure(res.status, parsed.message, parsed.body));
+      throw new ApiError(res.status, parsed.message, parsed.body);
     }
-    if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+    return res;
+  }
+  /**
+   * Runs a Terminal command, calling `onEvent` as it streams, until the stream ends; `signal` drops the
+   * connection, which ends the command. It runs as long as the command does, so no time limit applies.
+   */
+  async function runCommand(projectId: string, { command, cwd, taskId, runId }: CommandRun, onEvent: (event: CommandRunEvent) => void, signal?: AbortSignal): Promise<void> {
+    const res = await send('POST', `/api/projects/${enc(projectId)}/terminal/run`, { command, cwd, task_id: taskId, run_id: runId }, false, signal);
+    if (!res.body) return;
+    await streamSse(res.body, (type, data) => {
+      if (type === 'start' || type === 'output' || type === 'done') onEvent({ type, ...JSON.parse(data) } as CommandRunEvent);
+    });
   }
 
 
@@ -2482,17 +2383,15 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     return bounded(signal, async (limited) => {
       let res: Response;
       try {
-        admit(path);
-        res = await fetch(url(path), { credentials: 'same-origin', signal: limited });
+        res = await fetch(path, { credentials: 'same-origin', signal: limited });
       } catch (error) {
         if (limited.aborted) throw error;
-        if (error instanceof ApiError) throw report(error);
-        throw report(new ApiError(0, 'Could not reach the server'));
+        throw new ApiError(0, 'Could not reach the server');
       }
       if (res.status === 401) notifyUnauthorized();
       if (!res.ok) {
         const parsed = await errorBody(res);
-        throw report(failure(res.status, parsed.message, parsed.body));
+        throw new ApiError(res.status, parsed.message, parsed.body);
       }
       const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'download';
       return { blob: await res.blob(), name };
@@ -2506,12 +2405,10 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
       const request = async (method: 'HEAD' | 'GET'): Promise<Response> => {
         let response: Response;
         try {
-          admit(path);
-          response = await fetch(url(path), { method, credentials: 'same-origin', signal, headers: method === 'GET' ? { Range: `bytes=0-${PREVIEW_BYTES - 1}` } : undefined });
+          response = await fetch(path, { method, credentials: 'same-origin', signal, headers: method === 'GET' ? { Range: `bytes=0-${PREVIEW_BYTES - 1}` } : undefined });
         } catch (error) {
           if (signal.aborted) throw error;
-          if (error instanceof ApiError) throw report(error);
-          throw report(new ApiError(0, 'Could not reach the server'));
+          throw new ApiError(0, 'Could not reach the server');
         }
         signal.throwIfAborted();
         if (response.status === 401) notifyUnauthorized();
@@ -2519,11 +2416,11 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
         // and code. A file that turned readable in between is opened afresh.
         if (!response.ok && method === 'HEAD' && response.status !== 401) {
           await (await request('GET')).body?.cancel();
-          throw report(new ApiError(409, 'The file changed while opening. Close and open the preview again.'));
+          throw new ApiError(409, 'The file changed while opening. Close and open the preview again.');
         }
         if (!response.ok && !(method === 'GET' && response.status === 416)) {
           const parsed = await errorBody(response);
-          throw report(response.status === 404 ? new ApiError(404, 'This file is no longer available.', parsed.body) : failure(response.status, parsed.message, parsed.body));
+          throw response.status === 404 ? new ApiError(404, 'This file is no longer available.', parsed.body) : new ApiError(response.status, parsed.message, parsed.body);
         }
         return response;
       };
@@ -2543,8 +2440,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     const xhr = new XMLHttpRequest();
     const modelQuery = model ? `&model=${enc(model)}` : '';
     const done = new Promise<Attachment & { id: string }>((resolve, reject) => {
-      admit(`/api/sessions/${enc(id)}/attachments`);
-      xhr.open('POST', url(`/api/sessions/${enc(id)}/attachments?name=${enc(file.name)}${modelQuery}`));
+      xhr.open('POST', `/api/sessions/${enc(id)}/attachments?name=${enc(file.name)}${modelQuery}`);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && e.total > 0) onProgress(Math.min(1, e.loaded / e.total));
@@ -2559,7 +2455,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
         if (xhr.status === 401) notifyUnauthorized();
         if (xhr.status < 200 || xhr.status >= 300) {
           const message = typeof body.error === 'string' && body.error ? body.error : `${xhr.status} ${xhr.statusText}`.trim();
-          reject(report(new ApiError(xhr.status, message, body)));
+          reject(new ApiError(xhr.status, message, body));
           return;
         }
         resolve(body as unknown as Attachment & { id: string });
@@ -2573,18 +2469,9 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
 
 
   return {
-    owner,
-    supports: (capability: string) => !owner || owner.capabilities.includes(capability),
-    url,
-    storageKey: (key: string) => owner ? `uam.owner.${enc(owner.instance_id)}.${enc(owner.id)}.${key}` : key,
-    cacheKey: (id: string) => owner ? `@uam:${enc(owner.instance_id)}:${enc(owner.id)}:${enc(id)}` : id,
-    connections: () => call<{ instance_id: string; connections: ConnectedInstance[] }>('GET', '/api/connections'),
-    addConnection: (input: AddConnectionInput) => call<ConnectedInstance>('POST', '/api/connections', input),
-    updateConnection: (id: string, input: UpdateConnectionInput) => call<ConnectedInstance>('PATCH', `/api/connections/${enc(id)}`, input),
-    removeConnection: (id: string) => call<void>('DELETE', `/api/connections/${enc(id)}`),
-    auth: () => homeCall<{ authenticated: boolean; required?: boolean }>('GET', '/api/auth'),
-    login: (token: string) => homeCall<void>('POST', '/api/login', { token }),
-    logout: () => homeCall<void>('POST', '/api/logout'),
+    auth: () => call<{ authenticated: boolean; required?: boolean }>('GET', '/api/auth'),
+    login: (token: string) => call<void>('POST', '/api/login', { token }),
+    logout: () => call<void>('POST', '/api/logout'),
     meta: () => call<Meta>('GET', '/api/meta'),
     /** The running and installed UAM; the service looks at its binary first, at most every few seconds. */
     service: () => call<ServiceStatus>('GET', '/api/service'),
@@ -2627,20 +2514,11 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     gitlabStatus: (projectId = '') => call<GitLabStatus>('GET', `/api/glab${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`),
     /** The Thread's pipeline state and its GitLab project (`origin`): a local read that asks GitLab nothing. */
     gitlabPipeline: (id: string, signal?: AbortSignal) => call<GitLabPipelineState>('GET', `/api/sessions/${enc(id)}/gitlab`, undefined, false, signal),
-    /** Without a commit: any merge request of the Thread's project, read-only (`gitlab-items-v1`). */
-    gitlabReview: (id: string, iid: number, commitSHA: string | undefined, signal?: AbortSignal) => call<GitLabReview>('GET', `/api/sessions/${enc(id)}/gitlab/merge-requests/${iid}${commitSHA ? `?commit_sha=${enc(commitSHA)}` : ''}`, undefined, false, signal),
-    gitlabItems: (id: string, refs: string[], signal?: AbortSignal) => call<{ items: GitLabItemSummary[] }>('GET', `/api/sessions/${enc(id)}/gitlab/items?${refs.map((ref) => `ref=${encodeURIComponent(ref)}`).join('&')}`, undefined, false, signal),
     /** The numbered items a reply that ends a turn cites, in the reply's order, each resolved from the Thread's own record. */
     references: (id: string, reply: string, signal?: AbortSignal) => call<{ references?: Reference[] }>('GET', `/api/sessions/${enc(id)}/references?reply=${encodeURIComponent(reply)}`, undefined, false, signal),
-    gitlabWorkItem: (id: string, ref: string, signal?: AbortSignal) => call<GitLabWorkItem>('GET', `/api/sessions/${enc(id)}/gitlab/work-items?ref=${encodeURIComponent(ref)}`, undefined, false, signal),
-    gitlabPipelineDetail: (id: string, pipelineId: number, signal?: AbortSignal) => call<GitLabPipelineDetail>('GET', `/api/sessions/${enc(id)}/gitlab/pipelines/${pipelineId}`, undefined, false, signal),
-    postGitlabComment: (id: string, iid: number, body: { commit_sha: string; discussion_id?: string; body: string }) => call<{ discussion_id?: string; note_id?: number }>('POST', `/api/sessions/${enc(id)}/gitlab/merge-requests/${iid}/comments`, body),
-    resolveGitlabThread: (id: string, iid: number, body: { commit_sha: string; discussion_id: string; resolved: boolean }) => call<{ resolved: boolean }>('POST', `/api/sessions/${enc(id)}/gitlab/merge-requests/${iid}/resolve`, body),
-    gitlabReviewAction: (id: string, iid: number, body: { commit_sha: string; discussion_id: string; action: GitLabReviewAction; request_id: string; mode: 'send' | 'queue' }) => slow<Submission>(`/api/sessions/${enc(id)}/gitlab/merge-requests/${iid}/actions`, body),
     refreshGitlabPipeline: (id: string, signal?: AbortSignal) => call<GitLabPipelineState>('POST', `/api/sessions/${enc(id)}/gitlab/refresh`, undefined, false, signal),
     investigateGitlabPipeline: (id: string, commitSHA: string, pipelineId: number) => slow<{ task_id: string }>(`/api/sessions/${enc(id)}/gitlab/investigate`, { commit_sha: commitSHA, pipeline_id: pipelineId }),
-    /** Without a commit: a job of any pipeline of the Thread's project (`gitlab-items-v1`). */
-    gitlabJobTrace: (id: string, jobId: number, commitSHA: string | undefined, pipelineId: number, signal?: AbortSignal) => call<{ text: string; truncated: boolean }>('GET', `/api/sessions/${enc(id)}/gitlab/jobs/${jobId}/trace?${commitSHA ? `commit_sha=${enc(commitSHA)}&` : ''}pipeline_id=${pipelineId}`, undefined, false, signal),
+    gitlabJobTrace: (id: string, jobId: number, commitSHA: string, pipelineId: number, signal?: AbortSignal) => call<{ text: string; truncated: boolean }>('GET', `/api/sessions/${enc(id)}/gitlab/jobs/${jobId}/trace?commit_sha=${enc(commitSHA)}&pipeline_id=${pipelineId}`, undefined, false, signal),
     /** Without `bodies`, agents and skills are listed without `content` (hook and instruction files keep theirs). */
     configuration: (projectId = '', bodies = true) => {
       const query = [projectId ? `project_id=${encodeURIComponent(projectId)}` : '', bodies ? '' : 'content=0'].filter(Boolean).join('&');
@@ -2660,7 +2538,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     listSkills: (source: string, projectId = '') => slow<{ output: string }>(`/api/configuration/skills/list${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`, { source }),
     installSkills: (source: string, skills: string[], projectId = '') => slow<{ output: string; installed: string[] }>(`/api/configuration/skills/install${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`, { source, skills }),
     /** The service refuses an unknown key or value with 400 and changes nothing. */
-    updateWebSettings: (body: Partial<Settings>) => call<Settings>('PATCH', '/api/settings', body),
+    updateWebSettings: (body: SettingsPatch) => call<Settings>('PATCH', '/api/settings', body),
     /** The model IDs an OpenAI-compatible endpoint lists; the service fetches them with the named key variable. */
     discoverModels: (body: { name?: string; base_url: string; api_key_env: string; api_key?: string; wire_api?: string }) =>
       call<{ models: string[]; truncated?: boolean; key_present: boolean }>('POST', '/api/settings/custom-models/discover', body),
@@ -2782,18 +2660,20 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     createFileGrant: (id: string, path: string, signal: AbortSignal) => call<FileGrant>('POST', `/api/sessions/${enc(id)}/file-grants`, { path }, false, signal),
     revokeFileGrant: (id: string, grantId: string) => call<void>('DELETE', `/api/sessions/${enc(id)}/file-grants/${enc(grantId)}`),
     resolveFiles: (id: string, paths: string[], signal?: AbortSignal) => foregroundRead(() => call<{ files: { path: string; exists: boolean; kind: 'file' | 'directory' | 'unavailable'; target?: string }[] }>('POST', `/api/sessions/${enc(id)}/files/resolve`, { paths }, false, signal, true), signal, 'low'),
-    attachmentUrl: (id: string, attachmentId: string) => url(`/api/sessions/${enc(id)}/attachments/${enc(attachmentId)}`),
+    attachmentUrl: (id: string, attachmentId: string) => `/api/sessions/${enc(id)}/attachments/${enc(attachmentId)}`,
     /** An image file of the Task's directory, by absolute path or one relative to it. */
-    rawFileUrl: (id: string, path: string) => url(`/api/sessions/${enc(id)}/files/raw?path=${enc(path)}`),
+    rawFileUrl: (id: string, path: string) => `/api/sessions/${enc(id)}/files/raw?path=${enc(path)}`,
     /** Any file of the Task's directory by its "/"-separated path relative to it, as a path so a page's relative links resolve to its siblings. */
-    viewFileUrl: (id: string, path: string) => url(`/api/sessions/${enc(id)}/files/view/${path.split('/').map(enc).join('/')}`),
+    viewFileUrl: (id: string, path: string) => `/api/sessions/${enc(id)}/files/view/${path.split('/').map(enc).join('/')}`,
     /** A published artifact's page: that version's, or without one the latest's (the stable link). */
-    artifactUrl: (id: string, artifactId: string, version?: number) => url(`/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}/${version ? `v/${version}/` : ''}`),
+    artifactUrl: (id: string, artifactId: string, version?: number) => `/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}/${version ? `v/${version}/` : ''}`,
     artifacts: async (id: string, signal?: AbortSignal) => (await call<{ artifacts: Artifact[] }>('GET', `/api/sessions/${enc(id)}/artifacts`, undefined, false, signal)).artifacts,
     /** Deletes one version, or without one the whole artifact. */
     deleteArtifact: (id: string, artifactId: string, version?: number) => call<void>('DELETE', `/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}${version ? `/versions/${version}` : ''}`),
     /** A background shell's output after `cursor`; from its start with an empty cursor. */
     backgroundOutput: (id: string, taskId: string, cursor: string) => call<BackgroundOutput>('GET', `/api/sessions/${enc(id)}/background-tasks/${enc(taskId)}/output?cursor=${enc(cursor)}`),
+    runCommand,
+    cancelCommand: (projectId: string, runId: string) => call<void>('POST', `/api/projects/${enc(projectId)}/terminal/cancel`, { run_id: runId }),
     cancelBackgroundTask: (id: string, taskId: string) => call<{ accepted: true; background_tasks: BackgroundTasks }>('POST', `/api/sessions/${enc(id)}/background-tasks/${enc(taskId)}/cancel`),
     cancel: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/cancel`),
     close: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/close`),
@@ -2808,7 +2688,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     /** The provider's estimate of one prompt's AI credits on a credit-budget Thread's model; no `credits` without one. */
     budgetPrediction: (id: string, signal?: AbortSignal) => call<{ credits?: number }>('GET', `/api/sessions/${enc(id)}/budget/prediction`, undefined, false, signal),
     contextBreakdown: (id: string, attribution = false, signal?: AbortSignal) => call<ContextBreakdown>('GET', `/api/sessions/${enc(id)}/context${attribution ? '?attribution=true' : ''}`, undefined, false, signal),
-    /** Undefined where the runtime (or an older connected instance) reports no prompt prefix. */
+    /** Undefined where the runtime reports no prompt prefix. */
     contextPrefix: async (id: string, signal?: AbortSignal) => (await call<ContextBreakdown>('GET', `/api/sessions/${enc(id)}/context?prefix=true`, undefined, false, signal)).prefix,
     /** Null until the conversation has initialized its context. */
     contextHeaviest: async (id: string, signal?: AbortSignal) => (await call<{ heaviest: ContextHeaviest | null }>('GET', `/api/sessions/${enc(id)}/context/heaviest`, undefined, false, signal)).heaviest,
@@ -2833,8 +2713,8 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     subagentHistory: (id: string, agentId: string, before: string, signal?: AbortSignal, direction: 'older' | 'newer' = 'older') => foregroundRead(() => call<HistoryPage>('GET', `/api/sessions/${enc(id)}/subagents/${enc(agentId)}/history?${direction === 'older' ? 'before' : 'after'}=${enc(before)}&view=compact-v1`, undefined, false, signal), signal),
     itemDiff: (id: string, itemId: string, agentId: string, eventId: string, path: string, signal?: AbortSignal) => foregroundRead(() => call<ItemDiffData>('GET', `/api/sessions/${enc(id)}/items/${enc(itemId)}/diff?agent_id=${enc(agentId)}&event_id=${enc(eventId)}&path=${enc(path)}`, undefined, false, signal), signal),
     itemBody: (id: string, itemId: string, agentId: string, signal?: AbortSignal) => foregroundRead(() => call<BodyData>('GET', `/api/sessions/${enc(id)}/items/${enc(itemId)}?agent_id=${enc(agentId)}`, undefined, false, signal), signal),
-    detailEventsUrl: (id: string, agentId: string, bodies: BodyReference[], agentBefore?: string, epoch?: string, agentUntil?: string) => url(`/api/events/detail?${detailEventsQuery(id, agentId, bodies, agentBefore, epoch, agentUntil)}`),
-    eventsUrl: (id: string | null) => url(id ? `/api/events?session=${enc(id)}&tool_output=delta&history=recent&view=compact-v1&page=${PAGE_ID}` : `/api/events?page=${PAGE_ID}`),
+    detailEventsUrl: (id: string, agentId: string, bodies: BodyReference[], agentBefore?: string, epoch?: string, agentUntil?: string) => `/api/events/detail?${detailEventsQuery(id, agentId, bodies, agentBefore, epoch, agentUntil)}`,
+    eventsUrl: (id: string | null) => id ? `/api/events?session=${enc(id)}&tool_output=delta&history=recent&view=compact-v1&page=${PAGE_ID}` : `/api/events?page=${PAGE_ID}`,
 
     /** The chart a Task drew with the `uam_chart` call `callId`. */
     chart: (id: string, callId: string, signal?: AbortSignal) => call<Chart>('GET', `/api/sessions/${enc(id)}/chart?call=${enc(callId)}`, undefined, false, signal),
@@ -2876,12 +2756,6 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
 }
 export type ApiClient = ReturnType<typeof createApiClient>;
 export const api = createApiClient();
-function homeTransport<T>(method: Method, path: string, body?: unknown): Promise<T> {
-  if (path === '/api/auth') return api.auth() as Promise<T>;
-  if (path === '/api/logout') return api.logout() as Promise<T>;
-  if (method === 'POST' && path === '/api/login') return api.login((body as {token: string}).token) as Promise<T>;
-  throw new Error('Unsupported home authentication request');
-}
 
 /** UUID v4; crypto.randomUUID needs a secure context, which a plain-HTTP tunnel host may not be. */
 export function newRequestId(): string {

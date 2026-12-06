@@ -106,8 +106,7 @@ func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string) (
 			return nil, err
 		}
 		file := resolvedFile{Path: path, Kind: "unavailable"}
-		// A name the connected file route refuses is never offered as a link,
-		// so a reference behaves the same on this instance and through another.
+		// A name with a backslash or line break is never offered as a link.
 		switch {
 		case strings.ContainsAny(path, "\\\r\n"):
 		case readableTaskFile(workdir, path):

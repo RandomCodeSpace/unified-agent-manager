@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,25 +33,26 @@ type gitLabWorkflowFixture struct {
 
 func newGitLabWorkflowFixture(t *testing.T, customize ...func(map[string]gitLabFixtureResponse)) gitLabWorkflowFixture {
 	t.Helper()
-	gitIdentity(t)
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://gitlab.example.com/group/sub/repo.git")
 	sha := gitOutput(t, repo, "rev-parse", "HEAD")
+	fixture := gitLabClientResponses("main")
+	fixture["projects/42/jobs/1/trace"] = gitLabFixtureResponse{body: "FAIL: fixture test\nexpected ready, got pending\n"}
+	for _, change := range customize {
+		change(fixture)
+	}
+	// Customizations name the commit gitLabFixtureSHA; the fixture serves the repository's.
 	responses := make(map[string]gitLabFixtureResponse)
-	for endpoint, response := range gitLabClientResponses("main") {
+	for endpoint, response := range fixture {
 		response.body = strings.ReplaceAll(response.body, gitLabFixtureSHA, sha)
 		responses[strings.ReplaceAll(endpoint, gitLabFixtureSHA, sha)] = response
 	}
-	responses["projects/42/jobs/1/trace"] = gitLabFixtureResponse{body: "FAIL: fixture test\nexpected ready, got pending\n"}
-	for _, change := range customize {
-		change(responses)
-	}
 	gate := gitLabClientFake(t, responses)
-	t.Setenv("PATH", filepath.Dir(gate.executable)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	prov := agenttest.NewProvider("fake", utilityCaps)
 	prov.SetModels(selectionModels(), nil)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
+	m.glab.useClient(gate.api)
 	off := false
 	if _, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "b"}, SuggestReplies: &off}); err != nil {
 		t.Fatal(err)
@@ -67,46 +67,66 @@ func (f gitLabWorkflowFixture) record(t *testing.T) {
 	noErr(t, f.m.recordGitLabCommit(t.Context(), f.source.ID, f.sha, "main"))
 }
 
+// A branch without a UAM commit follows its HEAD, which shows its pipeline
+// but is never investigated by itself; a UAM commit at HEAD takes over.
 func TestGitLabMonitorCommitScope(t *testing.T) {
+	t.Parallel()
 	f := newGitLabWorkflowFixture(t)
-	state, err := f.m.gitLabState(t.Context(), f.source.ID, true)
-	if err != nil || !state.Supported || state.Commit != nil || state.Pipeline != nil || state.CanInvestigate {
-		t.Fatalf("an external commit was selected: %+v, %v", state, err)
+	if _, err := f.m.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: new(true)}); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(f.gate.executable + ".calls"); !os.IsNotExist(err) {
-		t.Fatalf("unowned commit reached GitLab API: %v", err)
+	state, err := f.m.gitLabState(t.Context(), f.source.ID, true)
+	if err != nil || !state.Supported || state.Commit == nil || state.Commit.Source != "head" || state.Commit.SHA != f.sha || state.Commit.TaskID != f.source.ID || state.Pipeline == nil || !state.CanInvestigate || state.AutoInvestigate {
+		t.Fatalf("HEAD was not followed: %+v, %v", state, err)
+	}
+	if len(f.prov.Opens()) != 1 {
+		t.Fatal("a HEAD commit was investigated by itself")
 	}
 	f.record(t)
-	state, err = f.m.gitLabState(t.Context(), f.source.ID, true)
-	if err != nil || state.Commit == nil || state.Commit.SHA != f.sha || state.Pipeline == nil || !state.CanInvestigate {
+	state, err = f.m.gitLabState(t.Context(), f.source.ID, false)
+	if err != nil || state.Commit == nil || state.Commit.Source != "" || state.Commit.SHA != f.sha || state.Pipeline == nil {
 		t.Fatalf("owned commit was not selected: %+v, %v", state, err)
 	}
-	if len(f.prov.Opens()) != 1 || len(f.prov.UtilityRequests()) != 0 {
-		t.Fatal("manual monitoring started a model without an investigation request")
-	}
-	other, err := f.m.Create(CreateRequest{Provider: "fake", ProjectID: f.source.ProjectID, Name: "Other Task"})
-	noErr(t, err)
-	noErr(t, f.m.recordGitLabCommit(t.Context(), other.ID, f.sha, "main"))
-	state, err = f.m.gitLabState(t.Context(), other.ID, true)
-	if err != nil || state.Commit != nil || state.Pipeline != nil {
-		t.Fatalf("another Task claimed the commit: %+v, %v", state, err)
-	}
-	if _, err := f.m.investigateGitLab(t.Context(), other.ID, f.sha, 91); statusOf(err) != http.StatusConflict {
-		t.Fatalf("another Task investigated the commit: %v", err)
-	}
 	if _, err := f.m.investigateGitLab(t.Context(), f.source.ID, strings.Repeat("a", 40), 91); statusOf(err) != http.StatusConflict {
-		t.Fatalf("unowned SHA was investigated: %v", err)
+		t.Fatalf("unselected SHA was investigated: %v", err)
 	}
+	// A newer commit on the branch is followed instead of the UAM commit.
+	gitIn(t, f.repo, "commit", "-q", "--allow-empty", "-m", "foreign")
+	head := gitOutput(t, f.repo, "rev-parse", "HEAD")
+	state, err = f.m.gitLabState(t.Context(), f.source.ID, false)
+	if err != nil || state.Commit == nil || state.Commit.Source != "head" || state.Commit.SHA != head || state.Pipeline != nil {
+		t.Fatalf("newer HEAD was not followed: %+v, %v", state, err)
+	}
+	gitIn(t, f.repo, "reset", "-q", "--hard", f.sha)
 	gitIn(t, f.repo, "switch", "-q", "-c", "other")
 	state, err = f.m.gitLabState(t.Context(), f.source.ID, false)
-	if err != nil || state.Commit != nil || state.Pipeline != nil {
+	if err != nil || state.Commit == nil || state.Commit.Branch != "other" || state.Pipeline != nil {
 		t.Fatalf("cached pipeline survived a branch change: %+v, %v", state, err)
 	}
 	gitIn(t, f.repo, "switch", "-q", "main")
 	gitIn(t, f.repo, "remote", "set-url", "origin", "https://gitlab.example.com/group/other.git")
 	state, err = f.m.gitLabState(t.Context(), f.source.ID, false)
-	if err != nil || state.Commit != nil || state.Pipeline != nil {
+	if err != nil || state.Pipeline != nil {
 		t.Fatalf("cached pipeline survived an origin change: %+v, %v", state, err)
+	}
+}
+
+// Investigating a HEAD commit records it, so the investigation is pinned
+// like a UAM commit's.
+func TestGitLabInvestigateHeadCommit(t *testing.T) {
+	t.Parallel()
+	f := newGitLabWorkflowFixture(t)
+	id, err := f.m.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
+	noErr(t, err)
+	cfg, err := f.st.Load()
+	noErr(t, err)
+	rec := cfg.WebGitLab[gitLabCommitKey("gitlab.example.com", "group/sub/repo", f.sha)]
+	if rec.TaskID != f.source.ID || rec.Branch != "main" || !rec.Investigations[gitLabEventKey(42, 91)].Registered || rec.Investigations[gitLabEventKey(42, 91)].TaskID != id {
+		t.Fatalf("HEAD investigation receipt = %+v", rec)
+	}
+	again, err := f.m.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
+	if err != nil || again != id {
+		t.Fatalf("second investigation = %q, %v", again, err)
 	}
 }
 
@@ -166,6 +186,7 @@ func TestGitLabInvestigationConcurrentAutoManualAndRestart(t *testing.T) {
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	noErr(t, f.m.Shutdown(context.Background()))
 	again := startManager(t, f.st, f.prov)
+	again.glab.useClient(f.gate.api)
 	before := len(f.prov.Opens())
 	got, err := again.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
 	if err != nil || got != investigation || len(f.prov.Opens()) != before {
@@ -231,6 +252,7 @@ func TestGitLabInvestigationReservationSurvivesFailedOpen(t *testing.T) {
 	noErr(t, f.m.Shutdown(context.Background()))
 	f.prov.SetOpenError(nil)
 	again := startManager(t, f.st, f.prov)
+	again.glab.useClient(f.gate.api)
 	id, err := again.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
 	if err != nil || id != reserved.TaskID {
 		t.Fatalf("reservation was not reused after restart: %s, %v", id, err)
@@ -354,6 +376,7 @@ func TestGitLabInvestigationRechecksScopeAfterProviderOpen(t *testing.T) {
 			noErr(t, f.m.Shutdown(context.Background()))
 			prov := &scriptedProvider{Provider: f.prov}
 			m := startManager(t, f.st, prov)
+			m.glab.useClient(f.gate.api)
 			if change == "Auto disabled" {
 				on := true
 				if _, err := m.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: &on}); err != nil {
@@ -465,6 +488,7 @@ func TestGitLabInvestigationShowsSourcePipeline(t *testing.T) {
 	}
 	noErr(t, f.m.Shutdown(context.Background()))
 	again := startManager(t, f.st, f.prov)
+	again.glab.useClient(f.gate.api)
 	assertSource(again, true)
 	srv, err := NewServer(ServerConfig{Manager: again, Token: testToken, Version: "test", Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	noErr(t, err)
@@ -510,17 +534,24 @@ func TestGitLabInvestigationAssociationScope(t *testing.T) {
 				}
 				noErr(t, f.m.Delete(f.source.ID))
 			}
-			before, err := os.ReadFile(f.gate.executable + ".calls")
-			noErr(t, err)
+			before := gitLabCalls(f.gate)
 			for _, refresh := range []bool{false, true} {
 				state, err := f.m.gitLabState(t.Context(), id, refresh)
-				if err != nil || state.Commit != nil || state.Pipeline != nil || len(state.Jobs) != 0 || len(state.MergeRequests) != 0 || state.CanInvestigate {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if change == "unregistered" || change == "source removed" {
+					// Without an association it is an ordinary Thread on its branch.
+					if state.Commit == nil || state.Commit.Source != "head" {
+						t.Fatalf("unassociated Thread did not follow HEAD: %+v", state)
+					}
+					continue
+				}
+				if state.Commit != nil || state.Pipeline != nil || len(state.Jobs) != 0 || len(state.MergeRequests) != 0 || state.CanInvestigate {
 					t.Fatalf("invalid association exposed pipeline context: %+v, %v", state, err)
 				}
 			}
-			after, err := os.ReadFile(f.gate.executable + ".calls")
-			noErr(t, err)
-			if string(before) != string(after) {
+			if change != "unregistered" && change != "source removed" && gitLabCalls(f.gate) != before {
 				t.Fatal("invalid association fetched GitLab data")
 			}
 		})
@@ -549,7 +580,7 @@ func TestGitLabMonitorStopsOnSettledPipelinesAndPrunesDeletedThreads(t *testing.
 	f := newGitLabWorkflowFixture(t)
 	f.record(t)
 	calls := func() int {
-		data, _ := os.ReadFile(f.gate.executable + ".calls")
+		data, _ := gitLabCalls(f.gate), error(nil)
 		return strings.Count(string(data), "\n")
 	}
 	f.m.gitLabMonitorPass(t.Context())

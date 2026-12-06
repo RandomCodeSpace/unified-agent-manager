@@ -1,14 +1,16 @@
 package web
 
 import (
-	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func glabTestGit(t *testing.T, dir string, args ...string) string {
@@ -32,160 +34,10 @@ func glabTestRepo(t *testing.T, remote string) string {
 	return dir
 }
 
-func glabTestWrite(t *testing.T, file, text string) {
-	t.Helper()
-	if err := os.WriteFile(file, []byte(text), 0700); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func glabTestFake(t *testing.T, script string) string {
-	t.Helper()
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "glab")
-	glabTestWrite(t, bin, "#!/bin/sh\n"+script)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return bin
-}
-
-func glabWait(t *testing.T, g *glabGovernor, dir string) glabCachedGate {
-	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		g.mu.Lock()
-		e := g.dirs[dir]
-		g.mu.Unlock()
-		if !e.loading && !e.at.IsZero() {
-			return e
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatal("gate refresh did not complete")
-	return glabCachedGate{}
-}
-
-func TestGlabGate(t *testing.T) {
-	for _, tc := range []struct {
-		name, remote, script string
-		enabled              bool
-	}{
-		{"github", "https://github.com/group/repo.git", "exit 0", false},
-		{"signed-out", "https://gitlab.com/group/repo.git", "exit 1", false},
-		{"https", "https://gitlab.com/group/sub/repo.git", "exit 0", true},
-		{"scp", "git@gitlab.com:group/sub/repo.git", "exit 0", true},
-		{"local", "/tmp/local-repo", "exit 0", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			glabTestFake(t, tc.script)
-			dir := glabTestRepo(t, tc.remote)
-			var g glabGovernor
-			if _, ok := g.gate(t.Context(), dir); ok {
-				t.Fatal("cold gate enabled")
-			}
-			e := glabWait(t, &g, dir)
-			if e.ok != tc.enabled {
-				t.Fatalf("gate=%+v", e)
-			}
-		})
-	}
-	t.Run("missing", func(t *testing.T) {
-		t.Setenv("PATH", t.TempDir())
-		if _, ok := glabOrigin(t.Context(), t.TempDir()); ok {
-			t.Fatal("missing executable enabled")
-		}
-	})
-}
-
-func TestGlabAuthCacheAndExpiry(t *testing.T) {
-	bin := glabTestFake(t, "printf 'auth\\n' >> \"$0.calls\"\nexit 0")
-	var g glabGovernor
-	dir := glabTestRepo(t, "https://gitlab.com/group/repo.git")
-	other := glabTestRepo(t, "https://gitlab.com/group/other.git")
-	for _, d := range []string{dir, other} {
-		g.gate(t.Context(), d)
-		if !glabWait(t, &g, d).ok {
-			t.Fatal("auth failed")
-		}
-	}
-	if _, ok := g.gate(t.Context(), dir); !ok {
-		t.Fatal("warm gate disabled")
-	}
-	data, err := os.ReadFile(bin + ".calls")
-	if err != nil || string(data) != "auth\n" {
-		t.Fatalf("auth calls=%q error=%v", data, err)
-	}
-	g.mu.Lock()
-	e := g.dirs[dir]
-	e.at = time.Now().Add(-glabTTL)
-	g.dirs[dir] = e
-	g.hosts["gitlab.com"].at = e.at
-	g.mu.Unlock()
-	if _, ok := g.gate(t.Context(), dir); ok {
-		t.Fatal("expired gate enabled")
-	}
-	if !glabWait(t, &g, dir).ok {
-		t.Fatal("refresh failed")
-	}
-	data, _ = os.ReadFile(bin + ".calls")
-	if string(data) != "auth\nauth\n" {
-		t.Fatalf("calls=%q", data)
-	}
-}
-
-// A failed sign-in check expires after a minute, so signing in to glab
-// takes effect quickly; a good one is kept longer.
-func TestGlabNegativeAuthExpiresSooner(t *testing.T) {
-	// The exit code is read from a file: rewriting a script that was just
-	// executed can fail with "text file busy".
-	bin := glabTestFake(t, "printf 'auth\\n' >> \"$0.calls\"\nexit \"$(cat \"$0.code\")\"")
-	glabTestWrite(t, bin+".code", "1")
-	var g glabGovernor
-	dir := glabTestRepo(t, "https://gitlab.com/group/repo.git")
-	g.gate(t.Context(), dir)
-	if glabWait(t, &g, dir).ok {
-		t.Fatal("signed-out gate enabled")
-	}
-	g.mu.Lock()
-	e := g.dirs[dir]
-	e.at = time.Now().Add(-glabNegativeTTL)
-	g.dirs[dir] = e
-	g.hosts["gitlab.com"].at = e.at
-	g.mu.Unlock()
-	glabTestWrite(t, bin+".code", "0")
-	g.gate(t.Context(), dir)
-	if !glabWait(t, &g, dir).ok {
-		t.Fatal("sign-in was not picked up after the negative cache expired")
-	}
-	if data, _ := os.ReadFile(bin + ".calls"); string(data) != "auth\nauth\n" {
-		t.Fatalf("calls=%q", data)
-	}
-	if glabCacheTTL(true) != glabTTL {
-		t.Fatal("a good sign-in check expired early")
-	}
-}
-
-func TestGlabRunnerBounds(t *testing.T) {
-	bin := glabTestFake(t, "printf '%s' sensitive-auth-text\nexit 0")
-	gate := glabGate{Dir: t.TempDir(), Host: "gitlab.com", Path: "group/repo", executable: bin}
-	if out, err := glabRun(t.Context(), gate, time.Second, "auth status"); err != nil || out != "" {
-		t.Fatalf("auth output=%q err=%v", out, err)
-	}
-	if _, err := glabRun(t.Context(), gate, time.Second, "api"); err == nil {
-		t.Fatal("unsupported verb ran")
-	}
-	glabTestWrite(t, bin, "#!/bin/sh\nexec sleep 2\n")
-	if _, err := glabRun(t.Context(), gate, time.Millisecond, "ci lint", "./.gitlab-ci.yml"); err != context.DeadlineExceeded {
-		t.Fatalf("timeout=%v", err)
-	}
-	glabTestWrite(t, bin, "#!/bin/sh\nhead -c 1048580 /dev/zero\n")
-	if out, err := glabRun(t.Context(), gate, time.Second, "ci lint"); len(out) != glabOutputLimit || err == nil {
-		t.Fatalf("bound=%d err=%v", len(out), err)
-	}
-}
-
 // A branch whose latest pipeline failed: uam shows the failed status and
 // which job, in which stage, failed and why; the job that passed stays passed.
 func TestGlabFailedPipeline(t *testing.T) {
+	t.Parallel()
 	branch := "feat/failing"
 	pipeline := gitLabFixturePipeline(gitLabFixtureSHA, branch)
 	responses := gitLabClientResponses(branch)
@@ -236,23 +88,23 @@ func TestGlabGitUsesTheReadOnlyGitFlags(t *testing.T) {
 func TestGlabWebURL(t *testing.T) {
 	t.Parallel()
 	gate := glabGate{Host: "ssh.example.com", Path: "group/sub/repo"}
-	for _, tc := range []struct{ name, out, want string }{
-		{"ssh host differs", `{"web_url":"https://gitlab.example.com/group/sub/repo"}`, "https://gitlab.example.com/group/sub/repo"},
-		{"port", `{"web_url":"https://gitlab.example.com:8443/group/sub/repo"}`, "https://gitlab.example.com:8443/group/sub/repo"},
-		{"sub-path", `{"web_url":"https://example.com/gitlab/group/sub/repo/"}`, "https://example.com/gitlab/group/sub/repo"},
-		{"http", `{"web_url":"http://gitlab.example.com/group/sub/repo"}`, "http://gitlab.example.com/group/sub/repo"},
-		{"case and warning", "warning: update available\n" + `{"web_url":"https://GitLab.Example.com/Group/Sub/Repo"}`, "https://gitlab.example.com/group/sub/repo"},
-		{"other project", `{"web_url":"https://gitlab.example.com/group/other"}`, ""},
-		{"user", `{"web_url":"https://user:secret@gitlab.example.com/group/sub/repo"}`, ""},
-		{"scheme", `{"web_url":"javascript://gitlab.example.com/group/sub/repo"}`, ""},
-		{"no host", `{"web_url":"https:///group/sub/repo"}`, ""},
-		{"query", `{"web_url":"https://gitlab.example.com/group/sub/repo?x=1"}`, ""},
-		{"fragment", `{"web_url":"https://gitlab.example.com/group/sub/repo#x"}`, ""},
-		{"empty", `{}`, ""},
-		{"not json", "glab: not found", ""},
+	for _, tc := range []struct{ name, raw, want string }{
+		{"ssh host differs", "https://gitlab.example.com/group/sub/repo", "https://gitlab.example.com/group/sub/repo"},
+		{"port", "https://gitlab.example.com:8443/group/sub/repo", "https://gitlab.example.com:8443/group/sub/repo"},
+		{"sub-path", "https://example.com/gitlab/group/sub/repo/", "https://example.com/gitlab/group/sub/repo"},
+		{"http", "http://gitlab.example.com/group/sub/repo", "http://gitlab.example.com/group/sub/repo"},
+		{"case", "https://GitLab.Example.com/Group/Sub/Repo", "https://gitlab.example.com/group/sub/repo"},
+		{"other project", "https://gitlab.example.com/group/other", ""},
+		{"user", "https://user:secret@gitlab.example.com/group/sub/repo", ""},
+		{"scheme", "javascript://gitlab.example.com/group/sub/repo", ""},
+		{"no host", "https:///group/sub/repo", ""},
+		{"query", "https://gitlab.example.com/group/sub/repo?x=1", ""},
+		{"fragment", "https://gitlab.example.com/group/sub/repo#x", ""},
+		{"empty", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := glabWebURL(gate, tc.out); got != tc.want {
+			t.Parallel()
+			if got := glabWebURL(gate, tc.raw); got != tc.want {
 				t.Fatalf("glabWebURL = %q, want %q", got, tc.want)
 			}
 		})
@@ -260,57 +112,75 @@ func TestGlabWebURL(t *testing.T) {
 }
 
 // withWeb reads the web address once per origin remote URL, again when the
-// remote changes, and falls back to the remote's address when glab is signed
-// out or the read fails, retrying after the negative TTL.
+// remote changes, and falls back to the remote's address when GitLab
+// refuses or the read fails, retrying after gitLabWebRetry.
 func TestGlabWithWeb(t *testing.T) {
-	bin := glabTestFake(t, "printf '%s\\n' \"$1\" >> \"$0.calls\"\n[ \"$1\" = auth ] && exit \"$(cat \"$0.auth\")\"\ncat \"$0.json\"\n")
-	set := func(auth, out string) {
-		glabTestWrite(t, bin+".auth", auth)
-		glabTestWrite(t, bin+".json", out)
+	t.Parallel()
+	var reads atomic.Int32
+	var web, token atomic.Value
+	web.Store("")
+	token.Store("")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("PRIVATE-TOKEN") != gitLabFakeToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		reads.Add(1)
+		_, _ = io.WriteString(w, `{"web_url":"`+web.Load().(string)+`"}`)
+	}))
+	t.Cleanup(srv.Close)
+	api := gitLabTestClient(srv)
+	api.getenv = func(name string) string {
+		if name == "GITLAB_HOST" {
+			return "ssh.example.com"
+		}
+		if name == "GITLAB_TOKEN" {
+			return token.Load().(string)
+		}
+		return ""
 	}
-	calls := func() int {
-		b, _ := os.ReadFile(bin + ".calls")
-		return strings.Count(string(b), "repo\n")
+	set := func(tok, url string) {
+		token.Store(tok)
+		web.Store(url)
 	}
 	dir := glabTestRepo(t, "git@ssh.example.com:group/repo.git")
-	var g glabGovernor
-	web := func() glabGate {
+	g := glabGovernor{api: api}
+	read := func() glabGate {
 		t.Helper()
-		gate, ok := glabOrigin(t.Context(), dir)
+		gate, ok := g.origin(t.Context(), dir)
 		if !ok {
 			t.Fatal("no gate")
 		}
 		return g.withWeb(t.Context(), gate)
 	}
-	set("1", "")
-	if gate := web(); gate.Web != "" || gate.webURL() != "https://ssh.example.com/group/repo" || calls() != 0 {
-		t.Fatalf("signed out = %q %q, %d reads", gate.Web, gate.webURL(), calls())
+	set("", "")
+	if gate := read(); gate.Web != "" || gate.webURL() != "https://ssh.example.com/group/repo" || reads.Load() != 0 {
+		t.Fatalf("signed out = %q %q, %d reads", gate.Web, gate.webURL(), reads.Load())
 	}
-	set("0", `{"web_url":"https://gitlab.example.com:8443/gitlab/group/repo"}`)
-	if gate := web(); gate.Web != "" {
-		t.Fatalf("signed-out result not kept for the negative TTL: %q", gate.Web)
+	set(gitLabFakeToken, "https://gitlab.example.com:8443/gitlab/group/repo")
+	if gate := read(); gate.Web != "" {
+		t.Fatalf("signed-out result not kept for the retry delay: %q", gate.Web)
 	}
 	g.mu.Lock()
-	g.hosts = nil
 	for k, e := range g.webs {
-		e.at = e.at.Add(-glabNegativeTTL)
+		e.at = e.at.Add(-gitLabWebRetry)
 		g.webs[k] = e
 	}
 	g.mu.Unlock()
-	if gate := web(); gate.Web != "https://gitlab.example.com:8443/gitlab/group/repo" || calls() != 1 {
-		t.Fatalf("signed in = %q, %d reads", gate.Web, calls())
+	if gate := read(); gate.Web != "https://gitlab.example.com:8443/gitlab/group/repo" || reads.Load() != 1 {
+		t.Fatalf("signed in = %q, %d reads", gate.Web, reads.Load())
 	}
-	set("0", `{"web_url":"https://changed.example.com/group/repo"}`)
-	if gate := web(); gate.Web != "https://gitlab.example.com:8443/gitlab/group/repo" || calls() != 1 {
-		t.Fatalf("cached = %q, %d reads", gate.Web, calls())
+	set(gitLabFakeToken, "https://changed.example.com/group/repo")
+	if gate := read(); gate.Web != "https://gitlab.example.com:8443/gitlab/group/repo" || reads.Load() != 1 {
+		t.Fatalf("cached = %q, %d reads", gate.Web, reads.Load())
 	}
 	glabTestGit(t, dir, "remote", "set-url", "origin", "https://ssh.example.com/group/repo.git")
-	if gate := web(); gate.Web != "https://changed.example.com/group/repo" || calls() != 2 {
-		t.Fatalf("after the remote changed = %q, %d reads", gate.Web, calls())
+	if gate := read(); gate.Web != "https://changed.example.com/group/repo" || reads.Load() != 2 {
+		t.Fatalf("after the remote changed = %q, %d reads", gate.Web, reads.Load())
 	}
 	glabTestGit(t, dir, "remote", "set-url", "origin", "https://ssh.example.com/group/repo")
-	set("0", `{"web_url":"https://other.example.com/group/elsewhere"}`)
-	if gate := web(); gate.Web != "" || gate.webURL() != "https://ssh.example.com/group/repo" || calls() != 3 {
-		t.Fatalf("bad web_url = %q %q, %d reads", gate.Web, gate.webURL(), calls())
+	set(gitLabFakeToken, "https://other.example.com/group/elsewhere")
+	if gate := read(); gate.Web != "" || gate.webURL() != "https://ssh.example.com/group/repo" || reads.Load() != 3 {
+		t.Fatalf("bad web_url = %q %q, %d reads", gate.Web, gate.webURL(), reads.Load())
 	}
 }

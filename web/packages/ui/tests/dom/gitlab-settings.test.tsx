@@ -1,12 +1,12 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import { api, type GitLabStatus } from '../../src/api';
+import { api, type GitLabHostSetting, type GitLabStatus } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { GitLabSettings } from '../../src/components/GitLabSettings';
 import { renderApp } from './render';
 
-const status: GitLabStatus = { installed: true, checked_at: '2026-10-11T15:00:00Z', hostname: 'gitlab.example.test', authenticated: true, username: 'alex', name: 'Alex Morgan', token: { scopes: ['api', 'read_repository'], expires_at: '2027-01-31' } };
+const status: GitLabStatus = { installed: true, checked_at: '2026-10-11T15:00:00Z', hostname: 'gitlab.example.test', authenticated: true, auth_source: 'pat', username: 'alex', name: 'Alex Morgan', token: { scopes: ['api', 'read_repository'], expires_at: '2027-01-31' } };
 
 test('GitLab is discoverable in Settings and only checks when its page opens', async () => {
   const check = vi.spyOn(api, 'gitlabStatus').mockResolvedValue(status);
@@ -19,6 +19,7 @@ test('GitLab is discoverable in Settings and only checks when its page opens', a
     expect(screen.getByText('gitlab.example.test')).toBeTruthy();
     expect(screen.getByText('api', { selector: 'code' })).toBeTruthy();
     expect(screen.getByText('2027-01-31')).toBeTruthy();
+    expect(screen.getByText('Signed in with personal access token')).toBeTruthy();
     const initialChecks = check.mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'Check access' }));
     await waitFor(() => expect(check).toHaveBeenCalledTimes(initialChecks + 1));
@@ -82,15 +83,15 @@ test('changing the UAM instance hides the previous account until that instance a
   expect(screen.queryByText('gitlab.example.test')).toBeNull();
 });
 
-test.each([
-  { installed: false, label: 'glab not installed', message: 'Install glab on the UAM server.' },
-  { installed: true, label: 'Not verified', message: 'Could not verify authentication.' },
-])('shows $label with the recovery message', async ({ installed, label, message }) => {
-  const check = vi.spyOn(api, 'gitlabStatus').mockResolvedValue({ installed, authenticated: false, checked_at: status.checked_at, message });
+test.each([false, true])('not signed in (glab on the server: %s) shows Not verified with the recovery message, never a missing glab', async (installed) => {
+  const message = 'Add a personal access token for gitlab.example.test.';
+  const check = vi.spyOn(api, 'gitlabStatus').mockResolvedValue({ installed, authenticated: false, auth_source: 'none', checked_at: status.checked_at, message });
   try {
     render(<GitLabSettings />);
-    expect(await screen.findByText(label)).toBeTruthy();
+    expect(await screen.findByText('Not verified')).toBeTruthy();
     expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText(/glab not installed/i)).toBeNull();
+    expect(screen.queryByText(/Signed in with/)).toBeNull();
     expect(screen.queryByText('Token scopes')).toBeNull();
   } finally { check.mockRestore(); }
 });
@@ -107,4 +108,82 @@ test('a failed check can be retried without retaining a successful status', asyn
     await user.click(screen.getByRole('button', { name: 'Check access' }));
     expect(await screen.findByText('@alex')).toBeTruthy();
   } finally { check.mockRestore(); }
+});
+
+/* ---------- per-host authentication ---------- */
+
+function hosts(list: GitLabHostSetting[], onSave = vi.fn().mockResolvedValue(true)) {
+  vi.spyOn(api, 'gitlabStatus').mockResolvedValue(status);
+  render(<GitLabSettings hosts={{ list, saving: false, onSave }} />);
+  return { onSave, user: userEvent.setup() };
+}
+const saved: GitLabHostSetting = { host: 'gitlab.example.test', auth_source: 'pat', token_present: true };
+
+test('a new host takes a sign-in source and a masked token; Save sends the token once', async () => {
+  const { onSave, user } = hosts([]);
+  try {
+    await user.click(screen.getByRole('button', { name: 'Add host' }));
+    await user.type(screen.getByRole('textbox', { name: 'Host' }), 'gitlab.example.test');
+    await user.click(screen.getByRole('combobox', { name: 'Sign in with' }));
+    for (const name of ['Auto', 'Environment variable (GITLAB_TOKEN, GL_TOKEN)', 'Git Credential Manager', 'glab CLI']) expect(await screen.findByRole('option', { name })).toBeTruthy();
+    await user.click(screen.getByRole('option', { name: 'Personal access token' }));
+    const token = screen.getByLabelText('Personal access token');
+    expect(token.getAttribute('type')).toBe('password');
+    await user.type(token, 'glpat-secret');
+    await user.click(screen.getByRole('button', { name: 'Save hosts' }));
+    expect(onSave).toHaveBeenCalledWith([{ host: 'gitlab.example.test', auth_source: 'pat', token: 'glpat-secret' }]);
+  } finally { vi.restoreAllMocks(); }
+});
+
+test('a saved token shows as Saved, never its value; Replace sends only the new one', async () => {
+  const { onSave, user } = hosts([saved]);
+  try {
+    expect(screen.getByText('Saved')).toBeTruthy();
+    expect(screen.queryByLabelText('Personal access token')).toBeNull();
+    expect(document.querySelector('input[type="password"]')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Replace' }));
+    const token = screen.getByLabelText('Personal access token') as HTMLInputElement;
+    expect(token.value).toBe('');
+    expect(token.placeholder).toBe('Leave blank to keep the saved token');
+    await user.type(token, 'glpat-new');
+    await user.click(screen.getByRole('button', { name: 'Save hosts' }));
+    expect(onSave).toHaveBeenCalledWith([{ host: 'gitlab.example.test', auth_source: 'pat', token: 'glpat-new' }]);
+  } finally { vi.restoreAllMocks(); }
+});
+
+test('Clear drops the saved token; an unchanged host keeps it without sending it', async () => {
+  const { onSave, user } = hosts([saved, { host: 'gitlab.other.test', auth_source: 'auto', token_present: true }]);
+  try {
+    const first = within(screen.getByRole('region', { name: 'gitlab.example.test' }));
+    await user.click(first.getByRole('button', { name: 'Clear' }));
+    expect(first.getByText('The saved token is removed when you save.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save hosts' }));
+    expect(onSave).toHaveBeenCalledWith([{ host: 'gitlab.example.test', auth_source: 'pat', clear_token: true }, { host: 'gitlab.other.test', auth_source: 'auto' }]);
+  } finally { vi.restoreAllMocks(); }
+});
+
+test('a host the server could not sign in to shows its error; Remove leaves it out of the list', async () => {
+  const { onSave, user } = hosts([{ ...saved, token_error: 'The token was rejected (401).' }]);
+  try {
+    expect(screen.getByText('The token was rejected (401).')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Remove gitlab.example.test' }));
+    await user.click(screen.getByRole('button', { name: 'Save hosts' }));
+    expect(onSave).toHaveBeenCalledWith([]);
+  } finally { vi.restoreAllMocks(); }
+});
+
+test('in Settings a saved token comes back as Saved: the PATCH carries it, the page never shows it', async () => {
+  const save = vi.spyOn(api, 'updateWebSettings');
+  try {
+    const { user } = renderApp('#settings');
+    const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
+    await user.click(rail.getByRole('button', { name: 'GitLab' }));
+    await user.click(await screen.findByRole('button', { name: 'Add host' }));
+    await user.type(screen.getByRole('textbox', { name: 'Host' }), 'gitlab.example.test');
+    await user.type(screen.getByLabelText('Personal access token'), 'glpat-secret');
+    await user.click(screen.getByRole('button', { name: 'Save hosts' }));
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith({ gitlab_hosts: [{ host: 'gitlab.example.test', auth_source: 'auto', token: 'glpat-secret' }] }));
+    expect(await screen.findByText('Saved')).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain('glpat-secret');
+  } finally { save.mockRestore(); }
 });

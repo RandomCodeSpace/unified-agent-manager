@@ -39,6 +39,7 @@ func snapshotSettings(settings Settings) Settings {
 	}
 	settings.TitleModel = maps.Clone(settings.TitleModel)
 	settings.CustomModels = slices.Clone(settings.CustomModels)
+	settings.GitLabHosts = slices.Clone(settings.GitLabHosts)
 	settings.UtilityDailyLimit = snapshotValue(settings.UtilityDailyLimit)
 	settings.SuggestReplies = snapshotValue(settings.SuggestReplies)
 	settings.ReviewHeld = snapshotValue(settings.ReviewHeld)

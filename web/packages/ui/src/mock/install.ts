@@ -3,7 +3,7 @@
 // for `/api/*` and window.EventSource, and plays scripted continuations so the
 // workspace feels alive. Not part of the production bundle.
 
-import { BADGE_COLORS, DEFAULT_BRANCH_PREFIX, DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, LIVE, type Aside, type Ask, type Attachment, type CustomModel, type Badge, type Interaction, type Item, type ModelCalls, type Project, type QueuedPrompt, type SessionDetail, type SessionSummary, type Settings, type Subagent, type SubagentStatus, type Submission, type TaskDefaults } from '../api';
+import { BADGE_COLORS, DEFAULT_BRANCH_PREFIX, DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, LIVE, type Aside, type Ask, type Attachment, type CustomModel, type GitLabAuthSource, type GitLabHostPatch, type Badge, type Interaction, type Item, type ModelCalls, type Project, type QueuedPrompt, type SessionDetail, type SessionSummary, type Settings, type Subagent, type SubagentStatus, type Submission, type TaskDefaults } from '../api';
 import { itemCursor } from '../lib/historyWindow';
 import { gitMock } from './git';
 import { worktreesMock } from './worktrees';
@@ -15,6 +15,7 @@ import { cliMock } from './cli';
 import { serviceMock } from './service';
 import { configurationMock } from './configuration';
 import { mcpMock } from './mcp';
+import { terminalMock } from './terminal';
 import { assistMock } from './assist';
 import { budgetTasks, perfTask, seed, type MockState, type MockTask } from './data';
 import { seedAsides } from './asides';
@@ -163,7 +164,7 @@ class FakeEventSource extends EventTarget {
     later(() => {
       if (this.readyState === 2) return;
       this.readyState = 1;
-      // As in a browser, dispatching reaches `onopen` and the listeners alike (the connected notices stream reports on it).
+      // As in a browser, dispatching reaches `onopen` and the listeners alike.
       this.dispatchEvent(new Event('open'));
       this.detach = hooks.attach(this);
     }, delay(30));
@@ -287,6 +288,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
   const cli = cliMock(st.meta);
   const service = serviceMock(st.meta);
   const configuration = configurationMock(() => !!st.settings.terminal);
+  // A worktree Thread's commands start in its folder, any other in the Project's.
+  const terminal = terminalMock(() => !!st.settings.terminal, (projectId, taskId) => st.tasks.find((t) => t.id === taskId && t.project_id === projectId)?.worktree?.path ?? st.projects.find((p) => p.id === projectId)?.dir);
   const mcp = mcpMock(() => !!st.settings.terminal, () => !!st.settings.github_mcp);
   const charts = chartMock(st.projects, (project) => broadcast('project', { project }));
   const surfaces = surfaceMock((name, payload, sessionId) => broadcast(name, payload, sessionId));
@@ -558,57 +561,6 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     }
   } as unknown as typeof EventSource;
 
-  // A Project's terminal socket gets a fake shell; every other socket is real.
-  const RealWebSocket = window.WebSocket;
-  window.WebSocket = Object.assign(function (url: string | URL, protocols?: string | string[]) {
-    return /\/api\/projects\/.+\/terminal/.test(String(url)) ? fakeShell() : new RealWebSocket(url, protocols);
-  }, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 }) as unknown as typeof WebSocket;
-
-  /** Prompts `mock$ `, echoes what is typed, answers each line with `you typed: <line>`; `exit` exits with code 0. */
-  function fakeShell(): WebSocket {
-    let line = '';
-    const socket = {
-      readyState: 0,
-      binaryType: 'blob',
-      onopen: null as ((e: Event) => void) | null,
-      onmessage: null as ((e: MessageEvent) => void) | null,
-      onclose: null as ((e: CloseEvent) => void) | null,
-      send(data: string | Uint8Array) {
-        if (typeof data === 'string') return; // resize
-        for (const ch of new TextDecoder().decode(data)) {
-          if (ch === '\x7f') {
-            if (line) out('\b \b');
-            line = line.slice(0, -1);
-          } else if (ch !== '\r') {
-            if (ch < ' ') continue; // Esc, Ctrl keys
-            line += ch;
-            out(ch);
-          } else if (line.trim() === 'exit') {
-            out('\r\n');
-            socket.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type: 'exit', code: 0 }) }));
-            socket.close();
-          } else {
-            out(`\r\nyou typed: ${line}\r\nmock$ `);
-            line = '';
-          }
-        }
-      },
-      close() {
-        if (socket.readyState === 3) return;
-        socket.readyState = 3;
-        later(() => socket.onclose?.(new CloseEvent('close')), 0);
-      },
-    };
-    const out = (text: string) => socket.readyState === 1 && socket.onmessage?.(new MessageEvent('message', { data: new TextEncoder().encode(text).buffer }));
-    later(() => {
-      if (socket.readyState !== 0) return;
-      socket.readyState = 1;
-      socket.onopen?.(new Event('open'));
-      out('mock$ ');
-    }, delay(30));
-    return socket as unknown as WebSocket;
-  }
-
   const realFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
@@ -625,7 +577,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     if (/\/changes$/.test(url.pathname)) await wait(fastMs(60, 20));
     // An aside takes a moment to answer.
     if (/\/aside$/.test(url.pathname)) await wait(fastMs(900, 40));
-    return route(method, url, body);
+    return terminal.route(method, url.pathname, body, init?.signal) ?? route(method, url, body);
   };
 
   /**
@@ -761,7 +713,6 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
 
     if (path === '/api/auth') return json(200, { authenticated: true, required: false });
     if (path === '/api/logout') return json(204);
-    if (path === '/api/connections') return json(200, { instance_id: 'mock-home', connections: [] });
     if (path === '/api/meta') return json(200, { ...st.meta, disk: worktrees.disk });
     if (path === '/api/session-stats' && method === 'GET') return json(200, {
       path: '/home/user/.config/uam/session-stats.txt',
@@ -849,7 +800,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     if (worktreed) return worktreed;
     if (path === '/api/glab' && method === 'GET') return json(200, {
       installed: true, checked_at: new Date().toISOString(), hostname: 'gitlab.example.com',
-      authenticated: true, username: 'alex', name: 'Alex Morgan',
+      authenticated: true, auth_source: 'pat', username: 'alex', name: 'Alex Morgan',
       token: { scopes: ['api', 'read_repository', 'write_repository'], expires_at: '2027-01-31' },
       ...(url.searchParams.get('project_id') ? { project: { path: 'platform/customer-portal', readable: true, access_level: 40 } } : {}),
     });
@@ -861,15 +812,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       const files = t.items.flatMap((i) => i.tool?.file_edits ?? []).map(({ path, kind, additions, deletions }) => ({ path, kind, additions, deletions }));
       return json(200, { timing_id: timing.id, ended_at: timing.ended_at, counts: timing.changes, files });
     }
-    // t20 touched a merge request and an issue in a signed-in GitLab project: its reply's outcome bar shows them.
+    // t20 touched a merge request and an issue in a signed-in GitLab project: its reply's outcome bar links them.
     if (path === '/api/sessions/t20/gitlab' && method === 'GET') return json(200, { supported: true, auto_investigate: false, can_investigate: false, origin: { host: 'gitlab.example.com', path: 'group/repo' } });
-    if (path === '/api/sessions/t20/gitlab/items' && method === 'GET') {
-      const known: Record<string, object> = {
-        'mr:42': { kind: 'mr', title: 'Replay focus events on re-attach', state: 'opened', pipeline_id: 91, pipeline_state: 'success', web_url: 'https://gitlab.example.com/group/repo/-/merge_requests/42' },
-        'issue:17': { kind: 'issue', title: 'Focus lost after re-attach', state: 'closed', web_url: 'https://gitlab.example.com/group/repo/-/issues/17' },
-      };
-      return json(200, { items: url.searchParams.getAll('ref').map((ref) => ({ ref, ...(known[ref] ?? { kind: '', error: 'unavailable' }) })) });
-    }
     if (/^\/api\/sessions\/[^/]+\/gitlab(?:\/refresh)?$/.test(path) && (method === 'GET' || method === 'POST')) return json(200, { supported: false, auto_investigate: !!st.settings.gitlab_auto_investigate, can_investigate: false });
     const accounted = account.route(method, path, body);
     if (accounted) return accounted;
@@ -902,7 +846,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       return json(200, { models: ['deepseek-v3.1:671b', 'gemma3:27b', 'gpt-oss:120b', 'gpt-oss:20b', 'kimi-k2:1t', 'qwen3-coder:480b', 'qwen3.5:397b'], key_present: true });
     }
     if (path === '/api/settings' && method === 'PATCH') {
-      for (const key of Object.keys(body)) if (key !== 'default_project_dir' && key !== 'token_prices' && key !== 'send_default' && key !== 'custom_models' && key !== 'task_defaults' && key !== 'terminal' && key !== 'utility_daily_limit' && key !== 'utility_unlimited' && key !== 'suggest_replies' && key !== 'compact_threshold' && key !== 'github_mcp' && key !== 'thread_messages' && key !== 'autopilot' && key !== 'review_held' && key !== 'gitlab_auto_investigate' && key !== 'gitlab_mr_prompt' && key !== 'commit_prompt' && key !== 'output_style' && key !== 'output_styles' && key !== 'coauthor' && key !== 'worktrees_dir' && key !== 'branch_prefix') return fail(400, `unknown setting "${key}"`);
+      for (const key of Object.keys(body)) if (key !== 'default_project_dir' && key !== 'token_prices' && key !== 'send_default' && key !== 'custom_models' && key !== 'task_defaults' && key !== 'terminal' && key !== 'utility_daily_limit' && key !== 'utility_unlimited' && key !== 'suggest_replies' && key !== 'compact_threshold' && key !== 'github_mcp' && key !== 'thread_messages' && key !== 'autopilot' && key !== 'review_held' && key !== 'gitlab_auto_investigate' && key !== 'gitlab_hosts' && key !== 'gitlab_mr_prompt' && key !== 'commit_prompt' && key !== 'output_style' && key !== 'output_styles' && key !== 'coauthor' && key !== 'worktrees_dir' && key !== 'branch_prefix') return fail(400, `unknown setting "${key}"`);
       if (body.default_project_dir !== undefined) {
         if (typeof body.default_project_dir !== 'string') return fail(400, 'default_project_dir must be a string');
         const dir = cleanPath(body.default_project_dir);
@@ -976,6 +920,15 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       if (body.gitlab_auto_investigate !== undefined) {
         if (typeof body.gitlab_auto_investigate !== 'boolean') return fail(400, 'gitlab_auto_investigate must be true or false');
         st.settings = { ...st.settings, gitlab_auto_investigate: body.gitlab_auto_investigate };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (Array.isArray(body.gitlab_hosts)) {
+        // Like the service: a host keeps its saved token unless a new one comes or it is cleared; the token never goes back.
+        const hosts = body.gitlab_hosts as GitLabHostPatch[];
+        if (hosts.some((h) => !h.host?.trim()) || new Set(hosts.map((h) => h.host.trim())).size < hosts.length) return fail(400, 'every GitLab host must be named once');
+        const had = (host: string) => !!st.settings.gitlab_hosts?.some((h) => h.host === host && h.token_present);
+        const saved = hosts.map((h) => ({ host: h.host.trim(), auth_source: (h.auth_source || 'auto') as GitLabAuthSource, token_present: !h.clear_token && (!!h.token || had(h.host.trim())) }));
+        st.settings = { ...st.settings, gitlab_hosts: saved.length ? saved : undefined };
         broadcast('settings', { settings: st.settings });
       }
       if (body.gitlab_mr_prompt !== undefined) {

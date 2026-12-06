@@ -24,8 +24,9 @@ const eventSocketPath = "/api/events/socket"
 //
 // The first message is the stream's HTTP status as text; on 200 the stream's
 // bytes follow as binary messages, and the socket closes when the stream ends.
-// Like the terminal, the handshake is refused cross-site and from an Origin
-// other than this Host or a public origin.
+// The cross-origin check in ServeHTTP skips GET, which a WebSocket handshake
+// is: a cross-site request is refused here, and Accept refuses an Origin other
+// than this Host or a public origin.
 func (s *Server) handleEventSocket(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		writeError(w, http.StatusForbidden, "cross-origin request rejected")
@@ -56,23 +57,21 @@ func (s *Server) handleEventSocket(w http.ResponseWriter, r *http.Request) {
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 }
 
+// originPattern is a public origin as a coder/websocket origin pattern,
+// which path.Match reads: the brackets of an IPv6 host are escaped.
+func originPattern(origin string) string {
+	return strings.NewReplacer(`\`, `\\`, `[`, `\[`, `*`, `\*`, `?`, `\?`).Replace(origin)
+}
+
 // eventSocketTarget is raw as a request target when it is one of the event
-// streams, this instance's or a connected instance's, and nothing else.
+// streams and nothing else.
 func eventSocketTarget(raw string) (*url.URL, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Fragment != "" || u.RawPath != "" || !strings.HasPrefix(u.Path, "/") || path.Clean(u.Path) != u.Path {
 		return nil, false
 	}
-	stream := u.Path
-	if rest, ok := strings.CutPrefix(stream, "/api/connected/"); ok {
-		id, inner, found := strings.Cut(rest, "/")
-		if !found || id == "" || (inner != "api/events" && inner != "api/events/detail") {
-			return nil, false
-		}
-		return u, true
-	}
-	switch stream {
-	case "/api/events", "/api/events/detail", "/api/connected-notifications/events":
+	switch u.Path {
+	case "/api/events", "/api/events/detail":
 		return u, true
 	}
 	return nil, false

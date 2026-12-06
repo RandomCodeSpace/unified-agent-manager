@@ -2,12 +2,10 @@ package web
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -70,37 +68,6 @@ func TestEventSocketCarriesTheEventStream(t *testing.T) {
 	}
 }
 
-func TestEventSocketCarriesAConnectedInstanceStream(t *testing.T) {
-	t.Parallel()
-	f := newConnectedProxyFixture(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "event: snapshot\ndata: {\"seq\":7}\n\n")
-		_ = http.NewResponseController(w).Flush()
-		<-r.Context().Done()
-	})
-	u, err := url.Parse(f.server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stream := "/api/connected/" + f.target.ID + "/api/events?session=task&uam_generation=" + strconv.FormatUint(f.target.Generation, 10)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	conn, _, err := websocket.Dial(ctx, "wss://"+u.Host+"/api/events/socket?path="+url.QueryEscape(stream), &websocket.DialOptions{
-		HTTPClient: f.client, HTTPHeader: http.Header{"Cookie": {cookieName + "=" + validCookie(f.home.srv, u.Host)}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.CloseNow() }()
-	if _, status := readSocket(t, conn); status != "200" {
-		t.Fatalf("status = %q, want 200", status)
-	}
-	// The proxied stream arrives as it is flushed, not when it ends.
-	if _, data := readSocket(t, conn); data != "event: snapshot\ndata: {\"seq\":7}\n\n" {
-		t.Fatalf("stream = %q", data)
-	}
-}
-
 func TestEventSocketPassesTheStreamStatusOn(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
@@ -142,12 +109,11 @@ func TestEventSocketRefusesOtherRoutesAndOrigins(t *testing.T) {
 		header http.Header
 		want   int
 	}{
-		"not a stream":       {"/api/settings", nil, http.StatusBadRequest},
-		"absolute URL":       {"http://example.test/api/events", nil, http.StatusBadRequest},
-		"dot segments":       {"/api/connected/x/../../api/settings", nil, http.StatusBadRequest},
-		"connected settings": {"/api/connected/c1/api/settings", nil, http.StatusBadRequest},
-		"cross-site":         {"/api/events", http.Header{"Sec-Fetch-Site": {"cross-site"}}, http.StatusForbidden},
-		"other origin":       {"/api/events", http.Header{"Origin": {"http://evil.test"}}, http.StatusForbidden},
+		"not a stream": {"/api/settings", nil, http.StatusBadRequest},
+		"absolute URL": {"http://example.test/api/events", nil, http.StatusBadRequest},
+		"dot segments": {"/api/events/../settings", nil, http.StatusBadRequest},
+		"cross-site":   {"/api/events", http.Header{"Sec-Fetch-Site": {"cross-site"}}, http.StatusForbidden},
+		"other origin": {"/api/events", http.Header{"Origin": {"http://evil.test"}}, http.StatusForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			conn, resp, err := dialEventSocket(t, httpSrv, tc.stream, true, tc.header)
@@ -165,19 +131,14 @@ func TestEventSocketRefusesOtherRoutesAndOrigins(t *testing.T) {
 func TestEventSocketTargets(t *testing.T) {
 	t.Parallel()
 	for raw, want := range map[string]bool{
-		"/api/events":                                          true,
-		"/api/events?session=s1&page=p":                        true,
-		"/api/events/detail?session=s1":                        true,
-		"/api/connected-notifications/events":                  true,
-		"/api/connected/c1/api/events?page=p":                  true,
-		"/api/connected/c1/api/events/detail":                  true,
-		"/api/connected/c1/api/connected-notifications/events": false,
-		"/api/connected//api/events":                           false,
-		"/api/events/socket":                                   false,
-		"api/events":                                           false,
-		"//host/api/events":                                    false,
-		"/api/events#x":                                        false,
-		"/api/%65vents":                                        false,
+		"/api/events":                   true,
+		"/api/events?session=s1&page=p": true,
+		"/api/events/detail?session=s1": true,
+		"/api/events/socket":            false,
+		"api/events":                    false,
+		"//host/api/events":             false,
+		"/api/events#x":                 false,
+		"/api/%65vents":                 false,
 	} {
 		if _, ok := eventSocketTarget(raw); ok != want {
 			t.Errorf("eventSocketTarget(%q) = %v, want %v", raw, ok, want)
@@ -188,8 +149,8 @@ func TestEventSocketTargets(t *testing.T) {
 func FuzzEventSocketTarget(f *testing.F) {
 	for _, seed := range []string{
 		"/api/events?session=s1",
-		"/api/connected/c1/api/events/detail",
-		"/api/connected/c1/../api/events",
+		"/api/events/detail",
+		"/api/events/../events",
 		"//host/api/events",
 		"/api/%65vents",
 		"http://x/api/events#f",
@@ -204,14 +165,8 @@ func FuzzEventSocketTarget(f *testing.F) {
 		if u.Scheme != "" || u.Host != "" || u.User != nil || u.Fragment != "" || path.Clean(u.Path) != u.Path {
 			t.Fatalf("eventSocketTarget(%q) accepted %#v", raw, u)
 		}
-		switch u.Path {
-		case "/api/events", "/api/events/detail", "/api/connected-notifications/events":
-		default:
-			rest, found := strings.CutPrefix(u.Path, "/api/connected/")
-			id, inner, _ := strings.Cut(rest, "/")
-			if !found || id == "" || (inner != "api/events" && inner != "api/events/detail") {
-				t.Fatalf("eventSocketTarget(%q) accepted path %q", raw, u.Path)
-			}
+		if u.Path != "/api/events" && u.Path != "/api/events/detail" {
+			t.Fatalf("eventSocketTarget(%q) accepted path %q", raw, u.Path)
 		}
 		// The stream is served from RequestURI, so it must name the same target.
 		again, ok := eventSocketTarget(u.RequestURI())

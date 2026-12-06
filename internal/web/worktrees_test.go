@@ -186,15 +186,15 @@ func TestWorktreeThreadFileRoutes(t *testing.T) {
 	})
 	t.Run("terminal", func(t *testing.T) {
 		setTerminal(t, ts.m, true)
-		term, err := ts.m.openTerminal(project, sum.ID)
+		run, err := ts.m.startCommandRun(context.Background(), project, sum.ID, "", "")
 		noErr(t, err)
-		dir := term.dir
-		ts.m.closeTerminal(term)
+		dir := run.dir
+		ts.m.finishCommandRun(run)
 		if dir != wt {
 			t.Fatalf("terminal dir = %q, want %q", dir, wt)
 		}
 		other := addProject(t, ts.m, t.TempDir())
-		if _, err := ts.m.openTerminal(other, sum.ID); err == nil {
+		if _, err := ts.m.startCommandRun(context.Background(), other, sum.ID, "", ""); err == nil {
 			t.Fatal("a Thread of another Project opened the terminal")
 		}
 	})

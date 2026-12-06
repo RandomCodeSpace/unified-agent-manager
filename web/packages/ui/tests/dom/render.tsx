@@ -1,5 +1,5 @@
 // Renders the real app the way main.tsx does under `vite dev ?mock`: the in-browser fake of the
-// service (src/mock/install.ts) replaces fetch, EventSource, WebSocket and XMLHttpRequest first.
+// service (src/mock/install.ts) replaces fetch, EventSource and XMLHttpRequest first.
 import { StrictMode } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

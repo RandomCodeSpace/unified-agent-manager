@@ -1,6 +1,5 @@
 import { createContext, useContext, useMemo, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import type { ExtraProps } from 'react-markdown';
-import { useApi } from '../ApiContext';
 import type { Item, Reference } from '../api';
 import { citedNumbers, referenceName, referenceWords } from '../lib/references';
 import { Tip } from './ui/tooltip';
@@ -24,8 +23,7 @@ export function put(key: string, value: Held) {
 }
 
 export function useHeld(sessionId: string | undefined, replyId: string | undefined): [string, Held | undefined] {
-  const api = useApi();
-  const key = sessionId && replyId ? `${api.cacheKey(sessionId)}\n${replyId}` : '';
+  const key = sessionId && replyId ? `${sessionId}\n${replyId}` : '';
   return [key, useSyncExternalStore(subscribe, () => (key ? held.get(key) : undefined))];
 }
 

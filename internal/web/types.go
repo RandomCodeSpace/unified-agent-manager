@@ -223,8 +223,7 @@ type Settings struct {
 	// GitLab pipeline fails; omitted while off, the default.
 	GitLabAutoInvestigate bool `json:"gitlab_auto_investigate,omitempty"`
 	// GitLabMRPrompt is the owner's instructions for pull and merge requests
-	// (git_rules.go), which also write GitLab merge request descriptions
-	// (mr_description.go); omitted while the default is used.
+	// (git_rules.go); omitted while the default is used.
 	GitLabMRPrompt string `json:"gitlab_mr_prompt,omitempty"`
 	// CommitPrompt is the owner's instructions for commit messages
 	// (git_rules.go); omitted while the default is used.
@@ -242,6 +241,28 @@ type Settings struct {
 	// BranchPrefix starts the names of the branches uam makes for Threads
 	// (cleanBranchPrefix); nil is store.DefaultBranchPrefix, "" no prefix.
 	BranchPrefix *string `json:"branch_prefix,omitempty"`
+	// GitLabHosts are the GitLab hosts with their own credential settings
+	// (gitlab_auth.go); omitted when there are none.
+	GitLabHosts []GitLabHostSetting `json:"gitlab_hosts,omitempty"`
+}
+
+// GitLabHostSetting is one GitLab host in Settings. No token value is ever
+// sent: TokenPresent says a personal access token is saved, TokenError why a
+// saved one cannot be used.
+type GitLabHostSetting struct {
+	Host         string `json:"host"`
+	AuthSource   string `json:"auth_source,omitempty"`
+	TokenPresent bool   `json:"token_present"`
+	TokenError   string `json:"token_error,omitempty"`
+}
+
+// GitLabHostPatch is one GitLab host in a settings change. An empty Token
+// keeps the host's saved token unless ClearToken is set.
+type GitLabHostPatch struct {
+	Host       string `json:"host"`
+	AuthSource string `json:"auth_source"`
+	Token      string `json:"token"`
+	ClearToken bool   `json:"clear_token"`
 }
 
 // CustomModel is one custom model in Settings. APIKeyEnv names an environment
@@ -288,9 +309,6 @@ type Quota struct {
 
 // Meta is the /api/meta response.
 type Meta struct {
-	InstanceID      string         `json:"instance_id"`
-	ProtocolMajor   int            `json:"protocol_major"`
-	Capabilities    []string       `json:"capabilities"`
 	Version         string         `json:"version"`
 	Providers       []ProviderInfo `json:"providers"`
 	RecentWorkdirs  []string       `json:"recent_workdirs"`

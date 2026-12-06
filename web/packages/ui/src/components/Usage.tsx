@@ -1,16 +1,14 @@
 import { useApi } from '../ApiContext';
 import { Check, Cpu, Info, Terminal, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useContext, useEffect, useState } from 'react';
-import { describeError, taskName, type ApiClient, type ConnectedStatus, type ModelCalls, type Quota, type TokenPeriodKey, type TokenPriceCatalog, type TokenUsageReport } from '../api';
-import { useFederation, type Machine } from '../FederationContext';
+import { describeError, taskName, type ApiClient, type ModelCalls, type Quota, type TokenPeriodKey, type TokenPriceCatalog, type TokenUsageReport } from '../api';
 import { cn } from '../lib/cn';
 import { accountQuota, formatCount, planName, quotaBurn, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
-import { dateTime, Note, Num, timeAgo, useApp } from './common';
-import { aggregateUsageModels, estimateCacheSaving, groupUsageModels, mergeTokenReports, sumCacheSavings } from '../lib/token-usage';
+import { dateTime, Num, timeAgo, useApp } from './common';
+import { aggregateUsageModels, estimateCacheSaving, groupUsageModels } from '../lib/token-usage';
 import { Count, costText, MODEL_COLORS, modelNames, ModelRows, TokenSplitValues } from './UsageModels';
 import { Button, rowClass } from './ui/button';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
-import { Select } from './ui/select';
 import { HelpTip, Tip } from './ui/tooltip';
 import { ModelCallsContext, modelCallsLines } from './ModelPhase';
 import { TaskList } from './taskActions';
@@ -28,24 +26,11 @@ const COLLECTION_STATUS = {
   unavailable: 'Local harness usage is unavailable. Showing available usage.',
 };
 
-/** One machine's last reads: its recorded usage and its price catalog. */
+/** The last reads: the recorded usage and the price catalog. */
 interface Reading { report: TokenUsageReport | null; error: string | null; prices: TokenPriceCatalog | null; priceError: boolean }
 const UNREAD: Reading = { report: null, error: null, prices: null, priceError: false };
 
-/** A machine the Tokens section reads; `down` says why it cannot report, without asking it. */
-interface Source { id: string; label: string; client: ApiClient; down?: string }
-
-const ALL_MACHINES = '*';
-const DOWN: Partial<Record<ConnectedStatus['status'], string>> = { offline: 'offline', 'auth-required': 'needs a new access key', unsupported: 'needs an update', 'account-mismatch': 'linked to a different Copilot account' };
-
-/** Why a connected machine cannot report usage now, said after "not included:". */
-function cannotReport(machine: Machine): string | undefined {
-  if (!machine.connection) return undefined;
-  if (!machine.connection.capabilities.includes('usage-v1')) return 'needs an update';
-  return DOWN[machine.status.status];
-}
-
-/** Reads one machine's recorded usage and prices while the popover is open, every 15 seconds. */
+/** Reads the recorded usage and prices while the popover is open, every 15 seconds. */
 function UsageReader({ id, client, retry, onRead }: Readonly<{ id: string; client: ApiClient; retry: number; onRead: (id: string, patch: Partial<Reading>) => void }>) {
   useEffect(() => {
     let current = true;
@@ -80,7 +65,6 @@ function UsageReader({ id, client, retry, onRead }: Readonly<{ id: string; clien
 
 export function UsageContent({ onClose, onAddPrices, now }: Readonly<{ onClose: () => void; onAddPrices?: () => void; now: number }>) {
   const api = useApi();
-  const federation = useFederation();
   const { usage, meta } = useApp();
   const quotas = (usage?.quotas ?? []).filter((q, _i, all) => !q.unlimited || !all.some((other) => other.provider === q.provider && !other.unlimited));
   const [period, setPeriod] = useState<TokenPeriodKey>('today');
@@ -98,33 +82,21 @@ export function UsageContent({ onClose, onAddPrices, now }: Readonly<{ onClose: 
       return next;
     });
   }, []);
-  // With an enabled connection, tokens are every machine's (they never overlap); the allowance is the account's, so it is not.
-  const machines = federation?.machines && federation.machines.length > 1 ? federation.machines : null;
-  const sources: Source[] = machines ? machines.map((m) => ({ id: m.id, label: m.label, client: m.client, down: cannotReport(m) })) : [{ id: '', label: 'Main Server', client: api }];
-  const [scope, setScope] = useState(ALL_MACHINES);
-  const one = machines ? sources.find((source) => source.id === scope) : sources[0];
-  const states = sources.map((source) => {
-    const reading = readings[source.id] ?? UNREAD;
-    return { source, reading, reason: source.down ?? (reading.error ? 'could not read usage' : reading.report ? undefined : 'still loading') };
-  });
-  const included = states.filter((state) => !state.reason);
-  const excluded = one ? [] : states.filter((state) => state.reason);
-  const reading = one ? readings[one.id] ?? UNREAD : null;
-  const report = reading ? reading.report : included.length ? mergeTokenReports(included.map((state) => state.reading.report!)) : null;
-  const error = one ? (one.down ? `${one.label}: ${one.down}.` : reading!.error) : !included.length && excluded.every((state) => state.reason !== 'still loading') ? 'No instance is available.' : null;
-  const priceFailures = one ? (reading!.priceError ? [one] : []) : included.filter((state) => state.reading.priceError).map((state) => state.source);
-  const pricesLoading = (one ? [reading!] : included.map((state) => state.reading)).some((r) => r.prices === null && !r.priceError);
+  const reading = readings[''] ?? UNREAD;
+  const report = reading.report;
+  const error = reading.error;
+  const pricesLoading = reading.prices === null && !reading.priceError;
   const shown = report?.periods[period];
   const models = groupUsageModels(shown?.models ?? []);
   const combined = aggregateUsageModels(models, 'All models');
-  const saved = one ? estimateCacheSaving(shown?.models ?? [], reading!.prices) : sumCacheSavings(included.map((state) => estimateCacheSaving(state.reading.report!.periods[period].models, state.reading.prices)));
+  const saved = estimateCacheSaving(shown?.models ?? [], reading.prices);
   const unpriced = models.filter((model) => model.cost_usd === null || model.cost_partial).length;
   const names = modelNames(meta);
   const account = accountQuota(quotas);
   const [scrolled, setScrolled] = useState(false);
   const calls = useContext(ModelCallsContext);
   return <>
-    {sources.map((source) => !source.down && <UsageReader key={source.id} id={source.id} client={source.client} retry={retry} onRead={onRead} />)}
+    <UsageReader id="" client={api} retry={retry} onRead={onRead} />
     <PanelHead scrolled={scrolled} className="px-4 pt-3 pb-2">
       <div className="flex items-center gap-1">
         <h2 className="text-display-sm text-ink">Usage</h2>
@@ -148,13 +120,7 @@ export function UsageContent({ onClose, onAddPrices, now }: Readonly<{ onClose: 
         {quotas.length === 0 && <PanelSection label="Allowance"><p className="text-caption text-muted">Account usage not reported yet.</p></PanelSection>}
         {quotas.map((quota) => <Allowance key={`${quota.provider}:${quota.type}`} quota={quota} now={now} stale={usage?.stale} provider={meta?.providers.find((p) => p.name === quota.provider)?.display_name ?? quota.provider} />)}
       </div>
-      <PanelSection label="Tokens" meta="recorded by UAM" className={cn('@container min-w-0', all ? 'min-h-48 flex-1' : 'shrink-0')} action={machines && (
-        // Compact like the period tabs: 24px, with a hit area grown as a small button's.
-        <Select aria-label="Instance" value={one ? scope : ALL_MACHINES} onValueChange={setScope} className="relative h-6 w-auto max-w-40 gap-1 px-2 text-caption after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] pointer-coarse:min-h-6 pointer-coarse:after:-inset-y-2.5" items={[
-          { value: ALL_MACHINES, label: 'All instances' },
-          ...sources.map((source) => ({ value: source.id, label: source.label })),
-        ]} />
-      )}>
+      <PanelSection label="Tokens" meta="recorded by UAM" className={cn('@container min-w-0', all ? 'min-h-48 flex-1' : 'shrink-0')}>
       <div role="group" aria-label="Usage period" className="flex rounded-sm bg-sunken p-0.5">
         {PERIODS.map(({ key, label }) => <Button key={key} size="sm" className="flex-1 px-1 aria-pressed:bg-raised aria-pressed:shadow-raised" aria-pressed={key === period} onClick={() => setPeriod(key)}>{label}</Button>)}
       </div>
@@ -162,12 +128,10 @@ export function UsageContent({ onClose, onAddPrices, now }: Readonly<{ onClose: 
         <span className="min-w-0 flex-1">{report ? 'Could not refresh usage. Showing the last read. ' : 'Could not load usage. '}{error}</span>
         <Button size="sm" onClick={() => setRetry((n) => n + 1)}>Retry</Button>
       </div>}
-      {priceFailures.length > 0 && shown && <div className="mt-3 flex items-center gap-2 text-caption text-muted">
-        <span className="min-w-0 flex-1">Could not load token prices{one ? '' : ` for ${priceFailures.map((source) => source.label).join(', ')}`}.</span>
+      {reading.priceError && shown && <div className="mt-3 flex items-center gap-2 text-caption text-muted">
+        <span className="min-w-0 flex-1">Could not load token prices.</span>
         <Button size="sm" onClick={() => setRetry((n) => n + 1)}>Retry prices</Button>
       </div>}
-      {/* An instance left out of All instances is named, never silently skipped. */}
-      {shown && excluded.map(({ source, reason }) => <Note key={source.id} className="mt-2 [overflow-wrap:anywhere]">{source.label} not included: {reason}</Note>)}
       {!shown && !error && <p role="status" className="py-4 text-muted">Loading usage…</p>}
       {shown && <>
         <div className="grid grid-cols-3 gap-3 py-2 @max-[22rem]:grid-cols-2">
@@ -200,9 +164,9 @@ export function UsageContent({ onClose, onAddPrices, now }: Readonly<{ onClose: 
         {models.length > 0 && <div className="flex items-center justify-between gap-2 pb-1"><h3 className="font-medium text-ink">{all ? 'All models' : models.length > 5 ? 'Top 5 models' : 'Models'}</h3><span className="text-meta text-muted">By token usage</span></div>}
       </>}
     {shown && <>
-      {/* Keyed by machine and view, so another machine's rows or the other view cross-fade in (`base`); the totals above change in place. */}
+      {/* Keyed by view, so the other view cross-fades in (`base`); the totals above change in place. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling. */}
-      <div key={`${one?.id ?? ALL_MACHINES}:${all}`} className={cn('min-w-0 animate-fade-in', all && 'min-h-24 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain')} role="region" aria-label="Model usage" tabIndex={all ? 0 : undefined}>
+      <div key={String(all)} className={cn('min-w-0 animate-fade-in', all && 'min-h-24 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain')} role="region" aria-label="Model usage" tabIndex={all ? 0 : undefined}>
 
         {models.length === 0 ? <p className="py-4 text-caption text-muted">No usage recorded for this period.</p> : <ModelRows models={models} colors={colors} names={names} limit={all ? undefined : 5} />}
       </div>

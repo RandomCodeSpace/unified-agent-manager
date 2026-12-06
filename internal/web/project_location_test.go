@@ -94,23 +94,3 @@ func TestProjectLocationRoutes(t *testing.T) {
 	}
 	listing("", filepath.Clean(home))
 }
-
-func TestConnectedProjectLocationStaysWithInstance(t *testing.T) {
-	t.Parallel()
-	f := newConnectedTestFleet(t)
-	a, b, c := f.nodes[0], f.nodes[1], f.nodes[2]
-	ab := a.connect(t, b)
-	dirA, dirB := t.TempDir(), t.TempDir()
-	a.request(t, http.MethodPatch, "/api/settings", map[string]string{"default_project_dir": dirA}, http.StatusOK)
-	a.request(t, http.MethodPatch, connectedTestPath(ab, "/api/settings"), map[string]string{"default_project_dir": dirB}, http.StatusOK)
-	if a.m.Settings().DefaultProjectDir != dirA || b.m.Settings().DefaultProjectDir != dirB || c.m.Settings().DefaultProjectDir != "" {
-		t.Fatal("project locations crossed instance ownership")
-	}
-	for endpoint, want := range map[string]string{"/api/fs/dirs": dirA, connectedTestPath(ab, "/api/fs/dirs"): dirB} {
-		_, data := a.request(t, http.MethodGet, endpoint, nil, http.StatusOK)
-		var got DirList
-		if err := json.Unmarshal(data, &got); err != nil || got.Path != want {
-			t.Fatalf("%s listed %q, want %q: %v", endpoint, got.Path, want, err)
-		}
-	}
-}

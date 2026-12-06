@@ -1,6 +1,4 @@
 import { useEffect, useEffectEvent, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { ApiClient } from '../api';
-import type { FederationView } from '../FederationContext';
 import { decodePath } from './markdown';
 
 export const HASH_PREFIX = '#task=';
@@ -33,10 +31,7 @@ export function hashAgent(path = window.location.hash): { task: string; agent: s
  * The view and the URL fragment, kept in step both ways: the view on screen is written to the fragment (a move
  * between views adds a history entry, flagged in `pushView`), and a fragment the user navigates to shows its view.
  */
-export function useHashRoute({ api, federated, onRoute, pushView: pushViewRef, selectedId, shownAgent, settingsOpen, routinesFor, select, showSettings, showRoutines, setAgentView }: {
-  api: ApiClient;
-  federated: boolean;
-  onRoute: FederationView['onRoute'] | undefined;
+export function useHashRoute({ pushView: pushViewRef, selectedId, shownAgent, settingsOpen, routinesFor, select, showSettings, showRoutines, setAgentView }: {
   /** Set by a move between views; named as a ref inside, which is what lets the lint rules allow writing it. */
   pushView: RefObject<boolean>;
   selectedId: string | null;
@@ -60,18 +55,15 @@ export function useHashRoute({ api, federated, onRoute, pushView: pushViewRef, s
   useEffect(() => {
     if (writtenHash.current === viewHash) return;
     const push = pushViewRef.current;
-    // Under federation the owner writes the fragment (with the instance identity); it declines until the route is resolved, and a later render retries.
-    if (onRoute && !onRoute(viewHash, push)) return;
     pushViewRef.current = false;
     writtenHash.current = viewHash;
-    if (onRoute || window.location.hash === viewHash) return;
+    if (window.location.hash === viewHash) return;
     const url = `${window.location.pathname}${window.location.search}${viewHash}`;
     if (push) history.pushState(null, '', url);
     else history.replaceState(null, '', url);
   });
   // A fragment the user navigates to (Back/Forward, a pasted or edited URL) shows its view; the writes
   // above fire neither event. Traversing history fires both, so a fragment already on screen is skipped.
-  // Under federation the owner resolves the fragment and announces this instance's part of it.
   // `force`: a click on the view already shown still runs its navigation (it closes the drawer).
   const followHash = useEffectEvent((h: string, force = false) => {
     if (!force && h === viewHash) return;
@@ -88,14 +80,6 @@ export function useHashRoute({ api, federated, onRoute, pushView: pushViewRef, s
     pushViewRef.current = false;
   });
   useEffect(() => {
-    if (federated) {
-      const navigate = (event: Event) => {
-        const detail = (event as CustomEvent<{path: string; connection: string; force?: boolean}>).detail;
-        if (detail.connection === (api.owner?.id ?? '')) followHash(detail.path, detail.force);
-      };
-      window.addEventListener('uam-route', navigate);
-      return () => window.removeEventListener('uam-route', navigate);
-    }
     const onHash = () => followHash(window.location.hash);
     window.addEventListener('hashchange', onHash);
     window.addEventListener('popstate', onHash);
@@ -103,5 +87,5 @@ export function useHashRoute({ api, federated, onRoute, pushView: pushViewRef, s
       window.removeEventListener('hashchange', onHash);
       window.removeEventListener('popstate', onHash);
     };
-  }, [api, federated]);
+  }, []);
 }

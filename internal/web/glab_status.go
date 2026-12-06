@@ -3,18 +3,21 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 )
 
-// Only explicit public metadata crosses the API boundary. CLI diagnostics and
-// authentication output can contain credentials and are never returned.
+// Only explicit public metadata crosses the API boundary. Credential helper
+// output and GitLab error bodies can contain credentials and are never
+// returned. Installed reports glab on the service's PATH; GitLab does not
+// need it. AuthSource names the credential source in use, "none" for none.
 type glabStatus struct {
 	Installed     bool               `json:"installed"`
+	AuthSource    string             `json:"auth_source,omitempty"`
 	CheckedAt     time.Time          `json:"checked_at"`
 	Hostname      string             `json:"hostname,omitempty"`
 	Authenticated bool               `json:"authenticated"`
@@ -50,44 +53,41 @@ func (s *Server) handleGlabStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, checkGlabStatus(r.Context(), dir))
+	writeJSON(w, http.StatusOK, s.m.checkGlabStatus(r.Context(), dir))
 }
 
-func checkGlabStatus(ctx context.Context, projectDir string) glabStatus {
+func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) glabStatus {
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
 	out := glabStatus{CheckedAt: time.Now().UTC()}
-	bin, err := exec.LookPath("glab")
-	if err != nil {
-		out.Message = "Install glab on the UAM server and make it available on the service's PATH."
-		return out
-	}
-	out.Installed = true
-	gate := glabGate{executable: bin}
+	api := m.glab.client()
+	_, err := api.lookPath("glab")
+	out.Installed = err == nil
+	var gate glabGate
 	if projectDir != "" {
 		var ok bool
-		gate, ok = glabOrigin(ctx, projectDir)
-		if !ok {
+		if gate, ok = m.glab.origin(ctx, projectDir); !ok {
 			out.Message = "This project's origin is not a supported GitLab remote. Choose a GitLab project or the default instance."
 			return out
 		}
 		out.Project = &glabProjectStatus{Path: gate.Path}
 	} else {
-		// Resolve the default outside a checkout, using glab's own environment
-		// and config precedence instead of reading its credential file.
-		gate.Dir, err = os.UserHomeDir()
-		if err != nil {
-			out.Message = "The UAM service's home directory is unavailable."
+		gate = glabGate{Host: m.defaultGitLabHost(ctx), api: api}
+		if gate.Host == "" {
+			out.Message = "No GitLab instance is configured. Add a GitLab host in Settings, or set GITLAB_HOST on the UAM server."
 			return out
 		}
-		host, runErr := glabExec(ctx, glabTimeout, gate.Dir, bin, false, "config", "get", "host")
-		host = strings.TrimSpace(host)
-		u, parseErr := url.Parse("https://" + host)
-		if runErr != nil || parseErr != nil || u.Hostname() == "" || u.Host != host || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-			out.Message = "Could not resolve glab's default instance. Check glab configuration on the UAM server."
-			return out
+		// Match a configured project on this host so non-standard ports (or a
+		// local loopback GitLab) use the remote's API base outside a project.
+		if projGate, ok := m.gitLabProjectForHost(ctx, gate.Host); ok {
+			gate.base, gate.Dir = projGate.base, projGate.Dir
 		}
-		gate.Host = host
+	}
+	out.AuthSource = api.source(ctx, gate.Host, gate.Dir)
+	if out.AuthSource == gitLabAuthNone {
+		out.Hostname = gate.Host
+		out.Message = "No GitLab credentials were found for this instance. Add a personal access token below, set GITLAB_TOKEN, or sign in with Git Credential Manager or glab on the UAM server."
+		return out
 	}
 	out.Hostname = gate.Host
 	var user struct {
@@ -96,7 +96,7 @@ func checkGlabStatus(ctx context.Context, projectDir string) glabStatus {
 		Name     string `json:"name"`
 	}
 	if !glabStatusRead(ctx, gate, "user", &user) || user.ID <= 0 || user.Username == "" {
-		out.Message = "Could not verify authentication. Check glab sign-in and connectivity for this instance on the UAM server."
+		out.Message = "GitLab did not accept the credential. Check the token and connectivity for this instance."
 		return out
 	}
 	out.Authenticated, out.Username, out.Name = true, user.Username, user.Name
@@ -114,9 +114,8 @@ func checkGlabStatus(ctx context.Context, projectDir string) glabStatus {
 			Scopes    []string `json:"scope"`
 			ExpiresIn *int64   `json:"expires_in"`
 		}
-		// This URL keeps the exact authenticated host, outside /api/v4. glab
-		// supplies its own Authorization header; UAM never reads the token.
-		if glabStatusRead(ctx, gate, "https://"+gate.Host+"/oauth/token/info", &oauth) && oauth.OwnerID == user.ID && oauth.Scopes != nil {
+		// This address is outside /api/v4 on the same host.
+		if glabStatusReadPath(ctx, gate, "oauth/token/info", &oauth) && oauth.OwnerID == user.ID && oauth.Scopes != nil {
 			out.Token = &glabTokenStatus{Scopes: oauth.Scopes}
 			if oauth.ExpiresIn != nil {
 				expires := time.Now().UTC().Add(time.Duration(*oauth.ExpiresIn) * time.Second).Format(time.RFC3339)
@@ -152,7 +151,70 @@ func checkGlabStatus(ctx context.Context, projectDir string) glabStatus {
 // Endpoints are fixed by the caller; the only variable suffix is an escaped
 // project path from its existing origin. No mutation or pagination is requested.
 func glabStatusRead(ctx context.Context, gate glabGate, endpoint string, dst any) bool {
-	body, err := glabExec(ctx, glabTimeout, gate.Dir, gate.executable, false,
-		"api", "--hostname", gate.Host, "--method", "GET", endpoint)
-	return err == nil && json.Unmarshal([]byte(body), dst) == nil
+	_, err := gitLabGetJSON(ctx, gate, endpoint, dst)
+	return err == nil
+}
+
+func glabStatusReadPath(ctx context.Context, gate glabGate, path string, dst any) bool {
+	resp, err := gate.client().get(ctx, gate, path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return json.NewDecoder(io.LimitReader(resp.Body, gitLabResponseLimit)).Decode(dst) == nil
+}
+
+// defaultGitLabHost is the instance to check outside a project: the first
+// configured host, else GITLAB_HOST, else glab's default when installed.
+func (m *Manager) defaultGitLabHost(ctx context.Context) string {
+	api := m.glab.client()
+	candidates := []string{}
+	if hosts := api.hostList(); len(hosts) > 0 {
+		candidates = append(candidates, hosts[0].Host)
+	}
+	candidates = append(candidates, api.getenv("GITLAB_HOST"))
+	if bin, err := api.lookPath("glab"); err == nil {
+		if home, err := os.UserHomeDir(); err == nil {
+			out, _ := api.run(ctx, home, "", []string{"NO_COLOR=1"}, bin, "config", "get", "host")
+			candidates = append(candidates, out)
+		}
+	}
+	for _, c := range candidates {
+		if host := cleanGitLabHost(c); host != "" {
+			return host
+		}
+	}
+	return ""
+}
+
+// gitLabProjectForHost finds a registered project whose GitLab origin matches
+// host so Settings → GitLab can reuse its API base (e.g., custom port or local
+// loopback instance) when no project_id is specified.
+func (m *Manager) gitLabProjectForHost(ctx context.Context, host string) (glabGate, bool) {
+	m.mu.Lock()
+	dirs := make([]string, 0, len(m.projects))
+	for _, p := range m.projects {
+		if p.Dir != "" {
+			dirs = append(dirs, p.Dir)
+		}
+	}
+	m.mu.Unlock()
+	for _, dir := range dirs {
+		if gate, ok := m.glab.origin(ctx, dir); ok && gate.Host == host {
+			return gate, true
+		}
+	}
+	return glabGate{}, false
+}
+
+// cleanGitLabHost is raw as a bare lower-case host name (an https:// prefix
+// dropped), or "" when it is not one.
+func cleanGitLabHost(raw string) string {
+	host := strings.ToLower(strings.TrimSpace(raw))
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "https://"), "/")
+	u, err := url.Parse("https://" + host)
+	if host == "" || err != nil || u.Host != host || u.Port() != "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	return host
 }

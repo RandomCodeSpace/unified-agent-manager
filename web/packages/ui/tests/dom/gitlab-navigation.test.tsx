@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { openMenu, renderApp } from './render';
+import { openMenu, openTask, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -25,4 +25,16 @@ test('a narrow header folds no GitLab item into the menu either', async () => {
   const menu = await openMenu(user, 'Thread actions');
   expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeTruthy();
   expect(menu.queryByRole('menuitem', { name: /GitLab/ })).toBeNull();
+});
+
+test('a reply\'s GitLab items are direct links to GitLab in a new tab; no side panel opens', async () => {
+  const { user } = await openTask('t20');
+  const strip = within(await screen.findByRole('group', { name: 'GitLab items in this turn' }));
+  const link = strip.getByRole('link', { name: '!42' });
+  expect(link.getAttribute('href')).toBe('https://gitlab.example.com/group/repo/-/merge_requests/42');
+  expect(link.getAttribute('target')).toBe('_blank');
+  expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  link.addEventListener('click', (e) => e.preventDefault());
+  await user.click(link);
+  expect(screen.queryByRole('complementary', { name: 'GitLab' })).toBeNull();
 });

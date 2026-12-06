@@ -44,7 +44,6 @@ needs, all in one step when it needs several:
 - `references/notes.md`: `uam trail:`, `uam memory:` and `uam read-once:`
   notes, repeated denials, and a budget (`uam budget:` notes and the handoff
   at the limit).
-- `references/gitlab.md`: `glab` in a GitLab Project.
 - `references/commands.md`: the slash commands the owner can run, plan mode
   and autopilot.
 

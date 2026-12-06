@@ -1,9 +1,8 @@
 import { useApi } from './ApiContext';
-import { scopedMachine, useFederation } from './FederationContext';
 import { recentProjection } from './lib/historyState';
 import { DetailsProvider } from './components/Details';
 import { X } from 'lucide-react';
-import { Suspense, lazy, startTransition, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { Suspense, lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { describeError, newRequestId, onUnauthorized, readOnly, taskName, type Interaction, type Project, type SessionDetail, type SessionSummary } from './api';
 import { initialState, loggedIn, reducer, type Auth } from './state';
 import { AppContext, Dot, useMedia } from './components/common';
@@ -16,7 +15,7 @@ import { NewTaskPalette } from './components/ProjectPicker';
 import { Brand, CONNECTION_TEXT, Sidebar, SidebarRail, SidebarToggle, type WorkspaceActions } from './components/Sidebar';
 import { cn } from './lib/cn';
 import { newTaskKey, parseDraft, serializeDraft } from './lib/drafts';
-import { needsYouCount, newTaskProject as paletteStart, putAwayWork, tasksOf } from './lib/tasks';
+import { needsYouCount, putAwayWork, tasksOf } from './lib/tasks';
 import { setViewing, startNotifications } from './lib/notify';
 import { clearArchive, forgetArchive } from './lib/historyArchive';
 import { RecentTasks } from './lib/recentTasks';
@@ -32,12 +31,11 @@ import { TooltipProvider } from './components/ui/tooltip';
 import { readJSON, writeJSON } from './lib/storage';
 import { useChangesSheet } from './lib/useChangesSheet';
 import { useEventStream, type SweptMembership } from './lib/useEventStream';
-import { useMachineActions } from './lib/useMachineActions';
 import { useMeta } from './lib/useMeta';
 import { COARSE, useNewTask, type NewTaskDraft } from './lib/useNewTask';
 import { usePageTitle } from './lib/usePageTitle';
 import { useReadMarks } from './lib/useReadMarks';
-import { ALL_ROUTINES, HASH_PREFIX, SETTINGS_HASH, hashAgent, hashRoutines, hashSelection, useHashRoute } from './lib/useHashRoute';
+import { ALL_ROUTINES, SETTINGS_HASH, hashAgent, hashRoutines, hashSelection, useHashRoute } from './lib/useHashRoute';
 import { useDrawer, useSidebar } from './lib/useSidebar';
 import { useThreadKeys } from './lib/useThreadKeys';
 import { useTypeToCompose } from './lib/useTypeToCompose';
@@ -53,15 +51,17 @@ const SettingsView = lazy(() => import('./components/Settings').then((m) => ({ d
 const RoutinesView = lazy(() => import('./components/Routines').then((m) => ({ default: m.RoutinesView })));
 
 type ProjectDialog = { kind: 'add' } | { kind: 'edit'; project: Project } | null;
-/** `owner`: another machine's Task (connected instances), confirmed here and run against that machine. */
-type TaskDialog = { kind: 'delete' | 'close'; id: string; owner?: string } | null;
+type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
 
 /** Below this the sidebar is a drawer (DESIGN.md breakpoints). */
 const NARROW = '(max-width: 959px)';
 /** From this width the Changes sheet sits beside the column instead of over it. */
 const SHEET_INLINE = '(min-width: 1280px)';
 
+const FILTER_KEY = 'uam.projectFilter';
 /** When the owner last had each Task on screen, by this browser's clock: "Since you left" counts from it. */
+const LOOKED_KEY = 'uam.looked';
+const VIEWED_KEY = 'uam.viewed';
 
 /** When this browser first ran the Task list's read tracking: a Task never opened here and changed since is unread. */
 
@@ -75,28 +75,9 @@ const SHELL = 'grid h-[var(--app-height,100dvh)] mt-[var(--app-top,0px)] overflo
 
 export default function App() {
   const api = useApi();
-  const FILTER_KEY = api.storageKey('uam.projectFilter');
-  const LOOKED_KEY = api.storageKey('uam.looked');
-  const VIEWED_KEY = api.storageKey('uam.viewed');
-  const federation = useFederation();
-  const onAuth = federation?.onAuth;
-  const onRoute = federation?.onRoute;
-  const forwardEvent = federation?.onEvent;
-  const onTerminal = federation?.onTerminal;
-  const initialPath = federation?.initialPath;
-  const federated = !!federation;
-  // With connected instances, every machine; switching the one on screen starts its view from what is known of it, without a blank page.
-  const machines = federation?.machines;
-  // The instance the sidebar's switcher scoped the Task list to: Home lists its Tasks alone.
-  const scope = scopedMachine(federation);
-  const here = api.owner?.id ?? '';
-  const [auth, setAuth] = useState<Auth>(() => (federation?.authenticated ? 'in' : 'checking'));
+  const [auth, setAuth] = useState<Auth>('checking');
   const [authRequired, setAuthRequired] = useState(true);
-  const [state, dispatch] = useReducer(reducer, initialState, (s) => {
-    const seed = federation?.seed;
-    const known = seed?.loaded ? { loaded: true, projects: seed.projects, sessions: seed.sessions, settings: seed.settings, usage: seed.usage } : {};
-    return { ...s, ...known, selectedId: hashSelection(initialPath) };
-  });
+  const [state, dispatch] = useReducer(reducer, initialState, (s) => ({ ...s, selectedId: hashSelection() }));
   const latestSessions = useRef(state.sessions);
   useLayoutEffect(() => { latestSessions.current = state.sessions; }, [state.sessions]);
   const [recentTasks] = useState(() => new RecentTasks());
@@ -106,7 +87,6 @@ export default function App() {
   useLayoutEffect(() => {
     confirmedDetail.current = auth === 'in' && state.connection === 'connected' ? state.detail && recentProjection(state.detail) : null;
   }, [auth, state.connection, state.detail]);
-  const metaCache = federation?.metaCache;
   const narrow = useMedia(NARROW);
   const sheetInline = useMedia(SHEET_INLINE);
   const [notice, setNotice] = useState<string | null>(null);
@@ -115,31 +95,24 @@ export default function App() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [taskDialog, setTaskDialog] = useState<TaskDialog>(null);
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
-  // `owner`: a rename on another machine's row (connected instances).
-  const [renaming, setRenaming] = useState<(Renaming & { owner?: string }) | null>(null);
+  const [renaming, setRenaming] = useState<Renaming | null>(null);
   // The New task palette (the pen, or Alt+N); it chooses the draft's Project.
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [busyTasks, setBusyTasks] = useState<Readonly<Record<string, boolean>>>({});
   const emptyWorkspace = state.loaded && state.sessions.length === 0;
-  const [ownFilter, setFilter] = useState<string | null>(() => readJSON<string | null>(FILTER_KEY, null));
-  // Under federation the filter is a Project on a machine (or a machine alone), kept by the owner; here it is that Project while its machine is on screen.
-  const machineFilter = machines ? federation?.filter ?? null : undefined;
-  const filter = machineFilter === undefined ? ownFilter : machineFilter?.machine === here ? machineFilter.project || null : null;
-  const onMachineFilter = federation?.onFilter;
+  const [filter, setFilter] = useState<string | null>(() => readJSON<string | null>(FILTER_KEY, null));
   const applyFilter = useCallback((id: string | null) => {
-    if (machines && onMachineFilter) return onMachineFilter(id === null ? null : { machine: here, project: id });
     setFilter(id);
     writeJSON(FILTER_KEY, id);
-  }, [machines, onMachineFilter, here, FILTER_KEY]);
-  const [settingsOpen, setSettingsOpen] = useState(() => (initialPath ?? window.location.hash) === SETTINGS_HASH);
+  }, []);
+  const [settingsOpen, setSettingsOpen] = useState(() => window.location.hash === SETTINGS_HASH);
   // The subagent open in the selected Thread's Conversation pane; it belongs to that Thread, so selecting another leaves it.
-  const [agentView, setAgentView] = useState(() => hashAgent(initialPath));
+  const [agentView, setAgentView] = useState(() => hashAgent());
   const shownAgent = agentView?.task === state.selectedId ? agentView.agent : null;
   const [tokenPricesRequest, setTokenPricesRequest] = useState(0);
-  const [connectionsRequest, setConnectionsRequest] = useState(0);
   // The provider whose account Settings opens on (the blocked app's Open Settings), or null.
   const [accountFocus, setAccountFocus] = useState<string | null>(null);
-  const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines(initialPath));
+  const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines());
   // New task opens a draft for a Project on its defaults; nothing exists on the service until its first Send.
   // `tick` refocuses its composer when New task is chosen again.
   const [newTask, setNewTask] = useState<NewTaskDraft | null>(null);
@@ -148,8 +121,7 @@ export default function App() {
   const focusTask = useRef<string | null>(null);
   const [selectTick, setSelectTick] = useState(0);
 
-  useEffect(() => { if (auth !== 'checking') onAuth?.(auth === 'in'); }, [auth, onAuth]);
-  const { terminalId, setTerminalId, terminalProject, terminalOpens, docked, terminalDock, terminalPanel, toggleTerminal, closeTerminal } = useTerminalDock({ api, state, onTerminal });
+  const { terminalId, setTerminalId, terminalProject, terminalOpens, docked, terminalDock, terminalPanel, toggleTerminal, closeTerminal } = useTerminalDock({ state });
 
   useEffect(() => {
     onUnauthorized(() => {
@@ -177,7 +149,7 @@ export default function App() {
     }
   }, [auth]);
 
-  const { meta, metaError, checkVersion, refreshMeta, updated } = useMeta({ api, auth, federation, customModels: state.loaded ? JSON.stringify(state.settings.custom_models ?? []) : null });
+  const { meta, metaError, checkVersion, refreshMeta, updated } = useMeta({ api, auth, customModels: state.loaded ? JSON.stringify(state.settings.custom_models ?? []) : null });
 
   const { sidebarOpen, toggleSidebar, aside } = useSidebar({ auth, narrow, emptyWorkspace, setDrawerOpen });
 
@@ -188,8 +160,8 @@ export default function App() {
   // Settings or Routines over the selected Task: the owner is not looking at it, as if the page were hidden.
   const viewOpen = settingsOpen || !!routinesFor;
   const viewShown = useRef(false);
-  const { setViewed, markViewed, hasNews, opened } = useReadMarks({ api, selectedId: state.selectedId, sessions: state.sessions, viewOpen, viewShown, LOOKED_KEY, VIEWED_KEY });
-  const setStreamKey = useEventStream({ api, auth, selectedId: state.selectedId, dispatch, forwardEvent, recentTasks, sweptMembership, confirmedDetail, checkVersion, markViewed, setAuth, setNotice, setFilter, setViewed, FILTER_KEY, LOOKED_KEY, VIEWED_KEY });
+  const { setViewed, markViewed, hasNews, opened } = useReadMarks({ selectedId: state.selectedId, sessions: state.sessions, viewOpen, viewShown, LOOKED_KEY, VIEWED_KEY });
+  const setStreamKey = useEventStream({ api, auth, selectedId: state.selectedId, dispatch, recentTasks, sweptMembership, confirmedDetail, checkVersion, markViewed, setAuth, setNotice, setFilter, setViewed, FILTER_KEY, LOOKED_KEY, VIEWED_KEY });
 
   const { loading, connection, mountedId, detailId, held, lateLoad } = usePaneLoad({ state, settingsOpen, routinesFor });
 
@@ -201,7 +173,6 @@ export default function App() {
       Array.from(buttons).find((button) => !button.closest('[inert], [aria-hidden="true"]'))?.click();
     });
   }, [narrow, setDrawerOpen]);
-  const ownerSettings = useMemo(() => api.owner ? { ...state.settings, terminal: state.settings.terminal && api.supports('terminal-v1') } : state.settings, [api, state.settings]);
 
   // Focus the composer of a Task that was just created or chosen, once its detail is on screen; a read-only Task has nothing to type into,
   // and a rename the choosing double-click started keeps its input.
@@ -269,7 +240,7 @@ export default function App() {
     if (!shownAgent || viewOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || keysTaken() || editing()) return;
-      if (e.target instanceof Element && e.target.closest('.xterm, aside')) return;
+      if (e.target instanceof Element && e.target.closest('[data-command-runner], aside')) return;
       showAgent(null);
     };
     // On the window, so a side panel's own Esc (on the document) goes first.
@@ -294,16 +265,13 @@ export default function App() {
   // Providers whose runtime is signed out: a banner over the pane says so until one signs in.
   const signedOut = useMemo(() => (meta?.providers ?? []).filter((p) => p.signed_out), [meta]);
   // A provider signed in as another account than the one this server is linked to blocks the app: only Settings stays open.
-  // Under federation, a connection linked to another Copilot account than the hosting instance is blocked the same way.
-  const fleetMismatch = federation?.accountMismatch;
-  const mismatched = useMemo(() => (meta?.providers ?? []).find((p) => p.account_mismatch) ?? (fleetMismatch ? { name: 'copilot', reason: fleetMismatch } : null), [meta, fleetMismatch]);
+  const mismatched = useMemo(() => (meta?.providers ?? []).find((p) => p.account_mismatch) ?? null, [meta]);
   /** Settings on the provider's account section, its title focused. */
   const openAccount = useCallback((name: string) => {
     noteOpener();
     setDrawerOpen(false);
     startTransition(() => {
       setTokenPricesRequest(0);
-      setConnectionsRequest(0);
       setAccountFocus(name);
       setSettingsOpen(true);
       setRoutinesFor(null);
@@ -311,8 +279,8 @@ export default function App() {
     });
   }, [noteOpener, setDrawerOpen]);
   const ctx = useMemo(
-    () => ({ meta, metaError, loaded: state.loaded, dispatch, narrow, settings: ownerSettings, usage: state.usage, refreshMeta, openUsage, openAccount }),
-    [meta, metaError, state.loaded, narrow, ownerSettings, state.usage, refreshMeta, openUsage, openAccount],
+    () => ({ meta, metaError, loaded: state.loaded, dispatch, narrow, settings: state.settings, usage: state.usage, refreshMeta, openUsage, openAccount }),
+    [meta, metaError, state.loaded, narrow, state.settings, state.usage, refreshMeta, openUsage, openAccount],
   );
   /** Routines in the main pane, one Project's or `all` (like Settings, it keeps the selected Task behind it). */
   const showRoutines = useCallback((projectId: string) => {
@@ -326,54 +294,27 @@ export default function App() {
   }, [noteOpener, setDrawerOpen]);
 
   useEffect(() => {
-    if (auth === 'in' && !federated) return startNotifications();
-  }, [auth, federated]);
+    if (auth === 'in') return startNotifications();
+  }, [auth]);
   // The Task on screen is not announced while this page is visible; Settings and Routines cover it.
   useEffect(() => {
     if (auth === 'in') setViewing(settingsOpen || routinesFor || mismatched ? null : state.selectedId);
   }, [auth, state.selectedId, settingsOpen, routinesFor, mismatched]);
 
-  useHashRoute({ api, federated, onRoute, pushView, selectedId: state.selectedId, shownAgent, settingsOpen, routinesFor, select, showSettings, showRoutines, setAgentView });
+  useHashRoute({ pushView, selectedId: state.selectedId, shownAgent, settingsOpen, routinesFor, select, showSettings, showRoutines, setAgentView });
 
   const { startTask, latestStartTask, createTask } = useNewTask({ api, meta, projects: state.projects, settings: state.settings, select, setNotice, newTask, setNewTask, refreshMeta, dispatch });
 
-  /** With connected instances: a Project on another machine opens that machine, and its draft there once it has loaded. */
-  const requestMachine = federation?.request;
-  const pickProject = useCallback((projectId: string, machine = here) => {
-    if (machine === here) startTask(projectId);
-    else requestMachine?.({ machine, kind: 'new-task', projectId });
-  }, [here, startTask, requestMachine]);
-  const intent = federation?.intent;
-  const consumeIntent = federation?.consumeIntent;
-  const intentReady = !!intent && intent.machine === here && state.loaded && (intent.kind !== 'new-task' || !!meta || !!metaError);
-  const runIntent = useEffectEvent(() => {
-    if (!intent) return;
-    consumeIntent?.();
-    if (intent.kind === 'new-task') startTask(intent.projectId);
-    else if (intent.kind === 'account') openAccount('copilot');
-    else {
-      const project = state.projects.find((p) => p.id === intent.projectId);
-      if (project) openDialog({ kind: 'edit', project });
-    }
-  });
-  // After the view has mounted, as if the owner had picked it here.
-  useEffect(() => {
-    if (!intentReady) return;
-    const timer = window.setTimeout(runIntent);
-    return () => window.clearTimeout(timer);
-  }, [intentReady, intent]);
-
-  /** New task: the palette chooses the Project, unless there is only one (on any machine, with connected instances). */
-  const everyProject = useMemo(() => machines ? machines.flatMap((m) => (m.active ? state.projects : m.state.projects).map((p) => ({ machine: m.id, id: p.id }))) : state.projects.map((p) => ({ machine: here, id: p.id })), [machines, state.projects, here]);
-  const projectCount = everyProject.length;
-  const onlyProject = projectCount === 1 ? everyProject[0] : null;
+  /** New task: the palette chooses the Project, unless there is only one. */
+  const projectCount = state.projects.length;
+  const onlyProject = projectCount === 1 ? state.projects[0] : null;
   const openNewTask = useCallback(() => {
     // Blocked: no draft, no palette; leaving Settings shows the block.
     if (mismatched) select(null);
-    else if (onlyProject) pickProject(onlyProject.id, onlyProject.machine);
+    else if (onlyProject) startTask(onlyProject.id);
     else if (projectCount > 0) setPaletteOpen(true);
-  }, [mismatched, select, onlyProject, projectCount, pickProject]);
-  useThreadKeys({ auth, openNewTask, federation, machines, machineFilter, here, projects: state.projects, sessions: state.sessions, filter, hasNews, selectedId: state.selectedId, select });
+  }, [mismatched, select, onlyProject, projectCount, startTask]);
+  useThreadKeys({ auth, openNewTask, projects: state.projects, sessions: state.sessions, filter, hasNews, selectedId: state.selectedId, select });
 
   /** Runs one lifecycle request; the result is dispatched, a failure becomes the notice line. */
   const runTask = useCallback(async (id: string, op: () => Promise<SessionSummary | void>, verb: string) => {
@@ -416,7 +357,7 @@ export default function App() {
     () => ({
       select: (id) => select(id),
       startRename: (id, place) => setRenaming({ id, place }),
-      renaming: renaming && !renaming.owner ? renaming : null,
+      renaming,
       cancelRename: () => setRenaming(null),
       rename: async (id, name) => {
         setRenaming(null);
@@ -427,12 +368,12 @@ export default function App() {
       regenerateTitle: (id) => void runTask(id, () => api.regenerateTitle(id), 'regenerate the title').catch(() => {}),
       settle: (id) => void putAway(id, 'settle').catch(() => {}),
       reopen: (id) => void runTask(id, () => api.stage(id, 'reopen'), 'reopen the thread').catch(() => {}),
-      unarchive: meta?.capabilities?.includes('unarchive-v1') ? (id) => void runTask(id, async () => {
+      unarchive: (id) => void runTask(id, async () => {
         const s = await api.stage(id, 'unarchive');
         markViewed(id, s.updated_at);
         select(id);
         return s;
-      }, 'unarchive the thread').catch(() => {}) : undefined,
+      }, 'unarchive the thread').catch(() => {}),
       // Known unsaved work goes straight to its confirmation; otherwise the dry run decides which one opens.
       archive: (id) => {
         const s = latestSessions.current.find((x) => x.id === id);
@@ -447,7 +388,7 @@ export default function App() {
       exportMarkdown: (id) => void runTask(id, async () => { const f = await api.exportMarkdown(id); saveBlob(f.blob, f.name); }, 'export the thread').catch(() => {}),
       // A handoff's Continue: the Project's new-Thread draft gets the handoff (after any text already in it), then opens.
       continueFrom: (projectId, text) => {
-        const key = api.storageKey(newTaskKey(projectId));
+        const key = newTaskKey(projectId);
         try {
           const old = parseDraft(localStorage.getItem(key));
           const raw = serializeDraft({ ...old, text: old?.text.trim() ? `${old.text}\n\n${text}` : text, files: old?.files ?? [], attachments: old?.attachments ?? [] });
@@ -456,11 +397,8 @@ export default function App() {
         latestStartTask.current(projectId);
       },
     }),
-    [renaming, busyTasks, select, runTask, api, openTaskDialog, rerun, meta, markViewed, putAway, askArchive, localTarget, latestStartTask],
+    [renaming, busyTasks, select, runTask, api, openTaskDialog, rerun, markViewed, putAway, askArchive, localTarget, latestStartTask],
   );
-
-  const go = federation?.go;
-  const { machineActions, runRemote, remoteBusy } = useMachineActions({ machines, metaCache, go, setNotice, renaming, setRenaming, openTaskDialog, askUnsaved, askArchive });
 
   const actions: WorkspaceActions = useMemo(
     () => ({
@@ -484,7 +422,6 @@ export default function App() {
         setDrawerOpen(false);
         startTransition(() => {
           setTokenPricesRequest((request) => target === 'token-prices' ? request + 1 : 0);
-          setConnectionsRequest((request) => target === 'connections' ? request + 1 : 0);
           setAccountFocus(null);
           setSettingsOpen((o) => target ? true : !o);
           setRoutinesFor(null);
@@ -498,8 +435,7 @@ export default function App() {
   const selected = state.sessions.find((s) => s.id === state.selectedId) ?? null;
 
   // The tab title and the installed app's badge carry how many Tasks wait for the user; the title names the open Task.
-  const localNeedsYouTasks = useMemo(() => needsYouCount(state.sessions, hasNews), [state.sessions, hasNews]);
-  const needsYouTasks = localNeedsYouTasks + (federation?.otherAttention ?? 0);
+  const needsYouTasks = useMemo(() => needsYouCount(state.sessions, hasNews), [state.sessions, hasNews]);
   // On a narrow screen the main pane's header starts with the drawer toggle; a collapsed wide sidebar keeps its toggle on the rail.
   // Held across renders, so the memoised Task header holds while the Task streams.
   const leading = useMemo(() => (narrow ? <SidebarToggle id="sidebar-show" size="icon-md" open={drawerOpen} count={needsYouTasks} onToggle={() => setDrawerOpen((o) => !o)} className="-ml-1 pointer-coarse:-ml-2.5" /> : null), [narrow, drawerOpen, needsYouTasks, setDrawerOpen]);
@@ -532,9 +468,8 @@ export default function App() {
   const project = shown ? state.projects.find((p) => p.id === shown.project_id) : undefined;
   const spawner = shown?.spawned_by ? state.sessions.find((s) => s.id === shown.spawned_by) : undefined;
   if (terminalId && !terminalProject) setTerminalId(null);
-  const dialogMachine = taskDialog?.owner !== undefined ? machines?.find((m) => m.id === taskDialog.owner) : undefined;
-  const dialogTask = taskDialog ? (dialogMachine ? dialogMachine.state.sessions : state.sessions).find((s) => s.id === taskDialog.id) : undefined;
-  const dialogBusy = !!taskDialog && !!(dialogMachine ? remoteBusy[dialogMachine.id]?.[taskDialog.id] : busyTasks[taskDialog.id]);
+  const dialogTask = taskDialog ? state.sessions.find((s) => s.id === taskDialog.id) : undefined;
+  const dialogBusy = !!taskDialog && !!busyTasks[taskDialog.id];
   const dialogTaskName = dialogTask ? `“${dialogTask.name || dialogTask.title || 'this thread'}”` : 'this thread';
   const newTaskProject = newTask ? state.projects.find((p) => p.id === newTask.projectId) : undefined;
   // A removed Project, or a `#routines=` link to none, lands on the usual view.
@@ -550,27 +485,13 @@ export default function App() {
   async function confirmTaskDialog() {
     if (!taskDialog) return;
     const { kind, id } = taskDialog;
-    if (dialogMachine) {
-      const c = dialogMachine.client;
-      try {
-        if (kind === 'close') await runRemote(dialogMachine, id, () => c.close(id), 'close the conversation');
-        else {
-          await runRemote(dialogMachine, id, () => c.deleteSession(id), 'delete the thread');
-          forgetArchive(c.cacheKey(id));
-        }
-      } catch {
-        // Reported on the notice line.
-      }
-      setTaskDialogOpen(false);
-      return;
-    }
     try {
       if (kind === 'close') await runTask(id, () => api.close(id), 'close the conversation');
       else {
         await runTask(id, () => api.deleteSession(id), 'delete the thread');
         sweptMembership.current = null;
         recentTasks.remove(id);
-        forgetArchive(api.cacheKey(id));
+        forgetArchive(id);
         if (confirmedDetail.current?.id === id) confirmedDetail.current = null;
         sessionsUpdate(() => dispatch({ type: 'remove_session', id }));
       }
@@ -590,7 +511,6 @@ export default function App() {
       actions={actions}
       connection={connection}
       version={meta?.version}
-      machineActions={machines ? machineActions : undefined}
       count={needsYouTasks}
       progressive={narrow}
     />
@@ -602,7 +522,7 @@ export default function App() {
   // Settings and Routines are a layer over the pane: the Thread beneath stays mounted (scroll, open rows, side panels) and comes back as it was.
   let view: React.ReactNode = null;
   if (settingsOpen) {
-    view = <SettingsView leading={leading} onClose={closeView} onLogout={authRequired && !api.owner ? logout : undefined} tokenPricesRequest={tokenPricesRequest} connectionsRequest={connectionsRequest} connections={api.owner ? undefined : federation?.connectionsSettings} focusAccount={accountFocus ?? undefined} threadProject={selected?.project_id} />;
+    view = <SettingsView leading={leading} onClose={closeView} onLogout={authRequired ? logout : undefined} tokenPricesRequest={tokenPricesRequest} focusAccount={accountFocus ?? undefined} threadProject={selected?.project_id} />;
   } else if (routinesShown && !mismatched) {
     view = <RoutinesView leading={leading} projects={state.projects} scope={routinesFor === ALL_ROUTINES ? null : routinesFor} onScope={(id) => setRoutinesFor(id ?? ALL_ROUTINES)} sessions={state.sessions} onOpenTask={openTask} onClose={closeView} />;
   }
@@ -684,9 +604,6 @@ export default function App() {
           onNewTask={openNewTask}
           onAddProject={actions.onAddProject}
           onSelect={select}
-          machines={(scope ? [scope] : machines)?.map((m) => (m.active ? { ...m, state: { ...m.state, projects: state.projects, sessions: state.sessions }, hasNews } : m))}
-          scope={scope?.label}
-          onOpen={(machine, id) => (machine === here ? select(id) : go?.(machine, `${HASH_PREFIX}${encodeURIComponent(id)}`))}
         />
       </div>
     );
@@ -716,7 +633,7 @@ export default function App() {
                 <div className={cn('h-full w-rail transition-opacity duration-240 ease-app', !sidebarOpen && 'opacity-0')} inert={!sidebarOpen} aria-hidden={!sidebarOpen}>{sidebar}</div>
                 {!sidebarOpen && (
                   <div className="absolute inset-y-0 left-0 animate-fade-in">
-                    <SidebarRail projects={state.projects} actions={actions} connection={connection} count={needsYouTasks} live={{ sessions: state.sessions, hasNews }} />
+                    <SidebarRail projects={state.projects} actions={actions} connection={connection} count={needsYouTasks} />
                   </div>
                 )}
               </aside>
@@ -727,7 +644,6 @@ export default function App() {
               </Sheet>
             )}
             <main tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-col bg-canvas outline-hidden">
-              {federation?.pendingRoute && <p role="status" className="px-4 py-2 text-caption">Opening the connected instance…</p>}
               {connection !== 'connected' && (
                 <output className={cn('flex items-center gap-2 px-4 py-1.5 text-caption animate-fade-in', connection === 'offline' ? 'bg-error-wash text-error' : 'bg-warning-wash text-warning')}>
                   <Dot tone={connection === 'offline' ? 'error' : 'warning'} />
@@ -801,25 +717,19 @@ export default function App() {
               sessions={state.sessions}
               selectedId={state.selectedId}
               filter={filter}
-              onPick={pickProject}
+              onPick={startTask}
               onAddProject={actions.onAddProject}
-              groups={machines?.map((m) => ({ key: m.id, label: m.label, projects: m.active ? state.projects : m.state.projects }))}
-              start={machines && (federation?.filter && federation.filter.machine !== here ? { group: federation.filter.machine, project: federation.filter.project || undefined } : { group: here, project: paletteStart(state.projects, state.sessions, filter, state.selectedId)?.id })}
             />
             {dialog?.kind === 'add' && (
               <AddProjectDialog
                 open={dialogOpen}
                 onClose={() => setDialogOpen(false)}
                 onClosed={() => setDialog(null)}
-                machines={machines}
-                choices={federation?.choices}
-                onAdded={(p, machine = here) => {
-                  // Another machine's stream brings its new Project to the lists.
-                  if (machine !== here) return;
+                onAdded={(p) => {
                   dispatch({ type: 'upsert_project', project: p });
                   select(null);
                 }}
-                onExisting={(id, machine = here) => (machine === here ? showProject(id) : onMachineFilter?.({ machine, project: id }))}
+                onExisting={showProject}
               />
             )}
             {dialog?.kind === 'edit' && (

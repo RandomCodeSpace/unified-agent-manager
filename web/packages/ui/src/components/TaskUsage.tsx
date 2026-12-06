@@ -172,7 +172,7 @@ export function UsageTab({ session }: Readonly<{ session: SessionDetail }>) {
   const tokens = (key: 'input' | 'output', sub: 'cache_read' | 'reasoning', words: string) => logged ? { value: count(logged[key]), sub: part(logged[sub], words) } : metric((s) => count(total(s.models, key)), (s) => part(total(s.models, sub), words));
   const tokenTypes = snapshot ? [...snapshot.token_details.map((row) => [row.type, count(row.tokens)] as const), ...snapshot.models.flatMap((m) => m.token_details.map((row) => [`${modelDisplayName(meta, m.model)} · ${row.type}`, count(row.tokens)] as const))] : [];
   return <>
-    {session.id && !inactive && api.supports('thread-budget-v1') && <Budget session={session} />}
+    {session.id && !inactive && <Budget session={session} />}
     <PanelSection label="This Thread" meta={split && split.waiting_ms > 0 ? `${time(split.waiting_ms)} waiting on you (${plural(split.waits, 'request')}), not counted` : undefined} action={<Button size="sm" variant="subtle" onClick={refresh} disabled={!snapshot && !error}>Refresh</Button>}>
       <div className="grid grid-cols-3 gap-2 max-sm:grid-cols-2">
         <Tile label="AI credits" value={session.usage ? units(session.usage.ai_units) : 'Not reported yet'} muted={!session.usage} sub={snapshot && plural(snapshot.user_requests, 'request')} />

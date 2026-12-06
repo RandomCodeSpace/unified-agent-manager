@@ -36,7 +36,7 @@ function heard(source, ...names) {
 
 test('the event socket carries the stream path on the page host and scheme', () => {
   assert.equal(eventSocketUrl({ protocol: 'http:', host: '127.0.0.1:8260' }, '/api/events?session=a&page=p'), 'ws://127.0.0.1:8260/api/events/socket?path=%2Fapi%2Fevents%3Fsession%3Da%26page%3Dp');
-  assert.equal(eventSocketUrl({ protocol: 'https:', host: 'example.test' }, '/api/connected/c1/api/events'), 'wss://example.test/api/events/socket?path=%2Fapi%2Fconnected%2Fc1%2Fapi%2Fevents');
+  assert.equal(eventSocketUrl({ protocol: 'https:', host: 'example.test' }, '/api/events/detail'), 'wss://example.test/api/events/socket?path=%2Fapi%2Fevents%2Fdetail');
 });
 
 test('streams go over EventSource until sockets are enabled', () => {

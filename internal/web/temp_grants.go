@@ -325,12 +325,6 @@ func (g *tempGrants) close() {
 // safe to call more than once; a Server must not be reused after Close.
 func (s *Server) Close() {
 	s.grants.close()
-	if s.connections != nil {
-		s.connections.close()
-	}
-	if s.notices != nil {
-		s.notices.close()
-	}
 }
 
 func grantKey(key []byte, host, taskID, grantID string, exp int64) string {
@@ -460,9 +454,6 @@ func (w grantResponse) WriteHeader(status int) {
 // Scrub grant, Task file-key and artifact-key URLs in request targets and headers, including
 // opaque-frame Referer values.
 func redactKeyURL(value string) string {
-	if redacted, ok := redactConnectedKeyURL(value); ok {
-		return redacted
-	}
 	u, err := url.Parse(value)
 	if err != nil {
 		// A malformed header value must not bypass redaction merely because
@@ -495,4 +486,21 @@ func redactKeyURL(value string) string {
 		}
 	}
 	return value
+}
+
+// decodeEscapes decodes a value's valid escapes one by one, for recognizing
+// a key route only: a bad escape elsewhere must not hide an encoded one.
+func decodeEscapes(value string) string {
+	var decoded strings.Builder
+	for i := 0; i < len(value); i++ {
+		if value[i] == '%' && i+2 < len(value) {
+			if part, err := url.PathUnescape(value[i : i+3]); err == nil {
+				decoded.WriteString(part)
+				i += 2
+				continue
+			}
+		}
+		decoded.WriteByte(value[i])
+	}
+	return decoded.String()
 }

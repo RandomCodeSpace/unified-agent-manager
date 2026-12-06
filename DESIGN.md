@@ -1031,7 +1031,7 @@ Below them, in the same column, the field "Compact the conversation when its con
 Token costs starts on a model the Models list offers.
 Hidden current selections keep their label with "hidden in Settings" but do not appear as choices.
 Unknown hidden IDs stay removable: their switch is disabled and a `danger` `sm` **Remove** beside it clears the hidden entry.
-**Access** (UAM and access) holds the **Terminal** switch (off by default; see Terminal), whose help says what turning it on allows: a shell for anyone signed in, as the uam user, without the agent's permission prompts, and, when the server requires sign-in, a **This browser** row with **Log out**.
+**Access** (UAM and access) holds the **Terminal** switch (off by default; see Terminal), whose help says what turning it on allows: shell commands for anyone signed in, as the uam user, without the agent's permission prompts, and, when the server requires sign-in, a **This browser** row with **Log out**.
 **UAM** (UAM and access, present when the instance reports its binary, `UamService.tsx`) is one group named Version: `ui` 500 "Version" with the running version in `muted` tabular figures, then, when another version is installed, a `muted` Note "UAM <installed> is installed (running <running>)." with a primary **Restart** at the right; once requested and waiting, "Restarts when no thread is working or waiting." replaces the button; while it restarts the button shows its spinner over "Restarting onto UAM <installed>…"; an unreadable binary says "Could not read the installed UAM: <reason>".
 While a restart is available or waiting, the Settings gear and the UAM and access page carry a `warning` Dot, said in words ("UAM <installed> installed; restart to run it").
 **Configuration cards** (Agents, Skills, Hooks, Instructions and MCP servers, `ConfigCards.tsx`): every item is a card in a grid that fills the Settings card (`repeat(auto-fill, minmax(16rem, 1fr))`, one column on a phone), 8px apart; the cards are grouped by source, each group under an `eyebrow` `muted` heading with its count ("Global · 3", "Plugin · 1", "Built in · 1"), groups 16px apart in the order the service lists the sources.
@@ -1091,32 +1091,27 @@ Below 481px (`max-sm`, a phone; `PHONE` in ui/dialog is the same width, held to 
 The switch is a media query in the component, not `display: none`, so a hidden item is never a stop in the menu's arrow-key order.
 
 ### Terminal
-For the user, never the agents: a shell in the Project folder, running as the uam user.
-**Settings → Terminal** turns it on (off by default); then the Thread header offers **Terminal**, and turning the setting off closes every open terminal, the panel with it.
+For the user, never the agents: a command line for the Project folder, its commands running as the uam user.
+**Settings → Terminal** turns it on (off by default); then the Thread header offers **Terminal**, and turning the setting off ends every running command, the panel with it.
 The terminal is docked at the bottom of the main pane, under the Thread view, at every width: part of the layout, never an overlay; the Thread view (transcript and composer) gives it the height.
-It shows only under a Thread: Settings, Routines, a new Thread's draft and Home hide it, with its shell still running, and it returns with the next Thread.
+It shows only under a Thread: Settings, Routines, a new Thread's draft and Home hide it, with its command still running, and it returns with the next Thread.
 Its top edge is a fading rule and a drag handle (`uam.panel.terminal-h`, 320px at first, 160px up to the height that leaves the Thread view 280px; arrow keys and double-click as for side panels) that shows its grip as theirs does: on hover, focus and drag the rule turns into a solid `accent` line at twice its thickness (`scale-y`, `fast`).
-Opening commits the band's height at once (the Thread view above steps up once) and slides the panel's content up into it from below (transform, `slow`); until the content's lazy chunk lands, the content is the header without its buttons, the status reading Connecting…, over a centred `caption` `muted` "Starting a shell…", so the band is never blank; the same line stands over the screen until the socket opens.
+Opening commits the band's height at once (the Thread view above steps up once) and slides the panel's content up into it from below (transform, `slow`).
 Closing hands the header's **Terminal** and focus back at once, slides the content back down, then removes the band; the edge stays put throughout.
 Hiding the dock for another view and showing it again does not move it.
 It is not one of the one-at-a-time side panels: Changes, Files, command output and a preview open beside the conversation above it.
-It belongs to the app, not the Thread: switching Threads keeps it and its shell; the Thread header's **Terminal** shows pressed while it is open and closes it, opens it in that Thread's Project folder when closed, and in a Thread of another Project moves it there with a new shell.
-Its header (36px): `SquareTerminal`, "Terminal" (`title`), the Project folder (`meta` `muted`, truncating, the full path in its tooltip), the status (`meta` `muted`, a live region: Connecting…, Connected, Exited (code N), Disconnected), **Restart** (`RotateCcw`, a new shell in place of the old; label hidden below 481px), a short fading rule, and **×**.
-While the shell is connected, Restart, × and the header's close or move confirm first (an `AlertDialog`: "Restart the terminal?" / "Close the terminal?" / "Move the terminal?", the shell and whatever runs in it end); once it has exited or failed they act at once.
-The body is the terminal canvas, the panel less an 8px margin; it fits whole cells on every size change (a ResizeObserver, one fit per frame) and tells the shell its new size.
-The terminal takes focus when the panel opens.
-**Mouse clipboard** (Windows Terminal, PuTTY): releasing a mouse selection copies it, with "Copied" for 1.4s in a `meta` `muted` status line before the status; right-click and middle-click paste the clipboard through xterm.js's paste (bracketed paste holds) instead of the browser's menu; Ctrl+Shift+C copies off macOS (Cmd+C on it).
-A program tracking the mouse gets its clicks unless Shift is held.
-Where the browser will not let the page read the clipboard, that line says "Clipboard blocked.
-Use Ctrl+Shift+V to paste."
-(Cmd+V on macOS) for 6s.
-Touch is untouched: a long-press keeps the browser's own behaviour and never pastes.
-Esc belongs to the programs in the terminal: neither Esc, a backdrop press nor a press in the conversation closes the panel; only **×** does.
-**Kill-on-close:** the shell lives exactly as long as its socket.
-Closing the dock, Restart, reloading, removing its Project or turning the setting off ends it and whatever runs in it; there is no reattaching.
-A refused socket (the setting off, the folder gone, eight terminals already open) reaches the page only as a close, so it reads as one `error` line, "Could not open a terminal.", with **Retry**, centred in the body in place of the screen (as is the WebGL refusal).
-**Theme:** one per scheme, switched live: `canvas` under `ink`, an `ink` cursor, the `selection` tint, 14px `font-mono` (JetBrains Mono) on a 1.25 line height, and sixteen ANSI colours at 5:1 or more on `canvas`, from the signal and badge tones where one fits.
-**WebGL only** (see CSP constraints): with WebGL turned off, or once its context is lost, the panel says "The terminal needs WebGL, which this browser has turned off." and shows no terminal. xterm.js and its CSS come in a lazy chunk with the panel's content, never with the page.
+It belongs to the app, not the Thread: switching Threads keeps it, its log and its command; the Thread header's **Terminal** shows pressed while it is open and closes it, opens it in that Thread's Project folder when closed, and in a Thread of another Project moves it there with an empty log.
+Its header (36px): `SquareTerminal`, "Terminal" (`title`), the folder the next command runs in (`meta` `muted`, truncating, the full path in its tooltip), the status (`meta` `muted`, a live region: Running, Exit N, Canceled, Failed) with the command's time beside it and outside the live region (ticking while it runs), **Clear**, a short fading rule, and **×**.
+The body is the log: one entry per command, its line (`$` in `muted`, the command in `code-sm` mono), a chip with how it ended and its time (`success` for Exit 0, `error` for any other code or a failure, `muted` for Canceled), and what it printed in the shared output block (CommandOutput.tsx `OutputPre`: `code-sm` mono, lines kept, long ones wrapped), stderr in `error`, in the order it came.
+The log is page text: it scrolls, takes focus, and selects and copies as any text does. It stays at its end while the reader is within 24px of it, and holds the last 100 commands and 512 KB of output, the oldest dropped first ("Earlier output was dropped.").
+Under it, the command line: a `muted` `$`, a mono text input ("Command") that takes focus when the panel opens, and **Run**, which is **Stop** (`danger`) while a command runs.
+Enter runs; ↑ and ↓ step through the commands run and back to what was being typed; Ctrl+C stops the running command unless text is selected; Ctrl+L clears the log, as **Clear** does (a running command stays, without what it has printed).
+One command runs at a time, in a shell of its own without input; the folder it ends in is where the next starts.
+While a command runs, × and the header's close or move confirm first (an `AlertDialog`: "Close the terminal?" / "Move the terminal?", the command stops); idle, they act at once.
+Keys in the dock are the terminal's: uam's shortcuts and Esc do nothing there, and only **×** (or the header's **Terminal**) closes it.
+**Kill-on-close:** a command lives exactly as long as its request.
+Closing the dock, reloading, removing its Project or turning the setting off ends it and whatever it started; there is no reattaching.
+A refused command (the setting off, the folder gone, eight commands already running) says why in its entry, as an `error` `caption` line.
 
 ### Transcript
 User turns are bubbles on the right (`bubble-user`, `lg` radius, flat: the fill alone, no shadow; 6px by 14px padding; 88%/720px max, 88% on phone).
@@ -1953,10 +1948,6 @@ Consequences:
   The app manifest (`/manifest.webmanifest`, served as `application/manifest+json`, `no-cache`) and the icons are enough for Chromium to offer install (`Page.getInstallabilityErrors` is empty on desktop and mobile). `/sw.js` (`no-cache`, `script-src 'self'`) is registered only once notifications are turned on, and handles `push` and `notificationclick` alone: no fetch handler and no cache, so the interface stays a live view of the service and nothing sits between the page and `/api/*`, the event stream or the immutable `/assets/`.
   Updates come from the service's version in `/api/meta` (see Layout, Shell).
   The manifest link carries `crossorigin="use-credentials"`: without it a browser fetches the manifest with no cookies, so a sign-in proxy in front of the service answers with a redirect to its login page, which `default-src 'self'` blocks.
-- **The terminal draws with WebGL, never xterm.js's DOM renderer.**
-  The DOM renderer styles its rows through `<style>` elements, which the policy blocks, so its text comes out unstyled.
-  The WebGL addon loads before the terminal opens, so the DOM renderer is never created, and a WebGL2 probe runs first, because xterm.js falls back to it silently when WebGL fails as it opens.
-  There is no fallback: without WebGL the panel says so. xterm.js's viewport still appends one `<style>` holding the scrollbar slider's colours as the terminal opens; for the length of `open` a `style` element is created as an inert `<template>` instead, so nothing is blocked or reported, and index.css carries the same rules, from the theme's `ink`.
 - **Mermaid runs in a sandboxed frame, not in the page.**
   It cannot render without a `<style>` element and `style` attributes, so it lives in `/diagram-frame.html`, embedded as `<iframe sandbox="allow-scripts">` (opaque origin: no cookies, no storage) and served with its own policy: `default-src 'none'; script-src 'sha256-…'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`.
   The page posts the source, gets the SVG string back and shows it only as a `data:` image, which `img-src` already allows.

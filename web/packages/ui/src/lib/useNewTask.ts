@@ -102,7 +102,7 @@ export function useNewTask({ api, meta, projects, settings, select, setNotice, n
       if (failed) {
         try {
           const raw = serializeDraft({ text: first.text, files: first.files, attachments: sent });
-          if (raw) localStorage.setItem(api.storageKey(draftKey(s.id)), raw);
+          if (raw) localStorage.setItem(draftKey(s.id), raw);
         } catch {
           // Storage unavailable: the notice still says what happened.
         }

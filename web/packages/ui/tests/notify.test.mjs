@@ -40,18 +40,9 @@ test('iPhone and iPad tabs need the Home Screen app; the installed app and other
 });
 
 
-test('qualified notification destinations retain home, source and generation without local fallback', () => {
-  const target = { task: 'same/task', home_id: 'a', instance_id: 'b', connection_id: 'saved-b', generation: 3 };
-  assert.deepEqual(parseNotificationTarget(target), target);
-  assert.equal(notificationHash(target), '#task=same%2Ftask&home=a&instance=b&connection=saved-b&generation=3');
-  assert.deepEqual(parseNotificationTarget({ task: 'local' }), { task: 'local' });
-  assert.equal(notificationHash({ task: 'local' }), '#task=local');
-  assert.equal(parseNotificationTarget({ task: 'local', connection_id: 'gone' }), null);
-  assert.equal(parseNotificationTarget({ ...target, generation: -1 }), null);
-});
-
-test('connected notice claims can cover the full push TTL without changing legacy retention', () => {
-  const first = { 'home:b:epoch:1': 1_000_000 };
-  assert.equal(claimNotice(first, 'home:b:epoch:1', 1_000_000 + 20 * 60 * 1000, 30 * 60 * 1000), null);
-  assert.ok(claimNotice(first, 'home:b:epoch:1', 1_000_000 + 31 * 60 * 1000, 30 * 60 * 1000));
+test('a notification destination is a Task id', () => {
+  assert.deepEqual(parseNotificationTarget({ task: 'same/task' }), { task: 'same/task' });
+  assert.equal(notificationHash({ task: 'same/task' }), '#task=same%2Ftask');
+  assert.equal(parseNotificationTarget({ task: '' }), null);
+  assert.equal(parseNotificationTarget(null), null);
 });

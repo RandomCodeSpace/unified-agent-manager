@@ -1,18 +1,16 @@
-import { scopedMachine, useFederation, type Machine } from '../FederationContext';
 import { ChevronRight, CircleCheck, Clock, FilePen, CloudOff, FolderPlus, GitBranch, RefreshCw, Settings as SettingsIcon, Search, SquarePen } from 'lucide-react';
-import { createContext, memo, startTransition, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { memo, startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { describeError, readOnly, taskName, type Project, type SearchResults, type SessionSummary } from '../api';
 import { useApi } from '../ApiContext';
 import { cn } from '../lib/cn';
 import { diskLowText } from '../lib/worktrees';
 import { MOTION_NOTICE, motionNoticeDue } from '../lib/motion';
-import { encodeEntity } from '../lib/instanceIdentity';
-import { byActivity, filteredProject, groupTasks, needsYouNow, putAwayWork, sidebarTasks, taskStatus, type Unread } from '../lib/tasks';
+import { filteredProject, groupTasks, needsYouNow, putAwayWork, sidebarTasks, taskStatus, type Unread } from '../lib/tasks';
 import type { Connection } from '../state';
 import { BAR_ROW, Dot, InlineName, ProjectBadge, Skeleton, StateLabel, TaskTitle, dateTime, relTime, useApp, useMinuteTick } from './common';
 import { lineCountsText } from '../lib/cost';
-import { ProjectFilterPicker, type ProjectGroup } from './ProjectPicker';
-import { TaskActionsContext, canRename, taskMenuItems, useTaskActions, type TaskActions } from './taskActions';
+import { ProjectFilterPicker } from './ProjectPicker';
+import { canRename, taskMenuItems, useTaskActions } from './taskActions';
 import { Button, rowClass as baseRowClass } from './ui/button';
 import { Collapse, usePresence } from './ui/collapse';
 import { CommandDialog } from './ui/dialog';
@@ -22,8 +20,6 @@ import { Uam } from './ui/uam';
 import { UsageButton } from './UsageButton';
 import { restartNotice } from './UamService';
 import { BUILD_VERSION, shortVersion } from '../lib/update';
-import { InstanceSwitcher } from './InstanceSwitcher';
-import { InstanceBadge } from './InstanceBadge';
 
 /** Project-level navigation and actions. */
 export interface WorkspaceActions {
@@ -44,8 +40,8 @@ export interface WorkspaceActions {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   settingsOpen: boolean;
-  /** Opens Settings, or with a target on that page: Token costs' prices, or Connected instances. */
-  onSettings: (target?: 'token-prices' | 'connections') => void;
+  /** Opens Settings, or with a target on that page: Token costs' prices. */
+  onSettings: (target?: 'token-prices') => void;
 }
 
 /**
@@ -111,34 +107,7 @@ function AddProjectButton({ actions, side }: Readonly<{ actions: WorkspaceAction
 }
 
 function FilterButton({ projects, actions, side }: Readonly<{ projects: Project[]; actions: WorkspaceActions; side?: TipSide }>) {
-  const federation = useFederation();
-  const machines = federation?.machines;
-  if (machines) {
-    // Each machine's Projects under its name (the scoped instance's alone); a Project's buttons act on its own machine, opening it where the view lives.
-    const filter = federation.filter;
-    const scope = scopedMachine(federation);
-    const groups: ProjectGroup[] = machines.filter((m) => !scope || m === scope).map((m) => {
-      return {
-        key: m.id,
-        label: m.label,
-        projects: m.active ? projects : m.state.projects,
-        current: filter?.machine === m.id ? filter.project : null,
-        onPick: (p) => federation.onFilter?.({ machine: m.id, project: p.id }),
-        onEdit: m.active ? actions.onEditProject : (p) => federation.request?.({ machine: m.id, kind: 'edit-project', projectId: p.id }),
-        onRoutines: m.active ? actions.onRoutines : m.client.supports('routines-v1') ? (p) => federation.go?.(m.id, `#routines=${encodeURIComponent(p.id)}`) : undefined,
-      };
-    });
-    const chosen = groups.find((g) => g.current && g.projects.some((p) => p.id === g.current));
-    // All projects keeps the instance scope; the instance switcher's All instances lifts it.
-    return <ProjectFilterPicker projects={chosen?.projects ?? []} filter={chosen?.current ?? null} groups={groups} onFilter={() => federation.onFilter?.(scope ? { machine: scope.id, project: '' } : null)} onEdit={actions.onEditProject} side={side === 'right' ? 'right' : undefined} />;
-  }
   return <ProjectFilterPicker projects={projects} filter={actions.filter} onFilter={actions.onFilter} onEdit={actions.onEditProject} onRoutines={actions.onRoutines} side={side === 'right' ? 'right' : undefined} />;
-}
-
-/** Whether any machine on screen has a Project: the rail and the header offer their Project buttons then. */
-function useAnyProject(projects: Project[]): boolean {
-  const machines = useFederation()?.machines;
-  return projects.length > 0 || !!machines?.some((m) => !m.active && m.state.projects.length > 0);
 }
 
 function RoutinesButton({ actions, side }: Readonly<{ actions: WorkspaceActions; side?: TipSide }>) {
@@ -216,19 +185,18 @@ function VersionMeta({ version }: Readonly<{ version: string }>) {
 
 /**
  * The collapsed sidebar (wide layout): a narrow rail (`--spacing-rail-collapsed`) on the sidebar's floor. At the top the UAM
- * mark (shows the sidebar, with the Needs you count), then the instance switcher (with connected instances), the Project filter, Routines, Add project and New task,
+ * mark (shows the sidebar, with the Needs you count), then the Project filter, Routines, Add project and New task,
  * in the sidebar header's order; at the foot Settings and the connection. Each is the expanded
  * sidebar's own control, so it opens the same thing; tips open to the right.
  */
-export function SidebarRail({ projects, actions, connection, count, live }: Readonly<{ projects: Project[]; actions: WorkspaceActions; connection: Connection; count: number; live: { sessions: SessionSummary[]; hasNews: Unread } }>) {
-  const anyProject = useAnyProject(projects);
+export function SidebarRail({ projects, actions, connection, count }: Readonly<{ projects: Project[]; actions: WorkspaceActions; connection: Connection; count: number }>) {
+  const anyProject = projects.length > 0;
   return (
     <nav aria-label="Sidebar" className="flex h-full w-rail-collapsed flex-col items-center bg-rail pb-2 text-body">
       <div className="flex h-header shrink-0 items-center">
         <SidebarToggle id="sidebar-show" open={false} count={count} onToggle={actions.onToggleSidebar} side="right" />
       </div>
       <div className="flex flex-col items-center gap-1.5 pointer-coarse:gap-4">
-        <InstanceSwitcher place="sidebar" live={live} settingsOpen={actions.settingsOpen} onConnect={() => actions.onSettings('connections')} side="right" />
         {anyProject && <FilterButton projects={projects} actions={actions} side="right" />}
         {projects.length > 0 && <RoutinesButton actions={actions} side="right" />}
         <AddProjectButton actions={actions} side="right" />
@@ -366,7 +334,7 @@ function rowTip(s: SessionSummary, project: Project, status: string, diff?: Diff
 }
 
 /** Shared task presentation; owner-specific actions stay with each caller. */
-export function TaskRowContent({ session, project, selected, unread, machine, settleable = false }: Readonly<{ session: SessionSummary; project?: Project; selected: boolean; unread: boolean; machine?: Pick<Machine, 'id' | 'label'>; settleable?: boolean }>) {
+export function TaskRowContent({ session, project, selected, unread, settleable = false }: Readonly<{ session: SessionSummary; project?: Project; selected: boolean; unread: boolean; settleable?: boolean }>) {
   const status = taskStatus(session, unread);
   const changed = session.diff?.files ?? 0;
   // On the row only off the Project folder's current branch (the tip always names it); a folder on no named branch (a detached head) compares the Project's default.
@@ -396,17 +364,9 @@ export function TaskRowContent({ session, project, selected, unread, machine, se
       <span className="flex w-full min-w-0 items-baseline gap-1.5">
         <TaskTitle session={session} className={cn('min-w-0 flex-1 truncate text-ui', selected && 'font-semibold')} />
         <time dateTime={session.updated_at} className="shrink-0 text-meta font-normal text-muted tabular-nums">{relTime(session.updated_at)}</time>
-        {machine && <InstanceBadge id={machine.id} label={machine.label} />}
       </span>
     </>
   );
-}
-
-/** Every row of the list is from one instance: a row's tip leaves out its name. Only an open tip reads it, so rows need not re-render when another instance's rows arrive. */
-const OneInstance = createContext(false);
-
-function TipMachine({ label }: Readonly<{ label: string }>) {
-  return useContext(OneInstance) ? null : <span className="block text-on-primary/70">{label}</span>;
 }
 
 /**
@@ -475,7 +435,7 @@ function ConversationHits({ query, sessions }: Readonly<{ query: string; session
   );
 }
 
-const TaskRow = memo(function TaskRow({ session: s, project, selected, unread, attention, compact = false, tabStop, rowKey = s.id, machine, named = true }: Readonly<{ session: SessionSummary; project: Project; selected: boolean; unread: boolean; attention: boolean; /** The list's shared clock refreshes relative times even when the Task has not changed. */ minute: number; compact?: boolean; tabStop: boolean; /** The row's key in the list: the Task's ID, qualified by its machine under federation. */ rowKey?: string; /** The machine the Task runs on, with connected instances. */ machine?: Machine; /** Whether the row shows its machine badge: not while the list shows one instance. */ named?: boolean }>) {
+const TaskRow = memo(function TaskRow({ session: s, project, selected, unread, attention, compact = false, tabStop }: Readonly<{ session: SessionSummary; project: Project; selected: boolean; unread: boolean; attention: boolean; /** The list's shared clock refreshes relative times even when the Task has not changed. */ minute: number; compact?: boolean; tabStop: boolean }>) {
   const a = useTaskActions();
   // A touch release after opening the context menu must not select the Task and close the drawer.
   const contextOpen = useRef(false);
@@ -510,8 +470,6 @@ const TaskRow = memo(function TaskRow({ session: s, project, selected, unread, a
   }, []);
   const status = taskStatus(s, unread);
   const diff = (s as SessionSummary & { diff?: DiffStat }).diff;
-  // A machine linked to another Copilot account keeps its rows, faded; opening one shows why it is blocked.
-  const unavailable = machine?.status.status === 'account-mismatch';
   // One class string for the button and for the plain container that replaces it while renaming, so the swap never shifts layout.
   // A Thread row is flat on the rail, a 46px tile on a 48px pitch: `fill-hover` under the pointer (anywhere on the row, its Settle included), the open one `fill`.
   // Its title is the row's `ink`; the Project line above it is `muted`.
@@ -532,7 +490,6 @@ const TaskRow = memo(function TaskRow({ session: s, project, selected, unread, a
       'min-h-11.5 flex-col items-stretch justify-center gap-0.5 px-2.5 py-0 text-caption focus-visible:-outline-offset-2',
       selected ? 'bg-fill text-ink shadow-highlight-tonal' : 'group-hover/row:bg-fill-hover',
       readOnly(s) && !selected && 'text-muted',
-      unavailable && !selected && 'opacity-60',
       'text-ink',
       strong && 'font-medium',
     );
@@ -541,7 +498,7 @@ const TaskRow = memo(function TaskRow({ session: s, project, selected, unread, a
   const row = (
     <div
       ref={rowRef}
-      data-task-row={rowKey}
+      data-task-row={s.id}
       className={compact ? undefined : 'group/row relative'}
     >
       {renaming ? (
@@ -552,11 +509,10 @@ const TaskRow = memo(function TaskRow({ session: s, project, selected, unread, a
           <InlineName initial={s.name} onSave={(v) => { endRename(); void a.rename(s.id, v); }} onCancel={() => { endRename(); a.cancelRename(); }} className="h-7 w-full" label="Thread name" />
         </div>
       ) : (
-        <Tip label={<>{machine && !unavailable && <TipMachine label={machine.label} />}{unavailable && <span className="block text-warning">{machine.short} is unavailable: linked to a different Copilot account.</span>}{compact ? shelfTip(s, project) : rowTip(s, project, status.text, diff)}</>} side="right">
+        <Tip label={compact ? shelfTip(s, project) : rowTip(s, project, status.text, diff)} side="right">
           <button
             type="button"
-            data-nav={rowKey}
-            aria-describedby={machine ? machineLabelId(machine) : undefined}
+            data-nav={s.id}
             tabIndex={tabStop ? 0 : -1}
             aria-current={selected ? 'true' : undefined}
             className={rowClass}
@@ -577,10 +533,9 @@ const TaskRow = memo(function TaskRow({ session: s, project, selected, unread, a
                 <ProjectBadge badge={project.badge} />
                 <span className="sr-only">{project.name}, </span>
                 <TaskTitle session={s} className={cn('min-w-0 flex-1 truncate', selected && 'font-semibold')} />
-                {machine && named && <InstanceBadge id={machine.id} label={machine.label} />}
               </>
             ) : (
-              <TaskRowContent session={s} project={project} selected={selected} unread={unread} settleable={!!settle} machine={named ? machine : undefined} />
+              <TaskRowContent session={s} project={project} selected={selected} unread={unread} settleable={!!settle} />
             )}
           </button>
         </Tip>
@@ -615,22 +570,7 @@ const TaskRow = memo(function TaskRow({ session: s, project, selected, unread, a
       </div>
     </li>
   );
-}, sameRowProps);
-
-/**
- * Under federation every streamed frame rebuilds each Machine (the one on screen carries its state), and reopening the
- * stream turns its status offline and back, so a row compares its machine by what it shows: otherwise one Task's
- * update re-renders every row of the list.
- */
-function sameRowProps<P extends { machine?: Machine }>(a: Readonly<P>, b: Readonly<P>): boolean {
-  const keys = Object.keys(b) as (keyof P)[];
-  if (keys.length !== Object.keys(a).length) return false;
-  return keys.every((key) => {
-    if (key !== 'machine') return Object.is(a[key], b[key]);
-    const [x, y] = [a.machine, b.machine];
-    return x === y || (!!x && !!y && x.id === y.id && x.label === y.label && x.short === y.short && (x.status.status === 'account-mismatch') === (y.status.status === 'account-mismatch'));
-  });
-}
+});
 
 /* ---------- The Settled shelf (archived Tasks are in Settings → Archived) ---------- */
 
@@ -696,12 +636,11 @@ function Shelf({ label, rows, selectedKey, open, onToggle, tabStop, render, all,
   );
 }
 
-/** A Task in the list: keyed by its ID, or under federation by its machine and ID (IDs collide across machines). */
+/** A Task in the list, keyed by its ID. */
 interface ListRow {
   key: string;
   task: SessionSummary;
   project: Project;
-  machine?: Machine;
 }
 
 type TaskGroup = keyof ReturnType<typeof groupTasks>;
@@ -760,8 +699,6 @@ function useSidebarGroups(rows: ListRow[], list: RefObject<HTMLDivElement | null
 /** How many rows a progressive list mounts at first and then per frame: a little more than a phone's drawer shows. */
 const ROW_BATCH = 16;
 
-const machineLabelId = (machine: Machine) => `uam-task-source-${machine.id || 'home'}`;
-
 /* ---------- Sidebar ---------- */
 
 export const Sidebar = memo(function Sidebar({
@@ -773,7 +710,6 @@ export const Sidebar = memo(function Sidebar({
   actions,
   connection,
   version,
-  machineActions,
   count = 0,
   progressive = false,
 }: {
@@ -786,41 +722,23 @@ export const Sidebar = memo(function Sidebar({
   actions: WorkspaceActions;
   connection: Connection;
   version?: string;
-  /** Under federation, the row actions of each machine not on screen, which run against that machine. */
-  machineActions?: ReadonlyMap<string, TaskActions>;
   /** Tasks that need you (the collapsed rail's count), shown beside the header's wordmark. */
   count?: number;
   /** Mount the list a batch of rows per frame (the phone's drawer), so no one commit sets up every row. */
   progressive?: boolean;
 }) {
-  const federation = useFederation();
-  // With connected instances, every machine's Tasks in one list; the machine on screen is this App's own state.
-  const machines = federation?.machines;
-  const carry = machines ? federation.carry : undefined;
   const minute = useMinuteTick();
-  // The search lives in its dialog: closed, or the instance on screen switched, it starts empty.
+  // The search lives in its dialog: closed, it starts empty.
   const [query, setQuery] = useState('');
   const [shelves, setShelves] = useState<Record<string, boolean>>(readShelves);
   const list = useRef<HTMLDivElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  // Under federation the filter names an instance, or a Project on one; one that no longer exists counts as none.
-  const machineFilter = machines ? federation.filter ?? null : null;
-  const filterMachine = scopedMachine(federation);
-  const chosen = machines ? filteredProject(filterMachine ? (filterMachine.active ? projects : filterMachine.state.projects) : [], machineFilter?.project ?? null) : filteredProject(projects, actions.filter);
-  // The Tasks matching q, every machine's under federation: the list's (no q) and the search's.
+  const chosen = filteredProject(projects, actions.filter);
+  // The Tasks matching q: the list's (no q) and the search's.
   const rowsFor = useCallback((q: string): ListRow[] => {
-    if (!machines) {
-      const projectMap = new Map(projects.map((project) => [project.id, project]));
-      return sidebarTasks(projects, sessions, actions.filter, q).map((task) => ({ key: task.id, task, project: projectMap.get(task.project_id)! }));
-    }
-    return machines.flatMap((m) => {
-      if (filterMachine && filterMachine !== m) return [];
-      const own = m.active ? { projects, sessions } : m.state;
-      const projectMap = new Map(own.projects.map((project) => [project.id, project]));
-      return sidebarTasks(own.projects, own.sessions, chosen ? chosen.id : null, q).map((task) => ({ key: encodeEntity(m.id || null, task.id), task, project: projectMap.get(task.project_id)!, machine: m }));
-    }).sort((a, b) => byActivity(a.task, b.task));
-  }, [machines, projects, sessions, actions.filter, chosen, filterMachine]);
+    const projectMap = new Map(projects.map((project) => [project.id, project]));
+    return sidebarTasks(projects, sessions, actions.filter, q).map((task) => ({ key: task.id, task, project: projectMap.get(task.project_id)! }));
+  }, [projects, sessions, actions.filter]);
   const rows = useMemo(() => rowsFor(''), [rowsFor]);
   const [spotlight, setSpotlight] = useState(false);
   // A pick moves focus to the Thread it opens, not back to the search button.
@@ -830,11 +748,9 @@ export const Sidebar = memo(function Sidebar({
   const { active, settled } = useSidebarGroups(rows, list);
   // Latest activity first, whatever their state; only the shelf placement waits for a quiet list.
   const unsettled = active;
-  const here = machines?.find((m) => m.active);
-  const currentKey = selectedId && here ? encodeEntity(here.id || null, selectedId) : selectedId;
   // While Settings covers the pane, no Thread row is highlighted as the active view.
-  const selectedKey = actions.settingsOpen ? null : currentKey;
-  const shelfScope = chosen ? (filterMachine ? encodeEntity(filterMachine.id || null, chosen.id) : chosen.id) : 'all';
+  const selectedKey = actions.settingsOpen ? null : selectedId;
+  const shelfScope = chosen ? chosen.id : 'all';
   const settledOpen = !!shelves[`${shelfScope}:settled`];
   const [settledAll, setSettledAll] = useState(false);
   // A row settling out of the list flashes the closed shelf's header: where it went.
@@ -863,16 +779,8 @@ export const Sidebar = memo(function Sidebar({
   const [focused, setFocused] = useState<string | null>(null);
   const keys = [...unsettled.map((r) => r.key), ...shelfKeys('Settled', settled, settledOpen, selectedKey, settledAll)];
   const tabStop = [focused, selectedKey].find((key) => key && keys.includes(key)) ?? keys[0];
-  const anyProject = useAnyProject(projects);
-  const oneInstance = new Set(rows.map((r) => r.machine?.id)).size < 2;
-  const renderRow = (r: ListRow, compact = false) => {
-    // Inactive machines keep their own read marks; the active one follows App's open Task.
-    const reader = r.machine && !r.machine.active ? r.machine.hasNews : hasNews;
-    const row = <TaskRow project={r.project} key={r.key} rowKey={r.key} machine={r.machine} named={!filterMachine} session={r.task} selected={r.key === selectedKey} unread={reader(r.task)} attention={needsYouNow(r.task, reader)} minute={minute} compact={compact} tabStop={r.key === tabStop} />;
-    // Another machine's row runs its menu, Settle and rename against that machine.
-    const remote = r.machine && !r.machine.active ? machineActions?.get(r.machine.id) : undefined;
-    return remote ? <TaskActionsContext.Provider key={r.key} value={remote}>{row}</TaskActionsContext.Provider> : row;
-  };
+  const anyProject = projects.length > 0;
+  const renderRow = (r: ListRow, compact = false) => <TaskRow project={r.project} key={r.key} session={r.task} selected={r.key === selectedKey} unread={hasNews(r.task)} attention={needsYouNow(r.task, hasNews)} minute={minute} compact={compact} tabStop={r.key === tabStop} />;
   const toggleSettled = () =>
     setShelves((s) => {
       const next = { ...s, [`${shelfScope}:settled`]: !settledOpen };
@@ -888,10 +796,6 @@ export const Sidebar = memo(function Sidebar({
     if (!selectedKey || !listShown || !selectedMounted) return;
     list.current?.querySelector<HTMLElement>(`[data-task-row="${CSS.escape(selectedKey)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selectedKey, listShown, selectedMounted]);
-  // Switching the machine on screen keeps the list where it was.
-  useLayoutEffect(() => {
-    if (carry && scroller.current) scroller.current.scrollTop = carry.read().scroll;
-  }, [carry]);
 
   const conn = CONNECTION_TONE[connection];
 
@@ -933,8 +837,7 @@ export const Sidebar = memo(function Sidebar({
       <p className="px-2 py-2 text-caption text-muted" role="status">{matches.length === 0 ? 'No thread names match' : `${matches.length} matching ${matches.length === 1 ? 'thread' : 'threads'}${matches.length > SPOTLIGHT_CAP ? `, the latest ${SPOTLIGHT_CAP} shown` : ''}`}</p>
       {matches.length === 0 && <p className="px-2 text-caption text-muted">{`Searches names, projects, folders, branches${chosen ? ` in ${chosen.name}` : ''}.`}</p>}
       <ul aria-label="Matching threads" className="flex flex-col gap-0.5">{matches.slice(0, SPOTLIGHT_CAP).map((r) => renderRow(r))}</ul>
-      {/* The index is this server's own: a connected instance's Threads are not searched there. */}
-      {!here?.id && <ConversationHits query={query} sessions={sessions} />}
+      <ConversationHits query={query} sessions={sessions} />
     </>
   );
   const firstResult = (from: HTMLElement) => from.closest('[data-popup]')?.querySelector<HTMLElement>(`${NAV}, [data-hit]`);
@@ -944,14 +847,13 @@ export const Sidebar = memo(function Sidebar({
       {/* Flat on the rail, in the same 44px row and 36px box as the Thread header's bar (common BAR_ROW), so the two top rows line up. */}
       <header className={cn(BAR_ROW, 'max-sm:h-auto max-sm:py-1')}>
         <div className="flex h-9 min-w-0 flex-1 items-center gap-0.5 pr-1 pl-1.5 max-sm:h-auto max-sm:flex-wrap max-sm:py-1">
-          <SidebarToggle id="sidebar-hide" wordmark open={actions.sidebarOpen} count={count} onToggle={actions.onToggleSidebar} className={machines ? "max-sm:[&>span>span]:hidden" : undefined} />
+          <SidebarToggle id="sidebar-hide" wordmark open={actions.sidebarOpen} count={count} onToggle={actions.onToggleSidebar} />
           <span className="flex-1" />
           <Tip label="Search">
             <Button size="icon" aria-label="Search threads" aria-haspopup="dialog" className="text-muted" onClick={() => setSpotlight(true)}>
               <Search />
             </Button>
           </Tip>
-          {machines && <InstanceSwitcher place="sidebar" live={{ sessions, hasNews }} settingsOpen={actions.settingsOpen} onConnect={() => actions.onSettings('connections')} />}
           {anyProject && <FilterButton projects={projects} actions={actions} />}
           {projects.length > 0 && <RoutinesButton actions={actions} />}
           <AddProjectButton actions={actions} />
@@ -1005,12 +907,10 @@ export const Sidebar = memo(function Sidebar({
       </CommandDialog>
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this only relays arrow keys between them. */}
       <div ref={list} className="flex min-h-0 flex-1 flex-col" aria-busy={!loaded || undefined} onKeyDown={(e) => onListKeyDown(e)} onFocus={(e) => { const key = (e.target as HTMLElement).dataset.nav; if (key) setFocused(key); }}>
-        <div ref={scroller} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pt-1 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" onScroll={carry && ((e) => carry.write({ scroll: e.currentTarget.scrollTop }))}>
-          {/* Each row names its machine to assistive technology by reference. */}
-          {machines?.map((m) => <span key={m.id} id={machineLabelId(m)} className="sr-only">{m.label}{m.status.status === 'account-mismatch' ? ', unavailable: linked to a different Copilot account' : ''}</span>)}
-          <OneInstance.Provider value={oneInstance}>{body}</OneInstance.Provider>
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pt-1 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {body}
         </div>
-        <OneInstance.Provider value={oneInstance}>{shelvesBody}</OneInstance.Provider>
+        {shelvesBody}
       </div>
 
       {/* Only in the narrow layout's drawer, which covers the main pane's banner; side by side, that banner says it once. */}

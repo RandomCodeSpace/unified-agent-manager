@@ -4,11 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 func signInRequest(remote string) *http.Request {
@@ -114,7 +111,7 @@ func TestSignInClientAndRetryAfter(t *testing.T) {
 	}
 }
 
-func TestLoginAndPairingAreLimited(t *testing.T) {
+func TestLoginIsLimited(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	good := `{"token":"` + testToken + `"}`
@@ -132,14 +129,6 @@ func TestLoginAndPairingAreLimited(t *testing.T) {
 	w := ts.do(http.MethodPost, "/api/login", good)
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || len(w.Result().Cookies()) != 0 {
 		t.Fatalf("limited login = %d Retry-After=%q", w.Code, w.Header().Get("Retry-After"))
-	}
-	pair := `{"token":"` + testToken + `","client_instance_id":"` + uuid.NewString() + `","label":"home"}`
-	w = ts.do(http.MethodPost, "/api/federation/pair", pair)
-	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), `"rate_limited"`) {
-		t.Fatalf("limited pairing = %d %s", w.Code, w.Body)
-	}
-	if len(ts.srv.connections.data.Grants) != 0 {
-		t.Fatal("limited pairing created a grant")
 	}
 }
 

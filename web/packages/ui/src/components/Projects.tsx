@@ -1,5 +1,4 @@
-import { ApiContext, useApi } from '../ApiContext';
-import type { Machine, MachineChoice } from '../FederationContext';
+import { useApi } from '../ApiContext';
 import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { DEFAULT_BRANCH_PREFIX, describeError, isStatus, type BranchLinkDetection, type Project, type SessionSummary } from '../api';
@@ -27,24 +26,13 @@ export interface DialogLifecycle {
   onClosed: () => void;
 }
 
-export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting, machines, choices }: DialogLifecycle & {
-  /** `machine`: the machine it was added on, with connected instances. */
-  onAdded: (p: Project, machine?: string) => void;
-  onExisting: (projectId: string, machine?: string) => void;
-  /** With connected instances: the machines a Project can be added on (the one on screen first chosen), and every instance with why it cannot be chosen. */
-  machines?: Machine[];
-  choices?: MachineChoice[];
+export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting }: DialogLifecycle & {
+  onAdded: (p: Project) => void;
+  onExisting: (projectId: string) => void;
 }) {
-  const shown = useApi();
-  const [machine, setMachine] = useState(() => shown.owner?.id ?? '');
-  // The folder picker and the request go to the chosen machine.
-  const target = machines?.find((m) => m.id === machine);
-  const api = target?.client ?? shown;
-  const elsewhere = api !== shown;
+  const api = useApi();
   const { meta } = useApp();
-  // Recent folders are the machine on screen's.
-  const recent = elsewhere ? [] : meta?.recent_workdirs ?? [];
-  const browsable = api.supports('files-v1');
+  const recent = meta?.recent_workdirs ?? [];
   const first = useRef<HTMLInputElement>(null);
   const chooser = useRef<HTMLDivElement>(null);
   const [dir, setDir] = useState<string | null>(null);
@@ -54,9 +42,7 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting,
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const available = !machines || !!target;
-  const ready = available && !!dir?.trim().startsWith('/');
-  const instanceName = target?.label ?? shown.owner?.label ?? 'This instance';
+  const ready = !!dir?.trim().startsWith('/');
   const folderName = cleanPath(dir ?? '').split('/').filter(Boolean).at(-1) ?? '/';
 
   useEffect(() => {
@@ -65,14 +51,14 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting,
   }, [review]);
 
   function choose(path: string) {
-    if (!available || !path.startsWith('/')) return;
+    if (!path.startsWith('/')) return;
     setDir(path);
     setError(null);
     setReview(true);
   }
 
   function openRecent(path: string) {
-    setDir(browsable ? null : path);
+    setDir(null);
     setStart(path);
     setBrowseKey((key) => key + 1);
   }
@@ -84,14 +70,12 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting,
     setError(null);
     try {
       const added = await api.createProject({ dir: dir.trim(), name: name.trim() || undefined });
-      if (target) onAdded(added, target.id);
-      else onAdded(added);
+      onAdded(added);
       onClose();
     } catch (err) {
       const existing = isStatus(err, 409) ? err.body.project_id : undefined;
       if (typeof existing === 'string' && existing) {
-        if (target) onExisting(existing, target.id);
-        else onExisting(existing);
+        onExisting(existing);
         onClose();
         return;
       }
@@ -151,54 +135,10 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting,
       </ol>
       {/* Keep the browser mounted through review so Back restores the same folder and selection. */}
       <div ref={chooser} hidden={review} className={cn('flex-col gap-4', review ? 'hidden' : 'flex')}>
-        {machines && choices ? (
-          <Field id="add-machine" label="Instance">
-            <Select
-              id="add-machine"
-              value={machine}
-              onValueChange={(id) => {
-                setMachine(id);
-                setDir(null);
-                setStart('');
-                setName('');
-                setError(null);
-                setBrowseKey((key) => key + 1);
-              }}
-              items={choices.map((c) => {
-                const enabled = machines.some((m) => m.id === c.id);
-                return { value: c.id, label: c.label, disabled: !enabled || !!c.reason, description: c.reason ?? (enabled ? undefined : 'Unavailable') };
-              })}
-            />
-          </Field>
-        ) : <Note>Folders on {instanceName}</Note>}
-        {available && browsable ? (
-          <ApiContext.Provider value={api}>
-            <Suspense fallback={<Loading />}>
-              <FolderPicker key={`${machine}:${browseKey}`} id="add-dir-picker" start={start} variant="project" onTargetChange={setDir} onUse={choose} onClose={onClose} />
-            </Suspense>
-          </ApiContext.Provider>
-        ) : available ? (
-          <Field id="add-dir" label="Directory on the host">
-            <Input
-              id="add-dir"
-              className="text-ui"
-              ref={first}
-              spellCheck={false}
-              placeholder="/path/to/project"
-              value={dir ?? ''}
-              onChange={(e) => setDir(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && ready && dir) {
-                  e.preventDefault();
-                  choose(cleanPath(dir));
-                }
-              }}
-            />
-            <Note className="mt-2">{`${instanceName} does not offer folder browsing to connected instances. Type the folder's path, or update UAM there.`}</Note>
-            {dir && !ready && <Note tone="error" className="mt-2">Enter an absolute folder path.</Note>}
-          </Field>
-        ) : <Note tone="error">This instance is unavailable. Choose another instance.</Note>}
-        {recent.length > 0 && available && (
+        <Suspense fallback={<Loading />}>
+          <FolderPicker key={browseKey} id="add-dir-picker" start={start} variant="project" onTargetChange={setDir} onUse={choose} onClose={onClose} />
+        </Suspense>
+        {recent.length > 0 && (
           <Select
             aria-label="Recent folders"
             value=""
@@ -217,7 +157,6 @@ export function AddProjectDialog({ open, onClose, onClosed, onAdded, onExisting,
             </div>
           </div>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 rounded-sm bg-canvas p-3 text-ui">
-            <dt className="text-muted">Instance</dt><dd className="break-words text-ink">{instanceName}</dd>
             <dt className="text-muted">Folder</dt><dd className="break-all text-ink">{dir}</dd>
           </dl>
           <Field id="add-name" label="Project name" hint="Leave empty to use the folder name.">
@@ -248,7 +187,7 @@ export function EditProjectDialog({ open, onClose, onClosed, project, tasks, onU
   const [prefix, setPrefix] = useState(project.branch_prefix ?? '');
   const globalPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
   const builtin = meta?.output_styles ?? [];
-  const styled = api.supports('output-style-v1') && !!(settings.output_styles?.length || builtin.length);
+  const styled = !!(settings.output_styles?.length || builtin.length);
   const [skills, setSkills] = useState(project.skills);
   const skillsChanged = JSON.stringify(skills) !== JSON.stringify(project.skills);
   const [detecting, setDetecting] = useState(false);
@@ -332,19 +271,15 @@ export function EditProjectDialog({ open, onClose, onClosed, project, tasks, onU
             <Select id="edit-output-style" aria-describedby="edit-output-style-hint" value={style} items={styleItems(settings, project.output_style ?? '', builtin)} onValueChange={setStyle} />
           </Field>
         )}
-        {api.supports('branch-prefix-v1') && (
-          <Field id="edit-branch-prefix" label="Branch prefix" hint={`What this Project's new Thread branches start with. Leave empty to use the one in Settings${globalPrefix ? ` (${globalPrefix})` : ', no prefix'}.`} hintVisible>
-            <Input id="edit-branch-prefix" className="font-mono text-code-sm" spellCheck={false} autoComplete="off" aria-describedby="edit-branch-prefix-hint" placeholder={globalPrefix || 'No prefix'} value={prefix} onChange={(e) => setPrefix(e.target.value)} />
-          </Field>
-        )}
-        {api.supports('thread-skills-v1') && (
-          <section aria-labelledby="edit-skills" className="flex min-w-0 flex-col gap-1">
-            <h3 id="edit-skills" className="text-caption text-muted">Skills for new Threads</h3>
-            <div className="max-h-64 overflow-y-auto overscroll-contain px-2">
-              <SkillChoices projectId={project.id} value={skills} onChange={setSkills} />
-            </div>
-          </section>
-        )}
+        <Field id="edit-branch-prefix" label="Branch prefix" hint={`What this Project's new Thread branches start with. Leave empty to use the one in Settings${globalPrefix ? ` (${globalPrefix})` : ', no prefix'}.`} hintVisible>
+          <Input id="edit-branch-prefix" className="font-mono text-code-sm" spellCheck={false} autoComplete="off" aria-describedby="edit-branch-prefix-hint" placeholder={globalPrefix || 'No prefix'} value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+        </Field>
+        <section aria-labelledby="edit-skills" className="flex min-w-0 flex-col gap-1">
+          <h3 id="edit-skills" className="text-caption text-muted">Skills for new Threads</h3>
+          <div className="max-h-64 overflow-y-auto overscroll-contain px-2">
+            <SkillChoices projectId={project.id} value={skills} onChange={setSkills} />
+          </div>
+        </section>
         {error && (
           <Note tone="error" role="alert">
             {error}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useState, type RefObject } from 'react';
-import type { ApiClient, SessionSummary } from '../api';
+import type { SessionSummary } from '../api';
 import { readJSON, writeJSON } from './storage';
 import { newsReader } from './tasks';
 
@@ -8,8 +8,7 @@ import { newsReader } from './tasks';
  * dots), and when they last looked at it (`opened.mark`, where "Since you left" starts). The open Thread is marked
  * while the page is visible and no view covers it (`viewShown`).
  */
-export function useReadMarks({ api, selectedId, sessions, viewOpen, viewShown, LOOKED_KEY, VIEWED_KEY }: {
-  api: ApiClient;
+export function useReadMarks({ selectedId, sessions, viewOpen, viewShown, LOOKED_KEY, VIEWED_KEY }: {
   selectedId: string | null;
   sessions: SessionSummary[];
   /** Settings or Routines cover the selected Thread. */
@@ -19,7 +18,7 @@ export function useReadMarks({ api, selectedId, sessions, viewOpen, viewShown, L
   LOOKED_KEY: string;
   VIEWED_KEY: string;
 }) {
-  const VIEWED_SINCE_KEY = api.storageKey('uam.viewedSince');
+  const VIEWED_SINCE_KEY = 'uam.viewedSince';
   const [viewed, setViewed] = useState<Record<string, string>>(() => readJSON(VIEWED_KEY, {}));
   // A Task never opened in this browser counts as read up to the first visit, so a reload (the phone drops pages often) never forgets what finished meanwhile.
   const [loadedAt] = useState(() => {

@@ -57,7 +57,6 @@ export function UamService() {
   }, [status, listed]);
 
   function follow(next: ServiceStatus) {
-    // A connected instance comes back on its own; the home service's page reloads instead.
     if (status && status.running !== next.running) setDone(`UAM restarted on ${next.running}.`);
     setStatus(next);
   }

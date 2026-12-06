@@ -46,8 +46,8 @@ async function components(api, environment = {}) {
       return holder.event;
     },
   };
-  const client = { cacheKey: id => id, ...api };
-  const names = ['ChevronDown', 'ChevronLeft', 'ChevronRight', 'ChevronUp', 'MessageSquare', 'Copy', 'Ellipsis', 'Eye', 'FileDiff', 'MessageSquarePlus', 'RefreshCw', 'ShieldAlert', 'Undo2', 'X', 'FileIcon', 'InstanceName', 'LineCounts', 'Note', 'Skeleton', 'PanelHeader', 'SidePanel', 'Button', 'Checkbox', 'Menu', 'Textarea', 'Tip', 'AlertDialog'];
+  const client = api;
+  const names = ['ChevronDown', 'ChevronLeft', 'ChevronRight', 'ChevronUp', 'MessageSquare', 'Copy', 'Ellipsis', 'Eye', 'FileDiff', 'MessageSquarePlus', 'RefreshCw', 'ShieldAlert', 'Undo2', 'X', 'FileIcon', 'LineCounts', 'Note', 'Skeleton', 'PanelHeader', 'SidePanel', 'Button', 'Checkbox', 'Menu', 'Textarea', 'Tip', 'AlertDialog'];
   const lens = await import('../src/lib/lens.ts');
   const review = await import('../src/lib/review.ts');
   const { lineCountsText } = await import('../src/lib/cost.ts');

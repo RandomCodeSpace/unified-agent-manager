@@ -151,8 +151,6 @@ type Manager struct {
 	// glab owns background origin/auth refreshes outside the Manager lock.
 	glab   glabGovernor
 	gitlab gitLabMonitor
-	// mrFiles are the merge request descriptions written for glab (mr_description.go).
-	mrFiles mrDescriptionFiles
 
 	mu       sync.Mutex
 	infos    map[string]ProviderInfo
@@ -181,9 +179,6 @@ type Manager struct {
 	pick func(n int) int
 	// push keeps the Web Push keys and subscriptions (notify.go).
 	push pushStore
-	// noticeJournal contains only events produced by this manager.
-	noticeJournal    noticeJournal
-	connectedNotices *connectedNotices
 	// branchAt is when each Project's branch was last read.
 	branchAt map[string]time.Time
 	// branchRefreshing is set while a subscription's background branch read
@@ -247,10 +242,13 @@ type Manager struct {
 	archive archiveCache
 	// Active Server registries; publication/removal is ordered by mu.
 	fileGrants map[*tempGrants]struct{}
-	// terminals are the open web terminals (terminal.go); terminalWG counts
-	// them until they end, and Shutdown waits for it.
-	terminals  map[*terminal]struct{}
-	terminalWG sync.WaitGroup
+	// cmdRuns are the running web terminal commands by run ID
+	// (command_runner.go); cmdRunWG counts them until they end, and Shutdown
+	// waits for it. cmdCwds records directories outside a project that an
+	// earlier command ended in.
+	cmdRuns  map[string]*commandRun
+	cmdCwds  map[string]struct{}
+	cmdRunWG sync.WaitGroup
 	// utilityWhy is each provider's last logged reason its Utility model is
 	// not the one the owner chose (utilityModelLocked). Guarded by mu.
 	utilityWhy map[string]string
@@ -345,6 +343,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		imageJobs:  make(chan imageJob, maxImageJobs),
 		reads:      make(chan struct{}, maxHistoryReads),
 	}
+	m.glab.api = newGitLabClient(m.gitLabHostSettings)
 	for _, p := range providers {
 		if p == nil {
 			continue
@@ -452,7 +451,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.settings = Settings{TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, SubagentModels: cfg.WebSettings.SubagentModels, TitleModel: cfg.WebSettings.TitleModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
 		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), CompactionThreshold: cfg.WebSettings.CompactionThreshold, GitHubMCP: cfg.WebSettings.GitHubMCP, ThreadMessages: cfg.WebSettings.ThreadMessages, Autopilot: cfg.WebSettings.Autopilot, ReviewHeld: suggestSetting(cfg.WebSettings.ReviewHeld == nil || *cfg.WebSettings.ReviewHeld), GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
-		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir}
+		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
+		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts)}
 	if p := cfg.WebSettings.BranchPrefix; p != nil {
 		m.settings.BranchPrefix = storedBranchPrefix(loadedBranchPrefix(*p, store.DefaultBranchPrefix))
 	}
@@ -625,13 +625,13 @@ func (m *Manager) shutdown(ctx context.Context, idleOnly bool) (bool, error) {
 	for sub := range m.subs {
 		m.dropLocked(sub)
 	}
-	m.closeTerminalsLocked(errShuttingDown)
+	m.cancelCommandRunsLocked(errShuttingDown)
 	m.mu.Unlock()
 	// Abort in-flight opens, sends and utility jobs; their outcome is
 	// recorded as usual. Utility jobs delete their throwaway conversations
 	// before the providers stop.
 	m.cancel()
-	wait(ctx, &m.terminalWG)
+	wait(ctx, &m.cmdRunWG)
 	wait(ctx, &m.titles)
 	// The conversations close together, within the shutdown's time: one
 	// after another, a hung runtime would take each one's whole timeout.

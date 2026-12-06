@@ -36,7 +36,6 @@ import { todoBlocks } from './StatusLine';
 import { TurnTodo } from './Todos';
 import { TurnWaybill } from './TurnWaybill';
 import { PlanNotice } from './Plan';
-import { GitLabReviewRequest, gitLabReviewRequest } from './GitLabReviewRequest';
 import { Blocks, type Block } from './ui/blocks';
 import { Button, rowClass } from './ui/button';
 import { Chip } from './ui/chip';
@@ -570,8 +569,8 @@ const TurnHead = memo(function TurnHead({ id, agentId, working, timing, at, summ
   const [open, setOpen] = useDisclosure(`${scope}:${scopedId}`);
   const [opened, setOpened] = useState(open);
   const card = useRef<HTMLSpanElement>(null);
-  const ledger = useReferenceLedger({ id: `${scope}-${scopedId}`, sessionId: agentId ? undefined : ctx.sessionId, reply, end: end?.at, calls: gitlab, anchor: card });
-  const outcome = useTurnOutcome({ reply, end, edits, gitlab, hide: ledger.hide, replyActions: ctx.replyActions, anchor: card });
+  const ledger = useReferenceLedger({ id: `${scope}-${scopedId}`, sessionId: agentId ? undefined : ctx.sessionId, reply, end: end?.at });
+  const outcome = useTurnOutcome({ reply, end, edits, gitlab, replyActions: ctx.replyActions, anchor: card });
   const noRecord = useContext(NoRecordSlotRef);
   const slot = useContext(SignOffSlot);
   const failures = summary.parts.filter((p) => p.tone === 'error');
@@ -808,7 +807,7 @@ function useToolActions(item: Item, open: boolean, toggle: () => void, sessionId
   const outputCopy = useBodyCopy(item, copy);
   const { name, arg } = toolLabel(t);
   // The files a local file tool read or wrote open in the preview, as their links in a reply do.
-  const files = sessionId && preview && api.supports('files-v1') ? localHints(item, workdir ?? '').slice(0, 5) : [];
+  const files = sessionId && preview ? localHints(item, workdir ?? '').slice(0, 5) : [];
   const items: ActionItem[] = [
     { key: 'toggle', label: open ? 'Collapse' : 'Expand', icon: <ChevronRight />, onSelect: toggle },
     ...files.map((path, i): ActionItem => ({ key: `file:${path}`, label: `Open ${path.split('/').pop() || path}`, icon: <FileText />, separator: i === 0, onSelect: () => {
@@ -1078,7 +1077,7 @@ function ReplyCopy({ reply }: Readonly<{ reply: Item }>) {
  * items it touched, its asides) in a row under it. Nothing the turn did not produce shows: no
  * change, no chip. A turn still running or without a reply has only its change chip.
  */
-function useTurnOutcome({ reply, end, edits, gitlab, hide, replyActions, anchor }: Readonly<{ reply?: Item; end?: ReplyEnd; edits?: TurnChange; gitlab?: Item[]; /** GitLab items the reply's references list instead, by `refKey`. */ hide?: ReadonlySet<string>; replyActions?: ReplyActions; anchor: RefObject<HTMLElement | null> }>) {
+function useTurnOutcome({ reply, end, edits, gitlab, replyActions, anchor }: Readonly<{ reply?: Item; end?: ReplyEnd; edits?: TurnChange; gitlab?: Item[]; replyActions?: ReplyActions; anchor: RefObject<HTMLElement | null> }>) {
   const task = useContext(SessionContext) ?? '';
   const asides = useTurnHasAsides(task, end?.turn);
   const visible = useDetailVisibility();
@@ -1117,7 +1116,7 @@ function useTurnOutcome({ reply, end, edits, gitlab, hide, replyActions, anchor 
     <>
       {changeChip}
       {timing?.todo?.total ? <TurnTodo timing={timing} blocks={turnTodoBlocks(timing.todo, timing.state !== 'working')} /> : null}
-      {end && gitlab && <TurnStrip items={gitlab} hide={hide} />}
+      {end && gitlab && <TurnStrip items={gitlab} />}
       {asides && <AsideChip task={task} turn={end!.turn} sep={false} />}
     </>
   );
@@ -1363,7 +1362,6 @@ function PeerCaption({ peer }: Readonly<{ peer: TurnPeer }>) {
 interface MessageParts { item: Item; text: string; sessionId?: string; streaming?: boolean; className?: string; whole?: WholeText; /** A process note: an ended turn's earlier reply of prose alone. */ note?: boolean; /** The reply's claims against its turn's record, when it ends the turn. */ stamps?: Stamp[]; /** Takes the slot for the turn's sign-off, when the reply ends the turn. */ signOff?: (slot: HTMLElement | null) => void; asideTurn?: string; peer?: TurnPeer; /** The owner's Edit, in the message's foot. */ edit?: ReactNode; /** A receipt whose summary is the reply above it (an older uam sends both): no fold repeats it. */ replied?: boolean }
 
 function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, edit }: MessageParts) {
-  const reviewRequest = gitLabReviewRequest(text);
   const attachments = item.attachments ?? [];
   const chips = attachments.length > 0 && !!sessionId;
   const accepted = item.steer_status === 'accepted';
@@ -1376,7 +1374,7 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, 
       {peer ? <PeerCaption peer={peer} /> : <span className="sr-only">{accepted ? 'You (accepted, not delivered yet): ' : 'You: '}</span>}
       {item.delivery === 'autopilot' && <span className="block text-caption text-accent">Autopilot</span>}
       {item.steer_status === 'not_delivered' && <span className="block text-caption text-error">Not delivered</span>}
-      {text && (reviewRequest ? <GitLabReviewRequest request={reviewRequest} text={text} /> : whole?.status === 'whole' ? plainText(text) : <Markdown text={text} breaks tally={false} />)}
+      {text && (whole?.status === 'whole' ? plainText(text) : <Markdown text={text} breaks tally={false} />)}
       {whole && <WholeNote whole={whole} />}
       {chips && <ItemAttachments sessionId={sessionId} attachments={attachments} />}
       {/* Nothing to show (a message of only file references, which the item does not list): say so rather than draw an empty bubble. */}

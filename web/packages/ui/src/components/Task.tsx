@@ -4,7 +4,7 @@ import { AppWindow, ArrowDown, ChartLine, ChevronRight, CircleStop, Ellipsis, Ex
 import { Suspense, lazy, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Contained } from './VisualBoundary';
 import { flushSync } from 'react-dom';
-import { LIVE, describeError, type Badge, isStatus, newRequestId, provider, readOnly, stageLabel, taskName, type Changes as ChangesData, type GitLabItemSummary, type HistoryPage, type Interaction, type Item, type Project, type SessionDetail, type SessionState, type SessionSummary, type TaskDefaults, type ThreadPlace, type TodoView } from '../api';
+import { LIVE, describeError, type Badge, isStatus, newRequestId, provider, readOnly, stageLabel, taskName, type Changes as ChangesData, type HistoryPage, type Interaction, type Item, type Project, type SessionDetail, type SessionState, type SessionSummary, type TaskDefaults, type ThreadPlace, type TodoView } from '../api';
 import { sameOutsideTranscript, type AgentTranscript, type HistoryRequest } from '../state';
 import { historyPage } from '../lib/historyArchive';
 import { ArtifactsContext, ArtifactsRevisionContext, PreviewContext, TempRootContext } from '../lib/previewContext';
@@ -16,9 +16,9 @@ import { stopWords } from '../lib/stop';
 import { UNKNOWN_FAILURE_SENTENCE, failureNoticeItem, failureWords } from '../lib/failure';
 import type { ChangesPlace, ChangesTurn } from './Changes';
 import { SetUpGitButton } from './SetUpGitButton';
-import { BAR_ROW, BAR_BOX, Dot, DOT_TONE, GitHubMark, GitLabMark, INTERRUPTED_TEXT, InlineName, InstanceName, Note, ProjectBadge, ReplyContext, SessionContext, Spinner, STATE_LABELS, StateLabel, Summary, type StatusWord, TaskTitle, TranscriptSkeleton, useApp, useMedia, WorkdirContext } from './common';
+import { BAR_ROW, BAR_BOX, Dot, DOT_TONE, GitHubMark, GitLabMark, INTERRUPTED_TEXT, InlineName, Note, ProjectBadge, ReplyContext, SessionContext, Spinner, STATE_LABELS, StateLabel, Summary, type StatusWord, TaskTitle, TranscriptSkeleton, useApp, useMedia, WorkdirContext } from './common';
 import { byCodeUnit } from '../lib/order';
-import { AUTOPILOT_SETTING, autopilotAction } from '../lib/composer';
+import { autopilotAction } from '../lib/composer';
 import { mainCall, parentMap } from '../lib/subagents';
 import { PHONE } from './ui/dialog';
 import { Popover } from './ui/popover';
@@ -31,7 +31,7 @@ import { useLinks } from './Messages';
 import { SubagentScope } from './Subagents';
 import { SubagentBar, SubagentView } from './SubagentView';
 import { CommandOutputPanel, type CommandOutput } from './CommandOutput';
-import { DraftPlaceFoot, PLACE_CAPABILITY, PlaceFoot } from './PlacePicker';
+import { DraftPlaceFoot, PlaceFoot } from './PlacePicker';
 import { away, ChangesButton, FinishEvidence, SinceYouLeft, useTurnEvidence } from './Finish';
 import { HandoffCard, InterruptedCard } from './Handoff';
 import { canRename, taskMenuItems, useTaskActions } from './taskActions';
@@ -56,11 +56,9 @@ import { Tip } from './ui/tooltip';
 // Thread is idle. The module, once here, is rendered directly: it never suspends, so an open never
 // waits for React's fallback throttle (about 300 ms) the lazy wrappers incur on their first render.
 /** The lazy side panels that have rendered once: a lazy wrapper's first render suspends, to an empty fallback. */
-const lazyShown = new Set<'gitlab' | 'changes' | 'charts' | 'artifacts'>();
-const GitLabSheet = lazy(() => import('./GitLabSheet').then((m) => { lazyShown.add('gitlab'); return m; }));
-import type { GitLabOpenItem } from './GitLabSheet';
-import { CHIP_CLASS, GitLabItemsContext, itemLabel, KindGlyph, linkState, plainClick, stateBlocks, URGENCY, useGitLabOrigin, useSummaries, type GitLabItems } from './GitLabStrip';
-import { refKey, refText, sameRef, type GitLabRef } from '../lib/gitlabRefs';
+const lazyShown = new Set<'changes' | 'charts' | 'artifacts'>();
+import { blockTone, CHIP_CLASS, GitLabItemsContext, itemLabel, KindGlyph, PipelineChip, stateBlocks, useGitLabOrigin, type GitLabItems } from './GitLabStrip';
+import type { GitLabRef } from '../lib/gitlabRefs';
 import { Blocks } from './ui/blocks';
 import { cn } from '../lib/cn';
 // Open surface cards refetch on the `surface` event's version.
@@ -242,52 +240,33 @@ function BranchLinkIcon({ href }: Readonly<{ href: string }>) {
 }
 
 /**
- * The branch link's place once GitLab knows the branch's work: its merge request, the most urgent open one with "+N" for
- * the others (all merged or closed: the newest), else the branch's pipeline; nothing for neither. It is read as the
- * reply chips are (the same shared read, live while shown) and opens the side panel on all of them; `compact` (a folded
- * header) keeps the glyph, the number and one dot in the most urgent tone, its words in the name and tooltip.
+ * The branch link's place once GitLab knows the branch's work: its merge request (the newest open one, with "+N" for the
+ * others; all merged or closed: the newest) as a link to it in GitLab, and the branch's pipeline chip, which opens its jobs;
+ * nothing for neither. `compact` (a folded header) keeps the glyph, the number and one dot in the state's tone.
  */
 export function BranchGitLab({ compact }: Readonly<{ compact: boolean }>) {
-  const gl = useContext(GitLabItemsContext);
-  const state = gl?.state;
-  const refs = useMemo<GitLabRef[]>(() => {
-    if (state?.merge_requests?.length) return state.merge_requests.map((mr) => ({ kind: 'mr', id: mr.iid }));
-    return state?.pipeline ? [{ kind: 'pipeline', id: state.pipeline.id }] : [];
-  }, [state]);
-  const read = useSummaries(gl?.sessionId ?? '', refs);
-  if (!gl || !state || !refs.length) return null;
-  // The Thread's own read stands in until the item's summary is read, or when GitLab would not give it.
-  const summary = (r: GitLabRef): GitLabItemSummary => {
-    const known = read.get(refKey(r));
-    if (known && !known.error) return known;
-    const mr = state.merge_requests?.find((m) => m.iid === r.id);
-    if (r.kind === 'mr' && mr) return { ref: refKey(r), kind: 'mr', title: mr.title, state: mr.state, draft: mr.draft, web_url: mr.web_url };
-    return { ref: refKey(r), kind: 'pipeline', state: state.pipeline?.status, web_url: state.pipeline?.web_url };
-  };
-  const rank = (r: GitLabRef) => { const s = summary(r); return s.state === 'opened' ? URGENCY.indexOf(linkState(s)?.tone ?? 'none') : URGENCY.length; };
-  const order = [...refs].sort((a, b) => rank(a) - rank(b) || b.id - a.id);
+  const state = useContext(GitLabItemsContext)?.state;
+  if (!state) return null;
+  const order = [...(state.merge_requests ?? [])].sort((a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid);
   const top = order[0];
-  const item = summary(top);
   const more = order.length - 1;
-  const words = (s: GitLabItemSummary) => stateBlocks(s).map((b) => b.title).join(', ');
-  const said = words(item);
-  const label = `${itemLabel(top, item, true)}${said ? `: ${said}` : ''}${more ? `. ${more} more merge request${more > 1 ? 's' : ''}` : ''}`;
-  const tip = order.map((r) => { const s = summary(r); return [itemLabel(r, s), r.kind === 'mr' && s.title, words(s)].filter(Boolean).join(' · '); });
-  const dot = compact ? linkState(item) : undefined;
-  const on = order.some((r) => sameRef(gl.current, r));
-  const body = <>
-    <KindGlyph r={top} item={item} className="size-3" />
-    <span className="font-semibold">{refText(top)}</span>
-    {more > 0 && <span className="tabular-nums text-muted">+{more}</span>}
-    {compact ? dot && <Dot tone={DOT_TONE[dot.tone]} className="mr-1.5 size-1.5" /> : <Blocks items={stateBlocks(item)} />}
-  </>;
-  const className = cn(CHIP_CLASS, 'shrink-0', compact && 'pr-0');
+  const ref = (iid: number): GitLabRef => ({ kind: 'mr', id: iid });
+  const words = (mr: typeof top) => stateBlocks(mr).map((b) => b.title).join(', ');
+  const label = top && `${itemLabel(ref(top.iid), true)}: ${words(top)}${more ? `. ${more} more merge request${more > 1 ? 's' : ''}` : ''}`;
   return (
-    <Tip label={<>{tip.map((line) => <div key={line}>{line}</div>)}</>}>
-      {item.web_url
-        ? <a id="branch-gitlab" href={item.web_url} target="_blank" rel="noreferrer" aria-label={label} aria-current={on || undefined} className={cn(buttonVariants({ size: 'xs' }), className)} onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); gl.open(order, top); }}>{body}</a>
-        : <Button id="branch-gitlab" size="xs" aria-label={label} aria-current={on || undefined} className={className} onClick={() => gl.open(order, top)}>{body}</Button>}
-    </Tip>
+    <>
+      {top && (
+        <Tip label={<>{order.map((mr) => <div key={mr.iid}>{`!${mr.iid} · ${mr.title} · ${words(mr)}`}</div>)}</>}>
+          <a id="branch-gitlab" href={top.web_url} target="_blank" rel="noopener noreferrer" aria-label={label} className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, 'shrink-0', compact && 'pr-0')}>
+            <KindGlyph r={ref(top.iid)} draft={top.draft} className="size-3" />
+            <span className="font-semibold">!{top.iid}</span>
+            {more > 0 && <span className="tabular-nums text-muted">+{more}</span>}
+            {compact ? <Dot tone={DOT_TONE[blockTone(top.state)]} className="mr-1.5 size-1.5" /> : <Blocks items={stateBlocks(top)} />}
+          </a>
+        </Tip>
+      )}
+      <PipelineChip compact={compact} />
+    </>
   );
 }
 
@@ -367,7 +346,6 @@ const TaskHeader = memo(function TaskHeader({ leading, session, project, state, 
               <TaskTitle session={session} />
             </h1>
           )}
-          <InstanceName />
           {/* The state, in the Thread list's label (StateLabel). A phone keeps the glyph alone, and a Settled Thread says so in its composer row, so the squeezed title keeps the room. */}
           <HeaderState session={session} state={state} shown={shown} phone={phone} />
           {/* A Task action in flight is words: nothing in the header turns. */}
@@ -466,9 +444,6 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
   const [jump, setJump] = useState(false);
   /** `jump` as last set: a scroll that does not change it must not schedule a render, which would restart a history page's render under way. */
   const jumpShown = useRef(false);
-  const [gitlabOpen, setGitlabOpen] = useState(false);
-  /** A GitLab item opened from the conversation, shown in the GitLab panel with its turn's other items. */
-  const [gitlabItem, setGitlabItem] = useState<GitLabOpenItem | null>(null);
   /** The Project's pinned charts beside the conversation, a right panel like Files. */
   const [chartsOpen, setChartsOpen] = useState(false);
   /** The Thread's published pages beside the conversation, a right panel like the pinned charts. */
@@ -537,14 +512,13 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     if (locateError) locateNote.current?.focus({ preventScroll: true });
   }, [locateError]);
   const scroller = useRef<HTMLElement>(null);
-  const previewOpened = useCallback(() => { setGitlabOpen(false); setChartsOpen(false); setArtifactsOpen(false); setOutput(null); onSheet(false); }, [onSheet]);
+  const previewOpened = useCallback(() => { setChartsOpen(false); setArtifactsOpen(false); setOutput(null); onSheet(false); }, [onSheet]);
   // Paths written through the folder's real path (symbolic links resolved) name the same files.
   registerRealWorkdir(session.workdir, session.real_workdir);
   const preview = useFilePreview(session.id, `${session.workdir}:${session.epoch}:${historyGeneration}`, active, previewOpened, scroller);
   const closePreview = preview.close;
-  useLayoutEffect(() => { if (sheetOpen || gitlabOpen || chartsOpen || artifactsOpen || output) closePreview(false); }, [sheetOpen, gitlabOpen, chartsOpen, artifactsOpen, output, closePreview]);
+  useLayoutEffect(() => { if (sheetOpen || chartsOpen || artifactsOpen || output) closePreview(false); }, [sheetOpen, chartsOpen, artifactsOpen, output, closePreview]);
   // The Changes sheet can open from outside the header (a settle guard); it replaces the other panels.
-  if (sheetOpen && gitlabOpen) setGitlabOpen(false);
   if (sheetOpen && chartsOpen) setChartsOpen(false);
   if (sheetOpen && artifactsOpen) setArtifactsOpen(false);
   if (sheetOpen && output) setOutput(null);
@@ -598,7 +572,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     if (working || readAhead.current?.before === before) return;
     readAhead.current?.controller.abort();
     const controller = new AbortController();
-    const page = historyPage(api.cacheKey(session.id), '', before, 'older', session.epoch, () => api.history(session.id, before, controller.signal, 'older')).catch(() => null);
+    const page = historyPage(session.id, '', before, 'older', session.epoch, () => api.history(session.id, before, controller.signal, 'older')).catch(() => null);
     readAhead.current = { before, page, controller };
   }
 
@@ -659,7 +633,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
       dispatch({ type: 'history_failed', sessionId: session.id, before, error: 'History took too long to load. Scroll up to retry.' });
     }, 10000);
     try {
-      const page = await takeReadAhead(before, direction) ?? await historyPage(api.cacheKey(session.id), '', before, direction, session.epoch, () => api.history(session.id, before, controller.signal, direction));
+      const page = await takeReadAhead(before, direction) ?? await historyPage(session.id, '', before, direction, session.epoch, () => api.history(session.id, before, controller.signal, direction));
       if (controller.signal.aborted) return null;
       if (session.epoch && page.epoch && session.epoch !== page.epoch) {
         onHistoryReset();
@@ -780,7 +754,6 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
 
   // A closing panel stays mounted until its exit has run.
   const sheetPresence = usePresence(sheetOpen);
-  const gitlabPresence = usePresence(gitlabOpen);
   const chartsPresence = usePresence(chartsOpen);
   const artifactsPresence = usePresence(artifactsOpen);
   const outputPresence = usePresence(!!output);
@@ -795,14 +768,13 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
   const previewClosed = () => { previewPresence.onClosed(); setLastPreview(null); };
   if (!preview.selection && lastPreview && (!active || sheetOpen)) previewClosed();
   // Inline, a panel replaced by another leaves at once (no slide-out), so the column takes one width step; not while the incoming one's first render suspends, which would widen the column to full.
-  if (sidePanelInline && ((sheetOpen && lazyShown.has('changes')) || (gitlabOpen && lazyShown.has('gitlab')) || (chartsOpen && lazyShown.has('charts')) || (artifactsOpen && lazyShown.has('artifacts')) || output || preview.selection)) for (const [presence, open] of [[sheetPresence, sheetOpen], [gitlabPresence, gitlabOpen], [chartsPresence, chartsOpen], [artifactsPresence, artifactsOpen], [outputPresence, !!output], [{ mounted: previewPresence.mounted, onClosed: previewClosed }, !!preview.selection]] as const) if (presence.mounted && !open) presence.onClosed();
+  if (sidePanelInline && ((sheetOpen && lazyShown.has('changes')) || (chartsOpen && lazyShown.has('charts')) || (artifactsOpen && lazyShown.has('artifacts')) || output || preview.selection)) for (const [presence, open] of [[sheetPresence, sheetOpen], [chartsPresence, chartsOpen], [artifactsPresence, artifactsOpen], [outputPresence, !!output], [{ mounted: previewPresence.mounted, onClosed: previewClosed }, !!preview.selection]] as const) if (presence.mounted && !open) presence.onClosed();
   // A turn's "View changes" opens Changes on that turn's edits; the header's button opens it where this Thread left it.
   const [changesTurn, setChangesTurn] = useState<ChangesTurn | null>(null);
   const changesPlace = useRef<ChangesPlace | null>(null);
   const openChanges = useCallback(() => {
     setChangesTurn(null);
     closePreview(false);
-    setGitlabOpen(false);
     setChartsOpen(false);
     setArtifactsOpen(false);
     setOutput(null);
@@ -824,29 +796,16 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     preview.open({ url: api.viewFileUrl(session.id, path), name: path.slice(path.lastIndexOf('/') + 1), description: path, path, frameable: true }, opener);
   }, [preview, api, session.id]);
   const dock = useRef<HTMLDivElement>(null);
-  const closeGitlab = useCallback(() => setGitlabOpen(false), []);
-  const openGitlabItem = useCallback((refs: GitLabRef[], ref: GitLabRef) => {
-    closePreview(false);
-    setChartsOpen(false);
-    setArtifactsOpen(false);
-    setOutput(null);
-    onSheet(false);
-    setGitlabItem({ refs, ref });
-    setGitlabOpen(true);
-  }, [onSheet, closePreview]);
-  const showGitlabItem = useCallback((ref: GitLabRef) => setGitlabItem((open) => open && { ...open, ref }), []);
-  const gitlabState = useGitLabOrigin(session.id, working);
-  const gitlabCurrent = gitlabOpen ? gitlabItem?.ref : undefined;
+  const [gitlabState, updateGitlab] = useGitLabOrigin(session.id, working);
   const gitlabItems = useMemo<GitLabItems | null>(() => {
     const origin = gitlabState?.origin;
     if (!gitlabState || !origin) return null;
     const { commit, pipeline } = gitlabState;
     const own = commit && pipeline && pipeline.sha === commit.sha ? { sha: commit.sha, pipelineId: pipeline.id } : undefined;
-    return { sessionId: session.id, origin, own, state: gitlabState, current: gitlabCurrent, open: openGitlabItem };
-  }, [session.id, gitlabState, gitlabCurrent, openGitlabItem]);
+    return { sessionId: session.id, origin, own, state: gitlabState, update: updateGitlab };
+  }, [session.id, gitlabState, updateGitlab]);
   const toggleCharts = useCallback(() => {
     closePreview(false);
-    setGitlabOpen(false);
     setOutput(null);
     onSheet(false);
     setArtifactsOpen(false);
@@ -855,7 +814,6 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
   const closeCharts = useCallback(() => setChartsOpen(false), []);
   const toggleArtifacts = useCallback(() => {
     closePreview(false);
-    setGitlabOpen(false);
     setOutput(null);
     onSheet(false);
     setChartsOpen(false);
@@ -867,7 +825,6 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     // A reply that lands after this Task was left must not close the next Task's Changes (App state).
     if (!alive.current) return;
     closePreview(false);
-    setGitlabOpen(false);
     setChartsOpen(false);
     setArtifactsOpen(false);
     onSheet(false, false);
@@ -890,9 +847,8 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     setOutput(null);
     onSheet(false, false);
   }, [closePreview, onSheet]);
-  // GitLab stays beside the conversation while the user reviews or approves its work.
   // A primary press on the conversation's empty canvas, outside any popup (a hover tooltip does not count),
-  // closes the other inline side panels; a control in it, the dock and a press that selects text leave them open.
+  // closes the inline side panels; a control in it, the dock and a press that selects text leave them open.
   // It is judged on pointerdown, before the press can open a popup, and applied on
   // click (capture): closing mid-press would widen the column under the pointer and lose the click, and
   // a click that opens a panel batches after it.
@@ -1069,7 +1025,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
   const plan = session.capabilities.plan ? session.interactions.find((i) => awaitsUser(i) && i.kind === 'plan_review' && i.plan) : undefined;
   const onAnswered = useCallback((i: Interaction) => onInteractionUpdate(session.id, i), [onInteractionUpdate, session.id]);
   // While the Autopilot setting is off a plan offers no autopilot action (the service refuses one); a recommended one then recommends nothing.
-  const autopilotOffered = !api.supports(AUTOPILOT_SETTING) || !!settings.autopilot;
+  const autopilotOffered = !!settings.autopilot;
   const answering = useMemo<Answering | null>(() => plan ? { kind: 'plan', interaction: plan, plan: autopilotOffered ? plan.plan! : { ...plan.plan!, actions: plan.plan!.actions?.filter((a) => !autopilotAction(a)) }, onAnswered } : question ? { kind: 'question', interaction: question, question: question.questions![0], onAnswered } : null, [question, plan, onAnswered, autopilotOffered]);
 
   // A decided card collapses in place (its last pending look, inert) instead of vanishing; it leaves once the collapse has run.
@@ -1283,7 +1239,6 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
       </div>
 
       <Contained what="This panel" of={sheetOpen}>{sheetPresence.mounted && <Suspense fallback={null}><ChangesSheet turn={changesTurn} evidence={<FinishEvidence evidence={turnEvidence.evidence} error={turnEvidence.error} items={liveItems} onShowOutput={showOutput} />} session={session} changes={changes} changesError={changesError} isDefaultPending={() => fetching.current} inline={sidePanelInline} open={sheetOpen} active={active} onChanges={(next) => { setChanges(next); setChangesError(null); }} onClose={() => onSheet(false)} onClosed={sheetPresence.onClosed} onOpenFile={openChangedFile} memory={changesPlace} /></Suspense>}</Contained>
-      <Contained what="This panel" of={gitlabOpen}>{gitlabPresence.mounted && <Suspense fallback={null}><GitLabSheet session={session} item={gitlabItem} onItem={showGitlabItem} inline={sidePanelInline} open={gitlabOpen} onClose={closeGitlab} onClosed={gitlabPresence.onClosed} /></Suspense>}</Contained>
       <Contained what="This panel" of={chartsOpen}>{chartsPresence.mounted && project && <Suspense fallback={null}><PinnedChartsPanel project={project} inline={sidePanelInline} open={chartsOpen} onClose={closeCharts} onClosed={chartsPresence.onClosed} /></Suspense>}</Contained>
       <Contained what="This panel" of={artifactsOpen}>{artifactsPresence.mounted && <Suspense fallback={null}><ArtifactsPanel sessionId={session.id} revision={session.artifacts_revision ?? 0} inline={sidePanelInline} open={artifactsOpen} onClose={closeArtifacts} onClosed={artifactsPresence.onClosed} onOpen={preview.open} /></Suspense>}</Contained>
       <Contained what="This panel" of={!!output}>{outputPresence.mounted && outputView && <CommandOutputPanel output={outputView} inline={sidePanelInline} open={!!output} onClose={closeOutput} onClosed={outputPresence.onClosed} />}</Contained>
@@ -1354,8 +1309,7 @@ export function NewTaskPane({ project, defaults, onSend, leading }: Readonly<{ p
   }));
   const onSettings = useCallback((s: SessionSummary) => setSession((d) => ({ ...d, ...s })), []);
   // Where the Thread runs: chosen at the composer's foot, applied by the first message.
-  const api = useApi();
-  const placeable = api.supports(PLACE_CAPABILITY) && !project.no_git;
+  const placeable = !project.no_git;
   const [place, setPlace] = useState<ThreadPlace>({ mode: 'current' });
   const placed = placeable && place.mode !== 'current';
   // The @ picker lists the branch the Thread will run on.

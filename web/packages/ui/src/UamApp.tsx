@@ -1,7 +1,7 @@
 import { useLayoutEffect } from 'react';
 import { CSPProvider } from '@base-ui/react/csp-provider';
 import { LucideProvider } from 'lucide-react';
-import App from './Federation';
+import App from './App';
 import { Button } from './components/ui/button';
 import { VisualBoundary } from './components/VisualBoundary';
 import { applyMotion, loadMotion } from './lib/motion';

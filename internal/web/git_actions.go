@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -442,48 +441,6 @@ func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []stri
 		return out, newError(http.StatusBadGateway, "git failed: %s", shortError(err))
 	}
 	return out, nil
-}
-
-var (
-	fenceRE = regexp.MustCompile("(?s)^```[a-zA-Z]*\\n(.*?)\\n?```$")
-	// trailerRE matches a trailer; creditRE a line crediting an AI or a tool.
-	trailerRE = regexp.MustCompile(`(?i)^\s*(co-authored-by|signed-off-by|assisted-by|generated-by|helped-by|on-behalf-of|ai-assisted|made-with)\s*:`)
-	creditRE  = regexp.MustCompile(`(?i)(generated|written|created|authored|drafted|made)\s+(with|by|using)\b.*\b(ai|copilot|claude|chatgpt|gpt|gemini|llm|assistant|model)\b`)
-)
-
-// unwrapDraft is a drafted reply without reasoning blocks or an enclosing
-// code fence.
-func unwrapDraft(reply string) string {
-	reply = strings.TrimSpace(thinkRE.ReplaceAllString(strings.ReplaceAll(reply, "\r\n", "\n"), ""))
-	if m := fenceRE.FindStringSubmatch(reply); m != nil {
-		reply = strings.TrimSpace(m[1])
-	}
-	return reply
-}
-
-// draftLines are a drafted text's lines made safe, without any trailer or
-// AI credit line, and with no more than one blank line in a row and none at
-// either end.
-func draftLines(reply string) []string {
-	var lines []string
-	for line := range strings.Lines(reply) {
-		line = strings.TrimRight(displaytext.SanitizeText(line), " \t\n")
-		if trailerRE.MatchString(line) || creditRE.MatchString(line) || strings.Contains(line, "🤖") {
-			continue
-		}
-		lines = append(lines, line)
-	}
-	var out []string
-	for _, line := range lines {
-		if line == "" && (len(out) == 0 || out[len(out)-1] == "") {
-			continue
-		}
-		out = append(out, line)
-	}
-	for len(out) > 0 && out[len(out)-1] == "" {
-		out = out[:len(out)-1]
-	}
-	return out
 }
 
 // lookGit is the resolved git binary.

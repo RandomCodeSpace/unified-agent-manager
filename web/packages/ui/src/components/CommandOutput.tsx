@@ -1,4 +1,5 @@
 import { SquareSlash, SquareTerminal, X } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { CommandResult } from '../api';
 import { useInlineEscape } from '../lib/overlays';
 import { BackgroundOutput } from './BackgroundOutput';
@@ -17,6 +18,11 @@ export interface CommandOutput {
   markdown: boolean;
   /** A background shell: the panel reads its output itself, in chunks, and `text` stays empty. */
   shell?: { sessionId: string; taskId: string };
+}
+
+/** Output as a command printed it: mono, its lines kept, a long one wrapped. The command output panel, a background shell's output and the Terminal's log all show it this way. */
+export function OutputPre({ children }: Readonly<{ children: ReactNode }>) {
+  return <pre translate="no" className="font-mono text-code-sm whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{children}</pre>;
 }
 
 /** Output for the panel, not the composer: Markdown, or text (a confirmation's too) longer than one short line. */
@@ -63,7 +69,7 @@ export function CommandOutputPanel({ output, inline, open, onClose, onClosed }: 
       </PanelHeader>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling. */}
       <div key={output.id} role="region" aria-label={label} tabIndex={0} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-4">
-        {output.shell ? <BackgroundOutput sessionId={output.shell.sessionId} taskId={output.shell.taskId} /> : output.markdown ? <Markdown text={output.text} /> : <pre translate="no" className="font-mono text-code-sm whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{output.text}</pre>}
+        {output.shell ? <BackgroundOutput sessionId={output.shell.sessionId} taskId={output.shell.taskId} /> : output.markdown ? <Markdown text={output.text} /> : <OutputPre>{output.text}</OutputPre>}
       </div>
       </div>
     </SidePanel>

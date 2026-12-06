@@ -23,7 +23,7 @@ import { isPanelOutput, panelOutput, type CommandOutput } from './CommandOutput'
 import { ASIDE_COMMAND, TaskAsideReader, useAsides, withAside } from './AskAside';
 import { ComposerTools, type ToolsHandle } from './ComposerTools';
 import { PlaceFoot } from './PlacePicker';
-import { AUTOPILOT_SETTING, applyPick, argumentTrigger, autopilotAction, commandPending, commandReason, effortLabel, enterActions, enterInPicker, entersRiskiest, filterCommands, parseCommand, pruneFiles, removeToken, triggerAt } from '../lib/composer';
+import { applyPick, argumentTrigger, autopilotAction, commandPending, commandReason, effortLabel, enterActions, enterInPicker, entersRiskiest, filterCommands, parseCommand, pruneFiles, removeToken, triggerAt } from '../lib/composer';
 import { changeSettings, draftKey, newTaskKey, parseDraft, serializeDraft, type Draft } from '../lib/drafts';
 import { historyEntries, historyKey, lastPrompt, type Browsing } from '../lib/history';
 import { failureWords } from '../lib/failure';
@@ -424,7 +424,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   // The catalogs are still on their way: the pickers' slot holds a skeleton, since their values would be a guess.
   const catalogPending = !meta && !metaError;
   // The draft this Task left behind (text, `@` files, finished uploads); read once, on mount.
-  const storageKey = api.storageKey(newTask ? newTaskKey(newTask.projectId) : draftKey(session.id));
+  const storageKey = newTask ? newTaskKey(newTask.projectId) : draftKey(session.id);
   const [draft] = useState(() => readDraft(storageKey));
   const [promptSettings, setPromptSettings] = useState<PromptSettings | null>(() => draft?.settings ?? null);
   const [text, setText] = useState(draft?.text ?? '');
@@ -437,7 +437,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const [notice, setNotice] = useState<string | null>(null);
   const [steerUnavailable, setSteerUnavailable] = useState('');
   const [outcome, setOutcome] = useState<Submission | null>(null);
-  const resultStorageKey = api.storageKey(`uam:command-result-dismissed:${session.id}`);
+  const resultStorageKey = `uam:command-result-dismissed:${session.id}`;
   const [dismissedResultIds, setDismissedResultIds] = useState<string[]>(() => {
     try {
       const saved: unknown = JSON.parse(sessionStorage.getItem(resultStorageKey) ?? '[]');
@@ -508,7 +508,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   const settingsLocked = !!busy || locked;
   const autopilot = session.execution?.mode === 'autopilot' || session.execution?.objective?.status === 'active';
   // Autopilot is offered only while its setting is on (docs/guide/approvals-and-safety.md, Execution mode); an instance too old to have the setting always offers it.
-  const autopilotOffered = !api.supports(AUTOPILOT_SETTING) || !!appSettings.autopilot;
+  const autopilotOffered = !!appSettings.autopilot;
   const mode = session.mode ?? 'safe';
   const modeUnknown = !newTask && !!session.mode_unknown;
 
@@ -814,7 +814,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   // The options chosen on the question, its own: another question starts with its recommended option
   // staged, else its first (a "choose any" question with none). Once per question, so a pick the owner changes or clears stays that way: the
   // tab's storage keeps it per Task (one question at a time), so leaving the Task or reloading restores it.
-  const choicesKey = api.storageKey(`uam:question-choices:${session.id}`);
+  const choicesKey = `uam:question-choices:${session.id}`;
   const [chosen, setChosen] = useState<{ id: string; choices: string[] }>(() => {
     try {
       const saved: unknown = JSON.parse(sessionStorage.getItem(choicesKey) ?? 'null');

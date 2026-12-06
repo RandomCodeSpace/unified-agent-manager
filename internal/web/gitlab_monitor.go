@@ -19,16 +19,18 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// The monitor never discovers arbitrary commits. Its only inputs are receipts
-// written by UAM's commit action and agent hooks, retained in sessions.json.
+// The monitor follows a Thread's branch: its latest UAM commit there, from
+// receipts written by UAM's commit action and agent hooks retained in
+// sessions.json, or else the branch's HEAD commit, so any branch shows its
+// pipeline. Only UAM commits are investigated automatically.
 type gitLabMonitor struct {
 	work    sync.Mutex // serializes refresh and task reservation; never held with m.mu
 	mu      sync.Mutex
 	cache   map[string]GitLabPipelineState
 	retryAt map[string]time.Time // guarded by work; respects GitLab Retry-After
-	// Conversation item reads (gitlab_items.go), guarded by work.
-	projects map[string]int64
-	items    map[string]gitLabCachedItem
+	// failures are the failed jobs classified (gitlab_failure.go), by
+	// gitLabFailureKey; guarded by mu.
+	failures map[string]store.WebGitLabFailure
 }
 
 type GitLabCommit struct {
@@ -37,6 +39,9 @@ type GitLabCommit struct {
 	TaskID    string    `json:"task_id"`
 	TaskName  string    `json:"task_name"`
 	CreatedAt time.Time `json:"created_at"`
+	// Source is "head" for the branch's HEAD commit, which UAM did not
+	// record; TaskID is then the Thread itself.
+	Source string `json:"source,omitempty"`
 }
 
 type GitLabPipelineState struct {
@@ -52,10 +57,12 @@ type GitLabPipelineState struct {
 	Reason              string               `json:"reason,omitempty"`
 	CheckedAt           *time.Time           `json:"checked_at,omitempty"`
 	Error               string               `json:"error,omitempty"`
-	// Origin is the Thread's signed-in GitLab project; its items in the
-	// conversation open in the side panel.
+	// Origin is the Thread's GitLab project; its items in the conversation
+	// link to GitLab.
 	Origin    *GitLabOrigin `json:"origin,omitempty"`
 	projectID int64
+	// head is set when Commit is the branch's HEAD, not a UAM commit.
+	head bool
 	// pipelineID is set only when this view is a registered investigation.
 	// It pins the original event and prevents creating another investigation.
 	pipelineID int64
@@ -64,7 +71,7 @@ type GitLabPipelineState struct {
 type GitLabOrigin struct {
 	Host string `json:"host"`
 	Path string `json:"path"`
-	// WebURL is the project's web address: glab's web_url when it read one,
+	// WebURL is the project's web address: GitLab's web_url when it gave one,
 	// else https on Host. It always ends with "/" + Path.
 	WebURL string `json:"web_url"`
 }
@@ -139,17 +146,16 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 	if err != nil {
 		return "", store.WebGitLabCommit{}, glabGate{}, out, err
 	}
-	gate, ok := glabOrigin(ctx, t.workdir)
+	gate, ok := m.glab.origin(ctx, t.workdir)
 	if !ok {
 		out.Message = "This Thread has no GitLab origin."
 		return "", store.WebGitLabCommit{}, gate, out, nil
 	}
-	gate = m.glab.withWeb(ctx, gate)
 	out.Supported = true
 	branch, err := glabGit(ctx, t.workdir, "symbolic-ref", "--quiet", "--short", "HEAD")
 	branch = strings.TrimSpace(branch)
 	if err != nil || branch == "" {
-		out.Message = "Check out a branch to follow its UAM commits."
+		out.Message = "Check out a branch to follow its pipelines."
 		return "", store.WebGitLabCommit{}, gate, out, nil
 	}
 	cfg, err := m.store.Load()
@@ -183,8 +189,23 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 		out.Message = "The investigation's commit is outside this Thread's current branch or origin."
 		return "", store.WebGitLabCommit{}, gate, out, nil
 	}
+	if out.pipelineID == 0 {
+		// A branch without a UAM commit at its HEAD follows HEAD itself.
+		if sha, at, ok := gitLabHead(ctx, t.workdir); ok && (key == "" || selected.SHA != sha) {
+			m.mu.Lock()
+			name := ""
+			if s := m.sessions[id]; s != nil {
+				name = s.name
+			}
+			m.mu.Unlock()
+			selected = store.WebGitLabCommit{TaskID: id, ProjectID: t.projectID, Host: gate.Host, Path: gate.Path, SHA: sha, Branch: branch, CreatedAt: at}
+			out.head = true
+			out.Commit = &GitLabCommit{SHA: sha, Branch: branch, TaskID: id, TaskName: name, CreatedAt: at, Source: "head"}
+			return gitLabCommitKey(gate.Host, gate.Path, sha), selected, gate, out, nil
+		}
+	}
 	if key == "" {
-		out.Message = "Pipelines appear after this Thread makes a commit on the current branch."
+		out.Message = "Pipelines appear after this branch has a commit."
 		return key, selected, gate, out, nil
 	}
 	if _, err := glabGit(ctx, t.workdir, "merge-base", "--is-ancestor", selected.SHA, "HEAD"); err != nil {
@@ -208,7 +229,23 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 	return key, selected, gate, out, nil
 }
 
+// gitLabHead is the checked-out commit and its commit time.
+func gitLabHead(ctx context.Context, dir string) (string, time.Time, bool) {
+	out, err := glabGit(ctx, dir, "log", "-1", "--format=%H%x00%cI", "HEAD")
+	sha, at, _ := strings.Cut(strings.TrimSpace(out), "\x00")
+	when, timeErr := time.Parse(time.RFC3339, at)
+	if err != nil || !validGitLabSHA(sha) || timeErr != nil {
+		return "", time.Time{}, false
+	}
+	return sha, when.UTC(), true
+}
+
+// gitLabStateCacheKey keys a selection's cached state by commit, branch
+// and, for an investigation, its pipeline.
 func gitLabStateCacheKey(key string, state GitLabPipelineState) string {
+	if state.Commit != nil {
+		key += "\n" + state.Commit.Branch
+	}
 	if state.pipelineID > 0 {
 		return key + "/" + gitLabEventKey(state.projectID, state.pipelineID)
 	}
@@ -220,7 +257,7 @@ func (m *Manager) cachedGitLabState(key string, selected GitLabPipelineState) (G
 	defer m.gitlab.mu.Unlock()
 	cached, found := m.gitlab.cache[gitLabStateCacheKey(key, selected)]
 	if !found && selected.pipelineID > 0 {
-		cached, found = m.gitlab.cache[key]
+		cached, found = m.gitlab.cache[gitLabStateCacheKey(key, GitLabPipelineState{Commit: selected.Commit})]
 		found = found && cached.Pipeline != nil && cached.Pipeline.ID == selected.pipelineID && cached.projectID == selected.projectID
 	}
 	if found {
@@ -266,6 +303,7 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (Git
 			out.Error = readErr.Error()
 		} else {
 			out.projectID, out.Pipeline, out.Jobs, out.MergeRequests = snapshot.ProjectID, snapshot.Pipeline, snapshot.Jobs, snapshot.MergeRequests
+			m.classifyGitLabJobs(ctx, gate, snapshot.ProjectID, key, out.Jobs)
 		}
 		m.gitlab.mu.Lock()
 		if m.gitlab.cache == nil {
@@ -277,9 +315,12 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (Git
 		cached, found := m.cachedGitLabState(key, out)
 		if found {
 			out = cached
+			out.Jobs = slices.Clone(out.Jobs)
+			m.labelGitLabJobs(gate, out.Jobs)
 		}
 	}
-	out.AutoInvestigate = m.Settings().GitLabAutoInvestigate
+	// Only UAM's own commits are investigated by themselves.
+	out.AutoInvestigate = m.Settings().GitLabAutoInvestigate && !out.head
 	m.gitLabEligibility(rec, &out)
 	if out.AutoInvestigate && gitLabInfraOnly(out.Jobs) {
 		// Nothing starts by itself for a runner-only failure, so the view offers the manual Investigate.
@@ -380,7 +421,7 @@ func (m *Manager) investigateGitLab(ctx context.Context, id, sha string, pipelin
 		return "", err
 	}
 	if key == "" || sha != rec.SHA || pipelineID <= 0 || (out.pipelineID > 0 && pipelineID != out.pipelineID) {
-		return "", newError(http.StatusConflict, "the selected UAM commit changed; refresh the pipeline")
+		return "", newError(http.StatusConflict, "the selected commit changed; refresh the pipeline")
 	}
 	if err := m.gitLabBackoff(gate.Host); err != nil {
 		return "", err
@@ -420,6 +461,17 @@ func (m *Manager) createGitLabInvestigation(ctx context.Context, key string, rec
 	var registered bool
 	if err := m.store.Update(func(cfg *store.Config) error {
 		current, ok := cfg.WebGitLab[key]
+		if state.head {
+			// Investigating a HEAD commit starts tracking it, as the
+			// Thread's newest commit on the branch.
+			rec.CreatedAt = m.now()
+			if !ok {
+				current, ok = rec, true
+			}
+			if cfg.WebGitLab == nil {
+				cfg.WebGitLab = make(map[string]store.WebGitLabCommit)
+			}
+		}
 		if !ok {
 			return newError(http.StatusConflict, "the tracked commit was removed")
 		}
@@ -574,9 +626,10 @@ func gitLabSettled(p *GitLabPipeline, now time.Time) bool {
 	return err != nil || now.Sub(at) >= gitLabSettleAfter
 }
 
-// gitLabMonitorPass refreshes each Thread's selected commit. Removed Threads,
-// Threads without a selection and pipelines finished long ago cost no GitLab
-// call; receipts of deleted Threads are dropped.
+// gitLabMonitorPass refreshes each Thread's selected commit: every Thread
+// with a UAM commit, and each other active Thread's folder once. Removed
+// Threads, Threads without a selection and pipelines finished long ago cost
+// no GitLab call; receipts of deleted Threads are dropped.
 func (m *Manager) gitLabMonitorPass(ctx context.Context) {
 	m.reconcileGitLabCommits(ctx)
 	cfg, err := m.store.Load()
@@ -593,16 +646,36 @@ func (m *Manager) gitLabMonitorPass(ctx context.Context) {
 		}
 	}
 	seen := make(map[string]bool)
+	var ids []string
 	for _, rec := range cfg.WebGitLab {
-		if seen[rec.TaskID] || ctx.Err() != nil {
-			continue
+		if !seen[rec.TaskID] {
+			seen[rec.TaskID] = true
+			ids = append(ids, rec.TaskID)
 		}
-		seen[rec.TaskID] = true
-		cached, err := m.gitLabState(ctx, rec.TaskID, false)
+	}
+	dirs := make(map[string]bool)
+	m.mu.Lock()
+	for _, id := range ids {
+		if s := m.sessions[id]; s != nil {
+			dirs[s.workdir] = true
+		}
+	}
+	for id, s := range m.sessions {
+		if !seen[id] && !s.removed && s.stage == StageActive && !dirs[s.workdir] {
+			dirs[s.workdir] = true
+			ids = append(ids, id)
+		}
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return
+		}
+		cached, err := m.gitLabState(ctx, id, false)
 		if err != nil || cached.Commit == nil || gitLabSettled(cached.Pipeline, m.now()) {
 			continue
 		}
-		_, _ = m.gitLabState(ctx, rec.TaskID, true)
+		_, _ = m.gitLabState(ctx, id, true)
 	}
 }
 
@@ -629,10 +702,6 @@ func pruneGitLabCommits(cfg *store.Config) {
 }
 
 func (s *Server) registerGitLabRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/sessions/{id}/gitlab/merge-requests/{iid}", s.handleGitLabReview)
-	mux.HandleFunc("POST /api/sessions/{id}/gitlab/merge-requests/{iid}/comments", s.handleGitLabComment)
-	mux.HandleFunc("POST /api/sessions/{id}/gitlab/merge-requests/{iid}/resolve", s.handleGitLabResolve)
-	mux.HandleFunc("POST /api/sessions/{id}/gitlab/merge-requests/{iid}/actions", s.handleGitLabReviewAction)
 	mux.HandleFunc("GET /api/sessions/{id}/gitlab", func(w http.ResponseWriter, r *http.Request) {
 		out, err := s.m.gitLabState(r.Context(), r.PathValue("id"), false)
 		if err != nil {
@@ -663,20 +732,27 @@ func (s *Server) registerGitLabRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]string{"task_id": id})
 	})
 	mux.HandleFunc("GET /api/sessions/{id}/gitlab/jobs/{job_id}/trace", s.handleGitLabTrace)
-	s.registerGitLabItemRoutes(mux)
+}
+
+// gitLabOrigin names the Thread's GitLab project, so the conversation can
+// link its items.
+func (m *Manager) gitLabOrigin(ctx context.Context, id string) (glabGate, bool) {
+	t, err := m.gitTarget(id)
+	if err != nil {
+		return glabGate{}, false
+	}
+	gate, ok := m.glab.origin(ctx, t.workdir)
+	if !ok {
+		return gate, false
+	}
+	return m.glab.withWeb(ctx, gate), true
 }
 
 func (s *Server) handleGitLabTrace(w http.ResponseWriter, r *http.Request) {
 	jobID, jobErr := strconv.ParseInt(r.PathValue("job_id"), 10, 64)
 	pipelineID, pipelineErr := strconv.ParseInt(r.URL.Query().Get("pipeline_id"), 10, 64)
-	if jobErr != nil || pipelineErr != nil || jobID <= 0 || pipelineID <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid pipeline or job ID")
-		return
-	}
-	// Without a commit, any pipeline of the Thread's project (opened from
-	// the conversation); with one, the Thread's own commit as before.
-	if r.URL.Query().Get("commit_sha") == "" {
-		respond(w, http.StatusOK)(s.m.gitLabProjectTrace(r.Context(), r.PathValue("id"), pipelineID, jobID))
+	if jobErr != nil || pipelineErr != nil || jobID <= 0 || pipelineID <= 0 || r.URL.Query().Get("commit_sha") == "" {
+		writeError(w, http.StatusBadRequest, "invalid commit, pipeline or job ID")
 		return
 	}
 	s.m.gitlab.work.Lock()
@@ -687,7 +763,7 @@ func (s *Server) handleGitLabTrace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if key == "" || rec.SHA != r.URL.Query().Get("commit_sha") || (state.pipelineID > 0 && pipelineID != state.pipelineID) {
-		writeError(w, http.StatusConflict, "the selected UAM commit changed")
+		writeError(w, http.StatusConflict, "the selected commit changed")
 		return
 	}
 	if err := s.m.gitLabBackoff(gate.Host); err != nil {

@@ -1,16 +1,12 @@
-import { Suspense, lazy, startTransition, useCallback, useEffect, useEffectEvent, useRef, useState, type Ref } from 'react';
-import { SquareTerminal } from 'lucide-react';
-import type { ApiClient, Project, SessionDetail } from '../api';
+import { startTransition, useCallback, useEffect, useEffectEvent, useRef, useState, type Ref } from 'react';
+import type { Project, SessionDetail } from '../api';
 import type { State } from '../state';
 import { BAR_BOX, Loading, Spinner, TranscriptSkeleton, VIEW_BAR, useLate } from './common';
 import { cn } from '../lib/cn';
 import { useResizable } from '../lib/useResizable';
 import { Appear } from './ui/appear';
 import { EXIT_MS, usePresence } from './ui/collapse';
-import type { TerminalHandle } from './Terminal';
-
-/** The terminal's content brings xterm.js, so it loads with the first terminal opened. */
-const TerminalPanel = lazy(() => import('./Terminal'));
+import { CommandRunner, type TerminalHandle } from './CommandRunner';
 
 /** The header of the non-Task views while the sidebar is a drawer (narrow): its toggle, the brand, the connection. */
 /** A lost connection is the main pane's banner right above this header, so the header does not repeat it. */
@@ -39,9 +35,9 @@ export function EmptyPane({ leading, children }: Readonly<{ leading: React.React
  * that takes the pointer, with a spinner at its centre. It fades both ways (Appear, without its scale); the header stays usable.
  */
 /**
- * Settings → Terminal's shell, docked under the Task view as part of the layout (DESIGN.md Terminal):
+ * Settings → Terminal's command runner, docked under the Task view as part of the layout (DESIGN.md Terminal):
  * the Task view gives it the height, nothing is covered. Its top edge drags that height. It stays
- * across Task switches, hides (its shell running) while another view fills the pane, and ends with Close, which ends the shell.
+ * across Task switches, hides (its command running) while another view fills the pane, and ends with Close, which ends the command.
  * Its content slides up over the band once mounted and back down when `open` turns false, then `onClosed` lets the owner unmount it; the edge stays put.
  */
 export function TerminalDock({ project, thread, open, hidden, panel, onClose, onClosed }: Readonly<{ project: Project; thread?: { id: string; dir: string }; open: boolean; hidden: boolean; panel: Ref<TerminalHandle>; onClose: (to: Project | null) => void; onClosed: () => void }>) {
@@ -58,32 +54,18 @@ export function TerminalDock({ project, thread, open, hidden, panel, onClose, on
     const timer = window.setTimeout(closed, EXIT_MS);
     return () => window.clearTimeout(timer);
   }, [open]);
-  // A dock that first renders closed lost its exit (the sign-in screen replaced it): it only reports closed and starts no shell.
+  // A dock that first renders closed lost its exit (the sign-in screen replaced it): it only reports closed and shows nothing.
   const [opened] = useState(open);
-  const dir = thread?.dir ?? project.dir;
   if (!opened) return null;
   return (
-    <section ref={panelRef} aria-label="Terminal" className={cn('relative flex h-[var(--panel-h,320px)] shrink-0 flex-col bg-canvas', hidden && 'hidden')}>
+    <section ref={panelRef} aria-label="Terminal" data-command-runner="" className={cn('relative flex h-[var(--panel-h,320px)] shrink-0 flex-col bg-canvas', hidden && 'hidden')}>
       <div {...handleProps} className="group/handle absolute inset-x-0 -top-1 z-10 flex h-2 cursor-row-resize items-center outline-hidden focus-visible:outline-2 focus-visible:outline-focus" title="Drag to resize · double-click to reset">
         <div className="fade-rule w-full transition-[scale] duration-100 group-hover/handle:scale-y-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-focus-visible/handle:scale-y-200 group-focus-visible/handle:bg-accent group-focus-visible/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none" />
       </div>
       {/* Clips the slide to the band, so the page never gains a scrollable overflow below it. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-clip">
         <div className={cn('flex min-h-0 flex-1 flex-col transition-transform duration-240 ease-app', shown && open ? 'translate-y-0' : 'translate-y-full')} inert={!open}>
-          {/* Until the chunk lands, the panel's header as it first reads. */}
-          <Suspense
-            fallback={<>
-              <div className="flex h-9 shrink-0 items-center gap-1.5 pr-1.5 pl-3">
-                <SquareTerminal aria-hidden="true" className="size-4 shrink-0 text-muted" />
-                <span className="text-title text-ink">Terminal</span>
-                <span className="min-w-0 flex-1 truncate text-meta text-muted" title={dir}>{dir}</span>
-                <output className="shrink-0 text-meta text-muted">Connecting…</output>
-              </div>
-              <p aria-hidden="true" className="flex min-h-0 flex-1 items-center justify-center text-caption text-muted">Starting a shell…</p>
-            </>}
-          >
-            <TerminalPanel ref={panel} project={project} thread={thread} onClose={onClose} />
-          </Suspense>
+          <CommandRunner ref={panel} project={project} thread={thread} onClose={onClose} />
         </div>
       </div>
     </section>
@@ -159,27 +141,26 @@ export function usePaneLoad({ state, settingsOpen, routinesFor }: { state: State
 }
 
 /**
- * The terminal docked under the Thread view: which Project's (or worktree Thread's) shell it shows, the header
+ * The terminal docked under the Thread view: which Project's (or worktree Thread's) folder it runs in, the header
  * button that opens, moves or closes it, and the dock kept mounted while it slides out.
  */
-export function useTerminalDock({ api, state, onTerminal }: { api: ApiClient; state: State; /** Tells the federation whether a terminal is open here. */ onTerminal: ((open: boolean) => void) | undefined }) {
-  // The terminal docked under the Task view (TerminalDock): the Project its shell started in, or null.
+export function useTerminalDock({ state }: { state: State }) {
+  // The terminal docked under the Task view (TerminalDock): the Project it runs in, or null.
   const [terminalId, setTerminalId] = useState<string | null>(null);
-  // The worktree Thread whose folder the shell started in instead of the Project's, or null.
+  // The worktree Thread whose folder it runs in instead of the Project's, or null.
   const [terminalTask, setTerminalTask] = useState<string | null>(null);
   const nextTerminalTask = useRef<string | null>(null);
-  // Each opening is a dock of its own: one reopened while the last slides out starts a new shell.
+  // Each opening is a dock of its own: one reopened while the last slides out starts over.
   const [terminalOpens, setTerminalOpens] = useState(0);
-  useEffect(() => { onTerminal?.(!!terminalId); }, [terminalId, onTerminal]);
-  // The header's Terminal opens a closed terminal; an open one closes, or moves to the pressed Task's Project, through the panel, which confirms while its shell is connected.
+  // The header's Terminal opens a closed terminal; an open one closes, or moves to the pressed Task's Project, through the panel, which confirms while a command runs.
   const terminalPanel = useRef<TerminalHandle>(null);
   const toggleTerminal = useCallback((projectId: string) => {
-    // A Thread in a worktree opens the shell in its worktree.
+    // A Thread in a worktree opens the terminal in its worktree.
     const pressed = state.sessions.find((s) => s.id === state.selectedId);
     const task = pressed?.project_id === projectId && pressed.worktree ? pressed.id : null;
     const to = terminalId === projectId && terminalTask === task ? null : state.projects.find((p) => p.id === projectId);
     nextTerminalTask.current = task;
-    // A panel still loading has no shell to confirm for.
+    // A dock not yet mounted has no command to confirm for.
     if (terminalId && terminalPanel.current && to !== undefined) terminalPanel.current.end(to);
     else {
       if (!terminalId) setTerminalOpens((n) => n + 1);
@@ -192,9 +173,9 @@ export function useTerminalDock({ api, state, onTerminal }: { api: ApiClient; st
     setTerminalTask(to ? nextTerminalTask.current : null);
     if (!to) document.getElementById('terminal-link')?.focus();
   }, []);
-  // Turning Settings → Terminal off ends every shell on the service, and a removed Project takes its shell: the dock leaves.
-  const terminalProject = terminalId && state.settings.terminal && api.supports('terminal-v1') ? state.projects.find((p) => p.id === terminalId) : undefined;
-  // The dock slides out showing the shell it ended, then unmounts (DESIGN.md Terminal).
+  // Turning Settings → Terminal off ends every command on the service, and a removed Project takes its terminal: the dock leaves.
+  const terminalProject = terminalId && state.settings.terminal ? state.projects.find((p) => p.id === terminalId) : undefined;
+  // The dock slides out showing the log it had, then unmounts (DESIGN.md Terminal).
   const terminalDock = usePresence(!!terminalProject);
   const [docked, setDocked] = useState<{ project: Project; task: string | null }>();
   if (terminalProject && (terminalProject !== docked?.project || terminalTask !== docked.task)) setDocked({ project: terminalProject, task: terminalTask });

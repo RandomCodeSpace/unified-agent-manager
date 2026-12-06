@@ -30,7 +30,7 @@ const inputClass = 'h-8 min-w-0 flex-1 bg-transparent text-ui text-ink outline-n
  * It opens a searchable list with All projects first; each Project row
  * carries a gear that opens Edit project once the list has closed, so focus returns to the button.
  */
-export function ProjectFilterPicker({ projects, filter, onFilter, onEdit, onRoutines, groups, side = 'bottom' }: Readonly<{ projects: Project[]; filter: string | null; onFilter: (id: string | null) => void; onEdit: (p: Project) => void; onRoutines?: (p: Project) => void; /** With connected instances: the Projects by machine, each with its own actions; `projects` and `filter` then name the chosen one alone. */ groups?: ProjectGroup[]; /** Where the list opens: below the sidebar header's icon, or right of the collapsed rail's. */ side?: 'bottom' | 'right' }>) {
+export function ProjectFilterPicker({ projects, filter, onFilter, onEdit, onRoutines, side = 'bottom' }: Readonly<{ projects: Project[]; filter: string | null; onFilter: (id: string | null) => void; onEdit: (p: Project) => void; onRoutines?: (p: Project) => void; /** Where the list opens: below the sidebar header's icon, or right of the collapsed rail's. */ side?: 'bottom' | 'right' }>) {
   const chosen = filteredProject(projects, filter);
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -62,12 +62,6 @@ export function ProjectFilterPicker({ projects, filter, onFilter, onEdit, onRout
           projects={projects}
           filter={chosen?.id ?? null}
           input={input}
-          groups={groups?.map((g) => ({
-            ...g,
-            onPick: (p) => { g.onPick(p); setOpen(false); },
-            onEdit: g.onEdit && ((p) => later(() => g.onEdit!(p))),
-            onRoutines: g.onRoutines && ((p) => later(() => g.onRoutines!(p))),
-          }))}
           onPick={(id) => {
             onFilter(id);
             setOpen(false);
@@ -116,20 +110,6 @@ interface FilterRow {
   icon?: ReactNode;
 }
 
-/**
- * With connected instances, one machine's Projects in a list: a heading, then its rows, each
- * acting on that machine. `current` is the chosen Project's id there, if the choice is on it.
- */
-export interface ProjectGroup {
-  key: string;
-  label: string;
-  projects: Project[];
-  current?: string | null;
-  onPick: (p: Project) => void;
-  onEdit?: (p: Project) => void;
-  onRoutines?: (p: Project) => void;
-}
-
 /** A row on screen, with what picking it and its buttons do. */
 interface ShownRow extends FilterRow {
   key: string;
@@ -142,46 +122,31 @@ interface ShownRow extends FilterRow {
 /**
  * The searchable Project list, headed by All projects. The sidebar filter gives each
  * Project its Routines and gear buttons.
- * `groups` (connected instances) list the Projects under a heading per machine.
  */
-function FilterList({ projects, filter, input, onPick, onEdit, onRoutines, groups }: Readonly<{
+function FilterList({ projects, filter, input, onPick, onEdit, onRoutines }: Readonly<{
   projects: Project[];
   filter: string | null;
   input: RefObject<HTMLInputElement | null>;
   onPick: (id: string | null) => void;
   onEdit?: (p: Project) => void;
   onRoutines?: (p: Project) => void;
-  groups?: ProjectGroup[];
 }>) {
   const [query, setQuery] = useState('');
   const q = query.trim().toLocaleLowerCase();
-  const sections = useMemo(() => {
-    const projectRow = (p: Project, current: boolean, pick: (p: Project) => void, actions: Pick<ProjectGroup, 'onEdit' | 'onRoutines'>, key = p.id): ShownRow => ({
+  const rows = useMemo((): ShownRow[] => [
+    // All projects heads the list unless a search is on.
+    ...(!q ? [{ id: null, key: 'all', label: 'All projects', icon: <Layers />, current: filter === null, pick: () => onPick(null) }] : []),
+    ...searchProjects(projects, query).map((p) => ({
       id: p.id,
-      key,
+      key: p.id,
       label: p.name,
       project: p,
-      current,
-      pick: () => pick(p),
-      onEdit: actions.onEdit && (() => actions.onEdit!(p)),
-      onRoutines: actions.onRoutines && (() => actions.onRoutines!(p)),
-    });
-    // All projects heads the list unless a search is on.
-    const head: ShownRow[] = !q ? [{ id: null, key: 'all', label: 'All projects', icon: <Layers />, current: groups ? !groups.some((g) => g.current) : filter === null, pick: () => onPick(null) }] : [];
-    if (groups) {
-      return [
-        { rows: head },
-        ...groups.map((g) => ({ label: g.label, key: g.key, rows: searchProjects(g.projects, query).map((p) => projectRow(p, p.id === g.current, g.onPick, g, `${g.key}\n${p.id}`)) })).filter((section) => section.rows.length > 0),
-      ];
-    }
-    return [{
-      rows: [
-        ...head,
-        ...searchProjects(projects, query).map((p) => projectRow(p, p.id === filter, (project) => onPick(project.id), { onEdit, onRoutines })),
-      ],
-    }];
-  }, [q, query, groups, projects, filter, onPick, onEdit, onRoutines]);
-  const rows = sections.flatMap((section) => section.rows);
+      current: p.id === filter,
+      pick: () => onPick(p.id),
+      onEdit: onEdit && (() => onEdit(p)),
+      onRoutines: onRoutines && (() => onRoutines(p)),
+    })),
+  ], [q, query, projects, filter, onPick, onEdit, onRoutines]);
   const renderRow = (row: ShownRow) => {
     const p = row.project;
     return (
@@ -238,16 +203,7 @@ function FilterList({ projects, filter, input, onPick, onEdit, onRoutines, group
         <Autocomplete.Input ref={input} type="search" aria-label="Search projects" placeholder="Search projects…" className={inputClass} />
       </div>
       <Autocomplete.List aria-label="Projects" className="max-h-[min(60dvh,360px)] overflow-y-auto overflow-x-hidden overscroll-contain pt-1">
-        {sections.map((section) => {
-          const shown = section.rows.map(renderRow);
-          if (!('label' in section)) return shown;
-          return (
-            <Autocomplete.Group key={section.key}>
-              <Autocomplete.GroupLabel className={cn(labelClass, 'truncate')}>{section.label}</Autocomplete.GroupLabel>
-              {shown}
-            </Autocomplete.Group>
-          );
-        })}
+        {rows.map(renderRow)}
         {rows.length === 0 && <p role="status" className="px-2 py-2 text-caption text-muted">No project matches</p>}
       </Autocomplete.List>
     </Autocomplete.Root>
@@ -264,14 +220,13 @@ const DIGIT = /^Digit([1-9])$/;
  * (each Project's place in the full list, kept while searching) pick one; the draft opens once
  * the palette has closed, and its composer keeps the focus. A search that matches nothing offers Add project.
  */
-export function NewTaskPalette({ open, onOpenChange, projects, sessions, selectedId, filter, onPick, onAddProject, groups, start }: Readonly<{ open: boolean; onOpenChange: (open: boolean) => void; projects: Project[]; sessions: SessionSummary[]; selectedId: string | null; filter: string | null; onPick: (projectId: string, group?: string) => void; onAddProject: () => void; /** With connected instances: every machine's Projects, under a heading each. */ groups?: PaletteGroup[]; /** The row highlighted first with `groups`. */ start?: { group: string; project?: string } }>) {
+export function NewTaskPalette({ open, onOpenChange, projects, sessions, selectedId, filter, onPick, onAddProject }: Readonly<{ open: boolean; onOpenChange: (open: boolean) => void; projects: Project[]; sessions: SessionSummary[]; selectedId: string | null; filter: string | null; onPick: (projectId: string) => void; onAddProject: () => void }>) {
   const input = useRef<HTMLInputElement>(null);
   const pending = useRef<PaletteEntry | null>(null);
   const adding = useRef(false);
   // Read by Base UI when the popup unmounts; a pick leaves focus to the draft's composer.
   const leaveFocus = useRef(false);
-  const entries: PaletteEntry[] = groups ? groups.flatMap((g) => g.projects.map((project) => ({ key: `${g.key}\n${project.id}`, project, group: g }))) : projects.map((project) => ({ key: project.id, project }));
-  const first = groups ? start && entries.find((e) => e.group?.key === start.group && e.project.id === start.project) : undefined;
+  const entries: PaletteEntry[] = projects.map((project) => ({ key: project.id, project }));
   return (
     <CommandDialog
       open={open}
@@ -282,7 +237,7 @@ export function NewTaskPalette({ open, onOpenChange, projects, sessions, selecte
       onClosed={() => {
         const entry = pending.current;
         pending.current = null;
-        if (entry) onPick(entry.project.id, entry.group?.key);
+        if (entry) onPick(entry.project.id);
         if (adding.current) onAddProject();
         adding.current = false;
       }}
@@ -292,7 +247,7 @@ export function NewTaskPalette({ open, onOpenChange, projects, sessions, selecte
     >
       <PaletteBody
         entries={entries}
-        start={groups ? first?.key : newTaskProject(projects, sessions, filter, selectedId)?.id}
+        start={newTaskProject(projects, sessions, filter, selectedId)?.id}
         input={input}
         onClose={() => onOpenChange(false)}
         onPick={(entry) => {
@@ -310,31 +265,16 @@ export function NewTaskPalette({ open, onOpenChange, projects, sessions, selecte
   );
 }
 
-/** A machine's Projects in the New task palette. */
-export interface PaletteGroup {
-  key: string;
-  label: string;
-  projects: Project[];
-}
-
 interface PaletteEntry {
   key: string;
   project: Project;
-  group?: PaletteGroup;
 }
 
 function PaletteBody({ entries, start, input, onClose, onPick, onAddProject }: Readonly<{ entries: PaletteEntry[]; start: string | undefined; input: RefObject<HTMLInputElement | null>; onClose: () => void; onPick: (entry: PaletteEntry) => void; onAddProject: () => void }>) {
   const id = useId();
   const { loaded } = useApp();
   const [query, setQuery] = useState('');
-  // Search within each machine's Projects, so the headings keep their order.
-  const matches = useMemo(() => {
-    const groups = [...new Set(entries.map((e) => e.group))];
-    return groups.flatMap((g) => {
-      const own = entries.filter((e) => e.group === g);
-      return searchProjects(own.map((e) => e.project), query).map((project) => own.find((e) => e.project === project)!);
-    });
-  }, [entries, query]);
+  const matches = useMemo(() => searchProjects(entries.map((e) => e.project), query).map((project) => entries.find((e) => e.project === project)!), [entries, query]);
   // Rows off screen skip style, layout and paint (content-visibility): with 300 Projects the palette opens about 10 frames sooner at 4x CPU throttle.
   const option = (e: PaletteEntry) => (
     <Combobox.Item key={e.key} value={e.key} className={cn(itemClass, 'gap-2.5 px-2.5 py-1.5 text-left [contain-intrinsic-size:auto_42px] [content-visibility:auto]')} onClick={() => onPick(e)}>
@@ -346,7 +286,6 @@ function PaletteBody({ entries, start, input, onClose, onPick, onAddProject }: R
       {entries.indexOf(e) < 9 && <span className="contents pointer-coarse:hidden"><Key>Alt+{entries.indexOf(e) + 1}</Key></span>}
     </Combobox.Item>
   );
-  const grouped = entries.some((e) => e.group);
   return (
     // Inline in the dialog, which owns Esc. The start row is the selection, so it holds the highlight on open and when the search is cleared.
     <Combobox.Root
@@ -383,14 +322,7 @@ function PaletteBody({ entries, start, input, onClose, onPick, onAddProject }: R
           Projects
         </p>
         <Combobox.List aria-labelledby={`${id}-label`}>
-          {grouped
-            ? [...new Set(matches.map((m) => m.group!))].map((g) => (
-                <Combobox.Group key={g.key}>
-                  <Combobox.GroupLabel className={cn(labelClass, 'truncate')}>{g.label}</Combobox.GroupLabel>
-                  {matches.map((m) => (m.group === g ? option(m) : null))}
-                </Combobox.Group>
-              ))
-            : matches.map(option)}
+          {matches.map(option)}
         </Combobox.List>
         {matches.length === 0 && !loaded && <Skeleton label="Loading projects…" rows={3} className="gap-1 px-1 pb-1" rowClassName="h-10 w-full" />}
         {matches.length === 0 && loaded && (

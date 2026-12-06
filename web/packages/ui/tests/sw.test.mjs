@@ -75,21 +75,6 @@ test('the pushed badge applies only while no page is visible: a visible page kee
 });
 
 
-test('equal Task IDs from different sources have independent cards and qualified clicks', async () => {
-  const sw = worker([]);
-  const remote = { ...notice, home_id: 'a', instance_id: 'b', connection_id: 'saved-b', generation: 3 };
-  await sw.push(remote);
-  await sw.push({ ...remote, instance_id: 'c', connection_id: 'saved-c', key: 'c:epoch:1' });
-  assert.deepEqual(sw.shown.map((n) => n.options.tag), ['uam-task:b:t1', 'uam-task:c:t1']);
-  await sw.click(sw.shown[0].options.data);
-  assert.deepEqual(sw.opened, ['/#task=t1&home=a&instance=b&connection=saved-b&generation=3']);
-  const open = worker([{ visible: true }]);
-  await open.click(sw.shown[1].options.data);
-  assert.equal(open.posted[0].connection_id, 'saved-c');
-  assert.equal(open.posted[0].instance_id, 'c');
-  assert.equal(open.posted[0].generation, 3);
-});
-
 test('a duplicate push still shows visibly but does not request a repeated alert', async () => {
   const sw = worker([]);
   await sw.push(notice);
@@ -98,12 +83,10 @@ test('a duplicate push still shows visibly but does not request a repeated alert
   assert.deepEqual(sw.shown.map((n) => n.options.renotify), [true, false, true]);
 });
 
-test('partial background coverage uses an unnumbered badge and legacy clicks still work', async () => {
+test('a click opens its Task, and one without a Task opens the app', async () => {
   const sw = worker([]);
-  await sw.push({ ...notice, badge_partial: true });
-  assert.deepEqual(sw.badges, [undefined]);
   await sw.click({ task: 'old-task' });
   assert.deepEqual(sw.opened, ['/#task=old-task']);
-  await sw.click({ task: 'old-task', connection_id: 'incomplete' });
+  await sw.click({});
   assert.deepEqual(sw.opened, ['/#task=old-task', '/']);
 });

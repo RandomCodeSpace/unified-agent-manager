@@ -23,7 +23,7 @@ const (
 	signInGlobal = 300
 )
 
-// signInLimiter counts token checks (sign-in and pairing) per client address
+// signInLimiter counts sign-in token checks per client address
 // and in total, in fixed windows. A blocked request is not checked at all.
 // Entries are created only while the global window has room, and expired
 // ones are swept, so the map stays bounded.
