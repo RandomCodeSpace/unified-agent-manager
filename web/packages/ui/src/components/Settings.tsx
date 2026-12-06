@@ -505,7 +505,7 @@ function pageSummary({ settings, meta, taskDefaults, defaultModel, menuModels, u
   const customNoun = customCount === 1 ? 'model' : 'models';
   return {
     'new-tasks': newThreadsSummary(taskDefaults, defaultModel),
-    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'}· Autopilot ${settings.autopilot ? 'on' : 'off'}`,
+    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'} · Autopilot ${settings.autopilot ? 'on' : 'off'}`,
     models: meta ? `${menuModels.filter((m) => !settings.hidden_models?.[m.owner]?.includes(m.id)).length} of ${menuModels.length} in the menus` : undefined,
     'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
     copilot: accountSummary(accounts, cliUpdate),

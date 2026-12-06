@@ -77,6 +77,11 @@ func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) glabSt
 			out.Message = "No GitLab instance is configured. Add a GitLab host in Settings, or set GITLAB_HOST on the UAM server."
 			return out
 		}
+		// Match a configured project on this host so non-standard ports (or a
+		// local loopback GitLab) use the remote's API base outside a project.
+		if projGate, ok := m.gitLabProjectForHost(ctx, gate.Host); ok {
+			gate.base, gate.Dir = projGate.base, projGate.Dir
+		}
 	}
 	out.AuthSource = api.source(ctx, gate.Host, gate.Dir)
 	if out.AuthSource == gitLabAuthNone {
@@ -180,6 +185,26 @@ func (m *Manager) defaultGitLabHost(ctx context.Context) string {
 		}
 	}
 	return ""
+}
+
+// gitLabProjectForHost finds a registered project whose GitLab origin matches
+// host so Settings → GitLab can reuse its API base (e.g., custom port or local
+// loopback instance) when no project_id is specified.
+func (m *Manager) gitLabProjectForHost(ctx context.Context, host string) (glabGate, bool) {
+	m.mu.Lock()
+	dirs := make([]string, 0, len(m.projects))
+	for _, p := range m.projects {
+		if p.Dir != "" {
+			dirs = append(dirs, p.Dir)
+		}
+	}
+	m.mu.Unlock()
+	for _, dir := range dirs {
+		if gate, ok := m.glab.origin(ctx, dir); ok && gate.Host == host {
+			return gate, true
+		}
+	}
+	return glabGate{}, false
 }
 
 // cleanGitLabHost is raw as a bare lower-case host name (an https:// prefix

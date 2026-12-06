@@ -90,7 +90,7 @@ test('Settings → GitLab saves a personal access token for a host, shows it onl
     expect(await page.content()).not.toContain(TOKEN);
 
     await page.getByRole('button', { name: 'Check access' }).click();
-    await expect(page.getByRole('status')).toContainText('Authenticated');
+    await expect(page.getByRole('region', { name: 'GitLab' }).getByRole('status')).toContainText('Authenticated');
     await expect(page.getByRole('definition').filter({ hasText: '@tester' })).toHaveText('Test Er @tester');
     await expect(page.getByText('Signed in with personal access token')).toBeVisible();
     await expect(page.getByText(/glab not installed/i)).toHaveCount(0);
@@ -124,7 +124,7 @@ test('a branch\'s HEAD pipeline and merge request show in the Thread header as d
     type State = { commit?: { sha: string; source?: string }; pipeline?: { id: number }; can_investigate: boolean; reason?: string };
     let state: State = { can_investigate: false };
     await expect.poll(async () => {
-      state = (await (await page.request.post(`/api/sessions/${id}/gitlab/refresh`)).json()) as State;
+      state = (await (await page.request.post(`/api/sessions/${id}/gitlab/refresh`, { data: {} })).json()) as State;
       return state.pipeline?.id;
     }, { timeout: 30_000 }).toBe(PIPELINE_ID);
     expect(state.commit).toMatchObject({ sha: head, source: 'head' });
