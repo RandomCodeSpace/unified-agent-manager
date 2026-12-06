@@ -21,7 +21,12 @@ async function sendAndFinish(page: Page, model: Model, prompt: string) {
   await expect(threadState(page, 'Finished')).toBeVisible();
 }
 
-test('New branch makes a uam/ branch in the Project folder, and Switch checks out an existing one', async ({ page, project, model, workdir }) => {
+test('New branch makes a uam/ branch in the Project folder, and Switch checks out an existing one', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   git(workdir, 'branch', 'feature/x');
   await openHome(page);
   await newThread(page, project);
@@ -38,7 +43,12 @@ test('New branch makes a uam/ branch in the Project folder, and Switch checks ou
   await sendAndFinish(page, model, 'switch to feature x');
   expect(git(workdir, 'branch', '--show-current')).toBe('feature/x');
   // A switch makes no branch.
-  expect(git(workdir, 'branch', '--list').split('\n').map((b) => b.replace(/^[*+ ]+/, '')).sort()).toEqual(['feature/x', 'main', made].sort());
+  expect(
+    git(workdir, 'branch', '--list')
+      .split('\n')
+      .map((b) => b.replace(/^[*+ ]+/, ''))
+      .sort(),
+  ).toEqual(['feature/x', 'main', made].sort());
 });
 
 /** The system message of the first request the agent of the Thread started with `prompt` sent. */
@@ -47,7 +57,12 @@ const systemOf = (model: Model, prompt: string) => {
   return JSON.stringify(served?.request.messages.filter((m) => m.role === 'system') ?? []);
 };
 
-test('the commit and pull request instructions save and reset in Settings and reach Threads opened afterwards, with the co-author rule', async ({ page, uam, project, model }) => {
+test('the commit and pull request instructions save and reset in Settings and reach Threads opened afterwards, with the co-author rule', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const start = async (prompt: string) => {
     model.reply(prompt, `Done: ${prompt}.`);
     await openHome(page);
@@ -71,11 +86,20 @@ test('the commit and pull request instructions save and reset in Settings and re
     await formOf(commits).getByRole('button', { name: 'Save' }).click();
     await requests.fill('Title merge requests with GADGET.');
     await formOf(requests).getByRole('button', { name: 'Save' }).click();
-    await expect.poll(async () => (await uam.api('GET', '/api/settings')) as Record<string, unknown>).toMatchObject({ commit_prompt: 'Start every subject with WIDGET.', gitlab_mr_prompt: 'Title merge requests with GADGET.' });
+    await expect
+      .poll(async () => (await uam.api('GET', '/api/settings')) as Record<string, unknown>)
+      .toMatchObject({
+        commit_prompt: 'Start every subject with WIDGET.',
+        gitlab_mr_prompt: 'Title merge requests with GADGET.',
+      });
     await page.getByRole('switch', { name: 'Co-author' }).click();
     await page.getByRole('textbox', { name: 'Co-author name' }).fill('Ada <ada@example.com>');
-    await formOf(page.getByRole('textbox', { name: 'Co-author name' })).getByRole('button', { name: 'Save' }).click();
-    await expect.poll(async () => ((await uam.api('GET', '/api/settings')) as { coauthor?: unknown }).coauthor).toEqual({ enabled: true, name: 'Ada <ada@example.com>' });
+    await formOf(page.getByRole('textbox', { name: 'Co-author name' }))
+      .getByRole('button', { name: 'Save' })
+      .click();
+    await expect
+      .poll(async () => ((await uam.api('GET', '/api/settings')) as { coauthor?: unknown }).coauthor)
+      .toEqual({ enabled: true, name: 'Ada <ada@example.com>' });
     await page.reload();
     await openSettings(page, 'Instructions');
     await expect(commits).toHaveValue('Start every subject with WIDGET.');
@@ -94,11 +118,17 @@ test('the commit and pull request instructions save and reset in Settings and re
     await formOf(requests).getByRole('button', { name: 'Reset to default' }).click();
     await expect(requests).toHaveValue('');
     // Empty is the default, which the settings leave out.
-    await expect.poll(async () => {
-      const s = (await uam.api('GET', '/api/settings')) as Record<string, unknown>;
-      return [s.commit_prompt ?? '', s.gitlab_mr_prompt ?? ''];
-    }).toEqual(['', '']);
+    await expect
+      .poll(async () => {
+        const s = (await uam.api('GET', '/api/settings')) as Record<string, unknown>;
+        return [s.commit_prompt ?? '', s.gitlab_mr_prompt ?? ''];
+      })
+      .toEqual(['', '']);
   } finally {
-    await uam.api('PATCH', '/api/settings', { commit_prompt: '', gitlab_mr_prompt: '', coauthor: { enabled: false, name: '' } });
+    await uam.api('PATCH', '/api/settings', {
+      commit_prompt: '',
+      gitlab_mr_prompt: '',
+      coauthor: { enabled: false, name: '' },
+    });
   }
 });

@@ -2,9 +2,15 @@
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
 import { openSettings } from './settings-helpers';
 
-test('signed-out Copilot shows a banner with Open Settings, and the account says Signed out with Copilot\'s reason', async ({ page, uam }) => {
+test("signed-out Copilot shows a banner with Open Settings, and the account says Signed out with Copilot's reason", async ({
+  page,
+  uam,
+}) => {
   await openHome(page);
-  const banner = page.getByRole('main').getByRole('status').filter({ hasText: 'GitHub Copilot is signed out. Sign in in Settings.' });
+  const banner = page
+    .getByRole('main')
+    .getByRole('status')
+    .filter({ hasText: 'GitHub Copilot is signed out. Sign in in Settings.' });
   await expect(banner).toBeVisible();
   await banner.getByRole('button', { name: 'Open Settings' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
@@ -17,7 +23,9 @@ test('signed-out Copilot shows a banner with Open Settings, and the account says
   const account = page.getByRole('region', { name: 'GitHub Copilot' });
   const state = account.getByRole('status').filter({ hasText: 'Copilot says:' });
   await expect(state).toContainText('Signed out');
-  await expect(state).toContainText('Threads cannot start or run until Copilot is signed in. Copilot says: Not authenticated');
+  await expect(state).toContainText(
+    'Threads cannot start or run until Copilot is signed in. Copilot says: Not authenticated',
+  );
   await expect(account.getByRole('button', { name: 'Sign in with GitHub' })).toBeEnabled();
   await expect(account.getByRole('textbox', { name: 'Or sign in with a token' })).toBeEditable();
   await expect(account.getByRole('button', { name: 'Sign in', exact: true })).toBeDisabled();
@@ -28,10 +36,23 @@ test('signed-out Copilot shows a banner with Open Settings, and the account says
   expect(await uam.api('GET', '/api/providers/copilot/account')).toMatchObject({ signed_in: false });
 });
 
-test('Restart Copilot runtime names the waiting Thread, stops it, and both Threads answer on a fresh runtime', async ({ page, project, model }) => {
-  model.reply('restart leaves this idle', 'Idle before the restart.').title('restart leaves this idle', 'Idle thread title');
+test('Restart Copilot runtime names the waiting Thread, stops it, and both Threads answer on a fresh runtime', async ({
+  page,
+  project,
+  model,
+}) => {
+  model
+    .reply('restart leaves this idle', 'Idle before the restart.')
+    .title('restart leaves this idle', 'Idle thread title');
   // A file creation waits for permission, so the turn stays open.
-  model.on({ userMessage: 'restart stops this waiting turn' }, { toolCalls: [{ id: 'call_hold', name: 'create', arguments: JSON.stringify({ path: 'held.txt', file_text: 'held' }) }] });
+  model.on(
+    { userMessage: 'restart stops this waiting turn' },
+    {
+      toolCalls: [
+        { id: 'call_hold', name: 'create', arguments: JSON.stringify({ path: 'held.txt', file_text: 'held' }) },
+      ],
+    },
+  );
   model.title('restart stops this waiting turn', 'Waiting thread title');
   model.reply('after restart the waiting one', 'Waiting thread answers again.');
   model.reply('after restart the idle one', 'Idle thread answers again.');
@@ -51,11 +72,18 @@ test('Restart Copilot runtime names the waiting Thread, stops it, and both Threa
   await expect(confirm.getByRole('listitem').filter({ hasText: 'Waiting thread title' })).toHaveCount(1);
   await expect(confirm.getByRole('listitem').filter({ hasText: 'Idle thread title' })).toHaveCount(0);
   await confirm.getByRole('button', { name: 'Restart', exact: true }).click();
-  await expect(page.getByRole('group', { name: 'Copilot CLI' }).getByRole('status').filter({ hasText: /^Copilot restarted\. \d+ threads? stopped; send their message again\.$/ })).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page
+      .getByRole('group', { name: 'Copilot CLI' })
+      .getByRole('status')
+      .filter({ hasText: /^Copilot restarted\. \d+ threads? stopped; send their message again\.$/ }),
+  ).toBeVisible({ timeout: 30_000 });
 
   await page.goto(waiting);
   // The header's state says what stopped it.
-  await expect(threadState(page, 'Stopped').getByTitle('Copilot runtime restarted by the owner', { exact: true })).toBeVisible();
+  await expect(
+    threadState(page, 'Stopped').getByTitle('Copilot runtime restarted by the owner', { exact: true }),
+  ).toBeVisible();
   await send(page, 'after restart the waiting one');
   await expect(conversation(page).getByText('Waiting thread answers again.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -82,7 +110,9 @@ test('a Copilot CLI too old for this uam says so in plain words and offers the u
   await openHome(page);
   await openSettings(page, 'GitHub Copilot');
   const card = page.getByRole('group', { name: 'Copilot CLI' });
-  await expect(card.getByText('Copilot CLI 1.0.114 is too old for this UAM. Update to 1.0.115 or newer.', { exact: true })).toBeVisible();
+  await expect(
+    card.getByText('Copilot CLI 1.0.114 is too old for this UAM. Update to 1.0.115 or newer.', { exact: true }),
+  ).toBeVisible();
   await expect(card).not.toContainText('protocol');
   await card.getByRole('button', { name: 'Update to 1.0.120' }).click();
   await expect(card.getByRole('status').filter({ hasText: 'Copilot CLI updated to 1.0.120.' })).toBeVisible();

@@ -10,14 +10,21 @@ describe('MCP servers', () => {
     window.EventSource = class extends Source {
       constructor(url: string | URL, options?: EventSourceInit) {
         super(url, options);
-        if (String(url).startsWith('/api/events?session=t1')) this.addEventListener('snapshot', (e) => { stream = e.target as EventSource; });
+        if (String(url).startsWith('/api/events?session=t1'))
+          this.addEventListener('snapshot', (e) => {
+            stream = e.target as EventSource;
+          });
       }
     };
     await screen.findByRole('region', { name: 'Conversation' });
     await waitFor(() => expect(stream).toBeDefined());
     const original = window.fetch;
     const fetch = vi.spyOn(window, 'fetch');
-    fetch.mockImplementation((input, init) => String(input).endsWith('/sign-in') ? Promise.resolve(new Response(JSON.stringify({ url: 'https://authorize.example/login', callback: true }))) : original(input, init));
+    fetch.mockImplementation((input, init) =>
+      String(input).endsWith('/sign-in')
+        ? Promise.resolve(new Response(JSON.stringify({ url: 'https://authorize.example/login', callback: true })))
+        : original(input, init),
+    );
     try {
       const menu = await openMenu(user, 'Thread actions');
       await user.click(menu.getByRole('menuitem', { name: 'MCP servers…' }));
@@ -29,7 +36,18 @@ describe('MCP servers', () => {
       expect(form.getByText(/Finish in that tab, then return to this thread/)).toBeTruthy();
       expect(form.queryByRole('textbox', { name: 'Address the browser ended on' })).toBeNull();
       expect(form.queryByText(/server machine instead/)).toBeNull();
-      const send = (seq: number, status: string) => act(() => stream!.dispatchEvent(new MessageEvent('mcp_status', { data: JSON.stringify({ seq, session_id: 't1', mcp_status: { supported: true, ready: true, servers: [{ name, status, remote: true, sign_in: true }] } }) })));
+      const send = (seq: number, status: string) =>
+        act(() =>
+          stream!.dispatchEvent(
+            new MessageEvent('mcp_status', {
+              data: JSON.stringify({
+                seq,
+                session_id: 't1',
+                mcp_status: { supported: true, ready: true, servers: [{ name, status, remote: true, sign_in: true }] },
+              }),
+            }),
+          ),
+        );
       send(1_000_001, 'pending');
       expect(dialog.getByRole('form', { name: `Sign in to ${name}` })).toBeTruthy();
       send(1_000_002, 'connected');
@@ -45,7 +63,11 @@ describe('MCP servers', () => {
     const { user } = await openTask('t1');
     const original = window.fetch;
     const fetch = vi.spyOn(window, 'fetch');
-    fetch.mockImplementation((input, init) => String(input).endsWith('/tools') ? Promise.resolve(new Response('{"error":"not found"}', { status: 404 })) : original(input, init));
+    fetch.mockImplementation((input, init) =>
+      String(input).endsWith('/tools')
+        ? Promise.resolve(new Response('{"error":"not found"}', { status: 404 }))
+        : original(input, init),
+    );
     try {
       const menu = await openMenu(user, 'Thread actions');
       await user.click(menu.getByRole('menuitem', { name: 'MCP servers…' }));
@@ -71,7 +93,10 @@ describe('MCP servers', () => {
     window.EventSource = class extends Source {
       constructor(url: string | URL, options?: EventSourceInit) {
         super(url, options);
-        if (String(url).startsWith('/api/events?session=t1')) this.addEventListener('snapshot', (e) => { stream = e.target as EventSource; });
+        if (String(url).startsWith('/api/events?session=t1'))
+          this.addEventListener('snapshot', (e) => {
+            stream = e.target as EventSource;
+          });
       }
     };
     await screen.findByRole('region', { name: 'Conversation' });
@@ -82,7 +107,18 @@ describe('MCP servers', () => {
     await dialog.findByRole('list', { name: "This thread's MCP servers" });
     await user.click(dialog.getByRole('button', { name: 'Sign in', exact: true }));
     await dialog.findByRole('form', { name: 'Sign in to tracker' });
-    const send = (seq: number, status: string) => act(() => stream!.dispatchEvent(new MessageEvent('mcp_status', { data: JSON.stringify({ seq, session_id: 't1', mcp_status: { supported: true, ready: true, servers: [{ name: 'tracker', status, remote: true }] } }) })));
+    const send = (seq: number, status: string) =>
+      act(() =>
+        stream!.dispatchEvent(
+          new MessageEvent('mcp_status', {
+            data: JSON.stringify({
+              seq,
+              session_id: 't1',
+              mcp_status: { supported: true, ready: true, servers: [{ name: 'tracker', status, remote: true }] },
+            }),
+          }),
+        ),
+      );
     send(1_000_001, 'connected');
     await waitFor(() => expect(dialog.queryByRole('form', { name: 'Sign in to tracker' })).toBeNull());
     send(1_000_002, 'pending');
@@ -99,7 +135,10 @@ describe('MCP servers', () => {
     window.EventSource = class extends Source {
       constructor(url: string | URL, options?: EventSourceInit) {
         super(url, options);
-        if (String(url).startsWith('/api/events?session=t1')) this.addEventListener('snapshot', (e) => { stream = e.target as EventSource; });
+        if (String(url).startsWith('/api/events?session=t1'))
+          this.addEventListener('snapshot', (e) => {
+            stream = e.target as EventSource;
+          });
       }
     };
     await screen.findByRole('region', { name: 'Conversation' });
@@ -108,10 +147,29 @@ describe('MCP servers', () => {
     await user.click(menu.getByRole('menuitem', { name: 'MCP servers…' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'MCP servers' }));
     await dialog.findByRole('list', { name: "This thread's MCP servers" });
-    act(() => stream!.dispatchEvent(new MessageEvent('mcp_status', { data: JSON.stringify({ seq: 1_000_001, session_id: 't1', mcp_status: { supported: true, ready: true, servers: [{ name: 'plain-remote', status: 'connected', remote: true }, { name: 'oauth-remote', status: 'connected', remote: true, sign_in: true }] } }) })));
+    act(() =>
+      stream!.dispatchEvent(
+        new MessageEvent('mcp_status', {
+          data: JSON.stringify({
+            seq: 1_000_001,
+            session_id: 't1',
+            mcp_status: {
+              supported: true,
+              ready: true,
+              servers: [
+                { name: 'plain-remote', status: 'connected', remote: true },
+                { name: 'oauth-remote', status: 'connected', remote: true, sign_in: true },
+              ],
+            },
+          }),
+        }),
+      ),
+    );
     await dialog.findByText('plain-remote');
     expect(dialog.getAllByRole('button', { name: 'Sign in again' })).toHaveLength(1);
-    expect(within(dialog.getByText('oauth-remote').closest('li')!).getByRole('button', { name: 'Sign in again' })).toBeTruthy();
+    expect(
+      within(dialog.getByText('oauth-remote').closest('li')!).getByRole('button', { name: 'Sign in again' }),
+    ).toBeTruthy();
   });
 
   test('native task status updates without polling, and tools load only for the expanded server', async () => {
@@ -123,7 +181,10 @@ describe('MCP servers', () => {
     window.EventSource = class extends Source {
       constructor(url: string | URL, options?: EventSourceInit) {
         super(url, options);
-        if (String(url).startsWith('/api/events?session=t1')) this.addEventListener('snapshot', (e) => { stream = e.target as EventSource; });
+        if (String(url).startsWith('/api/events?session=t1'))
+          this.addEventListener('snapshot', (e) => {
+            stream = e.target as EventSource;
+          });
       }
     };
     await screen.findByRole('region', { name: 'Conversation' });
@@ -134,23 +195,43 @@ describe('MCP servers', () => {
       await user.click(menu.getByRole('menuitem', { name: 'MCP servers…' }));
       const dialog = within(await screen.findByRole('dialog', { name: 'MCP servers' }));
       await dialog.findByRole('list', { name: "This thread's MCP servers" });
-      const calls = () => fetch.mock.calls.filter(([url, init]) => new URL(String(url), window.location.origin).pathname === '/api/sessions/t1/mcp' && (!init?.method || init.method === 'GET'));
+      const calls = () =>
+        fetch.mock.calls.filter(
+          ([url, init]) =>
+            new URL(String(url), window.location.origin).pathname === '/api/sessions/t1/mcp' &&
+            (!init?.method || init.method === 'GET'),
+        );
       const initialReads = calls().length;
       expect(initialReads).toBeGreaterThan(0);
-      const send = (seq: number, status: string) => act(() => stream!.dispatchEvent(new MessageEvent('mcp_status', { data: JSON.stringify({ seq, session_id: 't1', mcp_status: { supported: true, ready: true, servers: [{ name: 'docs-search', status, remote: true }] } }) })));
+      const send = (seq: number, status: string) =>
+        act(() =>
+          stream!.dispatchEvent(
+            new MessageEvent('mcp_status', {
+              data: JSON.stringify({
+                seq,
+                session_id: 't1',
+                mcp_status: { supported: true, ready: true, servers: [{ name: 'docs-search', status, remote: true }] },
+              }),
+            }),
+          ),
+        );
       send(1_000_001, 'pending');
       expect(await dialog.findByText('Starting…')).toBeTruthy();
       send(1_000_002, 'connected');
       expect(await dialog.findByText('Connected')).toBeTruthy();
       expect(dialog.getByRole('button', { name: 'Show tools', exact: true })).toBeTruthy();
       expect(fetch.mock.calls.filter(([url]) => String(url).includes('/tools'))).toHaveLength(0);
-      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
       expect(calls()).toHaveLength(initialReads);
       await user.click(dialog.getByRole('button', { name: 'Show tools', exact: true }));
       const tools = within(await dialog.findByRole('list', { name: 'docs-search tools' }));
       expect(tools.getByText('Search the documentation.')).toBeTruthy();
       expect(dialog.getByRole('button', { name: '2 tools' })).toBeTruthy();
-      const toolReads = fetch.mock.calls.filter(([url]) => String(url).includes('/mcp/servers/') && String(url).endsWith('/tools'));
+      const toolReads = fetch.mock.calls.filter(
+        ([url]) => String(url).includes('/mcp/servers/') && String(url).endsWith('/tools'),
+      );
       expect(toolReads).toHaveLength(1);
       expect(String(toolReads[0][0])).toBe('/api/sessions/t1/mcp/servers/docs-search/tools');
       expect(calls()).toHaveLength(initialReads);
@@ -177,7 +258,10 @@ describe('MCP servers', () => {
     const section = within(await screen.findByRole('region', { name: 'MCP servers' }));
     const list = within(await section.findByRole('group', { name: 'MCP servers' }));
     // Cards grouped by source with their counts: the servers configured here, then the built-in one.
-    expect(list.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Global · 3', 'Built in · 1']);
+    expect(list.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      'Global · 3',
+      'Built in · 1',
+    ]);
     expect(list.getByText('/opt/mcp/echo-server --stdio')).toBeTruthy();
     await user.click(list.getByRole('button', { name: 'View MCP server echo' }));
     const reader = within(await screen.findByRole('dialog', { name: 'MCP server echo' }));
@@ -193,7 +277,11 @@ describe('MCP servers', () => {
     await user.click(section.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'UAM and access', exact: true }));
     await user.click(screen.getByRole('switch', { name: 'Terminal' }));
-    await waitFor(() => expect((screen.getByRole('switch', { name: 'Terminal' }) as HTMLElement).getAttribute('aria-checked')).toBe('false'));
+    await waitFor(() =>
+      expect((screen.getByRole('switch', { name: 'Terminal' }) as HTMLElement).getAttribute('aria-checked')).toBe(
+        'false',
+      ),
+    );
     await user.click(screen.getByRole('button', { name: 'MCP servers', exact: true }));
     await user.click(section.getByRole('button', { name: 'Add server' }));
     expect(section.queryByRole('radio', { name: 'Command' })).toBeNull();
@@ -214,7 +302,9 @@ describe('MCP servers', () => {
     expect(github.getAttribute('aria-checked')).toBe('false');
     // The switch says it is off; no chip repeats it.
     expect(row.queryByText('Off')).toBeNull();
-    expect(document.getElementById(github.getAttribute('aria-describedby')!)?.textContent).toMatch(/not shared with the copilot command\. Off by default/);
+    expect(document.getElementById(github.getAttribute('aria-describedby')!)?.textContent).toMatch(
+      /not shared with the copilot command\. Off by default/,
+    );
     // Only the built-in GitHub server gets the setting's switch; other built-in servers stay read-only.
     expect(list.queryAllByRole('switch', { name: /in threads$/ })).toHaveLength(1);
     await user.click(github);
@@ -258,7 +348,9 @@ describe('MCP servers', () => {
     await user.click(form.getByRole('button', { name: 'Save server' }));
     await waitFor(() => expect(section.queryByRole('form')).toBeNull());
     expect(await section.findByText('https://mcp.example.com/docs/v2')).toBeTruthy();
-    await waitFor(() => expect(document.activeElement).toBe(section.getByRole('button', { name: 'View MCP server docs-search' })));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(section.getByRole('button', { name: 'View MCP server docs-search' })),
+    );
   });
 
   test('Tool loading is saved with the server and shown again on edit', async () => {
@@ -267,7 +359,12 @@ describe('MCP servers', () => {
     const section = within(await screen.findByRole('region', { name: 'MCP servers' }));
     const edit = async () => {
       await user.click(await section.findByRole('button', { name: 'View MCP server docs-search' }));
-      await user.click(within(await screen.findByRole('dialog', { name: 'MCP server docs-search' })).getByRole('button', { name: 'Edit', exact: true }));
+      await user.click(
+        within(await screen.findByRole('dialog', { name: 'MCP server docs-search' })).getByRole('button', {
+          name: 'Edit',
+          exact: true,
+        }),
+      );
       return within(await section.findByRole('form', { name: 'Edit MCP server docs-search' }));
     };
     let form = await edit();
@@ -280,7 +377,7 @@ describe('MCP servers', () => {
     expect(loading().getByRole('radio', { name: 'On demand' }).getAttribute('aria-checked')).toBe('true');
   });
 
-  test('Remove in a server card\'s reader asks first, then removes the server', async () => {
+  test("Remove in a server card's reader asks first, then removes the server", async () => {
     const { user } = renderApp('#settings');
     await user.click(await screen.findByRole('button', { name: 'MCP servers', exact: true }));
     const section = within(await screen.findByRole('region', { name: 'MCP servers' }));
@@ -291,7 +388,11 @@ describe('MCP servers', () => {
     await user.click(confirm.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     // Cancel keeps the reader and the server.
-    await user.click(await within(await screen.findByRole('dialog', { name: 'MCP server tracker' })).findByRole('button', { name: 'Remove tracker' }));
+    await user.click(
+      await within(await screen.findByRole('dialog', { name: 'MCP server tracker' })).findByRole('button', {
+        name: 'Remove tracker',
+      }),
+    );
     confirm = within(await screen.findByRole('alertdialog', { name: 'Remove MCP server tracker?' }));
     await user.click(confirm.getByRole('button', { name: 'Remove server' }));
     await waitFor(() => expect(section.queryByRole('button', { name: 'View MCP server tracker' })).toBeNull());
@@ -311,7 +412,9 @@ describe('MCP servers', () => {
     expect(await dialog.findByText(/restart the MCP server/)).toBeTruthy();
     await user.click(servers.getByRole('button', { name: 'Sign in' }));
     const form = within(await dialog.findByRole('form', { name: 'Sign in to tracker' }));
-    expect(form.getByRole('link', { name: /Open the sign-in page/ }).getAttribute('href')).toContain('tracker.example.com/authorize');
+    expect(form.getByRole('link', { name: /Open the sign-in page/ }).getAttribute('href')).toContain(
+      'tracker.example.com/authorize',
+    );
     const address = form.getByRole('textbox', { name: 'Address the browser ended on' });
     await user.type(address, 'http://127.0.0.1:41234/?code=c&state=other');
     await user.click(form.getByRole('button', { name: 'Finish sign-in' }));

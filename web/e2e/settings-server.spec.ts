@@ -9,7 +9,10 @@ import { openSettings, quietBackground, threadId } from './settings-helpers';
 
 type Api = { api: (method: string, route: string, body?: unknown) => Promise<unknown> };
 
-test('the Copilot CLI card shows the installed version, then a newer release with its update, or why the check failed', async ({ page, uam }) => {
+test('the Copilot CLI card shows the installed version, then a newer release with its update, or why the check failed', async ({
+  page,
+  uam,
+}) => {
   const real = (await uam.api('GET', '/api/providers/copilot/cli')) as { installed: string };
   expect(real.installed).toMatch(/^\d+\.\d+\.\d+/);
   await openSettings(page, 'GitHub Copilot');
@@ -19,21 +22,40 @@ test('the Copilot CLI card shows the installed version, then a newer release wit
 
   // What the release check answers depends on the network: the next two reads are answered here.
   const checked_at = new Date().toISOString();
-  let cli: Record<string, unknown> = { installed: real.installed, latest: '9.9.9', update_available: true, state: 'idle', checked_at };
+  let cli: Record<string, unknown> = {
+    installed: real.installed,
+    latest: '9.9.9',
+    update_available: true,
+    state: 'idle',
+    checked_at,
+  };
   await page.route(/\/api\/providers\/copilot\/cli(\?|$)/, (route) => route.fulfill({ json: cli }));
   await card.getByRole('button', { name: 'Check again' }).click();
   await expect(card.getByRole('status').first()).toHaveText(/^9\.9\.9 available · Checked /);
   await expect(card.getByText(real.installed, { exact: true })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Update to 9.9.9' })).toBeVisible();
 
-  cli = { installed: real.installed, latest: real.installed, update_available: false, state: 'idle', checked_at, check_error: 'the registry answered 503 Service Unavailable' };
+  cli = {
+    installed: real.installed,
+    latest: real.installed,
+    update_available: false,
+    state: 'idle',
+    checked_at,
+    check_error: 'the registry answered 503 Service Unavailable',
+  };
   await card.getByRole('button', { name: 'Check again' }).click();
-  await expect(card.getByText('Could not check for a newer release: the registry answered 503 Service Unavailable', { exact: true })).toBeVisible();
+  await expect(
+    card.getByText('Could not check for a newer release: the registry answered 503 Service Unavailable', {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(card.getByRole('button', { name: /^Update to/ })).toHaveCount(0);
   await expect(card.getByRole('alert')).toHaveCount(0);
 });
 
-test('UAM shows the running version; an installed binary that cannot be read gives the reason and no Restart; another version installed there is named, and Restart runs it in place', async ({ browser }) => {
+test('UAM shows the running version; an installed binary that cannot be read gives the reason and no Restart; another version installed there is named, and Restart runs it in place', async ({
+  browser,
+}) => {
   // A service of the test's own, started from a copy of the binary so the copy can be replaced, on a port it gets
   // again after its restart.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-bin-'));
@@ -58,10 +80,17 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     const token = fs.readFileSync(path.join(root, 'config', 'web-token'), 'utf8').trim();
     expect((await context.request.post(`${url}/api/login`, { data: { token } })).status()).toBe(204);
     const page = await context.newPage();
-    const rail = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'UAM and access', exact: true });
+    const rail = page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'UAM and access', exact: true });
     const gear = page.getByRole('complementary').getByRole('button', { name: 'Settings', exact: true });
     // The service looks at the file when Settings reads the status, at most every 5 s, and runs its `version`.
-    const status = async () => (await context.request.get(`${url}/api/service`)).json() as Promise<{ installed: string; restart: string; error?: string }>;
+    const status = async () =>
+      (await context.request.get(`${url}/api/service`)).json() as Promise<{
+        installed: string;
+        restart: string;
+        error?: string;
+      }>;
 
     await openSettings(page, 'UAM and access');
     const card = page.getByRole('region', { name: 'UAM', exact: true }).getByRole('group', { name: 'Version' });
@@ -96,7 +125,11 @@ test('UAM shows the running version; an installed binary that cannot be read giv
     await card.getByRole('button', { name: 'Restart' }).click();
     const log = () => fs.readFileSync(path.join(root, 'cache', 'uam.log'), 'utf8');
     await expect.poll(log).toContain('uam web restarting');
-    await expect.poll(async () => (await context.request.get(`${url}/api/service`).catch(() => null))?.status() ?? 0, { timeout: 30_000 }).toBe(200);
+    await expect
+      .poll(async () => (await context.request.get(`${url}/api/service`).catch(() => null))?.status() ?? 0, {
+        timeout: 30_000,
+      })
+      .toBe(200);
     expect(proc.exitCode).toBeNull();
     // The page is still signed in and reads the restarted service: it runs what is installed, nothing is left to restart.
     await page.reload();
@@ -127,7 +160,12 @@ test.describe('session stats', () => {
     return Number(stats.stats.find((s) => s.key === 'work.prompts')!.value);
   };
 
-  test('Session stats counts the journals by group, writes the counts to its file, counts again on Scan again and copies the lines', async ({ page, uam, project, model }) => {
+  test('Session stats counts the journals by group, writes the counts to its file, counts again on Scan again and copies the lines', async ({
+    page,
+    uam,
+    project,
+    model,
+  }) => {
     const quiet = await quietBackground(uam);
     try {
       model.reply('first counted prompt', 'Counted once.');
@@ -147,15 +185,26 @@ test.describe('session stats', () => {
       // Every counter opens over the whole screen with the page's controls: its columns fill the height and run sideways.
       const sheet = page.getByRole('dialog', { name: 'Session stats' });
       // One section per key prefix; a count is the value beside its name.
-      for (const group of ['sessions', 'work', 'friction', 'approvals', 'turns', 'tokens', 'prefix']) await expect(sheet.getByRole('region', { name: group, exact: true })).toBeAttached();
+      for (const group of ['sessions', 'work', 'friction', 'approvals', 'turns', 'tokens', 'prefix'])
+        await expect(sheet.getByRole('region', { name: group, exact: true })).toBeAttached();
       const columns = sheet.getByRole('region', { name: 'sessions', exact: true }).locator('xpath=..');
-      expect(await columns.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.clientWidth > window.innerWidth * 0.8)).toBe(true);
-      const counted = sheet.getByRole('region', { name: 'work', exact: true }).getByText('prompts', { exact: true }).locator('xpath=following-sibling::*[1]');
+      expect(
+        await columns.evaluate(
+          (el) => el.scrollHeight <= el.clientHeight + 1 && el.clientWidth > window.innerWidth * 0.8,
+        ),
+      ).toBe(true);
+      const counted = sheet
+        .getByRole('region', { name: 'work', exact: true })
+        .getByText('prompts', { exact: true })
+        .locator('xpath=following-sibling::*[1]');
       await expect(counted).toHaveText(String(before + 1));
       expect(fs.readFileSync(file, 'utf8')).toContain(`\nwork.prompts=${before + 1}\n`);
 
       // Another prompt is counted, and the stored scan moves on, but the page shows it only once it scans again.
-      await uam.api('POST', `/api/sessions/${thread}/prompt`, { text: 'second counted prompt', request_id: crypto.randomUUID() });
+      await uam.api('POST', `/api/sessions/${thread}/prompt`, {
+        text: 'second counted prompt',
+        request_id: crypto.randomUUID(),
+      });
       await expect.poll(() => prompts(uam)).toBe(before + 2);
       await expect(counted).toHaveText(String(before + 1));
       await sheet.getByRole('button', { name: 'Scan again' }).click();

@@ -4,7 +4,11 @@ import { pickMode, script } from './activity-helpers';
 
 const COUNT = 'for i in 1 2 3 4 5 6; do echo line$i; sleep 1; done';
 
-test('a command runs as a live step with its output, then shows as a finished row; a failing command shows as failed and the turn still finishes', async ({ page, project, model }) => {
+test('a command runs as a live step with its output, then shows as a finished row; a failing command shows as failed and the turn still finishes', async ({
+  page,
+  project,
+  model,
+}) => {
   script(model, { userMessage: 'run the steps' }, [
     [{ id: 'call_count', name: 'bash', arguments: { command: COUNT, description: 'Count' } }],
     [{ id: 'call_fail', name: 'bash', arguments: { command: 'echo boom >&2; exit 3', description: 'Fail' } }],
@@ -43,9 +47,24 @@ test('a command runs as a live step with its output, then shows as a finished ro
   await expect(steps).toContainText('line6');
 });
 
-test('the sidebar and the status line tell the model phase from a local tool, and go idle after the turn', async ({ page, project, model }) => {
+test('the sidebar and the status line tell the model phase from a local tool, and go idle after the turn', async ({
+  page,
+  project,
+  model,
+}) => {
   // The first answer takes 3 s to arrive; the command needs approval, then runs 3 s.
-  model.toolRound('phase check', [{ id: 'call_phase', name: 'bash', arguments: { command: 'printf x > phase.txt && sleep 3', description: 'Write and wait' } }], 'Phases done.', { latency: 3000, chunkSize: 100_000 });
+  model.toolRound(
+    'phase check',
+    [
+      {
+        id: 'call_phase',
+        name: 'bash',
+        arguments: { command: 'printf x > phase.txt && sleep 3', description: 'Write and wait' },
+      },
+    ],
+    'Phases done.',
+    { latency: 3000, chunkSize: 100_000 },
+  );
   await startThread(page, project, 'phase check');
   const sidebar = page.getByRole('navigation', { name: 'Threads' });
   // The status line's screen-reader sentence is the same words until its clock ticks; the shown words come first.
@@ -56,7 +75,9 @@ test('the sidebar and the status line tell the model phase from a local tool, an
   await expect(sidebar.getByText(/No model calls now/)).toBeVisible();
   await page.getByRole('button', { name: 'Allow once' }).click();
 
-  await expect(page.getByRole('button', { name: 'Running printf x > phase.txt && sleep 3, under a minute. Show the output' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Running printf x > phase.txt && sleep 3, under a minute. Show the output' }),
+  ).toBeVisible();
   await expect(sidebar.getByText(/Local: 1 Thread running a tool/)).toBeVisible();
 
   await expect(conversation(page).getByText('Phases done.')).toBeVisible();
@@ -65,9 +86,23 @@ test('the sidebar and the status line tell the model phase from a local tool, an
   await expect(page.getByRole('button', { name: /^Running / })).toHaveCount(0);
 });
 
-test('a background shell is counted on the toolbar and shown as a row at the conversation\'s foot, streams into the output panel, and stopping it leaves the Thread working', async ({ page, project, model }) => {
+test("a background shell is counted on the toolbar and shown as a row at the conversation's foot, streams into the output panel, and stopping it leaves the Thread working", async ({
+  page,
+  project,
+  model,
+}) => {
   const ticker = 'for i in $(seq 1 600); do echo tick$i; sleep 0.2; done';
-  model.toolRound('start the ticker', [{ id: 'call_ticker', name: 'bash', arguments: { command: ticker, description: 'Ticker', mode: 'async', detach: true } }], 'Ticker started.');
+  model.toolRound(
+    'start the ticker',
+    [
+      {
+        id: 'call_ticker',
+        name: 'bash',
+        arguments: { command: ticker, description: 'Ticker', mode: 'async', detach: true },
+      },
+    ],
+    'Ticker started.',
+  );
   model.reply('still there', 'Still here.');
   await openHome(page);
   await newThread(page, project);
@@ -103,7 +138,9 @@ test('a background shell is counted on the toolbar and shown as a row at the con
   await expect(row).toContainText('Cancelled');
   await tasks.getByRole('button', { name: 'Close' }).click();
   await expect(tasks).toBeHidden();
-  await expect(page.getByRole('button', { name: /^Background tasks/ })).toHaveAccessibleName('Background tasks: 0 running');
+  await expect(page.getByRole('button', { name: /^Background tasks/ })).toHaveAccessibleName(
+    'Background tasks: 0 running',
+  );
   // Stopped, it leaves the foot with nothing else at work.
   await expect(conversation(page).getByRole('region', { name: 'Background commands at work' })).toHaveCount(0);
 
@@ -112,9 +149,18 @@ test('a background shell is counted on the toolbar and shown as a row at the con
   await expect(threadState(page, 'Finished')).toBeVisible();
 });
 
-test('a rate-limited model call shows the retry on the status line, and the turn goes through', async ({ page, project, model }) => {
+test('a rate-limited model call shows the retry on the status line, and the turn goes through', async ({
+  page,
+  project,
+  model,
+}) => {
   // The first attempt gets a 429, every later one the reply. aimock may test a predicate more than once per request: count what it served.
-  model.on({ userMessage: 'retry once', predicate: () => !model.served().some((s) => s.fixture === 'fail retry once') }, { status: 429, error: { message: 'mock rate limit', type: 'rate_limit_error' } }, {}, 'fail retry once');
+  model.on(
+    { userMessage: 'retry once', predicate: () => !model.served().some((s) => s.fixture === 'fail retry once') },
+    { status: 429, error: { message: 'mock rate limit', type: 'rate_limit_error' } },
+    {},
+    'fail retry once',
+  );
   model.reply('retry once', 'Through after the retry.', { latency: 2000, chunkSize: 100_000 });
   await startThread(page, project, 'retry once');
   await expect(page.getByText(/Retrying, attempt 2\b.*HTTP 429/).first()).toBeVisible();

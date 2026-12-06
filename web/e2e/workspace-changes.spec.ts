@@ -2,15 +2,33 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState } from './harness';
-import { allowEach, bash, capturedTurn, chain, changeRow, changedFile, changesPanel, commit, git } from './workspace-helpers';
+import {
+  allowEach,
+  bash,
+  capturedTurn,
+  chain,
+  changeRow,
+  changedFile,
+  changesPanel,
+  commit,
+  git,
+} from './workspace-helpers';
 
 test("a turn's changes stay as that turn left them after a later turn", async ({ page, project, model, workdir }) => {
   const one = path.join(workdir, 'one.txt');
-  model.toolRound('first turn writes', [{ id: 'call_one', name: 'create', arguments: { path: one, file_text: '1\n' } }], 'First turn wrote.');
-  model.toolRound('second turn writes', [
-    { id: 'call_two', name: 'create', arguments: { path: path.join(workdir, 'two.txt'), file_text: '2\n' } },
-    { id: 'call_uno', name: 'edit', arguments: { path: one, old_str: '1', new_str: 'uno' } },
-  ], 'Second turn wrote.');
+  model.toolRound(
+    'first turn writes',
+    [{ id: 'call_one', name: 'create', arguments: { path: one, file_text: '1\n' } }],
+    'First turn wrote.',
+  );
+  model.toolRound(
+    'second turn writes',
+    [
+      { id: 'call_two', name: 'create', arguments: { path: path.join(workdir, 'two.txt'), file_text: '2\n' } },
+      { id: 'call_uno', name: 'edit', arguments: { path: one, old_str: '1', new_str: 'uno' } },
+    ],
+    'Second turn wrote.',
+  );
   await startThread(page, project, 'first turn writes');
   const conv = conversation(page);
   await allowEach(page, 1);
@@ -31,7 +49,10 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
   await expect(reader.getByRole('listitem')).toContainText('one.txt');
   await reader.getByRole('button', { name: 'Open current changes' }).click();
   await expect(reader).toBeHidden();
-  const files = page.getByRole('complementary', { name: 'Changes' }).getByRole('navigation', { name: 'Changed files' }).getByRole('button');
+  const files = page
+    .getByRole('complementary', { name: 'Changes' })
+    .getByRole('navigation', { name: 'Changed files' })
+    .getByRole('button');
   await expect(files).toHaveCount(2);
   await expect(files.nth(0)).toHaveAccessibleName(/^Go to one\.txt/);
   await expect(files.nth(1)).toHaveAccessibleName(/^Go to two\.txt/);
@@ -41,14 +62,30 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
   await expect(page.getByRole('menuitem', { name: "This turn's changes", exact: true })).toBeVisible();
 });
 
-test('a shell-written file reads Session tracking and cannot be reverted; outside changes sit apart', async ({ page, project, model, workdir }) => {
+test('a shell-written file reads Session tracking and cannot be reverted; outside changes sit apart', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   fs.writeFileSync(path.join(workdir, 'outside.txt'), 'kept\n');
   git(workdir, 'add', 'outside.txt');
   git(workdir, 'commit', '-q', '-m', 'add outside');
-  chain(model, 'write by shell and edit', [
-    [bash('call_shell', 'echo shell > shell.txt')],
-    [{ id: 'call_edit', name: 'edit', arguments: { path: path.join(workdir, 'README.md'), old_str: '# Fixture', new_str: '# Edited' } }],
-  ], 'Shell and edit done.');
+  chain(
+    model,
+    'write by shell and edit',
+    [
+      [bash('call_shell', 'echo shell > shell.txt')],
+      [
+        {
+          id: 'call_edit',
+          name: 'edit',
+          arguments: { path: path.join(workdir, 'README.md'), old_str: '# Fixture', new_str: '# Edited' },
+        },
+      ],
+    ],
+    'Shell and edit done.',
+  );
   await startThread(page, project, 'write by shell and edit');
   await allowEach(page, 1);
   await allowEach(page, 1);
@@ -86,15 +123,27 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
   await expect(other.getByRole('listitem')).toContainText('outside.txt');
   await expect(other.getByRole('checkbox')).toHaveCount(0);
   await expect(other.getByRole('button')).toHaveCount(1);
-  await expect(panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /^Go to outside\.txt/ })).toHaveCount(0);
+  await expect(
+    panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /^Go to outside\.txt/ }),
+  ).toHaveCount(0);
 });
 
-test('a file the Thread committed stays in Changes, and the filters split committed from not committed', async ({ page, project, model, workdir }) => {
-  chain(model, 'commit one keep one', [
-    [{ id: 'call_c1', name: 'create', arguments: { path: path.join(workdir, 'c1.txt'), file_text: '1\n' } }],
-    [bash('call_commit', commit('feat: add c1', 'c1.txt'))],
-    [{ id: 'call_c2', name: 'create', arguments: { path: path.join(workdir, 'c2.txt'), file_text: '2\n' } }],
-  ], 'Committed one, kept one.');
+test('a file the Thread committed stays in Changes, and the filters split committed from not committed', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  chain(
+    model,
+    'commit one keep one',
+    [
+      [{ id: 'call_c1', name: 'create', arguments: { path: path.join(workdir, 'c1.txt'), file_text: '1\n' } }],
+      [bash('call_commit', commit('feat: add c1', 'c1.txt'))],
+      [{ id: 'call_c2', name: 'create', arguments: { path: path.join(workdir, 'c2.txt'), file_text: '2\n' } }],
+    ],
+    'Committed one, kept one.',
+  );
   await startThread(page, project, 'commit one keep one');
   // One request per round, in turn: create, the commit, create.
   for (let i = 0; i < 3; i++) await allowEach(page, 1);

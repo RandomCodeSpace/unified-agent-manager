@@ -10,7 +10,11 @@ export const threadCovered = () => !!document.querySelector('[data-view]');
 /** Typing anywhere (Settings forms, a subagent follow-up) counts as unsent work, like a composer draft. */
 export function editing(): boolean {
   const el = document.activeElement;
-  return el instanceof HTMLElement && (el.isContentEditable || el.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])'));
+  return (
+    el instanceof HTMLElement &&
+    (el.isContentEditable ||
+      el.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])'))
+  );
 }
 
 /** Task streams render concurrently, without snapshot animations. Open overlays keep their immediate updates. */

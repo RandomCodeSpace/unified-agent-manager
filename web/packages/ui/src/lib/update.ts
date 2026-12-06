@@ -18,7 +18,11 @@ export type UpdateDecision = 'none' | 'reload' | 'offer';
 /** Checks the page makes on coming back into view are at least this far apart; a reconnect always checks. */
 export const CHECK_GAP_MS = 60_000;
 
-export function decideUpdate(loaded: string | undefined, latest: string | undefined, blockers: UpdateBlockers): UpdateDecision {
+export function decideUpdate(
+  loaded: string | undefined,
+  latest: string | undefined,
+  blockers: UpdateBlockers,
+): UpdateDecision {
   if (!loaded || !latest || loaded === latest) return 'none';
   return blockers.draft || blockers.popup ? 'offer' : 'reload';
 }

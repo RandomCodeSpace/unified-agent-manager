@@ -1,11 +1,49 @@
 import { useApi } from '../ApiContext';
 import { ChevronRight, Clock, Pause, Pencil, Play, Plus, Trash2, X, Zap } from 'lucide-react';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
-import { describeError, modelCatalog, resolveTaskDefaults, type Project, type Routine, type RoutineInput, type RoutineRun, type SessionSummary, type ThreadPlace } from '../api';
+import {
+  describeError,
+  modelCatalog,
+  resolveTaskDefaults,
+  type Project,
+  type Routine,
+  type RoutineInput,
+  type RoutineRun,
+  type SessionSummary,
+  type ThreadPlace,
+} from '../api';
 import { cn } from '../lib/cn';
 import { modelChoices } from '../lib/models';
-import { ROUTINE_MODES, SCHEDULE_KINDS, TRIGGER_LABEL, WEEKDAYS, clockText, describeSchedule, outcomeLabel, outcomeTone, placeLabel, autopilotHint, routineModeLabel, runTime, scheduleOf, untilText, type OutcomeTone, type RoutineMode, type ScheduleKind } from '../lib/routines';
-import { BAR_BOX, Note, ProjectBadge, ScrollSentinel, Skeleton, VIEW_BAR, useApp, useMinuteTick, useScrolled } from './common';
+import {
+  ROUTINE_MODES,
+  SCHEDULE_KINDS,
+  TRIGGER_LABEL,
+  WEEKDAYS,
+  clockText,
+  describeSchedule,
+  outcomeLabel,
+  outcomeTone,
+  placeLabel,
+  autopilotHint,
+  routineModeLabel,
+  runTime,
+  scheduleOf,
+  untilText,
+  type OutcomeTone,
+  type RoutineMode,
+  type ScheduleKind,
+} from '../lib/routines';
+import {
+  BAR_BOX,
+  Note,
+  ProjectBadge,
+  ScrollSentinel,
+  Skeleton,
+  VIEW_BAR,
+  useApp,
+  useMinuteTick,
+  useScrolled,
+} from './common';
 import { DraftPlaceFoot } from './PlacePicker';
 import { RoutinesProjectPicker } from './ProjectPicker';
 import { Field, choiceLabel } from './TaskDefaults';
@@ -38,7 +76,23 @@ const TONE: Record<OutcomeTone, string> = {
  * `#routines=<project>`. Each routine is a card with its schedule, next run and last outcome, Run now,
  * Pause or Resume, Edit and Delete, and its run history on demand. Each run is a normal Task in the Project.
  */
-export function RoutinesView({ leading, projects, scope, onScope, sessions, onOpenTask, onClose }: Readonly<{ leading?: React.ReactNode; projects: Project[]; /** The Project the view is filtered to; null lists every Project. */ scope: string | null; onScope: (id: string | null) => void; sessions: SessionSummary[]; onOpenTask: (id: string) => void; onClose: () => void }>) {
+export function RoutinesView({
+  leading,
+  projects,
+  scope,
+  onScope,
+  sessions,
+  onOpenTask,
+  onClose,
+}: Readonly<{
+  leading?: React.ReactNode;
+  projects: Project[];
+  /** The Project the view is filtered to; null lists every Project. */ scope: string | null;
+  onScope: (id: string | null) => void;
+  sessions: SessionSummary[];
+  onOpenTask: (id: string) => void;
+  onClose: () => void;
+}>) {
   const api = useApi();
   const [routines, setRoutines] = useState<Routine[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -73,7 +127,10 @@ export function RoutinesView({ leading, projects, scope, onScope, sessions, onOp
     return () => window.clearInterval(timer);
   }, []);
 
-  const put = (r: Routine) => setRoutines((list) => (list ?? []).some((x) => x.id === r.id) ? (list ?? []).map((x) => (x.id === r.id ? r : x)) : [...(list ?? []), r]);
+  const put = (r: Routine) =>
+    setRoutines((list) =>
+      (list ?? []).some((x) => x.id === r.id) ? (list ?? []).map((x) => (x.id === r.id ? r : x)) : [...(list ?? []), r],
+    );
   const edit = (routine?: Routine, target?: Project) => {
     setEditing({ routine, project: target ?? (routine ? projects.find((p) => p.id === routine.project_id) : project) });
     setEditOpen(true);
@@ -96,17 +153,36 @@ export function RoutinesView({ leading, projects, scope, onScope, sessions, onOp
   }
 
   const card = (r: Routine, heading: 'h2' | 'h3') => (
-    <RoutineCard key={r.id} routine={r} heading={heading} sessions={sessions} onChange={put} onEdit={() => edit(r)} onDelete={() => { setRemoveError(null); removal.ask(r); }} onOpenTask={onOpenTask} />
+    <RoutineCard
+      key={r.id}
+      routine={r}
+      heading={heading}
+      sessions={sessions}
+      onChange={put}
+      onEdit={() => edit(r)}
+      onDelete={() => {
+        setRemoveError(null);
+        removal.ask(r);
+      }}
+      onOpenTask={onOpenTask}
+    />
   );
   // The filtered Project's routines, or every listed Project's in the sidebar's order.
-  const groups = projects.filter((p) => !project || p.id === project.id).map((p) => ({ project: p, routines: (routines ?? []).filter((r) => r.project_id === p.id) })).filter((g) => g.routines.length > 0);
+  const groups = projects
+    .filter((p) => !project || p.id === project.id)
+    .map((p) => ({ project: p, routines: (routines ?? []).filter((r) => r.project_id === p.id) }))
+    .filter((g) => g.routines.length > 0);
 
   let body: React.ReactNode;
   if (routines === null && loadError) {
     body = (
       <div className="flex flex-col items-start gap-2">
-        <Note tone="error" role="alert">Could not load the routines: {loadError}</Note>
-        <Button variant="secondary" onClick={load}>Retry</Button>
+        <Note tone="error" role="alert">
+          Could not load the routines: {loadError}
+        </Note>
+        <Button variant="secondary" onClick={load}>
+          Retry
+        </Button>
       </div>
     );
   } else if (routines === null) {
@@ -140,7 +216,11 @@ export function RoutinesView({ leading, projects, scope, onScope, sessions, onOp
           </h2>
           <span className="text-caption tabular-nums text-muted">{g.routines.length}</span>
           <span className="flex-1" />
-          <Button variant="subtle" aria-label={`New routine in ${g.project.name}`} onClick={() => edit(undefined, g.project)}>
+          <Button
+            variant="subtle"
+            aria-label={`New routine in ${g.project.name}`}
+            onClick={() => edit(undefined, g.project)}
+          >
             <Plus />
             <span className="max-[480px]:hidden">New routine</span>
           </Button>
@@ -179,9 +259,7 @@ export function RoutinesView({ leading, projects, scope, onScope, sessions, onOp
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
         <ScrollSentinel sentinelRef={sentinel} />
-        <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6">
-          {body}
-        </div>
+        <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6">{body}</div>
       </div>
       {editing && (
         <RoutineDialog
@@ -213,7 +291,23 @@ export function RoutinesView({ leading, projects, scope, onScope, sessions, onOp
   );
 }
 
-function RoutineCard({ routine: r, heading: Heading, sessions, onChange, onEdit, onDelete, onOpenTask }: Readonly<{ routine: Routine; /** h3 under a Project's heading. */ heading: 'h2' | 'h3'; sessions: SessionSummary[]; onChange: (r: Routine) => void; onEdit: () => void; onDelete: () => void; onOpenTask: (id: string) => void }>) {
+function RoutineCard({
+  routine: r,
+  heading: Heading,
+  sessions,
+  onChange,
+  onEdit,
+  onDelete,
+  onOpenTask,
+}: Readonly<{
+  routine: Routine;
+  /** h3 under a Project's heading. */ heading: 'h2' | 'h3';
+  sessions: SessionSummary[];
+  onChange: (r: Routine) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onOpenTask: (id: string) => void;
+}>) {
   const api = useApi();
   const { meta } = useApp();
   useMinuteTick();
@@ -239,23 +333,42 @@ function RoutineCard({ routine: r, heading: Heading, sessions, onChange, onEdit,
   }
 
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-3 rounded-lg bg-raised p-5 shadow-raised max-sm:p-4">
+    <section
+      aria-labelledby={titleId}
+      className="flex flex-col gap-3 rounded-lg bg-raised p-5 shadow-raised max-sm:p-4"
+    >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Heading id={titleId} className="min-w-0 truncate text-title text-ink">
           {r.name}
         </Heading>
         {!r.enabled && <Chip fill="outline">Paused</Chip>}
-        {(r.mode === 'yolo' || r.autopilot) && <Chip tone="warning" fill="well"><Zap className="size-3" />{routineModeLabel(r)}</Chip>}
+        {(r.mode === 'yolo' || r.autopilot) && (
+          <Chip tone="warning" fill="well">
+            <Zap className="size-3" />
+            {routineModeLabel(r)}
+          </Chip>
+        )}
       </div>
       <dl className="grid gap-x-6 gap-y-1.5 text-ui sm:grid-cols-[max-content_minmax(0,1fr)] max-sm:gap-y-0 max-sm:[&>dt]:mt-2 max-sm:[&>dt]:text-caption max-sm:[&>dt:first-child]:mt-0">
         <dt className="text-muted">When</dt>
         <dd className="text-ink">
           {describeSchedule(r.schedule)}
-          {r.enabled && r.next_run ? <span className="text-muted"> · next {runTime(r.next_run)} ({untilText(r.next_run)})</span> : <span className="text-muted"> · paused, no next run</span>}
+          {r.enabled && r.next_run ? (
+            <span className="text-muted">
+              {' '}
+              · next {runTime(r.next_run)} ({untilText(r.next_run)})
+            </span>
+          ) : (
+            <span className="text-muted"> · paused, no next run</span>
+          )}
         </dd>
         <dt className="text-muted">Last run</dt>
         <dd className="min-w-0">
-          {last ? <RunLine run={last} sessions={sessions} onOpenTask={onOpenTask} /> : <span className="text-muted">Not run yet</span>}
+          {last ? (
+            <RunLine run={last} sessions={sessions} onOpenTask={onOpenTask} />
+          ) : (
+            <span className="text-muted">Not run yet</span>
+          )}
           {skip && (
             <span className="block text-caption text-muted">
               Skipped {runTime(skip.at)}: {skip.reason}
@@ -264,7 +377,8 @@ function RoutineCard({ routine: r, heading: Heading, sessions, onChange, onEdit,
         </dd>
         <dt className="text-muted">Runs with</dt>
         <dd className="text-body">
-          {model} · {routineModeLabel(r)} · at most {r.max_runs_per_day} {r.max_runs_per_day === 1 ? 'run' : 'runs'} a day, stopped after {r.max_minutes} min
+          {model} · {routineModeLabel(r)} · at most {r.max_runs_per_day} {r.max_runs_per_day === 1 ? 'run' : 'runs'} a
+          day, stopped after {r.max_minutes} min
           {r.budget?.credits ? `, budget ${r.budget.credits} AI credits a run` : ''}
           {r.budget?.quota_percent ? `, stops at ${r.budget.quota_percent}% of the account quota` : ''}
         </dd>
@@ -279,11 +393,21 @@ function RoutineCard({ routine: r, heading: Heading, sessions, onChange, onEdit,
       )}
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" loading={busy === 'run'} disabled={!!busy} onClick={() => void act('run', () => api.runRoutine(r.id))}>
+          <Button
+            variant="secondary"
+            loading={busy === 'run'}
+            disabled={!!busy}
+            onClick={() => void act('run', () => api.runRoutine(r.id))}
+          >
             <Play />
             Run now
           </Button>
-          <Button variant="subtle" loading={busy === 'pause'} disabled={!!busy} onClick={() => void act('pause', () => api.updateRoutine(r.id, { enabled: !r.enabled }))}>
+          <Button
+            variant="subtle"
+            loading={busy === 'pause'}
+            disabled={!!busy}
+            onClick={() => void act('pause', () => api.updateRoutine(r.id, { enabled: !r.enabled }))}
+          >
             {r.enabled ? <Pause /> : <Play />}
             {r.enabled ? 'Pause' : 'Resume'}
           </Button>
@@ -296,17 +420,30 @@ function RoutineCard({ routine: r, heading: Heading, sessions, onChange, onEdit,
             Delete
           </Button>
           {r.runs.length > 0 && (
-            <Button variant="subtle" className="ml-auto text-muted" aria-expanded={history} aria-controls={`routine-${r.id}-history`} onClick={() => setHistory((o) => !o)}>
+            <Button
+              variant="subtle"
+              className="ml-auto text-muted"
+              aria-expanded={history}
+              aria-controls={`routine-${r.id}-history`}
+              onClick={() => setHistory((o) => !o)}
+            >
               <ChevronRight className={cn('transition-transform duration-160', history && 'rotate-z-90')} />
               History · {r.runs.length}
             </Button>
           )}
         </div>
         <Collapse open={history} inner="pt-3">
-          <ol id={`routine-${r.id}-history`} aria-label={`${r.name} runs`} className="flex flex-col rounded-md bg-sunken p-1">
+          <ol
+            id={`routine-${r.id}-history`}
+            aria-label={`${r.name} runs`}
+            className="flex flex-col rounded-md bg-sunken p-1"
+          >
             {r.runs.map((run) => (
               // A phone stacks the outcome under the time and the trigger.
-              <li key={run.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 rounded-sm px-2 py-1.5 text-ui sm:grid-cols-[9.5rem_minmax(0,1fr)_auto]">
+              <li
+                key={run.id}
+                className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 rounded-sm px-2 py-1.5 text-ui sm:grid-cols-[9.5rem_minmax(0,1fr)_auto]"
+              >
                 <span className="tabular-nums text-body">{runTime(run.at)}</span>
                 <span className="col-span-full row-start-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1">
                   <RunLine run={run} sessions={sessions} onOpenTask={onOpenTask} time={false} />
@@ -322,7 +459,12 @@ function RoutineCard({ routine: r, heading: Heading, sessions, onChange, onEdit,
 }
 
 /** A run's outcome (and why), when it fired unless `time` is off, and Open task while its Task exists. */
-function RunLine({ run, sessions, onOpenTask, time = true }: Readonly<{ run: RoutineRun; sessions: SessionSummary[]; onOpenTask: (id: string) => void; time?: boolean }>) {
+function RunLine({
+  run,
+  sessions,
+  onOpenTask,
+  time = true,
+}: Readonly<{ run: RoutineRun; sessions: SessionSummary[]; onOpenTask: (id: string) => void; time?: boolean }>) {
   const task = run.task_id ? sessions.find((s) => s.id === run.task_id) : undefined;
   const label = outcomeLabel(run, task?.state);
   return (
@@ -346,7 +488,23 @@ function RunLine({ run, sessions, onOpenTask, time = true }: Readonly<{ run: Rou
  * choice (`DraftPlaceFoot`): the Project folder, as before the choice existed, or a new worktree for every run.
  * Without a `project` (New routine over every Project) the form asks which one, while there are several.
  */
-function RoutineDialog({ open, projects, project, routine, onClose, onClosed, onSaved }: Readonly<{ open: boolean; projects: Project[]; project?: Project; routine?: Routine; onClose: () => void; onClosed: () => void; onSaved: (r: Routine) => void }>) {
+function RoutineDialog({
+  open,
+  projects,
+  project,
+  routine,
+  onClose,
+  onClosed,
+  onSaved,
+}: Readonly<{
+  open: boolean;
+  projects: Project[];
+  project?: Project;
+  routine?: Routine;
+  onClose: () => void;
+  onClosed: () => void;
+  onSaved: (r: Routine) => void;
+}>) {
   const api = useApi();
   const { meta, settings } = useApp();
   const [projectId, setProjectId] = useState(project?.id ?? projects[0]?.id ?? '');
@@ -376,8 +534,11 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
   const noGit = target?.no_git;
   const place: ThreadPlace = noGit ? { mode: 'current' } : chosenPlace;
   let placeHint = 'Each run works in the Project folder, beside the threads open there.';
-  if (noGit) placeHint = `${noGit === 'not_installed' ? 'Git is not installed' : 'Not a Git repository'}: a run cannot have its own worktree.`;
-  else if (place.mode === 'worktree') placeHint = 'Each run gets its own worktree and branch. Settling its thread removes the worktree and keeps the branch.';
+  if (noGit)
+    placeHint = `${noGit === 'not_installed' ? 'Git is not installed' : 'Not a Git repository'}: a run cannot have its own worktree.`;
+  else if (place.mode === 'worktree')
+    placeHint =
+      'Each run gets its own worktree and branch. Settling its thread removes the worktree and keeps the branch.';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const choices = modelChoices(catalog, settings.hidden_models?.[providerName], model);
@@ -401,7 +562,11 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
       ...(Number(credits) !== (routine?.budget?.credits ?? 0) ? { budget: { credits: Number(credits) } } : {}),
     };
     try {
-      onSaved(routine ? await api.updateRoutine(routine.id, body) : await api.createRoutine(projectId, { ...body, enabled: true }));
+      onSaved(
+        routine
+          ? await api.updateRoutine(routine.id, body)
+          : await api.createRoutine(projectId, { ...body, enabled: true }),
+      );
       onClose();
     } catch (err) {
       setError(describeError(err));
@@ -418,7 +583,8 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
       initialFocus={first}
       title={routine ? 'Edit routine' : 'New routine'}
       description={
-        target && !pickProject && (
+        target &&
+        !pickProject && (
           <span className="flex min-w-0 items-center gap-1.5">
             <ProjectBadge badge={target.badge} />
             <span className="truncate">Each run starts a thread in {target.name}.</span>
@@ -430,7 +596,13 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="routine-form" variant="primary" loading={busy} disabled={!name.trim() || !prompt.trim() || !model || !target}>
+          <Button
+            type="submit"
+            form="routine-form"
+            variant="primary"
+            loading={busy}
+            disabled={!name.trim() || !prompt.trim() || !model || !target}
+          >
             {routine ? 'Save' : 'Create routine'}
           </Button>
         </>
@@ -440,11 +612,27 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
         {pickProject && (
           <Field id="routine-project" label="Project">
             {/* A worktree's source branch is one Project's: another Project starts without it. */}
-            <Select id="routine-project" value={projectId} items={projects.map((p) => ({ value: p.id, label: p.name }))} onValueChange={(id) => { setProjectId(id); setPlace((p) => ({ mode: p.mode })); }} />
+            <Select
+              id="routine-project"
+              value={projectId}
+              items={projects.map((p) => ({ value: p.id, label: p.name }))}
+              onValueChange={(id) => {
+                setProjectId(id);
+                setPlace((p) => ({ mode: p.mode }));
+              }}
+            />
           </Field>
         )}
         <Field id="routine-name" label="Name" hint="Each run's thread is named after it, with the date.">
-          <Input id="routine-name" ref={first} required aria-describedby="routine-name-hint" placeholder="Dependency check" value={name} onChange={(e) => setName(e.target.value)} />
+          <Input
+            id="routine-name"
+            ref={first}
+            required
+            aria-describedby="routine-name-hint"
+            placeholder="Dependency check"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
         </Field>
         <Field id="routine-prompt" label="What the agent should do">
           <Textarea
@@ -458,18 +646,42 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
         </Field>
         <div className="grid gap-x-3 gap-y-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <Field id="routine-when" label="When" hint="In the local time of the host UAM runs on. A run is skipped while the previous one is still running.">
-              <Select id="routine-when" aria-describedby="routine-when-hint" value={kind} items={SCHEDULE_KINDS} onValueChange={(k) => setKind(k as ScheduleKind)} />
+            <Field
+              id="routine-when"
+              label="When"
+              hint="In the local time of the host UAM runs on. A run is skipped while the previous one is still running."
+            >
+              <Select
+                id="routine-when"
+                aria-describedby="routine-when-hint"
+                value={kind}
+                items={SCHEDULE_KINDS}
+                onValueChange={(k) => setKind(k as ScheduleKind)}
+              />
             </Field>
           </div>
           {kind === 'weekly' && (
             <Field id="routine-day" label="Day">
-              <Select id="routine-day" value={String(weekday)} items={[1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: String(d), label: WEEKDAYS[d] }))} onValueChange={(d) => setWeekday(Number(d))} />
+              <Select
+                id="routine-day"
+                value={String(weekday)}
+                items={[1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: String(d), label: WEEKDAYS[d] }))}
+                onValueChange={(d) => setWeekday(Number(d))}
+              />
             </Field>
           )}
           {kind === 'hours' ? (
             <Field id="routine-hours" label="Every how many hours (1 to 24)">
-              <Input id="routine-hours" type="number" inputMode="numeric" min={1} max={24} required value={hours} onChange={(e) => setHours(e.target.value)} />
+              <Input
+                id="routine-hours"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={24}
+                required
+                value={hours}
+                onChange={(e) => setHours(e.target.value)}
+              />
             </Field>
           ) : (
             <Field id="routine-time" label="At">
@@ -478,7 +690,16 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
           )}
         </div>
         <Field id="routine-model" label="Model">
-          <Select id="routine-model" value={model} items={choices.map(({ model: m, note }) => ({ value: m.id, label: choiceLabel(m.name, note), hidden: !!note }))} onValueChange={setModel} />
+          <Select
+            id="routine-model"
+            value={model}
+            items={choices.map(({ model: m, note }) => ({
+              value: m.id,
+              label: choiceLabel(m.name, note),
+              hidden: !!note,
+            }))}
+            onValueChange={setModel}
+          />
         </Field>
         <div className="flex flex-col gap-1">
           <span id="routine-mode-label" className="text-caption text-muted">
@@ -496,18 +717,25 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
             <Note id="routine-mode-hint">{modeHint}</Note>
           ) : (
             <Note id="routine-mode-hint" tone="warn" role="status">
-              {modeHint} It acts without asking while nobody is watching: the agent can run any command and change any file it can reach. Use it only for work you would let run unattended.
+              {modeHint} It acts without asking while nobody is watching: the agent can run any command and change any
+              file it can reach. Use it only for work you would let run unattended.
             </Note>
           )}
         </div>
         <div className="flex flex-col gap-1">
           <div className="flex min-h-8 items-center gap-2">
             <span className="flex-1 text-caption text-muted">Autopilot</span>
-            <Switch aria-label="Autopilot" aria-describedby="routine-autopilot-hint" checked={autopilot} onCheckedChange={setAutopilot} />
+            <Switch
+              aria-label="Autopilot"
+              aria-describedby="routine-autopilot-hint"
+              checked={autopilot}
+              onCheckedChange={setAutopilot}
+            />
           </div>
           {autopilot ? (
             <Note id="routine-autopilot-hint" tone="warn" role="status">
-              High risk. {autopilotHint(true)} Nobody is there to stop it sooner{mode === 'yolo' ? ', and in Allow all nothing it does waits for you' : ''}.
+              High risk. {autopilotHint(true)} Nobody is there to stop it sooner
+              {mode === 'yolo' ? ', and in Allow all nothing it does waits for you' : ''}.
             </Note>
           ) : (
             <Note id="routine-autopilot-hint">{autopilotHint(false)}</Note>
@@ -521,15 +749,58 @@ function RoutineDialog({ open, projects, project, routine, onClose, onClosed, on
           </div>
         )}
         <div className="grid gap-x-3 gap-y-3 sm:grid-cols-2">
-          <Field id="routine-per-day" label="Daily run limit" hint={kind === 'hours' ? 'Scheduled runs and Run now both count.' : 'The schedule runs at most once a day; this caps Run now too.'}>
-            <Input id="routine-per-day" type="number" inputMode="numeric" min={1} max={100} required aria-describedby="routine-per-day-hint" value={perDay} onChange={(e) => setPerDay(e.target.value)} />
+          <Field
+            id="routine-per-day"
+            label="Daily run limit"
+            hint={
+              kind === 'hours'
+                ? 'Scheduled runs and Run now both count.'
+                : 'The schedule runs at most once a day; this caps Run now too.'
+            }
+          >
+            <Input
+              id="routine-per-day"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={100}
+              required
+              aria-describedby="routine-per-day-hint"
+              value={perDay}
+              onChange={(e) => setPerDay(e.target.value)}
+            />
           </Field>
           <Field id="routine-minutes" label="Stop a run after (minutes)" hint="A turn still running then is cancelled.">
-            <Input id="routine-minutes" type="number" inputMode="numeric" min={1} max={720} required aria-describedby="routine-minutes-hint" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+            <Input
+              id="routine-minutes"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={720}
+              required
+              aria-describedby="routine-minutes-hint"
+              value={minutes}
+              onChange={(e) => setMinutes(e.target.value)}
+            />
           </Field>
           <div className="sm:col-span-2">
-            <Field id="routine-budget" label="Budget for each run (AI credits)" hint="At it the run's thread wraps up with a handoff and takes no more messages. Empty is no limit.">
-              <Input id="routine-budget" type="number" inputMode="decimal" min={0} max={1000000} step="any" placeholder="No limit" aria-describedby="routine-budget-hint" value={credits} onChange={(e) => setCredits(e.target.value)} />
+            <Field
+              id="routine-budget"
+              label="Budget for each run (AI credits)"
+              hint="At it the run's thread wraps up with a handoff and takes no more messages. Empty is no limit."
+            >
+              <Input
+                id="routine-budget"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={1000000}
+                step="any"
+                placeholder="No limit"
+                aria-describedby="routine-budget-hint"
+                value={credits}
+                onChange={(e) => setCredits(e.target.value)}
+              />
             </Field>
           </div>
         </div>

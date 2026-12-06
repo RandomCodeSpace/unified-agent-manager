@@ -3,11 +3,28 @@ import path from 'node:path';
 import { conversation, expect, startThread, test, threadState } from './harness';
 import { changesPanel } from './workspace-helpers';
 
-test('the files the agent creates and edits are counted and listed in Changes, with their diff', async ({ page, project, model, workdir }) => {
-  model.toolRound('make two changes', [
-    { id: 'call_create', name: 'create', arguments: { path: path.join(workdir, 'notes.txt'), file_text: 'first line\nsecond line\n' } },
-    { id: 'call_edit', name: 'edit', arguments: { path: path.join(workdir, 'README.md'), old_str: '# Fixture', new_str: '# Edited fixture' } },
-  ], 'Both files changed.');
+test('the files the agent creates and edits are counted and listed in Changes, with their diff', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  model.toolRound(
+    'make two changes',
+    [
+      {
+        id: 'call_create',
+        name: 'create',
+        arguments: { path: path.join(workdir, 'notes.txt'), file_text: 'first line\nsecond line\n' },
+      },
+      {
+        id: 'call_edit',
+        name: 'edit',
+        arguments: { path: path.join(workdir, 'README.md'), old_str: '# Fixture', new_str: '# Edited fixture' },
+      },
+    ],
+    'Both files changed.',
+  );
   await startThread(page, project, 'make two changes');
   // Safe mode asks for each write; both requests show at once.
   const allow = conversation(page).getByRole('button', { name: 'Allow once' });

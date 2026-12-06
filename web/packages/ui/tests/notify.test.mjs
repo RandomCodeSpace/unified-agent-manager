@@ -5,10 +5,16 @@ import { registerHooks } from 'node:module';
 // The browser resolves extensionless TypeScript imports; node's strip-types runner does not.
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
-    return nextResolve(['../api', './lib/models', './lib/reads', './lib/preview', './eventStream'].includes(specifier) ? `${specifier}.ts` : specifier, context);
+    return nextResolve(
+      ['../api', './lib/models', './lib/reads', './lib/preview', './eventStream'].includes(specifier)
+        ? `${specifier}.ts`
+        : specifier,
+      context,
+    );
   },
 });
-const { NOTIFY_KEY, claimNotice, needsHomeScreen, parseNotifyMode, parseNotificationTarget, notificationHash } = await import('../src/lib/notify.ts');
+const { NOTIFY_KEY, claimNotice, needsHomeScreen, parseNotifyMode, parseNotificationTarget, notificationHash } =
+  await import('../src/lib/notify.ts');
 hooks.deregister();
 
 test('the stored notification mode is push, page or off', () => {
@@ -30,15 +36,16 @@ test('a notice is claimed by one tab only, and old claims are dropped', () => {
 });
 
 test('iPhone and iPad tabs need the Home Screen app; the installed app and other browsers do not', () => {
-  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
-  const ipad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+  const iphone =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  const ipad =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
   assert.equal(needsHomeScreen(iphone, 5, false), true);
   assert.equal(needsHomeScreen(iphone, 5, true), false);
   assert.equal(needsHomeScreen(ipad, 5, false), true);
   assert.equal(needsHomeScreen(ipad, 0, false), false); // a Mac
   assert.equal(needsHomeScreen('Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0', 0, false), false);
 });
-
 
 test('a notification destination is a Task id', () => {
   assert.deepEqual(parseNotificationTarget({ task: 'same/task' }), { task: 'same/task' });

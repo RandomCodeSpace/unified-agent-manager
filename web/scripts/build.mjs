@@ -1,7 +1,7 @@
 // Run independent web build/check steps concurrently so the loop waits only for the slowest one.
 // Usage:
 //   node scripts/build.mjs           # typecheck (app + e2e) in parallel with vite build + precompress
-//   node scripts/build.mjs prebuild  # lint + unit tests in parallel
+//   node scripts/build.mjs prebuild  # format check + lint + unit tests in parallel
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -24,7 +24,10 @@ function run(cmd, args, label = cmd) {
     child.on('error', reject);
     child.on('exit', (code, signal) => {
       if (code === 0) resolvePromise();
-      else reject(new Error(`${label} ${args.slice(label === cmd ? 0 : 1).join(' ')} failed (${signal ?? `exit ${code}`})`));
+      else
+        reject(
+          new Error(`${label} ${args.slice(label === cmd ? 0 : 1).join(' ')} failed (${signal ?? `exit ${code}`})`),
+        );
     });
   });
 }
@@ -45,6 +48,7 @@ if (mode === 'prebuild') {
     .sort()
     .map((name) => join(testDir, name));
   await runAll([
+    () => node('oxfmt', 'oxfmt', ['--check', '.']),
     () => node('oxlint', 'oxlint', ['.']),
     () => run(process.execPath, ['--experimental-strip-types', '--test', ...testFiles]),
   ]);

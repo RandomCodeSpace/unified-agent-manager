@@ -9,7 +9,13 @@ export const isMarkdown = (path: string | undefined): boolean => !!path && /\.(m
  * A Markdown file of the Task's folder, rendered as a reply is, with a switch to its source
  * (`children`). Relative links and images resolve from the file's own folder.
  */
-export function MarkdownFile({ sessionId, workdir, path, text, children }: Readonly<{
+export function MarkdownFile({
+  sessionId,
+  workdir,
+  path,
+  text,
+  children,
+}: Readonly<{
   sessionId: string;
   workdir: string;
   path: string;
@@ -26,14 +32,22 @@ export function MarkdownFile({ sessionId, workdir, path, text, children }: Reado
         className="self-start"
         value={view}
         onValueChange={setView}
-        items={[{ value: 'preview', label: 'Preview' }, { value: 'source', label: 'Source' }]}
+        items={[
+          { value: 'preview', label: 'Preview' },
+          { value: 'source', label: 'Source' },
+        ]}
       />
-      {view === 'source' ? children : (
+      {view === 'source' ? (
+        children
+      ) : (
         <SessionContext.Provider value={sessionId}>
           <WorkdirContext.Provider value={workdir}>
             <MdBaseContext.Provider value={base}>
               {/* A document, not a reply: its headings step down in size (a reply's stay at the body size). */}
-              <Markdown text={text} className="shrink-0 text-chat text-ink [&_h1]:text-display-md [&_h2]:text-display-sm [&_h3]:text-chat-lg" />
+              <Markdown
+                text={text}
+                className="shrink-0 text-chat text-ink [&_h1]:text-display-md [&_h2]:text-display-sm [&_h3]:text-chat-lg"
+              />
             </MdBaseContext.Provider>
           </WorkdirContext.Provider>
         </SessionContext.Provider>

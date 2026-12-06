@@ -19,7 +19,9 @@ export function BackgroundOutput({ sessionId, taskId }: Readonly<{ sessionId: st
   const api = useApi();
   // shortcut: everything read stays in one pre; window it if multi-megabyte logs become common.
   const [text, setText] = useState('');
-  const [state, setState] = useState<'reading' | 'more' | 'following' | 'done' | 'unreadable' | 'cut' | 'failed'>('reading');
+  const [state, setState] = useState<'reading' | 'more' | 'following' | 'done' | 'unreadable' | 'cut' | 'failed'>(
+    'reading',
+  );
   const [error, setError] = useState('');
   /** Whether Jump to latest left out output between what was read and the newest chunk. */
   const [skipped, setSkipped] = useState(false);
@@ -44,29 +46,34 @@ export function BackgroundOutput({ sessionId, taskId }: Readonly<{ sessionId: st
       }
     };
     const jump = jumping.current;
-    api.backgroundOutput(sessionId, taskId, (jump ? BACKGROUND_OUTPUT_LATEST : '') + cursor.current).then((out) => {
-      if (!live) return;
-      const scroller = box.current?.parentElement;
-      // Only a follow read moves the view, and only for a reader already at the end; a jump always does.
-      stick.current = jump || (following.current && !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24);
-      cursor.current = out.cursor;
-      if (jump) {
-        jumping.current = false;
-        setSkipped(true);
-        setText(out.text);
-      } else if (out.text) setText((shown) => shown + out.text);
-      if (out.done) setState('done');
-      else if (out.more) setState('more');
-      else {
-        setState('following');
-        timer = setTimeout(follow, FOLLOW_MS);
-      }
-    }, (e: unknown) => {
-      if (!live) return;
-      setError(describeError(e));
-      if (!isStatus(e, 404)) setState('failed');
-      else setState(cursor.current ? 'cut' : 'unreadable');
-    });
+    api.backgroundOutput(sessionId, taskId, (jump ? BACKGROUND_OUTPUT_LATEST : '') + cursor.current).then(
+      (out) => {
+        if (!live) return;
+        const scroller = box.current?.parentElement;
+        // Only a follow read moves the view, and only for a reader already at the end; a jump always does.
+        stick.current =
+          jump ||
+          (following.current && !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24);
+        cursor.current = out.cursor;
+        if (jump) {
+          jumping.current = false;
+          setSkipped(true);
+          setText(out.text);
+        } else if (out.text) setText((shown) => shown + out.text);
+        if (out.done) setState('done');
+        else if (out.more) setState('more');
+        else {
+          setState('following');
+          timer = setTimeout(follow, FOLLOW_MS);
+        }
+      },
+      (e: unknown) => {
+        if (!live) return;
+        setError(describeError(e));
+        if (!isStatus(e, 404)) setState('failed');
+        else setState(cursor.current ? 'cut' : 'unreadable');
+      },
+    );
     return () => {
       live = false;
       clearTimeout(timer);
@@ -91,17 +98,29 @@ export function BackgroundOutput({ sessionId, taskId }: Readonly<{ sessionId: st
       {state === 'reading' && <Loading label="Reading output…" />}
       {state === 'more' && (
         <div className="mt-2 flex gap-2">
-          <Button size="sm" onClick={() => again()}>Load more</Button>
-          <Button size="sm" onClick={() => again(true)}>Jump to latest</Button>
+          <Button size="sm" onClick={() => again()}>
+            Load more
+          </Button>
+          <Button size="sm" onClick={() => again(true)}>
+            Jump to latest
+          </Button>
         </div>
       )}
       <p role="status" className="pt-2 text-caption text-muted empty:hidden">
         {state === 'following' && 'Running. New output appears here.'}
-        {state === 'done' && (text ? 'End of output.' : 'No output. The command printed nothing, or its output is no longer kept.')}
+        {state === 'done' &&
+          (text ? 'End of output.' : 'No output. The command printed nothing, or its output is no longer kept.')}
         {state === 'cut' && 'The rest of this output is no longer kept.'}
         {state === 'unreadable' && 'This command’s output cannot be read here.'}
       </p>
-      {state === 'failed' && <p role="alert" className="pt-2 text-caption text-error">{error} <Button size="sm" variant="subtle" onClick={() => again()}>Try again</Button></p>}
+      {state === 'failed' && (
+        <p role="alert" className="pt-2 text-caption text-error">
+          {error}{' '}
+          <Button size="sm" variant="subtle" onClick={() => again()}>
+            Try again
+          </Button>
+        </p>
+      )}
     </div>
   );
 }

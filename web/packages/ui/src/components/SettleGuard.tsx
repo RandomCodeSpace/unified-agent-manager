@@ -23,14 +23,24 @@ export interface UnsavedTarget {
 }
 
 const VERB = { settle: 'Settle', archive: 'Archive' } as const;
-const WHERE = { settle: 'Settling moves this Thread out of Active (Reopen brings it back)', archive: 'Archiving moves this Thread to Settings → Archived (Unarchive brings it back)' } as const;
+const WHERE = {
+  settle: 'Settling moves this Thread out of Active (Reopen brings it back)',
+  archive: 'Archiving moves this Thread to Settings → Archived (Unarchive brings it back)',
+} as const;
 
 /**
  * The compact anchored confirmation (settle mock C): the counts as pills with their glyphs and
  * words, the first files and how many more, Open Changes, Cancel and "Settle anyway". It hangs
  * under the sidebar row that asked, or the control that asked, or is centred on a phone.
  */
-export function SettleGuard({ target, open, onOpenChange, onClosed, busy, onConfirm }: Readonly<{
+export function SettleGuard({
+  target,
+  open,
+  onOpenChange,
+  onClosed,
+  busy,
+  onConfirm,
+}: Readonly<{
   target: UnsavedTarget | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -49,26 +59,56 @@ export function SettleGuard({ target, open, onOpenChange, onClosed, busy, onConf
       onClosed={onClosed}
       anchor={anchor}
       title={p ? `${VERB[kind]} with unsaved work?` : 'Archive this thread?'}
-      description={p ? `${WHERE[kind]}; this work is not saved anywhere else.` : 'The thread moves to Settings → Archived with its full conversation, and Unarchive returns it to Finished.'}
+      description={
+        p
+          ? `${WHERE[kind]}; this work is not saved anywhere else.`
+          : 'The thread moves to Settings → Archived with its full conversation, and Unarchive returns it to Finished.'
+      }
       confirmLabel={p ? `${VERB[kind]} anyway` : 'Archive thread'}
       danger={!!p}
       busy={busy}
       onConfirm={onConfirm}
-      aside={openChanges && p && p.uncommitted > 0 && (
-        <Button size="sm" variant="ghost" className="mr-auto -ml-1.5 text-muted" onClick={openChanges}>
-          <FileDiff />
-          Open Changes
-        </Button>
-      )}
+      aside={
+        openChanges &&
+        p &&
+        p.uncommitted > 0 && (
+          <Button size="sm" variant="ghost" className="mr-auto -ml-1.5 text-muted" onClick={openChanges}>
+            <FileDiff />
+            Open Changes
+          </Button>
+        )
+      }
     >
       {/* Counts are blocks (DESIGN.md): neutral cells, the tone on the glyph and the word; nothing here is a filled tag. */}
-      {p && <Blocks
-        className="mt-1.5"
-        items={[
-          ...(p.uncommitted > 0 ? [{ key: 'uncommitted', tone: 'warning' as const, Icon: FilePen, label: `${p.uncommitted} not committed`, title: `${p.uncommitted} ${p.uncommitted === 1 ? 'file' : 'files'} not committed` }] : []),
-          ...(p.unpushed > 0 ? [{ key: 'unpushed', tone: 'warning' as const, Icon: ArrowUpFromLine, label: `${p.unpushed} not pushed`, title: `${p.unpushed} ${p.unpushed === 1 ? 'commit' : 'commits'} not pushed` }] : []),
-        ]}
-      />}
+      {p && (
+        <Blocks
+          className="mt-1.5"
+          items={[
+            ...(p.uncommitted > 0
+              ? [
+                  {
+                    key: 'uncommitted',
+                    tone: 'warning' as const,
+                    Icon: FilePen,
+                    label: `${p.uncommitted} not committed`,
+                    title: `${p.uncommitted} ${p.uncommitted === 1 ? 'file' : 'files'} not committed`,
+                  },
+                ]
+              : []),
+            ...(p.unpushed > 0
+              ? [
+                  {
+                    key: 'unpushed',
+                    tone: 'warning' as const,
+                    Icon: ArrowUpFromLine,
+                    label: `${p.unpushed} not pushed`,
+                    title: `${p.unpushed} ${p.unpushed === 1 ? 'commit' : 'commits'} not pushed`,
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
       {paths.length > 0 && (
         <ul aria-label="Not committed" className="mt-1 flex flex-col">
           {paths.map((path) => {
@@ -107,10 +147,15 @@ export function useUnsavedGuard() {
     unsavedAsked.current += 1;
     setUnsaved(t);
     setUnsavedOpen(true);
-    list?.().then((c) => {
-      const paths = c.files.filter((f) => f.status !== 'untracked').slice(0, 3).map((f) => f.path);
-      setUnsaved((u) => (u === t ? { ...t, paths } : u));
-    }).catch(() => {});
+    list?.()
+      .then((c) => {
+        const paths = c.files
+          .filter((f) => f.status !== 'untracked')
+          .slice(0, 3)
+          .map((f) => f.path);
+        setUnsaved((u) => (u === t ? { ...t, paths } : u));
+      })
+      .catch(() => {});
   }, []);
   /**
    * Settle or Archive a Thread. Unsaved work the summary knows will stop it (`known`, see `putAwayWork`) opens the
@@ -118,27 +163,50 @@ export function useUnsavedGuard() {
    * (a shared folder's Thread's own changes) opens it instead of failing.
    * The anchor is read now, as the control is activated: the row stays on screen while its hover Settle leaves it.
    */
-  const askUnsaved = useCallback(async <T,>(known: GitPending | null, request: () => Promise<T>, target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget, list: () => Promise<ChangesData>): Promise<T | void> => {
-    // Read now; a refusal while the plain Archive asks keeps that popover and its anchor.
-    const anchor = rowAnchor();
-    if (known) return openUnsaved(target({ pending: known, paths: [], anchor }), list);
-    try {
-      return await request();
-    } catch (e) {
-      const refused = unsavedRefusal(e);
-      if (!refused) throw e;
-      openUnsaved(target({ ...refused, anchor }));
-    }
-  }, [openUnsaved]);
+  const askUnsaved = useCallback(
+    async <T,>(
+      known: GitPending | null,
+      request: () => Promise<T>,
+      target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget,
+      list: () => Promise<ChangesData>,
+    ): Promise<T | void> => {
+      // Read now; a refusal while the plain Archive asks keeps that popover and its anchor.
+      const anchor = rowAnchor();
+      if (known) return openUnsaved(target({ pending: known, paths: [], anchor }), list);
+      try {
+        return await request();
+      } catch (e) {
+        const refused = unsavedRefusal(e);
+        if (!refused) throw e;
+        openUnsaved(target({ ...refused, anchor }));
+      }
+    },
+    [openUnsaved],
+  );
   /**
    * Archive asks once: its dry run (`check`) reads the Thread's unsaved work before the popover opens, so it opens as
    * the plain question or with the files. Any other failure (an older instance's 405) opens the plain one, whose
    * request still meets the service's refusal in place.
    */
-  const askArchive = useCallback((check: () => Promise<unknown>, target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget, plain: () => Promise<unknown>) => {
-    const anchor = rowAnchor();
-    void check().then(() => null, unsavedRefusal).then((refused) => openUnsaved(refused ? target({ ...refused, anchor }) : { kind: 'archive', anchor, pending: null, paths: [], force: plain }));
-  }, [openUnsaved]);
+  const askArchive = useCallback(
+    (
+      check: () => Promise<unknown>,
+      target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget,
+      plain: () => Promise<unknown>,
+    ) => {
+      const anchor = rowAnchor();
+      void check()
+        .then(() => null, unsavedRefusal)
+        .then((refused) =>
+          openUnsaved(
+            refused
+              ? target({ ...refused, anchor })
+              : { kind: 'archive', anchor, pending: null, paths: [], force: plain },
+          ),
+        );
+    },
+    [openUnsaved],
+  );
   const guard = {
     target: unsaved,
     open: unsavedOpen,
@@ -149,10 +217,13 @@ export function useUnsavedGuard() {
       if (!unsaved) return;
       const asked = unsavedAsked.current;
       setForcing(true);
-      void unsaved.force().catch(() => {}).finally(() => {
-        setForcing(false);
-        if (unsavedAsked.current === asked) setUnsavedOpen(false);
-      });
+      void unsaved
+        .force()
+        .catch(() => {})
+        .finally(() => {
+          setForcing(false);
+          if (unsavedAsked.current === asked) setUnsavedOpen(false);
+        });
     },
   };
   return { guard, askUnsaved, askArchive, changesRequest, setChangesRequest, setUnsavedOpen };

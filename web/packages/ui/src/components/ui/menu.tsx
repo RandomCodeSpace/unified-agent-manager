@@ -1,7 +1,21 @@
 import { ContextMenu as BaseContextMenu } from '@base-ui/react/context-menu';
 import { Menu as BaseMenu } from '@base-ui/react/menu';
 import { Check } from 'lucide-react';
-import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FocusEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FocusEvent,
+  type ReactNode,
+  type RefObject,
+  type SyntheticEvent,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { cn } from '../../lib/cn';
 import { corner } from './button';
@@ -22,7 +36,8 @@ export const popupClass = `z-50 min-w-44 origin-(--transform-origin) ${corner.md
 /** One row of any popup list (menus, selects, the composer's inline picker): 8px corners, concentric with the popup's; the keyboard or pointer highlight is the tonal `fill`, a press the `fill-strong` step. */
 export const itemClass = `relative flex min-h-[30px] w-full cursor-default select-none items-center gap-2 ${corner.sm} px-2 py-1 text-ui text-body outline-hidden data-highlighted:bg-fill data-highlighted:text-ink data-highlighted:active:bg-fill-strong data-disabled:opacity-45 pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted data-highlighted:[&_svg]:text-ink`;
 
-export const dangerItemClass = 'text-error data-highlighted:bg-error-tint data-highlighted:text-error data-highlighted:active:bg-error-tint-press [&_svg]:text-error data-highlighted:[&_svg]:text-error';
+export const dangerItemClass =
+  'text-error data-highlighted:bg-error-tint data-highlighted:text-error data-highlighted:active:bg-error-tint-press [&_svg]:text-error data-highlighted:[&_svg]:text-error';
 
 export const separatorClass = 'my-1 fade-rule';
 
@@ -109,12 +124,21 @@ function renderActions(parts: MenuParts, items: ActionItem[], defer: Deferred['d
   return items.map((it, i) => (
     <div key={it.key} className="contents">
       {it.separator && <parts.Separator className={separatorClass} />}
-      <parts.Item className={cn(itemClass, it.danger && dangerItemClass)} disabled={it.disabled} aria-describedby={reason(it) && shownUnder(i)} onClick={() => defer(it.onSelect, it.takesFocus)}>
+      <parts.Item
+        className={cn(itemClass, it.danger && dangerItemClass)}
+        disabled={it.disabled}
+        aria-describedby={reason(it) && shownUnder(i)}
+        onClick={() => defer(it.onSelect, it.takesFocus)}
+      >
         {it.icon}
         <span className="flex-1">{it.label}</span>
         {it.hint && <span className="text-caption text-muted">{it.hint}</span>}
       </parts.Item>
-      {reason(it) && reason(items[i + 1]) !== reason(it) && <p id={`${id}-${i}`} className="max-w-64 px-2 pb-1.5 text-caption text-muted">{it.reason}</p>}
+      {reason(it) && reason(items[i + 1]) !== reason(it) && (
+        <p id={`${id}-${i}`} className="max-w-64 px-2 pb-1.5 text-caption text-muted">
+          {it.reason}
+        </p>
+      )}
     </div>
   ));
 }
@@ -142,7 +166,8 @@ export const Menu = {
     sideOffset = 4,
     children,
     ...props
-  }: ComponentProps<typeof BaseMenu.Popup> & Pick<ComponentProps<typeof BaseMenu.Positioner>, 'side' | 'align' | 'sideOffset'>) {
+  }: ComponentProps<typeof BaseMenu.Popup> &
+    Pick<ComponentProps<typeof BaseMenu.Positioner>, 'side' | 'align' | 'sideOffset'>) {
     const { finalFocus } = useContext(DeferContext);
     // A menu of choices opens on the current one (as a select does), not on its first row, so Enter right
     // after opening keeps the setting. The first focus into each newly mounted popup moves to its checked radio.
@@ -150,13 +175,27 @@ export const Menu = {
     const onFocus = (e: FocusEvent<HTMLDivElement>) => {
       if (seeded.current === e.currentTarget) return;
       seeded.current = e.currentTarget;
-      const checked = e.currentTarget.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]:not([data-disabled])');
+      const checked = e.currentTarget.querySelector<HTMLElement>(
+        '[role="menuitemradio"][aria-checked="true"]:not([data-disabled])',
+      );
       if (checked && checked !== e.target) checked.focus();
     };
     return (
       <BaseMenu.Portal>
-        <BaseMenu.Positioner side={side} align={align} sideOffset={sideOffset} collisionPadding={8} className="z-50 outline-hidden">
-          <BaseMenu.Popup data-popup="" className={cn(menuClass, className)} finalFocus={finalFocus} onFocus={onFocus} {...props}>
+        <BaseMenu.Positioner
+          side={side}
+          align={align}
+          sideOffset={sideOffset}
+          collisionPadding={8}
+          className="z-50 outline-hidden"
+        >
+          <BaseMenu.Popup
+            data-popup=""
+            className={cn(menuClass, className)}
+            finalFocus={finalFocus}
+            onFocus={onFocus}
+            {...props}
+          >
             {children}
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
@@ -166,10 +205,20 @@ export const Menu = {
   Item({ className, danger, ...props }: ComponentProps<typeof BaseMenu.Item> & { danger?: boolean }) {
     return <BaseMenu.Item className={cn(itemClass, danger && dangerItemClass, className)} {...props} />;
   },
-  RadioItem({ className, children, description, ...props }: ComponentProps<typeof BaseMenu.RadioItem> & { description?: ReactNode }) {
+  RadioItem({
+    className,
+    children,
+    description,
+    ...props
+  }: ComponentProps<typeof BaseMenu.RadioItem> & { description?: ReactNode }) {
     return (
       <BaseMenu.RadioItem className={cn(itemClass, 'pl-7', description && 'items-start', className)} {...props}>
-        <BaseMenu.RadioItemIndicator className={cn('absolute left-2 flex text-accent [&_svg]:size-3.5 [&_svg]:text-accent', description ? 'top-2' : 'top-1/2 -translate-y-1/2')}>
+        <BaseMenu.RadioItemIndicator
+          className={cn(
+            'absolute left-2 flex text-accent [&_svg]:size-3.5 [&_svg]:text-accent',
+            description ? 'top-2' : 'top-1/2 -translate-y-1/2',
+          )}
+        >
           <Check strokeWidth={2.5} />
         </BaseMenu.RadioItemIndicator>
         <span className="flex min-w-0 flex-1 flex-col">
@@ -223,13 +272,21 @@ export const ContextMenu = {
   },
 };
 
-type MenuEvents = Pick<ComponentProps<'div'>, 'onContextMenu' | 'onTouchStart' | 'onTouchMove' | 'onTouchEnd' | 'onTouchCancel'>;
+type MenuEvents = Pick<
+  ComponentProps<'div'>,
+  'onContextMenu' | 'onTouchStart' | 'onTouchMove' | 'onTouchEnd' | 'onTouchCancel'
+>;
 
 /** Base UI's trigger as an empty `display: contents` element: its handlers are kept for the shell to call. */
-function MenuEventsTarget({ handlersRef, ...props }: ComponentProps<'div'> & { handlersRef: RefObject<MenuEvents | null> }) {
+function MenuEventsTarget({
+  handlersRef,
+  ...props
+}: ComponentProps<'div'> & { handlersRef: RefObject<MenuEvents | null> }) {
   useLayoutEffect(() => {
     handlersRef.current = props;
-    return () => { handlersRef.current = null; };
+    return () => {
+      handlersRef.current = null;
+    };
   }, [handlersRef, props]);
   return <div {...props} />;
 }
@@ -257,12 +314,12 @@ export function useLazyContextMenu(onOpenChange?: (open: boolean) => void) {
     onTouchEnd: ready ? (event) => events(event)?.onTouchEnd?.(event) : undefined,
     onTouchCancel: ready ? (event) => events(event)?.onTouchCancel?.(event) : undefined,
   } satisfies MenuEvents & Pick<ComponentProps<'div'>, 'style'>;
-  const menu = (content: ReactNode) => ready && (
-    <ContextMenu.Root onOpenChange={onOpenChange}>
-      <ContextMenu.Trigger render={<MenuEventsTarget handlersRef={handlers} />} className="contents" />
-      <ContextMenu.Content>{content}</ContextMenu.Content>
-    </ContextMenu.Root>
-  );
+  const menu = (content: ReactNode) =>
+    ready && (
+      <ContextMenu.Root onOpenChange={onOpenChange}>
+        <ContextMenu.Trigger render={<MenuEventsTarget handlersRef={handlers} />} className="contents" />
+        <ContextMenu.Content>{content}</ContextMenu.Content>
+      </ContextMenu.Root>
+    );
   return { shell, menu };
 }
-

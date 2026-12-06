@@ -42,7 +42,14 @@ export function useCardReader<T>() {
   return {
     id,
     reader,
-    show: (item: T, button: HTMLElement) => setReader({ item, button, card: button.closest('li') ?? button, open: true, phone: window.matchMedia(PHONE).matches }),
+    show: (item: T, button: HTMLElement) =>
+      setReader({
+        item,
+        button,
+        card: button.closest('li') ?? button,
+        open: true,
+        phone: window.matchMedia(PHONE).matches,
+      }),
     close: (afterClose?: () => void) => setReader((r) => r && { ...r, open: false, afterClose }),
     closed: () => {
       const r = reader;
@@ -58,7 +65,17 @@ export function useCardReader<T>() {
  * An item's card: a button over the whole card (Enter or Space opens the reader) with the name,
  * one or two lines of detail and state chips; `aside` (a switch) sits above the button's area.
  */
-export function ItemCard({ name, label, detail, detailId, chips, aside, expanded, controls, onOpen }: Readonly<{
+export function ItemCard({
+  name,
+  label,
+  detail,
+  detailId,
+  chips,
+  aside,
+  expanded,
+  controls,
+  onOpen,
+}: Readonly<{
   name: ReactNode;
   /** The button's accessible name; it contains the visible name. */
   label: string;
@@ -90,7 +107,11 @@ export function ItemCard({ name, label, detail, detailId, chips, aside, expanded
         </button>
         {aside && <div className="card-aside relative z-10 flex shrink-0 items-center">{aside}</div>}
       </div>
-      {detail && <p id={describe} className="line-clamp-2 text-caption text-muted [overflow-wrap:anywhere]">{detail}</p>}
+      {detail && (
+        <p id={describe} className="line-clamp-2 text-caption text-muted [overflow-wrap:anywhere]">
+          {detail}
+        </p>
+      )}
       {chips && <div className="-ml-0.5 flex min-w-0 flex-wrap gap-1">{chips}</div>}
     </li>
   );
@@ -102,7 +123,17 @@ export function ItemCard({ name, label, detail, detailId, chips, aside, expanded
  * the card is lifted above the dimmed page. On a phone it is a bottom sheet with the actions under
  * the body. `children` may hold confirmations, so they nest inside it.
  */
-export function ItemReader({ reader, id, label, title, facts, actions, onClose, onClosed, children }: Readonly<{
+export function ItemReader({
+  reader,
+  id,
+  label,
+  title,
+  facts,
+  actions,
+  onClose,
+  onClosed,
+  children,
+}: Readonly<{
   reader: Opened<unknown>;
   id: string;
   label: string;
@@ -122,14 +153,20 @@ export function ItemReader({ reader, id, label, title, facts, actions, onClose, 
     <div className="flex min-h-0 flex-1 flex-col">
       <PanelHead className={cn('gap-0.5 pt-2 pb-2 pl-4', sheet ? 'pr-2' : 'pr-3')}>
         <div className="flex min-h-7 min-w-0 items-center gap-2">
-          <h2 ref={heading} tabIndex={-1} className="min-w-0 flex-1 text-title text-ink outline-hidden [overflow-wrap:anywhere]">
+          <h2
+            ref={heading}
+            tabIndex={-1}
+            className="min-w-0 flex-1 text-title text-ink outline-hidden [overflow-wrap:anywhere]"
+          >
             {title}
           </h2>
           {close}
         </div>
         {facts && <p className="text-caption text-muted [overflow-wrap:anywhere]">{facts}</p>}
       </PanelHead>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-4">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-4">
+        {children}
+      </div>
       {sheet ? (
         actions && <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-1 pb-3">{actions}</div>
       ) : (
@@ -145,7 +182,19 @@ export function ItemReader({ reader, id, label, title, facts, actions, onClose, 
   );
   return (
     // The lifted copy loses a switch's state attributes, so its switch is left out rather than shown wrong.
-    <AnchoredReader id={id} open={open} sheet={sheet} anchor={card} liftClassName="[&_.card-aside]:invisible" label={label} className="w-[560px]" initialFocus={heading} finalFocus={back} onClose={onClose} onClosed={onClosed}>
+    <AnchoredReader
+      id={id}
+      open={open}
+      sheet={sheet}
+      anchor={card}
+      liftClassName="[&_.card-aside]:invisible"
+      label={label}
+      className="w-[560px]"
+      initialFocus={heading}
+      finalFocus={back}
+      onClose={onClose}
+      onClosed={onClosed}
+    >
       {body}
     </AnchoredReader>
   );

@@ -25,10 +25,18 @@ async function closeTools(page: Page) {
 
 const writeAgent = (dir: string) => {
   fs.mkdirSync(path.join(dir, '.github/agents'), { recursive: true });
-  fs.writeFileSync(path.join(dir, '.github/agents/reviewer.agent.md'), '---\nname: reviewer\ndescription: Reviews the fixture.\n---\nYou review the fixture and nothing else.\n');
+  fs.writeFileSync(
+    path.join(dir, '.github/agents/reviewer.agent.md'),
+    '---\nname: reviewer\ndescription: Reviews the fixture.\n---\nYou review the fixture and nothing else.\n',
+  );
 };
 
-test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; the context bar, its share and the Context tab follow the usage', async ({ page, project, model, workdir }) => {
+test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; the context bar, its share and the Context tab follow the usage', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   writeAgent(workdir);
   model.reply('small start', 'Ready.');
   model.reply('grow the context', 'Grown.');
@@ -45,7 +53,12 @@ test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; t
     return { used: m![1], percent: Number(m![2]) };
   };
   const mark = button.locator('[data-compact-mark]');
-  const barFill = async () => Number(/width: ([\d.]+)%/.exec((await mark.locator('xpath=preceding-sibling::span[1]').getAttribute('style')) ?? '')?.[1]);
+  const barFill = async () =>
+    Number(
+      /width: ([\d.]+)%/.exec(
+        (await mark.locator('xpath=preceding-sibling::span[1]').getAttribute('style')) ?? '',
+      )?.[1],
+    );
   await expect(button).toHaveAccessibleName(/^Tools\. Context .* of 128K tokens · \d+%$/);
   const before = await share();
   expect(before.percent).toBeGreaterThan(0);
@@ -70,7 +83,12 @@ test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; t
   await expect(context).toContainText('Compacts at 102.4K tokens');
   await expect(context).toContainText(/Latest prompt: [\d,]+ tokens/);
   /** The token count beside `term` in the Context tab's list. */
-  const count = async (term: string) => Number((await context.getByRole('term').filter({ hasText: term }).locator('xpath=following-sibling::dd[1]').innerText()).replace(/[^\d]/g, ''));
+  const count = async (term: string) =>
+    Number(
+      (
+        await context.getByRole('term').filter({ hasText: term }).locator('xpath=following-sibling::dd[1]').innerText()
+      ).replace(/[^\d]/g, ''),
+    );
   expect(await count('System and instructions')).toBeGreaterThan(0);
   expect(await count('Tool definitions')).toBeGreaterThan(0);
   const messages = await count('Messages');
@@ -105,15 +123,26 @@ test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; t
   await closeTools(page);
 });
 
-test('the Context tab lists what fills the prompt prefix: MCP tool cost by server with its tools, and the loaded instruction files with their size', async ({ browser, uam, workdir, model }) => {
+test('the Context tab lists what fills the prompt prefix: MCP tool cost by server with its tools, and the loaded instruction files with their size', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
   const instructions = `# Fixture rules\n\n${'Keep the fixture tidy. '.repeat(40)}\n`;
   fs.writeFileSync(path.join(workdir, 'AGENTS.md'), instructions);
-  const mcp = await mockMcpServer([{ name: 'pack_echo', description: 'Echoes the pack.' }, { name: 'pack_manual', description: 'Explains the pack at length. '.repeat(60) }]);
+  const mcp = await mockMcpServer([
+    { name: 'pack_echo', description: 'Echoes the pack.' },
+    { name: 'pack_manual', description: 'Explains the pack at length. '.repeat(60) },
+  ]);
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     const copilotHome = path.join(own.root, 'home', '.copilot');
     fs.mkdirSync(copilotHome, { recursive: true });
-    fs.writeFileSync(path.join(copilotHome, 'mcp-config.json'), JSON.stringify({ mcpServers: { packtools: { type: 'http', url: mcp.url, tools: ['*'] } } }));
+    fs.writeFileSync(
+      path.join(copilotHome, 'mcp-config.json'),
+      JSON.stringify({ mcpServers: { packtools: { type: 'http', url: mcp.url, tools: ['*'] } } }),
+    );
     model.reply('prefix please', 'Ready.');
     const { page } = own;
     await page.goto('/');
@@ -140,11 +169,15 @@ test('the Context tab lists what fills the prompt prefix: MCP tool cost by serve
     expect(each[0] + each[1]).toBe(total);
 
     const files = context.getByRole('region', { name: 'Instruction files' }).getByRole('listitem');
-    await expect(files.filter({ hasText: 'AGENTS.md' })).toHaveText(`AGENTS.mdRepository${instructions.length.toLocaleString('en-US')} chars`);
+    await expect(files.filter({ hasText: 'AGENTS.md' })).toHaveText(
+      `AGENTS.mdRepository${instructions.length.toLocaleString('en-US')} chars`,
+    );
     // The model was sent that file and that server's tools: the listing is the prefix it paid for.
     const served = model.served().find((s) => s.fixture === 'reply prefix please')!.request;
     expect(systemText(served)).toContain('Keep the fixture tidy.');
-    expect(served.tools!.map((t) => t.function.name)).toEqual(expect.arrayContaining(['packtools-pack_echo', 'packtools-pack_manual']));
+    expect(served.tools!.map((t) => t.function.name)).toEqual(
+      expect.arrayContaining(['packtools-pack_echo', 'packtools-pack_manual']),
+    );
     await closeTools(page);
   } finally {
     await own.stop();
@@ -152,15 +185,27 @@ test('the Context tab lists what fills the prompt prefix: MCP tool cost by serve
   }
 });
 
-test('a Thread\'s budget is set, shown with what is spent, kept over a reload and removed in Tools, Usage', async ({ page, uam, project, model }) => {
+test("a Thread's budget is set, shown with what is spent, kept over a reload and removed in Tools, Usage", async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   model.reply('budget please', 'Ready.');
   const id = (await startThread(page, project, 'budget please')).split('#task=')[1];
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const budgetOf = async () => ((await uam.api('GET', `/api/sessions/${id}`)) as { budget?: { credits: number; quota_percent: number; spent: number } }).budget;
+  const budgetOf = async () =>
+    (
+      (await uam.api('GET', `/api/sessions/${id}`)) as {
+        budget?: { credits: number; quota_percent: number; spent: number };
+      }
+    ).budget;
 
   await openTools(page, 'Usage');
   const budget = panel(page).getByRole('region', { name: 'Budget' });
-  await expect(budget).toContainText('No limit. Set how many AI credits this Thread may still spend, or at what account quota it stops.');
+  await expect(budget).toContainText(
+    'No limit. Set how many AI credits this Thread may still spend, or at what account quota it stops.',
+  );
   await budget.getByRole('button', { name: 'Set a budget' }).click();
   const set = budget.getByRole('button', { name: 'Set budget' });
   await expect(set).toBeDisabled();
@@ -191,15 +236,39 @@ test('a Thread\'s budget is set, shown with what is spent, kept over a reload an
   expect(model.served()).toHaveLength(1);
 });
 
-test('the Agent tab picks a Project custom agent between turns only, and lists the skills the agent loaded', async ({ page, uam, project, model, workdir }) => {
+test('the Agent tab picks a Project custom agent between turns only, and lists the skills the agent loaded', async ({
+  page,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
   writeAgent(workdir);
   fs.mkdirSync(path.join(workdir, '.github/skills/tidy-up'), { recursive: true });
-  fs.writeFileSync(path.join(workdir, '.github/skills/tidy-up/SKILL.md'), '---\nname: tidy-up\ndescription: Tidies the fixture.\n---\nTidy the fixture.\n');
+  fs.writeFileSync(
+    path.join(workdir, '.github/skills/tidy-up/SKILL.md'),
+    '---\nname: tidy-up\ndescription: Tidies the fixture.\n---\nTidy the fixture.\n',
+  );
   model.reply('agent tab', 'Ready.');
-  model.toolRound('hold the agent', [{ id: 'call_agent_hold', name: 'create', arguments: { path: path.join(workdir, 'held.txt'), file_text: 'held\n' } }], 'Held turn done.');
+  model.toolRound(
+    'hold the agent',
+    [
+      {
+        id: 'call_agent_hold',
+        name: 'create',
+        arguments: { path: path.join(workdir, 'held.txt'), file_text: 'held\n' },
+      },
+    ],
+    'Held turn done.',
+  );
   // A loaded skill's text follows its tool result as a message of its own, so the reply is matched by the result, wherever it stands.
   model.on({ predicate: after('call_skill') }, { content: 'Skill loaded.' }, {}, 'after the skill');
-  model.on({ userMessage: 'load the skill' }, { toolCalls: [{ id: 'call_skill', name: 'skill', arguments: JSON.stringify({ skill: 'tidy-up' }) }] }, {}, 'load the skill');
+  model.on(
+    { userMessage: 'load the skill' },
+    { toolCalls: [{ id: 'call_skill', name: 'skill', arguments: JSON.stringify({ skill: 'tidy-up' }) }] },
+    {},
+    'load the skill',
+  );
   const id = (await startThread(page, project, 'agent tab')).split('#task=')[1];
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
@@ -230,7 +299,9 @@ test('the Agent tab picks a Project custom agent between turns only, and lists t
   await expect(conv.getByText('Held turn done.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   // The turn ran as the picked agent: its instructions are in the model's system prompt.
-  expect(systemText(model.served().find((s) => s.fixture === 'tools for hold the agent')!.request)).toContain('You review the fixture and nothing else.');
+  expect(systemText(model.served().find((s) => s.fixture === 'tools for hold the agent')!.request)).toContain(
+    'You review the fixture and nothing else.',
+  );
 
   await uam.api('PATCH', `/api/sessions/${id}`, { mode: 'yolo' });
   await expect(page.getByRole('button', { name: /^Permissions and execution: Allow all/ })).toBeVisible();
@@ -247,7 +318,12 @@ test('the Agent tab picks a Project custom agent between turns only, and lists t
   await closeTools(page);
 });
 
-test('an output style added in Settings is offered in a new Thread\'s Style tab, reaches the agent, and is fixed once the Thread starts', async ({ page, uam, project, model }) => {
+test("an output style added in Settings is offered in a new Thread's Style tab, reaches the agent, and is fixed once the Thread starts", async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   try {
     const text = 'Answer as a ship captain would, in one line.';
     model.reply('style check', 'Aye.');
@@ -272,7 +348,9 @@ test('an output style added in Settings is offered in a new Thread\'s Style tab,
     await send(page, 'style check');
     await expect(conversation(page).getByText('Aye.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    expect(JSON.stringify(model.served().find((s) => s.fixture === 'reply style check')!.request.messages)).toContain(text);
+    expect(JSON.stringify(model.served().find((s) => s.fixture === 'reply style check')!.request.messages)).toContain(
+      text,
+    );
 
     // Started, the Thread shows the style it began with and offers no change.
     await openTools(page, 'Style');

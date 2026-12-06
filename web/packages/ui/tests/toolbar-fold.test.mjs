@@ -10,13 +10,37 @@ function row(width, need, label = [], full = 120) {
   const r = {
     checks: 0,
     writes: 0,
-    dataset: { get fold() { return fold; }, set fold(value) { r.writes++; fold = value; } },
+    dataset: {
+      get fold() {
+        return fold;
+      },
+      set fold(value) {
+        r.writes++;
+        fold = value;
+      },
+    },
     clientWidth: width,
-    get folds() { return r.dataset.fold ? r.dataset.fold.split(' ').length : 0; },
-    get scrollWidth() { r.checks++; return Math.max(r.clientWidth, need[Math.min(r.folds, need.length - 1)]); },
+    get folds() {
+      return r.dataset.fold ? r.dataset.fold.split(' ').length : 0;
+    },
+    get scrollWidth() {
+      r.checks++;
+      return Math.max(r.clientWidth, need[Math.min(r.folds, need.length - 1)]);
+    },
     querySelectorAll: () => {
       const shown = () => label[Math.min(r.folds, label.length - 1)];
-      return label.length ? [{ get scrollWidth() { return shown() ? full : 0; }, get clientWidth() { return shown(); } }] : [];
+      return label.length
+        ? [
+            {
+              get scrollWidth() {
+                return shown() ? full : 0;
+              },
+              get clientWidth() {
+                return shown();
+              },
+            },
+          ]
+        : [];
     },
   };
   return r;
@@ -68,7 +92,16 @@ test('a row that widens again unfolds', () => {
 
 test('the fold at each width is pinned, whether the row narrows or widens into it', () => {
   const need = [900, 820, 760, 650, 600, 520];
-  const expected = [[1000, 0], [900, 0], [899, 1], [800, 2], [700, 3], [620, 4], [560, 5], [500, FOLDS.length]];
+  const expected = [
+    [1000, 0],
+    [900, 0],
+    [899, 1],
+    [800, 2],
+    [700, 3],
+    [620, 4],
+    [560, 5],
+    [500, FOLDS.length],
+  ];
   const stepping = row(1000, need);
   for (const [width, folds] of [...expected, ...expected.slice().reverse()]) {
     stepping.clientWidth = width;

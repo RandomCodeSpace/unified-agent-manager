@@ -42,7 +42,10 @@ export function splitBlocks(text: string): string[] {
     // The last line may still be arriving: bare digits may yet become an ordered list item.
     const undecided = i === lines.length - 1 && /^\d{1,9}$/.test(line);
     // A run of `**Label:** value` paragraphs stays one block: it renders as one facts grid (richMarkdown.ts); so do a Pros/Cons pair and numbered bold steps.
-    const labels = (LABEL_LINE.test(line) && LABEL_LINE.test(lines[start])) || (NUMBERED_LINE.test(line) && NUMBERED_LINE.test(lines[start])) || PAIR_SECOND.test(line);
+    const labels =
+      (LABEL_LINE.test(line) && LABEL_LINE.test(lines[start])) ||
+      (NUMBERED_LINE.test(line) && NUMBERED_LINE.test(lines[start])) ||
+      PAIR_SECOND.test(line);
     if (blank >= 0 && blank > start && !undecided && !labels && !/^[ \t]/.test(line) && !LIST_ITEM.test(line)) {
       blocks.push(lines.slice(start, blank).join('\n'));
       start = i;
@@ -67,7 +70,9 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 function splitLine(ref: string): { ref: string; hash: string } {
   const m = /[?#]/.test(ref) ? null : /:(?:(\d+)(?:[:-]\d+)?:?)?$/.exec(ref);
   const rest = m ? ref.slice(0, m.index) : ref;
-  return m && (rest.includes('/') || /\.[A-Za-z0-9]{1,10}$/.test(rest)) ? { ref: rest, hash: m[1] ? `#L${m[1]}` : '' } : { ref, hash: '' };
+  return m && (rest.includes('/') || /\.[A-Za-z0-9]{1,10}$/.test(rest))
+    ? { ref: rest, hash: m[1] ? `#L${m[1]}` : '' }
+    : { ref, hash: '' };
 }
 
 /** Text percent-decoded (agent, file or fragment text); a malformed escape keeps the text as written. */
@@ -113,7 +118,11 @@ export function registerRealWorkdir(workdir: string, real: string | undefined) {
  * the folder itself, as for a reply; a Markdown file's own folder when one renders); a path
  * is percent-decoded, as markdown encodes it, and its `?query` dropped.
  */
-export function taskFile(ref: string | undefined, workdir: string | undefined, base = ''): { path: string; hash: string } | null {
+export function taskFile(
+  ref: string | undefined,
+  workdir: string | undefined,
+  base = '',
+): { path: string; hash: string } | null {
   if (!ref || !localPath(ref)) return null;
   const line = splitLine(ref);
   ref = line.ref;
@@ -124,7 +133,7 @@ export function taskFile(ref: string | undefined, workdir: string | undefined, b
   if (p.startsWith('/')) {
     const dir = workdir?.replace(/(?<!\/)\/+$/, '');
     const real = dir && realWorkdirs.get(dir);
-    const root = [dir, real].find(root => root && p.startsWith(`${root}/`));
+    const root = [dir, real].find((root) => root && p.startsWith(`${root}/`));
     if (!root) return null;
     p = p.slice(root.length + 1);
   } else if (base && p) p = `${base}/${p}`;
@@ -175,7 +184,10 @@ export function codeFile(text: string, workdir: string | undefined): { path: str
 export function stripInlineMarkdown(text: string): string {
   return text
     .replace(/\[([^[\]\n]+)\]\([^()\n]+\)/g, '$1')
-    .replace(/`([^`\n]+)`|\*\*([^*\n]+)\*\*|(?<!\w)__([^_\n]+)__(?!\w)/g, (_, code: string | undefined, bold: string | undefined, under: string | undefined) => code ?? bold ?? under ?? '');
+    .replace(
+      /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(?<!\w)__([^_\n]+)__(?!\w)/g,
+      (_, code: string | undefined, bold: string | undefined, under: string | undefined) => code ?? bold ?? under ?? '',
+    );
 }
 
 export type SimpleInline =
@@ -206,7 +218,7 @@ export function parseSimpleParagraph(raw: string): SimpleInline[] | null {
     out.push({ kind: 'text', value });
     return true;
   };
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     const ch = text[i];
     if (ch === '`') {
       if (text[i + 1] === '`') return null;
@@ -223,7 +235,13 @@ export function parseSimpleParagraph(raw: string): SimpleInline[] | null {
       const close = text.indexOf('**', i + 2);
       if (close < 0 || text[close + 2] === '*') return null;
       const inner = text.slice(i + 2, close);
-      if (inner.includes('*') || inner.includes('`') || !ALNUM.test(inner[inner.length - 1]) || UNSAFE_PROSE.test(inner)) return null;
+      if (
+        inner.includes('*') ||
+        inner.includes('`') ||
+        !ALNUM.test(inner[inner.length - 1]) ||
+        UNSAFE_PROSE.test(inner)
+      )
+        return null;
       if (!pushPlain(i)) return null;
       out.push({ kind: 'strong', value: inner });
       i = close + 2;

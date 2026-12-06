@@ -12,7 +12,8 @@ export const lines = (count: number) => Array.from({ length: count }, (_, i) => 
 export const perLine = (latency: number) => ({ latency, chunkSize: line(1).length + 2 });
 
 /** How far the conversation is from its bottom, in pixels (pinned below 32, Task.tsx BOTTOM_SLACK). */
-export const gap = (page: Page) => conversation(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+export const gap = (page: Page) =>
+  conversation(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
 
 export const expectPinned = async (page: Page) => expect.poll(() => gap(page)).toBeLessThan(32);
 
@@ -43,21 +44,24 @@ export async function topItem(page: Page): Promise<{ text: string; offset: numbe
 }
 
 /** The offset from the conversation's top of the one paragraph reading `text`, or null once it left the DOM. */
-export const offsetOf = (page: Page, text: string) => conversation(page).evaluate((el, text) => {
-  const found = [...el.querySelectorAll('p')].filter((p) => p.textContent === text);
-  if (found.length > 1) throw new Error(`${found.length} paragraphs read ${text}`);
-  return found.length ? found[0].getBoundingClientRect().top - el.getBoundingClientRect().top : null;
-}, text);
+export const offsetOf = (page: Page, text: string) =>
+  conversation(page).evaluate((el, text) => {
+    const found = [...el.querySelectorAll('p')].filter((p) => p.textContent === text);
+    if (found.length > 1) throw new Error(`${found.length} paragraphs read ${text}`);
+    return found.length ? found[0].getBoundingClientRect().top - el.getBoundingClientRect().top : null;
+  }, text);
 
 /** How many times each match of `pattern` occurs in the conversation's text. */
-export const occurrences = (conv: Locator, pattern: RegExp) => conv.evaluate((el, source) => {
-  const counts: Record<string, number> = {};
-  for (const m of (el.textContent ?? '').matchAll(new RegExp(source, 'g'))) counts[m[0]] = (counts[m[0]] ?? 0) + 1;
-  return counts;
-}, pattern.source);
+export const occurrences = (conv: Locator, pattern: RegExp) =>
+  conv.evaluate((el, source) => {
+    const counts: Record<string, number> = {};
+    for (const m of (el.textContent ?? '').matchAll(new RegExp(source, 'g'))) counts[m[0]] = (counts[m[0]] ?? 0) + 1;
+    return counts;
+  }, pattern.source);
 
 /** Waits two animation frames: layout effects and the frame after them have run. */
-export const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
+export const frames = (page: Page) =>
+  page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
 
 /** The open Thread's id, from the URL. */
 export const threadId = (page: Page) => /#task=([0-9a-f-]{36})$/.exec(page.url())![1];

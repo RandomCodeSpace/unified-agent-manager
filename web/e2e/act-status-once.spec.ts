@@ -4,12 +4,24 @@ import type { Page } from '@playwright/test';
 import { conversation, expect, startThread, test, threadState, type Project } from './harness';
 
 const row = (page: Page, project: Project, title: string) =>
-  page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: new RegExp(`^${project.name} `) }).filter({ hasText: title });
+  page
+    .getByRole('list', { name: 'Unsettled threads' })
+    .getByRole('button', { name: new RegExp(`^${project.name} `) })
+    .filter({ hasText: title });
 /** The live line's words over the composer, as drawn. */
 const liveLine = (page: Page) => page.getByRole('main').getByText('Waiting on you', { exact: true });
 
-test('a permission card: "Needs permission" stands in the sidebar row alone, and the header label returns once answered', async ({ page, project, model }) => {
-  model.toolRound('needs a permission', [{ id: 'call_perm', name: 'bash', arguments: { command: 'printf hi > hi.txt', description: 'Say hi' } }], 'Said hi.')
+test('a permission card: "Needs permission" stands in the sidebar row alone, and the header label returns once answered', async ({
+  page,
+  project,
+  model,
+}) => {
+  model
+    .toolRound(
+      'needs a permission',
+      [{ id: 'call_perm', name: 'bash', arguments: { command: 'printf hi > hi.txt', description: 'Say hi' } }],
+      'Said hi.',
+    )
     .title('needs a permission', 'Waiting thread');
   await startThread(page, project, 'needs a permission');
   // The header is still named for the state; the card's title says what is asked.
@@ -29,8 +41,17 @@ test('a permission card: "Needs permission" stands in the sidebar row alone, and
   await expect(threadState(page, 'Finished').getByText('Finished', { exact: true })).toBeVisible();
 });
 
-test('a question in the composer: its own "Needs answer" is the one in the Thread, and the header label returns once answered', async ({ page, project, model }) => {
-  model.toolRound('ask the colour', [{ id: 'call_colour', name: 'ask_user', arguments: { question: 'Which colour?', choices: ['Blue', 'Red'] } }], 'Colour noted.')
+test('a question in the composer: its own "Needs answer" is the one in the Thread, and the header label returns once answered', async ({
+  page,
+  project,
+  model,
+}) => {
+  model
+    .toolRound(
+      'ask the colour',
+      [{ id: 'call_colour', name: 'ask_user', arguments: { question: 'Which colour?', choices: ['Blue', 'Red'] } }],
+      'Colour noted.',
+    )
     .title('ask the colour', 'Asking thread');
   await startThread(page, project, 'ask the colour');
   await expect(threadState(page, 'Needs answer')).toBeVisible();

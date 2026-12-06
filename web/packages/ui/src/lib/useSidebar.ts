@@ -27,8 +27,21 @@ export function useDrawer(narrow: boolean, loaded: boolean) {
 }
 
 /** The wide layout's sidebar, open or collapsed to its rail (remembered per browser), and Ctrl/Cmd+B for it or the drawer. */
-export function useSidebar({ auth, narrow, emptyWorkspace, setDrawerOpen }: { auth: Auth; narrow: boolean; emptyWorkspace: boolean; setDrawerOpen: Dispatch<SetStateAction<boolean>> }) {
-  const [sidebarState, setSidebarState] = useState(() => ({ emptyWorkspace, open: readJSON<boolean>(SIDEBAR_KEY, true) }));
+export function useSidebar({
+  auth,
+  narrow,
+  emptyWorkspace,
+  setDrawerOpen,
+}: {
+  auth: Auth;
+  narrow: boolean;
+  emptyWorkspace: boolean;
+  setDrawerOpen: Dispatch<SetStateAction<boolean>>;
+}) {
+  const [sidebarState, setSidebarState] = useState(() => ({
+    emptyWorkspace,
+    open: readJSON<boolean>(SIDEBAR_KEY, true),
+  }));
   // Apply the empty-workspace default only when entering it; subsequent snapshots preserve a manual toggle.
   // The browser's saved preference still applies once a Task exists, and after signing in again.
   if (sidebarState.emptyWorkspace !== emptyWorkspace) {
@@ -46,7 +59,8 @@ export function useSidebar({ auth, narrow, emptyWorkspace, setDrawerOpen }: { au
     const next = !sidebarOpen;
     setSidebarState((current) => ({ ...current, open: next }));
     writeJSON(SIDEBAR_KEY, next);
-    if (aside.current?.contains(document.activeElement)) requestAnimationFrame(() => document.getElementById(next ? 'sidebar-hide' : 'sidebar-show')?.focus());
+    if (aside.current?.contains(document.activeElement))
+      requestAnimationFrame(() => document.getElementById(next ? 'sidebar-hide' : 'sidebar-show')?.focus());
   }, [sidebarOpen]);
 
   // Ctrl/Cmd+B toggles the sidebar, or the drawer on a narrow screen.
@@ -54,7 +68,8 @@ export function useSidebar({ auth, narrow, emptyWorkspace, setDrawerOpen }: { au
     if (auth !== 'in') return;
     const onKey = (e: KeyboardEvent) => {
       const modifier = navigator.platform.startsWith('Mac') ? e.metaKey : e.ctrlKey;
-      if (!modifier || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b' || e.defaultPrevented || popupOpen()) return;
+      if (!modifier || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b' || e.defaultPrevented || popupOpen())
+        return;
       e.preventDefault();
       if (narrow) setDrawerOpen((o) => !o);
       else toggleSidebar();

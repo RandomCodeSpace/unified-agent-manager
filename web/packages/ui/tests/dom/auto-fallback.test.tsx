@@ -13,10 +13,11 @@ async function fallback() {
   window.EventSource = class extends Source {
     constructor(url: string | URL, options?: EventSourceInit) {
       super(url, options);
-      if (String(url).startsWith('/api/events?')) this.addEventListener('snapshot', (event) => {
-        stream = event.target as EventSource;
-        snapshot = JSON.parse((event as MessageEvent).data) as SnapshotData;
-      });
+      if (String(url).startsWith('/api/events?'))
+        this.addEventListener('snapshot', (event) => {
+          stream = event.target as EventSource;
+          snapshot = JSON.parse((event as MessageEvent).data) as SnapshotData;
+        });
     }
   };
   await waitFor(() => expect(snapshot?.session?.id).toBe('t3'));
@@ -28,18 +29,38 @@ async function fallback() {
     if (String(input) === `/api/sessions/t3/interactions/${current?.id}` && init?.method === 'POST') {
       const answer = JSON.parse(String(init.body)) as Answer;
       replies.push(answer);
-      return Response.json({ ...current, state: answer.reject ? 'rejected' : 'answered', resolution: answer.answers?.[0]?.[0] ?? 'Declined' });
+      return Response.json({
+        ...current,
+        state: answer.reject ? 'rejected' : 'answered',
+        resolution: answer.answers?.[0]?.[0] ?? 'Declined',
+      });
     }
     return fetch(input, init);
   };
   let seq = 1_000_000;
   function request(id: string) {
-    current = { id, kind: 'question', title: 'Fusion fallback', state: 'pending', time: new Date().toISOString(), questions: [{ text: warning, choices: ['No', 'Yes'], custom: false }] };
-    act(() => stream!.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify({
-      ...original, seq: ++seq,
-      sessions: original.sessions.map((session) => session.id === 't3' ? { ...session, state: 'awaiting_answer', pending: 1, mode: 'yolo' } : session),
-      session: { ...original.session!, state: 'awaiting_answer', mode: 'yolo', interactions: [current] },
-    }) })));
+    current = {
+      id,
+      kind: 'question',
+      title: 'Fusion fallback',
+      state: 'pending',
+      time: new Date().toISOString(),
+      questions: [{ text: warning, choices: ['No', 'Yes'], custom: false }],
+    };
+    act(() =>
+      stream!.dispatchEvent(
+        new MessageEvent('snapshot', {
+          data: JSON.stringify({
+            ...original,
+            seq: ++seq,
+            sessions: original.sessions.map((session) =>
+              session.id === 't3' ? { ...session, state: 'awaiting_answer', pending: 1, mode: 'yolo' } : session,
+            ),
+            session: { ...original.session!, state: 'awaiting_answer', mode: 'yolo', interactions: [current] },
+          }),
+        }),
+      ),
+    );
   }
   request('auto-first');
   await screen.findByRole('radio', { name: 'No' });

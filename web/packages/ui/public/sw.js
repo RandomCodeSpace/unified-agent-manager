@@ -42,7 +42,7 @@ self.addEventListener('push', (event) => {
       // A visible page keeps the badge at its own count (it knows this browser's unread marks); otherwise the service's applies.
       if (!windows.some((c) => c.visibilityState === 'visible')) await setBadge(notice.badge);
       const tag = `uam-task-${target.task}`;
-      const existing = await self.registration.getNotifications?.({ tag }) ?? [];
+      const existing = (await self.registration.getNotifications?.({ tag })) ?? [];
       const repeated = typeof notice.key === 'string' && existing.some((note) => note.data?.key === notice.key);
       await self.registration.showNotification(notice.title, {
         tag,
@@ -52,7 +52,8 @@ self.addEventListener('push', (event) => {
         data: { ...target, ...(typeof notice.key === 'string' ? { key: notice.key } : {}) },
       });
       // Open pages wait a moment for the push before showing a notice themselves: it came.
-      if (typeof notice.key === 'string') for (const c of windows) c.postMessage({ type: 'uam-shown', key: notice.key });
+      if (typeof notice.key === 'string')
+        for (const c of windows) c.postMessage({ type: 'uam-shown', key: notice.key });
     })(),
   );
 });
@@ -62,7 +63,9 @@ self.addEventListener('notificationclick', (event) => {
   const target = targetOf(event.notification.data);
   event.waitUntil(
     (async () => {
-      const windows = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((c) => c.frameType !== 'nested');
+      const windows = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(
+        (c) => c.frameType !== 'nested',
+      );
       const client = windows.find((c) => c.focused) || windows[0];
       if (client) {
         try {

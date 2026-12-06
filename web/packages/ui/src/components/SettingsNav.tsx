@@ -13,45 +13,177 @@ export type SettingsScope = 'service' | 'browser' | 'copilot';
  * say, for Find a setting.
  */
 export const SETTINGS_GROUPS = [
-  { label: 'Threads', scope: 'service', pages: [
-    { id: 'new-tasks', label: 'New threads', blurb: 'The model, effort, mode and compaction a new thread starts with.', keywords: 'model effort reasoning context size long mode safe compact compaction threshold default start' },
-    { id: 'composer', label: 'Conversation', blurb: 'What Enter does while a thread runs, suggested replies, messages between threads, and Autopilot.', keywords: 'composer enter send now after this turn queue steer suggest suggested replies message messages messaging uam_send threads each other peer link allow deny keyboard autopilot high risk unattended execution mode goal' },
-    { id: 'worktrees', label: 'Projects & worktrees', blurb: 'Where projects and worktrees go, and the disk worktrees use.', keywords: 'default project location folder folders directory home path worktree worktrees disk space free size branch branches prefix name remove clean settle' },
-    { id: 'archived', label: 'Archived', blurb: 'Archived threads, read-only until you unarchive them.', keywords: 'archive archived read-only delete export run again old threads' },
-  ] },
-  { label: 'Models & AI', scope: 'service', pages: [
-    { id: 'models', label: 'Models', blurb: 'The models the menus offer, the ones subagents may use, and token prices.', keywords: 'hide show hidden visible menu subagent subagents fallback allow list token costs price prices usd dollars tokens cost cache input output estimate' },
-    { id: 'background-ai', label: 'Background AI', blurb: "UAM's own AI calls: titles, suggested replies and drafts.", keywords: 'utility model cheapest none titles title daily limit calls budget paused credits log' },
-    { id: 'providers', label: 'Custom providers', blurb: 'Your own OpenAI-compatible endpoints and keys.', keywords: 'byom api key keys endpoint openai compatible base url provider ollama environment variable custom models' },
-  ] },
-  { label: 'Accounts', scope: 'service', pages: [
-    { id: 'copilot', label: 'GitHub Copilot', blurb: 'Sign-in and the Copilot CLI on the server.', keywords: 'sign in sign out login token account link unlink cli update version' },
-    { id: 'gitlab', label: 'GitLab', blurb: 'Pipeline investigation and GitLab sign-in.', keywords: 'glab gitlab pipeline commit investigate automatic utility account host instance token personal access pat credential manager gcm environment scopes permissions expiry expires access authentication' },
-  ] },
-  { label: 'Agent toolkit', scope: 'copilot', pages: [
-    { id: 'agents', label: 'Agents', blurb: 'Named agents a thread can switch to.', keywords: 'custom agent persona' },
-    { id: 'skills', label: 'Skills', blurb: 'Know-how and scripts agents load when they need them.', keywords: 'skill npx install SKILL.md' },
-    { id: 'hooks', label: 'Hooks', blurb: 'Commands that run on agent events.', keywords: 'hook event pre tool post command' },
-    { id: 'instructions', label: 'Instructions', blurb: 'AGENTS.md, copilot-instructions.md, and rules for commits and pull requests.', keywords: 'agents.md copilot-instructions system prompt rules git commit commits message conventional pull request pr merge request mr title description co-author coauthor co-authored-by trailer attribution' },
-    { id: 'mcp', label: 'MCP servers', blurb: 'Tools agents call from other programs and services.', keywords: 'mcp server servers tools http sse command github' },
-  ] },
-  { label: 'Replies', scope: 'service', pages: [
-    { id: 'output-styles', label: 'Output styles', blurb: 'How agents write their replies: tone, length and formatting.', keywords: 'output style styles tone concise brief verbose length formatting writing simplified technical english ste asd-ste100 default library' },
-  ] },
-  { label: 'Server', scope: 'service', pages: [
-    { id: 'uam', label: 'UAM and access', blurb: 'The version and restart, terminal access, and signing out.', keywords: 'version restart update binary terminal shell access log out logout sign out session' },
-    { id: 'session-stats', label: 'Session stats', blurb: 'Counts from every Copilot session, to screenshot and share.', keywords: 'stats statistics usage counts sessions history prompts turns tools failures errors permissions stops screenshot feedback' },
-  ] },
-  { label: 'This browser', scope: 'browser', pages: [
-    { id: 'browser', label: 'Appearance & alerts', blurb: 'Notifications, theme and motion.', keywords: 'theme dark light system motion animation reduced notifications notify push alerts' },
-  ] },
-] as const satisfies readonly { label: string; scope: SettingsScope; pages: readonly { id: string; label: string; blurb: string; keywords: string }[] }[];
+  {
+    label: 'Threads',
+    scope: 'service',
+    pages: [
+      {
+        id: 'new-tasks',
+        label: 'New threads',
+        blurb: 'The model, effort, mode and compaction a new thread starts with.',
+        keywords: 'model effort reasoning context size long mode safe compact compaction threshold default start',
+      },
+      {
+        id: 'composer',
+        label: 'Conversation',
+        blurb: 'What Enter does while a thread runs, suggested replies, messages between threads, and Autopilot.',
+        keywords:
+          'composer enter send now after this turn queue steer suggest suggested replies message messages messaging uam_send threads each other peer link allow deny keyboard autopilot high risk unattended execution mode goal',
+      },
+      {
+        id: 'worktrees',
+        label: 'Projects & worktrees',
+        blurb: 'Where projects and worktrees go, and the disk worktrees use.',
+        keywords:
+          'default project location folder folders directory home path worktree worktrees disk space free size branch branches prefix name remove clean settle',
+      },
+      {
+        id: 'archived',
+        label: 'Archived',
+        blurb: 'Archived threads, read-only until you unarchive them.',
+        keywords: 'archive archived read-only delete export run again old threads',
+      },
+    ],
+  },
+  {
+    label: 'Models & AI',
+    scope: 'service',
+    pages: [
+      {
+        id: 'models',
+        label: 'Models',
+        blurb: 'The models the menus offer, the ones subagents may use, and token prices.',
+        keywords:
+          'hide show hidden visible menu subagent subagents fallback allow list token costs price prices usd dollars tokens cost cache input output estimate',
+      },
+      {
+        id: 'background-ai',
+        label: 'Background AI',
+        blurb: "UAM's own AI calls: titles, suggested replies and drafts.",
+        keywords: 'utility model cheapest none titles title daily limit calls budget paused credits log',
+      },
+      {
+        id: 'providers',
+        label: 'Custom providers',
+        blurb: 'Your own OpenAI-compatible endpoints and keys.',
+        keywords:
+          'byom api key keys endpoint openai compatible base url provider ollama environment variable custom models',
+      },
+    ],
+  },
+  {
+    label: 'Accounts',
+    scope: 'service',
+    pages: [
+      {
+        id: 'copilot',
+        label: 'GitHub Copilot',
+        blurb: 'Sign-in and the Copilot CLI on the server.',
+        keywords: 'sign in sign out login token account link unlink cli update version',
+      },
+      {
+        id: 'gitlab',
+        label: 'GitLab',
+        blurb: 'Pipeline investigation and GitLab sign-in.',
+        keywords:
+          'glab gitlab pipeline commit investigate automatic utility account host instance token personal access pat credential manager gcm environment scopes permissions expiry expires access authentication',
+      },
+    ],
+  },
+  {
+    label: 'Agent toolkit',
+    scope: 'copilot',
+    pages: [
+      {
+        id: 'agents',
+        label: 'Agents',
+        blurb: 'Named agents a thread can switch to.',
+        keywords: 'custom agent persona',
+      },
+      {
+        id: 'skills',
+        label: 'Skills',
+        blurb: 'Know-how and scripts agents load when they need them.',
+        keywords: 'skill npx install SKILL.md',
+      },
+      {
+        id: 'hooks',
+        label: 'Hooks',
+        blurb: 'Commands that run on agent events.',
+        keywords: 'hook event pre tool post command',
+      },
+      {
+        id: 'instructions',
+        label: 'Instructions',
+        blurb: 'AGENTS.md, copilot-instructions.md, and rules for commits and pull requests.',
+        keywords:
+          'agents.md copilot-instructions system prompt rules git commit commits message conventional pull request pr merge request mr title description co-author coauthor co-authored-by trailer attribution',
+      },
+      {
+        id: 'mcp',
+        label: 'MCP servers',
+        blurb: 'Tools agents call from other programs and services.',
+        keywords: 'mcp server servers tools http sse command github',
+      },
+    ],
+  },
+  {
+    label: 'Replies',
+    scope: 'service',
+    pages: [
+      {
+        id: 'output-styles',
+        label: 'Output styles',
+        blurb: 'How agents write their replies: tone, length and formatting.',
+        keywords:
+          'output style styles tone concise brief verbose length formatting writing simplified technical english ste asd-ste100 default library',
+      },
+    ],
+  },
+  {
+    label: 'Server',
+    scope: 'service',
+    pages: [
+      {
+        id: 'uam',
+        label: 'UAM and access',
+        blurb: 'The version and restart, terminal access, and signing out.',
+        keywords: 'version restart update binary terminal shell access log out logout sign out session',
+      },
+      {
+        id: 'session-stats',
+        label: 'Session stats',
+        blurb: 'Counts from every Copilot session, to screenshot and share.',
+        keywords:
+          'stats statistics usage counts sessions history prompts turns tools failures errors permissions stops screenshot feedback',
+      },
+    ],
+  },
+  {
+    label: 'This browser',
+    scope: 'browser',
+    pages: [
+      {
+        id: 'browser',
+        label: 'Appearance & alerts',
+        blurb: 'Notifications, theme and motion.',
+        keywords: 'theme dark light system motion animation reduced notifications notify push alerts',
+      },
+    ],
+  },
+] as const satisfies readonly {
+  label: string;
+  scope: SettingsScope;
+  pages: readonly { id: string; label: string; blurb: string; keywords: string }[];
+}[];
 
 export type SettingsPage = (typeof SETTINGS_GROUPS)[number]['pages'][number]['id'];
 type Group = (typeof SETTINGS_GROUPS)[number];
 type Page = Group['pages'][number];
 
-export const SETTINGS_PAGES: readonly (Page & { group: Group })[] = SETTINGS_GROUPS.flatMap((group) => group.pages.map((page) => ({ ...page, group })));
+export const SETTINGS_PAGES: readonly (Page & { group: Group })[] = SETTINGS_GROUPS.flatMap((group) =>
+  group.pages.map((page) => ({ ...page, group })),
+);
 
 export function isSettingsPage(id: unknown): id is SettingsPage {
   return SETTINGS_PAGES.some((page) => page.id === id);
@@ -74,7 +206,16 @@ export interface PageAttention {
  * The Settings rail: Find a setting, then the pages by group. On a phone (`list`) it is the whole view, each page with
  * its current values under its name and a chevron to open it.
  */
-export function SettingsRail({ pages, current, query, onQuery, onOpen, attention, summary, list }: Readonly<{
+export function SettingsRail({
+  pages,
+  current,
+  query,
+  onQuery,
+  onOpen,
+  attention,
+  summary,
+  list,
+}: Readonly<{
   pages: readonly (Page & { group: Group })[];
   /** The page on screen; none while searching, or on a phone's list. */
   current: SettingsPage | null;
@@ -87,7 +228,10 @@ export function SettingsRail({ pages, current, query, onQuery, onOpen, attention
 }>) {
   const id = useId();
   const shown = pages.filter((page) => pageMatches(page, query, summary[page.id]));
-  const groups = SETTINGS_GROUPS.map((group) => ({ group, pages: shown.filter((page) => page.group === group) })).filter((g) => g.pages.length);
+  const groups = SETTINGS_GROUPS.map((group) => ({
+    group,
+    pages: shown.filter((page) => page.group === group),
+  })).filter((g) => g.pages.length);
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // Escape clears the search first; an empty field lets it through (it closes Settings).
     if (event.key === 'Escape' && query) {
@@ -102,35 +246,86 @@ export function SettingsRail({ pages, current, query, onQuery, onOpen, attention
     }
   }
   return (
-    <nav aria-label="Settings sections" className={cn('flex min-h-0 shrink-0 flex-col gap-5 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-6', list ? 'w-full' : 'w-64')}>
+    <nav
+      aria-label="Settings sections"
+      className={cn(
+        'flex min-h-0 shrink-0 flex-col gap-5 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-6',
+        list ? 'w-full' : 'w-64',
+      )}
+    >
       {/* Stays at the top while the pages scroll; its padding paints over them in place of the gap below it. */}
       <div className="sticky top-0 z-10 -mb-5 bg-canvas pt-2 pb-5">
         <div className="relative">
-          <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-faint" />
-          <Input type="search" size="md" aria-label="Find a setting" placeholder="Find a setting" spellCheck={false} autoComplete="off" className="w-full pl-8" value={query} onChange={(e) => onQuery(e.target.value)} onKeyDown={onKeyDown} />
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-faint"
+          />
+          <Input
+            type="search"
+            size="md"
+            aria-label="Find a setting"
+            placeholder="Find a setting"
+            spellCheck={false}
+            autoComplete="off"
+            className="w-full pl-8"
+            value={query}
+            onChange={(e) => onQuery(e.target.value)}
+            onKeyDown={onKeyDown}
+          />
         </div>
       </div>
-      {groups.length === 0 && <Note role="status" className="px-2">No setting matches “{query.trim()}”.</Note>}
+      {groups.length === 0 && (
+        <Note role="status" className="px-2">
+          No setting matches “{query.trim()}”.
+        </Note>
+      )}
       {groups.map(({ group, pages: items }, index) => (
         // The index, not the label, in the id: a label with spaces would split `aria-labelledby` into ids that do not exist.
         <div key={group.label} role="group" aria-labelledby={`${id}-group-${index}`} className="flex flex-col gap-0.5">
-          <div id={`${id}-group-${index}`} className="truncate px-2 pb-1 text-eyebrow uppercase text-muted">{group.label}</div>
+          <div id={`${id}-group-${index}`} className="truncate px-2 pb-1 text-eyebrow uppercase text-muted">
+            {group.label}
+          </div>
           {items.map((page) => {
             const mark = attention[page.id];
             const on = page.id === current;
             // The current values describe the row on a phone; the button's name stays the page's.
-            const describedBy = [list && `${id}-${page.id}-values`, mark && `${id}-${page.id}-mark`].filter(Boolean).join(' ') || undefined;
+            const describedBy =
+              [list && `${id}-${page.id}-values`, mark && `${id}-${page.id}-mark`].filter(Boolean).join(' ') ||
+              undefined;
             return (
               <Fragment key={page.id}>
-                <button type="button" data-settings-page={page.id} aria-current={on ? 'page' : undefined} aria-describedby={describedBy} onClick={() => onOpen(page.id)} className={cn(rowClass, 'min-h-8 py-0 pointer-coarse:min-h-11', on && 'bg-fill font-medium text-ink shadow-highlight-tonal')}>
+                <button
+                  type="button"
+                  data-settings-page={page.id}
+                  aria-current={on ? 'page' : undefined}
+                  aria-describedby={describedBy}
+                  onClick={() => onOpen(page.id)}
+                  className={cn(
+                    rowClass,
+                    'min-h-8 py-0 pointer-coarse:min-h-11',
+                    on && 'bg-fill font-medium text-ink shadow-highlight-tonal',
+                  )}
+                >
                   <span className="flex min-w-0 flex-1 flex-col py-1">
                     <span className="truncate">{page.label}</span>
-                    {list && <span id={`${id}-${page.id}-values`} aria-hidden="true" className="truncate text-caption text-muted">{summary[page.id] ?? page.blurb}</span>}
+                    {list && (
+                      <span
+                        id={`${id}-${page.id}-values`}
+                        aria-hidden="true"
+                        className="truncate text-caption text-muted"
+                      >
+                        {summary[page.id] ?? page.blurb}
+                      </span>
+                    )}
                   </span>
                   {mark && <Dot tone={mark.tone} />}
                   {list && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint" />}
                 </button>
-                {mark && <span id={`${id}-${page.id}-mark`} className="sr-only">{mark.text}</span>}
+                {mark && (
+                  <span id={`${id}-${page.id}-mark`} className="sr-only">
+                    {mark.text}
+                  </span>
+                )}
               </Fragment>
             );
           })}

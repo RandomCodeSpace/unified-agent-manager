@@ -1,5 +1,14 @@
 import { Square, SquareTerminal, X } from 'lucide-react';
-import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import {
+  memo,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type Ref,
+} from 'react';
 import { describeError, isStatus, newRequestId, type CommandRunEvent, type Project } from '../api';
 import { useApi } from '../ApiContext';
 import { appendChunk, capRuns, commandHistory, formatDuration, type Logged } from '../lib/commandRunner';
@@ -10,7 +19,9 @@ import { AlertDialog, useConfirm } from './ui/dialog';
 import { Input } from './ui/input';
 
 /** What the Task header's Terminal control asks of the open terminal: close it (null), or move it to another Project's folder. */
-export interface TerminalHandle { end: (to: Project | null) => void }
+export interface TerminalHandle {
+  end: (to: Project | null) => void;
+}
 
 /** One command in the log. It runs until `done` or `problem` is set. */
 interface Run extends Logged {
@@ -48,18 +59,33 @@ const Entry = memo(function Entry({ run }: Readonly<{ run: Run }>) {
     <div className="pt-2">
       <div className="flex items-start gap-2">
         <span translate="no" className="min-w-0 flex-1 font-mono text-code-sm text-ink [overflow-wrap:anywhere]">
-          <span aria-hidden="true" className="text-muted select-none">$ </span>
+          <span aria-hidden="true" className="text-muted select-none">
+            ${' '}
+          </span>
           {run.command}
         </span>
-        {ended && <Chip tone={ended.tone}>{ended.label}{run.done && ` · ${formatDuration(run.done.ms)}`}</Chip>}
+        {ended && (
+          <Chip tone={ended.tone}>
+            {ended.label}
+            {run.done && ` · ${formatDuration(run.done.ms)}`}
+          </Chip>
+        )}
       </div>
       {run.cut && <p className="text-caption text-muted">Earlier output was dropped.</p>}
       {run.chunks.length > 0 && (
         <OutputPre>
-          {run.chunks.map((chunk, i) => <span key={i} className={chunk.stream === 'stderr' ? 'text-error' : undefined}>{chunk.data}</span>)}
+          {run.chunks.map((chunk, i) => (
+            <span key={i} className={chunk.stream === 'stderr' ? 'text-error' : undefined}>
+              {chunk.data}
+            </span>
+          ))}
         </OutputPre>
       )}
-      {run.problem && <p role="alert" className="text-caption text-error">{run.problem}</p>}
+      {run.problem && (
+        <p role="alert" className="text-caption text-error">
+          {run.problem}
+        </p>
+      )}
     </div>
   );
 });
@@ -70,7 +96,17 @@ const Entry = memo(function Entry({ run }: Readonly<{ run: Run }>) {
  * input; the folder one ends in is where the next starts. A command lives as long as its request:
  * Stop cancels it, and so does anything that unmounts the dock.
  */
-export function CommandRunner({ project, thread, ref, onClose }: Readonly<{ project: Project; thread?: { id: string; dir: string }; ref?: Ref<TerminalHandle>; onClose: (to: Project | null) => void }>) {
+export function CommandRunner({
+  project,
+  thread,
+  ref,
+  onClose,
+}: Readonly<{
+  project: Project;
+  thread?: { id: string; dir: string };
+  ref?: Ref<TerminalHandle>;
+  onClose: (to: Project | null) => void;
+}>) {
   const api = useApi();
   const [runs, setRuns] = useState<Run[]>([]);
   const [input, setInput] = useState('');
@@ -93,7 +129,8 @@ export function CommandRunner({ project, thread, ref, onClose }: Readonly<{ proj
     if (stick.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [runs]);
 
-  const update = (id: string, change: (run: Run) => Run) => setRuns((all) => capRuns(all.map((run) => (run.id === id ? change(run) : run))));
+  const update = (id: string, change: (run: Run) => Run) =>
+    setRuns((all) => capRuns(all.map((run) => (run.id === id ? change(run) : run))));
   const start = () => {
     const command = input.trim();
     if (!command || active) return;
@@ -105,12 +142,21 @@ export function CommandRunner({ project, thread, ref, onClose }: Readonly<{ proj
     request.current = control;
     setRuns((all) => capRuns([...all, { id, command, chunks: [], startedAt: Date.now() }]));
     const onEvent = (e: CommandRunEvent) => {
-      if (e.type === 'output') return update(id, (run) => ({ ...run, chunks: appendChunk(run.chunks, { stream: e.stream, data: e.data }) }));
+      if (e.type === 'output')
+        return update(id, (run) => ({ ...run, chunks: appendChunk(run.chunks, { stream: e.stream, data: e.data }) }));
       setCwd(e.cwd);
-      if (e.type === 'done') update(id, (run) => ({ ...run, done: { code: e.exit_code, canceled: e.canceled, ms: e.duration_ms }, problem: e.error || undefined }));
+      if (e.type === 'done')
+        update(id, (run) => ({
+          ...run,
+          done: { code: e.exit_code, canceled: e.canceled, ms: e.duration_ms },
+          problem: e.error || undefined,
+        }));
     };
     api.runCommand(project.id, { command, cwd, taskId: thread?.id, runId: id }, onEvent, control.signal).then(
-      () => update(id, (run) => (run.done ? run : { ...run, problem: 'The connection closed before the command finished.' })),
+      () =>
+        update(id, (run) =>
+          run.done ? run : { ...run, problem: 'The connection closed before the command finished.' },
+        ),
       (e: unknown) => {
         if (control.signal.aborted) return;
         // The folder may be what was refused: the next command starts from the Project's again.
@@ -130,7 +176,8 @@ export function CommandRunner({ project, thread, ref, onClose }: Readonly<{ proj
     });
   };
   /** Empties the log; a running command stays, without what it has printed. */
-  const clear = () => setRuns((all) => all.flatMap((run) => (running(run) ? [{ ...run, chunks: [], cut: false }] : [])));
+  const clear = () =>
+    setRuns((all) => all.flatMap((run) => (running(run) ? [{ ...run, chunks: [], cut: false }] : [])));
 
   // Close and moving to another Project's folder end a running command: they confirm first.
   const ending = useConfirm<Project | 'close'>();
@@ -170,14 +217,22 @@ export function CommandRunner({ project, thread, ref, onClose }: Readonly<{ proj
       <div className="flex h-9 shrink-0 items-center gap-1.5 pr-1.5 pl-3">
         <SquareTerminal aria-hidden="true" className="size-4 shrink-0 text-muted" />
         <span className="text-title text-ink">Terminal</span>
-        <span className="min-w-0 flex-1 truncate text-meta text-muted" title={dir}>{dir}</span>
+        <span className="min-w-0 flex-1 truncate text-meta text-muted" title={dir}>
+          {dir}
+        </span>
         {/* The time ticks beside the status, not in it: a live region would read every tick. */}
         <span className="flex shrink-0 items-center gap-1 text-meta text-muted">
           <output>{active ? 'Running' : ended?.label}</output>
-          {active && <span>· <Elapsed key={active.id} since={active.startedAt} /></span>}
+          {active && (
+            <span>
+              · <Elapsed key={active.id} since={active.startedAt} />
+            </span>
+          )}
           {!active && last?.done && <span>· {formatDuration(last.done.ms)}</span>}
         </span>
-        <Button size="sm" className="text-muted" disabled={!runs.length} onClick={clear}>Clear</Button>
+        <Button size="sm" className="text-muted" disabled={!runs.length} onClick={clear}>
+          Clear
+        </Button>
         <span aria-hidden="true" className="fade-rule-y mx-1 h-5 w-px shrink-0" />
         <Button size="icon" aria-label="Close terminal" className="text-muted" onClick={() => end(null)}>
           <X />
@@ -207,8 +262,14 @@ export function CommandRunner({ project, thread, ref, onClose }: Readonly<{ proj
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         }}
       >
-        {runs.length === 0 && <p className="text-caption text-muted">Each command runs in a shell of its own, without input. The folder it ends in is where the next one starts.</p>}
-        {runs.map((run) => <Entry key={run.id} run={run} />)}
+        {runs.length === 0 && (
+          <p className="text-caption text-muted">
+            Each command runs in a shell of its own, without input. The folder it ends in is where the next one starts.
+          </p>
+        )}
+        {runs.map((run) => (
+          <Entry key={run.id} run={run} />
+        ))}
       </div>
       <form
         className="flex shrink-0 items-center gap-2 px-3 pb-2"
@@ -217,15 +278,31 @@ export function CommandRunner({ project, thread, ref, onClose }: Readonly<{ proj
           start();
         }}
       >
-        <span aria-hidden="true" className="font-mono text-code text-muted">$</span>
-        <Input ref={field} aria-label="Command" size="md" className="font-mono text-code" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onFieldKeys} />
+        <span aria-hidden="true" className="font-mono text-code text-muted">
+          $
+        </span>
+        <Input
+          ref={field}
+          aria-label="Command"
+          size="md"
+          className="font-mono text-code"
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={onFieldKeys}
+        />
         {active ? (
           <Button variant="danger" aria-label="Stop command" onClick={stop}>
             <Square />
             Stop
           </Button>
         ) : (
-          <Button type="submit" variant="secondary" disabled={!input.trim()}>Run</Button>
+          <Button type="submit" variant="secondary" disabled={!input.trim()}>
+            Run
+          </Button>
         )}
       </form>
     </>

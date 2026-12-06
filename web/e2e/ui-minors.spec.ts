@@ -2,17 +2,23 @@ import { expect, startThread, test, threadState } from './harness';
 
 const MOCK_MODEL_ID = 'mock/mock-1';
 
-test('Home Needs you lists a question under Answers with inline Markdown stripped', async ({ page, project, model }) => {
+test('Home Needs you lists a question under Answers with inline Markdown stripped', async ({
+  page,
+  project,
+  model,
+}) => {
   model.title('ask with markdown', 'Release matrix').toolRound(
     'ask with markdown',
-    [{
-      id: 'call_md_ask',
-      name: 'ask_user',
-      arguments: {
-        question: 'Pick `darwin` if signing is **not** __ready__ — see [the docs](https://example.com).',
-        choices: ['linux/amd64', 'darwin/arm64'],
+    [
+      {
+        id: 'call_md_ask',
+        name: 'ask_user',
+        arguments: {
+          question: 'Pick `darwin` if signing is **not** __ready__ — see [the docs](https://example.com).',
+          choices: ['linux/amd64', 'darwin/arm64'],
+        },
       },
-    }],
+    ],
     'Noted.',
   );
   await startThread(page, project, 'ask with markdown');
@@ -23,7 +29,9 @@ test('Home Needs you lists a question under Answers with inline Markdown strippe
   await expect(needs.getByRole('heading', { level: 2, name: 'Answers 1' })).toBeVisible();
   await expect(needs.getByText('The agent asked you something')).toBeVisible();
   await expect(needs.getByRole('region', { name: 'Permissions' })).toHaveCount(0);
-  const row = needs.getByRole('region', { name: 'Answers' }).getByRole('button', { name: /Release matrix|ask with markdown/ });
+  const row = needs
+    .getByRole('region', { name: 'Answers' })
+    .getByRole('button', { name: /Release matrix|ask with markdown/ });
   await expect(row).toBeVisible();
   await expect(row).not.toContainText('Needs answer');
   await expect(row).toContainText('Pick darwin if signing is not ready — see the docs.');
@@ -34,12 +42,14 @@ test('Home Needs you lists a question under Answers with inline Markdown strippe
 });
 
 test('opening Settings clears the sidebar Thread highlight until Settings closes', async ({ page, uam, project }) => {
-  const id = ((await uam.api('POST', '/api/sessions', {
-    project_id: project.id,
-    provider: 'copilot',
-    model: MOCK_MODEL_ID,
-    name: 'Sidebar highlight check',
-  })) as { id: string }).id;
+  const id = (
+    (await uam.api('POST', '/api/sessions', {
+      project_id: project.id,
+      provider: 'copilot',
+      model: MOCK_MODEL_ID,
+      name: 'Sidebar highlight check',
+    })) as { id: string }
+  ).id;
   await page.goto(`/#task=${id}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Sidebar highlight check' })).toBeVisible();
 

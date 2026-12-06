@@ -25,17 +25,46 @@ interface Stored extends Omit<McpServer, 'env' | 'headers'> {
 
 function seed(): Stored[] {
   return [
-    { name: 'docs-search', type: 'http', url: 'https://mcp.example.com/docs', env: {}, headers: { Authorization: 'x' }, enabled: true, source: 'user' },
-    { name: 'echo', type: 'stdio', command: '/opt/mcp/echo-server', args: ['--stdio'], env: { ECHO_TOKEN: 'x' }, headers: {}, enabled: true, source: 'user' },
-    { name: 'tracker', type: 'http', url: 'https://tracker.example.com/mcp', env: {}, headers: {}, enabled: true, source: 'user' },
+    {
+      name: 'docs-search',
+      type: 'http',
+      url: 'https://mcp.example.com/docs',
+      env: {},
+      headers: { Authorization: 'x' },
+      enabled: true,
+      source: 'user',
+    },
+    {
+      name: 'echo',
+      type: 'stdio',
+      command: '/opt/mcp/echo-server',
+      args: ['--stdio'],
+      env: { ECHO_TOKEN: 'x' },
+      headers: {},
+      enabled: true,
+      source: 'user',
+    },
+    {
+      name: 'tracker',
+      type: 'http',
+      url: 'https://tracker.example.com/mcp',
+      env: {},
+      headers: {},
+      enabled: true,
+      source: 'user',
+    },
     { name: 'github-mcp-server', type: 'http', env: {}, headers: {}, enabled: true, source: 'builtin' },
   ];
 }
 
 const view = (s: Stored): McpServer => ({
   ...s,
-  env: Object.keys(s.env).sort().map((key) => ({ key, set: true })),
-  headers: Object.keys(s.headers).sort().map((key) => ({ key, set: true })),
+  env: Object.keys(s.env)
+    .sort()
+    .map((key) => ({ key, set: true })),
+  headers: Object.keys(s.headers)
+    .sort()
+    .map((key) => ({ key, set: true })),
 });
 
 export function mcpMock(terminal: () => boolean, githubMcp: () => boolean) {
@@ -47,7 +76,12 @@ export function mcpMock(terminal: () => boolean, githubMcp: () => boolean) {
   let pending: { task: string; state: string } | null = null;
 
   // Like Copilot CLI 1.0.93's discovery, the instance's list leaves the built-in GitHub server out; tasks have it.
-  const list = () => json(200, { available: true, stdio_allowed: terminal(), servers: servers.filter((s) => s.name !== 'github-mcp-server').map(view) });
+  const list = () =>
+    json(200, {
+      available: true,
+      stdio_allowed: terminal(),
+      servers: servers.filter((s) => s.name !== 'github-mcp-server').map(view),
+    });
 
   function status(task: string): McpStatus[] {
     const disabled = off.get(task) ?? new Set();
@@ -55,24 +89,51 @@ export function mcpMock(terminal: () => boolean, githubMcp: () => boolean) {
     return servers
       .filter((s) => s.enabled)
       .map((s): McpStatus => {
-        if (disabled.has(s.name) || (s.name === 'github-mcp-server' && !githubMcp() && !enabled.has(s.name))) return { name: s.name, status: 'disabled', source: s.source };
-        if (s.name === 'echo') return { name: s.name, status: 'failed', error: 'failed to spawn MCP server process: No such file or directory (os error 2)' };
-        if (s.name === 'tracker' && !signedIn) return { name: s.name, status: 'needs-auth', remote: true, sign_in: true };
+        if (disabled.has(s.name) || (s.name === 'github-mcp-server' && !githubMcp() && !enabled.has(s.name)))
+          return { name: s.name, status: 'disabled', source: s.source };
+        if (s.name === 'echo')
+          return {
+            name: s.name,
+            status: 'failed',
+            error: 'failed to spawn MCP server process: No such file or directory (os error 2)',
+          };
+        if (s.name === 'tracker' && !signedIn)
+          return { name: s.name, status: 'needs-auth', remote: true, sign_in: true };
         const tools =
           s.name === 'github-mcp-server'
-            ? [{ name: 'search_code', description: 'Search code across repositories.' }, { name: 'get_file_contents', description: 'Get the contents of a file or directory.' }]
+            ? [
+                { name: 'search_code', description: 'Search code across repositories.' },
+                { name: 'get_file_contents', description: 'Get the contents of a file or directory.' },
+              ]
             : s.name === 'tracker'
               ? [{ name: 'list_issues', description: 'List open issues.' }]
-              : [{ name: 'search', description: 'Search the documentation.' }, { name: 'fetch_page', description: 'Fetch one page as Markdown.' }];
-        return { name: s.name, status: 'connected', source: s.source === 'user' ? undefined : s.source, remote: s.type !== 'stdio' && s.source === 'user', sign_in: SIGN_IN.has(s.name), tools };
+              : [
+                  { name: 'search', description: 'Search the documentation.' },
+                  { name: 'fetch_page', description: 'Fetch one page as Markdown.' },
+                ];
+        return {
+          name: s.name,
+          status: 'connected',
+          source: s.source === 'user' ? undefined : s.source,
+          remote: s.type !== 'stdio' && s.source === 'user',
+          sign_in: SIGN_IN.has(s.name),
+          tools,
+        };
       });
   }
 
   function save(input: McpServerInput, existing?: Stored): Response {
-    if (!input.name || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(input.name)) return fail(400, 'a name is 1 to 64 letters, digits, . _ or -');
-    if ((input.type === 'stdio' || existing?.type === 'stdio') && !terminal()) return fail(403, 'a server that runs a command needs Settings → UAM and access → Terminal on; add a remote (HTTP or SSE) server instead');
-    if (!existing && servers.some((s) => s.name === input.name)) return fail(409, `an MCP server named "${input.name}" already exists`);
-    const merge = (rows: McpServerInput['env'], stored: Record<string, string>) => Object.fromEntries((rows ?? []).map((r) => [r.key, r.value ?? stored[r.key] ?? '']));
+    if (!input.name || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(input.name))
+      return fail(400, 'a name is 1 to 64 letters, digits, . _ or -');
+    if ((input.type === 'stdio' || existing?.type === 'stdio') && !terminal())
+      return fail(
+        403,
+        'a server that runs a command needs Settings → UAM and access → Terminal on; add a remote (HTTP or SSE) server instead',
+      );
+    if (!existing && servers.some((s) => s.name === input.name))
+      return fail(409, `an MCP server named "${input.name}" already exists`);
+    const merge = (rows: McpServerInput['env'], stored: Record<string, string>) =>
+      Object.fromEntries((rows ?? []).map((r) => [r.key, r.value ?? stored[r.key] ?? '']));
     const next: Stored = {
       name: input.name,
       type: input.type,
@@ -107,12 +168,17 @@ export function mcpMock(terminal: () => boolean, githubMcp: () => boolean) {
         return list();
       }
     }
-    if ((r = path.match(/^\/api\/sessions\/([^/]+)\/mcp(?:\/(reconnect)|\/servers\/([^/]+)\/(tools|enable|disable|restart|sign-in|sign-in\/finish))?$/))) {
+    if (
+      (r = path.match(
+        /^\/api\/sessions\/([^/]+)\/mcp(?:\/(reconnect)|\/servers\/([^/]+)\/(tools|enable|disable|restart|sign-in|sign-in\/finish))?$/,
+      ))
+    ) {
       const task = decodeURIComponent(r[1]);
       const name = r[3] ? decodeURIComponent(r[3]) : '';
       const action = r[2] ?? r[4];
       if (method === 'GET' && !action) return json(200, { servers: status(task) });
-      if (method === 'GET' && action === 'tools') return json(200, { tools: status(task).find((s) => s.name === name)?.tools ?? [] });
+      if (method === 'GET' && action === 'tools')
+        return json(200, { tools: status(task).find((s) => s.name === name)?.tools ?? [] });
       if (method !== 'POST') return null;
       if (action === 'reconnect') {
         off.delete(task);
@@ -133,17 +199,30 @@ export function mcpMock(terminal: () => boolean, githubMcp: () => boolean) {
         on.set(task, turnedOn);
         return json(200, { servers: status(task) });
       }
-      if (action === 'restart') return fail(502, 'restart the MCP server: failed to spawn MCP server process: No such file or directory (os error 2)');
+      if (action === 'restart')
+        return fail(
+          502,
+          'restart the MCP server: failed to spawn MCP server process: No such file or directory (os error 2)',
+        );
       if (action === 'sign-in') {
         if (body.again === false && signedIn) return json(200, {});
         pending = { task, state: 'mock-state' };
-        return json(200, { url: 'https://tracker.example.com/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A41234%2F&state=mock-state', relay: true });
+        return json(200, {
+          url: 'https://tracker.example.com/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A41234%2F&state=mock-state',
+          relay: true,
+        });
       }
       if (action === 'sign-in/finish') {
         const pasted = String(body.url ?? '');
-        if (!pending || pending.task !== task) return fail(409, 'no sign-in is waiting for this server; start it again');
-        if (!/^http:\/\/(127\.0\.0\.1|localhost):41234\/\?/.test(pasted.trim())) return fail(400, "that address is not this sign-in's; paste the address the browser ended on after this sign-in");
-        if (!pasted.includes('state=mock-state')) return fail(400, 'that address belongs to another sign-in; start the sign-in again');
+        if (!pending || pending.task !== task)
+          return fail(409, 'no sign-in is waiting for this server; start it again');
+        if (!/^http:\/\/(127\.0\.0\.1|localhost):41234\/\?/.test(pasted.trim()))
+          return fail(
+            400,
+            "that address is not this sign-in's; paste the address the browser ended on after this sign-in",
+          );
+        if (!pasted.includes('state=mock-state'))
+          return fail(400, 'that address belongs to another sign-in; start the sign-in again');
         pending = null;
         signedIn = true;
         return json(204);

@@ -14,7 +14,13 @@ const fail = (status: number, error: string) => json(status, { error });
 
 function initial(mode: string | null): ProviderCLI {
   const checked_at = new Date(Date.now() - 5 * 60_000).toISOString();
-  const outdated: ProviderCLI = { installed: '1.0.89', latest: '1.0.92', update_available: true, checked_at, state: 'idle' };
+  const outdated: ProviderCLI = {
+    installed: '1.0.89',
+    latest: '1.0.92',
+    update_available: true,
+    checked_at,
+    state: 'idle',
+  };
   switch (mode) {
     case 'outdated':
     case 'fail':
@@ -22,9 +28,20 @@ function initial(mode: string | null): ProviderCLI {
     case 'busy':
       return outdated;
     case 'manual':
-      return { ...outdated, update_available: false, manual: 'copilot at /usr/local/bin/copilot is not an npm global install; update it the way it was installed' };
+      return {
+        ...outdated,
+        update_available: false,
+        manual: 'copilot at /usr/local/bin/copilot is not an npm global install; update it the way it was installed',
+      };
     case 'incompatible':
-      return { installed: '1.0.92', latest: '1.0.95', incompatible: '1.0.95', update_available: false, checked_at, state: 'idle' };
+      return {
+        installed: '1.0.92',
+        latest: '1.0.95',
+        incompatible: '1.0.95',
+        update_available: false,
+        checked_at,
+        state: 'idle',
+      };
     default:
       return { installed: '1.0.92', latest: '1.0.92', update_available: false, checked_at, state: 'idle' };
   }
@@ -47,9 +64,20 @@ export function cliMock(meta: Meta) {
     if (path !== base && !path.startsWith(`${base}/`)) return null;
     if (path === base && method === 'GET') {
       if (cli.state === 'updating' && mode !== 'hold' && Date.now() - began >= 1000) {
-        if (mode === 'fail') cli = { ...cli, state: 'failed', error: `npm install -g @github/copilot@${cli.target} failed: EACCES: permission denied` };
+        if (mode === 'fail')
+          cli = {
+            ...cli,
+            state: 'failed',
+            error: `npm install -g @github/copilot@${cli.target} failed: EACCES: permission denied`,
+          };
         else {
-          cli = { ...cli, installed: cli.target, running: mode === 'busy' ? cli.installed : undefined, update_available: false, state: 'updated' };
+          cli = {
+            ...cli,
+            installed: cli.target,
+            running: mode === 'busy' ? cli.installed : undefined,
+            update_available: false,
+            state: 'updated',
+          };
           sync();
         }
       }

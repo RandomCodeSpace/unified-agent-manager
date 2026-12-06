@@ -58,8 +58,17 @@ export function Select({
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
-        <BaseSelect.Positioner sideOffset={4} align="start" alignItemWithTrigger={false} collisionPadding={8} className="z-60 outline-hidden select-none">
-          <BaseSelect.Popup data-popup="" className={cn(popupClass, 'max-h-(--available-height) min-w-(--anchor-width) overflow-hidden')}>
+        <BaseSelect.Positioner
+          sideOffset={4}
+          align="start"
+          alignItemWithTrigger={false}
+          collisionPadding={8}
+          className="z-60 outline-hidden select-none"
+        >
+          <BaseSelect.Popup
+            data-popup=""
+            className={cn(popupClass, 'max-h-(--available-height) min-w-(--anchor-width) overflow-hidden')}
+          >
             <BaseSelect.List className="max-h-[min(320px,var(--available-height))] overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {items.map((it) => (
                 <BaseSelect.Item
@@ -69,7 +78,12 @@ export function Select({
                   hidden={it.hidden}
                   className={cn(itemClass, 'pr-3 pl-7', it.description && 'items-start', it.hidden && 'hidden')}
                 >
-                  <BaseSelect.ItemIndicator className={cn('absolute left-2 flex text-accent [&_svg]:size-3.5 [&_svg]:text-accent', it.description ? 'top-2' : 'top-1/2 -translate-y-1/2')}>
+                  <BaseSelect.ItemIndicator
+                    className={cn(
+                      'absolute left-2 flex text-accent [&_svg]:size-3.5 [&_svg]:text-accent',
+                      it.description ? 'top-2' : 'top-1/2 -translate-y-1/2',
+                    )}
+                  >
                     <Check strokeWidth={2.5} />
                   </BaseSelect.ItemIndicator>
                   <span className="flex min-w-0 flex-col">

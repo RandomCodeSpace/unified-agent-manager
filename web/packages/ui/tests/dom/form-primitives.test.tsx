@@ -6,7 +6,12 @@ import { Textarea } from '../../src/components/ui/textarea';
 
 test('a textarea is the input well without a height, three rows unless told otherwise', async () => {
   const onChange = vi.fn();
-  render(<><Textarea aria-label="Notes" onChange={onChange} /><Textarea aria-label="Long" rows={6} /></>);
+  render(
+    <>
+      <Textarea aria-label="Notes" onChange={onChange} />
+      <Textarea aria-label="Long" rows={6} />
+    </>,
+  );
   const notes = screen.getByRole('textbox', { name: 'Notes' });
   expect(notes.getAttribute('rows')).toBe('3');
   expect(notes.className).toContain('resize-y');
@@ -18,7 +23,12 @@ test('a textarea is the input well without a height, three rows unless told othe
 
 test('a checkbox toggles from a click and from the keyboard, and a disabled one does not', async () => {
   const onCheckedChange = vi.fn();
-  render(<><Checkbox aria-label="Include tests" onCheckedChange={onCheckedChange} /><Checkbox aria-label="Locked" disabled /></>);
+  render(
+    <>
+      <Checkbox aria-label="Include tests" onCheckedChange={onCheckedChange} />
+      <Checkbox aria-label="Locked" disabled />
+    </>,
+  );
   const box = screen.getByRole('checkbox', { name: 'Include tests' });
   expect(box.getAttribute('aria-checked')).toBe('false');
   await userEvent.click(box);

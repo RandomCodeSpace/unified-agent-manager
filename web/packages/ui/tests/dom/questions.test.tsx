@@ -73,7 +73,10 @@ describe('answering from the composer', () => {
 
   test('the action row reads Stop, Decline, Answer', async () => {
     await openTask('t16');
-    const order = within(screen.getByRole('main')).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '').filter((name) => ['Stop turn', 'Decline', 'Answer'].includes(name));
+    const order = within(screen.getByRole('main'))
+      .getAllByRole('button')
+      .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '')
+      .filter((name) => ['Stop turn', 'Decline', 'Answer'].includes(name));
     expect(order).toEqual(['Stop turn', 'Decline', 'Answer']);
     // Glyphs only: the names are for screen readers and the tooltips.
     expect(declineButton().textContent).toBe('');
@@ -96,7 +99,11 @@ describe('answering from the composer', () => {
   test('a question with options takes a typed answer, which clears the staged option, and sends it as the answer', async () => {
     const { user, mock } = await openTask('t16');
     await user.type(composer(), 'Retry twice, then fail loudly');
-    expect(box().getAllByRole('radio').some((r) => r.getAttribute('aria-checked') === 'true')).toBe(false);
+    expect(
+      box()
+        .getAllByRole('radio')
+        .some((r) => r.getAttribute('aria-checked') === 'true'),
+    ).toBe(false);
     expect(answerButton().getAttribute('aria-disabled')).toBeNull();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByText('Pick a bound for the retry, or describe one')).toBeNull());
@@ -134,7 +141,11 @@ describe('answering from the composer', () => {
     await user.click(box().getByRole('checkbox', { name: 'linux/arm64' }));
     await user.click(box().getByRole('checkbox', { name: 'darwin/arm64' }));
     await user.type(composer(), 'linux only');
-    expect(box().getAllByRole('checkbox').some((c) => c.getAttribute('aria-checked') === 'true')).toBe(false);
+    expect(
+      box()
+        .getAllByRole('checkbox')
+        .some((c) => c.getAttribute('aria-checked') === 'true'),
+    ).toBe(false);
     await user.click(answerButton());
     await waitFor(() => expect(box().queryByRole('checkbox')).toBeNull());
     expect(mock.received[0].body.answers).toEqual([['linux only']]);
@@ -217,11 +228,18 @@ describe('answering from the composer', () => {
     await user.type(composer(), 'see the CI log');
     const real = window.fetch;
     window.fetch = async (input, init) => {
-      if (String(input).includes('/interactions/') && init?.method === 'POST') return new Response(JSON.stringify({ error: 'already resolved' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+      if (String(input).includes('/interactions/') && init?.method === 'POST')
+        return new Response(JSON.stringify({ error: 'already resolved' }), {
+          status: 409,
+          headers: { 'Content-Type': 'application/json' },
+        });
       return real(input, init);
     };
     await user.click(answerButton());
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'This request was already answered elsewhere.');
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'This request was already answered elsewhere.',
+    );
     expect(mock.received).toEqual([]);
     expect(composer().value).toBe('see the CI log');
   });
@@ -278,7 +296,11 @@ describe('a recommended option', () => {
     expect(recommended().getAttribute('aria-checked')).toBe('false');
     await switchTo('t4', 'Bump GitHub Actions pins');
     await switchTo('t17');
-    expect(box().getAllByRole('radio').some((r) => r.getAttribute('aria-checked') === 'true')).toBe(false);
+    expect(
+      box()
+        .getAllByRole('radio')
+        .some((r) => r.getAttribute('aria-checked') === 'true'),
+    ).toBe(false);
     expect(answerButton().getAttribute('aria-disabled')).toBe('true');
   });
 
@@ -296,11 +318,19 @@ describe('a recommended option', () => {
 
   test('without one, the first option is staged; a question that takes several starts empty', async () => {
     await openTask('t16');
-    expect(box().getAllByRole('radio').map((r) => r.getAttribute('aria-checked') === 'true')).toEqual([true, false, false]);
+    expect(
+      box()
+        .getAllByRole('radio')
+        .map((r) => r.getAttribute('aria-checked') === 'true'),
+    ).toEqual([true, false, false]);
     expect(answerButton().getAttribute('aria-disabled')).toBeNull();
     await switchTo('t4', 'Bump GitHub Actions pins');
     await switchTo('t19');
-    expect(box().getAllByRole('checkbox').some((c) => c.getAttribute('aria-checked') === 'true')).toBe(false);
+    expect(
+      box()
+        .getAllByRole('checkbox')
+        .some((c) => c.getAttribute('aria-checked') === 'true'),
+    ).toBe(false);
   });
 
   test('typing replaces it, the typed text alone is sent, and the task draft comes back', async () => {

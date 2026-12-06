@@ -9,7 +9,8 @@ import { Spinner } from './spinner';
  * stays round: a caller's `rounded-full` (or a split button's `rounded-l-full` / `rounded-r-full`) keeps the
  * element out, and tailwind-merge lets a caller's `rounded-*` replace the radius as before.
  */
-const SQUIRCLE = '[--sq:1] supports-[corner-shape:squircle]:[&:not(.rounded-full,.rounded-l-full,.rounded-r-full)]:[--sq:1.3] supports-[corner-shape:squircle]:[&:not(.rounded-full,.rounded-l-full,.rounded-r-full)]:[corner-shape:squircle]';
+const SQUIRCLE =
+  '[--sq:1] supports-[corner-shape:squircle]:[&:not(.rounded-full,.rounded-l-full,.rounded-r-full)]:[--sq:1.3] supports-[corner-shape:squircle]:[&:not(.rounded-full,.rounded-l-full,.rounded-r-full)]:[corner-shape:squircle]';
 export const corner = {
   xs: `${SQUIRCLE} rounded-[calc(var(--radius-xs)*var(--sq))]`,
   sm: `${SQUIRCLE} rounded-[calc(var(--radius-sm)*var(--sq))]`,
@@ -45,16 +46,21 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: 'bg-accent-fill text-on-accent-fill shadow-highlight not-aria-disabled:hover:bg-accent-fill-hover not-aria-disabled:active:bg-accent-fill-press',
+        primary:
+          'bg-accent-fill text-on-accent-fill shadow-highlight not-aria-disabled:hover:bg-accent-fill-hover not-aria-disabled:active:bg-accent-fill-press',
         ink: 'bg-primary text-on-primary shadow-highlight not-aria-disabled:hover:bg-body not-aria-disabled:active:bg-ink',
-        secondary: 'bg-fill text-ink shadow-highlight-tonal not-aria-disabled:hover:bg-fill-strong not-aria-disabled:active:bg-fill-press',
+        secondary:
+          'bg-fill text-ink shadow-highlight-tonal not-aria-disabled:hover:bg-fill-strong not-aria-disabled:active:bg-fill-press',
         // The quieter call to action beside a primary ("Open diff", a popover's "Compact").
-        tinted: 'bg-accent-tint text-accent not-aria-disabled:hover:bg-accent-tint-hover not-aria-disabled:active:bg-accent-tint-press',
+        tinted:
+          'bg-accent-tint text-accent not-aria-disabled:hover:bg-accent-tint-hover not-aria-disabled:active:bg-accent-tint-press',
         ghost:
           'text-body not-aria-disabled:hover:bg-fill-hover not-aria-disabled:hover:text-ink not-aria-disabled:active:bg-fill-strong data-open:bg-fill-strong data-open:text-ink aria-pressed:bg-fill-strong aria-pressed:text-ink',
-        danger: 'bg-error-tint text-error not-aria-disabled:hover:bg-error-tint-hover not-aria-disabled:active:bg-error-tint-press',
+        danger:
+          'bg-error-tint text-error not-aria-disabled:hover:bg-error-tint-hover not-aria-disabled:active:bg-error-tint-press',
         // Sits inside a raised surface: the fills are translucent, so the same steps read on white too.
-        subtle: 'text-body not-aria-disabled:hover:bg-fill-hover not-aria-disabled:hover:text-ink not-aria-disabled:active:bg-fill-strong data-open:bg-fill-strong data-open:text-ink',
+        subtle:
+          'text-body not-aria-disabled:hover:bg-fill-hover not-aria-disabled:hover:text-ink not-aria-disabled:active:bg-fill-strong data-open:bg-fill-strong data-open:text-ink',
         // An inline action in words ("Show all 12 lines"): `accent`, underlined on hover; its look is in compoundVariants, over any size.
         link: '',
       },
@@ -73,7 +79,13 @@ export const buttonVariants = cva(
       },
     },
     // 24px `caption` at any size, no padding, with the small sizes' invisible hit area instead of a taller box.
-    compoundVariants: [{ variant: 'link', className: 'h-6 gap-1 rounded-xs px-0 text-caption font-normal text-accent not-aria-disabled:active:scale-100 hover:underline after:inset-x-0 after:-inset-y-1 pointer-coarse:min-h-0 pointer-coarse:after:-inset-y-2.5 [&_svg]:size-3' }],
+    compoundVariants: [
+      {
+        variant: 'link',
+        className:
+          'h-6 gap-1 rounded-xs px-0 text-caption font-normal text-accent not-aria-disabled:active:scale-100 hover:underline after:inset-x-0 after:-inset-y-1 pointer-coarse:min-h-0 pointer-coarse:after:-inset-y-2.5 [&_svg]:size-3',
+      },
+    ],
     defaultVariants: { variant: 'ghost', size: 'md' },
   },
 );
@@ -81,9 +93,24 @@ export const buttonVariants = cva(
 export type ButtonProps = ComponentProps<'button'> & VariantProps<typeof buttonVariants>;
 
 /** Forwards every prop to the <button>, so Base UI parts can `render={<Button />}`. */
-export function Button({ className, variant, size, loading = false, type = 'button', disabled, children, ...props }: ButtonProps) {
+export function Button({
+  className,
+  variant,
+  size,
+  loading = false,
+  type = 'button',
+  disabled,
+  children,
+  ...props
+}: ButtonProps) {
   return (
-    <button type={type} className={cn(buttonVariants({ variant, size, loading }), className)} disabled={disabled || !!loading} aria-busy={loading || undefined} {...props}>
+    <button
+      type={type}
+      className={cn(buttonVariants({ variant, size, loading }), className)}
+      disabled={disabled || !!loading}
+      aria-busy={loading || undefined}
+      {...props}
+    >
       {loading ? (
         <>
           {/* Transparent, not `invisible`: hidden content leaves the accessible name, and the button would go unnamed. */}

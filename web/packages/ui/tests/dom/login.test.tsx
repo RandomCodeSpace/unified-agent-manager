@@ -14,7 +14,11 @@ test.each([
 ])('a %i sign-in says why', async (status, message, shown) => {
   vi.spyOn(api, 'login').mockRejectedValue(new ApiError(status, message));
   const signedIn = vi.fn();
-  render(<ApiContext.Provider value={api}><Login onLoggedIn={signedIn} /></ApiContext.Provider>);
+  render(
+    <ApiContext.Provider value={api}>
+      <Login onLoggedIn={signedIn} />
+    </ApiContext.Provider>,
+  );
   await userEvent.type(screen.getByLabelText('Access token'), 'some-token');
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect((await screen.findByRole('alert')).textContent).toBe(shown);

@@ -1,19 +1,45 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { enableSocketStreams, eventSocketUrl, openEventStream, resetSocketStreams, SocketEventSource, STREAM_SILENCE_MS } from '../src/lib/eventStream.ts';
+import {
+  enableSocketStreams,
+  eventSocketUrl,
+  openEventStream,
+  resetSocketStreams,
+  SocketEventSource,
+  STREAM_SILENCE_MS,
+} from '../src/lib/eventStream.ts';
 
 const sockets = [];
 class FakeSocket {
-  constructor(url) { this.url = url; this.closed = false; sockets.push(this); }
-  close() { this.closed = true; }
-  status(code) { this.onmessage({ data: String(code) }); }
-  send(text) { this.onmessage({ data: new TextEncoder().encode(text).buffer }); }
-  drop() { this.onclose({}); }
+  constructor(url) {
+    this.url = url;
+    this.closed = false;
+    sockets.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
+  status(code) {
+    this.onmessage({ data: String(code) });
+  }
+  send(text) {
+    this.onmessage({ data: new TextEncoder().encode(text).buffer });
+  }
+  drop() {
+    this.onclose({});
+  }
 }
 const natives = [];
 class FakeEventSource extends EventTarget {
-  constructor(url) { super(); this.url = url; this.readyState = 0; natives.push(this); }
-  close() { this.readyState = 2; }
+  constructor(url) {
+    super();
+    this.url = url;
+    this.readyState = 0;
+    natives.push(this);
+  }
+  close() {
+    this.readyState = 2;
+  }
 }
 globalThis.window = { location: { protocol: 'http:', host: 'uam.test:8260' } };
 globalThis.WebSocket = FakeSocket;
@@ -35,8 +61,14 @@ function heard(source, ...names) {
 }
 
 test('the event socket carries the stream path on the page host and scheme', () => {
-  assert.equal(eventSocketUrl({ protocol: 'http:', host: '127.0.0.1:8260' }, '/api/events?session=a&page=p'), 'ws://127.0.0.1:8260/api/events/socket?path=%2Fapi%2Fevents%3Fsession%3Da%26page%3Dp');
-  assert.equal(eventSocketUrl({ protocol: 'https:', host: 'example.test' }, '/api/events/detail'), 'wss://example.test/api/events/socket?path=%2Fapi%2Fevents%2Fdetail');
+  assert.equal(
+    eventSocketUrl({ protocol: 'http:', host: '127.0.0.1:8260' }, '/api/events?session=a&page=p'),
+    'ws://127.0.0.1:8260/api/events/socket?path=%2Fapi%2Fevents%3Fsession%3Da%26page%3Dp',
+  );
+  assert.equal(
+    eventSocketUrl({ protocol: 'https:', host: 'example.test' }, '/api/events/detail'),
+    'wss://example.test/api/events/socket?path=%2Fapi%2Fevents%2Fdetail',
+  );
 });
 
 test('streams go over EventSource until sockets are enabled', () => {
@@ -82,7 +114,7 @@ test('a refused stream is closed for good, as EventSource closes on a status oth
   assert.ok(sockets[0].closed);
 });
 
-test('a dropped stream reports the error while reconnecting, after the stream\'s retry time', (t) => {
+test("a dropped stream reports the error while reconnecting, after the stream's retry time", (t) => {
   reset();
   t.mock.timers.enable({ apis: ['setTimeout'] });
   enableSocketStreams();

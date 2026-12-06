@@ -7,7 +7,11 @@ import { EXIT_MS, usePresence } from './collapse';
  * the "Jump to bottom" button): it fades and scales from 0.9 on the spring, back out over `base` on the app curve, and stays mounted through the exit, inert. The wrapper is an inline flex item, so
  * it takes the control's place in a row without moving its neighbours.
  */
-export function Appear({ show, className, children }: Readonly<{ show: boolean; className?: string; children: ReactNode }>) {
+export function Appear({
+  show,
+  className,
+  children,
+}: Readonly<{ show: boolean; className?: string; children: ReactNode }>) {
   const { mounted, onClosed } = usePresence(show);
   const closed = useEffectEvent(onClosed);
   // The first paint is the hidden state, so the enter has somewhere to start; a new exit resets it.
@@ -27,7 +31,14 @@ export function Appear({ show, className, children }: Readonly<{ show: boolean; 
   }, [show]);
   if (!mounted) return null;
   return (
-    <span inert={!show} className={cn('inline-flex transition-[opacity,scale]', show && entered ? 'duration-(--spring-base) ease-spring' : 'scale-90 opacity-0 duration-160 ease-app', className)}>
+    <span
+      inert={!show}
+      className={cn(
+        'inline-flex transition-[opacity,scale]',
+        show && entered ? 'duration-(--spring-base) ease-spring' : 'scale-90 opacity-0 duration-160 ease-app',
+        className,
+      )}
+    >
       {children}
     </span>
   );

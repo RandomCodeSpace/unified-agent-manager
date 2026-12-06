@@ -2,7 +2,12 @@
 import { expect, startThread, test, threadState } from './harness';
 import { keepSettings } from './settings-helpers';
 
-test('a held message shows on the strip badge; its reader allows it, then keeps its history after unlink', async ({ page, project, model, uam }) => {
+test('a held message shows on the strip badge; its reader allows it, then keeps its history after unlink', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
   const restore = await keepSettings(uam, ['thread_messages']);
   try {
     await uam.api('PATCH', '/api/settings', { thread_messages: true });
@@ -10,7 +15,11 @@ test('a held message shows on the strip badge; its reader allows it, then keeps 
     const receiver = (await startThread(page, project, 'wait for a message')).split('#task=')[1];
     await expect(threadState(page, 'Finished')).toBeVisible();
 
-    model.toolRound('ask the other thread', [{ id: 'call_send', name: 'uam_send', arguments: { id: receiver, message: 'what is your folder?' } }], 'Asked.');
+    model.toolRound(
+      'ask the other thread',
+      [{ id: 'call_send', name: 'uam_send', arguments: { id: receiver, message: 'what is your folder?' } }],
+      'Asked.',
+    );
     // Allowed, the message starts a turn in the receiver, whose reply starts one here.
     model.reply('what is your folder?', 'My folder is the project root.');
     model.reply('My folder is the project root.', 'Thanks.');
@@ -25,7 +34,9 @@ test('a held message shows on the strip badge; its reader allows it, then keeps 
     const reader = page.getByRole('dialog', { name: 'Linked threads' });
     await expect(reader.getByText('what is your folder?')).toBeVisible();
     await reader.getByRole('group', { name: 'Deliveries to allow' }).getByRole('button', { name: 'More' }).click();
-    const allow = page.waitForRequest((r) => r.method() === 'POST' && /\/api\/message-pairs\/[^/]+\/allow$/.test(r.url()));
+    const allow = page.waitForRequest(
+      (r) => r.method() === 'POST' && /\/api\/message-pairs\/[^/]+\/allow$/.test(r.url()),
+    );
     await reader.getByRole('button', { name: 'Allow 8' }).click();
     expect((await allow).postDataJSON()).toEqual({ link: false, limit: 8, message_id: expect.any(String) });
 
@@ -53,21 +64,47 @@ test('a held message shows on the strip badge; its reader allows it, then keeps 
 });
 
 // Create on the fixture's explicit custom model so this works signed out.
-async function fixtureThread(api: (method: string, route: string, body?: unknown) => Promise<unknown>, project: string, name: string, prompt: string, mode = 'safe') {
-  const thread = await api('POST', '/api/sessions', { project_id: project, provider: 'copilot', model: 'mock/mock-1', name, prompt, mode });
+async function fixtureThread(
+  api: (method: string, route: string, body?: unknown) => Promise<unknown>,
+  project: string,
+  name: string,
+  prompt: string,
+  mode = 'safe',
+) {
+  const thread = await api('POST', '/api/sessions', {
+    project_id: project,
+    provider: 'copilot',
+    model: 'mock/mock-1',
+    name,
+    prompt,
+    mode,
+  });
   return (thread as { id: string }).id;
 }
 
-test('Send now identifies the sending Thread in the receiver transcript after reload', async ({ page, project, model, uam }) => {
+test('Send now identifies the sending Thread in the receiver transcript after reload', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
   const restore = await keepSettings(uam, ['thread_messages', 'send_default']);
   try {
     await uam.api('PATCH', '/api/settings', { thread_messages: true, send_default: 'queue' });
-    model.toolRound('hold for a decision', [{ id: 'call_hold', name: 'ask_user', arguments: { question: 'Proceed?', choices: ['Yes', 'No'] } }], 'Decision recorded.');
+    model.toolRound(
+      'hold for a decision',
+      [{ id: 'call_hold', name: 'ask_user', arguments: { question: 'Proceed?', choices: ['Yes', 'No'] } }],
+      'Decision recorded.',
+    );
     const receiver = await fixtureThread(uam.api, project.id, 'Receiver', 'hold for a decision');
     const receiverUrl = uam.url + '/#task=' + receiver;
     await page.goto(receiverUrl);
     await expect(threadState(page, 'Needs answer')).toBeVisible();
-    model.toolRound('send the status note', [{ id: 'call_note', name: 'uam_send', arguments: { id: receiver, message: 'The checks finished.' } }], 'Note sent.');
+    model.toolRound(
+      'send the status note',
+      [{ id: 'call_note', name: 'uam_send', arguments: { id: receiver, message: 'The checks finished.' } }],
+      'Note sent.',
+    );
     const sender = await fixtureThread(uam.api, project.id, 'Sender', 'send the status note');
     const senderUrl = uam.url + '/#task=' + sender;
     await page.goto(senderUrl);
@@ -92,7 +129,17 @@ test('Send now identifies the sending Thread in the receiver transcript after re
 });
 
 test('Stop ends a background shell after the foreground turn finishes', async ({ page, project, model, uam }) => {
-  model.toolRound('start a background sleeper', [{ id: 'call_sleeper', name: 'bash', arguments: { command: 'sleep 120', description: 'Sleeper', mode: 'async', detach: true } }], 'Sleeper started.');
+  model.toolRound(
+    'start a background sleeper',
+    [
+      {
+        id: 'call_sleeper',
+        name: 'bash',
+        arguments: { command: 'sleep 120', description: 'Sleeper', mode: 'async', detach: true },
+      },
+    ],
+    'Sleeper started.',
+  );
   const id = await fixtureThread(uam.api, project.id, 'Background worker', 'start a background sleeper', 'yolo');
   await page.goto(uam.url + '/#task=' + id);
   await expect(threadState(page, 'Finished')).toBeVisible();

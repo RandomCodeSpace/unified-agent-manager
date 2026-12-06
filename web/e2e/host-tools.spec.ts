@@ -2,16 +2,28 @@
 import { conversation, expect, lastUserText, send, startThread, test, threadState, toolResult } from './harness';
 
 test('uam_form renders, and the submitted answer reaches the model', async ({ page, project, model }) => {
-  model.toolRound('show the form', [{
-    id: 'call_form', name: 'uam_form', arguments: {
-      title: 'Release settings', body: 'Pick what ships.',
-      fields: [
-        { kind: 'TextField', name: 'version', label: 'Version', required: true },
-        { kind: 'ChoicePicker', name: 'channel', label: 'Channel', options: ['beta', 'stable'] },
-      ],
-      actions: [{ name: 'ship', label: 'Ship' }, { name: 'hold', label: 'Hold' }],
-    },
-  }], 'Form result received.');
+  model.toolRound(
+    'show the form',
+    [
+      {
+        id: 'call_form',
+        name: 'uam_form',
+        arguments: {
+          title: 'Release settings',
+          body: 'Pick what ships.',
+          fields: [
+            { kind: 'TextField', name: 'version', label: 'Version', required: true },
+            { kind: 'ChoicePicker', name: 'channel', label: 'Channel', options: ['beta', 'stable'] },
+          ],
+          actions: [
+            { name: 'ship', label: 'Ship' },
+            { name: 'hold', label: 'Hold' },
+          ],
+        },
+      },
+    ],
+    'Form result received.',
+  );
   await startThread(page, project, 'show the form');
   const form = conversation(page).getByRole('group', { name: 'Release settings' });
   await expect(form.getByText('Pick what ships.')).toBeVisible();
@@ -22,28 +34,66 @@ test('uam_form renders, and the submitted answer reaches the model', async ({ pa
   await form.getByRole('button', { name: 'Ship' }).click();
   await expect(conversation(page).getByText('Form result received.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  expect(JSON.parse(toolResult(model, 'call_form') ?? 'null')).toEqual({ status: 'submitted', action: 'ship', values: { version: '1.2.3', channel: 'stable' } });
+  expect(JSON.parse(toolResult(model, 'call_form') ?? 'null')).toEqual({
+    status: 'submitted',
+    action: 'ship',
+    values: { version: '1.2.3', channel: 'stable' },
+  });
 });
 
-test('uam_surface draws a card; pressing its button reaches the model, which updates the card', async ({ page, project, model }) => {
+test('uam_surface draws a card; pressing its button reaches the model, which updates the card', async ({
+  page,
+  project,
+  model,
+}) => {
   const surface = (...messages: object[]) => ({ messages: messages.map((m) => ({ version: '1.0', ...m })) });
-  model.toolRound('draw the card', [{
-    id: 'call_draw', name: 'uam_surface', arguments: surface(
-      { createSurface: { surfaceId: 'demo', catalogId: 'urn:uam:catalog:v1' } },
-      { updateComponents: { surfaceId: 'demo', components: [
-        { id: 'root', component: 'Column', children: ['title', 'press'] },
-        { id: 'title', component: 'Text', text: 'Press the button below', variant: 'title' },
-        { id: 'press', component: 'Button', child: 'press_label', variant: 'primary', action: { event: { name: 'button_clicked', context: {} } } },
-        { id: 'press_label', component: 'Text', text: 'Press me' },
-      ] } },
-    ),
-  }], 'Card drawn.');
+  model.toolRound(
+    'draw the card',
+    [
+      {
+        id: 'call_draw',
+        name: 'uam_surface',
+        arguments: surface(
+          { createSurface: { surfaceId: 'demo', catalogId: 'urn:uam:catalog:v1' } },
+          {
+            updateComponents: {
+              surfaceId: 'demo',
+              components: [
+                { id: 'root', component: 'Column', children: ['title', 'press'] },
+                { id: 'title', component: 'Text', text: 'Press the button below', variant: 'title' },
+                {
+                  id: 'press',
+                  component: 'Button',
+                  child: 'press_label',
+                  variant: 'primary',
+                  action: { event: { name: 'button_clicked', context: {} } },
+                },
+                { id: 'press_label', component: 'Text', text: 'Press me' },
+              ],
+            },
+          },
+        ),
+      },
+    ],
+    'Card drawn.',
+  );
   // A press comes back as a queued prompt starting "[uam_surface action] ".
-  model.toolRound('[uam_surface action]', [{
-    id: 'call_update', name: 'uam_surface', arguments: surface(
-      { updateComponents: { surfaceId: 'demo', components: [{ id: 'title', component: 'Text', text: 'Button pressed', variant: 'title' }] } },
-    ),
-  }], 'Card updated.');
+  model.toolRound(
+    '[uam_surface action]',
+    [
+      {
+        id: 'call_update',
+        name: 'uam_surface',
+        arguments: surface({
+          updateComponents: {
+            surfaceId: 'demo',
+            components: [{ id: 'title', component: 'Text', text: 'Button pressed', variant: 'title' }],
+          },
+        }),
+      },
+    ],
+    'Card updated.',
+  );
 
   await startThread(page, project, 'draw the card');
   const card = conversation(page).getByRole('region', { name: 'Press the button below' });
@@ -55,26 +105,56 @@ test('uam_surface draws a card; pressing its button reaches the model, which upd
   const updated = conversation(page).getByRole('region', { name: 'Button pressed' });
   await expect(updated.getByRole('button', { name: 'Press me' })).toBeVisible();
   await expect(card).toHaveCount(0);
-  const press = model.served().map((s) => lastUserText(s.request)).find((t) => t.includes('[uam_surface action] '));
+  const press = model
+    .served()
+    .map((s) => lastUserText(s.request))
+    .find((t) => t.includes('[uam_surface action] '));
   expect(press).toContain('"name":"button_clicked"');
   expect(press).toContain('"label":"Press me"');
 });
 
-test('a uam_surface press keeps what was asked and answered in view after the agent removes the card', async ({ page, project, model }) => {
+test('a uam_surface press keeps what was asked and answered in view after the agent removes the card', async ({
+  page,
+  project,
+  model,
+}) => {
   const surface = (...messages: object[]) => ({ messages: messages.map((m) => ({ version: '1.0', ...m })) });
-  model.toolRound('draw the form card', [{
-    id: 'call_form_card', name: 'uam_surface', arguments: surface(
-      { createSurface: { surfaceId: 'load', catalogId: 'urn:uam:catalog:v1' } },
-      { updateComponents: { surfaceId: 'load', components: [
-        { id: 'root', component: 'Column', children: ['title', 'users', 'run'] },
-        { id: 'title', component: 'Text', text: 'Load test configuration', variant: 'title' },
-        { id: 'users', component: 'TextField', label: 'Concurrent users', value: { '@path': '/users' } },
-        { id: 'run', component: 'Button', child: 'run_label', variant: 'primary', action: { event: { name: 'run', context: { users: { '@path': '/users' } } } } },
-        { id: 'run_label', component: 'Text', text: 'Run' },
-      ] } },
-    ),
-  }], 'Card drawn.');
-  model.toolRound('[uam_surface action]', [{ id: 'call_form_gone', name: 'uam_surface', arguments: surface({ deleteSurface: { surfaceId: 'load' } }) }], 'Running it.');
+  model.toolRound(
+    'draw the form card',
+    [
+      {
+        id: 'call_form_card',
+        name: 'uam_surface',
+        arguments: surface(
+          { createSurface: { surfaceId: 'load', catalogId: 'urn:uam:catalog:v1' } },
+          {
+            updateComponents: {
+              surfaceId: 'load',
+              components: [
+                { id: 'root', component: 'Column', children: ['title', 'users', 'run'] },
+                { id: 'title', component: 'Text', text: 'Load test configuration', variant: 'title' },
+                { id: 'users', component: 'TextField', label: 'Concurrent users', value: { '@path': '/users' } },
+                {
+                  id: 'run',
+                  component: 'Button',
+                  child: 'run_label',
+                  variant: 'primary',
+                  action: { event: { name: 'run', context: { users: { '@path': '/users' } } } },
+                },
+                { id: 'run_label', component: 'Text', text: 'Run' },
+              ],
+            },
+          },
+        ),
+      },
+    ],
+    'Card drawn.',
+  );
+  model.toolRound(
+    '[uam_surface action]',
+    [{ id: 'call_form_gone', name: 'uam_surface', arguments: surface({ deleteSurface: { surfaceId: 'load' } }) }],
+    'Running it.',
+  );
 
   await startThread(page, project, 'draw the form card');
   const card = conversation(page).getByRole('region', { name: 'Load test configuration' });
@@ -87,18 +167,33 @@ test('a uam_surface press keeps what was asked and answered in view after the ag
   const press = conversation(page).getByRole('group', { name: 'You: Pressed Run · Load test configuration' });
   await expect(press.getByText('Concurrent users')).toBeVisible();
   await expect(press.getByText('250', { exact: true })).toBeVisible();
-  const sent = model.served().map((s) => lastUserText(s.request)).find((t) => t.includes('[uam_surface action] '));
+  const sent = model
+    .served()
+    .map((s) => lastUserText(s.request))
+    .find((t) => t.includes('[uam_surface action] '));
   expect(sent).toContain('"fields":{"users":"Concurrent users"}');
 });
 
 test('an invalid uam_form shows nothing, and the agent is told why', async ({ page, project, model }) => {
-  model.toolRound('show a broken form', [{
-    id: 'call_bad_form', name: 'uam_form', arguments: {
-      title: 'Broken form', body: 'Never shown.',
-      fields: [{ kind: 'TextField', name: 'version', label: 'Version' }],
-      actions: [{ name: 'ship', label: 'Ship' }, { name: 'ship', label: 'Ship again' }],
-    },
-  }], 'The form was refused.');
+  model.toolRound(
+    'show a broken form',
+    [
+      {
+        id: 'call_bad_form',
+        name: 'uam_form',
+        arguments: {
+          title: 'Broken form',
+          body: 'Never shown.',
+          fields: [{ kind: 'TextField', name: 'version', label: 'Version' }],
+          actions: [
+            { name: 'ship', label: 'Ship' },
+            { name: 'ship', label: 'Ship again' },
+          ],
+        },
+      },
+    ],
+    'The form was refused.',
+  );
   await startThread(page, project, 'show a broken form');
   await expect(conversation(page).getByText('The form was refused.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -111,13 +206,29 @@ test('a card the agent deletes leaves a removed line, and cards survive a reload
   const surface = (...messages: object[]) => ({ messages: messages.map((m) => ({ version: '1.0', ...m })) });
   const card = (surfaceId: string, text: string) => [
     { createSurface: { surfaceId, catalogId: 'urn:uam:catalog:v1' } },
-    { updateComponents: { surfaceId, components: [{ id: 'root', component: 'Column', children: ['title'] }, { id: 'title', component: 'Text', text, variant: 'title' }] } },
+    {
+      updateComponents: {
+        surfaceId,
+        components: [
+          { id: 'root', component: 'Column', children: ['title'] },
+          { id: 'title', component: 'Text', text, variant: 'title' },
+        ],
+      },
+    },
   ];
-  model.toolRound('draw two cards', [
-    { id: 'call_keep', name: 'uam_surface', arguments: surface(...card('keep', 'Card that stays')) },
-    { id: 'call_gone', name: 'uam_surface', arguments: surface(...card('gone', 'Card that goes')) },
-  ], 'Two cards drawn.');
-  model.toolRound('delete one card', [{ id: 'call_delete', name: 'uam_surface', arguments: surface({ deleteSurface: { surfaceId: 'gone' } }) }], 'One card deleted.');
+  model.toolRound(
+    'draw two cards',
+    [
+      { id: 'call_keep', name: 'uam_surface', arguments: surface(...card('keep', 'Card that stays')) },
+      { id: 'call_gone', name: 'uam_surface', arguments: surface(...card('gone', 'Card that goes')) },
+    ],
+    'Two cards drawn.',
+  );
+  model.toolRound(
+    'delete one card',
+    [{ id: 'call_delete', name: 'uam_surface', arguments: surface({ deleteSurface: { surfaceId: 'gone' } }) }],
+    'One card deleted.',
+  );
   await startThread(page, project, 'draw two cards');
   const conv = conversation(page);
   await expect(conv.getByText('Two cards drawn.')).toBeVisible();

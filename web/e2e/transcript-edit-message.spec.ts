@@ -5,10 +5,28 @@ import { conversation, expect, send, startThread, test, threadState } from './ha
 import { lines, perLine } from './transcript-helpers';
 import { capturedTurn, startYoloThread } from './workspace-helpers';
 
-test("Edit stays on the owner's message: dimmed with its reason while a request waits, a turn runs or messages wait, and a waiting message is reworded where it waits", async ({ page, project, model, workdir }) => {
+test("Edit stays on the owner's message: dimmed with its reason while a request waits, a turn runs or messages wait, and a waiting message is reworded where it waits", async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   // The first turn waits on the permission card of a file write, for as long as the case needs.
   model.on({ toolCallId: 'call_hold' }, { content: 'Held turn done.' }, {}, 'after call_hold');
-  model.on({ userMessage: 'hold this turn open' }, { toolCalls: [{ id: 'call_hold', name: 'create', arguments: JSON.stringify({ path: path.join(workdir, 'held.txt'), file_text: 'held\n' }) }] }, {}, 'holds the turn');
+  model.on(
+    { userMessage: 'hold this turn open' },
+    {
+      toolCalls: [
+        {
+          id: 'call_hold',
+          name: 'create',
+          arguments: JSON.stringify({ path: path.join(workdir, 'held.txt'), file_text: 'held\n' }),
+        },
+      ],
+    },
+    {},
+    'holds the turn',
+  );
   model.reply('queued note, reworded', 'Reworded note answered.');
   model.reply('stream slowly', lines(40), perLine(250));
   await startThread(page, project, 'hold this turn open');
@@ -64,9 +82,24 @@ test("Edit stays on the owner's message: dimmed with its reason while a request 
   await expect(strip).toHaveCount(0);
 });
 
-test('an edited message rewinds the conversation only, names the files that choosing files would restore, and leaves them as they are', async ({ page, project, model, workdir }) => {
+test('an edited message rewinds the conversation only, names the files that choosing files would restore, and leaves them as they are', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   const readme = path.join(workdir, 'README.md');
-  model.toolRound('change the readme', [{ id: 'call_edit', name: 'edit', arguments: { path: readme, old_str: '# Fixture', new_str: '# Changed fixture' } }], 'Readme changed.');
+  model.toolRound(
+    'change the readme',
+    [
+      {
+        id: 'call_edit',
+        name: 'edit',
+        arguments: { path: readme, old_str: '# Fixture', new_str: '# Changed fixture' },
+      },
+    ],
+    'Readme changed.',
+  );
   model.reply('change nothing instead', 'Nothing changed.');
   await startYoloThread(page, project, 'change the readme');
   const conv = conversation(page);

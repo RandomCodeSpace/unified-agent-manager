@@ -3,6 +3,7 @@
 // the browser's type only. No DOM, so the unit tests run in node.
 
 import type { Media } from '../api';
+import { CODE_EXTENSIONS } from './preview.ts';
 
 export const LIMITS = {
   /** Uploads one prompt may carry. */
@@ -23,9 +24,37 @@ export interface FileLike {
 }
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
-const TEXT_APP_TYPES = /^application\/(json|xml|javascript|ecmascript|x-sh|x-shellscript|x-yaml|yaml|toml|x-httpd-php|sql|x-python|x-perl|x-ruby|x-tex|typescript|x-typescript)$/;
+const TEXT_APP_TYPES =
+  /^application\/(json|xml|javascript|ecmascript|x-sh|x-shellscript|x-yaml|yaml|toml|x-httpd-php|sql|x-python|x-perl|x-ruby|x-tex|typescript|x-typescript)$/;
 /** Extensions (lower case) of files stored as text. */
-const TEXT_EXT = new Set(['txt', 'md', 'markdown', 'rst', 'adoc', 'csv', 'tsv', 'log', 'json', 'jsonc', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'env', 'xml', 'html', 'htm', 'css', 'scss', 'less', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'go', 'rs', 'py', 'rb', 'php', 'java', 'kt', 'swift', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'sql', 'proto', 'graphql', 'gql', 'tf', 'dockerfile', 'makefile', 'mod', 'sum', 'lock', 'diff', 'patch', 'vue', 'svelte', 'astro']);
+const TEXT_EXT = new Set([
+  ...CODE_EXTENSIONS,
+  'txt',
+  'md',
+  'markdown',
+  'rst',
+  'adoc',
+  'csv',
+  'tsv',
+  'log',
+  'json',
+  'jsonc',
+  'yaml',
+  'yml',
+  'toml',
+  'ini',
+  'cfg',
+  'conf',
+  'env',
+  'xml',
+  'dockerfile',
+  'makefile',
+  'mod',
+  'sum',
+  'lock',
+  'diff',
+  'patch',
+]);
 
 /** The extension after the last dot, or '' without one (`.txt` has `txt`). */
 function extensionOf(name: string): string {
@@ -47,7 +76,8 @@ export function fileKind(f: Pick<FileLike, 'name' | 'type'>): Kind | 'svg' | 'un
   if (TEXT_EXT.has(extensionOf(name))) return 'text';
   if (IMAGE_TYPES.has(type)) return 'image';
   if (type === 'application/pdf') return 'pdf';
-  if (type.startsWith('image/') || type.startsWith('audio/') || type.startsWith('video/') || type.startsWith('font/')) return 'unknown';
+  if (type.startsWith('image/') || type.startsWith('audio/') || type.startsWith('video/') || type.startsWith('font/'))
+    return 'unknown';
   if (type.startsWith('text/') || TEXT_APP_TYPES.test(type)) return 'text';
   // No type, or one the OS made up: let the server sniff it.
   if (!type || type === 'application/octet-stream') return 'text';
@@ -65,7 +95,12 @@ export function kindOf(mime: string): Kind {
  * Why `file` cannot be attached now, or null. `existing` is the kinds already attached,
  * `media` the current model's gate (absent means the model reports nothing and takes all).
  */
-export function checkUpload(file: FileLike, media: Media | undefined, existing: readonly Kind[], modelName: string): string | null {
+export function checkUpload(
+  file: FileLike,
+  media: Media | undefined,
+  existing: readonly Kind[],
+  modelName: string,
+): string | null {
   if (existing.length >= LIMITS.count) return `A prompt carries at most ${LIMITS.count} attachments`;
   if (file.size === 0) return 'The file is empty';
   const kind = fileKind(file);
@@ -79,7 +114,8 @@ export function checkUpload(file: FileLike, media: Media | undefined, existing: 
       if (file.size > LIMITS.image) return 'Images can be at most 3 MiB';
       const max = media?.max_images ?? 0;
       const images = existing.filter((k) => k === 'image').length;
-      if (max > 0 && images + 1 > max) return `${modelName} accepts at most ${max} image${max === 1 ? '' : 's'} per prompt`;
+      if (max > 0 && images + 1 > max)
+        return `${modelName} accepts at most ${max} image${max === 1 ? '' : 's'} per prompt`;
       return null;
     }
     case 'pdf':
@@ -103,7 +139,26 @@ export function mediaNote(media: Media | undefined, modelName: string): string {
 /** `accept` for the file input: narrowed by the gate; unset when text is the only kind, so the OS picker hides nothing the sniffer might take. */
 export function acceptFor(media: Media | undefined): string | undefined {
   if (!media || (!media.images && !media.pdf)) return undefined;
-  const parts = ['text/*', '.md', '.txt', '.json', '.yaml', '.yml', '.toml', '.csv', '.log', '.go', '.ts', '.tsx', '.js', '.py', '.rs', '.sh', '.diff', '.patch'];
+  const parts = [
+    'text/*',
+    '.md',
+    '.txt',
+    '.json',
+    '.yaml',
+    '.yml',
+    '.toml',
+    '.csv',
+    '.log',
+    '.go',
+    '.ts',
+    '.tsx',
+    '.js',
+    '.py',
+    '.rs',
+    '.sh',
+    '.diff',
+    '.patch',
+  ];
   if (media.images) parts.unshift(...IMAGE_TYPES);
   if (media.pdf) parts.push('application/pdf', '.pdf');
   return parts.join(',');

@@ -4,14 +4,31 @@ import path from 'node:path';
 import { conversation, expect, newThread, send, startThread, test, threadState, toolResult } from './harness';
 import { script } from './activity-helpers';
 
-test('questions: Enter sends the recommended choice, several choices go together, and Decline declines', async ({ page, project, model }) => {
-  const ask = (id: string, question: string, choices: string[]) => [{ id, name: 'ask_user', arguments: { question, choices } }];
-  script(model, { userMessage: 'ask the colour' }, [ask('call_colour', 'Which colour?', ['Blue (Recommended)', 'Red']), 'Colour noted.']);
-  script(model, { userMessage: 'ask the files' }, [ask('call_files', 'Which files? (Choose any that apply)', ['a.txt', 'b.txt', 'c.txt']), 'Files noted.']);
-  script(model, { userMessage: 'ask the size' }, [ask('call_size', 'Which size?', ['Small', 'Large']), 'No size then.']);
+test('questions: Enter sends the recommended choice, several choices go together, and Decline declines', async ({
+  page,
+  project,
+  model,
+}) => {
+  const ask = (id: string, question: string, choices: string[]) => [
+    { id, name: 'ask_user', arguments: { question, choices } },
+  ];
+  script(model, { userMessage: 'ask the colour' }, [
+    ask('call_colour', 'Which colour?', ['Blue (Recommended)', 'Red']),
+    'Colour noted.',
+  ]);
+  script(model, { userMessage: 'ask the files' }, [
+    ask('call_files', 'Which files? (Choose any that apply)', ['a.txt', 'b.txt', 'c.txt']),
+    'Files noted.',
+  ]);
+  script(model, { userMessage: 'ask the size' }, [
+    ask('call_size', 'Which size?', ['Small', 'Large']),
+    'No size then.',
+  ]);
   await startThread(page, project, 'ask the colour');
   const answer = page.getByRole('textbox', { name: 'Your answer' });
-  await expect(page.getByRole('group', { name: 'Which colour?' }).getByRole('radio', { name: 'Blue (Recommended)' })).toBeChecked();
+  await expect(
+    page.getByRole('group', { name: 'Which colour?' }).getByRole('radio', { name: 'Blue (Recommended)' }),
+  ).toBeChecked();
   await expect(answer).toBeFocused();
   await answer.press('Enter');
   await expect(conversation(page).getByText('Colour noted.')).toBeVisible();
@@ -36,8 +53,18 @@ test('questions: Enter sends the recommended choice, several choices go together
   expect(toolResult(model, 'call_size')).not.toMatch(/Small|Large/);
 });
 
-test('Needs you: a Thread waiting on permission is flagged in the sidebar while another Thread is open, and clears once answered', async ({ page, project, model, workdir }) => {
-  model.toolRound('needs a permission', [{ id: 'call_perm', name: 'bash', arguments: { command: 'printf hi > hi.txt', description: 'Say hi' } }], 'Said hi.')
+test('Needs you: a Thread waiting on permission is flagged in the sidebar while another Thread is open, and clears once answered', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  model
+    .toolRound(
+      'needs a permission',
+      [{ id: 'call_perm', name: 'bash', arguments: { command: 'printf hi > hi.txt', description: 'Say hi' } }],
+      'Said hi.',
+    )
     .title('needs a permission', 'Waiting thread');
   model.reply('meanwhile hello', 'Hello meanwhile.').title('meanwhile hello', 'Other thread');
   await startThread(page, project, 'needs a permission');
@@ -46,14 +73,19 @@ test('Needs you: a Thread waiting on permission is flagged in the sidebar while 
   await newThread(page, project);
   await send(page, 'meanwhile hello');
   await expect(conversation(page).getByText('Hello meanwhile.')).toBeVisible();
-  const rows = page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: new RegExp(`^${project.name} `) });
+  const rows = page
+    .getByRole('list', { name: 'Unsettled threads' })
+    .getByRole('button', { name: new RegExp(`^${project.name} `) });
   const waiting = rows.filter({ hasText: 'Waiting thread' });
   await expect(waiting).toHaveAccessibleName(/ Needs permission Waiting thread /);
   await expect(rows.filter({ hasText: 'Other thread' })).toHaveAccessibleName(/ Finished Other thread /);
   await expect(page.getByRole('button', { name: 'Hide sidebar, 1 need you' })).toBeVisible();
 
   await waiting.click();
-  await conversation(page).getByRole('group', { name: 'Run shell command' }).getByRole('button', { name: 'Allow once' }).click();
+  await conversation(page)
+    .getByRole('group', { name: 'Run shell command' })
+    .getByRole('button', { name: 'Allow once' })
+    .click();
   await expect(conversation(page).getByText('Said hi.')).toBeVisible();
   await expect(waiting).toHaveAccessibleName(/ Finished Waiting thread /);
   await expect(page.getByRole('button', { name: 'Hide sidebar', exact: true })).toBeVisible();
@@ -61,8 +93,17 @@ test('Needs you: a Thread waiting on permission is flagged in the sidebar while 
 });
 
 // Product bug: once allowed, the older Thread's row jumps above the newer one until a reload (DESIGN.md "Sidebar": creation order, whatever their state).
-test.fixme('a sidebar row keeps its creation-order place when its Thread starts working again', async ({ page, project, model }) => {
-  model.toolRound('older needs a permission', [{ id: 'call_older', name: 'bash', arguments: { command: 'printf hi > older.txt', description: 'Say hi' } }], 'Older done.')
+test.fixme('a sidebar row keeps its creation-order place when its Thread starts working again', async ({
+  page,
+  project,
+  model,
+}) => {
+  model
+    .toolRound(
+      'older needs a permission',
+      [{ id: 'call_older', name: 'bash', arguments: { command: 'printf hi > older.txt', description: 'Say hi' } }],
+      'Older done.',
+    )
     .title('older needs a permission', 'Older thread');
   model.reply('newer hello', 'Newer done.').title('newer hello', 'Newer thread');
   await startThread(page, project, 'older needs a permission');
@@ -70,7 +111,9 @@ test.fixme('a sidebar row keeps its creation-order place when its Thread starts 
   await newThread(page, project);
   await send(page, 'newer hello');
   await expect(conversation(page).getByText('Newer done.')).toBeVisible();
-  const rows = page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: new RegExp(`^${project.name} `) });
+  const rows = page
+    .getByRole('list', { name: 'Unsettled threads' })
+    .getByRole('button', { name: new RegExp(`^${project.name} `) });
   await expect(rows.nth(0)).toContainText('Newer thread');
   await rows.filter({ hasText: 'Older thread' }).click();
   await page.getByRole('button', { name: 'Allow once' }).click();
@@ -79,14 +122,38 @@ test.fixme('a sidebar row keeps its creation-order place when its Thread starts 
   await expect(rows.nth(1)).toContainText('Older thread');
 });
 
-test('the same Thread in two pages: both stream, a permission answered in one leaves the other, and a third page still loads', async ({ page, context, project, model }) => {
+test('the same Thread in two pages: both stream, a permission answered in one leaves the other, and a third page still loads', async ({
+  page,
+  context,
+  project,
+  model,
+}) => {
   const lines = Array.from({ length: 12 }, (_, i) => `shared line ${i + 1}`);
   model.reply('warm both', 'Both open.');
-  model.on({ predicate: (req) => req.messages.findLast((m) => m.role === 'assistant')?.tool_calls?.some((c) => c.id === 'call_both') ?? false }, { content: 'Both done.' }, {}, 'after both');
-  model.on({ userMessage: 'stream to both' }, {
-    content: lines.join('\n\n'),
-    toolCalls: [{ id: 'call_both', name: 'bash', arguments: JSON.stringify({ command: 'printf both > both.txt', description: 'Write both' }) }],
-  }, { latency: 300, chunkSize: lines[0].length + 2 }, 'stream to both');
+  model.on(
+    {
+      predicate: (req) =>
+        req.messages.findLast((m) => m.role === 'assistant')?.tool_calls?.some((c) => c.id === 'call_both') ?? false,
+    },
+    { content: 'Both done.' },
+    {},
+    'after both',
+  );
+  model.on(
+    { userMessage: 'stream to both' },
+    {
+      content: lines.join('\n\n'),
+      toolCalls: [
+        {
+          id: 'call_both',
+          name: 'bash',
+          arguments: JSON.stringify({ command: 'printf both > both.txt', description: 'Write both' }),
+        },
+      ],
+    },
+    { latency: 300, chunkSize: lines[0].length + 2 },
+    'stream to both',
+  );
   const url = await startThread(page, project, 'warm both');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const other = await context.newPage();
@@ -105,7 +172,9 @@ test('the same Thread in two pages: both stream, a permission answered in one le
     await expect(conversation(p).getByText('Both done.')).toBeVisible();
     await expect(conversation(p).getByText('shared line 12', { exact: true })).toHaveCount(1);
   }
-  const answers = model.served().flatMap((s) => s.request.messages.filter((m) => m.role === 'tool' && m.tool_call_id === 'call_both'));
+  const answers = model
+    .served()
+    .flatMap((s) => s.request.messages.filter((m) => m.role === 'tool' && m.tool_call_id === 'call_both'));
   expect(answers).toHaveLength(1);
 
   const third = await context.newPage();
@@ -115,9 +184,24 @@ test('the same Thread in two pages: both stream, a permission answered in one le
   await other.close();
 });
 
-test('a draft typed before a question comes back once it is answered, and a pasted file is refused while it waits', async ({ page, project, model }) => {
+test('a draft typed before a question comes back once it is answered, and a pasted file is refused while it waits', async ({
+  page,
+  project,
+  model,
+}) => {
   // The question takes 3 s to arrive: time to type a draft into the message box.
-  model.toolRound('ask after a while', [{ id: 'call_late', name: 'ask_user', arguments: { question: 'Which port?', choices: ['8080 (Recommended)', '9090'] } }], 'Port noted.', { latency: 3000, chunkSize: 100_000 });
+  model.toolRound(
+    'ask after a while',
+    [
+      {
+        id: 'call_late',
+        name: 'ask_user',
+        arguments: { question: 'Which port?', choices: ['8080 (Recommended)', '9090'] },
+      },
+    ],
+    'Port noted.',
+    { latency: 3000, chunkSize: 100_000 },
+  );
   await startThread(page, project, 'ask after a while');
   await expect(threadState(page, 'Working')).toBeVisible();
   await page.getByRole('textbox', { name: 'Message' }).fill('my kept draft');

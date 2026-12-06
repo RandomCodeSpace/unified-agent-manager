@@ -32,7 +32,12 @@ export function serviceMock(meta: Meta) {
     const path = url.pathname;
     if (path === '/api/service' && method === 'GET') return json(200, status);
     if (path === '/api/service/restart' && method === 'POST') {
-      if (status.restart === 'none') return json(409, { error: status.error ? `cannot restart: ${status.error}` : `uam ${status.running} is the version installed; there is nothing to restart onto` });
+      if (status.restart === 'none')
+        return json(409, {
+          error: status.error
+            ? `cannot restart: ${status.error}`
+            : `uam ${status.running} is the version installed; there is nothing to restart onto`,
+        });
       if (status.restart === 'available') status = { ...status, restart: mode === 'busy' ? 'pending' : 'restarting' };
       sync();
       return json(200, status);

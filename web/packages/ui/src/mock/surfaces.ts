@@ -25,7 +25,11 @@ export function surfaceMock(broadcast: (name: string, payload: Record<string, un
     'call-surface-board': build('call-surface-board', board.create),
     'call-surface-review': build('call-surface-review', review.create),
     'call-surface-params': build('call-surface-params', params.create),
-    'call-surface-draft': { ...build('call-surface-draft', release.create), surface_id: 'release-draft', deleted: true },
+    'call-surface-draft': {
+      ...build('call-surface-draft', release.create),
+      surface_id: 'release-draft',
+      deleted: true,
+    },
     'call-surface-release': build('call-surface-release', release.create),
     'call-real-board': build('call-real-board', realBoard.create, ...realBoard.patches),
     'call-real-release': build('call-real-release', realRelease.create),
@@ -38,14 +42,25 @@ export function surfaceMock(broadcast: (name: string, payload: Record<string, un
   const patch = (callId: string, patches: Payload[], every: number) => {
     if (patching.has(callId)) return;
     patching.add(callId);
-    patches.forEach((p, i) => setTimeout(() => {
-      const s = p.messages.reduce<Surface | null>((at, m) => applyMessage(at, m), surfaces[callId])!;
-      surfaces[callId] = s;
-      broadcast('surface', { session_id: 't-cards', call_id: callId, surface_id: s.surface_id, version: s.version }, 't-cards');
-    }, every * (i + 1)));
+    patches.forEach((p, i) =>
+      setTimeout(
+        () => {
+          const s = p.messages.reduce<Surface | null>((at, m) => applyMessage(at, m), surfaces[callId])!;
+          surfaces[callId] = s;
+          broadcast(
+            'surface',
+            { session_id: 't-cards', call_id: callId, surface_id: s.surface_id, version: s.version },
+            't-cards',
+          );
+        },
+        every * (i + 1),
+      ),
+    );
   };
   const reply = (status: number, body?: unknown) =>
-    body === undefined ? new Response(null, { status }) : new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    body === undefined
+      ? new Response(null, { status })
+      : new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
   return function route(method: string, url: URL, body: Record<string, unknown>): Response | null {
     if (url.pathname === '/api/sessions/t-cards/surface' && method === 'GET') {
@@ -58,7 +73,8 @@ export function surfaceMock(broadcast: (name: string, payload: Record<string, un
     }
     if (url.pathname === '/api/sessions/t-cards/surface/action' && method === 'POST') {
       const shown = Object.values(surfaces).find((s) => s.surface_id === body.surface_id);
-      if (shown && shown.version !== body.version) return reply(409, { error: 'the card changed; review it and press again' });
+      if (shown && shown.version !== body.version)
+        return reply(409, { error: 'the card changed; review it and press again' });
       console.info('[uam_surface action]', JSON.stringify(body));
       return reply(202);
     }

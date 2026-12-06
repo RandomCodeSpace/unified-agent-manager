@@ -17,7 +17,9 @@ const mark = (link: HTMLElement) => link.querySelector('path')?.getAttribute('d'
 test("the header links a pushed branch on GitHub with GitHub's mark", async () => {
   await openTask('t3');
   const link = screen.getByRole('link', { name: 'Open feat/web-project-defaults-and-sidebar-revamp on the web' });
-  expect(link.getAttribute('href')).toBe('https://github.com/RandomCodeSpace/unified-agent-manager/tree/feat/web-project-defaults-and-sidebar-revamp');
+  expect(link.getAttribute('href')).toBe(
+    'https://github.com/RandomCodeSpace/unified-agent-manager/tree/feat/web-project-defaults-and-sidebar-revamp',
+  );
   expect(link.getAttribute('target')).toBe('_blank');
   expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   expect(mark(link)).toMatch(new RegExp(`^${GITHUB_PATH}`));
@@ -48,7 +50,9 @@ test('Edit project detects, refuses and saves the branch link, and the header fo
   await user.clear(field);
   await user.type(field, 'https://code.example.com/notes');
   await user.click(dialog.getByRole('button', { name: 'Save' }));
-  expect((await dialog.findByRole('alert')).textContent).toBe('the branch link must contain {branch} exactly once, where the branch name goes');
+  expect((await dialog.findByRole('alert')).textContent).toBe(
+    'the branch link must contain {branch} exactly once, where the branch name goes',
+  );
   await user.click(dialog.getByRole('button', { name: 'Detect from git remote' }));
   await waitFor(() => expect(field).toHaveProperty('value', 'https://github.com/example/notes-site/tree/{branch}'));
   await user.clear(field);
@@ -56,7 +60,10 @@ test('Edit project detects, refuses and saves the branch link, and the header fo
   await user.click(dialog.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: /Edit project/ })).toBeNull());
   const patch = requests.mock.calls.filter(([, init]) => init?.method === 'PATCH').at(-1);
-  expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ name: 'notes-site', branch_link: 'https://code.example.com/notes/tree/{branch}' });
+  expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
+    name: 'notes-site',
+    branch_link: 'https://code.example.com/notes/tree/{branch}',
+  });
   const plain = await screen.findByRole('link', { name: 'Open main on the web' });
   await waitFor(() => expect(plain.getAttribute('href')).toBe('https://code.example.com/notes/tree/main'));
   expect(plain.querySelector('svg')?.classList.contains('lucide-external-link')).toBe(true);
@@ -65,7 +72,9 @@ test('Edit project detects, refuses and saves the branch link, and the header fo
   dialog = await editProject(user, 'notes-site');
   await user.click(dialog.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: /Edit project/ })).toBeNull());
-  expect(JSON.parse(String(requests.mock.calls.filter(([, init]) => init?.method === 'PATCH').at(-1)?.[1]?.body))).toEqual({ name: 'notes-site' });
+  expect(
+    JSON.parse(String(requests.mock.calls.filter(([, init]) => init?.method === 'PATCH').at(-1)?.[1]?.body)),
+  ).toEqual({ name: 'notes-site' });
   dialog = await editProject(user, 'notes-site');
   await user.clear(dialog.getByRole('textbox', { name: 'Branch link' }));
   await user.click(dialog.getByRole('button', { name: 'Save' }));
@@ -86,13 +95,32 @@ test('Detect from git remote says whether the link was read from GitLab or built
   const dialog = await editProject(user, 'notes-site');
   const field = dialog.getByRole('textbox', { name: 'Branch link' });
   await user.click(dialog.getByRole('button', { name: 'Detect from git remote' }));
-  expect(await dialog.findByText('An https address with {branch} where the branch name goes. Built from the origin remote.')).toBeTruthy();
+  expect(
+    await dialog.findByText('An https address with {branch} where the branch name goes. Built from the origin remote.'),
+  ).toBeTruthy();
   const fetch = window.fetch;
-  const read = vi.spyOn(window, 'fetch').mockImplementation((input, init) => String(input).endsWith('/branch-link/detect')
-    ? Promise.resolve(new Response(JSON.stringify({ branch_link: 'https://gitlab.example.com:8443/gitlab/web/notes-site/-/tree/{branch}', source: 'gitlab', gitlab_url: 'https://gitlab.example.com:8443/gitlab/web/notes-site' }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
-    : fetch(input, init));
+  const read = vi.spyOn(window, 'fetch').mockImplementation((input, init) =>
+    String(input).endsWith('/branch-link/detect')
+      ? Promise.resolve(
+          new Response(
+            JSON.stringify({
+              branch_link: 'https://gitlab.example.com:8443/gitlab/web/notes-site/-/tree/{branch}',
+              source: 'gitlab',
+              gitlab_url: 'https://gitlab.example.com:8443/gitlab/web/notes-site',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+      : fetch(input, init),
+  );
   await user.click(dialog.getByRole('button', { name: 'Detect from git remote' }));
-  await waitFor(() => expect(field).toHaveProperty('value', 'https://gitlab.example.com:8443/gitlab/web/notes-site/-/tree/{branch}'));
-  expect(dialog.getByText('An https address with {branch} where the branch name goes. Read from GitLab: https://gitlab.example.com:8443/gitlab/web/notes-site.')).toBeTruthy();
+  await waitFor(() =>
+    expect(field).toHaveProperty('value', 'https://gitlab.example.com:8443/gitlab/web/notes-site/-/tree/{branch}'),
+  );
+  expect(
+    dialog.getByText(
+      'An https address with {branch} where the branch name goes. Read from GitLab: https://gitlab.example.com:8443/gitlab/web/notes-site.',
+    ),
+  ).toBeTruthy();
   read.mockRestore();
 });

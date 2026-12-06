@@ -6,7 +6,12 @@ import { ownService } from './shell-helpers';
 // (UAM_E2E_STALL_AFTER), so the case waits seconds, not minutes, for the same path.
 const BOUND = '20s';
 
-test('a model request with no answer is cancelled and retried once, and the transcript says so', async ({ browser, uam, workdir, model }) => {
+test('a model request with no answer is cancelled and retried once, and the transcript says so', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
   test.setTimeout(150_000);
   model.reply('warm the stall watch', 'Warm.');
   // Silent for 5 s before the request is handled, then 25 s before each frame (the role, then
@@ -21,7 +26,9 @@ test('a model request with no answer is cancelled and retried once, and the tran
 
     await send(page, 'hang the model');
     const conv = conversation(page);
-    await expect(conv.getByText(/^No answer from the model for 20 s; uam retried the request\.$/)).toBeVisible({ timeout: 60_000 });
+    await expect(conv.getByText(/^No answer from the model for 20 s; uam retried the request\.$/)).toBeVisible({
+      timeout: 60_000,
+    });
     await expect(conv.getByText('Recovered after the stall.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     await expect(conv.getByText('Too late.')).toHaveCount(0);

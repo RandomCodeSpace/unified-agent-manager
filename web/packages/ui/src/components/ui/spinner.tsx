@@ -6,7 +6,16 @@ import { cn } from '../../lib/cn';
  * reduced motion.
  */
 export function Spinner({ className }: Readonly<{ className?: string }>) {
-  return <span aria-hidden="true" data-spinner="" className={cn("relative inline-block size-3 shrink-0 animate-spin rounded-full border-2 border-accent border-r-transparent motion-reduce:animate-none before:absolute before:-inset-0.5 before:rotate-90 before:rounded-full before:border-2 before:border-inherit before:opacity-22 before:content-['']", className)} />;
+  return (
+    <span
+      aria-hidden="true"
+      data-spinner=""
+      className={cn(
+        "relative inline-block size-3 shrink-0 animate-spin rounded-full border-2 border-accent border-r-transparent motion-reduce:animate-none before:absolute before:-inset-0.5 before:rotate-90 before:rounded-full before:border-2 before:border-inherit before:opacity-22 before:content-['']",
+        className,
+      )}
+    />
+  );
 }
 
 /**
@@ -15,7 +24,11 @@ export function Spinner({ className }: Readonly<{ className?: string }>) {
  */
 export function StepDots({ className }: Readonly<{ className?: string }>) {
   return (
-    <span aria-hidden="true" data-step-mark="" className={cn('inline-flex size-3.5 shrink-0 items-center justify-center gap-[2px] text-accent', className)}>
+    <span
+      aria-hidden="true"
+      data-step-mark=""
+      className={cn('inline-flex size-3.5 shrink-0 items-center justify-center gap-[2px] text-accent', className)}
+    >
       <span className="size-[3px] animate-step rounded-full bg-current motion-reduce:animate-none" />
       <span className="size-[3px] animate-step rounded-full bg-current [animation-delay:160ms] motion-reduce:animate-none" />
       <span className="size-[3px] animate-step rounded-full bg-current [animation-delay:320ms] motion-reduce:animate-none" />

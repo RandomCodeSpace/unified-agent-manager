@@ -3,7 +3,17 @@ import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
 
 test('Allow once runs the shell command and shows its output', async ({ page, project, model, workdir }) => {
-  model.toolRound('run the marker', [{ id: 'call_allow', name: 'bash', arguments: { command: 'printf ran > ran.txt && echo wrote-marker', description: 'Write the marker file' } }], 'Marker written.');
+  model.toolRound(
+    'run the marker',
+    [
+      {
+        id: 'call_allow',
+        name: 'bash',
+        arguments: { command: 'printf ran > ran.txt && echo wrote-marker', description: 'Write the marker file' },
+      },
+    ],
+    'Marker written.',
+  );
   await startThread(page, project, 'run the marker');
   const card = conversation(page).getByRole('group', { name: 'Run shell command' });
   await expect(card).toContainText('printf ran > ran.txt && echo wrote-marker');
@@ -23,7 +33,18 @@ test('Allow once runs the shell command and shows its output', async ({ page, pr
 
 test('Deny refuses the shell command and the turn ends cleanly', async ({ page, project, model, workdir }) => {
   // The CLI ends the turn on a denial without asking the model again.
-  model.on({ userMessage: 'run the denied' }, { toolCalls: [{ id: 'call_deny', name: 'bash', arguments: JSON.stringify({ command: 'printf no > denied.txt', description: 'Write the denied file' }) }] });
+  model.on(
+    { userMessage: 'run the denied' },
+    {
+      toolCalls: [
+        {
+          id: 'call_deny',
+          name: 'bash',
+          arguments: JSON.stringify({ command: 'printf no > denied.txt', description: 'Write the denied file' }),
+        },
+      ],
+    },
+  );
   await startThread(page, project, 'run the denied');
   const card = conversation(page).getByRole('group', { name: 'Run shell command' });
   await card.getByRole('button', { name: 'Deny' }).click();
@@ -34,7 +55,17 @@ test('Deny refuses the shell command and the turn ends cleanly', async ({ page, 
 });
 
 test('a question is answered from the composer and the turn continues', async ({ page, project, model }) => {
-  model.toolRound('ask me a colour', [{ id: 'call_ask', name: 'ask_user', arguments: { question: 'Which colour?', choices: ['Blue (Recommended)', 'Red'] } }], 'Green it is.');
+  model.toolRound(
+    'ask me a colour',
+    [
+      {
+        id: 'call_ask',
+        name: 'ask_user',
+        arguments: { question: 'Which colour?', choices: ['Blue (Recommended)', 'Red'] },
+      },
+    ],
+    'Green it is.',
+  );
   await startThread(page, project, 'ask me a colour');
   const choices = page.getByRole('group', { name: 'Which colour?' });
   await expect(choices.getByRole('radio', { name: 'Blue (Recommended)' })).toBeChecked();
@@ -51,10 +82,19 @@ test('a question is answered from the composer and the turn continues', async ({
 test('the turn line under a question keeps its words and its gap', async ({ page, project, model, workdir }) => {
   // The answer's reply holds back 3s: the working line stays under the settled question meanwhile.
   model.on({ toolCallId: 'call_ask_gap' }, { content: 'Spaces then.' }, { latency: 3000 });
-  model.on({ userMessage: 'read then ask' }, { toolCalls: [
-    { id: 'call_view', name: 'view', arguments: JSON.stringify({ path: workdir }) },
-    { id: 'call_ask_gap', name: 'ask_user', arguments: JSON.stringify({ question: 'Tabs or spaces?', choices: ['Spaces (Recommended)', 'Tabs'] }) },
-  ] });
+  model.on(
+    { userMessage: 'read then ask' },
+    {
+      toolCalls: [
+        { id: 'call_view', name: 'view', arguments: JSON.stringify({ path: workdir }) },
+        {
+          id: 'call_ask_gap',
+          name: 'ask_user',
+          arguments: JSON.stringify({ question: 'Tabs or spaces?', choices: ['Spaces (Recommended)', 'Tabs'] }),
+        },
+      ],
+    },
+  );
   await startThread(page, project, 'read then ask');
   await conversation(page).getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Needs answer')).toBeVisible();
@@ -76,9 +116,12 @@ test('the turn line under a question keeps its words and its gap', async ({ page
   await expect(conversation(page).getByText('Spaces then.')).toBeVisible();
 });
 
-test('Stop ends a slow turn and the next prompt completes',async ({ page, project, model }) => {
+test('Stop ends a slow turn and the next prompt completes', async ({ page, project, model }) => {
   // Streamed in full, the reply would take about a minute.
-  model.reply('slow answer', Array.from({ length: 60 }, (_, i) => `slow line ${i + 1}`).join('\n\n'), { latency: 250, chunkSize: 4 });
+  model.reply('slow answer', Array.from({ length: 60 }, (_, i) => `slow line ${i + 1}`).join('\n\n'), {
+    latency: 250,
+    chunkSize: 4,
+  });
   model.reply('quick answer', 'Quick reply after the stop.');
   await startThread(page, project, 'slow answer');
   await expect(threadState(page, 'Working')).toBeVisible();
@@ -92,13 +135,19 @@ test('Stop ends a slow turn and the next prompt completes',async ({ page, projec
   await expect(threadState(page, 'Finished')).toBeVisible();
 });
 
-test('an upstream failure ends the turn with its error and the next prompt succeeds', async ({ page, project, model }) => {
+test('an upstream failure ends the turn with its error and the next prompt succeeds', async ({
+  page,
+  project,
+  model,
+}) => {
   // A 429 is the fastest failure: the CLI gives up after five quick retries.
   model.fail('break please', 429, 'mock rate limit');
   model.reply('recover please', 'Recovered after the failure.');
   await startThread(page, project, 'break please');
   await expect(threadState(page, 'Error')).toBeVisible({ timeout: 45_000 });
-  await expect(conversation(page).getByRole('alert')).toHaveText('Rate limit reached; wait a moment, then send your message again.');
+  await expect(conversation(page).getByRole('alert')).toHaveText(
+    'Rate limit reached; wait a moment, then send your message again.',
+  );
   await expect(conversation(page).getByText(/429 mock rate limit/)).toBeHidden();
   await conversation(page).getByText('Details', { exact: true }).click();
   await expect(conversation(page).getByText(/429 mock rate limit/)).toBeVisible();

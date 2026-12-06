@@ -14,18 +14,21 @@ interface PreviewDetails {
   temporary?: boolean;
 }
 
-export type PreviewTarget = PreviewDetails & (
+export type PreviewTarget = PreviewDetails &
   /** Already displayed images and sandbox-rendered diagrams need no metadata request. */
-  { url: string; image?: boolean; tempPath?: never; hash?: never; folder?: never }
-  | { tempPath: string; hash?: string; url?: never; image?: never; folder?: never }
-  /** A folder of the Task's folder ("" is its top), listed by the tree route. */
-  | { folder: string; url?: never; image?: never; tempPath?: never; hash?: never }
-);
+  (
+    | { url: string; image?: boolean; tempPath?: never; hash?: never; folder?: never }
+    | { tempPath: string; hash?: string; url?: never; image?: never; folder?: never }
+    /** A folder of the Task's folder ("" is its top), listed by the tree route. */
+    | { folder: string; url?: never; image?: never; tempPath?: never; hash?: never }
+  );
 
 export type OpenPreview = (target: PreviewTarget, opener: HTMLElement) => void;
 export const PreviewContext = createContext<OpenPreview | null>(null);
 export const usePreview = () => useContext(PreviewContext);
-export const TempRootContext = createContext<{ temp_root?: string; temp_root_aliases?: readonly string[] } | null>(null);
+export const TempRootContext = createContext<{ temp_root?: string; temp_root_aliases?: readonly string[] } | null>(
+  null,
+);
 /** Opens the Thread's list of published pages beside the conversation (an artifact card's Versions). */
 export const ArtifactsContext = createContext<(() => void) | null>(null);
 /** The Thread's `artifacts_revision`: artifact cards read the list again when it changes. */

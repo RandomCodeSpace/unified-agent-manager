@@ -4,14 +4,27 @@ import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState } from './harness';
 import { allowEach, capturedTurn, startYoloThread } from './workspace-helpers';
 
-test('rewinding the last turn with its files restores the disk and shortens the conversation', async ({ page, project, model, workdir }) => {
+test('rewinding the last turn with its files restores the disk and shortens the conversation', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   const readme = path.join(workdir, 'README.md');
   const created = path.join(workdir, 'new.txt');
   model.reply('first rewind prompt', 'First turn kept.');
-  model.toolRound('second rewind prompt', [
-    { id: 'call_edit', name: 'edit', arguments: { path: readme, old_str: '# Fixture', new_str: '# Changed fixture' } },
-    { id: 'call_create', name: 'create', arguments: { path: created, file_text: 'x\ny\n' } },
-  ], 'Second turn edited.');
+  model.toolRound(
+    'second rewind prompt',
+    [
+      {
+        id: 'call_edit',
+        name: 'edit',
+        arguments: { path: readme, old_str: '# Fixture', new_str: '# Changed fixture' },
+      },
+      { id: 'call_create', name: 'create', arguments: { path: created, file_text: 'x\ny\n' } },
+    ],
+    'Second turn edited.',
+  );
   model.reply('third rewind prompt', 'Third turn after the rewind.');
   await startThread(page, project, 'first rewind prompt');
   const conv = conversation(page);
@@ -50,11 +63,24 @@ test('rewinding the last turn with its files restores the disk and shortens the 
   await expect(threadState(page, 'Finished')).toBeVisible();
 });
 
-test('a file edited outside after the rewind preview is kept, never overwritten', async ({ page, project, model, workdir }) => {
+test('a file edited outside after the rewind preview is kept, never overwritten', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   const readme = path.join(workdir, 'README.md');
   const created = path.join(workdir, 'new.txt');
-  model.toolRound('first stale prompt', [{ id: 'call_edit', name: 'edit', arguments: { path: readme, old_str: '# Fixture', new_str: '# Version one' } }], 'First turn edited.');
-  model.toolRound('second stale prompt', [{ id: 'call_create', name: 'create', arguments: { path: created, file_text: 'later\n' } }], 'Second turn created.');
+  model.toolRound(
+    'first stale prompt',
+    [{ id: 'call_edit', name: 'edit', arguments: { path: readme, old_str: '# Fixture', new_str: '# Version one' } }],
+    'First turn edited.',
+  );
+  model.toolRound(
+    'second stale prompt',
+    [{ id: 'call_create', name: 'create', arguments: { path: created, file_text: 'later\n' } }],
+    'Second turn created.',
+  );
   await startThread(page, project, 'first stale prompt');
   const conv = conversation(page);
   await allowEach(page, 1);
@@ -92,11 +118,24 @@ test('a file edited outside after the rewind preview is kept, never overwritten'
   await expect(conv.getByText('second stale prompt')).toHaveCount(0);
 });
 
-test('Conversation only shortens the conversation and leaves every file as it is', async ({ page, project, model, workdir }) => {
+test('Conversation only shortens the conversation and leaves every file as it is', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   const readme = path.join(workdir, 'README.md');
   const created = path.join(workdir, 'kept.txt');
-  model.toolRound('first keep prompt', [{ id: 'call_edit', name: 'edit', arguments: { path: readme, old_str: '# Fixture', new_str: '# Kept edit' } }], 'First edit made.');
-  model.toolRound('second keep prompt', [{ id: 'call_create', name: 'create', arguments: { path: created, file_text: 'kept\n' } }], 'Second file made.');
+  model.toolRound(
+    'first keep prompt',
+    [{ id: 'call_edit', name: 'edit', arguments: { path: readme, old_str: '# Fixture', new_str: '# Kept edit' } }],
+    'First edit made.',
+  );
+  model.toolRound(
+    'second keep prompt',
+    [{ id: 'call_create', name: 'create', arguments: { path: created, file_text: 'kept\n' } }],
+    'Second file made.',
+  );
   await startYoloThread(page, project, 'first keep prompt');
   const conv = conversation(page);
   await expect(conv.getByText('First edit made.')).toBeVisible();
@@ -126,11 +165,33 @@ test('Conversation only shortens the conversation and leaves every file as it is
   expect(fs.readFileSync(created, 'utf8')).toBe('kept\n');
 });
 
-test('Rewind is offered only while the Thread is idle: not while it works, waits for an answer or runs a background command', async ({ page, project, model }) => {
+test('Rewind is offered only while the Thread is idle: not while it works, waits for an answer or runs a background command', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('idle gate one', 'Gate one done.');
-  model.toolRound('idle gate slow', [{ id: 'call_slow', name: 'bash', arguments: { command: 'sleep 120', description: 'Long sleep' } }], 'Slept.');
-  model.toolRound('idle gate ask', [{ id: 'call_ask', name: 'ask_user', arguments: { question: 'Go on?', choices: ['Yes', 'No'] } }], 'Answered.');
-  model.toolRound('idle gate background', [{ id: 'call_bg', name: 'bash', arguments: { command: 'sleep 300', description: 'Sleeper', mode: 'async', detach: true } }], 'Sleeper started.');
+  model.toolRound(
+    'idle gate slow',
+    [{ id: 'call_slow', name: 'bash', arguments: { command: 'sleep 120', description: 'Long sleep' } }],
+    'Slept.',
+  );
+  model.toolRound(
+    'idle gate ask',
+    [{ id: 'call_ask', name: 'ask_user', arguments: { question: 'Go on?', choices: ['Yes', 'No'] } }],
+    'Answered.',
+  );
+  model.toolRound(
+    'idle gate background',
+    [
+      {
+        id: 'call_bg',
+        name: 'bash',
+        arguments: { command: 'sleep 300', description: 'Sleeper', mode: 'async', detach: true },
+      },
+    ],
+    'Sleeper started.',
+  );
   await startYoloThread(page, project, 'idle gate one');
   const conv = conversation(page);
   await expect(conv.getByText('Gate one done.')).toBeVisible();
@@ -186,7 +247,11 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   await offered(true);
 });
 
-test('Edit and resend rewinds to before the prompt and sends the edited text once', async ({ page, project, model }) => {
+test('Edit and resend rewinds to before the prompt and sends the edited text once', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('resend original prompt', 'Original reply.');
   model.reply('a later prompt', 'Later reply.');
   model.reply('resend edited prompt', 'Edited reply.');

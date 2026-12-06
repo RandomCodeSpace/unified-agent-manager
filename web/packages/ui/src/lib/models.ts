@@ -21,11 +21,18 @@ export interface ModelChoice {
  * or no longer listed, so a Task or a Project default keeps showing what it runs on without
  * offering it anywhere else.
  */
-export function modelChoices(catalog: readonly Model[], hidden: readonly string[] | undefined, current: string): ModelChoice[] {
+export function modelChoices(
+  catalog: readonly Model[],
+  hidden: readonly string[] | undefined,
+  current: string,
+): ModelChoice[] {
   const visible = visibleModels(catalog, hidden).map((model) => ({ model }));
   if (!current || visible.some((c) => c.model.id === current)) return visible;
   const listed = catalog.find((m) => m.id === current);
-  return [{ model: listed ?? { id: current, name: current }, note: listed ? 'Hidden in Settings' : 'Not offered now' }, ...visible];
+  return [
+    { model: listed ?? { id: current, name: current }, note: listed ? 'Hidden in Settings' : 'Not offered now' },
+    ...visible,
+  ];
 }
 
 const NAMES = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
@@ -35,11 +42,22 @@ export function byModelName(a: Pick<Model, 'id' | 'name'>, b: Pick<Model, 'id' |
   return NAMES.compare(a.name || a.id, b.name || b.id) || NAMES.compare(a.id, b.id);
 }
 
-const EFFORTS: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', 'fusion-standard': 'Standard', 'fusion-high': 'High', 'fusion-max': 'Max' };
+const EFFORTS: Record<string, string> = {
+  none: 'None',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Max',
+  'fusion-standard': 'Standard',
+  'fusion-high': 'High',
+  'fusion-max': 'Max',
+};
 
 /** A reasoning effort as a menu shows it; the stored value stays the provider's own ("xhigh" reads "Extra high"). */
 export function effortLabel(effort: string): string {
-  return EFFORTS[effort] ?? (effort.charAt(0).toUpperCase() + effort.slice(1));
+  return EFFORTS[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
 }
 
 /** The Utility model's opt-out (`title_model` value `none`): the provider keeps its own title and UAM makes no AI call. */

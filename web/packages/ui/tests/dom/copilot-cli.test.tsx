@@ -49,7 +49,9 @@ describe('Copilot CLI version and update', () => {
     const group = await cli(user);
     await user.click(await group.findByRole('button', { name: 'Update to 1.0.92' }));
     expect(await group.findByText('Updating to 1.0.92…')).toBeTruthy();
-    expect(group.getByText('Copilot threads keep running; new ones use the current version until it restarts.')).toBeTruthy();
+    expect(
+      group.getByText('Copilot threads keep running; new ones use the current version until it restarts.'),
+    ).toBeTruthy();
     expect(group.queryByRole('button', { name: 'Check again' })).toBeNull();
     expect(await group.findByText('Copilot CLI updated to 1.0.92.', {}, POLLED)).toBeTruthy();
     expect(group.getByText('1.0.92')).toBeTruthy();
@@ -74,7 +76,9 @@ describe('Copilot CLI version and update', () => {
     const { user } = renderApp('?cli=fail#settings');
     const group = await cli(user);
     await user.click(await group.findByRole('button', { name: 'Update to 1.0.92' }));
-    expect((await group.findByRole('alert', {}, POLLED)).textContent).toMatch(/^Could not update to 1\.0\.92: npm install -g @github\/copilot@1\.0\.92 failed/);
+    expect((await group.findByRole('alert', {}, POLLED)).textContent).toMatch(
+      /^Could not update to 1\.0\.92: npm install -g @github\/copilot@1\.0\.92 failed/,
+    );
     expect(group.getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(group.queryByRole('button', { name: 'Update to 1.0.92' })).toBeNull();
   });
@@ -85,23 +89,33 @@ describe('Copilot CLI version and update', () => {
     await user.click(await group.findByRole('button', { name: 'Update to 1.0.92' }));
     expect(await group.findByText('Copilot CLI updated to 1.0.92.', {}, POLLED)).toBeTruthy();
     expect(group.getByText('1.0.92')).toBeTruthy();
-    expect(group.getByText('Still running 1.0.89; restarts when no Copilot thread is working or waiting.')).toBeTruthy();
+    expect(
+      group.getByText('Still running 1.0.89; restarts when no Copilot thread is working or waiting.'),
+    ).toBeTruthy();
     expect(group.queryByRole('button', { name: /^Update to/ })).toBeNull();
   });
 
   test('a refused update shows the server message', async () => {
-    vi.spyOn(api, 'updateProviderCli').mockRejectedValue(new ApiError(409, 'no update of the GitHub Copilot CLI is available'));
+    vi.spyOn(api, 'updateProviderCli').mockRejectedValue(
+      new ApiError(409, 'no update of the GitHub Copilot CLI is available'),
+    );
     const { user } = renderApp('?cli=outdated#settings');
     const group = await cli(user);
     await user.click(await group.findByRole('button', { name: 'Update to 1.0.92' }));
-    expect((await group.findByRole('alert')).textContent).toBe('Could not update: no update of the GitHub Copilot CLI is available');
+    expect((await group.findByRole('alert')).textContent).toBe(
+      'Could not update: no update of the GitHub Copilot CLI is available',
+    );
     expect(group.getByRole('button', { name: 'Update to 1.0.92' })).toBeTruthy();
   });
 
   test('a CLI UAM cannot update says why, with no Update and no notice', async () => {
     const { user } = renderApp('?cli=manual#settings');
     const group = await cli(user);
-    expect(await group.findByText(/^UAM cannot update it here: copilot at \/usr\/local\/bin\/copilot is not an npm global install/)).toBeTruthy();
+    expect(
+      await group.findByText(
+        /^UAM cannot update it here: copilot at \/usr\/local\/bin\/copilot is not an npm global install/,
+      ),
+    ).toBeTruthy();
     expect(group.queryByRole('button', { name: /^Update to/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Settings', description: NOTICE })).toBeNull();
   });
@@ -116,7 +130,14 @@ describe('Copilot CLI version and update', () => {
 
 describe('Copilot runtime restart', () => {
   test('a stalled runtime shows the amber note; Restart names the working threads, restarts and reports the count', async () => {
-    vi.spyOn(api, 'providerCli').mockResolvedValue({ installed: '1.0.92', latest: '1.0.92', update_available: false, state: 'idle', checked_at: '2026-10-25T10:00:00Z', stalled: 1 });
+    vi.spyOn(api, 'providerCli').mockResolvedValue({
+      installed: '1.0.92',
+      latest: '1.0.92',
+      update_available: false,
+      state: 'idle',
+      checked_at: '2026-10-25T10:00:00Z',
+      stalled: 1,
+    });
     vi.spyOn(api, 'sessions').mockResolvedValue([
       { id: 't-1', provider: 'copilot', state: 'working', name: 'Fix the build', title: '' },
       { id: 't-2', provider: 'copilot', state: 'awaiting_answer', name: '', title: 'Review notes' },

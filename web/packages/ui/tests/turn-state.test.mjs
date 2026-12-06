@@ -5,8 +5,24 @@ const LIVE = ['starting', 'working', 'awaiting_permission', 'awaiting_answer'];
 import { isRealUserTurn, openCall, turnBusy, turnState } from '../src/lib/turnState.ts';
 
 const STATES = ['working', 'completed', 'cancelled', 'failed', 'unknown'];
-const SESSION_STATES = ['starting', 'working', 'awaiting_permission', 'awaiting_answer', 'idle', 'interrupted', 'cancelled', 'failed', 'completed', 'closed'];
-const timing = (state, ended) => ({ id: 't1', started_at: '2026-01-01T00:00:00Z', state, ...(ended ? { ended_at: '2026-01-01T00:00:05Z' } : {}) });
+const SESSION_STATES = [
+  'starting',
+  'working',
+  'awaiting_permission',
+  'awaiting_answer',
+  'idle',
+  'interrupted',
+  'cancelled',
+  'failed',
+  'completed',
+  'closed',
+];
+const timing = (state, ended) => ({
+  id: 't1',
+  started_at: '2026-01-01T00:00:00Z',
+  state,
+  ...(ended ? { ended_at: '2026-01-01T00:00:05Z' } : {}),
+});
 
 test('turnState: no timing is idle, whatever the stream', () => {
   for (const connected of [true, false]) assert.equal(turnState(undefined, connected), 'idle');
@@ -17,7 +33,11 @@ test('turnState: every timing state, with and without an end, connected or not',
     for (const ended of [true, false]) {
       for (const connected of [true, false]) {
         const want = ended ? 'ended' : state === 'unknown' && connected ? 'cut' : 'running';
-        assert.equal(turnState(timing(state, ended), connected), want, `${state} ended=${ended} connected=${connected}`);
+        assert.equal(
+          turnState(timing(state, ended), connected),
+          want,
+          `${state} ended=${ended} connected=${connected}`,
+        );
       }
     }
   }
@@ -35,9 +55,16 @@ test('turnState: the status line rule, for every timing state x connected x Thre
       for (const connected of [true, false]) {
         for (const sessionState of SESSION_STATES) {
           const turn = state && timing(state, ended);
-          const before = !!((turn?.ended_at || (connected && turn?.state === 'unknown')) && LIVE.includes(sessionState));
+          const before = !!(
+            (turn?.ended_at || (connected && turn?.state === 'unknown')) &&
+            LIVE.includes(sessionState)
+          );
           const s = turnState(turn, connected);
-          assert.equal((s === 'ended' || s === 'cut') && LIVE.includes(sessionState), before, `${state} ended=${ended} connected=${connected} ${sessionState}`);
+          assert.equal(
+            (s === 'ended' || s === 'cut') && LIVE.includes(sessionState),
+            before,
+            `${state} ended=${ended} connected=${connected} ${sessionState}`,
+          );
         }
       }
     }
@@ -53,7 +80,11 @@ test('turnState: the transcript rule, for every timing state x connected', () =>
         const cut = connected && t?.state === 'unknown' && !t.ended_at;
         const s = turnState(t, connected);
         assert.equal(s === 'cut', cut, `${state} ended=${ended} connected=${connected}`);
-        assert.equal(s === 'idle' || s === 'running', !(t?.ended_at || cut), `${state} ended=${ended} connected=${connected}`);
+        assert.equal(
+          s === 'idle' || s === 'running',
+          !(t?.ended_at || cut),
+          `${state} ended=${ended} connected=${connected}`,
+        );
       }
     }
   }

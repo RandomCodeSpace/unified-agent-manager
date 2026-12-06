@@ -1,14 +1,34 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { estimateTurnCost, formatCount, formatCredits, fullNumber, lineCountsText, modelCostLine, priceTier, ringFraction, ringTone, quotaPace, quotaBurn, accountQuota, planName, quotaLabel } from '../src/lib/cost.ts';
+import {
+  estimateTurnCost,
+  formatCount,
+  formatCredits,
+  fullNumber,
+  lineCountsText,
+  modelCostLine,
+  priceTier,
+  ringFraction,
+  ringTone,
+  quotaPace,
+  quotaBurn,
+  accountQuota,
+  planName,
+  quotaLabel,
+} from '../src/lib/cost.ts';
 
 // Pace counts working days in the browser's time zone; the expectations below are in UTC unless a test picks a zone.
 process.env.TZ = 'UTC';
 function inZone(zone, run) {
   process.env.TZ = zone;
-  try { return run(); } finally { process.env.TZ = 'UTC'; }
+  try {
+    return run();
+  } finally {
+    process.env.TZ = 'UTC';
+  }
 }
-const near = (actual, expected, epsilon = 1e-9) => assert.ok(Math.abs(actual - expected) < epsilon, `${actual} is not ${expected}`);
+const near = (actual, expected, epsilon = 1e-9) =>
+  assert.ok(Math.abs(actual - expected) < epsilon, `${actual} is not ${expected}`);
 
 test('cost is unknown without reported input prices or context', () => {
   assert.equal(estimateTurnCost({}, { used: 31000, limit: 200000 }), null);
@@ -40,7 +60,16 @@ test('context and quota warning boundaries match their different meanings', () =
   assert.equal(ringTone(0.95), 'danger');
 });
 
-const quota = { provider: 'copilot', type: 'premium_interactions', used: 50, entitlement: 100, unlimited: false, remaining_percent: 50, overage: 0, reset_at: '2026-11-01T00:00:00Z' };
+const quota = {
+  provider: 'copilot',
+  type: 'premium_interactions',
+  used: 50,
+  entitlement: 100,
+  unlimited: false,
+  remaining_percent: 50,
+  overage: 0,
+  reset_at: '2026-11-01T00:00:00Z',
+};
 
 // October 2026 starts on a Thursday and has 22 working days; the 31st is a Saturday.
 test('quota pace compares average use with the budget per working day', () => {
@@ -53,7 +82,13 @@ test('quota pace compares average use with the budget per working day', () => {
   // The reset stays a calendar countdown: it names a date.
   assert.equal(onPace.daysUntilReset, 16);
   assert.deepEqual(quotaPace({ ...quota, reset_at: undefined }, now), onPace);
-  for (const [remaining, label, tone] of [[70, 'Under pace', 'healthy'], [52.5, 'On pace', 'healthy'], [47.5, 'On pace', 'healthy'], [45, 'Ahead of pace', 'danger'], [30, 'Ahead of pace', 'danger']]) {
+  for (const [remaining, label, tone] of [
+    [70, 'Under pace', 'healthy'],
+    [52.5, 'On pace', 'healthy'],
+    [47.5, 'On pace', 'healthy'],
+    [45, 'Ahead of pace', 'danger'],
+    [30, 'Ahead of pace', 'danger'],
+  ]) {
     const pace = quotaPace({ ...quota, remaining_percent: remaining }, now);
     assert.equal(pace.label, label);
     assert.equal(pace.tone, tone);
@@ -67,7 +102,7 @@ test('quota pace compares average use with the budget per working day', () => {
   assert.equal(quotaPace({ ...quota, remaining_percent: 80 }, Date.parse('2026-10-02T00:00:00Z')).tone, 'danger');
 });
 
-test('a weekend adds no time: the pace holds from Friday\'s end to Monday', () => {
+test("a weekend adds no time: the pace holds from Friday's end to Monday", () => {
   // 10% used over Thursday and Friday (2 of 22 working days) is ahead, though under the calendar budget (3.5 of 31 days on Sunday).
   const weekend = { ...quota, remaining_percent: 90 };
   for (const at of ['2026-10-03T00:00:00Z', '2026-10-04T12:00:00Z', '2026-10-05T00:00:00Z']) {
@@ -76,7 +111,7 @@ test('a weekend adds no time: the pace holds from Friday\'s end to Monday', () =
     assert.equal(pace.daysAtPace, 18, at);
   }
   // Use made on the weekend still counts as used.
-  near(quotaPace({ ...quota, remaining_percent: 85 }, Date.parse('2026-10-04T12:00:00Z')).daysAtPace, 85 * 2 / 15);
+  near(quotaPace({ ...quota, remaining_percent: 85 }, Date.parse('2026-10-04T12:00:00Z')).daysAtPace, (85 * 2) / 15);
 });
 
 test('a month that starts on a weekend makes no pace claim before its first working day', () => {
@@ -138,15 +173,30 @@ test('quota pace handles empty, unlimited, stale, expired and unknown billing pe
 });
 
 test('the model cost line names its unit and what its discount applies to', () => {
-  assert.equal(modelCostLine({ cost_tier: 'high', prices: { input: 10, output: 50 } }), 'High cost · 10 in, 50 out credits per 1M tokens');
-  assert.equal(modelCostLine({ cost_tier: 'high', prices: { input: 10, output: 50 } }, false), 'High cost · 10 in / 50 out');
+  assert.equal(
+    modelCostLine({ cost_tier: 'high', prices: { input: 10, output: 50 } }),
+    'High cost · 10 in, 50 out credits per 1M tokens',
+  );
+  assert.equal(
+    modelCostLine({ cost_tier: 'high', prices: { input: 10, output: 50 } }, false),
+    'High cost · 10 in / 50 out',
+  );
   assert.equal(modelCostLine({ prices: { input: 1, output: 2, batch_size: 1000 } }, false), '1 in / 2 out per 1,000');
   assert.equal(modelCostLine({ discount_percent: 10 }), '10% off usage');
   assert.equal(modelCostLine({}), '');
 });
 
 test('the allowance month: used so far, projected to the reset at the average pace, and when it runs out', () => {
-  const quota = { provider: 'copilot', type: 'premium_interactions', used: 300, entitlement: 1500, unlimited: false, remaining_percent: 80, overage: 0, reset_at: '2026-11-01T00:00:00Z' };
+  const quota = {
+    provider: 'copilot',
+    type: 'premium_interactions',
+    used: 300,
+    entitlement: 1500,
+    unlimited: false,
+    remaining_percent: 80,
+    overage: 0,
+    reset_at: '2026-11-01T00:00:00Z',
+  };
   // Sunday the 11th: 7 of October's 22 working days, as at Friday's end; 20% used projects to 20% × 22 / 7.
   const now = Date.parse('2026-10-11T08:00:00Z');
   const burn = quotaBurn(quota, now);
@@ -154,13 +204,13 @@ test('the allowance month: used so far, projected to the reset at the average pa
   assert.equal(burn.reset, Date.parse('2026-11-01T00:00:00Z'));
   near(burn.elapsed, 7 / 22);
   assert.equal(burn.used, 0.2);
-  near(burn.projected, 0.2 * 22 / 7);
+  near(burn.projected, (0.2 * 22) / 7);
   assert.equal(burn.runsOut, null);
   assert.deepEqual(quotaBurn(quota, Date.parse('2026-10-10T00:00:00Z')), burn);
   // Spending fast runs out before the reset, on a working day: 20% used by Friday noon (1.5 working days) lasts
   // 7.5 working days, to noon on Monday the 12th, past the weekend.
   const fast = quotaBurn(quota, Date.parse('2026-10-02T12:00:00Z'));
-  near(fast.projected, 0.2 * 22 / 1.5);
+  near(fast.projected, (0.2 * 22) / 1.5);
   near(fast.runsOut, Date.parse('2026-10-12T12:00:00Z'), 1000);
   // In New York the month starts at 20:00 EDT on Wednesday 30 September, so by Friday noon 1⅔ working days are
   // gone and 20% lasts 8⅓: to 04:00 local on Tuesday the 13th.
@@ -175,7 +225,15 @@ test('the allowance month: used so far, projected to the reset at the average pa
 });
 
 test('a quota billed by tokens reads as AI credits, and the plan tier reads as its name', () => {
-  const quota = { provider: 'copilot', type: 'premium_interactions', used: 218, entitlement: 1500, unlimited: false, remaining_percent: 85.5, overage: 0 };
+  const quota = {
+    provider: 'copilot',
+    type: 'premium_interactions',
+    used: 218,
+    entitlement: 1500,
+    unlimited: false,
+    remaining_percent: 85.5,
+    overage: 0,
+  };
   assert.equal(quotaLabel(quota), 'premium requests');
   assert.equal(quotaLabel({ ...quota, unit: 'requests' }), 'premium requests');
   assert.equal(quotaLabel({ ...quota, unit: 'ai_credits' }), 'AI credits');

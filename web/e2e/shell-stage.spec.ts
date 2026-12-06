@@ -9,15 +9,26 @@ const row = (page: Page, project: Project, title: string, state = '\\S+') =>
   unsettled(page).getByRole('button', { name: new RegExp(`^${project.name} (.* )?${state} ${title} `) });
 /** The open Thread's compact row under the Settled shelf (pinned below it while the shelf is closed). */
 const settledRow = (page: Page, project: Project, title: string) =>
-  page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: new RegExp(`^${project.name}, ${title}`) });
+  page
+    .getByRole('navigation', { name: 'Threads' })
+    .getByRole('button', { name: new RegExp(`^${project.name}, ${title}`) });
 const menu = async (page: Page) => {
   await page.getByRole('main').getByRole('button', { name: 'Thread actions' }).click();
   return page.getByRole('menu');
 };
 
-test('the sidebar row follows the turn through a permission request, and Settle and Archive wait for it', async ({ page, project, model, workdir }) => {
+test('the sidebar row follows the turn through a permission request, and Settle and Archive wait for it', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   model.title('make the held file', 'Held thread');
-  model.toolRound('make the held file', [{ id: 'call_held', name: 'create', arguments: { path: path.join(workdir, 'held.txt'), file_text: 'held\n' } }], 'Held file made.');
+  model.toolRound(
+    'make the held file',
+    [{ id: 'call_held', name: 'create', arguments: { path: path.join(workdir, 'held.txt'), file_text: 'held\n' } }],
+    'Held file made.',
+  );
   await startThread(page, project, 'make the held file');
   await expect(threadState(page, 'Needs permission')).toBeVisible();
   await expect(row(page, project, 'Held thread', 'Needs permission')).toBeVisible();
@@ -36,10 +47,19 @@ test('the sidebar row follows the turn through a permission request, and Settle 
   await expect(row(page, project, 'Held thread', 'Finished')).toBeVisible();
 });
 
-test('Settle with the Thread\'s own unsaved file asks once beside the row; Settle anyway keeps the file', async ({ page, project, model, workdir }) => {
+test("Settle with the Thread's own unsaved file asks once beside the row; Settle anyway keeps the file", async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   const file = path.join(workdir, 'notes.txt');
   model.title('write the notes file', 'Notes thread');
-  model.toolRound('write the notes file', [{ id: 'call_notes', name: 'create', arguments: { path: file, file_text: 'x\n' } }], 'Notes created.');
+  model.toolRound(
+    'write the notes file',
+    [{ id: 'call_notes', name: 'create', arguments: { path: file, file_text: 'x\n' } }],
+    'Notes created.',
+  );
   await startThread(page, project, 'write the notes file');
   await conversation(page).getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -73,11 +93,15 @@ test('Settle with the Thread\'s own unsaved file asks once beside the row; Settl
   expect(fs.readFileSync(file, 'utf8')).toBe('x\n');
 });
 
-test('Archive counts only the Thread\'s own files in a shared folder', async ({ page, project, model, workdir }) => {
+test("Archive counts only the Thread's own files in a shared folder", async ({ page, project, model, workdir }) => {
   fs.writeFileSync(path.join(workdir, 'mine.txt'), 'by hand\n');
   model.title('quiet thread here', 'Quiet thread').reply('quiet thread here', 'Nothing to change.');
   model.title('write the b file', 'Writer thread');
-  model.toolRound('write the b file', [{ id: 'call_b', name: 'create', arguments: { path: path.join(workdir, 'b.txt'), file_text: 'b\n' } }], 'B written.');
+  model.toolRound(
+    'write the b file',
+    [{ id: 'call_b', name: 'create', arguments: { path: path.join(workdir, 'b.txt'), file_text: 'b\n' } }],
+    'B written.',
+  );
   const quiet = await startThread(page, project, 'quiet thread here');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await newThread(page, project);
@@ -107,7 +131,11 @@ test('Archive counts only the Thread\'s own files in a shared folder', async ({ 
   expect(fs.existsSync(path.join(workdir, 'mine.txt')) && fs.existsSync(path.join(workdir, 'b.txt'))).toBe(true);
 });
 
-test('a clean Thread settles without asking, opens read-only and Reopen continues the same conversation', async ({ page, project, model }) => {
+test('a clean Thread settles without asking, opens read-only and Reopen continues the same conversation', async ({
+  page,
+  project,
+  model,
+}) => {
   model.title('remember the word kumquat', 'Kumquat thread').reply('remember the word kumquat', 'Noted the word.');
   model.reply('which word did I give', 'kumquat it was');
   await startThread(page, project, 'remember the word kumquat');
@@ -127,17 +155,26 @@ test('a clean Thread settles without asking, opens read-only and Reopen continue
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(own).toBeVisible();
   const second = model.served().find((s) => s.fixture === 'reply which word did I give')!.request;
-  expect(second.messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('remember the word kumquat'))).toBe(true);
+  expect(
+    second.messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('remember the word kumquat')),
+  ).toBe(true);
 });
 
-test('an archived Thread is found in Settings, unarchives as Finished without a turn, and Delete removes it', async ({ page, project, model }) => {
+test('an archived Thread is found in Settings, unarchives as Finished without a turn, and Delete removes it', async ({
+  page,
+  project,
+  model,
+}) => {
   model.title('zeta archive prompt', 'Zeta thread').reply('zeta archive prompt', 'Zeta reply.');
   const url = await startThread(page, project, 'zeta archive prompt');
   const id = url.split('#task=')[1];
   await expect(threadState(page, 'Finished')).toBeVisible();
   const archive = async () => {
     await (await menu(page)).getByRole('menuitem', { name: 'Archive' }).click();
-    await page.getByRole('alertdialog', { name: 'Archive this thread?' }).getByRole('button', { name: 'Archive thread' }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Archive this thread?' })
+      .getByRole('button', { name: 'Archive thread' })
+      .click();
     await expect(unsettled(page).getByRole('button', { name: / Zeta thread / })).toHaveCount(0);
   };
   await archive();
@@ -154,17 +191,29 @@ test('an archived Thread is found in Settings, unarchives as Finished without a 
 
   const archived = async () => {
     await page.goto('/#settings');
-    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Archived', exact: true }).click();
+    await page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Archived', exact: true })
+      .click();
     return page.getByRole('list', { name: 'Archived threads' });
   };
   let list = await archived();
   await expect(list.getByRole('listitem').filter({ hasText: 'Zeta thread' })).toContainText(project.name);
-  await list.getByRole('listitem').filter({ hasText: 'Zeta thread' }).getByRole('button', { name: /Zeta thread/ }).first().click();
+  await list
+    .getByRole('listitem')
+    .filter({ hasText: 'Zeta thread' })
+    .getByRole('button', { name: /Zeta thread/ })
+    .first()
+    .click();
   await expect(page).toHaveURL(new RegExp(`#task=${id}$`));
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
 
   list = await archived();
-  await list.getByRole('listitem').filter({ hasText: 'Zeta thread' }).getByRole('button', { name: 'Actions for Zeta thread' }).click();
+  await list
+    .getByRole('listitem')
+    .filter({ hasText: 'Zeta thread' })
+    .getByRole('button', { name: 'Actions for Zeta thread' })
+    .click();
   await page.getByRole('menuitem', { name: 'Unarchive' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(row(page, project, 'Zeta thread', 'Finished')).toBeVisible();
@@ -172,7 +221,11 @@ test('an archived Thread is found in Settings, unarchives as Finished without a 
 
   await archive();
   list = await archived();
-  await list.getByRole('listitem').filter({ hasText: 'Zeta thread' }).getByRole('button', { name: 'Actions for Zeta thread' }).click();
+  await list
+    .getByRole('listitem')
+    .filter({ hasText: 'Zeta thread' })
+    .getByRole('button', { name: 'Actions for Zeta thread' })
+    .click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   const confirm = page.getByRole('alertdialog', { name: /Delete “Zeta thread”\?/ });
   await confirm.getByRole('button', { name: 'Delete' }).click();

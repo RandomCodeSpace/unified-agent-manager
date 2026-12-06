@@ -1,7 +1,17 @@
 // What the agent organises: subagents, the todo list, plan review and autopilot.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, lastUserText, newThread, openHome, send, startThread, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  lastUserText,
+  newThread,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+} from './harness';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import { pickMode, script, subagentAsked } from './activity-helpers';
 import { systemText, useMockUtility } from './composer-helpers';
@@ -10,21 +20,52 @@ import { startYoloThread } from './workspace-helpers';
 
 // The Autopilot cases here need Settings → Autopilot on; the worker's service is shared, so each case puts it back.
 let restoreAutopilot: (() => Promise<void>) | undefined;
-test.beforeEach(async ({ uam }) => { restoreAutopilot = await autopilotOn(uam); });
-test.afterEach(async () => { await restoreAutopilot?.(); });
+test.beforeEach(async ({ uam }) => {
+  restoreAutopilot = await autopilotOn(uam);
+});
+test.afterEach(async () => {
+  await restoreAutopilot?.();
+});
 
 /** What the CLI sends the model between autopilot turns. */
 const CONTINUE = 'You have not yet marked the task as complete';
 
-test('a subagent shows inline while it works, opens its own transcript, and its work stays out of the Thread', async ({ page, project, model }) => {
-  script(model, { userMessage: 'delegate the count' }, [
-    [{ id: 'call_task', name: 'task', arguments: { name: 'counter', description: 'Count files', prompt: 'Count the files', agent_type: 'general-purpose' } }],
-    'Subagent said 3.',
-  ], {}, 'main');
-  script(model, subagentAsked('Count the files'), [
-    [{ id: 'call_sub_count', name: 'bash', arguments: { command: 'sleep 4; echo 3', description: 'Count' } }],
-    'There are 3 files.',
-  ], {}, 'subagent');
+test('a subagent shows inline while it works, opens its own transcript, and its work stays out of the Thread', async ({
+  page,
+  project,
+  model,
+}) => {
+  script(
+    model,
+    { userMessage: 'delegate the count' },
+    [
+      [
+        {
+          id: 'call_task',
+          name: 'task',
+          arguments: {
+            name: 'counter',
+            description: 'Count files',
+            prompt: 'Count the files',
+            agent_type: 'general-purpose',
+          },
+        },
+      ],
+      'Subagent said 3.',
+    ],
+    {},
+    'main',
+  );
+  script(
+    model,
+    subagentAsked('Count the files'),
+    [
+      [{ id: 'call_sub_count', name: 'bash', arguments: { command: 'sleep 4; echo 3', description: 'Count' } }],
+      'There are 3 files.',
+    ],
+    {},
+    'subagent',
+  );
   await openHome(page);
   await newThread(page, project);
   await pickMode(page, 'Allow all');
@@ -59,19 +100,50 @@ test('a subagent shows inline while it works, opens its own transcript, and its 
   await expect(page.getByRole('region', { name: /^Transcript of / }).getByText('There are 3 files.')).toBeVisible();
 });
 
-test('a subagent whose Utility name says what its own name says shows the name once', async ({ page, project, model, uam }) => {
+test('a subagent whose Utility name says what its own name says shows the name once', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
   const restore = await useMockUtility(uam);
   try {
-    uam.scripts.push({ match: { predicate: (req) => systemText(req).includes("You name a coding agent's subagent") }, response: () => ({ content: JSON.stringify({ name: 'Counter' }) }) });
+    uam.scripts.push({
+      match: { predicate: (req) => systemText(req).includes("You name a coding agent's subagent") },
+      response: () => ({ content: JSON.stringify({ name: 'Counter' }) }),
+    });
     uam.apply();
-    script(model, { userMessage: 'delegate the tally' }, [
-      [{ id: 'call_task', name: 'task', arguments: { name: 'counter', description: 'Count files', prompt: 'Tally the files', agent_type: 'general-purpose' } }],
-      'Subagent said 3.',
-    ], {}, 'main');
-    script(model, subagentAsked('Tally the files'), [
-      [{ id: 'call_sub_tally', name: 'bash', arguments: { command: 'sleep 8; echo 3', description: 'Count' } }],
-      'There are 3 files.',
-    ], {}, 'subagent');
+    script(
+      model,
+      { userMessage: 'delegate the tally' },
+      [
+        [
+          {
+            id: 'call_task',
+            name: 'task',
+            arguments: {
+              name: 'counter',
+              description: 'Count files',
+              prompt: 'Tally the files',
+              agent_type: 'general-purpose',
+            },
+          },
+        ],
+        'Subagent said 3.',
+      ],
+      {},
+      'main',
+    );
+    script(
+      model,
+      subagentAsked('Tally the files'),
+      [
+        [{ id: 'call_sub_tally', name: 'bash', arguments: { command: 'sleep 8; echo 3', description: 'Count' } }],
+        'There are 3 files.',
+      ],
+      {},
+      'subagent',
+    );
     await openHome(page);
     await newThread(page, project);
     await pickMode(page, 'Allow all');
@@ -85,13 +157,23 @@ test('a subagent whose Utility name says what its own name says shows the name o
   }
 });
 
-test('the todo list counts each stage live on the status line, and the turn keeps its end state', async ({ page, project, model }) => {
+test('the todo list counts each stage live on the status line, and the turn keeps its end state', async ({
+  page,
+  project,
+  model,
+}) => {
   const sql = (id: string, query: string) => [{ id, name: 'sql', arguments: { description: 'Update todos', query } }];
   const wait = (id: string) => [{ id, name: 'bash', arguments: { command: 'sleep 3', description: 'Work' } }];
   script(model, { userMessage: 'plan the steps' }, [
-    sql('call_add', "INSERT INTO todos (id, title, status) VALUES ('a','Read code','in_progress'),('b','Write fix','pending'),('c','Test','pending');"),
+    sql(
+      'call_add',
+      "INSERT INTO todos (id, title, status) VALUES ('a','Read code','in_progress'),('b','Write fix','pending'),('c','Test','pending');",
+    ),
     wait('call_wait1'),
-    sql('call_next', "UPDATE todos SET status='done' WHERE id='a'; UPDATE todos SET status='in_progress' WHERE id='b';"),
+    sql(
+      'call_next',
+      "UPDATE todos SET status='done' WHERE id='a'; UPDATE todos SET status='in_progress' WHERE id='b';",
+    ),
     wait('call_wait2'),
     sql('call_block', "UPDATE todos SET status='blocked', description='needs input' WHERE id='c';"),
     'Paused on the test.',
@@ -99,12 +181,16 @@ test('the todo list counts each stage live on the status line, and the turn keep
   await startYoloThread(page, project, 'plan the steps');
   await expect(page.getByRole('button', { name: /^Todo 0 of 3 done, 1 in progress, 2 to do/ })).toBeVisible();
   // The strip above the composer says the counts in one sentence, not glyph counts; rows to do are the rest of the total.
-  await expect(page.getByRole('button', { name: /^Todo 1 of 3 done, 1 in progress, 1 to do/ })).toContainText('1 of 3 done · 1 in progress');
+  await expect(page.getByRole('button', { name: /^Todo 1 of 3 done, 1 in progress, 1 to do/ })).toContainText(
+    '1 of 3 done · 1 in progress',
+  );
   const conv = conversation(page);
   await expect(conv.getByText('Paused on the test.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  const kept = conv.getByRole('button', { name: 'Todo at the end of this turn: 1 of 3 done, 1 in progress, 1 blocked' });
+  const kept = conv.getByRole('button', {
+    name: 'Todo at the end of this turn: 1 of 3 done, 1 in progress, 1 blocked',
+  });
   await expect(kept).toBeVisible();
   await kept.click();
   const reader = page.getByRole('dialog');
@@ -113,19 +199,39 @@ test('the todo list counts each stage live on the status line, and the turn keep
   await expect(reader.getByRole('region', { name: /^Done/ })).toContainText('Read code');
 });
 
-test('plan review: Plan ready asks for an answer, feedback revises the plan, and Approve plan implements it', async ({ page, project, model, uam, workdir }) => {
+test('plan review: Plan ready asks for an answer, feedback revises the plan, and Approve plan implements it', async ({
+  page,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
   model.reply('warm the plan', 'Ready to plan.');
   const url = await startThread(page, project, 'warm the plan');
   await expect(threadState(page, 'Finished')).toBeVisible();
   // Plan mode asks the agent to keep the plan in its session folder, named by the Thread's session ID.
   const planFile = path.join(uam.home, '.copilot', 'session-state', url.split('#task=')[1], 'plan.md');
-  const review = (id: string, summary: string) => [{ id, name: 'exit_plan_mode', arguments: { summary, recommendedAction: 'interactive' } }];
+  const review = (id: string, summary: string) => [
+    { id, name: 'exit_plan_mode', arguments: { summary, recommendedAction: 'interactive' } },
+  ];
   script(model, { userMessage: 'My request: add a hello script' }, [
     [{ id: 'call_write1', name: 'create', arguments: { path: planFile, file_text: '# Plan\n\n- Add hello.sh\n' } }],
     review('call_plan1', '- Add hello.sh'),
-    [{ id: 'call_write2', name: 'edit', arguments: { path: planFile, old_str: '- Add hello.sh', new_str: '- Add hello.sh\n- Add a test for it' } }],
+    [
+      {
+        id: 'call_write2',
+        name: 'edit',
+        arguments: { path: planFile, old_str: '- Add hello.sh', new_str: '- Add hello.sh\n- Add a test for it' },
+      },
+    ],
     review('call_plan2', '- Add hello.sh and a test'),
-    [{ id: 'call_hello', name: 'create', arguments: { path: path.join(workdir, 'hello.sh'), file_text: 'echo hello\n' } }],
+    [
+      {
+        id: 'call_hello',
+        name: 'create',
+        arguments: { path: path.join(workdir, 'hello.sh'), file_text: 'echo hello\n' },
+      },
+    ],
     'Hello script added.',
   ]);
   await page.getByRole('textbox', { name: 'Message' }).fill('/plan add a hello script');
@@ -168,7 +274,13 @@ test('Leave planning ends plan mode without implementing it', async ({ page, pro
   const planFile = path.join(uam.home, '.copilot', 'session-state', url.split('#task=')[1], 'plan.md');
   script(model, { userMessage: 'My request: add a bye script' }, [
     [{ id: 'call_write', name: 'create', arguments: { path: planFile, file_text: '# Plan\n\n- Add bye.sh\n' } }],
-    [{ id: 'call_plan', name: 'exit_plan_mode', arguments: { summary: '- Add bye.sh', recommendedAction: 'interactive' } }],
+    [
+      {
+        id: 'call_plan',
+        name: 'exit_plan_mode',
+        arguments: { summary: '- Add bye.sh', recommendedAction: 'interactive' },
+      },
+    ],
     'Left without changes.',
   ]);
   await page.getByRole('textbox', { name: 'Message' }).fill('/plan add a bye script');
@@ -185,11 +297,21 @@ test('Leave planning ends plan mode without implementing it', async ({ page, pro
   expect(fs.existsSync(path.join(workdir, 'bye.sh'))).toBe(false);
 });
 
-test('autopilot keeps working without a new message until the agent marks the task complete', async ({ page, project, model }) => {
+test('autopilot keeps working without a new message until the agent marks the task complete', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('warm the pilot', 'Ready.');
   model.reply('two steps please', 'Step one done.');
   const continued = (req: ChatCompletionRequest) => lastUserText(req).includes(CONTINUE);
-  script(model, { predicate: continued }, [[{ id: 'call_done', name: 'task_complete', arguments: { summary: 'Both steps done.' } }], 'Step two done.'], {}, 'continue');
+  script(
+    model,
+    { predicate: continued },
+    [[{ id: 'call_done', name: 'task_complete', arguments: { summary: 'Both steps done.' } }], 'Step two done.'],
+    {},
+    'continue',
+  );
   await startThread(page, project, 'warm the pilot');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Autopilot');
@@ -202,14 +324,33 @@ test('autopilot keeps working without a new message until the agent marks the ta
   expect(model.served().filter((s) => s.fixture === 'continue step 0')).toHaveLength(1);
 });
 
-test("autopilot's nudge reads as a note, and a completion summary shows whole under its line", async ({ page, project, model }) => {
+test("autopilot's nudge reads as a note, and a completion summary shows whole under its line", async ({
+  page,
+  project,
+  model,
+}) => {
   // The reply is longer than the summary, so the summary stays with the receipt instead of becoming the reply.
   const reply = `Both parts are written. ${'The draft covers every field in order. '.repeat(40)}`.trim();
-  const summary = ['## What changed', '', '> [!WARNING]', '> The example is a design draft.', '', ...Array.from({ length: 30 }, (_, i) => `- step ${i + 1} of the work is finished`), '', 'The last words of the summary.'].join('\n');
+  const summary = [
+    '## What changed',
+    '',
+    '> [!WARNING]',
+    '> The example is a design draft.',
+    '',
+    ...Array.from({ length: 30 }, (_, i) => `- step ${i + 1} of the work is finished`),
+    '',
+    'The last words of the summary.',
+  ].join('\n');
   model.reply('warm the nudge', 'Ready.');
   model.reply('write both parts', reply);
   const continued = (req: ChatCompletionRequest) => lastUserText(req).includes(CONTINUE);
-  script(model, { predicate: continued }, [[{ id: 'call_done', name: 'task_complete', arguments: { summary } }], 'All done.'], {}, 'continue');
+  script(
+    model,
+    { predicate: continued },
+    [[{ id: 'call_done', name: 'task_complete', arguments: { summary } }], 'All done.'],
+    {},
+    'continue',
+  );
   await startThread(page, project, 'warm the nudge');
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Autopilot');

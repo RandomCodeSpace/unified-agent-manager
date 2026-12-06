@@ -31,7 +31,17 @@ export function hashAgent(path = window.location.hash): { task: string; agent: s
  * The view and the URL fragment, kept in step both ways: the view on screen is written to the fragment (a move
  * between views adds a history entry, flagged in `pushView`), and a fragment the user navigates to shows its view.
  */
-export function useHashRoute({ pushView: pushViewRef, selectedId, shownAgent, settingsOpen, routinesFor, select, showSettings, showRoutines, setAgentView }: {
+export function useHashRoute({
+  pushView: pushViewRef,
+  selectedId,
+  shownAgent,
+  settingsOpen,
+  routinesFor,
+  select,
+  showSettings,
+  showRoutines,
+  setAgentView,
+}: {
   /** Set by a move between views; named as a ref inside, which is what lets the lint rules allow writing it. */
   pushView: RefObject<boolean>;
   selectedId: string | null;
@@ -46,8 +56,10 @@ export function useHashRoute({ pushView: pushViewRef, selectedId, shownAgent, se
   // Keep the view in the URL fragment so a reload lands on it: `#settings`, `#routines…`, else the selected task.
   let viewHash = '';
   if (settingsOpen) viewHash = SETTINGS_HASH;
-  else if (routinesFor) viewHash = routinesFor === ALL_ROUTINES ? ROUTINES_HASH : `${ROUTINES_PREFIX}${encodeURIComponent(routinesFor)}`;
-  else if (selectedId) viewHash = `${HASH_PREFIX}${encodeURIComponent(selectedId)}${shownAgent ? `&agent=${encodeURIComponent(shownAgent)}` : ''}`;
+  else if (routinesFor)
+    viewHash = routinesFor === ALL_ROUTINES ? ROUTINES_HASH : `${ROUTINES_PREFIX}${encodeURIComponent(routinesFor)}`;
+  else if (selectedId)
+    viewHash = `${HASH_PREFIX}${encodeURIComponent(selectedId)}${shownAgent ? `&agent=${encodeURIComponent(shownAgent)}` : ''}`;
   // Written when the view changes, never over a fragment the user just navigated to (its event may come
   // after another render). Checked after every render, so the flag a navigation set is spent on the render that shows it:
   // an earlier render's effect that lands after the click (a blur the press caused) leaves it alone.

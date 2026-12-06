@@ -10,7 +10,21 @@ import surfaceRealRelease from './surfaces/real-release.json';
 import surfaceRealReview from './surfaces/real-review.json';
 import surfaceRelease from './surfaces/release.json';
 import surfaceReview from './surfaces/review.json';
-import type { Command, Fusion, Interaction, Item, MessagePair, Meta, PreviousSession, Project, SessionDetail, Settings, Subagent, ToolCall, TurnTodos } from '../api';
+import type {
+  Command,
+  Fusion,
+  Interaction,
+  Item,
+  MessagePair,
+  Meta,
+  PreviousSession,
+  Project,
+  SessionDetail,
+  Settings,
+  Subagent,
+  ToolCall,
+  TurnTodos,
+} from '../api';
 
 export interface MockTask extends SessionDetail {
   /** Subagent transcripts keyed by agent id (served by the subagent route). */
@@ -57,7 +71,16 @@ export interface MockState {
 const NOW = Date.now();
 const ago = (min: number) => new Date(NOW - min * 60000).toISOString();
 
-const CAPS = { cancel: true, permissions: true, questions: true, session_diff: false, history: true, context_size: true, import: true, mcp: true };
+const CAPS = {
+  cancel: true,
+  permissions: true,
+  questions: true,
+  session_diff: false,
+  history: true,
+  context_size: true,
+  import: true,
+  mcp: true,
+};
 const SIZES = [
   { id: 'default', tokens: 200_000 },
   { id: 'long_context', tokens: 1_000_000 },
@@ -85,7 +108,10 @@ const TEMPLATE_DIFF = `--- a/templates/post.html
    </header>`;
 
 function task(
-  base: Pick<MockTask, 'id' | 'project_id' | 'workdir' | 'model' | 'name' | 'title' | 'state' | 'created_at' | 'updated_at'> &
+  base: Pick<
+    MockTask,
+    'id' | 'project_id' | 'workdir' | 'model' | 'name' | 'title' | 'state' | 'created_at' | 'updated_at'
+  > &
     Partial<MockTask>,
 ): MockTask {
   return {
@@ -117,11 +143,48 @@ const tool = (id: string, min: number, t: Item['tool'] & { title?: string }, age
 /** `count` short items in turns of four (a prompt or step, a search, a thought, a result), three minutes apart. IDs are stable across reloads. */
 function longHistory(prefix: string, count: number, agent_id?: string): Item[] {
   return Array.from({ length: count }, (_, n): Item => {
-    const id = `${prefix}${n}`, turn = Math.floor(n / 4) + 1, min = (count - n) * 3 + 3, agent = agent_id ? { agent_id } : {};
-    if (n % 4 === 1) return tool(id, min, { name: 'grep', title: `Search "export" in pkg${turn}/`, status: 'completed', output: `${(turn % 7) + 2} matches` }, agent_id);
-    if (n % 4 === 2) return { id, kind: 'reasoning', time: ago(min), text: `Package ${turn} exports ${(turn % 5) + 1} names; ${turn % 3} have no callers.`, ...agent };
-    if (n % 4 === 3) return { id, kind: 'assistant', time: ago(min), text: turn % 3 ? `Package ${turn}: removed ${turn % 3} unused export${turn % 3 === 1 ? '' : 's'}.` : `Package ${turn}: nothing unused.`, ...agent };
-    return { id, kind: agent_id ? 'assistant' : 'user', time: ago(min), text: agent_id ? `Step ${turn}: reading pkg${turn}.` : `Turn ${turn}: check pkg${turn} for unused exports.`, ...agent };
+    const id = `${prefix}${n}`,
+      turn = Math.floor(n / 4) + 1,
+      min = (count - n) * 3 + 3,
+      agent = agent_id ? { agent_id } : {};
+    if (n % 4 === 1)
+      return tool(
+        id,
+        min,
+        {
+          name: 'grep',
+          title: `Search "export" in pkg${turn}/`,
+          status: 'completed',
+          output: `${(turn % 7) + 2} matches`,
+        },
+        agent_id,
+      );
+    if (n % 4 === 2)
+      return {
+        id,
+        kind: 'reasoning',
+        time: ago(min),
+        text: `Package ${turn} exports ${(turn % 5) + 1} names; ${turn % 3} have no callers.`,
+        ...agent,
+      };
+    if (n % 4 === 3)
+      return {
+        id,
+        kind: 'assistant',
+        time: ago(min),
+        text:
+          turn % 3
+            ? `Package ${turn}: removed ${turn % 3} unused export${turn % 3 === 1 ? '' : 's'}.`
+            : `Package ${turn}: nothing unused.`,
+        ...agent,
+      };
+    return {
+      id,
+      kind: agent_id ? 'assistant' : 'user',
+      time: ago(min),
+      text: agent_id ? `Step ${turn}: reading pkg${turn}.` : `Turn ${turn}: check pkg${turn} for unused exports.`,
+      ...agent,
+    };
   });
 }
 
@@ -140,7 +203,10 @@ function removedExports(): string {
   const lines = ['Here is every export removed, by package.', ''];
   for (let pkg = 1; pkg <= 150; pkg++) {
     lines.push(`### pkg${pkg}`, '');
-    for (let n = 0; n < 160; n++) lines.push(`- \`pkg${pkg}/src/module${n % 12}.ts\`: removed \`helper${pkg}x${n}\` (no callers since the ${n % 2 ? 'parser' : 'loader'} rewrite)`);
+    for (let n = 0; n < 160; n++)
+      lines.push(
+        `- \`pkg${pkg}/src/module${n % 12}.ts\`: removed \`helper${pkg}x${n}\` (no callers since the ${n % 2 ? 'parser' : 'loader'} rewrite)`,
+      );
     lines.push('');
   }
   lines.push('That is the whole list: 24,000 exports across 150 packages.');
@@ -166,10 +232,31 @@ export function budgetTasks(dir: string): MockTask[] {
       created_at: ago(22),
       updated_at: ago(1),
       items: [
-        { id: 'i1', kind: 'user', time: ago(22), text: 'Port the pager tests in internal/vterm to the new PTY harness.' },
-        tool('i2', 18, { name: 'edit', title: 'Edit internal/vterm/pager_test.go', status: 'completed', output: '@@ -1,4 +1,6 @@' }),
-        tool('i3', 6, { name: 'bash', title: 'go test ./internal/vterm/ -run Pager', status: 'completed', output: 'ok  internal/vterm 3.1s' }),
-        tool('i4', 1, { name: 'bash', title: 'go test ./internal/vterm/...', status: 'failed', output: 'uam budget: this Thread reached the spending limit its owner set. Do not start new work and do not call tools. Reply now with a handoff for whoever continues this work.' }),
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(22),
+          text: 'Port the pager tests in internal/vterm to the new PTY harness.',
+        },
+        tool('i2', 18, {
+          name: 'edit',
+          title: 'Edit internal/vterm/pager_test.go',
+          status: 'completed',
+          output: '@@ -1,4 +1,6 @@',
+        }),
+        tool('i3', 6, {
+          name: 'bash',
+          title: 'go test ./internal/vterm/ -run Pager',
+          status: 'completed',
+          output: 'ok  internal/vterm 3.1s',
+        }),
+        tool('i4', 1, {
+          name: 'bash',
+          title: 'go test ./internal/vterm/...',
+          status: 'failed',
+          output:
+            'uam budget: this Thread reached the spending limit its owner set. Do not start new work and do not call tools. Reply now with a handoff for whoever continues this work.',
+        }),
       ],
     }),
     // Its handoff written: the reply, uam's facts and Continue in a new Thread.
@@ -211,10 +298,30 @@ export function budgetTasks(dir: string): MockTask[] {
       created_at: ago(40),
       updated_at: ago(3),
       items: [
-        { id: 'i1', kind: 'user', time: ago(40), text: 'Split the dashboard tone table into status and chrome tones, and keep the no-colour-only test green.' },
-        tool('i2', 30, { name: 'edit', title: 'Edit internal/tui/tone.go', status: 'completed', output: '@@ -10,8 +10,12 @@' }),
-        tool('i3', 8, { name: 'bash', title: 'go test ./internal/tui/...', status: 'failed', output: '--- FAIL: TestToneTableHasNoColourOnlyDatum (0.00s)\nFAIL' }),
-        { id: 'i4', kind: 'user', time: ago(5), text: 'uam: this Thread reached the spending limit its owner set. Stop here: do not call tools or start new work. Reply with a handoff for whoever continues this work.' },
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(40),
+          text: 'Split the dashboard tone table into status and chrome tones, and keep the no-colour-only test green.',
+        },
+        tool('i2', 30, {
+          name: 'edit',
+          title: 'Edit internal/tui/tone.go',
+          status: 'completed',
+          output: '@@ -10,8 +10,12 @@',
+        }),
+        tool('i3', 8, {
+          name: 'bash',
+          title: 'go test ./internal/tui/...',
+          status: 'failed',
+          output: '--- FAIL: TestToneTableHasNoColourOnlyDatum (0.00s)\nFAIL',
+        }),
+        {
+          id: 'i4',
+          kind: 'user',
+          time: ago(5),
+          text: 'uam: this Thread reached the spending limit its owner set. Stop here: do not call tools or start new work. Reply with a handoff for whoever continues this work.',
+        },
         {
           id: 'i5',
           kind: 'assistant',
@@ -268,50 +375,201 @@ export function perfTask(dir: string, count: number): MockTask {
   const turn_timings: NonNullable<MockTask['turn_timings']> = [];
   const at = (n: number) => count - n + 2;
   const reply = (turn: number) => {
-    const parts = [`Package ${turn}: removed ${turn % 4} unused exports and updated the callers.`, '', `- \`pkg${turn}/src/index.ts\` (+${turn % 9} −${turn % 13})`, `- \`pkg${turn}/src/util.ts\`: kept \`pick\``, '- tests pass'];
-    if (turn % 3 === 0) parts.push('', '```mermaid', 'flowchart LR', `  A[pkg${turn}] --> B[core]`, '  B --> C[(store)]', '  A -.-> D{cli}', '```');
-    else if (turn % 3 === 1) parts.push('', '```ts', `export function pick${turn}<T>(o: T, keys: (keyof T)[]) {`, '  return Object.fromEntries(keys.map((k) => [k, o[k]]));', '}', '```');
-    else parts.push('', '| File | Removed | Result |', '|---|---|---|', `| index.ts | ${turn % 9} | pass |`, `| util.ts | ${turn % 13} | pass |`);
+    const parts = [
+      `Package ${turn}: removed ${turn % 4} unused exports and updated the callers.`,
+      '',
+      `- \`pkg${turn}/src/index.ts\` (+${turn % 9} −${turn % 13})`,
+      `- \`pkg${turn}/src/util.ts\`: kept \`pick\``,
+      '- tests pass',
+    ];
+    if (turn % 3 === 0)
+      parts.push(
+        '',
+        '```mermaid',
+        'flowchart LR',
+        `  A[pkg${turn}] --> B[core]`,
+        '  B --> C[(store)]',
+        '  A -.-> D{cli}',
+        '```',
+      );
+    else if (turn % 3 === 1)
+      parts.push(
+        '',
+        '```ts',
+        `export function pick${turn}<T>(o: T, keys: (keyof T)[]) {`,
+        '  return Object.fromEntries(keys.map((k) => [k, o[k]]));',
+        '}',
+        '```',
+      );
+    else
+      parts.push(
+        '',
+        '| File | Removed | Result |',
+        '|---|---|---|',
+        `| index.ts | ${turn % 9} | pass |`,
+        `| util.ts | ${turn % 13} | pass |`,
+      );
     return parts.join('\n');
   };
   for (let n = 0; n < count; n++) {
-    const id = `p${n}`, turn = Math.floor(n / 20) + 1, min = at(n), file = `${dir}/pkg${turn}/src/index.ts`;
+    const id = `p${n}`,
+      turn = Math.floor(n / 20) + 1,
+      min = at(n),
+      file = `${dir}/pkg${turn}/src/index.ts`;
     const time = ago(min);
     switch (n % 20) {
       case 0:
-        items.push({ id, kind: 'user', time, text: `Turn ${turn}: remove the unused exports from pkg${turn} and run its tests.` });
-        turn_timings.push({ id: `tt-p${turn}`, user_item_id: id, started_at: time, ended_at: ago(min - 19), state: 'completed', input_tokens: 40_000 + turn, output_tokens: 1_200, generation_ms: 30_000, todo: { done: turn % 4, total: 4, pending: 4 - (turn % 4), open: 4 - (turn % 4) } });
+        items.push({
+          id,
+          kind: 'user',
+          time,
+          text: `Turn ${turn}: remove the unused exports from pkg${turn} and run its tests.`,
+        });
+        turn_timings.push({
+          id: `tt-p${turn}`,
+          user_item_id: id,
+          started_at: time,
+          ended_at: ago(min - 19),
+          state: 'completed',
+          input_tokens: 40_000 + turn,
+          output_tokens: 1_200,
+          generation_ms: 30_000,
+          todo: { done: turn % 4, total: 4, pending: 4 - (turn % 4), open: 4 - (turn % 4) },
+        });
         break;
-      case 1: case 10:
-        items.push({ id, kind: 'reasoning', time, text: `pkg${turn} exports ${(turn % 5) + 3} names. I will grep each for callers across the workspace before editing, then run only this package's tests.` });
+      case 1:
+      case 10:
+        items.push({
+          id,
+          kind: 'reasoning',
+          time,
+          text: `pkg${turn} exports ${(turn % 5) + 3} names. I will grep each for callers across the workspace before editing, then run only this package's tests.`,
+        });
         break;
-      case 2: case 11: case 15:
-        items.push(tool(id, min, { name: 'view', title: `View pkg${turn}/src/index.ts`, status: 'completed', path: file, output: Array.from({ length: 12 }, (_, l) => `${l + 1}. export const helper${turn}x${l} = () => ${l};`).join('\n') }));
+      case 2:
+      case 11:
+      case 15:
+        items.push(
+          tool(id, min, {
+            name: 'view',
+            title: `View pkg${turn}/src/index.ts`,
+            status: 'completed',
+            path: file,
+            output: Array.from(
+              { length: 12 },
+              (_, l) => `${l + 1}. export const helper${turn}x${l} = () => ${l};`,
+            ).join('\n'),
+          }),
+        );
         break;
-      case 3: case 16:
-        items.push(tool(id, min, { name: 'grep', title: `Search "helper${turn}" in packages/`, status: 'completed', output: `${(turn % 7) + 2} matches` }));
+      case 3:
+      case 16:
+        items.push(
+          tool(id, min, {
+            name: 'grep',
+            title: `Search "helper${turn}" in packages/`,
+            status: 'completed',
+            output: `${(turn % 7) + 2} matches`,
+          }),
+        );
         break;
-      case 4: case 14:
-        items.push({ id, kind: 'assistant', time, text: `Reading pkg${turn}: ${(turn % 5) + 3} exports, ${turn % 4} without callers.` });
+      case 4:
+      case 14:
+        items.push({
+          id,
+          kind: 'assistant',
+          time,
+          text: `Reading pkg${turn}: ${(turn % 5) + 3} exports, ${turn % 4} without callers.`,
+        });
         break;
-      case 5: case 12: case 17:
-        items.push(tool(id, min, { name: 'edit', title: `Edit pkg${turn}/src/index.ts`, status: 'completed', path: file, output: EDIT_DIFF, edit_event_id: `edit-${id}`, file_edits: [{ path: `pkg${turn}/src/index.ts`, kind: 'modified', additions: 3, deletions: turn % 13, diff_status: 'available' }] }));
+      case 5:
+      case 12:
+      case 17:
+        items.push(
+          tool(id, min, {
+            name: 'edit',
+            title: `Edit pkg${turn}/src/index.ts`,
+            status: 'completed',
+            path: file,
+            output: EDIT_DIFF,
+            edit_event_id: `edit-${id}`,
+            file_edits: [
+              {
+                path: `pkg${turn}/src/index.ts`,
+                kind: 'modified',
+                additions: 3,
+                deletions: turn % 13,
+                diff_status: 'available',
+              },
+            ],
+          }),
+        );
         break;
-      case 6: case 13:
-        items.push(tool(id, min, { name: 'bash', title: `npm test -w pkg${turn}`, status: 'completed', input: JSON.stringify({ command: `npm test -w pkg${turn}` }), output: `${Array.from({ length: 8 }, (_, l) => `ok ${l + 1} - pkg${turn} case ${l + 1}`).join('\n')}\n# pass 8\n<shellId: ${n} completed with exit code 0>` }));
+      case 6:
+      case 13:
+        items.push(
+          tool(id, min, {
+            name: 'bash',
+            title: `npm test -w pkg${turn}`,
+            status: 'completed',
+            input: JSON.stringify({ command: `npm test -w pkg${turn}` }),
+            output: `${Array.from({ length: 8 }, (_, l) => `ok ${l + 1} - pkg${turn} case ${l + 1}`).join('\n')}\n# pass 8\n<shellId: ${n} completed with exit code 0>`,
+          }),
+        );
         break;
       case 7: {
         const sid = `ps${turn}`;
-        items.push(tool(id, min, { name: 'task', title: `Audit callers of pkg${turn}`, status: 'completed', input: JSON.stringify({ description: `Audit callers of pkg${turn}` }), output: `pkg${turn}: ${turn % 4} exports without callers.` }));
-        subagents.push({ id: sid, parent_tool_call_id: id, name: `Audit callers of pkg${turn}`, description: `List the callers of pkg${turn}'s exports.`, status: 'completed', started_at: time, ended_at: ago(min - 1), model: 'gpt-5-mini', effort: 'low', tokens: 9_000 + turn, tool_calls: 3, result_summary: `pkg${turn}: ${turn % 4} exports without callers.` });
+        items.push(
+          tool(id, min, {
+            name: 'task',
+            title: `Audit callers of pkg${turn}`,
+            status: 'completed',
+            input: JSON.stringify({ description: `Audit callers of pkg${turn}` }),
+            output: `pkg${turn}: ${turn % 4} exports without callers.`,
+          }),
+        );
+        subagents.push({
+          id: sid,
+          parent_tool_call_id: id,
+          name: `Audit callers of pkg${turn}`,
+          description: `List the callers of pkg${turn}'s exports.`,
+          status: 'completed',
+          started_at: time,
+          ended_at: ago(min - 1),
+          model: 'gpt-5-mini',
+          effort: 'low',
+          tokens: 9_000 + turn,
+          tool_calls: 3,
+          result_summary: `pkg${turn}: ${turn % 4} exports without callers.`,
+        });
         agentItems[sid] = [
-          tool(`${sid}-g`, min - 0.5, { name: 'grep', title: `Search "export" in pkg${turn}`, status: 'completed', output: '4 matches' }, sid),
-          { id: `${sid}-m`, kind: 'assistant', time: ago(min - 1), agent_id: sid, text: `pkg${turn}: ${turn % 4} exports without callers.` },
+          tool(
+            `${sid}-g`,
+            min - 0.5,
+            { name: 'grep', title: `Search "export" in pkg${turn}`, status: 'completed', output: '4 matches' },
+            sid,
+          ),
+          {
+            id: `${sid}-m`,
+            kind: 'assistant',
+            time: ago(min - 1),
+            agent_id: sid,
+            text: `pkg${turn}: ${turn % 4} exports without callers.`,
+          },
         ];
         break;
       }
-      case 8: case 18:
-        items.push(tool(id, min, { name: 'sql', title: 'Update todos', status: 'completed', input: JSON.stringify({ query: `UPDATE todos SET status = 'done' WHERE id = 'pkg${turn}'` }), output: '1 row(s) updated.' }));
+      case 8:
+      case 18:
+        items.push(
+          tool(id, min, {
+            name: 'sql',
+            title: 'Update todos',
+            status: 'completed',
+            input: JSON.stringify({ query: `UPDATE todos SET status = 'done' WHERE id = 'pkg${turn}'` }),
+            output: '1 row(s) updated.',
+          }),
+        );
         break;
       default:
         items.push({ id, kind: 'assistant', time, text: reply(turn) });
@@ -341,25 +599,82 @@ export function seed(): MockState {
   const wholeTexts: Record<string, string> = {};
   const meta: Meta = {
     version: 'dev-mock',
-    output_styles: [{ name: 'Simplified Technical English', text: 'Write in ASD-STE100 Simplified Technical English. Be brief.\n\nGive the answer first. One topic in each sentence. Use the active voice.' }],
-    recent_workdirs: ['/home/user/projects/unified-agent-manager', '/home/user/dotfiles', '/home/user/projects/notes-site', '/home/user/projects/scratch'],
+    output_styles: [
+      {
+        name: 'Simplified Technical English',
+        text: 'Write in ASD-STE100 Simplified Technical English. Be brief.\n\nGive the answer first. One topic in each sentence. Use the active voice.',
+      },
+    ],
+    recent_workdirs: [
+      '/home/user/projects/unified-agent-manager',
+      '/home/user/dotfiles',
+      '/home/user/projects/notes-site',
+      '/home/user/projects/scratch',
+    ],
     providers: [
       {
         name: 'copilot',
         display_name: 'GitHub Copilot',
         available: true,
-        capabilities: { ...CAPS, titles: true, host_tools: true, github_mcp: true, assisted_permissions: true, custom_agents: true },
+        capabilities: {
+          ...CAPS,
+          titles: true,
+          host_tools: true,
+          github_mcp: true,
+          assisted_permissions: true,
+          custom_agents: true,
+        },
         cheapest_model: 'gpt-5-mini',
         models: [
           // `auto` reports no media and is not gated; kimi-k3 and the flash model take text only.
-          { id: 'auto', name: 'Fusion', efforts: ['fusion-standard', 'fusion-high'], unavailable_efforts: [{ effort: 'fusion-max', reason: 'Upgrade your Copilot plan to use this preference.' }] },
-          { id: 'claude-haiku-4.5', name: 'Claude Haiku 4.5', efforts: ['low', 'medium', 'high'], context_sizes: SIZES, media: { images: true, pdf: true, max_images: 20, types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'] } },
-          { id: 'gpt-5.6-luna', name: 'GPT-5.6 Luna', efforts: ['low', 'medium', 'high', 'xhigh'], context_sizes: SIZES, media: { images: true, pdf: true, max_images: 10 } },
-          { id: 'gpt-5-mini', name: 'GPT-5 mini', efforts: ['low', 'medium', 'high'], media: { images: true, pdf: false, max_images: 4, types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } },
+          {
+            id: 'auto',
+            name: 'Fusion',
+            efforts: ['fusion-standard', 'fusion-high'],
+            unavailable_efforts: [
+              { effort: 'fusion-max', reason: 'Upgrade your Copilot plan to use this preference.' },
+            ],
+          },
+          {
+            id: 'claude-haiku-4.5',
+            name: 'Claude Haiku 4.5',
+            efforts: ['low', 'medium', 'high'],
+            context_sizes: SIZES,
+            media: {
+              images: true,
+              pdf: true,
+              max_images: 20,
+              types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'],
+            },
+          },
+          {
+            id: 'gpt-5.6-luna',
+            name: 'GPT-5.6 Luna',
+            efforts: ['low', 'medium', 'high', 'xhigh'],
+            context_sizes: SIZES,
+            media: { images: true, pdf: true, max_images: 10 },
+          },
+          {
+            id: 'gpt-5-mini',
+            name: 'GPT-5 mini',
+            efforts: ['low', 'medium', 'high'],
+            media: {
+              images: true,
+              pdf: false,
+              max_images: 4,
+              types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
+            },
+          },
           { id: 'mai-code-1.1-flash', name: 'MAI-Code-1.1-Flash', media: { images: false, pdf: false } },
           { id: 'kimi-k3', name: 'Kimi K3', media: { images: false, pdf: false } },
           // A custom (BYOM) model, as the service lists it after Copilot's own.
-          { id: 'openrouter/qwen/qwen3-coder', name: 'Qwen3 Coder', efforts: [], context_sizes: [], media: { images: false, pdf: false } },
+          {
+            id: 'openrouter/qwen/qwen3-coder',
+            name: 'Qwen3 Coder',
+            efforts: [],
+            context_sizes: [],
+            media: { images: false, pdf: false },
+          },
         ],
       },
     ],
@@ -377,7 +692,14 @@ export function seed(): MockState {
       default_branch: 'main',
       branch_link: 'https://github.com/RandomCodeSpace/unified-agent-manager/tree/{branch}',
     },
-    { id: 'p2', name: 'dotfiles', dir: '/home/user/dotfiles', created_at: ago(60 * 24 * 4), badge: { text: 'DF', color: 'teal' }, no_git: 'not_repository' },
+    {
+      id: 'p2',
+      name: 'dotfiles',
+      dir: '/home/user/dotfiles',
+      created_at: ago(60 * 24 * 4),
+      badge: { text: 'DF', color: 'teal' },
+      no_git: 'not_repository',
+    },
     {
       id: 'p3',
       name: 'notes-site',
@@ -539,14 +861,44 @@ export function seed(): MockState {
       capabilities: { ...CAPS, execution_modes: true, assisted_permissions: true },
       execution: { known: true, mode: 'interactive' },
       // No model call in flight: the tests run locally.
-      turn_activity: { intent: 'Running the redraw tests', todos: { known: false, touched: false, todos: [], counts: {} }, phase: { kind: 'local', since: ago(0.7), tool: 'bash', detail: 'go test ./internal/vterm/... -run Redraw -count=1' } },
+      turn_activity: {
+        intent: 'Running the redraw tests',
+        todos: { known: false, touched: false, todos: [], counts: {} },
+        phase: {
+          kind: 'local',
+          since: ago(0.7),
+          tool: 'bash',
+          detail: 'go test ./internal/vterm/... -run Redraw -count=1',
+        },
+      },
       background_tasks: {
         known: true,
         tasks: [
-          { id: 'bg-watch', description: 'Repeat the redraw tests', command: 'go test ./internal/vterm/... -run Redraw -count=200', status: 'running', started_at: ago(3) },
-          { id: 'bg-docs', description: 'Serve the docs preview', command: 'npx vite --host 127.0.0.1 --port 8765 docs', status: 'completed', started_at: ago(8), ended_at: ago(5) },
+          {
+            id: 'bg-watch',
+            description: 'Repeat the redraw tests',
+            command: 'go test ./internal/vterm/... -run Redraw -count=200',
+            status: 'running',
+            started_at: ago(3),
+          },
+          {
+            id: 'bg-docs',
+            description: 'Serve the docs preview',
+            command: 'npx vite --host 127.0.0.1 --port 8765 docs',
+            status: 'completed',
+            started_at: ago(8),
+            ended_at: ago(5),
+          },
           // An attached shell: the provider keeps no output to read, so it has no Output.
-          { id: 'bg-lint', description: 'Lint the web package', command: 'npm run lint', status: 'completed', started_at: ago(10), ended_at: ago(9), output_unreadable: true },
+          {
+            id: 'bg-lint',
+            description: 'Lint the web package',
+            command: 'npm run lint',
+            status: 'completed',
+            started_at: ago(10),
+            ended_at: ago(9),
+            output_unreadable: true,
+          },
         ],
       },
       queued: 1,
@@ -562,7 +914,17 @@ export function seed(): MockState {
       created_at: ago(9),
       updated_at: ago(1),
       // The running turn's usage so far: the head counts its tokens and speed live.
-      turn_timings: [{ id: 'tt-r1', user_item_id: 'i1', started_at: ago(9), state: 'working', input_tokens: 61_200, output_tokens: 4_100, generation_ms: 79_000 }],
+      turn_timings: [
+        {
+          id: 'tt-r1',
+          user_item_id: 'i1',
+          started_at: ago(9),
+          state: 'working',
+          input_tokens: 61_200,
+          output_tokens: 4_100,
+          generation_ms: 79_000,
+        },
+      ],
       items: [
         {
           id: 'i1',
@@ -582,8 +944,22 @@ export function seed(): MockState {
           time: ago(8),
           text: 'I will look at what `Redraw` replays on attach. The pattern from the earlier private-mode fix suggests the focus-event mode (`?1004`) is tracked but never re-emitted.',
         },
-        tool('i3', 8, { name: 'view', title: 'Read internal/vterm/redraw.go', status: 'completed', input: '{"path":"internal/vterm/redraw.go"}', output: '112 lines' }),
-        { ...tool('i3b', 8, { name: 'view', status: 'completed', input: '{"path":"docs/assets/attach-flow.png"}', output: 'Image: docs/assets/attach-flow.png' }), images: [{ id: 'img-png-seed3', mime: 'image/png', size: 20480, name: 'attach-flow.png' }] },
+        tool('i3', 8, {
+          name: 'view',
+          title: 'Read internal/vterm/redraw.go',
+          status: 'completed',
+          input: '{"path":"internal/vterm/redraw.go"}',
+          output: '112 lines',
+        }),
+        {
+          ...tool('i3b', 8, {
+            name: 'view',
+            status: 'completed',
+            input: '{"path":"docs/assets/attach-flow.png"}',
+            output: 'Image: docs/assets/attach-flow.png',
+          }),
+          images: [{ id: 'img-png-seed3', mime: 'image/png', size: 20480, name: 'attach-flow.png' }],
+        },
         tool('i4', 6, {
           name: 'grep',
           title: 'Search "1004" in internal/vterm',
@@ -597,8 +973,19 @@ export function seed(): MockState {
           time: ago(5),
           text: 'Confirmed: `focusEvents` is recorded in `modes.go` but `Redraw` never replays it. Adding `replayFocusEvents` after the private-mode replay so the order matches the attach client.',
         },
-        { id: 'trail-i6', kind: 'notice', time: ago(4), text: 'uam trail: Thread "Fix terminal modes" edited internal/vterm/redraw.go 3 min ago and is still running. Re-read it first.' },
-        tool('i6', 4, { name: 'edit', title: 'Edit internal/vterm/redraw.go', status: 'completed', input: '{"path":"internal/vterm/redraw.go"}', output: EDIT_DIFF }),
+        {
+          id: 'trail-i6',
+          kind: 'notice',
+          time: ago(4),
+          text: 'uam trail: Thread "Fix terminal modes" edited internal/vterm/redraw.go 3 min ago and is still running. Re-read it first.',
+        },
+        tool('i6', 4, {
+          name: 'edit',
+          title: 'Edit internal/vterm/redraw.go',
+          status: 'completed',
+          input: '{"path":"internal/vterm/redraw.go"}',
+          output: EDIT_DIFF,
+        }),
         {
           id: 'i6b',
           kind: 'assistant',
@@ -613,9 +1000,18 @@ export function seed(): MockState {
 
 The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the upstream tracker has the [original report](https://example.com/issue/56.png).`,
         },
-        tool('fuse-i6', 2, { name: 'web_fetch', title: 'Fetch reference documentation', status: 'failed', input: '{"url":"https://example.com/docs/reference"}', output: 'uam fuse: example.com/docs refused 403 at 14:02 UTC; reopens 20:02 UTC' }),
+        tool('fuse-i6', 2, {
+          name: 'web_fetch',
+          title: 'Fetch reference documentation',
+          status: 'failed',
+          input: '{"url":"https://example.com/docs/reference"}',
+          output: 'uam fuse: example.com/docs refused 403 at 14:02 UTC; reopens 20:02 UTC',
+        }),
         tool('i7', 1, {
-          name: 'bash', title: 'go test ./internal/vterm/...', status: 'running', input: 'go test ./internal/vterm/... -run Redraw -count=1',
+          name: 'bash',
+          title: 'go test ./internal/vterm/...',
+          status: 'running',
+          input: 'go test ./internal/vterm/... -run Redraw -count=1',
           // The newest output lines, as the service keeps them for a running command: the strip's peek shows them.
           tail: [
             { text: '=== RUN   TestRedrawReplaysPrivateModes' },
@@ -628,14 +1024,36 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
           ],
         }),
         tool('i8', 1, {
-          name: 'bash', title: 'go test ./internal/attach/...', status: 'failed',
-          display_arg: 'go test ./internal/attach/...', has_input: true, has_output: true,
+          name: 'bash',
+          title: 'go test ./internal/attach/...',
+          status: 'failed',
+          display_arg: 'go test ./internal/attach/...',
+          has_input: true,
+          has_output: true,
           tests: { passed: 14, failed: 1 },
         }),
       ],
       interactions: [
-        { id: 'perm-i6', kind: 'permission', title: 'Write file', detail: 'internal/vterm/redraw.go', state: 'answered', resolution: 'allowed (yolo)', time: ago(4), tool_call_id: 'i6' },
-        { id: 'perm-i7', kind: 'permission', title: 'Run shell command', detail: 'go test ./internal/vterm/... -run Redraw -count=1', state: 'answered', resolution: 'Allow once', time: ago(1), tool_call_id: 'i7' },
+        {
+          id: 'perm-i6',
+          kind: 'permission',
+          title: 'Write file',
+          detail: 'internal/vterm/redraw.go',
+          state: 'answered',
+          resolution: 'allowed (yolo)',
+          time: ago(4),
+          tool_call_id: 'i6',
+        },
+        {
+          id: 'perm-i7',
+          kind: 'permission',
+          title: 'Run shell command',
+          detail: 'go test ./internal/vterm/... -run Redraw -count=1',
+          state: 'answered',
+          resolution: 'Allow once',
+          time: ago(1),
+          tool_call_id: 'i7',
+        },
       ],
     }),
     task({
@@ -651,7 +1069,12 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(20),
       updated_at: ago(14),
       items: [
-        { id: 'i1', kind: 'user', time: ago(20), text: 'Explain how the CPR probe decides the glyph set, and whether the doctor command reports it.' },
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(20),
+          text: 'Explain how the CPR probe decides the glyph set, and whether the doctor command reports it.',
+        },
         {
           id: 'i2',
           kind: 'assistant',
@@ -671,17 +1094,51 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       title: '',
       state: 'completed',
       // Every composer tool (Tools panel and `/btw`), with a context report and recorded usage to show.
-      capabilities: { ...CAPS, aside: true, usage: true, usage_metrics: true, context_breakdown: true, custom_agents: true },
+      capabilities: {
+        ...CAPS,
+        aside: true,
+        usage: true,
+        usage_metrics: true,
+        context_breakdown: true,
+        custom_agents: true,
+      },
       context: { used: 84_300, limit: 200_000, prompt: 82_100, cached: 61_400 },
       usage: { ai_units: 1.84 },
       outcome: 'Explained how a dumb terminal is reported',
       created_at: ago(60),
       updated_at: ago(42),
-      turn_timings: [{ id: 'tt-t3', user_item_id: 'i1', started_at: ago(60), ended_at: ago(42), state: 'completed', input_tokens: 48210, output_tokens: 1860, generation_ms: 41200, todo: { done: 3, total: 6, blocked: 1, in_progress: 1, pending: 1, open: 2 } }],
+      turn_timings: [
+        {
+          id: 'tt-t3',
+          user_item_id: 'i1',
+          started_at: ago(60),
+          ended_at: ago(42),
+          state: 'completed',
+          input_tokens: 48210,
+          output_tokens: 1860,
+          generation_ms: 41200,
+          todo: { done: 3, total: 6, blocked: 1, in_progress: 1, pending: 1, open: 2 },
+        },
+      ],
       items: [
-        { id: 'i1', kind: 'user', time: ago(60), text: 'Add a line to `uam doctor` that reports the detected terminal and glyph set.' },
-        { id: 'r1', kind: 'reasoning', time: ago(58), text: '`doctor.go` prints rows through `printRow`; the terminal probe already exposes `term.Describe()`. One line plus a test.' },
-        tool('i2', 55, { name: 'edit', title: 'Edit cmd/doctor.go', status: 'completed', output: '@@ -30,4 +30,5 @@\n \tprintRow("shell", shell)\n+\tprintRow("terminal", term.Describe())' }),
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(60),
+          text: 'Add a line to `uam doctor` that reports the detected terminal and glyph set.',
+        },
+        {
+          id: 'r1',
+          kind: 'reasoning',
+          time: ago(58),
+          text: '`doctor.go` prints rows through `printRow`; the terminal probe already exposes `term.Describe()`. One line plus a test.',
+        },
+        tool('i2', 55, {
+          name: 'edit',
+          title: 'Edit cmd/doctor.go',
+          status: 'completed',
+          output: '@@ -30,4 +30,5 @@\n \tprintRow("shell", shell)\n+\tprintRow("terminal", term.Describe())',
+        }),
         tool('i3', 50, { name: 'bash', title: 'go test ./cmd/...', status: 'completed', output: 'ok  \tcmd\t0.41s' }),
         {
           id: 'i4',
@@ -719,12 +1176,26 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       state_detail: 'Provider process exited (code 1)',
       failure_kind: 'query',
       spawned_by: 't3',
-      capabilities: { ...CAPS, assisted_unavailable: 'the Copilot CLI kept permission mode "manual" instead of assisted; Assisted needs the CLI\'s AUTO_APPROVAL feature flag, which this CLI or its policy did not apply' },
+      capabilities: {
+        ...CAPS,
+        assisted_unavailable:
+          'the Copilot CLI kept permission mode "manual" instead of assisted; Assisted needs the CLI\'s AUTO_APPROVAL feature flag, which this CLI or its policy did not apply',
+      },
       created_at: ago(140),
       updated_at: ago(130),
       items: [
-        { id: 'i1', kind: 'user', time: ago(140), text: 'Bump every action in .github/workflows to the current release and keep the SHA pins.' },
-        tool('i2', 138, { name: 'bash', title: 'gh api repos/actions/checkout/releases/latest', status: 'failed', output: 'gh: HTTP 401 Bad credentials' }),
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(140),
+          text: 'Bump every action in .github/workflows to the current release and keep the SHA pins.',
+        },
+        tool('i2', 138, {
+          name: 'bash',
+          title: 'gh api repos/actions/checkout/releases/latest',
+          status: 'failed',
+          output: 'gh: HTTP 401 Bad credentials',
+        }),
         { id: 'i3', kind: 'notice', time: ago(130), text: 'Error: provider process exited (code 1).' },
       ],
     }),
@@ -739,7 +1210,12 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(60 * 26 + 5),
       updated_at: ago(60 * 26),
       items: [
-        { id: 'i1', kind: 'user', time: ago(60 * 26 + 5), text: 'Remove every mention of the tmux backend from docs/ now that the native backend shipped.' },
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(60 * 26 + 5),
+          text: 'Remove every mention of the tmux backend from docs/ now that the native backend shipped.',
+        },
         // A message of only attachments, one of them no longer stored.
         {
           id: 'i2',
@@ -765,10 +1241,23 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       pending: 1,
       created_at: ago(7),
       updated_at: ago(3),
-      turn_activity: { todos: { known: false, touched: false, todos: [], counts: {} }, phase: { kind: 'waiting', since: ago(3), detail: 'approve bash' } },
+      turn_activity: {
+        todos: { known: false, touched: false, todos: [], counts: {} },
+        phase: { kind: 'waiting', since: ago(3), detail: 'approve bash' },
+      },
       items: [
-        { id: 'i1', kind: 'user', time: ago(7), text: 'Startup takes 800ms. Find what is slow and move the aliases into their own file.' },
-        tool('i2', 6, { name: 'bash', title: 'zsh -xv -i -c exit 2>&1 | head -200', status: 'completed', output: '… compinit: 412ms\n… nvm.sh: 290ms' }),
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(7),
+          text: 'Startup takes 800ms. Find what is slow and move the aliases into their own file.',
+        },
+        tool('i2', 6, {
+          name: 'bash',
+          title: 'zsh -xv -i -c exit 2>&1 | head -200',
+          status: 'completed',
+          output: '… compinit: 412ms\n… nvm.sh: 290ms',
+        }),
         {
           id: 'i3',
           kind: 'assistant',
@@ -791,13 +1280,37 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       // The provider compacts the conversation while the turn runs; an earlier compaction left its notice.
       compacting: true,
       // Compaction is a model call of the Thread's own, with the Thread's model.
-      turn_activity: { todos: { known: false, touched: false, todos: [], counts: {} }, phase: { kind: 'model', by: 'compaction', since: ago(0.3), model: 'claude-haiku-4.5', calls: 1 } },
+      turn_activity: {
+        todos: { known: false, touched: false, todos: [], counts: {} },
+        phase: { kind: 'model', by: 'compaction', since: ago(0.3), model: 'claude-haiku-4.5', calls: 1 },
+      },
       // t20's message waits here (pair mp-t20): the linked threads reader says where it stands.
       queued: 1,
-      queue: [{ request_id: 'uam-peer-m9', text: 'Which terminals does the CPR probe treat as wide? I am writing the glyph section now.', queued_at: ago(0.5), from: { pair: 'mp-t20', message: 'm9', from: 't20', from_name: 'Replay focus events on re-attach', from_project: 'unified-agent-manager' } }],
+      queue: [
+        {
+          request_id: 'uam-peer-m9',
+          text: 'Which terminals does the CPR probe treat as wide? I am writing the glyph section now.',
+          queued_at: ago(0.5),
+          from: {
+            pair: 'mp-t20',
+            message: 'm9',
+            from: 't20',
+            from_name: 'Replay focus events on re-attach',
+            from_project: 'unified-agent-manager',
+          },
+        },
+      ],
       created_at: ago(0),
       updated_at: ago(0),
-      items: [{ id: 'n0', kind: 'notice', time: ago(0), text: 'Compacted the conversation · freed 41,210 tokens.' }, { id: 'i1', kind: 'user', time: ago(0), text: 'Which of these aliases are never used? Check the zsh history file.\n\n```sh\nalias gs="git status"\nalias gl="git log --oneline"\nalias dcu="docker compose up"\nalias serve="python -m http.server"\n```' }],
+      items: [
+        { id: 'n0', kind: 'notice', time: ago(0), text: 'Compacted the conversation · freed 41,210 tokens.' },
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(0),
+          text: 'Which of these aliases are never used? Check the zsh history file.\n\n```sh\nalias gs="git status"\nalias gl="git log --oneline"\nalias dcu="docker compose up"\nalias serve="python -m http.server"\n```',
+        },
+      ],
     }),
     task({
       id: 't8',
@@ -811,9 +1324,30 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       subagents_running: 2,
       // Three earlier turns changed the list (their records are in `turnTodos`); the fourth runs.
       turn_timings: [
-        { id: 'tt-t8-1', user_item_id: 'h1', started_at: ago(45), ended_at: ago(40), state: 'completed', todo: { done: 1, total: 3, pending: 2, open: 2 } },
-        { id: 'tt-t8-2', user_item_id: 'h2', started_at: ago(35), ended_at: ago(28), state: 'completed', todo: { done: 2, total: 6, blocked: 1, in_progress: 1, pending: 2, open: 3 } },
-        { id: 'tt-t8-3', user_item_id: 'h3', started_at: ago(22), ended_at: ago(16), state: 'completed', todo: { total: 4, blocked: 1, in_progress: 2, pending: 1, open: 3 } },
+        {
+          id: 'tt-t8-1',
+          user_item_id: 'h1',
+          started_at: ago(45),
+          ended_at: ago(40),
+          state: 'completed',
+          todo: { done: 1, total: 3, pending: 2, open: 2 },
+        },
+        {
+          id: 'tt-t8-2',
+          user_item_id: 'h2',
+          started_at: ago(35),
+          ended_at: ago(28),
+          state: 'completed',
+          todo: { done: 2, total: 6, blocked: 1, in_progress: 1, pending: 2, open: 3 },
+        },
+        {
+          id: 'tt-t8-3',
+          user_item_id: 'h3',
+          started_at: ago(22),
+          ended_at: ago(16),
+          state: 'completed',
+          todo: { total: 4, blocked: 1, in_progress: 2, pending: 1, open: 3 },
+        },
         { id: 'tt-t8-4', user_item_id: 'i1', started_at: ago(12), state: 'working' },
       ],
       // The agents' todo list in all four stages: two subagents' rows in progress, one blocked, two to do. Its
@@ -826,13 +1360,54 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
           touched: true,
           todos: [
             { id: 'plan', title: 'Split the audit into markup and contrast', status: 'done', changed_at: ago(11) },
-            { id: 'alt', title: 'Survey templates for missing alt text and labels', status: 'in_progress', agent_id: 'a1', changed_at: ago(10), depends_on: ['plan'] },
-            { id: 'headings', title: 'Fix the heading order', status: 'done', agent_id: 'a4', changed_at: ago(9), depends_on: ['plan'] },
-            { id: 'contrast', title: 'Check contrast of the theme tokens', status: 'in_progress', agent_id: 'a2', changed_at: ago(1), depends_on: ['plan', 'tokens'], reopened: 2 },
-            { id: 'tokens', title: 'Fix low-contrast tokens', status: 'done', changed_at: ago(2), depends_on: ['contrast'] },
+            {
+              id: 'alt',
+              title: 'Survey templates for missing alt text and labels',
+              status: 'in_progress',
+              agent_id: 'a1',
+              changed_at: ago(10),
+              depends_on: ['plan'],
+            },
+            {
+              id: 'headings',
+              title: 'Fix the heading order',
+              status: 'done',
+              agent_id: 'a4',
+              changed_at: ago(9),
+              depends_on: ['plan'],
+            },
+            {
+              id: 'contrast',
+              title: 'Check contrast of the theme tokens',
+              status: 'in_progress',
+              agent_id: 'a2',
+              changed_at: ago(1),
+              depends_on: ['plan', 'tokens'],
+              reopened: 2,
+            },
+            {
+              id: 'tokens',
+              title: 'Fix low-contrast tokens',
+              status: 'done',
+              changed_at: ago(2),
+              depends_on: ['contrast'],
+            },
             { id: 'install', title: 'Install axe-core', status: 'pending' },
-            { id: 'lint', title: 'Run the accessibility linter', status: 'blocked', note: 'axe-core is not installed in this project.', agent_id: 'a3', changed_at: ago(10), depends_on: ['install', 'alt'] },
-            { id: 'summary', title: 'Summarise the fixes in the reply', status: 'pending', depends_on: ['alt', 'headings', 'contrast', 'lint'] },
+            {
+              id: 'lint',
+              title: 'Run the accessibility linter',
+              status: 'blocked',
+              note: 'axe-core is not installed in this project.',
+              agent_id: 'a3',
+              changed_at: ago(10),
+              depends_on: ['install', 'alt'],
+            },
+            {
+              id: 'summary',
+              title: 'Summarise the fixes in the reply',
+              status: 'pending',
+              depends_on: ['alt', 'headings', 'contrast', 'lint'],
+            },
           ],
           counts: { done: 3, total: 8, blocked: 1, in_progress: 2, pending: 2, open: 4 },
           now: 'contrast',
@@ -841,10 +1416,30 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(12),
       updated_at: ago(2),
       items: [
-        { id: 'i1', kind: 'user', time: ago(12), text: 'Audit templates/post.html for accessibility problems and fix what is safe to fix. Check contrast of the theme tokens too.' },
-        { id: 'i2', kind: 'assistant', time: ago(11), text: 'Splitting this into two independent surveys so they can run in parallel: markup and contrast.\n\n1. **Split the audit into markup and contrast.** One subagent per survey.\n2. **Survey templates for missing alt text and labels.** The markup pass.\n3. **Check contrast of the theme tokens.** Against WCAG AA.\n4. **Run the accessibility linter.** Once axe-core is in.\n\n> [!QUESTION]\n> axe-core is not installed. How should I get it?\n>\n> - Add it as a dev dependency\n> - Run it with npx, no install\n> - Skip the linter\n\n> [!WARNING]\n> The contrast fixes change two theme tokens; check the dark theme after.' },
-        tool('i3', 11, { name: 'task', title: 'Survey templates for missing alt text and labels', status: 'running', input: '{"description":"Survey templates for missing alt text and labels"}' }),
-        tool('i4', 11, { name: 'task', title: 'Check contrast of the theme tokens', status: 'running', input: '{"description":"Check contrast of the theme tokens"}' }),
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(12),
+          text: 'Audit templates/post.html for accessibility problems and fix what is safe to fix. Check contrast of the theme tokens too.',
+        },
+        {
+          id: 'i2',
+          kind: 'assistant',
+          time: ago(11),
+          text: 'Splitting this into two independent surveys so they can run in parallel: markup and contrast.\n\n1. **Split the audit into markup and contrast.** One subagent per survey.\n2. **Survey templates for missing alt text and labels.** The markup pass.\n3. **Check contrast of the theme tokens.** Against WCAG AA.\n4. **Run the accessibility linter.** Once axe-core is in.\n\n> [!QUESTION]\n> axe-core is not installed. How should I get it?\n>\n> - Add it as a dev dependency\n> - Run it with npx, no install\n> - Skip the linter\n\n> [!WARNING]\n> The contrast fixes change two theme tokens; check the dark theme after.',
+        },
+        tool('i3', 11, {
+          name: 'task',
+          title: 'Survey templates for missing alt text and labels',
+          status: 'running',
+          input: '{"description":"Survey templates for missing alt text and labels"}',
+        }),
+        tool('i4', 11, {
+          name: 'task',
+          title: 'Check contrast of the theme tokens',
+          status: 'running',
+          input: '{"description":"Check contrast of the theme tokens"}',
+        }),
         tool('i5', 11, {
           name: 'task',
           title: 'Run the accessibility linter',
@@ -857,25 +1452,95 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
           title: 'Check the heading order',
           status: 'completed',
           input: '{"description":"Check the heading order"}',
-          output: '## Heading order\n\n**The byline skips a level** in `templates/post.html`: it jumps from `h1` to `h3`. Demoted it to `h2`; [list.html](templates/list.html) nests correctly.\n\n- `templates/post.html`: 1 change\n- `templates/list.html`: no change',
+          output:
+            '## Heading order\n\n**The byline skips a level** in `templates/post.html`: it jumps from `h1` to `h3`. Demoted it to `h2`; [list.html](templates/list.html) nests correctly.\n\n- `templates/post.html`: 1 change\n- `templates/list.html`: no change',
         }),
       ],
       subagents: [a1, a2, a3, a4, a6],
       agentItems: {
         a4: [
-          tool('w1', 11, { name: 'grep', title: 'Search "<h[1-6]" in templates', status: 'completed', output: 'templates/post.html:9\ntemplates/post.html:14\ntemplates/list.html:7' }, 'a4'),
-          tool('w2', 10, { name: 'edit', title: 'Edit templates/post.html', status: 'completed', output: '@@ -14,1 +14,1 @@\n-<h3 class="byline">\n+<h2 class="byline">' }, 'a4'),
-          { id: 'w3', kind: 'assistant', time: ago(9), agent_id: 'a4', text: 'The byline was an `h3` under an `h1`; it is an `h2` now. `list.html` nests correctly.' },
+          tool(
+            'w1',
+            11,
+            {
+              name: 'grep',
+              title: 'Search "<h[1-6]" in templates',
+              status: 'completed',
+              output: 'templates/post.html:9\ntemplates/post.html:14\ntemplates/list.html:7',
+            },
+            'a4',
+          ),
+          tool(
+            'w2',
+            10,
+            {
+              name: 'edit',
+              title: 'Edit templates/post.html',
+              status: 'completed',
+              output: '@@ -14,1 +14,1 @@\n-<h3 class="byline">\n+<h2 class="byline">',
+            },
+            'a4',
+          ),
+          {
+            id: 'w3',
+            kind: 'assistant',
+            time: ago(9),
+            agent_id: 'a4',
+            text: 'The byline was an `h3` under an `h1`; it is an `h2` now. `list.html` nests correctly.',
+          },
         ],
         a3: [
-          tool('v1', 11, { name: 'bash', title: 'npx axe http://localhost:4000/post', status: 'failed', output: 'npm ERR! could not determine executable to run' }, 'a3'),
-          { id: 'v2', kind: 'assistant', time: ago(10), agent_id: 'a3', text: '`axe-core` is not installed and I was told not to add dependencies. Stopping here.' },
+          tool(
+            'v1',
+            11,
+            {
+              name: 'bash',
+              title: 'npx axe http://localhost:4000/post',
+              status: 'failed',
+              output: 'npm ERR! could not determine executable to run',
+            },
+            'a3',
+          ),
+          {
+            id: 'v2',
+            kind: 'assistant',
+            time: ago(10),
+            agent_id: 'a3',
+            text: '`axe-core` is not installed and I was told not to add dependencies. Stopping here.',
+          },
         ],
         a1: [
-          { id: 's00', kind: 'user', time: ago(11), agent_id: 'a1', text: 'Check every template under `templates/` for images without alt text and form inputs without labels. Fix what is safe to fix, and list anything you are not sure about instead of changing it.' },
-          { id: 's0', kind: 'reasoning', time: ago(10), agent_id: 'a1', text: 'Grep for `<img` first, then read each hit for a missing `alt`.' },
-          tool('s1', 10, { name: 'grep', title: 'Search "<img" in templates', status: 'completed', output: 'templates/post.html:13\ntemplates/list.html:22' }, 'a1'),
-          tool('s2', 9, { name: 'view', title: 'Read templates/post.html', status: 'completed', output: '64 lines' }, 'a1'),
+          {
+            id: 's00',
+            kind: 'user',
+            time: ago(11),
+            agent_id: 'a1',
+            text: 'Check every template under `templates/` for images without alt text and form inputs without labels. Fix what is safe to fix, and list anything you are not sure about instead of changing it.',
+          },
+          {
+            id: 's0',
+            kind: 'reasoning',
+            time: ago(10),
+            agent_id: 'a1',
+            text: 'Grep for `<img` first, then read each hit for a missing `alt`.',
+          },
+          tool(
+            's1',
+            10,
+            {
+              name: 'grep',
+              title: 'Search "<img" in templates',
+              status: 'completed',
+              output: 'templates/post.html:13\ntemplates/list.html:22',
+            },
+            'a1',
+          ),
+          tool(
+            's2',
+            9,
+            { name: 'view', title: 'Read templates/post.html', status: 'completed', output: '64 lines' },
+            'a1',
+          ),
           {
             id: 's3',
             kind: 'assistant',
@@ -883,12 +1548,28 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
             agent_id: 'a1',
             text: 'The cover image has no `alt`. The list template uses a decorative image with an empty alt, which is fine. Fixing the cover.',
           },
-          tool('s4', 7, { name: 'edit', title: 'Edit templates/post.html', status: 'completed', output: TEMPLATE_DIFF }, 'a1'),
+          tool(
+            's4',
+            7,
+            { name: 'edit', title: 'Edit templates/post.html', status: 'completed', output: TEMPLATE_DIFF },
+            'a1',
+          ),
           tool('s5', 2, { name: 'bash', title: 'npx html-validate templates/', status: 'running' }, 'a1'),
         ],
         a2: [
-          tool('u1', 10, { name: 'view', title: 'Read assets/theme.css', status: 'completed', output: '41 lines' }, 'a2'),
-          { id: 'u2', kind: 'assistant', time: ago(6), agent_id: 'a2', text: '`--muted: #999` on white is 2.85:1, below AA for body text. Trying a warmer, darker value.' },
+          tool(
+            'u1',
+            10,
+            { name: 'view', title: 'Read assets/theme.css', status: 'completed', output: '41 lines' },
+            'a2',
+          ),
+          {
+            id: 'u2',
+            kind: 'assistant',
+            time: ago(6),
+            agent_id: 'a2',
+            text: '`--muted: #999` on white is 2.85:1, below AA for body text. Trying a warmer, darker value.',
+          },
           tool('u3', 3, { name: 'bash', title: 'node scripts/contrast.mjs', status: 'running' }, 'a2'),
         ],
       },
@@ -898,25 +1579,115 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       project_id: 'p1',
       workdir: p('p1'),
       model: 'gpt-6-luna',
-      name: 'Chart this month\'s commits',
+      name: "Chart this month's commits",
       title: '',
       state: 'completed',
       created_at: ago(14),
       updated_at: ago(11),
       items: [
-        { id: 'i1', kind: 'user', time: ago(14), text: 'Chart commits per day this month, and lines of code per file type.' },
-        tool('call-chart-1', 13, { name: 'uam_chart', title: 'Chart: Commits per day, September', status: 'completed', input: JSON.stringify({ title: 'Commits per day, September', kind: 'line', x: 'day', y: ['commits'], format: 'csv', command: 'git log … | uniq -c' }), output: 'Charted "Commits per day, September" (line) for the owner from 30 rows.' }),
-        tool('call-chart-2', 12, { name: 'uam_chart', title: 'Chart: Lines of code per file type', status: 'completed', input: JSON.stringify({ title: 'Lines of code per file type', kind: 'bar', x: 'type', y: ['lines'], format: 'csv', command: 'git ls-files | …' }), output: 'Charted "Lines of code per file type" (bar) for the owner from 6 rows.' }),
-        tool('call-chart-3', 12, { name: 'uam_chart', title: 'Chart: Changes per week, by area', status: 'completed', input: JSON.stringify({ title: 'Changes per week, by area', kind: 'line', x: 'week', y: ['web', 'go', 'docs', 'tests'], format: 'csv' }), output: 'Charted "Changes per week, by area" (line) for the owner from 10 rows.' }),
-        tool('call-chart-4', 12, { name: 'uam_chart', title: 'Chart: CI runs per week, with failures and retries', status: 'completed', input: JSON.stringify({ title: 'CI runs per week, with failures and retries', kind: 'bar', x: 'week', y: ['runs', 'failed', 'retried'], format: 'csv' }), output: 'Charted "CI runs per week, with failures and retries" (bar) for the owner from 8 rows.' }),
-        { id: 'i4', kind: 'assistant', time: ago(11), text: 'September had **113 commits**, about 3.8 a day. The busiest days were the 20th (9) and the 13th (8); weekends are mostly empty.\n\nGo is most of the code at 41k lines across 212 files; the web UI adds 28k in TSX and TS.' },
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(14),
+          text: 'Chart commits per day this month, and lines of code per file type.',
+        },
+        tool('call-chart-1', 13, {
+          name: 'uam_chart',
+          title: 'Chart: Commits per day, September',
+          status: 'completed',
+          input: JSON.stringify({
+            title: 'Commits per day, September',
+            kind: 'line',
+            x: 'day',
+            y: ['commits'],
+            format: 'csv',
+            command: 'git log … | uniq -c',
+          }),
+          output: 'Charted "Commits per day, September" (line) for the owner from 30 rows.',
+        }),
+        tool('call-chart-2', 12, {
+          name: 'uam_chart',
+          title: 'Chart: Lines of code per file type',
+          status: 'completed',
+          input: JSON.stringify({
+            title: 'Lines of code per file type',
+            kind: 'bar',
+            x: 'type',
+            y: ['lines'],
+            format: 'csv',
+            command: 'git ls-files | …',
+          }),
+          output: 'Charted "Lines of code per file type" (bar) for the owner from 6 rows.',
+        }),
+        tool('call-chart-3', 12, {
+          name: 'uam_chart',
+          title: 'Chart: Changes per week, by area',
+          status: 'completed',
+          input: JSON.stringify({
+            title: 'Changes per week, by area',
+            kind: 'line',
+            x: 'week',
+            y: ['web', 'go', 'docs', 'tests'],
+            format: 'csv',
+          }),
+          output: 'Charted "Changes per week, by area" (line) for the owner from 10 rows.',
+        }),
+        tool('call-chart-4', 12, {
+          name: 'uam_chart',
+          title: 'Chart: CI runs per week, with failures and retries',
+          status: 'completed',
+          input: JSON.stringify({
+            title: 'CI runs per week, with failures and retries',
+            kind: 'bar',
+            x: 'week',
+            y: ['runs', 'failed', 'retried'],
+            format: 'csv',
+          }),
+          output: 'Charted "CI runs per week, with failures and retries" (bar) for the owner from 8 rows.',
+        }),
+        {
+          id: 'i4',
+          kind: 'assistant',
+          time: ago(11),
+          text: 'September had **113 commits**, about 3.8 a day. The busiest days were the 20th (9) and the 13th (8); weekends are mostly empty.\n\nGo is most of the code at 41k lines across 212 files; the web UI adds 28k in TSX and TS.',
+        },
         // Diagrams: two flowcharts, a gantt and a state diagram (React Flow through the Utility model).
-        { id: 'd1', kind: 'user', time: ago(10), text: 'Now draw how a request reaches the model, and the release timeline.' },
-        { id: 'd2', kind: 'assistant', time: ago(9), text: 'The request path, browser to model:\n\n```mermaid\nflowchart LR\n  A[Browser] -->|HTTPS| B[Sign-in proxy] --> C[uam web]\n  C --> D[(Session state)]\n  C -.-> E{Copilot CLI}\n```' },
-        { id: 'd3', kind: 'assistant', time: ago(9), text: 'And the release timeline:\n\n```mermaid\ngantt\n  title Release\n  dateFormat YYYY-MM-DD\n  section Build\n  Web bundle :a1, 2026-10-01, 3d\n  Go binary :a2, after a1, 2d\n```' },
-        { id: 'd3s', kind: 'assistant', time: ago(9), text: 'A Thread\'s states:\n\n```mermaid\nstateDiagram-v2\n  [*] --> Working\n  Working --> NeedsAnswer: asks\n  NeedsAnswer --> Working: answered\n  Working --> Finished\n  Finished --> [*]\n```' },
-        { id: 'd3e', kind: 'assistant', time: ago(9), text: 'What a Thread keeps:\n\n```mermaid\nerDiagram\n  PROJECT ||--o{ THREAD : holds\n  THREAD ||--o{ ITEM : records\n  THREAD {\n    string id PK\n    string project_id FK\n    string state\n  }\n```' },
-        { id: 'd4', kind: 'assistant', time: ago(8), text: 'Here is the request flow with the state store.\n\n```mermaid\nflowchart LR\n  browser[Browser] -->|HTTPS| proxy[Sign-in proxy] --> web[uam web Go]\n  web -->|SDK stdio| cli[Copilot CLI] --> model[Model API]\n  web -->|reads| disk[Session state]\n  cli -->|writes| disk\n```' },
+        {
+          id: 'd1',
+          kind: 'user',
+          time: ago(10),
+          text: 'Now draw how a request reaches the model, and the release timeline.',
+        },
+        {
+          id: 'd2',
+          kind: 'assistant',
+          time: ago(9),
+          text: 'The request path, browser to model:\n\n```mermaid\nflowchart LR\n  A[Browser] -->|HTTPS| B[Sign-in proxy] --> C[uam web]\n  C --> D[(Session state)]\n  C -.-> E{Copilot CLI}\n```',
+        },
+        {
+          id: 'd3',
+          kind: 'assistant',
+          time: ago(9),
+          text: 'And the release timeline:\n\n```mermaid\ngantt\n  title Release\n  dateFormat YYYY-MM-DD\n  section Build\n  Web bundle :a1, 2026-10-01, 3d\n  Go binary :a2, after a1, 2d\n```',
+        },
+        {
+          id: 'd3s',
+          kind: 'assistant',
+          time: ago(9),
+          text: "A Thread's states:\n\n```mermaid\nstateDiagram-v2\n  [*] --> Working\n  Working --> NeedsAnswer: asks\n  NeedsAnswer --> Working: answered\n  Working --> Finished\n  Finished --> [*]\n```",
+        },
+        {
+          id: 'd3e',
+          kind: 'assistant',
+          time: ago(9),
+          text: 'What a Thread keeps:\n\n```mermaid\nerDiagram\n  PROJECT ||--o{ THREAD : holds\n  THREAD ||--o{ ITEM : records\n  THREAD {\n    string id PK\n    string project_id FK\n    string state\n  }\n```',
+        },
+        {
+          id: 'd4',
+          kind: 'assistant',
+          time: ago(8),
+          text: 'Here is the request flow with the state store.\n\n```mermaid\nflowchart LR\n  browser[Browser] -->|HTTPS| proxy[Sign-in proxy] --> web[uam web Go]\n  web -->|SDK stdio| cli[Copilot CLI] --> model[Model API]\n  web -->|reads| disk[Session state]\n  cli -->|writes| disk\n```',
+        },
       ],
     }),
     // Cards drawn with uam_surface (mock/surfaces.ts serves them and patches the board); a tool row shows a card only with its surface_id.
@@ -932,37 +1703,179 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       updated_at: ago(1),
       items: [
         { id: 's1', kind: 'user', time: ago(9), text: 'Run the staging migrations and keep me posted on a board.' },
-        tool('call-surface-board', 9, { name: 'uam_surface', title: 'Surface: migrate-staging', status: 'completed', surface_id: 'migrate-staging', input: JSON.stringify(surfaceBoard.create), output: 'created surface migrate-staging' }),
-        { id: 's2', kind: 'assistant', time: ago(9), text: 'The board above follows the run; I update it as each migration finishes.' },
+        tool('call-surface-board', 9, {
+          name: 'uam_surface',
+          title: 'Surface: migrate-staging',
+          status: 'completed',
+          surface_id: 'migrate-staging',
+          input: JSON.stringify(surfaceBoard.create),
+          output: 'created surface migrate-staging',
+        }),
+        {
+          id: 's2',
+          kind: 'assistant',
+          time: ago(9),
+          text: 'The board above follows the run; I update it as each migration finishes.',
+        },
         { id: 's3', kind: 'user', time: ago(8), text: 'Review the surface PR and let me pick what to fix.' },
-        tool('call-surface-review', 8, { name: 'uam_surface', title: 'Surface: review-surface-pr', status: 'completed', surface_id: 'review-surface-pr', input: JSON.stringify(surfaceReview.create), output: 'created surface review-surface-pr' }),
-        { id: 's4', kind: 'assistant', time: ago(8), text: 'Six findings, two of them high. Choose for each and send; I start on the fixes when your decisions arrive.' },
-        { id: 's4a', kind: 'user', time: ago(7), text: '[uam_surface action] {"version":"1.0","action":{"name":"review_decisions","surfaceId":"review-surface-pr","sourceComponentId":"send","timestamp":"2026-11-13T18:20:00Z","label":"Send decisions","title":"Review of #863: 6 findings","context":{"F1":["fix"],"F2":["fix"],"F3":["later"],"F4":["fix"],"F5":["skip"],"F6":["later"]}}}' },
+        tool('call-surface-review', 8, {
+          name: 'uam_surface',
+          title: 'Surface: review-surface-pr',
+          status: 'completed',
+          surface_id: 'review-surface-pr',
+          input: JSON.stringify(surfaceReview.create),
+          output: 'created surface review-surface-pr',
+        }),
+        {
+          id: 's4',
+          kind: 'assistant',
+          time: ago(8),
+          text: 'Six findings, two of them high. Choose for each and send; I start on the fixes when your decisions arrive.',
+        },
+        {
+          id: 's4a',
+          kind: 'user',
+          time: ago(7),
+          text: '[uam_surface action] {"version":"1.0","action":{"name":"review_decisions","surfaceId":"review-surface-pr","sourceComponentId":"send","timestamp":"2026-11-13T18:20:00Z","label":"Send decisions","title":"Review of #863: 6 findings","context":{"F1":["fix"],"F2":["fix"],"F3":["later"],"F4":["fix"],"F5":["skip"],"F6":["later"]}}}',
+        },
         { id: 's4b', kind: 'assistant', time: ago(7), text: 'Fixing F1, F2 and F4; F3 and F6 wait, F5 is skipped.' },
         { id: 's5', kind: 'user', time: ago(6), text: 'Then set up a load test I can tune.' },
-        tool('call-surface-params', 6, { name: 'uam_surface', title: 'Surface: load-test-params', status: 'completed', surface_id: 'load-test-params', input: JSON.stringify(surfaceParams.create), output: 'created surface load-test-params' }),
-        tool('call-surface-patch', 6, { name: 'uam_surface', title: 'Surface: migrate-staging', status: 'completed', input: JSON.stringify(surfaceBoard.patches[0]), output: 'updated data model of migrate-staging at /rows/3' }),
+        tool('call-surface-params', 6, {
+          name: 'uam_surface',
+          title: 'Surface: load-test-params',
+          status: 'completed',
+          surface_id: 'load-test-params',
+          input: JSON.stringify(surfaceParams.create),
+          output: 'created surface load-test-params',
+        }),
+        tool('call-surface-patch', 6, {
+          name: 'uam_surface',
+          title: 'Surface: migrate-staging',
+          status: 'completed',
+          input: JSON.stringify(surfaceBoard.patches[0]),
+          output: 'updated data model of migrate-staging at /rows/3',
+        }),
         { id: 's6', kind: 'assistant', time: ago(6), text: 'Set the load and press Run when ready.' },
         { id: 's7', kind: 'user', time: ago(5), text: 'Put the release notes on a card with the demo clip.' },
-        tool('call-surface-draft', 5, { name: 'uam_surface', title: 'Surface: release-draft', status: 'completed', surface_id: 'release-draft', input: '{}', output: 'created surface release-draft' }),
-        tool('call-surface-release', 5, { name: 'uam_surface', title: 'Surface: release-notes', status: 'completed', surface_id: 'release-notes', input: JSON.stringify(surfaceRelease.create), output: 'created surface release-notes' }),
-        { id: 's8', kind: 'assistant', time: ago(5), text: 'Pick the release date, and approve from the changelog when it reads right.' },
+        tool('call-surface-draft', 5, {
+          name: 'uam_surface',
+          title: 'Surface: release-draft',
+          status: 'completed',
+          surface_id: 'release-draft',
+          input: '{}',
+          output: 'created surface release-draft',
+        }),
+        tool('call-surface-release', 5, {
+          name: 'uam_surface',
+          title: 'Surface: release-notes',
+          status: 'completed',
+          surface_id: 'release-notes',
+          input: JSON.stringify(surfaceRelease.create),
+          output: 'created surface release-notes',
+        }),
+        {
+          id: 's8',
+          kind: 'assistant',
+          time: ago(5),
+          text: 'Pick the release date, and approve from the changelog when it reads right.',
+        },
         // Three cards as a model drew them in real runs, payloads verbatim.
-        { id: 'r1', kind: 'user', time: ago(4), text: 'I am about to run eight database migrations on staging, named 0041_thread_budget to 0048_vacuum_history. Show me a live board for them that you keep updated.' },
-        tool('call-real-board', 4, { name: 'uam_surface', title: 'Surface: staging-migrations', status: 'completed', surface_id: 'staging-migrations', input: JSON.stringify(surfaceRealBoard.create), output: 'created surface staging-migrations' }),
-        tool('call-real-board-patch', 4, { name: 'uam_surface', title: 'Surface: staging-migrations', status: 'completed', input: JSON.stringify(surfaceRealBoard.patches[0]), output: 'updated data model of staging-migrations' }),
-        { id: 'r2', kind: 'assistant', time: ago(4), text: 'The board shows 0044 done and 0045 failed with a lock timeout; the rest are queued.' },
-        { id: 'r3', kind: 'user', time: ago(3), text: 'Prepare a release sign-off card for v0.23.0 with the screenshot at shots/settings-page.png, a row of icons for what changed, a release date and time, a changelog dialog and an Approve button.' },
-        tool('call-real-release', 3, { name: 'uam_surface', title: 'Surface: release-signoff-v0230', status: 'completed', surface_id: 'release-signoff-v0230', input: JSON.stringify(surfaceRealRelease.create), output: 'created surface release-signoff-v0230' }),
-        { id: 'r4', kind: 'assistant', time: ago(3), text: 'The sign-off card is ready; Approve sends me the chosen date.' },
-        { id: 'r5', kind: 'user', time: ago(2), text: 'I reviewed a pull request and found six issues. Give me a card where I can pick Fix, Skip or Later for each one and send all my choices at once.' },
-        tool('call-real-review', 2, { name: 'uam_surface', title: 'Surface: pr-review-issue-choices', status: 'completed', surface_id: 'pr-review-issue-choices', input: JSON.stringify(surfaceRealReview.create), output: 'created surface pr-review-issue-choices' }),
-        { id: 'r6', kind: 'assistant', time: ago(1), text: 'Every finding starts on Later; send when your choices are in.' },
+        {
+          id: 'r1',
+          kind: 'user',
+          time: ago(4),
+          text: 'I am about to run eight database migrations on staging, named 0041_thread_budget to 0048_vacuum_history. Show me a live board for them that you keep updated.',
+        },
+        tool('call-real-board', 4, {
+          name: 'uam_surface',
+          title: 'Surface: staging-migrations',
+          status: 'completed',
+          surface_id: 'staging-migrations',
+          input: JSON.stringify(surfaceRealBoard.create),
+          output: 'created surface staging-migrations',
+        }),
+        tool('call-real-board-patch', 4, {
+          name: 'uam_surface',
+          title: 'Surface: staging-migrations',
+          status: 'completed',
+          input: JSON.stringify(surfaceRealBoard.patches[0]),
+          output: 'updated data model of staging-migrations',
+        }),
+        {
+          id: 'r2',
+          kind: 'assistant',
+          time: ago(4),
+          text: 'The board shows 0044 done and 0045 failed with a lock timeout; the rest are queued.',
+        },
+        {
+          id: 'r3',
+          kind: 'user',
+          time: ago(3),
+          text: 'Prepare a release sign-off card for v0.23.0 with the screenshot at shots/settings-page.png, a row of icons for what changed, a release date and time, a changelog dialog and an Approve button.',
+        },
+        tool('call-real-release', 3, {
+          name: 'uam_surface',
+          title: 'Surface: release-signoff-v0230',
+          status: 'completed',
+          surface_id: 'release-signoff-v0230',
+          input: JSON.stringify(surfaceRealRelease.create),
+          output: 'created surface release-signoff-v0230',
+        }),
+        {
+          id: 'r4',
+          kind: 'assistant',
+          time: ago(3),
+          text: 'The sign-off card is ready; Approve sends me the chosen date.',
+        },
+        {
+          id: 'r5',
+          kind: 'user',
+          time: ago(2),
+          text: 'I reviewed a pull request and found six issues. Give me a card where I can pick Fix, Skip or Later for each one and send all my choices at once.',
+        },
+        tool('call-real-review', 2, {
+          name: 'uam_surface',
+          title: 'Surface: pr-review-issue-choices',
+          status: 'completed',
+          surface_id: 'pr-review-issue-choices',
+          input: JSON.stringify(surfaceRealReview.create),
+          output: 'created surface pr-review-issue-choices',
+        }),
+        {
+          id: 'r6',
+          kind: 'assistant',
+          time: ago(1),
+          text: 'Every finding starts on Later; send when your choices are in.',
+        },
         // Two more from a later real run (gpt-6-luna), payloads verbatim: rows wrapped in a Column, and media with their captions.
-        { id: 'r7', kind: 'user', time: ago(1), text: 'Same six issues: let me choose Fix, Skip or Later for each and send them together.' },
-        tool('call-live-review', 1, { name: 'uam_surface', title: 'Surface: pr-review-choices', status: 'completed', surface_id: 'pr-review-choices', input: JSON.stringify(surfaceLiveReview.create), output: 'created surface pr-review-choices' }),
-        { id: 'r8', kind: 'user', time: ago(1), text: 'And the v0.23.0 sign-off with the screenshot, the demo video and the voice note.' },
-        tool('call-live-release', 1, { name: 'uam_surface', title: 'Surface: release-signoff-live', status: 'completed', surface_id: 'release-signoff-live', input: JSON.stringify(surfaceLiveRelease.create), output: 'created surface release-signoff-live' }),
+        {
+          id: 'r7',
+          kind: 'user',
+          time: ago(1),
+          text: 'Same six issues: let me choose Fix, Skip or Later for each and send them together.',
+        },
+        tool('call-live-review', 1, {
+          name: 'uam_surface',
+          title: 'Surface: pr-review-choices',
+          status: 'completed',
+          surface_id: 'pr-review-choices',
+          input: JSON.stringify(surfaceLiveReview.create),
+          output: 'created surface pr-review-choices',
+        }),
+        {
+          id: 'r8',
+          kind: 'user',
+          time: ago(1),
+          text: 'And the v0.23.0 sign-off with the screenshot, the demo video and the voice note.',
+        },
+        tool('call-live-release', 1, {
+          name: 'uam_surface',
+          title: 'Surface: release-signoff-live',
+          status: 'completed',
+          surface_id: 'release-signoff-live',
+          input: JSON.stringify(surfaceLiveRelease.create),
+          output: 'created surface release-signoff-live',
+        }),
       ],
     }),
     task({
@@ -974,7 +1887,18 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       title: '',
       state: 'cancelled',
       stop_reason: 'credit_limit',
-      execution: { known: true, mode: 'autopilot', objective: { id: 1, objective: 'Draft release notes for the last 12 commits.', status: 'paused', turn_count: 6, credits_used: 300, credit_limit: 300 } },
+      execution: {
+        known: true,
+        mode: 'autopilot',
+        objective: {
+          id: 1,
+          objective: 'Draft release notes for the last 12 commits.',
+          status: 'paused',
+          turn_count: 6,
+          credits_used: 300,
+          credit_limit: 300,
+        },
+      },
       created_at: ago(60 * 5 + 3),
       updated_at: ago(60 * 5),
       items: [
@@ -1016,7 +1940,12 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(60 * 50),
       updated_at: ago(60 * 47),
       items: [
-        { id: 'i1', kind: 'user', time: ago(60 * 50), text: 'Explain why the attach status bar sits on a reserved row and never on codex.' },
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(60 * 50),
+          text: 'Explain why the attach status bar sits on a reserved row and never on codex.',
+        },
         {
           id: 'i2',
           kind: 'assistant',
@@ -1040,9 +1969,24 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(60 * 24 * 3),
       updated_at: ago(60 * 24),
       items: [
-        { id: 'i1', kind: 'user', time: ago(60 * 24 * 3), text: 'Move every workflow to the Node 24 action releases and keep the SHA pins.' },
-        tool('i2', 60 * 24 * 3 - 5, { name: 'edit', title: 'Edit .github/workflows/ci.yml', status: 'completed', output: '@@ -30,2 +30,2 @@\n-        uses: actions/setup-node@v4\n+        uses: actions/setup-node@v5' }),
-        { id: 'i3', kind: 'assistant', time: ago(60 * 24 * 3 - 20), text: 'Done. Seven workflows now pin the Node 24 releases; CI is green on the branch.' },
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(60 * 24 * 3),
+          text: 'Move every workflow to the Node 24 action releases and keep the SHA pins.',
+        },
+        tool('i2', 60 * 24 * 3 - 5, {
+          name: 'edit',
+          title: 'Edit .github/workflows/ci.yml',
+          status: 'completed',
+          output: '@@ -30,2 +30,2 @@\n-        uses: actions/setup-node@v4\n+        uses: actions/setup-node@v5',
+        }),
+        {
+          id: 'i3',
+          kind: 'assistant',
+          time: ago(60 * 24 * 3 - 20),
+          text: 'Done. Seven workflows now pin the Node 24 releases; CI is green on the branch.',
+        },
       ],
     }),
     task({
@@ -1058,8 +2002,18 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(60 * 24 * 6),
       updated_at: ago(60 * 24 * 5),
       items: [
-        { id: 'i1', kind: 'user', time: ago(60 * 24 * 6), text: 'Replace the RSS 2.0 feed template with Atom and keep the same URL.' },
-        { id: 'i2', kind: 'assistant', time: ago(60 * 24 * 6 - 30), text: 'Switched `templates/feed.xml` to Atom 1.0. The URL is unchanged and the validator passes.' },
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(60 * 24 * 6),
+          text: 'Replace the RSS 2.0 feed template with Atom and keep the same URL.',
+        },
+        {
+          id: 'i2',
+          kind: 'assistant',
+          time: ago(60 * 24 * 6 - 30),
+          text: 'Switched `templates/feed.xml` to Atom 1.0. The URL is unchanged and the validator passes.',
+        },
       ],
     }),
     // t14: long runs of thinking and tool calls between short messages, with a running tool,
@@ -1077,65 +2031,224 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(24),
       updated_at: ago(1),
       turn_timings: [
-        { id: 'tt-1', user_item_id: 'i1', started_at: ago(24), ended_at: ago(15), state: 'completed', model: 'gpt-6-luna', input_tokens: 23400, output_tokens: 940, cache_read_tokens: 18000, calls: 2, nano_aiu: 29243500, premium_cost: 2, generation_ms: 18800 },
-        { id: 'tt-2', user_item_id: 'u2', started_at: ago(14), ended_at: ago(13.5), state: 'completed', model: 'ollama/deepseek-v4.1-flash', input_tokens: 1600, output_tokens: 80, cache_read_tokens: 800, calls: 1, generation_ms: 2400 },
-        { id: 'tt-3', user_item_id: 'u3', started_at: ago(12), state: 'working', input_tokens: 31200, output_tokens: 610, generation_ms: 9400 },
+        {
+          id: 'tt-1',
+          user_item_id: 'i1',
+          started_at: ago(24),
+          ended_at: ago(15),
+          state: 'completed',
+          model: 'gpt-6-luna',
+          input_tokens: 23400,
+          output_tokens: 940,
+          cache_read_tokens: 18000,
+          calls: 2,
+          nano_aiu: 29243500,
+          premium_cost: 2,
+          generation_ms: 18800,
+        },
+        {
+          id: 'tt-2',
+          user_item_id: 'u2',
+          started_at: ago(14),
+          ended_at: ago(13.5),
+          state: 'completed',
+          model: 'ollama/deepseek-v4.1-flash',
+          input_tokens: 1600,
+          output_tokens: 80,
+          cache_read_tokens: 800,
+          calls: 1,
+          generation_ms: 2400,
+        },
+        {
+          id: 'tt-3',
+          user_item_id: 'u3',
+          started_at: ago(12),
+          state: 'working',
+          input_tokens: 31200,
+          output_tokens: 610,
+          generation_ms: 9400,
+        },
       ],
       items: (() => {
         let min = 24;
         const step = (m: number) => (min -= m);
         // Each item sits `gap` minutes after the one before it, so a thought lasts the next item's gap.
-        const bash = (id: string, cmd: string, extra: Partial<ToolCall> = {}, gap = 0.2) => tool(id, step(gap), { name: 'bash', title: cmd, status: 'completed', input: JSON.stringify({ command: cmd }), output: 'ok', ...extra });
-        const read = (id: string, path: string, gap = 0.05) => tool(id, step(gap), { name: 'view', title: `Read ${path}`, status: 'completed', input: JSON.stringify({ path }), output: '40 lines' });
-        const think = (id: string, text: string, gap = 0.01) => ({ id, kind: 'reasoning' as const, time: ago(step(gap)), text });
-        const say = (id: string, text: string, gap = 0.1) => ({ id, kind: 'assistant' as const, time: ago(step(gap)), text });
-        const ask = (id: string, question: string, choices: string[], output: string, gap = 0.1) => tool(id, step(gap), { name: 'ask_user', title: 'Ask user', status: 'completed', input: JSON.stringify({ question, choices }), output });
+        const bash = (id: string, cmd: string, extra: Partial<ToolCall> = {}, gap = 0.2) =>
+          tool(id, step(gap), {
+            name: 'bash',
+            title: cmd,
+            status: 'completed',
+            input: JSON.stringify({ command: cmd }),
+            output: 'ok',
+            ...extra,
+          });
+        const read = (id: string, path: string, gap = 0.05) =>
+          tool(id, step(gap), {
+            name: 'view',
+            title: `Read ${path}`,
+            status: 'completed',
+            input: JSON.stringify({ path }),
+            output: '40 lines',
+          });
+        const think = (id: string, text: string, gap = 0.01) => ({
+          id,
+          kind: 'reasoning' as const,
+          time: ago(step(gap)),
+          text,
+        });
+        const say = (id: string, text: string, gap = 0.1) => ({
+          id,
+          kind: 'assistant' as const,
+          time: ago(step(gap)),
+          text,
+        });
+        const ask = (id: string, question: string, choices: string[], output: string, gap = 0.1) =>
+          tool(id, step(gap), {
+            name: 'ask_user',
+            title: 'Ask user',
+            status: 'completed',
+            input: JSON.stringify({ question, choices }),
+            output,
+          });
         return [
-          { id: 'i1', kind: 'user' as const, time: ago(min), text: 'Launch Sky Dodge in the browser and save a screenshot of the game.' },
+          {
+            id: 'i1',
+            kind: 'user' as const,
+            time: ago(min),
+            text: 'Launch Sky Dodge in the browser and save a screenshot of the game.',
+          },
           think('r1', 'Find the game, start a static server, open it headless and capture the page.'),
           bash('c1', 'ls ~/projects/sky-dodge'),
           ask('q-port', 'Which port should the local server use?', ['8000', '8080'], 'User selected: 8000'),
           bash('c2', 'python3 -m http.server 8000 --directory ~/projects/sky-dodge &', {}, 0.01),
-          ask('q-shot', 'Capture the whole page or only the viewport?', ['Whole page', 'Viewport only'], 'User responded: Only the viewport, at 1280 by 800, so the game fills the frame'),
-          tool('c3', step(0.1), { name: 'web_fetch', title: 'Fetch http://localhost:8000', status: 'completed', input: '{"url":"http://localhost:8000"}', output: '<!doctype html>…' }),
+          ask(
+            'q-shot',
+            'Capture the whole page or only the viewport?',
+            ['Whole page', 'Viewport only'],
+            'User responded: Only the viewport, at 1280 by 800, so the game fills the frame',
+          ),
+          tool('c3', step(0.1), {
+            name: 'web_fetch',
+            title: 'Fetch http://localhost:8000',
+            status: 'completed',
+            input: '{"url":"http://localhost:8000"}',
+            output: '<!doctype html>…',
+          }),
           think('r2', 'The page came back; try a headless capture.'),
-          say('m1', 'The browser needs `--no-sandbox` in this environment, and the earlier local server is no longer accepting connections. I will restart the server and capture the page.'),
+          say(
+            'm1',
+            'The browser needs `--no-sandbox` in this environment, and the earlier local server is no longer accepting connections. I will restart the server and capture the page.',
+          ),
           bash('c4', 'pkill -f http.server; python3 -m http.server 8000 &'),
-          bash('c5', 'chromium --headless --no-sandbox --screenshot=shot.png http://localhost:8000', { status: 'failed', output: 'chromium: cannot open display; ERR_CONNECTION_REFUSED' }),
+          bash('c5', 'chromium --headless --no-sandbox --screenshot=shot.png http://localhost:8000', {
+            status: 'failed',
+            output: 'chromium: cannot open display; ERR_CONNECTION_REFUSED',
+          }),
           think('r3', 'Connection refused: the server was bound to another root. Check what it serves.'),
           bash('c6', 'curl -s http://localhost:8000 | head -20'),
           bash('c7', 'ss -ltnp | grep 8000'),
           read('c8', 'index.html'),
           read('c9', 'game.js'),
           // Two edits: the turn's "Changed 2 files" line; the first was allowed by yolo mode (its mark sits on the row).
-          tool('c9b', step(0.05), { name: 'edit', title: 'Edit notes/sky-dodge.md', status: 'completed', input: '{"path":"notes/sky-dodge.md"}', output: '@@ -1,2 +1,4 @@\n # Sky Dodge\n+\n+The server root now serves Machine Monitor; open /sky-dodge/ directly.' }),
-          tool('c9c', step(0.05), { name: 'write', title: 'Write notes/capture.sh', status: 'completed', input: '{"path":"notes/capture.sh","content":"chromium --headless --no-sandbox --screenshot=sky-dodge.png http://localhost:8000/sky-dodge/"}', output: 'Wrote 1 line' }),
+          tool('c9b', step(0.05), {
+            name: 'edit',
+            title: 'Edit notes/sky-dodge.md',
+            status: 'completed',
+            input: '{"path":"notes/sky-dodge.md"}',
+            output:
+              '@@ -1,2 +1,4 @@\n # Sky Dodge\n+\n+The server root now serves Machine Monitor; open /sky-dodge/ directly.',
+          }),
+          tool('c9c', step(0.05), {
+            name: 'write',
+            title: 'Write notes/capture.sh',
+            status: 'completed',
+            input:
+              '{"path":"notes/capture.sh","content":"chromium --headless --no-sandbox --screenshot=sky-dodge.png http://localhost:8000/sky-dodge/"}',
+            output: 'Wrote 1 line',
+          }),
           think('r4', 'The root is now a different app.'),
           think('r5', 'Open the Sky Dodge assets directly instead.'),
           think('r6', 'The screenshot path stays the same.'),
-          say('m2', 'The server\'s root page is now a different app ("Machine Monitor"), so the first capture was not the game. I will open the existing Sky Dodge assets directly without changing the project\'s current `index.html`, then replace the screenshot with the right page.'),
-          tool('c10', step(0.05), { name: 'web_fetch', title: 'Fetch http://localhost:8000/sky-dodge/', status: 'completed', input: '{"url":"http://localhost:8000/sky-dodge/"}', output: '<!doctype html>…' }),
+          say(
+            'm2',
+            'The server\'s root page is now a different app ("Machine Monitor"), so the first capture was not the game. I will open the existing Sky Dodge assets directly without changing the project\'s current `index.html`, then replace the screenshot with the right page.',
+          ),
+          tool('c10', step(0.05), {
+            name: 'web_fetch',
+            title: 'Fetch http://localhost:8000/sky-dodge/',
+            status: 'completed',
+            input: '{"url":"http://localhost:8000/sky-dodge/"}',
+            output: '<!doctype html>…',
+          }),
           think('r7', 'The assets load from the subfolder; capture that URL.'),
-          bash('c11', 'chromium --headless --no-sandbox --screenshot=sky-dodge.png http://localhost:8000/sky-dodge/', {}, 0.05),
+          bash(
+            'c11',
+            'chromium --headless --no-sandbox --screenshot=sky-dodge.png http://localhost:8000/sky-dodge/',
+            {},
+            0.05,
+          ),
           // The capture, read back: a tool image, which stands in the answer while its call folds.
-          { ...read('c12', 'sky-dodge.png'), images: [{ id: 'img-sky-dodge', mime: 'image/png', size: 20480, name: 'sky-dodge.png' }] },
+          {
+            ...read('c12', 'sky-dodge.png'),
+            images: [{ id: 'img-sky-dodge', mime: 'image/png', size: 20480, name: 'sky-dodge.png' }],
+          },
           // The captured page declaration folds into activity and can hint inline file references.
-          tool('c12b', step(0.05), { name: 'uam_show_file', title: 'Show sky-dodge/index.html', status: 'completed', input: JSON.stringify({ path: `${p('p3')}/sky-dodge/index.html`, title: 'The captured page', type_hint: 'html' }), output: 'Declared the file for display.', declaration: { artifact_id: 'artifact-sky-dodge', path: `${p('p3')}/sky-dodge/index.html`, title: 'The captured page', type_hint: 'html' } }),
-          say('m3', 'Launched Sky Dodge in the browser and saved a screenshot to `sky-dodge.png`.\n\nThe server\'s root page had changed to a different app, so I loaded Sky Dodge directly without altering the current `index.html`.'),
+          tool('c12b', step(0.05), {
+            name: 'uam_show_file',
+            title: 'Show sky-dodge/index.html',
+            status: 'completed',
+            input: JSON.stringify({
+              path: `${p('p3')}/sky-dodge/index.html`,
+              title: 'The captured page',
+              type_hint: 'html',
+            }),
+            output: 'Declared the file for display.',
+            declaration: {
+              artifact_id: 'artifact-sky-dodge',
+              path: `${p('p3')}/sky-dodge/index.html`,
+              title: 'The captured page',
+              type_hint: 'html',
+            },
+          }),
+          say(
+            'm3',
+            "Launched Sky Dodge in the browser and saved a screenshot to `sky-dodge.png`.\n\nThe server's root page had changed to a different app, so I loaded Sky Dodge directly without altering the current `index.html`.",
+          ),
           { id: 'u2', kind: 'user' as const, time: ago(step(1)), text: 'can you share inline image' },
-          think('r8', 'Provide the markdown inline image path for the user, `![Sky Dodge](sky-dodge.png)`; no tools needed.'),
+          think(
+            'r8',
+            'Provide the markdown inline image path for the user, `![Sky Dodge](sky-dodge.png)`; no tools needed.',
+          ),
           say('m4', 'Here it is: `![Sky Dodge screenshot](sky-dodge.png)`.', 0.4),
           { id: 'u3', kind: 'user' as const, time: ago(step(1.5)), text: 'I something stuck?' },
           think('r9', 'Nothing is stuck; the image may not render inline in this client.'),
-          say('m5', 'No, nothing is stuck. The image may not have rendered inline in your client; try opening the screenshot. I will keep the game server up while you look.'),
+          say(
+            'm5',
+            'No, nothing is stuck. The image may not have rendered inline in your client; try opening the screenshot. I will keep the game server up while you look.',
+          ),
           think('r10', 'Keep the server running in the background and make the screenshot readable.'),
-          bash('c13', 'python3 -m http.server 8000 --directory ~/projects/sky-dodge', { status: 'running', output: undefined }),
-          say('m6', 'The server is up. To make the screenshot readable from your home directory I need to run a command outside the project.'),
+          bash('c13', 'python3 -m http.server 8000 --directory ~/projects/sky-dodge', {
+            status: 'running',
+            output: undefined,
+          }),
+          say(
+            'm6',
+            'The server is up. To make the screenshot readable from your home directory I need to run a command outside the project.',
+          ),
           bash('c14', 'chmod 0644 ~/sky-dodge.png', { status: 'pending', output: undefined }),
         ];
       })(),
       interactions: [
-        { id: 'perm-c9b', kind: 'permission', title: 'Write file', detail: 'notes/sky-dodge.md', state: 'answered', resolution: 'allowed (yolo)', time: ago(20), tool_call_id: 'c9b' },
+        {
+          id: 'perm-c9b',
+          kind: 'permission',
+          title: 'Write file',
+          detail: 'notes/sky-dodge.md',
+          state: 'answered',
+          resolution: 'allowed (yolo)',
+          time: ago(20),
+          tool_call_id: 'c9b',
+        },
         {
           id: 'perm-c14',
           kind: 'permission',
@@ -1165,7 +2278,11 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       state: 'completed',
       // Runs in its own worktree, with work saved nowhere else (the composer's strip).
       branch: 'uam/remove-unused-exports',
-      worktree: { path: '/home/user/.uam/worktrees/unified-agent-manager/uam-remove-unused-exports', branch: 'uam/remove-unused-exports', base: 'main' },
+      worktree: {
+        path: '/home/user/.uam/worktrees/unified-agent-manager/uam-remove-unused-exports',
+        branch: 'uam/remove-unused-exports',
+        base: 'main',
+      },
       git_pending: { uncommitted: 2, unpushed: 3 },
       representation: 'compact-v1',
       detail_stream: true,
@@ -1173,15 +2290,34 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       updated_at: ago(1),
       items: [
         ...longHistory('h', 600),
-        tool('h-audit', 2, { name: 'task', title: 'Audit the remaining packages', status: 'completed', input: '{"description":"Audit the remaining packages"}', output: 'Checked the remaining 75 packages; nothing else is unused.' }),
-        { id: 'h-done', kind: 'assistant', time: ago(1), text: 'Every package is checked: 200 unused exports removed, the build and tests pass.\n\nChecks:\n\n- ✅ Build\n- ❌ `web` lint: 2 rules\n- ⚠️ Not checked on Windows\n- ✅ Unit tests\n\nFiles changed:\n\n- `packages/web/src/index.ts` (+0 −42)\n- `packages/core/src/util.ts` (+3 −88): kept `pick`\n- `package.json` (+1 −1)\n\nWhat moved:\n\n- **Bundle:** 412 KB → 371 KB\n- **Exports:** 1,204 → 1,004\n- **Node:** v22 → v24\n\nFindings:\n\n- **Low:** one test name still says `legacy`\n- **High:** `core` re-exports a removed type\n- **Medium:** two packages lost their README link\n\n| Package | Removed | Result |\n|---|---|---|\n| core | 88 | pass |\n| web | 42 | fail |\n| cli | 70 | pass |\n\n```sh\n$ pnpm -r build\n$ pnpm -r test\nTests: 1,982 passed\n$ pnpm -r lint\n```' },
+        tool('h-audit', 2, {
+          name: 'task',
+          title: 'Audit the remaining packages',
+          status: 'completed',
+          input: '{"description":"Audit the remaining packages"}',
+          output: 'Checked the remaining 75 packages; nothing else is unused.',
+        }),
+        {
+          id: 'h-done',
+          kind: 'assistant',
+          time: ago(1),
+          text: 'Every package is checked: 200 unused exports removed, the build and tests pass.\n\nChecks:\n\n- ✅ Build\n- ❌ `web` lint: 2 rules\n- ⚠️ Not checked on Windows\n- ✅ Unit tests\n\nFiles changed:\n\n- `packages/web/src/index.ts` (+0 −42)\n- `packages/core/src/util.ts` (+3 −88): kept `pick`\n- `package.json` (+1 −1)\n\nWhat moved:\n\n- **Bundle:** 412 KB → 371 KB\n- **Exports:** 1,204 → 1,004\n- **Node:** v22 → v24\n\nFindings:\n\n- **Low:** one test name still says `legacy`\n- **High:** `core` re-exports a removed type\n- **Medium:** two packages lost their README link\n\n| Package | Removed | Result |\n|---|---|---|\n| core | 88 | pass |\n| web | 42 | fail |\n| cli | 70 | pass |\n\n```sh\n$ pnpm -r build\n$ pnpm -r test\nTests: 1,982 passed\n$ pnpm -r lint\n```',
+        },
         // Held shortened: "Show full message" reads the whole text from the item route.
-        clipped({ id: 'h-paste', kind: 'user', time: ago(0.8), text: '' }, `List every export you removed. The build log, for reference:\n\n${Array.from({ length: 1500 }, (_, n) => `build: pkg${(n % 150) + 1} compiled in ${(n % 9) + 1}ms`).join('\n\n')}`, 600, wholeTexts),
+        clipped(
+          { id: 'h-paste', kind: 'user', time: ago(0.8), text: '' },
+          `List every export you removed. The build log, for reference:\n\n${Array.from({ length: 1500 }, (_, n) => `build: pkg${(n % 150) + 1} compiled in ${(n % 9) + 1}ms`).join('\n\n')}`,
+          600,
+          wholeTexts,
+        ),
         clipped({ id: 'h-list', kind: 'assistant', time: ago(0.5), text: '' }, removedExports(), 6000, wholeTexts),
       ],
       subagents: [a5],
       recordSubagents: oldAudits,
-      agentItems: { a5: longHistory('g', 300, 'a5'), ...Object.fromEntries(oldAudits.map((s) => [s.id, longHistory(`o${s.id}`, 20, s.id)])) },
+      agentItems: {
+        a5: longHistory('g', 300, 'a5'),
+        ...Object.fromEntries(oldAudits.map((s) => [s.id, longHistory(`o${s.id}`, 20, s.id)])),
+      },
     }),
     // Questions with one question, answered from the composer: options, options with a recommended one, free text only.
     task({
@@ -1197,8 +2333,18 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(30),
       updated_at: ago(3),
       items: [
-        { id: 'i1', kind: 'user', time: ago(30), text: 'The redraw test fails once in about twenty runs on CI. Add a retry so the suite stays green while I look for the cause.' },
-        { id: 'i2', kind: 'assistant', time: ago(4), text: 'The failure is a timing race in `TestRedrawReplaysFocusEvents`. A retry hides it; how far should it go?' },
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(30),
+          text: 'The redraw test fails once in about twenty runs on CI. Add a retry so the suite stays green while I look for the cause.',
+        },
+        {
+          id: 'i2',
+          kind: 'assistant',
+          time: ago(4),
+          text: 'The failure is a timing race in `TestRedrawReplaysFocusEvents`. A retry hides it; how far should it go?',
+        },
       ],
       interactions: [
         {
@@ -1207,7 +2353,13 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
           title: 'How should the retry be bounded?',
           state: 'pending',
           time: ago(3),
-          questions: [{ text: 'Pick a bound for the retry, or describe one', choices: ['Retry once', 'Retry up to 3 times', 'Retry until the test deadline'], custom: true }],
+          questions: [
+            {
+              text: 'Pick a bound for the retry, or describe one',
+              choices: ['Retry once', 'Retry up to 3 times', 'Retry until the test deadline'],
+              custom: true,
+            },
+          ],
         },
       ],
     }),
@@ -1225,7 +2377,12 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       updated_at: ago(2),
       items: [
         { id: 'i1', kind: 'user', time: ago(12), text: 'Add a lockfile and a CI step that installs from it.' },
-        { id: 'i2', kind: 'assistant', time: ago(3), text: 'There is no lockfile and no package manager is pinned in `package.json`. I will use the one you name.' },
+        {
+          id: 'i2',
+          kind: 'assistant',
+          time: ago(3),
+          text: 'There is no lockfile and no package manager is pinned in `package.json`. I will use the one you name.',
+        },
       ],
       interactions: [
         {
@@ -1234,7 +2391,13 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
           title: 'Which package manager does this project use?',
           state: 'pending',
           time: ago(2),
-          questions: [{ text: 'Which package manager should the lockfile and CI use?', choices: ['pnpm (Recommended)', 'npm', 'yarn'], custom: true }],
+          questions: [
+            {
+              text: 'Which package manager should the lockfile and CI use?',
+              choices: ['pnpm (Recommended)', 'npm', 'yarn'],
+              custom: true,
+            },
+          ],
         },
       ],
     }),
@@ -1251,8 +2414,18 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(9),
       updated_at: ago(1),
       items: [
-        { id: 'i1', kind: 'user', time: ago(9), text: 'Draft the release note for v0.12 from the merged pull requests.' },
-        { id: 'i2', kind: 'assistant', time: ago(2), text: 'Twelve pull requests merged since v0.11. Before I write the note I need the headline.' },
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(9),
+          text: 'Draft the release note for v0.12 from the merged pull requests.',
+        },
+        {
+          id: 'i2',
+          kind: 'assistant',
+          time: ago(2),
+          text: 'Twelve pull requests merged since v0.11. Before I write the note I need the headline.',
+        },
       ],
       interactions: [
         {
@@ -1279,8 +2452,18 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(40),
       updated_at: ago(2),
       items: [
-        { id: 'i1', kind: 'user', time: ago(40), text: 'Build release binaries for every platform we support and attach them to the GitHub release.' },
-        { id: 'i2', kind: 'assistant', time: ago(3), text: 'The release workflow builds `linux/amd64` only. Before I widen the matrix I need the platform list, since each one adds a CI job.' },
+        {
+          id: 'i1',
+          kind: 'user',
+          time: ago(40),
+          text: 'Build release binaries for every platform we support and attach them to the GitHub release.',
+        },
+        {
+          id: 'i2',
+          kind: 'assistant',
+          time: ago(3),
+          text: 'The release workflow builds `linux/amd64` only. Before I widen the matrix I need the platform list, since each one adds a CI job.',
+        },
       ],
       interactions: [
         {
@@ -1293,7 +2476,20 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
             {
               header: 'Release matrix',
               text: 'Pick every platform the release should ship. Each one is a CI job of about four minutes, and a `darwin` target needs the signing step, which is **not** set up yet.\n\nNotes on the choices:\n\n- `linux/*` builds are static and need no runtime\n- `windows/arm64` has no tester on the team\n- `freebsd` and `openbsd` are best effort',
-              choices: ['linux/amd64', 'linux/arm64', 'linux/armv7', 'linux/riscv64', 'darwin/amd64', 'darwin/arm64', 'windows/amd64', 'windows/arm64', 'freebsd/amd64', 'freebsd/arm64', 'openbsd/amd64', 'netbsd/amd64'],
+              choices: [
+                'linux/amd64',
+                'linux/arm64',
+                'linux/armv7',
+                'linux/riscv64',
+                'darwin/amd64',
+                'darwin/arm64',
+                'windows/amd64',
+                'windows/arm64',
+                'freebsd/amd64',
+                'freebsd/arm64',
+                'openbsd/amd64',
+                'netbsd/amd64',
+              ],
               multiple: true,
               custom: true,
             },
@@ -1314,21 +2510,127 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(70),
       updated_at: ago(42),
       // The turn's native change capture, as the service keeps it when the turn ends.
-      turn_timings: [{ id: 'tt-f1', user_item_id: 'f1', started_at: ago(70), ended_at: ago(42), state: 'completed', input_tokens: 48210, output_tokens: 1860, generation_ms: 41200, changes: { status: 'available', event_id: 'native-f1', files: 2, additions: 52, deletions: 3 } }],
-      items: [
-        { id: 'f1', kind: 'user', time: ago(70), text: 'Focus events stop after a re-attach. Fix it, add a regression test, and document the replay order in docs/terminal.md.' },
-        { id: 'f2', kind: 'reasoning', time: ago(69), ended_at: ago(68), text: '`Redraw` replays the private modes but not `?1004`. Add the replay after them and a test that re-attaches.' },
-        tool('fq', 65, { name: 'ask_user', title: 'Ask user', status: 'completed', input: JSON.stringify({ question: 'Where should the replay order be documented?', choices: ['docs/terminal.md', 'A comment in redraw.go'] }), output: 'User selected: docs/terminal.md' }),
-        { ...tool('f3', 60, { name: 'edit', title: 'Edit internal/vterm/redraw.go', status: 'completed', path: `${p('p1')}/internal/vterm/redraw.go`, output: '+\tif err := v.replayFocusEvents(w); err != nil {', edit_event_id: 'edit-f3', file_edits: [{ path: 'internal/vterm/redraw.go', kind: 'modified', additions: 12, deletions: 3, diff_status: 'available' }] }), ended_at: ago(60) },
-        { ...tool('f4', 55, { name: 'edit', title: 'Edit internal/vterm/redraw_test.go', status: 'completed', path: `${p('p1')}/internal/vterm/redraw_test.go`, output: '+func TestRedrawReplaysFocusEvents(t *testing.T) {', edit_event_id: 'edit-f4', file_edits: [{ path: 'internal/vterm/redraw_test.go', kind: 'modified', additions: 40, deletions: 0, diff_status: 'available' }] }), ended_at: ago(55) },
+      turn_timings: [
         {
-          ...tool('f5', 50, { name: 'bash', status: 'completed', input: JSON.stringify({ command: 'go test ./internal/vterm/... -run Redraw' }), output: '=== RUN   TestRedrawReplaysModes\n--- PASS: TestRedrawReplaysModes (0.00s)\n=== RUN   TestRedrawReplaysFocusEvents\n--- PASS: TestRedrawReplaysFocusEvents (0.01s)\nok  \tgithub.com/example/uam/internal/vterm\t1.204s\n<shellId: 0 completed with exit code 0>' }),
+          id: 'tt-f1',
+          user_item_id: 'f1',
+          started_at: ago(70),
+          ended_at: ago(42),
+          state: 'completed',
+          input_tokens: 48210,
+          output_tokens: 1860,
+          generation_ms: 41200,
+          changes: { status: 'available', event_id: 'native-f1', files: 2, additions: 52, deletions: 3 },
+        },
+      ],
+      items: [
+        {
+          id: 'f1',
+          kind: 'user',
+          time: ago(70),
+          text: 'Focus events stop after a re-attach. Fix it, add a regression test, and document the replay order in docs/terminal.md.',
+        },
+        {
+          id: 'f2',
+          kind: 'reasoning',
+          time: ago(69),
+          ended_at: ago(68),
+          text: '`Redraw` replays the private modes but not `?1004`. Add the replay after them and a test that re-attaches.',
+        },
+        tool('fq', 65, {
+          name: 'ask_user',
+          title: 'Ask user',
+          status: 'completed',
+          input: JSON.stringify({
+            question: 'Where should the replay order be documented?',
+            choices: ['docs/terminal.md', 'A comment in redraw.go'],
+          }),
+          output: 'User selected: docs/terminal.md',
+        }),
+        {
+          ...tool('f3', 60, {
+            name: 'edit',
+            title: 'Edit internal/vterm/redraw.go',
+            status: 'completed',
+            path: `${p('p1')}/internal/vterm/redraw.go`,
+            output: '+\tif err := v.replayFocusEvents(w); err != nil {',
+            edit_event_id: 'edit-f3',
+            file_edits: [
+              {
+                path: 'internal/vterm/redraw.go',
+                kind: 'modified',
+                additions: 12,
+                deletions: 3,
+                diff_status: 'available',
+              },
+            ],
+          }),
+          ended_at: ago(60),
+        },
+        {
+          ...tool('f4', 55, {
+            name: 'edit',
+            title: 'Edit internal/vterm/redraw_test.go',
+            status: 'completed',
+            path: `${p('p1')}/internal/vterm/redraw_test.go`,
+            output: '+func TestRedrawReplaysFocusEvents(t *testing.T) {',
+            edit_event_id: 'edit-f4',
+            file_edits: [
+              {
+                path: 'internal/vterm/redraw_test.go',
+                kind: 'modified',
+                additions: 40,
+                deletions: 0,
+                diff_status: 'available',
+              },
+            ],
+          }),
+          ended_at: ago(55),
+        },
+        {
+          ...tool('f5', 50, {
+            name: 'bash',
+            status: 'completed',
+            input: JSON.stringify({ command: 'go test ./internal/vterm/... -run Redraw' }),
+            output:
+              '=== RUN   TestRedrawReplaysModes\n--- PASS: TestRedrawReplaysModes (0.00s)\n=== RUN   TestRedrawReplaysFocusEvents\n--- PASS: TestRedrawReplaysFocusEvents (0.01s)\nok  \tgithub.com/example/uam/internal/vterm\t1.204s\n<shellId: 0 completed with exit code 0>',
+          }),
           ended_at: new Date(Date.parse(ago(50)) + 1400).toISOString(),
         },
-        { ...tool('f6', 46, { name: 'bash', status: 'completed', input: JSON.stringify({ command: 'go vet ./internal/vterm/... 2>&1 | tail -5' }), output: '\n<shellId: 1 completed with exit code 0>' }), ended_at: ago(46) },
-        { ...tool('f8', 44, { name: 'bash', status: 'completed', input: JSON.stringify({ command: 'git push origin fix/replay-focus' }), output: 'remote: View merge request for fix/replay-focus:\nremote:   https://gitlab.example.com/group/repo/-/merge_requests/42\n   1111111..2222222  fix/replay-focus -> fix/replay-focus\n<shellId: 2 completed with exit code 0>' }), ended_at: ago(43.8) },
-        { ...tool('f9', 43, { name: 'bash', status: 'completed', input: JSON.stringify({ command: 'glab issue close 17' }), output: 'Closed issue #17\n<shellId: 3 completed with exit code 0>' }), ended_at: ago(42.9) },
-        { id: 'f7', kind: 'assistant', time: ago(42.05), text: 'Fixed: `Redraw` now replays focus events after the private-mode replay, so a re-attached client gets them again.\n\n- `TestRedrawReplaysFocusEvents` covers it, and the vterm tests pass.\n- go vet is clean.\n- docs/terminal.md describes the new replay order.' },
+        {
+          ...tool('f6', 46, {
+            name: 'bash',
+            status: 'completed',
+            input: JSON.stringify({ command: 'go vet ./internal/vterm/... 2>&1 | tail -5' }),
+            output: '\n<shellId: 1 completed with exit code 0>',
+          }),
+          ended_at: ago(46),
+        },
+        {
+          ...tool('f8', 44, {
+            name: 'bash',
+            status: 'completed',
+            input: JSON.stringify({ command: 'git push origin fix/replay-focus' }),
+            output:
+              'remote: View merge request for fix/replay-focus:\nremote:   https://gitlab.example.com/group/repo/-/merge_requests/42\n   1111111..2222222  fix/replay-focus -> fix/replay-focus\n<shellId: 2 completed with exit code 0>',
+          }),
+          ended_at: ago(43.8),
+        },
+        {
+          ...tool('f9', 43, {
+            name: 'bash',
+            status: 'completed',
+            input: JSON.stringify({ command: 'glab issue close 17' }),
+            output: 'Closed issue #17\n<shellId: 3 completed with exit code 0>',
+          }),
+          ended_at: ago(42.9),
+        },
+        {
+          id: 'f7',
+          kind: 'assistant',
+          time: ago(42.05),
+          text: 'Fixed: `Redraw` now replays focus events after the private-mode replay, so a re-attached client gets them again.\n\n- `TestRedrawReplaysFocusEvents` covers it, and the vterm tests pass.\n- go vet is clean.\n- docs/terminal.md describes the new replay order.',
+        },
       ],
     }),
   ];
@@ -1347,14 +2649,59 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       created_at: ago(25),
       updated_at: ago(8),
       items: [
-        { id: 'w1', kind: 'user', time: ago(25), text: 'Work on #25: sign the release archives in the release job and upload the signatures.' },
-        tool('w2', 24, { name: 'tracker_get', title: 'Read card #25', status: 'completed', input: '{"card":"#25"}', output: '#25 Sign archives and publish signatures (doing)' }),
-        { id: 'w3', kind: 'assistant', time: ago(23), text: 'Signing belongs to the *Sign release binaries* story, which waits for the release matrix: the archives it signs come from there. I will sign whatever the job builds today and pick up the new targets when they land.' },
-        tool('w4', 22, { name: 'tracker_get', title: 'Read card #18', status: 'completed', input: '{"card":"#18"}', output: '#18 Release automation (doing)' }),
-        tool('w5', 18, { name: 'edit', title: 'Edit .github/workflows/release.yml', status: 'completed', input: '{"path":".github/workflows/release.yml"}', output: '+      - run: cosign sign-blob --yes dist/*.tar.gz' }),
-        tool('w6', 12, { name: 'tracker_checklist', title: 'Tick "Sign in the release job"', status: 'completed', input: '{"card":"#25","item":0,"done":true}', output: 'ticked' }),
-        tool('w8', 9, { name: 'tracker_get', title: 'Read card #26', status: 'completed', input: '{"card":"#26"}', output: '#26 Verify signatures in the install script (planned)' }),
-        { id: 'w7', kind: 'assistant', time: ago(8), text: 'The release job signs every archive now. Next: upload the `.sig` files, then document the key. #26 (verifying signatures in the install script) waits on the checksums in #31.' },
+        {
+          id: 'w1',
+          kind: 'user',
+          time: ago(25),
+          text: 'Work on #25: sign the release archives in the release job and upload the signatures.',
+        },
+        tool('w2', 24, {
+          name: 'tracker_get',
+          title: 'Read card #25',
+          status: 'completed',
+          input: '{"card":"#25"}',
+          output: '#25 Sign archives and publish signatures (doing)',
+        }),
+        {
+          id: 'w3',
+          kind: 'assistant',
+          time: ago(23),
+          text: 'Signing belongs to the *Sign release binaries* story, which waits for the release matrix: the archives it signs come from there. I will sign whatever the job builds today and pick up the new targets when they land.',
+        },
+        tool('w4', 22, {
+          name: 'tracker_get',
+          title: 'Read card #18',
+          status: 'completed',
+          input: '{"card":"#18"}',
+          output: '#18 Release automation (doing)',
+        }),
+        tool('w5', 18, {
+          name: 'edit',
+          title: 'Edit .github/workflows/release.yml',
+          status: 'completed',
+          input: '{"path":".github/workflows/release.yml"}',
+          output: '+      - run: cosign sign-blob --yes dist/*.tar.gz',
+        }),
+        tool('w6', 12, {
+          name: 'tracker_checklist',
+          title: 'Tick "Sign in the release job"',
+          status: 'completed',
+          input: '{"card":"#25","item":0,"done":true}',
+          output: 'ticked',
+        }),
+        tool('w8', 9, {
+          name: 'tracker_get',
+          title: 'Read card #26',
+          status: 'completed',
+          input: '{"card":"#26"}',
+          output: '#26 Verify signatures in the install script (planned)',
+        }),
+        {
+          id: 'w7',
+          kind: 'assistant',
+          time: ago(8),
+          text: 'The release job signs every archive now. Next: upload the `.sig` files, then document the key. #26 (verifying signatures in the install script) waits on the checksums in #31.',
+        },
       ],
     }),
   );
@@ -1366,25 +2713,94 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       const items: Item[] = [];
       const subagents: Subagent[] = [];
       const agentItems: Record<string, Item[]> = {};
-      const audit = (n: number, min: number, pkg: string, status: Subagent['status'], extra: Partial<Subagent> = {}) => {
-        const id = `sa${n}`, call = `sc${n}`;
-        items.push(tool(call, min, { name: 'task', title: `Audit package ${pkg}`, status: status === 'running' ? 'running' : status === 'failed' ? 'failed' : 'completed', input: JSON.stringify({ description: `Audit package ${pkg}` }), output: status === 'failed' ? extra.error : status === 'running' ? undefined : `${pkg}: ${n % 4} exports without callers.` }));
-        subagents.push({ id, parent_tool_call_id: call, name: `Audit package ${pkg}`, description: `List the exported symbols of ${pkg} that nothing calls.`, status, started_at: ago(min), ...(status === 'running' ? {} : { ended_at: ago(min - 1 - (n % 3)) }), model: n % 2 ? 'gpt-5-mini' : 'claude-haiku-4.5', effort: 'low', tokens: 8_000 + ((n * 37_919) % 400_000), tool_calls: 3 + (n % 17), ...(status === 'completed' || status === 'idle' ? { result_summary: `${pkg}: ${n % 4} exports without callers.` } : {}), ...extra });
+      const audit = (
+        n: number,
+        min: number,
+        pkg: string,
+        status: Subagent['status'],
+        extra: Partial<Subagent> = {},
+      ) => {
+        const id = `sa${n}`,
+          call = `sc${n}`;
+        items.push(
+          tool(call, min, {
+            name: 'task',
+            title: `Audit package ${pkg}`,
+            status: status === 'running' ? 'running' : status === 'failed' ? 'failed' : 'completed',
+            input: JSON.stringify({ description: `Audit package ${pkg}` }),
+            output:
+              status === 'failed'
+                ? extra.error
+                : status === 'running'
+                  ? undefined
+                  : `${pkg}: ${n % 4} exports without callers.`,
+          }),
+        );
+        subagents.push({
+          id,
+          parent_tool_call_id: call,
+          name: `Audit package ${pkg}`,
+          description: `List the exported symbols of ${pkg} that nothing calls.`,
+          status,
+          started_at: ago(min),
+          ...(status === 'running' ? {} : { ended_at: ago(min - 1 - (n % 3)) }),
+          model: n % 2 ? 'gpt-5-mini' : 'claude-haiku-4.5',
+          effort: 'low',
+          tokens: 8_000 + ((n * 37_919) % 400_000),
+          tool_calls: 3 + (n % 17),
+          ...(status === 'completed' || status === 'idle'
+            ? { result_summary: `${pkg}: ${n % 4} exports without callers.` }
+            : {}),
+          ...extra,
+        });
         agentItems[id] = [
-          tool(`${id}-g`, min - 0.5, { name: 'grep', title: `Search "export" in ${pkg}`, status: 'completed', output: `${(n % 5) + 2} matches` }, id),
-          { id: `${id}-m`, kind: 'assistant', time: ago(min - 1), agent_id: id, text: status === 'running' ? `Reading ${pkg} for callers…` : `${pkg}: ${n % 4} exports without callers.` },
+          tool(
+            `${id}-g`,
+            min - 0.5,
+            { name: 'grep', title: `Search "export" in ${pkg}`, status: 'completed', output: `${(n % 5) + 2} matches` },
+            id,
+          ),
+          {
+            id: `${id}-m`,
+            kind: 'assistant',
+            time: ago(min - 1),
+            agent_id: id,
+            text: status === 'running' ? `Reading ${pkg} for callers…` : `${pkg}: ${n % 4} exports without callers.`,
+          },
         ];
       };
-      const say = (id: string, min: number, text: string, kind: Item['kind'] = 'assistant') => items.push({ id, kind, time: ago(min), text });
-      const internal = ['store', 'web', 'web/items', 'web/archive', 'adapter', 'adapter/copilot', 'vterm', 'config', 'ids', 'logging', 'routines', 'charts'];
-      say('d1', 60, 'Audit every Go and TS package for exported symbols with no callers. One subagent per package.', 'user');
+      const say = (id: string, min: number, text: string, kind: Item['kind'] = 'assistant') =>
+        items.push({ id, kind, time: ago(min), text });
+      const internal = [
+        'store',
+        'web',
+        'web/items',
+        'web/archive',
+        'adapter',
+        'adapter/copilot',
+        'vterm',
+        'config',
+        'ids',
+        'logging',
+        'routines',
+        'charts',
+      ];
+      say(
+        'd1',
+        60,
+        'Audit every Go and TS package for exported symbols with no callers. One subagent per package.',
+        'user',
+      );
       say('d2', 59.5, 'Pilot on internal/ first: 12 packages, one audit each.');
       internal.forEach((pkg, i) => audit(i + 1, 59, `internal/${pkg}`, 'completed'));
       say('d3', 50, 'Pilot on internal/: 12 packages, 19 dead exports. Want me to run the rest?');
       say('d4', 40, 'Yes, run the rest.', 'user');
       for (let i = 0; i < 22; i++) {
         const n = 13 + i;
-        if (i === 4 || i === 15) audit(n, 39, `cmd/tool${i}`, 'failed', { error: i === 4 ? 'go vet: undefined: pageCursor' : 'context deadline exceeded' });
+        if (i === 4 || i === 15)
+          audit(n, 39, `cmd/tool${i}`, 'failed', {
+            error: i === 4 ? 'go vet: undefined: pageCursor' : 'context deadline exceeded',
+          });
         else audit(n, 39, `cmd/tool${i}`, i === 9 ? 'idle' : 'completed');
       }
       say('d5', 30, '20 packages audited, 2 failed on build errors. Listed them below.');
@@ -1413,9 +2829,26 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         ],
       };
       agentItems.sa1.push(
-        { id: 'sa1-u2', kind: 'user', time: ago(35), agent_id: 'sa1', text: 'Also check the test helpers in internal/store.' },
-        { id: 'sa1-m2', kind: 'assistant', time: ago(33), agent_id: 'sa1', text: 'internal/store test helpers: 1 export without callers.' },
-        tool('sa1-g3', 4.5, { name: 'grep', title: 'Search "export" in internal/store', status: 'completed', output: '3 matches' }, 'sa1'),
+        {
+          id: 'sa1-u2',
+          kind: 'user',
+          time: ago(35),
+          agent_id: 'sa1',
+          text: 'Also check the test helpers in internal/store.',
+        },
+        {
+          id: 'sa1-m2',
+          kind: 'assistant',
+          time: ago(33),
+          agent_id: 'sa1',
+          text: 'internal/store test helpers: 1 export without callers.',
+        },
+        tool(
+          'sa1-g3',
+          4.5,
+          { name: 'grep', title: 'Search "export" in internal/store', status: 'completed', output: '3 matches' },
+          'sa1',
+        ),
       );
       return task({
         id: 't22',
@@ -1428,16 +2861,54 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         state: 'completed',
         subagents_running: 4,
         // The turn has ended; three of the audits still running wait on the model.
-        turn_activity: { todos: { known: false, touched: false, todos: [], counts: {} }, phase: { kind: 'model', by: 'subagent', since: ago(0.4), model: 'gpt-5-mini', detail: 'List the exported symbols of web/src/lib that nothing calls.', calls: 3, subagents: 3 } },
+        turn_activity: {
+          todos: { known: false, touched: false, todos: [], counts: {} },
+          phase: {
+            kind: 'model',
+            by: 'subagent',
+            since: ago(0.4),
+            model: 'gpt-5-mini',
+            detail: 'List the exported symbols of web/src/lib that nothing calls.',
+            calls: 3,
+            subagents: 3,
+          },
+        },
         created_at: ago(60),
         updated_at: ago(5),
         items,
         subagents,
         agentItems,
         turn_timings: [
-          { id: 'tt-d1', user_item_id: 'd1', started_at: ago(60), ended_at: ago(50), state: 'completed', input_tokens: 52_000, output_tokens: 2_400, generation_ms: 48_000 },
-          { id: 'tt-d4', user_item_id: 'd4', started_at: ago(40), ended_at: ago(30), state: 'completed', input_tokens: 61_000, output_tokens: 2_900, generation_ms: 52_000 },
-          { id: 'tt-d6', user_item_id: 'd6', started_at: ago(10), ended_at: ago(8), state: 'completed', input_tokens: 64_000, output_tokens: 1_100, generation_ms: 21_000 },
+          {
+            id: 'tt-d1',
+            user_item_id: 'd1',
+            started_at: ago(60),
+            ended_at: ago(50),
+            state: 'completed',
+            input_tokens: 52_000,
+            output_tokens: 2_400,
+            generation_ms: 48_000,
+          },
+          {
+            id: 'tt-d4',
+            user_item_id: 'd4',
+            started_at: ago(40),
+            ended_at: ago(30),
+            state: 'completed',
+            input_tokens: 61_000,
+            output_tokens: 2_900,
+            generation_ms: 52_000,
+          },
+          {
+            id: 'tt-d6',
+            user_item_id: 'd6',
+            started_at: ago(10),
+            ended_at: ago(8),
+            state: 'completed',
+            input_tokens: 64_000,
+            output_tokens: 1_100,
+            generation_ms: 21_000,
+          },
         ],
       });
     })(),
@@ -1445,7 +2916,15 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
 
   const changes: Record<string, MockChange[]> = {
     p1: [
-      { path: 'internal/vterm/redraw.go', status: 'M', additions: 3, deletions: 0, patch: EDIT_DIFF, by: ['t1', 't20'], turn: ['t20'] },
+      {
+        path: 'internal/vterm/redraw.go',
+        status: 'M',
+        additions: 3,
+        deletions: 0,
+        patch: EDIT_DIFF,
+        by: ['t1', 't20'],
+        turn: ['t20'],
+      },
       {
         path: '.github/workflows/ci.yml',
         status: 'M',
@@ -1540,15 +3019,60 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
 
   const commands: Command[] = [
     { name: 'init', description: 'Create a copilot-instructions.md for this project', kind: 'command', input_hint: '' },
-    { name: 'review', description: 'Review the uncommitted changes and report problems', kind: 'command', input_hint: '' },
-    { name: 'autopilot', description: 'Keep working between turns until the thread is done', kind: 'command', input_hint: '[on|off]', aliases: ['goal'], allow_during_turn: true },
-    { name: 'allow-all', description: 'Allow every permission request without asking', kind: 'command', input_hint: '[on|off]', aliases: ['yolo'], allow_during_turn: true },
+    {
+      name: 'review',
+      description: 'Review the uncommitted changes and report problems',
+      kind: 'command',
+      input_hint: '',
+    },
+    {
+      name: 'autopilot',
+      description: 'Keep working between turns until the thread is done',
+      kind: 'command',
+      input_hint: '[on|off]',
+      aliases: ['goal'],
+      allow_during_turn: true,
+    },
+    {
+      name: 'allow-all',
+      description: 'Allow every permission request without asking',
+      kind: 'command',
+      input_hint: '[on|off]',
+      aliases: ['yolo'],
+      allow_during_turn: true,
+    },
     { name: 'context', description: 'Show context window token usage', kind: 'command', input_hint: '' },
-    { name: 'compact', description: 'Summarize conversation history to reduce context', kind: 'command', input_hint: '' },
-    { name: 'share', description: 'Share the session to a file or gist', kind: 'command', input_hint: '', disabled_reason: 'Publishing and remote sessions are not supported by the web client' },
-    { name: 'commit', description: 'Write a conventional commit for the staged changes', kind: 'skill', input_hint: '[scope]' },
-    { name: 'release-notes', description: 'Draft release notes from recent commits', kind: 'skill', input_hint: '<range>' },
-    { name: 'diagnosing-bugs', description: 'Reproduce, isolate and fix a bug from its symptom', kind: 'skill', input_hint: '<symptom>' },
+    {
+      name: 'compact',
+      description: 'Summarize conversation history to reduce context',
+      kind: 'command',
+      input_hint: '',
+    },
+    {
+      name: 'share',
+      description: 'Share the session to a file or gist',
+      kind: 'command',
+      input_hint: '',
+      disabled_reason: 'Publishing and remote sessions are not supported by the web client',
+    },
+    {
+      name: 'commit',
+      description: 'Write a conventional commit for the staged changes',
+      kind: 'skill',
+      input_hint: '[scope]',
+    },
+    {
+      name: 'release-notes',
+      description: 'Draft release notes from recent commits',
+      kind: 'skill',
+      input_hint: '<range>',
+    },
+    {
+      name: 'diagnosing-bugs',
+      description: 'Reproduce, isolate and fix a bug from its symptom',
+      kind: 'skill',
+      input_hint: '<symptom>',
+    },
     { name: 'tdd', description: 'Build the next change test-first', kind: 'skill', input_hint: '' },
   ];
 
@@ -1570,10 +3094,24 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       'web/src/App.tsx',
       'web/src/components/Composer.tsx',
     ],
-    p3: ['templates/post.html', 'templates/list.html', 'templates/feed.xml', 'assets/theme.css', 'content/posts/hello.md', 'scripts/contrast.mjs'],
+    p3: [
+      'templates/post.html',
+      'templates/list.html',
+      'templates/feed.xml',
+      'assets/theme.css',
+      'content/posts/hello.md',
+      'scripts/contrast.mjs',
+    ],
   };
 
-  const prev = (conversation_id: string, title: string, min: number, in_use = false): PreviousSession => ({ provider: 'copilot', conversation_id, title, created_at: ago(min + 20), updated_at: ago(min), in_use });
+  const prev = (conversation_id: string, title: string, min: number, in_use = false): PreviousSession => ({
+    provider: 'copilot',
+    conversation_id,
+    title,
+    created_at: ago(min + 20),
+    updated_at: ago(min),
+    in_use,
+  });
   const previous: Record<string, PreviousSession[]> = {
     p1: [
       prev('conv-t3', 'Doctor: add terminal line', 42),
@@ -1592,30 +3130,82 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
   // Each Task's own changes, totalled as the service sends them (SessionSummary.diff).
   for (const t of tasks) {
     const mine = (changes[t.project_id] ?? []).filter((f) => f.by?.includes(t.id));
-    if (mine.length) t.diff = { files: mine.length, additions: mine.reduce((n, f) => n + f.additions, 0), deletions: mine.reduce((n, f) => n + f.deletions, 0) };
+    if (mine.length)
+      t.diff = {
+        files: mine.length,
+        additions: mine.reduce((n, f) => n + f.additions, 0),
+        deletions: mine.reduce((n, f) => n + f.deletions, 0),
+      };
   }
   // The repository's unsaved git work, shared by its Tasks (SessionSummary.git_pending): p1's changed files and the commit mock/git.ts has it ahead by.
-  for (const t of tasks) if (t.project_id === 'p1' && !t.worktree) t.git_pending = { uncommitted: changes.p1.length, unpushed: 1 };
+  for (const t of tasks)
+    if (t.project_id === 'p1' && !t.worktree) t.git_pending = { uncommitted: changes.p1.length, unpushed: 1 };
 
-  return { meta, projects, previous, settings: {
+  return {
+    meta,
+    projects,
+    previous,
+    settings: {
       send_default: 'steer',
       // On here, unlike the service, so the Task header shows Terminal.
       terminal: true,
       // On here, unlike the service, so a Thread's menu shows its execution modes.
       autopilot: true,
       // The setting names a model with effort and a long context, so the Settings section and a draft show them resolved.
-      task_defaults: { provider: 'copilot', model: 'claude-haiku-4.5', effort: 'high', context_size: 'long_context', mode: 'safe' },
-      custom_models: [{ name: 'openrouter', display_name: 'Qwen3 Coder', base_url: 'https://openrouter.ai/api/v1', model_id: 'qwen/qwen3-coder', api_key_env: 'UAM_BYOM_OPENROUTER', key_present: false }],
+      task_defaults: {
+        provider: 'copilot',
+        model: 'claude-haiku-4.5',
+        effort: 'high',
+        context_size: 'long_context',
+        mode: 'safe',
+      },
+      custom_models: [
+        {
+          name: 'openrouter',
+          display_name: 'Qwen3 Coder',
+          base_url: 'https://openrouter.ai/api/v1',
+          model_id: 'qwen/qwen3-coder',
+          api_key_env: 'UAM_BYOM_OPENROUTER',
+          key_present: false,
+        },
+      ],
     },
-    tasks, changes, commands, files, wholeTexts,
+    tasks,
+    changes,
+    commands,
+    files,
+    wholeTexts,
     // Pairs on threads no other test opens, so their strip badges change no other view.
     messagePairs: [
       {
-        id: 'mp-t13', a: 't13', b: 't7', state: 'allowed', linked: true, used: 6, limit: 6, updated_at: ago(1),
-        held: { id: 'm8', from: 't13', to: 't7', text: 'Does the re-attach fix change what `uam doctor` should print for the terminal row? I am adding the dumb-terminal case.', reason: 'limit', at: ago(1) },
+        id: 'mp-t13',
+        a: 't13',
+        b: 't7',
+        state: 'allowed',
+        linked: true,
+        used: 6,
+        limit: 6,
+        updated_at: ago(1),
+        held: {
+          id: 'm8',
+          from: 't13',
+          to: 't7',
+          text: 'Does the re-attach fix change what `uam doctor` should print for the terminal row? I am adding the dumb-terminal case.',
+          reason: 'limit',
+          at: ago(1),
+        },
         messages: [{ id: 'm7', from: 't13', to: 't7', status: 'replied', at: ago(20), updated_at: ago(18) }],
       },
-      { id: 'mp-t20', a: 't20', b: 't7', state: 'allowed', used: 2, limit: 6, updated_at: ago(0.5), messages: [{ id: 'm9', from: 't20', to: 't7', status: 'queued', at: ago(0.5), updated_at: ago(0.5) }] },
+      {
+        id: 'mp-t20',
+        a: 't20',
+        b: 't7',
+        state: 'allowed',
+        used: 2,
+        limit: 6,
+        updated_at: ago(0.5),
+        messages: [{ id: 'm9', from: 't20', to: 't7', status: 'queued', at: ago(0.5), updated_at: ago(0.5) }],
+      },
       { id: 'mp-t21', a: 't7', b: 't21', state: 'denied', used: 0, limit: 6, updated_at: ago(30), messages: [] },
     ],
     // t3's turn, in all four stages: one row blocked, one cut short in progress, one left for later, a subagent's row done.
@@ -1625,12 +3215,25 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         ended_at: ago(42),
         counts: { done: 3, total: 6, blocked: 1, in_progress: 1, pending: 1, open: 2 },
         todos: [
-          { id: 'win', title: 'Check the line on Windows Terminal', status: 'blocked', note: 'No Windows machine is reachable from this session.', changed_at: ago(43) },
+          {
+            id: 'win',
+            title: 'Check the line on Windows Terminal',
+            status: 'blocked',
+            note: 'No Windows machine is reachable from this session.',
+            changed_at: ago(43),
+          },
           { id: 'mac', title: 'Check the line in macOS Terminal', status: 'in_progress', changed_at: ago(44) },
           { id: 'docs', title: 'Mention the line in docs/doctor.md', status: 'pending' },
           { id: 'test', title: 'Test the new doctor line', status: 'done', changed_at: ago(50) },
           { id: 'edit', title: 'Print the terminal and glyph set in uam doctor', status: 'done', changed_at: ago(55) },
-          { id: 'probe', title: 'Find where the terminal probe is exposed', status: 'done', agent_id: 'a1', agent: 'explore', changed_at: ago(57) },
+          {
+            id: 'probe',
+            title: 'Find where the terminal probe is exposed',
+            status: 'done',
+            agent_id: 'a1',
+            agent: 'explore',
+            changed_at: ago(57),
+          },
         ],
       },
       // t8's three turns: the first wrote the list, the second blocked one row, finished two (one the agents later removed) and started one, the third started another.
@@ -1640,7 +3243,12 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         intent: 'Planning the audit',
         counts: { done: 1, total: 3, pending: 2, open: 2 },
         todos: [
-          { id: 'alt', title: 'Survey templates for missing alt text and labels', status: 'pending', changed_at: ago(42) },
+          {
+            id: 'alt',
+            title: 'Survey templates for missing alt text and labels',
+            status: 'pending',
+            changed_at: ago(42),
+          },
           { id: 'summary', title: 'Summarise the fixes in the reply', status: 'pending', changed_at: ago(42) },
           { id: 'plan', title: 'Split the audit into markup and contrast', status: 'done', changed_at: ago(41) },
         ],
@@ -1651,11 +3259,33 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         intent: 'Fixing the markup',
         counts: { done: 2, total: 6, blocked: 1, in_progress: 1, pending: 2, open: 3 },
         todos: [
-          { id: 'lint', title: 'Run the accessibility linter', status: 'blocked', note: 'axe-core is not installed in this project.', agent_id: 'a3', agent: 'Run the accessibility linter', changed_at: ago(30) },
-          { id: 'alt', title: 'Survey templates for missing alt text and labels', status: 'in_progress', agent_id: 'a1', agent: 'Survey templates for missing alt text and labels', changed_at: ago(31) },
+          {
+            id: 'lint',
+            title: 'Run the accessibility linter',
+            status: 'blocked',
+            note: 'axe-core is not installed in this project.',
+            agent_id: 'a3',
+            agent: 'Run the accessibility linter',
+            changed_at: ago(30),
+          },
+          {
+            id: 'alt',
+            title: 'Survey templates for missing alt text and labels',
+            status: 'in_progress',
+            agent_id: 'a1',
+            agent: 'Survey templates for missing alt text and labels',
+            changed_at: ago(31),
+          },
           { id: 'contrast', title: 'Check contrast of the theme tokens', status: 'pending', changed_at: ago(32) },
           { id: 'summary', title: 'Summarise the fixes in the reply', status: 'pending', changed_at: ago(42) },
-          { id: 'headings', title: 'Fix the heading order', status: 'done', agent_id: 'a4', agent: 'Check the heading order', changed_at: ago(29) },
+          {
+            id: 'headings',
+            title: 'Fix the heading order',
+            status: 'done',
+            agent_id: 'a4',
+            agent: 'Check the heading order',
+            changed_at: ago(29),
+          },
           { id: 'rerun', title: 'Re-run the linter once axe-core is installed', status: 'done', changed_at: ago(30) },
         ],
       },
@@ -1665,11 +3295,34 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         intent: 'Checking the contrast',
         counts: { total: 4, blocked: 1, in_progress: 2, pending: 1, open: 3 },
         todos: [
-          { id: 'lint', title: 'Run the accessibility linter', status: 'blocked', note: 'axe-core is not installed in this project.', agent_id: 'a3', agent: 'Run the accessibility linter', changed_at: ago(30) },
-          { id: 'alt', title: 'Survey templates for missing alt text and labels', status: 'in_progress', agent_id: 'a1', agent: 'Survey templates for missing alt text and labels', changed_at: ago(31) },
-          { id: 'contrast', title: 'Check contrast of the theme tokens', status: 'in_progress', agent_id: 'a2', agent: 'Check contrast of the theme tokens', changed_at: ago(17) },
+          {
+            id: 'lint',
+            title: 'Run the accessibility linter',
+            status: 'blocked',
+            note: 'axe-core is not installed in this project.',
+            agent_id: 'a3',
+            agent: 'Run the accessibility linter',
+            changed_at: ago(30),
+          },
+          {
+            id: 'alt',
+            title: 'Survey templates for missing alt text and labels',
+            status: 'in_progress',
+            agent_id: 'a1',
+            agent: 'Survey templates for missing alt text and labels',
+            changed_at: ago(31),
+          },
+          {
+            id: 'contrast',
+            title: 'Check contrast of the theme tokens',
+            status: 'in_progress',
+            agent_id: 'a2',
+            agent: 'Check contrast of the theme tokens',
+            changed_at: ago(17),
+          },
           { id: 'summary', title: 'Summarise the fixes in the reply', status: 'pending', changed_at: ago(42) },
         ],
       },
-    } };
+    },
+  };
 }

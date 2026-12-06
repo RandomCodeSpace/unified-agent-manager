@@ -18,7 +18,19 @@ const fontReady = (async () => {
  * Mermaid on request from its parent and posts the SVG back; it can reach nothing else.
  */
 
-const XY_TEXT = ['titleColor', 'dataLabelColor', 'legendTextColor', 'xAxisTitleColor', 'xAxisLabelColor', 'xAxisTickColor', 'xAxisLineColor', 'yAxisTitleColor', 'yAxisLabelColor', 'yAxisTickColor', 'yAxisLineColor'];
+const XY_TEXT = [
+  'titleColor',
+  'dataLabelColor',
+  'legendTextColor',
+  'xAxisTitleColor',
+  'xAxisLabelColor',
+  'xAxisTickColor',
+  'xAxisLineColor',
+  'yAxisTitleColor',
+  'yAxisLabelColor',
+  'yAxisTickColor',
+  'yAxisLineColor',
+];
 /** An xychart's variables are one object, replaced whole: its palette is the series tones, the rest what Mermaid would derive. */
 const xyChart = (theme: Record<string, string>) => ({
   ...Object.fromEntries(XY_TEXT.map((key) => [key, theme.primaryTextColor])),
@@ -56,7 +68,10 @@ function configure(theme: Record<string, string>) {
  * down: the axes get room for shrunken labels, which overlap and clip at full size. A box as
  * wide as the chart measures them 1:1. Other diagrams keep the body's width (a gantt takes it).
  */
-async function drawBox(diagramType: string, config: { xyChart?: { width?: number } }): Promise<HTMLElement | undefined> {
+async function drawBox(
+  diagramType: string,
+  config: { xyChart?: { width?: number } },
+): Promise<HTMLElement | undefined> {
   const width = config.xyChart?.width;
   if (diagramType !== 'xychart' || !width) return undefined;
   const box = document.createElement('div');
@@ -89,5 +104,7 @@ window.addEventListener('message', (e: MessageEvent) => {
   const work = handle(req.id, req.source, req.theme);
   const reply = (r: DiagramReply) => window.parent.postMessage(r, e.origin);
   // A reply the browser cannot post (it does not clone) still answers, with why.
-  void work.then(reply).catch((err: unknown) => reply({ id: req.id, error: err instanceof Error ? err.message : String(err) }));
+  void work
+    .then(reply)
+    .catch((err: unknown) => reply({ id: req.id, error: err instanceof Error ? err.message : String(err) }));
 });

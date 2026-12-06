@@ -4,7 +4,12 @@ type UsageRow = TokenUsageReport['periods']['today']['models'][number];
 type CostedCounts = TokenCounts & { cost_usd: number | null; cost_partial?: boolean };
 
 export type UsageTool = TokenCounts & { provider: string; cost_usd: number | null; cost_partial: boolean };
-export type UsageModel = TokenCounts & { model: string; cost_usd: number | null; cost_partial: boolean; tools: UsageTool[] };
+export type UsageModel = TokenCounts & {
+  model: string;
+  cost_usd: number | null;
+  cost_partial: boolean;
+  tools: UsageTool[];
+};
 
 function cacheCounts(counts: TokenCounts) {
   // Match server pricing: reads take precedence, and cache never exceeds input.
@@ -24,7 +29,15 @@ export function cacheHitRate(counts: TokenCounts): number | null {
 }
 
 function sumUsage(rows: readonly CostedCounts[]): TokenCounts & { cost_usd: number | null; cost_partial: boolean } {
-  const sum = { input: 0, output: 0, cache_read: 0, cache_write: 0, total: 0, cost_usd: null as number | null, cost_partial: false };
+  const sum = {
+    input: 0,
+    output: 0,
+    cache_read: 0,
+    cache_write: 0,
+    total: 0,
+    cost_usd: null as number | null,
+    cost_partial: false,
+  };
   for (const row of rows) {
     const { read, write } = cacheCounts(row);
     sum.input += row.input;
@@ -47,7 +60,8 @@ function groupTools(rows: readonly (CostedCounts & { provider: string })[]): Usa
     group.push(row);
     tools.set(row.provider, group);
   }
-  return [...tools].map(([provider, group]) => ({ provider, ...sumUsage(group) }))
+  return [...tools]
+    .map(([provider, group]) => ({ provider, ...sumUsage(group) }))
     .sort((a, b) => b.total - a.total || a.provider.localeCompare(b.provider));
 }
 
@@ -59,7 +73,8 @@ export function groupUsageModels(rows: readonly UsageRow[]): UsageModel[] {
     group.push(row);
     models.set(row.model, group);
   }
-  return [...models].map(([model, group]) => ({ model, ...sumUsage(group), tools: groupTools(group) }))
+  return [...models]
+    .map(([model, group]) => ({ model, ...sumUsage(group), tools: groupTools(group) }))
     .sort((a, b) => b.total - a.total || a.model.localeCompare(b.model));
 }
 
@@ -71,7 +86,10 @@ export function aggregateUsageModels(models: readonly UsageModel[], label: strin
  * What cache saved: each row's current input/output rates applied to its counts, with all cache
  * billed as input, less the cost it records. Rows without rates, counts or a cost are left out.
  */
-export function estimateCacheSaving(rows: readonly UsageRow[], catalog: TokenPriceCatalog | null): { saving: number | null; partial: boolean } {
+export function estimateCacheSaving(
+  rows: readonly UsageRow[],
+  catalog: TokenPriceCatalog | null,
+): { saving: number | null; partial: boolean } {
   if (rows.length === 0) return { saving: 0, partial: false };
   const prices = new Map(catalog?.models.map((row) => [JSON.stringify([row.provider, row.model]), row.rates]));
   let saving: number | null = null;

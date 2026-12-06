@@ -34,7 +34,12 @@ const off = (el: HTMLElement) => el.getAttribute('aria-disabled') === 'true';
 /** The service's branch list with the folder's guard replaced. */
 function guard(over: Partial<BranchList>) {
   const real = api.projectBranches.bind(api);
-  return vi.spyOn(api, 'projectBranches').mockImplementation(async (id, signal) => ({ ...(await real(id, signal)), busy: undefined, uncommitted: 0, ...over }));
+  return vi.spyOn(api, 'projectBranches').mockImplementation(async (id, signal) => ({
+    ...(await real(id, signal)),
+    busy: undefined,
+    uncommitted: 0,
+    ...over,
+  }));
 }
 
 /** Sends the first message to a service that refuses it (the mock's t1 works in p1's folder), for the place it carries. */
@@ -59,7 +64,9 @@ describe('a draft Thread', () => {
     expect(where.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('false');
     expect(strip().textContent).toBe(`Project folderNew worktree${FOLDER}`);
     const menu = await openBranches(user);
-    expect(menu.getByText('Fix re-attach redraw regression').closest('p')!.textContent).toBe('Fix re-attach redraw regression is working');
+    expect(menu.getByText('Fix re-attach redraw regression').closest('p')!.textContent).toBe(
+      'Fix re-attach redraw regression is working',
+    );
     const options = menu.getAllByRole('option');
     expect(options[0].textContent).toBe(`New branch from ${FOLDER}`);
     expect(options.every(off)).toBe(true);
@@ -72,7 +79,10 @@ describe('a draft Thread', () => {
     const form = composer().closest('form')!;
     const chips = [...within(form).getAllByRole('button'), screen.getByRole('button', { name: /^Branch / })];
     // Every chip is named for assistive tech; one without visible words shows a tooltip.
-    expect([...within(form).getAllByRole('button', { name: /\S/ }), screen.getByRole('button', { name: /^Branch \S/ })]).toHaveLength(chips.length);
+    expect([
+      ...within(form).getAllByRole('button', { name: /\S/ }),
+      screen.getByRole('button', { name: /^Branch \S/ }),
+    ]).toHaveLength(chips.length);
     for (const chip of chips.filter((c) => !c.textContent?.trim())) {
       await user.hover(chip);
       await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toBeTruthy());
@@ -111,7 +121,11 @@ describe('a draft Thread', () => {
     expect(menu.getByRole('option', { name: /^feat\/settings-rail/ }).getAttribute('aria-selected')).toBe('true');
     // The checked row holds the highlight on open.
     const find = menu.getByRole('combobox', { name: 'Find a branch' });
-    await waitFor(() => expect(document.getElementById(find.getAttribute('aria-activedescendant') ?? '')?.textContent).toMatch(/^feat\/settings-rail/));
+    await waitFor(() =>
+      expect(document.getElementById(find.getAttribute('aria-activedescendant') ?? '')?.textContent).toMatch(
+        /^feat\/settings-rail/,
+      ),
+    );
     await user.type(find, 'release/1.4{Enter}');
     expect(screen.getByRole('button', { name: 'Branch origin/release/1.4' })).toBeTruthy();
     await user.type(composer(), '@');
@@ -124,11 +138,13 @@ describe('a draft Thread', () => {
     expect(create.mock.calls[0][0].place).toEqual({ mode: 'switch', branch: 'origin/release/1.4', remote: true });
   });
 
-  test('a new worktree makes a new branch from the folder\'s branch, shows no name before the first message, and its Thread shows it after', async () => {
+  test("a new worktree makes a new branch from the folder's branch, shows no name before the first message, and its Thread shows it after", async () => {
     const create = vi.spyOn(api, 'createSession');
     const { user } = await draft(/unified-agent-manager/);
     await user.click(screen.getByRole('radio', { name: 'New worktree' }));
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true'),
+    );
     expect(strip().textContent).toBe(`Project folderNew worktree${FOLDER}Local`);
     const menu = await openBranches(user);
     // New branch first and checked, then the existing branches; no guard.
@@ -140,7 +156,9 @@ describe('a draft Thread', () => {
     await user.keyboard('{Escape}');
     // The toggle applies to the new branch: origin's copy of the folder's branch, fetched first.
     await user.click(screen.getByRole('button', { name: /^Local: / }));
-    expect(screen.getByRole('button', { name: `Branch New branch from origin/${FOLDER}` }).textContent).toBe(`origin/${FOLDER}`);
+    expect(screen.getByRole('button', { name: `Branch New branch from origin/${FOLDER}` }).textContent).toBe(
+      `origin/${FOLDER}`,
+    );
     await send(user, 'Try the new parser');
     expect(create.mock.calls[0][0].place).toEqual({ mode: 'worktree', base: FOLDER, remote: true });
     // Once it exists: the worktree icon and the branch it started from; its own branch is in the name and tip.
@@ -178,7 +196,11 @@ describe('a draft Thread', () => {
     expect(shown).toMatch(/^origin\//);
     await send(user, 'Fetch and branch');
     // The place names the branch the button shows, not whatever the server would pick without one.
-    expect(create.mock.calls[0][0].place).toEqual({ mode: 'worktree', base: shown.slice('origin/'.length), remote: true });
+    expect(create.mock.calls[0][0].place).toEqual({
+      mode: 'worktree',
+      base: shown.slice('origin/'.length),
+      remote: true,
+    });
   });
 
   test('the current branch sends no place', async () => {
@@ -204,7 +226,11 @@ describe('a started Thread', () => {
     expect(wt.parentElement!.textContent).toBe(wt.textContent);
     expect(screen.queryByRole('button', { name: /^Branch / })).toBeNull();
     await user.hover(wt);
-    await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toBe('Worktree from mainuam/remove-unused-exports/home/user/.uam/worktrees/unified-agent-manager/uam-remove-unused-exports'));
+    await waitFor(() =>
+      expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toBe(
+        'Worktree from mainuam/remove-unused-exports/home/user/.uam/worktrees/unified-agent-manager/uam-remove-unused-exports',
+      ),
+    );
   });
 
   test('in the Project folder: the branch alone, and a switch that waits for the folder', async () => {

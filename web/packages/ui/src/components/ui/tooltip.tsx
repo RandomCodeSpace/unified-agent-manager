@@ -1,6 +1,17 @@
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
 import { Info } from 'lucide-react';
-import { cloneElement, useCallback, useEffect, useId, useState, type FocusEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react';
+import {
+  cloneElement,
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+  type FocusEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { cn } from '../../lib/cn';
 import { Button, corner } from './button';
 
@@ -81,35 +92,44 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
   useId();
   const triggerId = useId();
 
-  const close = useCallback((warm = false, instant = false) => {
-    const rt = runtimes.get(popupId);
-    clearRuntimeTimer(rt);
-    if (warm && rt?.shown) lastOpenAt = Date.now();
-    if (activeTip?.id === popupId) activeTip = null;
-    if (rt) rt.shown = false;
-    setOpen(false);
-    if (instant) setAnchor(null);
-  }, [popupId]);
+  const close = useCallback(
+    (warm = false, instant = false) => {
+      const rt = runtimes.get(popupId);
+      clearRuntimeTimer(rt);
+      if (warm && rt?.shown) lastOpenAt = Date.now();
+      if (activeTip?.id === popupId) activeTip = null;
+      if (rt) rt.shown = false;
+      setOpen(false);
+      if (instant) setAnchor(null);
+    },
+    [popupId],
+  );
 
-  const show = useCallback((target?: Element | null) => {
-    const rt = runtimeOf(popupId);
-    clearRuntimeTimer(rt);
-    if (target) rt.anchor = target;
-    if (activeTip && activeTip.id !== popupId) activeTip.close();
-    if (lastTip && lastTip.id !== popupId) lastTip.unmount();
-    activeTip = { id: popupId, close: () => close(false, true) };
-    lastTip = { id: popupId, unmount: () => setAnchor(null) };
-    rt.shown = true;
-    setAnchor(rt.anchor);
-    setOpen(true);
-  }, [close, popupId]);
+  const show = useCallback(
+    (target?: Element | null) => {
+      const rt = runtimeOf(popupId);
+      clearRuntimeTimer(rt);
+      if (target) rt.anchor = target;
+      if (activeTip && activeTip.id !== popupId) activeTip.close();
+      if (lastTip && lastTip.id !== popupId) lastTip.unmount();
+      activeTip = { id: popupId, close: () => close(false, true) };
+      lastTip = { id: popupId, unmount: () => setAnchor(null) };
+      rt.shown = true;
+      setAnchor(rt.anchor);
+      setOpen(true);
+    },
+    [close, popupId],
+  );
 
-  useEffect(() => () => {
-    clearRuntimeTimer(runtimes.get(popupId));
-    runtimes.delete(popupId);
-    if (activeTip?.id === popupId) activeTip = null;
-    if (lastTip?.id === popupId) lastTip = null;
-  }, [popupId]);
+  useEffect(
+    () => () => {
+      clearRuntimeTimer(runtimes.get(popupId));
+      runtimes.delete(popupId);
+      if (activeTip?.id === popupId) activeTip = null;
+      if (lastTip?.id === popupId) lastTip = null;
+    },
+    [popupId],
+  );
 
   useEffect(() => {
     if (label && !disabled) return;
@@ -145,65 +165,92 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
   const own = child.props;
   // A trigger's own description wins; a tip that only repeats the name adds none.
   const describedBy = own['aria-describedby'] ?? (open && label !== own['aria-label'] ? popupId : undefined);
-  const { onPointerEnter: ownEnter, onPointerLeave: ownLeave, onPointerDown: ownDown, onFocus: ownFocus, onBlur: ownBlur, onClick: ownClick } = own;
+  const {
+    onPointerEnter: ownEnter,
+    onPointerLeave: ownLeave,
+    onPointerDown: ownDown,
+    onFocus: ownFocus,
+    onBlur: ownBlur,
+    onClick: ownClick,
+  } = own;
 
-  const handlePointerEnter = useCallback((event: PointerEvent) => {
-    const target = event.currentTarget;
-    const rt = runtimeOf(popupId);
-    rt.anchor = target;
-    ownEnter?.(event);
-    if (event.pointerType === 'touch' || rt.shown) return;
-    clearRuntimeTimer(rt);
-    const warm = activeTip !== null || Date.now() - lastOpenAt < WARM_WINDOW_MS;
-    if (warm) { rt.hoverOpenAt = Date.now(); show(target); }
-    else rt.hoverTimer = window.setTimeout(() => show(target), HOVER_DELAY_MS);
-  }, [popupId, ownEnter, show]);
+  const handlePointerEnter = useCallback(
+    (event: PointerEvent) => {
+      const target = event.currentTarget;
+      const rt = runtimeOf(popupId);
+      rt.anchor = target;
+      ownEnter?.(event);
+      if (event.pointerType === 'touch' || rt.shown) return;
+      clearRuntimeTimer(rt);
+      const warm = activeTip !== null || Date.now() - lastOpenAt < WARM_WINDOW_MS;
+      if (warm) {
+        rt.hoverOpenAt = Date.now();
+        show(target);
+      } else rt.hoverTimer = window.setTimeout(() => show(target), HOVER_DELAY_MS);
+    },
+    [popupId, ownEnter, show],
+  );
 
-  const handlePointerLeave = useCallback((event: PointerEvent) => {
-    ownLeave?.(event);
-    close(true);
-  }, [ownLeave, close]);
+  const handlePointerLeave = useCallback(
+    (event: PointerEvent) => {
+      ownLeave?.(event);
+      close(true);
+    },
+    [ownLeave, close],
+  );
 
-  const handlePointerDown = useCallback((event: PointerEvent) => {
-    const rt = runtimeOf(popupId);
-    rt.anchor = event.currentTarget;
-    rt.pointerDown = true;
-    clearRuntimeTimer(rt);
-    if (openOnClick) rt.openAtPress = rt.shown && Date.now() - rt.hoverOpenAt > 20;
-    else if (rt.shown) close();
-    ownDown?.(event);
-  }, [popupId, ownDown, openOnClick, close]);
+  const handlePointerDown = useCallback(
+    (event: PointerEvent) => {
+      const rt = runtimeOf(popupId);
+      rt.anchor = event.currentTarget;
+      rt.pointerDown = true;
+      clearRuntimeTimer(rt);
+      if (openOnClick) rt.openAtPress = rt.shown && Date.now() - rt.hoverOpenAt > 20;
+      else if (rt.shown) close();
+      ownDown?.(event);
+    },
+    [popupId, ownDown, openOnClick, close],
+  );
 
-  const handleFocus = useCallback((event: FocusEvent) => {
-    const rt = runtimeOf(popupId);
-    rt.anchor = event.currentTarget;
-    const fromPointer = rt.pointerDown;
-    rt.pointerDown = false;
-    ownFocus?.(event);
-    if (!fromPointer) show(event.currentTarget);
-  }, [popupId, ownFocus, show]);
+  const handleFocus = useCallback(
+    (event: FocusEvent) => {
+      const rt = runtimeOf(popupId);
+      rt.anchor = event.currentTarget;
+      const fromPointer = rt.pointerDown;
+      rt.pointerDown = false;
+      ownFocus?.(event);
+      if (!fromPointer) show(event.currentTarget);
+    },
+    [popupId, ownFocus, show],
+  );
 
-  const handleBlur = useCallback((event: FocusEvent) => {
-    const rt = runtimes.get(popupId);
-    if (rt) rt.pointerDown = false;
-    ownBlur?.(event);
-    close();
-  }, [popupId, ownBlur, close]);
-
-  const handleClick = useCallback((event: MouseEvent) => {
-    const rt = runtimeOf(popupId);
-    rt.anchor = event.currentTarget;
-    rt.pointerDown = false;
-    ownClick?.(event);
-    if (openOnClick) {
-      // Focus may open the tip between pointerdown and click. A first tap must still open it.
-      const next = !(event.detail === 0 ? rt.shown : rt.openAtPress);
-      if (next) show(event.currentTarget);
-      else close();
-    } else if (rt.shown) {
+  const handleBlur = useCallback(
+    (event: FocusEvent) => {
+      const rt = runtimes.get(popupId);
+      if (rt) rt.pointerDown = false;
+      ownBlur?.(event);
       close();
-    }
-  }, [popupId, ownClick, openOnClick, show, close]);
+    },
+    [popupId, ownBlur, close],
+  );
+
+  const handleClick = useCallback(
+    (event: MouseEvent) => {
+      const rt = runtimeOf(popupId);
+      rt.anchor = event.currentTarget;
+      rt.pointerDown = false;
+      ownClick?.(event);
+      if (openOnClick) {
+        // Focus may open the tip between pointerdown and click. A first tap must still open it.
+        const next = !(event.detail === 0 ? rt.shown : rt.openAtPress);
+        if (next) show(event.currentTarget);
+        else close();
+      } else if (rt.shown) {
+        close();
+      }
+    },
+    [popupId, ownClick, openOnClick, show, close],
+  );
 
   if (!label || disabled) {
     if (open) setOpen(false); // a label that comes back must not reopen a tip nobody points at
@@ -226,12 +273,21 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
       {anchor && (
         <BaseTooltip.Root disabled={disabled} open={open}>
           <BaseTooltip.Portal>
-            <BaseTooltip.Positioner anchor={anchor} side={side} sideOffset={6} collisionPadding={8} className="pointer-events-none z-60">
+            <BaseTooltip.Positioner
+              anchor={anchor}
+              side={side}
+              sideOffset={6}
+              collisionPadding={8}
+              className="pointer-events-none z-60"
+            >
               <BaseTooltip.Popup
                 id={popupId}
                 role="tooltip"
                 data-popup="tooltip"
-                className={cn('max-w-64 origin-(--transform-origin) bg-ink px-2 py-1 text-caption text-on-primary shadow-float transition-[opacity,scale] duration-160 data-ending-style:duration-100 data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:opacity-0 data-instant:transition-none in-data-[theme=dark]:bg-float in-data-[theme=dark]:[--color-on-primary:var(--color-ink)]', corner.sm)}
+                className={cn(
+                  'max-w-64 origin-(--transform-origin) bg-ink px-2 py-1 text-caption text-on-primary shadow-float transition-[opacity,scale] duration-160 data-ending-style:duration-100 data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:opacity-0 data-instant:transition-none in-data-[theme=dark]:bg-float in-data-[theme=dark]:[--color-on-primary:var(--color-ink)]',
+                  corner.sm,
+                )}
               >
                 {label}
               </BaseTooltip.Popup>
@@ -254,7 +310,9 @@ export function HelpTip({ label, children, id }: Readonly<{ label: string; child
           <Info aria-hidden="true" />
         </Button>
       </Tip>
-      <span id={descriptionId} className="sr-only">{children}</span>
+      <span id={descriptionId} className="sr-only">
+        {children}
+      </span>
     </>
   );
 }

@@ -40,7 +40,11 @@ function groupIds(node: HTMLElement): string[] {
   let held = parsedItems.get(node);
   if (held?.raw !== raw) {
     let ids: string[] = [];
-    try { ids = JSON.parse(raw) as string[]; } catch { /* A malformed group names no item. */ }
+    try {
+      ids = JSON.parse(raw) as string[];
+    } catch {
+      /* A malformed group names no item. */
+    }
     parsedItems.set(node, (held = { raw, ids }));
   }
   return held.ids;
@@ -74,14 +78,28 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
 
   private group(id: string): HTMLElement | null {
     // A collapsed activity row represents several items at the same position.
-    return [...(this.content.current?.querySelectorAll<HTMLElement>('[data-history-items]') ?? [])].find(node => !node.closest('[inert]') && groupIds(node).includes(id)) ?? null;
+    return (
+      [...(this.content.current?.querySelectorAll<HTMLElement>('[data-history-items]') ?? [])].find(
+        (node) => !node.closest('[inert]') && groupIds(node).includes(id),
+      ) ?? null
+    );
   }
 
   getSnapshotBeforeUpdate(previous: Props): Anchor | null {
     const el = this.props.scroller.current;
     const reset = previous.resetKey !== this.props.resetKey;
-    const knownChanged = previous.knownIds !== this.props.knownIds && (previous.knownIds?.length !== this.props.knownIds?.length || previous.knownIds?.some((id, i) => id !== this.props.knownIds?.[i]));
-    if (!el || (!reset && !knownChanged && previous.firstItem === this.props.firstItem && previous.lastItem === this.props.lastItem)) return null;
+    const knownChanged =
+      previous.knownIds !== this.props.knownIds &&
+      (previous.knownIds?.length !== this.props.knownIds?.length ||
+        previous.knownIds?.some((id, i) => id !== this.props.knownIds?.[i]));
+    if (
+      !el ||
+      (!reset &&
+        !knownChanged &&
+        previous.firstItem === this.props.firstItem &&
+        previous.lastItem === this.props.lastItem)
+    )
+      return null;
     const viewport = el.getBoundingClientRect();
     const active = this.props.itemIds && new Set(this.props.itemIds);
     const previousIds = new Set(previous.itemIds);
@@ -93,32 +111,47 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
         const id = row.dataset.historyAnchor ?? row.id.slice(5);
         return !previousIds.has(id) || active.has(id);
       }
-      return groupIds(row).some(id => active.has(id));
+      return groupIds(row).some((id) => active.has(id));
     };
     // The first row in view that is not a group, else the first group: measuring stops there.
     let node: HTMLElement | undefined, group: HTMLElement | undefined;
     for (const row of el.querySelectorAll<HTMLElement>('[data-history-anchor], [data-history-items], [id^="item-"]')) {
       if (!candidate(row)) continue;
-      if (row.dataset.historyItems === undefined) { node = row; break; }
+      if (row.dataset.historyItems === undefined) {
+        node = row;
+        break;
+      }
       group ??= row;
     }
     node ??= group;
-    const snapshot: Anchor = { scroller: el, node, key: node?.dataset.historyAnchor, id: node?.id, offset: node?.getBoundingClientRect().top, height: el.scrollHeight, top: el.scrollTop, reset };
+    const snapshot: Anchor = {
+      scroller: el,
+      node,
+      key: node?.dataset.historyAnchor,
+      id: node?.id,
+      offset: node?.getBoundingClientRect().top,
+      height: el.scrollHeight,
+      top: el.scrollTop,
+      reset,
+    };
     // A missing group identity uses the ordinary height fallback.
-    if (node?.dataset.historyItems) snapshot.groupItem = groupIds(node).find(id => active?.has(id));
+    if (node?.dataset.historyItems) snapshot.groupItem = groupIds(node).find((id) => active?.has(id));
     const focused = el.ownerDocument.activeElement;
-    if (this.props.itemIds && focused instanceof HTMLElement && this.content.current?.contains(focused)) snapshot.focused = focused;
+    if (this.props.itemIds && focused instanceof HTMLElement && this.content.current?.contains(focused))
+      snapshot.focused = focused;
     if (previous.itemIds && this.props.itemIds && this.content.current) {
       const edges = windowEdges(previous.itemIds, this.props.itemIds);
       const rect = this.content.current.getBoundingClientRect();
       snapshot.edges = edges;
       snapshot.contentHeight = rect.height;
-      const first = edges.first && this.row(edges.first), last = edges.last && this.row(edges.last);
+      const first = edges.first && this.row(edges.first),
+        last = edges.last && this.row(edges.last);
       if (first) snapshot.firstOffset = first.getBoundingClientRect().top - rect.top;
       if (last) snapshot.lastBottom = last.getBoundingClientRect().bottom - rect.top;
       if (!edges.first && !reset) {
         const known = this.props.knownIds ?? [];
-        const oldIndex = known.indexOf(previous.firstItem), nextIndex = known.indexOf(this.props.firstItem);
+        const oldIndex = known.indexOf(previous.firstItem),
+          nextIndex = known.indexOf(this.props.firstItem);
         if (oldIndex >= 0 && nextIndex >= 0) {
           if (nextIndex > oldIndex) edges.droppedBefore = previous.itemIds;
           else edges.droppedAfter = previous.itemIds;
@@ -132,7 +165,8 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
     if (!anchor) return;
     const el = anchor.scroller;
     if (this.props.itemIds) {
-      const active = new Set(this.props.itemIds), known = this.props.knownIds && new Set(this.props.knownIds);
+      const active = new Set(this.props.itemIds),
+        known = this.props.knownIds && new Set(this.props.knownIds);
       const keep = (id: string) => !active.has(id) && (!known || known.has(id));
       this.before = anchor.reset ? [] : retainBands(this.before, keep);
       this.after = anchor.reset ? [] : retainBands(this.after, keep);
@@ -142,40 +176,55 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
         const rect = content.getBoundingClientRect();
         if (edges.droppedBefore.length) {
           const first = edges.first && this.row(edges.first);
-          const height = first && anchor.firstOffset !== undefined
-            ? anchor.firstOffset - (first.getBoundingClientRect().top - rect.top)
-            : anchor.contentHeight ?? 0;
+          const height =
+            first && anchor.firstOffset !== undefined
+              ? anchor.firstOffset - (first.getBoundingClientRect().top - rect.top)
+              : (anchor.contentHeight ?? 0);
           const ids = edges.droppedBefore.filter(keep);
-          if (ids.length) this.before.push({ ids, height: Math.max(0, height) * ids.length / edges.droppedBefore.length });
+          if (ids.length)
+            this.before.push({ ids, height: (Math.max(0, height) * ids.length) / edges.droppedBefore.length });
         }
         if (edges.droppedAfter.length) {
           const last = edges.last && this.row(edges.last);
-          const height = last && anchor.lastBottom !== undefined
-            ? (anchor.contentHeight ?? 0) - anchor.lastBottom - (rect.height - (last.getBoundingClientRect().bottom - rect.top))
-            : anchor.contentHeight ?? 0;
+          const height =
+            last && anchor.lastBottom !== undefined
+              ? (anchor.contentHeight ?? 0) -
+                anchor.lastBottom -
+                (rect.height - (last.getBoundingClientRect().bottom - rect.top))
+              : (anchor.contentHeight ?? 0);
           const ids = edges.droppedAfter.filter(keep);
-          if (ids.length) this.after.unshift({ ids, height: Math.max(0, height) * ids.length / edges.droppedAfter.length });
+          if (ids.length)
+            this.after.unshift({ ids, height: (Math.max(0, height) * ids.length) / edges.droppedAfter.length });
         }
       }
       if (this.topSpacer.current) this.topSpacer.current.style.height = `${bandHeight(this.before)}px`;
       if (this.bottomSpacer.current) this.bottomSpacer.current.style.height = `${bandHeight(this.after)}px`;
-    } else { this.before = []; this.after = []; }
+    } else {
+      this.before = [];
+      this.after = [];
+    }
     const focused = anchor.focused;
     anchor.focused = undefined;
     if (focused && !focused.isConnected && el.ownerDocument.activeElement === el.ownerDocument.body) {
       if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
       el.focus({ preventScroll: true });
     }
-    if (anchor.reset) { anchor.node = undefined; return; }
+    if (anchor.reset) {
+      anchor.node = undefined;
+      return;
+    }
     const kept = anchorNode(el, anchor) ?? (anchor.groupItem ? this.group(anchor.groupItem) : null);
     anchor.node = undefined;
-    el.scrollTop = kept && anchor.offset !== undefined
-      ? el.scrollTop + kept.getBoundingClientRect().top - anchor.offset
-      : anchor.top + el.scrollHeight - anchor.height;
+    el.scrollTop =
+      kept && anchor.offset !== undefined
+        ? el.scrollTop + kept.getBoundingClientRect().top - anchor.offset
+        : anchor.top + el.scrollHeight - anchor.height;
     if (!NATIVE_ANCHORING && kept && anchor.offset !== undefined) this.hold(el, kept, anchor.offset);
   }
 
-  componentWillUnmount() { this.release?.(); }
+  componentWillUnmount() {
+    this.release?.();
+  }
 
   /** Keeps the anchor row in place while the new rows settle, until the reader scrolls or a second passes. */
   private hold(el: HTMLElement, node: HTMLElement, offset: number) {
@@ -201,10 +250,29 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
 
   render() {
     if (!this.props.itemIds) return this.props.children;
-    return <div>
-      <div ref={this.topSpacer} data-history-top-spacer="" aria-hidden="true" style={{ height: bandHeight(this.before) }} />
-      <div ref={this.content} data-history-window="" data-history-content="" className={this.props.className ?? 'flex flex-col gap-4'}>{this.props.children}</div>
-      <div ref={this.bottomSpacer} data-history-bottom-spacer="" aria-hidden="true" style={{ height: bandHeight(this.after) }} />
-    </div>;
+    return (
+      <div>
+        <div
+          ref={this.topSpacer}
+          data-history-top-spacer=""
+          aria-hidden="true"
+          style={{ height: bandHeight(this.before) }}
+        />
+        <div
+          ref={this.content}
+          data-history-window=""
+          data-history-content=""
+          className={this.props.className ?? 'flex flex-col gap-4'}
+        >
+          {this.props.children}
+        </div>
+        <div
+          ref={this.bottomSpacer}
+          data-history-bottom-spacer=""
+          aria-hidden="true"
+          style={{ height: bandHeight(this.after) }}
+        />
+      </div>
+    );
   }
 }

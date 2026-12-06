@@ -116,7 +116,15 @@ export function mergeLcov(domContents, unitContents = [], repoRoot = process.cwd
 }
 
 function parseArgs(argv) {
-  const opts = { go: '', lcov: [], unitLcov: [], minGo: 85, minWeb: 85, minTotal: 85, summary: process.env.GITHUB_STEP_SUMMARY ?? '' };
+  const opts = {
+    go: '',
+    lcov: [],
+    unitLcov: [],
+    minGo: 85,
+    minWeb: 85,
+    minTotal: 85,
+    summary: process.env.GITHUB_STEP_SUMMARY ?? '',
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--go') opts.go = argv[++i];
@@ -149,7 +157,13 @@ function main() {
     goRes = parseGoCoverage(content);
     if (goRes.total === 0) failures.push(`Go coverage report ${opts.go} has 0 statements`);
     else if (goRes.pct < opts.minGo) failures.push(`Go coverage ${fmt(goRes.pct)} is below floor ${opts.minGo}%`);
-    rows.push(['Go (statements)', `${goRes.covered.toLocaleString()} / ${goRes.total.toLocaleString()}`, fmt(goRes.pct), `>= ${opts.minGo}%`, goRes.pct >= opts.minGo ? 'PASS' : 'FAIL']);
+    rows.push([
+      'Go (statements)',
+      `${goRes.covered.toLocaleString()} / ${goRes.total.toLocaleString()}`,
+      fmt(goRes.pct),
+      `>= ${opts.minGo}%`,
+      goRes.pct >= opts.minGo ? 'PASS' : 'FAIL',
+    ]);
   }
 
   if (opts.lcov.length > 0 || opts.unitLcov.length > 0) {
@@ -158,7 +172,13 @@ function main() {
     webRes = mergeLcov(domContents, unitContents);
     if (webRes.total === 0) failures.push('Merged Web LCOV has 0 tracked lines');
     else if (webRes.pct < opts.minWeb) failures.push(`Web coverage ${fmt(webRes.pct)} is below floor ${opts.minWeb}%`);
-    rows.push(['Web (merged lines)', `${webRes.covered.toLocaleString()} / ${webRes.total.toLocaleString()}`, fmt(webRes.pct), `>= ${opts.minWeb}%`, webRes.pct >= opts.minWeb ? 'PASS' : 'FAIL']);
+    rows.push([
+      'Web (merged lines)',
+      `${webRes.covered.toLocaleString()} / ${webRes.total.toLocaleString()}`,
+      fmt(webRes.pct),
+      `>= ${opts.minWeb}%`,
+      webRes.pct >= opts.minWeb ? 'PASS' : 'FAIL',
+    ]);
   }
 
   if (goRes && webRes) {
@@ -166,7 +186,13 @@ function main() {
     const covered = goRes.covered + webRes.covered;
     const pct = total ? (covered / total) * 100 : 0;
     if (pct < opts.minTotal) failures.push(`Combined coverage ${fmt(pct)} is below floor ${opts.minTotal}%`);
-    rows.push(['**Combined (complete code)**', `**${covered.toLocaleString()} / ${total.toLocaleString()}**`, `**${fmt(pct)}**`, `>= ${opts.minTotal}%`, pct >= opts.minTotal ? 'PASS' : 'FAIL']);
+    rows.push([
+      '**Combined (complete code)**',
+      `**${covered.toLocaleString()} / ${total.toLocaleString()}**`,
+      `**${fmt(pct)}**`,
+      `>= ${opts.minTotal}%`,
+      pct >= opts.minTotal ? 'PASS' : 'FAIL',
+    ]);
   }
 
   const lines = [

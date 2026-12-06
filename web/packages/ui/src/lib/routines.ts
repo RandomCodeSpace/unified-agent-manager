@@ -47,12 +47,18 @@ export type RoutineMode = Routine['mode'];
 /** The modes the form offers, Allow all first (a new routine's), each with a line on how a run then goes. */
 export const ROUTINE_MODES: { value: RoutineMode; label: string; hint: string }[] = [
   { value: 'yolo', label: 'Allow all', hint: 'Allows every permission request.' },
-  { value: 'safe', label: 'Safe', hint: 'Each permission request waits for you, and the run shows as Needs permission until you answer.' },
+  {
+    value: 'safe',
+    label: 'Safe',
+    hint: 'Each permission request waits for you, and the run shows as Needs permission until you answer.',
+  },
 ];
 
 /** How long a run works, by the form's Autopilot choice. */
 export function autopilotHint(on: boolean): string {
-  return on ? 'The run keeps working, turn after turn, until the thread is done or the time limit stops it.' : 'The run is one turn: it ends when the agent first stops.';
+  return on
+    ? 'The run keeps working, turn after turn, until the thread is done or the time limit stops it.'
+    : 'The run is one turn: it ends when the agent first stops.';
 }
 
 /** A routine's mode in words, as its card shows it. */
@@ -85,7 +91,8 @@ export function placeLabel(place?: ThreadPlace): string {
 export type OutcomeTone = 'accent' | 'attention' | 'error' | 'warning' | 'muted' | 'ink';
 
 export function outcomeTone(run: Pick<RoutineRun, 'outcome'>, taskState?: SessionState): OutcomeTone {
-  if (run.outcome === 'running') return taskState === 'awaiting_permission' || taskState === 'awaiting_answer' ? 'attention' : 'accent';
+  if (run.outcome === 'running')
+    return taskState === 'awaiting_permission' || taskState === 'awaiting_answer' ? 'attention' : 'accent';
   if (run.outcome === 'failed') return 'error';
   if (run.outcome === 'time_limit') return 'warning';
   if (run.outcome === 'finished') return 'ink';
@@ -100,7 +107,13 @@ export const TRIGGER_LABEL: Record<RoutineRun['trigger'], string> = {
 
 /** A run's moment: "Thu 1 Oct, 09:00" in this browser's locale and zone. */
 export function runTime(iso: string, locale?: string): string {
-  return new Date(iso).toLocaleString(locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleString(locale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 /** How far ahead a time is: "in 5 min", "in 3 h", "in 2 days"; "now" once due. */

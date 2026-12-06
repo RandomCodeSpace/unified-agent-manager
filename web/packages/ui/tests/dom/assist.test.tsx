@@ -15,7 +15,11 @@ describe('assist', () => {
     window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       if (!String(input).endsWith('/suggestions')) return real(input, init);
       asked++;
-      if (paused) return new Response(JSON.stringify({ item_id: '', replies: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (paused)
+        return new Response(JSON.stringify({ item_id: '', replies: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
       return real(input, init);
     }) as typeof fetch;
     await screen.findByRole('region', { name: 'Conversation' });

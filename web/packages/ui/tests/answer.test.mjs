@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { answerFromComposer, answerPlaceholder, canAnswer, fieldHint, initialChoice, recommendedChoice } from '../src/lib/answer.ts';
+import {
+  answerFromComposer,
+  answerPlaceholder,
+  canAnswer,
+  fieldHint,
+  initialChoice,
+  recommendedChoice,
+} from '../src/lib/answer.ts';
 
 const both = { custom: true };
 const optionsOnly = { custom: false };
@@ -41,7 +48,10 @@ test('the placeholder invites a typed answer, which replaces a staged option', (
 });
 
 test('the recommended option is the first whose label ends with "(Recommended)", in any case', () => {
-  assert.equal(recommendedChoice(['Arcade / reflex game (Recommended)', 'Puzzle']), 'Arcade / reflex game (Recommended)');
+  assert.equal(
+    recommendedChoice(['Arcade / reflex game (Recommended)', 'Puzzle']),
+    'Arcade / reflex game (Recommended)',
+  );
   assert.equal(recommendedChoice(['npm', 'pnpm (recommended)  ', 'yarn (RECOMMENDED)']), 'pnpm (recommended)  ');
   assert.equal(recommendedChoice(['Recommended defaults', '(Recommended) first', 'npm']), undefined);
   assert.equal(recommendedChoice([]), undefined);
@@ -69,7 +79,10 @@ test('a form field says what it takes', () => {
   assert.equal(answerPlaceholder(requiredName, false), 'Type your answer…');
   assert.equal(fieldHint(optionalCount.field), 'Optional · whole number · 1 to 5');
   assert.equal(fieldHint(requiredName.field), 'Required · at least 2 characters');
-  assert.equal(fieldHint({ name: 'e', type: 'string', format: 'email', max_length: 80 }), 'Optional · email address · at most 80 characters');
+  assert.equal(
+    fieldHint({ name: 'e', type: 'string', format: 'email', max_length: 80 }),
+    'Optional · email address · at most 80 characters',
+  );
   assert.equal(fieldHint({ name: 't', type: 'array', required: true, max_items: 2 }), 'Required · at most 2 choices');
   assert.equal(fieldHint(undefined), null);
 });

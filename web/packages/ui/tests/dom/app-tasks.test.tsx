@@ -55,7 +55,7 @@ describe('new task', () => {
     await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
   });
 
-  test('the palette opens on a highlighted Project; arrows move it and Enter opens that Project\'s draft', async () => {
+  test("the palette opens on a highlighted Project; arrows move it and Enter opens that Project's draft", async () => {
     const { user } = renderApp();
     await sidebar();
     await user.keyboard('{Alt>}n{/Alt}');
@@ -120,7 +120,11 @@ describe('task lifecycle', () => {
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     // Its folder's counts do not decide: Settle asks the service, whose refusal asks first.
     await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Settle' }));
-    await user.click(within(await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' })).getByRole('button', { name: 'Settle anyway' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' })).getByRole('button', {
+        name: 'Settle anyway',
+      }),
+    );
     expect(await screen.findByRole('button', { name: 'Reopen' })).toBeTruthy();
     await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Reopen' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull());
@@ -179,8 +183,12 @@ describe('task lifecycle', () => {
     const fetch = vi.spyOn(window, 'fetch');
     try {
       // Another client updates the summary while this editor keeps its original text.
-      await act(async () => { await api.rename('t3', 'Name changed elsewhere'); });
-      await waitFor(() => expect(document.querySelector('[data-task-row="t3"]')?.textContent).toContain('Name changed elsewhere'));
+      await act(async () => {
+        await api.rename('t3', 'Name changed elsewhere');
+      });
+      await waitFor(() =>
+        expect(document.querySelector('[data-task-row="t3"]')?.textContent).toContain('Name changed elsewhere'),
+      );
       expect(input).toHaveProperty('value', 'Doctor: add terminal line');
       fetch.mockClear();
 
@@ -188,7 +196,9 @@ describe('task lifecycle', () => {
       await fill(user, input, saved);
       await user.keyboard('{Enter}');
       await waitFor(() => expect(header().textContent).toBe(saved));
-      const patches = fetch.mock.calls.filter(([url, options]) => String(url).endsWith('/api/sessions/t3') && options?.method === 'PATCH');
+      const patches = fetch.mock.calls.filter(
+        ([url, options]) => String(url).endsWith('/api/sessions/t3') && options?.method === 'PATCH',
+      );
       expect(patches).toHaveLength(requests);
       if (requests) expect(JSON.parse(String(patches[0][1]?.body))).toEqual({ name: saved });
     } finally {
@@ -214,25 +224,34 @@ describe('task lifecycle', () => {
     const { user } = renderApp('#task=t1');
     await waitFor(() => expect(header().textContent).toBe('Fix re-attach redraw regression'));
     const menu = await openMenu(user);
-    expect(within(menu).getByRole('menuitem', { name: /^Settle/ }).getAttribute('aria-disabled')).toBe('true');
+    expect(
+      within(menu)
+        .getByRole('menuitem', { name: /^Settle/ })
+        .getAttribute('aria-disabled'),
+    ).toBe('true');
     expect(document.querySelector('[data-task-row="t1"] [data-settle]')).toBeNull();
     // Settle and Archive are disabled for the same reason: it shows once and describes both.
     const reason = within(menu).getByText(/Stop the turn, answer what is waiting/);
     expect(reason.id).toBeTruthy();
-    for (const name of [/^Settle/, /^Archive$/]) expect(within(menu).getByRole('menuitem', { name }).getAttribute('aria-describedby')).toBe(reason.id);
+    for (const name of [/^Settle/, /^Archive$/])
+      expect(within(menu).getByRole('menuitem', { name }).getAttribute('aria-describedby')).toBe(reason.id);
   });
 });
 
 describe('phone drawer', () => {
   test('mounts its first rows while closed once the page is idle, the rest once open, then keeps the list while closed: skipped, out of reach and unread', async () => {
     const width = window.innerWidth;
-    onTestFinished(() => { window.innerWidth = width; });
+    onTestFinished(() => {
+      window.innerWidth = width;
+    });
     window.innerWidth = 390;
     const state = data.seed();
     const base = state.tasks.find((t) => t.id === 't3')!;
     for (let i = 0; i < 60; i++) state.tasks.push({ ...structuredClone(base), id: `more-${i}`, name: `More ${i}` });
     vi.spyOn(data, 'seed').mockReturnValue(state);
-    onTestFinished(() => { vi.restoreAllMocks(); });
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     const { user } = renderApp();
     await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
     const toggle = screen.getByRole('button', { name: /^Show sidebar/ });
@@ -251,7 +270,9 @@ describe('phone drawer', () => {
     const all = rows();
     expect(all).toBeGreaterThan(60);
     await user.click(within(drawer).getByRole('button', { name: /^Hide sidebar/ }));
-    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Projects"]:not([aria-hidden="true"])')).toBeNull());
+    await waitFor(() =>
+      expect(document.querySelector('[role="dialog"][aria-label="Projects"]:not([aria-hidden="true"])')).toBeNull(),
+    );
     expect(drawer.isConnected).toBe(true);
     expect(drawer.getAttribute('aria-hidden')).toBe('true');
     // Closed, it is no open popup: the page's shortcuts work again.
@@ -264,7 +285,9 @@ describe('phone drawer', () => {
 
   test('Esc closes it every time and focus goes back to its toggle', async () => {
     const width = window.innerWidth;
-    onTestFinished(() => { window.innerWidth = width; });
+    onTestFinished(() => {
+      window.innerWidth = width;
+    });
     window.innerWidth = 390;
     const { user } = renderApp();
     await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
@@ -275,7 +298,9 @@ describe('phone drawer', () => {
       // The drawer holds focus, not its Hide button: a tip shown there would take the first Esc.
       await waitFor(() => expect(document.activeElement).toBe(drawer));
       await user.keyboard('{Escape}');
-      await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Projects"]:not([aria-hidden="true"])')).toBeNull());
+      await waitFor(() =>
+        expect(document.querySelector('[role="dialog"][aria-label="Projects"]:not([aria-hidden="true"])')).toBeNull(),
+      );
       await waitFor(() => expect(document.activeElement).toBe(toggle));
     }
   });

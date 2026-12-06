@@ -1,6 +1,10 @@
 import { Component, type ReactNode } from 'react';
 
-type Props = Readonly<{ fallback: ReactNode | ((error: unknown) => ReactNode); /** A change shows the children again after a throw. */ resetKey?: unknown; children: ReactNode }>;
+type Props = Readonly<{
+  fallback: ReactNode | ((error: unknown) => ReactNode);
+  /** A change shows the children again after a throw. */ resetKey?: unknown;
+  children: ReactNode;
+}>;
 
 /**
  * A drawn visual (a test strip, a table's bars) over content that reads without it: a throw while
@@ -28,5 +32,9 @@ export class VisualBoundary extends Component<Props, { failed: boolean; error?: 
 
 /** One part of the page (a transcript row, the conversation, a side panel) that fails alone: one muted line in its place until `of` changes. */
 export function Contained({ what, of, children }: Readonly<{ what: string; of: unknown; children: ReactNode }>) {
-  return <VisualBoundary resetKey={of} fallback={<p className="text-ui text-muted">{what} could not be shown.</p>}>{children}</VisualBoundary>;
+  return (
+    <VisualBoundary resetKey={of} fallback={<p className="text-ui text-muted">{what} could not be shown.</p>}>
+      {children}
+    </VisualBoundary>
+  );
 }

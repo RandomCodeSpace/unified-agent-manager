@@ -30,7 +30,17 @@ function drive(keys, start = '', list = entries, caret = (t) => t.length) {
 test('entries are user messages newest first, blanks dropped, consecutive repeats collapsed, queue newest of all', () => {
   assert.deepEqual(entries, ['third', 'second', 'first\nline two']);
   assert.deepEqual(historyEntries(items, [{ text: 'queued' }]), ['queued', 'third', 'second', 'first\nline two']);
-  assert.deepEqual(historyEntries([{ kind: 'user', text: 'a' }, { kind: 'user', text: 'b' }, { kind: 'user', text: 'a' }], []), ['a', 'b', 'a']);
+  assert.deepEqual(
+    historyEntries(
+      [
+        { kind: 'user', text: 'a' },
+        { kind: 'user', text: 'b' },
+        { kind: 'user', text: 'a' },
+      ],
+      [],
+    ),
+    ['a', 'b', 'a'],
+  );
   assert.deepEqual(historyEntries(undefined, undefined), []);
 });
 
@@ -89,13 +99,29 @@ test('editing a recalled entry makes it the new draft', () => {
 test('the last prompt is the newest top-level user message, whatever it holds; steer messages count, tool rows and subagent messages do not', async () => {
   const { lastPrompt } = await import('../src/lib/history.ts');
   assert.equal(lastPrompt(items)?.text, 'third');
-  assert.equal(lastPrompt([{ kind: 'user', text: 'a' }, { kind: 'user', text: 'b', delivery: 'steer' }, { kind: 'tool' }])?.text, 'b');
+  assert.equal(
+    lastPrompt([{ kind: 'user', text: 'a' }, { kind: 'user', text: 'b', delivery: 'steer' }, { kind: 'tool' }])?.text,
+    'b',
+  );
   // A message with no text (only attachments, or only file references) is still the last one: an older prompt never stands in.
   const empty = { kind: 'user', text: '' };
   assert.equal(lastPrompt([{ kind: 'user', text: 'a' }, empty, { kind: 'tool' }]), empty);
-  assert.equal(lastPrompt([{ kind: 'user', text: 'a' }, { kind: 'user', text: 'helper', agent_id: 'sub-1' }])?.text, 'a');
+  assert.equal(
+    lastPrompt([
+      { kind: 'user', text: 'a' },
+      { kind: 'user', text: 'helper', agent_id: 'sub-1' },
+    ])?.text,
+    'a',
+  );
   // Autopilot's nudge (an empty user item of older uam) is not the owner's prompt: Resend still has theirs.
-  assert.equal(lastPrompt([{ kind: 'user', text: 'a' }, { kind: 'assistant', text: 'x' }, { kind: 'user', text: '', delivery: 'autopilot' }])?.text, 'a');
+  assert.equal(
+    lastPrompt([
+      { kind: 'user', text: 'a' },
+      { kind: 'assistant', text: 'x' },
+      { kind: 'user', text: '', delivery: 'autopilot' },
+    ])?.text,
+    'a',
+  );
   assert.equal(lastPrompt([{ kind: 'assistant', text: 'x' }]), null);
   assert.equal(lastPrompt(undefined), null);
   assert.equal(lastPrompt([]), null);

@@ -12,8 +12,14 @@ describe('a render error', () => {
     ['a value', 'broken', 'broken'],
   ])('shows the app fallback with its message and Reload (%s thrown)', (_kind, thrown, message) => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const Boom = () => { throw thrown; };
-    const view = render(<VisualBoundary fallback={(error) => <AppFailed error={error} />}><Boom /></VisualBoundary>);
+    const Boom = () => {
+      throw thrown;
+    };
+    const view = render(
+      <VisualBoundary fallback={(error) => <AppFailed error={error} />}>
+        <Boom />
+      </VisualBoundary>,
+    );
     const alert = view.getByRole('alert');
     expect(alert.querySelector('h1')?.textContent).toBe('UAM could not show this page');
     expect(view.getByText(message)).toBeTruthy();
@@ -29,7 +35,8 @@ describe('a failed save', () => {
   test('shows a strip over the pane until a save succeeds', async () => {
     const { mock } = renderApp();
     await sidebar();
-    const strip = 'Threads could not be saved: read sessions.json: no space left on device. UAM tries again with the next change.';
+    const strip =
+      'Threads could not be saved: read sessions.json: no space left on device. UAM tries again with the next change.';
     mock.broadcast('save_status', { save_error: 'read sessions.json: no space left on device' });
     expect(await screen.findByText(strip)).toBeTruthy();
     mock.broadcast('save_status', {});

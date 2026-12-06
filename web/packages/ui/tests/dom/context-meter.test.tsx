@@ -6,11 +6,22 @@ import { AppContext } from '../../src/components/common';
 import { ComposerTools } from '../../src/components/ComposerTools';
 import type { SessionDetail } from '../../src/api';
 
-const session = { provider: 'copilot', context: { used: 50_000, limit: 200_000 }, capabilities: {} } as unknown as SessionDetail;
+const session = {
+  provider: 'copilot',
+  context: { used: 50_000, limit: 200_000 },
+  capabilities: {},
+} as unknown as SessionDetail;
 
 function draw(compact_threshold?: number, open?: number) {
-  const app = { settings: { send_default: 'steer', terminal: false, compact_threshold }, usage: null } as unknown as AppContextValue;
-  return render(<AppContext.Provider value={app}><ComposerTools session={{ ...session, compact_threshold: open }} onAgent={() => {}} /></AppContext.Provider>);
+  const app = {
+    settings: { send_default: 'steer', terminal: false, compact_threshold },
+    usage: null,
+  } as unknown as AppContextValue;
+  return render(
+    <AppContext.Provider value={app}>
+      <ComposerTools session={{ ...session, compact_threshold: open }} onAgent={() => {}} />
+    </AppContext.Provider>,
+  );
 }
 
 test('the context bar marks where compaction starts, with no ring', async () => {
@@ -40,7 +51,11 @@ test.each([
   [168_000, '84% context', 'text-attention', 'bg-attention'],
   [192_000, '96% context', 'text-error', 'bg-error'],
 ])('at %i tokens the Tools button reads "%s" in its tone', (used, text, tone, fill) => {
-  const view = render(<AppContext.Provider value={{ settings: {}, usage: null } as unknown as AppContextValue}><ComposerTools session={{ ...session, context: { used, limit: 200_000 } }} onAgent={() => {}} /></AppContext.Provider>);
+  const view = render(
+    <AppContext.Provider value={{ settings: {}, usage: null } as unknown as AppContextValue}>
+      <ComposerTools session={{ ...session, context: { used, limit: 200_000 } }} onAgent={() => {}} />
+    </AppContext.Provider>,
+  );
   const button = screen.getByRole('button', { name: /^Tools\. Context / });
   expect(within(button).getByText(text).className).toContain(tone);
   expect(view.container.querySelector('[data-compact-mark]')!.previousElementSibling!.className).toContain(fill);

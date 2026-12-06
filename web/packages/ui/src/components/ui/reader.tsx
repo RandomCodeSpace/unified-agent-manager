@@ -1,7 +1,16 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { X } from 'lucide-react';
-import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { cn } from '../../lib/cn';
 import { Button } from './button';
 import { backdropClass, readerPopupClass } from './dialog';
@@ -26,21 +35,44 @@ export function LiftedRow({ row, className }: Readonly<{ row: Element; className
     const copyRow = () => {
       const copy = row.cloneNode(true) as Element;
       for (const node of [copy, ...copy.querySelectorAll('*')]) {
-        for (const attr of [...node.attributes]) if (attr.name === 'id' || attr.name.startsWith('data-') || attr.name.startsWith('aria-') || attr.name === 'tabindex') node.removeAttribute(attr.name);
+        for (const attr of [...node.attributes])
+          if (
+            attr.name === 'id' ||
+            attr.name.startsWith('data-') ||
+            attr.name.startsWith('aria-') ||
+            attr.name === 'tabindex'
+          )
+            node.removeAttribute(attr.name);
       }
       el.replaceChildren(copy);
     };
     copyRow();
     // The copy sits in a portal, away from the row's parents: it takes the type they give the row (a turn foot's small stamp text), so it fits the row's box.
     const from = getComputedStyle(row.parentElement ?? row);
-    Object.assign(el.style, { fontFamily: from.fontFamily, fontSize: from.fontSize, fontWeight: from.fontWeight, lineHeight: from.lineHeight, letterSpacing: from.letterSpacing, fontVariantNumeric: from.fontVariantNumeric, color: from.color });
+    Object.assign(el.style, {
+      fontFamily: from.fontFamily,
+      fontSize: from.fontSize,
+      fontWeight: from.fontWeight,
+      lineHeight: from.lineHeight,
+      letterSpacing: from.letterSpacing,
+      fontVariantNumeric: from.fontVariantNumeric,
+      color: from.color,
+    });
     const place = () => {
       const r = row.getBoundingClientRect();
-      Object.assign(el.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      Object.assign(el.style, {
+        left: `${r.left}px`,
+        top: `${r.top}px`,
+        width: `${r.width}px`,
+        height: `${r.height}px`,
+      });
     };
     place();
     // The row's time, tokens and line go on changing: the copy shows them, at the row's place and size (a chip's text can change its width).
-    const changes = new MutationObserver(() => { copyRow(); place(); });
+    const changes = new MutationObserver(() => {
+      copyRow();
+      place();
+    });
     changes.observe(row, { subtree: true, childList: true, characterData: true });
     window.addEventListener('resize', place);
     // A neighbour arriving beside the row (the strip's "Jump to bottom" arrow) moves it without a mutation inside it.
@@ -52,7 +84,17 @@ export function LiftedRow({ row, className }: Readonly<{ row: Element; className
       window.removeEventListener('resize', place);
     };
   }, [row]);
-  return <div ref={host} aria-hidden="true" inert className={cn('pointer-events-none fixed z-40 overflow-hidden rounded-md bg-raised shadow-float [&>*]:m-0 [&>*]:size-full', className)} />;
+  return (
+    <div
+      ref={host}
+      aria-hidden="true"
+      inert
+      className={cn(
+        'pointer-events-none fixed z-40 overflow-hidden rounded-md bg-raised shadow-float [&>*]:m-0 [&>*]:size-full',
+        className,
+      )}
+    />
+  );
 }
 
 /**
@@ -61,7 +103,28 @@ export function LiftedRow({ row, className }: Readonly<{ row: Element; className
  * subagent and the todo list in it. While the on-screen keyboard is open the sheet rests on it,
  * within what it leaves visible (lib/viewport).
  */
-export function BottomSheet({ open, onClose, onClosed, label, className, backdropClassName, initialFocus, finalFocus, id, children }: Readonly<{ open: boolean; onClose: () => void; onClosed: () => void; label: string; className?: string; backdropClassName?: string; children: ReactNode } & Pick<ComponentProps<typeof BaseDialog.Popup>, 'initialFocus' | 'finalFocus' | 'id'>>) {
+export function BottomSheet({
+  open,
+  onClose,
+  onClosed,
+  label,
+  className,
+  backdropClassName,
+  initialFocus,
+  finalFocus,
+  id,
+  children,
+}: Readonly<
+  {
+    open: boolean;
+    onClose: () => void;
+    onClosed: () => void;
+    label: string;
+    className?: string;
+    backdropClassName?: string;
+    children: ReactNode;
+  } & Pick<ComponentProps<typeof BaseDialog.Popup>, 'initialFocus' | 'finalFocus' | 'id'>
+>) {
   const popup = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; dy: number } | null>(null);
   const follow = (dy: number) => {
@@ -79,7 +142,11 @@ export function BottomSheet({ open, onClose, onClosed, label, className, backdro
           aria-modal="true"
           initialFocus={initialFocus}
           finalFocus={finalFocus}
-          className={cn('fixed inset-x-0 bottom-[var(--app-bottom,0px)] z-50 flex max-h-[min(85dvh,var(--app-height,100dvh))] flex-col overflow-hidden rounded-t-xl pb-[env(safe-area-inset-bottom)] text-body shadow-modal outline-hidden transition-transform duration-240 ease-app data-starting-style:translate-y-full data-ending-style:translate-y-full starting:translate-y-full', floatClass, className)}
+          className={cn(
+            'fixed inset-x-0 bottom-[var(--app-bottom,0px)] z-50 flex max-h-[min(85dvh,var(--app-height,100dvh))] flex-col overflow-hidden rounded-t-xl pb-[env(safe-area-inset-bottom)] text-body shadow-modal outline-hidden transition-transform duration-240 ease-app data-starting-style:translate-y-full data-ending-style:translate-y-full starting:translate-y-full',
+            floatClass,
+            className,
+          )}
         >
           <div
             aria-hidden="true"
@@ -130,7 +197,27 @@ const READER_SURFACE = cn('flex max-h-[min(80vh,var(--available-height))] max-w-
  * popup is the reader surface capped at 80% of the viewport (`surface` replaces it), sized by
  * `className`; `sheetClassName` sizes the sheet.
  */
-export function AnchoredReader({ id, open, sheet, anchor, lift = anchor instanceof Element ? anchor : null, liftClassName, label, side = 'bottom', align = 'start', sideOffset = 10, surface = READER_SURFACE, className, sheetClassName, initialFocus, finalFocus, backdrop = true, onClose, onClosed, children }: Readonly<{
+export function AnchoredReader({
+  id,
+  open,
+  sheet,
+  anchor,
+  lift = anchor instanceof Element ? anchor : null,
+  liftClassName,
+  label,
+  side = 'bottom',
+  align = 'start',
+  sideOffset = 10,
+  surface = READER_SURFACE,
+  className,
+  sheetClassName,
+  initialFocus,
+  finalFocus,
+  backdrop = true,
+  onClose,
+  onClosed,
+  children,
+}: Readonly<{
   id: string;
   open: boolean;
   sheet: boolean;
@@ -160,19 +247,57 @@ export function AnchoredReader({ id, open, sheet, anchor, lift = anchor instance
   }, [covered, open]);
   if (sheet || !anchor) {
     return (
-      <BottomSheet id={id} open={open} onClose={onClose} onClosed={onClosed} label={label} className={cn('duration-160', sheetClassName)} backdropClassName="duration-160" initialFocus={initialFocus} finalFocus={finalFocus}>
-        {children(<BaseDialog.Close render={<Button size="icon-sm" aria-label="Close" className="text-muted" />}><X /></BaseDialog.Close>)}
+      <BottomSheet
+        id={id}
+        open={open}
+        onClose={onClose}
+        onClosed={onClosed}
+        label={label}
+        className={cn('duration-160', sheetClassName)}
+        backdropClassName="duration-160"
+        initialFocus={initialFocus}
+        finalFocus={finalFocus}
+      >
+        {children(
+          <BaseDialog.Close render={<Button size="icon-sm" aria-label="Close" className="text-muted" />}>
+            <X />
+          </BaseDialog.Close>,
+        )}
       </BottomSheet>
     );
   }
   return (
-    <BasePopover.Root open={open} modal onOpenChange={(o) => !o && onClose()} onOpenChangeComplete={(o) => !o && onClosed()}>
+    <BasePopover.Root
+      open={open}
+      modal
+      onOpenChange={(o) => !o && onClose()}
+      onOpenChangeComplete={(o) => !o && onClosed()}
+    >
       <BasePopover.Portal>
         {backdrop && <BasePopover.Backdrop className={cn(backdropClass, 'duration-160')} />}
         {lift?.isConnected && <LiftedRow row={lift} className={liftClassName} />}
-        <BasePopover.Positioner anchor={anchor} side={side} align={align} sideOffset={sideOffset} collisionPadding={12} className="z-50 outline-hidden">
-          <BasePopover.Popup id={id} data-popup="" aria-label={label} aria-modal="true" initialFocus={initialFocus} finalFocus={finalFocus} className={cn(surface, className)}>
-            {children(<BasePopover.Close render={<Button size="icon-sm" aria-label="Close" className="text-muted" />}><X /></BasePopover.Close>)}
+        <BasePopover.Positioner
+          anchor={anchor}
+          side={side}
+          align={align}
+          sideOffset={sideOffset}
+          collisionPadding={12}
+          className="z-50 outline-hidden"
+        >
+          <BasePopover.Popup
+            id={id}
+            data-popup=""
+            aria-label={label}
+            aria-modal="true"
+            initialFocus={initialFocus}
+            finalFocus={finalFocus}
+            className={cn(surface, className)}
+          >
+            {children(
+              <BasePopover.Close render={<Button size="icon-sm" aria-label="Close" className="text-muted" />}>
+                <X />
+              </BasePopover.Close>,
+            )}
           </BasePopover.Popup>
         </BasePopover.Positioner>
       </BasePopover.Portal>

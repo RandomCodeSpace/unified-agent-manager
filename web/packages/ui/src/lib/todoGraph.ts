@@ -31,13 +31,26 @@ export function saveTodoGraph(style: TodoGraphStyle): void {
 }
 
 /** A card on the board: its row, its column (a turn, oldest first) and its lane (the agent that wrote it). */
-export interface BoardCard { todo: Todo; col: number; lane: number }
+export interface BoardCard {
+  todo: Todo;
+  col: number;
+  lane: number;
+}
 
 /** An arrow on the board, from the row waited on to the row that waits: a blocked row's wait on a row not done is a `wait`, any other a `link`. */
-export interface BoardEdge { from: string; to: string; kind: 'wait' | 'link' }
+export interface BoardEdge {
+  from: string;
+  to: string;
+  kind: 'wait' | 'link';
+}
 
 /** The board: its columns (the turns that added rows, oldest first), its lanes (the main agent, undefined, first, then each subagent by id in the order its rows come), its cards and its arrows. */
-export interface Board { columns: TurnSection[]; lanes: (string | undefined)[]; cards: BoardCard[]; edges: BoardEdge[] }
+export interface Board {
+  columns: TurnSection[];
+  lanes: (string | undefined)[];
+  cards: BoardCard[];
+  edges: BoardEdge[];
+}
 
 /**
  * The dependency board for `rows`: a fixed grid, column = the turn that added a row (`origin`),
@@ -48,7 +61,9 @@ export function todoBoard(rows: readonly Todo[], origin: (id: string) => TurnOri
   const columns = turnSections(rows, origin).reverse();
   const agents = [...new Set(rows.map((t) => t.agent_id || undefined))];
   const lanes = agents.includes(undefined) ? [undefined, ...agents.filter(Boolean)] : agents;
-  const cards = columns.flatMap((c, col) => c.todos.map((todo) => ({ todo, col, lane: lanes.indexOf(todo.agent_id || undefined) })));
+  const cards = columns.flatMap((c, col) =>
+    c.todos.map((todo) => ({ todo, col, lane: lanes.indexOf(todo.agent_id || undefined) })),
+  );
   const byId = new Map(rows.map((t) => [t.id, t]));
   const edges = rows.flatMap((t) =>
     [...new Set(t.depends_on ?? [])].flatMap((id): BoardEdge[] => {

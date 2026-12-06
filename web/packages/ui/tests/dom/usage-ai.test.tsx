@@ -24,9 +24,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const QUOTA: Quota = { provider: 'copilot', type: 'ai_credits', used: 280, entitlement: 7000, remaining_percent: 96, unlimited: false, overage: 0 };
-const IDLE: ModelCalls = { threads: 0, subagents: 0, background: 0, local: 0, busy: 0, model_threads: [], subagent_threads: [], local_threads: [] };
-const BUSY: ModelCalls = { threads: 2, subagents: 1, background: 0, local: 1, busy: 3, model_threads: ['b', 'a'], subagent_threads: ['a'], local_threads: ['c'] };
+const QUOTA: Quota = {
+  provider: 'copilot',
+  type: 'ai_credits',
+  used: 280,
+  entitlement: 7000,
+  remaining_percent: 96,
+  unlimited: false,
+  overage: 0,
+};
+const IDLE: ModelCalls = {
+  threads: 0,
+  subagents: 0,
+  background: 0,
+  local: 0,
+  busy: 0,
+  model_threads: [],
+  subagent_threads: [],
+  local_threads: [],
+};
+const BUSY: ModelCalls = {
+  threads: 2,
+  subagents: 1,
+  background: 0,
+  local: 1,
+  busy: 3,
+  model_threads: ['b', 'a'],
+  subagent_threads: ['a'],
+  local_threads: ['c'],
+};
 const SESSIONS = [
   { id: 'a', name: 'Fix the login page', title: '' },
   { id: 'b', name: '', title: 'Survey the docs' },
@@ -34,18 +60,31 @@ const SESSIONS = [
   { id: 'd', name: 'Quiet thread', title: '' },
 ] as unknown as SessionSummary[];
 
-function setup({ calls = IDLE as ModelCalls | null, quotas = [QUOTA], variant = 'chip' as 'chip' | 'rail', openTask = vi.fn() } = {}) {
+function setup({
+  calls = IDLE as ModelCalls | null,
+  quotas = [QUOTA],
+  variant = 'chip' as 'chip' | 'rail',
+  openTask = vi.fn(),
+} = {}) {
   const tree = (c: ModelCalls | null, q: Quota[]) => (
     <AppContext.Provider value={{ usage: { quotas: q, stale: false }, meta: null } as unknown as AppContextValue}>
       <TaskList.Provider value={{ sessions: SESSIONS, projects: [], openTask }}>
-        <ModelCallsContext.Provider value={c}><UsageButton variant={variant} /></ModelCallsContext.Provider>
+        <ModelCallsContext.Provider value={c}>
+          <UsageButton variant={variant} />
+        </ModelCallsContext.Provider>
       </TaskList.Provider>
     </AppContext.Provider>
   );
   const view = render(tree(calls, quotas));
   const button = () => screen.getByRole('button', { name: calls ? 'Usage and AI' : 'Usage', exact: true });
   const said = () => document.getElementById(button().getAttribute('aria-describedby')!)!.textContent;
-  return { view, button, said, openTask, rerender: (c: ModelCalls | null, q: Quota[] = quotas) => view.rerender(tree(c, q)) };
+  return {
+    view,
+    button,
+    said,
+    openTask,
+    rerender: (c: ModelCalls | null, q: Quota[] = quotas) => view.rerender(tree(c, q)),
+  };
 }
 
 describe('the Usage and AI button', () => {
@@ -67,7 +106,9 @@ describe('the Usage and AI button', () => {
     // The model calls in the accent, the local runs in green (css.test.mjs).
     expect(button().querySelector('.lucide-cpu')).not.toBeNull();
     expect(button().querySelector('.lucide-terminal')).not.toBeNull();
-    expect(said()).toMatch(/Model working now\. 2 Threads · 1 subagent · Background AI idle\. Local: 1 Thread running a tool$/);
+    expect(said()).toMatch(
+      /Model working now\. 2 Threads · 1 subagent · Background AI idle\. Local: 1 Thread running a tool$/,
+    );
   });
 
   test('a low or spent allowance keeps its pace word; unknown and unlimited say so', () => {
@@ -105,7 +146,11 @@ describe('the Usage and AI button', () => {
     const now = within(await screen.findByRole('region', { name: 'Now' }));
     expect(now.getByText('Model working now')).toBeTruthy();
     const rows = now.getAllByRole('button');
-    expect(rows.map((r) => r.textContent)).toEqual(['Fix the login pageModel · subagents', 'Survey the docsModel', 'Run the suiteLocal tool']);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      'Fix the login pageModel · subagents',
+      'Survey the docsModel',
+      'Run the suiteLocal tool',
+    ]);
     expect(now.getByText('Background AI').parentElement!.textContent).toBe('Background AI2 calls');
     await user.click(rows[2]);
     expect(openTask).toHaveBeenCalledWith('c');
@@ -151,10 +196,14 @@ describe('the Usage and AI button', () => {
     const button = await foot.findByRole('button', { name: 'Usage and AI' });
     expect(foot.queryByRole('button', { name: /^AI/ })).toBeNull();
     await waitFor(() => expect(button.textContent).toBe('96% left71'));
-    expect(document.getElementById(button.getAttribute('aria-describedby')!)!.textContent).toMatch(/Model working now\. 2 Threads · 4 subagents · Background AI: 1 call\. Local: 1 Thread running a tool$/);
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)!.textContent).toMatch(
+      /Model working now\. 2 Threads · 4 subagents · Background AI: 1 call\. Local: 1 Thread running a tool$/,
+    );
     await user.click(button);
     const now = within(await screen.findByRole('region', { name: 'Now' }));
-    expect(now.getByRole('button', { name: /^Audit every package for dead exports/ }).textContent).toMatch(/Subagents$/);
+    expect(now.getByRole('button', { name: /^Audit every package for dead exports/ }).textContent).toMatch(
+      /Subagents$/,
+    );
     await user.click(now.getByRole('button', { name: /^Fix re-attach redraw regression/ }));
     await waitFor(() => expect(location.hash).toBe('#task=t1'));
     await user.click(nav.getByRole('button', { name: /^Hide sidebar/ }));

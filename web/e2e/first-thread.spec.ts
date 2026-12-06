@@ -1,16 +1,25 @@
 import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
 
-test('a Project added with the folder picker gets its first Thread on the first Send', async ({ page, workdir, model }) => {
+test('a Project added with the folder picker gets its first Thread on the first Send', async ({
+  page,
+  workdir,
+  model,
+}) => {
   const name = path.basename(workdir);
-  model.reply('first message here', 'First reply from the mock.').title('first message here', 'Mock title for the first thread');
+  model
+    .reply('first message here', 'First reply from the mock.')
+    .title('first message here', 'Mock title for the first thread');
 
   await openHome(page);
   await page.getByRole('complementary').getByRole('button', { name: 'Add project', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Choose a project folder' });
   await picker.getByRole('textbox', { name: 'Folder path' }).fill(path.dirname(workdir));
   await picker.getByRole('button', { name: 'Open folder path' }).click();
-  await picker.getByRole('listbox', { name: 'Folders' }).getByRole('option', { name: `${name} git` }).click();
+  await picker
+    .getByRole('listbox', { name: 'Folders' })
+    .getByRole('option', { name: `${name} git` })
+    .click();
   await picker.getByRole('button', { name: 'Continue' }).click();
   const review = page.getByRole('dialog', { name: 'Add a project' });
   await expect(review.getByRole('heading', { name: `Ready to add ${name}?` })).toBeVisible();
@@ -33,9 +42,14 @@ test('a Project added with the folder picker gets its first Thread on the first 
   await expect(page.getByRole('heading', { level: 1, name: 'Mock title for the first thread' })).toBeVisible();
 });
 
-test('Regenerate title asks the model again from the conversation and replaces a typed name, kept after a reload', async ({ page, project, model }) => {
+test('Regenerate title asks the model again from the conversation and replaces a typed name, kept after a reload', async ({
+  page,
+  project,
+  model,
+}) => {
   // The regenerated request carries the reply, so its script goes first; the first title has only the message.
-  model.title('The widget now spins.', 'Spinning widget fix')
+  model
+    .title('The widget now spins.', 'Spinning widget fix')
     .reply('make the widget spin', 'The widget now spins.')
     .title('make the widget spin', 'Widget spin request');
   const heading = (name: string) => page.getByRole('heading', { level: 1, name });

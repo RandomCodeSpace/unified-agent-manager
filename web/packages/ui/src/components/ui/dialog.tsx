@@ -19,17 +19,21 @@ import { PanelHead } from './panel';
 export const PHONE = '(width < 481px)';
 
 // `starting:` (CSS @starting-style) repeats each `data-starting-style` value: Base UI sets that attribute only when a mounted Root opens, so a popup that mounts open enters through it.
-export const backdropClass = 'fixed inset-0 z-40 bg-backdrop transition-opacity duration-240 data-starting-style:opacity-0 data-ending-style:opacity-0 starting:opacity-0';
+export const backdropClass =
+  'fixed inset-0 z-40 bg-backdrop transition-opacity duration-240 data-starting-style:opacity-0 data-ending-style:opacity-0 starting:opacity-0';
 
 /** An anchored reader's popup (DESIGN.md Floating panels): the modal surface scaling from 0.98 and fading (`base`); the caller gives its size. */
 export const readerPopupClass =
-  'origin-(--transform-origin) flex-col overflow-hidden text-body shadow-modal outline-hidden transition-[opacity,scale] duration-160 ease-app data-starting-style:scale-[0.98] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 starting:scale-[0.98] starting:opacity-0 ' + `${corner.lg} ${floatClass}`;
+  'origin-(--transform-origin) flex-col overflow-hidden text-body shadow-modal outline-hidden transition-[opacity,scale] duration-160 ease-app data-starting-style:scale-[0.98] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 starting:scale-[0.98] starting:opacity-0 ' +
+  `${corner.lg} ${floatClass}`;
 
 // On a phone the bottom sheet rests on the on-screen keyboard (`--app-bottom`, lib/viewport), not behind it.
-const viewportClass = 'fixed inset-0 z-50 grid place-items-center overflow-y-auto overflow-x-hidden p-4 max-sm:items-end max-sm:p-0 max-sm:pb-[var(--app-bottom,0px)]';
+const viewportClass =
+  'fixed inset-0 z-50 grid place-items-center overflow-y-auto overflow-x-hidden p-4 max-sm:items-end max-sm:p-0 max-sm:pb-[var(--app-bottom,0px)]';
 
 // Capped at the visible viewport (the keyboard's room left out) less its 16px gutters: the title row stays and the body scrolls (Dialog) when the content is taller.
-const popupClass = `${corner.xl} ${floatClass} ` +
+const popupClass =
+  `${corner.xl} ${floatClass} ` +
   'relative flex max-h-[calc(var(--app-height,100dvh)-32px)] w-full max-w-sheet flex-col p-5 text-body shadow-modal outline-hidden transition-[opacity,scale] duration-240 ease-app data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:scale-[0.97] data-ending-style:opacity-0 starting:scale-[0.97] starting:opacity-0 max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[max(20px,env(safe-area-inset-bottom))]';
 
 export interface DialogProps {
@@ -47,7 +51,17 @@ export interface DialogProps {
   footer?: ReactNode;
 }
 
-export function Dialog({ open, onOpenChange, onClosed, initialFocus, title, description, children, footer, className }: Readonly<DialogProps>) {
+export function Dialog({
+  open,
+  onOpenChange,
+  onClosed,
+  initialFocus,
+  title,
+  description,
+  children,
+  footer,
+  className,
+}: Readonly<DialogProps>) {
   // The head fades into the body once the body scrolls beneath it (DESIGN.md Floating panels).
   const [scrolled, setScrolled] = useState(false);
   return (
@@ -55,12 +69,18 @@ export function Dialog({ open, onOpenChange, onClosed, initialFocus, title, desc
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={backdropClass} />
         <BaseDialog.Viewport className={viewportClass}>
-          <BaseDialog.Popup data-popup="" className={cn(popupClass, 'px-0 pb-0 max-sm:pb-0', className)} initialFocus={initialFocus}>
+          <BaseDialog.Popup
+            data-popup=""
+            className={cn(popupClass, 'px-0 pb-0 max-sm:pb-0', className)}
+            initialFocus={initialFocus}
+          >
             <PanelHead scrolled={scrolled} className="px-5 pb-4">
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <BaseDialog.Title className="text-display-sm text-ink">{title}</BaseDialog.Title>
-                  {description && <BaseDialog.Description className="mt-1 text-ui text-muted">{description}</BaseDialog.Description>}
+                  {description && (
+                    <BaseDialog.Description className="mt-1 text-ui text-muted">{description}</BaseDialog.Description>
+                  )}
                 </div>
                 <BaseDialog.Close render={<Button size="icon" aria-label="Close" className="-mt-1 -mr-1 text-muted" />}>
                   <X />
@@ -68,10 +88,20 @@ export function Dialog({ open, onOpenChange, onClosed, initialFocus, title, desc
               </div>
             </PanelHead>
             {/* The body scrolls between the head and the foot; its padding keeps focus rings at the edges whole. */}
-            <div className={cn('min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5 py-1', footer ? 'pb-4' : 'pb-5 max-sm:pb-[max(20px,env(safe-area-inset-bottom))]')} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}>
+            <div
+              className={cn(
+                'min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5 py-1',
+                footer ? 'pb-4' : 'pb-5 max-sm:pb-[max(20px,env(safe-area-inset-bottom))]',
+              )}
+              onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}
+            >
               {children}
             </div>
-            {footer && <div className="panel-foot flex shrink-0 flex-wrap justify-end gap-2 px-5 pt-4 pb-5 max-sm:pb-[max(20px,env(safe-area-inset-bottom))] max-sm:[&>button]:flex-1">{footer}</div>}
+            {footer && (
+              <div className="panel-foot flex shrink-0 flex-wrap justify-end gap-2 px-5 pt-4 pb-5 max-sm:pb-[max(20px,env(safe-area-inset-bottom))] max-sm:[&>button]:flex-1">
+                {footer}
+              </div>
+            )}
           </BaseDialog.Popup>
         </BaseDialog.Viewport>
       </BaseDialog.Portal>
@@ -83,7 +113,15 @@ export function Dialog({ open, onOpenChange, onClosed, initialFocus, title, desc
  * An image viewer: the content on a raised surface over a dark see-through scrim, the title and
  * close above it inside the surface and `footer` right-aligned under it. A press outside the surface closes it.
  */
-export function ViewerDialog({ open, onOpenChange, onClosed, title, description, children, footer }: Readonly<Omit<DialogProps, 'initialFocus' | 'className'>>) {
+export function ViewerDialog({
+  open,
+  onOpenChange,
+  onClosed,
+  title,
+  description,
+  children,
+  footer,
+}: Readonly<Omit<DialogProps, 'initialFocus' | 'className'>>) {
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()}>
       <BaseDialog.Portal>
@@ -91,12 +129,20 @@ export function ViewerDialog({ open, onOpenChange, onClosed, title, description,
         <BaseDialog.Viewport className="fixed inset-0 z-50 grid place-items-center p-4">
           <BaseDialog.Popup
             data-popup=""
-            className={cn('flex max-h-[calc(100dvh-32px)] max-w-[min(94vw,1400px)] min-w-0 flex-col gap-3 p-3 text-body shadow-modal outline-hidden transition-[opacity,scale] duration-240 ease-app data-starting-style:scale-[0.98] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 starting:scale-[0.98] starting:opacity-0', corner.lg, floatClass)}
+            className={cn(
+              'flex max-h-[calc(100dvh-32px)] max-w-[min(94vw,1400px)] min-w-0 flex-col gap-3 p-3 text-body shadow-modal outline-hidden transition-[opacity,scale] duration-240 ease-app data-starting-style:scale-[0.98] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 starting:scale-[0.98] starting:opacity-0',
+              corner.lg,
+              floatClass,
+            )}
           >
             <div className="flex min-w-0 items-start gap-3">
               <div className="min-w-0 flex-1">
                 <BaseDialog.Title className="truncate text-title text-ink">{title}</BaseDialog.Title>
-                {description && <BaseDialog.Description className="truncate text-caption text-muted">{description}</BaseDialog.Description>}
+                {description && (
+                  <BaseDialog.Description className="truncate text-caption text-muted">
+                    {description}
+                  </BaseDialog.Description>
+                )}
               </div>
               <BaseDialog.Close render={<Button size="icon" aria-label="Close" className="-mt-1 -mr-1 text-muted" />}>
                 <X />
@@ -116,13 +162,31 @@ export function ViewerDialog({ open, onOpenChange, onClosed, title, description,
  * or padding, so the body lays out its own search row, list and footer. `label` names it.
  * `finalFocus` follows Base UI: `false` leaves focus where the chosen action put it.
  */
-export function CommandDialog({ open, onOpenChange, onClosed, initialFocus, finalFocus, label, className, children }: Omit<DialogProps, 'title' | 'description' | 'footer'> & { label: string; finalFocus?: ComponentProps<typeof BaseDialog.Popup>['finalFocus'] }) {
+export function CommandDialog({
+  open,
+  onOpenChange,
+  onClosed,
+  initialFocus,
+  finalFocus,
+  label,
+  className,
+  children,
+}: Omit<DialogProps, 'title' | 'description' | 'footer'> & {
+  label: string;
+  finalFocus?: ComponentProps<typeof BaseDialog.Popup>['finalFocus'];
+}) {
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()}>
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={backdropClass} />
         <BaseDialog.Viewport className={cn(viewportClass, 'sm:items-start sm:pt-[12dvh]')}>
-          <BaseDialog.Popup data-popup="" aria-label={label} className={cn(popupClass, 'max-w-sheet-wide p-0', className)} initialFocus={initialFocus} finalFocus={finalFocus}>
+          <BaseDialog.Popup
+            data-popup=""
+            aria-label={label}
+            className={cn(popupClass, 'max-w-sheet-wide p-0', className)}
+            initialFocus={initialFocus}
+            finalFocus={finalFocus}
+          >
             {children}
           </BaseDialog.Popup>
         </BaseDialog.Viewport>
@@ -176,7 +240,9 @@ function remember(target: EventTarget | null) {
     lastActivated = target;
     return;
   }
-  const trigger = (menu.id && document.querySelector(`[aria-controls="${CSS.escape(menu.id)}"]`)) || document.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
+  const trigger =
+    (menu.id && document.querySelector(`[aria-controls="${CSS.escape(menu.id)}"]`)) ||
+    document.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
   if (trigger) lastActivated = trigger;
 }
 if (typeof document !== 'undefined') {
@@ -222,19 +288,59 @@ export function AlertDialog(props: Readonly<AlertDialogProps>) {
     props.onClosed?.();
   };
   if (anchor === undefined) return null;
-  return anchor ? <AnchoredAlert {...props} anchor={anchor} onClosed={onClosed} /> : <CentredAlert {...props} onClosed={onClosed} />;
+  return anchor ? (
+    <AnchoredAlert {...props} anchor={anchor} onClosed={onClosed} />
+  ) : (
+    <CentredAlert {...props} onClosed={onClosed} />
+  );
 }
 
-function AnchoredAlert({ open, onOpenChange, onClosed, title, description, children, className, confirmLabel, danger = true, busy = false, disabled = false, onConfirm, cancelLabel = 'Cancel', aside, anchor }: Readonly<AlertDialogProps & { anchor: Element }>) {
+function AnchoredAlert({
+  open,
+  onOpenChange,
+  onClosed,
+  title,
+  description,
+  children,
+  className,
+  confirmLabel,
+  danger = true,
+  busy = false,
+  disabled = false,
+  onConfirm,
+  cancelLabel = 'Cancel',
+  aside,
+  anchor,
+}: Readonly<AlertDialogProps & { anchor: Element }>) {
   const cancel = useRef<HTMLButtonElement>(null);
   return (
-    <BasePopover.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()} modal="trap-focus">
+    <BasePopover.Root
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(o) => !o && onClosed?.()}
+      modal="trap-focus"
+    >
       <BasePopover.Portal>
-        <BasePopover.Positioner anchor={anchor} side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50 outline-hidden">
+        <BasePopover.Positioner
+          anchor={anchor}
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-50 outline-hidden"
+        >
           {/* Modal like the centred one (focus trapped, the page aria-hidden), so it says so. */}
-          <BasePopover.Popup data-popup="" role="alertdialog" aria-modal="true" initialFocus={cancel} className={cn(floatingClass, 'flex w-max max-w-80 flex-col gap-1 p-3 text-ui text-body', className)}>
+          <BasePopover.Popup
+            data-popup=""
+            role="alertdialog"
+            aria-modal="true"
+            initialFocus={cancel}
+            className={cn(floatingClass, 'flex w-max max-w-80 flex-col gap-1 p-3 text-ui text-body', className)}
+          >
             <BasePopover.Title className="text-ui font-medium text-ink">{title}</BasePopover.Title>
-            {description && <BasePopover.Description className="text-caption text-muted">{description}</BasePopover.Description>}
+            {description && (
+              <BasePopover.Description className="text-caption text-muted">{description}</BasePopover.Description>
+            )}
             {children}
             <div className="fade-rule mt-2" aria-hidden="true" />
             <div className="mt-2 flex justify-end gap-2">
@@ -242,7 +348,13 @@ function AnchoredAlert({ open, onOpenChange, onClosed, title, description, child
               <BasePopover.Close render={<Button size="sm" variant="secondary" ref={cancel} />}>
                 {cancelLabel}
               </BasePopover.Close>
-              <Button size="sm" variant={danger ? 'danger' : 'primary'} loading={busy} disabled={disabled} onClick={onConfirm}>
+              <Button
+                size="sm"
+                variant={danger ? 'danger' : 'primary'}
+                loading={busy}
+                disabled={disabled}
+                onClick={onConfirm}
+              >
                 {confirmLabel}
               </Button>
             </div>
@@ -253,7 +365,22 @@ function AnchoredAlert({ open, onOpenChange, onClosed, title, description, child
   );
 }
 
-function CentredAlert({ open, onOpenChange, onClosed, title, description, children, className, confirmLabel, danger = true, busy = false, disabled = false, onConfirm, cancelLabel = 'Cancel', aside }: Readonly<AlertDialogProps>) {
+function CentredAlert({
+  open,
+  onOpenChange,
+  onClosed,
+  title,
+  description,
+  children,
+  className,
+  confirmLabel,
+  danger = true,
+  busy = false,
+  disabled = false,
+  onConfirm,
+  cancelLabel = 'Cancel',
+  aside,
+}: Readonly<AlertDialogProps>) {
   const cancel = useRef<HTMLButtonElement>(null);
   return (
     <BaseAlertDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()}>
@@ -262,14 +389,24 @@ function CentredAlert({ open, onOpenChange, onClosed, title, description, childr
         <BaseAlertDialog.Viewport className={viewportClass}>
           <BaseAlertDialog.Popup data-popup="" className={cn(popupClass, className)} initialFocus={cancel}>
             <BaseAlertDialog.Title className="text-display-sm text-ink">{title}</BaseAlertDialog.Title>
-            {description && <BaseAlertDialog.Description className="mt-2 text-ui text-body">{description}</BaseAlertDialog.Description>}
+            {description && (
+              <BaseAlertDialog.Description className="mt-2 text-ui text-body">
+                {description}
+              </BaseAlertDialog.Description>
+            )}
             {children}
             <div className="mt-5 flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1">
               {aside}
               <BaseAlertDialog.Close render={<Button size="lg" variant="secondary" ref={cancel} />}>
                 {cancelLabel}
               </BaseAlertDialog.Close>
-              <Button size="lg" variant={danger ? 'danger' : 'primary'} loading={busy} disabled={disabled} onClick={onConfirm}>
+              <Button
+                size="lg"
+                variant={danger ? 'danger' : 'primary'}
+                loading={busy}
+                disabled={disabled}
+                onClick={onConfirm}
+              >
                 {confirmLabel}
               </Button>
             </div>
@@ -292,12 +429,28 @@ export function Sheet({
   keepMounted = false,
   children,
   ...props
-}: Omit<ComponentProps<typeof BaseDialog.Popup>, 'render'> & { open: boolean; onOpenChange: (open: boolean) => void; onClosed?: () => void; side?: 'left' | 'right'; label: string; backdropClassName?: string; /** Keep the closed sheet's content in the page, skipped but laid out, so opening it only slides it in. */ keepMounted?: boolean }) {
+}: Omit<ComponentProps<typeof BaseDialog.Popup>, 'render'> & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onClosed?: () => void;
+  side?: 'left' | 'right';
+  label: string;
+  backdropClassName?: string;
+  /** Keep the closed sheet's content in the page, skipped but laid out, so opening it only slides it in. */ keepMounted?: boolean;
+}) {
   // On screen, or on its way out: it counts as an open popup (`popupOpen`) until its exit has run.
   const [present, setPresent] = useState(open);
   if (open && !present) setPresent(true);
   return (
-    <BaseDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => { if (o) return; setPresent(false); onClosed?.(); }}>
+    <BaseDialog.Root
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(o) => {
+        if (o) return;
+        setPresent(false);
+        onClosed?.();
+      }}
+    >
       <BaseDialog.Portal keepMounted={keepMounted}>
         <BaseDialog.Backdrop className={cn(backdropClass, backdropClassName)} />
         <BaseDialog.Popup
@@ -312,7 +465,13 @@ export function Sheet({
             side === 'left'
               ? 'left-0 pl-[env(safe-area-inset-left)] data-starting-style:-translate-x-full data-ending-style:-translate-x-full starting:-translate-x-full'
               : 'right-0 pr-[env(safe-area-inset-right)] data-starting-style:translate-x-full data-ending-style:translate-x-full starting:translate-x-full',
-            keepMounted && !present && cn('shadow-none', side === 'left' ? '-translate-x-full' : 'translate-x-full', '[content-visibility:hidden]'),
+            keepMounted &&
+              !present &&
+              cn(
+                'shadow-none',
+                side === 'left' ? '-translate-x-full' : 'translate-x-full',
+                '[content-visibility:hidden]',
+              ),
             className,
           )}
           {...props}

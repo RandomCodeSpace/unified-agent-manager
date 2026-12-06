@@ -14,7 +14,8 @@ export const MOCK_CHARTS: Record<string, Chart> = {
     kind: 'line',
     x_label: 'Day',
     y_label: 'Commits',
-    command: "git log --since=2026-09-01 --until=2026-10-01 --date=format:%m-%d --format=%ad | sort | uniq -c | awk 'BEGIN{print \"day,commits\"}{print $2\",\"$1}'",
+    command:
+      'git log --since=2026-09-01 --until=2026-10-01 --date=format:%m-%d --format=%ad | sort | uniq -c | awk \'BEGIN{print "day,commits"}{print $2","$1}\'',
     format: 'csv',
     x: 'day',
     y: ['commits'],
@@ -73,11 +74,28 @@ export const MOCK_CHARTS: Record<string, Chart> = {
 export function chartMock(projects: Project[], onProject: (p: Project) => void) {
   const pins: Record<string, PinnedChart[]> = {
     p1: [
-      { ...MOCK_CHARTS['call-chart-1'], id: 'pin-1', project_id: 'p1', pinned_at: ago(10), at: ago(10), by_owner: true },
       {
-        title: 'Open pull requests', kind: 'bar', command: 'gh pr list --state open --json number,createdAt', format: 'json', x: 'week', y: ['open'],
-        labels: ['W33', 'W34', 'W35', 'W36', 'W37', 'W38', 'W39', 'W40'], series: [{ name: 'open', values: [3, 5, 4, 6, 7, 5, 4, 4] }],
-        at: ago(190), id: 'pin-2', project_id: 'p1', pinned_at: ago(60 * 30), by_owner: true,
+        ...MOCK_CHARTS['call-chart-1'],
+        id: 'pin-1',
+        project_id: 'p1',
+        pinned_at: ago(10),
+        at: ago(10),
+        by_owner: true,
+      },
+      {
+        title: 'Open pull requests',
+        kind: 'bar',
+        command: 'gh pr list --state open --json number,createdAt',
+        format: 'json',
+        x: 'week',
+        y: ['open'],
+        labels: ['W33', 'W34', 'W35', 'W36', 'W37', 'W38', 'W39', 'W40'],
+        series: [{ name: 'open', values: [3, 5, 4, 6, 7, 5, 4, 4] }],
+        at: ago(190),
+        id: 'pin-2',
+        project_id: 'p1',
+        pinned_at: ago(60 * 30),
+        by_owner: true,
       },
     ],
   };
@@ -90,7 +108,9 @@ export function chartMock(projects: Project[], onProject: (p: Project) => void) 
   };
   for (const p of projects) p.charts = pins[p.id]?.length || undefined;
   const reply = (status: number, body?: unknown) =>
-    body === undefined ? new Response(null, { status }) : new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    body === undefined
+      ? new Response(null, { status })
+      : new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const last: Record<string, number> = {};
 
   return function route(method: string, url: URL, body: Record<string, unknown>): Response | null {
@@ -105,23 +125,38 @@ export function chartMock(projects: Project[], onProject: (p: Project) => void) 
       const chart = MOCK_CHARTS[call];
       if (!chart) return reply(404, { error: 'chart not found' });
       const list = (pins.p1 ??= []);
-      const pin: PinnedChart = { ...chart, id: `pin-${call}`, project_id: 'p1', pinned_at: new Date().toISOString(), by_owner: true };
+      const pin: PinnedChart = {
+        ...chart,
+        id: `pin-${call}`,
+        project_id: 'p1',
+        pinned_at: new Date().toISOString(),
+        by_owner: true,
+      };
       if (!pinnedBy[call]) list.push(pin);
       pinnedBy[call] = pin.id;
       count('p1');
       return reply(200, pin);
     }
-    if ((r = url.pathname.match(/^\/api\/projects\/([^/]+)\/charts$/)) && method === 'GET') return reply(200, { charts: pins[decodeURIComponent(r[1])] ?? [] });
+    if ((r = url.pathname.match(/^\/api\/projects\/([^/]+)\/charts$/)) && method === 'GET')
+      return reply(200, { charts: pins[decodeURIComponent(r[1])] ?? [] });
     if ((r = url.pathname.match(/^\/api\/projects\/([^/]+)\/charts\/([^/]+)\/refresh$/)) && method === 'POST') {
       const list = pins[decodeURIComponent(r[1])] ?? [];
       const i = list.findIndex((c) => c.id === decodeURIComponent(r![2]));
       if (i < 0) return reply(404, { error: 'chart not found' });
       const c = list[i];
       if (body.auto) return reply(200, c);
-      if (Date.now() - (last[c.id] ?? 0) < 60_000) return reply(429, { error: 'this chart refreshed less than a minute ago; try again in 60s' });
+      if (Date.now() - (last[c.id] ?? 0) < 60_000)
+        return reply(429, { error: 'this chart refreshed less than a minute ago; try again in 60s' });
       last[c.id] = Date.now();
       const values = c.series[0].values;
-      list[i] = { ...c, at: new Date().toISOString(), series: [{ ...c.series[0], values: [...values.slice(1), Math.max(0, values.at(-1)! + 1)] }, ...c.series.slice(1)] };
+      list[i] = {
+        ...c,
+        at: new Date().toISOString(),
+        series: [
+          { ...c.series[0], values: [...values.slice(1), Math.max(0, values.at(-1)! + 1)] },
+          ...c.series.slice(1),
+        ],
+      };
       return reply(200, list[i]);
     }
     if ((r = url.pathname.match(/^\/api\/projects\/([^/]+)\/charts\/([^/]+)$/)) && method === 'DELETE') {

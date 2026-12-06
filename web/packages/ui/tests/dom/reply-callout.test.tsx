@@ -13,7 +13,10 @@ const REPLY = 'Done.\n\n> [!WARNING]\n> Check the dark theme after.';
 async function openWithReply(partial: boolean) {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't8')!;
-  task.items = [...(task.items ?? []), { id: 'r-last', kind: 'assistant', time: new Date().toISOString(), text: REPLY, ...(partial ? { partial } : {}) }];
+  task.items = [
+    ...(task.items ?? []),
+    { id: 'r-last', kind: 'assistant', time: new Date().toISOString(), text: REPLY, ...(partial ? { partial } : {}) },
+  ];
   vi.spyOn(data, 'seed').mockReturnValue(state);
   await openTask('t8');
   return waitFor(() => log().getByText(/Check the dark theme after\./));

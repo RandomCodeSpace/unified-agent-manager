@@ -14,10 +14,11 @@ async function home() {
   window.EventSource = class extends Source {
     constructor(url: string | URL, options?: EventSourceInit) {
       super(url, options);
-      if (String(url).startsWith('/api/events?')) this.addEventListener('snapshot', (e) => {
-        stream = e.target as EventSource;
-        snapshot = JSON.parse((e as MessageEvent).data) as SnapshotData;
-      });
+      if (String(url).startsWith('/api/events?'))
+        this.addEventListener('snapshot', (e) => {
+          stream = e.target as EventSource;
+          snapshot = JSON.parse((e as MessageEvent).data) as SnapshotData;
+        });
     }
   };
   await sidebar();
@@ -27,16 +28,26 @@ async function home() {
   return {
     ...rendered,
     snapshot: () => snapshot!,
-    send: (data: SnapshotData) => act(() => {
-      stream!.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify({ ...data, seq: ++seq }) }));
-    }),
-    remove: (id: string) => act(() => {
-      stream!.dispatchEvent(new MessageEvent('session_removed', { data: JSON.stringify({ seq: ++seq, session_id: id }) }));
-    }),
-    removeProject: (id: string) => act(() => {
-      stream!.dispatchEvent(new MessageEvent('project_removed', { data: JSON.stringify({ seq: ++seq, project_id: id }) }));
-    }),
-    disconnect: () => act(() => { stream!.onerror?.(new Event('error')); }),
+    send: (data: SnapshotData) =>
+      act(() => {
+        stream!.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify({ ...data, seq: ++seq }) }));
+      }),
+    remove: (id: string) =>
+      act(() => {
+        stream!.dispatchEvent(
+          new MessageEvent('session_removed', { data: JSON.stringify({ seq: ++seq, session_id: id }) }),
+        );
+      }),
+    removeProject: (id: string) =>
+      act(() => {
+        stream!.dispatchEvent(
+          new MessageEvent('project_removed', { data: JSON.stringify({ seq: ++seq, project_id: id }) }),
+        );
+      }),
+    disconnect: () =>
+      act(() => {
+        stream!.onerror?.(new Event('error'));
+      }),
   };
 }
 
@@ -45,11 +56,14 @@ test('stable membership skips storage enumeration and archive sweeps across snap
   const keys = vi.spyOn(Object, 'keys');
   const reads = vi.spyOn(localStorage, 'getItem');
   const initial = app.snapshot();
-  for (let i = 0; i < 30; i++) app.send({
-    ...initial,
-    projects: [...initial.projects].reverse(),
-    sessions: [...initial.sessions].reverse().map((s) => ({ ...s, name: `${s.name} ${i}`, updated_at: new Date().toISOString() })),
-  });
+  for (let i = 0; i < 30; i++)
+    app.send({
+      ...initial,
+      projects: [...initial.projects].reverse(),
+      sessions: [...initial.sessions]
+        .reverse()
+        .map((s) => ({ ...s, name: `${s.name} ${i}`, updated_at: new Date().toISOString() })),
+    });
   const repeated = {
     enumerations: keys.mock.calls.filter(([object]) => object === localStorage).length,
     archiveReads: reads.mock.calls.filter(([key]) => key === 'uam.history-archive').length,
@@ -58,13 +72,20 @@ test('stable membership skips storage enumeration and archive sweeps across snap
   keys.mockClear();
   reads.mockClear();
   const tasks = await sidebar();
-  await app.user.click(tasks.getAllByRole('button', { name: /Doctor: add terminal line/ }).find((button) => button.hasAttribute('data-nav'))!);
+  await app.user.click(
+    tasks
+      .getAllByRole('button', { name: /Doctor: add terminal line/ })
+      .find((button) => button.hasAttribute('data-nav'))!,
+  );
   await waitFor(() => expect(app.snapshot().session?.id).toBe('t3'));
   await act(async () => {});
-  expect({ repeated, selection: {
-    enumerations: keys.mock.calls.filter(([object]) => object === localStorage).length,
-    archiveReads: reads.mock.calls.filter(([key]) => key === 'uam.history-archive').length,
-  } }).toEqual({ repeated: { enumerations: 0, archiveReads: 0 }, selection: { enumerations: 0, archiveReads: 0 } });
+  expect({
+    repeated,
+    selection: {
+      enumerations: keys.mock.calls.filter(([object]) => object === localStorage).length,
+      archiveReads: reads.mock.calls.filter(([key]) => key === 'uam.history-archive').length,
+    },
+  }).toEqual({ repeated: { enumerations: 0, archiveReads: 0 }, selection: { enumerations: 0, archiveReads: 0 } });
 });
 
 test('first snapshot and Task or Project membership changes still prune only stale data', async () => {
@@ -75,7 +96,8 @@ test('first snapshot and Task or Project membership changes still prune only sta
   localStorage.setItem('uam.viewed', JSON.stringify({ gone: 'old', t3: 'kept' }));
   localStorage.setItem('uam.history-archive', JSON.stringify({ gone: 1, t3: 1 }));
   const app = await home();
-  for (const key of ['uam.draft.gone', 'uam.draft.new.gone', 'uam.review.gone']) expect(localStorage.getItem(key)).toBeNull();
+  for (const key of ['uam.draft.gone', 'uam.draft.new.gone', 'uam.review.gone'])
+    expect(localStorage.getItem(key)).toBeNull();
   expect(JSON.parse(localStorage.getItem('uam.looked')!)).toEqual({ t3: 'kept' });
   expect(JSON.parse(localStorage.getItem('uam.viewed')!)).toEqual({ t3: 'kept' });
   expect(JSON.parse(localStorage.getItem('uam.history-archive')!)).toEqual({ t3: 1 });
@@ -97,7 +119,8 @@ test('first snapshot and Task or Project membership changes still prune only sta
   localStorage.setItem('uam.draft.t-added', 'new thread');
   localStorage.setItem('uam.draft.new.p-added', 'new project');
   localStorage.setItem('uam.draft.stale-after-addition', 'stale');
-  app.send({ ...app.snapshot(),
+  app.send({
+    ...app.snapshot(),
     sessions: [...app.snapshot().sessions, { ...task, id: 't-added', project_id: 'p-added' }],
     projects: [...app.snapshot().projects, { ...project, id: 'p-added' }],
   });

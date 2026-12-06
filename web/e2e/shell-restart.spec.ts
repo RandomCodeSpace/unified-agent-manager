@@ -39,9 +39,17 @@ test('a service restart reconnects the open page and resends nothing', async ({ 
   }
 });
 
-test('a turn running when the service restarts reads Interrupted and is not resent', async ({ browser, uam, workdir, model }) => {
+test('a turn running when the service restarts reads Interrupted and is not resent', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
   // Streamed in full, the reply would take about a minute.
-  model.reply('slow turn cut by restart', Array.from({ length: 60 }, (_, i) => `cut line ${i + 1}`).join('\n\n'), { latency: 250, chunkSize: 4 });
+  model.reply('slow turn cut by restart', Array.from({ length: 60 }, (_, i) => `cut line ${i + 1}`).join('\n\n'), {
+    latency: 250,
+    chunkSize: 4,
+  });
   model.reply('continue after the interruption', 'Done after the interruption.');
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
@@ -51,12 +59,18 @@ test('a turn running when the service restarts reads Interrupted and is not rese
     await newThread(page, own.project);
     await send(page, 'slow turn cut by restart');
     await expect(conversation(page).getByText('cut line 1', { exact: true })).toBeVisible();
-    const row = page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: new RegExp(`^${own.project.name} Working `) });
+    const row = page
+      .getByRole('list', { name: 'Unsettled threads' })
+      .getByRole('button', { name: new RegExp(`^${own.project.name} Working `) });
     await expect(row).toBeVisible();
 
     await own.restart();
     await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: new RegExp(`^${own.project.name} Interrupted `) })).toBeVisible();
+    await expect(
+      page
+        .getByRole('list', { name: 'Unsettled threads' })
+        .getByRole('button', { name: new RegExp(`^${own.project.name} Interrupted `) }),
+    ).toBeVisible();
     expect(model.served().filter((s) => s.fixture === 'reply slow turn cut by restart')).toHaveLength(1);
 
     await send(page, 'continue after the interruption');

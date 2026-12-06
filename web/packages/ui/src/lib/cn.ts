@@ -8,8 +8,31 @@ const twMerge = extendTailwindMerge({
   extend: {
     theme: { spacing: ['rail', 'rail-collapsed', 'drawer', 'header', 'sheet', 'panel'] },
     classGroups: {
-      'font-size': [{ text: ['badge', 'eyebrow', 'keycap', 'meta', 'caption', 'code-sm', 'ui', 'code', 'title', 'chat', 'chat-lg', 'display-sm', 'display-md', 'stamp'] }],
-      shadow: [{ shadow: ['raised', 'float', 'modal', 'well', 'focus', 'focus-float', 'highlight', 'highlight-tonal', 'thumb'] }],
+      'font-size': [
+        {
+          text: [
+            'badge',
+            'eyebrow',
+            'keycap',
+            'meta',
+            'caption',
+            'code-sm',
+            'ui',
+            'code',
+            'title',
+            'chat',
+            'chat-lg',
+            'display-sm',
+            'display-md',
+            'stamp',
+          ],
+        },
+      ],
+      shadow: [
+        {
+          shadow: ['raised', 'float', 'modal', 'well', 'focus', 'focus-float', 'highlight', 'highlight-tonal', 'thumb'],
+        },
+      ],
     },
   },
 });

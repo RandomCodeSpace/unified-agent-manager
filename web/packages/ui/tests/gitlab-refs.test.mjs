@@ -1,12 +1,33 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { gitLabCandidates, gitLabCommitUrl, isGitLabCommitUrl, gitLabCompareUrl, gitLabMarkdown, gitLabProjectUrl, gitLabTreeUrl, gitLabUrl, gitLabWebHost, isGitLabProjectUrl, needsBody, parseGitLabUrl, parseRefKey, refKey, turnGitLabRefs } from '../src/lib/gitlabRefs.ts';
+import {
+  gitLabCandidates,
+  gitLabCommitUrl,
+  isGitLabCommitUrl,
+  gitLabCompareUrl,
+  gitLabMarkdown,
+  gitLabProjectUrl,
+  gitLabTreeUrl,
+  gitLabUrl,
+  gitLabWebHost,
+  isGitLabProjectUrl,
+  needsBody,
+  parseGitLabUrl,
+  parseRefKey,
+  refKey,
+  turnGitLabRefs,
+} from '../src/lib/gitlabRefs.ts';
 
 const origin = { host: 'gitlab.com', path: 'aksops/demo' };
 const P = 'https://gitlab.com/aksops/demo/-';
 const at = (s) => `2026-10-12T10:00:${String(s).padStart(2, '0')}Z`;
 let n = 0;
-const bash = (command, output, extra = {}) => ({ id: `c${++n}`, kind: 'tool', time: at(n), tool: { name: 'bash', status: 'completed', input: JSON.stringify({ command }), output, ...extra } });
+const bash = (command, output, extra = {}) => ({
+  id: `c${++n}`,
+  kind: 'tool',
+  time: at(n),
+  tool: { name: 'bash', status: 'completed', input: JSON.stringify({ command }), output, ...extra },
+});
 const reply = (text, extra = {}) => ({ id: `r${++n}`, kind: 'assistant', time: at(n), text, ...extra });
 const keys = (items, own) => turnGitLabRefs(items, origin, own).map(refKey);
 
@@ -25,7 +46,11 @@ test('only links on the Thread project and its groups are items', () => {
   assert.equal(parseGitLabUrl(`${P}/merge_requests/new?merge_request[source_branch]=x`, origin), null);
   assert.equal(parseGitLabUrl(`${P}/merge_requests/2/diffs`, origin), null);
   const nested = { host: 'gitlab.com', path: 'a/b/c' };
-  assert.deepEqual(parseGitLabUrl('https://gitlab.com/groups/a/-/epics/5', nested), { kind: 'epic', id: 5, group: 'a' });
+  assert.deepEqual(parseGitLabUrl('https://gitlab.com/groups/a/-/epics/5', nested), {
+    kind: 'epic',
+    id: 5,
+    group: 'a',
+  });
   assert.deepEqual(parseRefKey('epic:5:a'), { kind: 'epic', id: 5, group: 'a' });
   assert.equal(parseRefKey('mr:2:a'), undefined);
 });
@@ -43,14 +68,26 @@ test('a turn lists what its glab calls name and print, the push link, and its re
     { ...bash('glab mr view 5', '!5'), agent_id: 'sub' },
     reply(`Pipeline [#2936820380](${P}/pipelines/2936820380) failed. See ${P}/issues/14 and ${P}/merge_requests/3.`),
   ];
-  assert.deepEqual(keys(items), ['pipeline:2936820380', 'job:11873350112', 'mr:2', 'issue:14', 'epic:3', 'issue:22', 'mr:1', 'mr:3']);
+  assert.deepEqual(keys(items), [
+    'pipeline:2936820380',
+    'job:11873350112',
+    'mr:2',
+    'issue:14',
+    'epic:3',
+    'issue:22',
+    'mr:1',
+    'mr:3',
+  ]);
 });
 
 test('the Thread own commit pipeline joins the turn that committed or pushed it', () => {
   const sha = '8c41d2e7aa'.padEnd(40, '0');
   const own = { sha, pipelineId: 91 };
   const commit = bash('git commit -am "fix"', '[demo 8c41d2e] fix\n 1 file changed');
-  const push = bash('git push origin demo', `remote: View merge request for demo:\nremote:   ${P}/merge_requests/2\n   3b0f6a1..8c41d2e7  demo -> demo`);
+  const push = bash(
+    'git push origin demo',
+    `remote: View merge request for demo:\nremote:   ${P}/merge_requests/2\n   3b0f6a1..8c41d2e7  demo -> demo`,
+  );
   assert.deepEqual(keys([commit, push], own), ['pipeline:91', 'mr:2']);
   assert.deepEqual(keys([bash('git push origin demo', '   3b0f6a1..1234567  demo -> demo')], own), []);
   assert.deepEqual(keys([{ ...commit, tool: { ...commit.tool, status: 'failed' } }], own), []);
@@ -62,7 +99,12 @@ test('at most 20 items per turn', () => {
 });
 
 test('in the compact view a call shows its command; only GitLab-relevant items are candidates, and held-back output needs a read', () => {
-  const compact = { id: 'k1', kind: 'tool', time: at(1), tool: { name: 'bash', status: 'completed', display_arg: 'glab mr view 4', has_input: true, has_output: true } };
+  const compact = {
+    id: 'k1',
+    kind: 'tool',
+    time: at(1),
+    tool: { name: 'bash', status: 'completed', display_arg: 'glab mr view 4', has_input: true, has_output: true },
+  };
   assert.deepEqual(keys([compact]), ['mr:4']);
   assert.equal(needsBody(compact), true);
   const unrelated = bash('go test ./...', 'ok');
@@ -70,13 +112,20 @@ test('in the compact view a call shows its command; only GitLab-relevant items a
   const linked = reply(`See ${P}/merge_requests/4`);
   const push = bash('git push', '');
   const other = bash('glab -R x/y mr view 1', '');
-  assert.deepEqual(gitLabCandidates([compact, unrelated, text, linked, push, other], origin).map((i) => i.id), ['k1', linked.id, push.id]);
+  assert.deepEqual(
+    gitLabCandidates([compact, unrelated, text, linked, push, other], origin).map((i) => i.id),
+    ['k1', linked.id, push.id],
+  );
   assert.equal(needsBody(push), false);
 });
 
 test('GitLab uploads link to the project', () => {
-  const body = '![shot](/uploads/abc/shot.png) and [log](/uploads/def/log.txt)\n[ref]: /uploads/ghi/a.png\nKeep `/uploads/x` and https://gitlab.com/uploads/y';
-  assert.equal(gitLabMarkdown(body, origin), '![shot](https://gitlab.com/aksops/demo/uploads/abc/shot.png) and [log](https://gitlab.com/aksops/demo/uploads/def/log.txt)\n[ref]: https://gitlab.com/aksops/demo/uploads/ghi/a.png\nKeep `/uploads/x` and https://gitlab.com/uploads/y');
+  const body =
+    '![shot](/uploads/abc/shot.png) and [log](/uploads/def/log.txt)\n[ref]: /uploads/ghi/a.png\nKeep `/uploads/x` and https://gitlab.com/uploads/y';
+  assert.equal(
+    gitLabMarkdown(body, origin),
+    '![shot](https://gitlab.com/aksops/demo/uploads/abc/shot.png) and [log](https://gitlab.com/aksops/demo/uploads/def/log.txt)\n[ref]: https://gitlab.com/aksops/demo/uploads/ghi/a.png\nKeep `/uploads/x` and https://gitlab.com/uploads/y',
+  );
   assert.equal(gitLabMarkdown(body), body);
 });
 
@@ -94,7 +143,11 @@ test('project places: branches keep their slashes with each segment escaped; onl
 });
 
 test('the project web address glab read sets the scheme, host, port and sub-path of every link', () => {
-  const web = { host: 'ssh.example.com', path: 'group/repo', web_url: 'http://gitlab.example.com:8080/gitlab/group/repo' };
+  const web = {
+    host: 'ssh.example.com',
+    path: 'group/repo',
+    web_url: 'http://gitlab.example.com:8080/gitlab/group/repo',
+  };
   const W = 'http://gitlab.example.com:8080/gitlab/group/repo/-';
   assert.equal(gitLabProjectUrl(web), 'http://gitlab.example.com:8080/gitlab/group/repo');
   assert.equal(gitLabWebHost(web), 'gitlab.example.com:8080');
@@ -103,22 +156,36 @@ test('the project web address glab read sets the scheme, host, port and sub-path
   assert.equal(gitLabCommitUrl(web, 'a'.repeat(40)), `${W}/commit/${'a'.repeat(40)}`);
   assert.equal(gitLabUrl({ kind: 'mr', id: 2 }, web), `${W}/merge_requests/2`);
   assert.equal(gitLabUrl({ kind: 'epic', id: 3 }, web), 'http://gitlab.example.com:8080/gitlab/groups/group/-/epics/3');
-  assert.equal(gitLabMarkdown('![a](/uploads/x/a.png)', web), '![a](http://gitlab.example.com:8080/gitlab/group/repo/uploads/x/a.png)');
+  assert.equal(
+    gitLabMarkdown('![a](/uploads/x/a.png)', web),
+    '![a](http://gitlab.example.com:8080/gitlab/group/repo/uploads/x/a.png)',
+  );
   assert.deepEqual(parseGitLabUrl(`${W}/merge_requests/2`, web), { kind: 'mr', id: 2 });
-  assert.deepEqual(parseGitLabUrl('http://gitlab.example.com:8080/gitlab/groups/group/-/epics/3', web), { kind: 'epic', id: 3 });
+  assert.deepEqual(parseGitLabUrl('http://gitlab.example.com:8080/gitlab/groups/group/-/epics/3', web), {
+    kind: 'epic',
+    id: 3,
+  });
   assert.deepEqual(parseGitLabUrl('https://ssh.example.com/group/repo/-/issues/4', web), { kind: 'issue', id: 4 });
   assert.equal(parseGitLabUrl('http://gitlab.example.com:8080/group/repo/-/merge_requests/2', web), null);
   assert.equal(parseGitLabUrl('http://gitlab.example.com/gitlab/group/repo/-/merge_requests/2', web), null);
   assert.equal(isGitLabProjectUrl('http://gitlab.example.com:8080/gitlab/group/repo', web), true);
   assert.equal(isGitLabCommitUrl(`${W}/commit/${'b'.repeat(40)}`, web), true);
-  assert.equal(gitLabCandidates([{ id: 'x', kind: 'assistant', time: at(1), text: 'see gitlab.example.com:8080' }], web).length, 1);
+  assert.equal(
+    gitLabCandidates([{ id: 'x', kind: 'assistant', time: at(1), text: 'see gitlab.example.com:8080' }], web).length,
+    1,
+  );
 });
 
-test('a reply\'s prose names merge requests and pipelines for the bar, after its links; issues, jobs, code and other projects do not count', () => {
-  const r = reply(`Opened aksops/demo!7 and MR !2 (pipeline #91). See ${P}/issues/14, issue #15 and job #16. Code: \`!3\` and\n\n\`\`\`\npipeline #4\n\`\`\`\nother/demo!9`);
+test("a reply's prose names merge requests and pipelines for the bar, after its links; issues, jobs, code and other projects do not count", () => {
+  const r = reply(
+    `Opened aksops/demo!7 and MR !2 (pipeline #91). See ${P}/issues/14, issue #15 and job #16. Code: \`!3\` and\n\n\`\`\`\npipeline #4\n\`\`\`\nother/demo!9`,
+  );
   assert.deepEqual(keys([r]), ['issue:14', 'mr:7', 'mr:2', 'pipeline:91']);
   const prose = reply('Merged MR !5.');
-  assert.deepEqual(gitLabCandidates([prose, reply('Took 5 minutes.')], origin).map((i) => i.id), [prose.id]);
+  assert.deepEqual(
+    gitLabCandidates([prose, reply('Took 5 minutes.')], origin).map((i) => i.id),
+    [prose.id],
+  );
   assert.equal(isGitLabCommitUrl(`${P}/commit/${'a'.repeat(40)}`, origin), true);
   assert.equal(isGitLabCommitUrl(`${P}/commit/main`, origin), false);
   assert.equal(isGitLabCommitUrl(`https://gitlab.com/other/demo/-/commit/${'a'.repeat(40)}`, origin), false);

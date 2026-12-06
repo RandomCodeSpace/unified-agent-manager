@@ -9,18 +9,59 @@ import { toolsApp, toolsTree } from './tools';
 afterEach(() => vi.restoreAllMocks());
 
 const session = {
-  id: 'task-1', project_id: 'p1', conversation_id: 'conv-1', provider: 'copilot', model: 'auto', open: true, usage: { ai_units: 9 },
-  context: { used: 50, limit: 200 }, capabilities: { usage: true, usage_metrics: true, context_breakdown: true, custom_agents: true },
+  id: 'task-1',
+  project_id: 'p1',
+  conversation_id: 'conv-1',
+  provider: 'copilot',
+  model: 'auto',
+  open: true,
+  usage: { ai_units: 9 },
+  context: { used: 50, limit: 200 },
+  capabilities: { usage: true, usage_metrics: true, context_breakdown: true, custom_agents: true },
 } as unknown as SessionDetail;
-const info: ContextInfo = { model: 'resolved-model', total_tokens: 75, limit: 200, prompt_token_limit: 160, compaction_threshold: 128, buffer_tokens: 40, system_tokens: 10, conversation_tokens: 50, tool_definition_tokens: 15, mcp_tools_tokens: 5 };
-const metrics: TaskUsageMetrics = { started_at: '2026-10-09T00:00:00Z', current_model: 'native-current', user_requests: 1, premium_request_cost: .5, api_duration_ms: 700, ai_units: 2, last_input: 100, last_output: 20, code_changes: { files: 1, added: 5, removed: 2 }, token_details: [], models: [], agents: [] };
+const info: ContextInfo = {
+  model: 'resolved-model',
+  total_tokens: 75,
+  limit: 200,
+  prompt_token_limit: 160,
+  compaction_threshold: 128,
+  buffer_tokens: 40,
+  system_tokens: 10,
+  conversation_tokens: 50,
+  tool_definition_tokens: 15,
+  mcp_tools_tokens: 5,
+};
+const metrics: TaskUsageMetrics = {
+  started_at: '2026-10-09T00:00:00Z',
+  current_model: 'native-current',
+  user_requests: 1,
+  premium_request_cost: 0.5,
+  api_duration_ms: 700,
+  ai_units: 2,
+  last_input: 100,
+  last_output: 20,
+  code_changes: { files: 1, added: 5, removed: 2 },
+  token_details: [],
+  models: [],
+  agents: [],
+};
 
 function draw(selected: SessionDetail = session, onAgent = vi.fn()) {
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   vi.spyOn(api, 'contextHeaviest').mockResolvedValue(null);
   vi.spyOn(api, 'contextPrefix').mockResolvedValue(undefined);
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
-  vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [{ id: 'reviewer', name: 'reviewer', display_name: 'Reviewer', description: 'Reviews a change', source: 'project' }] } as Awaited<ReturnType<typeof api.taskAgents>>);
+  vi.spyOn(api, 'taskAgents').mockResolvedValue({
+    agents: [
+      {
+        id: 'reviewer',
+        name: 'reviewer',
+        display_name: 'Reviewer',
+        description: 'Reviews a change',
+        source: 'project',
+      },
+    ],
+  } as Awaited<ReturnType<typeof api.taskAgents>>);
   const view = render(toolsTree({ session: selected, onAgent }));
   return { ...view, onAgent };
 }
@@ -64,7 +105,11 @@ test('one Tools button carries the context bar and share and opens a tab per too
 });
 
 test('a tool the Task cannot show has no tab, and a Task with no tools has no button', async () => {
-  const view = draw({ ...session, context: undefined, capabilities: { usage_metrics: true } as SessionDetail['capabilities'] });
+  const view = draw({
+    ...session,
+    context: undefined,
+    capabilities: { usage_metrics: true } as SessionDetail['capabilities'],
+  });
   await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   expect(panel.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Usage']);
@@ -77,8 +122,19 @@ test('a tool the Task cannot show has no tab, and a Task with no tools has no bu
 });
 
 test('the agent cannot change while a reason holds', async () => {
-  vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [{ id: 'reviewer', name: 'reviewer', source: 'project' }] } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
-  render(toolsTree({ session: { ...session, capabilities: { custom_agents: true } as SessionDetail['capabilities'], context: undefined }, agentReason: 'The agent changes between turns.' }));
+  vi.spyOn(api, 'taskAgents').mockResolvedValue({
+    agents: [{ id: 'reviewer', name: 'reviewer', source: 'project' }],
+  } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
+  render(
+    toolsTree({
+      session: {
+        ...session,
+        capabilities: { custom_agents: true } as SessionDetail['capabilities'],
+        context: undefined,
+      },
+      agentReason: 'The agent changes between turns.',
+    }),
+  );
   await userEvent.click(await screen.findByRole('button', { name: 'Tools' }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   expect(panel.getByText('The agent changes between turns.')).toBeTruthy();
@@ -88,7 +144,9 @@ test('the agent cannot change while a reason holds', async () => {
 test('a Project without custom agents has no Agent tab, unless the Task names an agent', async () => {
   const caps = { usage: true, custom_agents: true } as SessionDetail['capabilities'];
   const tree = (selected: SessionDetail) => toolsTree({ session: selected });
-  const read = vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
+  const read = vi
+    .spyOn(api, 'taskAgents')
+    .mockResolvedValue({ agents: [] } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
   const view = render(tree({ ...session, context: undefined, capabilities: caps }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
@@ -110,8 +168,17 @@ test('skills the Thread loaded show on the Agent tab, even without custom agents
     { name: 'unslop', first_at: '2026-10-12T03:41:00Z', count: 2 },
   ];
   const tree = (selected: SessionDetail) => toolsTree({ session: selected });
-  const read = vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
-  const view = render(tree({ ...session, context: undefined, capabilities: { usage: true, custom_agents: true } as SessionDetail['capabilities'], skills_loaded }));
+  const read = vi
+    .spyOn(api, 'taskAgents')
+    .mockResolvedValue({ agents: [] } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
+  const view = render(
+    tree({
+      ...session,
+      context: undefined,
+      capabilities: { usage: true, custom_agents: true } as SessionDetail['capabilities'],
+      skills_loaded,
+    }),
+  );
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
@@ -133,13 +200,17 @@ test('skills the Thread loaded show on the Agent tab, even without custom agents
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
   const both = within(await screen.findByRole('dialog', { name: 'Tools' }));
   await userEvent.click(both.getByRole('tab', { name: 'Agent' }));
-  expect(await within(both.getByRole('region', { name: 'Agent' })).findByRole('radio', { name: /Reviewer/ })).toBeTruthy();
+  expect(
+    await within(both.getByRole('region', { name: 'Agent' })).findByRole('radio', { name: /Reviewer/ }),
+  ).toBeTruthy();
   expect(both.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Agent', 'Skills']);
 });
 
 test('the Agent tab shows the sandbox only when it is on or turned off for the Thread', async () => {
   const tree = (selected: SessionDetail) => toolsTree({ session: selected });
-  vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
+  vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as unknown as Awaited<
+    ReturnType<typeof api.taskAgents>
+  >);
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   const caps = { usage: true, custom_agents: true } as SessionDetail['capabilities'];
   const tabs = async (sandbox: SessionDetail['sandbox']) => {
@@ -149,7 +220,11 @@ test('the Agent tab shows the sandbox only when it is on or turned off for the T
     return { view, panel, names: panel.getAllByRole('tab').map((t) => t.textContent) };
   };
   // Unknown, never configured or plainly off: no Sandbox row, so no Agent tab here.
-  for (const sandbox of [undefined, { enabled: false, source: 'never_configured' }, { enabled: false, source: 'user_disabled' }]) {
+  for (const sandbox of [
+    undefined,
+    { enabled: false, source: 'never_configured' },
+    { enabled: false, source: 'user_disabled' },
+  ]) {
     const { view, names } = await tabs(sandbox);
     expect(names).toEqual(['Usage']);
     view.unmount();
@@ -170,8 +245,15 @@ test('the Agent tab shows the sandbox only when it is on or turned off for the T
 });
 
 test('/context opens Tools on its Context tab', async () => {
-  vi.spyOn(api, 'commands').mockResolvedValue([{ name: 'context', description: 'Show context', kind: 'command', input_hint: '' }]);
-  vi.spyOn(api, 'command').mockResolvedValue({ request_id: 'ctx', status: 'accepted', time: new Date().toISOString(), command_result: { kind: 'action', action: 'context' } });
+  vi.spyOn(api, 'commands').mockResolvedValue([
+    { name: 'context', description: 'Show context', kind: 'command', input_hint: '' },
+  ]);
+  vi.spyOn(api, 'command').mockResolvedValue({
+    request_id: 'ctx',
+    status: 'accepted',
+    time: new Date().toISOString(),
+    command_result: { kind: 'action', action: 'context' },
+  });
   const { user } = renderApp('#task=t3');
   await screen.findByRole('region', { name: 'Conversation' });
   await waitFor(() => expect(composer()?.disabled).toBe(false));
@@ -182,11 +264,14 @@ test('/context opens Tools on its Context tab', async () => {
   expect(panel.getByRole('tab', { name: 'Context' }).getAttribute('aria-selected')).toBe('true');
 });
 
-test('with a style library, the Style tab picks the Thread\'s output style', async () => {
+test("with a style library, the Style tab picks the Thread's output style", async () => {
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as Awaited<ReturnType<typeof api.taskAgents>>);
-  const styled = { ...toolsApp, settings: { output_styles: [{ name: 'Terse', text: 'Be terse.\nNo filler.' }], output_style: 'Terse' } } as unknown as AppContextValue;
+  const styled = {
+    ...toolsApp,
+    settings: { output_styles: [{ name: 'Terse', text: 'Be terse.\nNo filler.' }], output_style: 'Terse' },
+  } as unknown as AppContextValue;
   const onStyle = vi.fn();
   render(toolsTree({ session, app: styled, onAgent: vi.fn(), onStyle }));
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
@@ -204,8 +289,19 @@ test('a started Thread shows its pinned style, read only', async () => {
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as Awaited<ReturnType<typeof api.taskAgents>>);
-  const styled = { ...toolsApp, settings: { output_styles: [{ name: 'Terse', text: 'Be terse.' }] } } as unknown as AppContextValue;
-  render(toolsTree({ session: { ...session, output_style: 'Terse' }, app: styled, onAgent: vi.fn(), onStyle: vi.fn(), styleReason: 'Fixed when the Thread started.' }));
+  const styled = {
+    ...toolsApp,
+    settings: { output_styles: [{ name: 'Terse', text: 'Be terse.' }] },
+  } as unknown as AppContextValue;
+  render(
+    toolsTree({
+      session: { ...session, output_style: 'Terse' },
+      app: styled,
+      onAgent: vi.fn(),
+      onStyle: vi.fn(),
+      styleReason: 'Fixed when the Thread started.',
+    }),
+  );
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   await userEvent.click(panel.getByRole('tab', { name: 'Style' }));
@@ -219,7 +315,14 @@ test('built-in styles from meta give every new Thread a Style tab', async () => 
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as Awaited<ReturnType<typeof api.taskAgents>>);
-  const withBuiltin = { ...toolsApp, meta: { version: 'test', providers: [], output_styles: [{ name: 'Simplified Technical English', text: 'Write in ASD-STE100.' }] } } as unknown as AppContextValue;
+  const withBuiltin = {
+    ...toolsApp,
+    meta: {
+      version: 'test',
+      providers: [],
+      output_styles: [{ name: 'Simplified Technical English', text: 'Write in ASD-STE100.' }],
+    },
+  } as unknown as AppContextValue;
   const onStyle = vi.fn();
   render(toolsTree({ session, app: withBuiltin, onAgent: vi.fn(), onStyle }));
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
@@ -235,9 +338,13 @@ function drawSkills(selected: SessionDetail, project?: string[], reason?: string
   vi.spyOn(api, 'contextPrefix').mockResolvedValue(undefined);
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as Awaited<ReturnType<typeof api.taskAgents>>);
-  const read = vi.spyOn(api, 'projectSkills').mockResolvedValue({ skills: [{ name: 'code-review', description: 'Review a diff' }, { name: 'tdd' }], ...(project && { project_skills: project }) });
+  const read = vi.spyOn(api, 'projectSkills').mockResolvedValue({
+    skills: [{ name: 'code-review', description: 'Review a diff' }, { name: 'tdd' }],
+    ...(project && { project_skills: project }),
+  });
   const onSkills = vi.fn();
-  const draw = (s: SessionDetail) => toolsTree({ session: s, onAgent: vi.fn(), onStyle: vi.fn(), onSkills, styleReason: reason });
+  const draw = (s: SessionDetail) =>
+    toolsTree({ session: s, onAgent: vi.fn(), onStyle: vi.fn(), onSkills, styleReason: reason });
   const view = render(draw(selected));
   return { onSkills, read, redraw: (s: SessionDetail) => view.rerender(draw(s)) };
 }
@@ -249,7 +356,7 @@ async function openSkills() {
   return panel;
 }
 
-test('a new Thread starts from its Project\'s skill list and picks its own in the Skills tab', async () => {
+test("a new Thread starts from its Project's skill list and picks its own in the Skills tab", async () => {
   const { onSkills, read, redraw } = drawSkills(session, ['tdd']);
   const panel = await openSkills();
   expect(read).toHaveBeenCalledWith('p1');
@@ -263,7 +370,9 @@ test('a new Thread starts from its Project\'s skill list and picks its own in th
   await userEvent.click(panel.getByRole('switch', { name: 'Every skill' }));
   expect(onSkills).toHaveBeenLastCalledWith(['code-review', 'tdd']);
   redraw({ ...session, skills: ['code-review', 'tdd'] } as SessionDetail);
-  await waitFor(() => expect(panel.getByRole('switch', { name: 'Every skill' }).getAttribute('aria-checked')).toBe('true'));
+  await waitFor(() =>
+    expect(panel.getByRole('switch', { name: 'Every skill' }).getAttribute('aria-checked')).toBe('true'),
+  );
   expect(panel.queryByRole('checkbox')).toBeNull();
   // Off again goes back to the Project's list.
   await userEvent.click(panel.getByRole('switch', { name: 'Every skill' }));

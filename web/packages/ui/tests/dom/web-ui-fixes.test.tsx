@@ -9,7 +9,11 @@ import { log, openTask, renderApp, sidebar } from './render';
 // The sandboxed diagram frame does not run here: every block draws as Mermaid draws A --> B, 110 by 160.
 vi.mock('../../src/lib/diagram', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/lib/diagram')>()),
-  renderDiagram: async () => ({ svg: '<svg xmlns="http://www.w3.org/2000/svg" width="110" height="160"></svg>', width: 110, height: 160 }),
+  renderDiagram: async () => ({
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" width="110" height="160"></svg>',
+    width: 110,
+    height: 160,
+  }),
 }));
 
 afterEach(() => vi.restoreAllMocks());
@@ -17,7 +21,7 @@ afterEach(() => vi.restoreAllMocks());
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0];
 
 describe('sidebar shelves', () => {
-  test('Settled sits under the Task list\'s scroller and scrolls on its own within 40% of the screen; there is no Done section', async () => {
+  test("Settled sits under the Task list's scroller and scrolls on its own within 40% of the screen; there is no Done section", async () => {
     renderApp();
     const side = await sidebar();
     // Each list scrolls in its own box, and a settled row is quiet by colour, not opacity (css.test.mjs).
@@ -83,7 +87,9 @@ describe('composer attachments', () => {
   test('a text file named .png is the type the service stored: Text, no thumbnail, and no image slot', async () => {
     const state = data.seed();
     // One image per prompt, as on GPT-6 Luna.
-    state.meta.providers[0].models = state.meta.providers[0].models.map((m) => (m.id === 'auto' ? { ...m, media: { images: true, pdf: true, max_images: 1 } } : m));
+    state.meta.providers[0].models = state.meta.providers[0].models.map((m) =>
+      m.id === 'auto' ? { ...m, media: { images: true, pdf: true, max_images: 1 } } : m,
+    );
     vi.spyOn(data, 'seed').mockReturnValue(state);
     const { user } = await openTask('t3');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
@@ -100,7 +106,10 @@ describe('composer attachments', () => {
     let thumbnail: (() => void) | undefined;
     vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) {
       thumbnail = () => {
-        Object.defineProperty(this, 'result', { configurable: true, value: 'data:image/png;base64,bm90IHJlYWxseSBhIHBuZwo=' });
+        Object.defineProperty(this, 'result', {
+          configurable: true,
+          value: 'data:image/png;base64,bm90IHJlYWxseSBhIHBuZwo=',
+        });
         this.onload?.(new ProgressEvent('load') as ProgressEvent<FileReader>);
       };
     });
@@ -146,7 +155,15 @@ describe('diagrams', () => {
   test('Open diagram in a Task shows the drawing scaled up to fill the lightbox', async () => {
     const state = data.seed();
     const t3 = state.tasks.find((t) => t.id === 't3')!;
-    t3.items = [...t3.items, { id: 'i-diagram', kind: 'assistant', time: new Date().toISOString(), text: '```mermaid\ngraph TD; A[Start]-->B[Done]\n```' }];
+    t3.items = [
+      ...t3.items,
+      {
+        id: 'i-diagram',
+        kind: 'assistant',
+        time: new Date().toISOString(),
+        text: '```mermaid\ngraph TD; A[Start]-->B[Done]\n```',
+      },
+    ];
     vi.spyOn(data, 'seed').mockReturnValue(state);
     const { user } = await openTask('t3');
     // A flowchart opens in React Flow; the lightbox belongs to the Mermaid view.
@@ -158,10 +175,20 @@ describe('diagrams', () => {
 });
 
 describe('lightbox', () => {
-  const svg = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22110%22%20height%3D%22160%22%2F%3E';
+  const svg =
+    'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22110%22%20height%3D%22160%22%2F%3E';
 
   test('a drawing with its own size scales up to fill the room, keeping its shape', () => {
-    render(<Lightbox open onOpenChange={() => {}} title="Diagram" src={svg} alt="Diagram" size={{ width: 110, height: 160 }} />);
+    render(
+      <Lightbox
+        open
+        onOpenChange={() => {}}
+        title="Diagram"
+        src={svg}
+        alt="Diagram"
+        size={{ width: 110, height: 160 }}
+      />,
+    );
     // As wide as the room allows, and no wider than 78dvh tall at its aspect ratio.
     const image = screen.getByRole('img', { name: 'Diagram' });
     // The box's width follows --fit, and a short window squeezes its height first, keeping the shape (css.test.mjs).

@@ -3,7 +3,11 @@ import type { WebSocketRoute } from '@playwright/test';
 import { conversation, expect, startThread, test, threadState } from './harness';
 import { expectPinned, line, lines, occurrences, perLine, settledScrollTop } from './transcript-helpers';
 
-test('scrolling up mid-stream holds still, and Jump to bottom follows the stream again', async ({ page, project, model }) => {
+test('scrolling up mid-stream holds still, and Jump to bottom follows the stream again', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('stream and scroll', lines(200), perLine(60));
   await startThread(page, project, 'stream and scroll');
   const conv = conversation(page);
@@ -20,10 +24,13 @@ test('scrolling up mid-stream holds still, and Jump to bottom follows the stream
   await expect(jump.first()).toHaveCSS('box-shadow', /0px 8px 24px -4px/);
   const held = await settledScrollTop(page);
   // The first line fully inside the box, which must stay where the reader put it.
-  const firstShown = () => conv.evaluate((el) => {
-    const top = el.getBoundingClientRect().top;
-    return [...el.querySelectorAll('p')].find((p) => /^stream line \d{3}$/.test(p.textContent ?? '') && p.getBoundingClientRect().top >= top)?.textContent;
-  });
+  const firstShown = () =>
+    conv.evaluate((el) => {
+      const top = el.getBoundingClientRect().top;
+      return [...el.querySelectorAll('p')].find(
+        (p) => /^stream line \d{3}$/.test(p.textContent ?? '') && p.getBoundingClientRect().top >= top,
+      )?.textContent;
+    });
   const first = await firstShown();
   expect(first).toMatch(/^stream line \d{3}$/);
   const arrived = await conv.getByText(/^stream line \d{3}$/).count();
@@ -47,7 +54,11 @@ test('scrolling up mid-stream holds still, and Jump to bottom follows the stream
   await expect(conv.getByText(line(200), { exact: true })).toBeInViewport();
 });
 
-test('reloading mid-stream shows the text so far, and the reply ends whole and once', async ({ page, project, model }) => {
+test('reloading mid-stream shows the text so far, and the reply ends whole and once', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('stream then reload', lines(200), perLine(60));
   await startThread(page, project, 'stream then reload');
   const conv = conversation(page);
@@ -68,7 +79,11 @@ test('reloading mid-stream shows the text so far, and the reply ends whole and o
   await expectPinned(page);
 });
 
-test('a dropped event stream reconnects on its own, and the streaming reply ends whole and once', async ({ page, project, model }) => {
+test('a dropped event stream reconnects on its own, and the streaming reply ends whole and once', async ({
+  page,
+  project,
+  model,
+}) => {
   // On plain HTTP the page reads its event streams over the service's event socket; each passes through here, so the case can drop it.
   const sockets: WebSocketRoute[] = [];
   await page.routeWebSocket(/\/api\/events\/socket/, (ws) => {
@@ -81,7 +96,9 @@ test('a dropped event stream reconnects on its own, and the streaming reply ends
   await expect(conv.getByText(line(30), { exact: true })).toBeAttached();
   await expect(page.getByRole('status').filter({ hasText: /^Connected$/ })).toBeAttached();
 
-  const lost = page.getByRole('status').filter({ hasText: 'Connection lost, reconnecting. Work continues on the server.' });
+  const lost = page
+    .getByRole('status')
+    .filter({ hasText: 'Connection lost, reconnecting. Work continues on the server.' });
   const dropped = sockets.splice(0);
   expect(dropped.length).toBeGreaterThan(0);
   for (const ws of dropped) await ws.close({ code: 1006, reason: 'dropped by the case' }).catch(() => ws.close());

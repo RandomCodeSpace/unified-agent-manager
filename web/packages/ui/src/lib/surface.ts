@@ -10,7 +10,10 @@ type Model = Record<string, unknown>;
 
 function tokens(path: string): string[] {
   if (!path || path === '/') return [];
-  return path.replace(/^\//, '').split('/').map((t) => t.replaceAll('~1', '/').replaceAll('~0', '~'));
+  return path
+    .replace(/^\//, '')
+    .split('/')
+    .map((t) => t.replaceAll('~1', '/').replaceAll('~0', '~'));
 }
 
 /** The absolute pointer for `path`: one with a leading `/` stands alone, any other is relative to `base` (a template item). */
@@ -39,7 +42,13 @@ export function set(model: Model, path: string, value: unknown): Model {
   const write = (at: unknown, i: number): unknown => {
     let key = keys[i];
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') return at;
-    const copy: Model | unknown[] = Array.isArray(at) ? [...at] : at && typeof at === 'object' ? { ...(at as Model) } : /^\d+$/.test(key) ? [] : {};
+    const copy: Model | unknown[] = Array.isArray(at)
+      ? [...at]
+      : at && typeof at === 'object'
+        ? { ...(at as Model) }
+        : /^\d+$/.test(key)
+          ? []
+          : {};
     const last = i === keys.length - 1;
     if (Array.isArray(copy)) {
       if (key === '-' && last) key = String(copy.length);
@@ -55,7 +64,8 @@ export function set(model: Model, path: string, value: unknown): Model {
   return write(model, 0) as Model;
 }
 
-const isBinding = (v: unknown): v is { '@path': string } => !!v && typeof v === 'object' && typeof (v as Model)['@path'] === 'string';
+const isBinding = (v: unknown): v is { '@path': string } =>
+  !!v && typeof v === 'object' && typeof (v as Model)['@path'] === 'string';
 
 /** A dynamic value: a literal, or `{"@path"}` read from the model. `@call` is not supported and reads as nothing. */
 export function resolve(value: unknown, model: unknown, base = ''): unknown {
@@ -75,14 +85,25 @@ export function text(value: unknown, model: unknown, base = ''): string {
 }
 
 /** Whether `required` reads a value as filled: blank text, `false`, an empty list and nothing are empty; `0` is filled. */
-export const filled = (v: unknown) => !(v === undefined || v === null || v === false || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && v.length === 0));
+export const filled = (v: unknown) =>
+  !(
+    v === undefined ||
+    v === null ||
+    v === false ||
+    (typeof v === 'string' && !v.trim()) ||
+    (Array.isArray(v) && v.length === 0)
+  );
 
 /**
  * The `@checks` rules of a component that fail, each with the pointer its `required` value is
  * bound to (null for a plain path condition) and the agent's message; only `required` and
  * plain path conditions are understood, others pass.
  */
-export function failedChecks(component: SurfaceComponent, model: unknown, base = ''): { path: string | null; message: string }[] {
+export function failedChecks(
+  component: SurfaceComponent,
+  model: unknown,
+  base = '',
+): { path: string | null; message: string }[] {
   const checks = component['@checks'];
   if (!Array.isArray(checks)) return [];
   return checks.flatMap((rule: { condition?: unknown; message?: unknown }) => {
@@ -103,8 +124,15 @@ export function children(spec: unknown, model: unknown, base = '', limit = Infin
   if (typeof componentId !== 'string' || typeof path !== 'string') return [];
   const at = absolute(path, base);
   const list = get(model, at);
-  const keys = Array.isArray(list) ? Array.from({ length: Math.min(list.length, limit) }, (_, i) => String(i)) : list && typeof list === 'object' ? Object.keys(list).slice(0, limit) : [];
-  return keys.map((k) => ({ id: componentId, base: `${at === '/' ? '' : at}/${k.replaceAll('~', '~0').replaceAll('/', '~1')}` }));
+  const keys = Array.isArray(list)
+    ? Array.from({ length: Math.min(list.length, limit) }, (_, i) => String(i))
+    : list && typeof list === 'object'
+      ? Object.keys(list).slice(0, limit)
+      : [];
+  return keys.map((k) => ({
+    id: componentId,
+    base: `${at === '/' ? '' : at}/${k.replaceAll('~', '~0').replaceAll('/', '~1')}`,
+  }));
 }
 
 /**
@@ -119,7 +147,9 @@ export function drawnCount(byId: ReadonlyMap<string, SurfaceComponent>, model: u
     if (!c || depth > MAX_DEPTH || ++n > budget) return;
     const next = [
       ...children(c.children, model, base, budget - n + 1),
-      ...[c.child, c.trigger, c.content].filter((k): k is string => typeof k === 'string').map((k) => ({ id: k, base })),
+      ...[c.child, c.trigger, c.content]
+        .filter((k): k is string => typeof k === 'string')
+        .map((k) => ({ id: k, base })),
       ...(Array.isArray(c.tabs) ? c.tabs : []).map((t: { child?: unknown }) => ({ id: String(t?.child), base })),
     ];
     for (const k of next) {
@@ -166,7 +196,15 @@ type Message = { createSurface?: Model; updateComponents?: Model; updateDataMode
 export function applyMessage(surface: Surface | null, message: Message, callId = ''): Surface | null {
   const create = message.createSurface;
   if (create) {
-    return { surface_id: String(create.surfaceId), call_id: callId, catalog_id: String(create.catalogId), version: 1, deleted: false, components: (create.components as SurfaceComponent[] | undefined) ?? [], data_model: (create.dataModel as Model | undefined) ?? {} };
+    return {
+      surface_id: String(create.surfaceId),
+      call_id: callId,
+      catalog_id: String(create.catalogId),
+      version: 1,
+      deleted: false,
+      components: (create.components as SurfaceComponent[] | undefined) ?? [],
+      data_model: (create.dataModel as Model | undefined) ?? {},
+    };
   }
   if (!surface) return surface;
   const body = message.updateComponents ?? message.updateDataModel ?? message.deleteSurface;
@@ -177,7 +215,8 @@ export function applyMessage(surface: Surface | null, message: Message, callId =
     for (const c of body.components as SurfaceComponent[]) byId.set(c.id, c);
     return { ...next, components: [...byId.values()] };
   }
-  if (message.updateDataModel) return { ...next, data_model: set(surface.data_model, typeof body.path === 'string' ? body.path : '', body.value) };
+  if (message.updateDataModel)
+    return { ...next, data_model: set(surface.data_model, typeof body.path === 'string' ? body.path : '', body.value) };
   return { ...next, deleted: true };
 }
 
@@ -190,16 +229,25 @@ export function isSurfaceCall(item: Item): boolean {
 }
 
 const HEADINGS = new Set(['title', 'h1', 'h2', 'h3', 'h4', 'h5']);
-export const isHeading = (c: SurfaceComponent | undefined) => c?.component === 'Text' && HEADINGS.has(String(c.variant));
+export const isHeading = (c: SurfaceComponent | undefined) =>
+  c?.component === 'Text' && HEADINGS.has(String(c.variant));
 
 /** The first child of a Column at `id` (Cards unwrapped; bindings read under the template item `base`) when it is a Text that reads as a title: a heading, or one short line with no sentence stop. */
-export function leadTitle(byId: ReadonlyMap<string, SurfaceComponent>, model: unknown, id: string, base = ''): { id: string; text: string } | null {
+export function leadTitle(
+  byId: ReadonlyMap<string, SurfaceComponent>,
+  model: unknown,
+  id: string,
+  base = '',
+): { id: string; text: string } | null {
   let at = byId.get(id);
   for (let i = 0; at?.component === 'Card' && i < 8; i++) at = byId.get(String(at.child));
   const first = at?.component === 'Column' && Array.isArray(at.children) ? byId.get(String(at.children[0])) : undefined;
-  if (first?.component !== 'Text' || !(first.variant === undefined || first.variant === 'body' || isHeading(first))) return null;
+  if (first?.component !== 'Text' || !(first.variant === undefined || first.variant === 'body' || isHeading(first)))
+    return null;
   const line = text(first.text, model, base).trim();
-  return line && (isHeading(first) || (line.length <= 80 && !line.includes('\n') && !/[.:;?!]$/.test(line))) ? { id: first.id, text: line } : null;
+  return line && (isHeading(first) || (line.length <= 80 && !line.includes('\n') && !/[.:;?!]$/.test(line)))
+    ? { id: first.id, text: line }
+    : null;
 }
 
 /** The Text that titles the card: the first one the agent marked `title` (or a heading), else the root column's lead line when it reads as a title, which the card then styles as one. */
@@ -217,12 +265,27 @@ export function rememberSurface(sessionId: string, surface: Surface) {
   for (const l of listeners) l();
 }
 export function useKnownSurface(sessionId: string | undefined, surfaceId: string): Surface | undefined {
-  return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => known.get(`${sessionId}\n${surfaceId}`));
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => known.get(`${sessionId}\n${surfaceId}`),
+  );
 }
 
 export const ACTION_PREFIX = '[uam_surface action] ';
 /** The action line; uam adds the pressed Button's words (`label`) and the card's title (`title`) as they read at the press. */
-export interface SurfaceActionLine { name: string; surfaceId: string; sourceComponentId: string; timestamp?: string; label?: string; title?: string; context: Model; /** Each context key's input label, as it read at the press. */ fields: Record<string, string> }
+export interface SurfaceActionLine {
+  name: string;
+  surfaceId: string;
+  sourceComponentId: string;
+  timestamp?: string;
+  label?: string;
+  title?: string;
+  context: Model;
+  /** Each context key's input label, as it read at the press. */ fields: Record<string, string>;
+}
 
 /** The action a user message carries when a card's Button sent it (the server's one line), or null for any other text. */
 export function parseActionLine(line: string): SurfaceActionLine | null {
@@ -230,10 +293,24 @@ export function parseActionLine(line: string): SurfaceActionLine | null {
   try {
     const action = (JSON.parse(line.slice(ACTION_PREFIX.length)) as { action?: Partial<SurfaceActionLine> }).action;
     if (typeof action?.name !== 'string' || typeof action.surfaceId !== 'string') return null;
-    const context = action.context && typeof action.context === 'object' && !Array.isArray(action.context) ? action.context : {};
+    const context =
+      action.context && typeof action.context === 'object' && !Array.isArray(action.context) ? action.context : {};
     const words = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
-    const fields = Object.fromEntries(Object.entries(action.fields && typeof action.fields === 'object' ? action.fields : {}).filter((e): e is [string, string] => !!words(e[1])));
-    return { name: action.name, surfaceId: action.surfaceId, sourceComponentId: String(action.sourceComponentId ?? ''), timestamp: action.timestamp, label: words(action.label), title: words(action.title), context, fields };
+    const fields = Object.fromEntries(
+      Object.entries(action.fields && typeof action.fields === 'object' ? action.fields : {}).filter(
+        (e): e is [string, string] => !!words(e[1]),
+      ),
+    );
+    return {
+      name: action.name,
+      surfaceId: action.surfaceId,
+      sourceComponentId: String(action.sourceComponentId ?? ''),
+      timestamp: action.timestamp,
+      label: words(action.label),
+      title: words(action.title),
+      context,
+      fields,
+    };
   } catch {
     return null;
   }
@@ -244,5 +321,5 @@ export function actionLabel(action: SurfaceActionLine, surface: Surface | undefi
   const source = surface?.components.find((c) => c.id === action.sourceComponentId);
   const label = surface?.components.find((c) => c.id === source?.child);
   const button = action.label ?? (label?.component === 'Text' ? text(label.text, surface?.data_model).trim() : '');
-  return { button: button || action.name, card: action.title ?? (surface ? cardTitle(surface)?.text ?? '' : '') };
+  return { button: button || action.name, card: action.title ?? (surface ? (cardTitle(surface)?.text ?? '') : '') };
 }

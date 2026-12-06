@@ -83,7 +83,11 @@ export class SocketEventSource extends EventTarget {
     this.connect();
   }
 
-  override addEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void {
+  override addEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | AddEventListenerOptions,
+  ): void {
     super.addEventListener(type, listener, options);
     if (this.native && !this.types.has(type) && !handled(type)) this.native.addEventListener(type, this.forward(type));
     this.types.add(type);
@@ -127,7 +131,9 @@ export class SocketEventSource extends EventTarget {
         return;
       }
       this.heard();
-      this.feed(typeof event.data === 'string' ? event.data : this.decoder.decode(event.data as ArrayBuffer, { stream: true }));
+      this.feed(
+        typeof event.data === 'string' ? event.data : this.decoder.decode(event.data as ArrayBuffer, { stream: true }),
+      );
     };
     socket.onclose = () => {
       if (this.socket !== socket || this.readyState === CLOSED) return;
@@ -146,7 +152,8 @@ export class SocketEventSource extends EventTarget {
     this.native = native;
     native.onopen = this.forward('open');
     native.onerror = this.forward('error');
-    for (const type of new Set([...this.types, 'message', 'keep-alive'])) if (!handled(type)) native.addEventListener(type, this.forward(type));
+    for (const type of new Set([...this.types, 'message', 'keep-alive']))
+      if (!handled(type)) native.addEventListener(type, this.forward(type));
     // Reopened after a silence: the next one counts from now, not from a first heartbeat that may never come.
     if (this.beats) this.heard();
   }
@@ -208,7 +215,11 @@ export class SocketEventSource extends EventTarget {
   private feed(text: string): void {
     this.buffer += text;
     let start = 0;
-    for (let end = this.buffer.indexOf('\n'); end >= 0 && this.readyState === OPEN; end = this.buffer.indexOf('\n', start)) {
+    for (
+      let end = this.buffer.indexOf('\n');
+      end >= 0 && this.readyState === OPEN;
+      end = this.buffer.indexOf('\n', start)
+    ) {
       const line = this.buffer.slice(start, this.buffer[end - 1] === '\r' ? end - 1 : end);
       start = end + 1;
       this.line(line);

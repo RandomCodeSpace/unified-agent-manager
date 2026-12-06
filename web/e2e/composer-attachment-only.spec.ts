@@ -23,7 +23,11 @@ const userParts = (req: ChatCompletionRequest) => {
   return parts.filter((p) => p !== '' && !p.startsWith('<current_datetime>'));
 };
 
-test('an attachment with blank text sends on an idle Thread; the blanks are not sent', async ({ page, project, model }) => {
+test('an attachment with blank text sends on an idle Thread; the blanks are not sent', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('opening words', 'Opened.');
   model.reply('idle.txt body', 'Read idle.txt.');
   await startThread(page, project, 'opening words');
@@ -42,7 +46,20 @@ test('an attachment with blank text sends on an idle Thread; the blanks are not 
 });
 
 test('an attachment alone steers a running turn', async ({ page, project, model, workdir }) => {
-  model.on({ userMessage: 'hold for a steer' }, { toolCalls: [{ id: 'call_steer', name: 'create', arguments: JSON.stringify({ path: path.join(workdir, 'steer.txt'), file_text: 'steer\n' }) }] }, {}, 'tools for hold for a steer');
+  model.on(
+    { userMessage: 'hold for a steer' },
+    {
+      toolCalls: [
+        {
+          id: 'call_steer',
+          name: 'create',
+          arguments: JSON.stringify({ path: path.join(workdir, 'steer.txt'), file_text: 'steer\n' }),
+        },
+      ],
+    },
+    {},
+    'tools for hold for a steer',
+  );
   model.reply('steer.txt body', 'Steered by steer.txt.');
   await startThread(page, project, 'hold for a steer');
   const allow = conversation(page).getByRole('button', { name: 'Allow once' });
@@ -57,8 +74,17 @@ test('an attachment alone steers a running turn', async ({ page, project, model,
   expect(model.served().map((s) => s.fixture)).toEqual(['tools for hold for a steer', 'reply steer.txt body']);
 });
 
-test('an attachment alone queued with After this turn runs its own turn after a tool turn', async ({ page, project, model, workdir }) => {
-  model.toolRound('hold for the queue', [{ id: 'call_queue', name: 'create', arguments: { path: path.join(workdir, 'held.txt'), file_text: 'held\n' } }], 'Held job done.');
+test('an attachment alone queued with After this turn runs its own turn after a tool turn', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  model.toolRound(
+    'hold for the queue',
+    [{ id: 'call_queue', name: 'create', arguments: { path: path.join(workdir, 'held.txt'), file_text: 'held\n' } }],
+    'Held job done.',
+  );
   model.reply('queued.txt body', 'Read queued.txt.');
   await startThread(page, project, 'hold for the queue');
   const allow = conversation(page).getByRole('button', { name: 'Allow once' });
@@ -72,5 +98,9 @@ test('an attachment alone queued with After this turn runs its own turn after a 
   await expect(conversation(page).getByText('Read queued.txt.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(page.getByText(/\d+ waiting/)).toHaveCount(0);
-  expect(model.served().map((s) => s.fixture)).toEqual(['tools for hold for the queue', 'result of call_queue', 'reply queued.txt body']);
+  expect(model.served().map((s) => s.fixture)).toEqual([
+    'tools for hold for the queue',
+    'result of call_queue',
+    'reply queued.txt body',
+  ]);
 });

@@ -28,7 +28,12 @@ export function uamText(node: ReactNode): ReactNode {
   );
 }
 
-interface MdNode { type: string; value?: string; children?: MdNode[]; data?: Record<string, unknown> }
+interface MdNode {
+  type: string;
+  value?: string;
+  children?: MdNode[];
+  data?: Record<string, unknown>;
+}
 
 /** The mark and name as Markdown renders them: what Uam draws. */
 const uamNode = (): MdNode => ({
@@ -38,13 +43,36 @@ const uamNode = (): MdNode => ({
     hProperties: { className: ['whitespace-nowrap'] },
     hChildren: [
       {
-        type: 'element', tagName: 'svg', properties: { ariaHidden: 'true', viewBox: '3 3 14 14', className: MARK_CLASS.split(' ') },
+        type: 'element',
+        tagName: 'svg',
+        properties: { ariaHidden: 'true', viewBox: '3 3 14 14', className: MARK_CLASS.split(' ') },
         children: [
-          { type: 'element', tagName: 'path', properties: { d: STEM, fill: 'none', strokeWidth: '2.6', strokeLinecap: 'round', className: ['stroke-current'] }, children: [] },
-          { type: 'element', tagName: 'circle', properties: { cx: '14', cy: '5.4', r: '1.9', className: ['fill-accent'] }, children: [] },
+          {
+            type: 'element',
+            tagName: 'path',
+            properties: {
+              d: STEM,
+              fill: 'none',
+              strokeWidth: '2.6',
+              strokeLinecap: 'round',
+              className: ['stroke-current'],
+            },
+            children: [],
+          },
+          {
+            type: 'element',
+            tagName: 'circle',
+            properties: { cx: '14', cy: '5.4', r: '1.9', className: ['fill-accent'] },
+            children: [],
+          },
         ],
       },
-      { type: 'element', tagName: 'span', properties: { className: ['sr-only'] }, children: [{ type: 'text', value: 'U' }] },
+      {
+        type: 'element',
+        tagName: 'span',
+        properties: { className: ['sr-only'] },
+        children: [{ type: 'text', value: 'U' }],
+      },
       { type: 'text', value: 'AM' },
     ],
   },
@@ -55,8 +83,13 @@ export function remarkUam() {
   const visit = (node: MdNode) => {
     if (!node.children || node.type === 'link' || node.type === 'linkReference') return;
     node.children = node.children.flatMap((child): MdNode[] => {
-      if (child.type !== 'text' || !child.value || !NAME.test(child.value)) { visit(child); return [child]; }
-      return child.value.split(NAME).flatMap((part, i): MdNode[] => [...(i ? [uamNode()] : []), ...(part ? [{ type: 'text', value: part }] : [])]);
+      if (child.type !== 'text' || !child.value || !NAME.test(child.value)) {
+        visit(child);
+        return [child];
+      }
+      return child.value
+        .split(NAME)
+        .flatMap((part, i): MdNode[] => [...(i ? [uamNode()] : []), ...(part ? [{ type: 'text', value: part }] : [])]);
     });
   };
   return (tree: MdNode) => visit(tree);

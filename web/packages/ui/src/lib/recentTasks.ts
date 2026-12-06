@@ -12,9 +12,13 @@ export class RecentTasks {
   private epoch = '';
   private retained = 0;
 
-  get size() { return this.entries.size; }
+  get size() {
+    return this.entries.size;
+  }
   /** UTF-16 strings plus fixed object charges, not a total heap measurement. */
-  get bytes() { return this.retained; }
+  get bytes() {
+    return this.retained;
+  }
 
   /** Only a negotiated snapshot establishes the current service instance. */
   confirm(snapshot: SnapshotData) {
@@ -23,7 +27,7 @@ export class RecentTasks {
       return;
     }
     this.setEpoch(snapshot.epoch);
-    this.retain(new Set(snapshot.sessions.map(session => session.id)));
+    this.retain(new Set(snapshot.sessions.map((session) => session.id)));
     if (snapshot.session) this.remember(snapshot.session);
   }
 
@@ -40,7 +44,11 @@ export class RecentTasks {
     while (start > 0 && detail.items.length - start < PAGE_ITEMS) {
       if (pageBytes >= PAGE_BYTES) break;
       const item = detail.items[start - 1];
-      const lowerBound = Math.max(item.text?.length ?? 0, item.tool?.input?.length ?? 0, item.tool?.output?.length ?? 0);
+      const lowerBound = Math.max(
+        item.text?.length ?? 0,
+        item.tool?.input?.length ?? 0,
+        item.tool?.output?.length ?? 0,
+      );
       if (start < detail.items.length && pageBytes + lowerBound > PAGE_BYTES) break;
       // Large retained text stays intact without allocating another JSON copy.
       // Smaller records use the same serialized byte target as the server.
@@ -89,7 +97,8 @@ export class RecentTasks {
   }
 
   invalidate(update: UpdateData) {
-    if (update.name === 'history' || update.name === 'session_removed' || update.name === 'items_trimmed') this.remove(update.session_id);
+    if (update.name === 'history' || update.name === 'session_removed' || update.name === 'items_trimmed')
+      this.remove(update.session_id);
     if (update.name === 'project_removed') this.removeProject(update.project_id);
   }
 
@@ -106,7 +115,10 @@ export class RecentTasks {
 
 function cursor(id: string) {
   // base64 pads with at most two `=`; the bounded count keeps the scan linear.
-  return btoa(String.fromCodePoint(...encoder.encode(id))).replaceAll('+', '-').replaceAll('/', '_').replace(/={1,2}$/, '');
+  return btoa(String.fromCodePoint(...encoder.encode(id)))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/={1,2}$/, '');
 }
 
 // String lengths are constant-time, so accounting a large chat does not copy
@@ -117,6 +129,7 @@ function charge(value: unknown): number {
   if (typeof value === 'boolean') return 4;
   if (value == null) return 4;
   if (Array.isArray(value)) return value.reduce((bytes, entry) => bytes + 8 + charge(entry), 24);
-  if (typeof value === 'object') return Object.entries(value).reduce((bytes, [key, entry]) => bytes + 16 + key.length * 2 + charge(entry), 32);
+  if (typeof value === 'object')
+    return Object.entries(value).reduce((bytes, [key, entry]) => bytes + 16 + key.length * 2 + charge(entry), 32);
   return 0;
 }

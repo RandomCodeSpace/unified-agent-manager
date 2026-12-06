@@ -12,15 +12,42 @@ class FakeEventSource {
   readyState = 1;
   onerror: (() => void) | null = null;
   listeners = new Map<string, (event: { data: string }) => void>();
-  constructor(readonly url: string) { FakeEventSource.opened.push(this); }
-  addEventListener(name: string, listener: (event: { data: string }) => void) { this.listeners.set(name, listener); }
-  close() { this.readyState = FakeEventSource.CLOSED; }
-  emit(name: string, data: object) { act(() => this.listeners.get(name)?.({ data: JSON.stringify(data) })); }
+  constructor(readonly url: string) {
+    FakeEventSource.opened.push(this);
+  }
+  addEventListener(name: string, listener: (event: { data: string }) => void) {
+    this.listeners.set(name, listener);
+  }
+  close() {
+    this.readyState = FakeEventSource.CLOSED;
+  }
+  emit(name: string, data: object) {
+    act(() => this.listeners.get(name)?.({ data: JSON.stringify(data) }));
+  }
 }
 
-const session = { id: 's1', epoch: 'e1', representation: 'compact-v1', detail_stream: true, items: [], interactions: [], subagents: [], history_truncated: false, last_submission: null } as unknown as SessionDetail;
-const row: Item = { id: 'tool', kind: 'tool', time: '2026-10-08T12:00:00Z', compact: { has_text: false }, tool: { name: 'bash', status: 'running', has_input: true, has_output: true } };
-const fakeApi = { detailEventsUrl: () => '/api/events/detail', auth: async () => ({ authenticated: true }) } as unknown as ApiClient;
+const session = {
+  id: 's1',
+  epoch: 'e1',
+  representation: 'compact-v1',
+  detail_stream: true,
+  items: [],
+  interactions: [],
+  subagents: [],
+  history_truncated: false,
+  last_submission: null,
+} as unknown as SessionDetail;
+const row: Item = {
+  id: 'tool',
+  kind: 'tool',
+  time: '2026-10-08T12:00:00Z',
+  compact: { has_text: false },
+  tool: { name: 'bash', status: 'running', has_input: true, has_output: true },
+};
+const fakeApi = {
+  detailEventsUrl: () => '/api/events/detail',
+  auth: async () => ({ authenticated: true }),
+} as unknown as ApiClient;
 const versions = {};
 
 test('tool progress remains visible with an unloaded body and requests no body', async () => {
@@ -35,7 +62,9 @@ test('tool progress remains visible with an unloaded body and requests no body',
         </DetailsProvider>
       </ApiContext.Provider>,
     );
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
     expect(screen.getByText('Waiting for file')).toBeTruthy();
     expect(FakeEventSource.opened).toHaveLength(0);
   } finally {
@@ -69,11 +98,17 @@ test('a registered running body stays loaded across a provider re-render after a
     await waitFor(() => expect(FakeEventSource.opened.length).toBe(1));
     const stream = FakeEventSource.opened[0];
     const frame = { epoch: 'e1', session_id: 's1', agent_id: '' };
-    stream.emit('body', { ...frame, seq: 5, item: { ...row, compact: undefined, tool: { name: 'bash', status: 'running', input: 'seq 3', output: '1\n' } } });
+    stream.emit('body', {
+      ...frame,
+      seq: 5,
+      item: { ...row, compact: undefined, tool: { name: 'bash', status: 'running', input: 'seq 3', output: '1\n' } },
+    });
     stream.emit('body_output', { ...frame, seq: 6, item_id: 'tool', kind: 'tool', text: '2\n' });
     expect(screen.getByTestId('body').textContent).toBe('loaded:1\n2\n');
     view.rerender(<Harness />);
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
     stream.emit('body_output', { ...frame, seq: 7, item_id: 'tool', kind: 'tool', text: '3\n' });
     expect(screen.getByTestId('body').textContent).toBe('loaded:1\n2\n3\n');
     expect(FakeEventSource.opened.length).toBe(1);
@@ -100,12 +135,24 @@ test('a closing compact tool row keeps its body through the fade, then lets it g
     const toggle = container.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
     act(() => toggle.click());
     await waitFor(() => expect(FakeEventSource.opened.length).toBe(1));
-    FakeEventSource.opened[0].emit('body', { epoch: 'e1', session_id: 's1', agent_id: '', seq: 5, item: { ...done, compact: undefined, tool: { name: 'bash', status: 'completed', input: 'echo kept', output: 'kept-output' } } });
+    FakeEventSource.opened[0].emit('body', {
+      epoch: 'e1',
+      session_id: 's1',
+      agent_id: '',
+      seq: 5,
+      item: {
+        ...done,
+        compact: undefined,
+        tool: { name: 'bash', status: 'completed', input: 'echo kept', output: 'kept-output' },
+      },
+    });
     expect(container.textContent).toContain('kept-output');
     act(() => toggle.click());
     expect(container.textContent).toContain('kept-output');
     expect(container.textContent).not.toContain('Details load as you scroll here…');
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
     expect(container.textContent).not.toContain('kept-output');
   } finally {
     window.EventSource = saved;
@@ -120,7 +167,12 @@ test('a closed compact thought shows no loading notice and opens no detail strea
   FakeEventSource.opened = [];
   sessionStorage.clear();
   try {
-    const thought: Item = { id: 'think', kind: 'reasoning', time: '2026-10-08T12:00:00Z', compact: { has_text: false, has_reasoning: true } };
+    const thought: Item = {
+      id: 'think',
+      kind: 'reasoning',
+      time: '2026-10-08T12:00:00Z',
+      compact: { has_text: false, has_reasoning: true },
+    };
     const { container } = render(
       <ApiContext.Provider value={fakeApi}>
         <DetailsProvider session={session} active generation={0} versions={versions} onAuthLost={() => {}}>
@@ -128,7 +180,9 @@ test('a closed compact thought shows no loading notice and opens no detail strea
         </DetailsProvider>
       </ApiContext.Provider>,
     );
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
     expect(screen.getByRole('button', { name: 'Thought for 2s' }).getAttribute('aria-expanded')).toBe('false');
     expect(container.textContent).not.toContain('Details load as you scroll here…');
     expect(FakeEventSource.opened).toHaveLength(0);

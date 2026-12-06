@@ -6,7 +6,9 @@ import { openMenu, openTask, renderApp } from './render';
 afterEach(() => vi.restoreAllMocks());
 
 test('the Thread header has no GitLab button or menu item; GitLab opens from the conversation', async () => {
-  const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue({ supported: true, auto_investigate: false, can_investigate: false });
+  const read = vi
+    .spyOn(api, 'gitlabPipeline')
+    .mockResolvedValue({ supported: true, auto_investigate: false, can_investigate: false });
   const { user } = renderApp('?gitidle#task=t3');
   const header = (await screen.findByRole('heading', { level: 1 })).closest('header')!;
   expect(within(header).queryByRole('button', { name: /GitLab/ })).toBeNull();
@@ -27,7 +29,7 @@ test('a narrow header folds no GitLab item into the menu either', async () => {
   expect(menu.queryByRole('menuitem', { name: /GitLab/ })).toBeNull();
 });
 
-test('a reply\'s GitLab items are direct links to GitLab in a new tab; no side panel opens', async () => {
+test("a reply's GitLab items are direct links to GitLab in a new tab; no side panel opens", async () => {
   const { user } = await openTask('t20');
   const strip = within(await screen.findByRole('group', { name: 'GitLab items in this turn' }));
   const link = strip.getByRole('link', { name: '!42' });

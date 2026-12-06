@@ -1,7 +1,11 @@
 // The composer's toolbar at narrowing widths (lib/toolbarFold, Composer.tsx).
 import { conversation, expect, startThread, test, threadState } from './harness';
 
-test('the toolbar folds its labels as the window narrows, never overflows, and moves pickers into More on a phone', async ({ page, project, model }) => {
+test('the toolbar folds its labels as the window narrows, never overflows, and moves pickers into More on a phone', async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('fold check', 'Folding reply.');
   await page.setViewportSize({ width: 1400, height: 900 });
   await startThread(page, project, 'fold check');
@@ -57,6 +61,9 @@ test('the toolbar folds its labels as the window narrows, never overflows, and m
   // A narrower phone still fits, Send on the pickers' row (owner, 2026-11-18).
   await page.setViewportSize({ width: 340, height: 844 });
   await fits();
-  const mid = async (l: typeof attach) => { const b = (await l.boundingBox())!; return b.y + b.height / 2; };
+  const mid = async (l: typeof attach) => {
+    const b = (await l.boundingBox())!;
+    return b.y + b.height / 2;
+  };
   expect(Math.abs((await mid(sendButton)) - (await mid(attach)))).toBeLessThan(4);
 });

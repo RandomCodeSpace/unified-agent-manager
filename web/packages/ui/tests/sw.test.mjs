@@ -6,7 +6,10 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
 
 /** Runs public/sw.js against fake window clients; returns its push handler's effects. */
-function worker(windows, userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36') {
+function worker(
+  windows,
+  userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36',
+) {
   const listeners = {};
   const shown = [];
   const badges = [];
@@ -24,11 +27,32 @@ function worker(windows, userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKi
     },
   }));
   const self = {
-    addEventListener: (name, fn) => { listeners[name] = fn; },
+    addEventListener: (name, fn) => {
+      listeners[name] = fn;
+    },
     skipWaiting: () => {},
-    clients: { matchAll: async () => clients, openWindow: async (url) => { opened.push(url); } },
-    registration: { showNotification: async (title, options) => { shown.push({ title, options }); live.set(options.tag, { data: options.data }); }, getNotifications: async ({ tag }) => live.has(tag) ? [live.get(tag)] : [] },
-    navigator: { userAgent, setAppBadge: async (n) => { badges.push(n); }, clearAppBadge: async () => { badges.push(0); } },
+    clients: {
+      matchAll: async () => clients,
+      openWindow: async (url) => {
+        opened.push(url);
+      },
+    },
+    registration: {
+      showNotification: async (title, options) => {
+        shown.push({ title, options });
+        live.set(options.tag, { data: options.data });
+      },
+      getNotifications: async ({ tag }) => (live.has(tag) ? [live.get(tag)] : []),
+    },
+    navigator: {
+      userAgent,
+      setAppBadge: async (n) => {
+        badges.push(n);
+      },
+      clearAppBadge: async () => {
+        badges.push(0);
+      },
+    },
   };
   class MessageChannel {
     constructor() {
@@ -36,17 +60,38 @@ function worker(windows, userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKi
       this.port2 = { postMessage: (data) => this.port1.onmessage?.({ data }) };
     }
   }
-  vm.runInNewContext(source, { self, navigator: self.navigator, MessageChannel, setTimeout, clearTimeout, Promise, URLSearchParams });
+  vm.runInNewContext(source, {
+    self,
+    navigator: self.navigator,
+    MessageChannel,
+    setTimeout,
+    clearTimeout,
+    Promise,
+    URLSearchParams,
+  });
   return {
-    shown, badges, posted, opened,
+    shown,
+    badges,
+    posted,
+    opened,
     click: async (data) => {
       let done;
-      listeners.notificationclick({ notification: { data, close() {} }, waitUntil: (p) => { done = p; } });
+      listeners.notificationclick({
+        notification: { data, close() {} },
+        waitUntil: (p) => {
+          done = p;
+        },
+      });
       await done;
     },
     push: async (notice) => {
       let done;
-      listeners.push({ data: { json: () => notice }, waitUntil: (p) => { done = p; } });
+      listeners.push({
+        data: { json: () => notice },
+        waitUntil: (p) => {
+          done = p;
+        },
+      });
       await done;
     },
   };
@@ -57,7 +102,10 @@ const notice = { title: 'Fix it finished', task: 't1', kind: 'finished', key: 't
 test('every push shows its notification, even with the Task on a visible page (the service sends none for that)', async () => {
   const sw = worker([{ visible: true, task: 't1' }]);
   await sw.push(notice);
-  assert.deepEqual(sw.shown.map((n) => n.title), ['Fix it finished']);
+  assert.deepEqual(
+    sw.shown.map((n) => n.title),
+    ['Fix it finished'],
+  );
   assert.equal(sw.shown[0].options.tag, 'uam-task-t1');
   assert.ok(sw.posted.some((m) => m.type === 'uam-shown' && m.key === 't1:finished:9'));
 });
@@ -74,13 +122,15 @@ test('the pushed badge applies only while no page is visible: a visible page kee
   assert.deepEqual(closed.badges, [0]);
 });
 
-
 test('a duplicate push still shows visibly but does not request a repeated alert', async () => {
   const sw = worker([]);
   await sw.push(notice);
   await sw.push(notice);
   await sw.push({ ...notice, key: 'next-event' });
-  assert.deepEqual(sw.shown.map((n) => n.options.renotify), [true, false, true]);
+  assert.deepEqual(
+    sw.shown.map((n) => n.options.renotify),
+    [true, false, true],
+  );
 });
 
 test('a click opens its Task, and one without a Task opens the app', async () => {

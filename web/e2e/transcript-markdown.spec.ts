@@ -4,12 +4,25 @@ import { pageErrors } from './transcript-helpers';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
-test('Markdown structure renders, and a code block is highlighted and copies its text', async ({ page, project, model }) => {
-  model.reply('show structure', [
-    '# Title', '## Sub', '- first bullet\n- second bullet', '1. one\n2. two\n3. three',
-    'Some **bold** words.', '> quoted words', 'Inline `x` code.', 'first half\nsecond half',
-    '```python\ndef f():\n    return 1\n```',
-  ].join('\n\n'));
+test('Markdown structure renders, and a code block is highlighted and copies its text', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply(
+    'show structure',
+    [
+      '# Title',
+      '## Sub',
+      '- first bullet\n- second bullet',
+      '1. one\n2. two\n3. three',
+      'Some **bold** words.',
+      '> quoted words',
+      'Inline `x` code.',
+      'first half\nsecond half',
+      '```python\ndef f():\n    return 1\n```',
+    ].join('\n\n'),
+  );
   await startThread(page, project, 'show structure');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -37,13 +50,16 @@ test('Markdown structure renders, and a code block is highlighted and copies its
 
 test('unsafe HTML in a reply stays inert text', async ({ page, project, model }) => {
   const errors = pageErrors(page);
-  model.reply('show unsafe', [
-    'Before <script>window.__x=1</script> after.',
-    '<img src=x onerror="window.__x=2">',
-    '[click](javascript:window.__x=3)',
-    '<!-- secret-comment -->',
-    'This is <b>bold?</b> text.',
-  ].join('\n\n'));
+  model.reply(
+    'show unsafe',
+    [
+      'Before <script>window.__x=1</script> after.',
+      '<img src=x onerror="window.__x=2">',
+      '[click](javascript:window.__x=3)',
+      '<!-- secret-comment -->',
+      'This is <b>bold?</b> text.',
+    ].join('\n\n'),
+  );
   await startThread(page, project, 'show unsafe');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -61,9 +77,17 @@ test('unsafe HTML in a reply stays inert text', async ({ page, project, model })
   expect(errors).toEqual([]);
 });
 
-test('a wide table scrolls in its own box, and a long table sorts, pages and filters', async ({ page, project, model }) => {
+test('a wide table scrolls in its own box, and a long table sorts, pages and filters', async ({
+  page,
+  project,
+  model,
+}) => {
   const heads = Array.from({ length: 20 }, (_, i) => `ColumnHeadingNumber${String(i + 1).padStart(2, '0')}`);
-  const wide = [`| ${heads.join(' | ')} |`, `|${heads.map(() => '---').join('|')}|`, ...Array.from({ length: 5 }, (_, r) => `| ${heads.map((_, c) => `r${r}c${c}`).join(' | ')} |`)].join('\n');
+  const wide = [
+    `| ${heads.join(' | ')} |`,
+    `|${heads.map(() => '---').join('|')}|`,
+    ...Array.from({ length: 5 }, (_, r) => `| ${heads.map((_, c) => `r${r}c${c}`).join(' | ')} |`),
+  ].join('\n');
   // n = 1 to 150, out of order: 1, 76, 2, 77, ...
   const order = Array.from({ length: 150 }, (_, i) => (i % 2 ? 75 + (i + 1) / 2 : i / 2 + 1));
   const long = ['| id | n |', '|---|---|', ...order.map((n, i) => `| row${i} | ${n} |`)].join('\n');
@@ -74,20 +98,26 @@ test('a wide table scrolls in its own box, and a long table sorts, pages and fil
 
   const wideTable = conv.getByRole('region', { name: /^Table: ColumnHeadingNumber01/ });
   await expect(wideTable).toBeVisible();
-  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= document.scrollingElement!.clientWidth)).toBe(true);
+  expect(
+    await page.evaluate(() => document.scrollingElement!.scrollWidth <= document.scrollingElement!.clientWidth),
+  ).toBe(true);
   expect(await conv.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await wideTable.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   // No heading breaks mid-word: each one is a single line box.
-  const wrapped = await wideTable.locator('th').evaluateAll((ths) => ths.filter((th) => {
-    const walker = document.createTreeWalker(th, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!node.textContent?.trim()) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      if ([...range.getClientRects()].filter((r) => r.width > 0).length > 1) return true;
-    }
-    return false;
-  }).map((th) => th.textContent));
+  const wrapped = await wideTable.locator('th').evaluateAll((ths) =>
+    ths
+      .filter((th) => {
+        const walker = document.createTreeWalker(th, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent?.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          if ([...range.getClientRects()].filter((r) => r.width > 0).length > 1) return true;
+        }
+        return false;
+      })
+      .map((th) => th.textContent),
+  );
   expect(wrapped).toEqual([]);
 
   const longTable = conv.getByRole('region', { name: /^Table: id, n/ });
@@ -114,10 +144,23 @@ test('a wide table scrolls in its own box, and a long table sorts, pages and fil
   await expect(status).toHaveText('1–100 of 150 rows');
 });
 
-test('a csv fence and a json array of rows render as sortable tables; irregular data stays a code block', async ({ page, project, model }) => {
+test('a csv fence and a json array of rows render as sortable tables; irregular data stays a code block', async ({
+  page,
+  project,
+  model,
+}) => {
   const csv = 'package,requests\nrouter,"48,210"\n"auth, core",864\nsearch, 9\n';
   const json = '[{"host":"a","up":true},{"host":"b","up":false}]';
-  model.reply('show data', ['Rows:', `\`\`\`csv\n${csv}\`\`\``, `\`\`\`json\n${json}\n\`\`\``, '```csv\nragged,row\n1,2,3\n```', '```json\n{"single":"object"}\n```'].join('\n\n'));
+  model.reply(
+    'show data',
+    [
+      'Rows:',
+      `\`\`\`csv\n${csv}\`\`\``,
+      `\`\`\`json\n${json}\n\`\`\``,
+      '```csv\nragged,row\n1,2,3\n```',
+      '```json\n{"single":"object"}\n```',
+    ].join('\n\n'),
+  );
   await startThread(page, project, 'show data');
   const conv = conversation(page);
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -130,7 +173,10 @@ test('a csv fence and a json array of rows render as sortable tables; irregular 
   await page.getByRole('button', { name: 'Sort ascending' }).click();
   await expect(body).toHaveText(['search9', 'auth, core864', 'router48,210']);
   await page.keyboard.press('Escape');
-  await expect(reply.getByRole('region', { name: 'Table: host, up' }).locator('tbody tr')).toHaveText(['atrue', 'bfalse']);
+  await expect(reply.getByRole('region', { name: 'Table: host, up' }).locator('tbody tr')).toHaveText([
+    'atrue',
+    'bfalse',
+  ]);
 
   // What does not read as one regular table is the code block it always was.
   await expect(reply.locator('pre')).toHaveText(['ragged,row\n1,2,3', '{"single":"object"}']);
@@ -146,6 +192,8 @@ test('a csv fence and a json array of rows render as sortable tables; irregular 
   // On a phone the table keeps to the conversation's width.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(table).toBeVisible();
-  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= document.scrollingElement!.clientWidth)).toBe(true);
+  expect(
+    await page.evaluate(() => document.scrollingElement!.scrollWidth <= document.scrollingElement!.clientWidth),
+  ).toBe(true);
   expect(await conv.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });

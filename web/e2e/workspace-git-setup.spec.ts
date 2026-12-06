@@ -4,7 +4,12 @@ import path from 'node:path';
 import { conversation, expect, startThread, test, threadState, type Project } from './harness';
 import { git } from './workspace-helpers';
 
-test('Set up git here makes the folder a repository and the Thread offers Changes', async ({ page, uam, model, workdir }) => {
+test('Set up git here makes the folder a repository and the Thread offers Changes', async ({
+  page,
+  uam,
+  model,
+  workdir,
+}) => {
   // A sibling of the test's repository, so in no repository; its path still holds the test's directory, which scopes the scripts.
   const dir = `${workdir}-plain`;
   fs.mkdirSync(dir);
@@ -22,7 +27,15 @@ test('Set up git here makes the folder a repository and the Thread offers Change
   await expect(popover).toContainText(dir);
   await popover.getByRole('button', { name: 'Set up git here' }).click();
   // git init makes the .git folder before the repository is usable, so git itself is asked.
-  await expect.poll(() => { try { return git(dir, 'rev-parse', '--is-inside-work-tree'); } catch { return ''; } }).toBe('true');
+  await expect
+    .poll(() => {
+      try {
+        return git(dir, 'rev-parse', '--is-inside-work-tree');
+      } catch {
+        return '';
+      }
+    })
+    .toBe('true');
   expect(() => git(dir, 'rev-parse', '--verify', 'HEAD')).toThrow();
 
   // Without a reload.

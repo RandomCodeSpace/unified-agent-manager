@@ -6,7 +6,10 @@ import { conversation, expect, startThread, test, threadState, type Project } fr
 import { keepSettings, openSettings, readSettings } from './settings-helpers';
 
 /** Every file under `dir`, as paths relative to it, without the repository's own. */
-const filesOf = (dir: string) => (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => !f.startsWith('.git/') && f !== '.git' && fs.statSync(path.join(dir, f)).isFile()).sort();
+const filesOf = (dir: string) =>
+  (fs.readdirSync(dir, { recursive: true }) as string[])
+    .filter((f) => !f.startsWith('.git/') && f !== '.git' && fs.statSync(path.join(dir, f)).isFile())
+    .sort();
 
 /** Opens the toolkit page `label` on the Project's own files: the pages share one scope, Global to start with. */
 async function openToolkit(page: Page, label: string, project: Project) {
@@ -21,7 +24,13 @@ async function openToolkit(page: Page, label: string, project: Project) {
 
 const saved = (page: Page, text: string) => page.getByRole('main').getByRole('status').filter({ hasText: text });
 
-test('Terminal gates agents, skills and hooks but not instructions; turned on, an agent and a hook file are added, viewed and edited, and an edit of a file changed elsewhere is refused', async ({ page, uam, project, workdir, model }) => {
+test('Terminal gates agents, skills and hooks but not instructions; turned on, an agent and a hook file are added, viewed and edited, and an edit of a file changed elsewhere is refused', async ({
+  page,
+  uam,
+  project,
+  workdir,
+  model,
+}) => {
   const restore = await keepSettings(uam, ['terminal']);
   try {
     expect((await readSettings(uam)).terminal).toBe(false);
@@ -29,13 +38,26 @@ test('Terminal gates agents, skills and hooks but not instructions; turned on, a
     model.reply('follow the project rules', 'Following them.');
 
     // Off: the three kinds that can run commands as the service user are read-only, in the page and in the service.
-    for (const [label, kind, add] of [['Agents', 'agents', 'Add agent'], ['Skills', 'skills', 'Add skill'], ['Hooks', 'hooks', 'Add hook file']]) {
+    for (const [label, kind, add] of [
+      ['Agents', 'agents', 'Add agent'],
+      ['Skills', 'skills', 'Add skill'],
+      ['Hooks', 'hooks', 'Add hook file'],
+    ]) {
       await openToolkit(page, label, project);
       const section = page.getByRole('region', { name: label, exact: true });
-      await expect(section.getByText(`Turn on Terminal in UAM and access to manage ${kind}. These files can configure commands that run as the service user.`)).toBeVisible();
+      await expect(
+        section.getByText(
+          `Turn on Terminal in UAM and access to manage ${kind}. These files can configure commands that run as the service user.`,
+        ),
+      ).toBeVisible();
       await expect(section.getByRole('button', { name: add, exact: true })).toBeDisabled();
     }
-    await expect(uam.api('PUT', `/api/configuration/agents/sneak?project_id=${project.id}`, { content: '---\nname: sneak\ndescription: x\n---\nx\n', revision: '' })).rejects.toThrow(/: 403 /);
+    await expect(
+      uam.api('PUT', `/api/configuration/agents/sneak?project_id=${project.id}`, {
+        content: '---\nname: sneak\ndescription: x\n---\nx\n',
+        revision: '',
+      }),
+    ).rejects.toThrow(/: 403 /);
     expect(filesOf(workdir)).toEqual(['README.md']);
 
     // Instructions run nothing: they are edited with Terminal off.
@@ -89,11 +111,16 @@ test('Terminal gates agents, skills and hooks but not instructions; turned on, a
     await doc.fill(onDisk.replace('Reviews the pack.', 'Changed in the form.'));
     await edit.getByRole('button', { name: 'Save agent' }).click();
     await expect(edit.getByRole('alert')).toHaveText('configuration changed; reload before saving or removing it');
-    await expect(agents.getByText('Your draft is kept above. Copy any changes you need before reloading the saved version.')).toBeVisible();
+    await expect(
+      agents.getByText('Your draft is kept above. Copy any changes you need before reloading the saved version.'),
+    ).toBeVisible();
     await expect(doc).toHaveValue(/Changed in the form\./);
     expect(fs.readFileSync(agentFile, 'utf8')).toContain('Changed outside the page.');
     await agents.getByRole('button', { name: 'Reload saved version' }).click();
-    await page.getByRole('alertdialog', { name: 'Reload saved version?' }).getByRole('button', { name: 'Discard draft and reload' }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Reload saved version?' })
+      .getByRole('button', { name: 'Discard draft and reload' })
+      .click();
     await expect(doc).toHaveValue(/Changed outside the page\./);
     await doc.fill(onDisk.replace('Reviews the pack.', 'Saved after the reload.'));
     await edit.getByRole('button', { name: 'Save agent' }).click();
@@ -112,11 +139,15 @@ test('Terminal gates agents, skills and hooks but not instructions; turned on, a
     await hook.getByRole('textbox', { name: 'Bash command' }).fill('echo pack-hook-ran');
     await hook.getByRole('button', { name: 'Add hook file' }).click();
     await expect(saved(page, 'pack-hook saved.')).toBeVisible();
-    expect(JSON.parse(fs.readFileSync(path.join(workdir, '.github/hooks/pack-hook.json'), 'utf8'))).toMatchObject({ hooks: { preCompact: [{ bash: 'echo pack-hook-ran' }] } });
+    expect(JSON.parse(fs.readFileSync(path.join(workdir, '.github/hooks/pack-hook.json'), 'utf8'))).toMatchObject({
+      hooks: { preCompact: [{ bash: 'echo pack-hook-ran' }] },
+    });
     const hookCard = hooks.getByRole('button', { name: 'View hook file pack-hook' });
     await expect(hookCard).toHaveAccessibleDescription('preCompact');
     await hookCard.click();
-    await expect(page.getByRole('dialog', { name: 'hook file pack-hook' }).getByText('echo pack-hook-ran')).toBeVisible();
+    await expect(
+      page.getByRole('dialog', { name: 'hook file pack-hook' }).getByText('echo pack-hook-ran'),
+    ).toBeVisible();
     await page.keyboard.press('Escape');
 
     // A new Thread of the Project gets the instructions, and its header the Terminal button.
@@ -130,14 +161,23 @@ test('Terminal gates agents, skills and hooks but not instructions; turned on, a
   }
 });
 
-test('Skills: listed by source with a count and a filter; View, Disable, Enable and Remove change the files, and a new Thread is offered only the skills left on', async ({ page, uam, project, workdir, model }) => {
+test('Skills: listed by source with a count and a filter; View, Disable, Enable and Remove change the files, and a new Thread is offered only the skills left on', async ({
+  page,
+  uam,
+  project,
+  workdir,
+  model,
+}) => {
   const restore = await keepSettings(uam, ['terminal']);
   try {
     await uam.api('PATCH', '/api/settings', { terminal: true });
     const skill = (name: string, about: string) => {
       const dir = path.join(workdir, '.github', 'skills', name);
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${about}\n---\n\n# ${name}\n\nBody of ${name}.\n`);
+      fs.writeFileSync(
+        path.join(dir, 'SKILL.md'),
+        `---\nname: ${name}\ndescription: ${about}\n---\n\n# ${name}\n\nBody of ${name}.\n`,
+      );
       fs.writeFileSync(path.join(dir, 'notes.txt'), 'a supporting file\n');
     };
     skill('pack-alpha', 'Alpha skill of the pack.');
@@ -167,10 +207,17 @@ test('Skills: listed by source with a count and a filter; View, Disable, Enable 
     const disable = page.getByRole('alertdialog', { name: 'Disable pack-alpha?' });
     await expect(disable).toContainText('Keeps the file with a disabled filename so Copilot does not load it.');
     await disable.getByRole('button', { name: 'Disable', exact: true }).click();
-    await expect(saved(page, 'pack-alpha disabled. New and reopened threads use the updated configuration.')).toBeVisible();
+    await expect(
+      saved(page, 'pack-alpha disabled. New and reopened threads use the updated configuration.'),
+    ).toBeVisible();
     expect(filesOf(workdir)).toContain('.github/skills/pack-alpha/SKILL.md.uam-disabled');
     expect(filesOf(workdir)).not.toContain('.github/skills/pack-alpha/SKILL.md');
-    await expect(list.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'View skill pack-alpha' }) }).getByText('Disabled', { exact: true })).toBeVisible();
+    await expect(
+      list
+        .getByRole('listitem')
+        .filter({ has: page.getByRole('button', { name: 'View skill pack-alpha' }) })
+        .getByText('Disabled', { exact: true }),
+    ).toBeVisible();
 
     // A Thread started now is offered beta, not the disabled alpha.
     await startThread(page, project, 'which skills do you have');
@@ -183,10 +230,18 @@ test('Skills: listed by source with a count and a filter; View, Disable, Enable 
     await openToolkit(page, 'Skills', project);
     await alpha.click();
     await reader.getByRole('button', { name: 'Enable', exact: true }).click();
-    await page.getByRole('alertdialog', { name: 'Enable pack-alpha?' }).getByRole('button', { name: 'Enable', exact: true }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Enable pack-alpha?' })
+      .getByRole('button', { name: 'Enable', exact: true })
+      .click();
     await expect(saved(page, 'pack-alpha enabled.')).toBeVisible();
     expect(filesOf(workdir)).toContain('.github/skills/pack-alpha/SKILL.md');
-    await expect(list.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'View skill pack-alpha' }) }).getByText('Disabled', { exact: true })).toHaveCount(0);
+    await expect(
+      list
+        .getByRole('listitem')
+        .filter({ has: page.getByRole('button', { name: 'View skill pack-alpha' }) })
+        .getByText('Disabled', { exact: true }),
+    ).toHaveCount(0);
 
     await alpha.click();
     await reader.getByRole('button', { name: 'Remove', exact: true }).click();

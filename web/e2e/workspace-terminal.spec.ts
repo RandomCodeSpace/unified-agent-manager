@@ -61,7 +61,12 @@ const alive = (pid: number) => {
   }
 };
 
-test('the Terminal setting gates the header button, and turning it off ends the running command', async ({ page, uam, project, model }) => {
+test('the Terminal setting gates the header button, and turning it off ends the running command', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   try {
     await openThread(page, project, model, 'gate the terminal');
     const button = page.getByRole('button', { name: 'Terminal', exact: true });
@@ -69,7 +74,10 @@ test('the Terminal setting gates the header button, and turning it off ends the 
 
     const toggle = async (on: boolean) => {
       await page.goto('/#settings');
-      await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'UAM and access' }).click();
+      await page
+        .getByRole('navigation', { name: 'Settings sections' })
+        .getByRole('button', { name: 'UAM and access' })
+        .click();
       const terminal = page.getByRole('switch', { name: 'Terminal' });
       await terminal.setChecked(on);
       await expect(terminal).toBeChecked({ checked: on });
@@ -92,7 +100,13 @@ test('the Terminal setting gates the header button, and turning it off ends the 
   }
 });
 
-test('a command runs in a real shell in the Project folder: its output streams as it prints, stderr apart, with its exit code and time', async ({ page, uam, project, model, workdir }) => {
+test('a command runs in a real shell in the Project folder: its output streams as it prints, stderr apart, with its exit code and time', async ({
+  page,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
   await uam.api('PATCH', '/api/settings', { terminal: true });
   try {
     await openThread(page, project, model, 'type in the terminal');
@@ -117,7 +131,13 @@ test('a command runs in a real shell in the Project folder: its output streams a
   }
 });
 
-test('cd carries to the next command, and the header names the folder', async ({ page, uam, project, model, workdir }) => {
+test('cd carries to the next command, and the header names the folder', async ({
+  page,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
   await uam.api('PATCH', '/api/settings', { terminal: true });
   try {
     const sub = path.join(workdir, 'sub dir');
@@ -139,7 +159,12 @@ test('cd carries to the next command, and the header names the folder', async ({
   }
 });
 
-test('Stop and Ctrl+C end the command and what it started; Close asks first only while one runs; a reload ends it', async ({ page, uam, project, model }) => {
+test('Stop and Ctrl+C end the command and what it started; Close asks first only while one runs; a reload ends it', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   await uam.api('PATCH', '/api/settings', { terminal: true });
   try {
     await openThread(page, project, model, 'end the command');
@@ -182,7 +207,13 @@ test('Stop and Ctrl+C end the command and what it started; Close asks first only
   }
 });
 
-test('a terminal opened from a worktree Thread runs in the worktree', async ({ page, uam, project, model, workdir }) => {
+test('a terminal opened from a worktree Thread runs in the worktree', async ({
+  page,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
   await uam.api('PATCH', '/api/settings', { terminal: true });
   try {
     model.reply('a worktree to open a shell in', 'Ready in the worktree.');
@@ -225,7 +256,12 @@ test('the dock resizes by its top edge and by keyboard', async ({ page, uam, pro
   }
 });
 
-test('keys in the terminal stay with it: ↑ and ↓ step through history, Ctrl+L and Clear empty the log, Esc and Alt+N do nothing else', async ({ page, uam, project, model }) => {
+test('keys in the terminal stay with it: ↑ and ↓ step through history, Ctrl+L and Clear empty the log, Esc and Alt+N do nothing else', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   await uam.api('PATCH', '/api/settings', { terminal: true });
   try {
     await openThread(page, project, model, 'keys in the terminal');
@@ -262,13 +298,19 @@ test('keys in the terminal stay with it: ↑ and ↓ step through history, Ctrl+
   }
 });
 
-test('at most eight commands run at once; the ninth says so and runs once one ends', async ({ page, uam, project, model }) => {
+test('at most eight commands run at once; the ninth says so and runs once one ends', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   await uam.api('PATCH', '/api/settings', { terminal: true });
   try {
     await openThread(page, project, model, 'eight commands');
     // Held from here, not from eight pages: over HTTP/1.1 a browser opens six connections to a host.
     const route = `/api/projects/${project.id}/terminal`;
-    for (let i = 0; i < 8; i++) void uam.api('POST', `${route}/run`, { command: 'sleep 300', run_id: `held-${i}` }).catch(() => {});
+    for (let i = 0; i < 8; i++)
+      void uam.api('POST', `${route}/run`, { command: 'sleep 300', run_id: `held-${i}` }).catch(() => {});
     const dock = await openTerminal(page);
     await expect(async () => {
       await type(dock, 'true');

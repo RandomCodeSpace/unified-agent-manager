@@ -10,7 +10,10 @@ export function useChangesSheet() {
   const focusChangesOpener = () => {
     const opener = changesOpener.current;
     changesOpener.current = null;
-    const back = opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : document.getElementById('changes-link');
+    const back =
+      opener instanceof HTMLElement && opener.isConnected && opener !== document.body
+        ? opener
+        : document.getElementById('changes-link');
     back?.focus();
   };
 

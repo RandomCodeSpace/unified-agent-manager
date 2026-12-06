@@ -31,40 +31,87 @@ export function seedUtility(limit: number): UtilityCall[] {
       const prompt = purpose === 'title' ? 40 + ((i * 37) % 300) : 900 + ((i * 211) % 3000);
       const reply = purpose === 'title' ? 24 + (i % 20) : 110 + (i % 50);
       const c: UtilityCall = {
-        id: 0, at: localStamp(at), day: localDay(at), purpose, provider: 'copilot', model: 'gpt-6-luna',
-        ...(purpose === 'configuration-draft' ? { project_id: 'p1' } : { task_id: tasks[i % tasks.length], project_id: 'p1' }),
-        prompt_chars: prompt, reply_chars: reply, input_tokens: 180 + Math.ceil(prompt / 4), output_tokens: Math.ceil(reply / 4), credits: 0.0012 + (i % 4) * 0.0003,
-        duration_ms: 700 + ((i * 131) % 2400), outcome: 'ok',
+        id: 0,
+        at: localStamp(at),
+        day: localDay(at),
+        purpose,
+        provider: 'copilot',
+        model: 'gpt-6-luna',
+        ...(purpose === 'configuration-draft'
+          ? { project_id: 'p1' }
+          : { task_id: tasks[i % tasks.length], project_id: 'p1' }),
+        prompt_chars: prompt,
+        reply_chars: reply,
+        input_tokens: 180 + Math.ceil(prompt / 4),
+        output_tokens: Math.ceil(reply / 4),
+        credits: 0.0012 + (i % 4) * 0.0003,
+        duration_ms: 700 + ((i * 131) % 2400),
+        outcome: 'ok',
       };
       if (purpose === 'outcome') Object.assign(c, { answer: 'Fixed the test', valid: true });
-      if (purpose === 'suggest-replies') Object.assign(c, { valid: false, retry: true, fallback: true, reason: 'invalid_answer' });
+      if (purpose === 'suggest-replies')
+        Object.assign(c, { valid: false, retry: true, fallback: true, reason: 'invalid_answer' });
       extra(c, i);
       out.push(c);
     }
   };
   day(3, 12, () => {});
   day(1, 31, (c, i) => {
-    if (i === 7) Object.assign(c, { outcome: 'error', reason: 'copilot title: model request timed out', reply_chars: 0, output_tokens: 0, credits: 0 });
-    if (i % 6 === 5) Object.assign(c, { estimated: true, input_tokens: Math.ceil(c.prompt_chars / 4), credits: undefined });
+    if (i === 7)
+      Object.assign(c, {
+        outcome: 'error',
+        reason: 'copilot title: model request timed out',
+        reply_chars: 0,
+        output_tokens: 0,
+        credits: 0,
+      });
+    if (i % 6 === 5)
+      Object.assign(c, { estimated: true, input_tokens: Math.ceil(c.prompt_chars / 4), credits: undefined });
   });
   day(0, limit + 2, (c, i) => {
     // A title made with the Task's own model, no Utility model being set.
     if (c.purpose === 'title' && i === limit - 2) c.session_model = true;
-    if (i >= limit) Object.assign(c, { outcome: 'skipped', reason: 'daily_limit', prompt_chars: 0, reply_chars: 0, input_tokens: 0, output_tokens: 0, credits: undefined, duration_ms: 0, model: 'gpt-6-luna' });
+    if (i >= limit)
+      Object.assign(c, {
+        outcome: 'skipped',
+        reason: 'daily_limit',
+        prompt_chars: 0,
+        reply_chars: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        credits: undefined,
+        duration_ms: 0,
+        model: 'gpt-6-luna',
+      });
   });
   out.forEach((c, i) => (c.id = i + 1));
   return out;
 }
 
 /** GET /api/utility over `calls` (oldest first) with `limit` in force, `page` calls a page. */
-export function utilityLog(calls: UtilityCall[], limit: number, before: number, page = 50, unlimited = false): UtilityLog {
+export function utilityLog(
+  calls: UtilityCall[],
+  limit: number,
+  before: number,
+  page = 50,
+  unlimited = false,
+): UtilityLog {
   const now = new Date();
   const today = localDay(now);
   const reset = new Date(now);
   reset.setHours(24, 0, 0, 0);
   const days = new Map<string, UtilityDay>();
   for (const c of calls) {
-    const d = days.get(c.day) ?? { day: c.day, calls: 0, errors: 0, skipped: 0, prompt_chars: 0, reply_chars: 0, input_tokens: 0, output_tokens: 0 };
+    const d = days.get(c.day) ?? {
+      day: c.day,
+      calls: 0,
+      errors: 0,
+      skipped: 0,
+      prompt_chars: 0,
+      reply_chars: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+    };
     days.set(c.day, d);
     if (c.outcome === 'skipped') {
       d.skipped++;
@@ -83,7 +130,14 @@ export function utilityLog(calls: UtilityCall[], limit: number, before: number, 
   const newest = [...calls].reverse().filter((c) => !before || c.id < before);
   const shown = newest.slice(0, page);
   return {
-    today: { day: today, calls: used, limit, ...(unlimited && { unlimited }), paused: !unlimited && used >= limit, resets_at: reset.toISOString() },
+    today: {
+      day: today,
+      calls: used,
+      limit,
+      ...(unlimited && { unlimited }),
+      paused: !unlimited && used >= limit,
+      resets_at: reset.toISOString(),
+    },
     days: [...days.values()].sort((a, b) => b.day.localeCompare(a.day)),
     calls: shown,
     ...(newest.length > page ? { next: shown[shown.length - 1].id } : {}),

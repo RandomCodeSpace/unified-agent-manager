@@ -9,8 +9,12 @@ import type { Item, SessionSummary } from '../api';
  * ends with the agent's answer (thoughts aside). Otherwise empty: while it works or needs an
  * answer, the question UI and the working state speak instead.
  */
-export function suggestionKey(s: Pick<SessionSummary, 'stage' | 'state' | 'queued' | 'pending'>, items: readonly Item[]): string {
-  if ((s.stage ?? 'active') !== 'active' || s.state !== 'completed' || (s.queued ?? 0) > 0 || Number(s.pending) > 0) return '';
+export function suggestionKey(
+  s: Pick<SessionSummary, 'stage' | 'state' | 'queued' | 'pending'>,
+  items: readonly Item[],
+): string {
+  if ((s.stage ?? 'active') !== 'active' || s.state !== 'completed' || (s.queued ?? 0) > 0 || Number(s.pending) > 0)
+    return '';
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
     // A turn can record an empty thought after its answer.

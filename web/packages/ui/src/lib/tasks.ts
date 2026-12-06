@@ -8,7 +8,8 @@ const readOnly = (s: SessionSummary): boolean => s.stage === 'settled' || s.stag
 /** Keep this closure outside App: otherwise differently memoized callbacks can
  * chain shared App render contexts and retain prior transcripts on navigation. */
 export function newsReader(selectedId: string | null, viewed: Readonly<Record<string, string>>, loadedAt: string) {
-  return (session: SessionSummary) => session.id !== selectedId && session.updated_at > (viewed[session.id] ?? loadedAt);
+  return (session: SessionSummary) =>
+    session.id !== selectedId && session.updated_at > (viewed[session.id] ?? loadedAt);
 }
 
 /**
@@ -16,7 +17,8 @@ export function newsReader(selectedId: string | null, viewed: Readonly<Record<st
  * lets background subagents outlive the turn that started them), and while the conversation compacts, unless it waits for the user.
  */
 export function shownState(s: Pick<SessionSummary, 'state' | 'subagents_running' | 'compacting'>): SessionState {
-  if (s.compacting && s.state !== 'awaiting_permission' && s.state !== 'awaiting_answer' && s.state !== 'starting') return 'working';
+  if (s.compacting && s.state !== 'awaiting_permission' && s.state !== 'awaiting_answer' && s.state !== 'starting')
+    return 'working';
   return (s.state === 'completed' || s.state === 'idle') && s.subagents_running > 0 ? 'working' : s.state;
 }
 
@@ -24,10 +26,19 @@ export function shownState(s: Pick<SessionSummary, 'state' | 'subagents_running'
  * The finish card follows a turn that completed, at the live end of the history: not while the
  * Task works (`live`, or a subagent still running after the turn, or compacting, keeps it Working).
  */
-export function showsFinish(s: Pick<SessionDetail, 'state' | 'subagents_running' | 'compacting' | 'history_after' | 'turn_timings'>, items: readonly Item[], live: boolean): boolean {
+export function showsFinish(
+  s: Pick<SessionDetail, 'state' | 'subagents_running' | 'compacting' | 'history_after' | 'turn_timings'>,
+  items: readonly Item[],
+  live: boolean,
+): boolean {
   const last = s.turn_timings?.at(-1);
-  return !live && shownState(s) !== 'working' && !s.history_after && items.some((item) => item.kind === 'assistant' && !item.agent_id)
-    && (last ? last.state === 'completed' : s.state === 'completed');
+  return (
+    !live &&
+    shownState(s) !== 'working' &&
+    !s.history_after &&
+    items.some((item) => item.kind === 'assistant' && !item.agent_id) &&
+    (last ? last.state === 'completed' : s.state === 'completed')
+  );
 }
 
 /** Something waits in the Task: a positive count, or a bare flag (`pendingCount` in api.ts). */
@@ -47,7 +58,13 @@ const never: Unread = () => false;
  */
 export function needsYouNow(s: SessionSummary, unread: Unread = never): boolean {
   if (readOnly(s)) return false;
-  return s.state === 'awaiting_permission' || s.state === 'awaiting_answer' || hasPending(s) || (s.messages_held ?? 0) > 0 || ((s.state === 'failed' || s.state === 'interrupted') && unread(s));
+  return (
+    s.state === 'awaiting_permission' ||
+    s.state === 'awaiting_answer' ||
+    hasPending(s) ||
+    (s.messages_held ?? 0) > 0 ||
+    ((s.state === 'failed' || s.state === 'interrupted') && unread(s))
+  );
 }
 
 /** How many Tasks need the user: the count the tab title, the app badge and the drawer button carry. */
@@ -93,16 +110,40 @@ export function outcomeFailures(outcome?: string): string {
   return (outcome ?? '').split('; ').some((part) => /^tests fail$/i.test(part)) ? 'tests fail' : '';
 }
 
-type TaskStatus = { label: 'Needs answer' | 'Needs permission' | 'Starting' | 'Working' | 'Finished' | 'Error' | 'Interrupted' | 'Stopped' | 'Idle' | 'Settled' | 'Archived'; text: string; tone: 'attention' | 'accent' | 'success' | 'error' | 'warning' | 'muted' };
+type TaskStatus = {
+  label:
+    | 'Needs answer'
+    | 'Needs permission'
+    | 'Starting'
+    | 'Working'
+    | 'Finished'
+    | 'Error'
+    | 'Interrupted'
+    | 'Stopped'
+    | 'Idle'
+    | 'Settled'
+    | 'Archived';
+  text: string;
+  tone: 'attention' | 'accent' | 'success' | 'error' | 'warning' | 'muted';
+};
 
 /**
  * A completed turn's status. The last turn's outcome line ("Fixed the flaky test; 3 files changed; tests fail") says
  * what finished, in the detail only: what the turn found is no state.
  */
 function finishedStatus(s: SessionSummary, unread: boolean): TaskStatus {
-  if (unread) return { label: 'Finished', text: s.outcome ? `Finished, unread · ${s.outcome}` : 'Finished, unread', tone: 'success' };
+  if (unread)
+    return {
+      label: 'Finished',
+      text: s.outcome ? `Finished, unread · ${s.outcome}` : 'Finished, unread',
+      tone: 'success',
+    };
   // "Answered" is how the turn ended, not a state: the Thread is Finished.
-  return { label: 'Finished', text: s.outcome && s.outcome !== 'Answered' ? `Finished · ${s.outcome}` : 'Finished', tone: 'muted' };
+  return {
+    label: 'Finished',
+    text: s.outcome && s.outcome !== 'Answered' ? `Finished · ${s.outcome}` : 'Finished',
+    tone: 'muted',
+  };
 }
 
 /**
@@ -111,7 +152,11 @@ function finishedStatus(s: SessionSummary, unread: boolean): TaskStatus {
  */
 export function taskNeed(s: SessionSummary): { kind: 'answer' | 'permission'; text: string } | null {
   const ask = s.ask;
-  if (ask?.kind === 'permission') return { kind: 'permission', text: PERMISSION_WORDS[ask.title] ?? ask.title.charAt(0).toLowerCase() + ask.title.slice(1) };
+  if (ask?.kind === 'permission')
+    return {
+      kind: 'permission',
+      text: PERMISSION_WORDS[ask.title] ?? ask.title.charAt(0).toLowerCase() + ask.title.slice(1),
+    };
   if (ask?.kind === 'question') return { kind: 'answer', text: stripInlineMarkdown(ask.title) };
   if (ask?.kind === 'plan_review') return { kind: 'answer', text: 'plan ready' };
   if (s.state === 'awaiting_permission') return { kind: 'permission', text: '' };
@@ -123,7 +168,8 @@ export function taskNeed(s: SessionSummary): { kind: 'answer' | 'permission'; te
 function inputStatus(s: SessionSummary): TaskStatus | null {
   const need = taskNeed(s);
   if (!need) return null;
-  if (need.kind === 'permission') return { label: 'Needs permission', text: `Needs permission to ${need.text || 'continue'}`, tone: 'attention' };
+  if (need.kind === 'permission')
+    return { label: 'Needs permission', text: `Needs permission to ${need.text || 'continue'}`, tone: 'attention' };
   return { label: 'Needs answer', text: need.text ? `Needs answer: ${need.text}` : 'Needs answer', tone: 'attention' };
 }
 
@@ -144,9 +190,14 @@ export function taskStatus(s: SessionSummary, unread: boolean, now = Date.now())
       // Phases of the work are Working, named in the detail.
       if (s.compacting) return { label: 'Working', text: 'Working · compacting', tone: 'accent' };
       // At its budget: tools are denied and the agent writes its handoff.
-      if (s.budget?.wrapping_up) return { label: 'Working', text: 'Working · wrapping up: budget reached, writing a handoff', tone: 'accent' };
+      if (s.budget?.wrapping_up)
+        return { label: 'Working', text: 'Working · wrapping up: budget reached, writing a handoff', tone: 'accent' };
       const quiet = now - Date.parse(s.event_at ?? s.updated_at);
-      return { label: 'Working', text: quiet >= QUIET_MS ? `Working · quiet ${span(quiet)}` : 'Working', tone: 'accent' };
+      return {
+        label: 'Working',
+        text: quiet >= QUIET_MS ? `Working · quiet ${span(quiet)}` : 'Working',
+        tone: 'accent',
+      };
     }
     case 'completed':
       return finishedStatus(s, unread);
@@ -197,7 +248,9 @@ export function groupTasks(tasks: SessionSummary[]) {
   return {
     active: tasks.filter((t) => !readOnly(t)),
     // Newest settled first; older records without `settled_at` last, in the given order.
-    settled: tasks.filter((t) => t.stage === 'settled').sort((a, b) => (b.settled_at ?? '').localeCompare(a.settled_at ?? '')),
+    settled: tasks
+      .filter((t) => t.stage === 'settled')
+      .sort((a, b) => (b.settled_at ?? '').localeCompare(a.settled_at ?? '')),
     archived: tasks.filter((t) => t.stage === 'archived'),
   };
 }
@@ -228,18 +281,29 @@ export function searchProjects(projects: Project[], query: string): Project[] {
 }
 
 /** The Project the New task palette highlights first: the filtered one, else the one with the newest activity. */
-export function newTaskProject(projects: Project[], sessions: SessionSummary[], filter: string | null, selectedId: string | null): Project | undefined {
+export function newTaskProject(
+  projects: Project[],
+  sessions: SessionSummary[],
+  filter: string | null,
+  selectedId: string | null,
+): Project | undefined {
   return mostRecentProject(visibleProjects(projects, filter), sessions, selectedId);
 }
 
 /** The Project with the newest activity: the open Task's, else the one whose Task updated last (or that was created last). */
-export function mostRecentProject(projects: Project[], sessions: SessionSummary[], selectedId: string | null): Project | undefined {
+export function mostRecentProject(
+  projects: Project[],
+  sessions: SessionSummary[],
+  selectedId: string | null,
+): Project | undefined {
   const selected = sessions.find((s) => s.id === selectedId);
   if (selected) return projects.find((p) => p.id === selected.project_id) ?? projects[0];
   let best: Project | undefined;
   let bestAt = '';
   for (const p of projects) {
-    const at = sessions.filter((s) => s.project_id === p.id).reduce((m, s) => (s.updated_at > m ? s.updated_at : m), p.created_at);
+    const at = sessions
+      .filter((s) => s.project_id === p.id)
+      .reduce((m, s) => (s.updated_at > m ? s.updated_at : m), p.created_at);
     if (at > bestAt) {
       best = p;
       bestAt = at;
@@ -253,18 +317,29 @@ export function matchesTask(task: SessionSummary, project: Project, query: strin
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   // No query matches everything: the list recomputes on every streamed update, so skip building the text.
   if (!words.length) return true;
-  const text = [task.name, task.title, project.name, project.dir, project.branch].filter(Boolean).join(' ').toLocaleLowerCase();
+  const text = [task.name, task.title, project.name, project.dir, project.branch]
+    .filter(Boolean)
+    .join(' ')
+    .toLocaleLowerCase();
   return words.every((word) => text.includes(word));
 }
 
 /** One flat Task list across the visible Projects, newest first, including both shelves. */
-export function sidebarTasks(projects: Project[], sessions: SessionSummary[], filter: string | null, query = ''): SessionSummary[] {
+export function sidebarTasks(
+  projects: Project[],
+  sessions: SessionSummary[],
+  filter: string | null,
+  query = '',
+): SessionSummary[] {
   const visible = new Map(visibleProjects(projects, filter).map((project) => [project.id, project]));
-  return sessions.filter((task) => {
-    const project = visible.get(task.project_id);
-    return !!project && matchesTask(task, project, query);
-  }).sort(byActivity);
+  return sessions
+    .filter((task) => {
+      const project = visible.get(task.project_id);
+      return !!project && matchesTask(task, project, query);
+    })
+    .sort(byActivity);
 }
 
 /** Latest activity first (`updated_at` moves on durable state, item and queue changes, not on viewing), then newest first. */
-export const byActivity = (a: SessionSummary, b: SessionSummary): number => b.updated_at.localeCompare(a.updated_at) || b.created_at.localeCompare(a.created_at);
+export const byActivity = (a: SessionSummary, b: SessionSummary): number =>
+  b.updated_at.localeCompare(a.updated_at) || b.created_at.localeCompare(a.created_at);

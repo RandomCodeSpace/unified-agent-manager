@@ -1,6 +1,15 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { handleNotice, NOTIFY_KEY, PUSH_GRACE_MS, SEEN_KEY, setViewing, startNotifications, streamOpened, type Notice } from '../../src/lib/notify';
+import {
+  handleNotice,
+  NOTIFY_KEY,
+  PUSH_GRACE_MS,
+  SEEN_KEY,
+  setViewing,
+  startNotifications,
+  streamOpened,
+  type Notice,
+} from '../../src/lib/notify';
 import { renderApp, sidebar } from './render';
 
 /** A browser's Notification API: permission granted (or not) on request, and every notification shown. */
@@ -30,7 +39,14 @@ async function notifySwitch() {
 }
 
 const notice = (over: Partial<Notice> = {}): Notice => {
-  const n = { seq: 1, session_id: 'task-b', kind: 'question' as const, title: 'Fix it: Needs answer', body: 'Which colour?', ...over };
+  const n = {
+    seq: 1,
+    session_id: 'task-b',
+    kind: 'question' as const,
+    title: 'Fix it: Needs answer',
+    body: 'Which colour?',
+    ...over,
+  };
   return { key: `${n.session_id}:${n.kind}:${n.seq}`, ...n };
 };
 
@@ -81,7 +97,9 @@ describe('notifications', () => {
 
   test('an iPhone tab explains the Home Screen app instead', async () => {
     fakeNotifications('granted');
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1');
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+    );
     const { card, toggle } = await notifySwitch();
     expect(card.getByText(/Add to Home Screen/)).toBeTruthy();
     expect(toggle.hasAttribute('data-disabled') || toggle.getAttribute('aria-disabled') === 'true').toBe(true);
@@ -97,7 +115,16 @@ describe('notifications', () => {
     await handleNotice(notice({ session_id: 'task-a', seq: 2 }));
     expect(shown).toHaveLength(0);
     await handleNotice(notice({ seq: 3 }));
-    expect(shown).toEqual([{ title: 'Fix it: Needs answer', options: expect.objectContaining({ body: 'Which colour?', tag: 'uam-task-task-b', data: { task: 'task-b', key: 'task-b:question:3' } }) }]);
+    expect(shown).toEqual([
+      {
+        title: 'Fix it: Needs answer',
+        options: expect.objectContaining({
+          body: 'Which colour?',
+          tag: 'uam-task-task-b',
+          data: { task: 'task-b', key: 'task-b:question:3' },
+        }),
+      },
+    ]);
     // Another tab got the same event: it is already taken.
     await handleNotice(notice({ seq: 3 }));
     expect(shown).toHaveLength(1);
@@ -151,16 +178,24 @@ describe('notifications', () => {
     const { user } = renderApp('#task=t3');
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'Project filter: all projects' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }),
+    );
     await screen.findByRole('heading', { level: 1, name: 'Routines' });
     await handleNotice(notice({ session_id: 't3', seq: 8 }));
     expect(shown.map((n) => n.title)).toEqual(['Fix it: Needs answer']);
   });
   test('the service hears what the tab shows once its stream is open, and again only when that changes', async () => {
     const posts: string[] = [];
-    vi.stubGlobal('fetch', async (input: string) => { posts.push(input); return new Response(null, { status: 204 }); });
+    vi.stubGlobal('fetch', async (input: string) => {
+      posts.push(input);
+      return new Response(null, { status: 204 });
+    });
     const stop = startNotifications();
-    const settled = async (expected: string[]) => { await new Promise((r) => setTimeout(r, 0)); expect(posts.splice(0)).toEqual(expected); };
+    const settled = async (expected: string[]) => {
+      await new Promise((r) => setTimeout(r, 0));
+      expect(posts.splice(0)).toEqual(expected);
+    };
     try {
       // Before a stream opens the service has nowhere to keep it.
       setViewing('task-a');
@@ -175,5 +210,4 @@ describe('notifications', () => {
       stop();
     }
   });
-
 });

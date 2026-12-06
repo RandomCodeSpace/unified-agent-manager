@@ -22,7 +22,10 @@ function statusText(c: ProviderCLI): ReactNode {
   if (!c.checked_at) return version;
   return (
     <>
-      {version && `${version} · `}Checked <time dateTime={c.checked_at} title={dateTime(c.checked_at)}>{timeAgo(c.checked_at)}</time>
+      {version && `${version} · `}Checked{' '}
+      <time dateTime={c.checked_at} title={dateTime(c.checked_at)}>
+        {timeAgo(c.checked_at)}
+      </time>
     </>
   );
 }
@@ -83,7 +86,8 @@ export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
   }, [cli, listed]);
 
   function follow(next: ProviderCLI) {
-    if (cli?.state === 'updating' && next.state === 'updated') setDone(`Copilot CLI updated to ${next.target ?? next.installed}.`);
+    if (cli?.state === 'updating' && next.state === 'updated')
+      setDone(`Copilot CLI updated to ${next.target ?? next.installed}.`);
     setCli(next);
   }
   const polled = useEffectEvent(follow);
@@ -141,7 +145,9 @@ export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
     setRecycling(true);
     try {
       const { interrupted } = await api.restartProviderCli(name);
-      setDone(`Copilot restarted. ${interrupted ? `${threads(interrupted)} stopped; send their message again.` : 'No thread was working.'}`);
+      setDone(
+        `Copilot restarted. ${interrupted ? `${threads(interrupted)} stopped; send their message again.` : 'No thread was working.'}`,
+      );
       setCli(await api.providerCli(name));
     } catch (e) {
       setFormError(`Could not restart Copilot: ${describeError(e)}`);
@@ -185,12 +191,17 @@ export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
               </Note>
             )}
             {updating && <Note>Copilot threads keep running; new ones use the current version until it restarts.</Note>}
-            {restarting && <Note>Still running {cli.running}; restarts when no Copilot thread is working or waiting.</Note>}
-            {!updating && cli.check_error && <Note className="[overflow-wrap:anywhere]">Could not check for a newer release: {cli.check_error}</Note>}
+            {restarting && (
+              <Note>Still running {cli.running}; restarts when no Copilot thread is working or waiting.</Note>
+            )}
+            {!updating && cli.check_error && (
+              <Note className="[overflow-wrap:anywhere]">Could not check for a newer release: {cli.check_error}</Note>
+            )}
             {cli.manual && <Note className="[overflow-wrap:anywhere]">UAM cannot update it here: {cli.manual}</Note>}
             {!!cli.stalled && (
               <Note tone="warn">
-                The model stopped answering {threads(cli.stalled)} twice in a row: Copilot may be holding dead connections. Restart Copilot runtime gives it new ones.
+                The model stopped answering {threads(cli.stalled)} twice in a row: Copilot may be holding dead
+                connections. Restart Copilot runtime gives it new ones.
               </Note>
             )}
           </div>
@@ -202,7 +213,13 @@ export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
             </Button>
           )}
           {!updating && (
-            <Button size="sm" variant="secondary" loading={recycling} disabled={starting} onClick={() => void askRestart()}>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={recycling}
+              disabled={starting}
+              onClick={() => void askRestart()}
+            >
               Restart Copilot runtime
             </Button>
           )}

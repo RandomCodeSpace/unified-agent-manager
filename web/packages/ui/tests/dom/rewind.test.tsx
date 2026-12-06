@@ -6,16 +6,25 @@ import { composer, openTask } from './render';
 
 function fixture(change?: (task: ReturnType<typeof data.seed>['tasks'][number]) => void) {
   const state = data.seed();
-  const source = state.tasks.find(t => t.id === 't3')!;
+  const source = state.tasks.find((t) => t.id === 't3')!;
   source.capabilities.rewind = true;
   change?.(source);
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const preview: RewindPreview = {
-    user_item_id: 'i1', token: 'token-1', turns: 2, files_available: true,
-    files: { status: 'available', files: 2, additions: 3, deletions: 459, entries: [
-      { path: `${source.workdir}/cmd/doctor.go`, kind: 'deleted', deletions: 458 },
-      { path: '/elsewhere/notes.md', kind: 'modified', additions: 3, deletions: 1 },
-    ] },
+    user_item_id: 'i1',
+    token: 'token-1',
+    turns: 2,
+    files_available: true,
+    files: {
+      status: 'available',
+      files: 2,
+      additions: 3,
+      deletions: 459,
+      entries: [
+        { path: `${source.workdir}/cmd/doctor.go`, kind: 'deleted', deletions: 458 },
+        { path: '/elsewhere/notes.md', kind: 'modified', additions: 3, deletions: 1 },
+      ],
+    },
   };
   return { source, preview };
 }
@@ -48,16 +57,25 @@ describe('native rewind', () => {
     await user.click(p.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Rewind to before this prompt?' })).toBeNull());
     expect(rewind).not.toHaveBeenCalled();
-    expect(mock.received.filter(r => r.route === 'prompt')).toHaveLength(0);
+    expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
   test('confirm sends the bound preview once and shows structured per-file outcomes', async () => {
     const { preview } = fixture();
     vi.spyOn(api, 'rewindPreview').mockResolvedValue(preview);
-    const receipt: RewindReceipt = { request_id: 'r', user_item_id: 'i1', mode: 'conversation-and-files', state: 'applied', result: {
-      outcome: 'truncation-failed', error: 'disk full', restored_files: ['/w/cmd/doctor.go'], skipped_files: [{ path: '/w/notes.md', reason: 'user-modified' }],
-    } };
+    const receipt: RewindReceipt = {
+      request_id: 'r',
+      user_item_id: 'i1',
+      mode: 'conversation-and-files',
+      state: 'applied',
+      result: {
+        outcome: 'truncation-failed',
+        error: 'disk full',
+        restored_files: ['/w/cmd/doctor.go'],
+        skipped_files: [{ path: '/w/notes.md', reason: 'user-modified' }],
+      },
+    };
     const rewind = vi.spyOn(api, 'rewind').mockResolvedValue(receipt);
     const { user, panel } = await openRewind();
     const p = within(panel);
@@ -75,9 +93,18 @@ describe('native rewind', () => {
   test('a stale preview is read again and needs a new confirmation', async () => {
     const { preview } = fixture();
     const rewind = vi.spyOn(api, 'rewind');
-    const read = vi.spyOn(api, 'rewindPreview').mockImplementation(async () => (rewind.mock.calls.length ? { ...preview, token: 'token-2' } : preview));
-    rewind.mockRejectedValueOnce(new ApiError(409, 'The files changed', { code: 'rewind_stale' }))
-      .mockResolvedValueOnce({ request_id: 'r', user_item_id: 'i1', mode: 'conversation-and-files', state: 'done', result: { outcome: 'session-busy', restored_files: [], skipped_files: [] } });
+    const read = vi
+      .spyOn(api, 'rewindPreview')
+      .mockImplementation(async () => (rewind.mock.calls.length ? { ...preview, token: 'token-2' } : preview));
+    rewind
+      .mockRejectedValueOnce(new ApiError(409, 'The files changed', { code: 'rewind_stale' }))
+      .mockResolvedValueOnce({
+        request_id: 'r',
+        user_item_id: 'i1',
+        mode: 'conversation-and-files',
+        state: 'done',
+        result: { outcome: 'session-busy', restored_files: [], skipped_files: [] },
+      });
     const { user, panel } = await openRewind();
     const p = within(panel);
     await user.click(await p.findByRole('button', { name: 'Rewind' }));
@@ -93,8 +120,14 @@ describe('native rewind', () => {
 
   test('an uncertain result is shown plainly and the hold reconciles by rereading only', async () => {
     const { preview } = fixture();
-    vi.spyOn(api, 'rewindPreview').mockResolvedValue({ ...preview, files_available: false, files_reason: 'file-change-tracking-disabled' });
-    const rewind = vi.spyOn(api, 'rewind').mockResolvedValue({ request_id: 'r', user_item_id: 'i1', mode: 'conversation', state: 'uncertain' });
+    vi.spyOn(api, 'rewindPreview').mockResolvedValue({
+      ...preview,
+      files_available: false,
+      files_reason: 'file-change-tracking-disabled',
+    });
+    const rewind = vi
+      .spyOn(api, 'rewind')
+      .mockResolvedValue({ request_id: 'r', user_item_id: 'i1', mode: 'conversation', state: 'uncertain' });
     const { user, panel } = await openRewind();
     const p = within(panel);
     await p.findByText(/does not track file changes/);
@@ -106,8 +139,12 @@ describe('native rewind', () => {
   });
 
   test('a held Task offers only the explicit reread', async () => {
-    fixture(task => { task.rewind = { request_id: 'held-request', state: 'uncertain', mode: 'conversation' }; });
-    const reconcile = vi.spyOn(api, 'reconcileRewind').mockResolvedValue({ request_id: 'held-request', user_item_id: 'i1', mode: 'conversation', state: 'done' });
+    fixture((task) => {
+      task.rewind = { request_id: 'held-request', state: 'uncertain', mode: 'conversation' };
+    });
+    const reconcile = vi
+      .spyOn(api, 'reconcileRewind')
+      .mockResolvedValue({ request_id: 'held-request', user_item_id: 'i1', mode: 'conversation', state: 'done' });
     const rewind = vi.spyOn(api, 'rewind');
     const { user } = await openTask('t3');
     await screen.findByText(/result was lost/);
@@ -121,8 +158,16 @@ describe('native rewind', () => {
 
 describe('native rewind release', () => {
   test('release is offered only after a failed reread and calls only the release route', async () => {
-    fixture(task => { task.rewind = { request_id: 'held-request', state: 'uncertain', mode: 'conversation', reconcile_failed: true }; });
-    const release = vi.spyOn(api, 'releaseRewind').mockResolvedValue({ request_id: 'held-request', user_item_id: 'i1', mode: 'conversation', state: 'done', released: true });
+    fixture((task) => {
+      task.rewind = { request_id: 'held-request', state: 'uncertain', mode: 'conversation', reconcile_failed: true };
+    });
+    const release = vi.spyOn(api, 'releaseRewind').mockResolvedValue({
+      request_id: 'held-request',
+      user_item_id: 'i1',
+      mode: 'conversation',
+      state: 'done',
+      released: true,
+    });
     const rewind = vi.spyOn(api, 'rewind');
     const { user } = await openTask('t3');
     await screen.findByText(/may already be shortened and files may be partly restored/);
@@ -132,7 +177,9 @@ describe('native rewind release', () => {
   });
 
   test('no release before a reread failed', async () => {
-    fixture(task => { task.rewind = { request_id: 'held-request', state: 'uncertain', mode: 'conversation' }; });
+    fixture((task) => {
+      task.rewind = { request_id: 'held-request', state: 'uncertain', mode: 'conversation' };
+    });
     await openTask('t3');
     await screen.findByRole('button', { name: 'Reread conversation' });
     expect(screen.queryByRole('button', { name: 'Release thread' })).toBeNull();

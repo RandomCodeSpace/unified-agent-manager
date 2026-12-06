@@ -5,24 +5,67 @@ import { conversation, expect, lastUserText, newThread, send, test, threadState 
 import { pickMode } from './activity-helpers';
 import { ownService } from './shell-helpers';
 
-test('a restart mid-turn: a started call offers Run again, which only drafts; a call waiting on permission reads Not run and Ask again asks once; cards survive', async ({ browser, uam, workdir, model }) => {
+test('a restart mid-turn: a started call offers Run again, which only drafts; a call waiting on permission reads Not run and Ask again asks once; cards survive', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
   const surface = (...messages: object[]) => ({ messages: messages.map((m) => ({ version: '1.0', ...m })) });
-  model.toolRound('draw then wait', [{
-    id: 'call_card', name: 'uam_surface', arguments: surface(
-      { createSurface: { surfaceId: 'kept', catalogId: 'urn:uam:catalog:v1' } },
-      { updateComponents: { surfaceId: 'kept', components: [{ id: 'root', component: 'Column', children: ['title'] }, { id: 'title', component: 'Text', text: 'Card kept over the restart', variant: 'title' }] } },
-    ),
-  }], 'Card drawn.');
+  model.toolRound(
+    'draw then wait',
+    [
+      {
+        id: 'call_card',
+        name: 'uam_surface',
+        arguments: surface(
+          { createSurface: { surfaceId: 'kept', catalogId: 'urn:uam:catalog:v1' } },
+          {
+            updateComponents: {
+              surfaceId: 'kept',
+              components: [
+                { id: 'root', component: 'Column', children: ['title'] },
+                { id: 'title', component: 'Text', text: 'Card kept over the restart', variant: 'title' },
+              ],
+            },
+          },
+        ),
+      },
+    ],
+    'Card drawn.',
+  );
   const asked = { command: 'printf asked > asked.txt', description: 'Write asked' };
   // uam's stop closes the client, the CLI denies the waiting call unasked, and it may ask the model once more before it exits.
   model.on({ toolCallId: 'call_asked' }, { content: 'Could not ask.' }, {}, 'after the unasked denial');
-  model.on({ userMessage: 'now wait on permission' }, { toolCalls: [{ id: 'call_asked', name: 'bash', arguments: JSON.stringify(asked) }] }, {}, 'asks');
+  model.on(
+    { userMessage: 'now wait on permission' },
+    { toolCalls: [{ id: 'call_asked', name: 'bash', arguments: JSON.stringify(asked) }] },
+    {},
+    'asks',
+  );
   // The request quotes the command from the call's record; right after a restart that record can be unreadable (the item route
   // answered 404 in one run of five), and the request then names the call instead, as documented. Both are a request to run it again.
-  const rerun = (command: string, call: string) => [`Re-run the interrupted command: \`${command}\``, `Re-run the shell command that was interrupted by the restart (call ${call}).`];
+  const rerun = (command: string, call: string) => [
+    `Re-run the interrupted command: \`${command}\``,
+    `Re-run the shell command that was interrupted by the restart (call ${call}).`,
+  ];
   model.on({ toolCallId: 'call_asked_again' }, { content: 'Asked and ran.' }, {}, 'asked again ran');
-  model.on({ predicate: (req) => rerun(asked.command, 'call_asked').some((text) => lastUserText(req).includes(text)) }, { toolCalls: [{ id: 'call_asked_again', name: 'bash', arguments: JSON.stringify(asked) }] }, {}, 'asks again');
-  model.on({ userMessage: 'run the sleeper' }, { toolCalls: [{ id: 'call_sleep', name: 'bash', arguments: JSON.stringify({ command: 'sleep 120', description: 'Sleep' }) }] }, {}, 'sleeps');
+  model.on(
+    { predicate: (req) => rerun(asked.command, 'call_asked').some((text) => lastUserText(req).includes(text)) },
+    { toolCalls: [{ id: 'call_asked_again', name: 'bash', arguments: JSON.stringify(asked) }] },
+    {},
+    'asks again',
+  );
+  model.on(
+    { userMessage: 'run the sleeper' },
+    {
+      toolCalls: [
+        { id: 'call_sleep', name: 'bash', arguments: JSON.stringify({ command: 'sleep 120', description: 'Sleep' }) },
+      ],
+    },
+    {},
+    'sleeps',
+  );
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
@@ -51,7 +94,9 @@ test('a restart mid-turn: a started call offers Run again, which only drafts; a 
     await expect(cut.getByRole('button', { name: 'Ask again' })).toHaveCount(0);
     await cut.getByRole('button', { name: 'Run again' }).click();
     await expect.poll(() => page.getByRole('textbox', { name: 'Message' }).inputValue()).not.toBe('');
-    expect(rerun('sleep 120', 'call_sleep')).toContain(await page.getByRole('textbox', { name: 'Message' }).inputValue());
+    expect(rerun('sleep 120', 'call_sleep')).toContain(
+      await page.getByRole('textbox', { name: 'Message' }).inputValue(),
+    );
     // Drafted only: nothing was sent, and the Thread stays as the restart left it.
     await expect(threadState(page, 'Interrupted')).toBeVisible();
     expect(model.served()).toHaveLength(served);

@@ -33,12 +33,95 @@ export interface Stamp {
 /** Stamps shown at first; the rest wait behind "Show N more" rather than crowd the reply. */
 export const MAX_STAMPS = 12;
 
-const EXTENSIONS = /\.(go|ts|tsx|js|mjs|cjs|jsx|py|rs|rb|php|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|md|mdx|json|jsonc|yaml|yml|toml|ini|cfg|css|scss|html|htm|sh|bash|zsh|sql|txt|csv|env|lock|xml|proto|graphql|tf|dockerfile|mod|sum|work)$/i;
-const COMMAND_HEADS = new Set(['go', 'npm', 'npx', 'pnpm', 'yarn', 'bun', 'deno', 'node', 'make', 'pytest', 'python', 'python3', 'pip', 'uv', 'cargo', 'rustc', 'git', 'gh', 'rtk', 'vitest', 'jest', 'eslint', 'tsc', 'prettier', 'ruff', 'black', 'mypy', 'golangci-lint', 'gofmt', 'goimports', 'staticcheck', 'mvn', 'gradle', './gradlew', 'dotnet', 'docker', 'kubectl', 'helm', 'terraform', 'bash', 'sh', 'ls', 'cat', 'rg', 'grep', 'find', 'curl', 'wget', 'sed', 'awk', 'head', 'tail', 'wc', 'diff', 'uname', 'date', 'df', 'du', 'ps', 'sleep', 'echo', 'cd', 'cp', 'mv', 'rm', 'mkdir', 'touch', 'chmod', 'tar', 'zip', 'unzip', 'ssh', 'scp', 'rsync', 'sudo', 'env', 'export', 'which', 'tree']);
+const EXTENSIONS =
+  /\.(go|ts|tsx|js|mjs|cjs|jsx|py|rs|rb|php|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|md|mdx|json|jsonc|yaml|yml|toml|ini|cfg|css|scss|html|htm|sh|bash|zsh|sql|txt|csv|env|lock|xml|proto|graphql|tf|dockerfile|mod|sum|work)$/i;
+const COMMAND_HEADS = new Set([
+  'go',
+  'npm',
+  'npx',
+  'pnpm',
+  'yarn',
+  'bun',
+  'deno',
+  'node',
+  'make',
+  'pytest',
+  'python',
+  'python3',
+  'pip',
+  'uv',
+  'cargo',
+  'rustc',
+  'git',
+  'gh',
+  'rtk',
+  'vitest',
+  'jest',
+  'eslint',
+  'tsc',
+  'prettier',
+  'ruff',
+  'black',
+  'mypy',
+  'golangci-lint',
+  'gofmt',
+  'goimports',
+  'staticcheck',
+  'mvn',
+  'gradle',
+  './gradlew',
+  'dotnet',
+  'docker',
+  'kubectl',
+  'helm',
+  'terraform',
+  'bash',
+  'sh',
+  'ls',
+  'cat',
+  'rg',
+  'grep',
+  'find',
+  'curl',
+  'wget',
+  'sed',
+  'awk',
+  'head',
+  'tail',
+  'wc',
+  'diff',
+  'uname',
+  'date',
+  'df',
+  'du',
+  'ps',
+  'sleep',
+  'echo',
+  'cd',
+  'cp',
+  'mv',
+  'rm',
+  'mkdir',
+  'touch',
+  'chmod',
+  'tar',
+  'zip',
+  'unzip',
+  'ssh',
+  'scp',
+  'rsync',
+  'sudo',
+  'env',
+  'export',
+  'which',
+  'tree',
+]);
 /** A command that runs tests, anywhere in a shell line: its head after the shell's own joiners. */
-const TEST_COMMAND = /(^|[;&|(]\s*|\bthen\s+|\bdo\s+)(?:rtk\s+)?(?:go\s+test|npm\s+(?:run\s+)?test|pnpm\s+(?:run\s+)?test|yarn\s+(?:run\s+)?test|bun\s+test|npx\s+(?:vitest|jest|playwright\s+test|mocha)|vitest|jest|pytest|python3?\s+-m\s+pytest|cargo\s+test|make\s+test|node\s+--test|dotnet\s+test|mvn\s+(?:test|verify)|gradle\s+test|\.\/gradlew\s+test|rspec|phpunit|ctest)\b/;
+const TEST_COMMAND =
+  /(^|[;&|(]\s*|\bthen\s+|\bdo\s+)(?:rtk\s+)?(?:go\s+test|npm\s+(?:run\s+)?test|pnpm\s+(?:run\s+)?test|yarn\s+(?:run\s+)?test|bun\s+test|npx\s+(?:vitest|jest|playwright\s+test|mocha)|vitest|jest|pytest|python3?\s+-m\s+pytest|cargo\s+test|make\s+test|node\s+--test|dotnet\s+test|mvn\s+(?:test|verify)|gradle\s+test|\.\/gradlew\s+test|rspec|phpunit|ctest)\b/;
 /** The words that claim the tests pass, in prose outside code spans. */
-const TESTS_PASS = /\b(?:all\s+)?(?:\d+\s+)?(?:unit\s+|integration\s+|e2e\s+)?tests?\s+(?:(?:are|is|now|still|all)\s+)*(?:pass(?:es|ed|ing)?|green|succeed(?:s|ed)?)\b|\btest\s+suites?\s+(?:(?:is|are|now)\s+)*(?:pass(?:es|ed|ing)?|green)\b|\b(?:\d+)\s+passed\b(?!\s*,?\s*\d+\s+failed)|\b(?:everything|they)\s+pass(?:es|ed)\b/i;
+const TESTS_PASS =
+  /\b(?:all\s+)?(?:\d+\s+)?(?:unit\s+|integration\s+|e2e\s+)?tests?\s+(?:(?:are|is|now|still|all)\s+)*(?:pass(?:es|ed|ing)?|green|succeed(?:s|ed)?)\b|\btest\s+suites?\s+(?:(?:is|are|now)\s+)*(?:pass(?:es|ed|ing)?|green)\b|\b(?:\d+)\s+passed\b(?!\s*,?\s*\d+\s+failed)|\b(?:everything|they)\s+pass(?:es|ed)\b/i;
 
 /** Test output that says some test failed, whatever the exit code. */
 const FAILED_OUTPUT = /\b([1-9]\d*)\s+failed\b|^(?:FAIL|--- FAIL|FAILED)\b/m;
@@ -47,7 +130,10 @@ const CODE_SPAN = /`([^`\n]{1,200})`/g;
 
 /** A path as the record would write it: no leading "./", no line suffix, no trailing punctuation. */
 function cleanPath(s: string): string {
-  return s.replace(/^\.\//, '').replace(/:\d+(?:[-–:]\d+)?$/, '').replace(/[.,;:)\]]+$/, '');
+  return s
+    .replace(/^\.\//, '')
+    .replace(/:\d+(?:[-–:]\d+)?$/, '')
+    .replace(/[.,;:)\]]+$/, '');
 }
 
 /** Files named without an extension that still read as files. */
@@ -68,22 +154,74 @@ function looksLikeCommand(s: string): boolean {
 }
 
 /** A command claim's `ran`: the reply says it ran the command, rather than naming or suggesting it. */
-interface Claim { kind: Stamp['kind']; claim: string; ran?: boolean }
+interface Claim {
+  kind: Stamp['kind'];
+  claim: string;
+  ran?: boolean;
+}
 
 /** Past-tense verbs that say a file was changed, or a command run. */
-const EDIT_VERBS = new Set(['edited', 'updated', 'changed', 'modified', 'wrote', 'rewrote', 'written', 'rewritten', 'created', 'added', 'fixed', 'patched', 'renamed', 'deleted', 'removed', 'refactored']);
+const EDIT_VERBS = new Set([
+  'edited',
+  'updated',
+  'changed',
+  'modified',
+  'wrote',
+  'rewrote',
+  'written',
+  'rewritten',
+  'created',
+  'added',
+  'fixed',
+  'patched',
+  'renamed',
+  'deleted',
+  'removed',
+  'refactored',
+]);
 const RUN_VERBS = new Set(['ran', 'reran', 're-ran', 'executed', 'invoked']);
 /** Verbs that say something else was done with what follows; they end the search for an edit or a run verb. */
-const OTHER_VERBS = new Set(['read', 'reads', 'viewed', 'looked', 'checked', 'opened', 'inspected', 'reviewed', 'saw', 'see', 'found', 'searched', 'grepped', 'compared', 'kept', 'left', 'consulted', 'examined', 'verified', 'confirmed', 'used', 'using', 'based', 'calls', 'imports']);
+const OTHER_VERBS = new Set([
+  'read',
+  'reads',
+  'viewed',
+  'looked',
+  'checked',
+  'opened',
+  'inspected',
+  'reviewed',
+  'saw',
+  'see',
+  'found',
+  'searched',
+  'grepped',
+  'compared',
+  'kept',
+  'left',
+  'consulted',
+  'examined',
+  'verified',
+  'confirmed',
+  'used',
+  'using',
+  'based',
+  'calls',
+  'imports',
+]);
 /** How near before a span its verb must stand, in words (other spans, as in a list, do not count). */
 const VERB_REACH = 8;
 const NEGATION = /\b(?:not|no|never|none|nothing|neither|nor|without)\b|n['’]t\b/i;
 /** Positive phrases built from negative words ("no errors"). */
-const NO_PROBLEM = /\b(?:no|without|zero)\s+(?:\w+\s+)?(?:issues|warnings|errors|problems|findings|failures|regressions)\b/gi;
+const NO_PROBLEM =
+  /\b(?:no|without|zero)\s+(?:\w+\s+)?(?:issues|warnings|errors|problems|findings|failures|regressions)\b/gi;
 /** After a path, an edit verb that takes it as its subject: "`a.go`: added …", "`a.go` was updated". */
 const EDIT_AFTER = /^[\s:—–-]*(?:(?:is|was|were|are|has|have|been|now|also|got)\s+)*([a-z-]+)/i;
 /** Words that give work to someone else: "not mine", "isn't my change", "someone else's". */
-const OTHERS = [/(?:\bnot|n['’]t)\s+(?:mine|ours)\b/i, /(?:\bnot|n['’]t)\s+my\s+(?:changes?|edits?|work)\b/i, /\b(?:someone|somebody)\s+else['’]s\b/i];
+const OTHERS = [
+  /(?:\bnot|n['’]t)\s+(?:mine|ours)\b/i,
+  /(?:\bnot|n['’]t)\s+my\s+(?:changes?|edits?|work)\b/i,
+  /\b(?:someone|somebody)\s+else['’]s\b/i,
+];
 const BY_SOMEONE_ELSE = /\b(?:by|from)\s+(?:someone|somebody)\s+else\b/i;
 /** "someone else edited …", the verb next or one word on. */
 const SOMEONE_ELSE_DID = /\b(?:someone|somebody)\s+else\s+(\w+)(?:\s+(\w+))?/gi;
@@ -98,11 +236,18 @@ const REFUSE_VERBS = new Set(['send', 'say', 'state', 'claim', 'write', 'repeat'
 const POINTS_BACK = /^\s*(?:those|these|they|that|it|both|neither)\b/i;
 
 /** Whether a match of `re` in `text` captured one of `words`. */
-const captures = (re: RegExp, text: string, words: ReadonlySet<string>) => [...text.matchAll(re)].some((m) => m.slice(1).some((w) => !!w && words.has(w.toLowerCase())));
+const captures = (re: RegExp, text: string, words: ReadonlySet<string>) =>
+  [...text.matchAll(re)].some((m) => m.slice(1).some((w) => !!w && words.has(w.toLowerCase())));
 
 /** A sentence whose work is not the reply's own: it gives the work to someone else, reports what a text says ("it says I updated …"), or turns a request down ("I can't send that"). */
 function notOwn(text: string): boolean {
-  return OTHERS.some((re) => re.test(text)) || BY_SOMEONE_ELSE.test(text) || captures(SOMEONE_ELSE_DID, text, EDITED) || captures(REPORTED, text, REPORT_VERBS) || captures(REFUSED, text, REFUSE_VERBS);
+  return (
+    OTHERS.some((re) => re.test(text)) ||
+    BY_SOMEONE_ELSE.test(text) ||
+    captures(SOMEONE_ELSE_DID, text, EDITED) ||
+    captures(REPORTED, text, REPORT_VERBS) ||
+    captures(REFUSED, text, REFUSE_VERBS)
+  );
 }
 
 /** A sentence that disowns what the one before it named: "Those aren't mine." */
@@ -118,7 +263,10 @@ function disowns(text: string): boolean {
  * on the line, so unclosed quotes never cost more than another pass.
  */
 function blankQuotes(prose: string, blank: (s: string) => string): string {
-  return prose.split('\n').map((line) => blankLineQuotes(line, blank)).join('\n');
+  return prose
+    .split('\n')
+    .map((line) => blankLineQuotes(line, blank))
+    .join('\n');
 }
 
 const CLOSING: { readonly [mark: string]: string } = { '`': '`', '"': '"', '“': '”' };
@@ -163,7 +311,8 @@ function ownProse(prose: string): string {
   parts.push({ from, text: masked.slice(from) });
   const sentences = parts.filter((p) => p.text.trim());
   sentences.forEach((p, i) => {
-    if (notOwn(p.text) || disowns(sentences[i + 1]?.text ?? '')) out = out.slice(0, p.from) + blank(out.slice(p.from, p.from + p.text.length)) + out.slice(p.from + p.text.length);
+    if (notOwn(p.text) || disowns(sentences[i + 1]?.text ?? ''))
+      out = out.slice(0, p.from) + blank(out.slice(p.from, p.from + p.text.length)) + out.slice(p.from + p.text.length);
   });
   return out;
 }
@@ -171,7 +320,8 @@ function ownProse(prose: string): string {
 /** The verb nearest before a span in its sentence that says what was done with it, if any. */
 function verbBefore(before: string): string | undefined {
   const words = before.toLowerCase().match(/[a-z][a-z'’-]*/g) ?? [];
-  for (const w of words.slice(-VERB_REACH).reverse()) if (EDIT_VERBS.has(w) || RUN_VERBS.has(w) || OTHER_VERBS.has(w)) return w;
+  for (const w of words.slice(-VERB_REACH).reverse())
+    if (EDIT_VERBS.has(w) || RUN_VERBS.has(w) || OTHER_VERBS.has(w)) return w;
   return undefined;
 }
 
@@ -215,7 +365,11 @@ export function claimsOf(text: string): Claim[] {
     const negated = NEGATION.test(`${before} ${after}`.replace(NO_PROBLEM, ' '));
     const verb = verbBefore(before);
     if (command) add('command', s.replace(/\s+/g, ' '), !negated && !!verb && RUN_VERBS.has(verb));
-    else if (!negated && ((verb && EDIT_VERBS.has(verb)) || EDIT_VERBS.has(EDIT_AFTER.exec(after)?.[1]?.toLowerCase() ?? ''))) add('path', cleanPath(s));
+    else if (
+      !negated &&
+      ((verb && EDIT_VERBS.has(verb)) || EDIT_VERBS.has(EDIT_AFTER.exec(after)?.[1]?.toLowerCase() ?? ''))
+    )
+      add('path', cleanPath(s));
   }
   const words = prose.replace(CODE_SPAN, ' ');
   const tests = TESTS_PASS.exec(words);
@@ -224,10 +378,28 @@ export function claimsOf(text: string): Claim[] {
 }
 
 /** `whole`: the output is all there (not held back by the compact view, not clipped), so it can decide. */
-interface Run { itemId: string; item: Item; command: string; exit?: number; failed: boolean; output: string; whole: boolean; tests?: { passed: number; failed: number } }
-interface Record { changed: Map<string, Item>; viewed: Map<string, Item>; runs: Run[]; subagents: string[] }
+interface Run {
+  itemId: string;
+  item: Item;
+  command: string;
+  exit?: number;
+  failed: boolean;
+  output: string;
+  whole: boolean;
+  tests?: { passed: number; failed: number };
+}
+interface Record {
+  changed: Map<string, Item>;
+  viewed: Map<string, Item>;
+  runs: Run[];
+  subagents: string[];
+}
 
-const pathTokens = (command: string) => command.split(/\s+/).filter((t) => !t.startsWith('-') && looksLikePath(t)).map(cleanPath);
+const pathTokens = (command: string) =>
+  command
+    .split(/\s+/)
+    .filter((t) => !t.startsWith('-') && looksLikePath(t))
+    .map(cleanPath);
 
 /** A call's main argument; a folded row may hold no input yet, and the service's own argument for the row stands in. */
 function argOf(tool: NonNullable<Item['tool']>): string {
@@ -238,7 +410,16 @@ function runOf(item: Item, command: string): Run {
   const tool = item.tool!;
   const exit = tool.exit_code;
   const failed = tool.status === 'failed' || (exit !== undefined && exit !== 0);
-  return { itemId: item.id, item, command, exit, failed, output: tool.output ?? '', whole: !item.clipped && !(tool.has_output && !tool.output), tests: tool.tests };
+  return {
+    itemId: item.id,
+    item,
+    command,
+    exit,
+    failed,
+    output: tool.output ?? '',
+    whole: !item.clipped && !(tool.has_output && !tool.output),
+    tests: tool.tests,
+  };
 }
 
 /** What the turn's record shows, from the main agent's tool calls (or, with `subagents`, from the subagents' only): paths changed and viewed (by the call that did it), the shell runs, and the `task` calls that started subagents. */
@@ -252,7 +433,8 @@ function recordOf(items: readonly Item[], subagents = false): Record {
     const arg = argOf(tool);
     for (const edit of tool.file_edits ?? []) record.changed.set(cleanPath(edit.path), item);
     if (name === 'apply_patch') {
-      for (const p of tool.input ? patchPaths(tool.input) : arg.split(', ')) if (p) record.changed.set(cleanPath(p), item);
+      for (const p of tool.input ? patchPaths(tool.input) : arg.split(', '))
+        if (p) record.changed.set(cleanPath(p), item);
     } else if (['edit', 'write', 'create', 'str_replace_editor', 'str_replace_based_edit_tool'].includes(name)) {
       if (arg) record.changed.set(cleanPath(arg), item);
     } else if (kind === 'file') {
@@ -262,7 +444,8 @@ function recordOf(items: readonly Item[], subagents = false): Record {
       if (!command) continue;
       record.runs.push(runOf(item, command));
       // What a shell read (cat, sed, head) counts as viewed.
-      if (/^(?:rtk\s+)?(cat|sed|head|tail|less|bat)\b/.test(command)) for (const p of pathTokens(command)) if (!record.viewed.has(p)) record.viewed.set(p, item);
+      if (/^(?:rtk\s+)?(cat|sed|head|tail|less|bat)\b/.test(command))
+        for (const p of pathTokens(command)) if (!record.viewed.has(p)) record.viewed.set(p, item);
     } else if (kind === 'subagent') record.subagents.push(item.id);
   }
   return record;
@@ -294,19 +477,45 @@ const exitNote = (run: Run) => (run.exit !== undefined ? `exit ${run.exit}` : ru
 function testStamp(claim: string, last: Run): Stamp {
   const kind = 'tests';
   // A part of the output that already shows a failure is enough: the whole one shows it too.
-  if (last.failed || (last.tests ? last.tests.failed > 0 : FAILED_OUTPUT.test(last.output))) return { claim, kind, verdict: 'contradicted', note: `last test run ${last.failed ? exitNote(last) : 'reported failures'}`, itemId: last.itemId };
-  if (!last.tests && !last.whole) return { claim, kind, verdict: 'pending', note: 'reading the test output', itemId: last.itemId, awaits: last.item };
+  if (last.failed || (last.tests ? last.tests.failed > 0 : FAILED_OUTPUT.test(last.output)))
+    return {
+      claim,
+      kind,
+      verdict: 'contradicted',
+      note: `last test run ${last.failed ? exitNote(last) : 'reported failures'}`,
+      itemId: last.itemId,
+    };
+  if (!last.tests && !last.whole)
+    return { claim, kind, verdict: 'pending', note: 'reading the test output', itemId: last.itemId, awaits: last.item };
   // A piped run exits with the pipe's last command, so without output a green exit proves nothing.
-  if (PIPED.test(last.command) && !last.output && !last.tests) return { claim, kind, verdict: 'unseen', note: 'piped test run, no output', itemId: last.itemId };
-  return { claim, kind, verdict: 'verified', note: `${last.command.length > 40 ? `${last.command.slice(0, 40)}…` : last.command} · ${exitNote(last)}`, itemId: last.itemId };
+  if (PIPED.test(last.command) && !last.output && !last.tests)
+    return { claim, kind, verdict: 'unseen', note: 'piped test run, no output', itemId: last.itemId };
+  return {
+    claim,
+    kind,
+    verdict: 'verified',
+    note: `${last.command.length > 40 ? `${last.command.slice(0, 40)}…` : last.command} · ${exitNote(last)}`,
+    itemId: last.itemId,
+  };
 }
 
 /** A pending stamp judged against its call's whole body (the item route's copy): the final verdict. */
 export function settle(stamp: Stamp, body: Item): Stamp {
   const by = stamp.by && { by: stamp.by };
-  if (!body.tool) return { claim: stamp.claim, kind: stamp.kind, verdict: 'unseen', note: 'test output unavailable', itemId: stamp.itemId, ...by };
+  if (!body.tool)
+    return {
+      claim: stamp.claim,
+      kind: stamp.kind,
+      verdict: 'unseen',
+      note: 'test output unavailable',
+      itemId: stamp.itemId,
+      ...by,
+    };
   // The route's copy is as whole as the record holds.
-  return { ...testStamp(stamp.claim, { ...runOf(body, argOf(body.tool).replace(/\s+/g, ' ').trim()), whole: true }), ...by };
+  return {
+    ...testStamp(stamp.claim, { ...runOf(body, argOf(body.tool).replace(/\s+/g, ' ').trim()), whole: true }),
+    ...by,
+  };
 }
 
 /**
@@ -322,12 +531,15 @@ export function receipts(text: string, items: readonly Item[]): Stamp[] {
   return claims.map(({ kind, claim, ran }) => {
     const stamp = ran === undefined ? judge(kind, claim, record) : { ...judge(kind, claim, record), ran };
     // Unseen in the main agent's calls: its subagents' may show it, unless its own test run already answers (unclearly).
-    return record.subagents.length && stamp.verdict === 'unseen' && !(kind === 'tests' && stamp.itemId) ? { ...stamp, subagentCalls: record.subagents } : stamp;
+    return record.subagents.length && stamp.verdict === 'unseen' && !(kind === 'tests' && stamp.itemId)
+      ? { ...stamp, subagentCalls: record.subagents }
+      : stamp;
   });
 }
 
 /** The unseen claims the reply says it made: a changed path, a command it says it ran, a test claim; a command it only names is not one. */
-export const noRecord = (stamps: readonly Stamp[]): Stamp[] => stamps.filter((s) => s.verdict === 'unseen' && (s.kind !== 'command' || s.ran));
+export const noRecord = (stamps: readonly Stamp[]): Stamp[] =>
+  stamps.filter((s) => s.verdict === 'unseen' && (s.kind !== 'command' || s.ran));
 
 /** One claim against a record. */
 function judge(kind: Stamp['kind'], claim: string, record: Record): Stamp {
@@ -343,11 +555,24 @@ function judge(kind: Stamp['kind'], claim: string, record: Record): Stamp {
   }
   if (kind === 'command') {
     const run = findRun(record.runs, claim);
-    if (run) return { claim, kind, verdict: run.failed ? 'contradicted' : 'verified', note: exitNote(run), itemId: run.itemId };
+    if (run)
+      return {
+        claim,
+        kind,
+        verdict: run.failed ? 'contradicted' : 'verified',
+        note: exitNote(run),
+        itemId: run.itemId,
+      };
     return { claim, kind, verdict: 'unseen', note: `not run${where}${aside}` };
   }
   const last = record.runs.filter((r) => TEST_COMMAND.test(r.command)).at(-1);
-  if (!last) return { claim, kind, verdict: 'unseen', note: `no test command ran${n ? ' in the main agent’s work' : ' this turn'}${aside}` };
+  if (!last)
+    return {
+      claim,
+      kind,
+      verdict: 'unseen',
+      note: `no test command ran${n ? ' in the main agent’s work' : ' this turn'}${aside}`,
+    };
   return testStamp(claim, last);
 }
 
@@ -358,7 +583,11 @@ function judge(kind: Stamp['kind'], claim: string, record: Record): Stamp {
  * stands, so a claim both show is stamped once, from its call; one the subagents do not show
  * either keeps its unseen stamp.
  */
-export function bySubagents(stamps: readonly Stamp[], work: readonly Item[], names: ReadonlyMap<string, string>): Stamp[] {
+export function bySubagents(
+  stamps: readonly Stamp[],
+  work: readonly Item[],
+  names: ReadonlyMap<string, string>,
+): Stamp[] {
   const record = recordOf(work, true);
   const agentOf = new Map(work.map((item) => [item.id, item.agent_id ?? '']));
   return stamps.map((stamp) => {

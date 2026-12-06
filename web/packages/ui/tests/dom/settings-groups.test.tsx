@@ -6,23 +6,40 @@ import { renderApp } from './render';
 const rail = () => within(screen.getByRole('navigation', { name: 'Settings sections' }));
 
 /** The text a control's aria-describedby points at. */
-const description = (el: HTMLElement) => (el.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean).map((id) => document.getElementById(id)?.textContent).join(' ');
+const description = (el: HTMLElement) =>
+  (el.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(' ');
 
 /** A browser whose OS asks for reduced motion, until the returned spy is restored. */
 function reducedMotion() {
   const original = window.matchMedia.bind(window);
-  return vi.spyOn(window, 'matchMedia').mockImplementation((query) => (query === '(prefers-reduced-motion: reduce)' ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList) : original(query)));
+  return vi
+    .spyOn(window, 'matchMedia')
+    .mockImplementation((query) =>
+      query === '(prefers-reduced-motion: reduce)'
+        ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+        : original(query),
+    );
 }
 
 test('every rail group is named by its label, a label with spaces too', async () => {
   renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  const names = [...screen.getByRole('navigation', { name: 'Settings sections' }).querySelectorAll('[role="group"]')].map((g) => {
+  const names = [
+    ...screen.getByRole('navigation', { name: 'Settings sections' }).querySelectorAll('[role="group"]'),
+  ].map((g) => {
     // `aria-labelledby` is a list of ids: each one must exist.
-    const parts = (g.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => document.getElementById(id)?.textContent);
+    const parts = (g.getAttribute('aria-labelledby') ?? '')
+      .split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent);
     return parts.includes(undefined) ? undefined : parts.join(' ');
   });
-  expect(names).toEqual(expect.arrayContaining([expect.stringMatching(/^Models & AI/), 'Agent toolkit', 'This browser']));
+  expect(names).toEqual(
+    expect.arrayContaining([expect.stringMatching(/^Models & AI/), 'Agent toolkit', 'This browser']),
+  );
   expect(names.every(Boolean)).toBe(true);
 });
 
@@ -30,7 +47,11 @@ test('Output styles is a page in its own rail group, and Find a setting finds it
   const { user } = renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   const group = rail().getByRole('group', { name: 'Replies' });
-  expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['Output styles']);
+  expect(
+    within(group)
+      .getAllByRole('button')
+      .map((b) => b.textContent),
+  ).toEqual(['Output styles']);
   await user.click(within(group).getByRole('button', { name: 'Output styles' }));
   expect(await screen.findByRole('region', { name: 'Output styles' })).toBeTruthy();
   // Instructions no longer holds the styles card.
@@ -50,7 +71,9 @@ test('with the OS asking for reduced motion, Settings → Motion carries a dot u
   try {
     const { user } = renderApp('#settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    expect(description(screen.getByRole('button', { name: 'Settings' }))).toContain('Your system asks for reduced motion');
+    expect(description(screen.getByRole('button', { name: 'Settings' }))).toContain(
+      'Your system asks for reduced motion',
+    );
     const page = rail().getByRole('button', { name: 'Appearance & alerts' });
     expect(description(page)).toBe('Your system asks for reduced motion; Motion can match it');
     await user.click(page);
@@ -59,7 +82,9 @@ test('with the OS asking for reduced motion, Settings → Motion carries a dot u
     // Motion stays Always on: the dot points at the choice, it does not make it.
     expect(localStorage.getItem(MOTION_KEY)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Close settings' }));
-    await waitFor(() => expect(description(screen.getByRole('button', { name: 'Settings' }))).not.toContain('reduced motion'));
+    await waitFor(() =>
+      expect(description(screen.getByRole('button', { name: 'Settings' }))).not.toContain('reduced motion'),
+    );
   } finally {
     media.mockRestore();
   }

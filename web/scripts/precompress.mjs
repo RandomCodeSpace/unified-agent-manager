@@ -26,7 +26,12 @@ const [toBrotli, toGzip] = [promisify(brotliCompress), promisify(gzip)];
 
 async function compress(data) {
   const [br, gz] = await Promise.all([
-    toBrotli(data, { params: { [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY, [constants.BROTLI_PARAM_SIZE_HINT]: data.length } }),
+    toBrotli(data, {
+      params: {
+        [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
+        [constants.BROTLI_PARAM_SIZE_HINT]: data.length,
+      },
+    }),
     toGzip(data, { level: constants.Z_BEST_COMPRESSION }),
   ]);
   // The header's OS byte follows the build machine; pinned to Unix (3), every platform
@@ -83,4 +88,6 @@ await Promise.all(files.map(({ file, data, key }) => precompress(file, data, key
 
 // Keep only this build's copies, so the cache holds one build's worth (and no stray .tmp files).
 const used = new Set(files.flatMap(({ key }) => [`${key}.br`, `${key}.gz`]));
-await Promise.all((await readdir(CACHE)).filter((name) => !used.has(name)).map((name) => rm(join(CACHE, name), { force: true })));
+await Promise.all(
+  (await readdir(CACHE)).filter((name) => !used.has(name)).map((name) => rm(join(CACHE, name), { force: true })),
+);

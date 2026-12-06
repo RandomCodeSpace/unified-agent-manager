@@ -3,9 +3,27 @@ import test from 'node:test';
 import { RecentTasks } from '../src/lib/recentTasks.ts';
 import { initialState, reducer } from '../src/state.ts';
 
-const task = (id, items = [], epoch = 'epoch') => ({ id, project_id: 'project', representation: 'compact-v1', epoch, detail_stream: true, items, interactions: [], subagents: [], history_before: '' });
+const task = (id, items = [], epoch = 'epoch') => ({
+  id,
+  project_id: 'project',
+  representation: 'compact-v1',
+  epoch,
+  detail_stream: true,
+  items,
+  interactions: [],
+  subagents: [],
+  history_before: '',
+});
 const item = (id, text = id) => ({ id, kind: 'assistant', text });
-const snapshot = (session, sessions = [session], epoch = session?.epoch ?? 'epoch') => ({ seq: 20, representation: 'compact-v1', epoch, detail_stream: true, session, sessions, projects: [{ id: 'project' }] });
+const snapshot = (session, sessions = [session], epoch = session?.epoch ?? 'epoch') => ({
+  seq: 20,
+  representation: 'compact-v1',
+  epoch,
+  detail_stream: true,
+  session,
+  sessions,
+  projects: [{ id: 'project' }],
+});
 
 test('five-entry cache evicts the least recently viewed task', () => {
   const cache = new RecentTasks();
@@ -19,7 +37,10 @@ test('five-entry cache evicts the least recently viewed task', () => {
 
 test('only the recent page is retained and its cursor preserves Unicode identity', () => {
   const cache = new RecentTasks();
-  const detail = task('task', Array.from({ length: 100 }, (_, i) => item(`項目-${i}`)));
+  const detail = task(
+    'task',
+    Array.from({ length: 100 }, (_, i) => item(`項目-${i}`)),
+  );
   cache.remember(detail, 'epoch');
   const saved = cache.get('task', 'epoch');
   assert.equal(saved.items.length, 50);
@@ -70,7 +91,10 @@ test('a large loaded history can still contribute its small recent page', () => 
   const cache = new RecentTasks();
   cache.remember(task('task', [item('old', 'x'.repeat(9 * 1024 * 1024)), item('recent')]), 'epoch');
   const saved = cache.get('task', 'epoch');
-  assert.deepEqual(saved.items.map(item => item.id), ['recent']);
+  assert.deepEqual(
+    saved.items.map((item) => item.id),
+    ['recent'],
+  );
   assert.ok(cache.bytes < 64 * 1024);
 });
 
@@ -96,7 +120,11 @@ test('history replacement, trims, task deletion and project deletion invalidate 
   const cache = new RecentTasks();
   for (const id of ['history', 'trim', 'deleted', 'project-task']) cache.remember(task(id));
   cache.remember({ ...task('kept'), project_id: 'other' });
-  for (const [name, session_id] of [['history', 'history'], ['items_trimmed', 'trim'], ['session_removed', 'deleted']]) {
+  for (const [name, session_id] of [
+    ['history', 'history'],
+    ['items_trimmed', 'trim'],
+    ['session_removed', 'deleted'],
+  ]) {
     cache.invalidate({ name, session_id });
     assert.equal(cache.get(session_id), undefined);
   }
@@ -109,7 +137,9 @@ test('history replacement, trims, task deletion and project deletion invalidate 
 
 test('cached rapid A-B-C selection never confirms status or reuses another task page', () => {
   const cache = new RecentTasks();
-  const a = task('a'), b = task('b'), c = task('c');
+  const a = task('a'),
+    b = task('b'),
+    c = task('c');
   for (const detail of [a, b, c]) cache.remember(detail);
   let state = reducer({ ...initialState, selectedId: 'a' }, { type: 'snapshot', data: snapshot(a, [a, b, c]) });
   for (const id of ['b', 'c']) {
@@ -169,6 +199,9 @@ test('HTTP history and reload from a different instance wait for the main snapsh
   state = reducer(state, { type: 'snapshot', data: { ...snapshot(task('task', [item('confirmed')], 'new')), seq: 1 } });
   assert.equal(state.historyRequest, null);
   assert.equal(state.detail.epoch, 'new');
-  assert.deepEqual(state.detail.items.map(item => item.id), ['confirmed']);
+  assert.deepEqual(
+    state.detail.items.map((item) => item.id),
+    ['confirmed'],
+  );
   assert.equal(state.snapshotSeq, 1);
 });

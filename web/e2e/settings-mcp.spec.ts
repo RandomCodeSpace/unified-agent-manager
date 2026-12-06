@@ -15,24 +15,43 @@ async function openMcp(page: Page) {
   await page.getByRole('button', { name: 'Thread actions' }).click();
   await page.getByRole('menuitem', { name: 'MCP servers…' }).click();
   const dialog = page.getByRole('dialog', { name: 'MCP servers' });
-  const row = (name: string) => dialog.getByRole('list', { name: "This thread's MCP servers" }).getByRole('listitem').filter({ has: page.getByRole('switch', { name: `Use ${name} in this thread` }) });
+  const row = (name: string) =>
+    dialog
+      .getByRole('list', { name: "This thread's MCP servers" })
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('switch', { name: `Use ${name} in this thread` }) });
   return { dialog, row };
 }
 
-test('a Thread\'s MCP servers: a connected one lists its tools, a failed one says why, and its switch takes a server\'s tools from the next turn; the built-in GitHub server is off until its switch in Settings turns it on', async ({ browser, uam, workdir, model }) => {
+test("a Thread's MCP servers: a connected one lists its tools, a failed one says why, and its switch takes a server's tools from the next turn; the built-in GitHub server is off until its switch in Settings turns it on", async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
   const mcp = await mockMcpServer([{ name: 'pack_echo', description: 'Echoes the pack.' }]);
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     // Copilot's user-wide MCP configuration, as the copilot command writes it.
     const copilotHome = path.join(own.root, 'home', '.copilot');
     fs.mkdirSync(copilotHome, { recursive: true });
-    fs.writeFileSync(path.join(copilotHome, 'mcp-config.json'), JSON.stringify({ mcpServers: {
-      packtools: { type: 'http', url: mcp.url, tools: ['*'] },
-      packdead: { type: 'http', url: 'http://127.0.0.1:1/mcp', tools: ['*'] },
-    } }));
+    fs.writeFileSync(
+      path.join(copilotHome, 'mcp-config.json'),
+      JSON.stringify({
+        mcpServers: {
+          packtools: { type: 'http', url: mcp.url, tools: ['*'] },
+          packdead: { type: 'http', url: 'http://127.0.0.1:1/mcp', tools: ['*'] },
+        },
+      }),
+    );
     for (const turn of ['one', 'two', 'three']) model.reply(`mcp turn ${turn}`, `Reply ${turn}.`);
-    const tools = (turn: string) => model.served().find((s) => s.fixture === `reply mcp turn ${turn}`)!.request.tools!.map((t) => t.function.name);
-    const api = async (method: string, route: string, data?: unknown) => (await own.context.request.fetch(own.url + route, { method, data })).json() as Promise<Record<string, unknown>>;
+    const tools = (turn: string) =>
+      model
+        .served()
+        .find((s) => s.fixture === `reply mcp turn ${turn}`)!
+        .request.tools!.map((t) => t.function.name);
+    const api = async (method: string, route: string, data?: unknown) =>
+      (await own.context.request.fetch(own.url + route, { method, data })).json() as Promise<Record<string, unknown>>;
     const { page } = own;
     const turn = async (name: string) => {
       await send(page, `mcp turn ${name}`);
@@ -51,7 +70,10 @@ test('a Thread\'s MCP servers: a connected one lists its tools, a failed one say
     await row('packtools').getByRole('button', { name: 'Show tools' }).click();
     const listed = row('packtools').getByRole('list', { name: 'packtools tools' });
     await expect(listed.getByRole('listitem')).toHaveText(['pack_echoEchoes the pack.']);
-    await expect(row('packtools').getByRole('button', { name: '1 tool', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(row('packtools').getByRole('button', { name: '1 tool', exact: true })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
 
     await expect(row('packdead')).toContainText('Failed');
     await expect(row('packdead')).toContainText('http://127.0.0.1:1/mcp');
@@ -85,12 +107,16 @@ test('a Thread\'s MCP servers: a connected one lists its tools, a failed one say
     const thread = page.url();
 
     // Settings lists no server while Copilot is signed out; with the list answered, the GitHub card shows uam's own switch.
-    await page.route(/\/api\/mcp$/, (route) => route.fulfill({ json: { available: true, stdio_allowed: false, servers: [] } }));
+    await page.route(/\/api\/mcp$/, (route) =>
+      route.fulfill({ json: { available: true, stdio_allowed: false, servers: [] } }),
+    );
     await openSettings(page, 'MCP servers');
     const section = page.getByRole('region', { name: 'MCP servers' });
     const github = section.getByRole('switch', { name: 'Use github-mcp-server in threads' });
     await expect(github).not.toBeChecked();
-    await expect(github).toHaveAccessibleDescription(/^UAM's own switch, not shared with the copilot command\. Off by default/);
+    await expect(github).toHaveAccessibleDescription(
+      /^UAM's own switch, not shared with the copilot command\. Off by default/,
+    );
     await github.click();
     await expect(github).toBeChecked();
     await expect.poll(async () => (await api('GET', '/api/settings')).github_mcp).toBe(true);
@@ -116,18 +142,27 @@ test('a Thread\'s MCP servers: a connected one lists its tools, a failed one say
   }
 });
 
-test('Add server offers HTTP and SSE only while Terminal is off, and a server that runs a command once it is on', async ({ page, uam }) => {
+test('Add server offers HTTP and SSE only while Terminal is off, and a server that runs a command once it is on', async ({
+  page,
+  uam,
+}) => {
   const restore = await keepSettings(uam, ['terminal']);
   try {
     // The signed-out CLI lists no servers: the list read is answered for it; Terminal is the service's real setting.
-    await page.route(/\/api\/mcp$/, (route) => route.fulfill({ json: { available: true, stdio_allowed: false, servers: [] } }));
+    await page.route(/\/api\/mcp$/, (route) =>
+      route.fulfill({ json: { available: true, stdio_allowed: false, servers: [] } }),
+    );
     await openSettings(page, 'MCP servers');
     const section = page.getByRole('region', { name: 'MCP servers' });
     await section.getByRole('button', { name: 'Add server' }).click();
     const form = section.getByRole('form', { name: 'Add an MCP server' });
     const types = form.getByRole('radiogroup', { name: 'Server type' }).getByRole('radio');
     await expect(types).toHaveText(['HTTP', 'SSE']);
-    await expect(form.getByText('A server that runs a command runs it on this machine for anyone signed in, so adding or editing one needs Settings → UAM and access → Terminal on. Remote servers (HTTP or SSE) need no Terminal.')).toBeVisible();
+    await expect(
+      form.getByText(
+        'A server that runs a command runs it on this machine for anyone signed in, so adding or editing one needs Settings → UAM and access → Terminal on. Remote servers (HTTP or SSE) need no Terminal.',
+      ),
+    ).toBeVisible();
     await expect(form.getByRole('textbox', { name: 'Address' })).toBeVisible();
     await expect(form.getByRole('textbox', { name: 'Command' })).toHaveCount(0);
     await form.getByRole('button', { name: 'Cancel' }).click();
@@ -149,7 +184,15 @@ test('Add server offers HTTP and SSE only while Terminal is off, and a server th
 
 test('Tool loading is saved with a server and shown again when it is edited', async ({ page }) => {
   // The signed-out CLI manages no MCP configuration: the list and the save are answered here, keeping what was saved.
-  const server = { name: 'docs', type: 'http', url: 'https://mcp.example/docs', env: [], headers: [], enabled: true, source: 'user' };
+  const server = {
+    name: 'docs',
+    type: 'http',
+    url: 'https://mcp.example/docs',
+    env: [],
+    headers: [],
+    enabled: true,
+    source: 'user',
+  };
   let servers: Record<string, unknown>[] = [server];
   const saved: Record<string, unknown>[] = [];
   const list = () => ({ json: { available: true, stdio_allowed: false, servers } });
@@ -164,11 +207,19 @@ test('Tool loading is saved with a server and shown again when it is edited', as
   const section = page.getByRole('region', { name: 'MCP servers' });
   const edit = async () => {
     await section.getByRole('button', { name: 'View MCP server docs' }).click();
-    await page.getByRole('dialog', { name: 'MCP server docs' }).getByRole('button', { name: 'Edit', exact: true }).click();
-    return section.getByRole('form', { name: 'Edit MCP server docs' }).getByRole('radiogroup', { name: 'Tool loading' });
+    await page
+      .getByRole('dialog', { name: 'MCP server docs' })
+      .getByRole('button', { name: 'Edit', exact: true })
+      .click();
+    return section
+      .getByRole('form', { name: 'Edit MCP server docs' })
+      .getByRole('radiogroup', { name: 'Tool loading' });
   };
   const save = async () => {
-    await section.getByRole('form', { name: 'Edit MCP server docs' }).getByRole('button', { name: 'Save server' }).click();
+    await section
+      .getByRole('form', { name: 'Edit MCP server docs' })
+      .getByRole('button', { name: 'Save server' })
+      .click();
     await expect(section.getByRole('form')).toHaveCount(0);
   };
 

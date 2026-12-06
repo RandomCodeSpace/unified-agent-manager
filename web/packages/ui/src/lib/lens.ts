@@ -1,10 +1,22 @@
 // Lens: a file's changes as marks on the file itself. Pure, so the unit tests run in node.
 
 /** A parsed hunk, as `diff`'s parsePatch gives it. */
-export interface Hunk { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: string[] }
+export interface Hunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: string[];
+}
 
 /** One run of changed lines: `added` lines from new line `line`, with the lines it `removed` just before them. */
-export interface LensChange { line: number; added: number; removed: string[]; hunk: number; run: number }
+export interface LensChange {
+  line: number;
+  added: number;
+  removed: string[];
+  hunk: number;
+  run: number;
+}
 
 /** The runs of every hunk, in file order. A pure deletion has no added lines and sits before `line`. */
 export function lensChanges(hunks: readonly Hunk[]): LensChange[] {
@@ -17,7 +29,10 @@ export function lensChanges(hunks: readonly Hunk[]): LensChange[] {
       const sign = text[0];
       if (sign === '+' || sign === '-') {
         current ??= { line, added: 0, removed: [], hunk, run: run++ };
-        if (sign === '+') { current.added++; line++; } else current.removed.push(text.slice(1));
+        if (sign === '+') {
+          current.added++;
+          line++;
+        } else current.removed.push(text.slice(1));
       } else if (sign !== '\\') {
         if (current) out.push(current);
         current = null;

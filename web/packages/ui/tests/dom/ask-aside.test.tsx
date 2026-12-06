@@ -6,14 +6,24 @@ import { Transcript } from '../../src/components/Transcript';
 import { ASIDE_FOLLOW_UPS, ASIDE_QUESTION_BYTES, asideQuestion, asideTurn } from '../../src/lib/aside';
 import { composer, openTask, type User } from './render';
 
-afterEach(() => { vi.restoreAllMocks(); forgetAsides(); });
+afterEach(() => {
+  vi.restoreAllMocks();
+  forgetAsides();
+});
 
 const TASK = 'Asides in this Thread';
 const TURN = 'Asides in this turn';
 const reader = (name = TASK) => screen.queryByRole('dialog', { name });
 /** t3's three kept asides (src/mock/asides.ts), oldest first. */
-const KEPT = ['Will the new row also show in uam doctor --json?', 'Where does term.Describe() get the glyph set from?', 'Would anything change for an SSH session without a TTY?'];
-const questions = (dialog: HTMLElement) => within(dialog).getAllByRole('article').map((a) => a.querySelector('p')?.textContent);
+const KEPT = [
+  'Will the new row also show in uam doctor --json?',
+  'Where does term.Describe() get the glyph set from?',
+  'Would anything change for an SSH session without a TTY?',
+];
+const questions = (dialog: HTMLElement) =>
+  within(dialog)
+    .getAllByRole('article')
+    .map((a) => a.querySelector('p')?.textContent);
 
 /** Types `/btw <question>` (or a bare `/btw`) in the composer and presses Enter. */
 async function btw(user: User, question = '') {
@@ -34,12 +44,24 @@ async function dismiss(user: User, name = TASK) {
 /** The asides chips in reply and message feet, with the transcript item each foot belongs to. */
 function chips() {
   // A message's foot names its message; a turn card's chip (on the head once the turn has ended), the turn's last reply.
-  const reply = (chip: Element) => [...(chip.closest('[data-reply]')?.querySelectorAll('[data-history-anchor]:not([data-history-anchor^="turn-head-"])') ?? [])].at(-1);
-  return screen.queryAllByRole('button', { name: /in this turn/ }).map((chip) => ({ chip, item: (chip.closest('[data-history-anchor]:not([data-history-anchor^="turn-head-"])') ?? chip.closest('.group\\/copy')?.querySelector('[data-history-anchor]') ?? reply(chip))?.getAttribute('data-history-anchor') }));
+  const reply = (chip: Element) =>
+    [
+      ...(chip
+        .closest('[data-reply]')
+        ?.querySelectorAll('[data-history-anchor]:not([data-history-anchor^="turn-head-"])') ?? []),
+    ].at(-1);
+  return screen.queryAllByRole('button', { name: /in this turn/ }).map((chip) => ({
+    chip,
+    item: (
+      chip.closest('[data-history-anchor]:not([data-history-anchor^="turn-head-"])') ??
+      chip.closest('.group\\/copy')?.querySelector('[data-history-anchor]') ??
+      reply(chip)
+    )?.getAttribute('data-history-anchor'),
+  }));
 }
 
 describe('/btw', () => {
-  test('is the first command and asks aside: the answer lands in the Task\'s asides and nothing goes to the agent', async () => {
+  test("is the first command and asks aside: the answer lands in the Task's asides and nothing goes to the agent", async () => {
     const ask = vi.spyOn(api, 'askAside');
     const prompt = vi.spyOn(api, 'prompt');
     const command = vi.spyOn(api, 'command');
@@ -47,7 +69,9 @@ describe('/btw', () => {
     await user.type(composer(), '/');
     const list = within(await screen.findByRole('listbox', { name: 'Commands' }));
     await list.findByRole('option', { name: /^\/review/ });
-    expect(list.getAllByRole('option')[0].getAttribute('aria-label') ?? list.getAllByRole('option')[0].textContent).toMatch(/^\/btw/);
+    expect(
+      list.getAllByRole('option')[0].getAttribute('aria-label') ?? list.getAllByRole('option')[0].textContent,
+    ).toMatch(/^\/btw/);
     await user.clear(composer());
     await btw(user, 'did the tests pass?');
     const dialog = await screen.findByRole('dialog', { name: TASK });
@@ -73,7 +97,12 @@ describe('/btw', () => {
 
   test('chips each turn with its asides, and the chip lists them oldest first', async () => {
     const { user } = await openTask('t3');
-    await waitFor(() => expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([['i4', 'btw2'], ['i6', 'btw1']]));
+    await waitFor(() =>
+      expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([
+        ['i4', 'btw2'],
+        ['i6', 'btw1'],
+      ]),
+    );
     const [first] = chips();
     expect(first.chip.getAttribute('aria-label')).toBe('2 asides in this turn');
     await user.click(first.chip);
@@ -85,18 +114,51 @@ describe('/btw', () => {
     await dismiss(user, TURN);
   });
 
-  test('a turn without a reply foot yet carries its chip in its message\'s foot', async () => {
+  test("a turn without a reply foot yet carries its chip in its message's foot", async () => {
     const at = new Date().toISOString();
-    keepAside(api, 'live', { id: 'k1', question: 'still going?', answer: 'Yes.', asked_at: at, answered_at: at, working: true, turn: 'u1' });
-    const items = [{ id: 'u1', kind: 'user' as const, text: 'run the suite', time: at }, { id: 'a1', kind: 'assistant' as const, text: 'Running it.', time: at }];
-    const view = render(<Transcript sessionId="live" provider="copilot" workdir="/w" items={items} interactions={[]} subagents={[]} live working />);
+    keepAside(api, 'live', {
+      id: 'k1',
+      question: 'still going?',
+      answer: 'Yes.',
+      asked_at: at,
+      answered_at: at,
+      working: true,
+      turn: 'u1',
+    });
+    const items = [
+      { id: 'u1', kind: 'user' as const, text: 'run the suite', time: at },
+      { id: 'a1', kind: 'assistant' as const, text: 'Running it.', time: at },
+    ];
+    const view = render(
+      <Transcript
+        sessionId="live"
+        provider="copilot"
+        workdir="/w"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live
+        working
+      />,
+    );
     await waitFor(() => expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([['u1', 'btw1']]));
     // Once the turn ends, its card takes the chip.
-    view.rerender(<Transcript sessionId="live" provider="copilot" workdir="/w" items={items} interactions={[]} subagents={[]} live={false} working={false} />);
+    view.rerender(
+      <Transcript
+        sessionId="live"
+        provider="copilot"
+        workdir="/w"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+      />,
+    );
     await waitFor(() => expect(chips().map((c) => c.item)).toEqual(['a1']));
   });
 
-  test('a bare /btw opens the Task\'s asides without asking', async () => {
+  test("a bare /btw opens the Task's asides without asking", async () => {
     const ask = vi.spyOn(api, 'askAside');
     const { user } = await openTask('t3');
     await btw(user);
@@ -111,7 +173,9 @@ describe('/btw', () => {
     const ask = vi.spyOn(api, 'askAside');
     const { user } = await openTask('t3');
     await btw(user, 'first question');
-    expect(await within(await screen.findByRole('dialog', { name: TASK })).findByText(/TestDoctorDumbTerminal/)).toBeTruthy();
+    expect(
+      await within(await screen.findByRole('dialog', { name: TASK })).findByText(/TestDoctorDumbTerminal/),
+    ).toBeTruthy();
     await dismiss(user);
     // A reload forgets the page; the Task kept the aside.
     forgetAsides();
@@ -120,7 +184,9 @@ describe('/btw', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Bump GitHub Actions pins'));
     history.pushState(null, '', '/#task=t3');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Doctor: add terminal line'));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Doctor: add terminal line'),
+    );
     await waitFor(() => expect(composer()?.disabled).toBe(false));
     await waitFor(() => expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw2'));
     await btw(user, 'second question');
@@ -130,15 +196,22 @@ describe('/btw', () => {
     expect(within(dialog).queryByText(/Earlier by-the-way/)).toBeNull();
     expect(ask).toHaveBeenCalledTimes(2);
     const followUp = ask.mock.calls[1][1];
-    expect(followUp.startsWith('Earlier by-the-way questions in this Thread and their answers:\nQ: Will the new row')).toBe(true);
+    expect(
+      followUp.startsWith('Earlier by-the-way questions in this Thread and their answers:\nQ: Will the new row'),
+    ).toBe(true);
     expect(followUp).toContain('Q: first question\nA: Yes. `TestDoctorDumbTerminal`');
     expect(followUp.endsWith('\n\nNew question: second question')).toBe(true);
     expect(ask.mock.calls[1][2]).toBe('second question');
   });
 
-  test('a question still waiting rings its turn\'s chip and goes on after the reader closes; leaving the Task drops it', async () => {
+  test("a question still waiting rings its turn's chip and goes on after the reader closes; leaving the Task drops it", async () => {
     let deliver!: (a: AsideAnswer) => void;
-    const ask = vi.spyOn(api, 'askAside').mockImplementation(() => new Promise((resolve) => { deliver = resolve; }));
+    const ask = vi.spyOn(api, 'askAside').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          deliver = resolve;
+        }),
+    );
     const { user } = await openTask('t3');
     await btw(user, 'slow question');
     await screen.findByRole('dialog', { name: TASK });
@@ -170,7 +243,8 @@ describe('/btw', () => {
   });
 
   test('an error stays in the reader, bounded, and is not kept or context for the next aside', async () => {
-    const ask = vi.spyOn(api, 'askAside')
+    const ask = vi
+      .spyOn(api, 'askAside')
       .mockRejectedValueOnce(new Error('Connected failure: ' + 'x'.repeat(2_000_000)))
       .mockResolvedValueOnce({ text: 'ok' });
     const { user } = await openTask('t3');
@@ -187,7 +261,10 @@ describe('/btw', () => {
 });
 
 describe('the /btw entry and its question', () => {
-  const list: Command[] = [{ name: 'review', description: 'Review', kind: 'command', input_hint: '' }, { name: ASIDE_COMMAND, description: 'native', kind: 'command', input_hint: '' }];
+  const list: Command[] = [
+    { name: 'review', description: 'Review', kind: 'command', input_hint: '' },
+    { name: ASIDE_COMMAND, description: 'native', kind: 'command', input_hint: '' },
+  ];
 
   test('comes first in place of a native command of that name, takes no required question, and says why while the conversation is closed', () => {
     const open = withAside(list, true);
@@ -196,7 +273,9 @@ describe('the /btw entry and its question', () => {
     expect(open[0].input_required).toBeFalsy();
     expect(open[0].input_hint).toBe('question');
     expect(withAside(list, true)).toBe(open);
-    expect(withAside(list, false)[0].disabled_reason).toBe("Ask aside needs the Thread's conversation open. Send a prompt to open it first.");
+    expect(withAside(list, false)[0].disabled_reason).toBe(
+      "Ask aside needs the Thread's conversation open. Send a prompt to open it first.",
+    );
   });
 
   test('carries at most five earlier asides, newest kept, within the service byte limit', () => {
@@ -209,7 +288,11 @@ describe('the /btw entry and its question', () => {
     expect(text.endsWith('Q: q6\nA: a6\n\nNew question: new')).toBe(true);
     // Multi-byte text counts in UTF-8 bytes: the oldest go first until the whole question fits.
     const wide = 'é'.repeat(3000); // 6000 bytes
-    const big = [{ question: 'old', answer: wide }, { question: 'mid', answer: wide }, { question: 'recent', answer: wide }];
+    const big = [
+      { question: 'old', answer: wide },
+      { question: 'mid', answer: wide },
+      { question: 'recent', answer: wide },
+    ];
     const fitted = asideQuestion(big, 'new');
     expect(new TextEncoder().encode(fitted).length).toBeLessThanOrEqual(ASIDE_QUESTION_BYTES);
     expect(fitted).not.toContain('Q: old');
@@ -221,15 +304,17 @@ describe('the /btw entry and its question', () => {
     expect(asideQuestion([], 'alone')).toBe('alone');
   });
 
-  test('belongs to the latest message the owner sent, not a steer or a subagent\'s', () => {
+  test("belongs to the latest message the owner sent, not a steer or a subagent's", () => {
     const at = '2026-10-10T00:00:00Z';
     expect(asideTurn([])).toBe('');
-    expect(asideTurn([
-      { id: 'u1', kind: 'user', time: at },
-      { id: 'a1', kind: 'assistant', time: at },
-      { id: 'u2', kind: 'user', time: at },
-      { id: 's1', kind: 'user', time: at, delivery: 'steer' },
-      { id: 'c1', kind: 'user', time: at, agent_id: 'helper' },
-    ])).toBe('u2');
+    expect(
+      asideTurn([
+        { id: 'u1', kind: 'user', time: at },
+        { id: 'a1', kind: 'assistant', time: at },
+        { id: 'u2', kind: 'user', time: at },
+        { id: 's1', kind: 'user', time: at, delivery: 'steer' },
+        { id: 'c1', kind: 'user', time: at, agent_id: 'helper' },
+      ]),
+    ).toBe('u2');
   });
 });

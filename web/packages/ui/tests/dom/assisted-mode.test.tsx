@@ -34,11 +34,33 @@ test('a runtime that refused assisted shows it disabled with the reason', async 
 });
 
 const session = { id: 't', capabilities: { permissions: true, questions: true } } as unknown as SessionDetail;
-const request: Interaction = { id: 'p', kind: 'permission', title: 'Write file', detail: 'a.txt', state: 'pending', time: '2026-10-09T00:00:00Z', options: [{ id: 'approve_once', label: 'Allow once', allow_once: true }, { id: 'reject', label: 'Deny', reject: true }] };
+const request: Interaction = {
+  id: 'p',
+  kind: 'permission',
+  title: 'Write file',
+  detail: 'a.txt',
+  state: 'pending',
+  time: '2026-10-09T00:00:00Z',
+  options: [
+    { id: 'approve_once', label: 'Allow once', allow_once: true },
+    { id: 'reject', label: 'Deny', reject: true },
+  ],
+};
 
 test('a request the reviewer did not approve says why it still asks', () => {
-  render(<InteractionCard session={session} interaction={{ ...request, assisted: { recommendation: 'requireApproval', model: 'gpt-6-luna', reason: 'writes outside the thread' } }} onUpdate={() => {}} />);
-  expect(screen.getByText('Assisted review (gpt-6-luna) asks for your decision: writes outside the thread')).toBeTruthy();
+  render(
+    <InteractionCard
+      session={session}
+      interaction={{
+        ...request,
+        assisted: { recommendation: 'requireApproval', model: 'gpt-6-luna', reason: 'writes outside the thread' },
+      }}
+      onUpdate={() => {}}
+    />,
+  );
+  expect(
+    screen.getByText('Assisted review (gpt-6-luna) asks for your decision: writes outside the thread'),
+  ).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Allow once' })).toBeTruthy();
 });
 
@@ -51,7 +73,13 @@ test('an unreviewed request shows no review, and an approved one reads as review
 });
 
 test("a permission shows the agent's reason under the request, and none when it gave none", () => {
-  const view = render(<InteractionCard session={session} interaction={{ ...request, intention: 'Record the release notes' }} onUpdate={() => {}} />);
+  const view = render(
+    <InteractionCard
+      session={session}
+      interaction={{ ...request, intention: 'Record the release notes' }}
+      onUpdate={() => {}}
+    />,
+  );
   expect(screen.getByText('Record the release notes')).toBeTruthy();
   view.unmount();
   render(<InteractionCard session={session} interaction={request} onUpdate={() => {}} />);

@@ -24,17 +24,34 @@ const detail: SessionDetail = { ...session, state: 'working', open: true };
 
 /** The selected Thread after its snapshot, with the per-item seqs and body versions a long session holds, and a reply streaming. */
 function streamingState(): State {
-  let state = reducer({ ...initialState, selectedId: detail.id }, { type: 'snapshot', data: { seq: 1, sessions: [detail], session: detail } as never });
+  let state = reducer(
+    { ...initialState, selectedId: detail.id },
+    { type: 'snapshot', data: { seq: 1, sessions: [detail], session: detail } as never },
+  );
   const historyItemSeq = Object.fromEntries(state.detail!.items.map((item, i) => [item.id, 2 + i]));
   const bodyVersions = Object.fromEntries(task.items.map((item, i) => [JSON.stringify(['', item.id]), 2 + i]));
   state = { ...state, historyItemSeq, bodyVersions };
   const reply: Item = { id: 'stream', kind: 'assistant', time: new Date().toISOString(), text: '', partial: true };
-  return reducer(state, { type: 'update', data: { name: 'item', seq: 5000, session_id: detail.id, item: reply, append: true } as UpdateData });
+  return reducer(state, {
+    type: 'update',
+    data: { name: 'item', seq: 5000, session_id: detail.id, item: reply, append: true } as UpdateData,
+  });
 }
 
 const base = streamingState();
 const batches: UpdateData[][] = Array.from({ length: DELTAS / BATCH }, (_, b) =>
-  Array.from({ length: BATCH }, (_, i) => ({ name: 'delta', seq: 5001 + b * BATCH + i, session_id: detail.id, item_id: 'stream', kind: 'assistant', text: 'token ' }) as UpdateData),
+  Array.from(
+    { length: BATCH },
+    (_, i) =>
+      ({
+        name: 'delta',
+        seq: 5001 + b * BATCH + i,
+        session_id: detail.id,
+        item_id: 'stream',
+        kind: 'assistant',
+        text: 'token ',
+      }) as UpdateData,
+  ),
 );
 
 test('reducer', { timeout: TIMEOUT }, async ({ bench }) => {
@@ -74,7 +91,26 @@ test('lib/transcript', { timeout: TIMEOUT }, async ({ bench }) => {
 });
 
 test('Transcript render', { timeout: TIMEOUT }, async ({ bench }) => {
-  const props = { sessionId: detail.id, identityItems: index, turnTimings: [...timings, { id: 'tt-stream', user_item_id: window.findLast(isRealUserTurn)?.id, started_at: new Date().toISOString(), state: 'working' as const }], interactions: [], subagents: [], live: true, working: true, liveCard: true, provider: 'copilot', workdir: '/w' };
+  const props = {
+    sessionId: detail.id,
+    identityItems: index,
+    turnTimings: [
+      ...timings,
+      {
+        id: 'tt-stream',
+        user_item_id: window.findLast(isRealUserTurn)?.id,
+        started_at: new Date().toISOString(),
+        state: 'working' as const,
+      },
+    ],
+    interactions: [],
+    subagents: [],
+    live: true,
+    working: true,
+    liveCard: true,
+    provider: 'copilot',
+    workdir: '/w',
+  };
   let items = window;
   const view = render(<Transcript {...props} items={items} />);
   await bench('one streamed delta re-renders the 150-item window', SLOW, () => {

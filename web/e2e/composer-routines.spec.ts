@@ -1,9 +1,27 @@
 // Routines: a saved first message that starts its own Thread (Routines.tsx, internal/web/routines.go).
 import { conversation, expect, openHome, test } from './harness';
 
-test('a routine created in Routines starts a Thread with Run now; past its daily limit Run now is skipped with the reason', async ({ page, uam, project, model }) => {
+test('a routine created in Routines starts a Thread with Run now; past its daily limit Run now is skipped with the reason', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   // Autopilot keeps the turn going until the agent calls task_complete, which ends it without another model call.
-  model.on({ userMessage: 'check deps' }, { toolCalls: [{ id: 'call_done', name: 'task_complete', arguments: JSON.stringify({ summary: 'Dependencies checked: all current.' }) }] }, {}, 'complete check deps');
+  model.on(
+    { userMessage: 'check deps' },
+    {
+      toolCalls: [
+        {
+          id: 'call_done',
+          name: 'task_complete',
+          arguments: JSON.stringify({ summary: 'Dependencies checked: all current.' }),
+        },
+      ],
+    },
+    {},
+    'complete check deps',
+  );
   const name = `Nightly ${Math.random().toString(36).slice(2, 6)}`;
   await openHome(page);
   await page.getByRole('button', { name: 'Routines', exact: true }).click();
@@ -46,8 +64,22 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
   }
 });
 
-test('a routine\'s budget for each run is on its card and in its form, and the Thread a run starts has it from its first message', async ({ page, uam, project, model }) => {
-  model.on({ userMessage: 'sweep capped' }, { toolCalls: [{ id: 'call_done', name: 'task_complete', arguments: JSON.stringify({ summary: 'Swept within the budget.' }) }] }, {}, 'complete sweep capped');
+test("a routine's budget for each run is on its card and in its form, and the Thread a run starts has it from its first message", async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
+  model.on(
+    { userMessage: 'sweep capped' },
+    {
+      toolCalls: [
+        { id: 'call_done', name: 'task_complete', arguments: JSON.stringify({ summary: 'Swept within the budget.' }) },
+      ],
+    },
+    {},
+    'complete sweep capped',
+  );
   const name = `Capped ${Math.random().toString(36).slice(2, 6)}`;
   await openHome(page);
   await page.getByRole('button', { name: 'Routines', exact: true }).click();
@@ -73,16 +105,23 @@ test('a routine\'s budget for each run is on its card and in its form, and the T
     await expect(card).toContainText('budget 7.5 AI credits a run');
     await card.getByRole('button', { name: 'Run now' }).click();
     await expect(card).toContainText('Finished');
-    const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string; budget?: { credits?: number }; runs: { task_id?: string }[] }[] };
+    const { routines } = (await uam.api('GET', '/api/routines')) as {
+      routines: { id: string; name: string; budget?: { credits?: number }; runs: { task_id?: string }[] }[];
+    };
     const routine = routines.find((r) => r.name === name)!;
     expect(routine.budget).toEqual({ credits: 7.5 });
-    const thread = (await uam.api('GET', `/api/sessions/${routine.runs[0].task_id}`)) as { budget?: { credits?: number; spent: number; reached?: boolean } };
+    const thread = (await uam.api('GET', `/api/sessions/${routine.runs[0].task_id}`)) as {
+      budget?: { credits?: number; spent: number; reached?: boolean };
+    };
     expect(thread.budget).toMatchObject({ credits: 7.5, spent: 0 });
     expect(thread.budget?.reached).toBeFalsy();
 
     // A quota limit comes through the API only, here after the page read the routine: the form, whose copy has none,
     // changes the credits and leaves the quota limit as it is.
-    const budgetOf = async () => ((await uam.api('GET', '/api/routines')) as { routines: { name: string; budget?: unknown }[] }).routines.find((r) => r.name === name)!.budget;
+    const budgetOf = async () =>
+      ((await uam.api('GET', '/api/routines')) as { routines: { name: string; budget?: unknown }[] }).routines.find(
+        (r) => r.name === name,
+      )!.budget;
     await uam.api('PATCH', `/api/routines/${routine.id}`, { budget: { quota_percent: 80 } });
     expect(await budgetOf()).toEqual({ credits: 7.5, quota_percent: 80 });
     await card.getByRole('button', { name: 'Edit' }).click();

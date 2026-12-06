@@ -5,13 +5,19 @@ import { registerHooks } from 'node:module';
 // The browser resolves extensionless TypeScript imports; node's strip-types runner does not.
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
-    return nextResolve(['./lib/models', './lib/reads', './lib/preview'].includes(specifier) ? `${specifier}.ts` : specifier, context);
+    return nextResolve(
+      ['./lib/models', './lib/reads', './lib/preview'].includes(specifier) ? `${specifier}.ts` : specifier,
+      context,
+    );
   },
 });
 const { resolveTaskDefaults } = await import('../src/api.ts');
 hooks.deregister();
 
-const sizes = [{ id: 'default', tokens: 200 }, { id: 'long_context', tokens: 900 }];
+const sizes = [
+  { id: 'default', tokens: 200 },
+  { id: 'long_context', tokens: 900 },
+];
 const copilot = {
   name: 'copilot',
   display_name: 'GitHub Copilot',
@@ -39,7 +45,11 @@ test('defaults the catalog still offers are kept as they are', () => {
 test('new tasks fall back to a visible model when the project default is hidden', () => {
   const d = { provider: 'copilot', model: 'haiku', effort: 'high', context_size: 'long_context', mode: 'yolo' };
   assert.deepEqual(resolveTaskDefaults(meta, d, { copilot: ['haiku'] }), { ...fallback, mode: 'yolo' });
-  assert.deepEqual(resolveTaskDefaults(meta, d, { copilot: ['haiku', 'auto'] }), { ...fallback, model: 'mini', mode: 'yolo' });
+  assert.deepEqual(resolveTaskDefaults(meta, d, { copilot: ['haiku', 'auto'] }), {
+    ...fallback,
+    model: 'mini',
+    mode: 'yolo',
+  });
 });
 
 test('effort and context size survive only where the model and provider offer them', () => {

@@ -7,7 +7,14 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LLMock, type ChatCompletionRequest, type Fixture, type FixtureMatch, type FixtureOpts, type FixtureResponse } from '@copilotkit/aimock';
+import {
+  LLMock,
+  type ChatCompletionRequest,
+  type Fixture,
+  type FixtureMatch,
+  type FixtureOpts,
+  type FixtureResponse,
+} from '@copilotkit/aimock';
 import { test as base, expect, type Page } from '@playwright/test';
 
 export { expect };
@@ -47,8 +54,11 @@ export type Project = { id: string; name: string; dir: string; branch_link?: str
 type ToolCall = { id: string; name: string; arguments: Record<string, unknown> };
 
 const textOf = (content: unknown): string =>
-  typeof content === 'string' ? content
-    : Array.isArray(content) ? content.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('') : '';
+  typeof content === 'string'
+    ? content
+    : Array.isArray(content)
+      ? content.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('')
+      : '';
 
 /** The main agent's requests carry its tools and the session's directory in the system prompt; uam's background calls do neither. */
 const isAgentIn = (req: ChatCompletionRequest, dir: string) =>
@@ -79,7 +89,8 @@ export class Model {
    * contains `prompt` (a background call: no tools, no directory).
    */
   title(prompt: string, title: string): this {
-    const isTitle = (req: ChatCompletionRequest) => !req.tools?.length && req.messages.some((m) => m.role === 'system' && textOf(m.content).includes('title'));
+    const isTitle = (req: ChatCompletionRequest) =>
+      !req.tools?.length && req.messages.some((m) => m.role === 'system' && textOf(m.content).includes('title'));
     return this.add({ userMessage: prompt, predicate: isTitle }, { content: title }, {}, `title ${prompt}`);
   }
 
@@ -110,14 +121,24 @@ export class Model {
   toolRound(prompt: string, calls: ToolCall[], final: string, opts: FixtureOpts = {}): this {
     const last = calls[calls.length - 1].id;
     this.on({ toolCallId: last }, { content: final }, {}, `result of ${last}`);
-    return this.on({ userMessage: prompt }, {
-      toolCalls: calls.map((c) => ({ id: c.id, name: c.name, arguments: JSON.stringify(c.arguments) })),
-    }, opts, `tools for ${prompt}`);
+    return this.on(
+      { userMessage: prompt },
+      {
+        toolCalls: calls.map((c) => ({ id: c.id, name: c.name, arguments: JSON.stringify(c.arguments) })),
+      },
+      opts,
+      `tools for ${prompt}`,
+    );
   }
 
   /** Answers `prompt` with an upstream error; the CLI retries it before the turn fails. */
   fail(prompt: string, status: number, message: string): this {
-    return this.on({ userMessage: prompt }, { status, error: { message, type: status === 429 ? 'rate_limit_error' : 'server_error' } }, {}, `fail ${prompt}`);
+    return this.on(
+      { userMessage: prompt },
+      { status, error: { message, type: status === 429 ? 'rate_limit_error' : 'server_error' } },
+      {},
+      `fail ${prompt}`,
+    );
   }
 
   /** Every request of this test that a script answered, oldest first. */
@@ -132,14 +153,17 @@ const workerRoot = (index: number) => fs.mkdtempSync(path.join(os.tmpdir(), `uam
 
 export function binary(): string {
   const bin = process.env.UAM_E2E_BIN;
-  if (!bin) throw new Error('UAM_E2E_BIN must name a built uam binary (make build writes bin/uam; make test-ui sets it)');
+  if (!bin)
+    throw new Error('UAM_E2E_BIN must name a built uam binary (make build writes bin/uam; make test-ui sets it)');
   if (!path.isAbsolute(bin)) throw new Error(`UAM_E2E_BIN must be an absolute path, got ${bin}`);
   try {
     fs.accessSync(bin, fs.constants.X_OK);
   } catch {
     throw new Error(`UAM_E2E_BIN ${bin} is not an executable file: run make build`);
   }
-  const onPath = (process.env.PATH ?? '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, 'copilot')));
+  const onPath = (process.env.PATH ?? '')
+    .split(path.delimiter)
+    .some((d) => d && fs.existsSync(path.join(d, 'copilot')));
   if (!onPath) throw new Error('the Copilot CLI (copilot) must be on PATH: npm install -g @github/copilot');
   return bin;
 }
@@ -148,27 +172,55 @@ export function binary(): string {
  * Starts `uam __web`, the service process `uam web` spawns, so the harness owns its PID, its process group and its readiness report.
  * `extraEnv` adds variables to its environment (a case's own test hooks).
  */
-export async function startService(bin: string, root: string, listen = '127.0.0.1:0', extraEnv: Record<string, string> = {}): Promise<{ proc: ChildProcess; url: string }> {
-  const dirs = { home: path.join(root, 'home'), config: path.join(root, 'config'), run: path.join(root, 'run'), cache: path.join(root, 'cache') };
+export async function startService(
+  bin: string,
+  root: string,
+  listen = '127.0.0.1:0',
+  extraEnv: Record<string, string> = {},
+): Promise<{ proc: ChildProcess; url: string }> {
+  const dirs = {
+    home: path.join(root, 'home'),
+    config: path.join(root, 'config'),
+    run: path.join(root, 'run'),
+    cache: path.join(root, 'cache'),
+  };
   for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   // Keeps uam from installing a systemd unit for this service.
   fs.writeFileSync(path.join(dirs.config, 'boot-service-removed'), '');
   const out = fs.openSync(path.join(root, 'stdout.log'), 'a');
   // No GH_*, GITHUB_*, COPILOT_* or XDG_* variable: the CLI stays signed out and touches nothing of the developer's.
-  const env = { PATH: process.env.PATH ?? '', HOME: dirs.home, LANG: 'C.UTF-8', UAM_CONFIG_DIR: dirs.config, UAM_SESSION_DIR: dirs.run, UAM_CACHE_DIR: dirs.cache, UAM_WEB_READY_FD: '3', ...extraEnv };
-  const proc = spawn(bin, ['__web', '--listen', listen], { cwd: dirs.home, env, stdio: ['ignore', out, out, 'pipe'], detached: true });
+  const env = {
+    PATH: process.env.PATH ?? '',
+    HOME: dirs.home,
+    LANG: 'C.UTF-8',
+    UAM_CONFIG_DIR: dirs.config,
+    UAM_SESSION_DIR: dirs.run,
+    UAM_CACHE_DIR: dirs.cache,
+    UAM_WEB_READY_FD: '3',
+    ...extraEnv,
+  };
+  const proc = spawn(bin, ['__web', '--listen', listen], {
+    cwd: dirs.home,
+    env,
+    stdio: ['ignore', out, out, 'pipe'],
+    detached: true,
+  });
   fs.closeSync(out);
   const ready = proc.stdio[3] as NodeJS.ReadableStream;
   let report = '';
   ready.setEncoding('utf8');
-  ready.on('data', (chunk: string) => { report += chunk; });
+  ready.on('data', (chunk: string) => {
+    report += chunk;
+  });
   await Promise.race([
     once(ready, 'end'),
     once(proc, 'exit'),
     new Promise((_, reject) => setTimeout(() => reject(new Error('uam did not report ready within 30s')), 30_000)),
   ]);
   if (report.trim() !== 'ok') {
-    throw new Error(`uam did not start: ${report.trim() || 'exited'}\n${fs.readFileSync(path.join(root, 'stdout.log'), 'utf8')}`);
+    throw new Error(
+      `uam did not start: ${report.trim() || 'exited'}\n${fs.readFileSync(path.join(root, 'stdout.log'), 'utf8')}`,
+    );
   }
   const state = JSON.parse(fs.readFileSync(path.join(dirs.run, 'web.json'), 'utf8')) as { listen: string };
   return { proc, url: `http://${state.listen}` };
@@ -191,56 +243,92 @@ export async function stopService(proc: ChildProcess) {
 let projects = 0;
 
 export const test = base.extend<{ workdir: string; project: Project; model: Model; journal: void }, { uam: Service }>({
-  // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from this pattern.
-  uam: [async ({}, use, workerInfo) => {
-    const bin = binary();
-    const root = workerRoot(workerInfo.workerIndex);
-    const mock = new LLMock({ host: '127.0.0.1', port: 0, logLevel: 'silent' });
-    await mock.start();
-    const { proc, url } = await startService(bin, root);
-    const token = fs.readFileSync(path.join(root, 'config', 'web-token'), 'utf8').trim();
-    const login = await fetch(`${url}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
-    if (login.status !== 204) throw new Error(`login answered ${login.status}`);
-    const cookie = login.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
-    const api = async (method: string, route: string, body?: unknown) => {
-      const res = await fetch(url + route, { method, headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
-      if (!res.ok) throw new Error(`${method} ${route}: ${res.status} ${await res.text()}`);
-      return res.status === 204 ? null : res.json();
-    };
-    const templateRepo = path.join(root, 'template-repo');
-    fs.mkdirSync(templateRepo, { recursive: true });
-    fs.writeFileSync(path.join(templateRepo, 'README.md'), '# Fixture\n');
-    const initGit = (...args: string[]) => execFileSync('git', ['-c', 'user.name=uam e2e', '-c', 'user.email=e2e@example.invalid', ...args], { cwd: templateRepo, stdio: 'pipe' });
-    initGit('init', '-q', '-b', 'main');
-    initGit('add', 'README.md');
-    initGit('commit', '-q', '-m', 'init');
-    const svc: Service = {
-      url, token, mock, api, home: path.join(root, 'home'), templateRepo, log: path.join(root, 'cache', 'uam.log'),
-      scripts: [], served: [], unscripted: [], dir: '',
-      apply: () => {
-        mock.clearFixtures();
-        mock.addFixtures([...svc.scripts, catchAll]);
-      },
-    };
-    const catchAll: Fixture = {
-      match: {},
-      response: (req) => {
-        if (svc.dir && isAgentIn(req, svc.dir)) svc.unscripted.push(req);
-        return { content: BACKGROUND_REPLY };
-      },
-    };
-    svc.apply();
-    await api('PATCH', '/api/settings', {
-      custom_models: [{ name: MOCK_MODEL.name, display_name: MOCK_MODEL.displayName, base_url: `${mock.url}/v1`, model_id: MOCK_MODEL.modelId, api_key: 'mock-key', api_key_env: '' }],
-    });
-    try {
-      await use(svc);
-    } finally {
-      await stopService(proc);
-      await mock.stop();
-      fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
-    }
-  }, { scope: 'worker', timeout: 90_000 }],
+  uam: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from this pattern.
+    async ({}, use, workerInfo) => {
+      const bin = binary();
+      const root = workerRoot(workerInfo.workerIndex);
+      const mock = new LLMock({ host: '127.0.0.1', port: 0, logLevel: 'silent' });
+      await mock.start();
+      const { proc, url } = await startService(bin, root);
+      const token = fs.readFileSync(path.join(root, 'config', 'web-token'), 'utf8').trim();
+      const login = await fetch(`${url}/api/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+      if (login.status !== 204) throw new Error(`login answered ${login.status}`);
+      const cookie = login.headers
+        .getSetCookie()
+        .map((c) => c.split(';')[0])
+        .join('; ');
+      const api = async (method: string, route: string, body?: unknown) => {
+        const res = await fetch(url + route, {
+          method,
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(`${method} ${route}: ${res.status} ${await res.text()}`);
+        return res.status === 204 ? null : res.json();
+      };
+      const templateRepo = path.join(root, 'template-repo');
+      fs.mkdirSync(templateRepo, { recursive: true });
+      fs.writeFileSync(path.join(templateRepo, 'README.md'), '# Fixture\n');
+      const initGit = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.name=uam e2e', '-c', 'user.email=e2e@example.invalid', ...args], {
+          cwd: templateRepo,
+          stdio: 'pipe',
+        });
+      initGit('init', '-q', '-b', 'main');
+      initGit('add', 'README.md');
+      initGit('commit', '-q', '-m', 'init');
+      const svc: Service = {
+        url,
+        token,
+        mock,
+        api,
+        home: path.join(root, 'home'),
+        templateRepo,
+        log: path.join(root, 'cache', 'uam.log'),
+        scripts: [],
+        served: [],
+        unscripted: [],
+        dir: '',
+        apply: () => {
+          mock.clearFixtures();
+          mock.addFixtures([...svc.scripts, catchAll]);
+        },
+      };
+      const catchAll: Fixture = {
+        match: {},
+        response: (req) => {
+          if (svc.dir && isAgentIn(req, svc.dir)) svc.unscripted.push(req);
+          return { content: BACKGROUND_REPLY };
+        },
+      };
+      svc.apply();
+      await api('PATCH', '/api/settings', {
+        custom_models: [
+          {
+            name: MOCK_MODEL.name,
+            display_name: MOCK_MODEL.displayName,
+            base_url: `${mock.url}/v1`,
+            model_id: MOCK_MODEL.modelId,
+            api_key: 'mock-key',
+            api_key_env: '',
+          },
+        ],
+      });
+      try {
+        await use(svc);
+      } finally {
+        await stopService(proc);
+        await mock.stop();
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+      }
+    },
+    { scope: 'worker', timeout: 90_000 },
+  ],
 
   baseURL: async ({ uam }, use) => use(uam.url),
 
@@ -271,28 +359,43 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
   // Runs around every test: resets the scripts, attaches the journal and the
   // service log when the test failed, and fails a test whose agent made a
   // model call no script answered.
-  journal: [async ({ uam }, use, testInfo) => {
-    const logStart = fs.existsSync(uam.log) ? fs.statSync(uam.log).size : 0;
-    uam.scripts = [];
-    uam.served = [];
-    uam.unscripted = [];
-    uam.apply();
-    await use();
-    if (testInfo.status !== testInfo.expectedStatus) {
-      const compact = (r: ChatCompletionRequest) => ({ model: r.model, tools: r.tools?.map((t) => t.function.name), messages: r.messages });
-      await testInfo.attach('aimock-journal.json', {
-        contentType: 'application/json',
-        body: JSON.stringify({ served: uam.served.map((s) => ({ fixture: s.fixture, ...compact(s.request) })), unscripted: uam.unscripted.map(compact), http: uam.mock.getRequests() }, null, 1),
-      });
-      const log = fs.existsSync(uam.log) ? fs.readFileSync(uam.log).subarray(logStart).toString('utf8') : '';
-      await testInfo.attach('uam.log', { contentType: 'text/plain', body: log });
-    }
-    const unscripted = uam.unscripted.map(lastUserText);
-    uam.dir = '';
-    uam.scripts = [];
-    uam.apply();
-    expect(unscripted, 'agent model calls no script answered').toEqual([]);
-  }, { auto: true }],
+  journal: [
+    async ({ uam }, use, testInfo) => {
+      const logStart = fs.existsSync(uam.log) ? fs.statSync(uam.log).size : 0;
+      uam.scripts = [];
+      uam.served = [];
+      uam.unscripted = [];
+      uam.apply();
+      await use();
+      if (testInfo.status !== testInfo.expectedStatus) {
+        const compact = (r: ChatCompletionRequest) => ({
+          model: r.model,
+          tools: r.tools?.map((t) => t.function.name),
+          messages: r.messages,
+        });
+        await testInfo.attach('aimock-journal.json', {
+          contentType: 'application/json',
+          body: JSON.stringify(
+            {
+              served: uam.served.map((s) => ({ fixture: s.fixture, ...compact(s.request) })),
+              unscripted: uam.unscripted.map(compact),
+              http: uam.mock.getRequests(),
+            },
+            null,
+            1,
+          ),
+        });
+        const log = fs.existsSync(uam.log) ? fs.readFileSync(uam.log).subarray(logStart).toString('utf8') : '';
+        await testInfo.attach('uam.log', { contentType: 'text/plain', body: log });
+      }
+      const unscripted = uam.unscripted.map(lastUserText);
+      uam.dir = '';
+      uam.scripts = [];
+      uam.apply();
+      expect(unscripted, 'agent model calls no script answered').toEqual([]);
+    },
+    { auto: true },
+  ],
 });
 
 /**
@@ -300,8 +403,11 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
  * Project the New thread palette asks which.
  */
 export async function newThread(page: Page, project: Project) {
-  await page.getByRole('navigation', { name: 'Threads' }).or(page.getByRole('navigation', { name: 'Sidebar' }))
-    .getByRole('button', { name: 'New thread', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Threads' })
+    .or(page.getByRole('navigation', { name: 'Sidebar' }))
+    .getByRole('button', { name: 'New thread', exact: true })
+    .click();
   const palette = page.getByRole('dialog', { name: 'New thread' });
   const draft = page.getByText(`New thread in ${project.name}`, { exact: true });
   await expect(palette.or(draft)).toBeVisible();

@@ -18,9 +18,26 @@ function fixture(autopilot: boolean, id = 't1', change: (task: SessionDetail) =>
 
 /** Task t16 waiting on a plan review that offers every action. */
 function planned(task: SessionDetail, overrides: Partial<PlanReview> = {}) {
-  const plan: PlanReview = { request_id: 'plan-review', summary: 'Keep data and validate it', revision: 1, content: '# Plan', actions: ['autopilot', 'autopilot_fleet', 'interactive', 'exit_only'], recommended: 'autopilot', ...overrides };
+  const plan: PlanReview = {
+    request_id: 'plan-review',
+    summary: 'Keep data and validate it',
+    revision: 1,
+    content: '# Plan',
+    actions: ['autopilot', 'autopilot_fleet', 'interactive', 'exit_only'],
+    recommended: 'autopilot',
+    ...overrides,
+  };
   task.capabilities.plan = true;
-  task.interactions = [{ id: plan.request_id, kind: 'plan_review', title: 'Plan ready', state: 'pending', time: new Date().toISOString(), plan }];
+  task.interactions = [
+    {
+      id: plan.request_id,
+      kind: 'plan_review',
+      title: 'Plan ready',
+      state: 'pending',
+      time: new Date().toISOString(),
+      plan,
+    },
+  ];
   task.state = 'awaiting_answer';
   task.pending = 1;
 }
@@ -46,7 +63,9 @@ describe('the Autopilot setting, off', () => {
   });
 
   test('in Allow all a typed Autopilot command is refused at once, with no question about a pair that cannot be entered', async () => {
-    fixture(false, 't1', (task) => { task.mode = 'yolo'; });
+    fixture(false, 't1', (task) => {
+      task.mode = 'yolo';
+    });
     const { user } = await openTask('t1');
     await screen.findByRole('button', { name: 'Permissions and execution: Allow all · Interactive' });
     await user.type(composer(), '/goal on');
@@ -57,7 +76,9 @@ describe('the Autopilot setting, off', () => {
   });
 
   test('a thread whose last reading is a stale Autopilot can only leave it', async () => {
-    fixture(false, 't1', (task) => { task.execution = { known: false, mode: 'autopilot' }; });
+    fixture(false, 't1', (task) => {
+      task.execution = { known: false, mode: 'autopilot' };
+    });
     const { user } = await openTask('t1');
     const menu = await openMenu(user, /^Permissions and execution: Safe · Execution unknown/);
     const interactive = await menu.findByRole('menuitemradio', { name: /^Interactive/ });
@@ -68,7 +89,9 @@ describe('the Autopilot setting, off', () => {
   });
 
   test('a thread still in Autopilot keeps the choice, to leave it', async () => {
-    fixture(false, 't1', (task) => { task.execution = { known: true, mode: 'autopilot' }; });
+    fixture(false, 't1', (task) => {
+      task.execution = { known: true, mode: 'autopilot' };
+    });
     const { user } = await openTask('t1');
     const menu = await openMenu(user, 'Permissions and execution: Safe · Autopilot');
     const interactive = await menu.findByRole('menuitemradio', { name: /^Interactive/ });
@@ -98,7 +121,9 @@ describe('the Autopilot setting, off', () => {
     const card = within(await screen.findByRole('region', { name: 'High risk' }));
     const toggle = card.getByRole('switch', { name: 'Autopilot' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(/keeps working, turn after turn, without waiting for you/);
+    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
+      /keeps working, turn after turn, without waiting for you/,
+    );
     await user.click(toggle);
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
     await waitFor(() => expect(state.settings.autopilot).toBe(true));
@@ -107,7 +132,12 @@ describe('the Autopilot setting, off', () => {
 
 describe('the Autopilot setting, on: Allow all with Autopilot is confirmed on every way in', () => {
   test('a plan approved into autopilot on an Allow all thread asks first', async () => {
-    fixture(true, 't16', (task) => { planned(task); task.mode = 'yolo'; task.capabilities.execution_modes = true; task.execution = { known: true, mode: 'plan' }; });
+    fixture(true, 't16', (task) => {
+      planned(task);
+      task.mode = 'yolo';
+      task.capabilities.execution_modes = true;
+      task.execution = { known: true, mode: 'plan' };
+    });
     const { user, mock } = await openTask('t16');
     await box().findByText('Plan ready');
     const row = box().getByRole('radio', { name: 'Implement in autopilot' });
@@ -120,7 +150,9 @@ describe('the Autopilot setting, on: Allow all with Autopilot is confirmed on ev
   });
 
   test('the same plan on a Safe thread, or an interactive action, is not asked about', async () => {
-    fixture(true, 't16', (task) => { planned(task, { recommended: 'autopilot_fleet' }); });
+    fixture(true, 't16', (task) => {
+      planned(task, { recommended: 'autopilot_fleet' });
+    });
     const { user, mock } = await openTask('t16');
     await box().findByText('Plan ready');
     const row = box().getByRole('radio', { name: 'Implement with subagents' });
@@ -131,8 +163,16 @@ describe('the Autopilot setting, on: Allow all with Autopilot is confirmed on ev
   });
 
   test('/permissions on in an Autopilot thread asks first, as /permissions allow-all does', async () => {
-    const state = fixture(true, 't1', (task) => { task.execution = { known: true, mode: 'autopilot' }; });
-    state.commands.push({ name: 'permissions', description: 'Manage this Thread’s permission policy', kind: 'command', input_hint: '[on|off|show]', allow_during_turn: true });
+    const state = fixture(true, 't1', (task) => {
+      task.execution = { known: true, mode: 'autopilot' };
+    });
+    state.commands.push({
+      name: 'permissions',
+      description: 'Manage this Thread’s permission policy',
+      kind: 'command',
+      input_hint: '[on|off|show]',
+      allow_during_turn: true,
+    });
     const { user } = await openTask('t1');
     await screen.findByRole('button', { name: 'Permissions and execution: Safe · Autopilot' });
     for (const arg of ['on', 'allow-all']) {
@@ -149,15 +189,24 @@ describe('the Autopilot setting, on: Allow all with Autopilot is confirmed on ev
 });
 
 test('a stale execution reading says so in the label, beside the glyph that still rates it', async () => {
-  fixture(true, 't1', (task) => { task.mode = 'yolo'; task.execution = { known: false, mode: 'autopilot' }; });
+  fixture(true, 't1', (task) => {
+    task.mode = 'yolo';
+    task.execution = { known: false, mode: 'autopilot' };
+  });
   await openTask('t1');
-  expect(await screen.findByRole('button', { name: /^Permissions and execution: Allow all · Execution unknown/ })).toBeTruthy();
+  expect(
+    await screen.findByRole('button', { name: /^Permissions and execution: Allow all · Execution unknown/ }),
+  ).toBeTruthy();
 });
 
 test('the mock, as the service, takes any word but off as an objective: refused while the setting is off', async () => {
   fixture(false);
   install();
-  const run = (args: string) => fetch('/api/sessions/t1/command', { method: 'POST', body: JSON.stringify({ request_id: crypto.randomUUID(), name: 'autopilot', arguments: args }) });
+  const run = (args: string) =>
+    fetch('/api/sessions/t1/command', {
+      method: 'POST',
+      body: JSON.stringify({ request_id: crypto.randomUUID(), name: 'autopilot', arguments: args }),
+    });
   const mode = async () => ((await (await fetch('/api/sessions/t1')).json()) as SessionDetail).execution?.mode;
   expect((await run('show')).status).toBe(403);
   expect(await mode()).toBe('interactive');

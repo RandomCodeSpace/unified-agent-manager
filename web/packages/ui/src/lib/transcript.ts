@@ -38,7 +38,23 @@ const KEYS: Record<string, string[]> = {
   read_agent: ['agent_id'],
   write_agent: ['agent_id'],
 };
-const GENERIC = ['command', 'cmd', 'url', 'path', 'file_path', 'filePath', 'pattern', 'query', 'skill', 'name', 'description', 'question', 'prompt', 'fact', 'intent'];
+const GENERIC = [
+  'command',
+  'cmd',
+  'url',
+  'path',
+  'file_path',
+  'filePath',
+  'pattern',
+  'query',
+  'skill',
+  'name',
+  'description',
+  'question',
+  'prompt',
+  'fact',
+  'intent',
+];
 
 /** Most characters a row's argument keeps; CSS ellipsises what still does not fit. */
 const MAX_ARG = 300;
@@ -95,7 +111,9 @@ export function toolLabel(tool: ToolCall | undefined): { name: string; arg: stri
   }
   if (title) {
     const space = title.indexOf(' ');
-    return space > 0 ? { name: title.slice(0, space), arg: arg || oneLine(title.slice(space + 1)) } : { name: title, arg };
+    return space > 0
+      ? { name: title.slice(0, space), arg: arg || oneLine(title.slice(space + 1)) }
+      : { name: title, arg };
   }
   return { name: 'Tool', arg };
 }
@@ -135,7 +153,7 @@ export function readableInput(name: string, input: string): { kind: 'command' | 
 function shellOf(tool: ToolCall): string {
   const named = tool.shell_id ?? inputOf(tool)?.shellId;
   if (typeof named === 'string' && named) return named;
-  return toolKind(tool.name) === 'command' ? /shellId: ([^\s>]+)/.exec(tool.output ?? '')?.[1] ?? '' : '';
+  return toolKind(tool.name) === 'command' ? (/shellId: ([^\s>]+)/.exec(tool.output ?? '')?.[1] ?? '') : '';
 }
 
 /** A tool call a restart cut, as the interrupted card shows it: `text` is for display only and may be shortened. */
@@ -174,7 +192,9 @@ export function interruptedCall(items: readonly Item[], stoppedAt?: string): Int
     // uam's stop closed the client mid-prompt, so the CLI denied it unasked: it never ran. Only when it ended after that
     // stop began; any other unasked denial was a real one. The CLI can also die between recording that denial and the
     // call's failure: the record then keeps it running, and it never ran either.
-    const unasked = !!tool?.unasked && (tool.status === 'running' || (tool.status === 'failed' && !!it.ended_at && Date.parse(it.ended_at) >= stop));
+    const unasked =
+      !!tool?.unasked &&
+      (tool.status === 'running' || (tool.status === 'failed' && !!it.ended_at && Date.parse(it.ended_at) >= stop));
     if (it.kind !== 'tool' || !tool || (tool.status !== 'running' && tool.status !== 'pending' && !unasked)) continue;
     const shell = toolKind(tool.name) === 'command' ? '' : shellOf(tool);
     let starter: Item | undefined;
@@ -183,7 +203,12 @@ export function interruptedCall(items: readonly Item[], stoppedAt?: string): Int
       if (x.tool && !x.agent_id && toolKind(x.tool.name) === 'command' && shellOf(x.tool) === shell) starter = x;
     }
     const named = starter ?? it;
-    return { id: named.id, name: named.tool!.name, ...callText(named.tool!), waiting: tool.status === 'pending' || unasked };
+    return {
+      id: named.id,
+      name: named.tool!.name,
+      ...callText(named.tool!),
+      waiting: tool.status === 'pending' || unasked,
+    };
   }
   return null;
 }
@@ -197,7 +222,8 @@ export function rerunText(call: InterruptedCall, body: Item | null): string {
   const tool = body && body.id === call.id && !body.clipped ? body.tool : undefined;
   const read = call.command && tool?.input ? readableInput(tool.name, tool.input) : null;
   const text = read?.kind === 'command' ? read.text.trim() : '';
-  if (!text) return `Re-run the ${call.command ? 'shell command' : `\`${call.name}\` tool call`} that was interrupted by the restart (call ${call.id}).`;
+  if (!text)
+    return `Re-run the ${call.command ? 'shell command' : `\`${call.name}\` tool call`} that was interrupted by the restart (call ${call.id}).`;
   // A multi-line command or one with a backtick does not fit inline code: a fence longer than its longest backtick run holds it.
   if (!/[`\n]/.test(text)) return `Re-run the interrupted command: \`${text}\``;
   const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
@@ -217,7 +243,13 @@ export function transcriptWindowStart(items: Item[], before = items.length): num
 }
 
 /** Hidden rows keep their decisions; they must not reappear as unrelated loose requests. */
-export function windowInteractions(items: Item[], interactions: Interaction[], start: number, hasEarlier = false, hasLater = false): Interaction[] {
+export function windowInteractions(
+  items: Item[],
+  interactions: Interaction[],
+  start: number,
+  hasEarlier = false,
+  hasLater = false,
+): Interaction[] {
   if (start === 0 && !hasEarlier && !hasLater) return interactions;
   if (!items[start]) return [];
   const indices = new Map(items.map((it, index) => [it.id, index]));
@@ -241,15 +273,29 @@ export const ASSISTED_RESOLUTION = 'allowed (assisted review)';
 export const REVIEWED_RESOLUTION = 'allowed (reviewed)';
 
 /** A question's mark by its state: answered is fine, declined is a denial, the rest is gone. */
-const QUESTION_TONE: Record<InteractionState, 'ok' | 'denied' | 'gone'> = { pending: 'gone', answered: 'ok', rejected: 'denied', expired: 'gone' };
+const QUESTION_TONE: Record<InteractionState, 'ok' | 'denied' | 'gone'> = {
+  pending: 'gone',
+  answered: 'ok',
+  rejected: 'denied',
+  expired: 'gone',
+};
 
 /** The word on a tool row's approval mark and the full resolution behind it. */
 export function approvalMark(ix: Interaction): { word: string; full: string; tone: 'ok' | 'denied' | 'gone' } {
   const resolution = ix.resolution ? ` · ${ix.resolution}` : '';
   const full = `${ix.title} · ${STATE_TEXT[ix.state]}${resolution}`;
-  if (ix.kind === 'question') return { word: ix.elicitation && ix.state === 'rejected' && ix.resolution === CANCELLED ? CANCELLED : STATE_TEXT[ix.state].toLowerCase(), full, tone: QUESTION_TONE[ix.state] };
+  if (ix.kind === 'question')
+    return {
+      word:
+        ix.elicitation && ix.state === 'rejected' && ix.resolution === CANCELLED
+          ? CANCELLED
+          : STATE_TEXT[ix.state].toLowerCase(),
+      full,
+      tone: QUESTION_TONE[ix.state],
+    };
   if (ix.resolution === YOLO_RESOLUTION) return { word: 'auto', full, tone: 'ok' };
-  if (ix.resolution === ASSISTED_RESOLUTION || ix.resolution === REVIEWED_RESOLUTION) return { word: 'reviewed', full, tone: 'ok' };
+  if (ix.resolution === ASSISTED_RESOLUTION || ix.resolution === REVIEWED_RESOLUTION)
+    return { word: 'reviewed', full, tone: 'ok' };
   switch (ix.state) {
     case 'answered':
       return { word: 'allowed', full, tone: 'ok' };
@@ -287,7 +333,9 @@ export function linkInteractions(items: Item[], interactions: Interaction[], age
   // The same requests over the same tool calls give the same result object, so rows memoised
   // on their requests hold while text streams into other items.
   let sig = '';
-  for (const it of items) if (it.kind === 'tool' && (it.agent_id ?? '') === agentId) sig += `${it.id}\u0000${it.tool?.name === ASK_TOOL ? askedText(it.tool) : ''}\u0001`;
+  for (const it of items)
+    if (it.kind === 'tool' && (it.agent_id ?? '') === agentId)
+      sig += `${it.id}\u0000${it.tool?.name === ASK_TOOL ? askedText(it.tool) : ''}\u0001`;
   const byAgent = linkCache.get(interactions) ?? new Map<string, { sig: string; links: Links }>();
   linkCache.set(interactions, byAgent);
   const hit = byAgent.get(agentId);
@@ -301,8 +349,13 @@ export function linkInteractions(items: Item[], interactions: Interaction[], age
 
 const linkCache = new WeakMap<Interaction[], Map<string, { sig: string; links: Links }>>();
 
-const sameRequests = (a: readonly Interaction[] | undefined, b: readonly Interaction[]) => a?.length === b.length && a.every((x, i) => x === b[i]);
-const sameLinks = (a: Links, b: Links) => sameRequests(a.loose, b.loose) && sameRequests(a.questions, b.questions) && a.linked.size === b.linked.size && [...b.linked].every(([id, list]) => sameRequests(a.linked.get(id), list));
+const sameRequests = (a: readonly Interaction[] | undefined, b: readonly Interaction[]) =>
+  a?.length === b.length && a.every((x, i) => x === b[i]);
+const sameLinks = (a: Links, b: Links) =>
+  sameRequests(a.loose, b.loose) &&
+  sameRequests(a.questions, b.questions) &&
+  a.linked.size === b.linked.size &&
+  [...b.linked].every(([id, list]) => sameRequests(a.linked.get(id), list));
 
 function placeInteractions(items: Item[], interactions: Interaction[], agentId: string): Links {
   const linked = new Map<string, Interaction[]>();
@@ -316,7 +369,9 @@ function placeInteractions(items: Item[], interactions: Interaction[], agentId: 
     const text = it.tool?.name === ASK_TOOL ? askedText(it.tool) : '';
     if (text) asked.set(text, [...(asked.get(text) ?? []), it.id]);
   }
-  const mine = interactions.filter((ix) => ix.kind !== 'plan_review' && (ix.agent_id ?? '') === agentId).sort((a, b) => a.time.localeCompare(b.time));
+  const mine = interactions
+    .filter((ix) => ix.kind !== 'plan_review' && (ix.agent_id ?? '') === agentId)
+    .sort((a, b) => a.time.localeCompare(b.time));
   const claimed = new Set(mine.map((ix) => ix.tool_call_id).filter((id): id is string => !!id && tools.has(id)));
   const place = (id: string, ix: Interaction) => linked.set(id, [...(linked.get(id) ?? []), ix]);
   for (const ix of mine) {
@@ -394,25 +449,45 @@ const RESOLVED = /^Answered:\s*/;
  * reads the same after a reload or a restart, when history carries no interactions. A
  * call still open when the turn is not live got no answer. Null when neither is a question.
  */
-export function questionOf(tool: ToolCall | undefined, interaction: Interaction | undefined, live: boolean): AskedQuestion | null {
+export function questionOf(
+  tool: ToolCall | undefined,
+  interaction: Interaction | undefined,
+  live: boolean,
+): AskedQuestion | null {
   const isAsk = tool?.name === ASK_TOOL;
   const isForm = tool?.name === FORM_TOOL;
   if (!isAsk && !isForm && interaction?.kind !== 'question') return null;
   // A form refused before it was shown is an ordinary failed call.
   if (isForm && !interaction && tool.status === 'failed') return null;
   const q: AskedQuestion = { questions: [], chosen: [], outcome: 'pending' };
-  if (tool?.question_outcome && !tool.input && !interaction) return { ...q, outcome: tool.question_outcome === 'pending' && !live ? 'none' : tool.question_outcome, ...(isForm ? { form: true } : {}) };
+  if (tool?.question_outcome && !tool.input && !interaction)
+    return {
+      ...q,
+      outcome: tool.question_outcome === 'pending' && !live ? 'none' : tool.question_outcome,
+      ...(isForm ? { form: true } : {}),
+    };
   if (isForm) {
     const title = inputOf(tool)?.title;
     q.form = true;
-    q.questions = [{ text: interaction?.title || (typeof title === 'string' ? title : '') || 'The agent showed a form.', choices: [] }];
+    q.questions = [
+      {
+        text: interaction?.title || (typeof title === 'string' ? title : '') || 'The agent showed a form.',
+        choices: [],
+      },
+    ];
     const got = tool.status === 'completed' ? formAnswer(tool) : null;
     if (got) return got.dismissed ? { ...q, outcome: 'cancelled' } : answered(q, got.text);
   } else if (interaction?.questions?.length) {
-    q.questions = interaction.questions.map((x) => ({ text: x.text, header: x.header || undefined, choices: x.choices ?? [] }));
+    q.questions = interaction.questions.map((x) => ({
+      text: x.text,
+      header: x.header || undefined,
+      choices: x.choices ?? [],
+    }));
   } else if (isAsk) {
     const obj = inputOf(tool) ?? {};
-    const choices = Array.isArray(obj.choices) ? obj.choices.filter((c): c is string => typeof c === 'string' && !!c.trim()) : [];
+    const choices = Array.isArray(obj.choices)
+      ? obj.choices.filter((c): c is string => typeof c === 'string' && !!c.trim())
+      : [];
     q.questions = [{ text: askedText(tool), choices }];
   }
   const out = tool?.output?.trim() ?? '';
@@ -464,18 +539,50 @@ function formAnswer(tool: ToolCall): { dismissed: boolean; text: string } | null
   if (r.status === 'dismissed') return { dismissed: true, text: '' };
   if (r.status !== 'submitted' || typeof r.action !== 'string') return null;
   const input = inputOf(tool) ?? {};
-  const named = (list: unknown) => (Array.isArray(list) ? list : []).filter((x): x is { name: unknown; label?: unknown } => !!x && typeof x === 'object');
-  const label = (x: { name: unknown; label?: unknown } | undefined, fallback: string) => (typeof x?.label === 'string' && x.label ? x.label : fallback);
+  const named = (list: unknown) =>
+    (Array.isArray(list) ? list : []).filter(
+      (x): x is { name: unknown; label?: unknown } => !!x && typeof x === 'object',
+    );
+  const label = (x: { name: unknown; label?: unknown } | undefined, fallback: string) =>
+    typeof x?.label === 'string' && x.label ? x.label : fallback;
   const values = (r.values && typeof r.values === 'object' ? r.values : {}) as Record<string, unknown>;
-  const word = (v: unknown) => (v === null || v === undefined || (Array.isArray(v) && !v.length) ? '—' : Array.isArray(v) ? v.join(', ') : v === true ? 'yes' : v === false ? 'no' : String(v));
+  const word = (v: unknown) =>
+    v === null || v === undefined || (Array.isArray(v) && !v.length)
+      ? '—'
+      : Array.isArray(v)
+        ? v.join(', ')
+        : v === true
+          ? 'yes'
+          : v === false
+            ? 'no'
+            : String(v);
   const fields = named(input.fields).filter((f) => typeof f.name === 'string' && Object.hasOwn(values, f.name));
-  const action = label(named(input.actions).find((a) => a.name === r.action), r.action);
-  return { dismissed: false, text: [action, ...fields.map((f) => `${label(f, f.name as string)}: ${word(values[f.name as string])}`)].join(' · ') };
+  const action = label(
+    named(input.actions).find((a) => a.name === r.action),
+    r.action,
+  );
+  return {
+    dismissed: false,
+    text: [action, ...fields.map((f) => `${label(f, f.name as string)}: ${word(values[f.name as string])}`)].join(
+      ' · ',
+    ),
+  };
 }
 
 /** What a tool row asked: Copilot's `ask_user` call, or any call a question request names; null for every other call. */
-export function askedOn(item: Item, approvals: Map<string, Interaction[]> | undefined, live: boolean): AskedQuestion | null {
-  return questionOf(item.tool, approvals?.get(item.id)?.filter((ix) => ix.kind === 'question').at(-1), live);
+export function askedOn(
+  item: Item,
+  approvals: Map<string, Interaction[]> | undefined,
+  live: boolean,
+): AskedQuestion | null {
+  return questionOf(
+    item.tool,
+    approvals
+      ?.get(item.id)
+      ?.filter((ix) => ix.kind === 'question')
+      .at(-1),
+    live,
+  );
 }
 
 function answered(q: AskedQuestion, answer: string): AskedQuestion {
@@ -499,7 +606,8 @@ export function patchPaths(input: string | undefined): string[] {
     try {
       const v: unknown = JSON.parse(patch);
       if (typeof v === 'string') patch = v;
-      else if (v && typeof v === 'object') patch = Object.values(v).find((x): x is string => typeof x === 'string' && x.includes('*** ')) ?? '';
+      else if (v && typeof v === 'object')
+        patch = Object.values(v).find((x): x is string => typeof x === 'string' && x.includes('*** ')) ?? '';
     } catch {
       // Clipped JSON: split its escaped line breaks and drop the cut last line.
       patch = patch.replaceAll('\\n', '\n');
@@ -507,7 +615,8 @@ export function patchPaths(input: string | undefined): string[] {
     }
   }
   const out: string[] = [];
-  for (const m of patch.matchAll(/^\s*\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/gm)) if (!out.includes(m[1])) out.push(m[1]);
+  for (const m of patch.matchAll(/^\s*\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/gm))
+    if (!out.includes(m[1])) out.push(m[1]);
   return out;
 }
 
@@ -521,7 +630,8 @@ export function changePaths(t: ToolCall): string[] {
 /** Completed calls of a tool that changes files, so far in the Task; a rise means the Changes count may be stale. */
 export function completedChanges(items: readonly Item[]): number {
   let n = 0;
-  for (const it of items) if (it.kind === 'tool' && it.tool?.status === 'completed' && CHANGE_TOOLS.includes(it.tool.name.toLowerCase())) n++;
+  for (const it of items)
+    if (it.kind === 'tool' && it.tool?.status === 'completed' && CHANGE_TOOLS.includes(it.tool.name.toLowerCase())) n++;
   return n;
 }
 
@@ -542,7 +652,7 @@ export function formatMs(ms: number): string | null {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
-  return `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
 }
 
 /** The request waits for the user: pending, and not one yolo mode is already answering. */
@@ -552,7 +662,8 @@ export const awaitsUser = (ix: Interaction) => ix.state === 'pending' && !ix.aut
  * A request the Thread shows where it is answered (its card, or the composer for one question) waits: the header's
  * state label and the live line's words leave the asking to it. A plan review is the composer's "Plan ready" instead.
  */
-export const askShown = (interactions: readonly Interaction[]) => interactions.some((ix) => awaitsUser(ix) && ix.kind !== 'plan_review');
+export const askShown = (interactions: readonly Interaction[]) =>
+  interactions.some((ix) => awaitsUser(ix) && ix.kind !== 'plan_review');
 
 /** A run's tone: a failure first, then a call waiting for the user, else quiet. */
 function activityTone(failed: number, waiting: boolean): 'muted' | 'error' | 'attention' {
@@ -599,7 +710,10 @@ export function turnElapsed(timing: TurnTiming | undefined, now: number): string
 }
 
 /** A recorded empty reply still has a duration when the next ordinary prompt arrives. */
-export function showTurnEnd(timing: TurnTiming | undefined, { hasContent, boundary, last, live }: { hasContent: boolean; boundary: boolean; last: boolean; live: boolean }): boolean {
+export function showTurnEnd(
+  timing: TurnTiming | undefined,
+  { hasContent, boundary, last, live }: { hasContent: boolean; boundary: boolean; last: boolean; live: boolean },
+): boolean {
   return boundary && (!last || !live) && (hasContent || completedDuration(timing) !== null);
 }
 
@@ -612,7 +726,7 @@ export function elapsedSince(start: string | undefined, now: number): string | n
   const seconds = Math.floor(ms / 1000);
   if (seconds < 60) return `${seconds}s`;
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-  return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
+  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
 }
 
 /**
@@ -622,7 +736,11 @@ export function elapsedSince(start: string | undefined, now: number): string | n
  * plain-text line of its own result: the provider report, never a generated summary; with no
  * report, the completion receipt the service previews for it.
  */
-export function subagentSummary(subagent: Subagent, items: readonly Item[] | undefined, parent: ToolCall | undefined): string {
+export function subagentSummary(
+  subagent: Subagent,
+  items: readonly Item[] | undefined,
+  parent: ToolCall | undefined,
+): string {
   if (subagent.status === 'running') {
     if (subagent.preview) return subagent.preview;
     const last = items?.at(-1);
@@ -638,7 +756,8 @@ export function subagentSummary(subagent: Subagent, items: readonly Item[] | und
   const report = subagent.background ? undefined : parent?.output;
   // The service's preview of a stopped subagent may also be its last step ("Running: …"): only a receipt's line reports.
   const receipt = subagent.preview?.startsWith('Completion ') ? subagent.preview : '';
-  if (subagent.status === 'failed' || subagent.status === 'cancelled') return firstLine(subagent.error) || firstLine(subagent.result_summary) || firstLine(report) || receipt;
+  if (subagent.status === 'failed' || subagent.status === 'cancelled')
+    return firstLine(subagent.error) || firstLine(subagent.result_summary) || firstLine(report) || receipt;
   return firstLine(subagent.result_summary) || firstLine(report) || receipt;
 }
 
@@ -696,7 +815,15 @@ export type ActivityKind = 'command' | 'file' | 'search' | 'question' | 'subagen
 
 const COMMAND_TOOLS: ReadonlySet<string> = new Set(['bash', 'shell', 'powershell']);
 const READ_TOOLS: ReadonlySet<string> = new Set(['view', 'read', 'list']);
-const SEARCH_TOOLS: ReadonlySet<string> = new Set(['grep', 'glob', 'web_fetch', 'webfetch', 'fetch', 'web_search', 'websearch']);
+const SEARCH_TOOLS: ReadonlySet<string> = new Set([
+  'grep',
+  'glob',
+  'web_fetch',
+  'webfetch',
+  'fetch',
+  'web_search',
+  'websearch',
+]);
 
 /** What kind of work a tool call is, by the names providers report; anything else is a tool. */
 export function toolKind(name: string): ActivityKind {
@@ -723,7 +850,11 @@ export interface ActivityContext {
 /** Whether a changed path is exactly the provider's scratch plan file: a relative path is in `workdir`, as the service compares it. */
 export function scratchPlan(planPath: string | undefined, workdir: string): ((path: string) => boolean) | undefined {
   if (!planPath) return undefined;
-  const clean = (path: string) => path.split('/').filter((part, i) => part !== '.' && (part !== '' || i === 0)).join('/');
+  const clean = (path: string) =>
+    path
+      .split('/')
+      .filter((part, i) => part !== '.' && (part !== '' || i === 0))
+      .join('/');
   return (path) => clean(path.startsWith('/') ? path : `${workdir}/${path}`) === clean(planPath);
 }
 
@@ -758,7 +889,17 @@ export interface TurnSummary {
  * them. A subagent's `task` call is never counted, failed or not: the reply's subagent chip is.
  */
 export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSummary {
-  let count = 0, thoughts = 0, commands = 0, searches = 0, other = 0, failed = 0, noResult = 0, stopped = 0, decided = 0, images = 0, budgetStopped = 0;
+  let count = 0,
+    thoughts = 0,
+    commands = 0,
+    searches = 0,
+    other = 0,
+    failed = 0,
+    noResult = 0,
+    stopped = 0,
+    decided = 0,
+    images = 0,
+    budgetStopped = 0;
   const changed = new Set<string>();
   const read = new Set<string>();
   const outcomes: AskedQuestion['outcome'][] = [];
@@ -769,7 +910,8 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
     if (!isWork(entry) || isSubagentCall(entry.item)) continue;
     count++;
     if (entry.interaction) {
-      if (entry.interaction.kind === 'question') outcomes.push(questionOf(undefined, entry.interaction, ctx.live)!.outcome);
+      if (entry.interaction.kind === 'question')
+        outcomes.push(questionOf(undefined, entry.interaction, ctx.live)!.outcome);
       else decided++;
       continue;
     }
@@ -825,7 +967,8 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
   }
   const asked = (outcome: AskedQuestion['outcome']) => outcomes.filter((o) => o === outcome).length;
   failed += asked('failed');
-  const quiet = (text: string | 0, kind?: SummaryPart['kind']): SummaryPart | null => (text ? { text, tone: 'muted', ...(kind && { kind }) } : null);
+  const quiet = (text: string | 0, kind?: SummaryPart['kind']): SummaryPart | null =>
+    text ? { text, tone: 'muted', ...(kind && { kind }) } : null;
   const parts = [
     quiet(thoughts && noun(thoughts, 'thought')),
     quiet(commands && noun(commands, 'command')),
@@ -857,7 +1000,13 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
 export function localToolMs(entries: readonly Entry[], pausedMs = 0): number {
   const spans: [number, number][] = [];
   for (const { item } of entries) {
-    if (item?.kind !== 'tool' || !item.ended_at || isSubagentCall(item) || toolKind(item.tool?.name ?? '') === 'question') continue;
+    if (
+      item?.kind !== 'tool' ||
+      !item.ended_at ||
+      isSubagentCall(item) ||
+      toolKind(item.tool?.name ?? '') === 'question'
+    )
+      continue;
     spans.push([Date.parse(item.time), Date.parse(item.ended_at)]);
   }
   return Math.max(0, spanMs(spans) - pausedMs);
@@ -881,17 +1030,27 @@ export type StepResult =
 /** A step's result from what the call recorded, never inferred from its output text; null when it recorded nothing to show. */
 export function stepResult(tool: ToolCall | undefined): StepResult | null {
   if (!tool || (tool.status !== 'completed' && tool.status !== 'failed')) return null;
-  if (tool.tests && tool.tests.passed + tool.tests.failed > 0) return { kind: 'tests', passed: tool.tests.passed, failed: tool.tests.failed };
-  const known = tool.status === 'completed' ? (tool.file_edits ?? []).filter((edit) => edit.diff_status === 'available') : [];
-  if (known.length) return { kind: 'diff', additions: known.reduce((n, e) => n + (e.additions ?? 0), 0), deletions: known.reduce((n, e) => n + (e.deletions ?? 0), 0) };
+  if (tool.tests && tool.tests.passed + tool.tests.failed > 0)
+    return { kind: 'tests', passed: tool.tests.passed, failed: tool.tests.failed };
+  const known =
+    tool.status === 'completed' ? (tool.file_edits ?? []).filter((edit) => edit.diff_status === 'available') : [];
+  if (known.length)
+    return {
+      kind: 'diff',
+      additions: known.reduce((n, e) => n + (e.additions ?? 0), 0),
+      deletions: known.reduce((n, e) => n + (e.deletions ?? 0), 0),
+    };
   if (tool.budget_stopped) return { kind: 'budget' };
   if (tool.status === 'failed') return tool.exit_code ? { kind: 'exit', code: tool.exit_code } : { kind: 'failed' };
   if (tool.exit_code !== 0) return null;
-  return COMMAND_TOOLS.has(tool.name.toLowerCase()) && PIPED.test(toolLabel(tool).arg) ? { kind: 'piped' } : { kind: 'exit', code: 0 };
+  return COMMAND_TOOLS.has(tool.name.toLowerCase()) && PIPED.test(toolLabel(tool).arg)
+    ? { kind: 'piped' }
+    : { kind: 'exit', code: 0 };
 }
 
 function spanMs(spans: [number, number][]): number {
-  let total = 0, end = -Infinity;
+  let total = 0,
+    end = -Infinity;
   for (const [from, to] of spans.filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0])) {
     if (to <= end) continue;
     total += to - Math.max(from, end);
@@ -921,15 +1080,26 @@ export interface Step {
 export function currentStep(items: readonly Item[], ctx: ActivityContext, own?: (item: Item) => boolean): Step | null {
   const last = items.at(-1);
   if (!last) return null;
-  if (last.kind === 'reasoning') return last.id === ctx.streamingId ? { label: 'Thinking…', tone: 'muted', shimmer: true, item: last } : null;
+  if (last.kind === 'reasoning')
+    return last.id === ctx.streamingId ? { label: 'Thinking…', tone: 'muted', shimmer: true, item: last } : null;
   if (last.kind !== 'tool' || own?.(last) || isSubagentCall(last)) return null;
   const status = last.tool?.status;
   if (!ctx.live || (status !== 'pending' && status !== 'running')) return null;
   const { name, arg } = toolLabel(last.tool);
   const call = arg ? `${name} ${arg}` : name;
   const pending = ctx.approvals?.get(last.id)?.find(awaitsUser);
-  if (pending) return { label: `Waiting for your ${pending.kind === 'question' ? 'answer' : 'approval'}: ${call}`, tone: 'attention', shimmer: false };
-  return { label: `Running: ${call}`, tone: 'muted', shimmer: false, item: toolKind(name) === 'question' ? undefined : last };
+  if (pending)
+    return {
+      label: `Waiting for your ${pending.kind === 'question' ? 'answer' : 'approval'}: ${call}`,
+      tone: 'attention',
+      shimmer: false,
+    };
+  return {
+    label: `Running: ${call}`,
+    tone: 'muted',
+    shimmer: false,
+    item: toolKind(name) === 'question' ? undefined : last,
+  };
 }
 
 /** A `task` call, which spawned a subagent: the live subagent card and the reply's chip show it, never the turn line or the foot. */
@@ -959,9 +1129,15 @@ export function promoted(entry: Entry, ctx: ActivityContext, own?: (item: Item) 
 export function isFileDeclaration(item: Item): boolean {
   const tool = item.tool;
   const declaration = tool?.declaration;
-  return item.kind === 'tool' && tool?.name === 'uam_show_file' && tool.status === 'completed'
-    && typeof declaration?.artifact_id === 'string' && !!declaration.artifact_id
-    && typeof declaration.path === 'string' && declaration.path.startsWith('/');
+  return (
+    item.kind === 'tool' &&
+    tool?.name === 'uam_show_file' &&
+    tool.status === 'completed' &&
+    typeof declaration?.artifact_id === 'string' &&
+    !!declaration.artifact_id &&
+    typeof declaration.path === 'string' &&
+    declaration.path.startsWith('/')
+  );
 }
 
 /** A completed `uam_publish` call has a card for the page it published; a refused one is an ordinary failed call. */
@@ -984,8 +1160,13 @@ export function callProduct(item: Item): 'chart' | 'surface' | 'artifact' | 'ima
  * chip when no capture of the turn's changes was kept; null unless every completed edit call
  * (the scratch plan's aside) recorded counts for each file it touched.
  */
-export function editCounts(entries: Entry[], scratch?: (path: string) => boolean): { additions: number; deletions: number } | null {
-  let additions = 0, deletions = 0, any = false;
+export function editCounts(
+  entries: Entry[],
+  scratch?: (path: string) => boolean,
+): { additions: number; deletions: number } | null {
+  let additions = 0,
+    deletions = 0,
+    any = false;
   for (const { item } of entries) {
     const t = item?.tool;
     if (item?.kind !== 'tool' || t?.status !== 'completed' || !CHANGE_TOOLS.includes(t.name.toLowerCase())) continue;
@@ -993,7 +1174,10 @@ export function editCounts(entries: Entry[], scratch?: (path: string) => boolean
     if (paths.length && paths.every((path) => scratch?.(path))) continue;
     const edits = t.file_edits ?? [];
     if (!edits.length || t.file_edits_truncated || edits.some((e) => e.diff_status !== 'available')) return null;
-    for (const e of edits) { additions += e.additions ?? 0; deletions += e.deletions ?? 0; }
+    for (const e of edits) {
+      additions += e.additions ?? 0;
+      deletions += e.deletions ?? 0;
+    }
     any = true;
   }
   return any ? { additions, deletions } : null;
@@ -1014,7 +1198,22 @@ export function changedFiles(entries: Entry[], scratch?: (path: string) => boole
 // request, same-kind runs folded, the time between steps over 30s on the rail, a cap that defers.
 
 /** Which Lucide glyph a step wears; the component maps it. */
-export type StepIcon = 'thought' | 'skill' | 'read' | 'image' | 'search' | 'find' | 'fetch' | 'tool' | 'edit' | 'create' | 'files' | 'intent' | 'command' | 'question' | 'subagent';
+export type StepIcon =
+  | 'thought'
+  | 'skill'
+  | 'read'
+  | 'image'
+  | 'search'
+  | 'find'
+  | 'fetch'
+  | 'tool'
+  | 'edit'
+  | 'create'
+  | 'files'
+  | 'intent'
+  | 'command'
+  | 'question'
+  | 'subagent';
 export type WordTone = 'muted' | 'error' | 'attention';
 export interface StepWords {
   icon: StepIcon;
@@ -1044,7 +1243,10 @@ const baseName = (path: string) => path.slice(Math.max(path.lastIndexOf('/'), pa
 
 /** The line of a failed call's output that says what broke: the first naming an error, a failure or a `file:line:`, else the first non-empty one. */
 export function firstErrorLine(output: string | undefined): string {
-  const lines = (output ?? '').split('\n').map((l) => l.trim()).filter((l) => l && !/^exit status \d+$/i.test(l));
+  const lines = (output ?? '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !/^exit status \d+$/i.test(l));
   return oneLine(lines.find((l) => /error|fail|panic|denied|not found|:\d+(?::\d+)?:/i.test(l)) ?? lines[0] ?? '');
 }
 
@@ -1060,34 +1262,46 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   const words = (icon: StepIcon, label: string, fold?: StepWords['fold']) => ({ icon, label, fold });
   let w: ReturnType<typeof words> & { agent?: Subagent };
   if (COMMAND_TOOLS.has(n)) w = words('command', `${running ? 'Running' : 'Ran'} ${arg || name}`, 'command');
-  else if (READ_TOOLS.has(n)) w = IMAGE_FILE.test(arg) ? words('image', `Viewed ${baseName(arg)}`) : words('read', `${n === 'list' ? 'Listed' : 'Read'} ${baseName(arg) || name}`, 'read');
+  else if (READ_TOOLS.has(n))
+    w = IMAGE_FILE.test(arg)
+      ? words('image', `Viewed ${baseName(arg)}`)
+      : words('read', `${n === 'list' ? 'Listed' : 'Read'} ${baseName(arg) || name}`, 'read');
   else if (n === 'create') w = words('create', `Created ${baseName(arg) || name}`);
-  else if (CHANGE_TOOLS.includes(n)) w = words('edit', `Edited ${(n === 'apply_patch' ? arg : baseName(arg)) || name}`, 'edit');
+  else if (CHANGE_TOOLS.includes(n))
+    w = words('edit', `Edited ${(n === 'apply_patch' ? arg : baseName(arg)) || name}`, 'edit');
   else if (n === 'grep') {
     // A title standing in for the input ("Search "x" in src") already says what was searched.
     const what = arg.replace(/^search(?:ing|ed)?\s+/i, '');
     w = words('search', `Searched ${/["“]/.test(what) ? what : `“${what}”`}`, 'search');
-  }
-  else if (n === 'glob') w = words('find', `Found ${arg}`, 'search');
+  } else if (n === 'glob') w = words('find', `Found ${arg}`, 'search');
   else if (n === 'web_search' || n === 'websearch') w = words('search', `Searched the web for “${arg}”`);
   else if (SEARCH_TOOLS.has(n)) w = words('fetch', `Fetched ${arg.replace(/^https?:\/\//, '')}`);
   else if (n === 'skill') w = words('skill', `Loaded skill ${arg}`);
-  else if (n === 'report_intent') return { icon: 'intent', label: arg || 'Intent', result: [], tone: 'muted', intent: true };
+  else if (n === 'report_intent')
+    return { icon: 'intent', label: arg || 'Intent', result: [], tone: 'muted', intent: true };
   else if (n === 'task') w = words('subagent', arg || 'Subagent');
   else if (agent && AGENT_TOOLS[n] && agent.id === agentIdOf(t)) w = { ...words('subagent', AGENT_TOOLS[n]), agent };
   else if (n === ASK_TOOL) w = words('question', arg || 'Asked a question');
   else w = words('tool', arg ? `${name} · ${arg}` : name);
   const result: StepWords['result'] = [];
   const r = stepResult(t);
-  if (r?.kind === 'tests') result.push(r.failed ? { text: `${r.passed} passed · ${r.failed} failed`, tone: 'error' } : { text: `ok · ${r.passed} passed`, tone: 'muted' });
+  if (r?.kind === 'tests')
+    result.push(
+      r.failed
+        ? { text: `${r.passed} passed · ${r.failed} failed`, tone: 'error' }
+        : { text: `ok · ${r.passed} passed`, tone: 'muted' },
+    );
   else if (r?.kind === 'diff') result.push({ text: lineCountsText(r.additions, r.deletions), tone: 'muted' });
-  else if (r?.kind === 'exit') result.push({ text: r.code === 0 ? 'ok' : `exit ${r.code}`, tone: r.code === 0 ? 'muted' : 'error' });
+  else if (r?.kind === 'exit')
+    result.push({ text: r.code === 0 ? 'ok' : `exit ${r.code}`, tone: r.code === 0 ? 'muted' : 'error' });
   else if (r?.kind === 'piped') result.push({ text: 'exit 0', tone: 'muted' }, { text: 'piped', tone: 'muted' });
   else if (r?.kind === 'failed') result.push({ text: 'failed', tone: 'error' });
   else if (r?.kind === 'budget') result.push({ text: BUDGET_STOPPED, tone: 'muted' });
   // A completed call that exited non-zero failed all the same (stepResult leaves its code out).
-  if (t?.status === 'completed' && t.exit_code && r?.kind !== 'tests') result.push({ text: `exit ${t.exit_code}`, tone: 'error' });
-  const failed = (t?.status === 'failed' && !t.budget_stopped) || !!t?.exit_code || result.some((x) => x.tone === 'error');
+  if (t?.status === 'completed' && t.exit_code && r?.kind !== 'tests')
+    result.push({ text: `exit ${t.exit_code}`, tone: 'error' });
+  const failed =
+    (t?.status === 'failed' && !t.budget_stopped) || !!t?.exit_code || result.some((x) => x.tone === 'error');
   const why = failed ? firstErrorLine(t?.output) : '';
   if (why) result.push({ text: why, tone: 'error' });
   const asked = n === ASK_TOOL ? questionOf(t, undefined, live)?.outcome : undefined;
@@ -1097,7 +1311,11 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   const decided = approvals?.filter((ix) => ix.kind !== 'question' && ix.state !== 'pending').at(-1);
   const mark = decided && approvalMark(decided);
   const machine = mark?.word === 'auto' || mark?.word === 'reviewed';
-  if (mark) result.push({ text: machine ? `${mark.word === 'auto' ? 'auto' : 'review'}-approved` : mark.word, tone: machine ? 'muted' : 'attention' });
+  if (mark)
+    result.push({
+      text: machine ? `${mark.word === 'auto' ? 'auto' : 'review'}-approved` : mark.word,
+      tone: machine ? 'muted' : 'attention',
+    });
   // A call a person decided on, one that failed or one that returned images stands alone: its words are its own.
   const fold = w.fold && t?.status === 'completed' && !failed && !mark && !item.images?.length ? w.fold : undefined;
   return { ...w, fold, result, tone: failed ? 'error' : (mark && !machine) || asked ? 'attention' : 'muted' };
@@ -1131,10 +1349,23 @@ export const foldLabel = (fold: NonNullable<StepWords['fold']>, n: number) => FO
  * the next one's start is its own row, "waiting on you" when the turn asked the person within it (or right after a decided request). Over
  * `STEP_CAP` steps, unless `all`, the first, a "N earlier steps" row and the last 12.
  */
-export function timelineRows(entries: readonly Entry[], { live, approvals, skip, all = false }: { live: boolean; approvals?: Map<string, Interaction[]>; skip?: (item: Item) => boolean; all?: boolean }): TimelineRow[] {
+export function timelineRows(
+  entries: readonly Entry[],
+  {
+    live,
+    approvals,
+    skip,
+    all = false,
+  }: { live: boolean; approvals?: Map<string, Interaction[]>; skip?: (item: Item) => boolean; all?: boolean },
+): TimelineRow[] {
   type Step = Extract<TimelineRow, { type: 'entry' | 'fold' }>;
   const steps: Step[] = [];
-  const foldOf = (step: Step | undefined) => (step?.type === 'fold' ? step.fold : step?.entry.item?.kind === 'tool' ? callWords(step.entry.item, live, approvals?.get(step.entry.item.id)).fold : undefined);
+  const foldOf = (step: Step | undefined) =>
+    step?.type === 'fold'
+      ? step.fold
+      : step?.entry.item?.kind === 'tool'
+        ? callWords(step.entry.item, live, approvals?.get(step.entry.item.id)).fold
+        : undefined;
   for (const entry of entries) {
     if (!isWork(entry)) continue;
     if (entry.interaction) {
@@ -1151,19 +1382,35 @@ export function timelineRows(entries: readonly Entry[], { live, approvals, skip,
     const prev = steps.at(-1);
     if (words?.fold && prev && foldOf(prev) === words.fold) {
       const items = prev.type === 'fold' ? [...prev.items, item] : [prev.entry.item!, item];
-      steps[steps.length - 1] = { type: 'fold', key: items[0].id, items, fold: words.fold, start: prev.start, end: Math.max(...[prev.end, end].filter(Number.isFinite)) };
+      steps[steps.length - 1] = {
+        type: 'fold',
+        key: items[0].id,
+        items,
+        fold: words.fold,
+        start: prev.start,
+        end: Math.max(...[prev.end, end].filter(Number.isFinite)),
+      };
       continue;
     }
     steps.push({ type: 'entry', key: item.id, entry, start, end });
   }
   // When the turn asked the person: a gap holding one of those moments was theirs, any other is the model's.
-  const asks = entries.flatMap((e) => (e.item ? (approvals?.get(e.item.id) ?? []) : [])).filter((ix) => ix.state !== 'pending' && !['auto', 'reviewed'].includes(approvalMark(ix).word)).map((ix) => Date.parse(ix.time));
+  const asks = entries
+    .flatMap((e) => (e.item ? (approvals?.get(e.item.id) ?? []) : []))
+    .filter((ix) => ix.state !== 'pending' && !['auto', 'reviewed'].includes(approvalMark(ix).word))
+    .map((ix) => Date.parse(ix.time));
   const rows: TimelineRow[] = [];
   steps.forEach((step, i) => {
     rows.push(step);
     const next = steps[i + 1];
     const ms = next ? next.start - step.end : 0;
-    if (Number.isFinite(ms) && ms > GAP_MS) rows.push({ type: 'gap', key: `gap-${step.key}`, ms, you: (step.type === 'entry' && !!step.entry.interaction) || asks.some((t) => t > step.end && t < next.start) });
+    if (Number.isFinite(ms) && ms > GAP_MS)
+      rows.push({
+        type: 'gap',
+        key: `gap-${step.key}`,
+        ms,
+        you: (step.type === 'entry' && !!step.entry.interaction) || asks.some((t) => t > step.end && t < next.start),
+      });
   });
   if (all || steps.length <= STEP_CAP) return rows;
   const calls = steps.reduce((n, s) => n + (s.type === 'fold' ? s.items.length : 1), 0);
@@ -1175,5 +1422,9 @@ export function timelineRows(entries: readonly Entry[], { live, approvals, skip,
 export function peerText(text: string): string {
   const end = text.indexOf('\n\n');
   if (!text.startsWith('[uam] ') || end < 0) return text;
-  return text.slice(end + 2).split('\n').map((line) => (line.startsWith('> ') ? line.slice(2) : line === '>' ? '' : line)).join('\n');
+  return text
+    .slice(end + 2)
+    .split('\n')
+    .map((line) => (line.startsWith('> ') ? line.slice(2) : line === '>' ? '' : line))
+    .join('\n');
 }

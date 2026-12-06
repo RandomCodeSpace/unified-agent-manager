@@ -8,8 +8,12 @@ import { autopilotOn } from './settings-helpers';
 
 // The Autopilot cases here need Settings → Autopilot on; the worker's service is shared, so each case puts it back.
 let restoreAutopilot: (() => Promise<void>) | undefined;
-test.beforeEach(async ({ uam }) => { restoreAutopilot = await autopilotOn(uam); });
-test.afterEach(async () => { await restoreAutopilot?.(); });
+test.beforeEach(async ({ uam }) => {
+  restoreAutopilot = await autopilotOn(uam);
+});
+test.afterEach(async () => {
+  await restoreAutopilot?.();
+});
 
 const create = (id: string, file: string) => ({ id, name: 'create', arguments: { path: file, file_text: `${id}\n` } });
 
@@ -20,11 +24,21 @@ async function pickModel(page: Page, from: string, name: string) {
   await expect(page.getByRole('button', { name: `Model: ${name}` })).toBeVisible();
 }
 
-test('the Model picker shows each model with its brand mark and switches the Thread between turns; the choice is saved', async ({ page, uam, project, model }) => {
+test('the Model picker shows each model with its brand mark and switches the Thread between turns; the choice is saved', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const restore = await useSecondModel(uam);
   try {
     model.on({ userMessage: 'first on the mock', model: 'mock-1' }, { content: 'Mock answered.' }, {}, 'mock turn');
-    model.on({ userMessage: 'then on the other', model: SECOND_MODEL.modelId }, { content: 'The other answered.' }, {}, 'second turn');
+    model.on(
+      { userMessage: 'then on the other', model: SECOND_MODEL.modelId },
+      { content: 'The other answered.' },
+      {},
+      'second turn',
+    );
     const url = await startThread(page, project, 'first on the mock');
     await expect(conversation(page).getByText('Mock answered.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
@@ -48,9 +62,14 @@ test('the Model picker shows each model with its brand mark and switches the Thr
     await send(page, 'then on the other');
     await expect(conversation(page).getByText('The other answered.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    expect(model.served().map((s) => [s.fixture, s.request.model])).toEqual([['mock turn', 'mock-1'], ['second turn', SECOND_MODEL.modelId]]);
+    expect(model.served().map((s) => [s.fixture, s.request.model])).toEqual([
+      ['mock turn', 'mock-1'],
+      ['second turn', SECOND_MODEL.modelId],
+    ]);
 
-    expect(((await uam.api('GET', `/api/sessions/${url.split('#task=')[1]}`)) as { model: string }).model).toBe(`mock/${SECOND_MODEL.modelId}`);
+    expect(((await uam.api('GET', `/api/sessions/${url.split('#task=')[1]}`)) as { model: string }).model).toBe(
+      `mock/${SECOND_MODEL.modelId}`,
+    );
     await page.reload();
     await expect(conversation(page).getByText('The other answered.')).toBeVisible();
     await expect(trigger).toHaveAccessibleName(`Model: ${SECOND_MODEL.displayName}`);
@@ -59,18 +78,30 @@ test('the Model picker shows each model with its brand mark and switches the Thr
   }
 });
 
-test('a draft on another model than the running turn cannot steer: Enter queues it and Send now is dimmed with the reason', async ({ page, uam, project, model, workdir }) => {
+test('a draft on another model than the running turn cannot steer: Enter queues it and Send now is dimmed with the reason', async ({
+  page,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
   const restore = await useSecondModel(uam);
   try {
     model.toolRound('hold on the mock', [create('call_model_hold', path.join(workdir, 'held.txt'))], 'Held turn done.');
-    model.on({ userMessage: 'for the other model', model: SECOND_MODEL.modelId }, { content: 'The other model took it.' }, {}, 'queued on second');
+    model.on(
+      { userMessage: 'for the other model', model: SECOND_MODEL.modelId },
+      { content: 'The other model took it.' },
+      {},
+      'queued on second',
+    );
     await startThread(page, project, 'hold on the mock');
     const allow = conversation(page).getByRole('button', { name: 'Allow once' });
     await expect(allow).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send now', exact: true })).toBeVisible();
 
     await pickModel(page, 'Mock', SECOND_MODEL.displayName);
-    const reason = 'Model, effort and context changes apply to the next turn; Send now keeps the current turn’s settings.';
+    const reason =
+      'Model, effort and context changes apply to the next turn; Send now keeps the current turn’s settings.';
     await expect(page.getByText(reason, { exact: true })).toBeVisible();
     await expect(page.getByText(/^Current model: Mock · /)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send now', exact: true })).toHaveCount(0);
@@ -97,13 +128,22 @@ test('a draft on another model than the running turn cannot steer: Enter queues 
     await expect(conversation(page).getByText('The other model took it.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     // The running turn kept its model; the queued message ran on the draft's.
-    expect(model.served().map((s) => [s.fixture, s.request.model])).toEqual([['tools for hold on the mock', 'mock-1'], ['result of call_model_hold', 'mock-1'], ['queued on second', SECOND_MODEL.modelId]]);
+    expect(model.served().map((s) => [s.fixture, s.request.model])).toEqual([
+      ['tools for hold on the mock', 'mock-1'],
+      ['result of call_model_hold', 'mock-1'],
+      ['queued on second', SECOND_MODEL.modelId],
+    ]);
   } finally {
     await restore();
   }
 });
 
-test('Permissions and execution: Yolo runs a tool without asking, Safe asks again, and Yolo with Autopilot is confirmed first', async ({ page, project, model, workdir }) => {
+test('Permissions and execution: Yolo runs a tool without asking, Safe asks again, and Yolo with Autopilot is confirmed first', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   model.reply('modes please', 'Ready.');
   model.toolRound('write freely', [create('call_yolo', path.join(workdir, 'yolo.txt'))], 'Wrote it without asking.');
   model.toolRound('write carefully', [create('call_safe', path.join(workdir, 'safe.txt'))], 'Wrote it after asking.');
@@ -132,7 +172,12 @@ test('Permissions and execution: Yolo runs a tool without asking, Safe asks agai
 
   await expect(trigger).toHaveAccessibleName('Permissions and execution: Safe · Interactive');
   await open();
-  for (const [name, checked] of [['Safe', true], ['Allow all', false], ['Interactive', true], ['Autopilot', false]] as const) {
+  for (const [name, checked] of [
+    ['Safe', true],
+    ['Allow all', false],
+    ['Interactive', true],
+    ['Autopilot', false],
+  ] as const) {
     if (checked) await expect(item(name)).toBeChecked();
     else await expect(item(name)).not.toBeChecked();
   }
@@ -150,7 +195,9 @@ test('Permissions and execution: Yolo runs a tool without asking, Safe asks agai
   const confirm = page.getByRole('alertdialog', { name: 'Switch to Allow all with Autopilot?' });
   await open();
   await item('Autopilot').click();
-  await expect(confirm).toContainText('The agent will allow every permission request itself and keep working between turns without waiting for you.');
+  await expect(confirm).toContainText(
+    'The agent will allow every permission request itself and keep working between turns without waiting for you.',
+  );
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await expect(confirm).toHaveCount(0);
   await close();

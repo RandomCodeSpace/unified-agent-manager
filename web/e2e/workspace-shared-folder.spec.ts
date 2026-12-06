@@ -4,16 +4,37 @@ import path from 'node:path';
 import { conversation, expect, send, test, threadState } from './harness';
 import { capturedTurn, changedFile, changesPanel, startWorktreeThread, startYoloThread } from './workspace-helpers';
 
-test('shared folder refuses Rewind with files and whole-file Revert of a file another Thread edited, while a worktree Thread keeps both working', async ({ page, project, model, workdir }) => {
+test('shared folder refuses Rewind with files and whole-file Revert of a file another Thread edited, while a worktree Thread keeps both working', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   const readme = path.join(workdir, 'README.md');
   const onlyA = path.join(workdir, 'only-a.txt');
-  model.toolRound('edit shared readme', [
-    { id: 'call_shared_edit', name: 'edit', arguments: { path: readme, old_str: '# Fixture', new_str: '# Shared edit' } },
-    { id: 'call_shared_create', name: 'create', arguments: { path: onlyA, file_text: 'only A\n' } },
-  ], 'Shared folder edited.');
-  model.toolRound('second thread edits readme', [
-    { id: 'call_second_edit', name: 'edit', arguments: { path: readme, old_str: '# Shared edit', new_str: '# Both edited' } },
-  ], 'Second thread edited.');
+  model.toolRound(
+    'edit shared readme',
+    [
+      {
+        id: 'call_shared_edit',
+        name: 'edit',
+        arguments: { path: readme, old_str: '# Fixture', new_str: '# Shared edit' },
+      },
+      { id: 'call_shared_create', name: 'create', arguments: { path: onlyA, file_text: 'only A\n' } },
+    ],
+    'Shared folder edited.',
+  );
+  model.toolRound(
+    'second thread edits readme',
+    [
+      {
+        id: 'call_second_edit',
+        name: 'edit',
+        arguments: { path: readme, old_str: '# Shared edit', new_str: '# Both edited' },
+      },
+    ],
+    'Second thread edited.',
+  );
 
   // Start Thread A in the Project folder: it edits README.md and creates only-a.txt.
   const threadA = await startYoloThread(page, project, 'edit shared readme');
@@ -64,9 +85,17 @@ test('shared folder refuses Rewind with files and whole-file Revert of a file an
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   const wtReadme = path.join(tree.path, 'README.md');
-  model.toolRound('edit worktree readme', [
-    { id: 'call_wt_edit', name: 'edit', arguments: { path: wtReadme, old_str: '# Fixture', new_str: '# Worktree edit' } },
-  ], 'Worktree edited.');
+  model.toolRound(
+    'edit worktree readme',
+    [
+      {
+        id: 'call_wt_edit',
+        name: 'edit',
+        arguments: { path: wtReadme, old_str: '# Fixture', new_str: '# Worktree edit' },
+      },
+    ],
+    'Worktree edited.',
+  );
   await send(page, 'edit worktree readme');
   await expect(conv.getByText('Worktree edited.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();

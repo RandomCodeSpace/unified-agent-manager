@@ -11,19 +11,58 @@ afterEach(() => vi.restoreAllMocks());
 describe('Home', () => {
   test('lists only what the sidebar cannot: Threads that need you and Thread budgets, never a recent list', async () => {
     const { projects, tasks } = data.seed();
-    const base = { ...tasks[0], state: 'completed', subagents_running: 0, pending: 0, budget: undefined } satisfies SessionSummary;
+    const base = {
+      ...tasks[0],
+      state: 'completed',
+      subagents_running: 0,
+      pending: 0,
+      budget: undefined,
+    } satisfies SessionSummary;
     const sessions: SessionSummary[] = [
       { ...base, id: 'quiet', name: 'Quiet thread', updated_at: '2026-10-09T00:00:00Z' },
-      { ...base, id: 'asks', name: 'Asks a question', state: 'awaiting_answer', pending: 1, updated_at: '2026-10-08T00:00:00Z', ask: { id: 'q', kind: 'question', title: 'Ship **today** or `later`?' } },
-      { ...base, id: 'plan', name: 'Has a plan', state: 'awaiting_answer', pending: 1, updated_at: '2026-10-07T00:00:00Z', ask: { id: 'r', kind: 'plan_review', title: 'Plan ready' } },
-      { ...base, id: 'allow', name: 'Wants a shell', state: 'awaiting_permission', pending: 1, updated_at: '2026-10-08T12:00:00Z', ask: { id: 'p', kind: 'permission', title: 'Run shell command' } },
+      {
+        ...base,
+        id: 'asks',
+        name: 'Asks a question',
+        state: 'awaiting_answer',
+        pending: 1,
+        updated_at: '2026-10-08T00:00:00Z',
+        ask: { id: 'q', kind: 'question', title: 'Ship **today** or `later`?' },
+      },
+      {
+        ...base,
+        id: 'plan',
+        name: 'Has a plan',
+        state: 'awaiting_answer',
+        pending: 1,
+        updated_at: '2026-10-07T00:00:00Z',
+        ask: { id: 'r', kind: 'plan_review', title: 'Plan ready' },
+      },
+      {
+        ...base,
+        id: 'allow',
+        name: 'Wants a shell',
+        state: 'awaiting_permission',
+        pending: 1,
+        updated_at: '2026-10-08T12:00:00Z',
+        ask: { id: 'p', kind: 'permission', title: 'Run shell command' },
+      },
       { ...base, id: 'settled-asks', name: 'Settled asker', stage: 'settled', state: 'awaiting_answer', pending: 1 },
       { ...base, id: 'spends', name: 'Spends credits', budget: { credits: 25_000, spent: 12_345 } },
       { ...base, id: 'reached', name: 'Out of budget', budget: { credits: 20, spent: 20.4, reached: true } },
     ];
     const onSelect = vi.fn();
     const user = userEvent.setup();
-    render(<Home projects={projects} sessions={sessions} hasNews={() => false} onNewTask={() => {}} onAddProject={() => {}} onSelect={onSelect} />);
+    render(
+      <Home
+        projects={projects}
+        sessions={sessions}
+        hasNews={() => false}
+        onNewTask={() => {}}
+        onAddProject={() => {}}
+        onSelect={onSelect}
+      />,
+    );
 
     expect(screen.queryByRole('region', { name: 'Recent threads' })).toBeNull();
     expect(screen.queryByText('Quiet thread')).toBeNull();
@@ -35,12 +74,21 @@ describe('Home', () => {
     expect(needs.getAllByRole('button')).toHaveLength(3);
     expect(needs.queryByText('Settled asker')).toBeNull();
     // Grouped by what you owe: the heading names the kind, each row only the request; a plan review is an answer.
-    expect(needs.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Answers 2', 'Permissions 1']);
+    expect(needs.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Answers 2',
+      'Permissions 1',
+    ]);
     const answers = within(needs.getByRole('region', { name: 'Answers' })).getAllByRole('button');
-    expect(answers.map((row) => /Asks a question|Has a plan/.exec(row.textContent)?.[0])).toEqual(['Asks a question', 'Has a plan']);
+    expect(answers.map((row) => /Asks a question|Has a plan/.exec(row.textContent)?.[0])).toEqual([
+      'Asks a question',
+      'Has a plan',
+    ]);
     expect(within(answers[0]).getByText('Ship today or later?')).toBeTruthy();
     expect(within(answers[1]).getByText('Plan ready')).toBeTruthy();
-    expect(within(needs.getByRole('region', { name: 'Permissions' })).getByRole('button', { name: /Wants a shell/ }).textContent).toContain('Run a shell command');
+    expect(
+      within(needs.getByRole('region', { name: 'Permissions' })).getByRole('button', { name: /Wants a shell/ })
+        .textContent,
+    ).toContain('Run a shell command');
     expect(needs.queryByText(/Needs answer|Needs permission/)).toBeNull();
     await user.click(needs.getByRole('button', { name: /Asks a question/ }));
     expect(onSelect).toHaveBeenCalledWith('asks');
@@ -76,13 +124,17 @@ describe('Home', () => {
     expect(await screen.findByRole('region', { name: 'Conversation' })).toBeTruthy();
   });
 
-  test('a project without tasks offers New task and opens that project\'s composer', async () => {
+  test("a project without tasks offers New task and opens that project's composer", async () => {
     const state = data.seed();
     state.projects = [state.projects[2]];
     state.tasks = [];
     vi.spyOn(data, 'seed').mockReturnValue(state);
     let loadMeta!: (meta: typeof state.meta) => void;
-    vi.spyOn(api, 'meta').mockReturnValue(new Promise((resolve) => { loadMeta = resolve; }));
+    vi.spyOn(api, 'meta').mockReturnValue(
+      new Promise((resolve) => {
+        loadMeta = resolve;
+      }),
+    );
     const create = vi.spyOn(api, 'createSession');
     const { user } = renderApp();
     expect(await screen.findByRole('heading', { level: 1, name: 'Needs you' })).toBeTruthy();

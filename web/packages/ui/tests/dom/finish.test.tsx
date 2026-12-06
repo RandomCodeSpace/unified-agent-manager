@@ -21,7 +21,9 @@ describe('since you left', () => {
     Object.defineProperty(HTMLElement.prototype, 'scrollTo', { value: scroll, configurable: true, writable: true });
     const { user } = await openTask('t20');
     const strip = await screen.findByText(/^Since you left/);
-    expect(strip.closest('p')?.textContent).toBe('Since you left (1 h): the agent finished, ran the tests plus 1 other command, and changed 2 files.');
+    expect(strip.closest('p')?.textContent).toBe(
+      'Since you left (1 h): the agent finished, ran the tests plus 1 other command, and changed 2 files.',
+    );
     await user.click(screen.getByRole('button', { name: 'Jump to where you stopped' }));
     await waitFor(() => expect(scroll).toHaveBeenCalled());
     expect(into).not.toHaveBeenCalled();
@@ -51,7 +53,12 @@ describe('since you left', () => {
     const { user } = await openTask('t20');
     const aside = await sidebar();
     await user.click(aside.getByRole('button', { name: /Fix re-attach redraw regression/ }));
-    await waitFor(() => expect(Date.now() - Date.parse((JSON.parse(localStorage.getItem('uam.looked') ?? '{}') as Record<string, string>).t20 ?? '')).toBeLessThan(5000));
+    await waitFor(() =>
+      expect(
+        Date.now() -
+          Date.parse((JSON.parse(localStorage.getItem('uam.looked') ?? '{}') as Record<string, string>).t20 ?? ''),
+      ).toBeLessThan(5000),
+    );
   });
 
   test('a Task never opened in this browser has no strip', async () => {
@@ -106,10 +113,18 @@ describe('evidence inside Changes', () => {
     const tests = card.getByText('Ran the tests').closest('li')!;
     expect(tests.textContent).toContain('go test ./internal/vterm/... -run Redraw · exit 0 · 1 package ok · 1s');
     expect(card.getByText('Ran go vet').closest('li')!.textContent).toContain('piped');
-    expect(card.getByText(/vterm tests pass/).closest('li')!.textContent).toContain('Backed by go test ./internal/vterm/... -run Redraw · exit 0');
-    expect(card.getByText('“go vet is clean.”').closest('li')!.textContent).toContain('Not verified · the last run’s result is unclear');
-    expect(card.getByText(/describes the new replay order/).closest('li')!.textContent).toContain('Not verified · no edit to docs/terminal.md in this turn');
-    expect(within(card.getByText('Changed in this turn').parentElement!).getByText('internal/vterm/redraw_test.go')).toBeTruthy();
+    expect(card.getByText(/vterm tests pass/).closest('li')!.textContent).toContain(
+      'Backed by go test ./internal/vterm/... -run Redraw · exit 0',
+    );
+    expect(card.getByText('“go vet is clean.”').closest('li')!.textContent).toContain(
+      'Not verified · the last run’s result is unclear',
+    );
+    expect(card.getByText(/describes the new replay order/).closest('li')!.textContent).toContain(
+      'Not verified · no edit to docs/terminal.md in this turn',
+    );
+    expect(
+      within(card.getByText('Changed in this turn').parentElement!).getByText('internal/vterm/redraw_test.go'),
+    ).toBeTruthy();
 
     expect(card.queryByRole('button', { name: 'Ask for changes' })).toBeNull();
     expect(card.queryByRole('button', { name: 'Review changes' })).toBeNull();
@@ -121,46 +136,94 @@ describe('evidence inside Changes', () => {
   });
 
   test('identical checks share one row with a count, failures first, and every run stays listed', async () => {
-    const run = (id: string, outcome: 'pass' | 'fail', exit: number) => ({ item_id: id, kinds: ['test' as const], command: `go test ./internal/${id}`, outcome, exit, has_output: true });
+    const run = (id: string, outcome: 'pass' | 'fail', exit: number) => ({
+      item_id: id,
+      kinds: ['test' as const],
+      command: `go test ./internal/${id}`,
+      outcome,
+      exit,
+      has_output: true,
+    });
     vi.spyOn(api, 'evidence').mockResolvedValue({
-      checks: [run('a', 'pass', 0), run('b', 'pass', 0), { ...run('c', 'pass', 0), kinds: ['build'] }, run('d', 'fail', 1), run('e', 'pass', 0), run('f', 'pass', 0)],
+      checks: [
+        run('a', 'pass', 0),
+        run('b', 'pass', 0),
+        { ...run('c', 'pass', 0), kinds: ['build'] },
+        run('d', 'fail', 1),
+        run('e', 'pass', 0),
+        run('f', 'pass', 0),
+      ],
       claims: [],
       files: [],
     });
-    onTestFinished(() => { vi.restoreAllMocks(); });
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     const { user } = await openTask('t20');
     await user.click(await screen.findByRole('button', { name: /evidence available/ }));
     const card = within(await screen.findByRole('region', { name: 'Finished — check the evidence' }));
-    const rows = within(card.getAllByRole('list')[0]).getAllByRole('listitem').filter((li) => li.querySelector(':scope > svg'));
+    const rows = within(card.getAllByRole('list')[0])
+      .getAllByRole('listitem')
+      .filter((li) => li.querySelector(':scope > svg'));
     // The failing run first, then the rest in turn order; a differing outcome or kind keeps its own row.
-    expect(rows.map((li) => li.querySelector('p, summary')!.textContent)).toEqual(['Ran the tests', 'Ran the tests ×4', 'Ran the build']);
+    expect(rows.map((li) => li.querySelector('p, summary')!.textContent)).toEqual([
+      'Ran the tests',
+      'Ran the tests ×4',
+      'Ran the build',
+    ]);
     expect(rows[0].textContent).toContain('go test ./internal/d · exit 1');
     const merged = rows[1].querySelector('details')!;
     expect(merged.open).toBe(false);
     await user.click(card.getByText('Ran the tests ×4'));
     expect(merged.open).toBe(true);
     const runs = within(rows[1]).getAllByRole('listitem');
-    expect(runs.map((li) => li.querySelector('code')!.textContent)).toEqual(['go test ./internal/a', 'go test ./internal/b', 'go test ./internal/e', 'go test ./internal/f']);
+    expect(runs.map((li) => li.querySelector('code')!.textContent)).toEqual([
+      'go test ./internal/a',
+      'go test ./internal/b',
+      'go test ./internal/e',
+      'go test ./internal/f',
+    ]);
     for (const li of runs) expect(within(li).getByRole('button', { name: 'Show output' })).toBeTruthy();
   });
 
   test('a check a subagent ran says so, with its name when known, and opens that subagent’s output', async () => {
     vi.spyOn(api, 'evidence').mockResolvedValue({
       checks: [
-        { item_id: 's1', kinds: ['test'], command: 'go test ./...', outcome: 'pass', exit: 0, has_output: true, agent_id: 'sa', agent_name: 'tester' },
-        { item_id: 's2', kinds: ['build'], command: 'go build ./...', outcome: 'pass', exit: 0, has_output: false, agent_id: 'sb' },
+        {
+          item_id: 's1',
+          kinds: ['test'],
+          command: 'go test ./...',
+          outcome: 'pass',
+          exit: 0,
+          has_output: true,
+          agent_id: 'sa',
+          agent_name: 'tester',
+        },
+        {
+          item_id: 's2',
+          kinds: ['build'],
+          command: 'go build ./...',
+          outcome: 'pass',
+          exit: 0,
+          has_output: false,
+          agent_id: 'sb',
+        },
       ],
       claims: [],
       files: [],
     });
     const body = vi.spyOn(api, 'itemBody').mockRejectedValue(new Error('The item is gone.'));
-    onTestFinished(() => { vi.restoreAllMocks(); });
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
     const { user } = await openTask('t20');
     await user.click(await screen.findByRole('button', { name: /evidence available/ }));
     const card = within(await screen.findByRole('region', { name: 'Finished — check the evidence' }));
     const tests = card.getByText('Ran the tests').closest('li')!;
     expect(tests.textContent).toContain('go test ./... · exit 0 · by subagent tester');
-    expect(card.getByText('Ran the build').closest('li')!.textContent).toContain('go build ./... · exit 0 · by a subagent');
+    expect(card.getByText('Ran the build').closest('li')!.textContent).toContain(
+      'go build ./... · exit 0 · by a subagent',
+    );
     await user.click(within(tests).getByRole('button', { name: 'Show output' }));
     // Its output is the subagent's item, read with its agent.
     await waitFor(() => expect(body).toHaveBeenCalledWith('t20', 's1', 'sa', expect.anything()));
@@ -199,7 +262,9 @@ describe('evidence inside Changes', () => {
     const { user } = await openTask('t-chart');
     await waitFor(() => expect(evidence).toHaveBeenCalled());
     // Every read answered and rendered: still no card under the answer.
-    await act(async () => { await Promise.allSettled(evidence.mock.results.map((r) => r.value as Promise<unknown>)); });
+    await act(async () => {
+      await Promise.allSettled(evidence.mock.results.map((r) => r.value as Promise<unknown>));
+    });
     expect(log().getByText(/September had/)).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
     expect(screen.queryByRole('button', { name: /evidence available/ })).toBeNull();
@@ -218,7 +283,9 @@ describe('evidence inside Changes', () => {
     const section = await screen.findByRole('region', { name: 'Finished — check the evidence' });
     const card = within(section);
     expect(card.getByText('1 claim not verified')).toBeTruthy();
-    expect(card.getByText(/doctor tests pass/).closest('li')!.textContent).toContain('Not verified · no test run in this turn');
+    expect(card.getByText(/doctor tests pass/).closest('li')!.textContent).toContain(
+      'Not verified · no test run in this turn',
+    );
     expect(card.getAllByText('No tests, builds or linters ran in this turn.')).toHaveLength(1);
     expect(card.queryByText('Changed in this turn')).toBeNull();
     expect(card.queryByRole('button', { name: 'Review changes' })).toBeNull();
@@ -261,21 +328,41 @@ describe('evidence inside Changes', () => {
   test('coming back to a kept Task from another reads its evidence once more, not twice', async () => {
     // As the service streams it: compact snapshots, so a Task left is kept and shown at once on coming back.
     const state = data.seed();
-    Object.assign(state.tasks.find((t) => t.id === 't20')!, { representation: 'compact-v1', detail_stream: true });
+    Object.assign(
+      state.tasks.find((t) => t.id === 't20')!,
+      { representation: 'compact-v1', detail_stream: true },
+    );
     vi.spyOn(data, 'seed').mockReturnValue(state);
     history.replaceState(null, '', '/#task=t20');
     install();
     const Source = window.EventSource;
-    onTestFinished(() => { window.EventSource = Source; vi.restoreAllMocks(); });
+    onTestFinished(() => {
+      window.EventSource = Source;
+      vi.restoreAllMocks();
+    });
     let epoch = '';
     window.EventSource = class extends Source {
-      addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) {
-        if (type !== 'snapshot' || typeof listener !== 'function') return super.addEventListener(type, listener, options);
-        super.addEventListener(type, (e) => {
-          const snapshot = JSON.parse((e as MessageEvent).data);
-          epoch ||= snapshot.session?.epoch;
-          listener.call(this, new MessageEvent(type, { data: JSON.stringify({ ...snapshot, representation: 'compact-v1', epoch, detail_stream: true }) }));
-        }, options);
+      addEventListener(
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: boolean | AddEventListenerOptions,
+      ) {
+        if (type !== 'snapshot' || typeof listener !== 'function')
+          return super.addEventListener(type, listener, options);
+        super.addEventListener(
+          type,
+          (e) => {
+            const snapshot = JSON.parse((e as MessageEvent).data);
+            epoch ||= snapshot.session?.epoch;
+            listener.call(
+              this,
+              new MessageEvent(type, {
+                data: JSON.stringify({ ...snapshot, representation: 'compact-v1', epoch, detail_stream: true }),
+              }),
+            );
+          },
+          options,
+        );
       }
     };
     const evidence = vi.spyOn(api, 'evidence');
@@ -299,9 +386,15 @@ describe('evidence inside Changes', () => {
     const real = api.evidence.bind(api);
     const held: (() => void)[] = [];
     let released = false;
-    const evidence = vi.spyOn(api, 'evidence').mockImplementation((...args) => released ? real(...args) : new Promise<TurnEvidence>((resolve, reject) => {
-      held.push(() => { real(...args).then(resolve, reject); });
-    }));
+    const evidence = vi.spyOn(api, 'evidence').mockImplementation((...args) =>
+      released
+        ? real(...args)
+        : new Promise<TurnEvidence>((resolve, reject) => {
+            held.push(() => {
+              real(...args).then(resolve, reject);
+            });
+          }),
+    );
     await openTask('t20');
     await waitFor(() => expect(held.length).toBeGreaterThan(0));
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();

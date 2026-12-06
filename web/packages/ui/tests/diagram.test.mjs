@@ -1,17 +1,38 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DiagramError, DiagramQueue, KEPT_DIAGRAMS, diagramTheme, errorReason, fenceClosed, intrinsicSize, parseReply, parseRequest, renderDiagram, svgDataUrl } from '../src/lib/diagram.ts';
+import {
+  DiagramError,
+  DiagramQueue,
+  KEPT_DIAGRAMS,
+  diagramTheme,
+  errorReason,
+  fenceClosed,
+  intrinsicSize,
+  parseReply,
+  parseRequest,
+  renderDiagram,
+  svgDataUrl,
+} from '../src/lib/diagram.ts';
 
 const flow = 'flowchart LR\n  A --> B';
 const theme = { primaryColor: '#f3f2ee' };
 
 test('requests and replies are validated on both sides', () => {
-  assert.deepEqual(parseRequest({ id: 'd1', source: flow, theme: { a: '#fff', b: 3 } }), { id: 'd1', source: flow, theme: { a: '#fff' } });
+  assert.deepEqual(parseRequest({ id: 'd1', source: flow, theme: { a: '#fff', b: 3 } }), {
+    id: 'd1',
+    source: flow,
+    theme: { a: '#fff' },
+  });
   assert.equal(parseRequest({ id: 'd1', source: flow }), null);
   assert.equal(parseRequest({ id: 1, source: flow, theme: {} }), null);
   assert.equal(parseRequest('d1'), null);
 
-  assert.deepEqual(parseReply({ id: 'd1', svg: '<svg/>', width: 10, height: 5 }), { id: 'd1', svg: '<svg/>', width: 10, height: 5 });
+  assert.deepEqual(parseReply({ id: 'd1', svg: '<svg/>', width: 10, height: 5 }), {
+    id: 'd1',
+    svg: '<svg/>',
+    width: 10,
+    height: 5,
+  });
   assert.deepEqual(parseReply({ id: 'd1', error: 'Parse error' }), { id: 'd1', error: 'Parse error' });
   assert.equal(parseReply({ id: 'd1', svg: '<svg/>' }), null);
   assert.equal(parseReply({ svg: '<svg/>', width: 1, height: 1 }), null);
@@ -19,15 +40,24 @@ test('requests and replies are validated on both sides', () => {
 });
 
 test('the root gets the viewBox size as its intrinsic size, so the image is not 300×150', () => {
-  const mermaid = '<svg aria-roledescription="sequence" viewBox="-50 -10 720.5 380" style="max-width: 720px;" width="100%" id="d1"><g viewBox="0 0 1 1"/></svg>';
+  const mermaid =
+    '<svg aria-roledescription="sequence" viewBox="-50 -10 720.5 380" style="max-width: 720px;" width="100%" id="d1"><g viewBox="0 0 1 1"/></svg>';
   assert.deepEqual(intrinsicSize(mermaid), {
     svg: '<svg width="721" height="380" aria-roledescription="sequence" viewBox="-50 -10 720.5 380" style="max-width: 720px;" id="d1"><g viewBox="0 0 1 1"/></svg>',
     width: 721,
     height: 380,
   });
-  assert.deepEqual(intrinsicSize("<svg viewBox='0,0,300,150'></svg>"), { svg: '<svg width="300" height="150" viewBox=\'0,0,300,150\'></svg>', width: 300, height: 150 });
+  assert.deepEqual(intrinsicSize("<svg viewBox='0,0,300,150'></svg>"), {
+    svg: '<svg width="300" height="150" viewBox=\'0,0,300,150\'></svg>',
+    width: 300,
+    height: 150,
+  });
   // Without a viewBox (gantt) the root's own pixel size counts; percentages do not.
-  assert.deepEqual(intrinsicSize('<svg width="640" height="120.4"><rect/></svg>'), { svg: '<svg width="640" height="121"><rect/></svg>', width: 640, height: 121 });
+  assert.deepEqual(intrinsicSize('<svg width="640" height="120.4"><rect/></svg>'), {
+    svg: '<svg width="640" height="121"><rect/></svg>',
+    width: 640,
+    height: 121,
+  });
   assert.equal(intrinsicSize('<svg width="100%" height="10"></svg>'), null);
   assert.equal(intrinsicSize('<svg viewBox="0 0 0 10"></svg>'), null);
   assert.equal(intrinsicSize('no svg here'), null);
@@ -78,14 +108,21 @@ test('the queue posts one request at a time and matches replies by id', async ()
   assert.equal(sent[1].id, 'd2');
 
   assert.equal(q.receive({ id: 'd2', error: 'Parse error on line 2' }), true);
-  await assert.rejects(b, (err) => err instanceof DiagramError && err.message === 'Parse error on line 2' && err.transient === false);
+  await assert.rejects(
+    b,
+    (err) => err instanceof DiagramError && err.message === 'Parse error on line 2' && err.transient === false,
+  );
 });
 
 test('a stalled render times out, reports the stall and lets the next one through', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const sent = [];
   let stalls = 0;
-  const q = new DiagramQueue((req) => sent.push(req), 500, () => stalls++);
+  const q = new DiagramQueue(
+    (req) => sent.push(req),
+    500,
+    () => stalls++,
+  );
   const a = q.render(flow, theme);
   const b = q.render(flow + '\n  B --> C', theme);
   t.mock.timers.tick(499);
@@ -94,7 +131,11 @@ test('a stalled render times out, reports the stall and lets the next one throug
   await assert.rejects(a, (err) => err instanceof DiagramError && err.transient === true);
   assert.equal(stalls, 1);
   assert.equal(sent.length, 2);
-  assert.equal(q.receive({ id: 'd1', svg: '<svg/>', width: 1, height: 1 }), false, 'a late reply to the timed-out request is ignored');
+  assert.equal(
+    q.receive({ id: 'd1', svg: '<svg/>', width: 1, height: 1 }),
+    false,
+    'a late reply to the timed-out request is ignored',
+  );
   assert.equal(q.receive({ id: 'd2', svg: '<svg/>', width: 2, height: 2 }), true);
   assert.deepEqual(await b, { svg: '<svg/>', width: 2, height: 2 });
 });
@@ -108,13 +149,26 @@ test('a failed frame load and a stalled renderer reject their whole batch and al
     contentWindow = { postMessage: (request) => messages.push({ frame: this, request }) };
     removed = false;
     setAttribute() {}
-    remove() { this.removed = true; }
+    remove() {
+      this.removed = true;
+    }
   }
   let scrolled = () => {};
-  const globals = { window: globalThis.window, document: globalThis.document, getComputedStyle: globalThis.getComputedStyle };
+  const globals = {
+    window: globalThis.window,
+    document: globalThis.document,
+    getComputedStyle: globalThis.getComputedStyle,
+  };
   Object.assign(globalThis, {
     window: page,
-    document: { documentElement: { dataset: {} }, createElement: () => new Frame(), body: { append: (frame) => frames.push(frame) }, addEventListener: (type, listener) => { if (type === 'scroll') scrolled = listener; } },
+    document: {
+      documentElement: { dataset: {} },
+      createElement: () => new Frame(),
+      body: { append: (frame) => frames.push(frame) },
+      addEventListener: (type, listener) => {
+        if (type === 'scroll') scrolled = listener;
+      },
+    },
     getComputedStyle: () => ({ getPropertyValue: () => '' }),
   });
   t.after(() => Object.assign(globalThis, globals));
@@ -144,7 +198,9 @@ test('a failed frame load and a stalled renderer reject their whole batch and al
   const { frame, request } = messages.at(-1);
   const reply = { id: request.id, svg: '<svg/>', width: 100, height: 50 };
   let settled = false;
-  void retry.then(() => { settled = true; });
+  void retry.then(() => {
+    settled = true;
+  });
   for (const event of [
     { source: frames[1].contentWindow, origin: 'null', data: reply },
     { source: frame.contentWindow, origin: 'https://unrelated.example', data: reply },
@@ -182,29 +238,56 @@ test('a failed frame load and a stalled renderer reject their whole batch and al
 
 test('a parse error names its reason, not only the line, in at most 200 characters', () => {
   // Mermaid's own message: a header, the source with a caret under it, then what it expected.
-  const parse = "Parse error on line 1:\ngraph TD; A--> -->> ((\n---------------^\nExpecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'LINK'";
-  assert.equal(errorReason(parse), "Parse error on line 1: Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'LINK'");
+  const parse =
+    "Parse error on line 1:\ngraph TD; A--> -->> ((\n---------------^\nExpecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'LINK'";
+  assert.equal(
+    errorReason(parse),
+    "Parse error on line 1: Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'LINK'",
+  );
   // A first line that says what is wrong stands alone.
-  assert.equal(errorReason('Lexical error on line 1. Unrecognized text.\ngraph TD; A-x\n----^'), 'Lexical error on line 1. Unrecognized text.');
+  assert.equal(
+    errorReason('Lexical error on line 1. Unrecognized text.\ngraph TD; A-x\n----^'),
+    'Lexical error on line 1. Unrecognized text.',
+  );
   assert.equal(errorReason('The diagram took too long to render'), 'The diagram took too long to render');
   // A long list of expected tokens is cut in the middle, so what came instead stays.
-  const long = errorReason(`Parse error on line 2:\nx\n^\nExpecting ${Array.from({ length: 40 }, (_, i) => `'TOKEN_${i}'`).join(', ')}, got 'EOF'`);
+  const long = errorReason(
+    `Parse error on line 2:\nx\n^\nExpecting ${Array.from({ length: 40 }, (_, i) => `'TOKEN_${i}'`).join(', ')}, got 'EOF'`,
+  );
   assert.ok(long.length <= 200, long);
   assert.match(long, /^Parse error on line 2: Expecting 'TOKEN_0', .*….*, got 'EOF'$/);
 });
 
 test('slices, sections and branches take the chart series tones, and only a dark scheme says it is dark', () => {
-  const tokens = { raised: '#ffffff', 'badge-blue': '#0265c0', 'badge-orange': '#a74c0e', 'badge-teal': '#107469', 'badge-pink': '#ad3479', 'badge-violet': '#6b4fc2', 'badge-cyan': '#0d6f88', 'badge-green': '#21763e' };
+  const tokens = {
+    raised: '#ffffff',
+    'badge-blue': '#0265c0',
+    'badge-orange': '#a74c0e',
+    'badge-teal': '#107469',
+    'badge-pink': '#ad3479',
+    'badge-violet': '#6b4fc2',
+    'badge-cyan': '#0d6f88',
+    'badge-green': '#21763e',
+  };
   const root = { dataset: { theme: 'light' } };
   globalThis.document = { documentElement: root };
   globalThis.getComputedStyle = () => ({ getPropertyValue: (name) => tokens[name.replace('--color-', '')] ?? '' });
   try {
     const light = diagramTheme();
     // Mermaid would turn the primary's hue for these, and ours is white: every one came out the same grey.
-    assert.deepEqual([light.pie1, light.cScale0, light.git0, light.pie2, light.cScale1], ['#0265c0', '#0265c0', '#0265c0', '#a74c0e', '#a74c0e']);
+    assert.deepEqual(
+      [light.pie1, light.cScale0, light.git0, light.pie2, light.cScale1],
+      ['#0265c0', '#0265c0', '#0265c0', '#a74c0e', '#a74c0e'],
+    );
     // Past the seven tones they repeat; a git graph has eight branches' worth.
-    assert.deepEqual([light.pie8, light.cScale11, light.git7, light.git8], ['#0265c0', '#6b4fc2', '#0265c0', undefined]);
-    assert.deepEqual([light.cScaleLabel0, light.gitBranchLabel7, light.pieSectionTextColor], ['#ffffff', '#ffffff', '#ffffff']);
+    assert.deepEqual(
+      [light.pie8, light.cScale11, light.git7, light.git8],
+      ['#0265c0', '#6b4fc2', '#0265c0', undefined],
+    );
+    assert.deepEqual(
+      [light.cScaleLabel0, light.gitBranchLabel7, light.pieSectionTextColor],
+      ['#ffffff', '#ffffff', '#ffffff'],
+    );
     assert.equal(light.darkMode, undefined);
     root.dataset.theme = 'dark';
     assert.equal(diagramTheme().darkMode, 'true');

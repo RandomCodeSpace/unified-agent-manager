@@ -25,7 +25,10 @@ function resolve(cwd: string, to: string): string {
 }
 
 /** `enabled` is Settings → Terminal; `folder` is where a Project's commands start (a worktree Thread's folder when one is named), undefined for no such Project. */
-export function terminalMock(enabled: () => boolean, folder: (projectId: string, taskId: string) => string | undefined) {
+export function terminalMock(
+  enabled: () => boolean,
+  folder: (projectId: string, taskId: string) => string | undefined,
+) {
   /** What ends each running command, by run ID. */
   const running = new Map<string, () => void>();
   let runs = 0;
@@ -52,7 +55,8 @@ export function terminalMock(enabled: () => boolean, folder: (projectId: string,
         running.set(id, end);
         signal?.addEventListener('abort', end);
         const send = (event: string, data: Json) => {
-          if (!signal?.aborted) controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+          if (!signal?.aborted)
+            controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
         };
         const print = (stream: 'stdout' | 'stderr', data: string) => send('output', { stream, data });
         /** One command's exit status; `exit` also ends the whole line. */
@@ -79,7 +83,10 @@ export function terminalMock(enabled: () => boolean, folder: (projectId: string,
             }
             case 'echo': {
               const toStderr = args.at(-1) === '>&2';
-              print(toStderr ? 'stderr' : 'stdout', `${(toStderr ? args.slice(0, -1) : args).join(' ').replace(/^(['"])(.*)\1$/, '$2')}\n`);
+              print(
+                toStderr ? 'stderr' : 'stdout',
+                `${(toStderr ? args.slice(0, -1) : args).join(' ').replace(/^(['"])(.*)\1$/, '$2')}\n`,
+              );
               return 0;
             }
             case 'sleep':
@@ -107,7 +114,14 @@ export function terminalMock(enabled: () => boolean, folder: (projectId: string,
           }
         }
         running.delete(id);
-        send('done', { run_id: id, exit_code: canceled ? 143 : code, duration_ms: Date.now() - started, cwd, canceled, error: '' });
+        send('done', {
+          run_id: id,
+          exit_code: canceled ? 143 : code,
+          duration_ms: Date.now() - started,
+          cwd,
+          canceled,
+          error: '',
+        });
         // A dropped connection fails the read, as fetch's does.
         if (signal?.aborted) controller.error(new DOMException('The operation was aborted.', 'AbortError'));
         else controller.close();

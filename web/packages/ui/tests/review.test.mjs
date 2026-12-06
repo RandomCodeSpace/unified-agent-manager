@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { commentsMessage, lensFile, parseReview, riskOf, turnFile, serializeReview, staleReviewKeys, statusLetter, viewState } from '../src/lib/review.ts';
+import {
+  commentsMessage,
+  lensFile,
+  parseReview,
+  riskOf,
+  turnFile,
+  serializeReview,
+  staleReviewKeys,
+  statusLetter,
+  viewState,
+} from '../src/lib/review.ts';
 
 test('risky paths get a short reason; ordinary ones none', () => {
-  const label = p => riskOf(p)?.label ?? null;
+  const label = (p) => riskOf(p)?.label ?? null;
   assert.equal(label('.github/workflows/ci.yml'), 'CI workflow');
   assert.equal(label('.gitlab-ci.yml'), 'CI workflow');
   assert.equal(label('web/package-lock.json'), 'Lockfile');
@@ -29,7 +39,15 @@ test('risky paths get a short reason; ordinary ones none', () => {
 });
 
 test('review state round-trips, drops malformed parts, and empties to no key', () => {
-  const r = parseReview(JSON.stringify({ viewed: { 'a.go': 'd1', bad: 3 }, comments: [{ id: 'c', path: 'a.go', line: 2, side: 'new', code: 'x', body: 'fix' }, { id: 'e', path: 'a.go', line: 2, side: 'new', body: '  ' }] }));
+  const r = parseReview(
+    JSON.stringify({
+      viewed: { 'a.go': 'd1', bad: 3 },
+      comments: [
+        { id: 'c', path: 'a.go', line: 2, side: 'new', code: 'x', body: 'fix' },
+        { id: 'e', path: 'a.go', line: 2, side: 'new', body: '  ' },
+      ],
+    }),
+  );
   assert.deepEqual(r.viewed, { 'a.go': 'd1' });
   assert.equal(r.comments.length, 1);
   assert.equal(serializeReview({ viewed: {}, comments: [] }), null);
@@ -48,11 +66,13 @@ test('viewed follows the digest, or status and counts without one', () => {
 });
 
 test('one comment reads in the singular', () => {
-  assert.equal(commentsMessage([{ id: 'c', path: 'a.go', line: 4, side: 'new', code: '', body: 'Add a test.' }]), 'I reviewed your changes and have 1 comment. Please address it.\n\n1. a.go, line 4:\n   Add a test.');
+  assert.equal(
+    commentsMessage([{ id: 'c', path: 'a.go', line: 4, side: 'new', code: '', body: 'Add a test.' }]),
+    'I reviewed your changes and have 1 comment. Please address it.\n\n1. a.go, line 4:\n   Add a test.',
+  );
 });
 
-
-test('a turn\'s edits find their row in Changes, absolute or relative to a folder below the repository root', () => {
+test("a turn's edits find their row in Changes, absolute or relative to a folder below the repository root", () => {
   const listed = ['.github/workflows/ci.yml', 'web/src/a.ts', 'docs/terminal.md'];
   assert.equal(turnFile(listed, ['/home/u/p/docs/terminal.md']), 'docs/terminal.md');
   assert.equal(turnFile(listed, ['src/a.ts']), 'web/src/a.ts');

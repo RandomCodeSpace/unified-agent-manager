@@ -22,7 +22,10 @@ export async function startWorktreeThread(page: Page, project: Project, prompt: 
   const before = worktrees(project.dir).map((w) => w.path);
   await openHome(page);
   await newThread(page, project);
-  await page.getByRole('radiogroup', { name: 'Where this Thread runs' }).getByRole('radio', { name: 'New worktree' }).click();
+  await page
+    .getByRole('radiogroup', { name: 'Where this Thread runs' })
+    .getByRole('radio', { name: 'New worktree' })
+    .click();
   if (yolo) await pickMode(page, 'Allow all');
   await send(page, prompt);
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
@@ -32,7 +35,12 @@ export async function startWorktreeThread(page: Page, project: Project, prompt: 
 
 /** Runs git in `dir` and returns its trimmed output. */
 export const git = (dir: string, ...args: string[]) =>
-  execFileSync('git', ['-c', 'user.name=uam e2e', '-c', 'user.email=e2e@example.invalid', ...args], { cwd: dir, stdio: 'pipe' }).toString('utf8').trim();
+  execFileSync('git', ['-c', 'user.name=uam e2e', '-c', 'user.email=e2e@example.invalid', ...args], {
+    cwd: dir,
+    stdio: 'pipe',
+  })
+    .toString('utf8')
+    .trim();
 
 /**
  * Approves `count` permission requests in the order they show (Safe mode asks
@@ -63,7 +71,9 @@ export async function changesPanel(page: Page) {
 
 /** A changed file's row in the list of the Changes panel. */
 export function changeRow(panel: Locator, name: string) {
-  return panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: new RegExp(`^Go to ${name.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}, `) });
+  return panel
+    .getByRole('navigation', { name: 'Changed files' })
+    .getByRole('button', { name: new RegExp(`^Go to ${name.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}, `) });
 }
 
 /** Opens one changed file from the list of the Changes panel, going back to the list when another file is open, and returns its region. */
@@ -81,10 +91,14 @@ export async function changedFile(panel: Locator, name: string) {
 
 /** The worktrees git lists for `repo` besides the repository itself. */
 export function worktrees(repo: string): { path: string; branch: string }[] {
-  return git(repo, 'worktree', 'list', '--porcelain').split('\n\n').slice(1).filter(Boolean).map((block) => ({
-    path: /^worktree (.*)$/m.exec(block)?.[1] ?? '',
-    branch: (/^branch refs\/heads\/(.*)$/m.exec(block)?.[1]) ?? '',
-  }));
+  return git(repo, 'worktree', 'list', '--porcelain')
+    .split('\n\n')
+    .slice(1)
+    .filter(Boolean)
+    .map((block) => ({
+      path: /^worktree (.*)$/m.exec(block)?.[1] ?? '',
+      branch: /^branch refs\/heads\/(.*)$/m.exec(block)?.[1] ?? '',
+    }));
 }
 
 type ToolCall = { id: string; name: string; arguments: Record<string, unknown> };
@@ -95,20 +109,28 @@ type ToolCall = { id: string; name: string; arguments: Record<string, unknown> }
  * The follow-ups are registered first: the prompt stays the last user message.
  */
 export function chain(model: Model, prompt: string, rounds: ToolCall[][], final: string) {
-  const calls = (round: ToolCall[]) => ({ toolCalls: round.map((c) => ({ id: c.id, name: c.name, arguments: JSON.stringify(c.arguments) })) });
+  const calls = (round: ToolCall[]) => ({
+    toolCalls: round.map((c) => ({ id: c.id, name: c.name, arguments: JSON.stringify(c.arguments) })),
+  });
   model.on({ toolCallId: rounds[rounds.length - 1].at(-1)!.id }, { content: final }, {}, `final of ${prompt}`);
-  for (let i = rounds.length - 1; i > 0; i--) model.on({ toolCallId: rounds[i - 1].at(-1)!.id }, calls(rounds[i]), {}, `round ${i + 1} of ${prompt}`);
+  for (let i = rounds.length - 1; i > 0; i--)
+    model.on({ toolCallId: rounds[i - 1].at(-1)!.id }, calls(rounds[i]), {}, `round ${i + 1} of ${prompt}`);
   model.on({ userMessage: prompt }, calls(rounds[0]), {}, `round 1 of ${prompt}`);
 }
 
 /** A bash call with the description the CLI requires. */
-export const bash = (id: string, command: string): ToolCall => ({ id, name: 'bash', arguments: { command, description: `Run ${id}` } });
+export const bash = (id: string, command: string): ToolCall => ({
+  id,
+  name: 'bash',
+  arguments: { command, description: `Run ${id}` },
+});
 
 /**
  * Commits `files` from an agent shell. uam's git guard refuses blanket staging
  * (`git add -A`), and the service's HOME has no git identity.
  */
-export const commit = (message: string, ...files: string[]) => `git add ${files.join(' ')} && git -c user.name=agent -c user.email=agent@example.invalid commit -q -m '${message}'`;
+export const commit = (message: string, ...files: string[]) =>
+  `git add ${files.join(' ')} && git -c user.name=agent -c user.email=agent@example.invalid commit -q -m '${message}'`;
 
 /**
  * Waits until uam has read the native captures of the `index`th turn with
@@ -117,5 +139,9 @@ export const commit = (message: string, ...files: string[]) => `git add ${files.
  * unknown for good, and a rewind sent before then can find the CLI busy.
  */
 export async function capturedTurn(page: Page, index: number) {
-  await expect(conversation(page).getByRole('button', { name: /^Changed \d+ files?/ }).nth(index)).toHaveAttribute('aria-haspopup', 'dialog', { timeout: 45_000 });
+  await expect(
+    conversation(page)
+      .getByRole('button', { name: /^Changed \d+ files?/ })
+      .nth(index),
+  ).toHaveAttribute('aria-haspopup', 'dialog', { timeout: 45_000 });
 }

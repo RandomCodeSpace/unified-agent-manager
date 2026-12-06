@@ -4,13 +4,25 @@ import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
 import { keepSettings, openSettings, readSettings } from './settings-helpers';
 
-test('Conversation, New threads, Background AI and Terminal settings are saved and still there after a reload', async ({ page, uam }) => {
-  const restore = await keepSettings(uam, ['send_default', 'suggest_replies', 'thread_messages', 'compact_threshold', 'utility_daily_limit', 'terminal']);
+test('Conversation, New threads, Background AI and Terminal settings are saved and still there after a reload', async ({
+  page,
+  uam,
+}) => {
+  const restore = await keepSettings(uam, [
+    'send_default',
+    'suggest_replies',
+    'thread_messages',
+    'compact_threshold',
+    'utility_daily_limit',
+    'terminal',
+  ]);
   try {
     const composer = page.getByRole('region', { name: 'Composer' });
     const threads = page.getByRole('region', { name: 'New threads' });
     const threshold = threads.getByRole('combobox', { name: 'Compact the conversation when its context reaches' });
-    const limit = page.getByRole('form', { name: 'Daily limit' }).getByRole('spinbutton', { name: 'Daily limit (calls)' });
+    const limit = page
+      .getByRole('form', { name: 'Daily limit' })
+      .getByRole('spinbutton', { name: 'Daily limit (calls)' });
     const terminal = page.getByRole('region', { name: 'Access' }).getByRole('switch', { name: 'Terminal' });
 
     await openSettings(page, 'Conversation');
@@ -35,7 +47,16 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     await terminal.click();
     await expect(terminal).toBeChecked();
 
-    await expect.poll(() => readSettings(uam)).toMatchObject({ send_default: 'queue', suggest_replies: false, thread_messages: true, compact_threshold: 60, utility_daily_limit: 50, terminal: true });
+    await expect
+      .poll(() => readSettings(uam))
+      .toMatchObject({
+        send_default: 'queue',
+        suggest_replies: false,
+        thread_messages: true,
+        compact_threshold: 60,
+        utility_daily_limit: 50,
+        terminal: true,
+      });
 
     await page.reload();
     await openSettings(page, 'Conversation');
@@ -54,21 +75,32 @@ test('Conversation, New threads, Background AI and Terminal settings are saved a
     await threshold.click();
     await page.getByRole('option', { name: '80% (default)' }).click();
     await expect(threshold).toHaveText('80% (default)');
-    await expect.poll(async () => 'compact_threshold' in await readSettings(uam)).toBe(false);
+    await expect.poll(async () => 'compact_threshold' in (await readSettings(uam))).toBe(false);
   } finally {
     await restore();
   }
 });
 
-test('New threads defaults (model and Yolo) are what the next new Thread starts with, after a reload', async ({ page, uam, project, model }) => {
+test('New threads defaults (model and Yolo) are what the next new Thread starts with, after a reload', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const restore = await keepSettings(uam, ['task_defaults', 'custom_models']);
   try {
     const mock = (await readSettings(uam)).custom_models!.find((m) => m.model_id === 'mock-1')!;
     // A second model of the mock's provider; the saved key stays with the provider.
     await uam.api('PATCH', '/api/settings', {
-      custom_models: [...(await readSettings(uam)).custom_models!.map(({ key_present: _, ...m }) => m), { name: mock.name, display_name: 'Mock Two', base_url: mock.base_url, model_id: 'mock-2', api_key_env: '' }],
+      custom_models: [
+        ...(await readSettings(uam)).custom_models!.map(({ key_present: _, ...m }) => m),
+        { name: mock.name, display_name: 'Mock Two', base_url: mock.base_url, model_id: 'mock-2', api_key_env: '' },
+      ],
     });
-    model.on({ userMessage: 'run on the default model', model: 'mock-2' }, { content: 'Reply from the default model.' });
+    model.on(
+      { userMessage: 'run on the default model', model: 'mock-2' },
+      { content: 'Reply from the default model.' },
+    );
 
     await openSettings(page, 'New threads');
     const threads = page.getByRole('region', { name: 'New threads' });
@@ -78,7 +110,9 @@ test('New threads defaults (model and Yolo) are what the next new Thread starts 
     await threads.getByRole('combobox', { name: 'Mode', exact: true }).click();
     await page.getByRole('option', { name: 'Allow all' }).click();
     await expect(threads.getByRole('combobox', { name: 'Mode', exact: true })).toHaveText('Allow all');
-    await expect.poll(async () => (await readSettings(uam)).task_defaults).toMatchObject({ provider: 'copilot', model: 'mock/mock-2', mode: 'yolo' });
+    await expect
+      .poll(async () => (await readSettings(uam)).task_defaults)
+      .toMatchObject({ provider: 'copilot', model: 'mock/mock-2', mode: 'yolo' });
 
     await page.reload();
     await openHome(page);
@@ -96,7 +130,11 @@ test('New threads defaults (model and Yolo) are what the next new Thread starts 
 
 // The pack runs signed out on the mock, so the gpt-6-luna reviewer is never
 // offered: an Assisted default opens a new Thread in Safe, never Allow all.
-test('an Assisted New threads default opens a new Thread in Safe with the reason while the reviewer model is not offered', async ({ page, uam, project }) => {
+test('an Assisted New threads default opens a new Thread in Safe with the reason while the reviewer model is not offered', async ({
+  page,
+  uam,
+  project,
+}) => {
   const restore = await keepSettings(uam, ['task_defaults']);
   try {
     // Not offered while it cannot run.
@@ -109,24 +147,39 @@ test('an Assisted New threads default opens a new Thread in Safe with the reason
 
     // A default saved while it could run stays, says why, and starts new Threads in Safe.
     const saved = (await readSettings(uam)).task_defaults;
-    const defaults = saved?.provider ? saved : { provider: 'copilot', model: 'mock/mock-1', effort: '', context_size: 'default' };
+    const defaults = saved?.provider
+      ? saved
+      : { provider: 'copilot', model: 'mock/mock-1', effort: '', context_size: 'default' };
     await uam.api('PATCH', '/api/settings', { task_defaults: { ...defaults, mode: 'assisted' } });
     await page.reload();
     await openSettings(page, 'New threads');
     await expect(threads.getByRole('combobox', { name: 'Mode', exact: true })).toHaveText('Assisted');
-    await expect(threads.getByText(/^Assisted is unavailable now \(this account does not offer the gpt-6-luna reviewer model\): new threads start in Safe/)).toBeVisible();
+    await expect(
+      threads.getByText(
+        /^Assisted is unavailable now \(this account does not offer the gpt-6-luna reviewer model\): new threads start in Safe/,
+      ),
+    ).toBeVisible();
 
     await page.reload();
     await openHome(page);
     await newThread(page, project);
     await expect(page.getByRole('button', { name: /^Permissions and execution: Safe/ })).toBeVisible();
-    await expect(page.getByText('Assisted is unavailable (this account does not offer the gpt-6-luna reviewer model), so this thread starts in Safe.')).toBeVisible();
+    await expect(
+      page.getByText(
+        'Assisted is unavailable (this account does not offer the gpt-6-luna reviewer model), so this thread starts in Safe.',
+      ),
+    ).toBeVisible();
   } finally {
     await restore();
   }
 });
 
-test('a typed API key is never shown or returned again, is not stored in plain text, and an edit with the key left blank keeps it', async ({ page, uam, project, model }) => {
+test('a typed API key is never shown or returned again, is not stored in plain text, and an edit with the key left blank keeps it', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const restore = await keepSettings(uam, ['custom_models']);
   try {
     const name = `key${Math.random().toString(36).slice(2, 8)}`;
@@ -174,7 +227,10 @@ test('a typed API key is never shown or returned again, is not stored in plain t
   }
 });
 
-test('Load models says why the endpoint failed, and a provider the service refuses is not saved', async ({ page, uam }) => {
+test('Load models says why the endpoint failed, and a provider the service refuses is not saved', async ({
+  page,
+  uam,
+}) => {
   const restore = await keepSettings(uam, ['custom_models']);
   try {
     await openSettings(page, 'Custom providers');
@@ -192,7 +248,11 @@ test('Load models says why the endpoint failed, and a provider the service refus
     await form.getByRole('textbox', { name: 'Add a model ID the endpoint does not list' }).fill('typed-1');
     await form.getByRole('button', { name: 'Add ID' }).click();
     await form.getByRole('button', { name: 'Save provider' }).click();
-    await expect(page.getByRole('main').getByRole('alert').filter({ hasText: 'Could not save the custom models:' })).toHaveText("Could not save the custom models: provider name must be 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit");
+    await expect(
+      page.getByRole('main').getByRole('alert').filter({ hasText: 'Could not save the custom models:' }),
+    ).toHaveText(
+      "Could not save the custom models: provider name must be 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit",
+    );
     await expect(form).toBeVisible();
     expect((await readSettings(uam)).custom_models!.map((m) => m.name)).not.toContain('bad name');
     await page.reload();

@@ -27,7 +27,8 @@ export interface FoldRow extends Box {
 
 function fits(row: FoldRow): boolean {
   if (row.scrollWidth > row.clientWidth) return false;
-  for (const label of row.querySelectorAll('[data-squeeze]')) if (label.clientWidth < Math.min(label.scrollWidth, SQUEEZE_MIN)) return false;
+  for (const label of row.querySelectorAll('[data-squeeze]'))
+    if (label.clientWidth < Math.min(label.scrollWidth, SQUEEZE_MIN)) return false;
   return true;
 }
 

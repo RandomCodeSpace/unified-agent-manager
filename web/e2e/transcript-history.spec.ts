@@ -16,7 +16,8 @@ const bulk = (n: number) => Array.from({ length: 10 }, (_, k) => `${n}.${k} ${'x
 
 /** `turns` finished turns (twelve by default) in one Thread; returns its URL. */
 async function history(page: Page, project: Project, model: Model, turns = TURNS) {
-  for (let n = 1; n <= turns; n++) model.reply(ask(n), `${answer(n)}\n\n\`\`\`text\n${bulk(n)}\n\`\`\`\n`, { chunkSize: 8000 });
+  for (let n = 1; n <= turns; n++)
+    model.reply(ask(n), `${answer(n)}\n\n\`\`\`text\n${bulk(n)}\n\`\`\`\n`, { chunkSize: 8000 });
   const url = await startThread(page, project, ask(1));
   for (let n = 1; n <= turns; n++) {
     if (n > 1) await send(page, ask(n));
@@ -38,8 +39,12 @@ async function freshReader(browser: Browser, url: string, token: string): Promis
 async function holdHistory(page: Page) {
   const held: Route[] = [];
   const failed: number[] = [];
-  await page.route(/\/api\/sessions\/[^/]+\/history\?/, (route) => { held.push(route); });
-  page.on('response', (r) => { if (/\/api\/sessions\/[^/]+\/history\?/.test(r.url()) && r.status() >= 400) failed.push(r.status()); });
+  await page.route(/\/api\/sessions\/[^/]+\/history\?/, (route) => {
+    held.push(route);
+  });
+  page.on('response', (r) => {
+    if (/\/api\/sessions\/[^/]+\/history\?/.test(r.url()) && r.status() >= 400) failed.push(r.status());
+  });
   return { held, failed };
 }
 
@@ -51,14 +56,15 @@ async function wheelUp(page: Page, px: number) {
   await settledScrollTop(page);
 }
 
-const replyCounts = (page: Page) => conversation(page).evaluate((el) => {
-  const counts: Record<string, number> = {};
-  for (const p of el.querySelectorAll('p')) {
-    const m = /^Reply (\d+) of the history$/.exec(p.textContent ?? '');
-    if (m) counts[m[1]] = (counts[m[1]] ?? 0) + 1;
-  }
-  return counts;
-});
+const replyCounts = (page: Page) =>
+  conversation(page).evaluate((el) => {
+    const counts: Record<string, number> = {};
+    for (const p of el.querySelectorAll('p')) {
+      const m = /^Reply (\d+) of the history$/.exec(p.textContent ?? '');
+      if (m) counts[m[1]] = (counts[m[1]] ?? 0) + 1;
+    }
+    return counts;
+  });
 
 /**
  * Scrolls up until `done`, letting each held page land only after the topmost item's place was
@@ -69,7 +75,10 @@ async function pageUp(page: Page, hold: Awaited<ReturnType<typeof holdHistory>>,
   let pages = 0;
   const sample = async () => {
     const counts = await replyCounts(page);
-    expect(Object.entries(counts).filter(([, c]) => c > 1), 'a reply shown twice').toEqual([]);
+    expect(
+      Object.entries(counts).filter(([, c]) => c > 1),
+      'a reply shown twice',
+    ).toEqual([]);
     for (const n of Object.keys(counts)) seen.add(n);
   };
   await sample();
@@ -91,7 +100,13 @@ async function pageUp(page: Page, hold: Awaited<ReturnType<typeof holdHistory>>,
   return { seen, pages };
 }
 
-test('scrolling up pages older history to the first message, holds still while a new turn streams, and Jump to bottom lands on the new reply', async ({ page, project, model, browser, uam }) => {
+test('scrolling up pages older history to the first message, holds still while a new turn streams, and Jump to bottom lands on the new reply', async ({
+  page,
+  project,
+  model,
+  browser,
+  uam,
+}) => {
   test.setTimeout(120_000);
   const url = await history(page, project, model);
   const reader = await freshReader(browser, url, uam.token);
@@ -145,7 +160,12 @@ test('scrolling up pages older history to the first message, holds still while a
   await live.context().close();
 });
 
-test('after a service restart the conversation is read back from Copilot\'s record, to its first message', async ({ browser, uam, workdir, model }) => {
+test("after a service restart the conversation is read back from Copilot's record, to its first message", async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
   test.setTimeout(90_000);
   const turns = 6;
   const own = await ownService(browser, uam.mock.url, workdir);
@@ -154,10 +174,15 @@ test('after a service restart the conversation is read back from Copilot\'s reco
     await own.restart();
     // uam keeps no transcript of its own: what the reader sees next can only come from Copilot's record.
     const sessionState = path.join(own.root, 'home', '.copilot', 'session-state');
-    const record = fs.readdirSync(sessionState).map((d) => path.join(sessionState, d, 'events.jsonl')).filter((f) => fs.existsSync(f));
+    const record = fs
+      .readdirSync(sessionState)
+      .map((d) => path.join(sessionState, d, 'events.jsonl'))
+      .filter((f) => fs.existsSync(f));
     expect(record.some((f) => fs.readFileSync(f, 'utf8').includes(answer(1)))).toBe(true);
     for (const dir of ['config', 'run', 'cache']) {
-      for (const f of fs.readdirSync(path.join(own.root, dir), { recursive: true, withFileTypes: true }).filter((e) => e.isFile())) {
+      for (const f of fs
+        .readdirSync(path.join(own.root, dir), { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())) {
         expect(fs.readFileSync(path.join(f.parentPath, f.name), 'latin1'), `${dir}/${f.name}`).not.toContain(answer(1));
       }
     }

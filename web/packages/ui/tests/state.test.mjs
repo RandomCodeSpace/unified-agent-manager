@@ -5,14 +5,35 @@ import { initialState, reducer, withOlderSubagents } from '../src/state.ts';
 const running = { id: 'helper', name: 'Helper', status: 'running' };
 const completed = { ...running, status: 'completed', ended_at: '2026-09-24T12:00:00Z' };
 const item = (text) => ({ id: 'reply', agent_id: 'helper', kind: 'assistant', text, time: '2026-09-24T11:59:00Z' });
-const tool = (status) => ({ id: 'tool', agent_id: 'helper', kind: 'tool', tool: { name: 'read', status }, time: '2026-09-24T11:59:00Z' });
-const delta = (seq, text) => ({ name: 'delta', seq, session_id: 'task', agent_id: 'helper', item_id: 'reply', kind: 'assistant', text });
+const tool = (status) => ({
+  id: 'tool',
+  agent_id: 'helper',
+  kind: 'tool',
+  tool: { name: 'read', status },
+  time: '2026-09-24T11:59:00Z',
+});
+const delta = (seq, text) => ({
+  name: 'delta',
+  seq,
+  session_id: 'task',
+  agent_id: 'helper',
+  item_id: 'reply',
+  kind: 'assistant',
+  text,
+});
 const update = (state, data) => reducer(state, { type: 'update', data });
-const loaded = (state, seq, items, subagent = running) => reducer(state, { type: 'agent_loaded', sessionId: 'task', agentId: 'helper', seq, items, subagent });
+const loaded = (state, seq, items, subagent = running) =>
+  reducer(state, { type: 'agent_loaded', sessionId: 'task', agentId: 'helper', seq, items, subagent });
 
 test('MCP status follows the selected stream, rejects older frames, and releases state on close', () => {
   const snapshot = { supported: true, ready: true, servers: [{ name: 'notes', status: 'connected' }] };
-  let state = { ...initialState, selectedId: 'task', snapshotSeq: 10, detailSeq: 10, detail: { id: 'task', open: true, items: [], mcp_status: { supported: true, ready: false, servers: [] } } };
+  let state = {
+    ...initialState,
+    selectedId: 'task',
+    snapshotSeq: 10,
+    detailSeq: 10,
+    detail: { id: 'task', open: true, items: [], mcp_status: { supported: true, ready: false, servers: [] } },
+  };
   const event = { name: 'mcp_status', seq: 11, session_id: 'task', mcp_status: snapshot };
   assert.equal(update(state, { ...event, session_id: 'other' }), state);
   state = update(state, event);
@@ -22,9 +43,15 @@ test('MCP status follows the selected stream, rejects older frames, and releases
   assert.deepEqual(state.detail.mcp_status, { supported: true, ready: false, servers: [] });
 });
 
-test('skills loaded replace the selected Thread\'s list and ignore older frames', () => {
+test("skills loaded replace the selected Thread's list and ignore older frames", () => {
   const skills = [{ name: 'tdd', first_at: '2026-10-12T03:28:00Z', count: 2 }];
-  let state = { ...initialState, selectedId: 'task', snapshotSeq: 10, detailSeq: 10, detail: { id: 'task', open: true, items: [] } };
+  let state = {
+    ...initialState,
+    selectedId: 'task',
+    snapshotSeq: 10,
+    detailSeq: 10,
+    detail: { id: 'task', open: true, items: [] },
+  };
   const event = { name: 'skills_loaded', seq: 11, session_id: 'task', skills_loaded: skills };
   assert.equal(update(state, { ...event, session_id: 'other' }), state);
   state = update(state, event);
@@ -68,7 +95,13 @@ test('server trims remove only matching agent items and replay in order across a
   assert.equal(state.detail.history_truncated, true);
   state = loaded(state, 11, [item('evicted by newer trim')]);
   assert.deepEqual(state.agents.helper.items, []);
-  state = update(state, { name: 'item', seq: 13, session_id: 'task', agent_id: 'helper', item: item('new item reusing ID') });
+  state = update(state, {
+    name: 'item',
+    seq: 13,
+    session_id: 'task',
+    agent_id: 'helper',
+    item: item('new item reusing ID'),
+  });
   assert.equal(state.agents.helper.items[0].text, 'new item reusing ID');
   state = update(state, { ...trim, seq: 14, items: [{ id: 'reply' }] });
   assert.deepEqual(state.detail.items, []);
@@ -80,13 +113,32 @@ test('server trims remove only matching agent items and replay in order across a
 });
 
 test('tool output deltas batch in order and a final item replaces the streamed output', () => {
-  const start = { id: 'tool', kind: 'tool', tool: { name: 'bash', status: 'running', output: 'first\n' }, time: '2026-09-25T12:00:00Z' };
-  let state = { ...initialState, selectedId: 'task', snapshotSeq: 10, detailSeq: 10, detail: { id: 'task', items: [start] } };
+  const start = {
+    id: 'tool',
+    kind: 'tool',
+    tool: { name: 'bash', status: 'running', output: 'first\n' },
+    time: '2026-09-25T12:00:00Z',
+  };
+  let state = {
+    ...initialState,
+    selectedId: 'task',
+    snapshotSeq: 10,
+    detailSeq: 10,
+    detail: { id: 'task', items: [start] },
+  };
   const output = (seq, text) => ({ name: 'tool_output', seq, session_id: 'task', item_id: 'tool', text });
-  state = reducer(state, { type: 'updates', data: [output(9, 'stale'), output(11, 'second\n'), output(12, 'second\n')] });
+  state = reducer(state, {
+    type: 'updates',
+    data: [output(9, 'stale'), output(11, 'second\n'), output(12, 'second\n')],
+  });
   assert.equal(state.detail.items[0].tool.output, 'first\nsecond\nsecond\n');
   assert.equal(state.detail.items[0].text, undefined);
-  state = update(state, { name: 'item', seq: 13, session_id: 'task', item: { ...start, tool: { ...start.tool, status: 'completed', output: 'final' } } });
+  state = update(state, {
+    name: 'item',
+    seq: 13,
+    session_id: 'task',
+    item: { ...start, tool: { ...start.tool, status: 'completed', output: 'final' } },
+  });
   assert.equal(state.detail.items[0].tool.output, 'final');
   assert.equal(state.detail.items[0].tool.status, 'completed');
   assert.equal(update(state, output(12, 'late')), state);
@@ -94,29 +146,77 @@ test('tool output deltas batch in order and a final item replaces the streamed o
 
 test('idle steer echo moves its receipt after old-turn content in both live views and compact index', () => {
   const start = { id: 'start', kind: 'user', text: 'start', time: '2026-09-26T10:00:00Z' };
-  const receipt = { id: 'steer', kind: 'user', delivery: 'steer', steer_status: 'accepted', text: 'next', time: '2026-09-26T10:00:01Z' };
+  const receipt = {
+    id: 'steer',
+    kind: 'user',
+    delivery: 'steer',
+    steer_status: 'accepted',
+    text: 'next',
+    time: '2026-09-26T10:00:01Z',
+  };
   const oldAnswer = { id: 'old-answer', kind: 'assistant', text: 'old turn', time: '2026-09-26T10:00:02Z' };
   const echo = { id: 'steer', kind: 'user', text: 'next', time: '2026-09-26T10:00:03Z' };
   for (const compact of [false, true]) {
     const items = [start, receipt, oldAnswer];
-    let state = { ...initialState, selectedId: 'task', detailSeq: 10, detail: { id: 'task', representation: compact ? 'compact-v1' : undefined, items,
-      ...(compact ? { recent_items: items, history_index: items, recent_before: '', history_before: '', history_after: '' } : {}) } };
+    let state = {
+      ...initialState,
+      selectedId: 'task',
+      detailSeq: 10,
+      detail: {
+        id: 'task',
+        representation: compact ? 'compact-v1' : undefined,
+        items,
+        ...(compact
+          ? { recent_items: items, history_index: items, recent_before: '', history_before: '', history_after: '' }
+          : {}),
+      },
+    };
     state = update(state, { name: 'item', seq: 11, session_id: 'task', item: echo });
-    state = update(state, { name: 'item', seq: 12, session_id: 'task', item: { id: 'new-answer', kind: 'assistant', text: 'new turn', time: '2026-09-26T10:00:04Z' }, append: true });
-    assert.deepEqual(state.detail.items.map(it => it.id), ['start', 'old-answer', 'steer', 'new-answer']);
+    state = update(state, {
+      name: 'item',
+      seq: 12,
+      session_id: 'task',
+      item: { id: 'new-answer', kind: 'assistant', text: 'new turn', time: '2026-09-26T10:00:04Z' },
+      append: true,
+    });
+    assert.deepEqual(
+      state.detail.items.map((it) => it.id),
+      ['start', 'old-answer', 'steer', 'new-answer'],
+    );
     assert.equal(state.detail.items[2].time, echo.time);
     if (compact) {
-      assert.deepEqual(state.detail.recent_items.map(it => it.id), ['start', 'old-answer', 'steer', 'new-answer']);
-      assert.deepEqual(state.detail.history_index.map(it => it.id), ['start', 'old-answer', 'steer', 'new-answer']);
+      assert.deepEqual(
+        state.detail.recent_items.map((it) => it.id),
+        ['start', 'old-answer', 'steer', 'new-answer'],
+      );
+      assert.deepEqual(
+        state.detail.history_index.map((it) => it.id),
+        ['start', 'old-answer', 'steer', 'new-answer'],
+      );
     }
   }
-  let inTurn = { ...initialState, selectedId: 'task', detailSeq: 10, detail: { id: 'task', items: [start, receipt, oldAnswer] } };
+  let inTurn = {
+    ...initialState,
+    selectedId: 'task',
+    detailSeq: 10,
+    detail: { id: 'task', items: [start, receipt, oldAnswer] },
+  };
   inTurn = update(inTurn, { name: 'item', seq: 11, session_id: 'task', item: { ...echo, delivery: 'steer' } });
-  assert.deepEqual(inTurn.detail.items.map(it => it.id), ['start', 'steer', 'old-answer']);
+  assert.deepEqual(
+    inTurn.detail.items.map((it) => it.id),
+    ['start', 'steer', 'old-answer'],
+  );
 });
 
 test('subagent output deltas replay against fetched output and unopened agents retain no output', () => {
-  const output = (seq, text) => ({ name: 'tool_output', seq, session_id: 'task', agent_id: 'helper', item_id: 'tool', text });
+  const output = (seq, text) => ({
+    name: 'tool_output',
+    seq,
+    session_id: 'task',
+    agent_id: 'helper',
+    item_id: 'tool',
+    text,
+  });
   let state = update(loading(), output(11, 'covered'));
   state = update(state, output(12, 'later'));
   state = loaded(state, 11, [{ ...tool('running'), tool: { name: 'bash', status: 'running', output: 'snapshot' } }]);
@@ -129,7 +229,10 @@ test('subagent output deltas replay against fetched output and unopened agents r
 
 test('usage follows snapshots and frames while retaining explicit stale state', () => {
   const usage = { quotas: [{ provider: 'copilot', remaining_percent: 88 }], stale: false };
-  let state = reducer(initialState, { type: 'snapshot', data: { seq: 10, projects: [], sessions: [], session: null, usage } });
+  let state = reducer(initialState, {
+    type: 'snapshot',
+    data: { seq: 10, projects: [], sessions: [], session: null, usage },
+  });
   assert.deepEqual(state.usage, usage);
   state = update(state, { name: 'usage', seq: 9, usage: { quotas: [], stale: true } });
   assert.deepEqual(state.usage, usage);
@@ -141,7 +244,10 @@ test('usage follows snapshots and frames while retaining explicit stale state', 
 });
 
 test('a failed save follows snapshots and save_status frames until one clears it', () => {
-  let state = reducer(initialState, { type: 'snapshot', data: { seq: 10, projects: [], sessions: [], session: null, save_error: 'disk full' } });
+  let state = reducer(initialState, {
+    type: 'snapshot',
+    data: { seq: 10, projects: [], sessions: [], session: null, save_error: 'disk full' },
+  });
   assert.equal(state.saveError, 'disk full');
   state = update(state, { name: 'save_status', seq: 9 });
   assert.equal(state.saveError, 'disk full');
@@ -154,7 +260,11 @@ test('a failed save follows snapshots and save_status frames until one clears it
 });
 
 test('a summary without usage clears the previous task estimate', () => {
-  let state = { ...initialState, selectedId: 'task', detail: { id: 'task', usage: { ai_units: 3 }, context: { used: 31, limit: 200 } } };
+  let state = {
+    ...initialState,
+    selectedId: 'task',
+    detail: { id: 'task', usage: { ai_units: 3 }, context: { used: 31, limit: 200 } },
+  };
   state = reducer(state, { type: 'upsert_session', session: { id: 'task', state: 'closed' } });
   assert.equal(state.detail.usage, undefined);
   assert.equal(state.detail.context, undefined);
@@ -164,7 +274,12 @@ function loading() {
   let state = reducer(initialState, { type: 'select', id: 'task' });
   state = reducer(state, {
     type: 'snapshot',
-    data: { seq: 10, projects: [], sessions: [], session: { id: 'task', items: [], interactions: [], subagents: [running] } },
+    data: {
+      seq: 10,
+      projects: [],
+      sessions: [],
+      session: { id: 'task', items: [], interactions: [], subagents: [running] },
+    },
   });
   return reducer(state, { type: 'agent_loading', sessionId: 'task', agentId: 'helper' });
 }
@@ -178,7 +293,13 @@ test('subagent fetch replays only the part of buffered output newer than its sna
 });
 
 test('subagent fetch keeps later tool replacements and the order of text replacements and deltas', () => {
-  let state = update(loading(), { name: 'item', seq: 12, session_id: 'task', agent_id: 'helper', item: tool('completed') });
+  let state = update(loading(), {
+    name: 'item',
+    seq: 12,
+    session_id: 'task',
+    agent_id: 'helper',
+    item: tool('completed'),
+  });
   state = update(state, delta(13, 'draft'));
   state = update(state, { name: 'item', seq: 14, session_id: 'task', agent_id: 'helper', item: item('final') });
   state = update(state, delta(15, '!'));
@@ -199,8 +320,17 @@ test('a reused subagent stays running across an older completed transcript respo
   state = loaded(state, 12, [item('first result')], completed);
   assert.deepEqual(state.detail.subagents, [running]);
   assert.equal(state.detail.subagents[0].ended_at, undefined);
-  state = update(state, { name: 'item', seq: 14, session_id: 'task', agent_id: 'helper', item: { ...item('second result'), id: 'reply2' } });
-  assert.deepEqual(state.agents.helper.items.map(i => i.text), ['first result', 'second result']);
+  state = update(state, {
+    name: 'item',
+    seq: 14,
+    session_id: 'task',
+    agent_id: 'helper',
+    item: { ...item('second result'), id: 'reply2' },
+  });
+  assert.deepEqual(
+    state.agents.helper.items.map((i) => i.text),
+    ['first result', 'second result'],
+  );
   assert.deepEqual(state.detail.items, []);
 });
 
@@ -226,7 +356,16 @@ test('later repeated delta text is appended even when it matches the snapshot su
   assert.equal(state.agents.helper.items[0].text, 'aa');
 });
 
-const history = (seq, items, extra = {}) => ({ name: 'history', seq, session_id: 'task', history: 'loaded', history_truncated: false, items, subagents: [completed], ...extra });
+const history = (seq, items, extra = {}) => ({
+  name: 'history',
+  seq,
+  session_id: 'task',
+  history: 'loaded',
+  history_truncated: false,
+  items,
+  subagents: [completed],
+  ...extra,
+});
 
 test('read-only history replaces the transcript and invalidates subagent fetches without changing stage', () => {
   let state = loading();
@@ -242,7 +381,12 @@ test('read-only history replaces the transcript and invalidates subagent fetches
 });
 
 test('history frames do not replace newer output or a different selected task', () => {
-  let state = update(loading(), { name: 'item', seq: 14, session_id: 'task', item: { ...item('new'), agent_id: undefined } });
+  let state = update(loading(), {
+    name: 'item',
+    seq: 14,
+    session_id: 'task',
+    item: { ...item('new'), agent_id: undefined },
+  });
   state = update(state, history(12, [item('old')]));
   assert.equal(state.detail.items[0].text, 'new');
   state = update(state, history(15, [], { session_id: 'other' }));
@@ -273,21 +417,48 @@ test('failed history remains a quiet status and a successful load clears the rea
 });
 
 test('background shell updates stay separate from foreground and reconnect invalidates live status', () => {
-  const background_tasks = { known: true, tasks: [{ id: 'server', command: 'python3 -m http.server 8000', status: 'running' }] };
+  const background_tasks = {
+    known: true,
+    tasks: [{ id: 'server', command: 'python3 -m http.server 8000', status: 'running' }],
+  };
   let state = loading();
   state = update(state, { name: 'session', seq: 11, session: { id: 'task', state: 'completed' } });
   state = update(state, { name: 'background_tasks', seq: 12, session_id: 'task', background_tasks });
   assert.deepEqual(state.detail.background_tasks, background_tasks);
   assert.equal(state.detail.state, 'completed');
   assert.deepEqual(state.detail.subagents, [running]);
-  assert.equal(update(state, { name: 'background_tasks', seq: 13, session_id: 'other', background_tasks: { known: true, tasks: [] } }), state);
+  assert.equal(
+    update(state, {
+      name: 'background_tasks',
+      seq: 13,
+      session_id: 'other',
+      background_tasks: { known: true, tasks: [] },
+    }),
+    state,
+  );
   state = reducer(state, { type: 'connection', status: 'reconnecting' });
   assert.equal(state.detail.background_tasks.known, false);
   assert.deepEqual(state.detail.background_tasks.tasks, background_tasks.tasks);
-  state = reducer(state, { type: 'snapshot', data: { seq: 14, projects: [], sessions: [], session: { ...state.detail, background_tasks } } });
+  state = reducer(state, {
+    type: 'snapshot',
+    data: { seq: 14, projects: [], sessions: [], session: { ...state.detail, background_tasks } },
+  });
   assert.equal(state.detail.background_tasks.known, true);
-  assert.equal(update(state, { name: 'background_tasks', seq: 13, session_id: 'task', background_tasks: { known: false, tasks: [] } }), state);
-  state = update(state, { name: 'background_tasks', seq: 15, session_id: 'task', background_tasks: { known: true, tasks: [] } });
+  assert.equal(
+    update(state, {
+      name: 'background_tasks',
+      seq: 13,
+      session_id: 'task',
+      background_tasks: { known: false, tasks: [] },
+    }),
+    state,
+  );
+  state = update(state, {
+    name: 'background_tasks',
+    seq: 15,
+    session_id: 'task',
+    background_tasks: { known: true, tasks: [] },
+  });
   assert.deepEqual(state.detail.background_tasks.tasks, []);
 });
 
@@ -301,39 +472,71 @@ test('native plan invalidations replace only the open Task version in sequence',
   assert.equal(state.detail.plan_version, 2);
 });
 
-test('native schedule frames replace the open Task\'s schedules in order, and release or a lost connection clears them', () => {
-  const schedules = { supported: true, known: true, entries: [{ id: '7', recurring: true, interval_ms: 300000, next_run_at: '2026-10-09T12:00:00Z' }] };
+test("native schedule frames replace the open Task's schedules in order, and release or a lost connection clears them", () => {
+  const schedules = {
+    supported: true,
+    known: true,
+    entries: [{ id: '7', recurring: true, interval_ms: 300000, next_run_at: '2026-10-09T12:00:00Z' }],
+  };
   let state = loading();
   state = update(state, { name: 'schedules', seq: 12, session_id: 'task', schedules });
   assert.deepEqual(state.detail.schedules, schedules);
   assert.equal(update(state, { name: 'schedules', seq: 13, session_id: 'other', schedules: null }), state);
   assert.equal(update(state, { name: 'schedules', seq: 11, session_id: 'task', schedules: null }), state);
-  assert.equal(update(state, { name: 'schedules', seq: 13, session_id: 'task', schedules: null }).detail.schedules, null);
+  assert.equal(
+    update(state, { name: 'schedules', seq: 13, session_id: 'task', schedules: null }).detail.schedules,
+    null,
+  );
   state = reducer(state, { type: 'connection', status: 'reconnecting' });
   assert.equal(state.detail.schedules, null);
-  state = reducer(state, { type: 'snapshot', data: { seq: 14, projects: [], sessions: [], session: { ...state.detail, schedules } } });
+  state = reducer(state, {
+    type: 'snapshot',
+    data: { seq: 14, projects: [], sessions: [], session: { ...state.detail, schedules } },
+  });
   assert.deepEqual(state.detail.schedules, schedules);
 });
 
-test('turn activity frames replace the open Task\'s activity in order, and a lost connection makes its list unknown', () => {
-  const working = { intent: 'Building the index page', retry: { count: 1, reason: 'rate_limited', status: 429, at: '2026-10-08T12:00:00Z' }, todos: { known: true } };
+test("turn activity frames replace the open Task's activity in order, and a lost connection makes its list unknown", () => {
+  const working = {
+    intent: 'Building the index page',
+    retry: { count: 1, reason: 'rate_limited', status: 429, at: '2026-10-08T12:00:00Z' },
+    todos: { known: true },
+  };
   let state = loading();
   state = update(state, { name: 'turn_activity', seq: 12, session_id: 'task', turn_activity: working });
   assert.deepEqual(state.detail.turn_activity, working);
   // Another Task's frame and an older one change nothing.
-  assert.equal(update(state, { name: 'turn_activity', seq: 13, session_id: 'other', turn_activity: { todos: { known: false } } }), state);
-  assert.equal(update(state, { name: 'turn_activity', seq: 12, session_id: 'task', turn_activity: { todos: { known: false } } }), state);
+  assert.equal(
+    update(state, { name: 'turn_activity', seq: 13, session_id: 'other', turn_activity: { todos: { known: false } } }),
+    state,
+  );
+  assert.equal(
+    update(state, { name: 'turn_activity', seq: 12, session_id: 'task', turn_activity: { todos: { known: false } } }),
+    state,
+  );
   // Replaced whole: the turn's end clears the intent and the retry.
-  state = update(state, { name: 'turn_activity', seq: 14, session_id: 'task', turn_activity: { todos: { known: true } } });
+  state = update(state, {
+    name: 'turn_activity',
+    seq: 14,
+    session_id: 'task',
+    turn_activity: { todos: { known: true } },
+  });
   assert.deepEqual(state.detail.turn_activity, { todos: { known: true } });
   state = reducer(state, { type: 'connection', status: 'reconnecting' });
   assert.equal(state.detail.turn_activity.todos.known, false);
-  state = reducer(state, { type: 'snapshot', data: { seq: 15, projects: [], sessions: [], session: { ...state.detail, turn_activity: working } } });
+  state = reducer(state, {
+    type: 'snapshot',
+    data: { seq: 15, projects: [], sessions: [], session: { ...state.detail, turn_activity: working } },
+  });
   assert.deepEqual(state.detail.turn_activity, working);
 });
 
 test('execution snapshots clear on null and become unknown on disconnect', () => {
-  const execution = { known: true, mode: 'autopilot', objective: { id: 1, objective: 'A real objective', status: 'active', turn_count: 2 } };
+  const execution = {
+    known: true,
+    mode: 'autopilot',
+    objective: { id: 1, objective: 'A real objective', status: 'active', turn_count: 2 },
+  };
   let state = { ...initialState, selectedId: 'task', connection: 'connected', detail: { id: 'task', execution } };
   state = reducer(state, { type: 'connection', status: 'reconnecting' });
   assert.equal(state.detail.execution.known, false);
@@ -345,7 +548,13 @@ test('execution snapshots clear on null and become unknown on disconnect', () =>
 test('foreground timing follows ordered live evidence and survives snapshots while disconnect becomes unknown', () => {
   const started = { id: 'turn', user_item_id: 'user', started_at: '2026-09-24T12:00:00Z', state: 'working' };
   const ended = { ...started, ended_at: '2026-09-24T12:00:42Z', state: 'completed' };
-  let state = { ...initialState, selectedId: 'task', connection: 'connected', detailSeq: 10, detail: { id: 'task', items: [], interactions: [], subagents: [], turn_timings: [] } };
+  let state = {
+    ...initialState,
+    selectedId: 'task',
+    connection: 'connected',
+    detailSeq: 10,
+    detail: { id: 'task', items: [], interactions: [], subagents: [], turn_timings: [] },
+  };
   state = update(state, { name: 'turn_timing', seq: 11, session_id: 'task', turn_timing: started });
   assert.deepEqual(state.detail.turn_timings, [started]);
   state = reducer(state, { type: 'connection', status: 'reconnecting' });
@@ -353,7 +562,10 @@ test('foreground timing follows ordered live evidence and survives snapshots whi
   state = update(state, { name: 'turn_timing', seq: 12, session_id: 'task', turn_timing: ended });
   state = update(state, { name: 'turn_timing', seq: 11, session_id: 'task', turn_timing: started });
   assert.deepEqual(state.detail.turn_timings, [ended]);
-  state = reducer(state, { type: 'snapshot', data: { seq: 14, projects: [], sessions: [], session: { ...state.detail, turn_timings: [ended] } } });
+  state = reducer(state, {
+    type: 'snapshot',
+    data: { seq: 14, projects: [], sessions: [], session: { ...state.detail, turn_timings: [ended] } },
+  });
   assert.deepEqual(state.detail.turn_timings, [ended]);
   state = reducer(state, { type: 'connection', status: 'offline' });
   assert.deepEqual(state.detail.turn_timings, [ended]);
@@ -362,14 +574,24 @@ test('foreground timing follows ordered live evidence and survives snapshots whi
 test('an HTTP reply older than the live session state does not roll it back', () => {
   let state = loading();
   // The cancel reply is computed at 12:00:01; the turn end frame (12:00:02) arrives first.
-  state = update(state, { name: 'session', seq: 11, session: { id: 'task', state: 'idle', name: 'Live', updated_at: '2026-09-24T12:00:02.5+02:00' } });
+  state = update(state, {
+    name: 'session',
+    seq: 11,
+    session: { id: 'task', state: 'idle', name: 'Live', updated_at: '2026-09-24T12:00:02.5+02:00' },
+  });
   const stale = { id: 'task', state: 'cancelled', name: 'Live', updated_at: '2026-09-24T10:00:01.123456789Z' };
   assert.equal(reducer(state, { type: 'upsert_session', session: stale }), state);
   assert.equal(state.detail.state, 'idle');
   // A reply as new as the live state, or newer, still applies (a rename that did not touch updated_at).
-  state = reducer(state, { type: 'upsert_session', session: { id: 'task', state: 'idle', name: 'Renamed', updated_at: '2026-09-24T10:00:02.5Z' } });
+  state = reducer(state, {
+    type: 'upsert_session',
+    session: { id: 'task', state: 'idle', name: 'Renamed', updated_at: '2026-09-24T10:00:02.5Z' },
+  });
   assert.equal(state.sessions[0].name, 'Renamed');
-  state = reducer(state, { type: 'upsert_session', session: { id: 'task', state: 'completed', name: 'Renamed', updated_at: '2026-09-24T10:00:03Z' } });
+  state = reducer(state, {
+    type: 'upsert_session',
+    session: { id: 'task', state: 'completed', name: 'Renamed', updated_at: '2026-09-24T10:00:03Z' },
+  });
   assert.equal(state.detail.state, 'completed');
 });
 
@@ -383,8 +605,15 @@ test('switching Tasks keeps the previous detail until the next one arrives', () 
   state = reducer(state, { type: 'select', id: 'third' });
   assert.equal(state.previous, first);
   // Frames never touch the frozen Task.
-  assert.equal(update(state, { name: 'item', seq: 11, session_id: 'task', item: { ...item('late'), agent_id: undefined } }).previous, first);
-  const arrived = reducer(state, { type: 'snapshot', data: { seq: 12, projects: [], sessions: [], session: { id: 'third', items: [], interactions: [], subagents: [] } } });
+  assert.equal(
+    update(state, { name: 'item', seq: 11, session_id: 'task', item: { ...item('late'), agent_id: undefined } })
+      .previous,
+    first,
+  );
+  const arrived = reducer(state, {
+    type: 'snapshot',
+    data: { seq: 12, projects: [], sessions: [], session: { id: 'third', items: [], interactions: [], subagents: [] } },
+  });
   assert.equal(arrived.detail.id, 'third');
   assert.equal(arrived.previous, null);
   assert.equal(reducer(state, { type: 'select', id: null }).previous, null);
@@ -402,14 +631,31 @@ test('a batch of frames applies in order, exactly as one frame at a time', () =>
   const oneByOne = frames.reduce(update, loading());
   const batched = reducer(loading(), { type: 'updates', data: frames });
   assert.equal(batched.detail.items[0].text, 'abc');
-  assert.deepEqual(batched.detail.items.map((i) => i.text), oneByOne.detail.items.map((i) => i.text));
+  assert.deepEqual(
+    batched.detail.items.map((i) => i.text),
+    oneByOne.detail.items.map((i) => i.text),
+  );
   assert.equal(batched.detailSeq, 14);
 });
 
 test("a subagent's latest step is kept from live frames before its transcript is open, without its output", () => {
   let state = reducer(initialState, { type: 'select', id: 'task' });
-  state = reducer(state, { type: 'snapshot', data: { seq: 10, projects: [], sessions: [], session: { id: 'task', items: [], interactions: [], subagents: [running] } } });
-  state = update(state, { name: 'item', seq: 11, session_id: 'task', agent_id: 'helper', item: { ...tool('running'), tool: { name: 'read', status: 'running', input: 'x'.repeat(2000), output: 'secret' } } });
+  state = reducer(state, {
+    type: 'snapshot',
+    data: {
+      seq: 10,
+      projects: [],
+      sessions: [],
+      session: { id: 'task', items: [], interactions: [], subagents: [running] },
+    },
+  });
+  state = update(state, {
+    name: 'item',
+    seq: 11,
+    session_id: 'task',
+    agent_id: 'helper',
+    item: { ...tool('running'), tool: { name: 'read', status: 'running', input: 'x'.repeat(2000), output: 'secret' } },
+  });
   assert.equal(state.agents.helper, undefined);
   assert.equal(state.agentSteps.helper.kind, 'tool');
   assert.equal(state.agentSteps.helper.tool.input.length, 500);
@@ -425,15 +671,41 @@ test("a subagent's latest step is kept from live frames before its transcript is
 
 test('a frame that changes nothing returns the same state, while a dropped transcript frame still turns away older replies', () => {
   let state = reducer(initialState, { type: 'select', id: 'task' });
-  state = reducer(state, { type: 'snapshot', data: { seq: 10, projects: [], sessions: [], session: { id: 'task', items: [], interactions: [], subagents: [running] } } });
+  state = reducer(state, {
+    type: 'snapshot',
+    data: {
+      seq: 10,
+      projects: [],
+      sessions: [],
+      session: { id: 'task', items: [], interactions: [], subagents: [running] },
+    },
+  });
   state = update(state, delta(11, 'a'));
   // The subagent's transcript is closed and its step is the same: nothing for the view to redraw.
   assert.equal(update(state, delta(12, 'b')), state);
   assert.equal(reducer(state, { type: 'updates', data: [delta(12, 'b'), delta(13, 'c')] }), state);
   // A delta for an item no page has brought yet is dropped but keeps its seq: a reply from before it would bring that item without its text.
-  const held = { id: 'task', representation: 'compact-v1', epoch: 'e', items: [{ id: 'held', kind: 'assistant', time: '', text: 'held' }], history_before: 'older', interactions: [], subagents: [] };
-  state = reducer({ ...initialState, selectedId: 'task' }, { type: 'snapshot', data: { seq: 10, projects: [], sessions: [], session: held } });
-  state = update(state, { name: 'delta', seq: 12, session_id: 'task', item_id: 'unfetched', kind: 'assistant', text: 'x' });
+  const held = {
+    id: 'task',
+    representation: 'compact-v1',
+    epoch: 'e',
+    items: [{ id: 'held', kind: 'assistant', time: '', text: 'held' }],
+    history_before: 'older',
+    interactions: [],
+    subagents: [],
+  };
+  state = reducer(
+    { ...initialState, selectedId: 'task' },
+    { type: 'snapshot', data: { seq: 10, projects: [], sessions: [], session: held } },
+  );
+  state = update(state, {
+    name: 'delta',
+    seq: 12,
+    session_id: 'task',
+    item_id: 'unfetched',
+    kind: 'assistant',
+    text: 'x',
+  });
   assert.equal(reducer(state, { type: 'detail_loaded', detail: { ...held, seq: 11 } }), state);
 });
 
@@ -450,27 +722,77 @@ test('nothing counts as loaded until the first snapshot, and a lost connection d
 
 test('older subagent pages go before the held list until the first recorded one, held records winning', () => {
   const sa = (id, status = 'completed') => ({ id, name: id, status });
-  assert.deepEqual(withOlderSubagents([sa('c'), sa('d')], [sa('a'), sa('b')]).map((s) => s.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(
+    withOlderSubagents([sa('c'), sa('d')], [sa('a'), sa('b')]).map((s) => s.id),
+    ['a', 'b', 'c', 'd'],
+  );
   let state = reducer(initialState, { type: 'select', id: 'task' });
-  state = reducer(state, { type: 'snapshot', data: { seq: 10, projects: [], sessions: [], session: { id: 'task', items: [], interactions: [], subagents: [sa('a0', 'running'), sa('c'), sa('d')], subagents_before: 'a.c' } } });
+  state = reducer(state, {
+    type: 'snapshot',
+    data: {
+      seq: 10,
+      projects: [],
+      sessions: [],
+      session: {
+        id: 'task',
+        items: [],
+        interactions: [],
+        subagents: [sa('a0', 'running'), sa('c'), sa('d')],
+        subagents_before: 'a.c',
+      },
+    },
+  });
   const page = (subagents, before) => ({ seq: 11, subagents, before });
   // A reply for another task, or for a cursor already used, changes nothing.
-  assert.equal(reducer(state, { type: 'subagents_older', sessionId: 'other', before: 'a.c', page: page([sa('b')], '') }), state);
-  assert.equal(reducer(state, { type: 'subagents_older', sessionId: 'task', before: 'a.x', page: page([sa('b')], '') }), state);
-  state = reducer(state, { type: 'subagents_older', sessionId: 'task', before: 'a.c', page: page([sa('a0', 'cancelled'), sa('b')], 'a.a0') });
-  assert.deepEqual(state.detail.subagents.map((s) => `${s.id}:${s.status}`), ['b:completed', 'a0:running', 'c:completed', 'd:completed']);
+  assert.equal(
+    reducer(state, { type: 'subagents_older', sessionId: 'other', before: 'a.c', page: page([sa('b')], '') }),
+    state,
+  );
+  assert.equal(
+    reducer(state, { type: 'subagents_older', sessionId: 'task', before: 'a.x', page: page([sa('b')], '') }),
+    state,
+  );
+  state = reducer(state, {
+    type: 'subagents_older',
+    sessionId: 'task',
+    before: 'a.c',
+    page: page([sa('a0', 'cancelled'), sa('b')], 'a.a0'),
+  });
+  assert.deepEqual(
+    state.detail.subagents.map((s) => `${s.id}:${s.status}`),
+    ['b:completed', 'a0:running', 'c:completed', 'd:completed'],
+  );
   assert.equal(state.detail.subagents_before, 'a.a0');
   state = reducer(state, { type: 'subagents_older', sessionId: 'task', before: 'a.a0', page: page([sa('a')], '') });
-  assert.deepEqual(state.detail.subagents.map((s) => s.id), ['a', 'b', 'a0', 'c', 'd']);
+  assert.deepEqual(
+    state.detail.subagents.map((s) => s.id),
+    ['a', 'b', 'a0', 'c', 'd'],
+  );
   assert.equal(state.detail.subagents_before, '');
   // A replaced history replaces the list and its cursor.
-  state = update(state, { name: 'history', seq: 12, session_id: 'task', history: 'loaded', history_truncated: false, items: [], subagents: [sa('d')], subagents_before: 'a.d' });
-  assert.deepEqual(state.detail.subagents.map((s) => s.id), ['d']);
+  state = update(state, {
+    name: 'history',
+    seq: 12,
+    session_id: 'task',
+    history: 'loaded',
+    history_truncated: false,
+    items: [],
+    subagents: [sa('d')],
+    subagents_before: 'a.d',
+  });
+  assert.deepEqual(
+    state.detail.subagents.map((s) => s.id),
+    ['d'],
+  );
   assert.equal(state.detail.subagents_before, 'a.d');
 });
 
 test('a summary without compacting clears it on the open Task and its row', () => {
-  let state = update(loading(), { name: 'session', seq: 11, session: { id: 'task', state: 'completed', compacting: true } });
+  let state = update(loading(), {
+    name: 'session',
+    seq: 11,
+    session: { id: 'task', state: 'completed', compacting: true },
+  });
   assert.equal(state.detail.compacting, true);
   state = update(state, { name: 'session', seq: 12, session: { id: 'task', state: 'completed' } });
   assert.equal(state.detail.compacting, undefined);
@@ -480,26 +802,69 @@ test('a summary without compacting clears it on the open Task and its row', () =
 test('every summary field a frame omits is cleared on the open Task, not only the ones listed by name', () => {
   // The service omits these when empty (omitempty / omitzero), so an absent key means "none now".
   const optional = {
-    outcome: 'Changed 2 files', diff: { files: 2, additions: 3, deletions: 1 }, ask: { kind: 'question', title: 'Which?' }, event_at: '2026-10-01T10:00:00Z',
-    state_detail: 'boom', context: { used: 1, limit: 2 }, usage: { ai_units: 1 }, stage: 'settled', settled_at: '2026-10-01T10:00:00Z',
-    archived_at: '2026-10-01T10:00:00Z', spawned_by: 'p', routine_id: 'r', rerun_of: 'o', compacting: true, stop_reason: 'credit_limit',
+    outcome: 'Changed 2 files',
+    diff: { files: 2, additions: 3, deletions: 1 },
+    ask: { kind: 'question', title: 'Which?' },
+    event_at: '2026-10-01T10:00:00Z',
+    state_detail: 'boom',
+    context: { used: 1, limit: 2 },
+    usage: { ai_units: 1 },
+    stage: 'settled',
+    settled_at: '2026-10-01T10:00:00Z',
+    archived_at: '2026-10-01T10:00:00Z',
+    spawned_by: 'p',
+    routine_id: 'r',
+    rerun_of: 'o',
+    compacting: true,
+    stop_reason: 'credit_limit',
   };
   let state = update(loading(), { name: 'session', seq: 11, session: { id: 'task', state: 'completed', ...optional } });
   assert.equal(state.detail.outcome, 'Changed 2 files');
   state = update(state, { name: 'session', seq: 12, session: { id: 'task', state: 'completed' } });
   for (const key of Object.keys(optional)) assert.equal(state.detail[key], undefined, key);
   // What only the detail carries stays.
-  assert.deepEqual(state.detail.subagents.map((s) => s.id), ['helper']);
+  assert.deepEqual(
+    state.detail.subagents.map((s) => s.id),
+    ['helper'],
+  );
 });
 
-test('a started thread\'s card follows its events and leaves when uam drops it', () => {
+test("a started thread's card follows its events and leaves when uam drops it", () => {
   const card = (id, events) => ({ id, call_id: `call-${id}`, events });
-  let state = { ...initialState, selectedId: 'task', connection: 'connected', detailSeq: 10, detail: { id: 'task', items: [], interactions: [], subagents: [] } };
-  state = update(state, { name: 'child_thread', seq: 11, session_id: 'task', thread: card('a', [{ at: '2026-12-01T16:02:11Z', kind: 'started' }]) });
-  state = update(state, { name: 'child_thread', seq: 12, session_id: 'task', thread: card('b', [{ at: '2026-12-01T16:02:12Z', kind: 'started' }]) });
-  const asked = card('a', [{ at: '2026-12-01T16:02:11Z', kind: 'started' }, { at: '2026-12-01T16:03:00Z', kind: 'ask', ix: 'q', ask: 'Which port?' }]);
+  let state = {
+    ...initialState,
+    selectedId: 'task',
+    connection: 'connected',
+    detailSeq: 10,
+    detail: { id: 'task', items: [], interactions: [], subagents: [] },
+  };
+  state = update(state, {
+    name: 'child_thread',
+    seq: 11,
+    session_id: 'task',
+    thread: card('a', [{ at: '2026-12-01T16:02:11Z', kind: 'started' }]),
+  });
+  state = update(state, {
+    name: 'child_thread',
+    seq: 12,
+    session_id: 'task',
+    thread: card('b', [{ at: '2026-12-01T16:02:12Z', kind: 'started' }]),
+  });
+  const asked = card('a', [
+    { at: '2026-12-01T16:02:11Z', kind: 'started' },
+    { at: '2026-12-01T16:03:00Z', kind: 'ask', ix: 'q', ask: 'Which port?' },
+  ]);
   state = update(state, { name: 'child_thread', seq: 13, session_id: 'task', thread: asked });
-  assert.deepEqual(state.detail.child_threads.map((t) => [t.id, t.events.length]), [['a', 2], ['b', 1]]);
+  assert.deepEqual(
+    state.detail.child_threads.map((t) => [t.id, t.events.length]),
+    [
+      ['a', 2],
+      ['b', 1],
+    ],
+  );
   state = update(state, { name: 'child_thread', seq: 14, session_id: 'task', thread: card('c', []), evicted: 'a' });
-  assert.deepEqual(state.detail.child_threads.map((t) => t.id), ['b', 'c']);
+  assert.deepEqual(
+    state.detail.child_threads.map((t) => t.id),
+    ['b', 'c'],
+  );
 });

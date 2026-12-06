@@ -7,8 +7,15 @@ import type { Interaction, ToolCall } from '../../src/api';
 import { QuestionBlock } from '../../src/components/Transcript';
 import { questionOf } from '../../src/lib/transcript';
 
-const ask = (question: string, choices: string[], extra: Partial<ToolCall> = {}): ToolCall => ({ name: 'ask_user', title: 'Ask user', status: 'completed', input: JSON.stringify({ question, choices }), ...extra });
-const draw = (tool: ToolCall | undefined, interaction?: Interaction, live = false) => render(<QuestionBlock id="q" asked={questionOf(tool, interaction, live)!} />);
+const ask = (question: string, choices: string[], extra: Partial<ToolCall> = {}): ToolCall => ({
+  name: 'ask_user',
+  title: 'Ask user',
+  status: 'completed',
+  input: JSON.stringify({ question, choices }),
+  ...extra,
+});
+const draw = (tool: ToolCall | undefined, interaction?: Interaction, live = false) =>
+  render(<QuestionBlock id="q" asked={questionOf(tool, interaction, live)!} />);
 const card = () => within(screen.getByRole('region', { name: 'Question' }));
 const toggle = () => card().getByRole('button', { expanded: false });
 
@@ -23,7 +30,9 @@ describe('a settled question', () => {
 
   test('a chosen option reads "You chose" with its label; the button names the whole question and answer', () => {
     draw(ask('Which port should the local server use?', ['8000', '8080'], { output: 'User selected: 8000' }));
-    expect(toggle().getAttribute('aria-label')).toBe('Question: Which port should the local server use? You chose: 8000');
+    expect(toggle().getAttribute('aria-label')).toBe(
+      'Question: Which port should the local server use? You chose: 8000',
+    );
     expect(card().getByText('You chose')).toBeTruthy();
     expect(card().getByText('8000')).toBeTruthy();
     expect(card().getByTitle('Which port should the local server use?')).toBeTruthy();
@@ -51,7 +60,15 @@ describe('a settled question', () => {
   });
 
   test('several chosen options read as their labels joined', () => {
-    const ix: Interaction = { id: 'i', kind: 'question', title: 'Question', state: 'answered', resolution: 'Linux, macOS', time: '', questions: [{ text: 'Which platforms?', choices: ['Linux', 'macOS', 'Windows'], multiple: true, custom: true }] };
+    const ix: Interaction = {
+      id: 'i',
+      kind: 'question',
+      title: 'Question',
+      state: 'answered',
+      resolution: 'Linux, macOS',
+      time: '',
+      questions: [{ text: 'Which platforms?', choices: ['Linux', 'macOS', 'Windows'], multiple: true, custom: true }],
+    };
     draw(undefined, ix);
     expect(card().getByText('You chose')).toBeTruthy();
     expect(card().getByText('Linux, macOS')).toBeTruthy();
@@ -64,14 +81,29 @@ describe('a settled question', () => {
   });
 
   test('a cancelled elicitation reads "Cancelled", a declined one "Declined", and a confirmed link "Done"', () => {
-    const form: Interaction = { id: 'e', kind: 'question', title: 'Form from release-mcp', state: 'rejected', resolution: 'cancelled', time: '', elicitation: { mode: 'form', source: 'release-mcp' }, questions: [{ text: 'Channel', custom: true, field: { name: 'channel', type: 'string' } }] };
+    const form: Interaction = {
+      id: 'e',
+      kind: 'question',
+      title: 'Form from release-mcp',
+      state: 'rejected',
+      resolution: 'cancelled',
+      time: '',
+      elicitation: { mode: 'form', source: 'release-mcp' },
+      questions: [{ text: 'Channel', custom: true, field: { name: 'channel', type: 'string' } }],
+    };
     const view = draw(undefined, form);
     expect(card().getByText('Cancelled')).toBeTruthy();
     view.unmount();
     const declined = draw(undefined, { ...form, resolution: 'declined' });
     expect(card().getByText('Declined')).toBeTruthy();
     declined.unmount();
-    draw(undefined, { ...form, state: 'answered', resolution: 'accepted', elicitation: { mode: 'url', source: 'release-mcp', url: 'https://example.invalid/approve' }, questions: [{ text: 'Approve the release', custom: false }] });
+    draw(undefined, {
+      ...form,
+      state: 'answered',
+      resolution: 'accepted',
+      elicitation: { mode: 'url', source: 'release-mcp', url: 'https://example.invalid/approve' },
+      questions: [{ text: 'Approve the release', custom: false }],
+    });
     expect(card().getByText('Done')).toBeTruthy();
     expect(card().queryByText('You wrote')).toBeNull();
   });
@@ -82,7 +114,15 @@ describe('a settled question', () => {
   });
 
   test('the service\'s bare "answered" is not shown as the answer', () => {
-    draw(undefined, { id: 'i', kind: 'question', title: 'Question', state: 'answered', resolution: 'answered', time: '', questions: [{ text: 'Which port?', choices: ['8000'], custom: true }] });
+    draw(undefined, {
+      id: 'i',
+      kind: 'question',
+      title: 'Question',
+      state: 'answered',
+      resolution: 'answered',
+      time: '',
+      questions: [{ text: 'Which port?', choices: ['8000'], custom: true }],
+    });
     expect(card().getByText('Answered')).toBeTruthy();
     expect(card().queryByText('You wrote')).toBeNull();
   });
@@ -104,13 +144,26 @@ describe('a settled question', () => {
   test('several questions are one summary that opens onto each question', async () => {
     const user = userEvent.setup();
     const ix: Interaction = {
-      id: 'i', kind: 'question', title: 'Question', state: 'answered', resolution: 'Answered: A; X, Y', time: '',
-      questions: [{ text: 'Pick one', choices: ['A', 'B'], custom: true }, { text: 'Pick many', choices: ['X', 'Y', 'Z'], multiple: true, custom: false }, { text: 'Anything else?', custom: true }],
+      id: 'i',
+      kind: 'question',
+      title: 'Question',
+      state: 'answered',
+      resolution: 'Answered: A; X, Y',
+      time: '',
+      questions: [
+        { text: 'Pick one', choices: ['A', 'B'], custom: true },
+        { text: 'Pick many', choices: ['X', 'Y', 'Z'], multiple: true, custom: false },
+        { text: 'Anything else?', custom: true },
+      ],
     };
     draw(undefined, ix);
-    expect(toggle().getAttribute('aria-label')).toBe('3 questions: Pick one · Pick many · Anything else? You answered: A; X, Y');
+    expect(toggle().getAttribute('aria-label')).toBe(
+      '3 questions: Pick one · Pick many · Anything else? You answered: A; X, Y',
+    );
     await user.click(toggle());
-    const body = within(document.getElementById(card().getByRole('button', { expanded: true }).getAttribute('aria-controls')!)!);
+    const body = within(
+      document.getElementById(card().getByRole('button', { expanded: true }).getAttribute('aria-controls')!)!,
+    );
     expect(body.getByText('Pick one')).toBeTruthy();
     expect(body.getByText('Pick many')).toBeTruthy();
     expect(body.getByText('Z')).toBeTruthy();

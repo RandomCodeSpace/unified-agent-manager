@@ -35,7 +35,9 @@ describe('custom agent', () => {
     expect(await panel.findByRole('radio', { name: /Reviewer.*Reviews a change before it is committed/ })).toBeTruthy();
     expect(panel.getByRole('radio', { name: /Default/ }).getAttribute('aria-checked')).toBe('true');
     await user.click(panel.getByRole('radio', { name: /Reviewer/ }));
-    await waitFor(() => expect(panel.getByRole('radio', { name: /Reviewer/ }).getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() =>
+      expect(panel.getByRole('radio', { name: /Reviewer/ }).getAttribute('aria-checked')).toBe('true'),
+    );
     await close(user);
     await user.type(composer(), 'Review the parser change');
     await user.keyboard('{Enter}');
@@ -44,11 +46,16 @@ describe('custom agent', () => {
 
     // While the created Task's turn runs, the agent cannot change; between turns it can, back to the default.
     // Creating the Task replaces the new-task composer, which closes a panel opened meanwhile: open until it stays.
-    const shown = async (check: (p: ReturnType<typeof within>) => void) => waitFor(async () => {
-      if (!screen.queryByRole('dialog', { name: 'Tools' })) await user.click(screen.getByRole('button', { name: /^Tools/ }));
-      const p = within(screen.getByRole('dialog', { name: 'Tools' }));
-      check(p);
-    }, { timeout: 10000 });
+    const shown = async (check: (p: ReturnType<typeof within>) => void) =>
+      waitFor(
+        async () => {
+          if (!screen.queryByRole('dialog', { name: 'Tools' }))
+            await user.click(screen.getByRole('button', { name: /^Tools/ }));
+          const p = within(screen.getByRole('dialog', { name: 'Tools' }));
+          check(p);
+        },
+        { timeout: 10000 },
+      );
     await shown((p) => expect(p.getByText('The agent changes between turns.', { selector: 'p' })).toBeTruthy());
     await close(user);
     await shown((p) => expect(p.queryByText('The agent changes between turns.', { selector: 'p' })).toBeNull());
@@ -56,7 +63,9 @@ describe('custom agent', () => {
     expect((await panel.findByRole('radio', { name: /Reviewer/ })).getAttribute('aria-checked')).toBe('true');
     await user.click(panel.getByRole('radio', { name: /Default/ }));
     await waitFor(() => expect(settings).toHaveBeenCalledWith(expect.any(String), { agent: '' }));
-    await waitFor(() => expect(panel.getByRole('radio', { name: /Default/ }).getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() =>
+      expect(panel.getByRole('radio', { name: /Default/ }).getAttribute('aria-checked')).toBe('true'),
+    );
   });
 
   test('a task whose provider cannot select agents has no Agent tab, and one with no tools has no Tools button', async () => {

@@ -65,15 +65,18 @@ export function intrinsicSize(svg: string): { svg: string; width: number; height
   // Two steps, the attribute then its four numbers, so neither pattern is too complex.
   const boxValue = /\bviewBox\s*=\s*["']([^"']*)["']/.exec(tag)?.[1] ?? '';
   const box = /^\s*-?[\d.]+[\s,]+-?[\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*$/.exec(boxValue);
-  const px = (name: string) => /^[\d.]+(?:px)?$/.test(attr(tag, name)) ? Number.parseFloat(attr(tag, name)) : 0;
+  const px = (name: string) => (/^[\d.]+(?:px)?$/.test(attr(tag, name)) ? Number.parseFloat(attr(tag, name)) : 0);
   const width = Math.ceil(box ? Number(box[1]) : px('width'));
   const height = Math.ceil(box ? Number(box[2]) : px('height'));
   if (!(width > 0 && height > 0)) return null;
-  const sized = tag.replace(/\s(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*')/g, '').replace(/^<svg/, `<svg width="${width}" height="${height}"`);
+  const sized = tag
+    .replace(/\s(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*')/g, '')
+    .replace(/^<svg/, `<svg width="${width}" height="${height}"`);
   return { svg: sized + svg.slice(open.index + tag.length), width, height };
 }
 
-const attr = (tag: string, name: string): string => new RegExp(String.raw`\s${name}\s*=\s*["']([^"']*)["']`).exec(tag)?.[1]?.trim() ?? '';
+const attr = (tag: string, name: string): string =>
+  new RegExp(String.raw`\s${name}\s*=\s*["']([^"']*)["']`).exec(tag)?.[1]?.trim() ?? '';
 
 export const FRAME_PATH = '/diagram-frame.html';
 const RENDER_TIMEOUT = 10_000;
@@ -103,7 +106,10 @@ const REASON_MAX = 200;
  * cut in the middle, so the end stays.
  */
 export function errorReason(message: string): string {
-  const lines = message.split('\n').map((line) => line.trim()).filter(Boolean);
+  const lines = message
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
   let reason = lines[0] ?? '';
   if (reason.endsWith(':') && lines.length > 1) reason += ` ${lines.at(-1)}`;
   if (reason.length <= REASON_MAX) return reason;
@@ -251,7 +257,15 @@ export function diagramTheme(): Record<string, string> {
   const style = getComputedStyle(document.documentElement);
   // 14px, matched by the sequence sizes in the frame: Mermaid measures with the theme size and
   // draws sequence text with its own, and a mismatch overflows the boxes.
-  const out: Record<string, string> = { fontFamily: DIAGRAM_FONT, fontSize: '14px', pieTitleTextSize: '16px', pieSectionTextSize: '13px', pieLegendTextSize: '13px', pieOuterStrokeWidth: '0px', pieOpacity: '1' };
+  const out: Record<string, string> = {
+    fontFamily: DIAGRAM_FONT,
+    fontSize: '14px',
+    pieTitleTextSize: '16px',
+    pieSectionTextSize: '13px',
+    pieLegendTextSize: '13px',
+    pieOuterStrokeWidth: '0px',
+    pieOpacity: '1',
+  };
   for (const [variable, token] of Object.entries(THEME_TOKENS)) {
     const value = style.getPropertyValue(`--color-${token}`).trim();
     if (value) out[variable] = value;
@@ -266,7 +280,10 @@ export function diagramTheme(): Record<string, string> {
       const tone = series[i % series.length];
       out[`pie${i + 1}`] = out[`cScale${i}`] = tone;
       out[`cScaleLabel${i}`] = raised;
-      if (i < 8) { out[`git${i}`] = tone; out[`gitBranchLabel${i}`] = raised; }
+      if (i < 8) {
+        out[`git${i}`] = tone;
+        out[`gitBranchLabel${i}`] = raised;
+      }
     }
   }
   // Mermaid lightens what it derives unless told the scheme is dark; any string is true to it, so light sends none.
@@ -353,7 +370,13 @@ let watchingScroll = false;
 function scrollPaused(): Promise<void> {
   if (!watchingScroll) {
     watchingScroll = true;
-    document.addEventListener('scroll', () => { lastScroll = Date.now(); }, { capture: true, passive: true });
+    document.addEventListener(
+      'scroll',
+      () => {
+        lastScroll = Date.now();
+      },
+      { capture: true, passive: true },
+    );
   }
   return new Promise((resolve) => {
     const check = () => {

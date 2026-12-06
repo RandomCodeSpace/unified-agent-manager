@@ -17,7 +17,13 @@ function draw(id: string, source: string): Promise<unknown> {
       post.mockRestore();
       resolve(reply);
     });
-    window.dispatchEvent(new MessageEvent('message', { data: { id, source, theme: {} }, source: window.parent, origin: 'http://localhost' }));
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { id, source, theme: {} },
+        source: window.parent,
+        origin: 'http://localhost',
+      }),
+    );
   });
 }
 
@@ -28,11 +34,16 @@ describe('diagram frame', () => {
     mermaid.render.mockClear();
     const post = vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {});
     try {
-      window.dispatchEvent(new MessageEvent('message', {
-        data: kind === 'malformed request' ? { id: 'untrusted', source: 'flowchart LR; a --> b' } : { id: 'untrusted', source: 'flowchart LR; a --> b', theme: {} },
-        source: kind === 'unrelated sender' ? null : window.parent,
-        origin: 'https://unrelated.example',
-      }));
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data:
+            kind === 'malformed request'
+              ? { id: 'untrusted', source: 'flowchart LR; a --> b' }
+              : { id: 'untrusted', source: 'flowchart LR; a --> b', theme: {} },
+          source: kind === 'unrelated sender' ? null : window.parent,
+          origin: 'https://unrelated.example',
+        }),
+      );
       await Promise.resolve();
       expect(mermaid.initialize).not.toHaveBeenCalled();
       expect(mermaid.parse).not.toHaveBeenCalled();
@@ -73,13 +84,22 @@ describe('diagram frame', () => {
     mermaid.parse.mockResolvedValueOnce({ diagramType: 'flowchart-v2', config: {} });
     mermaid.render.mockResolvedValueOnce({ svg: '<svg viewBox="0 0 100 50"></svg>' });
     const reply = await new Promise<unknown>((resolve) => {
-      const post = vi.spyOn(window.parent, 'postMessage')
-        .mockImplementationOnce(() => { throw thrown; })
+      const post = vi
+        .spyOn(window.parent, 'postMessage')
+        .mockImplementationOnce(() => {
+          throw thrown;
+        })
         .mockImplementationOnce((r: unknown) => {
           post.mockRestore();
           resolve(r);
         });
-      window.dispatchEvent(new MessageEvent('message', { data: { id: 'c3', source: 'flowchart LR\n  a --> b', theme: {} }, source: window.parent, origin: 'http://localhost' }));
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { id: 'c3', source: 'flowchart LR\n  a --> b', theme: {} },
+          source: window.parent,
+          origin: 'http://localhost',
+        }),
+      );
     });
     expect(reply).toEqual({ id: 'c3', error });
   });

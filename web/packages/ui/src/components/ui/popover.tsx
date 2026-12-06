@@ -22,11 +22,31 @@ export const Popover = {
     anchor,
     children,
     ...props
-  }: ComponentProps<typeof BasePopover.Popup> & Pick<ComponentProps<typeof BasePopover.Positioner>, 'side' | 'align' | 'sideOffset' | 'collisionBoundary' | 'anchor'>) {
+  }: ComponentProps<typeof BasePopover.Popup> &
+    Pick<
+      ComponentProps<typeof BasePopover.Positioner>,
+      'side' | 'align' | 'sideOffset' | 'collisionBoundary' | 'anchor'
+    >) {
     return (
       <BasePopover.Portal>
-        <BasePopover.Positioner side={side} align={align} sideOffset={sideOffset} collisionBoundary={collisionBoundary} anchor={anchor} collisionPadding={8} className="z-50 outline-hidden">
-          <BasePopover.Popup data-popup="" className={cn(popupClass, 'flex max-w-[calc(100vw-16px)] flex-col gap-1 px-3 py-2 text-ui text-body', className)} {...props}>
+        <BasePopover.Positioner
+          side={side}
+          align={align}
+          sideOffset={sideOffset}
+          collisionBoundary={collisionBoundary}
+          anchor={anchor}
+          collisionPadding={8}
+          className="z-50 outline-hidden"
+        >
+          <BasePopover.Popup
+            data-popup=""
+            className={cn(
+              popupClass,
+              'flex max-w-[calc(100vw-16px)] flex-col gap-1 px-3 py-2 text-ui text-body',
+              className,
+            )}
+            {...props}
+          >
             {children}
           </BasePopover.Popup>
         </BasePopover.Positioner>

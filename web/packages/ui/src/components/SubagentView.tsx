@@ -48,7 +48,13 @@ function useBack(s: Subagent, onBack: () => void): () => void {
  * "Thread › spawners › subagent" at left, each crumb a way there; "type · time" and Stop (while it runs) at right.
  * The fill follows the subagent's state. On a phone the levels above it fold into a "…" menu and Stop is a glyph.
  */
-export function SubagentBar({ session, subagent: s, badge, leading, onBack }: Readonly<{ session: SessionDetail; subagent: Subagent; badge?: Badge; leading?: ReactNode; onBack: () => void }>) {
+export function SubagentBar({
+  session,
+  subagent: s,
+  badge,
+  leading,
+  onBack,
+}: Readonly<{ session: SessionDetail; subagent: Subagent; badge?: Badge; leading?: ReactNode; onBack: () => void }>) {
   const actions = useActions();
   const subagents = useScope((d) => d.subagents) ?? [];
   const task = useScope((d) => d.task);
@@ -60,7 +66,9 @@ export function SubagentBar({ session, subagent: s, badge, leading, onBack }: Re
   const name = threadName(session);
   // A request of its own waiting for the owner is the Thread's waiting state, in its word and tone.
   const ask = task.interactions.find((i) => i.agent_id === s.id && awaitsUser(i));
-  const word = ask ? STATE_LABELS[ask.kind === 'permission' ? 'awaiting_permission' : 'awaiting_answer'] : STATUS_LABEL[s.status];
+  const word = ask
+    ? STATE_LABELS[ask.kind === 'permission' ? 'awaiting_permission' : 'awaiting_answer']
+    : STATUS_LABEL[s.status];
   const levels: ActionItem[] = [
     { key: 'thread', label: name, icon: badge ? <ProjectBadge badge={badge} /> : undefined, onSelect: back },
     ...chain.map((a) => ({ key: a.id, label: agentName(a), icon: <Workflow />, onSelect: () => actions.show(a.id) })),
@@ -78,7 +86,9 @@ export function SubagentBar({ session, subagent: s, badge, leading, onBack }: Re
         <nav aria-label="Trail" className="flex min-w-0 flex-1 items-center gap-1">
           {phone ? (
             <Menu.Root modal={false}>
-              <Menu.Trigger render={<Button size="icon" aria-label="Show the levels above" className="shrink-0 text-muted" />}>
+              <Menu.Trigger
+                render={<Button size="icon" aria-label="Show the levels above" className="shrink-0 text-muted" />}
+              >
                 <Ellipsis />
               </Menu.Trigger>
               <Menu.Content align="start" className="max-w-72">
@@ -96,7 +106,13 @@ export function SubagentBar({ session, subagent: s, badge, leading, onBack }: Re
               {chain.map((a) => (
                 <span key={a.id} className="flex min-w-0 items-center gap-1">
                   {SEP}
-                  <Button variant="ghost" size="sm" className={CRUMB} title={`Open ${agentName(a)}`} onClick={() => actions.show(a.id)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={CRUMB}
+                    title={`Open ${agentName(a)}`}
+                    onClick={() => actions.show(a.id)}
+                  >
                     <AgentGlyph />
                     <span className="max-w-48 truncate">{agentName(a)}</span>
                   </Button>
@@ -105,29 +121,61 @@ export function SubagentBar({ session, subagent: s, badge, leading, onBack }: Re
             </>
           )}
           {SEP}
-          <span aria-current="page" className="flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-ui font-medium text-ink">
+          <span
+            aria-current="page"
+            className="flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-ui font-medium text-ink"
+          >
             {!phone && <AgentGlyph />}
             <span className="truncate">{agentName(s)}</span>
-            {phone && <span className="flex size-4 shrink-0 items-center justify-center"><SubagentMark status={s.status} /><span className="sr-only">{word}</span></span>}
+            {phone && (
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                <SubagentMark status={s.status} />
+                <span className="sr-only">{word}</span>
+              </span>
+            )}
           </span>
         </nav>
         {!phone && (
           <span className="flex shrink-0 items-center gap-2 pr-1 text-caption text-muted">
             {/* Its state in a word: the mark and the word the strip's sheet uses. */}
-            <span className="flex items-center gap-1"><span className="flex size-4 items-center justify-center"><SubagentMark status={s.status} /></span>{word}</span>
-            <span aria-hidden="true" className="text-faint">·</span>
-            {s.type && <><span>{s.type}</span><span aria-hidden="true" className="text-faint">·</span></>}
+            <span className="flex items-center gap-1">
+              <span className="flex size-4 items-center justify-center">
+                <SubagentMark status={s.status} />
+              </span>
+              {word}
+            </span>
+            <span aria-hidden="true" className="text-faint">
+              ·
+            </span>
+            {s.type && (
+              <>
+                <span>{s.type}</span>
+                <span aria-hidden="true" className="text-faint">
+                  ·
+                </span>
+              </>
+            )}
             <Took subagent={s} className="text-caption text-muted" />
           </span>
         )}
         {/* The confirmed stop; a phone keeps its glyph, so the name keeps the room. */}
-        {s.status === 'running' && (phone ? (
-          <Tip label={stopping.error ?? (stopping.requested ? 'Stop requested' : 'Stop this subagent')}>
-            <Button size="icon" variant="secondary" aria-label={`Stop subagent ${agentName(s)}`} disabled={stopping.requested || stopping.busy} className="shrink-0" onClick={() => actions.stop(s)}>
-              <Square className="!size-3" fill="currentColor" />
-            </Button>
-          </Tip>
-        ) : <StopSubagent session={task} subagent={s} stopping={stopping} onStop={() => actions.stop(s)} />)}
+        {s.status === 'running' &&
+          (phone ? (
+            <Tip label={stopping.error ?? (stopping.requested ? 'Stop requested' : 'Stop this subagent')}>
+              <Button
+                size="icon"
+                variant="secondary"
+                aria-label={`Stop subagent ${agentName(s)}`}
+                disabled={stopping.requested || stopping.busy}
+                className="shrink-0"
+                onClick={() => actions.stop(s)}
+              >
+                <Square className="!size-3" fill="currentColor" />
+              </Button>
+            </Tip>
+          ) : (
+            <StopSubagent session={task} subagent={s} stopping={stopping} onStop={() => actions.stop(s)} />
+          ))}
       </div>
     </header>
   );
@@ -148,7 +196,8 @@ export function SubagentView({ session, subagent: s }: Readonly<{ session: Sessi
   // The row that opened it is under the view now: the transcript takes the focus, so the keys scroll it at once.
   useLayoutEffect(() => {
     // No ring: the reader did not move there by keyboard.
-    if (!root.current?.contains(document.activeElement)) root.current?.querySelector<HTMLElement>('[role="region"]')?.focus({ preventScroll: true, focusVisible: false });
+    if (!root.current?.contains(document.activeElement))
+      root.current?.querySelector<HTMLElement>('[role="region"]')?.focus({ preventScroll: true, focusVisible: false });
   }, [s.id]);
   if (!task) return null;
   const spawner = spawners(s, subagents).at(-1);

@@ -22,8 +22,15 @@ export const readSettings = async (uam: Api) => (await uam.api('GET', '/api/sett
  * what a new Thread starts with when none is set (the mock, Safe).
  */
 const UNSET: Record<string, unknown> = {
-  send_default: 'steer', suggest_replies: true, thread_messages: false, terminal: false, autopilot: false,
-  compact_threshold: null, utility_daily_limit: null, utility_unlimited: false, branch_prefix: 'uam/',
+  send_default: 'steer',
+  suggest_replies: true,
+  thread_messages: false,
+  terminal: false,
+  autopilot: false,
+  compact_threshold: null,
+  utility_daily_limit: null,
+  utility_unlimited: false,
+  branch_prefix: 'uam/',
   task_defaults: { provider: 'copilot', model: 'mock/mock-1', effort: '', context_size: 'default', mode: 'safe' },
 };
 
@@ -47,7 +54,8 @@ export async function keepSettings(uam: Api, keys: string[]): Promise<() => Prom
     delete patch.task_defaults;
     await uam.api('PATCH', '/api/settings', patch);
     const after = await readSettings(uam);
-    for (const key of keys.filter((k) => k !== 'task_defaults')) expect(after[key], `setting ${key} put back`).toEqual(before[key]);
+    for (const key of keys.filter((k) => k !== 'task_defaults'))
+      expect(after[key], `setting ${key} put back`).toEqual(before[key]);
   };
 }
 
@@ -81,7 +89,10 @@ export async function addMockModels(uam: Api, models: { model_id: string; displa
   const saved = (await readSettings(uam)).custom_models!;
   const mock = saved.find((m) => m.model_id === 'mock-1')!;
   await uam.api('PATCH', '/api/settings', {
-    custom_models: [...saved.map(({ key_present: _, ...m }) => m), ...models.map((m) => ({ name: mock.name, base_url: mock.base_url, api_key_env: '', ...m }))],
+    custom_models: [
+      ...saved.map(({ key_present: _, ...m }) => m),
+      ...models.map((m) => ({ name: mock.name, base_url: mock.base_url, api_key_env: '', ...m })),
+    ],
   });
 }
 
@@ -89,18 +100,26 @@ export async function addMockModels(uam: Api, models: { model_id: string; displa
 export async function pickModel(page: Page, item: string, provider?: string) {
   await page.getByRole('button', { name: /^Model:/ }).click();
   const menu = page.getByRole('menu');
-  await (provider ? menu.getByRole('group', { name: provider }) : menu).getByRole('menuitemradio', { name: item }).click();
+  await (provider ? menu.getByRole('group', { name: provider }) : menu)
+    .getByRole('menuitemradio', { name: item })
+    .click();
   await expect(page.getByRole('button', { name: `Model: ${item}` })).toBeVisible();
 }
 
 /** Opens Settings on the page named `label` in its rail. */
 export async function openSettings(page: Page, label: string) {
   if (!page.url().endsWith('#settings')) await page.goto('/#settings');
-  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: label, exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('button', { name: label, exact: true })
+    .click();
 }
 
 /** A scripted reply whose usage the model reports as these token counts. */
-export const withUsage = (content: string, prompt_tokens: number, completion_tokens: number) => ({ content, usage: { prompt_tokens, completion_tokens } });
+export const withUsage = (content: string, prompt_tokens: number, completion_tokens: number) => ({
+  content,
+  usage: { prompt_tokens, completion_tokens },
+});
 
 /** The open Thread's id, from the URL. */
 export const threadId = (page: Page) => {
@@ -113,26 +132,42 @@ export const threadId = (page: Page) => {
  * A remote MCP server on loopback that offers `tools` (streamable HTTP, JSON
  * answers), for a Copilot user configuration to name. It serves until `close`.
  */
-export async function mockMcpServer(tools: { name: string; description: string }[]): Promise<{ url: string; close: () => Promise<void> }> {
+export async function mockMcpServer(
+  tools: { name: string; description: string }[],
+): Promise<{ url: string; close: () => Promise<void> }> {
   const server = http.createServer((req, res) => {
     let body = '';
-    req.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+    req.on('data', (chunk: Buffer) => {
+      body += chunk.toString();
+    });
     req.on('end', () => {
       if (req.method !== 'POST') return res.writeHead(405).end();
       const call = JSON.parse(body) as { id?: number; method: string };
       // A notification has no id and gets no answer.
       if (call.id === undefined) return res.writeHead(202).end();
       let result: unknown = {};
-      if (call.method === 'initialize') result = { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'pack', version: '1' } };
-      if (call.method === 'tools/list') result = { tools: tools.map((t) => ({ ...t, inputSchema: { type: 'object', properties: {} } })) };
-      return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: call.id, result }));
+      if (call.method === 'initialize')
+        result = {
+          protocolVersion: '2025-03-26',
+          capabilities: { tools: {} },
+          serverInfo: { name: 'pack', version: '1' },
+        };
+      if (call.method === 'tools/list')
+        result = { tools: tools.map((t) => ({ ...t, inputSchema: { type: 'object', properties: {} } })) };
+      return res
+        .writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ jsonrpc: '2.0', id: call.id, result }));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as { port: number };
   return {
     url: `http://127.0.0.1:${port}/mcp`,
-    close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }),
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
   };
 }
 
@@ -143,7 +178,9 @@ export async function mockMcpServer(tools: { name: string; description: string }
 export function binaryWith(env: Record<string, string>): { bin: string; remove: () => void } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-env-'));
   const bin = path.join(dir, 'uam');
-  const exports = Object.entries(env).map(([k, v]) => `export ${k}='${v}'\n`).join('');
+  const exports = Object.entries(env)
+    .map(([k, v]) => `export ${k}='${v}'\n`)
+    .join('');
   fs.writeFileSync(bin, `#!/bin/sh\n${exports}exec '${binary()}' "$@"\n`, { mode: 0o755 });
   return { bin, remove: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }

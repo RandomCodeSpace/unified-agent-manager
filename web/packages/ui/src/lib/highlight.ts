@@ -24,7 +24,26 @@ import { createLowlight } from 'lowlight';
  * `hljs-*` classes are coloured with the tokens in `index.css`. Grammars carry their own
  * aliases (`ts`, `sh`, `yml`, `html`, `golang`, ...).
  */
-const lowlight = createLowlight({ bash, css, diff, dockerfile, go, ini, javascript, json, makefile, markdown, plaintext, python, rust, shell, sql, typescript, xml, yaml });
+const lowlight = createLowlight({
+  bash,
+  css,
+  diff,
+  dockerfile,
+  go,
+  ini,
+  javascript,
+  json,
+  makefile,
+  markdown,
+  plaintext,
+  python,
+  rust,
+  shell,
+  sql,
+  typescript,
+  xml,
+  yaml,
+});
 
 export type HighlightTree = ReturnType<typeof lowlight.highlight>;
 

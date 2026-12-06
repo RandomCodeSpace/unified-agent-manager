@@ -1,4 +1,15 @@
-import { Archive, ArchiveRestore, Check, Cpu, Download, Pencil, PowerOff, RotateCw, Sparkles, Trash2 } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  Check,
+  Cpu,
+  Download,
+  Pencil,
+  PowerOff,
+  RotateCw,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { createContext, useContext } from 'react';
 import { LIVE, needsYou, type Project, type SessionSummary } from '../api';
 import { putAwayWork } from '../lib/tasks';
@@ -75,11 +86,18 @@ export interface TaskListValue {
 
 export const TaskList = createContext<TaskListValue>({ sessions: [], projects: [], openTask: () => {} });
 
-export const STAGE_REASON = 'Stop the turn, answer what is waiting, clear queued prompts and let subagents and background tasks finish (or stop them) before settling or archiving.';
+export const STAGE_REASON =
+  'Stop the turn, answer what is waiting, clear queued prompts and let subagents and background tasks finish (or stop them) before settling or archiving.';
 
 /** True while the lifecycle rules refuse a stage change (a busy Task, or work that outlived its turn). */
 export function stageBlocked(s: SessionSummary): boolean {
-  return LIVE.includes(s.state) || needsYou(s) || (s.queued ?? 0) > 0 || s.subagents_running > 0 || (s.background_tasks_running ?? 0) > 0;
+  return (
+    LIVE.includes(s.state) ||
+    needsYou(s) ||
+    (s.queued ?? 0) > 0 ||
+    s.subagents_running > 0 ||
+    (s.background_tasks_running ?? 0) > 0
+  );
 }
 
 /** True when a rename may start: not archived and no lifecycle request in flight. Every entry point (menu, double-click, F2, the header pencil) asks this. */
@@ -97,19 +115,105 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
   const blocked = stageBlocked(s);
   const busy = !!a.busy[s.id];
   const items: ActionItem[] = [
-    { key: 'rename', label: 'Rename', icon: <Pencil />, disabled: !canRename(s, a), takesFocus: true, onSelect: () => a.startRename(s.id, place) },
+    {
+      key: 'rename',
+      label: 'Rename',
+      icon: <Pencil />,
+      disabled: !canRename(s, a),
+      takesFocus: true,
+      onSelect: () => a.startRename(s.id, place),
+    },
   ];
   const { regenerateTitle } = a;
-  if (regenerateTitle) items.push({ key: 'regenerate-title', label: 'Regenerate title', icon: <Sparkles />, disabled: !canRename(s, a) || !!s.title_pending, onSelect: () => regenerateTitle(s.id) });
-  if (stage === 'active' && s.open) items.push({ key: 'close', label: 'Close conversation', icon: <PowerOff />, disabled: busy, onSelect: () => a.close(s.id) });
+  if (regenerateTitle)
+    items.push({
+      key: 'regenerate-title',
+      label: 'Regenerate title',
+      icon: <Sparkles />,
+      disabled: !canRename(s, a) || !!s.title_pending,
+      onSelect: () => regenerateTitle(s.id),
+    });
+  if (stage === 'active' && s.open)
+    items.push({
+      key: 'close',
+      label: 'Close conversation',
+      icon: <PowerOff />,
+      disabled: busy,
+      onSelect: () => a.close(s.id),
+    });
   const { runAgain, tryModel, exportMarkdown, unarchive } = a;
-  if (runAgain) items.push({ key: 'run-again', label: 'Run again', icon: <RotateCw />, disabled: busy, onSelect: () => runAgain(s.id), separator: true });
-  if (tryModel) items.push({ key: 'try-model', label: 'Try with another model…', icon: <Cpu />, disabled: busy, onSelect: () => tryModel(s.id) });
-  if (exportMarkdown) items.push({ key: 'export', label: 'Export as Markdown', icon: <Download />, disabled: busy, onSelect: () => exportMarkdown(s.id), separator: !runAgain });
-  if (stage === 'active') items.push({ key: 'settle', label: putAwayWork(s) ? 'Settle…' : 'Settle', icon: <Check />, disabled: busy || blocked, reason: blocked ? STAGE_REASON : undefined, onSelect: () => a.settle(s.id), separator: true });
-  if (stage === 'settled') items.push({ key: 'reopen', label: 'Reopen', icon: <ArchiveRestore />, disabled: busy, onSelect: () => a.reopen(s.id), separator: true });
-  if (stage === 'archived' && unarchive) items.push({ key: 'unarchive', label: 'Unarchive', icon: <ArchiveRestore />, disabled: busy, onSelect: () => unarchive(s.id), separator: true });
-  if (stage !== 'archived') items.push({ key: 'archive', label: 'Archive', icon: <Archive />, disabled: busy || (stage === 'active' && blocked), reason: stage === 'active' && blocked ? STAGE_REASON : undefined, onSelect: () => a.archive(s.id) });
-  if (stage === 'archived') items.push({ key: 'delete', label: 'Delete', icon: <Trash2 />, danger: true, disabled: busy, onSelect: () => a.remove(s.id), separator: true });
+  if (runAgain)
+    items.push({
+      key: 'run-again',
+      label: 'Run again',
+      icon: <RotateCw />,
+      disabled: busy,
+      onSelect: () => runAgain(s.id),
+      separator: true,
+    });
+  if (tryModel)
+    items.push({
+      key: 'try-model',
+      label: 'Try with another model…',
+      icon: <Cpu />,
+      disabled: busy,
+      onSelect: () => tryModel(s.id),
+    });
+  if (exportMarkdown)
+    items.push({
+      key: 'export',
+      label: 'Export as Markdown',
+      icon: <Download />,
+      disabled: busy,
+      onSelect: () => exportMarkdown(s.id),
+      separator: !runAgain,
+    });
+  if (stage === 'active')
+    items.push({
+      key: 'settle',
+      label: putAwayWork(s) ? 'Settle…' : 'Settle',
+      icon: <Check />,
+      disabled: busy || blocked,
+      reason: blocked ? STAGE_REASON : undefined,
+      onSelect: () => a.settle(s.id),
+      separator: true,
+    });
+  if (stage === 'settled')
+    items.push({
+      key: 'reopen',
+      label: 'Reopen',
+      icon: <ArchiveRestore />,
+      disabled: busy,
+      onSelect: () => a.reopen(s.id),
+      separator: true,
+    });
+  if (stage === 'archived' && unarchive)
+    items.push({
+      key: 'unarchive',
+      label: 'Unarchive',
+      icon: <ArchiveRestore />,
+      disabled: busy,
+      onSelect: () => unarchive(s.id),
+      separator: true,
+    });
+  if (stage !== 'archived')
+    items.push({
+      key: 'archive',
+      label: 'Archive',
+      icon: <Archive />,
+      disabled: busy || (stage === 'active' && blocked),
+      reason: stage === 'active' && blocked ? STAGE_REASON : undefined,
+      onSelect: () => a.archive(s.id),
+    });
+  if (stage === 'archived')
+    items.push({
+      key: 'delete',
+      label: 'Delete',
+      icon: <Trash2 />,
+      danger: true,
+      disabled: busy,
+      onSelect: () => a.remove(s.id),
+      separator: true,
+    });
   return items;
 }

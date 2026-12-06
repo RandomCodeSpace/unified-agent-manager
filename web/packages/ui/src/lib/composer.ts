@@ -8,7 +8,11 @@ import { effortLabel as modelEffortLabel } from './models.ts';
  * Enter does the setting's action and the modifier the other; when a steer is impossible
  * (the provider cannot steer) both queue, and the composer says why.
  */
-export function enterActions(live: boolean, sendDefault: SendDefault, steerBlocked: boolean): { enter: PromptMode; modified: PromptMode } {
+export function enterActions(
+  live: boolean,
+  sendDefault: SendDefault,
+  steerBlocked: boolean,
+): { enter: PromptMode; modified: PromptMode } {
   if (!live) return { enter: 'send', modified: 'send' };
   if (steerBlocked) return { enter: 'queue', modified: 'queue' };
   return sendDefault === 'queue' ? { enter: 'queue', modified: 'steer' } : { enter: 'steer', modified: 'queue' };
@@ -41,7 +45,8 @@ export function triggerAt(text: string, caret: number): Trigger | null {
   while (start > 0 && !/\s/.test(before[start - 1])) start--;
   const token = before.slice(start);
   const sigil = token.charAt(0);
-  if (sigil === '/' || sigil === '$') return start === 0 ? { kind: sigil, start, end: caret, query: token.slice(1) } : null;
+  if (sigil === '/' || sigil === '$')
+    return start === 0 ? { kind: sigil, start, end: caret, query: token.slice(1) } : null;
   if (sigil === '@') return { kind: '@', start, end: caret, query: token.slice(1) };
   return null;
 }
@@ -56,7 +61,10 @@ export function applyPick(text: string, trigger: Trigger, value: string): { text
 }
 
 /** `/name arguments` when `name` is a listed command; null means the text is plain. */
-export function parseCommand(text: string, commands: readonly (Pick<Command, 'name'> & Partial<Pick<Command, 'kind'>> & { aliases?: string[] })[]): { name: string; args: string } | null {
+export function parseCommand(
+  text: string,
+  commands: readonly (Pick<Command, 'name'> & Partial<Pick<Command, 'kind'>> & { aliases?: string[] })[],
+): { name: string; args: string } | null {
   const m = /^([/$])(\S+)(?:\s+(\S[\s\S]*)?)?$/.exec(text.trim());
   if (!m) return null;
   const offered = commands.filter((c) => m[1] !== '$' || c.kind === 'skill');
@@ -76,10 +84,17 @@ export function autopilotAction(action: PlanAction | undefined): boolean {
  * but `off`. It is then confirmed first, as the toolbar menu does. While Autopilot is
  * not `offered` the service refuses the autopilot command, so there is no pair to ask about.
  */
-export function entersRiskiest(name: string, args: string, state: { yolo: boolean; autopilot: boolean; offered?: boolean }): boolean {
+export function entersRiskiest(
+  name: string,
+  args: string,
+  state: { yolo: boolean; autopilot: boolean; offered?: boolean },
+): boolean {
   if (state.yolo && state.autopilot) return false;
   const arg = args.trim().toLowerCase();
-  const yolo = name === 'allow-all' || name === 'yolo' ? arg === 'on' || (arg === '' && !state.yolo) : name === 'permissions' && (arg === 'on' || arg === 'allow-all');
+  const yolo =
+    name === 'allow-all' || name === 'yolo'
+      ? arg === 'on' || (arg === '' && !state.yolo)
+      : name === 'permissions' && (arg === 'on' || arg === 'allow-all');
   const autopilot = state.offered !== false && (name === 'autopilot' || name === 'goal') && arg !== 'off';
   return (yolo && state.autopilot) || (autopilot && state.yolo);
 }
@@ -89,12 +104,19 @@ export function entersRiskiest(name: string, args: string, state: { yolo: boolea
  * (`commands` null, no `error`): sending then would hand an unresolved command to the
  * model as plain text. A loaded list, even an empty one, or a failed fetch never waits.
  */
-export function commandPending(text: string, commands: readonly Pick<Command, 'name'>[] | null, error: string | null): boolean {
+export function commandPending(
+  text: string,
+  commands: readonly Pick<Command, 'name'>[] | null,
+  error: string | null,
+): boolean {
   return commands === null && !error && /^[/$]\S/.test(text.trim());
 }
 
 /** Commands matching `query`: a name starting with it first, then a name or description containing it. Case-insensitive; empty query keeps all. */
-export function filterCommands<T extends Pick<Command, 'name' | 'description'> & { aliases?: string[] }>(commands: readonly T[], query: string): T[] {
+export function filterCommands<T extends Pick<Command, 'name' | 'description'> & { aliases?: string[] }>(
+  commands: readonly T[],
+  query: string,
+): T[] {
   const q = query.toLowerCase();
   const rank = (c: T) => {
     if (!q) return 0;
@@ -114,7 +136,10 @@ export function filterCommands<T extends Pick<Command, 'name' | 'description'> &
 /** A known command stays a command even when it cannot run. */
 export function commandReason(command: Command | undefined, live: boolean): string {
   if (!command) return '';
-  return command.disabled_reason || (live && !command.allow_during_turn ? `/${command.name} runs between turns; wait for this turn to finish.` : '');
+  return (
+    command.disabled_reason ||
+    (live && !command.allow_during_turn ? `/${command.name} runs between turns; wait for this turn to finish.` : '')
+  );
 }
 
 /**
@@ -128,7 +153,11 @@ export function enterInPicker(items: number, argumentList: boolean): 'pick' | 'c
 }
 
 /** Literal argument choices replace only the argument before the caret. */
-export function argumentTrigger(text: string, caret: number, commands: readonly Command[]): { trigger: Trigger; command: Command } | null {
+export function argumentTrigger(
+  text: string,
+  caret: number,
+  commands: readonly Command[],
+): { trigger: Trigger; command: Command } | null {
   const before = text.slice(0, caret);
   const match = /^([/$]\S+\s+)(\S[^\n]*)?$/.exec(before);
   if (!match) return null;

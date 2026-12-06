@@ -2,7 +2,11 @@
 let active = 0;
 const pending: (() => void)[] = [];
 const background: (() => void)[] = [];
-export function foregroundRead<T>(read: () => Promise<T>, signal?: AbortSignal, priority: 'normal' | 'low' = 'normal'): Promise<T> {
+export function foregroundRead<T>(
+  read: () => Promise<T>,
+  signal?: AbortSignal,
+  priority: 'normal' | 'low' = 'normal',
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const queue = priority === 'low' ? background : pending;
     let started = false;
@@ -14,16 +18,25 @@ export function foregroundRead<T>(read: () => Promise<T>, signal?: AbortSignal, 
     };
     const start = () => {
       signal?.removeEventListener('abort', abort);
-      if (signal?.aborted) { abort(); return; }
+      if (signal?.aborted) {
+        abort();
+        return;
+      }
       started = true;
       active++;
-      void read().then(resolve, reject).finally(() => {
-        active--;
-        (pending.shift() ?? background.shift())?.();
-      });
+      void read()
+        .then(resolve, reject)
+        .finally(() => {
+          active--;
+          (pending.shift() ?? background.shift())?.();
+        });
     };
-    if (signal?.aborted) { abort(); return; }
+    if (signal?.aborted) {
+      abort();
+      return;
+    }
     signal?.addEventListener('abort', abort, { once: true });
-    if (active < 2) start(); else queue.push(start);
+    if (active < 2) start();
+    else queue.push(start);
   });
 }

@@ -11,7 +11,11 @@ import { layoutFlow } from '../../src/lib/flowLayout';
 // ELK lays out in this thread here: happy-dom has no Worker for its worker script.
 vi.mock('elkjs/lib/elk-api.js', async () => {
   const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
-  return { default: class { layout = (graph: object) => new ELK().layout(graph) } };
+  return {
+    default: class {
+      layout = (graph: object) => new ELK().layout(graph);
+    },
+  };
 });
 // Watched so a test can tell which directions a chart was laid out in.
 vi.mock('../../src/lib/flowLayout', async (real) => {
@@ -19,7 +23,10 @@ vi.mock('../../src/lib/flowLayout', async (real) => {
   return { ...m, layoutFlow: vi.fn(m.layoutFlow) };
 });
 // The Mermaid view's frame does not draw here; these tests are about the React Flow view.
-vi.mock('../../src/lib/diagram', async (real) => ({ ...(await real<object>()), renderDiagram: () => new Promise(() => {}) }));
+vi.mock('../../src/lib/diagram', async (real) => ({
+  ...(await real<object>()),
+  renderDiagram: () => new Promise(() => {}),
+}));
 
 // React Flow measures its nodes before it draws edges; happy-dom lays nothing out, so a node
 // measures as its style says and a mouse counts as a fine pointer (React Flow's testing guide).
@@ -55,7 +62,12 @@ beforeAll(() => {
       }
     },
   );
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: fine)', media: query, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(pointer: fine)',
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
 });
 afterAll(() => {
   sizes.forEach((k, i) => real[i] && Object.defineProperty(HTMLElement.prototype, k, real[i]));
@@ -77,7 +89,9 @@ const pressed = () => screen.getAllByRole('button', { pressed: true }).map((b) =
 
 describe('React Flow view', () => {
   test('a flowchart opens in React Flow, laid out with its kinds, groups and labels', async () => {
-    card('flowchart LR\n  a([Start]) -->|go| b{Ok?}\n  subgraph s[Store]\n    c[(Orders)]\n  end\n  b -.-> c\n  b <==> a\n  u["User<br>id PK<br>name"]');
+    card(
+      'flowchart LR\n  a([Start]) -->|go| b{Ok?}\n  subgraph s[Store]\n    c[(Orders)]\n  end\n  b -.-> c\n  b <==> a\n  u["User<br>id PK<br>name"]',
+    );
     expect(pressed()).toEqual(['React Flow']);
     const figure = await screen.findByRole('figure', { name: 'Diagram' });
     await waitFor(() => expect(within(figure).getByText('Orders')).toBeTruthy());
@@ -112,7 +126,9 @@ describe('React Flow view', () => {
   test('a chart too wide to read top to bottom is laid out left to right; a small one is laid out once', async () => {
     vi.mocked(layoutFlow).mockClear();
     // A mindmap's shape: a root, 5 branches and 15 leaves, all leaves in one row top to bottom.
-    const branches = [1, 2, 3, 4, 5].map((b) => `  r --> b${b}\n` + [1, 2, 3].map((l) => `  b${b} --> l${b}${l}\n`).join('')).join('');
+    const branches = [1, 2, 3, 4, 5]
+      .map((b) => `  r --> b${b}\n` + [1, 2, 3].map((l) => `  b${b} --> l${b}${l}\n`).join(''))
+      .join('');
     card(`flowchart TB\n${branches}`);
     let figure = await screen.findByRole('figure', { name: 'Diagram' });
     await waitFor(() => expect(figure.querySelector('.react-flow__node')).toBeTruthy());
@@ -134,7 +150,10 @@ describe('React Flow view', () => {
   test('another diagram opens in Mermaid, with no React Flow tab outside a Thread', () => {
     card('sequenceDiagram\n  A->>B: hi');
     card('stateDiagram-v2\n  [*] --> Idle');
-    expect(screen.getAllByRole('group', { name: 'View' }).map((g) => g.textContent)).toEqual(['MermaidCode', 'MermaidCode']);
+    expect(screen.getAllByRole('group', { name: 'View' }).map((g) => g.textContent)).toEqual([
+      'MermaidCode',
+      'MermaidCode',
+    ]);
   });
 
   test('in a Thread, another box-and-arrow diagram opens in React Flow: the Utility model draws it, once per source', async () => {
@@ -169,7 +188,9 @@ describe('React Flow view', () => {
     });
     const user = userEvent.setup();
     card('classDiagram\n  Animal <|-- Duck', { diagramGraph }, 'thread-2');
-    expect(await screen.findByText('React Flow view unavailable: the model could not turn this diagram into a graph')).toBeTruthy();
+    expect(
+      await screen.findByText('React Flow view unavailable: the model could not turn this diagram into a graph'),
+    ).toBeTruthy();
     expect(pressed()).toEqual(['Mermaid']);
     // React Flow stays a click away, and asks again.
     await user.click(screen.getByRole('button', { name: 'React Flow' }));

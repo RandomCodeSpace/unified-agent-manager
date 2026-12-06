@@ -32,11 +32,24 @@ export async function stripTypes(code, filename, jsx = 'preserve') {
  * Runs `code` (TS or TSX) as a module in a new context and returns its exports. Free names resolve
  * against `context`; each import is answered by `load(specifier)`.
  */
-export async function runModule(code, filename, { jsx, context = {}, load = (name) => { throw new Error(`unexpected import ${name}`); } } = {}) {
+export async function runModule(
+  code,
+  filename,
+  {
+    jsx,
+    context = {},
+    load = (name) => {
+      throw new Error(`unexpected import ${name}`);
+    },
+  } = {},
+) {
   const js = await stripTypes(code, filename, jsx);
   const body = (await moduleRunnerTransform(js, null, `/${filename}`, js)).code;
   const exports = {};
-  const run = runInNewContext(`'use strict';(async (__vite_ssr_exportName__, __vite_ssr_import__, __vite_ssr_dynamic_import__, __vite_ssr_exportAll__, __vite_ssr_import_meta__) => {\n${body}\n})`, context);
+  const run = runInNewContext(
+    `'use strict';(async (__vite_ssr_exportName__, __vite_ssr_import__, __vite_ssr_dynamic_import__, __vite_ssr_exportAll__, __vite_ssr_import_meta__) => {\n${body}\n})`,
+    context,
+  );
   await run(
     (name, get) => Object.defineProperty(exports, name, { enumerable: true, configurable: true, get }),
     async (name) => load(name),

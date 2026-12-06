@@ -20,10 +20,11 @@ export function hintPath(path: string, workdir: string): string | undefined {
 export function localHints(item: Item, workdir: string): string[] {
   if (!item.tool || !localTools.has(item.tool.name)) return [];
   if (item.tool.name === 'uam_show_file' && !isFileDeclaration(item)) return [];
-  const paths = item.tool.name === 'uam_show_file'
-    ? (item.tool.file_paths ?? []).filter(path => path === item.tool?.declaration?.path)
-    : item.tool.file_paths ?? [];
-  return paths.flatMap(path => {
+  const paths =
+    item.tool.name === 'uam_show_file'
+      ? (item.tool.file_paths ?? []).filter((path) => path === item.tool?.declaration?.path)
+      : (item.tool.file_paths ?? []);
+  return paths.flatMap((path) => {
     const normalized = hintPath(path, workdir);
     return normalized ? [normalized] : [];
   });
@@ -37,26 +38,44 @@ export function localHints(item: Item, workdir: string): string[] {
  * exists with that file as its target; a folder (`src/`) exists as a folder.
  */
 export class FileCache {
-  private readonly entries = new Map<string, { exists: boolean; until: number; bytes: number; stale?: boolean; target?: string; folder?: boolean }>();
+  private readonly entries = new Map<
+    string,
+    { exists: boolean; until: number; bytes: number; stale?: boolean; target?: string; folder?: boolean }
+  >();
   expired?: (path: string) => void;
-  constructor(expired?: (path: string) => void) { this.expired = expired; }
+  constructor(expired?: (path: string) => void) {
+    this.expired = expired;
+  }
   bytes = 0;
-  get size() { return this.entries.size; }
+  get size() {
+    return this.entries.size;
+  }
   get(path: string, now = Date.now()): boolean | undefined {
     const entry = this.entries.get(path);
     if (!entry) return undefined;
     if (entry.until <= now) {
-      if (!entry.exists) { this.delete(path); this.expired?.(path); return undefined; }
-      if (!entry.stale) { entry.stale = true; this.expired?.(path); }
+      if (!entry.exists) {
+        this.delete(path);
+        this.expired?.(path);
+        return undefined;
+      }
+      if (!entry.stale) {
+        entry.stale = true;
+        this.expired?.(path);
+      }
     }
     this.entries.delete(path);
     this.entries.set(path, entry);
     return entry.exists;
   }
   /** The file `path` means when it is not itself one, as last answered. */
-  target(path: string): string | undefined { return this.entries.get(path)?.target; }
+  target(path: string): string | undefined {
+    return this.entries.get(path)?.target;
+  }
   /** Whether `path` was last answered as a folder. */
-  folder(path: string): boolean { return !!this.entries.get(path)?.folder; }
+  folder(path: string): boolean {
+    return !!this.entries.get(path)?.folder;
+  }
   /** Whether the answer for `path` needs no recheck yet. */
   fresh(path: string, now = Date.now()): boolean {
     const entry = this.entries.get(path);
@@ -67,23 +86,46 @@ export class FileCache {
     // Count UTF-16 retained strings as well as fixed entry data, conservatively.
     const bytes = (path.length + (target?.length ?? 0)) * 2 + 64;
     if (bytes > FILE_CACHE_BYTES) return;
-    this.entries.set(path, { exists, until: now + (exists ? 30_000 : 5_000), bytes, ...(target ? { target } : {}), ...(folder ? { folder } : {}) });
+    this.entries.set(path, {
+      exists,
+      until: now + (exists ? 30_000 : 5_000),
+      bytes,
+      ...(target ? { target } : {}),
+      ...(folder ? { folder } : {}),
+    });
     this.bytes += bytes;
-    while (this.size > FILE_CACHE_ENTRIES || this.bytes > FILE_CACHE_BYTES) this.delete(this.entries.keys().next().value!);
+    while (this.size > FILE_CACHE_ENTRIES || this.bytes > FILE_CACHE_BYTES)
+      this.delete(this.entries.keys().next().value!);
   }
   delete(path: string) {
     this.bytes -= this.entries.get(path)?.bytes ?? 0;
     this.entries.delete(path);
   }
-  clear() { this.entries.clear(); this.bytes = 0; }
+  clear() {
+    this.entries.clear();
+    this.bytes = 0;
+  }
 }
 
 export function fitsFileBatch(paths: string[], path: string): boolean {
-  return paths.length < FILE_BATCH_PATHS && !!path && !path.includes('\0') && encoder.encode(path).length <= 4096 && encoder.encode(JSON.stringify({ paths: [...paths, path] })).length <= FILE_BODY_BYTES;
+  return (
+    paths.length < FILE_BATCH_PATHS &&
+    !!path &&
+    !path.includes('\0') &&
+    encoder.encode(path).length <= 4096 &&
+    encoder.encode(JSON.stringify({ paths: [...paths, path] })).length <= FILE_BODY_BYTES
+  );
 }
 
-type Resolve = (paths: string[], signal: AbortSignal) => Promise<{ files: { path: string; exists: boolean; kind: 'file' | 'directory' | 'unavailable'; target?: string }[] }>;
-interface Root { visible: boolean }
+type Resolve = (
+  paths: string[],
+  signal: AbortSignal,
+) => Promise<{
+  files: { path: string; exists: boolean; kind: 'file' | 'directory' | 'unavailable'; target?: string }[];
+}>;
+interface Root {
+  visible: boolean;
+}
 
 const MAX_TASK_CACHES = 32;
 const taskCaches = new WeakMap<object, Map<string, FileCache>>();
@@ -94,7 +136,7 @@ const taskCaches = new WeakMap<object, Map<string, FileCache>>();
  */
 export function taskFileCache(client: object, sessionId: string, workdir: string): FileCache {
   let caches = taskCaches.get(client);
-  if (!caches) taskCaches.set(client, caches = new Map());
+  if (!caches) taskCaches.set(client, (caches = new Map()));
   const key = `${sessionId}\n${workdir}`;
   const cache = caches.get(key) ?? new FileCache();
   caches.delete(key);
@@ -129,17 +171,32 @@ export class FileReferences {
   private active = false;
   readonly workdir: string;
   private readonly resolve: Resolve;
-  constructor(workdir: string, resolve: Resolve, cache = new FileCache()) { this.workdir = workdir; this.resolve = resolve; this.cache = cache; }
+  constructor(workdir: string, resolve: Resolve, cache = new FileCache()) {
+    this.workdir = workdir;
+    this.resolve = resolve;
+    this.cache = cache;
+  }
   private readonly expired = (path: string) => {
     // Expiry permits a fresh lookup of this path, without retrying evictions or errors.
-    for (const element of this.roots.keys()) this.forCandidates(element, candidate => {
-      if (candidate.dataset.fileReference === path) this.attempted.delete(candidate);
-    });
+    for (const element of this.roots.keys())
+      this.forCandidates(element, (candidate) => {
+        if (candidate.dataset.fileReference === path) this.attempted.delete(candidate);
+      });
     this.demand();
   };
-  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
   snapshot = () => this.revision;
-  subscribeChanges = (listener: () => void) => { this.changeListeners.add(listener); return () => { this.changeListeners.delete(listener); }; };
+  subscribeChanges = (listener: () => void) => {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
+  };
   changeCount = (path: string) => this.changes.get(path) ?? 0;
   /** The changes to every file under folder `dir` ('' is the Thread's folder): an open page reloads when its assets change. */
   folderChangeCount = (dir: string) => {
@@ -147,25 +204,35 @@ export class FileReferences {
     for (const [path, n] of this.changes) if (!dir || path.startsWith(`${dir}/`)) count += n;
     return count;
   };
-  private emit() { this.revision++; this.listeners.forEach(listener => listener()); }
+  private emit() {
+    this.revision++;
+    this.listeners.forEach((listener) => listener());
+  }
   /** A code span is looked up when it looks like a path; a bare name without an extension (`Makefile`) only when a tool named it. */
-  eligible(text: string, path: string) { return text.includes('/') || looksLikePath(text) || [...this.sources.values()].some(source => source.hints.has(path)); }
+  eligible(text: string, path: string) {
+    return (
+      text.includes('/') || looksLikePath(text) || [...this.sources.values()].some((source) => source.hints.has(path))
+    );
+  }
   start() {
     this.active = true;
     this.firstScan = true;
     this.cache.expired = this.expired;
-    this.observer = new IntersectionObserver(entries => {
-      let changed = false;
-      for (const entry of entries) {
-        const root = this.roots.get(entry.target);
-        if (root && root.visible !== entry.isIntersecting) {
-          root.visible = entry.isIntersecting;
-          if (root.visible) this.forCandidates(entry.target, element => this.attempted.delete(element));
-          changed = true;
+    this.observer = new IntersectionObserver(
+      (entries) => {
+        let changed = false;
+        for (const entry of entries) {
+          const root = this.roots.get(entry.target);
+          if (root && root.visible !== entry.isIntersecting) {
+            root.visible = entry.isIntersecting;
+            if (root.visible) this.forCandidates(entry.target, (element) => this.attempted.delete(element));
+            changed = true;
+          }
         }
-      }
-      if (changed) this.demand();
-    }, { rootMargin: '200px' });
+        if (changed) this.demand();
+      },
+      { rootMargin: '200px' },
+    );
     for (const element of this.roots.keys()) this.observer.observe(element);
     this.demand();
   }
@@ -173,14 +240,17 @@ export class FileReferences {
     this.active = false;
     this.epoch++;
     this.controller?.abort();
-    clearTimeout(this.timer); this.timer = undefined;
+    clearTimeout(this.timer);
+    this.timer = undefined;
     if (this.demandFrame !== undefined) cancelAnimationFrame(this.demandFrame);
     this.demandFrame = undefined;
-    clearTimeout(this.retry); this.retry = undefined;
+    clearTimeout(this.retry);
+    this.retry = undefined;
     if (this.cache.expired === this.expired) this.cache.expired = undefined;
     if (this.scrollTimer !== undefined) clearTimeout(this.scrollTimer);
     this.scrollTimer = undefined;
-    this.observer?.disconnect(); this.observer = undefined;
+    this.observer?.disconnect();
+    this.observer = undefined;
     this.sources.clear();
     this.attempted = new WeakSet();
     this.nearby = new WeakSet();
@@ -197,7 +267,7 @@ export class FileReferences {
   }
   setItems(source: string, items: readonly Item[]) {
     const previous = this.sources.get(source);
-    const oldById = new Map((previous?.items ?? []).map(item => [item.id, item]));
+    const oldById = new Map((previous?.items ?? []).map((item) => [item.id, item]));
     const hints = new Set<string>();
     let changed = false;
     let invalidated = false;
@@ -205,23 +275,31 @@ export class FileReferences {
     for (const item of items) {
       const before = oldById.get(item.id);
       const paths = localHints(item, this.workdir);
-      paths.forEach(path => hints.add(path));
+      paths.forEach((path) => hints.add(path));
       if (before?.tool === item.tool) continue;
       const pathsChanged = JSON.stringify(paths) !== JSON.stringify(before ? localHints(before, this.workdir) : []);
       if (pathsChanged) changed = true;
-      if (item.tool?.status === 'completed' && changingTools.has(item.tool.name) && (before?.tool?.status !== 'completed' || pathsChanged)) {
+      if (
+        item.tool?.status === 'completed' &&
+        changingTools.has(item.tool.name) &&
+        (before?.tool?.status !== 'completed' || pathsChanged)
+      ) {
         for (const path of paths) this.cache.delete(path);
         if (paths.length) invalidated = true;
         // A source's first items are its history, not edits made while a view is open.
         if (previous) edited.push(...paths);
       }
     }
-    if (previous && (previous.hints.size !== hints.size || [...previous.hints].some(path => !hints.has(path)))) changed = true;
+    if (previous && (previous.hints.size !== hints.size || [...previous.hints].some((path) => !hints.has(path))))
+      changed = true;
     this.sources.set(source, { items, hints });
-    if (invalidated) { this.epoch++; this.controller?.abort(); }
+    if (invalidated) {
+      this.epoch++;
+      this.controller?.abort();
+    }
     if (edited.length) {
       for (const path of edited) this.changes.set(path, this.changeCount(path) + 1);
-      this.changeListeners.forEach(listener => listener());
+      this.changeListeners.forEach((listener) => listener());
     }
     if (changed || invalidated) {
       this.attempted = new WeakSet();
@@ -254,10 +332,14 @@ export class FileReferences {
       this.demandFrame = undefined;
       this.firstScan = false;
       if (!this.active || this.timer !== undefined) return;
-      this.timer = setTimeout(() => { this.timer = undefined; void this.scan(); }, 0);
+      this.timer = setTimeout(() => {
+        this.timer = undefined;
+        void this.scan();
+      }, 0);
     };
     // Yield the initial mount scan past first paint so thread switches never block paint on layout reads.
-    if (this.firstScan && typeof requestAnimationFrame === 'function') this.demandFrame = requestAnimationFrame(schedule);
+    if (this.firstScan && typeof requestAnimationFrame === 'function')
+      this.demandFrame = requestAnimationFrame(schedule);
     else schedule();
   };
   private forCandidates(root: Element, visit: (element: HTMLElement) => void) {
@@ -266,7 +348,8 @@ export class FileReferences {
   }
   private near(candidate: Element, replyNear?: Map<Element, boolean>): boolean {
     if (replyNear) {
-      const block = typeof candidate.closest === 'function' ? candidate.closest('[data-reply], [data-history-anchor]') : null;
+      const block =
+        typeof candidate.closest === 'function' ? candidate.closest('[data-reply], [data-history-anchor]') : null;
       if (block) {
         let ok = replyNear.get(block);
         if (ok === undefined) {
@@ -287,38 +370,52 @@ export class FileReferences {
       this.visibilityChanged = false;
       for (const [element, root] of this.roots) {
         if (!root.visible) continue;
-        this.forCandidates(element, candidate => {
+        this.forCandidates(element, (candidate) => {
           const near = this.near(candidate, replyNear);
           if (near && !this.nearby.has(candidate)) this.attempted.delete(candidate);
-          if (near) this.nearby.add(candidate); else this.nearby.delete(candidate);
+          if (near) this.nearby.add(candidate);
+          else this.nearby.delete(candidate);
         });
       }
     }
     if (this.controller) {
       let wanted = false;
       for (const [element, root] of this.roots) {
-        if (root.visible) this.forCandidates(element, candidate => {
-          if (this.resolving.has(candidate.dataset.fileReference ?? '') && this.near(candidate, replyNear)) wanted = true;
-        });
+        if (root.visible)
+          this.forCandidates(element, (candidate) => {
+            if (this.resolving.has(candidate.dataset.fileReference ?? '') && this.near(candidate, replyNear))
+              wanted = true;
+          });
       }
-      if (!wanted) { this.epoch++; this.controller.abort(); }
+      if (!wanted) {
+        this.epoch++;
+        this.controller.abort();
+      }
       return;
     }
     const paths: string[] = [];
     const included = new Set<string>();
     for (const [element, root] of this.roots) {
       if (!root.visible) continue;
-      this.forCandidates(element, candidate => {
+      this.forCandidates(element, (candidate) => {
         const path = candidate.dataset.fileReference;
         if (!path || this.attempted.has(candidate)) return;
         // Keep marking duplicates after a full batch so a failed answer cannot retry
         // through another spelling of the same visible candidate. No layout reads then.
-        if (included.has(path)) { this.attempted.add(candidate); return; }
+        if (included.has(path)) {
+          this.attempted.add(candidate);
+          return;
+        }
         if (!fitsFileBatch(paths, path)) return;
         if (!this.near(candidate, replyNear)) return;
         this.nearby.add(candidate);
-        if (this.cache.fresh(path)) { this.attempted.add(candidate); return; }
-        paths.push(path); included.add(path); this.attempted.add(candidate);
+        if (this.cache.fresh(path)) {
+          this.attempted.add(candidate);
+          return;
+        }
+        paths.push(path);
+        included.add(path);
+        this.attempted.add(candidate);
       });
     }
     if (!paths.length) return;
@@ -334,8 +431,10 @@ export class FileReferences {
       for (const file of result.files) {
         if (!included.has(file.path)) continue;
         if (file.exists === true && file.kind === 'file') this.cache.set(file.path, true);
-        else if (file.exists === false && file.kind === 'file' && file.target) this.cache.set(file.path, true, undefined, file.target);
-        else if (file.exists === false && file.kind === 'directory') this.cache.set(file.path, true, undefined, undefined, true);
+        else if (file.exists === false && file.kind === 'file' && file.target)
+          this.cache.set(file.path, true, undefined, file.target);
+        else if (file.exists === false && file.kind === 'directory')
+          this.cache.set(file.path, true, undefined, undefined, true);
         else if (file.exists === false && file.kind === 'unavailable') this.cache.set(file.path, false);
       }
       this.retryDelay = RETRY_MS;
@@ -347,11 +446,18 @@ export class FileReferences {
       const status = (error as { status?: unknown }).status;
       const transient = typeof status !== 'number' || status === 0 || status === 429 || status >= 500;
       if (transient && this.active && !controller.signal.aborted && this.retry === undefined) {
-        this.retry = setTimeout(() => { this.retry = undefined; this.attempted = new WeakSet(); this.demand(); }, this.retryDelay);
+        this.retry = setTimeout(() => {
+          this.retry = undefined;
+          this.attempted = new WeakSet();
+          this.demand();
+        }, this.retryDelay);
         this.retryDelay = Math.min(this.retryDelay * 2, RETRY_MAX_MS);
       }
     } finally {
-      if (this.controller === controller) { this.controller = undefined; this.resolving.clear(); }
+      if (this.controller === controller) {
+        this.controller = undefined;
+        this.resolving.clear();
+      }
       this.demand();
     }
   }

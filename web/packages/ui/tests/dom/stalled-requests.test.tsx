@@ -3,7 +3,14 @@ import { StrictMode } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { UamApp } from '@uam/ui';
-import { ApiError, createApiClient, LONG_WRITE_TIMEOUT_MS, PROMPT_TIMEOUT_MS, READ_TIMEOUT_MS, WRITE_TIMEOUT_MS } from '../../src/api';
+import {
+  ApiError,
+  createApiClient,
+  LONG_WRITE_TIMEOUT_MS,
+  PROMPT_TIMEOUT_MS,
+  READ_TIMEOUT_MS,
+  WRITE_TIMEOUT_MS,
+} from '../../src/api';
 import { install } from '../../src/mock/install';
 import { composer, log, openTask, sidebar } from './render';
 
@@ -28,12 +35,24 @@ describe('a stalled event stream', () => {
     function Holding(url: string) {
       if (hold && new URL(url, window.location.origin).pathname === '/api/events') {
         held.push(url);
-        return Object.assign(new EventTarget(), { url, readyState: 0, onopen: null, onerror: null, close() { this.readyState = 2; } });
+        return Object.assign(new EventTarget(), {
+          url,
+          readyState: 0,
+          onopen: null,
+          onerror: null,
+          close() {
+            this.readyState = 2;
+          },
+        });
       }
       return new Mocked(url);
     }
     window.EventSource = Object.assign(Holding, { CONNECTING: 0, OPEN: 1, CLOSED: 2 }) as unknown as typeof EventSource;
-    render(<StrictMode><UamApp /></StrictMode>);
+    render(
+      <StrictMode>
+        <UamApp />
+      </StrictMode>,
+    );
     await waitFor(() => expect(held.length).toBeGreaterThan(0));
     const opened = held.length;
     expect(screen.queryAllByText(RECONNECTING)).toHaveLength(0);
@@ -58,9 +77,15 @@ describe('a stalled read', () => {
       if (!String(input).endsWith('/api/auth')) return answer(input, init);
       asked++;
       const signal = init?.signal;
-      return new Promise<Response>((_resolve, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+      return new Promise<Response>((_resolve, reject) =>
+        signal?.addEventListener('abort', () => reject(signal.reason)),
+      );
     };
-    render(<StrictMode><UamApp /></StrictMode>);
+    render(
+      <StrictMode>
+        <UamApp />
+      </StrictMode>,
+    );
     await waitFor(() => expect(asked).toBeGreaterThan(0));
     await act(() => vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1000));
     expect(screen.queryByRole('heading', { name: 'Sign in to UAM' })).toBeNull();
@@ -80,7 +105,10 @@ describe('a stalled send', () => {
       if (String(input).endsWith('/api/sessions/t3/prompt')) {
         sent.push((JSON.parse(String(init?.body)) as { request_id: string }).request_id);
         const signal = init?.signal;
-        if (hold) return new Promise<Response>((_resolve, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+        if (hold)
+          return new Promise<Response>((_resolve, reject) =>
+            signal?.addEventListener('abort', () => reject(signal.reason)),
+          );
       }
       return answer(input, init);
     };
@@ -88,7 +116,9 @@ describe('a stalled send', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(sent).toHaveLength(1));
     await act(() => vi.advanceTimersByTimeAsync(PROMPT_TIMEOUT_MS));
-    expect(await screen.findByText(/^The server did not answer in 30 seconds\. Nothing will be retried automatically\./)).toBeTruthy();
+    expect(
+      await screen.findByText(/^The server did not answer in 30 seconds\. Nothing will be retried automatically\./),
+    ).toBeTruthy();
     expect(composer().value).toBe('Cover TERM=vt100 too');
     expect(composer().disabled).toBe(false);
     hold = false;
@@ -104,18 +134,24 @@ describe('a stalled write', () => {
   function silent(): string[] {
     const asked: string[] = [];
     const before = window.fetch;
-    restoreFetch = () => { window.fetch = before; };
+    restoreFetch = () => {
+      window.fetch = before;
+    };
     window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
       asked.push(`${init?.method} ${String(input)}`);
       const signal = init?.signal;
-      return new Promise<Response>((_resolve, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+      return new Promise<Response>((_resolve, reject) =>
+        signal?.addEventListener('abort', () => reject(signal.reason)),
+      );
     };
     return asked;
   }
   /** What the write ended with, once it has. */
   function ending(write: Promise<unknown>): { error?: unknown } {
     const end: { error?: unknown } = {};
-    write.catch((error: unknown) => { end.error = error; });
+    write.catch((error: unknown) => {
+      end.error = error;
+    });
     return end;
   }
 
@@ -127,7 +163,10 @@ describe('a stalled write', () => {
     expect(end.error).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     expect(end.error).toBeInstanceOf(ApiError);
-    expect(end.error).toMatchObject({ status: 0, message: 'The server did not answer in 2 minutes, so it is not known whether this was done' });
+    expect(end.error).toMatchObject({
+      status: 0,
+      message: 'The server did not answer in 2 minutes, so it is not known whether this was done',
+    });
     await vi.advanceTimersByTimeAsync(LONG_WRITE_TIMEOUT_MS);
     expect(asked).toEqual(['PATCH /api/sessions/t3']);
   });
@@ -139,7 +178,10 @@ describe('a stalled write', () => {
     await vi.advanceTimersByTimeAsync(LONG_WRITE_TIMEOUT_MS - 1);
     expect(end.error).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
-    expect(end.error).toMatchObject({ status: 0, message: 'The server did not answer in 5 minutes, so it is not known whether this was done' });
+    expect(end.error).toMatchObject({
+      status: 0,
+      message: 'The server did not answer in 5 minutes, so it is not known whether this was done',
+    });
     await vi.advanceTimersByTimeAsync(LONG_WRITE_TIMEOUT_MS);
     expect(asked).toEqual(['POST /api/sessions/t3/settle']);
   });
@@ -163,10 +205,14 @@ describe('a stalled download', () => {
   /** A service that takes every request and answers none. */
   function silent() {
     const before = window.fetch;
-    restoreFetch = () => { window.fetch = before; };
+    restoreFetch = () => {
+      window.fetch = before;
+    };
     window.fetch = (_input: RequestInfo | URL, init?: RequestInit) => {
       const signal = init?.signal;
-      return new Promise<Response>((_resolve, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+      return new Promise<Response>((_resolve, reject) =>
+        signal?.addEventListener('abort', () => reject(signal.reason)),
+      );
     };
   }
 
@@ -174,7 +220,11 @@ describe('a stalled download', () => {
     vi.useFakeTimers();
     silent();
     let end: unknown;
-    createApiClient().exportMarkdown('t3').catch((error: unknown) => { end = error; });
+    createApiClient()
+      .exportMarkdown('t3')
+      .catch((error: unknown) => {
+        end = error;
+      });
     await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
     expect(end).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
@@ -187,7 +237,11 @@ describe('a stalled download', () => {
     silent();
     const controller = new AbortController();
     let end: unknown;
-    createApiClient().exportMarkdown('t3', controller.signal).catch((error: unknown) => { end = error; });
+    createApiClient()
+      .exportMarkdown('t3', controller.signal)
+      .catch((error: unknown) => {
+        end = error;
+      });
     const reason = new Error('closed the menu');
     controller.abort(reason);
     await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);

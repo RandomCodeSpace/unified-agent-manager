@@ -4,7 +4,8 @@ import { TaskTitle } from '../../src/components/common';
 import type { SessionSummary } from '../../src/api';
 
 const draw = (fields: Partial<SessionSummary>) =>
-  render(<TaskTitle session={{ name: '', title: '', state: 'working', ...fields } as SessionSummary} />).container.textContent;
+  render(<TaskTitle session={{ name: '', title: '', state: 'working', ...fields } as SessionSummary} />).container
+    .textContent;
 
 test('a thread waits for a title only while the server makes one', () => {
   expect(draw({ title_pending: true })).toBe('Waiting for a title…');

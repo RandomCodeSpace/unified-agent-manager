@@ -11,7 +11,9 @@ vi.mock('../../src/mock/data', async (importOriginal) => {
     seed: () => {
       const state = data.seed();
       const reply = state.tasks.find((t) => t.id === 't3')?.items.find((i) => i.id === 'i6');
-      if (reply) reply.text = 'Where it stands:\n\n- [ ] Test the new doctor line\n- [ ] Check the line in macOS Terminal\n- [ ] Mention the line in docs/doctor.md';
+      if (reply)
+        reply.text =
+          'Where it stands:\n\n- [ ] Test the new doctor line\n- [ ] Check the line in macOS Terminal\n- [ ] Mention the line in docs/doctor.md';
       return state;
     },
   };
@@ -19,6 +21,12 @@ vi.mock('../../src/mock/data', async (importOriginal) => {
 
 test('with no live todo list, a reply ticks off from the kept list the strip shows', async () => {
   await openTask('t3');
-  await waitFor(() => expect(document.querySelector('.md-progress')?.textContent).toBe('1 of 3 done· from the todo list'));
-  expect([...document.querySelectorAll('.md-progress + ul li')].map((li) => li.getAttribute('data-state'))).toEqual(['done', 'in_progress', 'pending']);
+  await waitFor(() =>
+    expect(document.querySelector('.md-progress')?.textContent).toBe('1 of 3 done· from the todo list'),
+  );
+  expect([...document.querySelectorAll('.md-progress + ul li')].map((li) => li.getAttribute('data-state'))).toEqual([
+    'done',
+    'in_progress',
+    'pending',
+  ]);
 });

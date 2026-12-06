@@ -22,23 +22,32 @@ graph TD
   C ~~~ F`);
   assert.ok(graph);
   assert.equal(graph.direction, 'TB');
-  assert.deepEqual(graph.groups, [{ id: 'Inner', label: 'Inner', group: 'Outer' }, { id: 'Outer', label: 'Outer group', group: undefined }]);
-  assert.deepEqual(graph.nodes.map((n) => [n.id, n.label, n.kind, n.group]), [
-    ['A', 'Line one\nline two', 'step', 'Inner'],
-    ['B', 'DB', 'store', 'Outer'],
-    ['C', 'Circle', 'terminal', undefined],
-    ['D', 'Ok?', 'decision', undefined],
-    ['E', 'Plain', 'step', undefined],
-    ['F', 'Stop', 'terminal', undefined],
+  assert.deepEqual(graph.groups, [
+    { id: 'Inner', label: 'Inner', group: 'Outer' },
+    { id: 'Outer', label: 'Outer group', group: undefined },
   ]);
-  assert.deepEqual(graph.edges.map((e) => [e.from, e.to, e.label, e.dashed, e.thick, e.head]), [
-    ['A', 'C', undefined, false, false, 'end'],
-    ['B', 'C', undefined, false, false, 'end'],
-    ['C', 'Outer', undefined, false, true, 'end'],
-    ['C', 'D', undefined, true, false, 'end'],
-    ['D', 'E', 'bold text', false, false, 'both'],
-    ['E', 'F', undefined, false, false, 'none'],
-  ]);
+  assert.deepEqual(
+    graph.nodes.map((n) => [n.id, n.label, n.kind, n.group]),
+    [
+      ['A', 'Line one\nline two', 'step', 'Inner'],
+      ['B', 'DB', 'store', 'Outer'],
+      ['C', 'Circle', 'terminal', undefined],
+      ['D', 'Ok?', 'decision', undefined],
+      ['E', 'Plain', 'step', undefined],
+      ['F', 'Stop', 'terminal', undefined],
+    ],
+  );
+  assert.deepEqual(
+    graph.edges.map((e) => [e.from, e.to, e.label, e.dashed, e.thick, e.head]),
+    [
+      ['A', 'C', undefined, false, false, 'end'],
+      ['B', 'C', undefined, false, false, 'end'],
+      ['C', 'Outer', undefined, false, true, 'end'],
+      ['C', 'D', undefined, true, false, 'end'],
+      ['D', 'E', 'bold text', false, false, 'both'],
+      ['E', 'F', undefined, false, false, 'none'],
+    ],
+  );
 });
 
 test('LR and RL read left to right; other diagrams and unreadable sources are no graph, and an oversized chart says so', () => {

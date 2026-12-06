@@ -35,7 +35,14 @@ describe('Settings → Session stats', () => {
     const { user } = renderApp('#settings');
     // After renderApp: its user-event setup installs a clipboard of its own.
     const written: string[] = [];
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (t: string) => {
+          written.push(t);
+        },
+      },
+    });
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
     await user.click(await screen.findByRole('button', { name: 'Copy' }));
@@ -58,7 +65,11 @@ describe('Settings → Session stats', () => {
       if (url.pathname !== '/api/session-stats') return mocked(input, init);
       asked.push(url.search);
       // Nothing stored yet: until the scan ends the answer has no counts and says one is running.
-      if (scanning) return new Response(JSON.stringify({ path: '/p', stats: [], recent: [], scanning: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (scanning)
+        return new Response(JSON.stringify({ path: '/p', stats: [], recent: [], scanning: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
       return mocked(input, init);
     };
     await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));

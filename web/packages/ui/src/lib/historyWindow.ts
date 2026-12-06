@@ -36,7 +36,10 @@ export function itemCursor(id: string): string {
   let binary = '';
   for (const byte of encoder.encode(id)) binary += String.fromCodePoint(byte);
   // base64 pads with at most two `=`; the bounded count keeps the scan linear.
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/={1,2}$/, '');
+  return btoa(binary)
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/={1,2}$/, '');
 }
 
 /** A thought or a tool call draws no row until its fold opens, so it takes a fifth of a row's share of a window. */
@@ -48,8 +51,15 @@ const share = (item: Item) => (item.kind === 'tool' || item.kind === 'reasoning'
  * counts rows: folded work counts a fifth, so a window of mostly tool calls still spans several
  * screens and reading one end never drops what is in view at the other.
  */
-export function boundItems(items: Item[], direction: 'older' | 'newer', maxItems = ACTIVE_ITEMS, maxBytes = ACTIVE_BYTES): {
-  items: Item[]; droppedBefore: Item[]; droppedAfter: Item[];
+export function boundItems(
+  items: Item[],
+  direction: 'older' | 'newer',
+  maxItems = ACTIVE_ITEMS,
+  maxBytes = ACTIVE_BYTES,
+): {
+  items: Item[];
+  droppedBefore: Item[];
+  droppedAfter: Item[];
 } {
   const limit = Math.max(1, maxItems) * ROW;
   let count = 0;
@@ -70,7 +80,13 @@ export function boundItems(items: Item[], direction: 'older' | 'newer', maxItems
 }
 
 /** Only a confirmed idle echo moves a provisional steer into a new turn. */
-export const idleSteerEcho = (previous: Item, next: Item) => previous.kind === 'user' && previous.delivery === 'steer' && !!previous.steer_status && next.kind === 'user' && !next.delivery && !next.steer_status;
+export const idleSteerEcho = (previous: Item, next: Item) =>
+  previous.kind === 'user' &&
+  previous.delivery === 'steer' &&
+  !!previous.steer_status &&
+  next.kind === 'user' &&
+  !next.delivery &&
+  !next.steer_status;
 
 /** Place only confirmed receipts by the surrounding IDs in the provider page. */
 export function placeIdleSteerEchoes(items: Item[], page: Item[], moved: Set<string>): Item[] {
@@ -80,17 +96,20 @@ export function placeIdleSteerEchoes(items: Item[], page: Item[], moved: Set<str
   for (let at = page.length - 1; at >= 0; at--) {
     const echo = page[at];
     if (!moved.has(echo.id)) continue;
-    const old = result.findIndex(item => item.id === echo.id);
+    const old = result.findIndex((item) => item.id === echo.id);
     if (old >= 0) result.splice(old, 1);
     let position = -1;
     for (let next = at + 1; next < page.length; next++) {
-      position = result.findIndex(item => item.id === page[next].id);
+      position = result.findIndex((item) => item.id === page[next].id);
       if (position >= 0) break;
     }
     if (position < 0) {
       for (let previous = at - 1; previous >= 0; previous--) {
-        position = result.findIndex(item => item.id === page[previous].id);
-        if (position >= 0) { position++; break; }
+        position = result.findIndex((item) => item.id === page[previous].id);
+        if (position >= 0) {
+          position++;
+          break;
+        }
       }
     }
     result.splice(position < 0 ? result.length : position, 0, echo);
@@ -100,20 +119,33 @@ export function placeIdleSteerEchoes(items: Item[], page: Item[], moved: Set<str
 
 /** Page overlaps keep their timeline position and the existing live value. */
 export function mergeItems(existing: Item[], incoming: Item[], direction: 'older' | 'newer'): Item[] {
-  const live = new Map(existing.map(item => [item.id, item]));
-  const moved = new Set(incoming.filter(item => {
-    const previous = live.get(item.id);
-    return previous && idleSteerEcho(previous, item);
-  }).map(item => item.id));
+  const live = new Map(existing.map((item) => [item.id, item]));
+  const moved = new Set(
+    incoming
+      .filter((item) => {
+        const previous = live.get(item.id);
+        return previous && idleSteerEcho(previous, item);
+      })
+      .map((item) => item.id),
+  );
   const seen = new Set<string>();
   const merged: Item[] = [];
-  const pages: Array<[Item[], boolean]> = direction === 'older' ? [[incoming, false], [existing, true]] : [[existing, true], [incoming, false]];
+  const pages: Array<[Item[], boolean]> =
+    direction === 'older'
+      ? [
+          [incoming, false],
+          [existing, true],
+        ]
+      : [
+          [existing, true],
+          [incoming, false],
+        ];
   for (const [page, fromLive] of pages) {
     for (const item of page) {
       if (fromLive && moved.has(item.id)) continue;
       if (seen.has(item.id)) continue;
       seen.add(item.id);
-      merged.push(moved.has(item.id) ? item : live.get(item.id) ?? item);
+      merged.push(moved.has(item.id) ? item : (live.get(item.id) ?? item));
     }
   }
   return placeIdleSteerEchoes(merged, incoming, moved);

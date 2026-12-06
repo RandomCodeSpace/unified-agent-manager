@@ -1,7 +1,37 @@
 import { useApi } from '../ApiContext';
-import { MessageCircleQuestion, Shield, ShieldCheck, ShieldQuestion, ShieldX, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type SubmitEvent , type ReactNode } from 'react';
-import { describeError, isStatus, modelDisplayName, type Answer, type Interaction, type Meta, type Option, type PlanReview, type Question, type SessionDetail } from '../api';
+import {
+  MessageCircleQuestion,
+  Shield,
+  ShieldCheck,
+  ShieldQuestion,
+  ShieldX,
+  TriangleAlert,
+  type LucideIcon,
+} from 'lucide-react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type KeyboardEvent,
+  type SubmitEvent,
+  type ReactNode,
+} from 'react';
+import {
+  describeError,
+  isStatus,
+  modelDisplayName,
+  type Answer,
+  type Interaction,
+  type Meta,
+  type Option,
+  type PlanReview,
+  type Question,
+  type SessionDetail,
+} from '../api';
 import { cn } from '../lib/cn';
 import { fieldHint } from '../lib/answer';
 import { useArrivalGuard } from '../lib/arrivalGuard';
@@ -36,16 +66,24 @@ function writePatch(detail?: string): { path: string; patch: string } | null {
  * full resolution in the tooltip and the accessible name.
  */
 /** The shield for a decided permission: crossed when denied, plain when it lapsed, checked otherwise. */
-export const APPROVAL_ICONS: Record<'ok' | 'denied' | 'gone', LucideIcon> = { ok: ShieldCheck, denied: ShieldX, gone: Shield };
+export const APPROVAL_ICONS: Record<'ok' | 'denied' | 'gone', LucideIcon> = {
+  ok: ShieldCheck,
+  denied: ShieldX,
+  gone: Shield,
+};
 
 /** The default option reads as the primary, the rest (Deny included) secondary; a risky request has no primary. */
 function optionVariant(option: Option, primary: Option | undefined, risky: boolean): 'primary' | 'secondary' {
   return option === primary && !risky ? 'primary' : 'secondary';
 }
 
-
 /** Why an assisted Task still asks: the reviewer's outcome, in words. */
-const REVIEW_TEXT: Record<string, string> = { approve: 'approved it', requireApproval: 'asks for your decision', excluded: 'did not review it', error: 'could not review it' };
+const REVIEW_TEXT: Record<string, string> = {
+  approve: 'approved it',
+  requireApproval: 'asks for your decision',
+  excluded: 'did not review it',
+  error: 'could not review it',
+};
 function assistedNote(review: NonNullable<Interaction['assisted']>, meta: Meta | null): string {
   const outcome = REVIEW_TEXT[review.recommendation] ?? 'did not approve it';
   return `Assisted review${review.model ? ` (${modelDisplayName(meta, review.model)})` : ''} ${outcome}${review.reason ? `: ${review.reason}` : '.'}`;
@@ -64,7 +102,11 @@ export function DecidedRow({ interaction, className }: Readonly<{ interaction: I
         <Icon aria-hidden="true" className="size-3.5 text-faint" strokeWidth={2} />
       </span>
       <span className="shrink-0 text-ui text-body">{interaction.title}</span>
-      {detail && <span className="min-w-0 truncate font-mono" title={detail}>{detail}</span>}
+      {detail && (
+        <span className="min-w-0 truncate font-mono" title={detail}>
+          {detail}
+        </span>
+      )}
       <span className="ml-auto shrink-0 pr-1 text-caption">{word}</span>
       <span className="sr-only">: {full}</span>
     </div>
@@ -77,7 +119,11 @@ export function DecidedRow({ interaction, className }: Readonly<{ interaction: I
  * carries the request's glyph in `attention`; that is the only orange on the card. A question with one
  * question is not a card: it is the composer's extension (`ComposerQuestion`).
  */
-export function InteractionCard({ session, interaction, onUpdate }: Readonly<{ session: SessionDetail; interaction: Interaction; onUpdate: (i: Interaction) => void }>) {
+export function InteractionCard({
+  session,
+  interaction,
+  onUpdate,
+}: Readonly<{ session: SessionDetail; interaction: Interaction; onUpdate: (i: Interaction) => void }>) {
   const { meta } = useApp();
   const api = useApi();
   /** The action in flight: a permission option's id, `answer`, `decline` or `cancel`. */
@@ -115,14 +161,30 @@ export function InteractionCard({ session, interaction, onUpdate }: Readonly<{ s
   // Footer order: reject at the left, the first (default) option as the primary at the right.
   const options = interaction.options ?? [];
   const primary = options.find((o) => !o.reject);
-  const ordered = [...options.filter((o) => o.reject), ...options.filter((o) => !o.reject && o !== primary), ...(primary ? [primary] : [])];
-  const risk = permission && interaction.title === 'Run shell command' && interaction.detail ? shellRisk(interaction.detail, [session.workdir, session.real_workdir].filter((r): r is string => !!r)) : '';
+  const ordered = [
+    ...options.filter((o) => o.reject),
+    ...options.filter((o) => !o.reject && o !== primary),
+    ...(primary ? [primary] : []),
+  ];
+  const risk =
+    permission && interaction.title === 'Run shell command' && interaction.detail
+      ? shellRisk(
+          interaction.detail,
+          [session.workdir, session.real_workdir].filter((r): r is string => !!r),
+        )
+      : '';
 
   // Decided requests live in the transcript, on their tool row or as a quiet row of their own.
   if (!pending) return <DecidedRow interaction={interaction} />;
 
   return (
-    <section className="rounded-lg bg-raised px-4 py-3 shadow-float animate-rise" role="group" aria-labelledby={titleId} onKeyDownCapture={guard} onKeyUpCapture={guard}>
+    <section
+      className="rounded-lg bg-raised px-4 py-3 shadow-float animate-rise"
+      role="group"
+      aria-labelledby={titleId}
+      onKeyDownCapture={guard}
+      onKeyUpCapture={guard}
+    >
       <h3 id={titleId} className="flex items-start gap-2 text-title text-ink">
         <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-attention" />
         {interaction.title}
@@ -130,22 +192,37 @@ export function InteractionCard({ session, interaction, onUpdate }: Readonly<{ s
       {write ? (
         <div role="region" aria-label="Proposed change" className="mt-2 overflow-x-auto rounded-sm bg-sunken">
           {/^@@ /m.test(write.patch) ? (
-            <Suspense fallback={<p role="status" className="p-2 text-caption text-muted">Loading the diff viewer…</p>}>
+            <Suspense
+              fallback={
+                <p role="status" className="p-2 text-caption text-muted">
+                  Loading the diff viewer…
+                </p>
+              }
+            >
               <InlinePatch path={write.path} text={write.patch} />
             </Suspense>
           ) : (
-            <p className="px-3 py-2 text-caption text-muted"><span className="font-mono text-ink">{write.path}</span>: no text change to show.</p>
+            <p className="px-3 py-2 text-caption text-muted">
+              <span className="font-mono text-ink">{write.path}</span>: no text change to show.
+            </p>
           )}
         </div>
       ) : interaction.detail && actions.length > 0 ? (
         // A form's body is the agent's plain text, never markdown.
         <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-ui text-body">{interaction.detail}</p>
-      ) : interaction.detail && (
-        <pre translate="no" className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere] rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink">
-          {interaction.detail}
-        </pre>
+      ) : (
+        interaction.detail && (
+          <pre
+            translate="no"
+            className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere] rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink"
+          >
+            {interaction.detail}
+          </pre>
+        )
       )}
-      {permission && interaction.intention && <p className="mt-1 [overflow-wrap:anywhere] text-caption text-muted">{interaction.intention}</p>}
+      {permission && interaction.intention && (
+        <p className="mt-1 [overflow-wrap:anywhere] text-caption text-muted">{interaction.intention}</p>
+      )}
       {risk && (
         <p className="mt-1 flex items-center gap-1.5 text-caption text-warning">
           <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
@@ -154,10 +231,17 @@ export function InteractionCard({ session, interaction, onUpdate }: Readonly<{ s
       )}
       {link && (
         <div className="mt-2 text-ui">
-          <a href={link} target="_blank" rel="noopener noreferrer" className="break-all text-accent underline underline-offset-2">
+          <a
+            href={link}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="break-all text-accent underline underline-offset-2"
+          >
             {link}
           </a>
-          <p className="mt-1 text-caption text-muted"><Uam /> does not open this link. Open it yourself, then choose Done.</p>
+          <p className="mt-1 text-caption text-muted">
+            <Uam /> does not open this link. Open it yourself, then choose Done.
+          </p>
         </div>
       )}
       {permission ? (
@@ -168,11 +252,23 @@ export function InteractionCard({ session, interaction, onUpdate }: Readonly<{ s
             <div className="mt-3 flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1">
               {ordered.map((o) => {
                 const button = (
-                  <Button key={o.id} variant={optionVariant(o, primary, !!risk)} loading={busy === o.id} disabled={!!busy} onClick={() => respond({ decision: o.id }, o.id)}>
+                  <Button
+                    key={o.id}
+                    variant={optionVariant(o, primary, !!risk)}
+                    loading={busy === o.id}
+                    disabled={!!busy}
+                    onClick={() => respond({ decision: o.id }, o.id)}
+                  >
                     {o.label}
                   </Button>
                 );
-                return o.hint ? <Tip key={o.id} label={o.hint}>{button}</Tip> : button;
+                return o.hint ? (
+                  <Tip key={o.id} label={o.hint}>
+                    {button}
+                  </Tip>
+                ) : (
+                  button
+                );
               })}
             </div>
           )}
@@ -221,9 +317,32 @@ function submitOnEnter(event: KeyboardEvent<HTMLElement>) {
  * The fieldset around a question's ChoiceRows. With one answer it is their RadioGroup too, which reports the choice
  * (`onPick`); it keeps a fieldset's `group` role. Base UI controls ignore a fieldset's `disabled`, so each row takes it.
  */
-function ChoiceSet({ multiple, name, value, onPick, disabled, ...props }: Pick<ComponentProps<'fieldset'>, 'className' | 'children' | 'disabled' | 'aria-labelledby' | 'aria-describedby'> & { 'data-field'?: number; multiple: boolean; name: string; value: string | undefined; onPick: (choice: string) => void }) {
+function ChoiceSet({
+  multiple,
+  name,
+  value,
+  onPick,
+  disabled,
+  ...props
+}: Pick<ComponentProps<'fieldset'>, 'className' | 'children' | 'disabled' | 'aria-labelledby' | 'aria-describedby'> & {
+  'data-field'?: number;
+  multiple: boolean;
+  name: string;
+  value: string | undefined;
+  onPick: (choice: string) => void;
+}) {
   if (multiple) return <fieldset disabled={disabled} {...props} />;
-  return <RadioGroup render={<fieldset disabled={disabled} />} role="group" name={name} value={value ?? ''} disabled={disabled} onValueChange={(v) => onPick(v as string)} {...props} />;
+  return (
+    <RadioGroup
+      render={<fieldset disabled={disabled} />}
+      role="group"
+      name={name}
+      value={value ?? ''}
+      disabled={disabled}
+      onValueChange={(v) => onPick(v as string)}
+      {...props}
+    />
+  );
 }
 
 /**
@@ -232,19 +351,58 @@ function ChoiceSet({ multiple, name, value, onPick, disabled, ...props }: Pick<C
  * `again` sends a pointer's click on the chosen radio to `onToggle` too, and `hint` sits at the chosen row's end to
  * say what it does.
  */
-function ChoiceRow({ name, choice, value = choice, multiple, on, again = false, hint, describedBy, disabled, onToggle }: Readonly<{ name: string; choice: string; value?: string; multiple: boolean; on: boolean; again?: boolean; hint?: ReactNode; describedBy?: string; disabled?: boolean; onToggle: () => void }>) {
+function ChoiceRow({
+  name,
+  choice,
+  value = choice,
+  multiple,
+  on,
+  again = false,
+  hint,
+  describedBy,
+  disabled,
+  onToggle,
+}: Readonly<{
+  name: string;
+  choice: string;
+  value?: string;
+  multiple: boolean;
+  on: boolean;
+  again?: boolean;
+  hint?: ReactNode;
+  describedBy?: string;
+  disabled?: boolean;
+  onToggle: () => void;
+}>) {
   const hintId = useId();
   const shown = on && !!hint;
   // The name stays the choice; the hint is its description, so a screen reader announces it too.
   const control = { 'aria-label': choice, 'aria-describedby': shown ? hintId : describedBy };
   return (
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- The click is the radio's own (it bubbles from the control or its label); `detail` leaves a key's click out.
-    <label data-selected={on || undefined} data-disabled={disabled || undefined} className={cn(rowClass, 'min-h-8 cursor-pointer py-0 pointer-coarse:min-h-11 data-disabled:pointer-events-none')} onClick={!multiple && again && on && !disabled ? (e) => { if (e.detail > 0) onToggle(); } : undefined}>
-      {multiple
-        ? <Checkbox name={name} checked={on} disabled={disabled} onCheckedChange={onToggle} {...control} />
-        : <Radio value={value} onKeyDown={submitOnEnter} {...control} />}
+    <label
+      data-selected={on || undefined}
+      data-disabled={disabled || undefined}
+      className={cn(rowClass, 'min-h-8 cursor-pointer py-0 pointer-coarse:min-h-11 data-disabled:pointer-events-none')}
+      onClick={
+        !multiple && again && on && !disabled
+          ? (e) => {
+              if (e.detail > 0) onToggle();
+            }
+          : undefined
+      }
+    >
+      {multiple ? (
+        <Checkbox name={name} checked={on} disabled={disabled} onCheckedChange={onToggle} {...control} />
+      ) : (
+        <Radio value={value} onKeyDown={submitOnEnter} {...control} />
+      )}
       <span className="min-w-0 flex-1">{choice}</span>
-      {shown && <span id={hintId} className="shrink-0 text-caption text-muted animate-fade-in">{hint}</span>}
+      {shown && (
+        <span id={hintId} className="shrink-0 text-caption text-muted animate-fade-in">
+          {hint}
+        </span>
+      )}
     </label>
   );
 }
@@ -263,7 +421,21 @@ const AGAIN_HINT = (
  * in place. The text, the files, Decline and Answer are the composer's. A long question or
  * many options scroll inside a capped box, so the surface never outgrows the pane.
  */
-export function ComposerQuestion({ interaction, question, chosen, disabled, onChoose, onAnswer }: Readonly<{ interaction: Interaction; question: Question; chosen: string[]; disabled: boolean; onChoose: (choices: string[]) => void; /** Sends the staged answer: a second click on the chosen option of a single-choice question. */ onAnswer: () => void }>) {
+export function ComposerQuestion({
+  interaction,
+  question,
+  chosen,
+  disabled,
+  onChoose,
+  onAnswer,
+}: Readonly<{
+  interaction: Interaction;
+  question: Question;
+  chosen: string[];
+  disabled: boolean;
+  onChoose: (choices: string[]) => void;
+  /** Sends the staged answer: a second click on the chosen option of a single-choice question. */ onAnswer: () => void;
+}>) {
   const labelId = useId();
   const interactionId = interaction.id;
   const hint = fieldHint(question.field);
@@ -288,7 +460,9 @@ export function ComposerQuestion({ interaction, question, chosen, disabled, onCh
           // A form's own words, as sent: plain text, never markdown links.
           <div className="mb-1.5 text-ui">
             <span className="block text-caption text-muted">{interaction.title}</span>
-            {interaction.detail && <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{interaction.detail}</p>}
+            {interaction.detail && (
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{interaction.detail}</p>
+            )}
           </div>
         )}
         <div id={labelId} className="text-ui text-ink">
@@ -296,9 +470,27 @@ export function ComposerQuestion({ interaction, question, chosen, disabled, onCh
           <Markdown text={question.text} />
         </div>
         {(question.choices?.length ?? 0) > 0 && (
-          <ChoiceSet multiple={!!question.multiple} name={`q-${interactionId}-0`} value={chosen[0]} onPick={toggle} aria-labelledby={labelId} className="mt-1.5 flex min-w-0 flex-col gap-0.5" disabled={disabled}>
+          <ChoiceSet
+            multiple={!!question.multiple}
+            name={`q-${interactionId}-0`}
+            value={chosen[0]}
+            onPick={toggle}
+            aria-labelledby={labelId}
+            className="mt-1.5 flex min-w-0 flex-col gap-0.5"
+            disabled={disabled}
+          >
             {question.choices!.map((c) => (
-              <ChoiceRow key={c} name={`q-${interactionId}-0`} choice={c} multiple={!!question.multiple} on={chosen.includes(c)} again hint={question.multiple ? undefined : AGAIN_HINT} disabled={disabled} onToggle={() => toggle(c)} />
+              <ChoiceRow
+                key={c}
+                name={`q-${interactionId}-0`}
+                choice={c}
+                multiple={!!question.multiple}
+                on={chosen.includes(c)}
+                again
+                hint={question.multiple ? undefined : AGAIN_HINT}
+                disabled={disabled}
+                onToggle={() => toggle(c)}
+              />
             ))}
           </ChoiceSet>
         )}
@@ -308,20 +500,64 @@ export function ComposerQuestion({ interaction, question, chosen, disabled, onCh
   );
 }
 
-export function ComposerPlan({ plan, sessionId, planVersion, chosen, disabled, onChoose, onAnswer }: Readonly<{ plan: PlanReview; sessionId?: string; planVersion?: number; chosen: string[]; disabled: boolean; onChoose: (choices: string[]) => void; onAnswer: () => void }>) {
+export function ComposerPlan({
+  plan,
+  sessionId,
+  planVersion,
+  chosen,
+  disabled,
+  onChoose,
+  onAnswer,
+}: Readonly<{
+  plan: PlanReview;
+  sessionId?: string;
+  planVersion?: number;
+  chosen: string[];
+  disabled: boolean;
+  onChoose: (choices: string[]) => void;
+  onAnswer: () => void;
+}>) {
   const labelId = useId();
-  return <div className="flex flex-col gap-1.5 px-3.5 pt-3">
-    <div className="flex items-center gap-2"><Chip tone="attention">Plan ready</Chip><ReadPlan key={plan.request_id} plan={plan} sessionId={sessionId} planVersion={planVersion} /></div>
-    {/* Only the summary scrolls: a long one never pushes an offered action out of reach (on a phone above all). */}
-    <div className="max-h-[min(120px,15dvh)] overflow-y-auto overflow-x-hidden">
-      <p id={labelId} className="text-ui text-ink">{plan.summary || 'Choose how to continue, or send feedback to revise the plan.'}</p>
-      {plan.truncated && <Note tone="warn">The plan is shortened. Send feedback to request a smaller plan.</Note>}
+  return (
+    <div className="flex flex-col gap-1.5 px-3.5 pt-3">
+      <div className="flex items-center gap-2">
+        <Chip tone="attention">Plan ready</Chip>
+        <ReadPlan key={plan.request_id} plan={plan} sessionId={sessionId} planVersion={planVersion} />
+      </div>
+      {/* Only the summary scrolls: a long one never pushes an offered action out of reach (on a phone above all). */}
+      <div className="max-h-[min(120px,15dvh)] overflow-y-auto overflow-x-hidden">
+        <p id={labelId} className="text-ui text-ink">
+          {plan.summary || 'Choose how to continue, or send feedback to revise the plan.'}
+        </p>
+        {plan.truncated && <Note tone="warn">The plan is shortened. Send feedback to request a smaller plan.</Note>}
+      </div>
+      <ChoiceSet
+        multiple={false}
+        name={`plan-${plan.request_id}`}
+        value={chosen[0]}
+        onPick={(action) => onChoose([action])}
+        aria-labelledby={labelId}
+        className="flex min-w-0 flex-col gap-0.5"
+        disabled={disabled || !!plan.truncated}
+      >
+        {plan.actions?.map((action) => (
+          <ChoiceRow
+            key={action}
+            name={`plan-${plan.request_id}`}
+            choice={PLAN_ACTION_LABEL[action]}
+            value={action}
+            multiple={false}
+            on={chosen.includes(action)}
+            again
+            hint={AGAIN_HINT}
+            disabled={disabled || !!plan.truncated}
+            onToggle={onAnswer}
+          />
+        ))}
+      </ChoiceSet>
+      <div className="fade-rule" aria-hidden="true" />
     </div>
-    <ChoiceSet multiple={false} name={`plan-${plan.request_id}`} value={chosen[0]} onPick={(action) => onChoose([action])} aria-labelledby={labelId} className="flex min-w-0 flex-col gap-0.5" disabled={disabled || !!plan.truncated}>
-      {plan.actions?.map((action) => <ChoiceRow key={action} name={`plan-${plan.request_id}`} choice={PLAN_ACTION_LABEL[action]} value={action} multiple={false} on={chosen.includes(action)} again hint={AGAIN_HINT} disabled={disabled || !!plan.truncated} onToggle={onAnswer} />)}
-    </ChoiceSet>
-    <div className="fade-rule" aria-hidden="true" />
-  </div>;
+  );
 }
 
 /** A form field's answer as sent: typed text trimmed (nothing when blank), else the chosen options. */
@@ -333,7 +569,14 @@ const fieldAnswer = (q: Question, v: string[]): string[] => (q.custom ? v.map((t
  * an action with a required field empty says so under that field and moves focus to it; nothing is sent. The first
  * field takes focus on a fine pointer unless the person is typing elsewhere or another form holds it.
  */
-function ActionForm({ questions, actions, disabled, sending, onSubmit, onDismiss }: Readonly<{
+function ActionForm({
+  questions,
+  actions,
+  disabled,
+  sending,
+  onSubmit,
+  onDismiss,
+}: Readonly<{
   questions: Question[];
   actions: Option[];
   /** The provider takes no answers from UAM. */
@@ -354,7 +597,11 @@ function ActionForm({ questions, actions, disabled, sending, onSubmit, onDismiss
     if (window.matchMedia(COARSE).matches) return;
     const active = document.activeElement;
     // Never from someone typing, nor from another form already holding it.
-    if (((active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && active.value) || active?.closest('[data-uam-form]')) return;
+    if (
+      ((active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && active.value) ||
+      active?.closest('[data-uam-form]')
+    )
+      return;
     // A field only, never an action: a key already on its way must not press it.
     formRef.current?.querySelector<HTMLElement>('input, textarea')?.focus();
   }, []);
@@ -370,7 +617,10 @@ function ActionForm({ questions, actions, disabled, sending, onSubmit, onDismiss
       formRef.current?.querySelector<HTMLElement>(`[data-field="${first}"] :is(input, textarea)`)?.focus();
       return;
     }
-    onSubmit(decision, questions.map((q, i) => fieldAnswer(q, values[i] ?? [])));
+    onSubmit(
+      decision,
+      questions.map((q, i) => fieldAnswer(q, values[i] ?? [])),
+    );
   }
 
   return (
@@ -379,16 +629,36 @@ function ActionForm({ questions, actions, disabled, sending, onSubmit, onDismiss
         const f = q.field;
         const key = `${id}-${i}`;
         const v = values[i] ?? [];
-        const error = tried && missing[i] ? (q.custom ? 'Fill this in to continue.' : 'Choose an option to continue.') : null;
+        const error =
+          tried && missing[i] ? (q.custom ? 'Fill this in to continue.' : 'Choose an option to continue.') : null;
         const describedBy = [f?.help && `${key}-help`, error && `${key}-error`].filter(Boolean).join(' ') || undefined;
-        const help = f?.help && <p id={`${key}-help`} className="text-caption text-muted">{f.help}</p>;
-        const errorLine = error && <p id={`${key}-error`} className="text-caption text-error">{error}</p>;
+        const help = f?.help && (
+          <p id={`${key}-help`} className="text-caption text-muted">
+            {f.help}
+          </p>
+        );
+        const errorLine = error && (
+          <p id={`${key}-error`} className="text-caption text-error">
+            {error}
+          </p>
+        );
         const required = f?.required && <span className="ml-1.5 text-caption text-muted">Required</span>;
         if (q.custom) {
-          const common = { id: key, value: v[0] ?? '', maxLength: f?.max_length, disabled: disabled || !!sending, 'aria-invalid': !!error || undefined, 'aria-required': f?.required || undefined, 'aria-describedby': describedBy };
+          const common = {
+            id: key,
+            value: v[0] ?? '',
+            maxLength: f?.max_length,
+            disabled: disabled || !!sending,
+            'aria-invalid': !!error || undefined,
+            'aria-required': f?.required || undefined,
+            'aria-describedby': describedBy,
+          };
           return (
             <div key={i} data-field={i} className="flex min-w-0 flex-col gap-1">
-              <label htmlFor={key} className="text-ui text-ink">{q.text}{required}</label>
+              <label htmlFor={key} className="text-ui text-ink">
+                {q.text}
+                {required}
+              </label>
               {f?.multiline ? (
                 <Textarea {...common} className="min-h-20" onChange={(e) => set(i, [e.target.value])} />
               ) : (
@@ -402,16 +672,45 @@ function ActionForm({ questions, actions, disabled, sending, onSubmit, onDismiss
         if (f?.type === 'boolean') {
           return (
             <div key={i} data-field={i} className="flex min-w-0 flex-col gap-1">
-              <ChoiceRow name={key} choice={q.text} multiple on={v[0] === 'Yes'} describedBy={describedBy} disabled={disabled || !!sending} onToggle={() => set(i, [v[0] === 'Yes' ? 'No' : 'Yes'])} />
+              <ChoiceRow
+                name={key}
+                choice={q.text}
+                multiple
+                on={v[0] === 'Yes'}
+                describedBy={describedBy}
+                disabled={disabled || !!sending}
+                onToggle={() => set(i, [v[0] === 'Yes' ? 'No' : 'Yes'])}
+              />
               {help}
             </div>
           );
         }
         return (
-          <ChoiceSet key={i} multiple={!!q.multiple} name={key} value={v[0]} onPick={(c) => set(i, [c])} data-field={i} className="flex min-w-0 flex-col gap-0.5" disabled={disabled || !!sending} aria-describedby={describedBy}>
-            <legend className="mb-1 text-ui text-ink">{q.text}{required}</legend>
+          <ChoiceSet
+            key={i}
+            multiple={!!q.multiple}
+            name={key}
+            value={v[0]}
+            onPick={(c) => set(i, [c])}
+            data-field={i}
+            className="flex min-w-0 flex-col gap-0.5"
+            disabled={disabled || !!sending}
+            aria-describedby={describedBy}
+          >
+            <legend className="mb-1 text-ui text-ink">
+              {q.text}
+              {required}
+            </legend>
             {(q.choices ?? []).map((c) => (
-              <ChoiceRow key={c} name={key} choice={c} multiple={!!q.multiple} on={v.includes(c)} disabled={disabled || !!sending} onToggle={() => set(i, v.includes(c) ? v.filter((x) => x !== c) : [...v, c])} />
+              <ChoiceRow
+                key={c}
+                name={key}
+                choice={c}
+                multiple={!!q.multiple}
+                on={v.includes(c)}
+                disabled={disabled || !!sending}
+                onToggle={() => set(i, v.includes(c) ? v.filter((x) => x !== c) : [...v, c])}
+              />
             ))}
             {help}
             {errorLine}
@@ -424,7 +723,14 @@ function ActionForm({ questions, actions, disabled, sending, onSubmit, onDismiss
             Dismiss
           </Button>
           {actions.map((a, k) => (
-            <Button key={a.id} type="submit" value={a.id} variant={k === 0 ? 'primary' : 'secondary'} loading={sending === a.id} disabled={!!sending}>
+            <Button
+              key={a.id}
+              type="submit"
+              value={a.id}
+              variant={k === 0 ? 'primary' : 'secondary'}
+              loading={sending === a.id}
+              disabled={!!sending}
+            >
               {a.label}
             </Button>
           ))}
@@ -493,7 +799,15 @@ function QuestionForm({
   return (
     <form onSubmit={submit} className="mt-2">
       {questions.map((q, qi) => (
-        <ChoiceSet key={qi} multiple={!!q.multiple} name={`q-${interactionId}-${qi}`} value={chosen[qi]?.[0]} onPick={(c) => toggle(qi, c, false)} className="mb-3 min-w-0" disabled={disabled || !!sending}>
+        <ChoiceSet
+          key={qi}
+          multiple={!!q.multiple}
+          name={`q-${interactionId}-${qi}`}
+          value={chosen[qi]?.[0]}
+          onPick={(c) => toggle(qi, c, false)}
+          className="mb-3 min-w-0"
+          disabled={disabled || !!sending}
+        >
           <legend className="mb-1.5 text-ui text-ink">
             {q.header && <span className="mr-1.5 text-caption text-muted">{q.header}</span>}
             {q.text}
@@ -501,12 +815,25 @@ function QuestionForm({
           </legend>
           <div className="flex flex-col gap-0.5">
             {(q.choices ?? []).map((c) => (
-              <ChoiceRow key={c} name={`q-${interactionId}-${qi}`} choice={c} multiple={!!q.multiple} on={(chosen[qi] ?? []).includes(c)} disabled={disabled || !!sending} onToggle={() => toggle(qi, c, true)} />
+              <ChoiceRow
+                key={c}
+                name={`q-${interactionId}-${qi}`}
+                choice={c}
+                multiple={!!q.multiple}
+                on={(chosen[qi] ?? []).includes(c)}
+                disabled={disabled || !!sending}
+                onToggle={() => toggle(qi, c, true)}
+              />
             ))}
             {q.custom && (
               <label htmlFor={`q-${interactionId}-${qi}-custom`} className="mt-1 flex items-center">
                 <span className="sr-only">Your answer</span>
-                <Input id={`q-${interactionId}-${qi}-custom`} placeholder="Your answer" value={custom[qi] ?? ''} onChange={(e) => type(qi, e.target.value)} />
+                <Input
+                  id={`q-${interactionId}-${qi}-custom`}
+                  placeholder="Your answer"
+                  value={custom[qi] ?? ''}
+                  onChange={(e) => type(qi, e.target.value)}
+                />
               </label>
             )}
           </div>

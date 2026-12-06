@@ -23,16 +23,37 @@ export interface FlowGraph {
 export const FLOW_MAX_NODES = 60;
 
 const KINDS: Record<string, FlowKind> = {
-  diamond: 'decision', rhombus: 'decision', diam: 'decision', decision: 'decision', question: 'decision',
-  cylinder: 'store', cyl: 'store', 'lin-cyl': 'store', 'h-cyl': 'store', das: 'store', db: 'store', database: 'store', 'disk': 'store',
-  stadium: 'terminal', pill: 'terminal', terminal: 'terminal', circle: 'terminal', circ: 'terminal', doublecircle: 'terminal', 'dbl-circ': 'terminal', 'sm-circ': 'terminal', 'fr-circ': 'terminal', start: 'terminal', stop: 'terminal',
+  diamond: 'decision',
+  rhombus: 'decision',
+  diam: 'decision',
+  decision: 'decision',
+  question: 'decision',
+  cylinder: 'store',
+  cyl: 'store',
+  'lin-cyl': 'store',
+  'h-cyl': 'store',
+  das: 'store',
+  db: 'store',
+  database: 'store',
+  disk: 'store',
+  stadium: 'terminal',
+  pill: 'terminal',
+  terminal: 'terminal',
+  circle: 'terminal',
+  circ: 'terminal',
+  doublecircle: 'terminal',
+  'dbl-circ': 'terminal',
+  'sm-circ': 'terminal',
+  'fr-circ': 'terminal',
+  start: 'terminal',
+  stop: 'terminal',
 };
 
 /** A label as plain text: line breaks kept, tags and Markdown emphasis dropped. */
 export function plainLabel(text: string): string {
   let out = text.replaceAll(/<br\s*\/?>/gi, '\n');
   // Repeated until nothing changes, so no removal can join the rest into a tag (labels render as text anyway).
-  for (let prev = ''; prev !== out; ) {
+  for (let prev = ''; prev !== out;) {
     prev = out;
     out = out.replaceAll(/<[^>]*>/g, '');
   }
@@ -42,9 +63,25 @@ export function plainLabel(text: string): string {
     .trim();
 }
 
-interface PeleNode { id: string; text?: string; type?: string }
-interface PeleEdge { start: string; end: string; type?: string; stroke?: string; text?: string }
-interface PeleFlowchart { type: string; direction?: string; nodes: Map<string, PeleNode>; edges: PeleEdge[]; subgraphs: { id: string; title?: string; nodes: string[] }[] }
+interface PeleNode {
+  id: string;
+  text?: string;
+  type?: string;
+}
+interface PeleEdge {
+  start: string;
+  end: string;
+  type?: string;
+  stroke?: string;
+  text?: string;
+}
+interface PeleFlowchart {
+  type: string;
+  direction?: string;
+  nodes: Map<string, PeleNode>;
+  edges: PeleEdge[];
+  subgraphs: { id: string; title?: string; nodes: string[] }[];
+}
 
 /** The flowchart as a graph; 'too-big' past FLOW_MAX_NODES; null for any other diagram or a source Pele cannot read. */
 export function flowGraph(source: string): FlowGraph | 'too-big' | null {
@@ -61,7 +98,12 @@ export function flowGraph(source: string): FlowGraph | 'too-big' | null {
   // An edge to a subgraph also lists it as a node; it is drawn as the group.
   const nodes = [...model.nodes.values()]
     .filter((n) => !groupIds.has(n.id))
-    .map((n) => ({ id: n.id, label: plainLabel(n.text ?? n.id) || n.id, kind: KINDS[n.type ?? ''] ?? 'step', group: groupOf.get(n.id) }));
+    .map((n) => ({
+      id: n.id,
+      label: plainLabel(n.text ?? n.id) || n.id,
+      kind: KINDS[n.type ?? ''] ?? 'step',
+      group: groupOf.get(n.id),
+    }));
   if (nodes.length === 0) return null;
   if (nodes.length > FLOW_MAX_NODES) return 'too-big';
   const edges = model.edges

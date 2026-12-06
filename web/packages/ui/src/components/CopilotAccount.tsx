@@ -1,7 +1,14 @@
 import { useApi } from '../ApiContext';
 import { Check, Copy, ExternalLink } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
-import { ACCOUNT_NOT_LINKED, describeError, errorCode, type DeviceSignIn, type ProviderAccount, type ProviderInfo } from '../api';
+import {
+  ACCOUNT_NOT_LINKED,
+  describeError,
+  errorCode,
+  type DeviceSignIn,
+  type ProviderAccount,
+  type ProviderInfo,
+} from '../api';
 import { copyText, useCopied } from '../lib/clipboard';
 import { Dot, Note, Skeleton, useApp, WorkingMark } from './common';
 import { AlertDialog, useConfirm } from './ui/dialog';
@@ -24,7 +31,11 @@ export function sourceText(a: ProviderAccount): ReactNode {
     case 'stored':
       return 'Through a sign-in Copilot stored on this server.';
     case 'env':
-      return <>Through the token in <Code>{a.env_var || 'an environment variable'}</Code>, set where the service starts.</>;
+      return (
+        <>
+          Through the token in <Code>{a.env_var || 'an environment variable'}</Code>, set where the service starts.
+        </>
+      );
     case 'gh-cli':
       return 'Through the GitHub CLI (gh) sign-in on this server.';
     default:
@@ -283,11 +294,20 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
   const host = onHost(account.host);
   const linked = account.linked;
   // Signed in as another account than the one this server is linked to: Copilot is unavailable until that is fixed.
-  const mismatch = account.signed_in && !!linked && (account.login?.toLowerCase() !== linked.login.toLowerCase() || (account.host || GITHUB) !== (linked.host || GITHUB));
+  const mismatch =
+    account.signed_in &&
+    !!linked &&
+    (account.login?.toLowerCase() !== linked.login.toLowerCase() ||
+      (account.host || GITHUB) !== (linked.host || GITHUB));
   // The gh sign-in says how in the headline; another source in a line under it.
   const viaGh = account.signed_in && account.source === 'gh-cli' && !env;
   const unlinkButton = linked && (
-    <Button size={account.signed_in && !mismatch ? 'md' : 'sm'} variant="danger" disabled={busy} onClick={() => unlink.ask(linked.login)}>
+    <Button
+      size={account.signed_in && !mismatch ? 'md' : 'sm'}
+      variant="danger"
+      disabled={busy}
+      onClick={() => unlink.ask(linked.login)}
+    >
       Unlink
     </Button>
   );
@@ -298,16 +318,38 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
         <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1" role="status">
           <span className="flex items-center gap-2 text-ui font-medium text-ink">
             <Dot tone={account.signed_in ? 'success' : 'warning'} />
-            {account.signed_in ? <span className="min-w-0 [overflow-wrap:anywhere]">Signed in{account.login ? ` as ${account.login}` : ''}{host}{viaGh && ' · via gh'}</span> : 'Signed out'}
-            {viaGh && <HelpTip label="gh sign-in">To sign this account out, run <code className="font-mono">gh auth logout</code> on the server.</HelpTip>}
+            {account.signed_in ? (
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                Signed in{account.login ? ` as ${account.login}` : ''}
+                {host}
+                {viaGh && ' · via gh'}
+              </span>
+            ) : (
+              'Signed out'
+            )}
+            {viaGh && (
+              <HelpTip label="gh sign-in">
+                To sign this account out, run <code className="font-mono">gh auth logout</code> on the server.
+              </HelpTip>
+            )}
           </span>
-          {!viaGh && <Note>
-            {account.signed_in ? sourceText(account) : 'Threads cannot start or run until Copilot is signed in.'}
-            {!account.signed_in && account.message ? <> Copilot says: {account.message}</> : null}
-          </Note>}
+          {!viaGh && (
+            <Note>
+              {account.signed_in ? sourceText(account) : 'Threads cannot start or run until Copilot is signed in.'}
+              {!account.signed_in && account.message ? <> Copilot says: {account.message}</> : null}
+            </Note>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="md" variant="secondary" disabled={busy} onClick={() => { setDone(null); setReads((n) => n + 1); }}>
+          <Button
+            size="md"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              setDone(null);
+              setReads((n) => n + 1);
+            }}
+          >
             Check again
           </Button>
           {account.signed_in && !env && !replacing && (
@@ -325,7 +367,9 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       </div>
       {mismatch && linked && (
         <Note tone="warn" className="[overflow-wrap:anywhere]">
-          GitHub Copilot is signed in as {account.login}{host}, but this server is linked to {linked.login}{onHost(linked.host)}. Sign in as {linked.login}, or unlink the account.
+          GitHub Copilot is signed in as {account.login}
+          {host}, but this server is linked to {linked.login}
+          {onHost(linked.host)}. Sign in as {linked.login}, or unlink the account.
         </Note>
       )}
       {/* The linked account is said only when it is not the one signed in. */}
@@ -340,14 +384,17 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       )}
       {env && (
         <Note tone="warn">
-          The token in <Code>{env}</Code>, set in the service environment, takes precedence over any sign-in made here, so signing in and out here is off. Change or remove it where the service starts, then restart the service.
+          The token in <Code>{env}</Code>, set in the service environment, takes precedence over any sign-in made here,
+          so signing in and out here is off. Change or remove it where the service starts, then restart the service.
         </Note>
       )}
       {offerDevice && (
         <div className="flex max-w-xl flex-col gap-3">
           {device?.state === 'failed' ? (
             <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1">Could not sign in: {device.error || 'GitHub did not confirm the sign-in.'}</span>
+              <span className="min-w-0 flex-1">
+                Could not sign in: {device.error || 'GitHub did not confirm the sign-in.'}
+              </span>
               <Button size="sm" variant="secondary" loading={starting} onClick={() => void startDevice()}>
                 Try again
               </Button>
@@ -355,8 +402,14 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
           ) : waiting ? (
             <>
               {code && (
-                <div role="group" aria-label="Device code" className="flex flex-wrap items-center gap-x-4 gap-y-2 animate-rise">
-                  <span className="min-w-0 select-all font-mono text-display-md text-ink [overflow-wrap:anywhere]">{code}</span>
+                <div
+                  role="group"
+                  aria-label="Device code"
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2 animate-rise"
+                >
+                  <span className="min-w-0 select-all font-mono text-display-md text-ink [overflow-wrap:anywhere]">
+                    {code}
+                  </span>
                   <Button ref={copyButton} size="md" variant="secondary" onClick={() => copy(code)}>
                     {copied ? <Check /> : <Copy />}
                     {copied ? 'Copied' : 'Copy code'}
@@ -373,8 +426,12 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
               )}
               <div className="flex flex-wrap items-center gap-2 animate-rise">
                 {code && device?.verification_uri && (
-
-                  <a href={device.verification_uri} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'primary', size: 'md' })}>
+                  <a
+                    href={device.verification_uri}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={buttonVariants({ variant: 'primary', size: 'md' })}
+                  >
                     Open GitHub
                     <ExternalLink aria-hidden="true" />
                   </a>
@@ -391,12 +448,25 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Button size="lg" variant="primary" loading={starting} disabled={busy} onClick={() => void startDevice()}>
+                <Button
+                  size="lg"
+                  variant="primary"
+                  loading={starting}
+                  disabled={busy}
+                  onClick={() => void startDevice()}
+                >
                   Sign in with GitHub
                 </Button>
-                <Note className="min-w-0 flex-1 basis-60">Get a code here, enter it on GitHub and approve Copilot CLI. Every thread on this server then uses that account.</Note>
+                <Note className="min-w-0 flex-1 basis-60">
+                  Get a code here, enter it on GitHub and approve Copilot CLI. Every thread on this server then uses
+                  that account.
+                </Note>
               </div>
-              {linked && <Note className="[overflow-wrap:anywhere]">Use the GitHub account {linked.login}; this server is linked to it.</Note>}
+              {linked && (
+                <Note className="[overflow-wrap:anywhere]">
+                  Use the GitHub account {linked.login}; this server is linked to it.
+                </Note>
+              )}
             </>
           )}
         </div>
@@ -408,8 +478,15 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
               {offerDevice ? 'Or sign in with a token' : 'Sign in with a token'}
             </label>
             <Note id={`${name}-token-help`}>
-              Use a fine-grained personal access token with the <strong className="font-medium text-body">Copilot Requests</strong> permission; classic tokens (<Code>ghp_…</Code>) do not work.{' '}
-              <a href={TOKEN_PAGE} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">
+              Use a fine-grained personal access token with the{' '}
+              <strong className="font-medium text-body">Copilot Requests</strong> permission; classic tokens (
+              <Code>ghp_…</Code>) do not work.{' '}
+              <a
+                href={TOKEN_PAGE}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-accent underline underline-offset-2"
+              >
                 Create one on GitHub
               </a>
               . The token goes straight to Copilot, which checks it with GitHub and stores it; UAM does not keep it.
@@ -429,17 +506,34 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
               disabled={busy}
               onChange={(e) => setToken(e.target.value)}
             />
-            <Button type="submit" size="lg" variant={offerDevice ? 'secondary' : 'primary'} loading={busy} disabled={!token.trim()} className="min-w-24">
+            <Button
+              type="submit"
+              size="lg"
+              variant={offerDevice ? 'secondary' : 'primary'}
+              loading={busy}
+              disabled={!token.trim()}
+              className="min-w-24"
+            >
               Sign in
             </Button>
             {replacing && (
-              <Button size="lg" variant="secondary" disabled={busy} onClick={() => { setReplacing(false); setToken(''); setFormError(null); }}>
+              <Button
+                size="lg"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setReplacing(false);
+                  setToken('');
+                  setFormError(null);
+                }}
+              >
                 Cancel
               </Button>
             )}
           </div>
           <Note id={`${name}-token-scope`} tone="warn">
-            This changes the Copilot account for every thread on this server, and for the copilot command run as the same user here.
+            This changes the Copilot account for every thread on this server, and for the copilot command run as the
+            same user here.
           </Note>
         </form>
       )}
@@ -451,7 +545,8 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       {done && <Note role="status">{done}</Note>}
       {!deviceCapable && (
         <Note>
-          Signing in with a code shown in the browser is not supported here. To use it, run <Code>copilot login</Code> on the server as the user that runs UAM, then choose Check again.
+          Signing in with a code shown in the browser is not supported here. To use it, run <Code>copilot login</Code>{' '}
+          on the server as the user that runs UAM, then choose Check again.
         </Note>
       )}
       <AlertDialog

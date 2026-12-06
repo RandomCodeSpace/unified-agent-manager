@@ -9,7 +9,6 @@ import { choose, composer, fill, log, openMenu, openTask, renderApp } from './re
 const box = () => within(composer().form!);
 const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
 
-
 describe('settings in the toolbar', () => {
   test('the model picker, Attach and Send stay inside the composer form', async () => {
     await openTask('t3');
@@ -27,7 +26,7 @@ describe('settings in the toolbar', () => {
     expect(screen.getByRole('button', { name: 'Effort and context size: Default' })).toBeTruthy();
   });
 
-  test('a Fusion level the plan lacks shows in the effort menu, off, with GitHub\'s reason', async () => {
+  test("a Fusion level the plan lacks shows in the effort menu, off, with GitHub's reason", async () => {
     const { user } = await openTask('t3');
     const menu = await openMenu(user, /^Effort and context size: Default/);
     const max = await menu.findByRole('menuitemradio', { name: /^Max/ });
@@ -70,7 +69,9 @@ describe('settings in the toolbar', () => {
   test('Yolo with Autopilot is confirmed before it applies', async () => {
     const { user } = await openTask('t1');
     await choose(user, 'Permissions and execution: Safe · Interactive', /^Allow all/);
-    expect(await screen.findByRole('button', { name: 'Permissions and execution: Allow all · Interactive' })).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: 'Permissions and execution: Allow all · Interactive' }),
+    ).toBeTruthy();
     const menu = await openMenu(user, 'Permissions and execution: Allow all · Interactive');
     const autopilot = await menu.findByRole('menuitemradio', { name: /^Autopilot/ });
     // The execution controls wait for the command list that carries /autopilot.
@@ -78,7 +79,9 @@ describe('settings in the toolbar', () => {
     await user.click(autopilot);
     const confirm = await screen.findByRole('alertdialog', { name: 'Switch to Allow all with Autopilot?' });
     await user.click(within(confirm).getByRole('button', { name: 'Switch' }));
-    expect(await screen.findByRole('button', { name: 'Permissions and execution: Allow all · Autopilot' })).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: 'Permissions and execution: Allow all · Autopilot' }),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Stop autopilot' })).toBeTruthy();
   });
 
@@ -86,12 +89,15 @@ describe('settings in the toolbar', () => {
     renderApp('#task=t12');
     expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
     // The values replace the skeleton once /api/meta answers, which can be after the snapshot.
-    const values = await screen.findByRole('button', { name: 'Model: Fusion. Effort and context size: Default. Permissions and execution: Safe. This thread is read-only.' });
+    const values = await screen.findByRole('button', {
+      name: 'Model: Fusion. Effort and context size: Default. Permissions and execution: Safe. This thread is read-only.',
+    });
     expect(values.textContent).toBe('Fusion · Default · Safe');
     const row = values.closest('[data-fold]')!;
     expect(row.textContent).toMatch(/^ArchivedThis thread is read-only\./);
     expect(within(row as HTMLElement).queryByRole('button', { name: 'Reopen' })).toBeNull();
-    for (const id of ['composer-model', 'composer-effort-context', 'composer-mode', 'composer-text']) expect(document.getElementById(id)).toBeNull();
+    for (const id of ['composer-model', 'composer-effort-context', 'composer-mode', 'composer-text'])
+      expect(document.getElementById(id)).toBeNull();
     expect(row.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
   });
 
@@ -118,10 +124,24 @@ describe('settings in the toolbar', () => {
   test('a narrow toolbar folds the lower-priority labels first and keeps the model and the actions', async () => {
     // The environment has no layout: the row overflows until it carries four folds.
     const proto = HTMLElement.prototype;
-    const saved = { scroll: Object.getOwnPropertyDescriptor(proto, 'scrollWidth'), client: Object.getOwnPropertyDescriptor(proto, 'clientWidth') };
+    const saved = {
+      scroll: Object.getOwnPropertyDescriptor(proto, 'scrollWidth'),
+      client: Object.getOwnPropertyDescriptor(proto, 'clientWidth'),
+    };
     const folds = (el: HTMLElement) => (el.dataset.fold ? el.dataset.fold.split(' ').length : 0);
-    Object.defineProperty(proto, 'scrollWidth', { configurable: true, get(this: HTMLElement) { if (!this.hasAttribute('data-fold')) return 0; return folds(this) < 4 ? 500 : 400; } });
-    Object.defineProperty(proto, 'clientWidth', { configurable: true, get(this: HTMLElement) { return this.hasAttribute('data-fold') ? 400 : 0; } });
+    Object.defineProperty(proto, 'scrollWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (!this.hasAttribute('data-fold')) return 0;
+        return folds(this) < 4 ? 500 : 400;
+      },
+    });
+    Object.defineProperty(proto, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute('data-fold') ? 400 : 0;
+      },
+    });
     try {
       await openTask('t1');
       const model = await screen.findByRole('button', { name: /^Model: Fusion/ });
@@ -144,7 +164,10 @@ describe('settings in the toolbar', () => {
 });
 
 describe('attachments', () => {
-  const png = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])], 'shot.png', { type: 'image/png' });
+  const png = () =>
+    new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])], 'shot.png', {
+      type: 'image/png',
+    });
 
   test('an attached file uploads, shows as a chip and goes with the message', async () => {
     const { user } = await openTask('t3');
@@ -152,7 +175,9 @@ describe('attachments', () => {
     await user.upload(input, new File(['hello from a log\n'], 'build.log', { type: 'text/plain' }));
     const remove = await box().findByRole('button', { name: 'Remove build.log' });
     // An upload in flight, with no text yet, is not a message.
-    expect((await box().findByRole('button', { name: 'Send. Wait for the upload to finish' })).getAttribute('aria-disabled')).toBe('true');
+    expect(
+      (await box().findByRole('button', { name: 'Send. Wait for the upload to finish' })).getAttribute('aria-disabled'),
+    ).toBe('true');
     await fill(user, composer(), 'See the log');
     await waitFor(() => expect(sendButton('Send').getAttribute('aria-disabled')).toBeNull(), { timeout: 3000 });
     expect(remove).toBeTruthy();
@@ -321,24 +346,35 @@ describe('stopping', () => {
     const { user } = await openTask('t1');
     const stop = await screen.findByRole('button', { name: 'Stop turn' });
     await user.hover(stop);
-    expect((await screen.findByRole('tooltip')).textContent).toBe('Stop the turn and the agent’s attached background shells, and hold the waiting messages');
+    expect((await screen.findByRole('tooltip')).textContent).toBe(
+      'Stop the turn and the agent’s attached background shells, and hold the waiting messages',
+    );
     await user.click(stop);
     const rest = await screen.findByRole('button', { name: 'Stop thread' });
     await user.unhover(rest);
     await user.hover(rest);
-    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('Stop this thread’s background work and the threads it started'));
+    await waitFor(() =>
+      expect(screen.getByRole('tooltip').textContent).toBe(
+        'Stop this thread’s background work and the threads it started',
+      ),
+    );
   });
 
   test('a shell the provider refused to stop is listed, not counted, and has no Stop', async () => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;
-    task.background_tasks = { known: true, tasks: task.background_tasks!.tasks.map((t) => (t.id === 'bg-watch' ? { ...t, stop_refused: true } : t)) };
+    task.background_tasks = {
+      known: true,
+      tasks: task.background_tasks!.tasks.map((t) => (t.id === 'bg-watch' ? { ...t, stop_refused: true } : t)),
+    };
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: 'Background tasks: 0 running · 1 UAM cannot stop' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
-    expect(dialog.getByText('UAM cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.')).toBeTruthy();
+    expect(
+      dialog.getByText('UAM cannot stop this shell: Copilot refused the stop. It runs until it ends by itself.'),
+    ).toBeTruthy();
     expect(dialog.queryByRole('button', { name: /Stop background task/ })).toBeNull();
   });
 });
@@ -368,7 +404,9 @@ describe('composer menus and notices', () => {
 
   test('on a phone the model choices are a bottom sheet, as the other toolbar readers, opened on the current choice', async () => {
     const width = window.innerWidth;
-    onTestFinished(() => { window.innerWidth = width; });
+    onTestFinished(() => {
+      window.innerWidth = width;
+    });
     window.innerWidth = 390;
     const { user } = await openTask('t3');
     const model = await screen.findByRole('button', { name: 'Model: Fusion' });
@@ -383,7 +421,9 @@ describe('composer menus and notices', () => {
     await waitFor(() => expect(document.activeElement).toBe(model));
     // A choice saves and closes the sheet, as it closes the menu.
     await user.click(model);
-    await user.click(within(await screen.findByRole('dialog', { name: 'Model' })).getByRole('radio', { name: /GPT-5 mini/ }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Model' })).getByRole('radio', { name: /GPT-5 mini/ }),
+    );
     expect(await screen.findByRole('button', { name: 'Model: GPT-5 mini' })).toBeTruthy();
     expect(document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
   });
@@ -400,8 +440,12 @@ describe('composer menus and notices', () => {
     const row = reopen.closest('[data-fold]') as HTMLElement;
     expect(row.textContent).toMatch(/^SettledReopen/);
     // The model and mode are text; Tools is the live control, and the branch sits on the same row.
-    expect((await within(row).findByRole('button', { name: /^Model: Claude Haiku 4\.5\. .*This thread is read-only\.$/ })).textContent).toBe('Claude Haiku 4.5 · Default · 200K · Safe');
-    for (const id of ['composer-model', 'composer-effort-context', 'composer-mode', 'composer-text']) expect(document.getElementById(id)).toBeNull();
+    expect(
+      (await within(row).findByRole('button', { name: /^Model: Claude Haiku 4\.5\. .*This thread is read-only\.$/ }))
+        .textContent,
+    ).toBe('Claude Haiku 4.5 · Default · 200K · Safe');
+    for (const id of ['composer-model', 'composer-effort-context', 'composer-mode', 'composer-text'])
+      expect(document.getElementById(id)).toBeNull();
     expect(row.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
     expect(row.querySelector('[data-composer-foot] [data-place]')).not.toBeNull();
     await user.click(within(row).getByRole('button', { name: /^Tools/ }));
@@ -419,7 +463,13 @@ describe('changing the execution mode', () => {
     const seed = vi.spyOn(mockData, 'seed').mockImplementation(() => {
       const state = original();
       const task = mockData.perfTask(state.projects.find((p) => p.id === 'p1')!.dir, 100);
-      state.tasks.push(Object.assign(task, { open: true, execution: { known: true, mode: 'interactive' }, capabilities: { ...task.capabilities, execution_modes: true } }));
+      state.tasks.push(
+        Object.assign(task, {
+          open: true,
+          execution: { known: true, mode: 'interactive' },
+          capabilities: { ...task.capabilities, execution_modes: true },
+        }),
+      );
       return state;
     });
     onTestFinished(() => seed.mockRestore());
@@ -433,7 +483,9 @@ describe('changing the execution mode', () => {
     const fetch = vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
       const res = await fetched(input, init);
       if (!/\/api\/sessions\/t-perf(\?|$)/.test(String(input)) || (init?.method ?? 'GET') !== 'GET') return res;
-      return new Response(JSON.stringify({ ...(await res.json()), seq: 1e9 }), { headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ ...(await res.json()), seq: 1e9 }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
     });
     onTestFinished(() => fetch.mockRestore());
     const menu = await openMenu(user, 'Permissions and execution: Safe · Interactive');
@@ -441,7 +493,9 @@ describe('changing the execution mode', () => {
     await waitFor(() => expect(autopilot.hasAttribute('aria-disabled')).toBe(false));
     await user.click(autopilot);
     expect(await screen.findByRole('button', { name: 'Permissions and execution: Safe · Autopilot' })).toBeTruthy();
-    await waitFor(() => expect(fetch.mock.calls.some(([input]) => /\/api\/sessions\/t-perf(\?|$)/.test(String(input)))).toBe(true));
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([input]) => /\/api\/sessions\/t-perf(\?|$)/.test(String(input)))).toBe(true),
+    );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(oldest()).toBe(true);
   });

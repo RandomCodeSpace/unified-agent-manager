@@ -33,7 +33,10 @@ export function resumeText(resetsAt: string): string {
   return `midnight on the server, ${new Date(resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })} here`;
 }
 
-const SKIPPED: Record<string, string> = { off: 'Skipped: Background AI off', invalid_streak: 'Skipped: repeated unusable answers' };
+const SKIPPED: Record<string, string> = {
+  off: 'Skipped: Background AI off',
+  invalid_streak: 'Skipped: repeated unusable answers',
+};
 
 /** What became of a call that did not run cleanly: "Skipped: daily limit", "Skipped: Background AI off", "Skipped: repeated unusable answers", "Failed"; "" when it ran. */
 export function outcomeLabel(call: Pick<UtilityCall, 'outcome' | 'reason'>): string {
@@ -75,7 +78,8 @@ export function dayText(d: UtilityDay): string {
   const parts = [`${count(d.calls)} ${d.calls === 1 ? 'call' : 'calls'}`];
   if (d.errors) parts.push(`${count(d.errors)} failed`);
   if (d.skipped) parts.push(`${count(d.skipped)} skipped`);
-  if (d.calls) parts.push(tokenText({ input_tokens: d.input_tokens, output_tokens: d.output_tokens, estimated: d.estimated }));
+  if (d.calls)
+    parts.push(tokenText({ input_tokens: d.input_tokens, output_tokens: d.output_tokens, estimated: d.estimated }));
   if (d.credits) parts.push(`${formatCredits(d.credits)} credits`);
   return parts.join(' · ');
 }
@@ -87,7 +91,8 @@ export function dayLabel(day: string, today: string): string {
   const yesterday = date(today);
   yesterday.setDate(yesterday.getDate() - 1);
   const pad = (n: number) => String(n).padStart(2, '0');
-  if (day === `${yesterday.getFullYear()}-${pad(yesterday.getMonth() + 1)}-${pad(yesterday.getDate())}`) return 'Yesterday';
+  if (day === `${yesterday.getFullYear()}-${pad(yesterday.getMonth() + 1)}-${pad(yesterday.getDate())}`)
+    return 'Yesterday';
   return date(day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
@@ -95,7 +100,12 @@ export function dayLabel(day: string, today: string): string {
  * The newest page merged over the calls already shown (newest first; IDs grow by one): new calls go on top. When
  * the newest page does not reach back to them (more new calls than a page), it replaces them and its `next` applies.
  */
-export function mergeCalls(shown: UtilityCall[], shownNext: number | undefined, newest: UtilityCall[], newestNext: number | undefined): { calls: UtilityCall[]; next: number | undefined } {
+export function mergeCalls(
+  shown: UtilityCall[],
+  shownNext: number | undefined,
+  newest: UtilityCall[],
+  newestNext: number | undefined,
+): { calls: UtilityCall[]; next: number | undefined } {
   const top = shown[0]?.id ?? 0;
   const oldest = newest[newest.length - 1]?.id ?? 0;
   if (!shown.length || (newestNext !== undefined && oldest > top + 1)) return { calls: newest, next: newestNext };

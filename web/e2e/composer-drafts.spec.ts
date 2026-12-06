@@ -2,7 +2,11 @@
 import { attach, PNG, sidebarRow as row, useVisionMock } from './composer-helpers';
 import { conversation, expect, lastUserText, newThread, send, startThread, test, threadState } from './harness';
 
-test('a Thread\'s unsent draft and its attached file survive a switch to another Thread and a reload', async ({ page, project, model }) => {
+test("a Thread's unsent draft and its attached file survive a switch to another Thread and a reload", async ({
+  page,
+  project,
+  model,
+}) => {
   model.reply('draft thread A', 'Reply in A.').title('draft thread A', 'Draft A');
   model.reply('draft thread B', 'Reply in B.').title('draft thread B', 'Draft B');
   await startThread(page, project, 'draft thread A');
@@ -24,7 +28,9 @@ test('a Thread\'s unsent draft and its attached file survive a switch to another
   await expect(chip).toBeVisible();
   // The draft is written shortly after the last change; wait until it holds the finished upload.
   const id = a.split('#task=')[1];
-  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k) ?? '', `uam.draft.${id}`)).toMatch(/half a thought.*notes\.txt|notes\.txt.*half a thought/);
+  await expect
+    .poll(() => page.evaluate((k) => localStorage.getItem(k) ?? '', `uam.draft.${id}`))
+    .toMatch(/half a thought.*notes\.txt|notes\.txt.*half a thought/);
 
   await row(page, 'Draft B').click();
   await expect(conversation(page).getByText('Reply in B.')).toBeVisible();
@@ -39,10 +45,20 @@ test('a Thread\'s unsent draft and its attached file survive a switch to another
   await expect(conversation(page).getByText('Reply in A.')).toBeVisible();
   await expect(box).toHaveValue('half a thought');
   await expect(chip).toBeVisible();
-  expect(model.served().map((s) => s.fixture).filter((f) => f.startsWith('reply'))).toEqual(['reply draft thread A', 'reply draft thread B']);
+  expect(
+    model
+      .served()
+      .map((s) => s.fixture)
+      .filter((f) => f.startsWith('reply')),
+  ).toEqual(['reply draft thread A', 'reply draft thread B']);
 });
 
-test('attached files go with the message; the transcript shows the image and the file, also after a reload', async ({ page, uam, project, model }) => {
+test('attached files go with the message; the transcript shows the image and the file, also after a reload', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
   const restore = await useVisionMock(uam);
   try {
     model.reply('first look', 'Ready.');

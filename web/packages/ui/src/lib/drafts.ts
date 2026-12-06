@@ -28,7 +28,8 @@ export interface Draft {
 
 const KINDS: ReadonlySet<string> = new Set(['image', 'pdf', 'text']);
 
-export const draftEmpty = (d: Draft): boolean => !d.text.trim() && d.files.length === 0 && d.attachments.length === 0 && !d.settings;
+export const draftEmpty = (d: Draft): boolean =>
+  !d.text.trim() && d.files.length === 0 && d.attachments.length === 0 && !d.settings;
 
 /** The stored form, or null when there is nothing worth keeping (the key goes). */
 export function serializeDraft(d: Draft): string | null {
@@ -48,12 +49,19 @@ export function parseDraft(raw: string | null): Draft | null {
       ? o.attachments.flatMap((a): DraftAttachment[] => {
           if (!a || typeof a !== 'object') return [];
           const { id, name, size, kind } = a as Record<string, unknown>;
-          return typeof id === 'string' && id && typeof name === 'string' && KINDS.has(String(kind)) ? [{ id, name, size: typeof size === 'number' ? size : 0, kind: kind as Kind }] : [];
+          return typeof id === 'string' && id && typeof name === 'string' && KINDS.has(String(kind))
+            ? [{ id, name, size: typeof size === 'number' ? size : 0, kind: kind as Kind }]
+            : [];
         })
       : [];
-    const settings = o.settings && typeof o.settings === 'object' ? o.settings as Record<string, unknown> : null;
+    const settings = o.settings && typeof o.settings === 'object' ? (o.settings as Record<string, unknown>) : null;
     const d: Draft = { text, files, attachments };
-    if (settings && typeof settings.model === 'string' && typeof settings.effort === 'string' && typeof settings.context_size === 'string') {
+    if (
+      settings &&
+      typeof settings.model === 'string' &&
+      typeof settings.effort === 'string' &&
+      typeof settings.context_size === 'string'
+    ) {
       d.settings = { model: settings.model, effort: settings.effort, context_size: settings.context_size };
     }
     return draftEmpty(d) ? null : d;
@@ -72,26 +80,54 @@ export function sweepsStale(snapshot: { save_error?: string }): boolean {
 }
 
 /** Draft keys whose Task (or, for a new Task's, Project) is gone, from every storage key and the ids that still exist. */
-export function staleDraftKeys(keys: readonly string[], liveIds: Iterable<string>, liveProjects: Iterable<string>): string[] {
+export function staleDraftKeys(
+  keys: readonly string[],
+  liveIds: Iterable<string>,
+  liveProjects: Iterable<string>,
+): string[] {
   const live = new Set(liveIds);
   const projects = new Set(liveProjects);
-  return keys.filter((k) => (k.startsWith(NEW_PREFIX) ? !projects.has(k.slice(NEW_PREFIX.length)) : k.startsWith(DRAFT_PREFIX) && !live.has(k.slice(DRAFT_PREFIX.length))));
+  return keys.filter((k) =>
+    k.startsWith(NEW_PREFIX)
+      ? !projects.has(k.slice(NEW_PREFIX.length))
+      : k.startsWith(DRAFT_PREFIX) && !live.has(k.slice(DRAFT_PREFIX.length)),
+  );
 }
 
 /**
  * A new Task's settings after a picker change, by the service's rule for a Task's: an effort
  * or context size not given survives a model change only where the new model offers it.
  */
-export function changeSettings(s: TaskSettings, body: Partial<Omit<TaskSettings, 'provider'>>, next?: Pick<Model, 'efforts' | 'context_sizes'>): TaskSettings {
+export function changeSettings(
+  s: TaskSettings,
+  body: Partial<Omit<TaskSettings, 'provider'>>,
+  next?: Pick<Model, 'efforts' | 'context_sizes'>,
+): TaskSettings {
   const out = { ...s, ...body };
   if (body.model !== undefined && body.model !== s.model) {
     if (body.effort === undefined && !next?.efforts?.includes(out.effort)) out.effort = '';
-    if (body.context_size === undefined && !next?.context_sizes?.some((c) => c.id === out.context_size)) out.context_size = 'default';
+    if (body.context_size === undefined && !next?.context_sizes?.some((c) => c.id === out.context_size))
+      out.context_size = 'default';
   }
   return out;
 }
 
 /** The create request for a new Task's first Send: its settings and custom agent, no prompt (the message follows once it exists). */
-export function createRequest(projectId: string, s: TaskSettings & { agent?: string; output_style?: string; skills?: string[] }, requestId: string) {
-  return { project_id: projectId, provider: s.provider, model: s.model || undefined, effort: s.effort, context_size: s.context_size, mode: s.mode, ...(s.agent ? { agent: s.agent } : {}), ...(s.output_style ? { output_style: s.output_style } : {}), ...(s.skills ? { skills: s.skills } : {}), request_id: requestId };
+export function createRequest(
+  projectId: string,
+  s: TaskSettings & { agent?: string; output_style?: string; skills?: string[] },
+  requestId: string,
+) {
+  return {
+    project_id: projectId,
+    provider: s.provider,
+    model: s.model || undefined,
+    effort: s.effort,
+    context_size: s.context_size,
+    mode: s.mode,
+    ...(s.agent ? { agent: s.agent } : {}),
+    ...(s.output_style ? { output_style: s.output_style } : {}),
+    ...(s.skills ? { skills: s.skills } : {}),
+    request_id: requestId,
+  };
 }

@@ -10,7 +10,12 @@ const commitFixtures = (dir: string, files: Record<string, string>) => {
   git(dir, 'commit', '-q', '-m', 'fixtures');
 };
 
-test('renamed, binary, oversized, deleted, glob-named and risky files each read as what they are', async ({ page, project, model, workdir }) => {
+test('renamed, binary, oversized, deleted, glob-named and risky files each read as what they are', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   commitFixtures(workdir, {
     'old.txt': Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n') + '\n',
     'gone.txt': 'bye 1\nbye 2\n',
@@ -31,11 +36,19 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
     'echo create > db/migrations/001_init.sql',
     'echo package auth > auth/token.go',
   ].join(' && ');
-  model.toolRound('change every kind of file', [
-    bash('call_mix', shell),
-    // f[AB].txt is also a pathspec for fA.txt, which sorts first; its diff must name it alone.
-    { id: 'call_glob', name: 'edit', arguments: { path: path.join(workdir, 'f[AB].txt'), old_str: 'glob', new_str: 'glob\nmore' } },
-  ], 'Every kind changed.');
+  model.toolRound(
+    'change every kind of file',
+    [
+      bash('call_mix', shell),
+      // f[AB].txt is also a pathspec for fA.txt, which sorts first; its diff must name it alone.
+      {
+        id: 'call_glob',
+        name: 'edit',
+        arguments: { path: path.join(workdir, 'f[AB].txt'), old_str: 'glob', new_str: 'glob\nmore' },
+      },
+    ],
+    'Every kind changed.',
+  );
   await startYoloThread(page, project, 'change every kind of file');
   await expect(conversation(page).getByText('Every kind changed.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -47,13 +60,23 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
   const card = (name: string) => changedFile(panel, name);
 
   // The list: files by folder, the ones at the root first; a file that deserves a closer look says why on its row.
-  const risky = { '.github/workflows/ci.yml': 'CI workflow', 'Dockerfile': 'Docker', 'package-lock.json': 'Lockfile', 'db/migrations/001_init.sql': 'Migration', 'auth/token.go': 'Auth/security' };
+  const risky = {
+    '.github/workflows/ci.yml': 'CI workflow',
+    Dockerfile: 'Docker',
+    'package-lock.json': 'Lockfile',
+    'db/migrations/001_init.sql': 'Migration',
+    'auth/token.go': 'Auth/security',
+  };
   await expect(files).toHaveCount(11);
-  const order = await files.evaluateAll((bs) => bs.map((b) => /^Go to (.*?), /.exec(b.getAttribute('aria-label') ?? '')?.[1] ?? ''));
+  const order = await files.evaluateAll((bs) =>
+    bs.map((b) => /^Go to (.*?), /.exec(b.getAttribute('aria-label') ?? '')?.[1] ?? ''),
+  );
   expect(order.slice(-3)).toEqual(['.github/workflows/ci.yml', 'auth/token.go', 'db/migrations/001_init.sql']);
   expect(order.slice(0, 8).every((name) => !name.includes('/'))).toBe(true);
-  for (const [name, label] of Object.entries(risky)) await expect(row(name).getByText(label, { exact: true })).toBeVisible();
-  for (const name of ['new.txt', 'fA.txt', 'f[AB].txt']) await expect(row(name).getByText(/^(CI workflow|Docker|Lockfile|Migration|Deploy|Auth\/security)$/)).toHaveCount(0);
+  for (const [name, label] of Object.entries(risky))
+    await expect(row(name).getByText(label, { exact: true })).toBeVisible();
+  for (const name of ['new.txt', 'fA.txt', 'f[AB].txt'])
+    await expect(row(name).getByText(/^(CI workflow|Docker|Lockfile|Migration|Deploy|Auth\/security)$/)).toHaveCount(0);
   // Each row counts its file: a rename only its changed line, a binary file none, a deleted file its removed lines.
   await expect(row('new.txt')).toHaveAccessibleName(/^Go to new\.txt, \+1 −0, renamed, from old\.txt/);
   await expect(row('new.txt')).toContainText('from old.txt');
@@ -94,14 +117,27 @@ test('renamed, binary, oversized, deleted, glob-named and risky files each read 
   await expect((await card('fA.txt')).getByRole('row', { name: /\+ more-a$/ })).toBeVisible();
 });
 
-test('an open file reverts one hunk, Viewed and comments last over a reload, a file reads its diff when it opens, and the panel rereads and resizes', async ({ page, project, model, workdir }) => {
+test('an open file reverts one hunk, Viewed and comments last over a reload, a file reads its diff when it opens, and the panel rereads and resizes', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   const file = path.join(workdir, 'file.txt');
   const notes = path.join(workdir, 'notes.txt');
   commitFixtures(workdir, { 'file.txt': Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n') + '\n' });
-  chain(model, 'edit two places', [
-    [{ id: 'call_top', name: 'edit', arguments: { path: file, old_str: 'line 2\n', new_str: 'LINE 2\n' } }, { id: 'call_notes', name: 'create', arguments: { path: notes, file_text: 'note one\n' } }],
-    [{ id: 'call_bottom', name: 'edit', arguments: { path: file, old_str: 'line 28\n', new_str: 'LINE 28\n' } }],
-  ], 'Edited two places.');
+  chain(
+    model,
+    'edit two places',
+    [
+      [
+        { id: 'call_top', name: 'edit', arguments: { path: file, old_str: 'line 2\n', new_str: 'LINE 2\n' } },
+        { id: 'call_notes', name: 'create', arguments: { path: notes, file_text: 'note one\n' } },
+      ],
+      [{ id: 'call_bottom', name: 'edit', arguments: { path: file, old_str: 'line 28\n', new_str: 'LINE 28\n' } }],
+    ],
+    'Edited two places.',
+  );
   await startYoloThread(page, project, 'edit two places');
   await expect(conversation(page).getByText('Edited two places.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -127,7 +163,9 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   await noted.getByRole('button', { name: 'Comment on line 1' }).click();
   await noted.getByRole('textbox', { name: 'Comment on line 1' }).fill('Reword this note.');
   await noted.getByRole('button', { name: 'Add comment' }).click();
-  await expect(panel.getByRole('region', { name: 'Review comments' }).getByRole('listitem')).toHaveText('notes.txt:1 Reword this note.');
+  await expect(panel.getByRole('region', { name: 'Review comments' }).getByRole('listitem')).toHaveText(
+    'notes.txt:1 Reword this note.',
+  );
 
   await page.reload();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -135,12 +173,16 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   panel = await changesPanel(page);
   await expect(panel.getByRole('checkbox', { name: 'Viewed file.txt' })).toBeChecked();
   await expect(panel.getByRole('checkbox', { name: 'Viewed notes.txt' })).not.toBeChecked();
-  await expect(panel.getByRole('region', { name: 'Review comments' }).getByRole('listitem')).toHaveText('notes.txt:1 Reword this note.');
+  await expect(panel.getByRole('region', { name: 'Review comments' }).getByRole('listitem')).toHaveText(
+    'notes.txt:1 Reword this note.',
+  );
   await expect(panel.getByText('1 of 2 viewed')).toBeVisible();
 
   // The list reads no diff; a file reads its own when it opens.
   await expect(panel.getByRole('row')).toHaveCount(0);
-  const diffRead = page.waitForRequest((r) => r.url().includes('/changes/file?') && new URL(r.url()).searchParams.get('path') === 'file.txt');
+  const diffRead = page.waitForRequest(
+    (r) => r.url().includes('/changes/file?') && new URL(r.url()).searchParams.get('path') === 'file.txt',
+  );
   edited = await card('file.txt');
   await diffRead;
   await expect(edited.getByRole('row', { name: /\+ LINE 2$/ })).toBeVisible();
@@ -199,9 +241,24 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   await expect.poll(width).toBe(start);
 });
 
-test("an edit call's recorded diff in the transcript shows 400 rows until Show all", async ({ page, project, model, workdir }) => {
+test("an edit call's recorded diff in the transcript shows 400 rows until Show all", async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
   const file = path.join(workdir, 'long.txt');
-  model.toolRound('create a long file', [{ id: 'call_long', name: 'create', arguments: { path: file, file_text: Array.from({ length: 500 }, (_, i) => `row ${i + 1}`).join('\n') + '\n' } }], 'Long file created.');
+  model.toolRound(
+    'create a long file',
+    [
+      {
+        id: 'call_long',
+        name: 'create',
+        arguments: { path: file, file_text: Array.from({ length: 500 }, (_, i) => `row ${i + 1}`).join('\n') + '\n' },
+      },
+    ],
+    'Long file created.',
+  );
   await startYoloThread(page, project, 'create a long file');
   const conv = conversation(page);
   await expect(conv.getByText('Long file created.')).toBeVisible();
@@ -222,14 +279,21 @@ test("an edit call's recorded diff in the transcript shows 400 rows until Show a
 
 test('Changes lists at most 1000 changed files and says so', async ({ page, project, model }) => {
   // Copilot's session tracking records none of a shell write this big, so the files read as the folder's other changes.
-  model.toolRound('write many files', [bash('call_many', 'mkdir many && for i in $(seq 1001 2005); do echo $i > many/f$i.txt; done')], 'Wrote many files.');
+  model.toolRound(
+    'write many files',
+    [bash('call_many', 'mkdir many && for i in $(seq 1001 2005); do echo $i > many/f$i.txt; done')],
+    'Wrote many files.',
+  );
   await startYoloThread(page, project, 'write many files');
   await expect(conversation(page).getByText('Wrote many files.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await page.getByRole('button', { name: /^Open changes/ }).click();
   const panel = await changesPanel(page);
   await expect(panel.getByText('Showing the first 1000 changed files.')).toBeVisible();
-  await panel.getByRole('region', { name: 'Also changed in this folder' }).getByRole('button', { name: /^1,?000 other changed files/ }).click();
+  await panel
+    .getByRole('region', { name: 'Also changed in this folder' })
+    .getByRole('button', { name: /^1,?000 other changed files/ })
+    .click();
   const other = panel.getByRole('region', { name: 'Also changed in this folder' }).getByRole('listitem');
   await expect(other).toHaveCount(1000);
   await expect(other.filter({ hasText: 'many/f2000.txt' })).toHaveCount(1);
