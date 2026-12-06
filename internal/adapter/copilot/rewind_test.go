@@ -76,9 +76,7 @@ func rewindConversation(t *testing.T) (*conversation, *rewindFakeSession, *webPr
 func TestNativeRewindPreviewBindsExactSuffix(t *testing.T) {
 	c, sess, _ := rewindConversation(t)
 	got, err := c.PreviewRewind(context.Background(), "message-2")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if got.UserEventID != "event-2" || got.TailEventID != "idle-3" || got.Turns != 2 || !reflect.DeepEqual(got.Discarded, []string{"message-2", "message-3"}) {
 		t.Fatalf("boundary = %+v", got)
 	}

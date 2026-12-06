@@ -28,13 +28,9 @@ func TestWaybillLiveNanoAIUSumsToSession(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	client, err := newSDKClient()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	defer client.ForceStop()
-	if err := client.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, client.Start(ctx))
 	c := client.(sdkClientAdapter).c
 	session, err := c.CreateSession(ctx, &copilot.CreateSessionOptions{
 		Model: "gpt-6-luna", WorkingDirectory: t.TempDir(),
@@ -45,9 +41,7 @@ func TestWaybillLiveNanoAIUSumsToSession(t *testing.T) {
 			return &rpc.PermissionDecisionReject{}, nil
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	defer func() {
 		_ = session.Disconnect()
 		cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)

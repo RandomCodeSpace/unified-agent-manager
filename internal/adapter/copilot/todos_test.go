@@ -236,9 +236,7 @@ func TestWebOpenResumeReadsTheTodosOnce(t *testing.T) {
 		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 		sink := &recSink{}
 		conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: "conv-1", Workdir: "/work", Events: sink})
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		defer func() { _ = conv.Close(context.Background()) }()
 		h := webHarness{p: p, fc: fc, fs: fc.sessions[0], conv: conv, sink: sink}
 		waitFor(t, "the read on resume", func() bool { return h.fs.todoReadCount() == 1 })
@@ -411,9 +409,7 @@ func TestWebTurnEndIsReleasedByAStallTheNextTurnAndClose(t *testing.T) {
 
 	// So does closing the conversation.
 	n = hold()
-	if err := h.conv.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Close(ctx))
 	if got := turnEndOrder(h, n); !slices.Equal(got, []string{"completed"}) {
 		t.Fatalf("events = %v", got)
 	}

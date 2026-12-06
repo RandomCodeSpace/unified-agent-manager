@@ -89,19 +89,13 @@ func aimockCLI() string {
 func startAimock(t *testing.T, fixtures []mockFixture) *aimockServer {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{"fixtures": fixtures})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	file := filepath.Join(t.TempDir(), "fixtures.json")
-	if err := os.WriteFile(file, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(file, data, 0o600))
 	s := &aimockServer{}
 	cmd := exec.Command("node", aimockCLI(), "-h", "127.0.0.1", "-p", "0", "-f", file, "--strict", "--log-level", "info") // #nosec G204 -- the test's own aimock and fixture file.
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	cmd.Stderr = cmd.Stdout
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start aimock: %v", err)
@@ -348,16 +342,12 @@ func TestAimockShellPermission(t *testing.T) {
 				toolCall("call_shell", "bash", map[string]any{"command": command, "description": "Write the marker file"})))
 			th := openAimock(t, ctx, mock, agentapi.OpenRequest{Workdir: dir})
 			from := len(th.sink.all())
-			if err := th.conv.Send(ctx, agentapi.Prompt{Text: "run the shell"}); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "run the shell"}))
 			perm := th.awaitPermission(t, ctx, from)
 			if !strings.Contains(perm.Detail, command) || perm.ToolCallID != "call_shell" {
 				t.Fatalf("permission = %+v, want the command of call_shell", perm)
 			}
-			if err := th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: tc.decision}); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: tc.decision}))
 			if turn := th.turnEnd(t, ctx, from); turn.State != agentapi.TurnCompleted {
 				t.Fatalf("turn = %+v", turn)
 			}
@@ -395,16 +385,12 @@ func TestAimockFileEditIsTracked(t *testing.T) {
 		toolCall("call_create", "create", map[string]any{"path": path, "file_text": "first line\nsecond line\n"})))
 	th := openAimock(t, ctx, mock, agentapi.OpenRequest{Workdir: dir})
 	from := len(th.sink.all())
-	if err := th.conv.Send(ctx, agentapi.Prompt{Text: "create the notes"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "create the notes"}))
 	perm := th.awaitPermission(t, ctx, from)
 	if perm.ToolCallID != "call_create" {
 		t.Fatalf("permission = %+v, want call_create's", perm)
 	}
-	if err := th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "approve_once"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "approve_once"}))
 	if turn := th.turnEnd(t, ctx, from); turn.State != agentapi.TurnCompleted {
 		t.Fatalf("turn = %+v", turn)
 	}
@@ -429,9 +415,7 @@ func TestAimockHostTools(t *testing.T) {
 	defer cancel()
 	dir := t.TempDir()
 	shown := filepath.Join(dir, "report.md")
-	if err := os.WriteFile(shown, []byte("# Report\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(shown, []byte("# Report\n"), 0o600))
 	var mu sync.Mutex
 	var calls []agentapi.HostToolCall
 	// uam_show_file is the adapter's own tool; uam_echo stands for the web
@@ -498,9 +482,7 @@ func TestAimockResume(t *testing.T) {
 		t.Fatalf("turn = %+v", turn)
 	}
 	id := th.conv.ID()
-	if err := th.conv.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, th.conv.Close(ctx))
 	reopened := aimockThread{p: th.p, sink: &recSink{}, dir: th.dir}
 	conv, err := th.p.Open(ctx, agentapi.OpenRequest{SessionID: uuid.NewString(), ConversationID: id, Workdir: th.dir, Events: reopened.sink})
 	if err != nil {
@@ -508,9 +490,7 @@ func TestAimockResume(t *testing.T) {
 	}
 	reopened.conv = conv
 	h, err := conv.History(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	var got []string
 	for _, it := range h.Items {
 		got = append(got, string(it.Kind)+": "+it.Text)
@@ -545,13 +525,9 @@ func TestAimockCancelMidTurn(t *testing.T) {
 	mock := startAimock(t, []mockFixture{slow, reply("quick answer", "Quick.")})
 	th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
 	from := len(th.sink.all())
-	if err := th.conv.Send(ctx, agentapi.Prompt{Text: "slow answer"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "slow answer"}))
 	awaitEvent(t, ctx, th.sink, from, "the slow reply to stream", func(e agentapi.Event) bool { return e.Kind == agentapi.EventDelta })
-	if err := th.conv.Cancel(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, th.conv.Cancel(ctx))
 	if turn := th.turnEnd(t, ctx, from); turn.State != agentapi.TurnCancelled {
 		t.Fatalf("cancelled turn = %+v", turn)
 	}

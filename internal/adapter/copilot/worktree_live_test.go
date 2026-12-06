@@ -36,12 +36,8 @@ func TestWorktreeLiveProbe(t *testing.T) {
 	}
 	for name, body := range files {
 		p := filepath.Join(repo, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.MkdirAll(filepath.Dir(p), 0o700))
+		mustOK(t, os.WriteFile(p, []byte(body), 0o600))
 	}
 	git := func(dir string, args ...string) {
 		t.Helper()
@@ -54,29 +50,21 @@ func TestWorktreeLiveProbe(t *testing.T) {
 	git(repo, "add", "-A")
 	git(repo, "commit", "-q", "-m", "probe")
 	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	var b [4]byte
 	_, _ = rand.Read(b[:])
 	tag := hex.EncodeToString(b[:])
 	probeRoot := filepath.Join(home, ".uam", "worktrees", "uam-probe-"+tag)
 	worktree := filepath.Join(probeRoot, "uam-"+tag)
-	if err := os.MkdirAll(probeRoot, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.MkdirAll(probeRoot, 0o700))
 	defer func() { _ = os.RemoveAll(probeRoot) }()
 	git(repo, "worktree", "add", "-q", "-b", "uam/"+tag, worktree, "main")
 	defer git(repo, "worktree", "remove", "--force", worktree)
 
 	client, err := newSDKClient()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	defer client.ForceStop()
-	if err := client.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, client.Start(ctx))
 	c := client.(sdkClientAdapter).c
 	type result struct {
 		trusted     bool

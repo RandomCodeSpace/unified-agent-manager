@@ -25,14 +25,10 @@ const sessionList = `[
 func TestPreviousListsTheExactDirectoryNewestFirst(t *testing.T) {
 	t.Parallel()
 	var listed []copilot.SessionMetadata
-	if err := json.Unmarshal([]byte(sessionList), &listed); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal([]byte(sessionList), &listed))
 	fc := &fakeClient{listed: listed}
 	got, err := readerProvider(fc).Previous(context.Background(), "/work/project")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if !slices.Equal(fc.listDirs, []string{"/work/project"}) {
 		t.Fatalf("listed %v", fc.listDirs)
 	}
@@ -50,9 +46,7 @@ func TestInUseAsksTheCLI(t *testing.T) {
 	t.Parallel()
 	// Recorded sessions.checkInUse answer while an SDK process held the session.
 	var res rpc.SessionsCheckInUseResult
-	if err := json.Unmarshal([]byte(`{"inUse":["5036d6d8-b2dd-4964-b423-72ef7baf4884"]}`), &res); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal([]byte(`{"inUse":["5036d6d8-b2dd-4964-b423-72ef7baf4884"]}`), &res))
 	fc := &fakeClient{inUse: res.InUse}
 	p := readerProvider(fc)
 	ids := []string{"5036d6d8-b2dd-4964-b423-72ef7baf4884", "e5cc1da2-d847-4205-8e3c-c27a133f0127"}

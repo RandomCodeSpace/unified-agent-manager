@@ -26,13 +26,9 @@ func TestAutopilotStoppedLiveProbe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	client, err := newSDKClient()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	defer client.ForceStop()
-	if err = client.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, client.Start(ctx))
 	c := client.(sdkClientAdapter).c
 	cases := []struct{ name, prompt string }{
 		{"task-complete", "Write the word hi to a.txt in the current directory, then finish the task."},
@@ -82,9 +78,7 @@ func TestAutopilotStoppedLiveProbe(t *testing.T) {
 				}},
 			}
 			s, err := c.CreateSession(ctx, config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			defer func() { _ = s.Disconnect(); _ = c.DeleteSession(context.Background(), s.SessionID) }()
 			if _, err = s.RPC.Mode.Set(ctx, &rpc.ModeSetRequest{Mode: rpc.SessionModeAutopilot}); err != nil {
 				t.Fatal(err)
@@ -99,9 +93,7 @@ func TestAutopilotStoppedLiveProbe(t *testing.T) {
 					t.Fatal("no tool started")
 				}
 				time.Sleep(2 * time.Second)
-				if err = s.Abort(ctx); err != nil {
-					t.Fatal(err)
-				}
+				mustOK(t, s.Abort(ctx))
 			}
 			// The run ends at autopilot_stopped plus a grace for the events
 			// after it, or after a long quiet without it.

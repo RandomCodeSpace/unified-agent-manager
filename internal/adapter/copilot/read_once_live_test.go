@@ -27,21 +27,15 @@ func TestReadOnceLiveProbe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	client, err := newSDKClient()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	defer client.ForceStop()
-	if err = client.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, client.Start(ctx))
 	c := client.(sdkClientAdapter).c
 	const marker = "readonce-note-teal-517"
 	type call struct{ tool, agent, args, result string }
 	run := func(t *testing.T, tools []string, agents []copilot.CustomAgentConfig, prompt string, replace func(n int, in copilot.PostToolUseHookInput) any) ([]call, string) {
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("line one\nsecret word: amber-falcon\nline three\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("line one\nsecret word: amber-falcon\nline three\n"), 0o600))
 		var mu sync.Mutex
 		var calls []call
 		views := 0
@@ -64,14 +58,10 @@ func TestReadOnceLiveProbe(t *testing.T) {
 			}}},
 		}
 		s, err := c.CreateSession(ctx, config)
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		defer func() { _ = s.Disconnect(); _ = c.DeleteSession(context.Background(), s.SessionID) }()
 		reply, err := s.SendAndWait(ctx, copilot.MessageOptions{Prompt: prompt})
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		content := ""
 		if reply != nil {
 			if msg, ok := reply.Data.(*rpc.AssistantMessageData); ok {

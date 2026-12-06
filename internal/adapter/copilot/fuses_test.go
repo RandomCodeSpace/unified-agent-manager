@@ -133,9 +133,7 @@ func TestFusePermissionKindUsesVerifiedCatalog(t *testing.T) {
 	d := newDeclarationTool(func(context.Context, string) (string, error) { return "/tmp/file", nil })
 	defer d.stop()
 	fs := &fakeSession{id: "session", toolCatalogs: []fakeToolCatalog{{tools: mcp}, {tools: after}}}
-	if err := d.catalog(t.Context(), fs, d.tool()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, d.catalog(t.Context(), fs, d.tool()))
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.tools = d.toolGate
@@ -176,9 +174,7 @@ func TestFuseHiddenPermissionLifecycle(t *testing.T) {
 	if err := c.Send(t.Context(), agentapi.Prompt{Text: "continue"}); err != nil {
 		t.Fatalf("hidden request blocked prompt: %v", err)
 	}
-	if err := c.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, c.Close(t.Context()))
 	if len(c.pending) != 0 {
 		t.Fatal("hidden request retained after close")
 	}

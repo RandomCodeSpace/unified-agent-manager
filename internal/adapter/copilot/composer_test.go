@@ -159,9 +159,7 @@ func wantFileAttachments() []copilot.Attachment {
 func TestWebSendAttachesReferencedFiles(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "see @src/a.go and @docs", Files: composerFiles}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "see @src/a.go and @docs", Files: composerFiles}))
 	msg := h.fs.msgs[0]
 	if msg.Prompt != "see @src/a.go and @docs" || msg.DisplayPrompt != "" || msg.Mode != "" || !reflect.DeepEqual(msg.Attachments, wantFileAttachments()) {
 		t.Fatalf("sent %+v", msg)
@@ -185,9 +183,7 @@ func TestWebAttachmentOnlyMessageSendsABlankPrompt(t *testing.T) {
 	ctx := context.Background()
 	data := "png"
 	name := "shot.png"
-	if err := h.conv.Send(ctx, agentapi.Prompt{Attachments: []agentapi.Blob{{Name: name, MIME: "image/png", Data: []byte(data)}}}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Attachments: []agentapi.Blob{{Name: name, MIME: "image/png", Data: []byte(data)}}}))
 	if err := h.conv.Steer(ctx, agentapi.Prompt{Files: composerFiles[:1]}); err != nil { // msg-2
 		t.Fatal(err)
 	}
@@ -225,9 +221,7 @@ func TestWebCommandsListSupportedAndDisabledNativeCommands(t *testing.T) {
 		{Name: "extension", Kind: rpc.SlashCommandKindClient},
 	}
 	got, err := h.conv.Commands(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if len(got) != len(h.fs.commands) {
 		t.Fatalf("catalog dropped commands: %+v", got)
 	}
@@ -245,9 +239,7 @@ func TestWebRunCommandSendsPromptAndRejectsUnsupportedBeforeInvoke(t *testing.T)
 	h := openWeb(t)
 	h.fs.commands = []rpc.SlashCommandInfo{{Name: "probe-skill", Kind: rpc.SlashCommandKindSkill}, {Name: "review", Kind: rpc.SlashCommandKindBuiltin}, {Name: "add-dir", Kind: rpc.SlashCommandKindBuiltin}}
 	h.fs.invoke = &rpc.SlashCommandAgentPromptResult{Prompt: "<skill-context>probe</skill-context>\nARGUMENTS: alpha", DisplayPrompt: "/probe-skill alpha"}
-	if err := h.conv.RunCommand(context.Background(), "probe-skill", agentapi.Prompt{Text: "alpha", Files: composerFiles}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.RunCommand(context.Background(), "probe-skill", agentapi.Prompt{Text: "alpha", Files: composerFiles}))
 	msg := h.fs.msgs[0]
 	if h.fs.invoked[0] != "probe-skill alpha" || msg.Prompt != "<skill-context>probe</skill-context>\nARGUMENTS: alpha" || msg.DisplayPrompt != "/probe-skill alpha" ||
 		msg.Mode != "" || !reflect.DeepEqual(msg.Attachments, wantFileAttachments()) {
@@ -290,9 +282,7 @@ func TestWebModelsReportTheMediaGate(t *testing.T) {
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	models, err := p.Models(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	want := []*agentapi.Media{nil, {Images: true, PDF: true, MaxImages: 3, Types: []string{"image/png", "application/pdf"}}, {}}
 	for i, m := range models {
 		if !reflect.DeepEqual(m.Media, want[i]) {
@@ -308,17 +298,11 @@ func TestWebSendCarriesANamedPDFAsAFile(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("UAM_CONFIG_DIR", config)
 	dir := filepath.Join(config, agentapi.UploadsDir, "task-1", "up-1.d")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.MkdirAll(dir, 0o700))
 	pdf, path := []byte("%PDF-1.4\n%%EOF\n"), filepath.Join(dir, "Forms.pdf")
-	if err := os.WriteFile(path, pdf, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(path, pdf, 0o600))
 	blobs := []agentapi.Blob{{Name: "Forms.pdf", MIME: "application/pdf", Data: pdf, Path: path}}
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "read it", Files: composerFiles[:1], Attachments: blobs}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "read it", Files: composerFiles[:1], Attachments: blobs}))
 	want := append(wantFileAttachments()[:1], &rpc.AttachmentFile{Path: path, DisplayName: "Forms.pdf"})
 	if got := h.fs.msgs[0].Attachments; !reflect.DeepEqual(got, want) {
 		t.Fatalf("attachments = %+v", got)
@@ -343,9 +327,7 @@ func TestWebSendCarriesANamedPDFAsAFile(t *testing.T) {
 	}
 
 	// Removed from disk, it keeps its name and type.
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.Remove(path))
 	h.fs.events = []copilot.SessionEvent{ev("u1", live)}
 	history, err := h.conv.History(context.Background())
 	if err != nil || len(history.Items) != 1 || !reflect.DeepEqual(history.Items[0].Attachments, []agentapi.Attachment{{Name: "Forms.pdf", MIME: "application/pdf", NotNative: true}}) {
@@ -361,18 +343,12 @@ func TestWebSendCarriesLargeTextAsAPath(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("UAM_CONFIG_DIR", config)
 	dir := filepath.Join(config, agentapi.UploadsDir, "task-1", "up-1.d")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.MkdirAll(dir, 0o700))
 	large, path := bytes.Repeat([]byte("a log line\n"), 1000), filepath.Join(dir, "build.log")
-	if err := os.WriteFile(path, large, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(path, large, 0o600))
 	small := []byte("one line\n")
 	blobs := []agentapi.Blob{{Name: "build.log", MIME: "text/plain", Data: large, Path: path}, {Name: "note.txt", MIME: "text/plain", Data: small}}
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "read it", Attachments: blobs}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "read it", Attachments: blobs}))
 	data, name := base64.StdEncoding.EncodeToString(small), "note.txt"
 	want := []copilot.Attachment{&rpc.AttachmentFile{Path: path, DisplayName: "build.log"}, &rpc.AttachmentBlob{Data: &data, MIMEType: "text/plain", DisplayName: &name}}
 	if got := h.fs.msgs[0].Attachments; !reflect.DeepEqual(got, want) {
@@ -397,12 +373,8 @@ func TestUploadFileStaysInsideTheUploadStore(t *testing.T) {
 	write := func(parts ...string) string {
 		t.Helper()
 		path := filepath.Join(parts...)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, pdf, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		mustOK(t, os.WriteFile(path, pdf, 0o600))
 		return path
 	}
 	stored := write(config, agentapi.UploadsDir, "task-1", "up-1.d", "Forms.pdf")
@@ -430,9 +402,7 @@ func TestWebSendCarriesUploadsAsBlobsAndShowsThem(t *testing.T) {
 	h := openWeb(t)
 	png := []byte("\x89PNG\r\n\x1a\nimage")
 	blobs := []agentapi.Blob{{Name: "shot.png", MIME: "image/png", Data: png}}
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "look", Files: composerFiles[:1], Attachments: blobs}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "look", Files: composerFiles[:1], Attachments: blobs}))
 	data, name := base64.StdEncoding.EncodeToString(png), "shot.png"
 	want := append(wantFileAttachments()[:1], &rpc.AttachmentBlob{Data: &data, MIMEType: "image/png", DisplayName: &name})
 	if got := h.fs.msgs[0].Attachments; !reflect.DeepEqual(got, want) {

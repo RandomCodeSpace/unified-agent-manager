@@ -26,9 +26,7 @@ import (
 func settledJournal(t *testing.T) []copilot.SessionEvent {
 	t.Helper()
 	f, err := os.Open("testdata/settled-subagent.events.jsonl")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	defer func() { _ = f.Close() }()
 	var evs []copilot.SessionEvent
 	lines := bufio.NewScanner(f)
@@ -40,14 +38,25 @@ func settledJournal(t *testing.T) []copilot.SessionEvent {
 		}
 		evs = append(evs, ev)
 	}
-	if err := lines.Err(); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, lines.Err())
 	return evs
 }
 
 func readerProvider(fc *fakeClient) *webProvider {
 	return newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+}
+
+// recorded is journal as the CLI serves it: its events a second apart and
+// round-tripped through the SDK's recorded-event decoder.
+func recorded(t *testing.T, journal []copilot.SessionEvent) []copilot.SessionEvent {
+	t.Helper()
+	for i := range journal {
+		journal[i].Timestamp = journal[i].Timestamp.Add(time.Duration(i) * time.Second)
+	}
+	body, err := json.Marshal(journal)
+	mustOK(t, err)
+	mustOK(t, json.Unmarshal(body, &journal))
+	return journal
 }
 
 // Round-trip the native payloads through the SDK's recorded-event decoder,
@@ -66,17 +75,7 @@ func skillJournal(t *testing.T) []copilot.SessionEvent {
 		agentEv("skill-1", "child", &rpc.SkillInvokedRefData{Name: "review", ContentID: "sha256:unresolved", ContentLength: 4}),
 		ev("a1", &rpc.AssistantMessageData{MessageID: "a1", Content: "The build passes."}),
 	}
-	for i := range journal {
-		journal[i].Timestamp = journal[i].Timestamp.Add(time.Duration(i) * time.Second)
-	}
-	body, err := json.Marshal(journal)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(body, &journal); err != nil {
-		t.Fatal(err)
-	}
-	return journal
+	return recorded(t, journal)
 }
 
 // wantSkillLoads is what skillJournal records: each load once, the body
@@ -95,9 +94,7 @@ func TestReadHistoryKeepsSkillLoadsOutOfTheTranscript(t *testing.T) {
 	p := readerProvider(fc)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	h, err := p.ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "skills"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if got := itemIDs(h.Items); !reflect.DeepEqual(got, []string{"u1", "a1"}) || h.Truncated || len(fc.reads) != len(fc.journal) || len(fc.resume) != 0 || len(fc.create) != 0 {
 		t.Fatalf("history items %v, truncated %v, reads %d, resume %d, create %d", got, h.Truncated, len(fc.reads), len(fc.resume), len(fc.create))
 	}
@@ -105,16 +102,12 @@ func TestReadHistoryKeepsSkillLoadsOutOfTheTranscript(t *testing.T) {
 		t.Fatalf("skills = %+v, want %+v", h.Skills, wantSkillLoads(fc.journal))
 	}
 	w, err := p.ReadHistoryWindow(context.Background(), agentapi.WindowRequest{ReadRequest: agentapi.ReadRequest{ConversationID: "skills"}, ItemID: "a1", Before: 5})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if got := itemIDs(w.Items); !reflect.DeepEqual(got, []string{"u1", "a1"}) {
 		t.Fatalf("main-agent window = %v", got)
 	}
 	w, err = p.ReadHistoryWindow(context.Background(), agentapi.WindowRequest{ReadRequest: agentapi.ReadRequest{ConversationID: "skills"}, AgentID: "child", Before: 5})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if len(w.Items) != 0 {
 		t.Fatalf("subagent window = %+v", w.Items)
 	}
@@ -128,9 +121,7 @@ func TestReadHistorySkillTextStaysBounded(t *testing.T) {
 	p := readerProvider(fc)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	h, err := p.ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "skills"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if len(h.Items) != 0 || len(h.Skills) != 1 || h.Skills[0].Name != strings.Repeat("界", 85) || h.Skills[0].Description != strings.Repeat("d", maxSkillDescription) {
 		t.Fatalf("history = %+v", h)
 	}
@@ -142,9 +133,7 @@ func TestReadHistoryReadsTheRecordedJournalWithoutResuming(t *testing.T) {
 	p := readerProvider(fc)
 	const id = "e5cc1da2-d847-4205-8e3c-c27a133f0127"
 	h, err := p.ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: id, Workdir: "/work/project"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if len(fc.resume) != 0 || len(fc.create) != 0 {
 		t.Fatalf("reading opened a session: resumed %d, created %d", len(fc.resume), len(fc.create))
 	}
@@ -192,9 +181,7 @@ func TestReadHistoryKeepsTheNewestPagesOfALargeJournal(t *testing.T) {
 	}
 	fc := &fakeClient{journal: journal, pageSize: 1}
 	h, err := readerProvider(fc).ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "c1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if len(fc.reads) != webReadPages+6 || !h.Truncated || len(h.Items) != webReadPages || h.Items[0].ID != "m006" || h.Items[len(h.Items)-1].ID != fmt.Sprintf("m%03d", webReadPages+5) {
 		t.Fatalf("reads %d, truncated %v, items %d from %s", len(fc.reads), h.Truncated, len(h.Items), h.Items[0].ID)
 	}
@@ -227,9 +214,7 @@ func TestReadHistoryCapsBytesAndFinishesTheSnapshot(t *testing.T) {
 	p := readerProvider(fc)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	h, err := p.ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "c1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if !h.Truncated || len(h.Items) != 5 || h.Items[0].ID != "3" || h.Items[4].ID != "7" || len(fc.reads) != 9 || h.Model != "recorded-model" {
 		t.Fatalf("truncated %v; items %d; pages %d; model %q", h.Truncated, len(h.Items), len(fc.reads), h.Model)
 	}
@@ -248,9 +233,7 @@ func TestReadHistoryListsSubagentsBegunBeforeItsPart(t *testing.T) {
 		journal = append(journal, ev(fmt.Sprint(i), userMessage(fmt.Sprint(i), rpc.UserMessageDeliveryIdle, strings.Repeat("x", 3<<20))))
 	}
 	h, err := readerProvider(&fakeClient{journal: journal, pageSize: 1}).ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "c1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if !h.Truncated || slices.ContainsFunc(h.Items, func(it agentapi.Item) bool { return it.AgentID != "" || it.ID == "task-1" }) {
 		t.Fatalf("truncated %v, items %v", h.Truncated, itemIDs(h.Items))
 	}
@@ -282,18 +265,14 @@ func TestReadHistoryKeepsAStoppedSubagentsCallError(t *testing.T) {
 	check("recorded", history(journal).Subagents)
 	read := agentapi.ReadRequest{ConversationID: "c1"}
 	w, err := readerProvider(&fakeClient{journal: journal, pageSize: 2}).ReadSubagents(context.Background(), agentapi.SubagentRequest{ReadRequest: read, AgentID: "sa"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	check("window", w.Subagents)
 	// Its events before a truncated part are drained.
 	for i := range 6 {
 		journal = append(journal, ev(fmt.Sprint(i), userMessage(fmt.Sprint(i), rpc.UserMessageDeliveryIdle, strings.Repeat("x", 3<<20))))
 	}
 	h, err := readerProvider(&fakeClient{journal: journal, pageSize: 1}).ReadHistory(context.Background(), read)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if !h.Truncated {
 		t.Fatal("not truncated")
 	}
@@ -334,9 +313,7 @@ func TestReadHistoryWindowReadsOneAgentWholeAroundAnItem(t *testing.T) {
 	p := readerProvider(fc)
 	read := agentapi.ReadRequest{ConversationID: "c1"}
 	w, err := p.ReadHistoryWindow(context.Background(), agentapi.WindowRequest{ReadRequest: read, ItemID: "u004", Before: 4, After: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if got := itemIDs(w.Items); !slices.Equal(got, []string{"a002", "u003", "t003", "a003", "u004", "t004", "a004"}) || w.At != 4 || w.Start || w.Next != "u005" {
 		t.Fatalf("window = %v at %d, start %v, next %q", got, w.At, w.Start, w.Next)
 	}
@@ -355,9 +332,7 @@ func TestReadHistoryWindowReadsOneAgentWholeAroundAnItem(t *testing.T) {
 	}
 
 	h, err := p.ReadHistory(context.Background(), read)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	for _, it := range h.Items {
 		if it.ID == "t003" && (len(it.Tool.Output) != maxToolText || !it.Clipped) || it.ID != "t003" && it.Clipped {
 			t.Fatalf("history item %s: %+v, clipped %v", it.ID, it.Tool, it.Clipped)
@@ -385,9 +360,7 @@ func TestReadHistoryWindowStartsOverWhenTheJournalIsReplaced(t *testing.T) {
 	p := readerProvider(fc)
 	read := agentapi.ReadRequest{ConversationID: "c1"}
 	w, err := p.ReadHistoryWindow(context.Background(), agentapi.WindowRequest{ReadRequest: read, ItemID: "a001", After: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	// The second pass starts over, reads the grown journal and finds the
 	// item again.
 	if !slices.Equal(itemIDs(w.Items), []string{"a001", "u002", "t002", "a002"}) || w.At != 0 || fc.reads[2].Cursor != nil {
@@ -409,9 +382,7 @@ func TestReadHistoryLeavesToolCallsBegunBeforeItsPartToTheWindow(t *testing.T) {
 	p := readerProvider(fc)
 	read := agentapi.ReadRequest{ConversationID: "c1"}
 	h, err := p.ReadHistory(context.Background(), read)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if !h.Truncated || slices.Contains(itemIDs(h.Items), "early") || h.Items[0].ID != "1" {
 		t.Fatalf("truncated %v, items %v", h.Truncated, itemIDs(h.Items))
 	}
@@ -464,9 +435,7 @@ func TestReadSubagentsReadsTheRecordsUpToOne(t *testing.T) {
 	p := readerProvider(fc)
 	read := agentapi.ReadRequest{ConversationID: "c1"}
 	w, err := p.ReadSubagents(context.Background(), agentapi.SubagentRequest{ReadRequest: read, AgentID: "sa005", Before: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if got := subagentIDs(w.Subagents); !slices.Equal(got, []string{"sa002", "sa003", "sa004", "sa005"}) || w.Start {
 		t.Fatalf("window = %v, start %v", got, w.Start)
 	}
@@ -482,9 +451,7 @@ func TestReadSubagentsReadsTheRecordsUpToOne(t *testing.T) {
 	// Records are as ReadHistory reports them, updated after the requested
 	// one began.
 	h, err := p.ReadHistory(context.Background(), read)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	for _, sa := range w.Subagents {
 		want := h.Subagents[slices.IndexFunc(h.Subagents, func(r agentapi.Subagent) bool { return r.ID == sa.ID })]
 		if !reflect.DeepEqual(sa, want) || sa.Status != agentapi.SubagentCompleted || len(sa.Result) != webResultBytes {
@@ -520,9 +487,7 @@ func TestReadHistoryKeepsShellExitCodes(t *testing.T) {
 		ev("e3", &rpc.ToolExecutionCompleteData{ToolCallID: "view", Success: true, Result: &rpc.ToolExecutionCompleteResult{Content: "text"}}),
 	}
 	h, err := readerProvider(&fakeClient{journal: journal}).ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "c1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if len(h.Items) != 2 || h.Items[0].Tool.ExitCode == nil || *h.Items[0].Tool.ExitCode != 2 || h.Items[1].Tool.ExitCode != nil {
 		t.Fatalf("items = %+v", h.Items)
 	}
@@ -548,9 +513,7 @@ func TestReadHistoryMarksAnUnaskedPermissionDenial(t *testing.T) {
 	p := readerProvider(fc)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	h, err := p.ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "stopped"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	got := map[string]agentapi.ToolCall{}
 	for _, it := range h.Items {
 		if it.Tool != nil {
@@ -581,9 +544,7 @@ func TestReadHistoryMarksACallWaitingOnPermissionPending(t *testing.T) {
 	p := readerProvider(fc)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	h, err := p.ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "cut"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	status := map[string]agentapi.ToolStatus{}
 	for _, it := range h.Items {
 		if it.Tool != nil {
@@ -600,9 +561,7 @@ func TestReadHistoryStartsOverWhenTheJournalIsReplaced(t *testing.T) {
 	grown := windowJournal(3)
 	fc := &fakeClient{journal: windowJournal(2), pageSize: 4, expireRead: 2, grow: grown[10:]}
 	h, err := readerProvider(fc).ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "c1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	// The second pass starts over from the newest end of the grown journal.
 	if ids := itemIDs(h.Items); len(ids) == 0 || ids[len(ids)-1] != "a002" || fc.reads[2].Cursor != nil {
 		t.Fatalf("history = %v", ids)

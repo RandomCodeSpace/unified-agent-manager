@@ -43,9 +43,7 @@ func TestOpenSelectsTheTaskAgentFirst(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fc := &fakeClient{agents: []rpc.AgentInfo{reviewerAgent}}
 			conv, err := openAgent(t, fc, convID, "reviewer")
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			firstProof(conv)
 			fs := fc.sessions[0]
 			if want := slices.Concat([]string{"select reviewer"}, catalogProof); !slices.Equal(fs.toolCalls, want) || fs.agent == nil || fs.agent.ID != "reviewer" {
@@ -59,9 +57,7 @@ func TestOpenSelectsTheTaskAgentFirst(t *testing.T) {
 	// No agent: the session stays on the default agent, as before.
 	fc := &fakeClient{agents: []rpc.AgentInfo{reviewerAgent}}
 	conv, err := openAgent(t, fc, "conv", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	firstProof(conv)
 	if fs := fc.sessions[0]; !slices.Equal(fs.toolCalls, catalogProof) || fs.agent != nil {
 		t.Fatalf("default open RPCs = %v, agent %v", fs.toolCalls, fs.agent)
@@ -99,22 +95,16 @@ func TestSelectedAgentKeepsHostToolsAfterAStaleCatalog(t *testing.T) {
 	t.Parallel()
 	fc := &fakeClient{agents: []rpc.AgentInfo{reviewerAgent}}
 	conv, err := openAgent(t, fc, "", "reviewer")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	firstProof(conv)
 	fs := fc.sessions[0]
 	tools := fc.create[0].Tools.Definitions
 	fs.staleTools = true
 	ctx := context.Background()
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "first"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "first"}))
 	toolsChanged(fs, "mid-turn")
 	fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "next"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "next"}))
 	want := slices.Concat([]string{"select reviewer"}, catalogProof, []string{"clear", "catalog", "select reviewer", "catalog", "restore", "catalog"})
 	if !slices.Equal(fs.toolCalls, want) || !toolsAnswer(t, tools, "next") || fs.agent == nil || fs.agent.ID != "reviewer" {
 		t.Fatalf("tool and agent RPCs %v, agent %v", fs.toolCalls, fs.agent)
@@ -128,9 +118,7 @@ func TestSelectAgentBetweenTurns(t *testing.T) {
 	conv, fs, tools := openProved(t, &fakeClient{agents: []rpc.AgentInfo{reviewerAgent}})
 	sel := conv.(agentapi.AgentSelector)
 	ctx := context.Background()
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "first"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "first"}))
 	if err := sel.SelectAgent(ctx, "reviewer"); !errors.Is(err, agentapi.ErrBusy) || fs.agent != nil {
 		t.Fatalf("select during a turn = %v, agent %v", err, fs.agent)
 	}
@@ -139,9 +127,7 @@ func TestSelectAgentBetweenTurns(t *testing.T) {
 		t.Fatalf("select = %v, agent %v", err, fs.agent)
 	}
 	calls := len(fs.toolCalls)
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "under the agent"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "under the agent"}))
 	if !slices.Equal(fs.toolCalls[calls:], catalogProof) || !toolsAnswer(t, tools, "agent") {
 		t.Fatalf("after the change: RPCs %v", fs.toolCalls[calls:])
 	}
@@ -175,9 +161,7 @@ func TestReloadSelectsTheTaskAgentAgain(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fc := &fakeClient{agents: []rpc.AgentInfo{reviewerAgent}}
 			conv, err := openAgent(t, fc, "conv", "reviewer")
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			firstProof(conv)
 			c := conv.(*conversation)
 			fs := &reloadSession{fakeSession: fc.sessions[0], result: &rpc.CustomizationsReloadResult{}, err: tc.err}
@@ -220,9 +204,7 @@ func openPinned(t *testing.T, convID string) (agentapi.Conversation, *fakeClient
 	t.Helper()
 	fc := &fakeClient{agents: []rpc.AgentInfo{pinnedAgent, reviewerAgent}}
 	conv, err := openAgentWith(t, fc, agentapi.OpenRequest{ConversationID: convID, Agent: "pinned", Model: taskModel, Effort: taskEffort, ContextSize: "default"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	firstProof(conv)
 	return conv, fc, fc.sessions[0]
 }
@@ -248,14 +230,10 @@ func TestAgentModelDoesNotReplaceTheTaskModelOnOpen(t *testing.T) {
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	fc.catalog = catalogOf(declarationToolName, "notes_get", "notes_list")
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "session", ConversationID: "conv", Workdir: t.TempDir(), Events: &recSink{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	fs := fc.sessions[0]
 	fs.current = rpc.CurrentModel{ModelID: copilot.String(taskModel), ReasoningEffort: copilot.String(taskEffort)}
-	if err := conv.(agentapi.AgentSelector).SelectAgent(context.Background(), "pinned"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.(agentapi.AgentSelector).SelectAgent(context.Background(), "pinned"))
 	keptTaskModel(t, fs, "untracked")
 }
 
@@ -267,23 +245,17 @@ func TestAgentModelDoesNotReplaceTheTaskModelLater(t *testing.T) {
 	t.Run("change", func(t *testing.T) {
 		fc := &fakeClient{agents: []rpc.AgentInfo{pinnedAgent}}
 		conv, err := openAgentWith(t, fc, agentapi.OpenRequest{Model: taskModel, Effort: taskEffort, ContextSize: "default"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		firstProof(conv)
 		fs := fc.sessions[0]
 		calls := len(fs.toolCalls)
-		if err := conv.(agentapi.AgentSelector).SelectAgent(ctx, "pinned"); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, conv.(agentapi.AgentSelector).SelectAgent(ctx, "pinned"))
 		if !slices.Equal(fs.toolCalls[calls:], []string{"select pinned", "model " + taskModel}) {
 			t.Fatalf("RPCs %v", fs.toolCalls[calls:])
 		}
 		keptTaskModel(t, fs, "change")
 		// A later SetModel is the selection the next agent change keeps.
-		if err := conv.SetModel(ctx, "gpt-6-luna", "", "default"); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, conv.SetModel(ctx, "gpt-6-luna", "", "default"))
 		if err := conv.(agentapi.AgentSelector).SelectAgent(ctx, ""); err != nil || deref(fs.current.ModelID) != "gpt-6-luna" {
 			t.Fatalf("default agent = %v, model %q", err, deref(fs.current.ModelID))
 		}
@@ -291,15 +263,11 @@ func TestAgentModelDoesNotReplaceTheTaskModelLater(t *testing.T) {
 	t.Run("rebuild", func(t *testing.T) {
 		conv, fc, fs := openPinned(t, "")
 		fs.staleTools = true
-		if err := conv.Send(ctx, agentapi.Prompt{Text: "first"}); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "first"}))
 		toolsChanged(fs, "mid-turn")
 		fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
 		calls := len(fs.toolCalls)
-		if err := conv.Send(ctx, agentapi.Prompt{Text: "next"}); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "next"}))
 		want := []string{"clear", "catalog", "select pinned", "model " + taskModel, "catalog", "restore", "catalog"}
 		if !slices.Equal(fs.toolCalls[calls:], want) || !toolsAnswer(t, fc.create[0].Tools.Definitions, "next") {
 			t.Fatalf("RPCs %v, want %v", fs.toolCalls[calls:], want)
@@ -312,9 +280,7 @@ func TestAgentModelDoesNotReplaceTheTaskModelLater(t *testing.T) {
 		rs := &reloadSession{fakeSession: fs, result: &rpc.CustomizationsReloadResult{}}
 		c.sess = rs
 		calls := len(fs.toolCalls)
-		if err := c.ReloadCustomizations(ctx); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, c.ReloadCustomizations(ctx))
 		if !slices.Equal(fs.toolCalls[calls:], []string{"select pinned", "model " + taskModel}) {
 			t.Fatalf("RPCs %v", fs.toolCalls[calls:])
 		}
@@ -346,9 +312,7 @@ func TestAgentChangeFailsClosedWhenTheTaskModelCannotBeRestored(t *testing.T) {
 	t.Run("change", func(t *testing.T) {
 		fc := &fakeClient{agents: []rpc.AgentInfo{pinnedAgent}}
 		conv, err := openAgentWith(t, fc, agentapi.OpenRequest{Model: taskModel, Effort: taskEffort, ContextSize: "default"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		firstProof(conv)
 		fs := fc.sessions[0]
 		fs.modelErr = errors.New("switch broke")
@@ -370,9 +334,7 @@ func TestRebuildThatCannotKeepTheTaskModelSendsNothing(t *testing.T) {
 	ctx := context.Background()
 	conv, _, fs := openPinned(t, "")
 	fs.staleTools = true
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "first"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "first"}))
 	toolsChanged(fs, "mid-turn")
 	fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
 	fs.mu.Lock()

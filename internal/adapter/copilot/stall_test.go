@@ -195,9 +195,7 @@ func TestWebStopDuringAStallRetryEndsTheTurn(t *testing.T) {
 		startTurn(t, h)
 		h.fs.onEvent(ev("ts-1", &rpc.AssistantTurnStartData{TurnID: "0"}))
 		waitFor(t, "the abort of the stalled request", func() bool { return h.fs.abortCount() == 1 })
-		if err := h.conv.Cancel(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, h.conv.Cancel(context.Background()))
 		abortedIdle(h, 1)
 		if turn := lastTurn(h.sink); turn.State != agentapi.TurnCancelled {
 			t.Fatalf("turn = %+v", turn)
@@ -216,9 +214,7 @@ func TestWebStopDetachesStalledTurnWithoutContinuation(t *testing.T) {
 		startTurn(t, h)
 		h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "0"}))
 		waitFor(t, "the stall abort", func() bool { return h.fs.abortCount() == 1 })
-		if err := h.conv.Cancel(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, h.conv.Cancel(context.Background()))
 		// The CLI acknowledges both aborts but sends no idle.
 		waitFor(t, "the session detach", h.fs.isDisconnected)
 		if turn := lastTurn(h.sink); turn.State != agentapi.TurnCancelled || turn.Error != stopUnconfirmed {

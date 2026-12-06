@@ -22,9 +22,7 @@ func TestSweepOrphanCLIsKillsOnlyCLIsOfAGoneUam(t *testing.T) {
 		if owner != "" {
 			cmd.Env = append(cmd.Env, cliOwnerEnv+"="+owner)
 		}
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, cmd.Start())
 		t.Cleanup(func() {
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()

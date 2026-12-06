@@ -66,14 +66,10 @@ func fakeNPMInstall(t *testing.T, installed, latest string) npmFake {
 	f := npmFake{dir: dir, bin: filepath.Join(dir, "prefix", "bin"), root: filepath.Join(dir, "prefix", "lib", "node_modules")}
 	pkg := filepath.Join(f.root, "@github", "copilot")
 	for _, d := range []string{pkg, f.bin} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.MkdirAll(d, 0o755))
 	}
 	writeFile(t, filepath.Join(pkg, "npm-loader.js"), fmt.Sprintf(loaderScript, dir), 0o755)
-	if err := os.Symlink("../lib/node_modules/@github/copilot/npm-loader.js", filepath.Join(f.bin, "copilot")); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.Symlink("../lib/node_modules/@github/copilot/npm-loader.js", filepath.Join(f.bin, "copilot")))
 	writeFile(t, filepath.Join(f.bin, "npm"), fmt.Sprintf(npmScript, dir), 0o755)
 	writeFile(t, filepath.Join(dir, "installed"), installed+"\n", 0o644)
 	writeFile(t, filepath.Join(dir, "latest"), latest+"\n", 0o644)
@@ -83,9 +79,7 @@ func fakeNPMInstall(t *testing.T, installed, latest string) npmFake {
 
 func writeFile(t *testing.T, path, body string, mode os.FileMode) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(body), mode); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(path, []byte(body), mode))
 }
 
 // calls returns the npm commands run so far.
@@ -156,13 +150,9 @@ func TestCLIReleaseReadsInstalledLatestAndManual(t *testing.T) {
 	t.Run("a Node.js package npm did not install", func(t *testing.T) {
 		other := t.TempDir()
 		pkg := filepath.Join(other, "node_modules", "@github", "copilot")
-		if err := os.MkdirAll(pkg, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.MkdirAll(pkg, 0o755))
 		writeFile(t, filepath.Join(pkg, "npm-loader.js"), fmt.Sprintf(loaderScript, f.dir), 0o755)
-		if err := os.Symlink(filepath.Join(pkg, "npm-loader.js"), filepath.Join(other, "copilot")); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.Symlink(filepath.Join(pkg, "npm-loader.js"), filepath.Join(other, "copilot")))
 		t.Setenv("PATH", other+string(os.PathListSeparator)+f.bin)
 		rel, err := p.CLIRelease(ctx)
 		if err != nil || rel.Latest != "1.1.94" || !strings.Contains(rel.Manual, "Copilot CLI at "+filepath.Join(other, "copilot")+" is a Node.js package npm did not install") {
@@ -182,9 +172,7 @@ func TestCLIReleaseReadsInstalledLatestAndManual(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("root writes anywhere")
 		}
-		if err := os.Chmod(f.root, 0o555); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.Chmod(f.root, 0o555))
 		t.Cleanup(func() { _ = os.Chmod(f.root, 0o755) })
 		rel, err := p.CLIRelease(ctx)
 		if err != nil || rel.Manual != "npm's global folder "+f.root+" is not writable by this user" {
@@ -240,9 +228,7 @@ func TestUpdateCLIInstallsUnderTheRunningCLIAndRestartsItWhenIdle(t *testing.T) 
 	probed := fakeProbe(t, probe)
 	p, fc := cliProvider(t)
 	conv, err := p.Open(ctx, agentapi.OpenRequest{SessionID: "s-1", Workdir: "/work", Events: &recSink{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	writeFile(t, filepath.Join(f.dir, "hold"), "", 0o644)
 	done := make(chan error, 1)
 	go func() { done <- p.UpdateCLI(ctx, "1.1.92") }()
@@ -253,9 +239,7 @@ func TestUpdateCLIInstallsUnderTheRunningCLIAndRestartsItWhenIdle(t *testing.T) 
 	if err != nil || c != fc {
 		t.Fatalf("a call during the install = %v, %v; want the running CLI", c, err)
 	}
-	if err := os.Remove(filepath.Join(f.dir, "hold")); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.Remove(filepath.Join(f.dir, "hold")))
 	if err := <-done; err != nil {
 		t.Fatalf("UpdateCLI = %v", err)
 	}
@@ -269,9 +253,7 @@ func TestUpdateCLIInstallsUnderTheRunningCLIAndRestartsItWhenIdle(t *testing.T) 
 	if _, stopped, _ := fc.lifecycle(); stopped != 0 {
 		t.Fatal("the running CLI was stopped under an open conversation")
 	}
-	if err := conv.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Close(ctx))
 	if err := p.RestartCLI(ctx, func() error { quiesced++; return nil }); err != nil || quiesced != 2 {
 		t.Fatalf("RestartCLI once idle = %v, quiesced %d", err, quiesced)
 	}
@@ -326,9 +308,7 @@ func TestUpdateCLIKeepsAnInstallWhoseVersionCannotBeRead(t *testing.T) {
 	go func() { done <- p.UpdateCLI(ctx, "1.1.92") }()
 	f.waitFile(t, "installing")
 	writeFile(t, filepath.Join(f.root, "@github", "copilot", "npm-loader.js"), "#!/bin/sh\nexit 1\n", 0o755)
-	if err := os.Remove(filepath.Join(f.dir, "hold")); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.Remove(filepath.Join(f.dir, "hold")))
 	if err := <-done; err != nil {
 		t.Fatalf("UpdateCLI = %v", err)
 	}
@@ -362,9 +342,7 @@ func TestUpdateCLIHoldsStartsDuringTheInstall(t *testing.T) {
 		t.Fatalf("a start did not wait for the install: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	if err := os.Remove(filepath.Join(f.dir, "hold")); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.Remove(filepath.Join(f.dir, "hold")))
 	if err := <-done; err != nil {
 		t.Fatalf("UpdateCLI = %v", err)
 	}
@@ -472,9 +450,7 @@ func outdatedProvider(t *testing.T) (*webProvider, *fakeClient) {
 	if _, err := p.ensureStarted(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.UpdateCLI(context.Background(), "1.1.92"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, p.UpdateCLI(context.Background(), "1.1.92"))
 	return p, fc
 }
 
@@ -507,9 +483,7 @@ func TestRestartCLIWaitsWhileTheCLIIsBusy(t *testing.T) {
 	t.Run("utility prompt running", func(t *testing.T) {
 		p, fc := outdatedProvider(t)
 		_, done, err := p.startUtility(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		if err := p.RestartCLI(ctx, func() error { return nil }); !errors.Is(err, agentapi.ErrCLIBusy) {
 			t.Fatalf("RestartCLI = %v", err)
 		}
@@ -560,9 +534,7 @@ const binaryScript = "#!/bin/sh\necho \"GitHub Copilot CLI %s.\"\n"
 func fakeBinaryInstall(t *testing.T, installed string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.MkdirAll(bin, 0o755))
 	path := filepath.Join(bin, "copilot")
 	writeFile(t, path, fmt.Sprintf(binaryScript, installed), 0o755)
 	t.Setenv("PATH", bin)
@@ -607,15 +579,11 @@ func tarGz(t *testing.T, name, body string) []byte {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg}))
 	if _, err := tw.Write([]byte(body)); err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(tw.Close(), gz.Close()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, errors.Join(tw.Close(), gz.Close()))
 	return buf.Bytes()
 }
 
@@ -632,9 +600,7 @@ func TestCLIReleaseForAStandaloneBinary(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes anywhere")
 	}
-	if err := os.Chmod(filepath.Dir(path), 0o555); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.Chmod(filepath.Dir(path), 0o555))
 	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(path), 0o755) })
 	rel, err = p.CLIRelease(context.Background())
 	if err != nil || !strings.Contains(rel.Manual, "cannot write") {
@@ -736,9 +702,7 @@ func TestCLIOutdatedFollowsTheBinaryOnDisk(t *testing.T) {
 		t.Fatal("outdated with the binary unchanged")
 	}
 	writeFile(t, bin+".new", "1.1.96", 0o755)
-	if err := os.Rename(bin+".new", bin); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.Rename(bin+".new", bin))
 	readErr = errors.New("mid-install")
 	if p.CLIOutdated() {
 		t.Fatal("an unreadable binary taken for a new release")
@@ -747,9 +711,7 @@ func TestCLIOutdatedFollowsTheBinaryOnDisk(t *testing.T) {
 	if !p.CLIOutdated() {
 		t.Fatal("replaced binary not noticed")
 	}
-	if err := p.RestartCLI(ctx, func() error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, p.RestartCLI(ctx, func() error { return nil }))
 	if _, err := p.ensureStarted(ctx); err != nil {
 		t.Fatal(err)
 	}

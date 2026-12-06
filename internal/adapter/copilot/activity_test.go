@@ -181,9 +181,7 @@ func TestWebNoticesFromInfoAndWarnings(t *testing.T) {
 
 	h.fs.events = events
 	recorded, err := h.conv.History(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if got := notices(recorded.Items); got != strings.Join(want, "\n") {
 		t.Fatalf("history notices =\n%s\nwant\n%s", got, strings.Join(want, "\n"))
 	}

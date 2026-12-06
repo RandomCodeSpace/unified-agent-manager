@@ -24,9 +24,7 @@ func TestWebRestartRuntimeStopsRunningTurnsAndKeepsIdleOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.p.stalls.Store(2)
-	if err := h.p.RestartRuntime(context.Background(), "restarted"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.p.RestartRuntime(context.Background(), "restarted"))
 	evs := h.sink.all()
 	n := len(evs)
 	if states := turnStates(h.sink); len(states) != 2 || states[1] != agentapi.TurnCancelled || evs[n-2].Turn == nil || evs[n-2].Turn.Error != "restarted" {
@@ -57,9 +55,7 @@ func TestWebRestartRuntimeWithoutACLIDoesNothing(t *testing.T) {
 	t.Parallel()
 	fc := &fakeClient{}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
-	if err := p.RestartRuntime(context.Background(), "restarted"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, p.RestartRuntime(context.Background(), "restarted"))
 	if started, _ := fc.counts(); started != 0 {
 		t.Fatalf("CLI starts = %d", started)
 	}

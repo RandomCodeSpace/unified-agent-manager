@@ -113,9 +113,7 @@ func TestWebPlanDraftDistinguishesEmptyDeletedAndReadFailure(t *testing.T) {
 			}
 		})
 	}
-	if err := c.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, c.Close(t.Context()))
 	if _, err := c.ReadPlanDraft(t.Context()); !errors.Is(err, agentapi.ErrClosed) {
 		t.Fatalf("closed draft = %v", err)
 	}

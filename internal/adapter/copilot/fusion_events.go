@@ -81,7 +81,13 @@ func (p *webProvider) ReadFusion(ctx context.Context, req agentapi.ReadRequest) 
 			}
 			return &turns[i]
 		}
-		err := p.readForward(ctx, client, req.ConversationID, func(ev copilot.SessionEvent) {
+		err := p.foldEvents(ctx, client, journalKey{req.ConversationID, "fusion"}, func(ev copilot.SessionEvent) bool {
+			switch ev.Data.(type) {
+			case *rpc.SessionFusionResolvedData, *rpc.AssistantFusionPhaseCompletedData, *rpc.AssistantFusionPhaseFailedData:
+				return true
+			}
+			return false
+		}, func(ev copilot.SessionEvent) {
 			switch d := ev.Data.(type) {
 			case *rpc.SessionFusionResolvedData:
 				turns = append(turns, *newFusion(ev, d))

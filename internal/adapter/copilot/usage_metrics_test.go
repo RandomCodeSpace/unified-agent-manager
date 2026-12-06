@@ -139,9 +139,7 @@ func TestUsageMetricsReaderUnavailableInvalidAndClosedAreDistinct(t *testing.T) 
 	if _, err := c.UsageMetrics(context.Background()); err == nil || errors.Is(err, agentapi.ErrUnsupported) {
 		t.Fatalf("partial failure=%v", err)
 	}
-	if err := c.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, c.Close(context.Background()))
 	before := f.calls
 	if _, err := c.UsageMetrics(context.Background()); !errors.Is(err, agentapi.ErrClosed) || f.calls != before {
 		t.Fatalf("closed read=%v calls=%d", err, f.calls)
@@ -153,9 +151,7 @@ func TestUsageMetricsSDKGetterUsesOnlyReadonlySessionRPC(t *testing.T) {
 	rt := startFakeRuntime(t)
 	a := openFakeSDKSession(t, rt)
 	wire, err := json.Marshal(usageMetricsFixture())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	rt.set("session.usage.getMetrics", string(wire))
 	got, err := a.UsageMetrics(context.Background())
 	if err != nil || got.TotalUserRequests != 1 {

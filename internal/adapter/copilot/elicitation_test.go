@@ -132,9 +132,7 @@ func TestWebElicitationDeclineAndCancel(t *testing.T) {
 		if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{Cancel: true, Answers: [][]string{{"x"}}}); err == nil {
 			t.Fatal("cancel with answers accepted")
 		}
-		if err := h.conv.Respond(ctx, q.ID, tc.answer); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, h.conv.Respond(ctx, q.ID, tc.answer))
 		if r := <-done; r.err != nil || r.res.Action != tc.action || r.res.Content != nil {
 			t.Fatalf("%s: handler got %+v %v", tc.resolution, r.res, r.err)
 		}
@@ -198,9 +196,7 @@ func TestWebElicitationURL(t *testing.T) {
 	if q.Title != "Link from github" || q.Elicitation.Mode != agentapi.ElicitationURL || q.Elicitation.URL != link || len(q.Questions) != 0 {
 		t.Fatalf("link = %+v", q)
 	}
-	if err := h.conv.Respond(ctx, q.ID, agentapi.Answer{}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Respond(ctx, q.ID, agentapi.Answer{}))
 	if r := <-done; r.err != nil || r.res.Action != copilot.ElicitationActionAccept || r.res.Content != nil {
 		t.Fatalf("handler got %+v %v", r.res, r.err)
 	}
@@ -254,9 +250,7 @@ func TestWebElicitationLinksAndCompletesElsewhere(t *testing.T) {
 	if second.ToolCallID != "call-2" {
 		t.Fatalf("linked before the callback = %+v", second)
 	}
-	if err := h.conv.Respond(ctx, second.ID, agentapi.Answer{Reject: true}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Respond(ctx, second.ID, agentapi.Answer{Reject: true}))
 	<-done
 	accept := rpc.ElicitationCompletedActionAccept
 	h.fs.onEvent(ev("e4", &rpc.ElicitationCompletedData{RequestID: "r2", Action: &accept}))
@@ -273,9 +267,7 @@ func TestWebCloseReleasesPendingElicitations(t *testing.T) {
 	link := "https://example.com"
 	done := elicitAsync(h.fs, copilot.ElicitationContext{Message: "Open", Mode: urlMode(), URL: &link})
 	q := pendingElicitation(t, h)
-	if err := h.conv.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Close(context.Background()))
 	if r := <-done; r.err == nil {
 		t.Fatalf("handler after Close got %+v, want an error", r.res)
 	}

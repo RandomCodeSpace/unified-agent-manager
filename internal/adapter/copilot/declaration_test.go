@@ -22,9 +22,7 @@ func readyDeclaration(t *testing.T, validate func(context.Context, string) (stri
 	t.Helper()
 	d := newDeclarationTool(validate)
 	tool := d.tool()
-	if err := d.catalog(context.Background(), &fakeSession{id: "session", catalog: []rpc.CurrentToolMetadata{{Name: declarationToolName}}}, tool); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, d.catalog(context.Background(), &fakeSession{id: "session", catalog: []rpc.CurrentToolMetadata{{Name: declarationToolName}}}, tool))
 	return d, tool
 }
 
@@ -211,9 +209,7 @@ func openProved(t *testing.T, fc *fakeClient) (agentapi.Conversation, *fakeSessi
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "session", Workdir: t.TempDir(), Events: &recSink{},
 		Tools: notesTools(), CallTool: (&hostCalls{}).call, ValidateFile: func(_ context.Context, p string) (string, error) { return filepath.Join("/tmp", p), nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	firstProof(conv)
 	if fs := fc.sessions[0]; !slices.Equal(fs.toolCalls, catalogProof) {
 		t.Fatalf("open tool RPCs = %v", fs.toolCalls)
@@ -269,9 +265,7 @@ func TestOpenDoesNotWaitForTheFirstProof(t *testing.T) {
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "session", Workdir: t.TempDir(), Events: &recSink{},
 		Tools: notesTools(), CallTool: (&hostCalls{}).call, ValidateFile: func(_ context.Context, p string) (string, error) { return filepath.Join("/tmp", p), nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	<-reading
 	tools := fc.create[0].Tools.Definitions
 	if toolsAnswer(t, tools, "unproved") {
@@ -310,9 +304,7 @@ func TestToolListChangeIsProvedAgainBeforeTheNextTurn(t *testing.T) {
 	if err := conv.Send(ctx, agentapi.Prompt{Text: "busy"}); !errors.Is(err, agentapi.ErrBusy) {
 		t.Fatalf("send during the turn = %v", err)
 	}
-	if err := conv.Steer(ctx, agentapi.Prompt{Text: "steer"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Steer(ctx, agentapi.Prompt{Text: "steer"}))
 	fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
 	if len(fs.toolCalls) != 4 || toolsAnswer(t, tools, "idle") {
 		t.Fatalf("proved again before the next message: tool RPCs %v", fs.toolCalls)
@@ -322,9 +314,7 @@ func TestToolListChangeIsProvedAgainBeforeTheNextTurn(t *testing.T) {
 			t.Errorf("tool RPCs when the message went = %v", fs.toolCalls)
 		}
 	}
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "next"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "next"}))
 	if !toolsAnswer(t, tools, "next") {
 		t.Fatal("uam's tools stayed refused after the next turn's proof")
 	}
@@ -412,9 +402,7 @@ func TestShadowingMCPToolStaysRefusedAfterTheProof(t *testing.T) {
 			ctx := context.Background()
 			toolsChanged(fs, "shadowed")
 			for turn := 1; turn <= 2; turn++ {
-				if err := conv.Send(ctx, agentapi.Prompt{Text: fmt.Sprint("turn ", turn)}); err != nil {
-					t.Fatal(err)
-				}
+				mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: fmt.Sprint("turn ", turn)}))
 				if fs.catalogReads != 2+turn*tc.reads || toolsAnswer(t, tools, fmt.Sprint("shadowed-", turn)) || !toolsRegistered(fs) {
 					t.Fatalf("turn %d: shadowed tools answered or were not proved; tool RPCs %v", turn, fs.toolCalls)
 				}
@@ -435,14 +423,10 @@ func TestStaleCatalogIsBuiltAgainForTheNextMessage(t *testing.T) {
 	conv, fs, tools := openProved(t, &fakeClient{})
 	fs.staleTools = true
 	ctx := context.Background()
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "first"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "first"}))
 	toolsChanged(fs, "mid-turn")
 	fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "next"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "next"}))
 	want := slices.Concat(catalogProof, []string{"clear", "catalog", "deselect", "catalog", "restore", "catalog"})
 	if !slices.Equal(fs.toolCalls, want) || !toolsAnswer(t, tools, "next") {
 		t.Fatalf("first message after the change: tool RPCs %v", fs.toolCalls)
@@ -456,14 +440,10 @@ func TestToolsStayRefusedWhileTheCatalogCannotBeBuiltAgain(t *testing.T) {
 	conv, fs, tools := openProved(t, &fakeClient{})
 	fs.staleTools, fs.deselectErr = true, errors.New("agent change refused")
 	ctx := context.Background()
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "first"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "first"}))
 	toolsChanged(fs, "mid-turn")
 	fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "next"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "next"}))
 	if !slices.Contains(fs.toolCalls[4:], "deselect") || toolsAnswer(t, tools, "unbuilt") || !toolsRegistered(fs) {
 		t.Fatalf("unbuilt catalog: tool RPCs %v, sets %d", fs.toolCalls, len(fs.setTools))
 	}
@@ -621,9 +601,7 @@ func TestDeclarationRegistrationCollisionAndReadiness(t *testing.T) {
 				req.ConversationID = "session"
 			}
 			conv, err := p.Open(context.Background(), req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			firstProof(conv)
 			fs := fc.sessions[0]
 			var tools []copilot.Tool
@@ -650,9 +628,7 @@ func TestDeclarationRegistrationCollisionAndReadiness(t *testing.T) {
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	defer func() { _ = p.Shutdown(context.Background()) }()
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "collision", Workdir: t.TempDir(), Events: &recSink{}, ValidateFile: func(context.Context, string) (string, error) { return "/tmp/report.txt", nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	firstProof(conv)
 	fs, tool := fc.sessions[0], fc.create[0].Tools.Definitions[0]
 	if _, err := invokeFile(tool, "clash", map[string]any{"path": "report.txt"}); err == nil || fs.disconnected ||

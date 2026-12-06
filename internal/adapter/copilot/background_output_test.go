@@ -55,9 +55,7 @@ func TestWebBackgroundOutputReadsInBoundedChunks(t *testing.T) {
 	cursor, calls := "", 0
 	for {
 		out, err := reader.ReadBackgroundOutput(ctx, "server", cursor)
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		calls++
 		if len(out.Text) > backgroundOutputCap || !utf8.ValidString(out.Text) || strings.ContainsRune(out.Text, '\x1b') {
 			t.Fatalf("chunk %d: %d bytes, unsafe or over the cap", calls, len(out.Text))
@@ -139,12 +137,8 @@ func TestWebBackgroundOutputFailures(t *testing.T) {
 		t.Fatal("conversation closed")
 	}
 	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if err := h.conv.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, <-done)
+	mustOK(t, h.conv.Close(ctx))
 	if _, err := reader.ReadBackgroundOutput(ctx, "server", ""); !errors.Is(err, agentapi.ErrClosed) {
 		t.Fatalf("closed read = %v, want ErrClosed", err)
 	}
@@ -187,9 +181,7 @@ func TestWebBackgroundOutputJumpsToTheNewestChunk(t *testing.T) {
 	}
 	reads = nil
 	out, err := reader.ReadBackgroundOutput(ctx, "server", agentapi.BackgroundOutputLatest+first.Cursor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	// The newest lines, whole, filling one chunk although the CLI's last read is short.
 	if !strings.HasSuffix(text, out.Text) || !strings.HasPrefix(out.Text, "line ") || len(out.Text) > backgroundOutputCap || len(out.Text) <= backgroundOutputCap-11 {
 		t.Fatalf("jump = %d bytes starting %q", len(out.Text), out.Text[:12])
@@ -245,9 +237,7 @@ func TestWebBackgroundOutputJumpStopsChasingAShellThatKeepsPrinting(t *testing.T
 		return log(ctx, id, cursor, waitMs)
 	}
 	out, err := reader.ReadBackgroundOutput(context.Background(), "server", agentapi.BackgroundOutputLatest)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if out.Text == "" || !strings.HasSuffix(text, out.Text) || len(out.Text) > backgroundOutputCap || out.More || out.Done || len(reads) < 2 {
 		t.Fatalf("jump = %d bytes, more %v, done %v, after %d reads", len(out.Text), out.More, out.Done, len(reads))
 	}

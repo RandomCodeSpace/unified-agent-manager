@@ -20,6 +20,9 @@ import (
 // arrive on the same stream with the envelope agentId; they are tagged with
 // it so they never enter the main transcript or end the main turn.
 func (c *conversation) onEvent(ev copilot.SessionEvent) {
+	if ev.Ephemeral == nil || !*ev.Ephemeral {
+		c.p.journals.changed(c.id)
+	}
 	var after func()
 	c.mu.Lock()
 	defer func() {

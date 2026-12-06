@@ -152,9 +152,7 @@ func TestWebAutopilotLifecycleAndStop(t *testing.T) {
 	if runtime.state.Mode != "autopilot" {
 		t.Fatal("final idle invented mode exit")
 	}
-	if err := h.conv.Cancel(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Cancel(context.Background()))
 	if runtime.state.Mode != "interactive" || h.fs.aborts != 1 {
 		t.Fatalf("stop state=%+v aborts=%d", runtime.state, h.fs.aborts)
 	}
@@ -178,9 +176,7 @@ func TestWebAutopilotTaskCompleteEndsTurn(t *testing.T) {
 			}
 		}
 	}
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "reply"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "reply"}))
 	h.fs.onEvent(ev("user", userMessage("p1", rpc.UserMessageDeliveryIdle, "reply")))
 	h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "0"}))
 	h.fs.onEvent(ev("end", &rpc.AssistantTurnEndData{TurnID: "0"}))
@@ -225,9 +221,7 @@ func autopilotRun(t *testing.T) webHarness {
 	h, runtime := runtimeHarness(t)
 	runtime.state.Mode = "autopilot"
 	h.conv.(*conversation).refreshExecution(context.Background())
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "reply"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "reply"}))
 	h.fs.onEvent(ev("user", userMessage("p1", rpc.UserMessageDeliveryIdle, "reply")))
 	h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "0"}))
 	return h
@@ -444,9 +438,7 @@ func TestWebAutopilotIdleBoundaryEstablishesUnknownMode(t *testing.T) {
 	c.mu.Lock()
 	c.execution = &agentapi.ExecutionState{Known: false}
 	c.mu.Unlock()
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "continue"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "continue"}))
 	mode := rpc.SessionModeAutopilot
 	h.fs.onEvent(ev("continuation", &rpc.SessionIdleData{Mode: &mode}))
 	h.fs.onEvent(ev("next-turn", &rpc.AssistantTurnStartData{}))
@@ -470,9 +462,7 @@ func TestWebReadOnlyNativeCommandsRejectArgumentsBeforeInvoke(t *testing.T) {
 		h.fs.commands = append(h.fs.commands, rpc.SlashCommandInfo{Name: name, Kind: rpc.SlashCommandKindBuiltin, Input: &rpc.SlashCommandInput{Hint: "mutating options", Choices: []rpc.SlashCommandInputChoice{{Name: "change"}}}})
 	}
 	listed, err := h.conv.Commands(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	for _, cmd := range listed {
 		if cmd.DisabledReason != "" || cmd.InputHint != "" || len(cmd.InputChoices) != 0 {
 			t.Fatalf("wrong readonly catalog=%+v", cmd)
@@ -609,9 +599,7 @@ func TestWebExecutionReadFailureKeepsLastState(t *testing.T) {
 	if last := h.sink.last(); last.Kind != agentapi.EventExecution || last.Execution.Known || last.Execution.Mode != "interactive" {
 		t.Fatalf("failed read = %+v", last)
 	}
-	if err := h.conv.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Close(context.Background()))
 	n := len(h.sink.all())
 	c.refreshExecution(context.Background())
 	if len(h.sink.all()) != n {
@@ -636,9 +624,7 @@ func TestWebCommandCatalogDescribesWebHandling(t *testing.T) {
 		h.fs.commands = append(h.fs.commands, rpc.SlashCommandInfo{Name: name, Description: "native", Kind: rpc.SlashCommandKindBuiltin, Input: &rpc.SlashCommandInput{Hint: "value", Required: copilot.Bool(true)}})
 	}
 	listed, err := h.conv.Commands(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	byName := map[string]agentapi.Command{}
 	for _, cmd := range listed {
 		byName[cmd.Name] = cmd
@@ -733,9 +719,7 @@ func TestWebCommandsFailWithTheCatalogOrConversation(t *testing.T) {
 	if _, err := h.conv.(agentapi.CommandExecutor).ExecuteCommand(ctx, "usage", agentapi.Prompt{}); err == nil || !strings.Contains(err.Error(), "catalog offline") {
 		t.Fatalf("ExecuteCommand = %v", err)
 	}
-	if err := h.conv.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Close(ctx))
 	if _, err := h.conv.Commands(ctx); !errors.Is(err, agentapi.ErrClosed) {
 		t.Fatalf("closed Commands = %v", err)
 	}
@@ -779,9 +763,7 @@ func TestWebShellStopFailures(t *testing.T) {
 	if snapshot, err := controller.CancelBackgroundTask(ctx, "server"); err == nil || !strings.Contains(err.Error(), "refresh failed") || snapshot.Known {
 		t.Fatalf("failed refresh = %+v, %v", snapshot, err)
 	}
-	if err := h.conv.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Close(ctx))
 	if _, err := controller.CancelBackgroundTask(ctx, "server"); !errors.Is(err, agentapi.ErrClosed) {
 		t.Fatalf("closed = %v", err)
 	}
@@ -965,9 +947,7 @@ func TestWebNoAutopilotCommandsStayOut(t *testing.T) {
 	}
 	t.Run("a running turn whose mode could not be read is left to finish", func(t *testing.T) {
 		h, runtime, exec := open(t)
-		if err := h.conv.Send(ctx, agentapi.Prompt{Text: "go"}); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "go"}))
 		runtime.set("autopilot", errors.New("read failed"), nil)
 		h.conv.(*conversation).refreshExecution(ctx)
 		runtime.onInvoke = func() { runtime.set("autopilot", nil, nil) }
@@ -980,9 +960,7 @@ func TestWebNoAutopilotCommandsStayOut(t *testing.T) {
 		h, runtime, exec := open(t)
 		runtime.set("autopilot", nil, nil)
 		h.conv.(*conversation).refreshExecution(ctx)
-		if err := h.conv.Send(ctx, agentapi.Prompt{Text: "go"}); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "go"}))
 		h.fs.invoke = &rpc.SlashCommandTextResult{Text: "plan shown"}
 		if res, err := exec.ExecuteCommand(ctx, "plan", agentapi.Prompt{NoAutopilot: true}); err != nil || res.Text != "plan shown" || len(runtime.sets) != 0 {
 			t.Fatalf("/plan during the run = %+v, %v, set modes %v", res, err, runtime.sets)
@@ -1000,9 +978,7 @@ func TestWebNoAutopilotSteerLeavesWhenIdle(t *testing.T) {
 	c := h.conv.(*conversation)
 	runtime.set("autopilot", nil, nil)
 	c.refreshExecution(ctx)
-	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "go"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "go"}))
 	if err := h.conv.Steer(ctx, agentapi.Prompt{Text: "during", NoAutopilot: true}); err != nil || len(runtime.sets) != 0 {
 		t.Fatalf("steer into a running turn = %v, set modes %v", err, runtime.sets)
 	}

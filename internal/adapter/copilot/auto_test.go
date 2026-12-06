@@ -44,17 +44,13 @@ func TestWebAutoCreatesAndResumesWithConfirmation(t *testing.T) {
 	_ = autoHandler(t, h)
 	sink := &recSink{}
 	conv, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-2", ConversationID: "conv-2", Workdir: "/work", Events: sink})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if h.fc.resume[0].Interaction.OnAutoModeSwitchRequest == nil {
 		t.Fatal("resume does not register Auto fallback handler")
 	}
 	done := autoAsync(h.fc.resume[0].Interaction.OnAutoModeSwitchRequest, copilot.AutoModeSwitchRequest{}, "conv-2")
 	waitFor(t, "resumed Auto question", func() bool { return sink.question() != nil })
-	if err := conv.Respond(context.Background(), sink.question().ID, agentapi.Answer{Answers: [][]string{{"No"}}}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Respond(context.Background(), sink.question().ID, agentapi.Answer{Answers: [][]string{{"No"}}}))
 	if r := <-done; string(r.response) != "no" || r.err != nil {
 		t.Fatalf("resumed response = %+v", r)
 	}
@@ -79,9 +75,7 @@ func TestWebAutoExplicitAnswerEveryRequest(t *testing.T) {
 		if question.Custom || question.Multiple || strings.Join(question.Choices, ",") != "No,Yes" || !strings.Contains(question.Text, "cost") {
 			t.Fatalf("Auto choices/warning = %+v", question)
 		}
-		if err := h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Answers: [][]string{{choice}}}); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Answers: [][]string{{choice}}}))
 		r := <-done
 		want := strings.ToLower(choice)
 		if string(r.response) != want || r.err != nil {
@@ -114,9 +108,7 @@ func TestWebAutoRejectsAutomaticAndInvalidAnswers(t *testing.T) {
 			t.Fatalf("invalid/automatic answer accepted: %+v", ans)
 		}
 	}
-	if err := h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Reject: true}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Reject: true}))
 	if r := <-done; string(r.response) != "no" || r.err != nil {
 		t.Fatalf("rejection = %+v", r)
 	}
@@ -138,9 +130,7 @@ func TestWebAutoRetryOnlyReportsValidProviderData(t *testing.T) {
 		if !invalid && !strings.Contains(q.Questions[0].Text, fmt.Sprintf("%g seconds", value)) {
 			t.Fatalf("retry value changed: %q", q.Questions[0].Text)
 		}
-		if err := h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Answers: [][]string{{"No"}}}); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Answers: [][]string{{"No"}}}))
 		if r := <-done; string(r.response) != "no" || r.err != nil {
 			t.Fatalf("retry answer = %+v", r)
 		}
@@ -165,18 +155,14 @@ func TestWebAutoIdenticalCallbacksKeepIndependentReplies(t *testing.T) {
 			t.Fatalf("native notification dismissed private question: %+v", q)
 		}
 	}
-	if err := h.conv.Respond(context.Background(), firstID, agentapi.Answer{Answers: [][]string{{"Yes"}}}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Respond(context.Background(), firstID, agentapi.Answer{Answers: [][]string{{"Yes"}}}))
 	if r := <-first; string(r.response) != "yes" || r.err != nil {
 		t.Fatalf("first callback = %+v", r)
 	}
 	if q := h.sink.interaction(secondID); q.State != agentapi.InteractionPending {
 		t.Fatalf("first reply settled second: %+v", q)
 	}
-	if err := h.conv.Respond(context.Background(), secondID, agentapi.Answer{Answers: [][]string{{"No"}}}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Respond(context.Background(), secondID, agentapi.Answer{Answers: [][]string{{"No"}}}))
 	if r := <-second; string(r.response) != "no" || r.err != nil {
 		t.Fatalf("second callback = %+v", r)
 	}
@@ -212,9 +198,7 @@ func TestWebAutoCloseAndWrongSessionRefuse(t *testing.T) {
 	}
 	done := autoAsync(handler, copilot.AutoModeSwitchRequest{}, "s-1")
 	waitFor(t, "Auto question", func() bool { return h.sink.question() != nil })
-	if err := h.conv.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Close(context.Background()))
 	if r := <-done; string(r.response) != "no" || r.err != nil {
 		t.Fatalf("close = %+v", r)
 	}
@@ -233,9 +217,7 @@ func TestWebAutoDelayedNativeNotificationsCannotDismissNewQuestion(t *testing.T)
 	first := autoAsync(handler, copilot.AutoModeSwitchRequest{}, "s-1")
 	waitFor(t, "first Auto question", func() bool { return h.sink.question() != nil })
 	firstID := h.sink.question().ID
-	if err := h.conv.Respond(context.Background(), firstID, agentapi.Answer{Answers: [][]string{{"No"}}}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Respond(context.Background(), firstID, agentapi.Answer{Answers: [][]string{{"No"}}}))
 	<-first
 	second := autoAsync(handler, copilot.AutoModeSwitchRequest{}, "s-1")
 	waitFor(t, "second Auto question", func() bool { return h.sink.question().ID != firstID })
@@ -247,9 +229,7 @@ func TestWebAutoDelayedNativeNotificationsCannotDismissNewQuestion(t *testing.T)
 	if q := h.sink.interaction(secondID); q.State != agentapi.InteractionPending {
 		t.Fatalf("old native notification dismissed new question: %+v", q)
 	}
-	if err := h.conv.Respond(context.Background(), secondID, agentapi.Answer{Answers: [][]string{{"No"}}}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Respond(context.Background(), secondID, agentapi.Answer{Answers: [][]string{{"No"}}}))
 	if r := <-second; string(r.response) != "no" || r.err != nil {
 		t.Fatalf("native response forged affirmative consent: %+v", r)
 	}
@@ -260,9 +240,7 @@ func TestWebAutoStopRefusesPendingQuestion(t *testing.T) {
 	h := openWeb(t)
 	done := autoAsync(autoHandler(t, h), copilot.AutoModeSwitchRequest{}, "s-1")
 	waitFor(t, "Auto question", func() bool { return h.sink.question() != nil })
-	if err := h.conv.Cancel(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Cancel(context.Background()))
 	waitFor(t, "stopped question", func() bool { return h.sink.question().State == agentapi.InteractionExpired })
 	if r := <-done; string(r.response) != "no" || r.err != nil {
 		t.Fatalf("stop = %+v", r)
@@ -358,9 +336,7 @@ func TestWebAutoNativeResolutionCannotReplaceExplicitAnswer(t *testing.T) {
 	if q := h.sink.question(); q.State != agentapi.InteractionPending {
 		t.Fatalf("native resolution changed private callback: %+v", q)
 	}
-	if err := h.conv.Respond(context.Background(), h.sink.question().ID, agentapi.Answer{Answers: [][]string{{"Yes"}}}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Respond(context.Background(), h.sink.question().ID, agentapi.Answer{Answers: [][]string{{"Yes"}}}))
 	if r := <-done; string(r.response) != "yes" || r.err != nil {
 		t.Fatalf("native resolution replaced owner choice: %+v", r)
 	}

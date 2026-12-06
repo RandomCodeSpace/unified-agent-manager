@@ -28,7 +28,7 @@ const (
 	maxIntention    = 300
 	// subagentPromptBytes bounds the prompt a subagent's Utility name reads.
 	subagentPromptBytes = 2 << 10
-	// Read-only history retains at most webReadBytes encoded events from
+	// Read-only history retains at most webReadBytes of events (heldBytes) from
 	// webReadPages newest pages. Older pages are drained to release the snapshot.
 	webReadEvents = 1000
 	webReadPages  = 64
@@ -132,6 +132,9 @@ type webProvider struct {
 	live    map[string]rpc.AssistantUsageQuotaSnapshot
 	plan    string
 	credits map[string]bool
+
+	// journals keeps the folds of the journals read last.
+	journals journalCache
 }
 
 // NewWebProvider returns the Copilot integration for the web service.
@@ -142,7 +145,7 @@ func NewWebProvider() agentapi.Provider {
 }
 
 func newWebProvider(newClient func() (sdkClient, error), pingEvery time.Duration) *webProvider {
-	return &webProvider{newClient: newClient, pingEvery: pingEvery, kick: make(chan struct{}, 1), convs: map[*conversation]struct{}{}}
+	return &webProvider{newClient: newClient, pingEvery: pingEvery, kick: make(chan struct{}, 1), convs: map[*conversation]struct{}{}, journals: journalCache{stamp: journalFileStamp}}
 }
 
 func (p *webProvider) Name() string        { return agentapi.ProviderCopilot }

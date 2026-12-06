@@ -87,9 +87,7 @@ func TestNativeForkRejectsChangedUnsettledAndAmbiguousBoundary(t *testing.T) {
 	p := forkProvider(t, f)
 	req := agentapi.ForkBoundaryRequest{ConversationID: "source", UserItemID: "message"}
 	b, err := p.ReadForkBoundary(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	f.journal = append(f.journal, ev("later", userMessage("later", rpc.UserMessageDeliveryIdle, "later")))
 	if _, err := p.Fork(context.Background(), agentapi.ForkRequest{ForkBoundaryRequest: req, Boundary: b}); err == nil || len(f.requests) != 0 {
 		t.Fatalf("changed boundary = %v, RPCs %d", err, len(f.requests))
@@ -112,9 +110,7 @@ func TestNativeForkRetriesOnlyTheReadAndPreservesUncertainRPC(t *testing.T) {
 	p := forkProvider(t, f)
 	req := agentapi.ForkBoundaryRequest{ConversationID: "source", UserItemID: "message"}
 	b, err := p.ReadForkBoundary(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	before := append([]copilot.SessionEvent(nil), f.journal...)
 	if _, err := p.Fork(context.Background(), agentapi.ForkRequest{ForkBoundaryRequest: req, Boundary: b}); !errors.Is(err, agentapi.ErrForkUncertain) || len(f.requests) != 1 {
 		t.Fatalf("uncertain = %v, RPCs %d", err, len(f.requests))

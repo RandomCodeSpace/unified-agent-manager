@@ -87,9 +87,7 @@ func openScheduled(t *testing.T, resume bool, entries ...rpc.ScheduleEntry) (*sc
 		req.ConversationID = "s-1"
 	}
 	conv, err := p.Open(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	return sf, sink, conv
 }
 
@@ -226,9 +224,7 @@ func TestWebSchedulesCloseCancelsReadAndReleases(t *testing.T) {
 	sf.mu.Unlock()
 	sf.onEvent(ev("c1", &rpc.SessionScheduleCreatedData{ID: 1}))
 	waitFor(t, "the read", func() bool { return sf.readCount() == 2 })
-	if err := conv.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Close(context.Background()))
 	select {
 	case err := <-fired:
 		if !errors.Is(err, context.Canceled) {

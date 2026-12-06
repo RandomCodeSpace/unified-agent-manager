@@ -245,24 +245,16 @@ func TestPreToolUseAllowsSkillFileViews(t *testing.T) {
 	skills := filepath.Join(dir, "skills")
 	ref := filepath.Join(skills, "uam", "references", "files.md")
 	secret := filepath.Join(dir, "secret.txt")
-	if err := os.MkdirAll(filepath.Dir(ref), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.MkdirAll(filepath.Dir(ref), 0o700))
 	for _, f := range []string{ref, secret} {
-		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.WriteFile(f, []byte("x"), 0o600))
 	}
 	link := filepath.Join(skills, "uam", "link.md")
-	if err := os.Symlink(secret, link); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.Symlink(secret, link))
 	c.skillDirs = []string{skills}
 	view := func(tool, path string) string {
 		out, err := c.preToolUse(copilot.PreToolUseHookInput{ToolName: tool, ToolArgs: map[string]any{"path": path}}, copilot.HookInvocation{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		if out == nil {
 			return ""
 		}
@@ -298,9 +290,7 @@ func TestPreToolUseKeepsSubagentsOnCustomModelsSignedOut(t *testing.T) {
 	p.SetCustomModels(subagentCustom)
 	p.SetSubagentModels([]string{"gpt-6-luna"})
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", Workdir: "/w", Model: "keyed/m", Events: &recSink{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	c := conv.(*conversation)
 	out, err := c.preToolUse(taskCall(map[string]any{"prompt": "look", "model": "gpt-6-luna"}), copilot.HookInvocation{})
 	if err != nil || out == nil {

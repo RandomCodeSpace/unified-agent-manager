@@ -25,9 +25,7 @@ func TestNativeChangesCaptureBeforeCreateAndPreserveOnResume(t *testing.T) {
 		t.Fatal("provider did not advertise the implemented session diff")
 	}
 	_, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-2", ConversationID: "recorded", Workdir: "/work", Events: h.sink})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	resume := h.fc.resume[0]
 	if resume.Filesystem.TrackFileChanges == nil || !*resume.Filesystem.TrackFileChanges {
 		t.Fatal("resume did not preserve a valid native capture baseline")
@@ -59,9 +57,7 @@ func TestNativeChangesRestoreTrimmedTrailingContext(t *testing.T) {
 	c := &conversation{sess: s}
 	trimmed := "diff --git a/src/inventory.py b/src/inventory.py\n--- a/src/inventory.py\n+++ b/src/inventory.py\n@@ -1,4 +1,5 @@\n+# e2e-1013\n \"\"\"A tiny inventory model used by the playground tests.\"\"\"\n from dataclasses import dataclass, field"
 	encoded, err := json.Marshal(trimmed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	rt.set("session.workspaces.diff", `{"requestedMode":"session","mode":"session","isFallback":false,"changes":[{"path":"src/inventory.py","changeType":"modified","diff":`+string(encoded)+`}]}`)
 	files, err := c.Diff(context.Background())
 	if err != nil || len(files) != 1 || files[0].Patch != trimmed+"\n \n \n" || files[0].CountsUnknown {
@@ -218,9 +214,7 @@ func TestNativeChangesExcludeOnlyTheExactScratchPlan(t *testing.T) {
 				rt.set("session.workspaces.getWorkspace", tc.workspace)
 			}
 			files, err := (&conversation{sess: s, planPath: tc.plan}).Diff(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			got := make([]string, 0, len(files))
 			for _, f := range files {
 				got = append(got, f.Path)

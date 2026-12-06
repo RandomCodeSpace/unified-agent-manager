@@ -2,12 +2,10 @@ package copilot
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -25,17 +23,7 @@ func progressEvents(t *testing.T) []copilot.SessionEvent {
 		agentEv("child-output", "child", &rpc.ToolShellOutputData{ToolCallID: "child-call", Sequence: 0, Text: "stdout\n"}),
 		agentEv("child-progress", "child", &rpc.ToolExecutionProgressData{ToolCallID: "child-call", ProgressMessage: "\x1b[31m Waiting\x1b[0m\nfor file\x00\t"}),
 	}
-	for i := range journal {
-		journal[i].Timestamp = journal[i].Timestamp.Add(time.Duration(i) * time.Second)
-	}
-	body, err := json.Marshal(journal)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(body, &journal); err != nil {
-		t.Fatal(err)
-	}
-	return journal
+	return recorded(t, journal)
 }
 
 func TestWebToolProgressOnCreateResumeAndReplay(t *testing.T) {
@@ -51,9 +39,7 @@ func TestWebToolProgressOnCreateResumeAndReplay(t *testing.T) {
 				req.ConversationID = "progress"
 			}
 			conv, err := p.Open(context.Background(), req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			fs := fc.sessions[0]
 			fs.events = progressEvents(t)
 			for _, e := range fs.events {
@@ -72,9 +58,7 @@ func TestWebToolProgressOnCreateResumeAndReplay(t *testing.T) {
 				t.Fatalf("progress changed tool output or identity: main %+v, child %+v", live[2], live[5])
 			}
 			h, err := conv.History(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			want := []agentapi.Item{live[2], live[5]}
 			want[0].Time, want[1].Time = fs.events[0].Timestamp, fs.events[3].Timestamp
 			if !reflect.DeepEqual(h.Items, want) {
@@ -152,16 +136,12 @@ func TestReadHistoryToolProgressAcrossPagesAndWholeWindows(t *testing.T) {
 	p := readerProvider(fc)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	h, err := p.ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "progress"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if len(h.Items) != 2 || h.Items[0].Tool.Progress != "Reading" || h.Items[1].Tool.Progress != "Waiting for file" || len(fc.resume) != 0 || len(fc.create) != 0 {
 		t.Fatalf("history = %+v", h.Items)
 	}
 	w, err := p.ReadHistoryWindow(context.Background(), agentapi.WindowRequest{ReadRequest: agentapi.ReadRequest{ConversationID: "progress"}, AgentID: "child", ItemID: "child-call"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if !reflect.DeepEqual(w.Items, h.Items[1:]) {
 		t.Fatalf("child whole window = %+v, want %+v", w.Items, h.Items[1:])
 	}

@@ -25,9 +25,7 @@ func view(t *testing.T, h webHarness, agent, path string, rng []any, text string
 	}
 	result := map[string]any{"resultType": "success", "textResultForLlm": text, "sessionLog": "log"}
 	out, err := h.fc.create[0].Hooks.Handlers.OnPostToolUse(copilot.PostToolUseHookInput{AgentID: agent, ToolName: "view", ToolArgs: args, ToolResult: result}, copilot.HookInvocation{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if out == nil {
 		return text
 	}

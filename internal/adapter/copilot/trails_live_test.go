@@ -23,20 +23,14 @@ func TestTrailsLiveProbe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	client, err := newSDKClient()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	defer client.ForceStop()
-	if err := client.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, client.Start(ctx))
 	c := client.(sdkClientAdapter).c
 	for _, tool := range []string{"edit", "apply_patch"} {
 		t.Run(tool, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "probe.txt"), []byte("before\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, os.WriteFile(filepath.Join(dir, "probe.txt"), []byte("before\n"), 0600))
 			var mu sync.Mutex
 			seen := false
 			marker := "trail-context-indigo-742"
@@ -64,17 +58,13 @@ func TestTrailsLiveProbe(t *testing.T) {
 					return &copilot.PreToolUseHookOutput{AdditionalContext: "After this edit, include this exact probe marker in your final reply: " + marker}, nil
 				}}},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			mu.Lock()
 			session = created
 			mu.Unlock()
 			defer func() { _ = session.Disconnect(); _ = c.DeleteSession(context.Background(), session.SessionID) }()
 			reply, err := session.SendAndWait(ctx, copilot.MessageOptions{Prompt: fmt.Sprintf("Use %s to change probe.txt from before to after. Make exactly one tool call, then report completion and any hook probe marker you received.", tool)})
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			mu.Lock()
 			got := seen
 			mu.Unlock()
@@ -98,18 +88,12 @@ func TestTrailsLiveProbe(t *testing.T) {
 				t.Fatalf("file=%q error=%v", data, err)
 			}
 			t.Log("AdditionalContext alone reached final reply; edit succeeded")
-			if err := session.Disconnect(); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, session.Disconnect())
 			resumed, err := c.ResumeSession(ctx, session.SessionID, &copilot.ResumeSessionOptions{WorkingDirectory: dir, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			defer func() { _ = resumed.Disconnect() }()
 			events, err := resumed.GetEvents(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			persisted := false
 			for _, event := range events {
 				if info, ok := event.Data.(*rpc.SessionInfoData); ok && info.InfoType == "notification" && info.Message == note {

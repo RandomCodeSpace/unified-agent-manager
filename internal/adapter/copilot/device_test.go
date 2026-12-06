@@ -61,9 +61,7 @@ func TestDeviceSignInShowsTheCodeAndRestartsTheCLI(t *testing.T) {
 
 func TestDeviceSignInWithoutAKeychainStoresInPlaintextAfterASecondCode(t *testing.T) {
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"model": "gpt-6-luna"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"model": "gpt-6-luna"}`), 0o644))
 	p, fc := accountProvider(t, map[string]string{"COPILOT_HOME": home})
 	// The first run is approved but cannot store the token; the second stores it.
 	fakeLogin(t, devicePromptScript+`if grep -q storeTokenPlaintext "$COPILOT_SETTINGS"; then echo "Signed in successfully as octo."; else echo "Login succeeded, but the token was not saved. Install a system keychain or rerun login and accept plaintext storage." >&2; exit 1; fi`)
@@ -78,9 +76,7 @@ func TestDeviceSignInWithoutAKeychainStoresInPlaintextAfterASecondCode(t *testin
 		t.Fatalf("shown = %+v", shown)
 	}
 	data, err := os.ReadFile(filepath.Join(home, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	var settings map[string]any
 	if json.Unmarshal(data, &settings) != nil || settings["storeTokenPlaintext"] != true || settings["model"] != "gpt-6-luna" {
 		t.Fatalf("settings.json = %s", data)
@@ -92,9 +88,7 @@ func TestDeviceSignInWithoutAKeychainStoresInPlaintextAfterASecondCode(t *testin
 
 func TestDeviceSignInWithoutAKeychainAndUnreadableSettingsSaysWhatToSet(t *testing.T) {
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte("// a comment\n{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(filepath.Join(home, "settings.json"), []byte("// a comment\n{}"), 0o600))
 	p, _ := accountProvider(t, map[string]string{"COPILOT_HOME": home})
 	runs := fakeLogin(t, devicePromptScript+`echo "Login succeeded, but the token was not saved." >&2; exit 1`)
 	_, err := p.DeviceSignIn(context.Background(), func(agentapi.DeviceCode) {})
@@ -108,16 +102,12 @@ func TestDeviceSignInWithoutAKeychainAndUnreadableSettingsSaysWhatToSet(t *testi
 func TestAllowPlaintextTokenKeepsTheCause(t *testing.T) {
 	home := t.TempDir()
 	accountProvider(t, map[string]string{"COPILOT_HOME": home})
-	if err := os.Mkdir(filepath.Join(home, "settings.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.Mkdir(filepath.Join(home, "settings.json"), 0o700))
 	if err := allowPlaintextToken(); !errors.Is(err, syscall.EISDIR) || !strings.Contains(err.Error(), "could not be read") {
 		t.Fatalf("directory settings: %v", err)
 	}
 	locked := t.TempDir()
-	if err := os.Chmod(locked, 0o500); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.Chmod(locked, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
 	accountProvider(t, map[string]string{"COPILOT_HOME": locked})
 	if err := allowPlaintextToken(); !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "could not be written") {
@@ -267,9 +257,7 @@ func TestDeviceSignInCanceledStopsTheLoadersChild(t *testing.T) {
 func waitProcessGone(t *testing.T, pidFile string) {
 	t.Helper()
 	raw, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	pid := strings.TrimSpace(string(raw))
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		stat, err := os.ReadFile("/proc/" + pid + "/stat")

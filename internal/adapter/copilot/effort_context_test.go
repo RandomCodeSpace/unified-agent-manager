@@ -28,9 +28,7 @@ func TestWebEffortContextCatalogAndCreate(t *testing.T) {
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	models, err := p.Models(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if !p.Capabilities().ContextSize || len(models[0].Efforts) != 0 || len(models[0].ContextSizes) != 0 || len(models[2].ContextSizes) != 0 {
 		t.Fatalf("catalog = %+v", models)
 	}

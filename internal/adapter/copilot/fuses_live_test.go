@@ -21,13 +21,9 @@ func TestFusesLiveProbe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	client, err := newSDKClient()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	defer client.ForceStop()
-	if err = client.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, client.Start(ctx))
 	c := client.(sdkClientAdapter).c
 	for _, kind := range []string{"pre-deny", "safe-denial", "subagent-fetch", "fetch-429", "rule-denial"} {
 		t.Run(kind, func(t *testing.T) {
@@ -83,9 +79,7 @@ func TestFusesLiveProbe(t *testing.T) {
 				prompt = "Use web_fetch exactly once on https://httpbin.org/status/429. Do not retry or use other tools. Report the result and any hook probe marker."
 			}
 			s, err := c.CreateSession(ctx, config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			defer func() { _ = s.Disconnect(); _ = c.DeleteSession(context.Background(), s.SessionID) }()
 			if kind == "rule-denial" {
 				result, err := s.RPC.Permissions.Configure(ctx, &rpc.PermissionsConfigureParams{Rules: &rpc.PermissionRulesSet{Approved: []rpc.PermissionRule{}, Denied: []rpc.PermissionRule{{Kind: "shell", Argument: copilot.String("ls /etc/ssl")}}}})
@@ -94,9 +88,7 @@ func TestFusesLiveProbe(t *testing.T) {
 				}
 			}
 			reply, err := s.SendAndWait(ctx, copilot.MessageOptions{Prompt: prompt})
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			mu.Lock()
 			defer mu.Unlock()
 			t.Logf("pre=%v failures=%q permission_results=%v", pre, failures, permissionResults)

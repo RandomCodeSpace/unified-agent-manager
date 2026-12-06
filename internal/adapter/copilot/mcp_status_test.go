@@ -20,9 +20,7 @@ func TestMCPNativeStatusSupportIsKnownBeforeFirstEvent(t *testing.T) {
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	sink := &recSink{}
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "native", Workdir: "/work", Events: sink})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	initial := latestMCPStatus(t, webHarness{sink: sink})
 	if !initial.Supported || initial.Ready || len(initial.Servers) != 0 {
 		t.Fatalf("initial support=%+v", initial)

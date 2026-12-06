@@ -302,9 +302,7 @@ func TestSecondsReadsAsTimeTaken(t *testing.T) {
 func TestSetTitleNamesTheSession(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
-	if err := h.conv.SetTitle(context.Background(), "Fix the build"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.SetTitle(context.Background(), "Fix the build"))
 	h.fs.nameErr = errors.New("rpc failed")
 	if err := h.conv.SetTitle(context.Background(), "Again"); err == nil {
 		t.Fatal("a failed rename succeeded")
@@ -312,9 +310,7 @@ func TestSetTitleNamesTheSession(t *testing.T) {
 	if !slices.Equal(h.fs.names, []string{"Fix the build", "Again"}) {
 		t.Fatalf("names = %v", h.fs.names)
 	}
-	if err := h.conv.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Close(context.Background()))
 	if err := h.conv.SetTitle(context.Background(), "Late"); !errors.Is(err, agentapi.ErrClosed) {
 		t.Fatalf("SetTitle after Close = %v", err)
 	}
@@ -366,9 +362,7 @@ func TestUtilitySharesToollessSessionAndCleanup(t *testing.T) {
 				t.Fatal("utility session did not replace the system prompt")
 			}
 			decision, err := cfg.Permissions.OnRequest(&rpc.PermissionRequestShell{FullCommandText: "ls"}, copilot.PermissionInvocation{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			if _, ok := decision.(*rpc.PermissionDecisionReject); !ok {
 				t.Fatal("utility permission was not rejected")
 			}

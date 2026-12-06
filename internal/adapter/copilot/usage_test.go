@@ -74,9 +74,7 @@ func usages(evs []agentapi.Event) []float64 {
 func TestWebQuotaFromAccountGetQuota(t *testing.T) {
 	t.Parallel()
 	var res rpc.AccountGetQuotaResult
-	if err := json.Unmarshal([]byte(recordedQuota), &res); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal([]byte(recordedQuota), &res))
 	fc := &fakeClient{quota: res.QuotaSnapshots}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
@@ -84,9 +82,7 @@ func TestWebQuotaFromAccountGetQuota(t *testing.T) {
 		t.Fatal("Copilot does not advertise the usage capability")
 	}
 	got, err := p.Quota(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	reset := time.Date(2026, 9, 24, 17, 11, 32, 998_000_000, time.UTC)
 	want := []agentapi.Quota{
 		{Type: "chat", Unlimited: true, RemainingPercent: 100, ResetAt: reset},
@@ -123,9 +119,7 @@ const quotaCall = `{"type":"assistant.usage","ephemeral":true,"agentId":"agent-1
 func TestWebQuotaFollowsModelCalls(t *testing.T) {
 	t.Parallel()
 	var res rpc.AccountGetQuotaResult
-	if err := json.Unmarshal([]byte(recordedQuota), &res); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal([]byte(recordedQuota), &res))
 	h := openWeb(t)
 	h.fc.mu.Lock()
 	h.fc.quota = res.QuotaSnapshots
@@ -133,9 +127,7 @@ func TestWebQuotaFollowsModelCalls(t *testing.T) {
 	premium := func() agentapi.Quota {
 		t.Helper()
 		got, err := h.p.Quota(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		// Only the types account.getQuota reports are shown.
 		if len(got) != 3 || got[2].Type != "premium_interactions" {
 			t.Fatalf("quotas = %+v", got)
@@ -146,9 +138,7 @@ func TestWebQuotaFollowsModelCalls(t *testing.T) {
 		t.Fatalf("before a call: %+v", q)
 	}
 	var call copilot.SessionEvent
-	if err := json.Unmarshal([]byte(quotaCall), &call); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal([]byte(quotaCall), &call))
 	h.fs.onEvent(call)
 	if q := premium(); q.Used != 210 || q.Entitlement != 1500 || q.RemainingPercent != 86 || !q.ResetAt.Equal(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("after a call: %+v", q)
@@ -170,9 +160,7 @@ const sessionQuota = `{"isTbbUser":true,"planTier":"pro","premiumRequestsBillabl
 func TestWebQuotaPlanAndUnit(t *testing.T) {
 	t.Parallel()
 	var res rpc.AccountGetQuotaResult
-	if err := json.Unmarshal([]byte(recordedQuota), &res); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal([]byte(recordedQuota), &res))
 	h := openWeb(t)
 	h.fc.mu.Lock()
 	h.fc.quota = res.QuotaSnapshots
@@ -190,9 +178,7 @@ func TestWebQuotaPlanAndUnit(t *testing.T) {
 		t.Fatalf("before the session answered: %+v", q)
 	}
 	var info rpc.SessionQuotaGetResult
-	if err := json.Unmarshal([]byte(sessionQuota), &info); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal([]byte(sessionQuota), &info))
 	h.fs.mu.Lock()
 	h.fs.quotaInfo = &info
 	h.fs.mu.Unlock()
@@ -205,9 +191,7 @@ func TestWebQuotaPlanAndUnit(t *testing.T) {
 	}
 	// A model call's own snapshot says how it was billed.
 	var call copilot.SessionEvent
-	if err := json.Unmarshal([]byte(strings.Replace(quotaCall, `"usedRequests":210}`, `"usedRequests":210,"tokenBasedBilling":false}`, 1)), &call); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal([]byte(strings.Replace(quotaCall, `"usedRequests":210}`, `"usedRequests":210,"tokenBasedBilling":false}`, 1)), &call))
 	h.fs.mu.Lock()
 	h.fs.quotaInfo = nil
 	h.fs.mu.Unlock()
@@ -225,16 +209,12 @@ func TestWebQuotaPlanAndUnit(t *testing.T) {
 func TestWebModelsCostTierAndDiscount(t *testing.T) {
 	t.Parallel()
 	var models []rpc.Model
-	if err := json.Unmarshal([]byte(recordedModels), &models); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal([]byte(recordedModels), &models))
 	fc := &fakeClient{models: models}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	got, err := p.Models(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	var summary []string
 	for _, mo := range got {
 		summary = append(summary, mo.ID+":"+mo.CostTier+":"+strings.Repeat("%", mo.DiscountPercent/10))
@@ -282,9 +262,7 @@ func TestWebHistoryUsageFromRecordedTotal(t *testing.T) {
 	h := openWeb(t)
 	h.fs.events = decodeEvents(t, recordedLog)
 	recorded, err := h.conv.History(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if recorded.Usage == nil || recorded.Usage.AIUnits != 4.5134 {
 		t.Fatalf("History usage = %+v", recorded.Usage)
 	}
@@ -307,16 +285,12 @@ const recordedPrices = `[
 func TestWebModelPrices(t *testing.T) {
 	t.Parallel()
 	var models []rpc.Model
-	if err := json.Unmarshal([]byte(recordedPrices), &models); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal([]byte(recordedPrices), &models))
 	fc := &fakeClient{models: models}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	got, err := p.Models(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	want := []string{
 		`{"id":"auto","name":"Fusion","efforts":[],"context_sizes":[],"discount_percent":10}`,
 		`{"id":"claude-sonnet-5","name":"Claude Sonnet 5","efforts":[],"context_sizes":[{"id":"default","tokens":200000},{"id":"long_context","tokens":936000}],` +
@@ -326,9 +300,7 @@ func TestWebModelPrices(t *testing.T) {
 	}
 	for i, mo := range got {
 		data, err := json.Marshal(mo)
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		if string(data) != want[i] {
 			t.Fatalf("model %d =\n%s\nwant\n%s", i, data, want[i])
 		}
@@ -365,9 +337,7 @@ func TestWebContextCarriesTheCachedShare(t *testing.T) {
 		t.Fatalf("contexts = %+v", got)
 	}
 	// After a switch the old limit is not sent again with a new call.
-	if err := h.conv.SetModel(context.Background(), "other", "", "default"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.SetModel(context.Background(), "other", "", "default"))
 	h.fs.onEvent(ev("u3", &rpc.AssistantUsageData{Model: "other", InputTokens: option(int64(100))}))
 	h.fs.onEvent(ev("i3", &rpc.SessionUsageInfoData{CurrentTokens: 90, TokenLimit: 64000}))
 	if got := contexts(); len(got) != 5 || got[4] != (agentapi.Context{Used: 90, Limit: 64000, Prompt: 100}) {

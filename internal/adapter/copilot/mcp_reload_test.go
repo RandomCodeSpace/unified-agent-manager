@@ -102,9 +102,7 @@ func TestMCPReloadCustomizationsRefusesClosedAndUnsupportedSessions(t *testing.T
 	}
 	fs := &reloadSession{fakeSession: h.fs, result: &rpc.CustomizationsReloadResult{}}
 	c.sess = fs
-	if err := c.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, c.Close(context.Background()))
 	if err := c.ReloadCustomizations(context.Background()); !errors.Is(err, agentapi.ErrClosed) || fs.calls != 0 {
 		t.Fatalf("closed reload=%v calls=%d", err, fs.calls)
 	}
