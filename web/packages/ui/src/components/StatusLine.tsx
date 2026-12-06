@@ -18,7 +18,8 @@
 
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { ArrowDown, Ban, Check, Circle, CircleDot, CircleSmall, CircleStop, Clock as ClockIcon, History, ListChecks, MessagesSquare, Minus, Pause, RotateCw, ShieldQuestionMark, Workflow, X, type LucideProps } from 'lucide-react';
-import { forwardRef, useCallback, useEffect, useId, useRef, useState, type MouseEventHandler, type ReactNode, type RefObject } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useId, useRef, useState, type MouseEventHandler, type ReactNode, type RefObject } from 'react';
+import { sameOutsideTranscript } from '../state';
 import { ATTENTION, LIVE, describeError, readOnly, type Item, type Retry, type SessionDetail, type Subagent, type TodoHistory, type TodoView } from '../api';
 import { useApi } from '../ApiContext';
 import { cn } from '../lib/cn';
@@ -255,7 +256,7 @@ const STRIP = 'flex h-8 items-center rounded-sm px-2 text-left text-caption text
  * opens from the bottom, and the arrow stands alone). `error`: why the last jump to a subagent
  * did not land, said in the sheet.
  */
-export function StatusLine({ line: given, session, since, hidden, hideTodos = false, error, jump, onJump, onKept }: Readonly<{
+export const StatusLine = memo(function StatusLine({ line: given, session, since, hidden, hideTodos = false, error, jump, onJump, onKept }: Readonly<{
   line: Line | null;
   session: SessionDetail;
   /** When the subagents that outlived the turn started, which the clock then counts from. */
@@ -524,7 +525,9 @@ export function StatusLine({ line: given, session, since, hidden, hideTodos = fa
       )}
     </>
   );
-}
+}, (a, b) => (Object.keys(a) as (keyof typeof a)[]).every((key) => a[key] === b[key]
+  // The line and the Task are new objects on every streamed frame; the strip reads neither's transcript rows.
+  || (key === 'session' && sameOutsideTranscript(a.session, b.session)) || (key === 'line' && JSON.stringify(a.line) === JSON.stringify(b.line))));
 
 /** Where the sheet hangs: the strip's own right end (inside its padding), not the subagents button. */
 function stripEnd(row: RefObject<HTMLDivElement | null>) {

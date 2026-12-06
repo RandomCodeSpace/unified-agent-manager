@@ -1754,11 +1754,6 @@ export interface HistoryPage extends Representation {
 /** `task`: files this Task's agent edited; `turn`: those of its latest turn; `workspace`: every uncommitted change; `session`: the provider's own record. */
 export type Scope = 'task' | 'turn' | 'workspace' | 'session';
 
-/** Scope the header counts and the Changes sheet open on: the provider's own diff when it has one, else the files this Task's agent edited. */
-export function defaultScope(s: SessionSummary): Scope {
-  return s.capabilities.session_diff ? 'session' : 'task';
-}
-
 /** A repository's unsaved git work: changed tracked files (untracked left out), and commits on no remote. */
 export interface GitPending {
   uncommitted: number;
@@ -2630,9 +2625,8 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
 
     webSettings: () => call<Settings>('GET', '/api/settings'),
     gitlabStatus: (projectId = '') => call<GitLabStatus>('GET', `/api/glab${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`),
+    /** The Thread's pipeline state and its GitLab project (`origin`): a local read that asks GitLab nothing. */
     gitlabPipeline: (id: string, signal?: AbortSignal) => call<GitLabPipelineState>('GET', `/api/sessions/${enc(id)}/gitlab`, undefined, false, signal),
-    /** The same local read as `gitlabPipeline`, for the conversation's GitLab project (`origin`); it asks GitLab nothing. */
-    gitlabOrigin: (id: string, signal?: AbortSignal) => call<GitLabPipelineState>('GET', `/api/sessions/${enc(id)}/gitlab`, undefined, false, signal),
     /** Without a commit: any merge request of the Thread's project, read-only (`gitlab-items-v1`). */
     gitlabReview: (id: string, iid: number, commitSHA: string | undefined, signal?: AbortSignal) => call<GitLabReview>('GET', `/api/sessions/${enc(id)}/gitlab/merge-requests/${iid}${commitSHA ? `?commit_sha=${enc(commitSHA)}` : ''}`, undefined, false, signal),
     gitlabItems: (id: string, refs: string[], signal?: AbortSignal) => call<{ items: GitLabItemSummary[] }>('GET', `/api/sessions/${enc(id)}/gitlab/items?${refs.map((ref) => `ref=${encodeURIComponent(ref)}`).join('&')}`, undefined, false, signal),

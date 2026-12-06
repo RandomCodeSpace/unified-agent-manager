@@ -77,13 +77,16 @@ export function useFileVersion(path: string | null | undefined, folder = false):
   });
 }
 
-/** Asks for the references under the attached element when its text changes, or stops streaming (only then do references render). */
+/**
+ * Asks for the references under the attached element when its text changes, or once it stops streaming (only then do
+ * references render): a streamed delta asks for none, so no frame scans the page's layout for them.
+ */
 export function useFileDemand(text: string, streaming = false) {
   const owner = useContext(Files);
   const visible = useDetailVisibility();
   const attach = useCallback((element: HTMLElement | null) => {
     if (element && visible) return owner?.observe(element);
   }, [owner, visible]);
-  useEffect(() => { if (visible) owner?.demand(); }, [owner, visible, text, streaming]);
+  useEffect(() => { if (visible && !streaming) owner?.demand(); }, [owner, visible, text, streaming]);
   return attach;
 }

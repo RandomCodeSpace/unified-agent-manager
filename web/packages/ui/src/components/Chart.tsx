@@ -2,7 +2,7 @@ import { useApi } from '../ApiContext';
 import { BarChart3, Check, ChevronDown, Copy, Ellipsis, LineChart, Pin, PinOff, RefreshCw, Table2, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { describeError, isStatus, type Chart, type PinnedChart, type Project } from '../api';
-import { popupOpen, threadCovered } from '../App';
+import { useInlineEscape } from '../lib/overlays';
 import { chartCsv, chartHeight, chartOption, formatNumber, headline, seriesColorIndexes, type ChartLook } from '../lib/chart';
 import { chartTable, type ChartTable } from '../lib/chart-table';
 import { DataTable, useRovingFocus } from './DataTable';
@@ -307,15 +307,7 @@ export function PinnedChartsPanel({ project, inline, open, onClose, onClosed }: 
     return () => controller.abort();
   }, [projectId, count, api]);
 
-  // Inline, the panel is no dialog: Esc closes it unless a popup owns the key.
-  useEffect(() => {
-    if (!inline || !open) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !popupOpen() && !threadCovered()) onClose();
-    };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [inline, open, onClose]);
+  useInlineEscape(inline && open, onClose);
 
   const unpin = async (chart: PinnedChart) => {
     try {

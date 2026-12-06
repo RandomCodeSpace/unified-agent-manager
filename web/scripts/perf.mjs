@@ -10,7 +10,7 @@
 // and long tasks during that turn; then the hardware.
 /* global window, document, requestAnimationFrame -- page.evaluate callbacks run in the browser */
 import os from 'node:os';
-import { chromium } from '/home/dev/.local/lib/uam-scripts/node_modules/playwright/index.mjs';
+import { chromium } from '@playwright/test';
 
 const base = (process.argv[2] ?? 'http://127.0.0.1:5178').replace(/\/+$/, '');
 const count = Number(process.argv[3] ?? 2000);

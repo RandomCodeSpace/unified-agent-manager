@@ -32,6 +32,20 @@ interface Anchor {
   groupItem?: string;
 }
 
+/** Each row's parsed `data-history-items`, kept while the attribute is unchanged. */
+const parsedItems = new WeakMap<HTMLElement, { raw: string; ids: string[] }>();
+/** The item IDs a grouped row stands for; none when its attribute is malformed. */
+function groupIds(node: HTMLElement): string[] {
+  const raw = node.dataset.historyItems ?? '[]';
+  let held = parsedItems.get(node);
+  if (held?.raw !== raw) {
+    let ids: string[] = [];
+    try { ids = JSON.parse(raw) as string[]; } catch { /* A malformed group names no item. */ }
+    parsedItems.set(node, (held = { raw, ids }));
+  }
+  return held.ids;
+}
+
 /** The anchor row as it stands after the commit: the same node when it survived, else the row with its key or id. */
 function anchorNode(el: HTMLElement, anchor: Anchor): HTMLElement | null {
   if (anchor.node?.isConnected && el.contains(anchor.node)) return anchor.node;
@@ -60,17 +74,13 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
 
   private group(id: string): HTMLElement | null {
     // A collapsed activity row represents several items at the same position.
-    return [...(this.content.current?.querySelectorAll<HTMLElement>('[data-history-items]') ?? [])].find(node => {
-      if (node.closest('[inert]')) return false;
-      try { return (JSON.parse(node.dataset.historyItems ?? '[]') as string[]).includes(id); }
-      catch { return false; }
-    }) ?? null;
+    return [...(this.content.current?.querySelectorAll<HTMLElement>('[data-history-items]') ?? [])].find(node => !node.closest('[inert]') && groupIds(node).includes(id)) ?? null;
   }
 
   getSnapshotBeforeUpdate(previous: Props): Anchor | null {
     const el = this.props.scroller.current;
     const reset = previous.resetKey !== this.props.resetKey;
-    const knownChanged = previous.knownIds?.length !== this.props.knownIds?.length || previous.knownIds?.some((id, i) => id !== this.props.knownIds?.[i]);
+    const knownChanged = previous.knownIds !== this.props.knownIds && (previous.knownIds?.length !== this.props.knownIds?.length || previous.knownIds?.some((id, i) => id !== this.props.knownIds?.[i]));
     if (!el || (!reset && !knownChanged && previous.firstItem === this.props.firstItem && previous.lastItem === this.props.lastItem)) return null;
     const viewport = el.getBoundingClientRect();
     const active = this.props.itemIds && new Set(this.props.itemIds);
@@ -83,17 +93,12 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
         const id = row.dataset.historyAnchor ?? row.id.slice(5);
         return !previousIds.has(id) || active.has(id);
       }
-      try { return (JSON.parse(row.dataset.historyItems ?? '[]') as string[]).some(id => active.has(id)); }
-      catch { return false; }
+      return groupIds(row).some(id => active.has(id));
     });
     const node = rows.find(row => row.dataset.historyItems === undefined) ?? rows[0];
     const snapshot: Anchor = { scroller: el, node, key: node?.dataset.historyAnchor, id: node?.id, offset: node?.getBoundingClientRect().top, height: el.scrollHeight, top: el.scrollTop, reset };
-    if (node?.dataset.historyItems) {
-      try {
-        const active = new Set(this.props.itemIds);
-        snapshot.groupItem = (JSON.parse(node.dataset.historyItems) as string[]).find(id => active.has(id));
-      } catch { /* A missing group identity uses the ordinary height fallback. */ }
-    }
+    // A missing group identity uses the ordinary height fallback.
+    if (node?.dataset.historyItems) snapshot.groupItem = groupIds(node).find(id => active?.has(id));
     const focused = el.ownerDocument.activeElement;
     if (this.props.itemIds && focused instanceof HTMLElement && this.content.current?.contains(focused)) snapshot.focused = focused;
     if (previous.itemIds && this.props.itemIds && this.content.current) {

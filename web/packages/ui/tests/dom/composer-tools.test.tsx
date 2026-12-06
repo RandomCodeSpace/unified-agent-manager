@@ -1,15 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import { ApiContext } from '../../src/ApiContext';
 import { api, type ContextInfo, type SessionDetail, type TaskUsageMetrics } from '../../src/api';
-import { AppContext, type AppContextValue } from '../../src/components/common';
-import { ComposerTools } from '../../src/components/ComposerTools';
+import type { AppContextValue } from '../../src/components/common';
 import { composer, renderApp } from './render';
+import { toolsApp, toolsTree } from './tools';
 
 afterEach(() => vi.restoreAllMocks());
 
-const app = { settings: {}, usage: null } as unknown as AppContextValue;
 const session = {
   id: 'task-1', project_id: 'p1', conversation_id: 'conv-1', provider: 'copilot', model: 'auto', open: true, usage: { ai_units: 9 },
   context: { used: 50, limit: 200 }, capabilities: { usage: true, usage_metrics: true, context_breakdown: true, custom_agents: true },
@@ -23,7 +21,7 @@ function draw(selected: SessionDetail = session, onAgent = vi.fn()) {
   vi.spyOn(api, 'contextPrefix').mockResolvedValue(undefined);
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [{ id: 'reviewer', name: 'reviewer', display_name: 'Reviewer', description: 'Reviews a change', source: 'project' }] } as Awaited<ReturnType<typeof api.taskAgents>>);
-  const view = render(<ApiContext.Provider value={api}><AppContext.Provider value={app}><ComposerTools session={selected} onAgent={onAgent} /></AppContext.Provider></ApiContext.Provider>);
+  const view = render(toolsTree({ session: selected, onAgent }));
   return { ...view, onAgent };
 }
 
@@ -80,7 +78,7 @@ test('a tool the Task cannot show has no tab, and a Task with no tools has no bu
 
 test('the agent cannot change while a reason holds', async () => {
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [{ id: 'reviewer', name: 'reviewer', source: 'project' }] } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
-  render(<ApiContext.Provider value={api}><AppContext.Provider value={app}><ComposerTools session={{ ...session, capabilities: { custom_agents: true } as SessionDetail['capabilities'], context: undefined }} agentReason="The agent changes between turns." onAgent={() => {}} /></AppContext.Provider></ApiContext.Provider>);
+  render(toolsTree({ session: { ...session, capabilities: { custom_agents: true } as SessionDetail['capabilities'], context: undefined }, agentReason: 'The agent changes between turns.' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Tools' }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   expect(panel.getByText('The agent changes between turns.')).toBeTruthy();
@@ -89,7 +87,7 @@ test('the agent cannot change while a reason holds', async () => {
 
 test('a Project without custom agents has no Agent tab, unless the Task names an agent', async () => {
   const caps = { usage: true, custom_agents: true } as SessionDetail['capabilities'];
-  const tree = (selected: SessionDetail) => <ApiContext.Provider value={api}><AppContext.Provider value={app}><ComposerTools session={selected} onAgent={() => {}} /></AppContext.Provider></ApiContext.Provider>;
+  const tree = (selected: SessionDetail) => toolsTree({ session: selected });
   const read = vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
   const view = render(tree({ ...session, context: undefined, capabilities: caps }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
@@ -111,7 +109,7 @@ test('skills the Thread loaded show on the Agent tab, even without custom agents
     { name: 'tdd', description: 'Build the next change test-first', first_at: '2026-10-12T03:28:00Z', count: 1 },
     { name: 'unslop', first_at: '2026-10-12T03:41:00Z', count: 2 },
   ];
-  const tree = (selected: SessionDetail) => <ApiContext.Provider value={api}><AppContext.Provider value={app}><ComposerTools session={selected} onAgent={() => {}} /></AppContext.Provider></ApiContext.Provider>;
+  const tree = (selected: SessionDetail) => toolsTree({ session: selected });
   const read = vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
   const view = render(tree({ ...session, context: undefined, capabilities: { usage: true, custom_agents: true } as SessionDetail['capabilities'], skills_loaded }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
@@ -140,7 +138,7 @@ test('skills the Thread loaded show on the Agent tab, even without custom agents
 });
 
 test('the Agent tab shows the sandbox only when it is on or turned off for the Thread', async () => {
-  const tree = (selected: SessionDetail) => <ApiContext.Provider value={api}><AppContext.Provider value={app}><ComposerTools session={selected} onAgent={() => {}} /></AppContext.Provider></ApiContext.Provider>;
+  const tree = (selected: SessionDetail) => toolsTree({ session: selected });
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   const caps = { usage: true, custom_agents: true } as SessionDetail['capabilities'];
@@ -188,9 +186,9 @@ test('with a style library, the Style tab picks the Thread\'s output style', asy
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as Awaited<ReturnType<typeof api.taskAgents>>);
-  const styled = { ...app, settings: { output_styles: [{ name: 'Terse', text: 'Be terse.\nNo filler.' }], output_style: 'Terse' } } as unknown as AppContextValue;
+  const styled = { ...toolsApp, settings: { output_styles: [{ name: 'Terse', text: 'Be terse.\nNo filler.' }], output_style: 'Terse' } } as unknown as AppContextValue;
   const onStyle = vi.fn();
-  render(<ApiContext.Provider value={api}><AppContext.Provider value={styled}><ComposerTools session={session} onAgent={vi.fn()} onStyle={onStyle} /></AppContext.Provider></ApiContext.Provider>);
+  render(toolsTree({ session, app: styled, onAgent: vi.fn(), onStyle }));
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   await userEvent.click(panel.getByRole('tab', { name: 'Style' }));
@@ -206,8 +204,8 @@ test('a started Thread shows its pinned style, read only', async () => {
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as Awaited<ReturnType<typeof api.taskAgents>>);
-  const styled = { ...app, settings: { output_styles: [{ name: 'Terse', text: 'Be terse.' }] } } as unknown as AppContextValue;
-  render(<ApiContext.Provider value={api}><AppContext.Provider value={styled}><ComposerTools session={{ ...session, output_style: 'Terse' }} onAgent={vi.fn()} onStyle={vi.fn()} styleReason="Fixed when the Thread started." /></AppContext.Provider></ApiContext.Provider>);
+  const styled = { ...toolsApp, settings: { output_styles: [{ name: 'Terse', text: 'Be terse.' }] } } as unknown as AppContextValue;
+  render(toolsTree({ session: { ...session, output_style: 'Terse' }, app: styled, onAgent: vi.fn(), onStyle: vi.fn(), styleReason: 'Fixed when the Thread started.' }));
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   await userEvent.click(panel.getByRole('tab', { name: 'Style' }));
@@ -221,9 +219,9 @@ test('built-in styles from meta give every new Thread a Style tab', async () => 
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as Awaited<ReturnType<typeof api.taskAgents>>);
-  const withBuiltin = { ...app, meta: { version: 'test', providers: [], output_styles: [{ name: 'Simplified Technical English', text: 'Write in ASD-STE100.' }] } } as unknown as AppContextValue;
+  const withBuiltin = { ...toolsApp, meta: { version: 'test', providers: [], output_styles: [{ name: 'Simplified Technical English', text: 'Write in ASD-STE100.' }] } } as unknown as AppContextValue;
   const onStyle = vi.fn();
-  render(<ApiContext.Provider value={api}><AppContext.Provider value={withBuiltin}><ComposerTools session={session} onAgent={vi.fn()} onStyle={onStyle} /></AppContext.Provider></ApiContext.Provider>);
+  render(toolsTree({ session, app: withBuiltin, onAgent: vi.fn(), onStyle }));
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   await userEvent.click(panel.getByRole('tab', { name: 'Style' }));
@@ -239,7 +237,7 @@ function drawSkills(selected: SessionDetail, project?: string[], reason?: string
   vi.spyOn(api, 'taskAgents').mockResolvedValue({ agents: [] } as Awaited<ReturnType<typeof api.taskAgents>>);
   const read = vi.spyOn(api, 'projectSkills').mockResolvedValue({ skills: [{ name: 'code-review', description: 'Review a diff' }, { name: 'tdd' }], ...(project && { project_skills: project }) });
   const onSkills = vi.fn();
-  const draw = (s: SessionDetail) => <ApiContext.Provider value={api}><AppContext.Provider value={app}><ComposerTools session={s} onAgent={vi.fn()} onStyle={vi.fn()} onSkills={onSkills} styleReason={reason} /></AppContext.Provider></ApiContext.Provider>;
+  const draw = (s: SessionDetail) => toolsTree({ session: s, onAgent: vi.fn(), onStyle: vi.fn(), onSkills, styleReason: reason });
   const view = render(draw(selected));
   return { onSkills, read, redraw: (s: SessionDetail) => view.rerender(draw(s)) };
 }

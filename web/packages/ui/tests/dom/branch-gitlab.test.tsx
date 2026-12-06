@@ -89,7 +89,7 @@ test('folded (a phone) the chip keeps the glyph, !iid, +N and one dot in the mos
 });
 
 test('in the header the merge request chip takes the branch link\'s place and the branch link moves to the actions menu', async () => {
-  vi.spyOn(api, 'gitlabOrigin').mockResolvedValue(base({ merge_requests: [mr(42)] }));
+  vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({ merge_requests: [mr(42)] }));
   items({ 'mr:42': { state: 'opened', web_url: `${P}/merge_requests/42` } });
   const { user } = await openTask('t20');
   const header = screen.getByRole('group', { name: /^State: / });
@@ -100,7 +100,7 @@ test('in the header the merge request chip takes the branch link\'s place and th
 });
 
 test('in the header with no merge request and no pipeline the branch link stays as it is', async () => {
-  vi.spyOn(api, 'gitlabOrigin').mockResolvedValue(base({}));
+  vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(base({}));
   await openTask('t20');
   const header = screen.getByRole('group', { name: /^State: / });
   await waitFor(() => expect(header.querySelector('#branch-link')).not.toBeNull());

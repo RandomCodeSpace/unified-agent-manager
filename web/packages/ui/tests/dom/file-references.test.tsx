@@ -188,6 +188,24 @@ test('a reply that stops streaming with its text unchanged still asks for its re
   expect(await screen.findByRole('link', { name: `Open ${code}` })).toBeTruthy();
 });
 
+test('streamed deltas scan for no references; the end of streaming scans once', async () => {
+  const reply = (body: string, streaming: boolean) => <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={[]}>
+    <SessionContext.Provider value="task"><WorkdirContext.Provider value="/repo"><Markdown text={body} streaming={streaming} /></WorkdirContext.Provider></SessionContext.Provider>
+  </FileReferencesProvider>;
+  const view = render(reply('Reading', true));
+  await act(() => new Promise(resolve => setTimeout(resolve, 20)));
+  const scans = vi.spyOn(Element.prototype, 'querySelectorAll');
+  const scanned = () => scans.mock.calls.filter(([selector]) => selector === '[data-file-reference]').length;
+  for (const body of ['Reading the', 'Reading the file', `Reading the file \`${path}\`.`]) {
+    view.rerender(reply(body, true));
+    await act(() => new Promise(resolve => setTimeout(resolve, 5)));
+  }
+  expect(scanned()).toBe(0);
+  view.rerender(reply(`Reading the file \`${path}\`.`, false));
+  expect(await screen.findByRole('link', { name: `Open ${path}` })).toBeTruthy();
+  expect(scanned()).toBeGreaterThan(0);
+});
+
 test('a cited line range links the file and marks its first line', async () => {
   const code = 'src/a.go';
   vi.mocked(fetch).mockImplementation(async (input, init) => {

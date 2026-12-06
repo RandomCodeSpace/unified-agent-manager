@@ -1,14 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import { ApiContext } from '../../src/ApiContext';
 import { api, type SessionDetail, type TaskUsageMetrics, type TimeSplit, type UsageMetricModel } from '../../src/api';
-import { AppContext, type AppContextValue } from '../../src/components/common';
-import { ComposerTools } from '../../src/components/ComposerTools';
+import { drawTools } from './tools';
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 const session = { id: 'task-1', conversation_id: 'conv-1', provider: 'copilot', model: 'auto', open: true, usage: { ai_units: 9 }, context: { used: 50, limit: 200 }, capabilities: { usage: true, usage_metrics: true } } as unknown as SessionDetail;
-const app = { settings: {}, usage: null } as unknown as AppContextValue;
 const model: UsageMetricModel = { model: 'model-a', requests: 3, premium_request_cost: .5, input: 100, output: 20, cache_read: 80, cache_write: 10, token_details: [{ type: 'future', tokens: 11 }] };
 const metrics: TaskUsageMetrics = { started_at: '2026-10-09T00:00:00Z', current_model: 'native-current', user_requests: 1, premium_request_cost: .5, api_duration_ms: 700, ai_units: 2, last_input: 100, last_output: 20, code_changes: { files: 1, added: 5, removed: 2 }, token_details: [], models: [model], agents: [{ id: 'main', ai_units: 2, api_duration_ms: 700, models: [model] }] };
 const split: TimeSplit = { model_ms: 252_000, model_calls: 47, local_ms: 411_000, local_runs: 112, waiting_ms: 178_000, waits: 3, tools: [{ name: 'bash', ms: 340_000, runs: 38 }, { name: 'edit', ms: 38_000, runs: 41 }] };
@@ -23,11 +20,7 @@ async function openUsage() {
 /** A tile's whole text: its label, figure and sub line. */
 const tile = (label: string) => screen.getByText(label, { selector: 'p' }).parentElement!.textContent;
 
-function draw(selected = session, client = api) {
-  const tree = (current: SessionDetail, owner = client) => <ApiContext.Provider value={owner}><AppContext.Provider value={app}><ComposerTools session={current} onAgent={() => {}} /></AppContext.Provider></ApiContext.Provider>;
-  const view = render(tree(selected));
-  return { ...view, select: (current: SessionDetail) => view.rerender(tree(current)), selectOwner: (owner: typeof api) => view.rerender(tree(selected, owner)) };
-}
+const draw = (selected = session, client = api) => drawTools(selected, client);
 
 test('native usage reads on open, on pushed usage changes and on Refresh, preserving recorded and overlapping counter scopes', async () => {
   const read = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);

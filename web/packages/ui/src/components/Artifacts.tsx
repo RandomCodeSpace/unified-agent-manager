@@ -7,7 +7,7 @@ import { useApi } from '../ApiContext';
 import { AppWindow, ExternalLink, History, Trash2, X } from 'lucide-react';
 import { memo, useContext, useEffect, useState } from 'react';
 import { describeError, type ApiClient, type Artifact, type ArtifactVersion } from '../api';
-import { popupOpen, threadCovered } from '../App';
+import { useInlineEscape } from '../lib/overlays';
 import { formatSize } from '../lib/attachments';
 import { ArtifactsContext, ArtifactsRevisionContext, usePreview, type OpenPreview, type PreviewTarget } from '../lib/previewContext';
 import { Note, Skeleton, timeAgo } from './common';
@@ -100,15 +100,7 @@ export function ArtifactsPanel({ sessionId, revision, inline, open, onClose, onC
   // Deleting removes the snapshot for good, so it is confirmed first (DESIGN.md Confirmations).
   const confirm = useConfirm<Doomed>();
 
-  // Inline, the panel is no dialog: Esc closes it unless a popup owns the key.
-  useEffect(() => {
-    if (!inline || !open) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !popupOpen() && !threadCovered()) onClose();
-    };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [inline, open, onClose]);
+  useInlineEscape(inline && open, onClose);
 
   const remove = async ({ artifact, version }: Doomed) => {
     setNotice('');

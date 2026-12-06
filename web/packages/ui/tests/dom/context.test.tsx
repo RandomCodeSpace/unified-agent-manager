@@ -1,27 +1,21 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { ApiContext } from '../../src/ApiContext';
 import { api, type ContextAttribution, type ContextBreakdown, type ContextInfo, type SessionDetail } from '../../src/api';
-import { AppContext, type AppContextValue } from '../../src/components/common';
-import { ComposerTools } from '../../src/components/ComposerTools';
+import type { AppContextValue } from '../../src/components/common';
+import { drawTools, toolsApp, toolsTree } from './tools';
 
 beforeEach(() => { vi.spyOn(api, 'contextHeaviest').mockResolvedValue(null); vi.spyOn(api, 'contextPrefix').mockResolvedValue(undefined); });
 afterEach(() => vi.restoreAllMocks());
 
 const session = { id: 'task-1', conversation_id: 'conv-1', provider: 'copilot', model: 'auto', open: true, context: { used: 50, limit: 200 }, capabilities: { context_breakdown: true } } as unknown as SessionDetail;
-const app = { settings: {}, usage: null } as unknown as AppContextValue;
 const info: ContextInfo = { model: 'resolved-model', total_tokens: 75, limit: 200, prompt_token_limit: 160, compaction_threshold: 128, buffer_tokens: 40, system_tokens: 10, conversation_tokens: 50, tool_definition_tokens: 15, mcp_tools_tokens: 5 };
 const attribution: ContextAttribution = { model: 'resolved-model', model_source: 'autoResolved', total_tokens: 75, limit: 200, prompt_token_limit: 160, compaction_threshold: 128, buffer_tokens: 40, compactions: 2, categories: { system_prompt: 5, custom_instructions: 5, system_tools: 10, mcp_tools: 5, messages: 50, free_space: 85, buffer: 40 }, entries: [
   { id: 'plugin:tools', kind: 'plugin', label: 'Shared tools', tokens: 30 },
   { id: 'future:child', kind: 'future-kind', label: 'Nested tool', parent_id: 'plugin:tools', tokens: 20 },
 ] };
 
-function draw(selected = session, client = api) {
-  const tree = (current: SessionDetail, owner = client) => <ApiContext.Provider value={owner}><AppContext.Provider value={app}><ComposerTools session={current} onAgent={() => {}} /></AppContext.Provider></ApiContext.Provider>;
-  const view = render(tree(selected));
-  return { ...view, select: (current: SessionDetail) => view.rerender(tree(current)), selectOwner: (owner: typeof api) => view.rerender(tree(selected, owner)) };
-}
+const draw = (selected = session, client = api) => drawTools(selected, client);
 
 test('context categories and sources read only when requested and never sum capacity or parents', async () => {
   const read = vi.spyOn(api, 'contextBreakdown').mockImplementation(async (_id, sources) => sources ? { attribution } : { info });
@@ -67,7 +61,7 @@ test('context categories and sources read only when requested and never sum capa
 test('the model is named as the picker names it, with the route that chose it, and compaction uses the CLI threshold', async () => {
   vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   const meta = { providers: [{ name: 'copilot', models: [{ id: 'auto', name: 'Auto' }, { id: 'resolved-model', name: 'Resolved-Model' }] }] };
-  render(<ApiContext.Provider value={api}><AppContext.Provider value={{ ...app, meta } as unknown as AppContextValue}><ComposerTools session={session} onAgent={() => {}} /></AppContext.Provider></ApiContext.Provider>);
+  render(toolsTree({ session, app: { ...toolsApp, meta } as unknown as AppContextValue }));
   await userEvent.click(screen.getByRole('button', { name: /^Tools.*25%/ }));
   const name = await screen.findByText('Auto → Resolved-Model');
   expect(name.getAttribute('title')).toBe('resolved-model');

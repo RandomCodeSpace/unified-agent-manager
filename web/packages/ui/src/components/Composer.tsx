@@ -27,7 +27,7 @@ import { AUTOPILOT_SETTING, applyPick, argumentTrigger, autopilotAction, command
 import { changeSettings, draftKey, newTaskKey, parseDraft, serializeDraft, type Draft } from '../lib/drafts';
 import { historyEntries, historyKey, lastPrompt, type Browsing } from '../lib/history';
 import { failureWords } from '../lib/failure';
-import { SUMMARY_KEYS } from '../state';
+import { sameOutsideTranscript, SUMMARY_KEYS } from '../state';
 import { DropOverlay, FileRefChip, QueuedExtras, UploadChip, type Pending } from './Attachments';
 import { Loading, Markdown, Note, useApp, useMedia } from './common';
 import { ExecutionItems } from './ExecutionStatus';
@@ -372,11 +372,8 @@ function sameRows(a: Item[] | undefined, b: Item[] | undefined): boolean {
 function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
   if (a.onRename !== b.onRename || a.onSessionUpdate !== b.onSessionUpdate || a.newTask !== b.newTask || a.answering !== b.answering || a.onCommandOutput !== b.onCommandOutput || a.editing !== b.editing || a.subagent !== b.subagent || a.onThread !== b.onThread || a.seed !== b.seed || a.project !== b.project) return false;
   if (a.session === b.session) return true;
-  const keys = new Set([...Object.keys(a.session), ...Object.keys(b.session)] as (keyof SessionDetail)[]);
-  // The window and the latest rows are new arrays on every streamed frame; the composer never reads the index.
-  for (const k of ['items', 'recent_items', 'history_index'] as const) keys.delete(k);
-  for (const k of keys) if (a.session[k] !== b.session[k]) return false;
-  return sameRows(a.session.items, b.session.items) && sameRows(a.session.recent_items, b.session.recent_items);
+  // The composer never reads the index.
+  return sameOutsideTranscript(a.session, b.session) && sameRows(a.session.items, b.session.items) && sameRows(a.session.recent_items, b.session.recent_items);
 }
 
 export const Composer = memo(ComposerView, sameComposerProps);
@@ -1426,6 +1423,13 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
   );
   const risk = modeUnknown ? UNKNOWN_RISK : mode === 'assisted' ? ASSISTED_RISKS[autopilot ? 1 : 0] : RISKS[(mode === 'yolo' ? 2 : 0) + (autopilot ? 1 : 0)];
   const runIcon = <risk.Icon aria-hidden="true" className={risk.tone} />;
+  // Both menus that choose permissions end with the execution choice, when it is offered.
+  const executionItems = executionChoice && (
+    <>
+      <Menu.Separator />
+      <ExecutionItems execution={session.execution} autopilotOffered={autopilotOffered} reason={executionReason} busy={!!busy} onChange={chooseExecution} onRetry={commandsError ? () => setCommandVersion((v) => v + 1) : undefined} />
+    </>
+  );
   const riskLine = (
     <p className={cn('flex max-w-72 items-start gap-2 px-2 py-1 text-caption', risk.tone)}>
       <risk.Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
@@ -2007,12 +2011,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
               {riskLine}
               <Menu.Separator />
               {permissionItems}
-              {executionChoice && (
-                <>
-                  <Menu.Separator />
-                  <ExecutionItems execution={session.execution} autopilotOffered={autopilotOffered} reason={executionReason} busy={!!busy} onChange={chooseExecution} onRetry={commandsError ? () => setCommandVersion((v) => v + 1) : undefined} />
-                </>
-              )}
+              {executionItems}
             </Menu.Content>
           </Menu.Root>
         )}
@@ -2029,12 +2028,7 @@ function ComposerView({ session, onRename, onSessionUpdate, newTask, answering =
               <Menu.Separator />
               {riskLine}
               {permissionItems}
-              {executionChoice && (
-                <>
-                  <Menu.Separator />
-                  <ExecutionItems execution={session.execution} autopilotOffered={autopilotOffered} reason={executionReason} busy={!!busy} onChange={chooseExecution} onRetry={commandsError ? () => setCommandVersion((v) => v + 1) : undefined} />
-                </>
-              )}
+              {executionItems}
             </Menu.Content>
           </Menu.Root>
         )}
