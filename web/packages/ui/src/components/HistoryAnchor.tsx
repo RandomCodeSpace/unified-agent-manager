@@ -85,7 +85,7 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
     const viewport = el.getBoundingClientRect();
     const active = this.props.itemIds && new Set(this.props.itemIds);
     const previousIds = new Set(previous.itemIds);
-    const rows = Array.from(el.querySelectorAll<HTMLElement>('[data-history-anchor], [data-history-items], [id^="item-"]')).filter(row => {
+    const candidate = (row: HTMLElement) => {
       const rect = row.getBoundingClientRect();
       if (row.closest('[inert]') || rect.bottom <= viewport.top || rect.top >= viewport.bottom) return false;
       if (!active) return true;
@@ -94,8 +94,15 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
         return !previousIds.has(id) || active.has(id);
       }
       return groupIds(row).some(id => active.has(id));
-    });
-    const node = rows.find(row => row.dataset.historyItems === undefined) ?? rows[0];
+    };
+    // The first row in view that is not a group, else the first group: measuring stops there.
+    let node: HTMLElement | undefined, group: HTMLElement | undefined;
+    for (const row of el.querySelectorAll<HTMLElement>('[data-history-anchor], [data-history-items], [id^="item-"]')) {
+      if (!candidate(row)) continue;
+      if (row.dataset.historyItems === undefined) { node = row; break; }
+      group ??= row;
+    }
+    node ??= group;
     const snapshot: Anchor = { scroller: el, node, key: node?.dataset.historyAnchor, id: node?.id, offset: node?.getBoundingClientRect().top, height: el.scrollHeight, top: el.scrollTop, reset };
     // A missing group identity uses the ordinary height fallback.
     if (node?.dataset.historyItems) snapshot.groupItem = groupIds(node).find(id => active?.has(id));

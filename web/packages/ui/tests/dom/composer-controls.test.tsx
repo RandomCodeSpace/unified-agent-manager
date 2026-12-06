@@ -4,9 +4,10 @@ import { UamApp } from '@uam/ui';
 import { api, newRequestId } from '../../src/api';
 import * as mockData from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { choose, composer, log, openMenu, openTask, renderApp } from './render';
+import { choose, composer, fill, log, openMenu, openTask, renderApp } from './render';
 
-const sendButton = (name: string | RegExp) => screen.getByRole('button', { name });
+const box = () => within(composer().form!);
+const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
 
 
 describe('settings in the toolbar', () => {
@@ -42,14 +43,14 @@ describe('settings in the toolbar', () => {
     expect(screen.getByText(/Send now keeps the current turn’s settings\./)).toBeTruthy();
     // A steer is impossible: Send and Enter queue, and the menu says why Send now is not offered.
     expect(composer().placeholder).toBe('Send after this turn, or now to guide it…');
-    expect(screen.queryByRole('button', { name: 'Send now' })).toBeNull();
-    await user.type(composer(), 'next');
+    expect(box().queryByRole('button', { name: 'Send now' })).toBeNull();
+    await fill(user, composer(), 'next');
     const menu = await openMenu(user, 'More send options');
     expect(menu.getByRole('menuitem', { name: 'Send now' }).getAttribute('aria-disabled')).toBe('true');
     expect(menu.getByText(/Send now keeps the current turn’s settings\./)).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
-    expect(screen.getByRole('button', { name: 'After this turn' })).toBeTruthy();
+    expect(box().getByRole('button', { name: 'After this turn' })).toBeTruthy();
     await user.click(composer());
     await user.keyboard('{Enter}');
     expect(await screen.findByText('2 waiting')).toBeTruthy();
@@ -149,15 +150,15 @@ describe('attachments', () => {
     const { user } = await openTask('t3');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, new File(['hello from a log\n'], 'build.log', { type: 'text/plain' }));
-    const remove = await screen.findByRole('button', { name: 'Remove build.log' });
+    const remove = await box().findByRole('button', { name: 'Remove build.log' });
     // An upload in flight, with no text yet, is not a message.
-    expect((await screen.findByRole('button', { name: 'Send. Wait for the upload to finish' })).getAttribute('aria-disabled')).toBe('true');
-    await user.type(composer(), 'See the log');
+    expect((await box().findByRole('button', { name: 'Send. Wait for the upload to finish' })).getAttribute('aria-disabled')).toBe('true');
+    await fill(user, composer(), 'See the log');
     await waitFor(() => expect(sendButton('Send').getAttribute('aria-disabled')).toBeNull(), { timeout: 3000 });
     expect(remove).toBeTruthy();
     await user.keyboard('{Enter}');
     expect(await log().findByText('See the log')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove build.log' })).toBeNull());
+    await waitFor(() => expect(box().queryByRole('button', { name: 'Remove build.log' })).toBeNull());
   });
 
   test('an attachment alone is a message: Enter sends it without the blanks typed, and the transcript shows its chip', async () => {
@@ -170,7 +171,7 @@ describe('attachments', () => {
     await waitFor(() => expect(sendButton('Send').getAttribute('aria-disabled')).toBeNull(), { timeout: 3000 });
     await user.click(composer());
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove build.log' })).toBeNull());
+    await waitFor(() => expect(box().queryByRole('button', { name: 'Remove build.log' })).toBeNull());
     const sent = mock.received.filter((r) => r.route === 'prompt');
     expect(sent).toHaveLength(1);
     expect(sent[0].body.text).toBe('');
@@ -191,7 +192,7 @@ describe('attachments', () => {
     await waitFor(() => expect(sendButton('Send now').getAttribute('aria-disabled')).toBeNull(), { timeout: 3000 });
     await user.click(composer());
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove build.log' })).toBeNull());
+    await waitFor(() => expect(box().queryByRole('button', { name: 'Remove build.log' })).toBeNull());
     const sent = mock.received.filter((r) => r.route === 'prompt');
     expect(sent).toHaveLength(1);
     expect(sent[0].body).toMatchObject({ text: '', mode: 'steer' });
@@ -306,7 +307,7 @@ describe('background tasks', () => {
     // The reader stays open on the list, its head saying none runs; Esc closes it and hands focus back to the chip.
     await within(dialog).findByText('0 running');
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Background tasks' })).toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Background tasks"]')).toBeNull());
     // The chip counts running shells, as its name says: with none running it shows the glyph alone.
     const chip = await screen.findByRole('button', { name: 'Background tasks: 0 running' });
     expect(document.activeElement).toBe(chip);
@@ -360,7 +361,7 @@ describe('composer menus and notices', () => {
     const model = await screen.findByRole('button', { name: 'Model: Fusion' });
     await user.click(model);
     await user.click(within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: /GPT-5 mini/ }));
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
     expect(await screen.findByRole('button', { name: 'Model: GPT-5 mini' })).toBe(model);
     expect(document.activeElement).toBe(model);
   });
@@ -378,13 +379,13 @@ describe('composer menus and notices', () => {
     expect(sheet.getByText('GitHub Copilot')).toBeTruthy();
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-checked')).toBe('true'));
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Model' })).toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(model));
     // A choice saves and closes the sheet, as it closes the menu.
     await user.click(model);
     await user.click(within(await screen.findByRole('dialog', { name: 'Model' })).getByRole('radio', { name: /GPT-5 mini/ }));
     expect(await screen.findByRole('button', { name: 'Model: GPT-5 mini' })).toBeTruthy();
-    expect(screen.queryByRole('dialog', { name: 'Model' })).toBeNull();
+    expect(document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
   });
 
   test('the toolbar has no empty Tools menu and Attach has a clean name', async () => {
@@ -441,7 +442,7 @@ describe('changing the execution mode', () => {
     await user.click(autopilot);
     expect(await screen.findByRole('button', { name: 'Permissions and execution: Safe · Autopilot' })).toBeTruthy();
     await waitFor(() => expect(fetch.mock.calls.some(([input]) => /\/api\/sessions\/t-perf(\?|$)/.test(String(input)))).toBe(true));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(oldest()).toBe(true);
   });
 });

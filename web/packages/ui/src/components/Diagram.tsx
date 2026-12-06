@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import type { ApiClient } from '../api';
 import { cn } from '../lib/cn';
@@ -65,6 +65,23 @@ export function DiagramCard({ source, ready, children }: Readonly<{ source: stri
   const [result, setResult] = useState<{ source: string; rendered?: Rendered; error?: string } | null>(null);
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(false);
+  // Defer mounting heavy React Flow + ELK layout until the card nears the viewport so
+  // off-screen diagrams loaded in older history pages do not block scroll frames.
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
+  const flowSlot = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (near || !ready || view !== 'flow') return;
+    const el = flowSlot.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return; }
+    // Headless DOM environments without a layout engine report 0×0 boxes and never fire IntersectionObserver.
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) { setNear(true); return; }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setNear(true); observer.disconnect(); }
+    }, { rootMargin: '600px 0px' });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [near, ready, view]);
   // The SVG carries the scheme's colours, so a scheme change renders it again.
   const scheme = useScheme();
 
@@ -103,9 +120,11 @@ export function DiagramCard({ source, ready, children }: Readonly<{ source: stri
     </button>
   );
   const flow = ready && view === 'flow' && (
-    <Suspense fallback={<div className="h-[120px]" />}>
-      <FlowDiagram source={source} onUnavailable={unavailable} convert={convert} />
-    </Suspense>
+    near ? (
+      <Suspense fallback={<div className="h-[120px]" />}>
+        <FlowDiagram source={source} onUnavailable={unavailable} convert={convert} />
+      </Suspense>
+    ) : <div ref={flowSlot} className="h-[120px]" />
   );
   const views: View[] = flowable ? ['flow', 'mermaid', 'code'] : ['mermaid', 'code'];
   const toggle = ready && (

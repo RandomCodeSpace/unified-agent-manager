@@ -8,7 +8,7 @@ import { SettingsView } from '../../src/components/Settings';
 import { TaskList } from '../../src/components/taskActions';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { renderApp } from './render';
+import { fill, renderApp } from './render';
 
 /** The Settings page alone over the mock service: saved settings flow back in, and the catalogs reload as the app reloads them. */
 function Settings({ initialMeta }: Readonly<{ initialMeta: Meta }>) {
@@ -31,7 +31,7 @@ function Settings({ initialMeta }: Readonly<{ initialMeta: Meta }>) {
 }
 
 /** Opens Settings on a page of its rail and waits for one of the page's cards (the page's namesake by default); `inApp` opens it in the whole app. */
-async function openSettings(page = 'New threads', card = page, inApp = false) {
+async function openSettings(page = 'New threads', cardName = page, inApp = false) {
   let rendered;
   if (inApp) rendered = renderApp('#settings');
   else {
@@ -41,12 +41,15 @@ async function openSettings(page = 'New threads', card = page, inApp = false) {
   }
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   await rendered.user.click(page_(page));
-  await section(card);
-  return rendered;
+  const card = await section(cardName);
+  return { ...rendered, card };
 }
 
+/** The Settings rail navigation landmark. */
+const settingsRail = () => within(document.querySelector<HTMLElement>('nav[aria-label="Settings sections"]') ?? screen.getByRole('navigation', { name: 'Settings sections' }));
+
 /** A page's button in the Settings rail. */
-const page_ = (name: string) => within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('button', { name, exact: true });
+const page_ = (name: string) => settingsRail().getByRole('button', { name, exact: true });
 
 /** A wide screen (the rail beside the page) until the returned spy is restored. */
 function wide() {
@@ -57,7 +60,10 @@ function wide() {
 /** A settings card once its content (not the loading skeleton) is on screen. */
 async function section(name: string) {
   const card = await waitFor(() => {
-    const found = screen.getByRole('region', { name });
+    const found =
+      Array.from(document.querySelectorAll<HTMLElement>('section:not([hidden])[aria-labelledby]')).find(
+        (s) => document.getElementById(s.getAttribute('aria-labelledby')!)?.textContent?.trim() === name,
+      ) ?? screen.getByRole('region', { name });
     expect(found.getAttribute('aria-busy')).toBeNull();
     return found;
   });
@@ -99,11 +105,10 @@ describe('settings', () => {
   });
 
   test('project location saves a normalized path and clearing restores home', async () => {
-    const { user } = await openSettings('Projects & worktrees', 'Folders');
-    const folders = await section('Folders');
+    const { user, card: folders } = await openSettings('Projects & worktrees', 'Folders');
     const input = folders.getByRole('textbox', { name: 'Default project location' });
     expect(folders.queryByRole('button', { name: 'Save project location' })).toBeNull();
-    await user.type(input, '/home/user/projects/');
+    await fill(user, input, '/home/user/projects/');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(input).toHaveProperty('value', '/home/user/projects'));
     expect((await api.listDirs()).path).toBe('/home/user/projects');
@@ -113,8 +118,7 @@ describe('settings', () => {
   });
 
   test('project location saves the chosen folder immediately, including a newly created folder', async () => {
-    const { user } = await openSettings('Projects & worktrees', 'Folders');
-    const card = await section('Folders');
+    const { user, card } = await openSettings('Projects & worktrees', 'Folders');
     const input = card.getByRole('textbox', { name: 'Default project location' });
     const browse = card.getByRole('button', { name: 'Browse' });
     await user.click(browse);
@@ -149,8 +153,7 @@ describe('settings', () => {
       return filter || !path?.endsWith('/projects') ? listing : { ...listing, entries: listing.entries.filter((e) => e.name !== 'archive'), truncated: true };
     });
     try {
-      const { user } = await openSettings('Projects & worktrees', 'Folders');
-      const card = await section('Folders');
+      const { user, card } = await openSettings('Projects & worktrees', 'Folders');
       await user.click(card.getByRole('button', { name: 'Browse' }));
       const folders = within(await card.findByRole('listbox', { name: 'Folders' }));
       await user.dblClick(await folders.findByRole('option', { name: /^projects/ }));
@@ -166,8 +169,7 @@ describe('settings', () => {
   });
 
   test('project location keeps a refused folder choice for retry without replacing the saved default', async () => {
-    const { user } = await openSettings('Projects & worktrees', 'Folders');
-    const card = await section('Folders');
+    const { user, card } = await openSettings('Projects & worktrees', 'Folders');
     const input = card.getByRole('textbox', { name: 'Default project location' });
     await user.click(card.getByRole('button', { name: 'Browse' }));
     const folders = within(await card.findByRole('listbox', { name: 'Folders' }));
@@ -186,8 +188,7 @@ describe('settings', () => {
   });
 
   test('branch prefix saves the normalized prefix, keeps a refused draft, and empty means no prefix', async () => {
-    const { user } = await openSettings('Projects & worktrees', 'Branches');
-    const card = await section('Branches');
+    const { user, card } = await openSettings('Projects & worktrees', 'Branches');
     const input = card.getByRole('textbox', { name: 'Branch prefix' });
     expect(input).toHaveProperty('value', 'uam/');
     expect(card.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
@@ -209,10 +210,9 @@ describe('settings', () => {
   });
 
   test('project location keeps a refused draft and the previously saved location', async () => {
-    const { user } = await openSettings('Projects & worktrees', 'Folders');
-    const folders = await section('Folders');
+    const { user, card: folders } = await openSettings('Projects & worktrees', 'Folders');
     const input = folders.getByRole('textbox', { name: 'Default project location' });
-    await user.type(input, 'relative/projects');
+    await fill(user, input, 'relative/projects');
     await user.keyboard('{Enter}');
     expect((await screen.findByRole('alert')).textContent).toContain('must be an absolute path');
     expect(input).toHaveProperty('value', 'relative/projects');
@@ -223,9 +223,9 @@ describe('settings', () => {
     const auth = vi.spyOn(api, 'auth').mockResolvedValue({ authenticated: true, required: true });
     const logout = vi.spyOn(api, 'logout').mockResolvedValue(undefined);
     try {
-      const { user } = await openSettings('UAM and access', 'Access', true);
-      expect(within(screen.getByRole('navigation', { name: 'Threads' })).queryByRole('button', { name: 'Log out' })).toBeNull();
-      expect((await section('Access')).getByRole('button', { name: 'Log out' })).toBeTruthy();
+      const { user, card: access } = await openSettings('UAM and access', 'Access', true);
+      expect(within(document.querySelector<HTMLElement>('nav[aria-label="Threads"]')!).queryByRole('button', { name: 'Log out' })).toBeNull();
+      expect(access.getByRole('button', { name: 'Log out' })).toBeTruthy();
       await user.click(page_('Custom providers'));
       expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull();
       await user.click(page_('UAM and access'));
@@ -409,18 +409,18 @@ describe('settings', () => {
 
   test('Find a setting lists the pages that hold the words, with the way back to each', async () => {
     const { user } = await openSettings();
-    const rail = within(screen.getByRole('navigation', { name: 'Settings sections' }));
-    await user.type(rail.getByRole('searchbox', { name: 'Find a setting' }), 'api key');
+    const rail = settingsRail();
+    await fill(user, rail.getByRole('searchbox', { name: 'Find a setting' }), 'api key');
     expect(rail.queryByRole('button', { name: 'New threads', exact: true })).toBeNull();
     expect((await section('Custom providers')).getByRole('button', { name: 'Add provider' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'New threads' })).toBeNull();
     await user.clear(rail.getByRole('searchbox', { name: 'Find a setting' }));
-    await user.type(rail.getByRole('searchbox', { name: 'Find a setting' }), 'dark theme');
+    await fill(user, rail.getByRole('searchbox', { name: 'Find a setting' }), 'dark theme');
     expect(await section('Appearance & alerts')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /This browser.*Appearance & alerts/ }));
     expect((rail.getByRole('searchbox', { name: 'Find a setting' }) as HTMLInputElement).value).toBe('');
     expect(page_('Appearance & alerts').getAttribute('aria-current')).toBe('page');
-    await user.type(rail.getByRole('searchbox', { name: 'Find a setting' }), 'nothing like this');
+    await fill(user, rail.getByRole('searchbox', { name: 'Find a setting' }), 'nothing like this');
     expect(screen.getAllByText('No setting matches “nothing like this”.').length).toBeGreaterThan(0);
     await user.keyboard('{Escape}');
     expect((rail.getByRole('searchbox', { name: 'Find a setting' }) as HTMLInputElement).value).toBe('');
@@ -430,16 +430,15 @@ describe('settings', () => {
   test('the rail marks the pages that need the user, said in words', async () => {
     await openSettings();
     // The mock's openrouter key is not set, and its Background AI used all 40 calls today.
-    await waitFor(() => expect(within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('button', { name: 'Background AI', description: 'Background AI is paused for today' })).toBeTruthy());
-    expect(within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('button', { name: 'Custom providers', description: 'API key missing: openrouter' })).toBeTruthy();
-    expect(within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('button', { name: 'Conversation', description: '' })).toBeTruthy();
+    await waitFor(() => expect(settingsRail().getByRole('button', { name: 'Background AI', description: 'Background AI is paused for today' })).toBeTruthy());
+    expect(settingsRail().getByRole('button', { name: 'Custom providers', description: 'API key missing: openrouter' })).toBeTruthy();
+    expect(settingsRail().getByRole('button', { name: 'Conversation', description: '' })).toBeTruthy();
   });
 
   test('sections keep an unfinished provider draft when navigating away and back', async () => {
-    const { user } = await openSettings('Custom providers');
-    const models = await section('Custom providers');
+    const { user, card: models } = await openSettings('Custom providers');
     await user.click(models.getByRole('button', { name: 'Add provider' }));
-    await user.type(models.getByRole('textbox', { name: 'Provider name' }), 'draft-provider');
+    await fill(user, models.getByRole('textbox', { name: 'Provider name' }), 'draft-provider');
     await user.click(page_('Conversation'));
     expect(screen.queryByRole('region', { name: 'Custom providers', exact: true })).toBeNull();
     expect(page_('Conversation').getAttribute('aria-current')).toBe('page');
@@ -448,8 +447,7 @@ describe('settings', () => {
   });
 
   test('the inline provider form takes focus, cancels on Escape and returns focus to what opened it', async () => {
-    const { user } = await openSettings('Custom providers');
-    const providers = await section('Custom providers');
+    const { user, card: providers } = await openSettings('Custom providers');
     const add = providers.getByRole('button', { name: 'Add provider' });
     await user.click(add);
     const name = providers.getByRole('textbox', { name: 'Provider name' }) as HTMLInputElement;
@@ -467,15 +465,14 @@ describe('settings', () => {
   });
 
   test('models read in name order within each provider', async () => {
-    await openSettings('Models');
-    const copilot = within((await section('Models')).getByRole('group', { name: 'GitHub Copilot models' }));
+    const { card } = await openSettings('Models');
+    const copilot = within(card.getByRole('group', { name: 'GitHub Copilot models' }));
     const names = copilot.getAllByRole('switch').map((s) => s.getAttribute('aria-label')!.replace(/^Show /, ''));
     expect(names).toEqual([...names].sort(new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare));
   });
 
   test('the Enter default switches between steer and queue, saved on the service', async () => {
-    const { user } = await openSettings('Conversation', 'Composer');
-    const composer = await section('Composer');
+    const { user, card: composer } = await openSettings('Conversation', 'Composer');
     const steer = composer.getByRole('radio', { name: 'Send now' });
     expect(steer.getAttribute('aria-checked')).toBe('true');
     await user.click(composer.getByRole('radio', { name: 'After this turn' }));
@@ -484,8 +481,7 @@ describe('settings', () => {
   });
 
   test('new tasks start on the defaults shown, and a change is saved', async () => {
-    const { user } = await openSettings();
-    const tasks = await section('New threads');
+    const { user, card: tasks } = await openSettings();
     const model = await tasks.findByRole('combobox', { name: 'Model' });
     expect(model.textContent).toContain('Claude Haiku 4.5');
     expect(tasks.getByText('Long context may cost more.')).toBeTruthy();
@@ -495,9 +491,8 @@ describe('settings', () => {
   });
 
   test('the compaction threshold is saved, and the default is stored as unset', async () => {
-    const { user } = await openSettings();
+    const { user, card: tasks } = await openSettings();
     const stored = async () => (await (await fetch('/api/settings')).json()).compact_threshold;
-    const tasks = await section('New threads');
     const threshold = tasks.getByRole('combobox', { name: 'Compact the conversation when its context reaches' });
     expect(threshold.textContent).toContain('80% (default)');
     await user.click(threshold);
@@ -510,8 +505,7 @@ describe('settings', () => {
   });
 
   test('a setting the service refuses goes back to its old value and says why', async () => {
-    const { user } = await openSettings('Models');
-    const models = await section('Models');
+    const { user, card: models } = await openSettings('Models');
     // The mock service knows no hidden_models setting, so hiding a model is refused.
     await user.click(models.getByRole('switch', { name: 'Show Kimi K3' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Could not save the setting: unknown setting "hidden_models"');
@@ -520,24 +514,23 @@ describe('settings', () => {
   });
 
   test('custom providers load their model list and save the chosen ones', async () => {
-    const { user } = await openSettings('Custom providers');
-    const models = await section('Custom providers');
+    const { user, card: models } = await openSettings('Custom providers');
     expect(models.getByRole('region', { name: 'openrouter models' })).toBeTruthy();
     expect(models.getByText("UAM_BYOM_OPENROUTER is not set in the service's environment")).toBeTruthy();
     await user.click(models.getByRole('button', { name: 'Add provider' }));
     const form = within(models.getByRole('form', { name: 'Add a provider' }));
-    await user.type(form.getByRole('textbox', { name: 'Provider name' }), 'ollama');
-    await user.type(form.getByRole('textbox', { name: 'Base URL' }), 'https://ollama.com/v1');
+    await fill(user, form.getByRole('textbox', { name: 'Provider name' }), 'ollama');
+    await fill(user, form.getByRole('textbox', { name: 'Base URL' }), 'https://ollama.com/v1');
     await user.click(form.getByRole('radio', { name: 'Environment variable' }));
-    await user.type(form.getByRole('textbox', { name: 'API key variable' }), 'OLLAMA_KEY');
+    await fill(user, form.getByRole('textbox', { name: 'API key variable' }), 'OLLAMA_KEY');
     await user.click(form.getByRole('button', { name: 'Load models' }));
     expect((await form.findByRole('alert')).textContent).toMatch(/API key variable must be named UAM_BYOM_<NAME>/);
     const key = form.getByRole('textbox', { name: 'API key variable' });
     await user.clear(key);
-    await user.type(key, 'UAM_BYOM_OLLAMA');
+    await fill(user, key, 'UAM_BYOM_OLLAMA');
     await user.click(form.getByRole('button', { name: 'Load models' }));
     const list = within(await form.findByRole('group', { name: 'Models to offer' }));
-    await user.type(form.getByRole('searchbox', { name: 'Search models' }), 'gpt-oss');
+    await fill(user, form.getByRole('searchbox', { name: 'Search models' }), 'gpt-oss');
     await waitFor(() => expect(list.getAllByRole('checkbox', { name: /^gpt-oss/ })).toHaveLength(2));
     await user.click(form.getByRole('button', { name: 'Select all' }));
     expect(form.getByText('2 selected')).toBeTruthy();
@@ -545,7 +538,7 @@ describe('settings', () => {
     expect(list.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }).getAttribute('aria-disabled')).toBe('true');
     await user.click(list.getByRole('checkbox', { name: 'gemma3:27b' }));
     await user.click(list.getByRole('checkbox', { name: 'Enable vision for gemma3:27b' }));
-    await user.type(form.getByRole('textbox', { name: 'Add a model ID the endpoint does not list' }), 'llama4:scout');
+    await fill(user, form.getByRole('textbox', { name: 'Add a model ID the endpoint does not list' }), 'llama4:scout');
     await user.click(form.getByRole('button', { name: 'Add ID' }));
     await user.click(list.getByRole('checkbox', { name: 'Enable vision for llama4:scout' }));
     expect(form.getByText('4 selected')).toBeTruthy();
@@ -572,15 +565,14 @@ describe('settings', () => {
   });
 
   test('custom providers accept a direct key, keep it private on edit, and can switch to an environment variable', async () => {
-    const { user } = await openSettings('Custom providers');
-    const models = await section('Custom providers');
+    const { user, card: models } = await openSettings('Custom providers');
     await user.click(models.getByRole('button', { name: 'Add provider' }));
     let form = within(models.getByRole('form', { name: 'Add a provider' }));
-    await user.type(form.getByRole('textbox', { name: 'Provider name' }), 'direct');
-    await user.type(form.getByRole('textbox', { name: 'Base URL' }), 'https://llm.example/v1');
+    await fill(user, form.getByRole('textbox', { name: 'Provider name' }), 'direct');
+    await fill(user, form.getByRole('textbox', { name: 'Base URL' }), 'https://llm.example/v1');
     const key = form.getByLabelText('API key') as HTMLInputElement;
     expect(key.type).toBe('password');
-    await user.type(key, 'fixture-only-secret');
+    await fill(user, key, 'fixture-only-secret');
     await user.click(form.getByRole('button', { name: 'Load models' }));
     await user.click(await form.findByRole('checkbox', { name: 'gpt-oss:120b' }));
     await user.click(form.getByRole('button', { name: 'Save provider' }));
@@ -601,15 +593,14 @@ describe('settings', () => {
     form = within(models.getByRole('form', { name: 'Edit provider direct' }));
     await user.click(form.getByRole('radio', { name: 'Environment variable' }));
     expect(form.queryByLabelText('API key')).toBeNull();
-    await user.type(form.getByRole('textbox', { name: 'API key variable' }), 'UAM_BYOM_DIRECT');
+    await fill(user, form.getByRole('textbox', { name: 'API key variable' }), 'UAM_BYOM_DIRECT');
     await user.click(form.getByRole('button', { name: 'Save provider' }));
     await waitFor(() => expect(models.queryByRole('form')).toBeNull());
     expect(models.getByText("UAM_BYOM_DIRECT is not set in the service's environment")).toBeTruthy();
   });
 
   test('removing a custom provider is confirmed first', async () => {
-    const { user } = await openSettings('Custom providers');
-    const models = await section('Custom providers');
+    const { user, card: models } = await openSettings('Custom providers');
     await user.click(models.getByRole('button', { name: 'Remove provider openrouter' }));
     let confirm = await screen.findByRole('alertdialog', { name: 'Remove provider openrouter?' });
     expect(within(confirm).getByText(/Its one model leaves the model menus\./)).toBeTruthy();
@@ -622,15 +613,14 @@ describe('settings', () => {
   });
 
   test.each(['deselect', 'rename'])('provider edits confirm removed model IDs before saving: %s', async (action) => {
-    const { user } = await openSettings('Custom providers');
-    const providers = await section('Custom providers');
+    const { user, card: providers } = await openSettings('Custom providers');
     await user.click(within(providers.getByRole('region', { name: 'openrouter models' })).getByRole('button', { name: 'Edit' }));
     const form = within(providers.getByRole('form', { name: 'Edit provider openrouter' }));
     const before = (await api.webSettings()).custom_models!;
     if (action === 'deselect') await user.click(form.getByRole('button', { name: 'None' }));
     else {
       await user.clear(form.getByRole('textbox', { name: 'Provider name' }));
-      await user.type(form.getByRole('textbox', { name: 'Provider name' }), 'renamed');
+      await fill(user, form.getByRole('textbox', { name: 'Provider name' }), 'renamed');
     }
     const save = vi.spyOn(api, 'updateWebSettings');
     try {
@@ -652,8 +642,7 @@ describe('settings', () => {
   });
 
   test('editing a provider keeps its saved models selected', async () => {
-    const { user } = await openSettings('Custom providers');
-    const models = await section('Custom providers');
+    const { user, card: models } = await openSettings('Custom providers');
     await user.click(within(models.getByRole('region', { name: 'openrouter models' })).getByRole('button', { name: 'Edit' }));
     const form = within(models.getByRole('form', { name: 'Edit provider openrouter' }));
     expect(form.getByText('1 selected')).toBeTruthy();
@@ -664,8 +653,7 @@ describe('settings', () => {
   });
 
   test('the terminal switch and this browser\'s theme and motion without an activity selector', async () => {
-    const { user } = await openSettings('UAM and access', 'Access');
-    const shell = await section('Access');
+    const { user, card: shell } = await openSettings('UAM and access', 'Access');
     await user.click(shell.getByRole('switch', { name: 'Terminal' }));
     await waitFor(() => expect(shell.getByRole('switch', { name: 'Terminal' }).getAttribute('aria-checked')).toBe('false'));
     await user.click(page_('Appearance & alerts'));

@@ -426,7 +426,16 @@ const SettledTurn = memo(function SettledTurn({ id, entries, agentId, sessionId,
       <SubagentLinkContext.Provider value={subagentLinker(spawned)}>{renderCompact(entries, ctx, product, ownsProduct, final)}</SubagentLinkContext.Provider>
     </TurnShell>
   );
-}, (a, b) => (Object.keys(a) as (keyof SettledTurnProps)[]).every((key) => (key === 'entries' ? sameEntries(a.entries, b.entries) : Object.is(a[key], b[key]))));
+}, (a, b) => (Object.keys(a) as (keyof SettledTurnProps)[]).every((key) => {
+  if (key === 'entries') return sameEntries(a.entries, b.entries);
+  // Rebuilt with every history page (the identity index grows); only this reply's subagents and their tones draw here.
+  if (key === 'spawned') return sameList(a.spawned, b.spawned);
+  if (key === 'tones') return sameTones(a.tones, b.tones, b.spawned);
+  return Object.is(a[key], b[key]);
+}));
+
+/** The tones of `subagents` read the same in both maps. */
+const sameTones = (a: ReadonlyMap<string, IdentityTone>, b: ReadonlyMap<string, IdentityTone>, subagents: readonly Subagent[]) => a === b || subagents.every((s) => a.get(s.id) === b.get(s.id));
 
 /** One transcript entry that fails alone; it draws again when the entry changes. */
 function contained(entry: { id: string }, node: ReactNode): ReactNode {
@@ -660,7 +669,7 @@ const TurnHead = memo(function TurnHead({ id, agentId, working, timing, at, summ
   );
 }, (a, b) => {
   // Its counts and its steps follow from its entries and these context fields alone; `summary` is rebuilt every render.
-  return a.id === b.id && a.agentId === b.agentId && a.working === b.working && a.timing === b.timing && a.at === b.at && a.subagents === b.subagents && a.calls === b.calls && a.chip === b.chip && a.replyKey === b.replyKey && a.tones === b.tones
+  return a.id === b.id && a.agentId === b.agentId && a.working === b.working && a.timing === b.timing && a.at === b.at && sameList(a.subagents ?? NO_SUBAGENTS, b.subagents ?? NO_SUBAGENTS) && a.calls === b.calls && a.chip === b.chip && a.replyKey === b.replyKey && sameTones(a.tones ?? NO_TONES, b.tones ?? NO_TONES, b.subagents ?? NO_SUBAGENTS)
     && a.ctx.live === b.ctx.live && a.ctx.sessionId === b.ctx.sessionId && a.ctx.replyActions === b.ctx.replyActions && a.ctx.approvals === b.ctx.approvals
     && streamingIn(a.entries, a.ctx.streamingId) === streamingIn(b.entries, b.ctx.streamingId) && sameEntries(a.entries, b.entries)
     && a.entries.every((e) => !e.item || a.ctx.subagentOf?.(e.item) === b.ctx.subagentOf?.(e.item))

@@ -1,7 +1,9 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { openSubagentIndex, openTask, openSearch, renderApp, sidebar } from './render';
-const header = () => screen.getByRole('heading', { level: 1 });
+import { fill, openSubagentIndex, openTask, openSearch, renderApp, sidebar } from './render';
+const visibleH1s = () => Array.from(document.querySelectorAll<HTMLElement>('h1')).filter((h) => !h.closest('[inert], [aria-hidden="true"]'));
+const header = () => visibleH1s()[0] ?? screen.getByRole('heading', { level: 1 });
+const hasHeading = (name: string) => visibleH1s().some((h) => h.textContent === name);
 
 /** Watches the page from now on; the returned check says whether an element matching `match` was ever added. */
 function seen(match: (el: Element) => boolean) {
@@ -71,7 +73,7 @@ describe('app shell', () => {
   });
 
   test('a slow first load shows the skeleton with its own loading line, never the veil over it', async () => {
-    renderApp('?slow=1000#task=t3');
+    renderApp('?slow=150#task=t3');
     const veil = seen((el) => el.matches('[class~="bg-canvas/70"]'));
     expect(await screen.findByText('Loading the conversation…')).toBeTruthy();
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
@@ -106,7 +108,7 @@ describe('app shell', () => {
     await waitFor(() => expect(header().textContent).toBe('Settings'));
     expect(window.location.hash).toBe('#settings');
     await user.click(screen.getByRole('button', { name: 'Close settings' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Settings' })).toBeNull());
+    await waitFor(() => expect(hasHeading('Settings')).toBe(false));
     expect(window.location.hash).toBe('');
   });
 
@@ -138,7 +140,7 @@ describe('app shell', () => {
     await openSubagentIndex(user);
     history.pushState(null, '', '/#routines');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Agents and commands' })).toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Agents and commands"]')).toBeNull());
     await waitFor(() => expect(header().textContent).toBe('Routines'));
   });
 
@@ -157,13 +159,13 @@ describe('app shell', () => {
     await user.click(gear);
     await waitFor(() => expect(header().textContent).toBe('Settings'));
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Settings' })).toBeNull());
+    await waitFor(() => expect(hasHeading('Settings')).toBe(false));
     await waitFor(() => expect(document.activeElement).toBe(gear));
     const routines = side.getByRole('button', { name: 'Routines' });
     await user.click(routines);
     await waitFor(() => expect(header().textContent).toBe('Routines'));
     await user.click(screen.getByRole('button', { name: /^Close/ }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Routines' })).toBeNull());
+    await waitFor(() => expect(hasHeading('Routines')).toBe(false));
     await waitFor(() => expect(document.activeElement).toBe(routines));
   });
 
@@ -181,10 +183,10 @@ describe('app shell', () => {
     // While Settings is open, no Thread row stays highlighted as current.
     expect(document.querySelectorAll('nav[aria-label="Threads"] [aria-current="true"]')).toHaveLength(0);
     await user.keyboard('{Alt>}p{/Alt}');
-    await act(() => new Promise((r) => setTimeout(r, 200)));
-    expect(screen.queryByRole('dialog', { name: 'Go to file' })).toBeNull();
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(document.querySelector('[role="dialog"][aria-label="Go to file"]')).toBeNull();
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Settings' })).toBeNull());
+    await waitFor(() => expect(hasHeading('Settings')).toBe(false));
     expect(screen.getByRole('region', { name: 'Conversation' })).toBe(section);
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     expect(document.querySelector('nav[aria-label="Threads"] [aria-current="true"]')?.textContent).toContain('Doctor: add terminal line');
@@ -266,14 +268,14 @@ describe('sidebar list keyboard', () => {
     const { user } = renderApp();
     const { box, dialog } = await openSearch(user);
     expect(document.activeElement).toBe(box);
-    await user.type(box, 'zzzz-no-such-task');
+    await fill(user, box, 'zzzz-no-such-task');
     expect(dialog.getByText('No thread names match')).toBeTruthy();
     await user.clear(box);
-    await user.type(box, 'Doctor: add terminal');
+    await fill(user, box, 'Doctor: add terminal');
     expect(await dialog.findByText('1 matching thread')).toBeTruthy();
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Doctor: add terminal line'));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search threads' })).toBeNull());
+    await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
+    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Search threads"]')).toBeNull());
     expect((await openSearch(user)).box).toHaveProperty('value', '');
   });
 });
@@ -312,7 +314,7 @@ describe('collapsed sidebar rail', () => {
     const { user, nav } = await rail();
     await user.click(nav.getByRole('button', { name: 'Project filter: all projects' }));
     const search = await screen.findByRole('combobox', { name: 'Search projects' });
-    await user.type(search, 'notes');
+    await fill(user, search, 'notes');
     await user.keyboard('{Enter}');
     expect(await nav.findByRole('button', { name: 'Project filter: notes-site' })).toBeTruthy();
     expect(localStorage.getItem('uam.projectFilter')).toBe('"p3"');

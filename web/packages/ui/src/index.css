@@ -458,7 +458,7 @@
       scrollbar-width: thin;
       scrollbar-color: var(--color-hairline) transparent;
     }
-    :where(*:hover, *:focus-within) {
+    :where(.overflow-y-auto, .overflow-auto, .overflow-x-auto, .overflow-y-scroll):where(:hover, :focus-within) {
       scrollbar-color: var(--color-hairline-strong) transparent;
     }
   }
@@ -476,8 +476,17 @@
     background: var(--color-hairline);
     background-clip: content-box;
   }
-  :hover::-webkit-scrollbar-thumb,
-  :focus-within::-webkit-scrollbar-thumb,
+  /* Scope scrollbar hover/focus darkening to actual scroll containers so
+     scrolling text under the pointer does not trigger universal *:hover
+     style recalculations on every descendant element. */
+  .overflow-y-auto:hover::-webkit-scrollbar-thumb,
+  .overflow-auto:hover::-webkit-scrollbar-thumb,
+  .overflow-x-auto:hover::-webkit-scrollbar-thumb,
+  .overflow-y-scroll:hover::-webkit-scrollbar-thumb,
+  .overflow-y-auto:focus-within::-webkit-scrollbar-thumb,
+  .overflow-auto:focus-within::-webkit-scrollbar-thumb,
+  .overflow-x-auto:focus-within::-webkit-scrollbar-thumb,
+  .overflow-y-scroll:focus-within::-webkit-scrollbar-thumb,
   ::-webkit-scrollbar-thumb:hover {
     background-color: var(--color-hairline-strong);
   }
@@ -507,6 +516,10 @@
 }
 
 @layer components {
+  /* Isolate each turn's layout & style recalc during transcript scrolling. */
+  [data-reply] {
+    contain: layout style;
+  }
   /* Fading separators (DESIGN.md Lines): where a seam still needs a rule, it fades out at both ends so
      nothing in the chrome is a full-width or full-height line. */
   .fade-rule {

@@ -2,21 +2,22 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
-import { composer, log, openMenu, openTask } from './render';
+import { composer, fill, log, openMenu, openTask } from './render';
 
-const sendButton = (name: string | RegExp) => screen.getByRole('button', { name });
+const box = () => within(composer().form!);
+const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
 
 describe('sending', () => {
   test('Enter sends on an idle task, which has one Send; the composer clears and the task starts working', async () => {
     const { user } = await openTask('t3');
-    await user.type(composer(), 'Cover TERM=vt100 too');
+    await fill(user, composer(), 'Cover TERM=vt100 too');
     expect(sendButton('Send').getAttribute('aria-disabled')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Send now' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'After this turn' })).toBeNull();
+    expect(box().queryByRole('button', { name: 'Send now' })).toBeNull();
+    expect(box().queryByRole('button', { name: 'After this turn' })).toBeNull();
     await user.keyboard('{Enter}');
     expect(await log().findByText('Cover TERM=vt100 too')).toBeTruthy();
     await waitFor(() => expect(composer().value).toBe(''));
-    expect(await screen.findByRole('button', { name: 'Stop turn' })).toBeTruthy();
+    expect(await box().findByRole('button', { name: 'Stop turn' })).toBeTruthy();
     await waitFor(() => expect(localStorage.getItem('uam.draft.t3')).toBeNull());
   });
 
@@ -29,11 +30,11 @@ describe('sending', () => {
   test('while a turn runs, Enter steers it and Ctrl+Enter queues a follow-up', async () => {
     const { user } = await openTask('t1');
     expect(composer().placeholder).toBe('Send now to guide this turn, or after it…');
-    await user.type(composer(), 'Also check the resize path');
+    await fill(user, composer(), 'Also check the resize path');
     expect(sendButton('Send now')).toBeTruthy();
     await user.keyboard('{Enter}');
     expect(await log().findByText('Also check the resize path')).toBeTruthy();
-    await user.type(composer(), 'Then update the changelog');
+    await fill(user, composer(), 'Then update the changelog');
     await user.keyboard('{Control>}{Enter}{/Control}');
     expect(await screen.findByText('2 waiting')).toBeTruthy();
     expect(screen.getByTitle('Then update the changelog')).toBeTruthy();
@@ -41,14 +42,14 @@ describe('sending', () => {
 
   test('while a turn runs, one Send does what Enter does and its menu the other', async () => {
     const { user, mock } = await openTask('t1');
-    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'After this turn' })).toBeNull();
-    await user.type(composer(), 'Steer by button');
+    expect(box().queryByRole('button', { name: 'Send' })).toBeNull();
+    expect(box().queryByRole('button', { name: 'After this turn' })).toBeNull();
+    await fill(user, composer(), 'Steer by button');
     // A glyph only: its name is for screen readers and the tooltip.
     expect(sendButton('Send now').textContent).toBe('');
     await user.click(sendButton('Send now'));
     expect(await log().findByText('Steer by button')).toBeTruthy();
-    await user.type(composer(), 'Queue from the menu');
+    await fill(user, composer(), 'Queue from the menu');
     const menu = await openMenu(user, 'More send options');
     await user.click(menu.getByRole('menuitem', { name: 'After this turn Ctrl+Enter' }));
     expect(await screen.findByText('2 waiting')).toBeTruthy();
@@ -59,16 +60,16 @@ describe('sending', () => {
   test('with After this turn as the default, Send and Enter queue, and Ctrl+Enter and the menu steer', async () => {
     const { user, mock } = await openTask('t1');
     await api.updateWebSettings({ send_default: 'queue' });
-    expect((await screen.findByRole('button', { name: 'After this turn' })).textContent).toBe('');
-    expect(screen.queryByRole('button', { name: 'Send now' })).toBeNull();
+    expect((await box().findByRole('button', { name: 'After this turn' })).textContent).toBe('');
+    expect(box().queryByRole('button', { name: 'Send now' })).toBeNull();
     expect(composer().placeholder).toBe('Send after this turn, or now to guide it…');
-    await user.type(composer(), 'Queue by Enter');
+    await fill(user, composer(), 'Queue by Enter');
     await user.keyboard('{Enter}');
     expect(await screen.findByText('2 waiting')).toBeTruthy();
-    await user.type(composer(), 'Steer by Ctrl+Enter');
+    await fill(user, composer(), 'Steer by Ctrl+Enter');
     await user.keyboard('{Control>}{Enter}{/Control}');
     expect(await log().findByText('Steer by Ctrl+Enter')).toBeTruthy();
-    await user.type(composer(), 'Steer from the menu');
+    await fill(user, composer(), 'Steer from the menu');
     const menu = await openMenu(user, 'More send options');
     await user.click(menu.getByRole('menuitem', { name: 'Send now Ctrl+Enter' }));
     expect(await log().findByText('Steer from the menu')).toBeTruthy();
@@ -116,9 +117,9 @@ describe('sending', () => {
     // The service ends the turn (its events arrive) and only then answers the POST.
     const spy = vi.spyOn(api, 'cancel').mockImplementation(async (id) => { const done = await cancel(id); await gate; return done; });
     onTestFinished(() => spy.mockRestore());
-    await user.click(screen.getByRole('button', { name: 'Stop turn' }));
+    await user.click(box().getByRole('button', { name: 'Stop turn' }));
     expect(await log().findByText('Turn stopped.')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop turn' })).toBeNull());
+    await waitFor(() => expect(box().queryByRole('button', { name: 'Stop turn' })).toBeNull());
     release();
     await waitFor(() => expect(document.activeElement).toBe(composer()));
   });
@@ -140,7 +141,7 @@ describe('sending', () => {
     await user.click(screen.getByRole('button', { name: /^Cancel waiting message: Then describe/ }));
     const one = await screen.findByRole('alertdialog', { name: 'Cancel this waiting message?' });
     await user.click(within(one).getByRole('button', { name: 'Keep' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
     expect(screen.getByText('1 waiting')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     const all = await screen.findByRole('alertdialog', { name: 'Clear the waiting message?' });
@@ -169,16 +170,16 @@ describe('sending', () => {
 
   test('an unsent draft is kept per task across a task switch', async () => {
     const { user } = await openTask('t3');
-    await user.type(composer(), 'half a thought');
+    await fill(user, composer(), 'half a thought');
     await waitFor(() => expect(localStorage.getItem('uam.draft.t3')).toContain('half a thought'));
     history.pushState(null, '', '/#task=t4');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Bump GitHub Actions pins'));
+    await waitFor(() => expect(document.querySelector('main h1')?.textContent).toBe('Bump GitHub Actions pins'));
     expect(composer().value).toBe('');
     history.pushState(null, '', '/#task=t3');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await waitFor(() => expect(composer().value).toBe('half a thought'));
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(sendButton('Send'));
   });
 });
 

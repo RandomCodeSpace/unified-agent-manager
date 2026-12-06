@@ -311,12 +311,13 @@ test('an empty response keeps its recorded duration after the next ordinary prom
   assert.equal(showTurnEnd({ ...cancelled, ended_at: undefined, state: 'working' }, { ...latestEmpty, live: true }), false);
 });
 
-test('links are the same objects while only text streams, and change when a tool call arrives', () => {
+test('links are the same objects while only text streams or a call no request sits on arrives, and change when a call claims one', () => {
   const call = { id: 'c1', kind: 'tool', time: '2026-09-24T12:00:01Z', tool: tool('bash', '{"command":"ls"}') };
   const ask = { id: 'c2', kind: 'tool', time: '2026-09-24T12:00:02Z', tool: tool('ask_user', '{"question":"Which?"}') };
   const interactions = [
     { id: 'p1', kind: 'permission', title: 'Run', state: 'answered', time: '2026-09-24T12:00:01Z', tool_call_id: 'c1' },
     { id: 'q1', kind: 'question', title: 'Q', state: 'answered', time: '2026-09-24T12:00:02Z', questions: [{ text: 'Which?' }] },
+    { id: 'p2', kind: 'permission', title: 'Edit', state: 'answered', time: '2026-09-24T12:00:05Z', tool_call_id: 'c4' },
   ];
   const reply = (text) => ({ id: 'm1', kind: 'assistant', time: '2026-09-24T12:00:03Z', text });
   const first = linkInteractions([call, ask, reply('a')], interactions);
@@ -324,8 +325,12 @@ test('links are the same objects while only text streams, and change when a tool
   assert.equal(again, first);
   assert.equal(again.linked.get('c1'), first.linked.get('c1'));
   assert.deepEqual(first.linked.get('c2').map((ix) => ix.id), ['q1']);
-  const more = linkInteractions([call, ask, reply('ab'), { id: 'c3', kind: 'tool', time: '2026-09-24T12:00:04Z', tool: tool('view', '{"path":"a"}') }], interactions);
+  const view = { id: 'c3', kind: 'tool', time: '2026-09-24T12:00:04Z', tool: tool('view', '{"path":"a"}') };
+  // A history page brings calls in and out of the window; where the requests sit is unchanged.
+  assert.equal(linkInteractions([call, ask, reply('ab'), view], interactions), first);
+  const more = linkInteractions([call, ask, reply('ab'), view, { id: 'c4', kind: 'tool', time: '2026-09-24T12:00:05Z', tool: tool('edit', '{"path":"a"}') }], interactions);
   assert.notEqual(more, first);
+  assert.deepEqual(more.linked.get('c4').map((ix) => ix.id), ['p2']);
   assert.deepEqual(more.linked.get('c1').map((ix) => ix.id), ['p1']);
   // New requests are new inputs.
   assert.notEqual(linkInteractions([call, ask, reply('ab')], [...interactions]), first);

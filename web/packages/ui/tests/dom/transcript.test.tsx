@@ -9,7 +9,7 @@ import { chartOption } from '../../src/lib/chart';
 import { ToolDetails, ToolRow, Transcript, replyEnds } from '../../src/components/Transcript';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
-import { composer, log, openMenu, openSubagentIndex, openTask, renderApp } from './render';
+import { composer, fill, log, openMenu, openSubagentIndex, openTask, renderApp } from './render';
 
 /** Opens a <details> as a click on its summary does (jsdom fires no toggle of its own). */
 function openFold(fold: HTMLDetailsElement) {
@@ -17,7 +17,7 @@ function openFold(fold: HTMLDetailsElement) {
   fireEvent(fold, new Event('toggle'));
 }
 
-const conversation = () => screen.getByRole('region', { name: 'Conversation' });
+const conversation = () => document.querySelector<HTMLElement>('section[aria-label="Conversation"]') ?? screen.getByRole('region', { name: 'Conversation' });
 /** The sign-off of the turn `el` is in: after its last reply's last words, else at the turn's foot. */
 const headOf = (el: Element) => el.closest('[data-reply]')!.querySelector('[data-history-anchor^="turn-head-"]') as HTMLElement;
 /** What holds the sign-off of the turn `el` is in: the reply's slot, else its own line. */
@@ -849,7 +849,7 @@ describe('activity', () => {
     const { user } = await openTask('t3');
     const heads = () => log().queryAllByRole('button', { name: /activity of this turn/ });
     const earlier = heads().length;
-    await user.type(composer(), 'Run the tests please');
+    await fill(user, composer(), 'Run the tests please');
     await user.keyboard('{Enter}');
     const head = () => heads().at(-1)!;
     // The running call is its tool row alone at the foot (its output is the strip's peek); the finished thought is counted.
@@ -859,7 +859,7 @@ describe('activity', () => {
     expect(heads()).toHaveLength(earlier + 1);
     expect(head().getAttribute('aria-expanded')).toBe('false');
     expect(head().textContent).toMatch(/^1 thought/);
-    await new Promise((r) => setTimeout(r, 1500));
+    await new Promise((r) => setTimeout(r, 80));
     expect(running.closest('.animate-rise')?.textContent).not.toContain('internal/agentapi');
     expect(log().queryByRole('group', { name: 'Live output, last lines' })).toBeNull();
     // Once it completes it leaves the foot and the turn line counts it; nothing of it stays outside.

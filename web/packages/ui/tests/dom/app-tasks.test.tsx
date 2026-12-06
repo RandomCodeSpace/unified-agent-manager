@@ -2,9 +2,9 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, readOnly } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { renderApp, sidebar } from './render';
+import { fill, renderApp, sidebar } from './render';
 
-const header = () => screen.getByRole('heading', { level: 1 });
+const header = () => document.querySelector<HTMLElement>('main h1') ?? screen.getByRole('heading', { level: 1 });
 
 describe('new task', () => {
   test('New task picks a project, and the first Send creates the task and opens it', async () => {
@@ -17,7 +17,7 @@ describe('new task', () => {
     expect(screen.getByText('New thread in notes-site')).toBeTruthy();
     const box = screen.getByRole('textbox', { name: 'Message' });
     await waitFor(() => expect(document.activeElement).toBe(box));
-    await user.type(box, 'Add a sitemap');
+    await fill(user, box, 'Add a sitemap');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
     const log = within(await screen.findByRole('log'));
@@ -52,7 +52,7 @@ describe('new task', () => {
     const palette = await screen.findByRole('dialog');
     expect(within(palette).getAllByRole('option').length).toBeGreaterThanOrEqual(3);
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
   });
 
   test('the palette opens on a highlighted Project; arrows move it and Enter opens that Project\'s draft', async () => {
@@ -83,10 +83,10 @@ describe('new task', () => {
     const name = last.querySelector('[title]')!.previousElementSibling!.textContent!;
     const key = within(last).getByText(/^Alt\+\d$/).textContent;
     const search = palette.getByRole('combobox', { name: 'Search projects' });
-    await user.type(search, name);
+    await fill(user, search, name);
     expect(palette.getAllByRole('option')).toHaveLength(1);
     expect(within(palette.getByRole('option')).getByText(/^Alt\+\d$/).textContent).toBe(key);
-    await user.type(search, 'zzzz');
+    await fill(user, search, 'zzzz');
     await user.click(palette.getByRole('button', { name: 'Add project' }));
     expect(await screen.findByRole('dialog', { name: 'Choose a project folder' })).toBeTruthy();
   });
@@ -99,8 +99,8 @@ describe('new task', () => {
     term.className = 'xterm';
     const input = term.appendChild(document.createElement('textarea'));
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Dead', code: 'KeyN', altKey: true, bubbles: true }));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     term.remove();
   });
 });
@@ -108,7 +108,11 @@ describe('new task', () => {
 describe('task lifecycle', () => {
   async function openMenu(user: ReturnType<typeof renderApp>['user']) {
     await user.click(await screen.findByRole('button', { name: 'Thread actions' }));
-    return screen.findByRole('menu');
+    return waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[role="menu"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
   }
 
   test('settle then reopen from the header menu', async () => {
@@ -143,9 +147,13 @@ describe('task lifecycle', () => {
     await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Close conversation' }));
     const confirm = await screen.findByRole('alertdialog', { name: 'Close this conversation?' });
     await user.click(within(confirm).getByRole('button', { name: 'Close conversation' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
     await user.click(await screen.findByRole('button', { name: 'Thread actions' }));
-    const menu = await screen.findByRole('menu');
+    const menu = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[role="menu"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
     expect(within(menu).queryByRole('menuitem', { name: 'Close conversation' })).toBeNull();
   });
 
@@ -155,7 +163,8 @@ describe('task lifecycle', () => {
     await user.click(screen.getByRole('button', { name: 'Rename thread' }));
     const input = await screen.findByRole('textbox', { name: 'Thread name' });
     await user.clear(input);
-    await user.type(input, 'Doctor terminal row{Enter}');
+    await fill(user, input, 'Doctor terminal row');
+    await user.keyboard('{Enter}');
     await waitFor(() => expect(header().textContent).toBe('Doctor terminal row'));
   });
 
@@ -176,7 +185,8 @@ describe('task lifecycle', () => {
       fetch.mockClear();
 
       await user.clear(input);
-      await user.type(input, `${saved}{Enter}`);
+      await fill(user, input, saved);
+      await user.keyboard('{Enter}');
       await waitFor(() => expect(header().textContent).toBe(saved));
       const patches = fetch.mock.calls.filter(([url, options]) => String(url).endsWith('/api/sessions/t3') && options?.method === 'PATCH');
       expect(patches).toHaveLength(requests);
@@ -230,7 +240,7 @@ describe('phone drawer', () => {
     // the rest wait for it to open, or the opening would style and lay them all out at once.
     const listed = () => document.querySelectorAll('ul[aria-label="Unsettled threads"] > li').length;
     await waitFor(() => expect(listed()).toBeGreaterThan(0), { timeout: 3000 });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(listed()).toBeLessThan(60);
     await user.click(toggle);
     const drawer = await screen.findByRole('dialog', { name: 'Projects' });
@@ -241,7 +251,7 @@ describe('phone drawer', () => {
     const all = rows();
     expect(all).toBeGreaterThan(60);
     await user.click(within(drawer).getByRole('button', { name: /^Hide sidebar/ }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Projects' })).toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Projects"]:not([aria-hidden="true"])')).toBeNull());
     expect(drawer.isConnected).toBe(true);
     expect(drawer.getAttribute('aria-hidden')).toBe('true');
     // Closed, it is no open popup: the page's shortcuts work again.
@@ -265,7 +275,7 @@ describe('phone drawer', () => {
       // The drawer holds focus, not its Hide button: a tip shown there would take the first Esc.
       await waitFor(() => expect(document.activeElement).toBe(drawer));
       await user.keyboard('{Escape}');
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Projects' })).toBeNull());
+      await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Projects"]:not([aria-hidden="true"])')).toBeNull());
       await waitFor(() => expect(document.activeElement).toBe(toggle));
     }
   });

@@ -98,8 +98,36 @@ const fail = (status: number, error: string, extra: Json = {}) => json(status, {
  * Under Vitest the mock answers without the fixed latencies that make the browser demo feel real; a test that
  * needs a slow reply asks for it with `?slow=`, which still applies.
  */
-const FAST = Boolean((import.meta as { env?: { VITEST?: unknown } }).env?.VITEST);
+const FAST = Boolean(
+  (import.meta as { env?: { VITEST?: unknown; MODE?: string } }).env?.VITEST ||
+  (import.meta as { env?: { MODE?: string } }).env?.MODE === 'test' ||
+  (globalThis as { process?: { env?: { VITEST?: string } } }).process?.env?.VITEST,
+);
 const delay = (ms: number) => (FAST ? 0 : ms);
+const fastMs = (ms: number, floor = 5) => (FAST ? floor : ms);
+let generation = 0;
+const screenshots = new Map<string, Uint8Array>();
+
+/** A png the size of a small window, labelled with its path, drawn once per path. */
+function screenshotPng(label: string): Uint8Array {
+  let bytes = screenshots.get(label);
+  if (bytes) return bytes;
+  const canvas = document.createElement('canvas');
+  canvas.width = 960;
+  canvas.height = 540;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = '#1f2430';
+  c.fillRect(0, 0, 960, 540);
+  c.fillStyle = '#7aa2f7';
+  for (let i = 0; i < 12; i++) c.fillRect(40 + i * 76, 420 - (i % 5) * 60, 48, 120 + (i % 5) * 60);
+  c.fillStyle = '#e6e6e6';
+  c.font = '28px sans-serif';
+  c.fillText(label, 40, 60);
+  const b64 = canvas.toDataURL('image/png').split(',')[1] ?? '';
+  bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  screenshots.set(label, bytes);
+  return bytes;
+}
 
 /**
  * `window.setTimeout` for the mock's scripted waits, doing nothing once `window` is gone: a test environment
@@ -160,6 +188,8 @@ export interface Received {
 }
 
 export function install(): { received: Received[]; broadcast: (name: string, payload: Json) => void } {
+  const gen = ++generation;
+  const current = () => gen === generation;
   const st: MockState = seed();
   const received: Received[] = [];
   // Each Task's kept asides, oldest first; a new one is kept and sent as the service does.
@@ -368,7 +398,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     broadcast('delta', { session_id: t.id, item_id: itemId, kind, text, ...(agentId ? { agent_id: agentId } : {}) }, t.id);
   };
   /** Streams `text` as deltas onto a new item, a word at a time, while `alive` holds (by default: the task is busy). */
-  const stream = async (t: MockTask, text: string, kind: 'assistant' | 'reasoning', msPerWord: number, agentId?: string, alive = () => busy(t)) => {
+  const stream = async (t: MockTask, text: string, kind: 'assistant' | 'reasoning', msPerWord: number, agentId?: string, alive = () => busy(t) && current()) => {
     const id = nextId(kind === 'reasoning' ? 'r' : 'm');
     for (const word of text.split(' ')) {
       if (!alive()) return false;
@@ -394,13 +424,14 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
 
   /** Streams reasoning, then an assistant reply, then a tool call, then a closing line, and completes the turn. */
   async function reply(t: MockTask, text: string, model = 'mai-code-1.1-flash') {
-    await wait(600);
+    await wait(fastMs(600, 15));
+    if (!current()) return;
     if (!t.name && !t.title) touch(t, { title: (t.items.find((i) => i.kind === 'user')?.text ?? 'New thread').slice(0, 60) });
-    if (!(await stream(t, THINKING, 'reasoning', 70))) return;
-    await wait(200);
-    if (!(await stream(t, text, 'assistant', 45))) return;
-    await wait(300);
-    if (!busy(t)) return;
+    if (!(await stream(t, THINKING, 'reasoning', fastMs(70, 2)))) return;
+    await wait(fastMs(200, 10));
+    if (!(await stream(t, text, 'assistant', fastMs(45, 2)))) return;
+    await wait(fastMs(300, 15));
+    if (!busy(t) || !current()) return;
     const tid = nextId('c');
     const started = now();
     pushItem(t, { id: tid, kind: 'tool', time: started, tool: { name: 'bash', title: 'go test ./...', status: 'running', input: 'go test ./... -count=1' } });
@@ -408,17 +439,17 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     let output = '';
     const lines: string[] = [];
     for (const pkg of ['internal/agentapi', 'internal/adapter/copilot', 'internal/web', 'internal/vterm']) {
-      await wait(700);
-      if (!busy(t)) return;
+      await wait(fastMs(700, 50));
+      if (!busy(t) || !current()) return;
       lines.push(`ok  \t${pkg}\t0.${pkg.length}s`);
       output += `${lines.at(-1)}\n`;
       pushItem(t, { id: tid, kind: 'tool', time: started, tool: { name: 'bash', title: 'go test ./...', status: 'running', input: 'go test ./... -count=1', output, tail: lines.slice(-10).map(text => ({ text })) } });
     }
-    await wait(700);
-    if (!busy(t)) return;
+    await wait(fastMs(700, 50));
+    if (!busy(t) || !current()) return;
     pushItem(t, { id: tid, kind: 'tool', time: started, ended_at: now(), tool: { name: 'bash', title: 'go test ./...', status: 'completed', input: 'go test ./... -count=1', output } });
-    await wait(400);
-    if (!busy(t)) return;
+    await wait(fastMs(400, 15));
+    if (!busy(t) || !current()) return;
     pushItem(t, { id: nextId('m'), kind: 'assistant', time: now(), text: 'Tests pass. Anything else?' });
     touch(t, { state: 'completed', last_model: model });
     drain(t);
@@ -437,42 +468,45 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
 
   /** Keeps t8's two subagents alive: each thinks and adds a step every few seconds, then finishes. */
   async function runSubagents(t: MockTask) {
-    void stream(t, 'The list template is fine; the cover image on post.html is the only one without alt text, so I will patch that and run the validator.', 'reasoning', 180, 'a1');
+    const alive = () => busy(t) && current() && sources.size > 0;
+    void stream(t, 'The list template is fine; the cover image on post.html is the only one without alt text, so I will patch that and run the validator.', 'reasoning', fastMs(180, 100), 'a1', alive);
     for (let step = 1; step <= 3; step++) {
-      await wait(2500);
-      if (!busy(t)) return;
+      await wait(fastMs(2500, 1000));
+      if (!alive()) return;
       for (const a of t.subagents.filter((x) => x.status === 'running')) {
         pushItem(t, { id: nextId(`${a.id}-x`), kind: 'tool', time: now(), agent_id: a.id, tool: { name: 'view', title: `Read file ${step} of 3`, status: 'completed', output: `${20 + step} lines` } });
       }
     }
-    await wait(2000);
-    if (!busy(t)) return;
-    await stream(t, 'Cover images now carry `alt` text. Two templates changed:\n\n- `templates/post.html`\n- `templates/list.html`', 'assistant', 60, 'a1');
+    await wait(fastMs(2000, 1000));
+    if (!alive()) return;
+    await stream(t, 'Cover images now carry `alt` text. Two templates changed:\n\n- `templates/post.html`\n- `templates/list.html`', 'assistant', fastMs(60, 20), 'a1', alive);
     setSubagent(t, 'a1', 'idle');
-    await wait(2500);
-    if (!busy(t)) return;
+    await wait(fastMs(2500, 1000));
+    if (!alive()) return;
     pushItem(t, { id: nextId('a2-x'), kind: 'assistant', time: now(), agent_id: 'a2', text: '`--muted: #6b6560` measures 5.0:1 on white.' });
     setSubagent(t, 'a2', 'completed');
-    await wait(1200);
-    if (!busy(t)) return;
+    await wait(fastMs(1200, 500));
+    if (!alive()) return;
     pushItem(t, { id: nextId('m'), kind: 'assistant', time: now(), text: 'Both surveys are in. Cover images now carry alt text, and the muted token is 5.0:1 on white. Two files changed.' });
     touch(t, { state: 'completed' });
   }
   /** t7 is mid-turn from the start: a long think, then a markdown answer, streamed slowly enough to watch. */
   async function runThinking(t: MockTask) {
-    await wait(400);
-    if (!(await stream(t, LONG_THINKING, 'reasoning', 220))) return;
-    await wait(400);
+    const alive = () => busy(t) && current() && sources.size > 0;
+    await wait(fastMs(400, 100));
+    if (!(await stream(t, LONG_THINKING, 'reasoning', fastMs(220, 40), undefined, alive))) return;
+    await wait(fastMs(400, 100));
+    if (!alive()) return;
     touch(t, { title: 'Which of these aliases are never used?' });
-    if (!(await stream(t, ALIAS_ANSWER, 'assistant', 60))) return;
+    if (!(await stream(t, ALIAS_ANSWER, 'assistant', fastMs(60, 20), undefined, alive))) return;
     touch(t, { state: 'completed', last_model: 'mai-code-1.1-flash' });
   }
   /** A follow-up turn on one idle subagent: the reply streams into its transcript, then it is idle again. The task's own state never moves. */
   async function followUp(t: MockTask, agentId: string) {
-    const alive = () => t.subagents.find((x) => x.id === agentId)?.status === 'running';
-    await wait(500);
+    const alive = () => current() && t.subagents.find((x) => x.id === agentId)?.status === 'running';
+    await wait(fastMs(500, 15));
     const reply = 'Looked again with that in mind. The `alt` text now comes from the post\'s `cover_alt` front-matter field and falls back to the title, so no template needs an empty `alt`. One file changed: `templates/post.html`.';
-    if (!(await stream(t, reply, 'assistant', 60, agentId, alive))) return;
+    if (!(await stream(t, reply, 'assistant', fastMs(60, 2), agentId, alive))) return;
     setSubagent(t, agentId, 'idle');
   }
   /** Outcome per request_id for subagent follow-ups; a repeat returns it without sending again. */
@@ -497,7 +531,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
             const start = Math.max(0, items.length - PAGE);
             src.emit('detail_snapshot', { seq, epoch, session_id: t.id, agent_id: agent, items: items.slice(start), before: start > 0 ? ARCHIVE_CURSOR + itemCursor(items[start].id) : '', archive: true });
             src.emit('detail_ready', { seq, epoch, session_id: t.id });
-          }, delay(600) + slow);
+          }, fastMs(600, 20) + slow);
         }
         return () => sources.delete(src);
       }
@@ -584,11 +618,13 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     // The auth check gates the whole page and is not what the loading states are for.
     await wait(url.pathname === '/api/auth' ? delay(60) : delay(60) + slow);
     // An import reads history on the host: slow enough here to watch "Import all" progress.
-    if (/\/previous\/[^/]+\/import$/.test(url.pathname)) await wait(delay(500));
+    if (/\/previous\/[^/]+\/import$/.test(url.pathname)) await wait(fastMs(500, 40));
     // A clipped item's whole text is read from the record.
-    if (/\/items\/[^/]+$/.test(url.pathname)) await wait(delay(600));
+    if (/\/items\/[^/]+$/.test(url.pathname)) await wait(fastMs(600, 80));
+    // Re-reading changes after a confirmed revert lands after the confirm dialog closes.
+    if (/\/changes$/.test(url.pathname)) await wait(fastMs(60, 20));
     // An aside takes a moment to answer.
-    if (/\/aside$/.test(url.pathname)) await wait(delay(900));
+    if (/\/aside$/.test(url.pathname)) await wait(fastMs(900, 40));
     return route(method, url, body);
   };
 
@@ -618,7 +654,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       const bytes = body instanceof Blob ? new Uint8Array(await body.arrayBuffer()) : new Uint8Array();
       const total = Math.max(1, bytes.length);
       for (let step = 1; step <= 4; step++) {
-        await wait(delay(110));
+        await wait(fastMs(110, 10));
         if (this.aborted) return;
         this.upload.onprogress?.(new ProgressEvent('progress', { lengthComputable: true, loaded: Math.round((total * step) / 4), total }));
       }
@@ -634,27 +670,6 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
   }
   window.XMLHttpRequest = FakeXHR as unknown as typeof XMLHttpRequest;
 
-  const screenshots = new Map<string, Uint8Array>();
-  /** A png the size of a small window, labelled with its path, drawn once per path. */
-  function screenshotPng(label: string): Uint8Array {
-    let bytes = screenshots.get(label);
-    if (bytes) return bytes;
-    const canvas = document.createElement('canvas');
-    canvas.width = 960;
-    canvas.height = 540;
-    const c = canvas.getContext('2d')!;
-    c.fillStyle = '#1f2430';
-    c.fillRect(0, 0, 960, 540);
-    c.fillStyle = '#7aa2f7';
-    for (let i = 0; i < 12; i++) c.fillRect(40 + i * 76, 420 - (i % 5) * 60, 48, 120 + (i % 5) * 60);
-    c.fillStyle = '#e6e6e6';
-    c.font = '28px sans-serif';
-    c.fillText(label, 40, 60);
-    const b64 = canvas.toDataURL('image/png').split(',')[1] ?? '';
-    bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-    screenshots.set(label, bytes);
-    return bytes;
-  }
   // The seed's stored images (a user's uploads, a tool's results) get bytes, so their thumbnails render.
   for (const t of st.tasks) {
     for (const item of t.items) {
@@ -1285,7 +1300,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       if (t.stage === 'archived') return fail(409, 'the thread is archived');
       if (t.title_pending) return fail(409, 'a title is already being made for this thread');
       touch(t, { title_pending: true });
-      later(() => touch(t, { title_pending: false, name: '', title: 'Regenerated title' }), 1500);
+      later(() => current() && touch(t, { title_pending: false, name: '', title: 'Regenerated title' }), fastMs(1500, 1200));
       return json(200, summary(t));
     }
 
@@ -1593,7 +1608,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
               // As with Copilot: a receipt until the provider records the message under the same ID.
               const steer: Item = { id: nextId('u'), kind: 'user', delivery: 'steer', text, time: now(), ...withAttachments };
               pushItem(t, { ...steer, steer_status: 'accepted' });
-              void wait(2000).then(() => pushItem(t, busy(t) ? steer : { ...steer, steer_status: 'not_delivered' }));
+              void wait(fastMs(2000, 200)).then(() => current() && pushItem(t, busy(t) ? steer : { ...steer, steer_status: 'not_delivered' }));
               t.last_submission = sub;
               broadcast('submission', { session_id: t.id, submission: sub }, t.id);
               return json(202, sub);
