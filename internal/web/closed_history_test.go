@@ -38,7 +38,9 @@ func TestClosedLiveTranscriptsReloadReadOnly(t *testing.T) {
 			case "archive":
 				closed, err = m.Archive(sum.ID)
 			}
-			noErr(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if d := detail(t, m, sum.ID); d.History != HistoryLoading || len(d.Items) != 0 {
 				t.Fatalf("closed transcript = history %q, %d items; want a released transcript loading from disk", d.History, len(d.Items))
 			}
@@ -61,9 +63,13 @@ func TestClosedTranscriptStaysUntilItsLastViewerLeaves(t *testing.T) {
 	sum, conv := createSession(t, m, prov.Provider)
 	conv.EmitItem(agentapi.Item{ID: "reply", Kind: agentapi.ItemAssistant, Text: "keep while viewed"})
 	first, _, err := m.Subscribe(sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	last, _, err := m.Subscribe(sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.Settle(sum.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,9 @@ func TestTranscriptRetentionReachesSubscribers(t *testing.T) {
 			m, prov, _ := newTestManager(t)
 			sum, conv := createSession(t, m, prov)
 			sub, _, err := m.Subscribe(sum.ID)
-			noErr(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			defer m.Unsubscribe(sub)
 			retained := map[string]agentapi.Item{}
 			trims := 0

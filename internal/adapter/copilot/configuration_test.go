@@ -37,8 +37,12 @@ func TestConfigurationSkillGlobalSetting(t *testing.T) {
 	client := &configurationFakeClient{fakeClient: &fakeClient{}}
 	provider := newWebProvider(func() (sdkClient, error) { return client, nil }, time.Hour)
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
-	mustOK(t, provider.SetSkillGloballyDisabled(context.Background(), "review", true))
-	mustOK(t, provider.SetSkillGloballyDisabled(context.Background(), "review", false))
+	if err := provider.SetSkillGloballyDisabled(context.Background(), "review", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetSkillGloballyDisabled(context.Background(), "review", false); err != nil {
+		t.Fatal(err)
+	}
 	if !slices.Equal(client.toggles, []string{"review=true", "review=false"}) {
 		t.Fatalf("native toggles = %v", client.toggles)
 	}
@@ -119,7 +123,9 @@ func TestConfigurationDiscoveryHooksAndInstructionsMetadata(t *testing.T) {
 		t.Fatalf("instruction metadata = %+v", instructions.Definitions)
 	}
 	raw, err := json.Marshal([]any{hooks.Definitions, instructions.Definitions})
-	mustOK(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, secret := range []string{disableKey, "private instruction content", "private home content", "private plugin content", description, "**/*.go"} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatalf("native metadata disclosed %q", secret)
@@ -145,7 +151,9 @@ func TestConfigurationDiscoveryMetadata(t *testing.T) {
 		t.Fatalf("agents = %+v, %v; projects=%v", agents, err, client.projects)
 	}
 	raw, err := json.Marshal(agents.Definitions)
-	mustOK(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, secret := range []string{prompt, "private bearer", "private-tool", "mcpServers", "prompt"} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatalf("native metadata disclosed %q", secret)

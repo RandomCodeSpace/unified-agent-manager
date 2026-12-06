@@ -315,7 +315,9 @@ func TestWebPhaseBetweenTurnsEndsWithTheSubagent(t *testing.T) {
 	t.Run("stopped", func(t *testing.T) {
 		h := between(t)
 		h.fs.setTasks(agentTaskInfo("bg", rpc.TaskStatusCancelled, rpc.TaskExecutionModeBackground))
-		mustOK(t, h.conv.CancelSubagent(context.Background(), "bg"))
+		if err := h.conv.CancelSubagent(context.Background(), "bg"); err != nil {
+			t.Fatal(err)
+		}
 		if p := lastPhase(t, h); p != nil {
 			t.Fatalf("after the stop = %+v", p)
 		}

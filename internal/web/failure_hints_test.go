@@ -20,8 +20,12 @@ func TestFailureHintView(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	for _, p := range []string{"lib/gen.py", "a/dup.go", "b/dup.go"} {
-		noErr(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(p)), 0o755))
-		noErr(t, os.WriteFile(filepath.Join(dir, p), []byte("FILE-CONTENT-MARKER"), 0o600))
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, p), []byte("FILE-CONTENT-MARKER"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	const missing = "Path does not exist"
 	for _, tc := range []struct {

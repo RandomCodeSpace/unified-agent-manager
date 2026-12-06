@@ -61,9 +61,13 @@ func TestCompletionDecisionsPreserveTypedNativeFacts(t *testing.T) {
 			d.Blocker = &rpc.TaskBlocker{Kind: "permission", Reason: "denied", Resumable: true}
 			// Exercise the SDK union decoder, rather than a parallel event shape.
 			b, err := json.Marshal(completionEvent("receipt", "user-event", d))
-			mustOK(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			var native copilot.SessionEvent
-			mustOK(t, json.Unmarshal(b, &native))
+			if err := json.Unmarshal(b, &native); err != nil {
+				t.Fatal(err)
+			}
 			got := tr.items(native)
 			accepted := tc.want == agentapi.CompletionAccepted
 			if accepted {
@@ -215,7 +219,9 @@ func TestCompletionForegroundGeneration(t *testing.T) {
 					h.fs.onEvent(answer)
 					h.fs.onEvent(completionEvent("receipt", "answer-1", d))
 				}
-				mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "root"}))
+				if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "root"}); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				for _, e := range []copilot.SessionEvent{user, start, answer} {
 					h.fs.onEvent(e)
@@ -228,7 +234,9 @@ func TestCompletionForegroundGeneration(t *testing.T) {
 				if scenario == "between send and boundary" {
 					h.fs.onEvent(completionEvent("idle-1", "answer-1", &rpc.SessionIdleData{}))
 					h.fs.beforeReturn = func(string) { h.fs.onEvent(completionEvent("receipt", "answer-1", d)) }
-					mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "next prompt"}))
+					if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "next prompt"}); err != nil {
+						t.Fatal(err)
+					}
 				}
 				if scenario == "duplicate" {
 					h.fs.onEvent(completionEvent("receipt", "answer-1", d))
@@ -344,7 +352,9 @@ func TestCompletionCreateAndResumeLiveReceiptsReplayWithoutDuplicates(t *testing
 			req.ConversationID = "previous"
 		}
 		conv, err := p.Open(context.Background(), req)
-		mustOK(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, e := range journal {
 			fc.sessions[0].onEvent(e)
 		}
@@ -486,7 +496,9 @@ func TestCompletionLiveStreamMatchesJournalReplay(t *testing.T) {
 	p := readerProvider(fc)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	cold, err := p.ReadHistory(context.Background(), agentapi.ReadRequest{ConversationID: "s", Workdir: "/work"})
-	mustOK(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var want *agentapi.Item
 	for i := range cold.Items {
 		if cold.Items[i].ID == "receipt" {

@@ -50,7 +50,9 @@ func TestTaskAgentsListsUserInvocableAgents(t *testing.T) {
 	// A Project whose folder is gone offers nothing, without asking discovery.
 	dir := t.TempDir()
 	gone := addProject(t, m, dir)
-	noErr(t, os.RemoveAll(dir))
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
 	asked := len(prov.projects)
 	if agents, err := m.TaskAgents(gone, "fake"); err != nil || agents == nil || len(agents) != 0 || len(prov.projects) != asked {
 		t.Fatalf("gone folder = %+v, %v; discoveries %d", agents, err, len(prov.projects)-asked)
@@ -88,9 +90,13 @@ func TestTaskAgentIsAppliedOnCreateAndEveryReopen(t *testing.T) {
 	}
 
 	// A restarted service reads the agent back from the record.
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	restarted := startManager(t, m.store, prov)
-	noErr(t, restarted.View(context.Background(), sum.ID))
+	if err := restarted.View(context.Background(), sum.ID); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := restarted.Summary(sum.ID); err != nil || got.Agent != "reviewer" {
 		t.Fatalf("restarted summary = %+v, %v", got, err)
 	}
@@ -109,7 +115,9 @@ func TestReopenFailsClosedWhenTheTaskAgentIsGone(t *testing.T) {
 	t.Parallel()
 	m, prov, project := agentManager(t)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Agent: "reviewer"})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.Close(sum.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -18,14 +18,18 @@ func gitLabLimitsTask(t *testing.T, responses func(string) map[string]gitLabFixt
 	gate := gitLabClientFake(t, responses(sha))
 	t.Setenv("PATH", filepath.Dir(gate.executable)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	g := newGitTask(t, repo)
-	noErr(t, g.m.recordGitLabCommit(t.Context(), g.id, sha, "main"))
+	if err := g.m.recordGitLabCommit(t.Context(), g.id, sha, "main"); err != nil {
+		t.Fatal(err)
+	}
 	return g, gate, sha
 }
 
 func gitLabLimitsCalls(t *testing.T, gate glabGate) int {
 	t.Helper()
 	calls, err := os.ReadFile(gate.executable + ".calls")
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return strings.Count(string(calls), "\n")
 }
 
@@ -58,8 +62,12 @@ func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
 	otherRepo := branchRepo(t)
 	gitIn(t, otherRepo, "remote", "add", "origin", "https://gitlab.example.com/group/another.git")
 	other, err := g.m.Create(CreateRequest{Provider: g.prov.Name(), ProjectID: addProject(t, g.m, otherRepo), Name: "other task"})
-	noErr(t, err)
-	noErr(t, g.m.recordGitLabCommit(t.Context(), other.ID, gitOutput(t, otherRepo, "rev-parse", "HEAD"), "main"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.m.recordGitLabCommit(t.Context(), other.ID, gitOutput(t, otherRepo, "rev-parse", "HEAD"), "main"); err != nil {
+		t.Fatal(err)
+	}
 	second, err := g.m.gitLabState(t.Context(), other.ID, true)
 	if err != nil || !strings.Contains(second.Error, "rate limiting") || gitLabLimitsCalls(t, gate) != 1 {
 		t.Fatalf("host backoff bypassed: %+v, %v", second, err)
@@ -118,7 +126,9 @@ func TestGitLabMonitorBacksOffFailedAutomaticCreation(t *testing.T) {
 	}
 	// Retried creation must keep the reserved event-to-task association.
 	cfg, err := g.m.store.Load()
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if receipts := cfg.WebGitLab[key].Investigations; len(receipts) != 1 || receipts[gitLabEventKey(42, 91)].TaskID == "" || receipts[gitLabEventKey(42, 91)].Registered {
 		t.Fatalf("wrong pending reservation: %+v", receipts)
 	}

@@ -35,7 +35,9 @@ func TestOwnerStopRecord(t *testing.T) {
 
 	m, prov, st := newTestManager(t)
 	sum, _ := stoppedThread(t, m, prov)
-	noErr(t, m.flush())
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.Update(func(cfg *store.Config) error {
 		key := store.Key(prov.Name(), sum.ID)
 		rec := cfg.Sessions[key]
@@ -50,10 +52,14 @@ func TestOwnerStopRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustSubmit(t, m, sum.ID, "carry on", mustUUID(t), ModeSend, SubmissionAccepted)
-	noErr(t, m.flush())
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
 	rec, _ := loadRecord(t, st, prov.Name(), sum.ID)
 	saved, err := json.Marshal(rec.Web)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if rec.Web.OwnerStop == nil || *rec.Web.OwnerStop != 0 || !strings.Contains(string(saved), `"from_a_newer_uam":true`) {
 		t.Fatalf("saved = %s", saved)
 	}

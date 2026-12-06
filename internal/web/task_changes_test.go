@@ -20,7 +20,9 @@ func toolEdit(id, tool, path string, status agentapi.ToolStatus, at time.Time) a
 func scopePaths(t *testing.T, m *Manager, id, scope string) (Changes, []string) {
 	t.Helper()
 	out, err := m.Changes(t.Context(), id, scope)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var paths []string
 	for _, f := range out.Files {
 		paths = append(paths, f.Path)
@@ -44,7 +46,9 @@ func TestTaskAndTurnScopes(t *testing.T) {
 	repo := gitRepoFixture(t)
 	m, prov, _ := newTestManager(t)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, repo)})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	conv := prov.Last()
 	t0 := time.Now().Add(-time.Hour)
 	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "first", Time: t0})
@@ -159,10 +163,14 @@ func TestTaskChangesPrefixInASubfolderProject(t *testing.T) {
 		prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})
 		m := startManager(t, openTestStore(t), prov)
 		sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, tc.dir)})
-		noErr(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 		prov.Last().EmitItem(toolEdit("e1", "create", filepath.Join(repo, "sub", "new file.txt"), agentapi.ToolCompleted, time.Now()))
 		got, err := m.Changes(t.Context(), sum.ID, ScopeTask)
-		noErr(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got.Prefix != tc.prefix || len(got.Files) != 1 || got.Files[0].Path != "sub/new file.txt" {
 			t.Fatalf("project %s: prefix %q, files %+v; want prefix %q and sub/new file.txt", tc.dir, got.Prefix, got.Files, tc.prefix)
 		}

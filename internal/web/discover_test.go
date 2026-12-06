@@ -123,7 +123,9 @@ func TestDiscoverModelsRoute(t *testing.T) {
 	t.Cleanup(upstream.Close)
 	ts := newTestServer(t, ServerConfig{})
 	body := `{"base_url":"` + upstream.URL + `/v1","api_key_env":"UAM_BYOM_DISCOVER"}`
-	ts.want(t, http.StatusUnauthorized, http.MethodPost, "/api/settings/custom-models/discover", body)
+	if w := ts.do(http.MethodPost, "/api/settings/custom-models/discover", body); w.Code != http.StatusUnauthorized {
+		t.Fatalf("without sign-in = %d", w.Code)
+	}
 	w := ts.do(http.MethodPost, "/api/settings/custom-models/discover", body, withCookie(ts))
 	var got DiscoverResult
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil || strings.Join(got.Models, ",") != "a,b" || !got.KeyPresent || strings.Contains(w.Body.String(), discoverKey) {

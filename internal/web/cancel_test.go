@@ -168,7 +168,9 @@ func TestOwnerStopJoinsConcurrentChildren(t *testing.T) {
 	default:
 	}
 	close(release)
-	noErr(t, <-done)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestOwnerStopPreservesReopeningCreatorState(t *testing.T) {

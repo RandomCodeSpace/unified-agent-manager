@@ -42,7 +42,9 @@ func TestMCPCallbackDelegatesLoginAndCompletionToSDK(t *testing.T) {
 		t.Fatalf("SDK callback login was not forwarded: error=%v", err)
 	}
 	callback := redirect + "?code=private-code&state=" + id
-	mustOK(t, c.CompleteMCPSignIn(context.Background(), id, callback))
+	if err := c.CompleteMCPSignIn(context.Background(), id, callback); err != nil {
+		t.Fatal(err)
+	}
 	if s.completeRequest == nil || s.completeRequest.AuthorizationID != id || s.completeRequest.CallbackURL != callback {
 		t.Fatal("SDK completion was not forwarded unchanged")
 	}
@@ -91,7 +93,9 @@ func TestMCPCallbackCompletionErrorsNeverExposeQueries(t *testing.T) {
 	if err := c.CompleteMCPSignIn(context.Background(), "private-state", "https://uam.example/api/mcp/oauth/callback?code=private-code&state=private-state"); err == nil || strings.Contains(err.Error(), "private-code") || strings.Contains(err.Error(), "private-state") {
 		t.Fatalf("completion leaked RPC diagnostics: %v", err)
 	}
-	mustOK(t, c.Close(context.Background()))
+	if err := c.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	s.completeRequest = nil
 	if err := c.CompleteMCPSignIn(context.Background(), "private-state", "https://uam.example/api/mcp/oauth/callback"); !errors.Is(err, agentapi.ErrClosed) || s.completeRequest != nil {
 		t.Fatalf("closed completion=%v", err)

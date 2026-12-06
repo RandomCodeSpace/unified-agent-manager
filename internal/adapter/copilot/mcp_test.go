@@ -150,14 +150,20 @@ func TestMCPServersDiscoverInTheHomeFolder(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	gone := filepath.Join(t.TempDir(), "worktree")
-	mustOK(t, os.Mkdir(gone, 0o700))
+	if err := os.Mkdir(gone, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	t.Chdir(gone)
-	mustOK(t, os.Remove(gone))
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
 	fc := &mcpFakeClient{fakeClient: &fakeClient{}}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	servers, err := p.MCPServers(context.Background())
-	mustOK(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(servers) != 1 || servers[0].Name != "github" {
 		t.Fatalf("servers = %+v", servers)
 	}

@@ -43,7 +43,9 @@ func TestFusionCatalogAndCreate(t *testing.T) {
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	ctx := context.Background()
 	models, err := p.Models(ctx)
-	mustOK(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if mo := models[0]; mo.Name != "Fusion" || strings.Join(mo.Efforts, ",") != "fusion-standard,fusion-high" {
 		t.Fatalf("Fusion = %+v, want the two levels the account can select", mo)
 	}
@@ -76,7 +78,9 @@ func TestFusionSwitch(t *testing.T) {
 	t.Run("level", func(t *testing.T) {
 		h := openWeb(t)
 		h.fs.modelResult = staged("hydrafusion")
-		mustOK(t, h.conv.SetModel(context.Background(), "auto", "fusion-high", "default"))
+		if err := h.conv.SetModel(context.Background(), "auto", "fusion-high", "default"); err != nil {
+			t.Fatal(err)
+		}
 		req := h.fs.modelRequests[0]
 		if req.FusionTier == nil || *req.FusionTier != rpc.FusionTierHigh || req.ReasoningEffort != nil || req.AutoTier != nil {
 			t.Fatalf("switch request = %+v, want only the level", req)
@@ -93,7 +97,9 @@ func TestFusionSwitch(t *testing.T) {
 	})
 	t.Run("default", func(t *testing.T) {
 		h := openWeb(t)
-		mustOK(t, h.conv.SetModel(context.Background(), "auto", "", "default"))
+		if err := h.conv.SetModel(context.Background(), "auto", "", "default"); err != nil {
+			t.Fatal(err)
+		}
 		req := h.fs.modelRequests[0]
 		if req.AutoTier == nil || *req.AutoTier != nil || req.FusionTier != nil || req.ReasoningEffort != nil {
 			t.Fatalf("switch request = %+v, want an explicit return to the provider's default level", req)
@@ -230,7 +236,9 @@ func TestStandardPickIsReadBackOnResume(t *testing.T) {
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	sink := &recSink{}
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: "conv", Workdir: "/work", Model: "auto", Effort: "fusion-standard", Events: sink})
-	mustOK(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := webHarness{p: p, fc: fc, fs: fc.sessions[len(fc.sessions)-1], conv: conv, sink: sink}
 	turn := 0
 	waitFor(t, "the resumed turn's Standard route", func() bool {
@@ -265,7 +273,9 @@ func TestReadFusionFromTheJournal(t *testing.T) {
 	}
 	p := readerProvider(&fakeClient{journal: journal, pageSize: 2})
 	turns, err := p.ReadFusion(context.Background(), agentapi.ReadRequest{ConversationID: "c1"})
-	mustOK(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(turns) != 1 || turns[0].ID != "f1" || turns[0].Level != "max" || !turns[0].StartedAt.Equal(at.Add(10*time.Second)) || len(turns[0].Phases) != 3 {
 		t.Fatalf("turns = %+v", turns)
 	}

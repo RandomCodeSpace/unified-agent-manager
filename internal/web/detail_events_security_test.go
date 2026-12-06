@@ -30,7 +30,9 @@ func TestDetailEventsKeepUntrustedBodiesInsideJSON(t *testing.T) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, host.URL+"/api/events/detail?session="+sum.ID+"&item="+url.QueryEscape(string(interest)), nil)
 	req.AddCookie(&http.Cookie{Name: cookieName, Value: validCookie(ts.srv, req.Host)})
 	response, err := http.DefaultClient.Do(req)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "text/event-stream" || response.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("detail stream response: status=%d headers=%v", response.StatusCode, response.Header)
@@ -51,7 +53,9 @@ func TestDetailEventsKeepUntrustedBodiesInsideJSON(t *testing.T) {
 		var payload struct {
 			Item agentapi.Item `json:"item"`
 		}
-		noErr(t, json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &payload))
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &payload); err != nil {
+			t.Fatal(err)
+		}
 		if payload.Item.ID != itemID || payload.Item.Tool == nil || payload.Item.Tool.Input != text || payload.Item.Tool.Output != text {
 			t.Fatalf("JSON changed original body: %+v", payload.Item)
 		}

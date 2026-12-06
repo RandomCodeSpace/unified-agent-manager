@@ -21,15 +21,23 @@ import (
 func blockAcceptanceStore(t *testing.T, st *store.Store) func() {
 	t.Helper()
 	backup := st.Path() + ".saved"
-	noErr(t, os.Rename(st.Path(), backup))
-	noErr(t, os.Mkdir(st.Path(), 0o700))
+	if err := os.Rename(st.Path(), backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(st.Path(), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	restored := false
 	restore := func() {
 		if restored {
 			return
 		}
-		noErr(t, os.Remove(st.Path()))
-		noErr(t, os.Rename(backup, st.Path()))
+		if err := os.Remove(st.Path()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(backup, st.Path()); err != nil {
+			t.Fatal(err)
+		}
 		restored = true
 	}
 	t.Cleanup(restore)
@@ -78,7 +86,9 @@ func TestFinalAcceptanceCreateFailureDoesNotPublishTask(t *testing.T) {
 			case "project removed during open":
 				want = http.StatusConflict
 				p.afterOpen = func() {
-					noErr(t, m.RemoveProject(project))
+					if err := m.RemoveProject(project); err != nil {
+						t.Fatal(err)
+					}
 				}
 			case "persistence":
 				want = http.StatusInternalServerError
@@ -140,7 +150,9 @@ func TestFinalAcceptanceProjectCreatedByAnotherManagerIsNotDuplicated(t *testing
 	first, second := startManager(t, st), startManager(t, st)
 	dir := t.TempDir()
 	p, err := first.AddProject(dir, "existing")
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, err = second.AddProject(dir, "duplicate")
 	var conflict *Error
 	if !errors.As(err, &conflict) || conflict.Status != http.StatusConflict || conflict.ProjectID != p.ID {
@@ -176,7 +188,9 @@ func TestFinalAcceptanceRestoredTaskCannotReplaceMissingProviderIdentity(t *test
 			if d.State != StateFailed || d.Open || d.ConversationID != convID || len(prov.Opens()) != 0 {
 				t.Fatalf("missing %s replaced a conversation: %+v", missing, d)
 			}
-			noErr(t, m.flush())
+			if err := m.flush(); err != nil {
+				t.Fatal(err)
+			}
 			rec, ok := loadRecord(t, st, "fake", id)
 			if !ok || rec.ProviderSessionID != convID || rec.Web.Turn != StateFailed {
 				t.Fatalf("failed resume lost persisted identity: %+v", rec)
@@ -257,7 +271,9 @@ func TestRecentWorkdirsConcurrentCallsShareReads(t *testing.T) {
 	}
 	time.Sleep(50 * time.Millisecond)
 	close(release)
-	noErr(t, <-wrote)
+	if err := <-wrote; err != nil {
+		t.Fatal(err)
+	}
 	for range callers {
 		if got := <-results; !reflect.DeepEqual(got, []string{dir}) {
 			t.Fatalf("recent workdirs = %q, want the write made before the call", got)
@@ -311,7 +327,9 @@ func TestFinalAcceptanceCreateInputFailureNeverOpensProvider(t *testing.T) {
 			}
 		})
 	}
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project}); statusOf(err) != http.StatusServiceUnavailable {
 		t.Fatalf("create after shutdown = %v", err)
 	}

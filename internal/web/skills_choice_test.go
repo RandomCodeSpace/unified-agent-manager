@@ -36,7 +36,9 @@ func TestThreadSkillList(t *testing.T) {
 	create := func(skills *[]string) SessionSummary {
 		t.Helper()
 		sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: pid, Name: "task", Skills: skills})
-		noErr(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 		return sum
 	}
 	opened := func() *[]string {
@@ -66,10 +68,14 @@ func TestThreadSkillList(t *testing.T) {
 	// The Thread keeps its pinned list after the Project changed and across
 	// a restart; the Project keeps its own.
 	patch(`{"skills":["grilling"]}`, http.StatusOK)
-	noErr(t, ts.m.Shutdown(context.Background()))
+	if err := ts.m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	again := startManager(t, ts.m.store, ts.prov)
 	sum, err := again.Summary(project.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !equal(sum.Skills, "review", "tdd") {
 		t.Fatalf("after restart pinned %v", sum.Skills)
 	}
@@ -90,7 +96,9 @@ func TestSkillOptions(t *testing.T) {
 	attachConfigurationProvider(m, p)
 	m.skillDirs = []string{"/uam/skills"}
 	got, err := m.SkillOptions("project")
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if want := []SkillOption{{Name: "review"}, {Name: "tdd", Description: "Test first"}}; !slices.Equal(got, want) {
 		t.Fatalf("options = %+v", got)
 	}
@@ -110,12 +118,16 @@ func TestForkKeepsTheSkillList(t *testing.T) {
 	m, p, st, source := taskForkManager(t)
 	setSession(m, source.ID, func(s *webSession) { s.skillChoice = &[]string{"review"} })
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if branch.Skills == nil || !slices.Equal(*branch.Skills, []string{"review"}) {
 		t.Fatalf("branch skills = %v", branch.Skills)
 	}
 	setSession(m, source.ID, func(s *webSession) { (*s.skillChoice)[0] = "changed" })
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	again, err := startManager(t, st, p).Summary(branch.ID)
 	if err != nil || again.Skills == nil || !slices.Equal(*again.Skills, []string{"review"}) {
 		t.Fatalf("after restart = %v %v", again.Skills, err)

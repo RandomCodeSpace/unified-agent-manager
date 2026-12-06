@@ -31,7 +31,9 @@ func TestToolOutputStreamNegotiationAndPayload(t *testing.T) {
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/events?session="+sum.ID+query, nil)
 			req.AddCookie(&http.Cookie{Name: cookieName, Value: validCookie(ts.srv, req.Host)})
 			resp, err := http.DefaultClient.Do(req)
-			noErr(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			defer func() { _ = resp.Body.Close() }()
 			reader := bufio.NewReader(resp.Body)
 			bytes := 0
@@ -41,7 +43,9 @@ func TestToolOutputStreamNegotiationAndPayload(t *testing.T) {
 					var raw strings.Builder
 					for {
 						line, err := reader.ReadString('\n')
-						noErr(t, err)
+						if err != nil {
+							t.Fatal(err)
+						}
 						if line == "\n" {
 							break
 						}
@@ -123,7 +127,9 @@ func TestToolOutputSnapshotAndMetadata(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.subscribe(sum.ID, true)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer m.Unsubscribe(sub)
 	emit := func(output, title string) {
 		conv.EmitItem(agentapi.Item{ID: "tool", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Title: title, Status: agentapi.ToolRunning, Output: output}})
@@ -134,7 +140,9 @@ func TestToolOutputSnapshotAndMetadata(t *testing.T) {
 	delta := frameOf(t, sub, "tool_output")
 	// Reconnecting after a delta starts with the full output and covers that sequence.
 	reconnected, raw, err := m.subscribe(sum.ID, true)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer m.Unsubscribe(reconnected)
 	f := parseFrame(t, raw)
 	var detail SessionDetail
@@ -165,7 +173,9 @@ func TestToolOutputUnchangedRowNotRepublished(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	main, _, err := m.subscribeView(sum.ID, true, true, true)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer m.Unsubscribe(main)
 	start := time.Now().UTC()
 	upsert := func(it agentapi.Item) {
@@ -211,10 +221,14 @@ func TestToolOutputSlidingWindowPaced(t *testing.T) {
 	}
 	emit("tool", "", agentapi.ToolRunning)
 	main, _, err := m.subscribeView(sum.ID, true, true, true)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer m.Unsubscribe(main)
 	detail, _, err := m.subscribeDetail(sum.ID, "", []bodyRef{{"", "tool"}})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer m.Unsubscribe(detail)
 	delta := func(want string) {
 		t.Helper()
@@ -312,10 +326,14 @@ func TestToolOutputTailRowPaced(t *testing.T) {
 	}
 	emit(agentapi.ToolRunning)
 	main, _, err := m.subscribeView(sum.ID, true, true, true)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer m.Unsubscribe(main)
 	detail, _, err := m.subscribeDetail(sum.ID, "", []bodyRef{{"", "tool"}})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer m.Unsubscribe(detail)
 	key := itemKey("", "tool")
 	// due reports whether a held row is due on the clock; settle waits for

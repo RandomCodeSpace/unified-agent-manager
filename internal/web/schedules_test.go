@@ -19,7 +19,9 @@ func TestNativeSchedulesDetailOnlyBoundedAndReleasedOnClose(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	next := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
 	native := agentapi.ScheduleSnapshot{Supported: true, Known: true, Entries: []agentapi.ScheduleEntry{{ID: "7", Recurring: true, Cron: "*/5 * * * *\x1b[31m", Timezone: "Asia/Singapore", NextRunAt: next}}}
 	conv.Emit(agentapi.Event{Kind: agentapi.EventSchedules, Schedules: &native})
@@ -33,7 +35,9 @@ func TestNativeSchedulesDetailOnlyBoundedAndReleasedOnClose(t *testing.T) {
 		t.Fatalf("detail schedules = %+v", d.Schedules)
 	}
 	summary, err := m.Summary(sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if raw, _ := json.Marshal(summary); strings.Contains(string(raw), "schedule") {
 		t.Fatalf("summary carries schedules: %s", raw)
 	}

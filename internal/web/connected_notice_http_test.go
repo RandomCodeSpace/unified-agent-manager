@@ -20,7 +20,9 @@ func TestConnectedNoticeHTTPHeadlessForwardingAndDisable(t *testing.T) {
 	t.Parallel()
 	b, provider, _ := newTestManager(t)
 	bRegistry, err := openConnectionRegistry(b.ctx, t.TempDir(), "fixture-b-owner")
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer bRegistry.close()
 	bServer := &Server{m: b, connections: bRegistry}
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -34,19 +36,25 @@ func TestConnectedNoticeHTTPHeadlessForwardingAndDisable(t *testing.T) {
 	defer remote.Close()
 	summary, conversation := createSession(t, b, provider)
 	standalone, _, err := b.Subscribe(summary.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer b.Unsubscribe(standalone)
 	b.notePage(standalone, "b-page")
 	b.SetViewing("b-page", summary.ID)
 
 	a, _, _ := newTestManager(t)
 	aRegistry, err := openConnectionRegistry(a.ctx, t.TempDir(), "fixture-a-owner")
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer aRegistry.close()
 	target := connectionTarget{Connection: Connection{ID: "11111111-1111-4111-8111-111111111111", InstanceID: bRegistry.InstanceID(), Label: "Work", BaseURL: remote.URL,
 		Enabled: true, AllowPrivate: true, Capabilities: []string{"notices-v1"}}, Credential: "fixture-workload-grant", AllowedAddresses: []string{"127.0.0.1"}}
 	saved, err := aRegistry.put(target, 0)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	roots := x509.NewCertPool()
 	roots.AddCert(remote.Certificate())
 	aServer := &Server{m: a, connections: aRegistry, connectionTLS: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}

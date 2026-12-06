@@ -30,7 +30,9 @@ func TestCustomModelRemovedInTheChangeThatUsesIt(t *testing.T) {
 		HiddenModels: map[string][]string{"fake": {"own", "acme/coder"}},
 		TitleModel:   map[string]string{"fake": "acme/coder"},
 	})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !slices.Equal(got.HiddenModels["fake"], []string{"own"}) || got.TitleModel != nil || len(got.CustomModels) != 1 || got.CustomModels[0].ModelID != "other" {
 		t.Fatalf("settings = hidden %v, title %v, custom %+v", got.HiddenModels, got.TitleModel, got.CustomModels)
 	}

@@ -28,7 +28,9 @@ func TestStoppedTurnClosesOpenToolCalls(t *testing.T) {
 	}
 
 	h := openWeb(t)
-	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "wait"}))
+	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "wait"}); err != nil {
+		t.Fatal(err)
+	}
 	h.fs.onEvent(start)
 	h.fs.onEvent(child)
 	h.fs.onEvent(ev("abort", &rpc.AbortData{Reason: "user_initiated"}))

@@ -23,12 +23,18 @@ func TestGlabLiveProbe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	client, err := newSDKClient()
-	mustOK(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer client.ForceStop()
-	mustOK(t, client.Start(ctx))
+	if err = client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
 	root := t.TempDir()
 	scratch := filepath.Join(root, "scratch")
-	mustOK(t, os.Mkdir(scratch, 0700))
+	if err := os.Mkdir(scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
 	var mu sync.Mutex
 	var calls int
 	var rewritten bool
@@ -62,7 +68,9 @@ func TestGlabLiveProbe(t *testing.T) {
 			return nil, nil
 		}}},
 	})
-	mustOK(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { _ = s.Disconnect(); _ = c.DeleteSession(context.Background(), s.SessionID) }()
 	for _, prompt := range []string{
 		"Use bash exactly once to run this command, then finish. Do not run any other command: cd " + scratch + " && pwd",

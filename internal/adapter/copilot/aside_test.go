@@ -111,7 +111,9 @@ func TestAskAsideCloseCancelsTheWaitAndRefusesAfter(t *testing.T) {
 	if _, err := c.AskAside(context.Background(), "second"); !errors.Is(err, errAsideRunning) {
 		t.Fatalf("second aside = %v", err)
 	}
-	mustOK(t, c.Close(context.Background()))
+	if err := c.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case err := <-done:
 		if !errors.Is(err, agentapi.ErrClosed) {

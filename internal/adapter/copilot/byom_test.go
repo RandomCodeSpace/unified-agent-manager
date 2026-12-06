@@ -78,7 +78,9 @@ func TestWebModelsAppendCustomModels(t *testing.T) {
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	p.SetCustomModels(testCustom)
 	models, err := p.Models(context.Background())
-	mustOK(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ids := []string{}
 	for _, m := range models {
 		ids = append(ids, m.ID+"="+m.Name)
@@ -145,11 +147,15 @@ func TestWebCustomModelVisionEditsReachTheNextPrompt(t *testing.T) {
 	models := slices.Clone(testCustom)
 	h.p.SetCustomModels(models)
 	ctx := context.Background()
-	mustOK(t, h.conv.SetModel(ctx, "acme/coder", "", "default"))
+	if err := h.conv.SetModel(ctx, "acme/coder", "", "default"); err != nil {
+		t.Fatal(err)
+	}
 	for i, vision := range []bool{true, false, false} {
 		models[0].Vision = vision
 		h.p.SetCustomModels(models)
-		mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "hello"}))
+		if err := h.conv.Send(ctx, agentapi.Prompt{Text: "hello"}); err != nil {
+			t.Fatal(err)
+		}
 		request := h.fs.modelRequests[len(h.fs.modelRequests)-1]
 		if caps := request.ModelCapabilities; caps == nil || caps.Supports == nil || caps.Supports.Vision == nil || *caps.Supports.Vision != vision {
 			t.Fatalf("vision %t: switch = %+v", vision, request)
@@ -170,8 +176,12 @@ func TestWebCustomModelVisionEditRefusesImagesDuringTurn(t *testing.T) {
 	models := slices.Clone(testCustom)
 	h.p.SetCustomModels(models)
 	ctx := context.Background()
-	mustOK(t, h.conv.SetModel(ctx, "acme/coder", "", "default"))
-	mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "hello"}))
+	if err := h.conv.SetModel(ctx, "acme/coder", "", "default"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
 	models[0].Vision = true
 	h.p.SetCustomModels(models)
 	image := agentapi.Prompt{Attachments: []agentapi.Blob{{MIME: "image/png", Data: []byte("png")}}}
@@ -193,7 +203,9 @@ func TestWebCustomModelVisionEditFailureDoesNotSend(t *testing.T) {
 	models := slices.Clone(testCustom)
 	h.p.SetCustomModels(models)
 	ctx := context.Background()
-	mustOK(t, h.conv.SetModel(ctx, "acme/coder", "", "default"))
+	if err := h.conv.SetModel(ctx, "acme/coder", "", "default"); err != nil {
+		t.Fatal(err)
+	}
 	models[0].Vision = true
 	h.p.SetCustomModels(models)
 	h.fs.modelErr = errors.New("JSON-RPC Error: vision override refused")
@@ -261,7 +273,9 @@ func TestWebCustomModelTurnPrefersSelectedProvider(t *testing.T) {
 		t.Fatalf("with nothing selected: %q", got)
 	}
 	for _, id := range []string{"mirror/coder", "acme/coder", "mirror/coder"} {
-		mustOK(t, h.conv.SetModel(context.Background(), id, "", "default"))
+		if err := h.conv.SetModel(context.Background(), id, "", "default"); err != nil {
+			t.Fatal(err)
+		}
 		if got := turn(); got != id {
 			t.Fatalf("selected %s, turn names %q", id, got)
 		}

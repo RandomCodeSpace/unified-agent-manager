@@ -45,7 +45,9 @@ func TestTaskEffortContextValidationAndSwitch(t *testing.T) {
 		t.Fatal("invalid selections reached provider")
 	}
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "a", Effort: "high", ContextSize: "long_context"})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := p.Last()
 	if req := c.Request(); req.Effort != "high" || req.ContextSize != "long_context" {
 		t.Fatalf("open = %+v", req)
@@ -84,8 +86,12 @@ func TestTaskEffortContextValidationAndSwitch(t *testing.T) {
 		t.Fatalf("incompatible switch = %+v, %v", sum, err)
 	}
 	sum, err = m.SetModel(sum.ID, setting("a"), setting("low"), setting("long_context"))
-	noErr(t, err)
-	noErr(t, m.flush())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
 	rec, _ := loadRecord(t, st, "fake", sum.ID)
 	if rec.Web.Effort != "low" || rec.Web.ContextSize != "long_context" {
 		t.Fatalf("persisted = %+v", rec.Web)
@@ -111,7 +117,9 @@ func TestTaskEffortContextValidationAndSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Last().Emit(agentapi.Event{Kind: agentapi.EventContext, Context: &agentapi.Context{Used: 250, Limit: 900}})
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	p2 := agenttest.NewProvider("fake", caps)
 	p2.SetModels(selectionModels(), nil)
 	p2.AddConversation(sum.ConversationID, nil)
@@ -136,7 +144,9 @@ func TestTaskContextKeptAcrossReopen(t *testing.T) {
 	if data, _ := json.Marshal(sum); strings.Contains(string(data), `"context":`) {
 		t.Fatalf("new task context = %s", data)
 	}
-	noErr(t, m.flush())
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
 	m.mu.Lock()
 	beforeKey := m.sessions[sum.ID].key()
 	m.mu.Unlock()
@@ -164,7 +174,9 @@ func TestTaskContextKeptAcrossReopen(t *testing.T) {
 	}
 	// A report alone is not durable; the end of its turn saves it.
 	c.EmitTurn(agentapi.TurnCompleted, "")
-	noErr(t, m.flush())
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
 	rec, _ := loadRecord(t, st, "fake", sum.ID)
 	data, _ := json.Marshal(rec.Web)
 	if !strings.Contains(string(data), `"context":{"used":250,"limit":200}`) {
@@ -198,14 +210,18 @@ func TestTaskContextCapabilityAndHTTPPatch(t *testing.T) {
 	ts.m.mu.Unlock()
 	project := addProject(t, ts.m, t.TempDir())
 	body := `{"provider":"fake","project_id":"` + project + `","model":"a","effort":"high","context_size":"long_context"}`
-	ts.want(t, http.StatusBadRequest, http.MethodPost, "/api/sessions", body, withCookie(ts))
+	if w := ts.do(http.MethodPost, "/api/sessions", body, withCookie(ts)); w.Code != http.StatusBadRequest {
+		t.Fatalf("unsupported size = %d %s", w.Code, w.Body)
+	}
 	body = strings.Replace(body, "long_context", "default", 1)
 	w := ts.do(http.MethodPost, "/api/sessions", body, withCookie(ts))
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", w.Code, w.Body)
 	}
 	var sum SessionSummary
-	noErr(t, json.Unmarshal(w.Body.Bytes(), &sum))
+	if err := json.Unmarshal(w.Body.Bytes(), &sum); err != nil {
+		t.Fatal(err)
+	}
 	url := "/api/sessions/" + sum.ID
 	w = ts.do(http.MethodPatch, url, `{"effort":""}`, withCookie(ts))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"effort":""`) {

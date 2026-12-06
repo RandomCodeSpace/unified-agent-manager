@@ -25,9 +25,13 @@ func queuedSettingsManager(t *testing.T) (*Manager, *agenttest.Provider) {
 func selectedPrompt(t *testing.T, text, mode, model, effort, size string) PromptRequest {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{"text": text, "mode": mode, "request_id": mustUUID(t), "settings": map[string]string{"model": model, "effort": effort, "context_size": size}})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var req PromptRequest
-	noErr(t, json.Unmarshal(raw, &req))
+	if err := json.Unmarshal(raw, &req); err != nil {
+		t.Fatal(err)
+	}
 	return req
 }
 
@@ -96,7 +100,9 @@ func TestQueuedSettingsSnapshotSurvivesPauseAndTaskSettingChanges(t *testing.T) 
 	if _, err := m.SetModel(sum.ID, setting("b"), setting("high"), nil); err != nil {
 		t.Fatal(err)
 	}
-	noErr(t, m.ResumeQueue(sum.ID))
+	if err := m.ResumeQueue(sum.ID); err != nil {
+		t.Fatal(err)
+	}
 	if sub := waitLastSubmission(t, m, sum.ID, rid); sub.Status != SubmissionAccepted {
 		t.Fatalf("resume = %+v", sub)
 	}
@@ -133,7 +139,9 @@ func TestQueuedSettingsUploadHintAndAttachmentValidation(t *testing.T) {
 	t.Parallel()
 	m, prov, sum, conv, _ := uploadTask(t, "blind")
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov}
 	mustSubmit(t, ts.m, sum.ID, "first", mustUUID(t), ModeSend, SubmissionAccepted)
@@ -206,7 +214,9 @@ func TestQueuedSettingsValidationSteerAndFailedApply(t *testing.T) {
 		t.Fatalf("failed selection sent or changed state: %+v", d.SessionSummary)
 	}
 	conv.SetModelError(nil)
-	noErr(t, m.ResumeQueue(sum.ID))
+	if err := m.ResumeQueue(sum.ID); err != nil {
+		t.Fatal(err)
+	}
 	waitUntil(t, "remaining prompt", func() bool { return len(conv.Sends()) == 2 })
 	if d := detail(t, m, sum.ID); d.Model != "a" || d.Effort != "low" {
 		t.Fatalf("remaining snapshot = %s %s", d.Model, d.Effort)

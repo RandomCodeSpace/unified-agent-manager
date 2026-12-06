@@ -48,7 +48,9 @@ func gitLabClientFake(t *testing.T, responses map[string]gitLabFixtureResponse) 
 			header += "Retry-After: " + response.retryAfter + "\r\n"
 		}
 		fixture := fmt.Sprintf("%s.%d", bin, i)
-		noErr(t, os.WriteFile(fixture, []byte(header+"\r\n"+response.body), 0600))
+		if err := os.WriteFile(fixture, []byte(header+"\r\n"+response.body), 0600); err != nil {
+			t.Fatal(err)
+		}
 		quotedEndpoint := "'" + strings.ReplaceAll(endpoint, "'", "'\"'\"'") + "'"
 		fmt.Fprintf(&script, "%s) cat \"$0.%d\"", quotedEndpoint, i)
 		if status >= 400 {
@@ -57,7 +59,9 @@ func gitLabClientFake(t *testing.T, responses map[string]gitLabFixtureResponse) 
 		script.WriteString(";;\n")
 	}
 	script.WriteString("*) exit 98;;\nesac\n")
-	noErr(t, os.WriteFile(bin, []byte(script.String()), 0700))
+	if err := os.WriteFile(bin, []byte(script.String()), 0700); err != nil {
+		t.Fatal(err)
+	}
 	return glabGate{Host: "gitlab.example.com", Path: "group/sub/repo", Dir: dir, executable: bin}
 }
 
@@ -105,7 +109,9 @@ func TestGitLabClientExactCommitAndBranch(t *testing.T) {
 	})}
 	gate := gitLabClientFake(t, responses)
 	got, err := readGitLabPipeline(t.Context(), gate, gitLabFixtureSHA, branch)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.ProjectID != 42 || got.Pipeline == nil || got.Pipeline.ID != 91 || got.Pipeline.SHA != gitLabFixtureSHA || got.Pipeline.Ref != branch || got.Pipeline.Duration == nil || *got.Pipeline.Duration != 12.5 {
 		t.Fatalf("wrong pipeline: %+v", got)
 	}
@@ -113,7 +119,9 @@ func TestGitLabClientExactCommitAndBranch(t *testing.T) {
 		t.Fatalf("wrong context: %+v", got)
 	}
 	data, err := os.ReadFile(gate.executable + ".calls")
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(string(data), "ref=feat%2Fa%26other%3Dvalue") || !strings.Contains(string(data), "sha="+gitLabFixtureSHA) {
 		t.Fatalf("missing exact escaped filters: %s", data)
 	}
@@ -172,7 +180,9 @@ func TestGitLabClientPinnedInvestigationPipeline(t *testing.T) {
 		t.Fatalf("investigation did not retain its exact pipeline: %+v, %v", got, err)
 	}
 	calls, err := os.ReadFile(gate.executable + ".calls")
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(string(calls), "/pipelines?") {
 		t.Fatal("pinned investigation selected the latest pipeline")
 	}
@@ -281,7 +291,9 @@ func TestGitLabClientTraceTail(t *testing.T) {
 				"projects/42/jobs/3/trace": {body: body},
 			})
 			got, err := readGitLabJobTrace(t.Context(), gate, 42, 3)
-			noErr(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			start := max(len(body)-gitLabTraceLimit, 0)
 			if got.Text != displaytext.SanitizeText(body[start:]) || got.Truncated != (len(body) > gitLabTraceLimit) || len(got.Text) > gitLabTraceLimit {
 				t.Fatalf("wrong tail: size=%d truncated=%v suffix=%q", len(got.Text), got.Truncated, got.Text[max(0, len(got.Text)-40):])

@@ -122,7 +122,9 @@ func TestAssistedModeRefusesUnsupportedConfigurations(t *testing.T) {
 				t.Fatal("a refused mode reached the provider")
 			}
 			sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
-			noErr(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if _, err := m.SetMode(sum.ID, "assisted"); statusOf(err) != http.StatusConflict {
 				t.Fatalf("switch to assisted = %v, want 409", err)
 			}
@@ -235,7 +237,9 @@ func TestAssistedModeSurvivesARestartAndRefusesAMissingReviewer(t *testing.T) {
 	t.Parallel()
 	m, prov, st := assistedManager(t)
 	sum, _ := createTask(t, m, prov, "assisted")
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if rec, _ := loadRecord(t, st, "fake", sum.ID); rec.Mode != store.ModeAssisted {
 		t.Fatalf("stored mode = %q", rec.Mode)
 	}
@@ -245,11 +249,15 @@ func TestAssistedModeSurvivesARestartAndRefusesAMissingReviewer(t *testing.T) {
 	if d := detail(t, m2, sum.ID); d.Mode != "assisted" {
 		t.Fatalf("mode after restart = %q", d.Mode)
 	}
-	noErr(t, m2.View(context.Background(), sum.ID))
+	if err := m2.View(context.Background(), sum.ID); err != nil {
+		t.Fatal(err)
+	}
 	if opens := prov2.Opens(); len(opens) != 1 || opens[0].AssistedApprovalModel != "gpt-6-luna" {
 		t.Fatalf("reopen = %+v", opens)
 	}
-	noErr(t, m2.Shutdown(context.Background()))
+	if err := m2.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 
 	// The reviewer is no longer offered: the Task does not open under another one.
 	prov3 := assistedProvider("other")
@@ -301,7 +309,9 @@ func TestPermissionCommandLeavesAssistedWithoutDeadlock(t *testing.T) {
 	}()
 	select {
 	case err := <-done:
-		noErr(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("/allow-all on an assisted Task never returned")
 	}
@@ -366,7 +376,9 @@ func TestLeavingAssistedStopsReviewApprovalsFirst(t *testing.T) {
 		return interactionOf(t, m, sum.ID, "refused").Resolution == assistedResolution
 	})
 	c.err = nil
-	noErr(t, leave("switching"))
+	if err := leave("switching"); err != nil {
+		t.Fatal(err)
+	}
 	if d := detail(t, m, sum.ID); d.Mode != "safe" || responded(base) != "refused=once" {
 		t.Fatalf("mode %q, responds %s", d.Mode, responded(base))
 	}
@@ -430,7 +442,9 @@ func TestAssistedDefaultFallsBackToSafe(t *testing.T) {
 			prov.SetModels(list, nil)
 			m := startManager(t, openTestStore(t), prov)
 			p, err := m.AddProject(t.TempDir(), "")
-			noErr(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if _, err := m.UpdateSettings(SettingsPatch{TaskDefaults: &TaskDefaults{Provider: "fake", Model: "m1", Mode: "assisted"}}); err != nil {
 				t.Fatal(err)
 			}
@@ -585,7 +599,9 @@ func TestRefusedAssistedModeIsWithdrawnUntilTheRuntimeChanges(t *testing.T) {
 		t.Fatalf("second create = %v; refusals %d", err, prov.refused())
 	}
 	safe, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.SetMode(safe.ID, "assisted"); statusOf(err) != http.StatusConflict || prov.refused() != 1 {
 		t.Fatalf("switch to assisted = %v", err)
 	}

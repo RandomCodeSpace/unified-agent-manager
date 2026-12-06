@@ -33,7 +33,9 @@ func TestCompletionOutcomeUsesOnlyMatchingAcceptedSummary(t *testing.T) {
 			st := openTestStore(t)
 			m, project := assistManager(t, st, prov)
 			sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-			noErr(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			conv := prov.Last()
 			conv.EmitTurn(agentapi.TurnWorking, "")
 			conv.EmitItem(agentapi.Item{ID: "native-message", Kind: agentapi.ItemUser, Text: "fix parser"})
@@ -52,7 +54,9 @@ func TestCompletionOutcomeUsesOnlyMatchingAcceptedSummary(t *testing.T) {
 			}
 			// The existing stored outcome survives a cold Manager reload.
 			if tc.accepted {
-				noErr(t, m.Shutdown(context.Background()))
+				if err := m.Shutdown(context.Background()); err != nil {
+					t.Fatal(err)
+				}
 				m2 := startManager(t, st, prov)
 				if got := summaryOf(t, m2, sum.ID).Outcome; got != want {
 					t.Fatalf("stored native outcome=%q", got)
@@ -129,7 +133,9 @@ func TestCompletionNoticePreservesSuggestedReplies(t *testing.T) {
 	m, project := assistManager(t, openTestStore(t), prov)
 	suggests(prov, "Yes, commit it")
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	conv := prov.Last()
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.EmitItem(agentapi.Item{ID: "u", Kind: agentapi.ItemUser, Text: "fix it"})
@@ -148,7 +154,9 @@ func TestCompletionPreviousUserCannotShortcutLatestTiming(t *testing.T) {
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "t"})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	conv := prov.Last()
 	finish := func(userID, summary string, completion *agentapi.TaskCompletion) {
 		conv.EmitTurn(agentapi.TurnWorking, "")

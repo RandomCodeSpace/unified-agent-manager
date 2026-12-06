@@ -53,7 +53,9 @@ func TestWorktreeOnAnExistingBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, "worktree removed on archive", func() bool { return worktreeGone(sum.Worktree.Path) })
-	noErr(t, ts.m.Delete(sum.ID))
+	if err := ts.m.Delete(sum.ID); err != nil {
+		t.Fatal(err)
+	}
 	waitUntil(t, "worktree removed on delete", func() bool { return worktreeGone(sum.Worktree.Path) })
 	if got := gitOutput(t, repo, "branch", "--list", "feature"); !strings.Contains(got, "feature") {
 		t.Fatalf("feature deleted: %q", got)
@@ -111,11 +113,17 @@ func TestExistingBranchWorktreeSurvivesRestartAndFailedCreate(t *testing.T) {
 	useWorktreeRoot(t, m)
 	project := addProject(t, m, repo)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Place: &PlaceRequest{Mode: placeWorktree, Branch: "feature"}})
-	noErr(t, err)
-	noErr(t, m.Shutdown(context.Background()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	again := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	got, err := again.Summary(sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Workdir != sum.Workdir || got.Worktree != sum.Worktree || !got.Worktree.Existing {
 		t.Fatalf("after restart = %+v, want %+v", got.Worktree, sum.Worktree)
 	}

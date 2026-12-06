@@ -1279,7 +1279,12 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	respond(w, http.StatusOK)(s.m.SwitchBranch(r.Context(), r.PathValue("id"), req))
+	sum, err := s.m.SwitchBranch(r.Context(), r.PathValue("id"), req)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sum)
 }
 
 // loadedPlace is a stored place, or nil when it is not one this version
@@ -1368,5 +1373,10 @@ func (m *Manager) projectDir(id string) (string, error) {
 }
 
 func (s *Server) handleProjectBranches(w http.ResponseWriter, r *http.Request) {
-	respond(w, http.StatusOK)(s.m.ProjectBranches(r.Context(), r.PathValue("id")))
+	list, err := s.m.ProjectBranches(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }

@@ -115,9 +115,13 @@ func TestSwitchWaitsForUnfinishedThreadsInTheFolder(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	other, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Write docs"})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	inWorktree, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Elsewhere", Place: &PlaceRequest{Mode: placeWorktree}})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	setSession(ts.m, inWorktree.ID, func(s *webSession) { s.base = StateWorking })
 	for _, state := range []string{StateWorking, StateStarting, StateAwaitingAnswer, StateAwaitingPermission} {
 		setSession(ts.m, other.ID, func(s *webSession) { s.base = state })
@@ -209,7 +213,9 @@ func TestStartedThreadSwitchesTheFolder(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Fix the parser"})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	post := func(id, body string) (int, SessionSummary, refusal) {
 		t.Helper()
 		w := ts.do(http.MethodPost, "/api/sessions/"+id+"/git/branch", body, withCookie(ts))
@@ -242,7 +248,9 @@ func TestStartedThreadSwitchesTheFolder(t *testing.T) {
 		}
 	}
 	wt, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Place: &PlaceRequest{Mode: placeWorktree}})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if code, _, no := post(wt.ID, `{"mode":"switch","branch":"main"}`); code != http.StatusConflict || !strings.Contains(no.Error, "own worktree") {
 		t.Fatalf("worktree Thread = %d %+v", code, no)
 	}

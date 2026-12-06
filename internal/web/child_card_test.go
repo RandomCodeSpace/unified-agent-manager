@@ -110,7 +110,9 @@ func TestChildOwnQuestionAnswerReachesTheCreator(t *testing.T) {
 	if _, err := m.Answer(sum.ID, detail(t, m, sum.ID).Interactions[0].ID, agentapi.Answer{Answers: [][]string{{"Publish"}}}); err != nil {
 		t.Fatal(err)
 	}
-	noErr(t, <-done)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 	card := detail(t, m, caller.ID).ChildThreads[0]
 	if card.Answered != 1 || len(card.Events) != 2 || card.Events[1].Answer != "Publish" {
 		t.Fatalf("card = %+v", card)
@@ -137,17 +139,23 @@ func TestForkKeepsWakeTurnsMarked(t *testing.T) {
 		return "native-copy", nil
 	}
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-wake", Model: "a", RequestID: mustUUID(t)})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	d := detail(t, m, branch.ID)
 	data, err := json.Marshal(d)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var got struct {
 		Wakes []struct {
 			User string           `json:"user_item_id"`
 			Woke []store.TurnWoke `json:"woke"`
 		} `json:"fork_wakes"`
 	}
-	noErr(t, json.Unmarshal(data, &got))
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
 	// Only the turns up to the branch point; the branch has still run none.
 	if len(got.Wakes) != 1 || got.Wakes[0].User != "u-wake" || !slices.Equal(got.Wakes[0].Woke, woke) || !d.NotStarted || len(d.TurnTimings) != 0 {
 		t.Fatalf("branch wakes = %+v, not started %v, timings %+v", got.Wakes, d.NotStarted, d.TurnTimings)
@@ -316,7 +324,9 @@ func TestOlderChildNotesLoadWithinTheBounds(t *testing.T) {
 	t.Parallel()
 	m, prov, st := newTestManager(t)
 	caller, _ := createSession(t, m, prov)
-	noErr(t, m.Shutdown(t.Context()))
+	if err := m.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	head := func(id string) string { return fmt.Sprintf("uam thread: Thread %q (%s), which you started, ", id, id) }
 	var old []store.WebChildNote
 	for i := range 3 {

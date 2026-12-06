@@ -112,12 +112,16 @@ func TestAcceptanceAnswerFailureAllowsExplicitRetry(t *testing.T) {
 	conv.EmitInteraction(onceRequest("permission", ""))
 	conv.SetRespondHook(func(context.Context, string, agentapi.Answer) error { return errors.New("provider unavailable") })
 	path := "/api/sessions/" + sum.ID + "/interactions/permission"
-	ts.want(t, http.StatusBadGateway, http.MethodPost, path, "{\"decision\":\"once\"}", withCookie(ts))
+	if w := ts.do(http.MethodPost, path, "{\"decision\":\"once\"}", withCookie(ts)); w.Code != http.StatusBadGateway {
+		t.Fatalf("refused answer = %d %s", w.Code, w.Body)
+	}
 	if d := detail(t, ts.m, sum.ID); d.Pending != 1 || d.Interactions[0].State != agentapi.InteractionPending {
 		t.Fatal("failed answer was reported as resolved")
 	}
 	conv.SetRespondHook(nil)
-	ts.want(t, http.StatusOK, http.MethodPost, path, "{\"decision\":\"once\"}", withCookie(ts))
+	if w := ts.do(http.MethodPost, path, "{\"decision\":\"once\"}", withCookie(ts)); w.Code != http.StatusOK {
+		t.Fatalf("explicit retry = %d %s", w.Code, w.Body)
+	}
 	if d := detail(t, ts.m, sum.ID); d.Pending != 0 || d.Interactions[0].State != agentapi.InteractionAnswered {
 		t.Fatal("successful retry did not resolve permission")
 	}
@@ -173,12 +177,18 @@ func TestAcceptancePersistenceFailureRetriesAndNeverRecreatesRemovedRecord(t *te
 	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
-	noErr(t, m.flush())
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
 	// A directory at the store path produces a deterministic I/O failure,
 	// including when tests run as root. All paths belong to this test.
 	backup := st.Path() + ".saved"
-	noErr(t, os.Rename(st.Path(), backup))
-	noErr(t, os.Mkdir(st.Path(), 0o700))
+	if err := os.Rename(st.Path(), backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(st.Path(), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	restored := false
 	restore := func() {
 		if !restored {
@@ -201,7 +211,9 @@ func TestAcceptancePersistenceFailureRetriesAndNeverRecreatesRemovedRecord(t *te
 		t.Fatal("store failure was hidden")
 	}
 	restore()
-	noErr(t, m.flush())
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
 	rec, _ := loadRecord(t, st, "fake", sum.ID)
 	if rec.Name != "retained through failure" {
 		t.Fatalf("pending update lost after I/O failure: %q", rec.Name)
@@ -215,9 +227,13 @@ func TestAcceptancePersistenceFailureRetriesAndNeverRecreatesRemovedRecord(t *te
 	if _, err := m.Rename(sum.ID, "must not resurrect"); err != nil {
 		t.Fatal(err)
 	}
-	noErr(t, m.flush())
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
 	cfg, err := st.Load()
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := cfg.Sessions[store.Key("fake", sum.ID)]; ok {
 		t.Fatal("flush recreated an externally removed record")
 	}

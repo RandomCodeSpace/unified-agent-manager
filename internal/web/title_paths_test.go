@@ -74,7 +74,9 @@ func TestEveryFirstMessageLeavesATitle(t *testing.T) {
 			run: func(t *testing.T, m *Manager, prov *agenttest.Provider, project string) (string, check) {
 				id := created(t, m, project, "")
 				workdir := summaryOf(t, m, id).Workdir
-				noErr(t, os.WriteFile(filepath.Join(workdir, "notes.txt"), []byte("notes\n"), 0o600))
+				if err := os.WriteFile(filepath.Join(workdir, "notes.txt"), []byte("notes\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 				if sub, err := m.Submit(id, PromptRequest{RequestID: mustUUID(t), Files: []string{"notes.txt"}}); err != nil || sub.Status != SubmissionAccepted {
 					t.Fatalf("file-only first message = %+v, %v", sub, err)
 				}
@@ -144,7 +146,9 @@ func TestEveryFirstMessageLeavesATitle(t *testing.T) {
 				source := created(t, m, project, "")
 				finishTurn(prov.Last(), "Tidy the README", "Done.")
 				again, err := m.Rerun(t.Context(), source, RerunRequest{RequestID: mustUUID(t)})
-				noErr(t, err)
+				if err != nil {
+					t.Fatal(err)
+				}
 				return again.ID, check{"Tidy the README", false}
 			},
 			then: check{"Tidy the README", false},
@@ -177,7 +181,9 @@ func TestEveryFirstMessageLeavesATitle(t *testing.T) {
 				got := summaryOf(t, m, id)
 				return got.Title == tc.then.title && got.TitlePending == tc.then.pending
 			})
-			noErr(t, m.Shutdown(context.Background()))
+			if err := m.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
 			if got := summaryOf(t, m, id); got.Title != tc.then.title || got.TitlePending != tc.then.pending {
 				t.Fatalf("after the job: title %q pending %v, want %+v", got.Title, got.TitlePending, tc.then)
 			}
@@ -190,7 +196,9 @@ func TestEveryFirstMessageLeavesATitle(t *testing.T) {
 func created(t *testing.T, m *Manager, project, prompt string) string {
 	t.Helper()
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: prompt})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return sum.ID
 }
 
@@ -250,7 +258,9 @@ func TestForkTakesTheSourceTitle(t *testing.T) {
 	}
 	p.forkHook = func(agentapi.ForkRequest) (string, error) { return "native-copy", nil }
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if branch.Title != "Parser fix (branch)" || branch.Name != "" {
 		t.Fatalf("branch name %q title %q", branch.Name, branch.Title)
 	}
@@ -266,7 +276,9 @@ func TestWorktreeBranchKeepsItsNameWhenTheTitleArrives(t *testing.T) {
 	useWorktreeRoot(t, m)
 	project := addProject(t, m, worktreeRepo(t))
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "please look at the parser crash", Place: &PlaceRequest{Mode: placeWorktree}})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if sum.Worktree.Branch != "uam/please-look-at-the-parser-crash" {
 		t.Fatalf("branch = %q", sum.Worktree.Branch)
 	}

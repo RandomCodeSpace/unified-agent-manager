@@ -14,7 +14,9 @@ func TestSubagentSnapshotSeparatesCapturedAndLaterEvents(t *testing.T) {
 	auth := ts.login(t, "127.0.0.1:8260")
 	sum, conv := createSession(t, ts.m, ts.prov)
 	sub, _, err := ts.m.Subscribe(sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer ts.m.Unsubscribe(sub)
 	conv.EmitSubagent(agentapi.Subagent{ID: "helper", Name: "Helper", Status: agentapi.SubagentRunning})
 	conv.EmitItem(agentapi.Item{ID: "reply", AgentID: "helper", Kind: agentapi.ItemAssistant, Text: "a"})

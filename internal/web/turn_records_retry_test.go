@@ -17,11 +17,15 @@ func TestFailedAppendKeepsTheTurnRecordsForTheNextFlush(t *testing.T) {
 	sum, conv := createSession(t, m, prov)
 	// A directory in the file's place: every append fails.
 	path := turnTodosPath(m, sum.ID)
-	noErr(t, os.MkdirAll(path, 0o700))
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.Emit(todosEvent(true, agentapi.Todo{ID: "a", Title: "Page", Status: agentapi.TodoDone, ChangedAt: time.Unix(10, 0)}))
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	noErr(t, m.flush())
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
 	timing := lastTiming(t, m, sum.ID)
 	m.mu.Lock()
 	queued := len(m.sessions[sum.ID].turnTodos)
@@ -30,8 +34,12 @@ func TestFailedAppendKeepsTheTurnRecordsForTheNextFlush(t *testing.T) {
 		t.Fatalf("after a failed append: %d queued, turn todos = %+v, %v", queued, rec, err)
 	}
 
-	noErr(t, os.Remove(path))
-	noErr(t, m.flush())
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
 	m.mu.Lock()
 	queued = len(m.sessions[sum.ID].turnTodos)
 	m.mu.Unlock()

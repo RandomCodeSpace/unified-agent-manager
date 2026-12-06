@@ -75,12 +75,18 @@ func (p openingProvider) Open(ctx context.Context, req agentapi.OpenRequest) (ag
 // Thread's conversation reopened for a viewer.
 func restartOn(t *testing.T, m *Manager, st *store.Store, sum SessionSummary, opened func(*agenttest.Conversation)) (*Manager, *agenttest.Conversation) {
 	t.Helper()
-	noErr(t, m.flush())
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.AddConversation(sum.ConversationID, nil)
 	m2 := startManager(t, st, openingProvider{prov, opened})
-	noErr(t, m2.View(context.Background(), sum.ID))
+	if err := m2.View(context.Background(), sum.ID); err != nil {
+		t.Fatal(err)
+	}
 	conv := prov.Last()
 	if conv == nil {
 		t.Fatal("the conversation was not reopened")
@@ -169,7 +175,9 @@ func TestStopOvertakesAPromptOnItsWay(t *testing.T) {
 		sum, conv := createSession(t, m, prov)
 		release, done := reserving(t, m, sum, conv)
 		dir := filepath.Dir(st.Path())
-		noErr(t, os.Chmod(dir, 0o500))
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 		release()
 		err := <-done
@@ -238,7 +246,9 @@ func TestStopHoldsAPromptThatLeftTheQueue(t *testing.T) {
 		t.Fatalf("sent after the Stop: %q", sends)
 	}
 	// Resume is the owner letting it through.
-	noErr(t, m.ResumeQueue(sum.ID))
+	if err := m.ResumeQueue(sum.ID); err != nil {
+		t.Fatal(err)
+	}
 	waitSends(t, conv, 2)
 }
 

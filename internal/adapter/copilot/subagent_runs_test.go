@@ -63,7 +63,9 @@ func TestWebSubagentFollowUpsAddUserRuns(t *testing.T) {
 	}
 	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusRunning, rpc.TaskExecutionModeSync))
 	before := time.Now()
-	mustOK(t, h.conv.PromptSubagent(ctx, "agent-1", "again"))
+	if err := h.conv.PromptSubagent(ctx, "agent-1", "again"); err != nil {
+		t.Fatal(err)
+	}
 	sa := h.sink.subagent("agent-1")
 	if got := runsOf(t, h); got != "spawn:idle,user:running" || sa.Runs[1].StartedAt.Before(before) {
 		t.Fatalf("runs = %s, %+v", got, sa.Runs)
@@ -111,7 +113,9 @@ func TestWebSubagentTurnDuringFollowUpSendIsUserRun(t *testing.T) {
 	turn := agentEv("f1", "agent-1", &rpc.AssistantTurnStartData{TurnID: "0"})
 	turn.Timestamp = time.Now().Add(time.Second)
 	h.fs.subMessageHook = func() { h.fs.onEvent(turn) }
-	mustOK(t, h.conv.PromptSubagent(context.Background(), "agent-1", "again"))
+	if err := h.conv.PromptSubagent(context.Background(), "agent-1", "again"); err != nil {
+		t.Fatal(err)
+	}
 	settleTasks(t, h, 2)
 	if got, sa := runsOf(t, h), h.sink.subagent("agent-1"); got != "spawn:idle,user:running" || !sa.Runs[1].StartedAt.Equal(turn.Timestamp) {
 		t.Fatalf("runs = %s, %+v", got, sa.Runs)

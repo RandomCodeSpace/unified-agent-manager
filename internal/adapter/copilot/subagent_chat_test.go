@@ -139,7 +139,9 @@ func TestWebSubagentFollowUpRunsAndReturnsToIdle(t *testing.T) {
 
 	// The CLI reports the task running once it accepts the message.
 	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusRunning, rpc.TaskExecutionModeSync))
-	mustOK(t, h.conv.PromptSubagent(ctx, "agent-1", "again"))
+	if err := h.conv.PromptSubagent(ctx, "agent-1", "again"); err != nil {
+		t.Fatal(err)
+	}
 	if got := h.fs.messages(); len(got) != 1 || got[0] != "agent-1: again" {
 		t.Fatalf("messages = %v", got)
 	}
@@ -370,7 +372,9 @@ func TestWebEndedConversationDropsIdleToCompleted(t *testing.T) {
 			h := openWeb(t)
 			finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))
 			if end == "close" {
-				mustOK(t, h.conv.Close(context.Background()))
+				if err := h.conv.Close(context.Background()); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				reason := "gone"
 				h.fs.onEvent(ev("shutdown", &rpc.SessionShutdownData{ShutdownType: rpc.ShutdownTypeError, ErrorReason: &reason}))
@@ -407,7 +411,9 @@ func TestWebReopenRestoresIdleOnlyFromOneTaskListRead(t *testing.T) {
 			}
 			h.fs.setTasks(c.tasks...)
 			recorded, err := h.conv.History(context.Background())
-			mustOK(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(recorded.Subagents) != 1 || recorded.Subagents[0].Status != c.want || h.fs.lists() != 1 {
 				t.Fatalf("history = %+v after %d reads", recorded.Subagents, h.fs.lists())
 			}
@@ -426,7 +432,9 @@ func TestWebSubagentFollowUpIgnoresTheIdleFromBeforeIt(t *testing.T) {
 	ctx := context.Background()
 	h := openWeb(t)
 	finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))
-	mustOK(t, h.conv.PromptSubagent(ctx, "agent-1", "again"))
+	if err := h.conv.PromptSubagent(ctx, "agent-1", "again"); err != nil {
+		t.Fatal(err)
+	}
 	settleTasks(t, h, 2)
 	h.fs.onEvent(ev("bg1", &rpc.SessionBackgroundTasksChangedData{}))
 	settleTasks(t, h, 3)

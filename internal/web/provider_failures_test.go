@@ -221,7 +221,9 @@ func TestMetaServesAStaleCatalogWhileItReloads(t *testing.T) {
 	t.Parallel()
 	m, prov := startGated(t, []agentapi.Model{{ID: "old"}}, nil)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov.Provider}
 	prov.SetModels([]agentapi.Model{{ID: "new"}}, nil)
@@ -382,7 +384,9 @@ func TestReopenThatFindsARunningTurnRefusesThePrompt(t *testing.T) {
 	prov.SetModels([]agentapi.Model{{ID: "a", Name: "A"}, {ID: "b", Name: "B"}}, nil)
 	m := startManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Model: "a"})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	prov.script(func(p *scriptedProvider) {
 		p.onOpen = func(req agentapi.OpenRequest) error {
 			if req.ConversationID != "" {
@@ -417,7 +421,9 @@ func TestConversationExitingBeforeThePromptIsSentRejectsIt(t *testing.T) {
 	prov.SetCommands([]agentapi.Command{{Name: "review"}}, nil)
 	m := startManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Model: "a"})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	first := prov.Last()
 
 	// It exits while switching to the prompt's model.

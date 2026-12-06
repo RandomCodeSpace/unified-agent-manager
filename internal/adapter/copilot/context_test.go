@@ -132,7 +132,9 @@ func TestContextReaderUninitializedUnsupportedAndClosedAreDistinct(t *testing.T)
 	if _, err := c.ContextInfo(context.Background()); err == nil {
 		t.Fatal("missing entire RPC result disguised as uninitialized")
 	}
-	mustOK(t, c.Close(context.Background()))
+	if err := c.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	before := reader.infoCalls + reader.attributionCalls
 	if _, err := c.ContextInfo(context.Background()); !errors.Is(err, agentapi.ErrClosed) {
 		t.Fatalf("closed info = %v", err)

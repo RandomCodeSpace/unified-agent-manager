@@ -11,10 +11,16 @@ import (
 func loadRaw(t *testing.T, raw string) Config {
 	t.Helper()
 	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
-	ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.Path(), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	cfg, err := s.Load()
-	ok(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return cfg
 }
 

@@ -42,7 +42,9 @@ func TestTaskUsageMetricsIsTransientAndDoesNotTouchCombinedUsageOrLedger(t *test
 	sum, base := createSession(t, m, p)
 	c := attachUsageMetricsReader(m, sum.ID, base)
 	sub, _, err := m.Subscribe(sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer m.Unsubscribe(sub)
 	for len(sub.ch) > 0 {
 		<-sub.ch
@@ -180,5 +182,7 @@ func TestTaskUsageMetricsAuthenticatedNoStoreRouteAndSanitizedErrors(t *testing.
 	}
 	c.readErr = nil
 	c.metrics = nil
-	ts.want(t, http.StatusBadGateway, http.MethodGet, path, "", withCookie(ts))
+	if w := ts.do(http.MethodGet, path, "", withCookie(ts)); w.Code != http.StatusBadGateway {
+		t.Fatalf("missing snapshot=%d %s", w.Code, w.Body)
+	}
 }

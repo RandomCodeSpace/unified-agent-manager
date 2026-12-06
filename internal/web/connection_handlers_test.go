@@ -123,7 +123,9 @@ func TestFederationRevokeStopsStreamWithoutStoppingTask(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+pair.Credential)
 	req.Header.Set(headerUAMInstance, pair.InstanceID)
 	resp, err := http.DefaultClient.Do(req)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
 		t.Fatalf("stream status %d", resp.StatusCode)
@@ -188,7 +190,9 @@ func TestConnectionManagementPairingAndRepair(t *testing.T) {
 		t.Fatal("invalid or unredacted registration")
 	}
 	old, live, err := home.srv.connections.Acquire(c.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if old.Credential == testToken || strings.Contains(w.Body.String(), old.Credential) {
 		t.Fatal("master stored or grant exposed")
 	}
@@ -252,10 +256,14 @@ func TestFederationTerminalGrantRevocation(t *testing.T) {
 	}
 	headers.Set(headerUAMInstance, pair.InstanceID)
 	conn, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: headers})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { _ = conn.CloseNow() }()
 	pid := shellPID(t, conn)
-	noErr(t, target.srv.connections.revoke(pair.GrantID))
+	if err := target.srv.connections.revoke(pair.GrantID); err != nil {
+		t.Fatal(err)
+	}
 	// The grant boundary closes the hijacked connection, including an idle terminal.
 	for {
 		if _, _, err := conn.Read(ctx); err != nil {

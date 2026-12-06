@@ -24,7 +24,9 @@ func TestWorktreesDirSettingIsChecked(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	ts.m.worktreeRoot = filepath.Join(t.TempDir(), "default")
 	file := filepath.Join(t.TempDir(), "file")
-	noErr(t, os.WriteFile(file, nil, 0o600))
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	bad := map[string]string{
 		"relative/path":                        "absolute path",
 		file:                                   "not a directory",
@@ -55,7 +57,9 @@ func TestWorktreesDirSettingIsChecked(t *testing.T) {
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "worktrees_dir") {
 		t.Fatalf("reset = %d %s", w.Code, w.Body)
 	}
-	ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/settings", `{"worktrees_dir":null}`, withCookie(ts))
+	if w := ts.do(http.MethodPatch, "/api/settings", `{"worktrees_dir":null}`, withCookie(ts)); w.Code != http.StatusBadRequest {
+		t.Fatalf("null = %d", w.Code)
+	}
 }
 
 // New worktrees go where the Copilot CLI puts its own: beside the
@@ -71,7 +75,9 @@ func TestNewWorktreesGoWhereTheCopilotCLIPutsThem(t *testing.T) {
 	t.Setenv("COPILOT_HOME", t.TempDir())
 	project := addProject(t, ts.m, repo)
 	first, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "First", Place: &PlaceRequest{Mode: placeWorktree}})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if want := filepath.Join(repo+".worktrees", "uam-first"); first.Worktree.Path != want {
 		t.Fatalf("worktree at %q, want %q", first.Worktree.Path, want)
 	}
@@ -82,7 +88,9 @@ func TestNewWorktreesGoWhereTheCopilotCLIPutsThem(t *testing.T) {
 	gitIn(t, repo, "update-ref", "refs/remotes/origin/feature", "feature")
 	gitIn(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feature")
 	second, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Second", Place: &PlaceRequest{Mode: placeWorktree}})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if want := filepath.Join(repo+".worktrees", "uam-second"); second.Worktree.Path != want {
 		t.Fatalf("second worktree at %q, want %q", second.Worktree.Path, want)
 	}
@@ -106,7 +114,9 @@ func TestNewWorktreesGoWhereTheCopilotCLIPutsThem(t *testing.T) {
 	gitIn(t, repo, "worktree", "add", "-q", "-b", "uam/as-project", asProject, "main")
 	addProject(t, ts.m, asProject)
 	list, err := ts.m.ListWorktrees(t.Context())
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var paths []string
 	for _, e := range list.Worktrees {
 		paths = append(paths, e.Path)
@@ -118,7 +128,9 @@ func TestNewWorktreesGoWhereTheCopilotCLIPutsThem(t *testing.T) {
 		t.Fatalf("listed %q under %q, want %q", paths, list.Root, want)
 	}
 	body, _ := json.Marshal(map[string]any{"path": old})
-	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/worktrees/remove", string(body), withCookie(ts))
+	if w := ts.do(http.MethodPost, "/api/worktrees/remove", string(body), withCookie(ts)); w.Code != http.StatusNoContent {
+		t.Fatalf("remove = %d %s", w.Code, w.Body)
+	}
 	if !worktreeGone(old) {
 		t.Fatal("not removed")
 	}
@@ -132,15 +144,21 @@ func TestWorktreeBehindALinkIsListedOnce(t *testing.T) {
 	ts.m.worktreeRoot = t.TempDir()
 	real := t.TempDir()
 	link := filepath.Join(t.TempDir(), "trees")
-	noErr(t, os.Symlink(real, link))
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
 	home := t.TempDir()
 	t.Setenv("COPILOT_HOME", home)
 	writeRepoFile(t, home, "settings.json", `{"worktreePathTemplate":"`+link+`/{branchSlug}"}`)
 	project := addProject(t, ts.m, repo)
 	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Linked", Place: &PlaceRequest{Mode: placeWorktree}})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	list, err := ts.m.ListWorktrees(t.Context())
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(list.Worktrees) != 1 || list.Worktrees[0].Path != sum.Worktree.Path || list.Worktrees[0].TaskID != sum.ID {
 		t.Fatalf("listed %+v, want only %q", list.Worktrees, sum.Worktree.Path)
 	}

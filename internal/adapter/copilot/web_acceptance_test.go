@@ -136,7 +136,9 @@ func TestWebUnreadablePermissionRemainsActionableWithoutSessionGrant(t *testing.
 		if request != nil && (!strings.Contains(ix.Title, "future-kind") || !strings.Contains(ix.Detail, "publish")) {
 			t.Fatalf("unknown permission lost provider details: %+v", ix)
 		}
-		mustOK(t, h.conv.Respond(context.Background(), "unknown", agentapi.Answer{Decision: "reject"}))
+		if err := h.conv.Respond(context.Background(), "unknown", agentapi.Answer{Decision: "reject"}); err != nil {
+			t.Fatal(err)
+		}
 		if _, ok := h.fs.answer("unknown").(*rpc.PermissionDecisionReject); !ok || h.sink.interaction("unknown").State != agentapi.InteractionRejected {
 			t.Fatalf("unreadable request could not be denied: %+v", h.sink.interaction("unknown"))
 		}
@@ -200,7 +202,9 @@ func TestWebCancelFailureDoesNotPretendTheTurnEnded(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
-	mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "work"}))
+	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "work"}); err != nil {
+		t.Fatal(err)
+	}
 	h.fs.abortErr = errors.New("abort unavailable")
 	before := len(h.sink.all())
 	// The stop check ends a running turn either way (stop.go), so a failed
@@ -219,7 +223,9 @@ func TestWebCancelFailureDoesNotPretendTheTurnEnded(t *testing.T) {
 	if got := h.sink.last().Turn; got == nil || got.State != agentapi.TurnCancelled {
 		t.Fatalf("provider cancellation = %+v", got)
 	}
-	mustOK(t, h.conv.Close(ctx))
+	if err := h.conv.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := h.conv.Cancel(ctx); !errors.Is(err, agentapi.ErrClosed) || h.fs.aborts != 2 {
 		t.Fatalf("closed Cancel = %v, aborts %d", err, h.fs.aborts)
 	}
@@ -231,7 +237,9 @@ func TestWebShutdownFailureExpiresRequestsAndKeepsOtherSessionsOpen(t *testing.T
 		h := openWeb(t)
 		otherSink := &recSink{}
 		other, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "other", Events: otherSink})
-		mustOK(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 		h.fs.onEvent(ev("request", shellRequest("p")))
 		done := askAsync(h.fs, copilot.UserInputRequest{Question: "Continue?"})
 		waitFor(t, "question", func() bool { return h.sink.question() != nil })
@@ -273,7 +281,9 @@ func TestWebMalformedQuestionAnswerDoesNotReleaseQuestion(t *testing.T) {
 		default:
 		}
 	}
-	mustOK(t, h.conv.Respond(context.Background(), id, agentapi.Answer{Answers: [][]string{{"Ada"}}}))
+	if err := h.conv.Respond(context.Background(), id, agentapi.Answer{Answers: [][]string{{"Ada"}}}); err != nil {
+		t.Fatal(err)
+	}
 	if reply := <-done; reply.err != nil || reply.resp.Answer != "Ada" {
 		t.Fatalf("corrected answer = %+v", reply)
 	}
@@ -301,7 +311,9 @@ func TestWebStartupFailureCanBeRetriedWithoutCreatingAConversation(t *testing.T)
 	if err != nil || conv.ID() != req.SessionID || len(fc.sessions) != 1 || len(fc.sessions[0].sent) != 0 {
 		t.Fatalf("retry = %v, %v; sessions=%d", conv, err, len(fc.sessions))
 	}
-	mustOK(t, p.Shutdown(context.Background()))
+	if err := p.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := p.Open(context.Background(), req); !errors.Is(err, agentapi.ErrClosed) {
 		t.Fatalf("Open after shutdown = %v", err)
 	}
@@ -317,8 +329,12 @@ func TestWebHistoryFailureDoesNotInventOrEndConversation(t *testing.T) {
 	if len(h.sink.all()) != 0 {
 		t.Fatal("history failure changed the live conversation")
 	}
-	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "continue"}))
-	mustOK(t, h.conv.Close(context.Background()))
+	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "continue"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.conv.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := h.conv.History(context.Background()); !errors.Is(err, agentapi.ErrClosed) {
 		t.Fatalf("history after close = %v", err)
 	}

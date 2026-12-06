@@ -57,7 +57,9 @@ func TestDiagramFrameDocumentHeaders(t *testing.T) {
 	if w := ts.do(http.MethodGet, "/diagram-frame.html/", ""); w.Code != http.StatusOK || w.Header().Get("Content-Security-Policy") != frameSecurity || !strings.Contains(w.Body.String(), frameScript) {
 		t.Fatalf("GET /diagram-frame.html/ = %d %q", w.Code, w.Header().Get("Content-Security-Policy"))
 	}
-	ts.want(t, http.StatusMethodNotAllowed, http.MethodPost, "/diagram-frame.html", "{}")
+	if w := ts.do(http.MethodPost, "/diagram-frame.html", "{}"); w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST frame = %d, want 405", w.Code)
+	}
 	// The one script the frame may run is its own inline script, pinned by
 	// hash: no other script, not even one of this origin, and no eval.
 	sum := sha256.Sum256([]byte(frameScript))

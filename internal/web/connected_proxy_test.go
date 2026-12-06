@@ -62,7 +62,9 @@ func newConnectedProxyFixture(t *testing.T, handler http.HandlerFunc) *connected
 	f.target = connectionTarget{Connection: Connection{ID: mustUUID(t), InstanceID: mustUUID(t), BaseURL: f.upstream.URL, Enabled: true, AllowPrivate: true},
 		Credential: "test-only-remote-credential", AllowedAddresses: []string{"127.0.0.1"}}
 	registration, err := registry.put(f.target, 0)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.target.Connection = registration
 	f.server = httptest.NewTLSServer(f.home.srv)
 	t.Cleanup(f.server.Close)
@@ -75,7 +77,9 @@ func (f *connectedProxyFixture) request(t *testing.T, method, localPath, body st
 	t.Helper()
 	u := f.server.URL + "/api/connected/" + f.target.ID + localPath
 	r, err := http.NewRequest(method, u, strings.NewReader(body))
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	query := r.URL.Query()
 	if !query.Has("uam_generation") {
 		query.Set("uam_generation", strconv.FormatUint(f.target.Generation, 10))
@@ -90,7 +94,9 @@ func (f *connectedProxyFixture) request(t *testing.T, method, localPath, body st
 	}
 	r.AddCookie(&http.Cookie{Name: cookieName, Value: validCookie(f.home.srv, r.URL.Host)})
 	response, err := f.client.Do(r)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = response.Body.Close() })
 	return response
 }
@@ -98,7 +104,9 @@ func (f *connectedProxyFixture) request(t *testing.T, method, localPath, body st
 func connectedBody(t *testing.T, response *http.Response) string {
 	t.Helper()
 	body, err := io.ReadAll(response.Body)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	_ = response.Body.Close()
 	return string(body)
 }
@@ -196,7 +204,9 @@ func TestConnectedProxyRemoteUnauthorizedDoesNotSignOutHome(t *testing.T) {
 	}
 	u := f.server.URL + "/api/connected/" + f.target.ID + "/api/sessions"
 	r, err := f.client.Get(u)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { _ = r.Body.Close() }()
 	if r.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("home authentication status=%d", r.StatusCode)
@@ -221,7 +231,9 @@ func TestConnectedProxyFiltersInformationalHeadersAndTrailers(t *testing.T) {
 				w.Header().Set("Content-Security-Policy", "default-src *")
 			})
 			r, err := http.NewRequest("GET", f.server.URL+"/api/connected/"+f.target.ID+"/api/sessions?uam_generation="+strconv.FormatUint(f.target.Generation, 10), nil)
-			noErr(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			r.AddCookie(&http.Cookie{Name: cookieName, Value: validCookie(f.home.srv, r.URL.Host)})
 			var informational atomic.Int32
 			r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{Got1xxResponse: func(_ int, _ textproto.MIMEHeader) error {
@@ -229,7 +241,9 @@ func TestConnectedProxyFiltersInformationalHeadersAndTrailers(t *testing.T) {
 				return nil
 			}}))
 			response, err := f.client.Do(r)
-			noErr(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			_ = connectedBody(t, response)
 			wantStatus := http.StatusOK
 			if finalType == "text/html" {
@@ -313,9 +327,13 @@ func TestConnectedProxyWebSocketOriginAndGeneration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	conn, _, err = websocket.Dial(ctx, target, &websocket.DialOptions{HTTPClient: f.client, HTTPHeader: headers})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { _ = conn.CloseNow() }()
-	noErr(t, conn.Write(ctx, websocket.MessageBinary, []byte("terminal bytes")))
+	if err := conn.Write(ctx, websocket.MessageBinary, []byte("terminal bytes")); err != nil {
+		t.Fatal(err)
+	}
 	kind, body, err := conn.Read(ctx)
 	if err != nil || kind != websocket.MessageBinary || string(body) != "terminal bytes" {
 		t.Fatalf("terminal protocol changed: %v %q %v", kind, body, err)

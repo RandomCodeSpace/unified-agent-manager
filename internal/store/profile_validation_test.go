@@ -26,7 +26,9 @@ func TestValidateProfileRejectsEachInvalidField(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var p Profile
-			ok(t, json.Unmarshal([]byte(tc.raw), &p))
+			if err := json.Unmarshal([]byte(tc.raw), &p); err != nil {
+				t.Fatal(err)
+			}
 			err := ValidateProfile(p)
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Fatalf("ValidateProfile(%s) = %v, want %q", tc.raw, err, tc.want)

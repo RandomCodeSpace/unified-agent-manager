@@ -68,9 +68,13 @@ func TestGitLabSettingsJSON(t *testing.T) {
 	t.Parallel()
 	for _, enabled := range []bool{false, true} {
 		data, err := json.Marshal(Settings{GitLabAutoInvestigate: enabled})
-		noErr(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 		var fields map[string]json.RawMessage
-		noErr(t, json.Unmarshal(data, &fields))
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
 		value, present := fields["gitlab_auto_investigate"]
 		if present != enabled || (enabled && string(value) != "true") {
 			t.Fatalf("automatic investigation setting %v encoded as %s", enabled, data)

@@ -128,7 +128,9 @@ func TestBranchLinkDetectedOnAddAndOpensAPushedBranch(t *testing.T) {
 		t.Fatalf("saved project = %+v, %v", cfg.WebProjects[p.ID], err)
 	}
 	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: p.ID})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if sum.BranchLinkURL != "" {
 		t.Fatalf("link before the Thread was opened = %q", sum.BranchLinkURL)
 	}
@@ -155,7 +157,9 @@ func TestBranchLinkDetectedOnAddAndOpensAPushedBranch(t *testing.T) {
 		t.Fatalf("pushed link = %q %q", d.BranchLinkBranch, d.BranchLinkURL)
 	}
 	// Cleared by the owner: no link, and opening never detects it again.
-	ts.want(t, http.StatusOK, http.MethodPatch, "/api/projects/"+p.ID, `{"branch_link":""}`, auth)
+	if w := ts.do(http.MethodPatch, "/api/projects/"+p.ID, `{"branch_link":""}`, auth); w.Code != http.StatusOK {
+		t.Fatalf("clear = %d %s", w.Code, w.Body)
+	}
 	if d := open(); d.BranchLinkURL != "" || d.BranchLinkBranch != "" {
 		t.Fatalf("cleared link = %q %q", d.BranchLinkBranch, d.BranchLinkURL)
 	}
@@ -175,7 +179,9 @@ func TestBranchLinkDetectedLazilyOnOpen(t *testing.T) {
 		t.Fatalf("AddProject without origin = %+v, %v", p, err)
 	}
 	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: p.ID})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	run("remote", "add", "origin", "git@gitlab.example.com:group/project.git")
 	ts.m.mu.Lock()
 	ts.m.projects[p.ID].linkTried = false // as loaded from an older version
@@ -212,7 +218,9 @@ func TestDetectBranchLinkRoute(t *testing.T) {
 	if w := ts.do(http.MethodPost, "/api/projects/"+none+"/branch-link/detect", "", auth); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "origin") {
 		t.Fatalf("detect without origin = %d %s", w.Code, w.Body)
 	}
-	ts.want(t, http.StatusNotFound, http.MethodPost, "/api/projects/missing/branch-link/detect", "", auth)
+	if w := ts.do(http.MethodPost, "/api/projects/missing/branch-link/detect", "", auth); w.Code != http.StatusNotFound {
+		t.Fatalf("detect unknown project = %d %s", w.Code, w.Body)
+	}
 }
 
 func TestPatchProjectBranchLink(t *testing.T) {
@@ -233,7 +241,9 @@ func TestPatchProjectBranchLink(t *testing.T) {
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "{branch} exactly once") {
 		t.Fatalf("invalid link = %d %s", w.Code, w.Body)
 	}
-	ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/projects/"+id, `{}`, auth)
+	if w := ts.do(http.MethodPatch, "/api/projects/"+id, `{}`, auth); w.Code != http.StatusBadRequest {
+		t.Fatalf("empty patch = %d %s", w.Code, w.Body)
+	}
 	cfg, err := ts.m.store.Load()
 	if err != nil || cfg.WebProjects[id].Name != "renamed" || cfg.WebProjects[id].BranchLink == nil || *cfg.WebProjects[id].BranchLink != link {
 		t.Fatalf("saved = %+v, %v", cfg.WebProjects[id], err)

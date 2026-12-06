@@ -98,7 +98,9 @@ func TestTokenPricesAPIValidation(t *testing.T) {
 	var catalog struct {
 		Models []ModelTokenPrice `json:"models"`
 	}
-	noErr(t, json.Unmarshal(w.Body.Bytes(), &catalog))
+	if err := json.Unmarshal(w.Body.Bytes(), &catalog); err != nil {
+		t.Fatal(err)
+	}
 	for _, row := range catalog.Models {
 		if row.Provider == "fake" && row.Model == "missing" && row.Source == "manual" && row.Rates != nil && *row.Rates.Input == 0 && row.Rates.CacheRead == nil {
 			return
@@ -115,13 +117,19 @@ func TestTokenPricesCustomModelSelector(t *testing.T) {
 	model.Name = strings.Repeat("p", store.MaxCustomModelNameBytes)
 	model.ModelID = strings.Repeat("m", store.MaxHiddenModelBytes)
 	body, err := json.Marshal(map[string]any{"custom_models": []store.WebCustomModel{model}})
-	noErr(t, err)
-	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", string(body), auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := ts.do(http.MethodPatch, "/api/settings", string(body), auth); w.Code != http.StatusOK {
+		t.Fatalf("configure custom model: %d %s", w.Code, w.Body)
+	}
 	selector := model.Name + "/" + model.ModelID
 	prices := func(provider, id string) string {
 		t.Helper()
 		body, err := json.Marshal(map[string]any{"token_prices": map[string]any{provider: map[string]any{id: map[string]int{"input": 1, "output": 2}}}})
-		noErr(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 		return string(body)
 	}
 	if w := ts.do(http.MethodPatch, "/api/settings", prices("fake", selector), auth); w.Code != http.StatusOK {
@@ -138,6 +146,8 @@ func TestTokenPricesCustomModelSelector(t *testing.T) {
 		{"fake", model.Name + "/" + strings.Repeat("m", store.MaxHiddenModelBytes-1) + "\n"},
 		{"fake", model.Name + "/" + strings.Repeat("m", store.MaxHiddenModelBytes-1) + " "},
 	} {
-		ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/settings", prices(bad.provider, bad.model), auth)
+		if w := ts.do(http.MethodPatch, "/api/settings", prices(bad.provider, bad.model), auth); w.Code != http.StatusBadRequest {
+			t.Fatalf("invalid pricing selector accepted: %d %s", w.Code, w.Body)
+		}
 	}
 }

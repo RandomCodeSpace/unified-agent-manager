@@ -108,7 +108,9 @@ func TestSubagentModelsValidatedStoredAndPushed(t *testing.T) {
 	}
 
 	// A restarted service hands the stored list to the provider.
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	prov = newSubagentProvider()
 	m = startManager(t, st, prov, plain)
 	if _, list := prov.subagents(); !slices.Equal(list, want) || !slices.Equal(m.Settings().SubagentModels["fake"], want) {
@@ -147,7 +149,9 @@ func TestSubagentModelsRoute(t *testing.T) {
 	prov := newSubagentProvider()
 	m := startManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test", Assets: frameAssets()})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov.Provider}
 	auth := withCookie(ts)

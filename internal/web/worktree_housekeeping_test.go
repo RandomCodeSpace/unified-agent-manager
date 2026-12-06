@@ -26,7 +26,9 @@ func TestRemoveProjectRefusedWhileItsWorktreesAreOnDisk(t *testing.T) {
 	if statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "1 worktree of this project is still on disk ("+wt+")") || !strings.Contains(err.Error(), "Settings → Projects & worktrees") {
 		t.Fatalf("remove with a worktree on disk = %v", err)
 	}
-	noErr(t, ts.m.RemoveWorktree(t.Context(), wt, true))
+	if err := ts.m.RemoveWorktree(t.Context(), wt, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := ts.m.RemoveProject(project); err != nil {
 		t.Fatalf("remove once the worktree is gone = %v", err)
 	}
@@ -37,7 +39,9 @@ func TestRemoveProjectRefusedWhileItsWorktreesAreOnDisk(t *testing.T) {
 func TestWorktreeRefusedWhenTheProjectFolderIsNotOnTheBase(t *testing.T) {
 	repo := worktreeRepo(t)
 	dir := filepath.Join(repo, "scratch")
-	noErr(t, os.Mkdir(dir, 0o700))
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	ts := newTestServer(t, ServerConfig{})
 	root := useWorktreeRoot(t, ts.m)
 	project := addProject(t, ts.m, dir)
@@ -80,7 +84,9 @@ func TestLandedBranchesOfThreadsSettledByHandAreRemoved(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitUntil(t, "worktree removed", func() bool { return worktreeGone(sum.Worktree.Path) })
-			noErr(t, ts.m.Delete(sum.ID))
+			if err := ts.m.Delete(sum.ID); err != nil {
+				t.Fatal(err)
+			}
 		}, true},
 		"not landed": {func(t *testing.T, ts *testServer, _ string, sum SessionSummary) { settled(t, ts, sum) }, false},
 		"a commit reset away": {func(t *testing.T, ts *testServer, repo string, sum SessionSummary) {
@@ -100,7 +106,9 @@ func TestLandedBranchesOfThreadsSettledByHandAreRemoved(t *testing.T) {
 		}, false},
 		"active Thread": {func(t *testing.T, ts *testServer, repo string, sum SessionSummary) {
 			gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", sum.Worktree.Branch)
-			noErr(t, ts.m.RemoveWorktree(t.Context(), sum.Worktree.Path, false))
+			if err := ts.m.RemoveWorktree(t.Context(), sum.Worktree.Path, false); err != nil {
+				t.Fatal(err)
+			}
 		}, false},
 	} {
 		t.Run(name, func(t *testing.T) {

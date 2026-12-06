@@ -27,7 +27,9 @@ func droppedFixture(t *testing.T, dir string, schema int) string {
     "claude:bad;id": {"id": "bad;id", "agent": "claude", "status": "active", "name": "only copy", "future_field": {"n": 2}}
   }
 }`, schema)
-	ok(t, os.WriteFile(path, []byte(data), 0o600))
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return path
 }
 
@@ -40,7 +42,9 @@ func TestLoadKeepsDroppedRecordsBesideTheFile(t *testing.T) {
 	t.Cleanup(func() { log.SetLogger(previous) })
 	path := droppedFixture(t, t.TempDir(), CurrentSchemaVersion)
 	s, err := Open(path)
-	ok(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for range 3 {
 		cfg, err := s.Load()
 		if err != nil {
@@ -52,12 +56,16 @@ func TestLoadKeepsDroppedRecordsBesideTheFile(t *testing.T) {
 	}
 	// A second Store on the path (another process) must not write a second copy.
 	other, err := Open(path)
-	ok(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := other.Update(func(cfg *Config) error { cfg.DefaultAgent = "copilot"; return nil }); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	saved, err := os.ReadFile(path)
-	ok(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(string(saved), "bad;id") || !strings.Contains(string(saved), `"future_field": 1`) || !strings.Contains(string(saved), "keep me") {
 		t.Fatalf("saved file = %s", saved)
 	}
@@ -69,7 +77,9 @@ func TestLoadKeepsDroppedRecordsBesideTheFile(t *testing.T) {
 		t.Fatalf("kept file mode = %v, %v", info, err)
 	}
 	raw, err := os.ReadFile(kept[0])
-	ok(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var records map[string]map[string]any
 	if err := json.Unmarshal(raw, &records); err != nil {
 		t.Fatalf("kept file is not JSON: %v\n%s", err, raw)
@@ -104,10 +114,16 @@ func TestLoadFailsWhenDroppedRecordsCannotBeKept(t *testing.T) {
 	path := droppedFixture(t, dir, CurrentSchemaVersion)
 	before, _ := os.ReadFile(path)
 	// The lock file must exist before the directory turns read-only.
-	ok(t, os.WriteFile(path+".lock", nil, 0o600))
+	if err := os.WriteFile(path+".lock", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	s, err := Open(path)
-	ok(t, err)
-	ok(t, os.Chmod(dir, 0o500))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	if cfg, err := s.Load(); err == nil {
 		t.Fatalf("load = %+v, want an error", cfg.Sessions)
@@ -125,7 +141,9 @@ func TestLoadFailsWhenDroppedRecordsCannotBeKept(t *testing.T) {
 func TestLoadNewerSchemaKeepsNoDroppedCopy(t *testing.T) {
 	path := droppedFixture(t, t.TempDir(), CurrentSchemaVersion+1)
 	s, err := Open(path)
-	ok(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg, err := s.Load()
 	if err != nil || !cfg.ReadOnly {
 		t.Fatalf("load = %v, read-only %v", err, cfg.ReadOnly)

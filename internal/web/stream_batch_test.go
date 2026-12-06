@@ -154,7 +154,9 @@ func BenchmarkStreamQueuedFlush(b *testing.B) {
 			}
 			server := &Server{heartbeat: time.Hour}
 			compressor, err := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
-			noErr(b, err)
+			if err != nil {
+				b.Fatal(err)
+			}
 			defer func() {
 				if err := compressor.Close(); err != nil {
 					b.Error(err)
@@ -173,7 +175,9 @@ func BenchmarkStreamQueuedFlush(b *testing.B) {
 					if _, err := compressor.Write(frame); err != nil {
 						b.Fatal(err)
 					}
-					noErr(b, compressor.Flush())
+					if err := compressor.Flush(); err != nil {
+						b.Fatal(err)
+					}
 					flushes++
 					written += len(frame)
 					return written < bytesPerRun

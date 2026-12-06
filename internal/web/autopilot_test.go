@@ -39,11 +39,15 @@ func TestAutopilotSetting(t *testing.T) {
 		t.Fatal("Autopilot is on by default")
 	}
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m}
 	sub, _, err := m.Subscribe("")
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	patch := func(body string, want int) string {
 		t.Helper()
 		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
@@ -78,14 +82,18 @@ func TestAutopilotSetting(t *testing.T) {
 	if raw, err := cfg.WebSettings.MarshalJSON(); err != nil || !strings.Contains(string(raw), `"from_a_newer_build":{"kept":1}`) || !strings.Contains(string(raw), `"autopilot":true`) {
 		t.Fatalf("saved settings = %s, %v", raw, err)
 	}
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	again := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	if !again.Settings().Autopilot {
 		t.Fatal("the setting was lost across a restart")
 	}
 	// Off again after a load: the loaded value must not come back from the file.
 	autopilotSetting(t, again, false)
-	noErr(t, again.Shutdown(context.Background()))
+	if err := again.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings().Autopilot {
 		t.Fatal("the setting came back on after it was turned off")
 	}

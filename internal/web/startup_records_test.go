@@ -36,7 +36,9 @@ func TestManagerKeepsTheFirstProviderOfAName(t *testing.T) {
 func TestProjectInABlankNamedDirectory(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "   ")
-	noErr(t, os.Mkdir(dir, 0o700))
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	st := openTestStore(t)
 	m := startManager(t, st)
 	if _, err := m.AddProject(dir, ""); statusOf(err) != http.StatusBadRequest || err.Error() != "name is required" {
@@ -46,7 +48,9 @@ func TestProjectInABlankNamedDirectory(t *testing.T) {
 	if err != nil || p.Name != "spaces" {
 		t.Fatalf("add with a name = %+v, %v", p, err)
 	}
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.Update(func(cfg *store.Config) error {
 		stored := cfg.WebProjects[p.ID]
 		stored.Name = ""
@@ -95,7 +99,9 @@ func TestTasksCreatedTogetherListByID(t *testing.T) {
 	var want []string
 	for range 3 {
 		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
-		noErr(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 		want = append(want, sum.ID)
 	}
 	slices.Sort(want)

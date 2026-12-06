@@ -26,7 +26,9 @@ func freezeStore(t *testing.T, st *store.Store) []byte {
 		t.Fatal(err)
 	}
 	frozen, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return frozen
 }
 
@@ -139,8 +141,12 @@ func TestFlushReportsAStateFileSetAsideWhileRunning(t *testing.T) {
 	t.Parallel()
 	m, prov, st := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
-	noErr(t, m.flush())
-	noErr(t, os.WriteFile(st.Path(), []byte(`{"sessions": []}`), 0o600))
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(st.Path(), []byte(`{"sessions": []}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for i := range 2 {
 		m.mu.Lock()
 		m.dirty[sum.ID] = struct{}{}
@@ -163,13 +169,17 @@ func TestFlushReportsAStateFileSetAsideWhileRunning(t *testing.T) {
 func TestFirstSnapshotReportsAStateFileSetAsideAtStart(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t)
-	noErr(t, os.WriteFile(st.Path(), []byte(`{"sessions": `), 0o600))
+	if err := os.WriteFile(st.Path(), []byte(`{"sessions": `), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	if err := m.flush(); err != nil {
 		t.Fatalf("flush with nothing to write = %v", err)
 	}
 	sub, payload, err := m.captureSubscription("", true, false, false)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer m.Unsubscribe(sub)
 	snapshot, ok := payload.(snapshotEvent)
 	backups, _ := filepath.Glob(st.Path() + ".bak.*")

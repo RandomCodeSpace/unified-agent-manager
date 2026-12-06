@@ -19,7 +19,9 @@ import (
 func dialEventSocket(t *testing.T, httpSrv *httptest.Server, stream string, signedIn bool, header http.Header) (*websocket.Conn, *http.Response, error) {
 	t.Helper()
 	u, err := url.Parse(httpSrv.URL)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if header == nil {
 		header = http.Header{}
 	}
@@ -48,7 +50,9 @@ func TestEventSocketCarriesTheEventStream(t *testing.T) {
 	httpSrv := httptest.NewServer(ts.srv)
 	t.Cleanup(httpSrv.Close)
 	conn, _, err := dialEventSocket(t, httpSrv, "/api/events?page=p1", true, nil)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { _ = conn.CloseNow() }()
 	if kind, status := readSocket(t, conn); kind != websocket.MessageText || status != "200" {
 		t.Fatalf("status message = %v %q, want text 200", kind, status)
@@ -75,14 +79,18 @@ func TestEventSocketCarriesAConnectedInstanceStream(t *testing.T) {
 		<-r.Context().Done()
 	})
 	u, err := url.Parse(f.server.URL)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	stream := "/api/connected/" + f.target.ID + "/api/events?session=task&uam_generation=" + strconv.FormatUint(f.target.Generation, 10)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, "wss://"+u.Host+"/api/events/socket?path="+url.QueryEscape(stream), &websocket.DialOptions{
 		HTTPClient: f.client, HTTPHeader: http.Header{"Cookie": {cookieName + "=" + validCookie(f.home.srv, u.Host)}},
 	})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { _ = conn.CloseNow() }()
 	if _, status := readSocket(t, conn); status != "200" {
 		t.Fatalf("status = %q, want 200", status)
@@ -108,7 +116,9 @@ func TestEventSocketPassesTheStreamStatusOn(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			conn, _, err := dialEventSocket(t, httpSrv, tc.stream, tc.signedIn, nil)
-			noErr(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			defer func() { _ = conn.CloseNow() }()
 			if _, status := readSocket(t, conn); status != tc.want {
 				t.Fatalf("status = %q, want %q", status, tc.want)

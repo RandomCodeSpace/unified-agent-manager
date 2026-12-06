@@ -16,7 +16,9 @@ func TestProjectLocationStoredAndStreamed(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st)
 	sub, _, err := m.Subscribe("")
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	got, err := m.UpdateSettings(SettingsPatch{DefaultProjectDir: setting(dir + "/")})
 	if err != nil || got.DefaultProjectDir != dir {
@@ -26,7 +28,9 @@ func TestProjectLocationStoredAndStreamed(t *testing.T) {
 	if err := json.Unmarshal(frameOf(t, sub, "settings").data["settings"], &streamed); err != nil || streamed.DefaultProjectDir != dir {
 		t.Fatalf("streamed location = %+v, %v", streamed, err)
 	}
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	loaded := startManager(t, st)
 	if got := loaded.Settings().DefaultProjectDir; got != dir {
 		t.Fatalf("location after restart = %q, want %q", got, dir)
@@ -63,7 +67,9 @@ func TestProjectLocationRoutes(t *testing.T) {
 	listing("", dir)
 	listing("?path="+url.QueryEscape(explicit), explicit)
 	file := filepath.Join(dir, "file")
-	noErr(t, os.WriteFile(file, []byte("file"), 0o600))
+	if err := os.WriteFile(file, []byte("file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		value  string
 		status int
@@ -83,7 +89,9 @@ func TestProjectLocationRoutes(t *testing.T) {
 	}
 	patch(`{"default_project_dir":""}`, http.StatusOK)
 	home, err := os.UserHomeDir()
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	listing("", filepath.Clean(home))
 }
 

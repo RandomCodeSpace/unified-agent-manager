@@ -204,7 +204,9 @@ func TestPlanReviewNeedsOwnerAndDropsResolvedBodies(t *testing.T) {
 		t.Fatalf("plan ask = %+v", d.SessionSummary)
 	}
 	answered, err := m.Answer(sum.ID, review.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Action: agentapi.PlanInteractive}})
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if answered.Resolution != "interactive" || answered.Plan.Content != "" || answered.Plan.Previous != "" {
 		t.Fatalf("resolved review = %+v", answered)
 	}
@@ -269,7 +271,9 @@ func TestPlanReaderServesKeptReviewsByBothIDs(t *testing.T) {
 	if _, err := m.Close(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	restarted := startManager(t, st, prov)
 	read(restarted, review)
 	read(restarted, native)

@@ -21,7 +21,9 @@ func TestEditQueuedIsSavedBeforeItIsReported(t *testing.T) {
 	sum, _ := busySession(t, m, prov)
 	id := mustUUID(t)
 	mustSubmit(t, m, sum.ID, "old words", id, ModeQueue, SubmissionQueued)
-	noErr(t, m.EditQueued(sum.ID, id, "new words"))
+	if err := m.EditQueued(sum.ID, id, "new words"); err != nil {
+		t.Fatal(err)
+	}
 	// Read with no flush in between, as a kill would leave it.
 	rec, _ := loadRecord(t, st, prov.Name(), sum.ID)
 	if saved := string(rec.Web.Queue); !strings.Contains(saved, "new words") || strings.Contains(saved, "old words") {
@@ -29,7 +31,9 @@ func TestEditQueuedIsSavedBeforeItIsReported(t *testing.T) {
 	}
 	// An edit that cannot be saved is refused and the prompt keeps its words.
 	dir := filepath.Dir(st.Path())
-	noErr(t, os.Chmod(dir, 0o500))
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
 	err := m.EditQueued(sum.ID, id, "never saved")
 	if chmodErr := os.Chmod(dir, 0o700); chmodErr != nil {
 		t.Fatal(chmodErr)
@@ -40,7 +44,9 @@ func TestEditQueuedIsSavedBeforeItIsReported(t *testing.T) {
 	if d := detail(t, m, sum.ID); queueTexts(d) != "new words" {
 		t.Fatalf("queue after the refused edit = %+v", d.Queue)
 	}
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	prov2 := agenttest.NewProvider("fake", allCaps)
 	prov2.AddConversation(sum.ConversationID, nil)
 	if d := detail(t, startManager(t, st, prov2), sum.ID); queueTexts(d) != "new words" {
@@ -55,7 +61,9 @@ func TestEditQueuedReplacesTheOwnersTextWhereItWaits(t *testing.T) {
 	first, second := mustUUID(t), mustUUID(t)
 	mustSubmit(t, m, sum.ID, "first", first, ModeQueue, SubmissionQueued)
 	mustSubmit(t, m, sum.ID, "second", second, ModeQueue, SubmissionQueued)
-	noErr(t, m.EditQueued(sum.ID, first, "first, edited"))
+	if err := m.EditQueued(sum.ID, first, "first, edited"); err != nil {
+		t.Fatal(err)
+	}
 	if d := detail(t, m, sum.ID); queueTexts(d) != "first, edited,second" || d.Queue[0].RequestID != first {
 		t.Fatalf("queue after edit = %+v", d.Queue)
 	}

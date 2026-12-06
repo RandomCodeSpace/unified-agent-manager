@@ -40,12 +40,16 @@ func TestReconnectTaskMCPReloadKeepsConversationAndEvents(t *testing.T) {
 	wrapped.reload = func(context.Context) error { calls.Add(1); return nil }
 	conv.EmitItem(agentapi.Item{ID: "before", Kind: agentapi.ItemAssistant, Text: "saved reply"})
 	sub, _, err := m.Subscribe(sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { m.Unsubscribe(sub) })
 	m.mu.Lock()
 	gen := m.sessions[sum.ID].gen
 	m.mu.Unlock()
-	noErr(t, m.ReconnectTaskMCP(sum.ID))
+	if err := m.ReconnectTaskMCP(sum.ID); err != nil {
+		t.Fatal(err)
+	}
 	d := detail(t, m, sum.ID)
 	m.mu.Lock()
 	same := m.sessions[sum.ID].conv == wrapped && m.sessions[sum.ID].gen == gen

@@ -41,7 +41,9 @@ type fakeRuntime struct {
 func startFakeRuntime(t *testing.T) *fakeRuntime {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	mustOK(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = ln.Close() })
 	r := &fakeRuntime{
 		addr:     ln.Addr().String(),
@@ -611,7 +613,9 @@ func TestNewSDKClientResolvesTheCLI(t *testing.T) {
 	if c, err := newSDKClient(); err == nil || c != nil {
 		t.Fatalf("newSDKClient without a CLI = %v, %v", c, err)
 	}
-	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte("#!/bin/sh\nexit 1\n"), 0o755))
+	if err := os.WriteFile(filepath.Join(dir, "copilot"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if c, err := newSDKClient(); err != nil || c == nil {
 		t.Fatalf("newSDKClient = %v, %v", c, err)
 	}

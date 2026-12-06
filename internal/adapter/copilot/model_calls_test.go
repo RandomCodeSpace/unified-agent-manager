@@ -111,7 +111,9 @@ func TestPreToolUseTakesTheHostsHealthyModel(t *testing.T) {
 			}
 			args := map[string]any{"prompt": "look", "model": tc.requested}
 			out, err := c.preToolUse(taskCall(args), copilot.HookInvocation{})
-			mustOK(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if picked != "gpt-6-luna" || !slices.Equal(usable, []string{"gpt-6-luna", "deepseek-v4.1-flash"}) {
 				t.Fatalf("host asked about %q among %v", picked, usable)
 			}

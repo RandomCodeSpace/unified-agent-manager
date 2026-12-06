@@ -248,7 +248,9 @@ func TestClosedHistoryKeepsLoadedFallbackAfterLatestRecordReadFails(t *testing.T
 		}{scripted, p, p, p}
 	})
 	viewer, _, err := m.Subscribe(sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.Close(sum.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -273,9 +275,13 @@ func TestClosedHistoryCloseWaitsForTheLastViewer(t *testing.T) {
 	record := closedHistoryEvidenceRecord()
 	m, p, sum, _ := closedHistoryContractTask(t, record, nil)
 	first, _, err := m.Subscribe(sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	second, _, err := m.Subscribe(sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.Close(sum.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +411,9 @@ func TestClosedHistoryExportKeepsSubagentHeading(t *testing.T) {
 	}
 	m, p, sum, _ := closedHistoryContractTask(t, record, nil)
 	before, _, err := m.ExportMarkdown(context.Background(), sum.ID)
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := "<summary>Subagent: survey the state lifecycle · completed · 2 runs</summary>"
 	if !strings.Contains(string(before), want) {
 		t.Fatalf("live export lacks fixture heading %q", want)
@@ -467,7 +475,9 @@ func TestClosedHistoryCancelledReloadCannotRepopulateReleasedTask(t *testing.T) 
 	release()
 	// Shutdown joins the ignored-cancellation reader, so the assertion cannot
 	// race a late attempt to install its stale result.
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if held, _ := m.heldItems(sum.ID); len(held) != 0 {
 		t.Fatalf("cancelled reload repopulated the released Task with %+v", held)
 	}

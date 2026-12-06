@@ -54,7 +54,9 @@ func TestCommandRuntimeDurableReservationReplayAndNoTurn(t *testing.T) {
 			t.Errorf("alias was not normalized: %s", name)
 		}
 		cfg, err := st.Load()
-		noErr(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 		web := cfg.Sessions[store.Key(prov.Name(), sum.ID)].Web
 		if web.RequestStatus != SubmissionUncertain || len(web.CommandSubmissions) == 0 {
 			t.Fatalf("invoked before durable reservation: %+v", web)
@@ -214,8 +216,12 @@ func TestBackgroundShellCancelRouteIsolatesTargetAndTruthfulSnapshot(t *testing.
 	ts.m.sessions[sum.ID].conv = wrapped
 	ts.m.mu.Unlock()
 	path := "/api/sessions/" + sum.ID + "/background-tasks/server/cancel"
-	ts.want(t, http.StatusUnauthorized, http.MethodPost, path, "")
-	ts.want(t, http.StatusForbidden, http.MethodPost, path, "", auth, withHeader("Sec-Fetch-Site", "cross-site"))
+	if w := ts.do(http.MethodPost, path, ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated=%d", w.Code)
+	}
+	if w := ts.do(http.MethodPost, path, "", auth, withHeader("Sec-Fetch-Site", "cross-site")); w.Code != http.StatusForbidden {
+		t.Fatalf("crosssite=%d", w.Code)
+	}
 	w := ts.do(http.MethodPost, path, "", auth)
 	var result BackgroundTaskCancellation
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != http.StatusOK || !result.Accepted || result.BackgroundTasks.Tasks[0].Status != "running" {
@@ -224,7 +230,9 @@ func TestBackgroundShellCancelRouteIsolatesTargetAndTruthfulSnapshot(t *testing.
 	if conv.Cancels() != 0 || detail(t, ts.m, sum.ID).State != StateWorking {
 		t.Fatal("shell stop aborted foreground")
 	}
-	ts.want(t, http.StatusNotFound, http.MethodPost, "/api/sessions/"+sum.ID+"/background-tasks/agent/cancel", "", auth)
+	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/background-tasks/agent/cancel", "", auth); w.Code != http.StatusNotFound {
+		t.Fatalf("non-shell=%d", w.Code)
+	}
 	snapshot.Known = false
 	conv.Emit(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &snapshot})
 	if w := ts.do(http.MethodPost, path, "", auth); w.Code != http.StatusConflict || calls.Load() != 1 {
@@ -256,10 +264,16 @@ func TestCommandRuntimeFailedReservationNeverInvokes(t *testing.T) {
 		calls.Add(1)
 		return &agentapi.CommandResult{Kind: "completed"}, nil
 	}
-	noErr(t, m.flush())
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
 	backup := st.Path() + ".saved"
-	noErr(t, os.Rename(st.Path(), backup))
-	noErr(t, os.Mkdir(st.Path(), 0700))
+	if err := os.Rename(st.Path(), backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(st.Path(), 0700); err != nil {
+		t.Fatal(err)
+	}
 	defer func() {
 		_ = os.Remove(st.Path())
 		if err := os.Rename(backup, st.Path()); err != nil {

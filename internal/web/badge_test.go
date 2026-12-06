@@ -80,13 +80,17 @@ func TestReadOnlyStoreBadgeFallbackIsStableAcrossRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(st.Path())
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	m := startManager(t, st)
 	first := m.Projects()
 	if len(first) != 2 || !validBadge(store.WebBadge(first[0].Badge)) || first[0].Badge.Text == first[1].Badge.Text {
 		t.Fatalf("fallback badges = %+v", first)
 	}
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	second := startManager(t, st).Projects()
 	for i := range first {
 		if first[i].ID != second[i].ID || first[i].Badge != second[i].Badge {
@@ -179,9 +183,13 @@ func TestProjectBadgeAssignedAndKeptOnRenameAndRestart(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st)
 	sub, _, err := m.Subscribe("")
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	p, err := m.AddProject(t.TempDir(), "config")
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !validBadge(store.WebBadge(p.Badge)) || p.Badge.Text[0] != 'C' {
 		t.Fatalf("added project badge = %+v", p.Badge)
 	}
@@ -199,7 +207,9 @@ func TestProjectBadgeAssignedAndKeptOnRenameAndRestart(t *testing.T) {
 	if err != nil || cfg.WebProjects[p.ID].Badge != store.WebBadge(p.Badge) {
 		t.Fatalf("stored badge = %+v, %v", cfg.WebProjects[p.ID].Badge, err)
 	}
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if got := startManager(t, st).Projects(); len(got) != 1 || got[0].Badge != p.Badge || got[0].Name != "zz top" {
 		t.Fatalf("projects after restart = %+v", got)
 	}
@@ -232,7 +242,9 @@ func TestStartReplacesMissingAndInvalidBadgesOnce(t *testing.T) {
 
 	m := startManager(t, st)
 	cfg, err := st.Load()
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	projects := m.Projects()
 	if len(projects) != 8 || len(cfg.WebProjects) != 8 {
 		t.Fatalf("projects = %+v, stored %+v", projects, cfg.WebProjects)
@@ -253,12 +265,18 @@ func TestStartReplacesMissingAndInvalidBadgesOnce(t *testing.T) {
 	}
 
 	// Nothing is left to assign, so a second start does not write the store.
-	noErr(t, m.Shutdown(context.Background()))
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	before, err := os.Stat(st.Path())
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	again := startManager(t, st).Projects()
 	after, err := os.Stat(st.Path())
-	noErr(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
 		t.Fatal("second start rewrote the store")
 	}

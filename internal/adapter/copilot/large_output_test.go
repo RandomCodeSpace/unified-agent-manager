@@ -34,7 +34,9 @@ func TestSavedToolOutputIsKeptWithTheSession(t *testing.T) {
 	t.Setenv("TMPDIR", tmp)
 	workspace := t.TempDir()
 	spill := filepath.Join(tmp, "1792246326725-copilot-tool-output-719190-e87b.txt")
-	mustOK(t, os.WriteFile(spill, []byte("1\n2\n3\n"), 0o600))
+	if err := os.WriteFile(spill, []byte("1\n2\n3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	c := &conversation{id: "s-1", sess: &fakeSession{id: "s-1", workspace: workspace}}
 	text := "Output too large. Saved to " + spill + ". Preview: 1"
 	result := map[string]any{
@@ -61,7 +63,9 @@ func TestSavedToolOutputIsKeptWithTheSession(t *testing.T) {
 	// A path outside the temp directory, or a name the CLI does not write,
 	// is left alone.
 	for _, p := range []string{filepath.Join(workspace, "x-copilot-tool-output-y.txt"), filepath.Join(tmp, "notes.txt")} {
-		mustOK(t, os.WriteFile(p, []byte("x"), 0o600))
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		in := map[string]any{"contents": []any{map[string]any{"outputFilePath": p}}}
 		if out, err := c.succeededToolUse(copilot.PostToolUseHookInput{ToolName: "bash", ToolResult: in}, copilot.HookInvocation{}); out != nil || err != nil {
 			t.Errorf("%s: succeededToolUse = %+v, %v; want nil", p, out, err)
@@ -75,13 +79,23 @@ func TestSavedToolOutputCopyFailuresKeepTheResult(t *testing.T) {
 	t.Setenv("TMPDIR", tmp)
 	name := func(n string) string { return filepath.Join(tmp, "1-copilot-tool-output-"+n+".txt") }
 	spill := name("a")
-	mustOK(t, os.WriteFile(spill, []byte("x"), 0o600))
-	mustOK(t, os.Symlink(spill, name("link")))
-	mustOK(t, os.Mkdir(name("dir"), 0o700))
+	if err := os.WriteFile(spill, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(spill, name("link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(name("dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	taken := t.TempDir()
-	mustOK(t, os.MkdirAll(filepath.Join(taken, "tool-output", filepath.Base(spill)), 0o700))
+	if err := os.MkdirAll(filepath.Join(taken, "tool-output", filepath.Base(spill)), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	notDir := filepath.Join(t.TempDir(), "file")
-	mustOK(t, os.WriteFile(notDir, nil, 0o600))
+	if err := os.WriteFile(notDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name string
 		sess sdkSession
