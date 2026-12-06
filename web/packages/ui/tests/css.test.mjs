@@ -128,12 +128,12 @@ const LOOKS = [
   ['components/ui/panel.tsx', /\bborder-[bt]\b/, "the anchored reader's parts have no hairlines", false],
   ['components/ui/reader.tsx', /\bborder-[bt]\b/, 'the anchored reader has no hairlines', false],
   [
-    'components/Transcript.tsx',
+    'components/transcript/question.tsx',
     /pending \? '[^']*\bbg-raised\b[^']*' : 'bg-tint-well'/,
     'a waiting question stays raised; only a settled one takes the darker tint-well',
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/question.tsx',
     /answer: 'Not answered', tone: 'text-muted'/,
     'a question a stopped turn left open reads "Not answered" in muted',
   ],
@@ -465,7 +465,7 @@ const LOOKS = [
     'the lightbox scales a sized drawing up to fit, keeping its shape, and shows a picture without a size at most at its own size',
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/shared.tsx',
     /<div className=\{cn\('absolute top-full [^']*\btext-stamp tabular-nums text-muted opacity-0 [^']*\bgroup-hover\/copy:opacity-100\b/,
     "a message's time and copy sit under it out of the flow, in the muted stamp, shown on hover",
   ],
@@ -475,17 +475,17 @@ const LOOKS = [
     "a block's fill is neutral; its tone is on its glyph",
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/turnHead.tsx',
     /const HEAD = '(?![^']*(\babsolute\b|opacity-0|whitespace-nowrap|\bh-6\b))[^']*\bflex-wrap\b/,
     "a turn's head is in the flow, always in view, and wraps",
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/turnHead.tsx',
     /<span data-outcome="" className="contents">/,
     "a turn's outcome is part of its sign-off's own line",
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/turnHead.tsx',
     /^const SIGN =\s*'(?![^']*(\babsolute\b|opacity-0))[^']*\bflex-wrap\b[^']*\bselect-none\b/m,
     "a turn's sign-off is in the flow, always in view, wraps, and stays out of a copied selection",
   ],
@@ -500,22 +500,22 @@ const LOOKS = [
     'the claims with no record take a line of their own',
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/tools.tsx',
     /<span className="max-sm:hidden">\{result\.passed\} passed · <\/span>\{result\.failed\} failed/,
     "a phone keeps a step's failures alone",
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/settledTurn.tsx',
     /^const NOTES =\s*"[^"]*\bbefore:fade-rule-y\b/m,
     'a run of notes shares one fading rail',
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/messages.tsx',
     /data-note=\{note \? '' : undefined\}\s+className=\{\s*note \? 'text-ui text-muted [^']*' : 'text-chat text-body'\s*\}/,
     'a note is 13px and muted, never faint; a whole reply keeps the chat size',
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/turnHead.tsx',
     /failures\.map\(\(p\) => \(?<span className="[^"]*\btext-error"/,
     "a running turn's failures on its head are in the error tone",
   ],

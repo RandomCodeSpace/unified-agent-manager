@@ -141,6 +141,32 @@ const modules = {
   './ui/tooltip': { Tip: shell },
   './taskActions': { useTaskActions: () => ({ select: () => {} }) },
 };
+const transcriptParts = [
+  'shared',
+  'stepFrame',
+  'question',
+  'tools',
+  'childThread',
+  'messages',
+  'timeline',
+  'turnOutcome',
+  'turnHead',
+  'settledTurn',
+];
+const loadFromPart = (name) => {
+  if (name.startsWith('./')) return modules[`./transcript/${name.slice(2)}`];
+  if (name.startsWith('../../')) return modules[`../${name.slice(6)}`] ?? require(name);
+  if (name.startsWith('../')) return modules[`./${name.slice(3)}`] ?? require(name);
+  return require(name);
+};
+for (const part of transcriptParts) {
+  const partSource = await readFile(new URL(`../src/components/transcript/${part}.tsx`, import.meta.url), 'utf8');
+  modules[`./transcript/${part}`] = await runModule(partSource, `${part}.tsx`, {
+    jsx: { runtime: 'automatic' },
+    context: { sessionStorage: { getItem: () => null } },
+    load: loadFromPart,
+  });
+}
 Object.defineProperties(
   exports,
   Object.getOwnPropertyDescriptors(

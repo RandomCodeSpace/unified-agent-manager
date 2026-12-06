@@ -1,0 +1,451 @@
+import { ChevronRight, Pencil } from 'lucide-react';
+import { memo, useContext, useState, type ReactNode } from 'react';
+import type { Item, TurnPeer } from '../../api';
+import { cn } from '../../lib/cn';
+import type { Stamp } from '../../lib/receipts';
+import { parseActionLine } from '../../lib/surface';
+import { duration, peerText } from '../../lib/transcript';
+import { ItemAttachments } from '../Attachments';
+import { Markdown, PlainText, Summary } from '../common';
+import { BodyNotice, useItemBody, useWholeText, type WholeText } from '../Details';
+import { PlanNotice } from '../Plan';
+import { Receipts } from '../Receipts';
+import { ReferenceProse } from '../ReferenceCite';
+import { SurfaceActionChip } from '../SurfaceActionChip';
+import { useTaskActions } from '../taskActions';
+import { Button } from '../ui/button';
+import { Collapse } from '../ui/collapse';
+import { Tip } from '../ui/tooltip';
+import { RESUME_WARNING, ResumeWarning, UAM_NOTES, UamNotes } from './childThread';
+import { Copyable, SignOffSlotRef, type BranchReply } from './shared';
+import { ToolRow } from './tools';
+
+/** The user's turn: a bubble with the text as typed, then its uploads. The item carries no list of its `@path` references, so those stay plain text. */
+export const UserBubble = memo(function UserBubble({
+  item,
+  sessionId,
+  className,
+  asideTurn,
+  peer,
+  onEdit,
+  editBlocked = '',
+}: {
+  item: Item;
+  sessionId?: string;
+  className?: string;
+  /** Set while the message's turn has no reply foot: its asides chip goes in this one. */ asideTurn?: string;
+  /** Set when another Thread's message, or the reply to this Thread's, started the turn. */ peer?: TurnPeer;
+  /** Set on a message of the owner's that started a turn: its Edit. */ onEdit?: BranchReply;
+  editBlocked?: string;
+}) {
+  // The CLI's autopilot nudge shows no text of its own: a note (as uam now records it), not an empty message of the owner.
+  if (item.delivery === 'autopilot' && !item.text && !item.clipped && !item.attachments?.length)
+    return noticeRow({ item, text: 'Autopilot continued.', className });
+  if (peer) return userBubble({ item, text: peerText(item.text ?? ''), sessionId, className, asideTurn, peer });
+  // The owner's own words that started a turn: not a card's Button press, and an ID the rewind can name.
+  const edit =
+    onEdit && item.id.length <= 256 && !parseActionLine(item.text ?? '') ? (
+      <EditMessage id={item.id} blocked={editBlocked} onEdit={onEdit} />
+    ) : undefined;
+  return item.clipped ? (
+    <ClippedMessage item={item} sessionId={sessionId} className={className} asideTurn={asideTurn} edit={edit} />
+  ) : (
+    userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn, edit })
+  );
+});
+
+/** Edit on the owner's own message, in its foot beside copy. It never leaves: when the message cannot be edited now it is dimmed and its tooltip says why (a tap shows it too). */
+function EditMessage({ id, blocked, onEdit }: Readonly<{ id: string; blocked: string; onEdit: BranchReply }>) {
+  const label = blocked ? `Edit message. ${blocked}` : 'Edit message';
+  return (
+    <Tip label={blocked || 'Edit message'} openOnClick={!!blocked}>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label={label}
+        aria-disabled={blocked ? true : undefined}
+        className="text-faint transition-colors duration-100 not-aria-disabled:hover:text-ink focus-visible:text-ink"
+        onClick={(e) => {
+          if (!blocked) onEdit(id, e.currentTarget);
+        }}
+      >
+        <Pencil />
+      </Button>
+    </Tip>
+  );
+}
+
+/** Who sent a peer message: a button that opens that Thread. */
+function PeerCaption({ peer }: Readonly<{ peer: TurnPeer }>) {
+  const actions = useTaskActions();
+  const name = peer.from_name || 'another thread';
+  return (
+    <span className="block text-caption text-accent">
+      {peer.reply ? 'Reply from ' : 'From '}
+      <button
+        type="button"
+        className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+        onClick={() => actions.select(peer.from)}
+      >
+        {name}
+      </button>
+      {peer.from_project && !peer.reply ? <span className="text-muted"> · {peer.from_project}</span> : null}
+    </span>
+  );
+}
+
+/** A message row's parts: `text` is the item's, or a clipped item's shown part, with `whole` for its note and copy. Plain functions, so a row costs no extra component. */
+interface MessageParts {
+  item: Item;
+  text: string;
+  sessionId?: string;
+  streaming?: boolean;
+  className?: string;
+  whole?: WholeText;
+  /** A process note: an ended turn's earlier reply of prose alone. */ note?: boolean;
+  /** The reply's claims against its turn's record, when it ends the turn. */ stamps?: Stamp[];
+  /** Takes the slot for the turn's sign-off, when the reply ends the turn. */ signOff?: (
+    slot: HTMLElement | null,
+  ) => void;
+  asideTurn?: string;
+  peer?: TurnPeer;
+  /** The owner's Edit, in the message's foot. */ edit?: ReactNode;
+  /** A receipt whose summary is the reply above it (an older uam sends both): no fold repeats it. */ replied?: boolean;
+}
+
+function userBubble({ item, text, sessionId, className, whole, asideTurn, peer, edit }: MessageParts) {
+  const attachments = item.attachments ?? [];
+  const chips = attachments.length > 0 && !!sessionId;
+  const accepted = item.steer_status === 'accepted';
+  const width = 'max-w-[min(88%,720px)] max-sm:max-w-[88%]';
+  // A card's Button press is stored and copied as the line the model reads, and shown as a chip.
+  const action = peer ? null : parseActionLine(text);
+  const bubble = action ? (
+    <SurfaceActionChip action={action} sessionId={sessionId} />
+  ) : (
+    // A steer the provider accepted but has not recorded yet reads bold italic; delivered, it settles to normal text.
+    <div
+      className={cn(
+        'flex flex-col gap-2 rounded-lg bg-bubble px-3.5 py-1.5 text-chat text-ink',
+        accepted && 'font-semibold italic',
+      )}
+      title={accepted ? 'Accepted: sent to the agent, delivery not confirmed yet' : undefined}
+    >
+      {peer ? (
+        <PeerCaption peer={peer} />
+      ) : (
+        <span className="sr-only">{accepted ? 'You (accepted, not delivered yet): ' : 'You: '}</span>
+      )}
+      {item.delivery === 'autopilot' && <span className="block text-caption text-accent">Autopilot</span>}
+      {item.steer_status === 'not_delivered' && <span className="block text-caption text-error">Not delivered</span>}
+      {text && (whole?.status === 'whole' ? plainText(text) : <Markdown text={text} breaks tally={false} />)}
+      {whole && <WholeNote whole={whole} />}
+      {chips && <ItemAttachments sessionId={sessionId} attachments={attachments} />}
+      {/* Nothing to show (a message of only file references, which the item does not list): say so rather than draw an empty bubble. */}
+      {!text && !whole && !chips && <span className="text-caption text-muted">No text</span>}
+    </div>
+  );
+  return (
+    <div data-history-anchor={item.id} className={cn('flex justify-end', className)}>
+      {/* A message without text has nothing to copy: its chips alone, with the foot only for the owner's Edit. */}
+      {text || edit ? (
+        <Copyable
+          text={text}
+          read={whole?.status === 'whole' ? undefined : whole?.read}
+          label="Copy message"
+          side="left"
+          at={item.time}
+          className={width}
+          asideTurn={asideTurn}
+          action={edit}
+        >
+          {bubble}
+        </Copyable>
+      ) : (
+        <div className={width}>{bubble}</div>
+      )}
+    </div>
+  );
+}
+
+function assistantMessage({
+  item,
+  text,
+  sessionId,
+  streaming = false,
+  className,
+  whole,
+  stamps,
+  note,
+  signOff,
+}: MessageParts) {
+  // A reply has no foot: the turn's sign-off copies the reply that ends the turn, and any reply copies from its right-click menu.
+  // The sign-off follows the last paragraph's last words, else takes its own line under the last block; after plain text, under it.
+  const sign = signOff && <span ref={signOff} className="md-sign" />;
+  const inline = sign && !whole;
+  const after = inline ? <> {sign}</> : undefined;
+  return (
+    <Copyable
+      text={text}
+      read={whole?.status === 'whole' ? undefined : whole?.read}
+      label="Copy message"
+      foot={false}
+      className={className}
+    >
+      <div
+        data-history-anchor={item.id}
+        data-note={note ? '' : undefined}
+        className={
+          note ? 'text-ui text-muted [&_:not(a)>code]:text-body [&_p:not(:last-child)]:mb-1' : 'text-chat text-body'
+        }
+      >
+        {/* A reply that ends its turn: each number it cites opens the turn's references (`sessionId` is given only then). */}
+        <ReferenceProse sessionId={sessionId} reply={item}>
+          {whole?.status === 'whole' ? (
+            plainText(text)
+          ) : (
+            <Markdown text={text} streaming={streaming} after={after} uam />
+          )}
+        </ReferenceProse>
+        {whole && <WholeNote whole={whole} />}
+        {stamps && <Receipts stamps={stamps} />}
+        {!inline && sign}
+      </div>
+    </Copyable>
+  );
+}
+
+/** The summary a completion receipt of older uam also wrote into its line, as a code span (completion.go's fence never occurs inside it). */
+const LINE_SUMMARY = / · Summary: (`+) [\s\S]*? \1(?= · |$)/;
+
+/** A receipt's summary, folded. Its Markdown is parsed and mounted only while open: it may be long, and most stay shut. */
+function SummaryFold({ summary }: Readonly<{ summary: string }>) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="text-caption text-muted" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <Summary>Summary</Summary>
+      {open && <Markdown text={summary} className="mt-1 text-chat text-body" uam />}
+    </details>
+  );
+}
+
+function noticeRow({ item, text, className, whole, replied }: MessageParts) {
+  // A completion receipt's summary is the agent's Markdown, whole: folded under the line, not in it.
+  const summary = replied ? undefined : item.completion?.summary;
+  const line = item.completion?.summary ? text.replace(LINE_SUMMARY, '') : text;
+  const row = (
+    <div
+      className={cn(
+        'flex min-h-8 items-center gap-2 text-caption text-muted',
+        whole && 'flex-wrap',
+        !summary && className,
+      )}
+    >
+      {whole?.status === 'whole' ? plainText(line) : <Markdown text={line} className="[&_p]:m-0" uam />}
+      {whole && <WholeNote whole={whole} />}
+    </div>
+  );
+  if (!summary) return row;
+  return (
+    <div className={className}>
+      {row}
+      <SummaryFold summary={summary} />
+    </div>
+  );
+}
+
+/** A clipped message's whole text, plain: as Markdown, megabytes of it would hold the page for seconds. Its file references still link. */
+const plainText = (text: string) => <PlainText text={text} />;
+
+/** A message the service holds shortened (`clipped`, a text over its memory bound): the part held, then the way to the whole text, read only on request. */
+function ClippedMessage({
+  item,
+  sessionId,
+  streaming,
+  className,
+  asideTurn,
+  edit,
+}: Readonly<{
+  item: Item;
+  sessionId?: string;
+  streaming?: boolean;
+  className?: string;
+  asideTurn?: string;
+  edit?: ReactNode;
+}>) {
+  const whole = useWholeText(item);
+  const parts = { item, text: whole.text, sessionId, streaming, className, whole, asideTurn, edit };
+  if (item.kind === 'user') return userBubble(parts);
+  if (item.kind === 'notice') return noticeRow(parts);
+  return assistantMessage(parts);
+}
+
+function WholeNote({ whole }: Readonly<{ whole: WholeText }>) {
+  if (whole.status === 'whole') return null;
+  if (whole.status === 'loading')
+    return (
+      <p role="status" className="text-caption text-muted">
+        Loading the full message…
+      </p>
+    );
+  if (whole.status === 'error')
+    return (
+      <p role="alert" className="text-caption text-error">
+        {whole.error}{' '}
+        <button type="button" onClick={whole.show} className="rounded-xs underline">
+          Retry
+        </button>
+      </p>
+    );
+  return (
+    <p className="text-caption text-muted">
+      Shortened here to save memory.{' '}
+      <Button variant="link" onClick={whole.show} className="h-auto">
+        Show full message
+      </Button>
+    </p>
+  );
+}
+
+/** One non-user item. Everything from the provider is markdown, rendered without raw HTML, also while it streams. */
+export const Turn = memo(function Turn({
+  item,
+  sessionId,
+  planVersion,
+  planAvailable,
+  streaming,
+  endedAt,
+  className,
+  stamps,
+  note,
+  ends = false,
+  replied,
+}: {
+  /** A receipt whose summary is the reply above it. */ replied?: boolean;
+  /** Drawn as a process note (DESIGN.md process notes). */ note?: boolean;
+  /** The reply ends its turn: it holds the turn's sign-off after its last words. */ ends?: boolean;
+  item: Item;
+  sessionId?: string;
+  planVersion?: number;
+  planAvailable?: boolean;
+  streaming: boolean;
+  endedAt?: string;
+  /** The reply's receipts, when it ends its turn. */ stamps?: Stamp[];
+  className?: string;
+}) {
+  const signOff = useContext(SignOffSlotRef);
+  switch (item.kind) {
+    case 'user':
+      return <UserBubble item={item} sessionId={sessionId} className={className} />;
+    case 'assistant':
+    case 'notice':
+      if (item.kind === 'notice' && item.plan)
+        return (
+          <PlanNotice
+            item={item}
+            sessionId={sessionId}
+            planVersion={planVersion}
+            draftAvailable={planAvailable}
+            className={className}
+          />
+        );
+      if (item.clipped) return <ClippedMessage item={item} streaming={streaming} className={className} />;
+      if (item.kind === 'notice' && UAM_NOTES.test(item.text ?? ''))
+        return <UamNotes text={item.text ?? ''} className={className} />;
+      if (item.kind === 'notice' && RESUME_WARNING.test(item.text ?? ''))
+        return <ResumeWarning text={item.text ?? ''} className={className} />;
+      return item.kind === 'assistant'
+        ? assistantMessage({
+            item,
+            text: item.text ?? '',
+            sessionId: ends ? sessionId : undefined,
+            streaming,
+            className,
+            stamps,
+            note,
+            signOff: ends ? signOff : undefined,
+          })
+        : noticeRow({ item, text: item.text ?? '', className, replied });
+    case 'reasoning':
+      return <Thinking item={item} streaming={streaming} endedAt={endedAt} className={className} />;
+    case 'tool':
+      return <ToolRow item={item} live={false} sessionId={sessionId} />;
+    default:
+      return null;
+  }
+});
+
+const THINKING_KEY = 'uam.thinking:';
+
+/** The row's word: "Thinking…" while it streams, the time it took once known, else just that it thought. */
+function thinkingLabel(streaming: boolean, took: string | null | undefined): string {
+  if (streaming) return 'Thinking…';
+  return took ? `Thought for ${took}` : 'Thought';
+}
+
+/**
+ * A reasoning item: one 24px row, a quiet ring and "Thinking…" while it streams and "Thought for
+ * 12s" once the next item's timestamp is known, which opens the text (`muted`, behind a
+ * hairline rule) on click with a height collapse. Nothing of the text shows while it is
+ * closed, so streaming never resizes the row. The choice is remembered per item for the
+ * browser session.
+ */
+export function Thinking({
+  item,
+  streaming,
+  endedAt,
+  className,
+}: Readonly<{ item: Item; streaming: boolean; endedAt?: string; className?: string }>) {
+  const key = THINKING_KEY + (item.agent_id ? `${item.agent_id}:` : '') + item.id;
+  const [expanded, setExpanded] = useState(() => {
+    try {
+      return sessionStorage.getItem(key) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const { item: fullItem, body, attach, retry } = useItemBody(item, expanded);
+  const text = fullItem?.text ?? '';
+  const took = !streaming && endedAt ? duration(item.time, endedAt) : null;
+  const toggle = () => {
+    const next = !expanded;
+    setExpanded(next);
+    sessionStorage.setItem(key, next ? '1' : '0');
+  };
+  return (
+    <div ref={attach} className={cn('flex flex-col text-ui text-muted', className)}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        className="flex h-6 w-fit items-center gap-1.5 rounded-sm pr-1 text-left transition-colors duration-100 hover:text-body pointer-coarse:min-h-11"
+        onClick={toggle}
+      >
+        {streaming ? (
+          <span aria-hidden="true" className="mx-0.75 size-1.5 shrink-0 rounded-full bg-accent" />
+        ) : (
+          <ChevronRight
+            aria-hidden="true"
+            className={cn(
+              'size-3 shrink-0 text-faint transition-transform duration-160 ease-app',
+              expanded && 'rotate-z-90',
+            )}
+          />
+        )}
+        <span className="tabular-nums">{thinkingLabel(streaming, took)}</span>
+      </button>
+      <Collapse open={expanded}>
+        {/* A closed thought is not read, so it has no body on its way to tell of. */}
+        {expanded && <BodyNotice body={body} retry={retry} />}
+        {fullItem && (
+          <Copyable
+            text={text}
+            label="Copy thinking"
+            className="mt-1 pr-6 pl-3 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:fade-rule-y before:content-['']"
+          >
+            <Markdown text={text} className="md-quiet" streaming={streaming} />
+          </Copyable>
+        )}
+      </Collapse>
+    </div>
+  );
+}
