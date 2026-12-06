@@ -128,6 +128,7 @@ func (c *Configuration) conflictDetail(kind, path, message string) {
 
 type configurationScope struct {
 	base      string
+	home      string
 	projectID string
 	global    bool
 }
@@ -142,18 +143,22 @@ func (m *Manager) configurationScope(projectID string) (configurationScope, erro
 		}
 		return configurationScope{base: p.Dir, projectID: projectID}, nil
 	}
-	base := os.Getenv("COPILOT_HOME")
+	home, homeErr := m.userHomeDir()
+	base := m.copilotHome
 	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return configurationScope{}, newError(http.StatusInternalServerError, "service home is unavailable")
+		if m.homeDir != "" {
+			base = filepath.Join(m.homeDir, ".copilot")
+		} else if base = os.Getenv("COPILOT_HOME"); base == "" {
+			if homeErr != nil {
+				return configurationScope{}, newError(http.StatusInternalServerError, "service home is unavailable")
+			}
+			base = filepath.Join(home, ".copilot")
 		}
-		base = filepath.Join(home, ".copilot")
 	}
 	if !filepath.IsAbs(base) {
 		return configurationScope{}, newError(http.StatusConflict, "COPILOT_HOME must be an absolute directory")
 	}
-	return configurationScope{base: filepath.Clean(base), global: true}, nil
+	return configurationScope{base: filepath.Clean(base), home: home, global: true}, nil
 }
 
 func (s configurationScope) root(kind string) string {
@@ -582,8 +587,8 @@ func (m *Manager) configurationSkillsForScope(scope configurationScope) ([]Confi
 	// turning this editor into a general filesystem writer.
 	var extra []string
 	if scope.global {
-		if home, e := os.UserHomeDir(); e == nil {
-			extra = append(extra, filepath.Join(home, ".agents", "skills"), filepath.Join(home, ".claude", "skills"))
+		if scope.home != "" {
+			extra = append(extra, filepath.Join(scope.home, ".agents", "skills"), filepath.Join(scope.home, ".claude", "skills"))
 		}
 		extra = append(extra, builtins...)
 	} else {
@@ -661,7 +666,7 @@ func (m *Manager) configurationSkillsForScope(scope configurationScope) ([]Confi
 func openConfigurationSkillRoot(scope configurationScope, path string) (*os.Root, string, error) {
 	sharedBase := scope.base
 	if scope.global {
-		sharedBase, _ = os.UserHomeDir()
+		sharedBase = scope.home
 	}
 	roots := []struct{ base, dir string }{{scope.base, scope.root("skills")}}
 	if sharedBase != "" {

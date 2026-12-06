@@ -9,64 +9,6 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// F07 — v1->v2 migration must not resurrect user-stopped (dead-pane) sessions
-// ---------------------------------------------------------------------------
-
-func writeV1Config(t *testing.T, path string, sessions map[string]any) {
-	t.Helper()
-	old := map[string]any{"schema_version": 1, "sessions": sessions}
-	data, err := json.Marshal(old)
-	ok(t, err)
-	ok(t, os.WriteFile(path, data, 0o600))
-}
-
-func TestMigrateV1ReclassifiesStatuslessRecordsByProbe(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		status string            // the v1 record's own status; "" for none
-		probe  func(string) bool // nil sets none
-		want   Status
-	}{
-		// The probe reports the pane is gone: the record was a user-stopped session.
-		{"dead v1 pane must become closed-by-user", "", func(string) bool { return false }, StatusClosedByUser},
-		// The probe reports the pane is alive (reboot survivor): keep it Active.
-		{"live v1 pane must stay active", "", func(name string) bool { return name == "uam-claude-v1record" }, StatusActive},
-		// No probe set: the conservative fallback keeps the legacy Active behavior.
-		{"nil probe must fall back to active", "", nil, StatusActive},
-		// A v1 record that already carries an explicit status must be left alone;
-		// reclassification only targets the Statusless records.
-		{"explicit status must survive", string(StatusActive), func(string) bool { return false }, StatusActive},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "sessions.json")
-			rec := map[string]any{"id": "v1record", "agent": "claude", "tmux_session": "uam-claude-v1record"}
-			if tc.status != "" {
-				rec["status"] = tc.status
-			}
-			writeV1Config(t, path, map[string]any{"claude:v1record": rec})
-			s, err := Open(path)
-			if err != nil {
-				t.Fatalf("Open: %v", err)
-			}
-			if tc.probe != nil {
-				s.SetSessionProbe(tc.probe)
-			}
-			cfg, err := s.Load()
-			if err != nil {
-				t.Fatalf("Load: %v", err)
-			}
-			got, found := cfg.Sessions["claude:v1record"]
-			if !found {
-				t.Fatalf("session lost during migration: %+v", cfg.Sessions)
-			}
-			if got.Status != tc.want {
-				t.Fatalf("status = %q, want %q (%s)", got.Status, tc.want, tc.name)
-			}
-		})
-	}
-}
-
-// ---------------------------------------------------------------------------
 // F33 — newer-schema file must be preserved, not clobbered by an older binary
 // ---------------------------------------------------------------------------
 
@@ -99,9 +41,6 @@ func TestLoadNewerSchemaIsPreservedNotClobbered(t *testing.T) {
 		t.Fatal("newer-schema config must be flagged read-only")
 	}
 	// A write attempt against a read-only config must be refused (no clobber).
-	if err := s.Save(cfg); err == nil {
-		t.Fatal("Save must refuse a read-only (newer-schema) config")
-	}
 	if err := s.Update(func(c *Config) error { c.DefaultAgent = "claude"; return nil }); err == nil {
 		t.Fatal("Update must refuse to write a read-only (newer-schema) config")
 	}
@@ -114,8 +53,6 @@ func TestLoadNewerSchemaIsPreservedNotClobbered(t *testing.T) {
 }
 
 func TestEqualSchemaUnknownFieldsPreserved(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "sessions.json")
 	// Same schema version but carries an unknown top-level field.
 	doc := map[string]any{
 		"schema_version": CurrentSchemaVersion,
@@ -124,25 +61,18 @@ func TestEqualSchemaUnknownFieldsPreserved(t *testing.T) {
 		"ui":             map[string]any{"group_by_dir": false, "sort": "state", "peek_width": 60},
 		"experimental":   "keep-me",
 	}
+	s := openTestStore(t)
 	data, err := json.MarshalIndent(doc, "", "  ")
 	ok(t, err)
-	ok(t, os.WriteFile(path, data, 0o600))
+	ok(t, os.WriteFile(s.Path(), data, 0o600))
 
-	s, err := Open(path)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
 	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	ok(t, err)
 	if cfg.ReadOnly {
 		t.Fatal("equal-schema config must NOT be read-only")
 	}
-	if err := s.Save(cfg); err != nil {
-		t.Fatalf("Save: %v", err)
-	}
-	after, err := os.ReadFile(path)
+	ok(t, s.Update(func(*Config) error { return nil }))
+	after, err := os.ReadFile(s.Path())
 	ok(t, err)
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(after, &m); err != nil {
@@ -221,8 +151,6 @@ func TestNormalizeCoercesUnknownOrEmptyModeToSafe(t *testing.T) {
 }
 
 func TestLoadNewerSchemaStillDropsInvalidAndCoercesRecords(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "sessions.json")
 	future := map[string]any{
 		"schema_version": CurrentSchemaVersion + 1,
 		"default_agent":  "claude",
@@ -232,17 +160,12 @@ func TestLoadNewerSchemaStillDropsInvalidAndCoercesRecords(t *testing.T) {
 		},
 		"ui": map[string]any{"sort": "state", "peek_width": 60},
 	}
+	s := openTestStore(t)
 	data, err := json.MarshalIndent(future, "", "  ")
 	ok(t, err)
-	ok(t, os.WriteFile(path, data, 0o600))
-	s, err := Open(path)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
+	ok(t, os.WriteFile(s.Path(), data, 0o600))
 	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	ok(t, err)
 	if !cfg.ReadOnly {
 		t.Fatal("newer-schema config must stay read-only")
 	}
@@ -252,32 +175,10 @@ func TestLoadNewerSchemaStillDropsInvalidAndCoercesRecords(t *testing.T) {
 	if rec := cfg.Sessions["claude:weirdmod"]; rec.Mode != ModeSafe {
 		t.Fatalf("mode = %q, want %q (newer-schema load must still coerce)", rec.Mode, ModeSafe)
 	}
-	after, err := os.ReadFile(path)
+	after, err := os.ReadFile(s.Path())
 	ok(t, err)
 	if !bytes.Equal(data, after) {
 		t.Fatalf("newer-schema file mutated on disk:\nbefore=%s\nafter=%s", data, after)
-	}
-}
-
-func TestNormalizeResetsUnknownSort(t *testing.T) {
-	cfg := normalize(Config{UI: UISettings{Sort: "nonsense", PeekWidth: 60}})
-	if cfg.UI.Sort != "state" {
-		t.Fatalf("sort = %q, want %q (unknown sort must reset to state)", cfg.UI.Sort, "state")
-	}
-}
-
-func TestNormalizeClampsNegativePeekWidth(t *testing.T) {
-	cfg := normalize(Config{UI: UISettings{Sort: "state", PeekWidth: -10}})
-	if cfg.UI.PeekWidth <= 0 {
-		t.Fatalf("peek_width = %d, want a positive default", cfg.UI.PeekWidth)
-	}
-}
-
-func TestNormalizeClampsPeekWidthIntoBounds(t *testing.T) {
-	for stored, want := range map[int]int{0: defaultPeekWidth, 5: minPeekWidth, 80: 80, 500: maxPeekWidth} {
-		if got := normalize(Config{UI: UISettings{PeekWidth: stored}}).UI.PeekWidth; got != want {
-			t.Errorf("peek_width %d normalized to %d, want %d", stored, got, want)
-		}
 	}
 }
 

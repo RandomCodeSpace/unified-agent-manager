@@ -212,6 +212,7 @@ func branchExists(t *testing.T, repo, branch string) bool {
 // sweep, and its worktree and branch go, each removal logged and counted.
 // Anything short of that proof, and anything not saved, keeps all three.
 func TestMergedWorkSettlesAndRemovesItsBranch(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		setup  func(t *testing.T, repo, wt, branch string)
 		merged bool
@@ -297,6 +298,7 @@ func TestMergedWorkSettlesAndRemovesItsBranch(t *testing.T) {
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ts, repo, sum, land := mergedThread(t)
 			wt, branch := sum.Worktree.Path, sum.Worktree.Branch
 			tc.setup(t, repo, wt, branch)
@@ -357,6 +359,7 @@ func TestMergedWorkSettlesAndRemovesItsBranch(t *testing.T) {
 // The merged-work sweep leaves a Thread that works, waits on the owner or
 // has a prompt queued, whatever its branch.
 func TestMergedWorkSparesThreadsThatWaitOrRun(t *testing.T) {
+	t.Parallel()
 	for name, hold := range map[string]func(*testing.T, *Manager, SessionSummary, *agenttest.Conversation){
 		"working": func(t *testing.T, m *Manager, sum SessionSummary, _ *agenttest.Conversation) {
 			if _, err := m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
@@ -384,6 +387,7 @@ func TestMergedWorkSparesThreadsThatWaitOrRun(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ts, repo, sum, land := mergedThread(t)
 			gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", sum.Worktree.Branch)
 			land()
@@ -399,7 +403,9 @@ func TestMergedWorkSparesThreadsThatWaitOrRun(t *testing.T) {
 // Only a branch uam made for the Thread goes, and only while nothing else
 // has it checked out and it is still at the commit proven merged.
 func TestMergedWorkRemovesOnlyTheThreadsOwnBranch(t *testing.T) {
+	t.Parallel()
 	t.Run("not a uam branch", func(t *testing.T) {
+		t.Parallel()
 		ts, repo, sum, land := mergedThread(t)
 		gitIn(t, sum.Worktree.Path, "branch", "-m", "topic")
 		setSession(ts.m, sum.ID, func(s *webSession) { s.place.Branch = "topic" })
@@ -411,6 +417,7 @@ func TestMergedWorkRemovesOnlyTheThreadsOwnBranch(t *testing.T) {
 		}
 	})
 	t.Run("checked out in another worktree", func(t *testing.T) {
+		t.Parallel()
 		ts, repo, sum, land := mergedThread(t)
 		wt, branch := sum.Worktree.Path, sum.Worktree.Branch
 		gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", branch)
@@ -427,6 +434,7 @@ func TestMergedWorkRemovesOnlyTheThreadsOwnBranch(t *testing.T) {
 		}
 	})
 	t.Run("moved since the proof", func(t *testing.T) {
+		t.Parallel()
 		ts, repo, sum, _ := mergedThread(t)
 		branch := sum.Worktree.Branch
 		if ts.m.removeMergedBranch(t.Context(), repo, branch, gitOutput(t, repo, "rev-parse", "main")) || !branchExists(t, repo, branch) {
@@ -438,6 +446,7 @@ func TestMergedWorkRemovesOnlyTheThreadsOwnBranch(t *testing.T) {
 	})
 	// A settle by hand in the same Project keeps the branch, as before.
 	t.Run("settled by hand", func(t *testing.T) {
+		t.Parallel()
 		ts, repo, sum, land := mergedThread(t)
 		gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", sum.Worktree.Branch)
 		land()

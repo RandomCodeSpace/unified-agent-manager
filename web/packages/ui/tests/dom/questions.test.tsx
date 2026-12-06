@@ -11,7 +11,7 @@ import { composer, log, openTask } from './render';
 const box = () => within(composer().form!);
 // Within the composer: the sidebar's Needs you row has its own Answer.
 const answerButton = () => box().getByRole('button', { name: /^Answer|^Submitting/ });
-const declineButton = () => screen.getByRole('button', { name: 'Decline' });
+const declineButton = () => box().getByRole('button', { name: 'Decline' });
 const textFile = () => new File(['hello from a log\n'], 'build.log', { type: 'text/plain' });
 
 /** Opens another Task by its hash, as the sidebar does; the composer remounts for it. */
@@ -142,12 +142,12 @@ describe('answering from the composer', () => {
 
   test('files cannot go with an answer: Attach says why and a file is refused', async () => {
     const { user, mock } = await openTask('t16');
-    const attach = screen.getByRole('button', { name: /^Attach files/ });
+    const attach = box().getByRole('button', { name: /^Attach files/ });
     expect(attach.getAttribute('aria-disabled')).toBe('true');
     expect(attach.getAttribute('aria-label')).toBe('Attach files. Answer the question first.');
     await user.upload(document.querySelector<HTMLInputElement>('form input[type="file"]')!, textFile());
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Answer the question first.');
-    expect(screen.queryByRole('button', { name: 'Remove build.log' })).toBeNull();
+    expect(box().queryByRole('button', { name: 'Remove build.log' })).toBeNull();
     expect(mock.received).toEqual([]);
   });
 
@@ -159,13 +159,13 @@ describe('answering from the composer', () => {
     const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
     const { user, mock } = await openTask('t16');
-    const attach = screen.getByRole('button', { name: /^Attach files/ });
+    const attach = box().getByRole('button', { name: /^Attach files/ });
     expect(attach.getAttribute('aria-disabled')).toBeNull();
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     expect(input.accept).toBe('image/png');
     fireEvent.paste(composer(), { clipboardData: { files: [textFile()], getData: () => '' } });
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'An answer takes images only.');
-    expect(screen.queryByRole('button', { name: 'Remove build.log' })).toBeNull();
+    expect(box().queryByRole('button', { name: 'Remove build.log' })).toBeNull();
     await user.upload(input, new File([new Uint8Array([137, 80, 78, 71])], 'error.png', { type: 'image/png' }));
     await waitFor(() => expect(answerButton().getAttribute('aria-disabled')).toBeNull());
     await user.click(answerButton());
@@ -192,17 +192,19 @@ describe('answering from the composer', () => {
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
     expect(mock.received[0].body.reject).toBe(true);
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull());
+    await waitFor(() => expect(box().queryByRole('button', { name: 'Decline' })).toBeNull());
     expect(composer().placeholder).toBe('Send now to guide this turn, or after it…');
   });
 
   test('the task draft is kept while answering and comes back once the question is answered', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime: true });
+    onTestFinished(() => vi.useRealTimers());
     localStorage.setItem('uam.draft.t16', JSON.stringify({ text: 'half a thought', files: [], attachments: [] }));
     const { user } = await openTask('t16');
     expect(composer().value).toBe('');
     await user.type(composer(), 'Once is enough');
     // Typing pauses longer than both the draft delay and the arrival guard (the question arrived over a saved draft).
-    await new Promise((r) => setTimeout(r, ARRIVAL_GUARD_MS + 50));
+    await vi.advanceTimersByTimeAsync(ARRIVAL_GUARD_MS + 50);
     expect(localStorage.getItem('uam.draft.t16')).toContain('half a thought');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByText('Pick a bound for the retry, or describe one')).toBeNull());
@@ -302,13 +304,15 @@ describe('a recommended option', () => {
   });
 
   test('typing replaces it, the typed text alone is sent, and the task draft comes back', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime: true });
+    onTestFinished(() => vi.useRealTimers());
     localStorage.setItem('uam.draft.t17', JSON.stringify({ text: 'half a thought', files: [], attachments: [] }));
     const { user, mock } = await openTask('t17');
     expect(composer().value).toBe('');
     expect(recommended().getAttribute('aria-checked')).toBe('true');
     await user.type(composer(), 'bun');
     // Wait past both the 250ms draft debounce and the 600ms arrival guard (the question arrived over a saved draft).
-    await new Promise((r) => setTimeout(r, ARRIVAL_GUARD_MS + 50));
+    await vi.advanceTimersByTimeAsync(ARRIVAL_GUARD_MS + 50);
     expect(composer().value).toBe('bun');
     expect(recommended().getAttribute('aria-checked')).toBe('false');
     expect(localStorage.getItem('uam.draft.t17')).toContain('half a thought');

@@ -64,6 +64,7 @@ func stillWaits(t *testing.T, m *Manager, id, ixID string) {
 }
 
 func TestHeldRequestsAReviewerApprovesRunOnce(t *testing.T) {
+	t.Parallel()
 	m, prov, conv, s, project := heldThread(t)
 	decides(prov, "approve")
 	conv.EmitInteraction(heldCommand("unread", `eval "$BUILD_CMD"`))
@@ -110,6 +111,7 @@ func TestHeldRequestsAReviewerApprovesRunOnce(t *testing.T) {
 // Credential files and uam's own API are never reviewed, alone or beside a
 // reason a review may weigh; neither are calls preToolUse made ask.
 func TestHeldRequestsWithAnIneligibleReasonAreNeverReviewed(t *testing.T) {
+	t.Parallel()
 	m, prov, conv, s, project := heldThread(t)
 	decides(prov, "approve")
 	requests := map[string]agentapi.Interaction{
@@ -142,6 +144,7 @@ func TestHeldRequestsWithAnIneligibleReasonAreNeverReviewed(t *testing.T) {
 // The CLI raises a request for a shell call preToolUse made ask: one asked
 // only because uam could not read it is reviewed, any other is not.
 func TestHeldReviewOfCallsPreToolUseMadeAsk(t *testing.T) {
+	t.Parallel()
 	m, prov, conv, s, _ := heldThread(t)
 	decides(prov, "approve")
 	for id, command := range map[string]string{"call_unread": `eval "$BUILD_CMD"`, "call_env": "cat .env"} {
@@ -162,6 +165,7 @@ func TestHeldReviewOfCallsPreToolUseMadeAsk(t *testing.T) {
 // The agent's own text is cut and kept apart from what uam found; a
 // command too long to show whole is not reviewed.
 func TestHeldReviewEvidenceIsWholeOrNone(t *testing.T) {
+	t.Parallel()
 	m, prov, conv, s, _ := heldThread(t)
 	decides(prov, "ask_owner")
 	forged := heldCommand("forged", `eval "$BUILD_CMD"`)
@@ -181,6 +185,7 @@ func TestHeldReviewEvidenceIsWholeOrNone(t *testing.T) {
 }
 
 func TestHeldRequestsStayWithTheOwnerUnlessApproved(t *testing.T) {
+	t.Parallel()
 	for name, hook := range map[string]func(context.Context, agentapi.DecisionRequest) (agentapi.DecisionAnswer, error){
 		"asked_owner": func(context.Context, agentapi.DecisionRequest) (agentapi.DecisionAnswer, error) {
 			return agentapi.DecisionAnswer{Choice: "ask_owner"}, nil
@@ -199,6 +204,7 @@ func TestHeldRequestsStayWithTheOwnerUnlessApproved(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			m, prov, conv, s, _ := heldThread(t)
 			prov.SetDecisionHook(hook)
 			conv.EmitInteraction(heldCommand("unread", `eval "$BUILD_CMD"`))
@@ -218,6 +224,7 @@ func TestHeldRequestsStayWithTheOwnerUnlessApproved(t *testing.T) {
 // The owner's answer during a review, a switch out of yolo (even one back
 // again) or the setting turned off: the review's approval answers nothing.
 func TestHeldReviewApprovalIsIgnoredWhenThingsChanged(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]func(*testing.T, *Manager, *webSession){
 		"owner answered": func(t *testing.T, m *Manager, s *webSession) {
 			if _, err := m.Answer(s.id, "unread", agentapi.Answer{Decision: "deny"}); err != nil {
@@ -243,6 +250,7 @@ func TestHeldReviewApprovalIsIgnoredWhenThingsChanged(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			m, prov, conv, s, _ := heldThread(t)
 			started, release := make(chan struct{}), make(chan struct{})
 			prov.SetDecisionHook(func(ctx context.Context, _ agentapi.DecisionRequest) (agentapi.DecisionAnswer, error) {
@@ -274,6 +282,7 @@ func TestHeldReviewApprovalIsIgnoredWhenThingsChanged(t *testing.T) {
 }
 
 func TestHeldRequestsAreNotReviewedWithTheSettingOffOrOutsideYolo(t *testing.T) {
+	t.Parallel()
 	m, prov, conv, s, _ := heldThread(t)
 	decides(prov, "approve")
 	if _, err := m.UpdateSettings(SettingsPatch{ReviewHeld: new(bool)}); err != nil {

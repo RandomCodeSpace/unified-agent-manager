@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -77,13 +78,13 @@ type tempGrants struct {
 	ttl                                  time.Duration
 }
 
-func newTempGrants(m *Manager) *tempGrants {
+func newTempGrants(m *Manager, tempDir, runtimeDir string) *tempGrants {
 	ctx, cancel := context.WithCancel(context.Background())
 	g := &tempGrants{manager: m, ctx: ctx, cancel: cancel, entries: make(map[string]*tempGrant),
 		ops: make(chan struct{}, maxGrantOps), ttl: grantTTL}
 	// Pin configuration before NewServer returns: a later rename cannot
 	// cause the first request to mistake a replacement for the runtime root.
-	g.roots, g.rootErr = openGrantRoots(os.TempDir(), daemonruntime.DefaultDir())
+	g.roots, g.rootErr = openGrantRoots(cmp.Or(tempDir, os.TempDir()), cmp.Or(runtimeDir, daemonruntime.DefaultDir()))
 	m.mu.Lock()
 	if m.closed {
 		g.closed = true

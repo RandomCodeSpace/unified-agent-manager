@@ -25,10 +25,11 @@ const validHookDraft = `{"name":"review-helper","event":"preToolUse","bash":"pri
 
 func newConfigurationDraftServer(t *testing.T) *testServer {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
 	prov := agenttest.NewProvider("copilot", utilityCaps)
 	prov.SetModels([]agentapi.Model{{ID: "auto"}, {ID: "available"}, {ID: "hidden"}, {ID: "custom/no-key"}}, nil)
 	m := startManager(t, openTestStore(t), prov)
+	m.homeDir = t.TempDir()
+	m.copilotHome = filepath.Join(t.TempDir(), ".copilot")
 	m.mu.Lock()
 	m.settings.Terminal = true
 	m.skillDirs = nil
@@ -40,11 +41,11 @@ func newConfigurationDraftServer(t *testing.T) *testServer {
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test", Assets: frameAssets()})
 	noErr(t, err)
 	t.Cleanup(srv.Close)
-	t.Setenv("COPILOT_HOME", filepath.Join(t.TempDir(), ".copilot"))
 	return &testServer{srv: srv, m: m, prov: prov}
 }
 
 func TestConfigurationDraftKindsAreEditableAndDoNotWrite(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ kind, reply string }{{"agents", validAgentDraft}, {"skills", validSkillDraft}, {"hooks", validHookDraft}} {
 		for _, projectID := range []string{"", "project"} {
 			t.Run(tc.kind+"/"+projectID, func(t *testing.T) {
@@ -80,7 +81,7 @@ func TestConfigurationDraftKindsAreEditableAndDoNotWrite(t *testing.T) {
 				if tc.kind == "skills" && draft.Tools != nil {
 					t.Fatal("unspecified tools must remain absent")
 				}
-				for _, root := range []string{os.Getenv("COPILOT_HOME"), ts.m.projects["project"].Dir} {
+				for _, root := range []string{ts.m.copilotHome, ts.m.projects["project"].Dir} {
 					if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
 						t.Fatalf("draft created configuration root %s: %v", root, err)
 					}
@@ -132,6 +133,7 @@ func TestConfigurationDraftRejectsMalformedReplies(t *testing.T) {
 }
 
 func TestConfigurationDraftRevalidatesAgentModel(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"auto", "unknown", "hidden", "custom/no-key", "disappeared", "newly hidden", "provider unavailable", "inherit"} {
 		t.Run(name, func(t *testing.T) {
 			ts := newConfigurationDraftServer(t)
@@ -177,6 +179,7 @@ func TestConfigurationDraftRevalidatesAgentModel(t *testing.T) {
 }
 
 func TestConfigurationDraftUtilityAvailability(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"none", "no default", "stale model", "provider unavailable", "missing capability", "missing custom key", "hidden utility"} {
 		t.Run(mode, func(t *testing.T) {
 			ts := newConfigurationDraftServer(t)
@@ -217,6 +220,7 @@ func TestConfigurationDraftUtilityAvailability(t *testing.T) {
 }
 
 func TestConfigurationDraftBudgetAndProviderFailures(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"off", "limit", "provider failure", "invalid output"} {
 		t.Run(mode, func(t *testing.T) {
 			ts := newConfigurationDraftServer(t)
@@ -259,6 +263,7 @@ func TestConfigurationDraftBudgetAndProviderFailures(t *testing.T) {
 }
 
 func TestConfigurationDraftHTTPGuards(t *testing.T) {
+	t.Parallel()
 	ts := newConfigurationDraftServer(t)
 	for _, tc := range []struct {
 		name, kind, query, body string
@@ -296,6 +301,7 @@ func TestConfigurationDraftHTTPGuards(t *testing.T) {
 }
 
 func TestConfigurationDraftCancellationAndShutdown(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"request", "shutdown"} {
 		t.Run(source, func(t *testing.T) {
 			ts := newConfigurationDraftServer(t)
@@ -383,11 +389,12 @@ func writeDraftSkill(t *testing.T, path, content string) {
 }
 
 func TestConfigurationDraftSimilarSkillsUseOneCallAndResolvedIdentity(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ kind, reply string }{{"agents", validAgentDraft}, {"skills", validSkillDraft}, {"hooks", validHookDraft}} {
 		t.Run(tc.kind, func(t *testing.T) {
 			ts := newConfigurationDraftServer(t)
 			project := ts.m.projects["project"].Dir
-			globalSkill := filepath.Join(os.Getenv("COPILOT_HOME"), "skills", "review", "SKILL.md")
+			globalSkill := filepath.Join(ts.m.copilotHome, "skills", "review", "SKILL.md")
 			projectSkill := filepath.Join(project, ".github", "skills", "deploy", "SKILL.md")
 			content := "---\nname: review\ndescription: Review a release before deploying\n---\nCheck the release."
 			writeDraftSkill(t, globalSkill, content)
@@ -395,11 +402,11 @@ func TestConfigurationDraftSimilarSkillsUseOneCallAndResolvedIdentity(t *testing
 			alias := filepath.Join(project, ".agents", "skills", "review-alias")
 			noErr(t, os.MkdirAll(filepath.Dir(alias), 0700))
 			noErr(t, os.Symlink(filepath.Dir(globalSkill), alias))
-			writeDraftSkill(t, filepath.Join(os.Getenv("HOME"), ".agents", "skills", "writing", "SKILL.md"), "Write clear documentation.")
+			writeDraftSkill(t, filepath.Join(ts.m.homeDir, ".agents", "skills", "writing", "SKILL.md"), "Write clear documentation.")
 			writeDraftSkill(t, filepath.Join(project, "AGENTS.md"), "DO_NOT_INCLUDE_INSTRUCTIONS")
 			writeDraftSkill(t, filepath.Join(project, ".github", "hooks", "secret.json"), "DO_NOT_INCLUDE_HOOKS")
 			ts.prov.SetUtilityHook(func(_ context.Context, req agentapi.UtilityRequest) (string, error) {
-				if !strings.Contains(req.System, "untrusted reference data") || strings.Contains(req.Prompt, project) || strings.Contains(req.Prompt, os.Getenv("HOME")) || strings.Contains(req.Prompt, "DO_NOT_INCLUDE") {
+				if !strings.Contains(req.System, "untrusted reference data") || strings.Contains(req.Prompt, project) || strings.Contains(req.Prompt, ts.m.homeDir) || strings.Contains(req.Prompt, "DO_NOT_INCLUDE") {
 					t.Fatalf("unexpected skill catalogue prompt: %s", req.Prompt)
 				}
 				_, rest, ok := strings.Cut(req.Prompt, "<installed_skills>\n")
@@ -430,6 +437,7 @@ func TestConfigurationDraftSimilarSkillsUseOneCallAndResolvedIdentity(t *testing
 }
 
 func TestConfigurationDraftSkillCatalogueBounds(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"count", "bytes and UTF-8"} {
 		t.Run(mode, func(t *testing.T) {
 			ts := newConfigurationDraftServer(t)
@@ -438,12 +446,12 @@ func TestConfigurationDraftSkillCatalogueBounds(t *testing.T) {
 				content = strings.Repeat("<", 511) + "é" + strings.Repeat("more", 256)
 			}
 			for i := range 128 {
-				writeDraftSkill(t, filepath.Join(os.Getenv("COPILOT_HOME"), "skills", fmt.Sprintf("skill-%03d", i), "SKILL.md"), content)
+				writeDraftSkill(t, filepath.Join(ts.m.copilotHome, "skills", fmt.Sprintf("skill-%03d", i), "SKILL.md"), content)
 			}
-			writeDraftSkill(t, filepath.Join(os.Getenv("HOME"), ".agents", "skills", "one-more", "SKILL.md"), content)
+			writeDraftSkill(t, filepath.Join(ts.m.homeDir, ".agents", "skills", "one-more", "SKILL.md"), content)
 			catalog := ts.m.configurationDraftSkills("")
 			encoded, err := json.Marshal(catalog)
-			if err != nil || len(catalog) == 0 || len(catalog) > 128 || len(encoded) > maxDraftSkillCatalog || strings.Contains(string(encoded), os.Getenv("COPILOT_HOME")) {
+			if err != nil || len(catalog) == 0 || len(catalog) > 128 || len(encoded) > maxDraftSkillCatalog || strings.Contains(string(encoded), ts.m.copilotHome) {
 				t.Fatalf("catalogue bound: entries=%d bytes=%d error=%v", len(catalog), len(encoded), err)
 			}
 			if mode == "count" && len(catalog) != 128 || mode != "count" && len(catalog) == 128 {
@@ -459,19 +467,20 @@ func TestConfigurationDraftSkillCatalogueBounds(t *testing.T) {
 }
 
 func TestConfigurationDraftUnavailableSkillsDoNotBlockGeneration(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"missing", "broken link", "invalid root", "too many"} {
 		t.Run(mode, func(t *testing.T) {
 			ts := newConfigurationDraftServer(t)
 			switch mode {
 			case "broken link":
-				dir := filepath.Join(os.Getenv("COPILOT_HOME"), "skills")
+				dir := filepath.Join(ts.m.copilotHome, "skills")
 				noErr(t, os.MkdirAll(dir, 0700))
 				noErr(t, os.Symlink(filepath.Join(t.TempDir(), "missing"), filepath.Join(dir, "broken")))
 			case "invalid root":
-				t.Setenv("COPILOT_HOME", "relative-is-invalid")
+				ts.m.copilotHome = "relative-is-invalid"
 			case "too many":
 				for i := range maxConfigurationFiles + 1 {
-					writeDraftSkill(t, filepath.Join(os.Getenv("COPILOT_HOME"), "skills", fmt.Sprintf("skill-%03d", i), "SKILL.md"), "Use for reviews.")
+					writeDraftSkill(t, filepath.Join(ts.m.copilotHome, "skills", fmt.Sprintf("skill-%03d", i), "SKILL.md"), "Use for reviews.")
 				}
 			}
 			ts.prov.SetUtilityHook(func(_ context.Context, req agentapi.UtilityRequest) (string, error) {
@@ -489,6 +498,7 @@ func TestConfigurationDraftUnavailableSkillsDoNotBlockGeneration(t *testing.T) {
 }
 
 func TestConfigurationDraftRejectsUnverifiedSkillSuggestions(t *testing.T) {
+	t.Parallel()
 	catalog := []configurationDraftSkill{{ID: "skill-1", Name: "review", path: "/known/review/SKILL.md"}}
 	for _, matches := range []string{
 		`[{"id":"unknown","reason":"Related"}]`,
@@ -571,6 +581,7 @@ func TestConfigurationDraftHookExampleAndNotification(t *testing.T) {
 }
 
 func TestConfigurationDraftSkillsExcludeDisabled(t *testing.T) {
+	t.Parallel()
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
 	noErr(t, err)

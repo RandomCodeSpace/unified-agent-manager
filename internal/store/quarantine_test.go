@@ -99,9 +99,6 @@ func TestFirstLoadSetAsideRefusesWritesUntilRestart(t *testing.T) {
 	if err := s.Update(func(cfg *Config) error { cfg.DefaultAgent = "copilot"; return nil }); !errors.Is(err, ErrSetAside) {
 		t.Fatalf("update after a first-read set-aside = %v, want %v", err, ErrSetAside)
 	}
-	if err := s.Save(DefaultConfig()); !errors.Is(err, ErrSetAside) {
-		t.Fatalf("save after a first-read set-aside = %v", err)
-	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("a new state was written after the set-aside: %v", err)
 	}
@@ -137,9 +134,6 @@ func TestSetAsideAfterLoadRefusesWrites(t *testing.T) {
 		if err := s.Update(func(*Config) error { return nil }); !errors.Is(err, ErrSetAside) {
 			t.Fatalf("update %d after set-aside = %v, want %v", i, err, ErrSetAside)
 		}
-	}
-	if err := s.Save(DefaultConfig()); !errors.Is(err, ErrSetAside) {
-		t.Fatalf("save after set-aside = %v", err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("defaults were written over the set-aside file: %v", err)

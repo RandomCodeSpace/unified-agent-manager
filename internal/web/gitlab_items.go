@@ -555,61 +555,69 @@ func gitLabWorkItemLink(gate glabGate, link gitLabGraphLink) GitLabWorkItemLink 
 	return out
 }
 
-func (m *Manager) gitLabWorkItem(ctx context.Context, id, raw string) (out GitLabWorkItem, err error) {
+func (m *Manager) withGitLabItemGate(ctx context.Context, id string, fn func(gate glabGate) error) (err error) {
 	m.gitlab.work.Lock()
 	defer m.gitlab.work.Unlock()
 	gate, err := m.gitLabItemGate(ctx, id)
 	if err != nil {
-		return out, err
+		return err
 	}
 	defer func() {
 		m.gitLabRememberBackoff(gate.Host, err)
 		err = gitLabReviewError(err)
 	}()
-	ref, ok := parseGitLabItemRef(raw, gate.Path)
-	if !ok || (ref.kind != "issue" && ref.kind != "epic") {
-		return out, newError(http.StatusBadRequest, "invalid work item")
-	}
-	projectID, err := m.gitLabProjectID(ctx, gate)
-	if err != nil {
-		return out, err
-	}
-	return readGitLabWorkItem(ctx, gate, projectID, ref)
+	return fn(gate)
+}
+
+func (m *Manager) withGitLabProject(ctx context.Context, id string, fn func(gate glabGate, projectID int64) error) error {
+	return m.withGitLabItemGate(ctx, id, func(gate glabGate) error {
+		projectID, err := m.gitLabProjectID(ctx, gate)
+		if err != nil {
+			return err
+		}
+		return fn(gate, projectID)
+	})
+}
+
+func (m *Manager) gitLabWorkItem(ctx context.Context, id, raw string) (out GitLabWorkItem, err error) {
+	err = m.withGitLabItemGate(ctx, id, func(gate glabGate) error {
+		ref, ok := parseGitLabItemRef(raw, gate.Path)
+		if !ok || (ref.kind != "issue" && ref.kind != "epic") {
+			return newError(http.StatusBadRequest, "invalid work item")
+		}
+		projectID, err := m.gitLabProjectID(ctx, gate)
+		if err != nil {
+			return err
+		}
+		out, err = readGitLabWorkItem(ctx, gate, projectID, ref)
+		return err
+	})
+	return out, err
 }
 
 func (m *Manager) gitLabPipelineDetail(ctx context.Context, id string, pipelineID int64) (out GitLabPipelineDetail, err error) {
 	if pipelineID <= 0 {
 		return out, newError(http.StatusBadRequest, "invalid pipeline ID")
 	}
-	m.gitlab.work.Lock()
-	defer m.gitlab.work.Unlock()
-	gate, err := m.gitLabItemGate(ctx, id)
-	if err != nil {
-		return out, err
-	}
-	defer func() {
-		m.gitLabRememberBackoff(gate.Host, err)
-		err = gitLabReviewError(err)
-	}()
-	projectID, err := m.gitLabProjectID(ctx, gate)
-	if err != nil {
-		return out, err
-	}
-	base := "projects/" + strconv.FormatInt(projectID, 10)
-	var pipeline gitLabPipelineResponse
-	if _, err = gitLabGetJSON(ctx, gate, fmt.Sprintf("%s/pipelines/%d", base, pipelineID), &pipeline); err != nil {
-		return out, err
-	}
-	if pipeline.ID != pipelineID || pipeline.ProjectID != projectID {
-		return out, errors.New("GitLab returned a different pipeline")
-	}
-	pipeline.Status, pipeline.Ref, pipeline.SHA = displaytext.Sanitize(pipeline.Status), displaytext.Sanitize(pipeline.Ref), displaytext.Sanitize(pipeline.SHA)
-	pipeline.WebURL = gitLabSafeURL(gate, pipeline.WebURL)
-	jobs, err := gitLabReadJobs(ctx, gate, base, pipeline)
-	if err != nil {
-		return out, err
-	}
-	return GitLabPipelineDetail{Pipeline: pipeline.GitLabPipeline, Jobs: jobs}, nil
+	err = m.withGitLabProject(ctx, id, func(gate glabGate, projectID int64) error {
+		base := "projects/" + strconv.FormatInt(projectID, 10)
+		var pipeline gitLabPipelineResponse
+		if _, err := gitLabGetJSON(ctx, gate, fmt.Sprintf("%s/pipelines/%d", base, pipelineID), &pipeline); err != nil {
+			return err
+		}
+		if pipeline.ID != pipelineID || pipeline.ProjectID != projectID {
+			return errors.New("GitLab returned a different pipeline")
+		}
+		pipeline.Status, pipeline.Ref, pipeline.SHA = displaytext.Sanitize(pipeline.Status), displaytext.Sanitize(pipeline.Ref), displaytext.Sanitize(pipeline.SHA)
+		pipeline.WebURL = gitLabSafeURL(gate, pipeline.WebURL)
+		jobs, err := gitLabReadJobs(ctx, gate, base, pipeline)
+		if err != nil {
+			return err
+		}
+		out = GitLabPipelineDetail{Pipeline: pipeline.GitLabPipeline, Jobs: jobs}
+		return nil
+	})
+	return out, err
 }
 
 // gitLabProjectReview reads any merge request of the Thread's project and its
@@ -619,60 +627,39 @@ func (m *Manager) gitLabProjectReview(ctx context.Context, id string, iid int64)
 	if iid <= 0 {
 		return out, newError(http.StatusBadRequest, "invalid merge request")
 	}
-	m.gitlab.work.Lock()
-	defer m.gitlab.work.Unlock()
-	gate, err := m.gitLabItemGate(ctx, id)
-	if err != nil {
-		return out, err
-	}
-	defer func() {
-		m.gitLabRememberBackoff(gate.Host, err)
-		err = gitLabReviewError(err)
-	}()
-	projectID, err := m.gitLabProjectID(ctx, gate)
-	if err != nil {
-		return out, err
-	}
-	base := fmt.Sprintf("projects/%d/merge_requests/%d", projectID, iid)
-	var mr gitLabReviewMRResponse
-	if _, err = gitLabGetJSON(ctx, gate, base, &mr); err != nil {
-		return out, err
-	}
-	if mr.IID != iid || mr.ProjectID != projectID {
-		return out, errors.New("GitLab returned a different merge request")
-	}
-	out.MergeRequest = gitLabReviewMR(gate, mr)
-	if err = readGitLabDiscussions(ctx, gate, base, &out); err != nil {
-		return out, err
-	}
-	out.CheckedAt = m.now()
-	return out, nil
+	err = m.withGitLabProject(ctx, id, func(gate glabGate, projectID int64) error {
+		base := fmt.Sprintf("projects/%d/merge_requests/%d", projectID, iid)
+		var mr gitLabReviewMRResponse
+		if _, err := gitLabGetJSON(ctx, gate, base, &mr); err != nil {
+			return err
+		}
+		if mr.IID != iid || mr.ProjectID != projectID {
+			return errors.New("GitLab returned a different merge request")
+		}
+		out.MergeRequest = gitLabReviewMR(gate, mr)
+		if err := readGitLabDiscussions(ctx, gate, base, &out); err != nil {
+			return err
+		}
+		out.CheckedAt = m.now()
+		return nil
+	})
+	return out, err
 }
 
 // gitLabProjectTrace reads a job log of any pipeline of the Thread's project.
 func (m *Manager) gitLabProjectTrace(ctx context.Context, id string, pipelineID, jobID int64) (out GitLabJobTrace, err error) {
-	m.gitlab.work.Lock()
-	defer m.gitlab.work.Unlock()
-	gate, err := m.gitLabItemGate(ctx, id)
-	if err != nil {
-		return out, err
-	}
-	defer func() {
-		m.gitLabRememberBackoff(gate.Host, err)
-		err = gitLabReviewError(err)
-	}()
-	projectID, err := m.gitLabProjectID(ctx, gate)
-	if err != nil {
-		return out, err
-	}
-	job, err := readGitLabJob(ctx, gate, projectID, jobID)
-	if err != nil {
-		return out, err
-	}
-	if job.pipelineID != pipelineID {
-		return out, newError(http.StatusNotFound, "job does not belong to this pipeline")
-	}
-	return readGitLabJobTrace(ctx, gate, projectID, jobID)
+	err = m.withGitLabProject(ctx, id, func(gate glabGate, projectID int64) error {
+		job, err := readGitLabJob(ctx, gate, projectID, jobID)
+		if err != nil {
+			return err
+		}
+		if job.pipelineID != pipelineID {
+			return newError(http.StatusNotFound, "job does not belong to this pipeline")
+		}
+		out, err = readGitLabJobTrace(ctx, gate, projectID, jobID)
+		return err
+	})
+	return out, err
 }
 
 // gitLabOrigin names the Thread's signed-in GitLab project, so the

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -13,8 +14,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
-// The CLI serves a whole journal for every window, subagent, plan and Fusion
-// read. journalCache keeps what the last reads folded, at most
+// The CLI serves a whole journal for every window, subagent, plan, Fusion,
+// patch and branch boundary read. journalCache keeps what the last reads folded, at most
 // journalCacheEntries folds holding journalCacheBytes together, so a read of
 // an unchanged journal, such as a transcript paging back, is answered from
 // memory.
@@ -172,6 +173,53 @@ func (p *webProvider) foldEvents(ctx context.Context, client sdkClient, key jour
 		keep(rec, rec.bytes)
 	}
 	return err
+}
+
+// boundaryFold is a journal's branch boundary steps, in order, with what
+// every event of it decides: the last event's ID and whether one has no
+// usable ID. It stops growing once it is too large to keep.
+type boundaryFold struct {
+	steps   []boundaryStep
+	tail    string
+	invalid bool
+	bytes   int
+}
+
+// foldBoundary folds conv's journal into step, oldest first, as its branch
+// boundary steps: from the journal cache while the journal is unchanged,
+// otherwise from the CLI in a bounded read that keeps the steps for the next
+// one. It returns the journal's last event ID and whether an event has no
+// usable ID.
+func (p *webProvider) foldBoundary(ctx context.Context, client sdkClient, conv string, step func(boundaryStep)) (tail string, invalid bool, err error) {
+	cached, keep := p.journals.open(journalKey{conv, "boundary"})
+	if kept, ok := cached.(*boundaryFold); ok {
+		for _, st := range kept.steps {
+			step(st)
+		}
+		return kept.tail, kept.invalid, nil
+	}
+	rec := &boundaryFold{}
+	err = p.readForward(ctx, &forkJournalClient{sdkClient: client}, conv, func(ev copilot.SessionEvent) {
+		if ev.ID == "" || len(ev.ID) > 256 {
+			rec.invalid = true
+			return
+		}
+		rec.tail = ev.ID
+		st, ok := boundaryStepOf(ev)
+		if !ok {
+			return
+		}
+		if keep != nil && rec.bytes <= journalCacheBytes {
+			rec.steps, rec.bytes = append(rec.steps, st), rec.bytes+len(st.event)+len(st.owner)+boundaryStepBytes
+		}
+		step(st)
+	})
+	// Only the last event's ID outlives the read, as a copy of its own.
+	rec.tail = strings.Clone(rec.tail)
+	if err == nil && keep != nil {
+		keep(rec, rec.bytes+len(rec.tail))
+	}
+	return rec.tail, rec.invalid, err
 }
 
 // itemFold is one agent's transcript as its journal yields it: every item of

@@ -2,6 +2,8 @@ package store
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -121,5 +123,111 @@ func TestClearedAgentAndNativeChangesStayCleared(t *testing.T) {
 	ok(t, err)
 	if strings.Contains(string(encoded), "reviewer") || strings.Contains(string(encoded), "native_changes") {
 		t.Fatalf("saved = %s", encoded)
+	}
+}
+
+func hasJSONPath(t *testing.T, data []byte, keys ...string) bool {
+	t.Helper()
+	var current any
+	ok(t, json.Unmarshal(data, &current))
+	for _, key := range keys {
+		object, ok := current.(map[string]any)
+		if !ok {
+			return false
+		}
+		current, ok = object[key]
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// Existing schema-v4 files containing retired TUI-era keys ("profiles", "ui",
+// "default_profile", "pr", "profile", "profile_overrides", "exit", "overrides")
+// load cleanly and round-trip verbatim through the unknown-field overflow.
+func TestLegacyTUIFieldsRoundTripVerbatim(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	doc := []byte(`{"schema_version":4,"default_profile":"focused","profiles":{"focused":{"mouse":"off","back_detach":false,"profile_extension":{"value":7}}},"ui":{"group_by_dir":true,"sort":"state","peek_width":80},"sessions":{"claude:abc12345":{"id":"abc12345","agent":"claude","tmux_session":"uam-claude-abc12345","profile":"focused","profile_overrides":{"back_detach":false},"pr":{"url":"https://github.com/o/r/pull/42","number":42},"exit":{"code":0},"overrides":{"k":"v"},"session_extension":{"value":9}}}}`)
+	ok(t, os.WriteFile(path, doc, 0o600))
+	s, err := Open(path)
+	ok(t, err)
+	cfg, err := s.Load()
+	ok(t, err)
+	if _, found := cfg.Sessions["claude:abc12345"]; !found {
+		t.Fatalf("session dropped: %+v", cfg.Sessions)
+	}
+	ok(t, s.Update(func(*Config) error { return nil }))
+	after, err := os.ReadFile(path)
+	ok(t, err)
+	for _, keys := range [][]string{
+		{"default_profile"},
+		{"profiles", "focused", "profile_extension"},
+		{"ui", "peek_width"},
+		{"sessions", "claude:abc12345", "profile"},
+		{"sessions", "claude:abc12345", "profile_overrides", "back_detach"},
+		{"sessions", "claude:abc12345", "pr", "number"},
+		{"sessions", "claude:abc12345", "exit", "code"},
+		{"sessions", "claude:abc12345", "overrides", "k"},
+		{"sessions", "claude:abc12345", "session_extension"},
+	} {
+		if !hasJSONPath(t, after, keys...) {
+			t.Fatalf("legacy/unknown key %v dropped: %s", keys, after)
+		}
+	}
+}
+
+func TestRuntimeClientStateIsNotPersisted(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	doc := []byte(`{"schema_version":4,"sessions":{"claude:abc12345":{"id":"abc12345","agent":"claude","tmux_session":"uam-claude-abc12345","session_extension":"keep","client_id":"client-1","controller_id":"client-1","requested_role":"controller","assigned_role":"controller","terminal_width":120,"terminal_height":40,"capabilities":["framed_output"],"negotiated_protocol_version":2}}}`)
+	ok(t, os.WriteFile(path, doc, 0o600))
+	s, err := Open(path)
+	ok(t, err)
+	ok(t, s.Update(func(*Config) error { return nil }))
+	after, err := os.ReadFile(path)
+	ok(t, err)
+	for _, field := range runtimeKeys {
+		if hasJSONPath(t, after, "sessions", "claude:abc12345", field) {
+			t.Fatalf("runtime field %q persisted: %s", field, after)
+		}
+	}
+	if !hasJSONPath(t, after, "sessions", "claude:abc12345", "session_extension") {
+		t.Fatalf("legitimate unknown field was dropped with runtime state: %s", after)
+	}
+}
+
+func TestRuntimeClientStateAtConfigRootIsNotPersisted(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	runtimeFields := []string{
+		"client_id", "client_ids", "client_role", "controller", "controller_id",
+		"controller_client_id", "controller_role", "role", "requested_role", "assigned_role",
+		"terminal_width", "terminal_height", "terminal_columns", "terminal_rows",
+		"terminal_dimensions", "terminal_size", "capability", "capabilities",
+		"capability_response", "capability_responses", "protocol_version",
+		"negotiated_protocol_version",
+	}
+	doc := map[string]any{
+		"schema_version": 4,
+		"sessions":       map[string]any{},
+		"root_extension": map[string]any{"preserve": true},
+	}
+	for _, field := range runtimeFields {
+		doc[field] = "forbidden-runtime-state"
+	}
+	data, err := json.Marshal(doc)
+	ok(t, err)
+	ok(t, os.WriteFile(path, data, 0o600))
+	s, err := Open(path)
+	ok(t, err)
+	ok(t, s.Update(func(*Config) error { return nil }))
+	after, err := os.ReadFile(path)
+	ok(t, err)
+	for _, field := range runtimeFields {
+		if hasJSONPath(t, after, field) {
+			t.Errorf("root runtime field %q persisted: %s", field, after)
+		}
+	}
+	if !hasJSONPath(t, after, "root_extension") {
+		t.Fatalf("legitimate root unknown field was dropped: %s", after)
 	}
 }

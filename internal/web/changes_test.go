@@ -22,7 +22,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 )
 
-func gitRepoFixture(t *testing.T) string {
+func gitRepoFixture(t testing.TB) string {
 	t.Helper()
 	git, err := execpath.Resolve("git")
 	if err != nil {
@@ -45,6 +45,7 @@ func gitRepoFixture(t *testing.T) string {
 		noErr(t, os.WriteFile(path, []byte(text), 0o644))
 	}
 	run("init", "-q")
+	writeGitIdentity(t, dir)
 	write("tracked.txt", "one\ntwo\n")
 	write("unchanged.txt", "same\n")
 	run("add", ".")
@@ -267,11 +268,22 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+func writeGitIdentity(t testing.TB, dir string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_WRONLY|os.O_APPEND, 0o600)
+	noErr(t, err)
+	_, err = f.WriteString("[user]\n\tname = Owner\n\temail = owner@example.com\n[commit]\n\tgpgsign = false\n")
+	closeErr := f.Close()
+	noErr(t, err)
+	noErr(t, closeErr)
+}
+
 // branchRepo is a repository with one commit on branch main.
 func branchRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q", "-b", "main")
+	writeGitIdentity(t, dir)
 	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "init")
 	return dir
 }

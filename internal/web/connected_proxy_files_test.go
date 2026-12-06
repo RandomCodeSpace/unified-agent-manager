@@ -31,9 +31,11 @@ func newConnectedFileFixture(t *testing.T) connectedFileFixture {
 	tempRoot := t.TempDir()
 	runtime := filepath.Join(tempRoot, "runtime")
 	noErr(t, os.Mkdir(runtime, 0o700))
-	t.Setenv("TMPDIR", tempRoot)
-	t.Setenv("UAM_SESSION_DIR", runtime)
-	remote := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
+	remote := newTestServer(t, ServerConfig{
+		Assets:          fstest.MapFS{"index.html": {Data: []byte("test")}},
+		grantTempDir:    tempRoot,
+		grantRuntimeDir: runtime,
+	})
 	task, _ := createSession(t, remote.m, remote.prov)
 	noErr(t, os.Mkdir(filepath.Join(task.Workdir, "out"), 0o700))
 	for name, content := range map[string]string{
@@ -81,6 +83,7 @@ func (f connectedFileFixture) readGrant(t *testing.T, method, target string, coo
 }
 
 func TestConnectedFilesPreviewUsesHomeGrantAndCompanionCookie(t *testing.T) {
+	t.Parallel()
 	f := newConnectedFileFixture(t)
 	initial := f.proxy.request(t, "GET", "/api/sessions/"+f.task.ID+"/files/view/out/index.html", "", nil)
 	if initial.StatusCode != http.StatusFound {
@@ -126,6 +129,7 @@ func TestConnectedFilesPreviewUsesHomeGrantAndCompanionCookie(t *testing.T) {
 // Log out on the home instance ends the connected file views opened under that
 // sign-in, and only those.
 func TestConnectedFilesPreviewEndsWithItsSignIn(t *testing.T) {
+	t.Parallel()
 	f := newConnectedFileFixture(t)
 	home, err := url.Parse(f.proxy.server.URL)
 	noErr(t, err)
@@ -164,6 +168,7 @@ func TestConnectedFilesPreviewEndsWithItsSignIn(t *testing.T) {
 }
 
 func TestConnectedFilesRangesHeadDownloadAndConfinement(t *testing.T) {
+	t.Parallel()
 	f := newConnectedFileFixture(t)
 	initial := f.proxy.request(t, "GET", "/api/sessions/"+f.task.ID+"/files/view/bytes.txt?download=1", "", nil)
 	location, cookies := initial.Header.Get("Location"), initial.Cookies()
@@ -198,6 +203,7 @@ func TestConnectedFilesRangesHeadDownloadAndConfinement(t *testing.T) {
 }
 
 func TestConnectedFilesTemporaryGrantRevocationAndURLRewrite(t *testing.T) {
+	t.Parallel()
 	f := newConnectedFileFixture(t)
 	body, _ := json.Marshal(map[string]string{"path": f.temp})
 	response := f.proxy.request(t, "POST", "/api/sessions/"+f.task.ID+"/file-grants", string(body), nil)
@@ -230,6 +236,7 @@ func TestConnectedFilesTemporaryGrantRevocationAndURLRewrite(t *testing.T) {
 }
 
 func TestConnectedFilesUploadAndImageDownload(t *testing.T) {
+	t.Parallel()
 	f := newConnectedFileFixture(t)
 	// A GIF signature is sufficient for the existing attachment sniff contract.
 	data := "GIF89a" + strings.Repeat("\x00", 20)
@@ -358,6 +365,7 @@ func TestConnectedGrantExpiryToleratesClockSkew(t *testing.T) {
 // A connected Thread's published page opens under a key the home issued,
 // scoped to that one version, and loads its relative assets through it.
 func TestConnectedArtifactUsesHomeKeyScopedToItsVersion(t *testing.T) {
+	t.Parallel()
 	f := newConnectedFileFixture(t)
 	noErr(t, os.MkdirAll(filepath.Join(f.task.Workdir, "out", "about"), 0o700))
 	noErr(t, os.WriteFile(filepath.Join(f.task.Workdir, "out", "about", "index.html"), []byte("about"), 0o600))

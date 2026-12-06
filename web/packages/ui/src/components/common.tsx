@@ -1459,25 +1459,32 @@ export function PlainText({ text, className }: Readonly<{ text: string; classNam
   return <p ref={fileDemand} className={cn('break-words whitespace-pre-wrap', className)}>{parts}</p>;
 }
 
+/** Single-line plain text with no Markdown syntax, URLs, HTML entities, or list/heading markers. */
+const PLAIN_MD = /^[A-Za-z0-9 ,.:;?'"()]+$/;
+
 const MarkdownBlock = memo(function MarkdownBlock({ text, streaming, first, breaks, tally, uam, rehypePlugins }: { text: string; streaming: boolean; first: boolean; breaks: boolean; tally: boolean; uam: boolean; rehypePlugins?: Options['rehypePlugins'] }) {
   const source = useMemo(() => ({ text, streaming }), [text, streaming]);
   // With the Thread's GitLab project known, "MR !72" and "pipeline #123" in the text link to it.
   const origin = useContext(GitLabItemsContext)?.origin;
   // A reply that ends its turn with its references in: each number it cites opens them.
   const cited = useCites()?.cited;
+  const plain = !streaming && !cited && !rehypePlugins && !origin && PLAIN_MD.test(text) && !text.includes('://') && (!uam || !/\bUAM\b/.test(text)) && (!tally || !/\d/.test(text));
   const plugins = useMemo(() => {
+    if (plain) return remarkPlugins;
     const base = breaks ? remarkBreakPlugins : remarkPlugins;
     // Rich blocks wait for the block to finish, so a half-written list never flips shape mid-stream.
     const rich: NonNullable<Options['remarkPlugins']> = streaming ? base : [...base, [remarkRich, { first, tally }]];
     const linked = origin ? [...rich, remarkGitLabRefs(origin)] : rich;
     const marked = uam ? [...linked, remarkUam] : linked;
     return cited && !streaming ? [...marked, remarkReferences(cited)] : marked;
-  }, [breaks, origin, streaming, first, tally, cited, uam]);
+  }, [plain, breaks, origin, streaming, first, tally, cited, uam]);
   return (
     <MdContext.Provider value={source}>
-      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={mdComponents} urlTransform={mdUrl}>
-        {text}
-      </ReactMarkdown>
+      {plain ? <p>{text}</p> : (
+        <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={mdComponents} urlTransform={mdUrl}>
+          {text}
+        </ReactMarkdown>
+      )}
     </MdContext.Provider>
   );
 });

@@ -59,7 +59,7 @@ func benchStore(b *testing.B) (*Store, []string) {
 	s, err := Open(filepath.Join(b.TempDir(), "sessions.json"))
 	ok(b, err)
 	cfg := benchConfig(benchSessions)
-	ok(b, s.Save(cfg))
+	ok(b, s.Update(func(c *Config) error { *c = cfg; return nil }))
 	info, err := os.Stat(s.Path())
 	ok(b, err)
 	if info.Size() < 900<<10 || info.Size() > 1200<<10 {

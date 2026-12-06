@@ -469,22 +469,32 @@ func (m *Manager) CompactHistoryPage(id, agent, before, after string) (compactHi
 // compactArgument is the argument tool is shown by and the path it names (toolargs.Compact).
 // shellIDText finds the shell a command tool's result names, e.g.
 // "<command started in background with shellId: 3>".
-var shellIDText = regexp.MustCompile(`shellId: ([^\s>]{1,64})`)
+var shellIDText = regexp.MustCompile(shellIDLead + `([^\s>]{1,64})`)
+
+const shellIDLead = "shellId: "
 
 // shellID is the shellId a tool's input names, else the one a command tool's
 // output reports; "" when neither does.
 func shellID(tool *agentapi.ToolCall) string {
+	if id := inputShellID(tool); id != "" {
+		return id
+	}
+	if commandTools[strings.ToLower(tool.Name)] {
+		if m := shellIDText.FindStringSubmatch(tool.Output); m != nil {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+// inputShellID is the shellId a tool's input names; "" when it names none.
+func inputShellID(tool *agentapi.ToolCall) string {
 	if strings.Contains(tool.Input, `"shellId"`) {
 		var in struct {
 			ShellID string `json:"shellId"`
 		}
 		if json.Unmarshal([]byte(tool.Input), &in) == nil && in.ShellID != "" && len(in.ShellID) <= 64 {
 			return in.ShellID
-		}
-	}
-	if commandTools[strings.ToLower(tool.Name)] {
-		if m := shellIDText.FindStringSubmatch(tool.Output); m != nil {
-			return m[1]
 		}
 	}
 	return ""

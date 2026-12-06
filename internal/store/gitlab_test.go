@@ -29,7 +29,7 @@ func TestWebGitLabReceiptsSurviveReopenAndTaskDeletion(t *testing.T) {
 		},
 	}
 	cfg.WebGitLab = map[string]WebGitLabCommit{"commit-key": want}
-	ok(t, st.Save(cfg))
+	ok(t, st.Update(func(c *Config) error { *c = cfg; return nil }))
 	reopened, err := Open(path)
 	ok(t, err)
 	ok(t, reopened.Update(func(cfg *Config) error {

@@ -47,6 +47,7 @@ func createWithPlace(t *testing.T, ts *testServer, project, place string) (int, 
 // the Thread; until then nothing changes (reading the branches is all the
 // draft does).
 func TestDraftSwitchAppliesAtSend(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	list, err := ts.m.ProjectBranches(t.Context(), project)
@@ -85,6 +86,7 @@ func TestDraftSwitchAppliesAtSend(t *testing.T) {
 
 // A remote branch gets a local branch of the same name tracking it.
 func TestSwitchToARemoteBranchTracksIt(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	code, sum, no := createWithPlace(t, ts, project, `{"mode":"switch","branch":"origin/remote-only","remote":true}`)
@@ -112,6 +114,7 @@ func TestSwitchToARemoteBranchTracksIt(t *testing.T) {
 // A Thread that is not finished keeps the folder on its branch; settled,
 // archived and worktree Threads do not count.
 func TestSwitchWaitsForUnfinishedThreadsInTheFolder(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	other, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Write docs"})
@@ -162,6 +165,7 @@ func TestSwitchWaitsForUnfinishedThreadsInTheFolder(t *testing.T) {
 // Changed tracked files keep the folder from switching to an existing
 // branch, not to a new one (they move along); untracked files do not count.
 func TestUncommittedFilesBlockOnlyAnExistingBranch(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	writeRepoFile(t, repo, "scratch.txt", "untracked\n")
@@ -193,6 +197,7 @@ func TestUncommittedFilesBlockOnlyAnExistingBranch(t *testing.T) {
 
 // A Thread whose conversation does not open leaves the folder as it was.
 func TestFailedCreateSwitchesBack(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	ts.prov.SetOpenError(context.DeadlineExceeded)
@@ -210,6 +215,7 @@ func TestFailedCreateSwitchesBack(t *testing.T) {
 // A started Thread in the Project's folder switches it at once, under the
 // same rules, itself included; a worktree Thread keeps its branch.
 func TestStartedThreadSwitchesTheFolder(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Fix the parser"})

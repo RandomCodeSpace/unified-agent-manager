@@ -27,20 +27,9 @@ const CurrentSchemaVersion = 4
 
 const configFileName = "sessions.json"
 
-// UI defaults and bounds. normalize clamps/coerces out-of-range or unknown
-// on-disk values so a hand-edited or corrupt config can never feed an invalid
-// value downstream (F44).
-const (
-	DefaultAgentName = "copilot"
-	defaultSort      = "state"
-	defaultPeekWidth = 60
-	minPeekWidth     = 20
-	maxPeekWidth     = 200
-)
-
-// knownSorts is the set of sort modes the UI understands; anything else is
-// reset to defaultSort.
-var knownSorts = map[string]struct{}{defaultSort: {}}
+// DefaultAgentName is the fallback agent when an older config has none or
+// names a retired agent.
+const DefaultAgentName = "copilot"
 
 type Mode string
 
@@ -48,16 +37,8 @@ const (
 	ModeYolo Mode = "yolo"
 	ModeSafe Mode = "safe"
 	// ModeAssisted is a web Task's opt-in provider review of permission
-	// requests; Task defaults, profiles and routines never use it.
+	// requests; Task defaults and routines never use it.
 	ModeAssisted Mode = "assisted"
-)
-
-type MousePolicy string
-
-const (
-	MousePolicyAuto MousePolicy = "auto"
-	MousePolicyOn   MousePolicy = "on"
-	MousePolicyOff  MousePolicy = "off"
 )
 
 // Status distinguishes records that should keep behaving as live sessions
@@ -71,12 +52,9 @@ const (
 )
 
 type Config struct {
-	SchemaVersion  int                      `json:"schema_version"`
-	DefaultAgent   string                   `json:"default_agent"`
-	DefaultProfile string                   `json:"default_profile"`
-	Profiles       map[string]Profile       `json:"profiles"`
-	Sessions       map[string]SessionRecord `json:"sessions"`
-	UI             UISettings               `json:"ui"`
+	SchemaVersion int                      `json:"schema_version"`
+	DefaultAgent  string                   `json:"default_agent"`
+	Sessions      map[string]SessionRecord `json:"sessions"`
 	// WebProjects holds the web interface's Projects, keyed by Project ID.
 	WebProjects map[string]WebProject `json:"web_projects,omitempty"`
 	// WebSettings are the web interface's settings, shared by every browser.
@@ -106,8 +84,8 @@ type Config struct {
 	unknown map[string]json.RawMessage
 	// ReadOnly is set when the on-disk file declares a SchemaVersion newer than
 	// this binary understands. The app must not write such a config (doing so
-	// would drop fields it does not model), so Save/Update refuse it (F33). It
-	// is in-memory only and never serialized.
+	// would drop fields it does not model), so Update refuses it (F33). It is
+	// in-memory only and never serialized.
 	ReadOnly bool `json:"-"`
 }
 
@@ -151,9 +129,9 @@ type WebGitLabInvestigation struct {
 	Registered bool   `json:"registered,omitempty"`
 }
 
-// ErrReadOnly is returned by Save/Update when asked to write a config loaded
-// from a newer on-disk schema. Refusing the write prevents an older binary
-// from clobbering fields it does not understand (F33).
+// ErrReadOnly is returned by Update when asked to write a config loaded from a
+// newer on-disk schema. Refusing the write prevents an older binary from
+// clobbering fields it does not understand (F33).
 var ErrReadOnly = errors.New("store: config loaded from a newer schema is read-only")
 
 // ErrSetAside is returned by every write once this Store set the file aside:
@@ -301,49 +279,6 @@ func decodeUnknownJSON(data []byte, known map[string]struct{}) (map[string]json.
 	return raw, nil
 }
 
-type UISettings struct {
-	GroupByDir bool `json:"group_by_dir"`
-	// Sort and PeekWidth are retained schema-v3 compatibility fields. They are
-	// normalized and round-tripped even when the TUI exposes no direct control.
-	Sort      string `json:"sort"`
-	PeekWidth int    `json:"peek_width"`
-}
-
-type Profile struct {
-	Provider        *string      `json:"provider,omitempty"`
-	Mode            *Mode        `json:"mode,omitempty"`
-	CommandAlias    *string      `json:"command_alias,omitempty"`
-	Mouse           *MousePolicy `json:"mouse,omitempty"`
-	ControlPrefix   *string      `json:"control_prefix,omitempty"`
-	BackDetach      *bool        `json:"back_detach,omitempty"`
-	ScrollbackLines *int         `json:"scrollback_lines,omitempty"`
-
-	unknown map[string]json.RawMessage
-}
-
-type profileAlias Profile
-
-var knownProfileFields = knownKeys[Profile](runtimeKeys...)
-
-func (p Profile) MarshalJSON() ([]byte, error) {
-	return marshalUnknownJSON(profileAlias(p), p.unknown, knownProfileFields)
-}
-
-func (p *Profile) UnmarshalJSON(data []byte) error {
-	return decodeKnown(data, (*profileAlias)(p), &p.unknown, knownProfileFields)
-}
-
-type SessionProfileOverrides struct {
-	Mode            *Mode        `json:"mode,omitempty"`
-	CommandAlias    *string      `json:"command_alias,omitempty"`
-	Mouse           *MousePolicy `json:"mouse,omitempty"`
-	ControlPrefix   *string      `json:"control_prefix,omitempty"`
-	BackDetach      *bool        `json:"back_detach,omitempty"`
-	ScrollbackLines *int         `json:"scrollback_lines,omitempty"`
-
-	unknown map[string]json.RawMessage
-}
-
 type SessionRecord struct {
 	ID           string `json:"id"`
 	Agent        string `json:"agent"`
@@ -370,10 +305,7 @@ type SessionRecord struct {
 	// LastExitCode records the agent process's exit status from the most
 	// recent close (-1 when it died on a signal). Pointer so records from
 	// older schemas stay distinguishable from a real exit 0.
-	LastExitCode     *int                     `json:"last_exit_code,omitempty"`
-	PR               *PRRecord                `json:"pr,omitempty"`
-	Profile          string                   `json:"profile,omitempty"`
-	ProfileOverrides *SessionProfileOverrides `json:"profile_overrides,omitempty"`
+	LastExitCode *int `json:"last_exit_code,omitempty"`
 	// Surface names the owner of a record. Empty means a terminal session host;
 	// SurfaceWeb means the web service. Terminal commands never list, attach,
 	// resume or prune records with a non-empty Surface, and the web service
@@ -1181,30 +1113,8 @@ func (r *SessionRecord) UnmarshalJSON(data []byte) error {
 	return decodeKnown(data, (*sessionRecordAlias)(r), &r.unknown, knownSessionRecordFields)
 }
 
-// SessionExit describes how a provider process left its native session host.
-// UAMInitiated is true only for an explicit UAM stop/restart request; terminal
-// provider exits and externally delivered signals remain natural exits.
-type SessionExit struct {
-	SessionName       string
-	ProviderSessionID string
-	ExitCode          int
-	UAMInitiated      bool
-}
-
-type PRRecord struct {
-	URL         string    `json:"url"`
-	Number      int       `json:"number"`
-	LastStatus  string    `json:"last_status"`
-	LastChecked time.Time `json:"last_checked"`
-}
-
 type Store struct {
-	path string
-	// sessionExists, when set, reports whether a backend session name is
-	// still live. It is injected by the caller (the store stays backend-free)
-	// and is used only to reclassify Statusless v1 records during migration
-	// (F07).
-	sessionExists   func(string) bool
+	path            string
 	migrationBackup func() error
 	migrationWrite  func(Config) error
 
@@ -1229,12 +1139,6 @@ func Open(path string) (*Store, error) {
 	return &Store{path: path}, nil
 }
 
-// SetSessionProbe injects a callback that reports whether a backend session
-// name is still live. Migration uses it to tell a reboot-survivor (live ->
-// stays Active) apart from a user-stopped session (dead -> closed-by-user).
-// When unset, migration conservatively keeps the legacy Active behavior (F07).
-func (s *Store) SetSessionProbe(exists func(string) bool) { s.sessionExists = exists }
-
 func (s *Store) Path() string { return s.path }
 
 func DefaultPath() string {
@@ -1254,9 +1158,7 @@ func DefaultConfig() Config {
 	return Config{
 		SchemaVersion: CurrentSchemaVersion,
 		DefaultAgent:  DefaultAgentName,
-		Profiles:      map[string]Profile{},
 		Sessions:      map[string]SessionRecord{},
-		UI:            UISettings{Sort: "state", PeekWidth: 60},
 	}
 }
 
@@ -1292,13 +1194,14 @@ func ShortID(id string) string {
 }
 
 func (s *Store) Load() (Config, error) {
-	unlock, err := s.lock()
-	if err != nil {
-		return Config{}, err
-	}
-	defer unlock()
-	s.sweepTemp()
-	return s.loadNoLock()
+	var cfg Config
+	err := s.withLock(func() error {
+		s.sweepTemp()
+		var loadErr error
+		cfg, loadErr = s.loadNoLock()
+		return loadErr
+	})
+	return cfg, err
 }
 
 // sweepTemp removes, once per Store, the temp files that saves killed
@@ -1321,40 +1224,25 @@ func (s *Store) sweepTemp() {
 	}
 }
 
-func (s *Store) Save(cfg Config) error {
-	if cfg.ReadOnly {
-		return ErrReadOnly
-	}
-	unlock, err := s.lock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return s.saveNoLock(normalize(cfg))
-}
-
 func (s *Store) Update(fn func(*Config) error) error {
-	unlock, err := s.lock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	cfg, err := s.loadNoLock()
-	if err != nil {
-		return err
-	}
-	if cfg.ReadOnly {
-		return ErrReadOnly
-	}
-	if err := fn(&cfg); err != nil {
-		return err
-	}
-	return s.saveNoLock(normalize(cfg))
+	return s.withLock(func() error {
+		cfg, err := s.loadNoLock()
+		if err != nil {
+			return err
+		}
+		if cfg.ReadOnly {
+			return ErrReadOnly
+		}
+		if err := fn(&cfg); err != nil {
+			return err
+		}
+		return s.saveNoLock(normalize(cfg))
+	})
 }
 
 func (s *Store) loadNoLock() (Config, error) {
 	if snap := s.remembered(); snap != nil {
-		return clone(snap.cfg), nil
+		return cloneConfig(snap.cfg), nil
 	}
 	f, err := os.Open(s.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -1418,10 +1306,6 @@ func (s *Store) loadNoLock() (Config, error) {
 		if err := backupMigration(); err != nil {
 			return Config{}, err
 		}
-		// Reclassify Statusless v1 records BEFORE normalize backfills them to
-		// Active: a dead-pane record was a user-stopped session and must not
-		// auto-resume on attach (F07). normalize stays unchanged.
-		reclassifyV1Closed(&cfg, s.sessionExists)
 		cfg = migrate(cfg)
 		writeMigration := s.saveNoLock
 		if s.migrationWrite != nil {
@@ -1438,7 +1322,7 @@ func (s *Store) loadNoLock() (Config, error) {
 		}
 	} else if settled(info) && settled(keyFile) {
 		cfg = normalize(cfg)
-		s.remember(&snapshot{file: info, key: keyFile, cfg: clone(cfg)})
+		s.remember(&snapshot{file: info, key: keyFile, cfg: cloneConfig(cfg)})
 		return cfg, nil
 	}
 	return normalize(cfg), nil
@@ -1472,24 +1356,6 @@ func (s *Store) clean(cfg *Config) (dropped []string, plainKeys bool) {
 	return dropped, plainKeys
 }
 
-// reclassifyV1Closed runs on the RAW pre-normalize config during a v1->v2
-// migration. For each Statusless record it asks the injected probe whether the
-// session is still alive: a live one is a reboot survivor (left Statusless so
-// normalize/migrate backfill it to Active), while a dead pane was a deliberately
-// stopped session and is marked closed-by-user so it does not auto-resume. With
-// no probe it is a no-op, preserving the legacy all-Active behavior.
-func reclassifyV1Closed(cfg *Config, exists func(string) bool) {
-	if exists == nil || cfg.SchemaVersion >= 2 {
-		return
-	}
-	for k, rec := range cfg.Sessions {
-		if rec.Status == "" && !exists(rec.SessionName) {
-			rec.Status = StatusClosedByUser
-			cfg.Sessions[k] = rec
-		}
-	}
-}
-
 // unsafeArgvChars are the shell metacharacters that must never appear in an ID
 // or backend session name. The native backend execs argv directly (no shell)
 // and session names are further allow-listed by session.ValidateName, but
@@ -1498,10 +1364,6 @@ func reclassifyV1Closed(cfg *Config, exists func(string) bool) {
 // separately. Note `:` is intentionally allowed: it is never a shell hazard,
 // and real Key-derived values can carry it.
 const unsafeArgvChars = "'\"`;&|$<>(){}[]*?!#\\~/ \t\n\r"
-
-// prURLRE validates GitHub PR metadata retained in legacy session records.
-// Anchoring rejects unrelated or malformed URLs.
-var prURLRE = regexp.MustCompile(`^https://github\.com/[^/\s]+/[^/\s]+/pull/\d+$`)
 
 // dropInvalidRecords removes any session record whose untrusted on-disk fields
 // fail validation, logging each drop. It runs on load ONLY (not on the write
@@ -1516,13 +1378,6 @@ func dropInvalidRecords(cfg *Config) []string {
 			delete(cfg.Sessions, key)
 			dropped = append(dropped, key)
 			continue
-		}
-		// The PR URL is display metadata, never argv-bound: a malformed one
-		// costs the record its PR field, not the session its only durable handle.
-		if rec.PR != nil && !prURLRE.MatchString(rec.PR.URL) {
-			log.Warn("clearing invalid pr url on session record", "key", key)
-			rec.PR = nil
-			cfg.Sessions[key] = rec
 		}
 		// The web references are lookups, never argv; a bad one costs the
 		// record that reference (the web service reassigns a Project), not
@@ -1763,62 +1618,12 @@ func normalize(cfg Config) Config {
 	if cfg.Sessions == nil {
 		cfg.Sessions = map[string]SessionRecord{}
 	}
-	if cfg.Profiles == nil {
-		cfg.Profiles = map[string]Profile{}
-	}
-	if _, ok := knownSorts[cfg.UI.Sort]; !ok {
-		cfg.UI.Sort = defaultSort
-	}
-	cfg.UI.PeekWidth = clampPeekWidth(cfg.UI.PeekWidth)
 	for k, rec := range cfg.Sessions {
 		if coerceRecord(&rec) {
 			cfg.Sessions[k] = rec
 		}
 	}
-	normalizeProfileReferences(&cfg)
 	return cfg
-}
-
-func normalizeProfileReferences(cfg *Config) {
-	if cfg.DefaultProfile != "" {
-		profile, exists := cfg.Profiles[cfg.DefaultProfile]
-		if !exists || !validProfile(profile) {
-			log.ProfileFallback("default", cfg.DefaultProfile)
-			cfg.DefaultProfile = ""
-		}
-	}
-	for key, record := range cfg.Sessions {
-		if record.Profile == "" {
-			continue
-		}
-		profile, exists := cfg.Profiles[record.Profile]
-		if exists && validProfile(profile) {
-			continue
-		}
-		log.ProfileFallback("session", record.Profile)
-		record.Profile = ""
-		cfg.Sessions[key] = record
-	}
-}
-
-func validProfile(profile Profile) bool {
-	return ValidateProfile(profile) == nil
-}
-
-// clampPeekWidth coerces an out-of-range peek width back into bounds. A
-// non-positive value (unset or corrupt) falls back to the default; otherwise it
-// is clamped into [minPeekWidth, maxPeekWidth].
-func clampPeekWidth(w int) int {
-	switch {
-	case w <= 0:
-		return defaultPeekWidth
-	case w < minPeekWidth:
-		return minPeekWidth
-	case w > maxPeekWidth:
-		return maxPeekWidth
-	default:
-		return w
-	}
 }
 
 // coerceRecord normalizes a record's enum fields to valid values, reporting
@@ -1851,14 +1656,6 @@ func migrate(cfg Config) Config {
 				rec.Status = StatusActive
 				cfg.Sessions[k] = rec
 			}
-		}
-	}
-	if cfg.SchemaVersion < 4 {
-		cfg.DefaultProfile = ""
-		for key, record := range cfg.Sessions {
-			record.Profile = ""
-			record.ProfileOverrides = nil
-			cfg.Sessions[key] = record
 		}
 	}
 	cfg.SchemaVersion = CurrentSchemaVersion
@@ -1950,20 +1747,20 @@ func syncDir(dir string) error {
 	return nil
 }
 
-func (s *Store) lock() (func(), error) {
-	lockPath := s.path + ".lock"
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
-		return nil, err
+func (s *Store) withLock(fn func() error) error {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return err
 	}
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- UAM intentionally writes its own config lock file path.
+	f, err := os.OpenFile(s.path+".lock", os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- UAM intentionally writes its own config lock file path.
 	if err != nil {
-		return nil, err
+		return err
 	}
+	defer func() { _ = f.Close() }()
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		_ = f.Close()
-		return nil, err
+		return err
 	}
-	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); _ = f.Close() }, nil
+	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
+	return fn()
 }
 
 // SetAside reports, once a load set the file aside, the ErrSetAside every
@@ -2007,69 +1804,4 @@ func (s *Store) copyBackup() error {
 func (s *Store) moveAside() (string, error) {
 	backup := s.backupPath()
 	return backup, os.Rename(s.path, backup)
-}
-
-// MarkSessionClosed flags the record whose backend session name matches as
-// user-closed and records the agent's exit code. It is what a session host
-// calls when its agent exits — the native replacement for the tmux
-// session-closed hook driving `uam notify-closed`. Idempotent and a no-op
-// when no record matches (e.g. uam already deleted it via `uam rm`).
-func (s *Store) MarkSessionClosed(sessionName string, exitCode int) error {
-	_, err := s.TryMarkSessionClosed(sessionName, exitCode)
-	return err
-}
-
-// TryMarkSessionClosed is the compatibility entry point for older callers. It
-// records an explicit UAM stop and returns whether a durable record matched.
-func (s *Store) TryMarkSessionClosed(sessionName string, exitCode int) (bool, error) {
-	return s.TryRecordSessionExit(SessionExit{SessionName: sessionName, ExitCode: exitCode, UAMInitiated: true})
-}
-
-// TryRecordSessionExit records the provider's latest exit while preserving
-// resumability for natural exits. Only an explicit UAM stop/restart retires
-// the record into the closed-by-user group.
-func (s *Store) TryRecordSessionExit(exit SessionExit) (bool, error) {
-	if exit.SessionName == "" {
-		return false, nil
-	}
-	matched := false
-	err := s.Update(func(cfg *Config) error {
-		for key, rec := range cfg.Sessions {
-			if rec.SessionName != exit.SessionName {
-				continue
-			}
-			if exit.UAMInitiated {
-				rec.Status = StatusClosedByUser
-			} else {
-				rec.Status = StatusActive
-			}
-			code := exit.ExitCode
-			rec.LastExitCode = &code
-			if exit.ProviderSessionID != "" {
-				rec.ProviderSessionID = exit.ProviderSessionID
-			}
-			cfg.Sessions[key] = rec
-			matched = true
-			return nil
-		}
-		return nil
-	})
-	return matched, err
-}
-
-// PruneOld drops long-stale terminal records whose session is gone. Records
-// owned by another surface are never pruned here: their liveness is not a
-// terminal session host, so the probe cannot speak for them.
-func PruneOld(cfg *Config, maxAge time.Duration, exists func(string) bool) {
-	cutoff := time.Now().Add(-maxAge)
-	for key, rec := range cfg.Sessions {
-		// Retired-provider records are kept for manual export; their absence
-		// from the active registry is not evidence that their data is stale.
-		if rec.Surface != "" || rec.Agent == "opencode" {
-			continue
-		}
-		if rec.LastSeenAt.Before(cutoff) && !exists(rec.SessionName) {
-			delete(cfg.Sessions, key)
-		}
-	}
 }

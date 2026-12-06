@@ -10,7 +10,7 @@ import { FieldHelpProvider, SectionActionSlot } from '../../src/components/TaskD
 import { TaskList } from '../../src/components/taskActions';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { openTask, sidebar, type User } from './render';
+import { fill, openTask, sidebar, type User } from './render';
 
 /** The Settings page alone over the mock service, without the rest of the app; a saved setting (Terminal) flows back in. */
 function Settings() {
@@ -75,11 +75,11 @@ async function openCard(user: User, card: Within, name: string) {
 async function editCard(user: User, card: Within, name: string, action = 'Edit') {
   const reader = await openCard(user, card, name);
   await user.click(reader.getByRole('button', { name: action, exact: true }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
 }
 
 /** Waits until no reader or confirmation is open. */
-const settled = () => waitFor(() => expect(screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog')).toBeNull());
+const settled = () => waitFor(() => expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull());
 
 describe('native configuration', () => {
   test('native configuration guidance opens beside its reference link', async () => {
@@ -144,7 +144,7 @@ describe('native configuration', () => {
       expect(save).not.toHaveBeenCalled();
       expect(remove).not.toHaveBeenCalled();
       await user.keyboard('{Escape}');
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
       expect(document.activeElement).toBe(trigger);
     } finally { read.mockRestore(); save.mockRestore(); remove.mockRestore(); }
   });
@@ -161,7 +161,7 @@ describe('native configuration', () => {
     await user.click(dialog.getByRole('radio', { name: 'Source', exact: true }));
     expect(dialog.getByRole('region', { name: 'reviewer source' }).textContent).not.toContain('My unsaved rule.');
     await user.click(dialog.getByRole('button', { name: 'Close', exact: true }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     expect(editor.value).toBe(before);
     expect((await api.configuration()).agents[0].content).not.toContain('My unsaved rule.');
   });
@@ -215,14 +215,14 @@ describe('native configuration', () => {
     const { user, card } = await open('Agents');
     await user.click(card.getByRole('button', { name: 'Add agent' }));
     const form = within(card.getByRole('form', { name: 'Add agent' }));
-    await user.type(form.getByLabelText('Name'), 'scout');
-    await user.type(form.getByLabelText('Description'), 'Plan focused changes');
+    await fill(user, form.getByLabelText('Name'), 'scout');
+    await fill(user, form.getByLabelText('Description'), 'Plan focused changes');
     await user.click(form.getByRole('combobox', { name: 'Model (optional)' }));
     await user.click(await screen.findByRole('option', { name: 'GPT-5 mini', exact: true }));
     expect(form.getByLabelText('Tools (optional, one per line)').closest('details')?.open).toBe(false);
     await user.click(form.getByText('Advanced settings'));
-    await user.type(form.getByLabelText('Tools (optional, one per line)'), 'read\nsearch');
-    await user.type(form.getByLabelText('Agent instructions'), 'Read the issue first.');
+    await fill(user, form.getByLabelText('Tools (optional, one per line)'), 'read\nsearch');
+    await fill(user, form.getByLabelText('Agent instructions'), 'Read the issue first.');
     await user.click(form.getByRole('button', { name: 'Add agent' }));
     await card.findByText('scout saved. New and reopened threads use the updated file.');
     const created = (await api.configuration()).agents.find((entry) => entry.name === 'scout');
@@ -264,9 +264,9 @@ describe('native configuration', () => {
     try {
       await user.click(card.getByRole('button', { name: 'Add agent' }));
       const form = within(card.getByRole('form', { name: 'Add agent' }));
-      await user.type(form.getByLabelText('Name'), 'reviewer');
-      await user.type(form.getByLabelText('Description'), 'Review changes');
-      await user.type(form.getByLabelText('Agent instructions'), 'Review the diff.');
+      await fill(user, form.getByLabelText('Name'), 'reviewer');
+      await fill(user, form.getByLabelText('Description'), 'Review changes');
+      await fill(user, form.getByLabelText('Agent instructions'), 'Review the diff.');
       await user.click(form.getByRole('button', { name: 'Add agent' }));
       expect(await card.findByText(/another agent is already named "reviewer"/)).toBeTruthy();
       expect(card.queryByRole('button', { name: 'Reload saved version' })).toBeNull();
@@ -280,14 +280,13 @@ describe('native configuration', () => {
     const { user, card } = await open('Skills');
     await user.click(card.getByRole('button', { name: 'Add skill' }));
     const form = within(card.getByRole('form', { name: 'Add skill' }));
-    await user.type(form.getByLabelText('Name'), 'manual-check');
-    await user.type(form.getByLabelText('Description'), 'A controlled review checklist.');
-    await user.type(form.getByLabelText('Skill instructions'), 'Review the diff.');
+    await fill(user, form.getByLabelText('Name'), 'manual-check');
+    await fill(user, form.getByLabelText('Description'), 'A controlled review checklist.');
+    await fill(user, form.getByLabelText('Skill instructions'), 'Review the diff.');
     expect(form.getByRole('checkbox', { name: 'Allow automatic skill invocation' }).closest('details')?.open).toBe(false);
     await user.click(form.getByText('Advanced settings'));
-    await user.click(form.getByLabelText('Argument hint (optional)'));
-    await user.paste('[target]');
-    await user.type(form.getByLabelText('Allowed tools (optional, one per line)'), 'read\nsearch');
+    await fill(user, form.getByLabelText('Argument hint (optional)'), '[target]');
+    await fill(user, form.getByLabelText('Allowed tools (optional, one per line)'), 'read\nsearch');
     const automatic = form.getByRole('checkbox', { name: 'Allow automatic skill invocation' });
     const manual = form.getByRole('checkbox', { name: 'Allow manual skill invocation' });
     expect(automatic.getAttribute('aria-checked')).toBe('true');
@@ -308,9 +307,9 @@ describe('native configuration', () => {
     const { user, card } = await open('Agents');
     await user.click(card.getByRole('button', { name: 'Add agent' }));
     const form = within(card.getByRole('form', { name: 'Add agent' }));
-    await user.type(form.getByLabelText('Name'), 'fallback-reviewer');
-    await user.type(form.getByLabelText('Description'), 'Review with a fallback model.');
-    await user.type(form.getByLabelText('Agent instructions'), 'Read the diff.');
+    await fill(user, form.getByLabelText('Name'), 'fallback-reviewer');
+    await fill(user, form.getByLabelText('Description'), 'Review with a fallback model.');
+    await fill(user, form.getByLabelText('Agent instructions'), 'Read the diff.');
     await user.click(form.getByRole('combobox', { name: 'Model (optional)' }));
     await user.click(await screen.findByRole('option', { name: 'GPT-5 mini', exact: true }));
     await user.click(form.getByText('Advanced settings'));
@@ -332,7 +331,7 @@ describe('native configuration', () => {
     await user.click(form.getByRole('button', { name: 'Move model 2 earlier' }));
     expect(form.getByRole('combobox', { name: 'Reasoning effort' }).textContent).toBe('low');
     await user.click(form.getByRole('checkbox', { name: 'Include repository instructions when used as a subagent' }));
-    await user.type(form.getByLabelText('Tools (optional, one per line)'), 'read');
+    await fill(user, form.getByLabelText('Tools (optional, one per line)'), 'read');
     await user.click(form.getByRole('checkbox', { name: 'Disable all tools' }));
     expect((form.getByLabelText('Tools (optional, one per line)') as HTMLTextAreaElement).disabled).toBe(true);
     await user.click(form.getByRole('button', { name: 'Add agent' }));
@@ -350,9 +349,9 @@ describe('native configuration', () => {
     const { user, card } = await open('Agents');
     await user.click(card.getByRole('button', { name: 'Add agent' }));
     const form = within(card.getByRole('form', { name: 'Add agent' }));
-    await user.type(form.getByLabelText('Name'), 'inherited-reviewer');
-    await user.type(form.getByLabelText('Description'), 'Use thread preferences.');
-    await user.type(form.getByLabelText('Agent instructions'), 'Read the diff.');
+    await fill(user, form.getByLabelText('Name'), 'inherited-reviewer');
+    await fill(user, form.getByLabelText('Description'), 'Use thread preferences.');
+    await fill(user, form.getByLabelText('Agent instructions'), 'Read the diff.');
     await user.click(form.getByText('Advanced settings'));
     expect((form.getByRole('combobox', { name: 'Model policy' }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(form.getByRole('combobox', { name: 'Model (optional)' }));
@@ -385,14 +384,14 @@ describe('native configuration', () => {
     await card.findByRole('button', { name: 'View AGENTS.md' });
     expect(card.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Project · 2']);
     await editCard(user, card, 'View copilot-instructions.md', 'Add copilot-instructions.md');
-    await user.type(await card.findByLabelText('copilot-instructions.md (Markdown)'), 'Keep changes focused.');
+    await fill(user, await card.findByLabelText('copilot-instructions.md (Markdown)'), 'Keep changes focused.');
     expect((card.getByRole('combobox', { name: 'Scope' }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(card.getByRole('button', { name: 'Save copilot-instructions.md' }));
     await card.findByText('copilot-instructions.md saved. New and reopened threads use the updated file.');
     await editCard(user, card, 'View AGENTS.md', 'Add AGENTS.md');
     const form = within(await card.findByRole('form', { name: 'Add AGENTS.md' }));
     expect(form.getByText('/projects/p1/AGENTS.md')).toBeTruthy();
-    await user.type(form.getByLabelText('AGENTS.md (Markdown)'), 'Run the nearest focused tests.');
+    await fill(user, form.getByLabelText('AGENTS.md (Markdown)'), 'Run the nearest focused tests.');
     await user.click(form.getByRole('button', { name: 'Save AGENTS.md' }));
     await card.findByText('AGENTS.md saved. New and reopened threads use the updated file.');
     expect((await api.configuration()).instructions.content).toBe('');
@@ -410,7 +409,7 @@ describe('native configuration', () => {
     await card.findByRole('button', { name: 'View AGENTS.md' });
     await editCard(user, card, 'View AGENTS.md', 'Add AGENTS.md');
     const editor = await card.findByLabelText('AGENTS.md (Markdown)') as HTMLTextAreaElement;
-    await user.type(editor, 'My AGENTS draft.');
+    await fill(user, editor, 'My AGENTS draft.');
     await api.saveConfiguration('instructions', 'agents', { content: 'External AGENTS change.', revision: '' }, 'p1');
     await user.click(card.getByRole('button', { name: 'Save AGENTS.md' }));
     expect((await card.findByRole('alert')).textContent).toContain('changed since it was loaded');
@@ -433,7 +432,7 @@ describe('native configuration', () => {
     try {
       const { user, card } = await open('Instructions');
       await editCard(user, card, 'View copilot-instructions.md', 'Add copilot-instructions.md');
-      await user.type(await card.findByLabelText('copilot-instructions.md (Markdown)'), 'Global rules.');
+      await fill(user, await card.findByLabelText('copilot-instructions.md (Markdown)'), 'Global rules.');
       await user.click(card.getByRole('button', { name: 'Save copilot-instructions.md' }));
       await card.findByText('copilot-instructions.md saved. New and reopened threads use the updated file.');
       expect((await original()).instructions.content).toBe('Global rules.');
@@ -446,10 +445,10 @@ describe('native configuration', () => {
     const form = within(card.getByRole('form', { name: 'Add hook file' }));
     expect(form.getByLabelText('PowerShell command').closest('details')?.open).toBe(false);
     expect(form.getByLabelText('Timeout (seconds)').closest('details')?.open).toBe(false);
-    await user.type(form.getByLabelText('Name'), 'check');
+    await fill(user, form.getByLabelText('Name'), 'check');
     await user.click(form.getByRole('combobox', { name: 'Event' }));
     await user.click(await screen.findByRole('option', { name: 'preToolUse', exact: true }));
-    await user.type(form.getByLabelText('Bash command'), 'echo ready');
+    await fill(user, form.getByLabelText('Bash command'), 'echo ready');
     await user.click(form.getByRole('button', { name: 'Add hook file' }));
     await card.findByText('check saved. New and reopened threads use the updated file.');
     const hook = (await api.configuration()).hooks.find((entry) => entry.name === 'check');
@@ -465,28 +464,25 @@ describe('native configuration', () => {
     const { user, card } = await open('Hooks');
     await user.click(card.getByRole('button', { name: 'Add hook file' }));
     const form = within(card.getByRole('form', { name: 'Add hook file' }));
-    await user.type(form.getByLabelText('Name'), `notify-${mode}`);
+    await fill(user, form.getByLabelText('Name'), `notify-${mode}`);
     await user.click(form.getByRole('combobox', { name: 'Event' }));
     await user.click(await screen.findByRole('option', { name: 'notification', exact: true }));
-    await user.type(form.getByLabelText('Bash command'), 'echo shell');
+    await fill(user, form.getByLabelText('Bash command'), 'echo shell');
     await user.click(form.getByText('Advanced settings'));
-    await user.type(form.getByLabelText('Fallback command'), 'echo fallback');
-    await user.type(form.getByLabelText('Working folder (optional)'), '/repo');
-    await user.click(form.getByLabelText('Environment variables (optional JSON)'));
-    await user.paste('{"MODE":"check"}');
+    await fill(user, form.getByLabelText('Fallback command'), 'echo fallback');
+    await fill(user, form.getByLabelText('Working folder (optional)'), '/repo');
+    await fill(user, form.getByLabelText('Environment variables (optional JSON)'), '{"MODE":"check"}');
     await user.click(form.getByRole('combobox', { name: 'Command mode' }));
     await user.click(await screen.findByRole('option', { name: 'Direct executable', exact: true }));
-    await user.type(form.getByLabelText('Executable'), 'node');
-    await user.click(form.getByLabelText('Executable arguments (optional JSON)'));
-    await user.paste('["--check", "file name"]');
+    await fill(user, form.getByLabelText('Executable'), 'node');
+    await fill(user, form.getByLabelText('Executable arguments (optional JSON)'), '["--check", "file name"]');
     await user.click(form.getByRole('combobox', { name: 'Hook type' }));
     await user.click(await screen.findByRole('option', { name: 'HTTP request', exact: true }));
-    await user.type(form.getByLabelText('Webhook URL'), 'https://example.com/hook');
-    await user.click(form.getByLabelText('HTTP headers (optional JSON)'));
-    await user.paste('{"X-Mode":"check"}');
-    await user.type(form.getByLabelText('Header environment variables (one per line)'), 'HOOK_TOKEN');
-    await user.type(form.getByLabelText('Event matcher (optional regex)'), '^permission');
-    await user.type(form.getByLabelText('Timeout (seconds)'), '45');
+    await fill(user, form.getByLabelText('Webhook URL'), 'https://example.com/hook');
+    await fill(user, form.getByLabelText('HTTP headers (optional JSON)'), '{"X-Mode":"check"}');
+    await fill(user, form.getByLabelText('Header environment variables (one per line)'), 'HOOK_TOKEN');
+    await fill(user, form.getByLabelText('Event matcher (optional regex)'), '^permission');
+    await fill(user, form.getByLabelText('Timeout (seconds)'), '45');
     await user.click(form.getByRole('checkbox', { name: 'Disable hooks in this file' }));
     if (mode === 'exec') {
       await user.click(form.getByRole('combobox', { name: 'Hook type' }));
@@ -508,13 +504,12 @@ describe('native configuration', () => {
       const { user, card } = await open('Hooks');
       await user.click(card.getByRole('button', { name: 'Add hook file' }));
       const form = within(card.getByRole('form', { name: 'Add hook file' }));
-      await user.type(form.getByLabelText('Name'), 'invalid-matcher');
-      await user.type(form.getByLabelText('Bash command'), 'echo ready');
+      await fill(user, form.getByLabelText('Name'), 'invalid-matcher');
+      await fill(user, form.getByLabelText('Bash command'), 'echo ready');
       await user.click(form.getByRole('combobox', { name: 'Event' }));
       await user.click(await screen.findByRole('option', { name: 'notification', exact: true }));
       await user.click(form.getByText('Advanced settings'));
-      await user.click(form.getByLabelText('Event matcher (optional regex)'));
-      await user.paste('[');
+      await fill(user, form.getByLabelText('Event matcher (optional regex)'), '[');
       await user.click(form.getByRole('button', { name: 'Add hook file' }));
       expect((await form.findByRole('alert')).textContent).toBe('Matcher must be a valid regular expression.');
       expect((form.getByLabelText('Bash command') as HTMLTextAreaElement).value).toBe('echo ready');

@@ -287,12 +287,17 @@ export function linkInteractions(items: Item[], interactions: Interaction[], age
   linkCache.set(interactions, byAgent);
   const hit = byAgent.get(agentId);
   if (hit?.sig === sig) return hit.links;
-  const links = placeInteractions(items, interactions, agentId);
+  // A history page changes the calls in the window, rarely where the requests sit: the same placement keeps its object.
+  const placed = placeInteractions(items, interactions, agentId);
+  const links = hit && sameLinks(hit.links, placed) ? hit.links : placed;
   byAgent.set(agentId, { sig, links });
   return links;
 }
 
 const linkCache = new WeakMap<Interaction[], Map<string, { sig: string; links: Links }>>();
+
+const sameRequests = (a: readonly Interaction[] | undefined, b: readonly Interaction[]) => a?.length === b.length && a.every((x, i) => x === b[i]);
+const sameLinks = (a: Links, b: Links) => sameRequests(a.loose, b.loose) && sameRequests(a.questions, b.questions) && a.linked.size === b.linked.size && [...b.linked].every(([id, list]) => sameRequests(a.linked.get(id), list));
 
 function placeInteractions(items: Item[], interactions: Interaction[], agentId: string): Links {
   const linked = new Map<string, Interaction[]>();

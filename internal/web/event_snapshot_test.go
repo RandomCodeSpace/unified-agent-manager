@@ -2,7 +2,9 @@ package web
 
 import (
 	"bytes"
+	"encoding/json"
 	"math"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -168,5 +170,109 @@ func TestSubscribeEncodingFailureRemovesRegisteredSubscriber(t *testing.T) {
 	defer m.mu.Unlock()
 	if len(m.subs) != before {
 		t.Fatal("encoding failure leaked a subscriber")
+	}
+}
+
+func filledSummary(n int) (SessionSummary, int) {
+	var sum SessionSummary
+	leaves := 0
+	fillValue(reflect.ValueOf(&sum).Elem(), n, &leaves)
+	return sum, leaves
+}
+
+// The summary encoding cache reuses an encoding only for an equal summary:
+// sameSummary compares every field of a summary and of what it points to,
+// and snapshotSummary shares none of it, so changing a field the manager
+// holds never leaves a cached summary equal to the new one.
+func TestSameSummaryComparesEveryField(t *testing.T) {
+	t.Parallel()
+	full, leaves := filledSummary(-1)
+	again, _ := filledSummary(-1)
+	if !sameSummary(&full, &again) {
+		t.Fatal("equal summaries held apart compare unequal: a pointer is compared by address")
+	}
+	if leaves < 100 {
+		t.Fatalf("only %d leaves: fillValue does not reach the summary's fields", leaves)
+	}
+	for n := range leaves {
+		other, _ := filledSummary(n)
+		if sameSummary(&full, &other) || sameSummary(&other, &full) {
+			t.Errorf("leaf %d: sameSummary ignores it", n)
+		}
+		live, _ := filledSummary(-1)
+		owned := snapshotSummary(live)
+		count := 0
+		fillValue(reflect.ValueOf(&live).Elem(), n, &count)
+		if !sameSummary(&owned, &again) {
+			t.Errorf("leaf %d: snapshotSummary shares it with the manager's summary", n)
+		}
+	}
+	negative := full
+	negative.Budget = &BudgetView{Spent: math.Copysign(0, -1)}
+	full.Budget = &BudgetView{}
+	if sameSummary(&full, &negative) {
+		t.Error("0 and -0 encode apart")
+	}
+}
+
+// A snapshot's sessions, from the summary encoding cache, are what
+// json.Marshal makes of the summaries, cold, warm, and after manager-wide
+// state a summary reads changed.
+func TestSnapshotSessionsMatchUncachedEncoding(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	var ids []string
+	for range 3 {
+		sum, _ := createSession(t, m, prov)
+		ids = append(ids, sum.ID)
+	}
+	check := func(step string) {
+		t.Helper()
+		for _, compact := range []bool{false, true} {
+			sub, frame, err := m.subscribeView(ids[0], true, false, compact)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Unsubscribe(sub)
+			var got struct {
+				Sessions json.RawMessage `json:"sessions"`
+				Seq      uint64          `json:"seq"`
+			}
+			data := bytes.TrimSuffix(bytes.TrimPrefix(frame, []byte("event: snapshot\ndata: ")), []byte("\n\n"))
+			if err := json.Unmarshal(data, &got); err != nil || got.Seq == 0 {
+				t.Fatalf("%s: frame = %s: %v", step, frame, err)
+			}
+			m.mu.Lock()
+			sums := m.summariesLocked()
+			m.mu.Unlock()
+			want, err := json.Marshal(sums)
+			if err != nil || !bytes.Equal(got.Sessions, want) {
+				t.Fatalf("%s (compact %v): sessions\n%s\nwant\n%s", step, compact, got.Sessions, want)
+			}
+		}
+	}
+	check("cold")
+	check("warm")
+	if _, err := m.Rename(ids[1], "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	check("renamed")
+	m.mu.Lock()
+	m.sessions[ids[2]].budget = store.Budget{Credits: 5}
+	m.mu.Unlock()
+	check("budget")
+	if _, err := m.Archive(ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	check("archived")
+	if err := m.Delete(ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	check("deleted")
+	m.summaryJSON.mu.Lock()
+	entries := len(m.summaryJSON.entries)
+	m.summaryJSON.mu.Unlock()
+	if entries != 2 {
+		t.Fatalf("cache keeps %d entries for 2 Threads", entries)
 	}
 }

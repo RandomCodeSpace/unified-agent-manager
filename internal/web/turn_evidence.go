@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -1100,8 +1102,146 @@ func (m *Manager) TurnEvidence(ctx context.Context, id string, since, until time
 		out.Checks[i].Command = strings.TrimSpace(out.Checks[i].Command)
 	}
 	out.Claims = facts.judgeClaims(workdir)
-	out.Files = turnFiles(ctx, workdir, edits, facts)
+	out.Files = m.turnFiles.files(ctx, workdir, edits, facts)
 	return out, nil
+}
+
+// turnFilesCache keeps recent turnFiles results by turnFilesKey, so a
+// reread of a turn's evidence forks no git while nothing it reads changed.
+type turnFilesCache struct {
+	mu      sync.Mutex
+	entries map[string]turnFilesEntry
+}
+
+type turnFilesEntry struct {
+	files []TurnFile
+	at    time.Time
+}
+
+const (
+	// turnFilesMaxAge bounds what the key cannot see: a nested .gitignore,
+	// or the untracked files whose line counts share untrackedBudget.
+	turnFilesMaxAge  = 5 * time.Second
+	turnFilesEntries = 64
+	// racyStamp is longer than file timestamps' granularity: a file changed
+	// within it may change again with the same stamp.
+	racyStamp = 100 * time.Millisecond
+)
+
+func (c *turnFilesCache) files(ctx context.Context, workdir string, edits map[string]time.Time, facts turnFacts) []TurnFile {
+	key, ok := turnFilesKey(workdir, facts, time.Now())
+	if ok {
+		c.mu.Lock()
+		e, hit := c.entries[key]
+		c.mu.Unlock()
+		if hit && time.Since(e.at) < turnFilesMaxAge {
+			return cloneTurnFiles(e.files)
+		}
+	}
+	at := time.Now()
+	files := turnFiles(ctx, workdir, edits, facts)
+	// Keep it only when nothing it read changed while git read it.
+	if after, same := turnFilesKey(workdir, facts, time.Now()); ok && same && after == key && ctx.Err() == nil {
+		c.mu.Lock()
+		if len(c.entries) >= turnFilesEntries {
+			maps.DeleteFunc(c.entries, func(_ string, e turnFilesEntry) bool { return time.Since(e.at) >= turnFilesMaxAge })
+		}
+		if len(c.entries) >= turnFilesEntries || c.entries == nil {
+			c.entries = map[string]turnFilesEntry{}
+		}
+		c.entries[key] = turnFilesEntry{files: cloneTurnFiles(files), at: at}
+		c.mu.Unlock()
+	}
+	return files
+}
+
+func cloneTurnFiles(files []TurnFile) []TurnFile {
+	out := slices.Clone(files)
+	for i := range out {
+		out[i].Additions, out[i].Deletions = snapshotValue(out[i].Additions), snapshotValue(out[i].Deletions)
+	}
+	return out
+}
+
+// turnFilesKey is what turnFiles' result depends on, read without git: the
+// turn's edits and the stamps (size, time, mode) of its edited files and of
+// the git files that hold HEAD, the index, the configuration and the
+// ignores. ok is false when the repository is not where git looks unaided,
+// or a file changed within racyStamp of now.
+func turnFilesKey(workdir string, facts turnFacts, now time.Time) (string, bool) {
+	for _, env := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_CONFIG_PARAMETERS"} {
+		if os.Getenv(env) != "" {
+			return "", false
+		}
+	}
+	top, gitdir, common, ok := gitDirs(workdir)
+	if !ok {
+		return "", false
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\x00%d\x00", workdir, facts.start.UnixNano())
+	stamp := func(p string) bool {
+		fi, err := os.Stat(p) // #nosec G703 -- read-only stat of the session's own git metadata and edited files to build a cache key.
+		if err != nil {
+			fmt.Fprintf(&b, "%s\x00-\x00", p)
+			return true
+		}
+		fmt.Fprintf(&b, "%s\x00%d\x00%d\x00%d\x00", p, fi.Size(), fi.ModTime().UnixNano(), fi.Mode())
+		return now.Sub(fi.ModTime()) >= racyStamp
+	}
+	files := []string{filepath.Join(gitdir, "HEAD"), filepath.Join(gitdir, "index"), filepath.Join(gitdir, "config.worktree"), filepath.Join(common, "config"), filepath.Join(common, "packed-refs"),
+		filepath.Join(common, "reftable", "tables.list"), filepath.Join(common, "info", "exclude"), filepath.Join(top, ".gitignore")}
+	if head, err := os.ReadFile(files[0]); err == nil {
+		if ref, symbolic := strings.CutPrefix(strings.TrimSpace(string(head)), "ref: "); symbolic && filepath.IsLocal(ref) {
+			files = append(files, filepath.Join(common, ref))
+		}
+	}
+	for _, e := range facts.edits {
+		p := e.path
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(workdir, p)
+		}
+		fmt.Fprintf(&b, "%s\x00%d\x00", e.path, e.at.UnixNano())
+		files = append(files, p)
+	}
+	for _, p := range files {
+		if !stamp(p) {
+			return "", false
+		}
+	}
+	return b.String(), true
+}
+
+// gitDirs finds the repository holding dir as git does unaided: the work
+// tree's top, its git directory and their common one.
+func gitDirs(dir string) (top, gitdir, common string, ok bool) {
+	for dir = filepath.Clean(dir); ; dir = filepath.Dir(dir) {
+		dotgit := filepath.Join(dir, ".git")
+		fi, err := os.Stat(dotgit)
+		if err == nil {
+			gitdir = dotgit
+			if !fi.IsDir() {
+				raw, err := os.ReadFile(dotgit)
+				link, linked := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir: ")
+				if err != nil || !linked {
+					return "", "", "", false
+				}
+				if gitdir = link; !filepath.IsAbs(link) {
+					gitdir = filepath.Join(dir, link)
+				}
+			}
+			common = gitdir
+			if raw, err := os.ReadFile(filepath.Join(gitdir, "commondir")); err == nil { // #nosec G304 G703 -- git worktree's own commondir file inside the session's repository.
+				if common = strings.TrimSpace(string(raw)); !filepath.IsAbs(common) {
+					common = filepath.Join(gitdir, common)
+				}
+			}
+			return dir, gitdir, common, true
+		}
+		if filepath.Dir(dir) == dir {
+			return "", "", "", false
+		}
+	}
 }
 
 // turnFiles lists the turn's edited files as Changes names them, relative

@@ -19,6 +19,7 @@ import (
 )
 
 func TestSharedFolderBranchSwitchRefreshesPlaceNotes(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 
@@ -139,6 +140,7 @@ func TestSharedFolderBranchSwitchRefreshesPlaceNotes(t *testing.T) {
 }
 
 func TestSharedFolderBranchPlaceSurvivesDetachedHead(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Feature A", Place: &PlaceRequest{Mode: placeBranch}})
@@ -171,6 +173,7 @@ func TestSharedFolderBranchPlaceSurvivesDetachedHead(t *testing.T) {
 // A refresh that saw a detached HEAD between a queued note and the live read
 // leaves a note naming a branch the folder left; the live read replaces it.
 func TestPromptNoteFollowsLiveBranchRead(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	b, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread B"})
@@ -210,6 +213,7 @@ func TestPromptNoteFollowsLiveBranchRead(t *testing.T) {
 }
 
 func TestOwnBranchNoteNotRepeatedAfterReopen(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	_, project := switchProject(t, ts)
 	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread A"})
@@ -235,6 +239,7 @@ func TestOwnBranchNoteNotRepeatedAfterReopen(t *testing.T) {
 }
 
 func TestRewindWithFilesRefusedInSharedFolderAndAllowedInWorktree(t *testing.T) {
+	t.Parallel()
 	caps := allCaps
 	caps.Fork, caps.Rewind = true, true
 	p := &taskForkProvider{Pager: agenttest.NewPager("fake", caps)}
@@ -400,6 +405,7 @@ func TestRewindWithFilesRefusedInSharedFolderAndAllowedInWorktree(t *testing.T) 
 }
 
 func TestRevertFileRefusedWhenAnotherThreadEditedItAndAllowedInWorktree(t *testing.T) {
+	t.Parallel()
 	const hunk = "@@ -1,2 +1,3 @@\n one\n-two\n+three\n+four\n"
 	dir := gitRepoFixture(t)
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
@@ -604,6 +610,7 @@ func TestRevertFileSiblingReadsShareOneDeadline(t *testing.T) {
 // A detached HEAD is not the Thread's branch: reopening says so neutrally,
 // and a queued "now on branch X" note is not delivered while it lasts.
 func TestDetachedHeadKeepsBranchInstructionsNeutral(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Feature A", Place: &PlaceRequest{Mode: placeBranch}})
@@ -640,6 +647,7 @@ func TestDetachedHeadKeepsBranchInstructionsNeutral(t *testing.T) {
 // A branch read that started before the Thread switched branch does not
 // undo the switch when it lands afterwards.
 func TestOlderBranchReadKeepsNewerPlace(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	_, project := switchProject(t, ts)
 	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread A"})

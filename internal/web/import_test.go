@@ -36,6 +36,72 @@ func importManager(t *testing.T) (*Manager, *agenttest.Provider, *store.Store, P
 	return m, prov, st, p
 }
 
+// importSession sets up prevA (or convID) as a previous conversation with h,
+// imports it into projectID, and returns the resulting SessionSummary.
+func importSession(t *testing.T, m *Manager, prov *agenttest.Provider, projectID, convID string, h agentapi.History) SessionSummary {
+	t.Helper()
+	prov.SetPrevious([]agentapi.PreviousConversation{{ID: convID}}, nil)
+	prov.SetHistory(convID, h)
+	sum, err := m.Import(context.Background(), projectID, convID)
+	noErr(t, err)
+	return sum
+}
+
+// blockInUseHook installs an InUse hook on prov that signals started on each
+// call and blocks until release is closed or ctx is cancelled.
+func blockInUseHook(prov *agenttest.Provider, started chan struct{}, release <-chan struct{}) {
+	prov.SetInUseHook(func(ctx context.Context, _ []string) ([]string, error) {
+		started <- struct{}{}
+		select {
+		case <-release:
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+}
+
+func assertConcurrentSameRequestSendsOnce(t *testing.T, setup func(*agenttest.Conversation), send func(*Manager, string, string) (Submission, error), count func(*agenttest.Conversation) int, want int) {
+	t.Helper()
+	m, prov, _, p := importManager(t)
+	sum := importSession(t, m, prov, p.ID, prevA, agentapi.History{})
+	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)}); err != nil {
+		t.Fatal(err)
+	}
+	conv := prov.Last()
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	if setup != nil {
+		setup(conv)
+	}
+	started, release := make(chan struct{}, 2), make(chan struct{})
+	blockInUseHook(prov, started, release)
+	type result struct {
+		sub Submission
+		err error
+	}
+	results := make(chan result, 2)
+	rid := mustUUID(t)
+	for range 2 {
+		go func() { sub, err := send(m, sum.ID, rid); results <- result{sub, err} }()
+	}
+	for range 2 {
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			close(release)
+			t.Fatal("holder calls did not overlap")
+		}
+	}
+	close(release)
+	first, second := <-results, <-results
+	if first.err != nil || second.err != nil {
+		t.Fatalf("repeat errors: %v, %v", first.err, second.err)
+	}
+	if n := count(conv); n != want {
+		t.Fatalf("same request sent %d provider writes; expected %d", n, want)
+	}
+}
+
 const (
 	prevA = "e5cc1da2-d847-4205-8e3c-c27a133f0127"
 	prevB = "5036d6d8-b2dd-4964-b423-72ef7baf4884"
@@ -159,10 +225,7 @@ func TestImportCreatesAClosedTaskWithTheRecordedTranscript(t *testing.T) {
 func TestImportedGuardSurvivesRestart(t *testing.T) {
 	t.Parallel()
 	m, prov, st, p := importManager(t)
-	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
-	prov.SetHistory(prevA, agentapi.History{})
-	sum, err := m.Import(context.Background(), p.ID, prevA)
-	noErr(t, err)
+	sum := importSession(t, m, prov, p.ID, prevA, agentapi.History{})
 	if _, err := m.Rename(sum.ID, "renamed"); err != nil {
 		t.Fatal(err)
 	}
@@ -191,10 +254,7 @@ func TestTerminalLinkedTaskChecksForAnotherHolder(t *testing.T) {
 func TestHolderCheckDoesNotBlockClose(t *testing.T) {
 	t.Parallel()
 	m, prov, _, p := importManager(t)
-	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
-	prov.SetHistory(prevA, agentapi.History{})
-	sum, err := m.Import(context.Background(), p.ID, prevA)
-	noErr(t, err)
+	sum := importSession(t, m, prov, p.ID, prevA, agentapi.History{})
 	started, release := make(chan struct{}), make(chan struct{})
 	prov.SetInUseHook(func(ctx context.Context, _ []string) ([]string, error) {
 		deadline, ok := ctx.Deadline()
@@ -236,10 +296,7 @@ func TestImportCommandAndSubagentCheckHolder(t *testing.T) {
 	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetCommands([]agentapi.Command{{Name: "review"}}, nil)
-	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
-	prov.SetHistory(prevA, agentapi.History{})
-	sum, err := m.Import(context.Background(), p.ID, prevA)
-	noErr(t, err)
+	sum := importSession(t, m, prov, p.ID, prevA, agentapi.History{})
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)}); err != nil {
 		t.Fatal(err)
 	}
@@ -350,10 +407,7 @@ func TestImportIsRefusedWhileAnotherClientHoldsTheSession(t *testing.T) {
 func TestEveryWriteChecksForAnotherHolder(t *testing.T) {
 	t.Parallel()
 	m, prov, _, p := importManager(t)
-	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
-	prov.SetHistory(prevA, agentapi.History{Items: []agentapi.Item{{ID: "u1", Kind: agentapi.ItemUser, Text: "earlier"}}})
-	sum, err := m.Import(context.Background(), p.ID, prevA)
-	noErr(t, err)
+	sum := importSession(t, m, prov, p.ID, prevA, agentapi.History{Items: []agentapi.Item{{ID: "u1", Kind: agentapi.ItemUser, Text: "earlier"}}})
 	prov.SetInUse([]string{prevA}, nil)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t), Mode: ModeSend}); !errors.Is(err, errHeldElsewhere) || statusOf(err) != http.StatusConflict {
 		t.Fatalf("send while held = %v", err)
@@ -512,77 +566,30 @@ func TestPreviousAndImportRoutes(t *testing.T) {
 
 func TestImportedSubagentConcurrentSameRequestSendsOnce(t *testing.T) {
 	t.Parallel()
-	m, prov, _, p := importManager(t)
-	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
-	prov.SetHistory(prevA, agentapi.History{})
-	sum, err := m.Import(context.Background(), p.ID, prevA)
-	noErr(t, err)
-	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)}); err != nil {
-		t.Fatal(err)
-	}
-	conv := prov.Last()
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	conv.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentIdle})
-	started, release := make(chan struct{}, 2), make(chan struct{})
-	prov.SetInUseHook(func(ctx context.Context, _ []string) ([]string, error) {
-		started <- struct{}{}
-		select {
-		case <-release:
-			return nil, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	})
-	type result struct {
-		sub Submission
-		err error
-	}
-	results := make(chan result, 2)
-	rid := mustUUID(t)
-	for range 2 {
-		go func() { sub, err := m.PromptSubagent(sum.ID, "sub", "follow up", rid); results <- result{sub, err} }()
-	}
-	for range 2 {
-		select {
-		case <-started:
-		case <-time.After(time.Second):
-			close(release)
-			t.Fatal("holder calls did not overlap")
-		}
-	}
-	close(release)
-	first, second := <-results, <-results
-	if first.err != nil || second.err != nil {
-		t.Fatalf("repeat errors: %v, %v", first.err, second.err)
-	}
-	if n := len(conv.SubagentPrompts()); n != 1 {
-		t.Fatalf("same request sent %d provider follow-ups; expected 1", n)
-	}
+	assertConcurrentSameRequestSendsOnce(t,
+		func(conv *agenttest.Conversation) {
+			conv.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentIdle})
+		},
+		func(m *Manager, id, rid string) (Submission, error) {
+			return m.PromptSubagent(id, "sub", "follow up", rid)
+		},
+		func(conv *agenttest.Conversation) int { return len(conv.SubagentPrompts()) },
+		1,
+	)
 }
 
 func TestImportedSubagentRevalidatesStateAfterHolderCheck(t *testing.T) {
 	t.Parallel()
 	m, prov, _, p := importManager(t)
-	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
-	prov.SetHistory(prevA, agentapi.History{})
-	sum, err := m.Import(context.Background(), p.ID, prevA)
-	noErr(t, err)
+	sum := importSession(t, m, prov, p.ID, prevA, agentapi.History{})
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)}); err != nil {
 		t.Fatal(err)
 	}
 	conv := prov.Last()
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	conv.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentIdle})
-	started, release := make(chan struct{}), make(chan struct{})
-	prov.SetInUseHook(func(ctx context.Context, _ []string) ([]string, error) {
-		close(started)
-		select {
-		case <-release:
-			return nil, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	})
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	blockInUseHook(prov, started, release)
 	result := make(chan error, 1)
 	rid := mustUUID(t)
 	go func() { _, err := m.PromptSubagent(sum.ID, "sub", "follow up", rid); result <- err }()
@@ -594,7 +601,7 @@ func TestImportedSubagentRevalidatesStateAfterHolderCheck(t *testing.T) {
 	}
 	conv.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentRunning})
 	close(release)
-	err = <-result
+	err := <-result
 	if statusOf(err) != http.StatusConflict || len(conv.SubagentPrompts()) != 0 {
 		t.Fatalf("follow-up after subagent became running: err=%v, provider writes=%d; want 409 and zero writes", err, len(conv.SubagentPrompts()))
 	}
@@ -655,10 +662,7 @@ func TestConcurrentImportsRespectAggregateHistoryBudget(t *testing.T) {
 func TestQueuedImportedPromptsKeepOrderDuringHolderCheck(t *testing.T) {
 	t.Parallel()
 	m, prov, _, p := importManager(t)
-	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
-	prov.SetHistory(prevA, agentapi.History{})
-	sum, err := m.Import(context.Background(), p.ID, prevA)
-	noErr(t, err)
+	sum := importSession(t, m, prov, p.ID, prevA, agentapi.History{})
 	mustSubmit(t, m, sum.ID, "first", mustUUID(t), ModeSend, SubmissionAccepted)
 	conv := prov.Last()
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -668,15 +672,7 @@ func TestQueuedImportedPromptsKeepOrderDuringHolderCheck(t *testing.T) {
 	var releaseOnce sync.Once
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
 	defer finish()
-	prov.SetInUseHook(func(ctx context.Context, _ []string) ([]string, error) {
-		started <- struct{}{}
-		select {
-		case <-release:
-			return nil, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	})
+	blockInUseHook(prov, started, release)
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	<-started
 	s, err := m.lookup(sum.ID)
@@ -702,52 +698,11 @@ func TestQueuedImportedPromptsKeepOrderDuringHolderCheck(t *testing.T) {
 
 func TestImportedPromptConcurrentSameRequestSendsOnce(t *testing.T) {
 	t.Parallel()
-	m, prov, _, p := importManager(t)
-	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
-	prov.SetHistory(prevA, agentapi.History{})
-	sum, err := m.Import(context.Background(), p.ID, prevA)
-	noErr(t, err)
-	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)}); err != nil {
-		t.Fatal(err)
-	}
-	conv := prov.Last()
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	started, release := make(chan struct{}, 2), make(chan struct{})
-	prov.SetInUseHook(func(ctx context.Context, _ []string) ([]string, error) {
-		started <- struct{}{}
-		select {
-		case <-release:
-			return nil, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	})
-	type result struct {
-		sub Submission
-		err error
-	}
-	results := make(chan result, 2)
-	rid := mustUUID(t)
-	for range 2 {
-		go func() {
-			sub, err := m.Submit(sum.ID, PromptRequest{Text: "follow up", RequestID: rid})
-			results <- result{sub, err}
-		}()
-	}
-	for range 2 {
-		select {
-		case <-started:
-		case <-time.After(time.Second):
-			close(release)
-			t.Fatal("holder calls did not overlap")
-		}
-	}
-	close(release)
-	first, second := <-results, <-results
-	if first.err != nil || second.err != nil {
-		t.Fatalf("repeat errors: %v, %v", first.err, second.err)
-	}
-	if n := len(conv.Sends()); n != 2 {
-		t.Fatalf("initial prompt and repeated request sent %d provider prompts; expected 2", n)
-	}
+	assertConcurrentSameRequestSendsOnce(t, nil,
+		func(m *Manager, id, rid string) (Submission, error) {
+			return m.Submit(id, PromptRequest{Text: "follow up", RequestID: rid})
+		},
+		func(conv *agenttest.Conversation) int { return len(conv.Sends()) },
+		2,
+	)
 }

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 )
 
 // A command line's checks, each with how much of its exit status is its own.
@@ -597,4 +600,83 @@ func TestBudgetDeniedCommandIsNotAFailure(t *testing.T) {
 	if got := projectItem(e.s.items[len(e.s.items)-1]); got.Tool.BudgetStopped {
 		t.Fatal("a real failure projected as budget_stopped")
 	}
+}
+
+// A reread of the evidence's files comes from the cache, forking no git,
+// until something they read changes: an unstaged edit to an edited file, a
+// commit, or another edit of the turn shows at once.
+func TestTurnFilesCacheInvalidates(t *testing.T) {
+	repo := gitRepoFixture(t)
+	m, prov, _ := newTestManager(t)
+	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, repo)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv := prov.Last()
+	patch := func(text string) string { raw, _ := json.Marshal(text); return string(raw) }
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.EmitItem(agentapi.Item{ID: "u", Kind: agentapi.ItemUser, Text: "go"})
+	conv.EmitItem(agentapi.Item{ID: "p", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "apply_patch", Status: agentapi.ToolCompleted, Input: patch("*** Begin Patch\n*** Add File: sub/new file.txt\n+a\n*** Update File: tracked.txt\n@@\n-two\n+three\n*** End Patch")}})
+	conv.EmitItem(agentapi.Item{ID: "a", Kind: agentapi.ItemAssistant, Text: "Done."})
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	files := func() []string {
+		t.Helper()
+		ev, err := m.TurnEvidence(t.Context(), sum.ID, time.Time{}, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, f := range ev.Files {
+			if f.Additions != nil {
+				got = append(got, fmt.Sprintf("%s +%d -%d", f.Path, *f.Additions, *f.Deletions))
+			} else {
+				got = append(got, f.Path)
+			}
+		}
+		return got
+	}
+	want := func(step string, w ...string) {
+		t.Helper()
+		if got := files(); !slices.Equal(got, w) {
+			t.Fatalf("%s: files = %q, want %q", step, got, w)
+		}
+	}
+	// cached rereads once the files are older than their stamps' granularity,
+	// proven by a planted result being what a reread returns.
+	cached := func(step string) {
+		t.Helper()
+		time.Sleep(2 * racyStamp)
+		files()
+		m.turnFiles.mu.Lock()
+		n := len(m.turnFiles.entries)
+		for k, e := range m.turnFiles.entries {
+			e.files = []TurnFile{{Path: "cached"}}
+			m.turnFiles.entries[k] = e
+		}
+		m.turnFiles.mu.Unlock()
+		if n == 0 {
+			t.Fatalf("%s: nothing cached", step)
+		}
+		want(step+" reread", "cached")
+	}
+	want("first", "sub/new file.txt +3 -0", "tracked.txt +2 -1")
+	cached("listed")
+	if err := os.WriteFile(filepath.Join(repo, "tracked.txt"), []byte("one\nthree\nfour\nfive\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want("unstaged edit", "sub/new file.txt +3 -0", "tracked.txt +3 -1")
+	cached("edited")
+	git, err := execpath.Resolve("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(git, "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qam", "edit")
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v\n%s", err, out)
+	}
+	want("committed", "sub/new file.txt +3 -0", "tracked.txt")
+	cached("committed")
+	conv.EmitItem(agentapi.Item{ID: "q", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "apply_patch", Status: agentapi.ToolCompleted, Input: patch("*** Begin Patch\n*** Update File: unchanged.txt\n@@\n-same\n+same\n*** End Patch")}})
+	want("another edit", "sub/new file.txt +3 -0", "tracked.txt", "unchanged.txt")
 }

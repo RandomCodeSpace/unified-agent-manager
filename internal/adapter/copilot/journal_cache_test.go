@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -33,8 +34,15 @@ func TestJournalCacheAnswersRepeatedReadsWithoutTheCLI(t *testing.T) {
 	journal := slices.Concat(windowJournal(8), subagentJournal(6), planJournal(t), []copilot.SessionEvent{
 		ev("r1", &rpc.SessionFusionResolvedData{FusionID: "f1", SyntheticModel: "hydrafusion-max", Pattern: rpc.FusionPatternCritique, PrimaryModel: "claude-opus-5.5", PhasePlan: []rpc.FusionPhasePlanStep{{Kind: rpc.FusionPhaseKindDraft, Role: "solver"}}}),
 		ev("p1", &rpc.AssistantFusionPhaseCompletedData{FusionID: "f1", PhaseID: "f1:phase:0", PhaseKind: rpc.FusionPhaseKindDraft, Role: "solver", Model: "claude-opus-5.5", Status: rpc.FusionPhaseStatusSucceeded, DurationMs: 90000}),
+		agentEv("edit-1", "sub", editComplete(recordedEditPatch, true)),
+		ev("am", &rpc.SessionAutoModeResolvedData{ChosenModel: "gpt-6-luna"}),
 	})
 	ctx, read := context.Background(), agentapi.ReadRequest{ConversationID: "c1"}
+	diff := func(event string) func(*webProvider) (any, error) {
+		return func(p *webProvider) (any, error) {
+			return p.ReadItemDiff(ctx, agentapi.ItemDiffRequest{ReadRequest: read, AgentID: "sub", ItemID: "tool", EventID: event, Path: "/work/file.txt"})
+		}
+	}
 	window := func(req agentapi.WindowRequest) func(*webProvider) (any, error) {
 		req.ReadRequest = read
 		return func(p *webProvider) (any, error) { return p.ReadHistoryWindow(ctx, req) }
@@ -50,12 +58,24 @@ func TestJournalCacheAnswersRepeatedReadsWithoutTheCLI(t *testing.T) {
 		},
 		"fusion": func(p *webProvider) (any, error) { return p.ReadFusion(ctx, read) },
 		"plan":   func(p *webProvider) (any, error) { return p.ReadPlanReview(ctx, read, "r2") },
+		"standard pick": func(p *webProvider) (any, error) {
+			client, err := p.ensureStarted(ctx)
+			mustOK(t, err)
+			return p.readStandardPick(ctx, client, read.ConversationID)
+		},
+		"item diff":                  diff("edit-1"),
+		"item diff of no such event": diff("zzz"),
+		"branch boundary":            boundaryRead("u003"),
+		"boundary of no such prompt": boundaryRead("zzz"),
 	}
 	for name, do := range reads {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			// No journal file: this provider keeps nothing.
 			want, wantErr := do(readerProvider(&fakeClient{journal: journal, pageSize: 7}))
+			if found := !strings.Contains(name, "no such"); found != (wantErr == nil) {
+				t.Fatalf("the journal reads %+v, %v", want, wantErr)
+			}
 			fc := &fakeClient{journal: journal, pageSize: 7}
 			p, _ := stampedReader(t, fc)
 			for n := range 3 {
@@ -68,6 +88,198 @@ func TestJournalCacheAnswersRepeatedReadsWithoutTheCLI(t *testing.T) {
 				t.Fatalf("the CLI served %d pages for three reads, want one journal of %d", len(fc.reads), pages)
 			}
 		})
+	}
+}
+
+// boundaryRead reads the boundary of the root prompt user in c1, with its
+// rewind suffix.
+func boundaryRead(user string) func(*webProvider) (any, error) {
+	return func(p *webProvider) (any, error) {
+		client, err := p.ensureStarted(context.Background())
+		if err != nil {
+			return nil, err
+		}
+		boundary, suffix, turns, err := p.readBoundary(context.Background(), client, agentapi.ForkBoundaryRequest{ConversationID: "c1", UserItemID: user})
+		return []any{boundary, suffix, turns}, err
+	}
+}
+
+// The kept lookups read exactly what the journal does: over random journals
+// of every event a boundary reads, of repeated and unusable IDs and of
+// recorded edits, each read three times and again once the journal grew.
+func TestKeptLookupsMatchTheJournal(t *testing.T) {
+	t.Parallel()
+	ctx, rng := context.Background(), rand.New(rand.NewPCG(3, 4))
+	autopilot, steering := rpc.SessionModeAutopilot, rpc.UserMessageDeliverySteering
+	outcomes := []rpc.TaskCompletionOutcome{rpc.TaskCompletionOutcomeCompleted, rpc.TaskCompletionOutcomeContinue, rpc.TaskCompletionOutcomeBlocked}
+	agents, paths := []string{"", "", "", "child"}, []string{"/work/file.txt", "/work/other.txt"}
+	seq := 0
+	event := func() copilot.SessionEvent {
+		seq++
+		id := fmt.Sprint("e", seq)
+		var data rpc.SessionEventData
+		switch rng.IntN(9) {
+		case 0, 1:
+			m := userMessage(fmt.Sprint("u", rng.IntN(40)), rpc.UserMessageDeliveryIdle, "prompt")
+			switch rng.IntN(8) {
+			case 0:
+				m.Delivery = &steering
+			case 1:
+				m.IsAutopilotContinuation = copilot.Bool(true)
+			case 2:
+				m.MessageID = nil // owned by its event ID
+			}
+			data = m
+		case 2:
+			data = &rpc.AssistantTurnStartData{TurnID: id}
+		case 3:
+			data = &rpc.AssistantMessageData{MessageID: id, ToolRequests: make([]rpc.AssistantMessageToolRequest, rng.IntN(2))}
+		case 4:
+			data = &rpc.AssistantTurnEndData{TurnID: id}
+		case 5:
+			d := &rpc.SessionTaskCompleteData{}
+			if i := rng.IntN(len(outcomes) + 1); i < len(outcomes) {
+				d.Outcome = &outcomes[i]
+			}
+			data = d
+		case 6:
+			d := &rpc.SessionIdleData{}
+			if rng.IntN(2) == 0 {
+				d.Mode = &autopilot
+			}
+			if rng.IntN(4) == 0 {
+				d.Aborted = copilot.Bool(true)
+			}
+			data = d
+		default:
+			d := editComplete(recordedEditPatch, true)
+			d.ToolCallID, d.FileEdits[0].Path = fmt.Sprint("tool", rng.IntN(2)), paths[rng.IntN(2)]
+			if rng.IntN(6) == 0 {
+				d.FileEdits = append(d.FileEdits, d.FileEdits[0]) // an ambiguous path
+			}
+			id, data = fmt.Sprint("edit", rng.IntN(12)), d // event IDs that repeat
+		}
+		if rng.IntN(400) == 0 {
+			id = "" // an event without a usable ID
+		}
+		e := ev(id, data)
+		if agent := agents[rng.IntN(len(agents))]; agent != "" {
+			e.AgentID = &agent
+		}
+		return e
+	}
+	seen := map[string]int{}
+	for round := range 150 {
+		plain, fc := &fakeClient{}, &fakeClient{}
+		uncached := readerProvider(plain)
+		t.Cleanup(func() { _ = uncached.Shutdown(ctx) })
+		p, stamp := stampedReader(t, fc)
+		var journal []copilot.SessionEvent
+		for version := 1; version <= 2; version++ {
+			for range 20 + rng.IntN(50) {
+				journal = append(journal, event())
+			}
+			for _, client := range []*fakeClient{plain, fc} {
+				client.mu.Lock()
+				client.journal = journal
+				client.mu.Unlock()
+			}
+			// The grown journal shows in its file, or in an event of the
+			// conversation open here.
+			switch {
+			case version == 1:
+			case round%2 == 0:
+				stamp.Add(1)
+			default:
+				p.journals.changed("c1")
+			}
+			reads := map[string]func(*webProvider) (any, error){}
+			for range 8 {
+				user := fmt.Sprint("u", rng.IntN(41))
+				if rng.IntN(6) == 0 {
+					user = fmt.Sprint("e", 1+rng.IntN(seq))
+				}
+				reads["boundary of "+user] = boundaryRead(user)
+				req := agentapi.ItemDiffRequest{ReadRequest: agentapi.ReadRequest{ConversationID: "c1"}, AgentID: agents[rng.IntN(len(agents))],
+					ItemID: fmt.Sprint("tool", rng.IntN(2)), EventID: fmt.Sprint("edit", rng.IntN(12)), Path: paths[rng.IntN(2)]}
+				reads[fmt.Sprintf("diff of %+v", req)] = func(p *webProvider) (any, error) { return p.ReadItemDiff(ctx, req) }
+			}
+			for name, read := range reads {
+				want, wantErr := read(uncached)
+				seen[strings.Fields(name)[0]+": "+fmt.Sprint(wantErr)]++
+				for n := range 3 {
+					got, err := read(p)
+					if !reflect.DeepEqual(got, want) || fmt.Sprint(err) != fmt.Sprint(wantErr) {
+						t.Fatalf("round %d, journal %d of %d events, read %d, %s:\n got %+v, %v\nwant %+v, %v", round, version, len(journal), n, name, got, err, want, wantErr)
+					}
+				}
+			}
+			// One read of the journal for the boundaries and one for the edits.
+			if len(fc.reads) != 2*version {
+				t.Fatalf("round %d: the CLI served the journal %d times by its version %d", round, len(fc.reads), version)
+			}
+		}
+	}
+	for _, outcome := range []string{"boundary: <nil>", "boundary: " + agentapi.ErrBusy.Error(), "boundary: " + agentapi.ErrItemNotFound.Error(),
+		"boundary: the recorded branch boundary is ambiguous", "diff: <nil>", "diff: " + agentapi.ErrItemNotFound.Error()} {
+		if seen[outcome] < 10 {
+			t.Errorf("%d reads ended as %q, want many: %v", seen[outcome], outcome, seen)
+		}
+	}
+}
+
+// Standard's pick and the Fusion turns read one fold of the journal, and
+// neither outlives the journal it was folded from.
+func TestStandardPickSharesTheFusionFold(t *testing.T) {
+	t.Parallel()
+	fc := &fakeClient{journal: []copilot.SessionEvent{
+		ev("am1", &rpc.SessionAutoModeResolvedData{ChosenModel: "gpt-6-luna"}),
+		ev("r1", &rpc.SessionFusionResolvedData{FusionID: "f1", SyntheticModel: "hydrafusion-max", Pattern: rpc.FusionPatternCritique, PrimaryModel: "claude-opus-5.5"}),
+		ev("am2", &rpc.SessionAutoModeResolvedData{ChosenModel: "claude-opus-5.5"}),
+	}}
+	p, stamp := stampedReader(t, fc)
+	ctx, read := context.Background(), agentapi.ReadRequest{ConversationID: "c1"}
+	client, err := p.ensureStarted(ctx)
+	mustOK(t, err)
+	turns, err := p.ReadFusion(ctx, read)
+	mustOK(t, err)
+	pick, err := p.readStandardPick(ctx, client, "c1")
+	if err != nil || pick == nil || pick.ID != "am2" || len(turns) != 1 || len(fc.reads) != 1 {
+		t.Fatalf("pick %+v, %v, with %d turns after %d CLI reads", pick, err, len(turns), len(fc.reads))
+	}
+	fc.mu.Lock()
+	fc.journal = append(fc.journal, ev("mc", &rpc.SessionModelChangeData{NewModel: "gpt-6-luna"}))
+	fc.mu.Unlock()
+	stamp.Add(1)
+	pick, err = p.readStandardPick(ctx, client, "c1")
+	turns, fusionErr := p.ReadFusion(ctx, read)
+	if err != nil || fusionErr != nil || pick != nil || len(turns) != 1 || len(fc.reads) != 2 {
+		t.Fatalf("after a model change: pick %+v, %v, with %d turns, %v, after %d CLI reads", pick, err, len(turns), fusionErr, len(fc.reads))
+	}
+}
+
+// A fold too large to keep is not kept: every read of such a journal reaches
+// the CLI.
+func TestLookupFoldsTooLargeAreNotKept(t *testing.T) {
+	t.Parallel()
+	huge := strings.Repeat("x", journalCacheBytes+1)
+	fc := &fakeClient{journal: []copilot.SessionEvent{
+		ev("e1", userMessage(huge, rpc.UserMessageDeliveryIdle, "prompt")),
+		ev("e2", editComplete(huge, true)),
+		ev("e3", &rpc.SessionIdleData{}),
+	}}
+	p, _ := stampedReader(t, fc)
+	for range 2 {
+		for _, read := range []func(*webProvider) (any, error){boundaryRead("zzz"), func(p *webProvider) (any, error) {
+			return p.ReadItemDiff(context.Background(), agentapi.ItemDiffRequest{ReadRequest: agentapi.ReadRequest{ConversationID: "c1"}, ItemID: "tool", EventID: "zzz", Path: "/work/file.txt"})
+		}} {
+			if _, err := read(p); !errors.Is(err, agentapi.ErrItemNotFound) {
+				t.Fatal(err)
+			}
+		}
+	}
+	if len(fc.reads) != 4 || len(p.journals.entries) != 0 {
+		t.Fatalf("%d CLI reads with %d folds kept, want four reads and none kept", len(fc.reads), len(p.journals.entries))
 	}
 }
 
