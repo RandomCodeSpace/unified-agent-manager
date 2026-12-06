@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -16,7 +15,6 @@ var receiptGate = glabGate{Host: "gitlab.example.com", Path: "group/repo"}
 
 func receiptRepo(t *testing.T) string {
 	t.Helper()
-	glabTestFake(t, "exit 0")
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://gitlab.example.com/group/repo.git")
 	return repo
@@ -179,15 +177,14 @@ func TestGitLabReceiptBindsOriginWithoutCredentials(t *testing.T) {
 	}
 }
 
-func TestGitLabProvenanceRequiresGitLabAndGlab(t *testing.T) {
+func TestGitLabProvenanceRequiresGitLab(t *testing.T) {
 	repo := receiptRepo(t)
 	gitIn(t, repo, "remote", "set-url", "origin", "https://github.com/group/repo.git")
 	if got := gitLabProvenanceAction(t.Context(), repo, receiptTask); got != "" {
 		t.Fatalf("GitHub commit marked: %q", got)
 	}
 	gitIn(t, repo, "remote", "set-url", "origin", "https://gitlab.example.com/group/repo.git")
-	t.Setenv("PATH", t.TempDir())
-	if got := gitLabProvenanceAction(t.Context(), repo, receiptTask); got != "" {
-		t.Fatalf("commit marked without glab: %q (PATH=%q)", got, os.Getenv("PATH"))
+	if got := gitLabProvenanceAction(t.Context(), repo, receiptTask); got == "" {
+		t.Fatal("GitLab commit not marked")
 	}
 }

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"bufio"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -10,8 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,7 +21,6 @@ const (
 	gitLabPageSize   = 100
 	gitLabMaxItems   = 200
 	gitLabTraceLimit = 64 << 10
-	gitLabHeaderMax  = 16 << 10
 )
 
 type GitLabPipeline struct {
@@ -49,6 +45,11 @@ type GitLabJob struct {
 	// FailureReason is GitLab's reason a failed job failed, such as
 	// script_failure or runner_system_failure.
 	FailureReason string `json:"failure_reason,omitempty"`
+	// FailureKind labels what a failed job failed on, such as "Tests
+	// failed", and FailureDetail adds a count or "not your change"; set
+	// once UAM read the job (gitlab_failure.go).
+	FailureKind   string `json:"failure_kind,omitempty"`
+	FailureDetail string `json:"failure_detail,omitempty"`
 }
 
 type GitLabMergeRequest struct {
@@ -71,7 +72,7 @@ type gitLabSnapshot struct {
 	MergeRequests []GitLabMergeRequest
 }
 
-// Never expose CLI output here: an auth or transport error can contain tokens.
+// Never expose response bodies or transport errors here: they can echo tokens.
 type gitLabAPIError struct {
 	StatusCode int
 	RetryAfter time.Duration
@@ -120,12 +121,17 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 	var project struct {
 		ID                int64  `json:"id"`
 		PathWithNamespace string `json:"path_with_namespace"`
+		WebURL            string `json:"web_url"`
 	}
 	if _, err := gitLabGetJSON(ctx, gate, "projects/"+url.PathEscape(gate.Path), &project); err != nil {
 		return result, err
 	}
 	if project.ID <= 0 || !strings.EqualFold(project.PathWithNamespace, gate.Path) || (projectID > 0 && project.ID != projectID) {
 		return result, errors.New("GitLab returned a different project than the repository origin")
+	}
+	if gate.Web == "" {
+		// Links GitLab returns may be on the project's own web host.
+		gate.Web = glabWebURL(gate, project.WebURL)
 	}
 	result.ProjectID = project.ID
 	base := "projects/" + strconv.FormatInt(project.ID, 10)
@@ -192,6 +198,7 @@ func gitLabReadJobs(ctx context.Context, gate glabGate, base string, pipeline gi
 			job.Name = displaytext.Sanitize(job.Name)
 			job.Stage = displaytext.Sanitize(job.Stage)
 			job.FailureReason = displaytext.Sanitize(job.FailureReason)
+			job.FailureKind, job.FailureDetail = "", ""
 			job.WebURL = gitLabSafeURL(gate, job.WebURL)
 			jobs = append(jobs, job.GitLabJob)
 		}
@@ -234,43 +241,19 @@ func gitLabReadMergeRequests(ctx context.Context, gate glabGate, base, sha, bran
 	return mrs, nil
 }
 
+// gitLabGetJSON reads an API v4 endpoint into into, its body bounded.
 func gitLabGetJSON(ctx context.Context, gate glabGate, endpoint string, into any) (http.Header, error) {
-	out, runErr := glabExec(ctx, glabTimeout, gate.Dir, gate.executable, false, gitLabAPIArgs(gate, endpoint)...)
-	status, headers, body, parseErr := gitLabResponse(out)
-	if parseErr == nil && (status < 200 || status >= 300) {
-		return nil, gitLabResponseError(status, headers)
+	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
+	defer cancel()
+	resp, err := gate.client().get(ctx, gate, "api/v4/"+endpoint)
+	if err != nil {
+		return nil, err
 	}
-	if runErr != nil {
-		if errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded) {
-			return nil, runErr
-		}
-		return nil, gitLabCLIError(out)
-	}
-	if parseErr != nil || json.Unmarshal([]byte(body), into) != nil {
+	defer func() { _ = resp.Body.Close() }()
+	if json.NewDecoder(io.LimitReader(resp.Body, gitLabResponseLimit)).Decode(into) != nil {
 		return nil, errors.New("GitLab returned an invalid or oversized response")
 	}
-	return headers, nil
-}
-
-func gitLabAPIArgs(gate glabGate, endpoint string) []string {
-	return []string{"api", endpoint, "--hostname", gate.Host, "--method", "GET", "--include"}
-}
-
-func gitLabResponse(out string) (int, http.Header, string, error) {
-	end, width := strings.Index(out, "\r\n\r\n"), 4
-	if end < 0 {
-		end, width = strings.Index(out, "\n\n"), 2
-	}
-	if end < 0 || end+width > gitLabHeaderMax {
-		return 0, nil, "", errors.New("invalid GitLab response headers")
-	}
-	// ReadResponse handles header syntax; do not use its body reader because glab
-	// has already decoded HTTP transfer encoding before printing the body.
-	response, err := http.ReadResponse(bufio.NewReader(strings.NewReader(out[:end+width])), nil)
-	if err != nil {
-		return 0, nil, "", errors.New("invalid GitLab response headers")
-	}
-	return response.StatusCode, response.Header, out[end+width:], nil
+	return resp.Header, nil
 }
 
 func gitLabResponseError(status int, headers http.Header) *gitLabAPIError {
@@ -283,20 +266,9 @@ func gitLabResponseError(status int, headers http.Header) *gitLabAPIError {
 	return err
 }
 
-func gitLabCLIError(out string) error {
-	// Some glab versions print only their safe status marker for failed requests,
-	// without --include headers. Classify it without returning any CLI text.
-	for _, code := range []int{401, 403, 404, 429} {
-		if strings.Contains(out, fmt.Sprintf("(HTTP %d)", code)) {
-			return &gitLabAPIError{StatusCode: code}
-		}
-	}
-	return &gitLabAPIError{}
-}
-
 func gitLabValidGate(gate glabGate) bool {
 	u, err := url.Parse("https://" + gate.Host)
-	return err == nil && gate.executable != "" && gate.Dir != "" && u.Hostname() != "" && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" &&
+	return err == nil && u.Hostname() != "" && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" &&
 		strings.Contains(gate.Path, "/") && !strings.ContainsAny(gate.Path, "\x00\r\n?#\\")
 }
 
@@ -323,35 +295,27 @@ func gitLabSafeURL(gate glabGate, raw string) string {
 	return u.String()
 }
 
-// glabExec retains the start of combined output. Traces instead need a bounded
-// tail, with stderr kept separate so diagnostics never become job evidence.
+// readGitLabJobTrace keeps the last gitLabTraceLimit bytes of a job log.
 func readGitLabJobTrace(ctx context.Context, gate glabGate, projectID, jobID int64) (GitLabJobTrace, error) {
 	if !gitLabValidGate(gate) || projectID <= 0 || jobID <= 0 {
 		return GitLabJobTrace{}, errors.New("GitLab requires a valid project and job")
 	}
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
-	endpoint := fmt.Sprintf("projects/%d/jobs/%d/trace", projectID, jobID)
-	cmd := exec.CommandContext(ctx, gate.executable, gitLabAPIArgs(gate, endpoint)...) // #nosec G204 -- resolved glab, fixed GET endpoint and numeric IDs, no shell.
-	cmd.Dir, cmd.Env = gate.Dir, append(os.Environ(), "NO_COLOR=1")
-	cmd.WaitDelay = time.Second
-	out := gitLabTraceOutput{tail: tailBuffer{limit: gitLabTraceLimit}}
-	var diagnostic glabOutput
-	cmd.Stdout, cmd.Stderr = &out, &diagnostic
-	err := cmd.Run()
-	if ctx.Err() != nil {
-		return GitLabJobTrace{}, ctx.Err()
-	}
-	if out.status != 0 && (out.status < 200 || out.status >= 300) {
-		return GitLabJobTrace{}, gitLabResponseError(out.status, out.headers)
-	}
+	resp, err := gate.client().get(ctx, gate, fmt.Sprintf("api/v4/projects/%d/jobs/%d/trace", projectID, jobID))
 	if err != nil {
-		return GitLabJobTrace{}, gitLabCLIError(diagnostic.buf.String())
+		return GitLabJobTrace{}, err
 	}
-	if !out.parsed || out.err != nil {
-		return GitLabJobTrace{}, errors.New("GitLab returned invalid job log headers")
+	defer func() { _ = resp.Body.Close() }()
+	tail := tailBuffer{limit: gitLabTraceLimit}
+	n, err := io.Copy(&tail, resp.Body)
+	if err != nil {
+		if ctx.Err() != nil {
+			return GitLabJobTrace{}, ctx.Err()
+		}
+		return GitLabJobTrace{}, errors.New("GitLab job log could not be read")
 	}
-	return GitLabJobTrace{Text: redactTraceCredentials(displaytext.SanitizeText(out.tail.String())), Truncated: out.bytes > gitLabTraceLimit}, nil
+	return GitLabJobTrace{Text: redactTraceCredentials(displaytext.SanitizeText(tail.String())), Truncated: n > gitLabTraceLimit}, nil
 }
 
 // traceCredentialPatterns remove credentials a job script printed. GitLab
@@ -373,41 +337,4 @@ func redactTraceCredentials(text string) string {
 		text = pattern.ReplaceAllString(text, "${1}"+redactedValue+"${2}")
 	}
 	return text
-}
-
-type gitLabTraceOutput struct {
-	prefix  []byte
-	parsed  bool
-	status  int
-	headers http.Header
-	tail    tailBuffer
-	bytes   int64
-	err     error
-}
-
-func (out *gitLabTraceOutput) Write(p []byte) (int, error) {
-	n := len(p)
-	if out.err != nil {
-		return n, nil
-	}
-	if !out.parsed {
-		// Limit the header buffer independently of the trace size.
-		take := min(len(p), gitLabHeaderMax-len(out.prefix))
-		out.prefix = append(out.prefix, p[:take]...)
-		status, headers, body, err := gitLabResponse(string(out.prefix))
-		if err != nil {
-			if len(out.prefix) == gitLabHeaderMax {
-				out.err = err
-			}
-			return n, nil
-		}
-		out.parsed, out.status, out.headers = true, status, headers
-		out.bytes += int64(len(body))
-		_, _ = io.WriteString(&out.tail, body)
-		out.prefix = nil
-		p = p[take:]
-	}
-	out.bytes += int64(len(p))
-	_, _ = out.tail.Write(p)
-	return n, nil
 }

@@ -151,8 +151,6 @@ type Manager struct {
 	// glab owns background origin/auth refreshes outside the Manager lock.
 	glab   glabGovernor
 	gitlab gitLabMonitor
-	// mrFiles are the merge request descriptions written for glab (mr_description.go).
-	mrFiles mrDescriptionFiles
 
 	mu       sync.Mutex
 	infos    map[string]ProviderInfo
@@ -342,6 +340,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		imageJobs:  make(chan imageJob, maxImageJobs),
 		reads:      make(chan struct{}, maxHistoryReads),
 	}
+	m.glab.api = newGitLabClient(m.gitLabHostSettings)
 	for _, p := range providers {
 		if p == nil {
 			continue
@@ -449,7 +448,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.settings = Settings{TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, SubagentModels: cfg.WebSettings.SubagentModels, TitleModel: cfg.WebSettings.TitleModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
 		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), CompactionThreshold: cfg.WebSettings.CompactionThreshold, GitHubMCP: cfg.WebSettings.GitHubMCP, ThreadMessages: cfg.WebSettings.ThreadMessages, Autopilot: cfg.WebSettings.Autopilot, ReviewHeld: suggestSetting(cfg.WebSettings.ReviewHeld == nil || *cfg.WebSettings.ReviewHeld), GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
-		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir}
+		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
+		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts)}
 	if p := cfg.WebSettings.BranchPrefix; p != nil {
 		m.settings.BranchPrefix = storedBranchPrefix(loadedBranchPrefix(*p, store.DefaultBranchPrefix))
 	}

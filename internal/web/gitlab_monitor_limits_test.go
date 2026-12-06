@@ -3,8 +3,6 @@ package web
 import (
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +14,8 @@ func gitLabLimitsTask(t *testing.T, responses func(string) map[string]gitLabFixt
 	gitIn(t, repo, "remote", "add", "origin", "https://gitlab.example.com/group/sub/repo.git")
 	sha := gitOutput(t, repo, "rev-parse", "HEAD")
 	gate := gitLabClientFake(t, responses(sha))
-	t.Setenv("PATH", filepath.Dir(gate.executable)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	g := newGitTask(t, repo)
+	g.m.glab.useClient(gate.api)
 	if err := g.m.recordGitLabCommit(t.Context(), g.id, sha, "main"); err != nil {
 		t.Fatal(err)
 	}
@@ -26,11 +24,7 @@ func gitLabLimitsTask(t *testing.T, responses func(string) map[string]gitLabFixt
 
 func gitLabLimitsCalls(t *testing.T, gate glabGate) int {
 	t.Helper()
-	calls, err := os.ReadFile(gate.executable + ".calls")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.Count(string(calls), "\n")
+	return strings.Count(gitLabCalls(gate), "\n")
 }
 
 func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
@@ -68,8 +62,10 @@ func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
 	if err := g.m.recordGitLabCommit(t.Context(), other.ID, gitOutput(t, otherRepo, "rev-parse", "HEAD"), "main"); err != nil {
 		t.Fatal(err)
 	}
+	// Adding the Project read its web address once.
+	calls := gitLabLimitsCalls(t, gate)
 	second, err := g.m.gitLabState(t.Context(), other.ID, true)
-	if err != nil || !strings.Contains(second.Error, "rate limiting") || gitLabLimitsCalls(t, gate) != 1 {
+	if err != nil || !strings.Contains(second.Error, "rate limiting") || gitLabLimitsCalls(t, gate) != calls {
 		t.Fatalf("host backoff bypassed: %+v, %v", second, err)
 	}
 	g.m.gitlab.work.Lock()
@@ -78,7 +74,7 @@ func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
 	if _, err := g.m.gitLabState(t.Context(), g.id, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := gitLabLimitsCalls(t, gate); got != 2 {
+	if got := gitLabLimitsCalls(t, gate); got != calls+1 {
 		t.Fatalf("request did not resume after backoff expired: %d", got)
 	}
 }

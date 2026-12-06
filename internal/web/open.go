@@ -78,10 +78,6 @@ func (m *Manager) finishOpeningLocked(s *webSession) {
 // any, the built-in skills and the compaction threshold to req. The caller
 // holds mu.
 func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) agentapi.OpenRequest {
-	go func(dir string) {
-		defer log.Recover("glab gate", &m.mu)
-		m.glab.gate(m.ctx, dir)
-	}(req.Workdir)
 	req.Hooks.Unattended = func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()

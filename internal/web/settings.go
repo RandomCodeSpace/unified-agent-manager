@@ -67,6 +67,9 @@ type SettingsPatch struct {
 	GitLabMRPrompt *string
 	// CommitPrompt sets the commit message instructions the same way.
 	CommitPrompt *string
+	// GitLabHosts, when not nil, replaces every GitLab host's credential
+	// settings; a host left out loses its saved token.
+	GitLabHosts *[]GitLabHostPatch
 	// OutputStyles replaces the output style library; a default no longer
 	// in it is cleared.
 	OutputStyles *[]store.WebOutputStyle
@@ -194,6 +197,11 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			commitPrompt = ""
 		}
 	}
+	if p.GitLabHosts != nil {
+		if err := checkGitLabHosts(*p.GitLabHosts); err != nil {
+			return Settings{}, err
+		}
+	}
 	var outputStyles []store.WebOutputStyle
 	if p.OutputStyles != nil {
 		var err error
@@ -235,6 +243,16 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		}
 		customKeysChanged = !slices.Equal(list, cfg.WebSettings.CustomModels)
 		p.CustomModels = &list
+	}
+	var gitLabHosts []store.WebGitLabHost
+	gitLabHostsChanged := false
+	if p.GitLabHosts != nil {
+		cfg, err := m.store.Load()
+		if err != nil {
+			return Settings{}, fmt.Errorf("load GitLab settings: %w", err)
+		}
+		gitLabHosts = mergeGitLabHosts(*p.GitLabHosts, cfg.WebSettings.GitLabHosts)
+		gitLabHostsChanged = !slices.Equal(gitLabHosts, cfg.WebSettings.GitLabHosts)
 	}
 	m.mu.Lock()
 	current := m.settings
@@ -345,6 +363,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.CustomModels != nil {
 		next.CustomModels = customModelsView(*p.CustomModels)
 	}
+	if p.GitLabHosts != nil {
+		next.GitLabHosts = gitLabHostsView(gitLabHosts)
+	}
 	if p.TaskDefaults != nil {
 		next.TaskDefaults = defaults
 	}
@@ -367,7 +388,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
 	subagentsChanged := !maps.EqualFunc(next.SubagentModels, current.SubagentModels, slices.Equal)
-	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.reviewOn() == current.reviewOn() && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && !subagentsChanged && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && !thresholdChanged {
+	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.reviewOn() == current.reviewOn() && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && !subagentsChanged && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && !thresholdChanged && !gitLabHostsChanged {
 		return current, nil
 	}
 	var oldRoots []string
@@ -403,6 +424,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		if p.CustomModels != nil {
 			cfg.WebSettings.CustomModels = slices.Clone(*p.CustomModels)
 		}
+		if p.GitLabHosts != nil {
+			cfg.WebSettings.GitLabHosts = gitLabHosts
+		}
 		return nil
 	}); err != nil {
 		return Settings{}, fmt.Errorf("save web settings: %w", err)
@@ -413,6 +437,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	if subagentsChanged {
 		m.setSubagentModels(next.SubagentModels)
+	}
+	if gitLabHostsChanged {
+		m.glab.forget()
 	}
 	if next.GitHubMCP != current.GitHubMCP {
 		m.setGitHubMCP(next.GitHubMCP)

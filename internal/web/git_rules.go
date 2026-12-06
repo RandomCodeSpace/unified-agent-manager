@@ -2,6 +2,9 @@ package web
 
 import "cmp"
 
+// maxMRPromptRunes bounds the owner's prompt in Settings.
+const maxMRPromptRunes = 4000
+
 // maxCoAuthorRunes bounds the co-author trailer's value in Settings.
 const maxCoAuthorRunes = 200
 
@@ -22,4 +25,17 @@ func (s Settings) gitRules() (string, bool) {
 	default:
 		return rules + "Add no line crediting an AI, agent or tool other than the co-author trailer.", true
 	}
+}
+
+// defaultMRPrompt is the pull and merge request instructions when Settings
+// leaves them empty. Agents get them.
+const defaultMRPrompt = `- Title: one short line in plain, professional words that names the outcome, in the style of the repository's commits (Conventional Commits when it uses them).
+- Description: two or three short lines in plain words on what changes and why. No headings, no list of every change, no filler.`
+
+// mrPrompt is the prompt in force.
+func (s Settings) mrPrompt() string {
+	if s.GitLabMRPrompt != "" {
+		return s.GitLabMRPrompt
+	}
+	return defaultMRPrompt
 }

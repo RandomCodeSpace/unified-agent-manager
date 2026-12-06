@@ -1,17 +1,18 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,43 +27,78 @@ type gitLabFixtureResponse struct {
 	retryAfter string
 }
 
+// gitLabFakeToken is the credential test clients resolve, from GITLAB_TOKEN.
+const gitLabFakeToken = "glpat-fixture-token"
+
+// gitLabFakeCallLog records each API path a fake GitLab served, by client.
+var gitLabFakeCallLog sync.Map // *gitLabClient -> *gitLabFakeCalls
+
+type gitLabFakeCalls struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+// gitLabTestClient reads srv with a token from GITLAB_TOKEN and no
+// credential helpers.
+func gitLabTestClient(srv *httptest.Server) *gitLabClient {
+	c := newGitLabClient(nil)
+	c.http, c.baseURL, c.retryDelay = &http.Client{Transport: srv.Client().Transport, CheckRedirect: gitLabRedirect}, srv.URL, time.Millisecond
+	c.getenv = func(name string) string {
+		return map[string]string{"GITLAB_TOKEN": gitLabFakeToken, "GITLAB_HOST": "gitlab.example.com"}[name]
+	}
+	c.lookPath = func(string) (string, error) { return "", errors.New("not installed") }
+	c.run = func(context.Context, string, string, []string, string, ...string) (string, error) {
+		return "", errors.New("no credential helper")
+	}
+	return c
+}
+
+// gitLabClientFake serves responses, by API v4 endpoint, from a local
+// GitLab that requires gitLabFakeToken in either header; anything else is a 404.
 func gitLabClientFake(t *testing.T, responses map[string]gitLabFixtureResponse) glabGate {
 	t.Helper()
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "glab")
-	var script strings.Builder
-	script.WriteString("#!/bin/sh\n[ \"$1\" = api ] && [ \"$3\" = --hostname ] && [ \"$4\" = gitlab.example.com ] && [ \"$5\" = --method ] && [ \"$6\" = GET ] && [ \"$7\" = --include ] && [ \"$#\" = 7 ] || exit 97\nprintf '%s\\n' \"$2\" >> \"$0.calls\"\ncase \"$2\" in\n")
-	keys := make([]string, 0, len(responses))
-	for endpoint := range responses {
-		keys = append(keys, endpoint)
-	}
-	sort.Strings(keys)
-	for i, endpoint := range keys {
-		response := responses[endpoint]
-		status := response.status
-		if status == 0 {
-			status = http.StatusOK
+	log := &gitLabFakeCalls{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		endpoint := strings.TrimPrefix(r.URL.RequestURI(), "/api/v4/")
+		log.mu.Lock()
+		log.calls = append(log.calls, endpoint)
+		log.mu.Unlock()
+		if r.Method != http.MethodGet || (r.Header.Get("PRIVATE-TOKEN") != gitLabFakeToken && r.Header.Get("Authorization") != "Bearer "+gitLabFakeToken) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
 		}
-		header := fmt.Sprintf("HTTP/2.0 %d %s\r\nContent-Type: application/json\r\n", status, http.StatusText(status))
+		response, ok := responses[endpoint]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
 		if response.retryAfter != "" {
-			header += "Retry-After: " + response.retryAfter + "\r\n"
+			w.Header().Set("Retry-After", response.retryAfter)
 		}
-		fixture := fmt.Sprintf("%s.%d", bin, i)
-		if err := os.WriteFile(fixture, []byte(header+"\r\n"+response.body), 0600); err != nil {
-			t.Fatal(err)
-		}
-		quotedEndpoint := "'" + strings.ReplaceAll(endpoint, "'", "'\"'\"'") + "'"
-		fmt.Fprintf(&script, "%s) cat \"$0.%d\"", quotedEndpoint, i)
-		if status >= 400 {
-			script.WriteString("; printf '%s' 'credential-secret-never-display' >&2; exit 1")
-		}
-		script.WriteString(";;\n")
+		w.WriteHeader(cmp.Or(response.status, http.StatusOK))
+		_, _ = io.WriteString(w, response.body)
+	}))
+	t.Cleanup(srv.Close)
+	api := gitLabTestClient(srv)
+	gitLabFakeCallLog.Store(api, log)
+	t.Cleanup(func() { gitLabFakeCallLog.Delete(api) })
+	return glabGate{Host: "gitlab.example.com", Path: "group/sub/repo", Dir: t.TempDir(), api: api}
+}
+
+// gitLabCalls lists the API endpoints gate's fake GitLab served, one a line.
+func gitLabCalls(gate glabGate) string {
+	v, ok := gitLabFakeCallLog.Load(gate.api)
+	if !ok {
+		return ""
 	}
-	script.WriteString("*) exit 98;;\nesac\n")
-	if err := os.WriteFile(bin, []byte(script.String()), 0700); err != nil {
-		t.Fatal(err)
+	log := v.(*gitLabFakeCalls)
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	if len(log.calls) == 0 {
+		return ""
 	}
-	return glabGate{Host: "gitlab.example.com", Path: "group/sub/repo", Dir: dir, executable: bin}
+	return strings.Join(log.calls, "\n") + "\n"
 }
 
 func gitLabFixturePipeline(sha, ref string) gitLabPipelineResponse {
@@ -100,6 +136,7 @@ func gitLabFixtureJobs(branch string, start, count int) string {
 }
 
 func TestGitLabClientExactCommitAndBranch(t *testing.T) {
+	t.Parallel()
 	branch := "feat/a&other=value"
 	responses := gitLabClientResponses(branch)
 	responses["projects/42/repository/commits/"+gitLabFixtureSHA+"/merge_requests?per_page=100&page=1"] = gitLabFixtureResponse{body: gitLabFixtureJSON([]any{
@@ -118,18 +155,17 @@ func TestGitLabClientExactCommitAndBranch(t *testing.T) {
 	if len(got.Jobs) != 1 || len(got.MergeRequests) != 1 || got.MergeRequests[0].IID != 7 || got.MergeRequests[0].Title != "Draft: feature" {
 		t.Fatalf("wrong context: %+v", got)
 	}
-	data, err := os.ReadFile(gate.executable + ".calls")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "ref=feat%2Fa%26other%3Dvalue") || !strings.Contains(string(data), "sha="+gitLabFixtureSHA) {
+	data := gitLabCalls(gate)
+	if !strings.Contains(data, "ref=feat%2Fa%26other%3Dvalue") || !strings.Contains(data, "sha="+gitLabFixtureSHA) {
 		t.Fatalf("missing exact escaped filters: %s", data)
 	}
 }
 
 func TestGitLabClientRejectsDifferentPipeline(t *testing.T) {
+	t.Parallel()
 	for _, field := range []string{"sha", "ref", "project", "id"} {
 		t.Run(field, func(t *testing.T) {
+			t.Parallel()
 			responses := gitLabClientResponses("main")
 			pipeline := gitLabFixturePipeline(gitLabFixtureSHA, "main")
 			switch field {
@@ -153,6 +189,7 @@ func TestGitLabClientRejectsDifferentPipeline(t *testing.T) {
 }
 
 func TestGitLabClientNoPipeline(t *testing.T) {
+	t.Parallel()
 	responses := gitLabClientResponses("main")
 	for endpoint := range responses {
 		if strings.Contains(endpoint, "/pipelines?") {
@@ -166,6 +203,7 @@ func TestGitLabClientNoPipeline(t *testing.T) {
 }
 
 func TestGitLabClientPinnedInvestigationPipeline(t *testing.T) {
+	t.Parallel()
 	responses := gitLabClientResponses("main")
 	newer := gitLabFixturePipeline(gitLabFixtureSHA, "main")
 	newer.ID = 92
@@ -179,11 +217,7 @@ func TestGitLabClientPinnedInvestigationPipeline(t *testing.T) {
 	if err != nil || got.Pipeline == nil || got.Pipeline.ID != 91 || len(got.Jobs) != 1 {
 		t.Fatalf("investigation did not retain its exact pipeline: %+v, %v", got, err)
 	}
-	calls, err := os.ReadFile(gate.executable + ".calls")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(calls), "/pipelines?") {
+	if strings.Contains(gitLabCalls(gate), "/pipelines?") {
 		t.Fatal("pinned investigation selected the latest pipeline")
 	}
 	if _, err := readGitLabPipelineAt(t.Context(), gate, gitLabFixtureSHA, "main", 43, 91); err == nil {
@@ -196,8 +230,10 @@ func TestGitLabClientPinnedInvestigationPipeline(t *testing.T) {
 }
 
 func TestGitLabClientMergeRequestsWithoutPipeline(t *testing.T) {
+	t.Parallel()
 	for _, denied := range []bool{false, true} {
 		t.Run(strconv.FormatBool(denied), func(t *testing.T) {
+			t.Parallel()
 			responses := gitLabClientResponses("main")
 			for endpoint := range responses {
 				if strings.Contains(endpoint, "/pipelines?") {
@@ -226,8 +262,10 @@ func TestGitLabClientMergeRequestsWithoutPipeline(t *testing.T) {
 }
 
 func TestGitLabClientJobPagination(t *testing.T) {
+	t.Parallel()
 	for _, count := range []int{101, 200, 201} {
 		t.Run(strconv.Itoa(count), func(t *testing.T) {
+			t.Parallel()
 			responses := gitLabClientResponses("main")
 			for page := 1; page <= 3; page++ {
 				start := (page-1)*100 + 1
@@ -243,8 +281,7 @@ func TestGitLabClientJobPagination(t *testing.T) {
 			} else if err != nil || len(got.Jobs) != count {
 				t.Fatalf("jobs=%d wanted=%d error=%v", len(got.Jobs), count, err)
 			}
-			calls, _ := os.ReadFile(gate.executable + ".calls")
-			if strings.Contains(string(calls), "page=4") {
+			if strings.Contains(gitLabCalls(gate), "page=4") {
 				t.Fatal("pagination exceeded its bound")
 			}
 		})
@@ -252,8 +289,10 @@ func TestGitLabClientJobPagination(t *testing.T) {
 }
 
 func TestGitLabClientSafeErrors(t *testing.T) {
+	t.Parallel()
 	for _, code := range []int{401, 403, 404, 429, 500} {
 		t.Run(strconv.Itoa(code), func(t *testing.T) {
+			t.Parallel()
 			gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{
 				"projects/group%2Fsub%2Frepo": {status: code, body: `{"message":"credential-secret-never-display"}`, retryAfter: "30"},
 			})
@@ -284,8 +323,10 @@ func TestGitLabClientSafeErrors(t *testing.T) {
 }
 
 func TestGitLabClientTraceTail(t *testing.T) {
+	t.Parallel()
 	for _, size := range []int{12, gitLabTraceLimit, glabOutputLimit * 2} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			t.Parallel()
 			body := "PREFIX" + strings.Repeat("x", size) + "\x1b[31mLAST FAILURE\x1b[0m\n\x00"
 			gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{
 				"projects/42/jobs/3/trace": {body: body},
@@ -303,6 +344,7 @@ func TestGitLabClientTraceTail(t *testing.T) {
 }
 
 func TestGitLabClientTraceRedactsCredentials(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ in, want string }{
 		{"export GITLAB_TOKEN=abc123def", "export GITLAB_TOKEN=[redacted]"},
 		{"DB_PASSWORD: 'two words'", "DB_PASSWORD: [redacted]"},
@@ -337,6 +379,7 @@ func TestGitLabClientTraceRedactsCredentials(t *testing.T) {
 }
 
 func TestGitLabClientTraceFailuresDoNotExposeOutput(t *testing.T) {
+	t.Parallel()
 	gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{
 		"projects/42/jobs/3/trace": {status: 403, body: "credential-secret-never-display"},
 	})

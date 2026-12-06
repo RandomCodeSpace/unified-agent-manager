@@ -2,7 +2,6 @@ package web
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -29,11 +28,13 @@ func TestUAMReadPipeline(t *testing.T) {
 	}
 	otherConv := f.prov.Last()
 
+	// Adding the Project read its web address; the uam tool reads nothing.
+	setup := gitLabCalls(f.gate)
 	var got map[string]any
 	got = nil
 	uamReadJSON(t, conv, `{"op":"pipeline"}`, &got)
-	if len(got) != 1 || !strings.Contains(fmt.Sprint(got["none"]), "commit") {
-		t.Fatalf("no commit: %+v", got)
+	if got["none"] == nil || got["pipeline"] != nil || got["sha"] != f.sha[:12] {
+		t.Fatalf("uncached HEAD commit: %+v", got)
 	}
 	f.record(t)
 	got = nil
@@ -41,7 +42,7 @@ func TestUAMReadPipeline(t *testing.T) {
 	if got["none"] == nil || got["pipeline"] != nil || got["sha"] != f.sha[:12] {
 		t.Fatalf("uncached commit: %+v", got)
 	}
-	if _, err := os.Stat(f.gate.executable + ".calls"); !os.IsNotExist(err) {
+	if gitLabCalls(f.gate) != setup {
 		t.Fatalf("the uam tool asked GitLab: %v", err)
 	}
 
@@ -49,7 +50,7 @@ func TestUAMReadPipeline(t *testing.T) {
 	if _, err := f.m.gitLabState(t.Context(), f.source.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	calls, _ := os.ReadFile(f.gate.executable + ".calls")
+	calls := gitLabCalls(f.gate)
 	f.m.gitlab.mu.Lock()
 	for key, st := range f.m.gitlab.cache {
 		for i := range uamPipelineJobs + 5 {
@@ -89,15 +90,19 @@ func TestUAMReadPipeline(t *testing.T) {
 	for _, mr := range mrs {
 		uamCheckHostile(t, mr.(map[string]any)["title"].(string))
 	}
-	if after, _ := os.ReadFile(f.gate.executable + ".calls"); string(after) != string(calls) {
+	if after := gitLabCalls(f.gate); after != calls {
 		t.Fatal("the uam tool asked GitLab")
 	}
 
-	// Another Thread of the same Project does not see the source's commit.
+	// Another Thread on the same branch follows its HEAD: the same commit
+	// and pipeline, read from the cache.
 	got = nil
 	uamReadJSON(t, otherConv, `{"op":"pipeline"}`, &got)
-	if got["sha"] != nil || got["pipeline"] != nil || got["none"] == nil {
-		t.Fatalf("another thread read the pipeline: %+v (%s)", got, other.ID)
+	if got["sha"] != f.sha[:12] || got["pipeline"] == nil {
+		t.Fatalf("another thread on the branch missed its pipeline: %+v (%s)", got, other.ID)
+	}
+	if after := gitLabCalls(f.gate); after != calls {
+		t.Fatal("the uam tool asked GitLab")
 	}
 	if res := uamReadCall(t, conv, `{"op":"pipeline","args":{"id":"x"}}`); !res.Failed || !strings.Contains(res.Text, "args: {}") {
 		t.Fatalf("pipeline took an id: %+v", res)

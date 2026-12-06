@@ -1,0 +1,503 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+)
+
+// GitLab credential sources, in the order the automatic chain tries them.
+const (
+	gitLabAuthPAT  = "pat"
+	gitLabAuthEnv  = "env"
+	gitLabAuthGCM  = "gcm"
+	gitLabAuthGlab = "glab"
+	gitLabAuthNone = "none"
+)
+
+var gitLabAuthChain = []string{gitLabAuthPAT, gitLabAuthEnv, gitLabAuthGCM, gitLabAuthGlab}
+
+// validGitLabAuthSource reports whether s is a setting's auth_source.
+func validGitLabAuthSource(s string) bool {
+	return s == "" || s == "auto" || slices.Contains(gitLabAuthChain, s)
+}
+
+const (
+	// gitLabTokenTTL refreshes a resolved token before a one-hour OAuth
+	// token (Git Credential Manager) can expire.
+	gitLabTokenTTL      = 50 * time.Minute
+	gitLabResponseLimit = 4 << 20
+	gitLabTransient     = 2
+)
+
+// gitLabPATPrefixes mark GitLab's own tokens, sent as PRIVATE-TOKEN; any
+// other token (OAuth from GCM or glab) is sent as a Bearer token.
+var gitLabPATPrefixes = []string{"glpat-", "glptt-", "gldt-", "glrt-", "glcbt-"}
+
+func gitLabPrivateToken(token string) bool {
+	return slices.ContainsFunc(gitLabPATPrefixes, func(p string) bool { return strings.HasPrefix(token, p) })
+}
+
+// errGitLabNoCredentials never names a token or its source's output.
+var errGitLabNoCredentials = errors.New("no GitLab credentials for this host. Add a token in Settings → GitLab, set GITLAB_TOKEN, or sign in with Git Credential Manager or glab")
+
+// gitLabRunner runs a credential helper: name with args in dir, stdin on
+// its standard input, env added to the service's environment.
+type gitLabRunner func(ctx context.Context, dir, stdin string, env []string, name string, args ...string) (string, error)
+
+// gitLabToken is a resolved credential. done is set while a resolve runs, so
+// concurrent requests (and concurrent 401s) resolve once.
+type gitLabToken struct {
+	token, source, username string
+	private                 bool
+	fetchedAt               time.Time
+	done                    chan struct{}
+}
+
+// gitLabClient reads the GitLab REST API over HTTP with a per-host
+// credential chain. Every field but mu and cache may be replaced by tests.
+type gitLabClient struct {
+	http *http.Client
+	// baseURL, when set, is every host's web address (tests).
+	baseURL    string
+	run        gitLabRunner
+	now        func() time.Time
+	getenv     func(string) string
+	lookPath   func(string) (string, error)
+	hosts      func() []store.WebGitLabHost
+	ttl        time.Duration
+	retryDelay time.Duration
+
+	mu    sync.Mutex
+	cache map[string]*gitLabToken
+}
+
+func newGitLabClient(hosts func() []store.WebGitLabHost) *gitLabClient {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ForceAttemptHTTP2 = true
+	transport.MaxIdleConnsPerHost = 8
+	transport.IdleConnTimeout = 90 * time.Second
+	return &gitLabClient{
+		http: &http.Client{Transport: transport, CheckRedirect: gitLabRedirect},
+		run:  runGitLabHelper, now: time.Now, getenv: os.Getenv, lookPath: exec.LookPath, hosts: hosts,
+		ttl: gitLabTokenTTL, retryDelay: 250 * time.Millisecond,
+	}
+}
+
+// gitLabRedirect follows a redirect only on the same host and scheme:
+// PRIVATE-TOKEN is not a header net/http strips when a redirect leaves it.
+func gitLabRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 || req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme {
+		return http.ErrUseLastResponse
+	}
+	return nil
+}
+
+// forget drops every resolved token, so changed settings apply at once.
+func (c *gitLabClient) forget() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for host, e := range c.cache {
+		if e.done == nil {
+			delete(c.cache, host)
+		}
+	}
+}
+
+func (c *gitLabClient) hostList() []store.WebGitLabHost {
+	if c.hosts == nil {
+		return nil
+	}
+	return c.hosts()
+}
+
+// hostSetting is host's configured entry, or the default chain.
+func (c *gitLabClient) hostSetting(host string) store.WebGitLabHost {
+	for _, h := range c.hostList() {
+		if h.Host == host {
+			return h
+		}
+	}
+	return store.WebGitLabHost{Host: host}
+}
+
+// token is host's credential: the cached one while fresh, else a new
+// resolve. failed is a token GitLab refused: a newer cached token is
+// returned as is, else the cache is resolved again, rejecting failed in
+// Git Credential Manager first when it came from there.
+func (c *gitLabClient) token(ctx context.Context, host, dir string, failed *gitLabToken) (*gitLabToken, error) {
+	c.mu.Lock()
+	for {
+		e := c.cache[host]
+		if e == nil {
+			break
+		}
+		if e.done != nil {
+			done := e.done
+			c.mu.Unlock()
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			c.mu.Lock()
+			continue
+		}
+		fresh := c.now().Sub(e.fetchedAt) < c.ttl
+		if fresh && (failed == nil || e.token != failed.token) {
+			c.mu.Unlock()
+			return e, nil
+		}
+		break
+	}
+	if c.cache == nil {
+		c.cache = make(map[string]*gitLabToken)
+	}
+	pending := &gitLabToken{done: make(chan struct{})}
+	c.cache[host] = pending
+	c.mu.Unlock()
+
+	if failed != nil && failed.source == gitLabAuthGCM {
+		c.rejectGCM(ctx, host, dir, failed)
+	}
+	resolved, err := c.resolve(ctx, host, dir)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	close(pending.done)
+	if err != nil {
+		// A failure is not cached: the next request resolves again.
+		delete(c.cache, host)
+		return nil, err
+	}
+	resolved.fetchedAt = c.now()
+	c.cache[host] = resolved
+	return resolved, nil
+}
+
+// resolve walks host's credential sources: its pinned one, else the chain.
+func (c *gitLabClient) resolve(ctx context.Context, host, dir string) (*gitLabToken, error) {
+	setting := c.hostSetting(host)
+	sources := gitLabAuthChain
+	if s := setting.AuthSource; s != "" && s != "auto" {
+		sources = []string{s}
+	}
+	for _, source := range sources {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var tok, user string
+		switch source {
+		case gitLabAuthPAT:
+			tok = setting.Token
+		case gitLabAuthEnv:
+			if !c.envHost(host) {
+				continue
+			}
+			tok = strings.TrimSpace(c.getenv("GITLAB_TOKEN"))
+			if tok == "" {
+				tok = strings.TrimSpace(c.getenv("GL_TOKEN"))
+			}
+		case gitLabAuthGCM:
+			tok, user = c.fillGCM(ctx, host, dir)
+		case gitLabAuthGlab:
+			tok = c.glabToken(ctx, host, dir)
+		}
+		if tok != "" && !strings.ContainsAny(tok, "\r\n\x00") {
+			return &gitLabToken{token: tok, source: source, username: user, private: gitLabPrivateToken(tok)}, nil
+		}
+	}
+	return nil, errGitLabNoCredentials
+}
+
+// envHost reports whether the environment's token may go to host: the
+// GITLAB_HOST instance (gitlab.com when unset), as glab reads it, or a host
+// configured in Settings. Every other source is bound to its host already.
+func (c *gitLabClient) envHost(host string) bool {
+	want := "gitlab.com"
+	if raw := c.getenv("GITLAB_HOST"); raw != "" {
+		want = cleanGitLabHost(raw)
+	}
+	return host == want || slices.ContainsFunc(c.hostList(), func(h store.WebGitLabHost) bool { return h.Host == host })
+}
+
+// gitCredentialEnv never lets a credential helper prompt: no terminal, no
+// askpass program, and Git Credential Manager non-interactive.
+var gitCredentialEnv = []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS="}
+
+func (c *gitLabClient) fillGCM(ctx context.Context, host, dir string) (token, user string) {
+	git, err := execpath.Resolve("git")
+	if err != nil {
+		return "", ""
+	}
+	out, err := c.run(ctx, dir, "protocol=https\nhost="+host+"\n\n", gitCredentialEnv, git, "credential", "fill")
+	if err != nil {
+		return "", ""
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		if v, ok := strings.CutPrefix(line, "password="); ok {
+			token = strings.TrimSpace(v)
+		} else if v, ok := strings.CutPrefix(line, "username="); ok {
+			user = strings.TrimSpace(v)
+		}
+	}
+	return token, user
+}
+
+// rejectGCM evicts a refused token from Git Credential Manager, so its next
+// fill fetches a fresh OAuth token. Only GCM is asked: with another helper,
+// such as store, a reject would delete the owner's saved git password.
+func (c *gitLabClient) rejectGCM(ctx context.Context, host, dir string, failed *gitLabToken) {
+	git, err := execpath.Resolve("git")
+	if err != nil {
+		return
+	}
+	helpers, err := c.run(ctx, dir, "", gitCredentialEnv, git, "config", "--get-all", "credential.helper")
+	if err != nil || !strings.Contains(helpers, "manager") {
+		return
+	}
+	_, _ = c.run(ctx, dir, "protocol=https\nhost="+host+"\nusername="+failed.username+"\npassword="+failed.token+"\n\n", gitCredentialEnv, git, "credential", "reject")
+}
+
+// glabToken asks glab, when installed, for its token for host.
+func (c *gitLabClient) glabToken(ctx context.Context, host, dir string) string {
+	bin, err := c.lookPath("glab")
+	if err != nil {
+		return ""
+	}
+	if out, err := c.run(ctx, dir, "", []string{"NO_COLOR=1"}, bin, "config", "get", "token", "--host", host); err == nil && strings.TrimSpace(out) != "" {
+		return strings.TrimSpace(out)
+	}
+	out, _ := c.run(ctx, dir, "", []string{"NO_COLOR=1"}, bin, "auth", "status", "--hostname", host, "--show-token")
+	for line := range strings.SplitSeq(out, "\n") {
+		if _, tok, ok := strings.Cut(line, "Token: "); ok {
+			return strings.TrimSpace(tok)
+		}
+	}
+	return ""
+}
+
+// runGitLabHelper runs a credential helper without a shell, its output
+// bounded. Its output can hold a token: callers never log or return it.
+func runGitLabHelper(ctx context.Context, dir, stdin string, env []string, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- resolved git or glab, fixed argv, no shell.
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), env...)
+	cmd.WaitDelay = time.Second
+	cmd.Stdin = strings.NewReader(stdin)
+	var out glabOutput
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	if out.exceeded {
+		err = errors.New("credential helper output limit exceeded")
+	}
+	return out.buf.String(), err
+}
+
+// gitLabBase is the web address gate's API is under.
+func (c *gitLabClient) gitLabBase(gate glabGate) string {
+	if c.baseURL != "" {
+		return strings.TrimSuffix(c.baseURL, "/")
+	}
+	if gate.base != "" {
+		return gate.base
+	}
+	return "https://" + gate.Host
+}
+
+// get reads path (under the host's web address, such as api/v4/user) with
+// host's credential. A 401 tries the other header style once, then one
+// fresh credential; 502, 503 and 504 are retried twice. The caller closes
+// the body of a 2xx response; any other status is a *gitLabAPIError.
+func (c *gitLabClient) get(ctx context.Context, gate glabGate, path string) (*http.Response, error) {
+	tok, err := c.token(ctx, gate.Host, gate.Dir, nil)
+	if err != nil {
+		return nil, err
+	}
+	private, altTried, refreshed, transient := tok.private, false, false, 0
+	for {
+		resp, err := c.send(ctx, c.gitLabBase(gate)+"/"+path, tok.token, private)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return resp, nil
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		_ = resp.Body.Close()
+		switch resp.StatusCode {
+		case http.StatusUnauthorized:
+			if !altTried {
+				altTried, private = true, !private
+				continue
+			}
+			if !refreshed {
+				refreshed = true
+				fresh, err := c.token(ctx, gate.Host, gate.Dir, tok)
+				if err == nil && fresh.token != tok.token {
+					tok, private = fresh, fresh.private
+					continue
+				}
+			}
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			if transient < gitLabTransient {
+				transient++
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(min(c.retryDelay*time.Duration(transient), 2*time.Second)):
+				}
+				continue
+			}
+		}
+		return nil, gitLabResponseError(resp.StatusCode, resp.Header)
+	}
+}
+
+// send makes one GET. A transport error never carries its text: it can name
+// the request, and the caller only needs to know GitLab was not reached.
+func (c *gitLabClient) send(ctx context.Context, address, token string, private bool) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, errors.New("invalid GitLab address")
+	}
+	req.Header.Set("Accept", "application/json")
+	if private {
+		req.Header.Set("PRIVATE-TOKEN", token)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := c.http.Do(req) // #nosec G107 G704 -- the origin's own GitLab host, an escaped fixed endpoint.
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &gitLabAPIError{}
+	}
+	return resp, nil
+}
+
+// source is the credential source that resolves for host now, or "none".
+func (c *gitLabClient) source(ctx context.Context, host, dir string) string {
+	tok, err := c.token(ctx, host, dir, nil)
+	if err != nil {
+		return gitLabAuthNone
+	}
+	return tok.source
+}
+
+// gitLabAPIBase is the web address of the GitLab behind remote: https on
+// its host, or the remote's own scheme and port for https and for plain
+// http on a loopback host (a local GitLab), so a token never crosses the
+// network in clear.
+func gitLabAPIBase(remote string) string {
+	host, _, ok := parseRemote(remote)
+	if !ok {
+		return ""
+	}
+	u, err := url.Parse(strings.TrimSpace(remote))
+	if err != nil || u.Host == "" {
+		return "https://" + host
+	}
+	switch {
+	case u.Scheme == "https":
+		return "https://" + strings.ToLower(u.Host)
+	case u.Scheme == "http" && gitLabLoopback(u.Hostname()):
+		return "http://" + strings.ToLower(u.Host)
+	}
+	return "https://" + host
+}
+
+func gitLabLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// gitLabHostSettings are the saved GitLab hosts with their tokens, read
+// when a credential is resolved.
+func (m *Manager) gitLabHostSettings() []store.WebGitLabHost {
+	cfg, err := m.store.Load()
+	if err != nil {
+		return nil
+	}
+	return cfg.WebSettings.GitLabHosts
+}
+
+const (
+	maxGitLabHosts      = 32
+	maxGitLabTokenBytes = 4096
+)
+
+// checkGitLabHosts refuses a settings change naming an invalid or repeated
+// host, an unknown credential source or a token that cannot be one.
+func checkGitLabHosts(list []GitLabHostPatch) error {
+	if len(list) > maxGitLabHosts {
+		return newError(http.StatusBadRequest, "at most %d GitLab hosts can be configured", maxGitLabHosts)
+	}
+	seen := make(map[string]bool, len(list))
+	for _, h := range list {
+		host := cleanGitLabHost(h.Host)
+		switch {
+		case host == "":
+			return newError(http.StatusBadRequest, "a GitLab host must be a host name such as gitlab.example.com")
+		case seen[host]:
+			return newError(http.StatusBadRequest, "GitLab host %s is listed twice", host)
+		case !validGitLabAuthSource(strings.ToLower(strings.TrimSpace(h.AuthSource))):
+			return newError(http.StatusBadRequest, "auth_source must be auto, pat, env, gcm or glab")
+		case len(h.Token) > maxGitLabTokenBytes || strings.ContainsFunc(strings.TrimSpace(h.Token), func(r rune) bool { return r <= ' ' || r == 0x7f }):
+			return newError(http.StatusBadRequest, "a GitLab token must be one word of at most %d bytes", maxGitLabTokenBytes)
+		}
+		seen[host] = true
+	}
+	return nil
+}
+
+// mergeGitLabHosts is the stored list a checked change makes: a host keeps
+// its saved token, even one this process cannot decrypt, unless the change
+// brings a new one or clears it.
+func mergeGitLabHosts(list []GitLabHostPatch, saved []store.WebGitLabHost) []store.WebGitLabHost {
+	out := make([]store.WebGitLabHost, 0, len(list))
+	for _, h := range list {
+		next := store.WebGitLabHost{Host: cleanGitLabHost(h.Host), AuthSource: strings.ToLower(strings.TrimSpace(h.AuthSource))}
+		if next.AuthSource == "auto" {
+			next.AuthSource = ""
+		}
+		switch tok := strings.TrimSpace(h.Token); {
+		case tok != "":
+			next.Token = tok
+		case !h.ClearToken:
+			for _, old := range saved {
+				if old.Host == next.Host {
+					next.Token, next.SealedToken, next.TokenError = old.Token, old.SealedToken, old.TokenError
+				}
+			}
+		}
+		out = append(out, next)
+	}
+	return out
+}
+
+// gitLabHostsView is the settings view of stored GitLab hosts: no tokens.
+func gitLabHostsView(list []store.WebGitLabHost) []GitLabHostSetting {
+	var out []GitLabHostSetting
+	for _, h := range list {
+		out = append(out, GitLabHostSetting{Host: h.Host, AuthSource: h.AuthSource, TokenPresent: h.Token != "", TokenError: h.TokenError})
+	}
+	return out
+}

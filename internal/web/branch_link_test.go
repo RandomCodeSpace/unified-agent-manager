@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 func TestCleanBranchLink(t *testing.T) {
@@ -197,7 +198,6 @@ func TestBranchLinkDetectedLazilyOnOpen(t *testing.T) {
 }
 
 func TestDetectBranchLinkRoute(t *testing.T) {
-	glabTestFake(t, "exit 1") // signed out: built from the remote
 	dir, _ := branchLinkRepo(t, "git@gitlab.example.com:group/project.git")
 	bare := t.TempDir()
 	ts := newTestServer(t, ServerConfig{})
@@ -250,12 +250,15 @@ func TestPatchProjectBranchLink(t *testing.T) {
 	}
 }
 
-// On GitLab the detected link is built from the project's web address glab
-// reads, with its port and sub-path, not from the SSH remote's host.
+// On GitLab the detected link is built from the project's web address GitLab
+// gives, with its port and sub-path, not from the SSH remote's host.
 func TestDetectBranchLinkReadsGitLab(t *testing.T) {
-	glabTestFake(t, "[ \"$1\" = auth ] && exit 0\nprintf '%s' '{\"web_url\":\"https://gitlab.example.com:8443/gitlab/group/project\"}'\n")
+	t.Parallel()
 	dir, _ := branchLinkRepo(t, "git@ssh.example.com:group/project.git")
 	ts := newTestServer(t, ServerConfig{})
+	api := glabStatusClient(t, map[string]string{"api/v4/projects/group%2Fproject": `{"id":3,"web_url":"https://gitlab.example.com:8443/gitlab/group/project"}`})
+	api.hosts = func() []store.WebGitLabHost { return []store.WebGitLabHost{{Host: "ssh.example.com"}} }
+	ts.m.glab.useClient(api)
 	p, err := ts.m.AddProject(dir, "")
 	if want := "https://gitlab.example.com:8443/gitlab/group/project/-/tree/{branch}"; err != nil || p.BranchLink == nil || *p.BranchLink != want {
 		t.Fatalf("AddProject = %+v, %v", p, err)

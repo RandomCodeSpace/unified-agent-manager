@@ -225,13 +225,6 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.review_held", onOff(st.reviewOn())},
 		{"config.gitlab_auto_investigate", onOff(st.GitLabAutoInvestigate)},
 	}
-	m.glab.mu.Lock()
-	ready := 0
-	for _, e := range m.glab.dirs {
-		ready += b2i(e.ok)
-	}
-	m.glab.mu.Unlock()
-	out = append(out, SessionStat{"config.gitlab_ready_folders", strconv.Itoa(ready)})
 	m.cli.mu.Lock()
 	for _, name := range providers {
 		v := "unknown"

@@ -69,7 +69,7 @@ func branchLinkFromRemote(remote string) (string, bool) {
 }
 
 // detectBranchLink suggests a branch link from dir's origin remote. On
-// GitLab it is built from the project's web address when glab reads one
+// GitLab it is built from the project's web address when GitLab gives one
 // (fromGitLab), else from the remote.
 func (m *Manager) detectBranchLink(ctx context.Context, dir string) (link string, fromGitLab, ok bool) {
 	remote, ok := originRemoteURL(ctx, dir)
@@ -77,6 +77,7 @@ func (m *Manager) detectBranchLink(ctx context.Context, dir string) (link string
 		return "", false, false
 	}
 	if gate, gitLab := glabOriginFromRemote(dir, remote); gitLab {
+		gate.api = m.glab.client()
 		if web := m.glab.withWeb(ctx, gate).Web; web != "" {
 			if clean, err := cleanBranchLink(web + "/-/tree/" + branchPlaceholder); err == nil {
 				return clean, true, true
@@ -245,7 +246,7 @@ func (s *Server) handleDetectBranchLink(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	// source says where the link came from; gitlab_url is the project's web
-	// address glab read.
+	// address GitLab gave.
 	out := map[string]string{"branch_link": link, "source": "remote"}
 	if fromGitLab {
 		out["source"], out["gitlab_url"] = "gitlab", strings.TrimSuffix(link, "/-/tree/"+branchPlaceholder)

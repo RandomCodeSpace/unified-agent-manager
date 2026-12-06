@@ -2,9 +2,12 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -80,52 +83,107 @@ func readGitLabJobFailure(ctx context.Context, gate glabGate, projectID int64, j
 	return gitLabFailureOf(trace.Text), trace.Text, nil
 }
 
-// gitLabJobFailure labels a failed job's summary. Each job is read once: the
-// label comes from the last read, else the commit's receipt, else the job
-// log, and a commit UAM tracks keeps it in its receipt across restarts. The
-// caller holds gitlab.work.
-func (m *Manager) gitLabJobFailure(ctx context.Context, gate glabGate, projectID int64, itemKey string, summary *GitLabItemSummary, last *store.WebGitLabFailure) {
-	if last == nil {
-		last = m.readGitLabJobFailureOnce(ctx, gate, projectID, itemKey, summary.job)
-	}
-	if last != nil {
-		labelGitLabJob(summary, last)
+// gitLabFailureJobs bounds the failed job logs one refresh reads.
+const gitLabFailureJobs = 5
+
+func gitLabFailureKey(gate glabGate, jobID int64) string {
+	return gate.Host + "\n" + gate.Path + "\n" + strconv.FormatInt(jobID, 10)
+}
+
+// labelGitLabJob names what job failed on from f.
+func labelGitLabJob(job *GitLabJob, f store.WebGitLabFailure) {
+	job.FailureKind, job.FailureDetail = gitLabFailureLabels[f.Kind], ""
+	if f.Kind == "infra" {
+		job.FailureDetail = "not your change"
+	} else if job.FailureKind != "" {
+		job.FailureDetail = f.Detail
 	}
 }
 
-func labelGitLabJob(summary *GitLabItemSummary, f *store.WebGitLabFailure) {
-	summary.failure, summary.FailureKind, summary.FailureDetail = f, gitLabFailureLabels[f.Kind], ""
-	if f.Kind == "infra" {
-		summary.FailureDetail = "not your change"
-	} else if summary.FailureKind != "" {
-		summary.FailureDetail = f.Detail
+// labelGitLabJobs labels the failed jobs already classified, without
+// reading GitLab, and reports whether every failed job has been.
+func (m *Manager) labelGitLabJobs(gate glabGate, jobs []GitLabJob) bool {
+	m.gitlab.mu.Lock()
+	defer m.gitlab.mu.Unlock()
+	all := true
+	for i := range jobs {
+		if jobs[i].Status != "failed" {
+			continue
+		}
+		f, found := m.gitlab.failures[gitLabFailureKey(gate, jobs[i].ID)]
+		if found {
+			labelGitLabJob(&jobs[i], f)
+		}
+		all = all && found
 	}
+	return all
+}
+
+// classifyGitLabJobs reads what the failed jobs not yet classified failed
+// on, at most gitLabFailureJobs a call, and labels them. Each job is read
+// once: from the commit's receipt when UAM tracks it, else its job log. The
+// caller holds gitlab.work.
+func (m *Manager) classifyGitLabJobs(ctx context.Context, gate glabGate, projectID int64, commitKey string, jobs []GitLabJob) {
+	if m.labelGitLabJobs(gate, jobs) {
+		return
+	}
+	read := 0
+	for _, job := range jobs {
+		if job.Status != "failed" || read == gitLabFailureJobs || ctx.Err() != nil {
+			continue
+		}
+		key := gitLabFailureKey(gate, job.ID)
+		m.gitlab.mu.Lock()
+		_, found := m.gitlab.failures[key]
+		m.gitlab.mu.Unlock()
+		if found {
+			continue
+		}
+		read++
+		if m.readGitLabJobFailureOnce(ctx, gate, projectID, key, commitKey, job) == nil {
+			break
+		}
+	}
+	m.labelGitLabJobs(gate, jobs)
+}
+
+func (m *Manager) rememberGitLabFailure(key string, f store.WebGitLabFailure) {
+	m.gitlab.mu.Lock()
+	defer m.gitlab.mu.Unlock()
+	if m.gitlab.failures == nil {
+		m.gitlab.failures = make(map[string]store.WebGitLabFailure)
+	}
+	if len(m.gitlab.failures) >= 4096 {
+		clear(m.gitlab.failures)
+	}
+	m.gitlab.failures[key] = f
 }
 
 // readGitLabJobFailureOnce answers from the receipt of the job's commit, or
 // reads the job and saves what it found there. A log the patterns miss goes
 // to the decision model, in the background. nil while GitLab rate limits.
-func (m *Manager) readGitLabJobFailureOnce(ctx context.Context, gate glabGate, projectID int64, itemKey string, job *gitLabProjectJob) *store.WebGitLabFailure {
-	key := gitLabCommitKey(gate.Host, gate.Path, job.sha)
+func (m *Manager) readGitLabJobFailureOnce(ctx context.Context, gate glabGate, projectID int64, failureKey, commitKey string, job GitLabJob) *store.WebGitLabFailure {
 	cfg, err := m.store.Load()
 	if err != nil {
 		return nil
 	}
-	rec, tracked := cfg.WebGitLab[key]
+	rec, tracked := cfg.WebGitLab[commitKey]
 	if f, found := rec.Failures[job.ID]; found {
+		m.rememberGitLabFailure(failureKey, f)
 		return &f
 	}
-	f, tail, err := readGitLabJobFailure(ctx, gate, projectID, job.GitLabJob)
+	f, tail, err := readGitLabJobFailure(ctx, gate, projectID, job)
 	m.gitLabRememberBackoff(gate.Host, err)
-	if gitLabLimited(err) {
+	if gitLabLimited(err) || ctx.Err() != nil {
 		return nil
 	}
+	m.rememberGitLabFailure(failureKey, f)
 	// An unreadable log is not read again by this process; only a read one is saved.
 	switch {
 	case err == nil && f.Kind == "" && strings.TrimSpace(tail) != "":
-		m.startGitLabFailureDecision(itemKey, key, tracked, job.GitLabJob, tail)
+		m.startGitLabFailureDecision(failureKey, commitKey, tracked, job, tail)
 	case err == nil && tracked:
-		m.saveGitLabJobFailure(key, job.ID, f)
+		m.saveGitLabJobFailure(commitKey, job.ID, f)
 	}
 	return &f
 }
@@ -145,8 +203,8 @@ var gitLabFailureOptions = []DecisionOption{
 
 // startGitLabFailureDecision asks the decision model what a job failed on,
 // from its name, stage and the last 8 KB of its log, without holding up
-// GitLab reads. Shutdown waits for it. The caller holds gitlab.work.
-func (m *Manager) startGitLabFailureDecision(itemKey, commitKey string, tracked bool, job GitLabJob, tail string) {
+// GitLab reads. Shutdown waits for it.
+func (m *Manager) startGitLabFailureDecision(failureKey, commitKey string, tracked bool, job GitLabJob, tail string) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -169,11 +227,8 @@ func (m *Manager) startGitLabFailureDecision(itemKey, commitKey string, tracked 
 		if err == nil && tracked {
 			m.saveGitLabJobFailure(commitKey, job.ID, f)
 		}
-		m.gitlab.work.Lock()
-		defer m.gitlab.work.Unlock()
-		if cached, ok := m.gitlab.items[itemKey]; ok && cached.summary.job != nil && cached.summary.job.ID == job.ID {
-			labelGitLabJob(&cached.summary, &f)
-			m.gitlab.items[itemKey] = cached
+		if err == nil {
+			m.rememberGitLabFailure(failureKey, f)
 		}
 	}()
 }
@@ -193,4 +248,17 @@ func (m *Manager) saveGitLabJobFailure(key string, jobID int64, f store.WebGitLa
 	}); err != nil {
 		log.Warn("gitlab failure kind not saved", "job", jobID, "error", err)
 	}
+}
+
+// gitLabLimited is true for GitLab's 429 and for the backoff it leaves.
+func gitLabLimited(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr *gitLabAPIError
+	if errors.As(err, &apiErr) {
+		return apiErr.StatusCode == http.StatusTooManyRequests
+	}
+	status, _ := errorStatus(err)
+	return status == http.StatusTooManyRequests
 }

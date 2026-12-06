@@ -759,6 +759,14 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "gitlab_auto_investigate must be true or false")
 				return
 			}
+		case "gitlab_hosts":
+			// token_present and token_error are output only; a token is write-only.
+			var list []GitLabHostPatch
+			if json.Unmarshal(raw, &list) != nil || list == nil {
+				writeError(w, http.StatusBadRequest, "gitlab_hosts must be a list of GitLab hosts")
+				return
+			}
+			patch.GitLabHosts = &list
 		case "gitlab_mr_prompt":
 			patch.GitLabMRPrompt = new(string)
 			if json.Unmarshal(raw, patch.GitLabMRPrompt) != nil || string(raw) == "null" {
