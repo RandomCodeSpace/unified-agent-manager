@@ -71,10 +71,6 @@ func TestAutopilotSetting(t *testing.T) {
 	if w := ts.do(http.MethodGet, "/api/settings", "", withCookie(ts)); strings.TrimSpace(w.Body.String()) != on {
 		t.Fatalf("GET settings = %s", w.Body)
 	}
-	// A connected instance learns from the capability that this one has the setting.
-	if w := ts.do(http.MethodGet, "/api/meta", "", withCookie(ts)); !strings.Contains(w.Body.String(), `"autopilot-setting-v1"`) {
-		t.Fatalf("GET meta = %s", w.Body)
-	}
 	cfg, err := st.Load()
 	if err != nil || !cfg.WebSettings.Autopilot {
 		t.Fatalf("stored settings = %+v, %v", cfg.WebSettings, err)

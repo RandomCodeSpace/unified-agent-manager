@@ -263,8 +263,4 @@ func TestBranchPrefixRoutes(t *testing.T) {
 	if w := ts.do(http.MethodPatch, "/api/projects/"+id, `{"branch_prefix":""}`, auth); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "branch_prefix") {
 		t.Fatalf("clear project prefix = %d %s", w.Code, w.Body)
 	}
-	// A connected instance learns from the capability that this one has the setting.
-	if w := ts.do(http.MethodGet, "/api/meta", "", auth); !strings.Contains(w.Body.String(), `"branch-prefix-v1"`) {
-		t.Fatalf("GET meta = %s", w.Body)
-	}
 }

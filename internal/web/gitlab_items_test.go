@@ -309,8 +309,8 @@ func TestGitLabItemRoutesRegistered(t *testing.T) {
 		"/api/sessions/thread/gitlab/pipelines/91",
 	} {
 		_, pattern := ts.srv.mux.Handler(httptest.NewRequest("GET", path, nil))
-		if !connectedWorkloadPatternAllowed(pattern) || connectedAccountGated(pattern) {
-			t.Fatalf("item route %s is not open to connected instances: %q", path, pattern)
+		if !strings.HasPrefix(pattern, "GET /api/sessions/{id}/gitlab/") {
+			t.Fatalf("item route %s is not registered: %q", path, pattern)
 		}
 	}
 }

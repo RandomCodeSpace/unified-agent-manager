@@ -57,22 +57,14 @@ func (s *Server) handleEventSocket(w http.ResponseWriter, r *http.Request) {
 }
 
 // eventSocketTarget is raw as a request target when it is one of the event
-// streams, this instance's or a connected instance's, and nothing else.
+// streams and nothing else.
 func eventSocketTarget(raw string) (*url.URL, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Fragment != "" || u.RawPath != "" || !strings.HasPrefix(u.Path, "/") || path.Clean(u.Path) != u.Path {
 		return nil, false
 	}
-	stream := u.Path
-	if rest, ok := strings.CutPrefix(stream, "/api/connected/"); ok {
-		id, inner, found := strings.Cut(rest, "/")
-		if !found || id == "" || (inner != "api/events" && inner != "api/events/detail") {
-			return nil, false
-		}
-		return u, true
-	}
-	switch stream {
-	case "/api/events", "/api/events/detail", "/api/connected-notifications/events":
+	switch u.Path {
+	case "/api/events", "/api/events/detail":
 		return u, true
 	}
 	return nil, false

@@ -215,7 +215,7 @@ export function DetailsProvider({ session, active, generation, versions, onAuthL
     // The store is read when called: a dependency on its bodies would renew the context at every
     // frame, and each renewal unregisters every body, whose release drops it from the store.
   }, [store, api, session.id, session.epoch]);
-  const editScope = JSON.stringify([api.cacheKey(session.id), api.owner?.generation, session.epoch, generation]);
+  const editScope = JSON.stringify([session.id, session.epoch, generation]);
   const context = useMemo(() => ({ compact, store, register, openAgent, retry, read, sessionId: session.id, disclosures, editDiffs, editScope, active, epoch: session.epoch ?? '' }), [compact, store, register, openAgent, retry, read, session.id, disclosures, editDiffs, editScope, active, session.epoch]);
   return <Details.Provider value={context}>{children}</Details.Provider>;
 }

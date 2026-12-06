@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ASSISTED_DEFAULT, assistedUnavailable, modelCatalog, provider, type PermissionMode, type TaskDefaults } from '../api';
-import { useApi } from '../ApiContext';
+import { assistedUnavailable, modelCatalog, provider, type PermissionMode, type TaskDefaults } from '../api';
 import { effortLabel, modelChoices } from '../lib/models';
 import { MODE_TEXT, contextReason, effortReason, sizeLabel } from './Composer';
 import { Note, useApp } from './common';
@@ -135,10 +134,9 @@ export function TaskDefaultsFields({ prefix, value, disabled, onChange }: Readon
   const noEffort = effortReason(model);
   const noContext = contextReason(model, !!chosen?.capabilities.context_size);
   const sizes = model?.context_sizes ?? [];
-  const api = useApi();
-  // Assisted is listed where the service takes it as a default and the provider has it, or it is already chosen.
+  // Assisted is listed where the provider has it, or it is already chosen.
   // Offered only where it can run; a saved Assisted default stays listed so its warning shows.
-  const assisted = value.mode === 'assisted' || (api.supports(ASSISTED_DEFAULT) && !!chosen?.capabilities.assisted_permissions && !assistedUnavailable(chosen));
+  const assisted = value.mode === 'assisted' || (!!chosen?.capabilities.assisted_permissions && !assistedUnavailable(chosen));
   const noAssisted = value.mode === 'assisted' ? assistedUnavailable(chosen) : '';
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-3 max-sm:grid-cols-1">

@@ -163,7 +163,7 @@ class FakeEventSource extends EventTarget {
     later(() => {
       if (this.readyState === 2) return;
       this.readyState = 1;
-      // As in a browser, dispatching reaches `onopen` and the listeners alike (the connected notices stream reports on it).
+      // As in a browser, dispatching reaches `onopen` and the listeners alike.
       this.dispatchEvent(new Event('open'));
       this.detach = hooks.attach(this);
     }, delay(30));
@@ -761,7 +761,6 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
 
     if (path === '/api/auth') return json(200, { authenticated: true, required: false });
     if (path === '/api/logout') return json(204);
-    if (path === '/api/connections') return json(200, { instance_id: 'mock-home', connections: [] });
     if (path === '/api/meta') return json(200, { ...st.meta, disk: worktrees.disk });
     if (path === '/api/session-stats' && method === 'GET') return json(200, {
       path: '/home/user/.config/uam/session-stats.txt',

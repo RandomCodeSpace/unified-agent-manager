@@ -53,16 +53,3 @@ test('a journal without model call records still shows local time and says model
   expect(time.textContent).not.toContain('waiting on you');
   expect(screen.queryByText('Local time by tool')).toBeNull();
 });
-
-test('a connected instance without the split does not show the section and is never asked', async () => {
-  const read = vi.fn().mockResolvedValue(split);
-  const client = { ...api, supports: (capability: string) => capability !== 'time-split-v1', taskTimeSplit: read, taskUsageMetrics: vi.fn().mockResolvedValue(metrics) } as typeof api;
-  render(<ApiContext.Provider value={client}><AppContext.Provider value={app}><ComposerTools session={session} onAgent={() => {}} /></AppContext.Provider></ApiContext.Provider>);
-  await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
-  await userEvent.click(await screen.findByRole('tab', { name: 'Usage' }));
-  await screen.findByRole('region', { name: 'This Thread' });
-  expect(tile('Model time')).toBe('Model timeNot available');
-  expect(tile('Local time')).toBe('Local timeNot available');
-  expect(screen.queryByText('Local time by tool')).toBeNull();
-  expect(read).not.toHaveBeenCalled();
-});

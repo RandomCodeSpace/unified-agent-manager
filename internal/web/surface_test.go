@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -615,27 +614,6 @@ func TestSurfaceMediaServed(t *testing.T) {
 		if _, err := openImage(dir, p); err == nil {
 			t.Errorf("%s was served", p)
 		}
-	}
-}
-
-// A connected instance's surface media seek: Range goes to the instance and
-// its partial answer comes back whole.
-func TestConnectedSurfaceMediaRange(t *testing.T) {
-	t.Parallel()
-	f := newConnectedProxyFixture(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/federation/workload/api/sessions/task/files/raw" || r.Header.Get("Range") != "bytes=2-4" {
-			http.Error(w, "unexpected", http.StatusTeapot)
-			return
-		}
-		w.Header().Set("Content-Type", "video/mp4")
-		w.Header().Set("Accept-Ranges", "bytes")
-		w.Header().Set("Content-Range", "bytes 2-4/10")
-		w.WriteHeader(http.StatusPartialContent)
-		_, _ = io.WriteString(w, "234")
-	})
-	r := f.request(t, "GET", "/api/sessions/task/files/raw?path=clip.mp4", "", http.Header{"Range": {"bytes=2-4"}})
-	if body := connectedBody(t, r); r.StatusCode != http.StatusPartialContent || body != "234" || r.Header.Get("Content-Range") != "bytes 2-4/10" || r.Header.Get("Content-Type") != "video/mp4" {
-		t.Fatalf("ranged media = %d %q %v", r.StatusCode, body, r.Header)
 	}
 }
 

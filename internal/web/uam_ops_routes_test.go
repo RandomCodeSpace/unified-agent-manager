@@ -33,7 +33,6 @@ var uamRouteOps = map[string][]string{
 var uamRouteExclusions = map[string]string{
 	"/":                           "static UI files, read only",
 	"/api/":                       "unknown API paths answer 404",
-	connectedProxyRoute:           "reaches a connected instance with the owner's grant",
 	"POST /api/routines/{id}/run": "uses the routine's daily run limit, which the scheduled runs need",
 	"POST /api/login":             "sign-in",
 	"POST /api/logout":            "sign-out",
@@ -82,14 +81,6 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/providers/{provider}/account/sign-out": "sign-out",
 	"POST /api/providers/{provider}/cli/update":       "installs the provider CLI every Thread runs",
 	"POST /api/providers/{provider}/cli/restart":      "restarts the provider CLI every Thread runs",
-
-	"POST /api/connections":                     "connected instances and their grants",
-	"PATCH /api/connections/{connection}":       "connected instances and their grants",
-	"DELETE /api/connections/{connection}":      "connected instances and their grants",
-	"POST /api/federation/pair":                 "connected instances and their grants",
-	"DELETE /api/federation/grants/{grant}":     "connected instances and their grants",
-	"DELETE /api/federation/grants/self":        "connected instances and their grants",
-	"POST /api/connected-notifications/viewing": "the owner's viewing presence",
 
 	"DELETE /api/sessions/{id}":                                    "destroys a Thread's record",
 	"POST /api/sessions/{id}/reopen":                               "brings back a Thread the owner put away",
@@ -223,7 +214,7 @@ func registeredRoutes(t *testing.T) []string {
 func TestEveryOwnerWriteRouteHasAnAgentOpOrAReason(t *testing.T) {
 	t.Parallel()
 	routes := registeredRoutes(t)
-	if !slices.Contains(routes, "PATCH /api/sessions/{id}") || !slices.Contains(routes, "POST /api/sessions/{id}/chart/pin") || !slices.Contains(routes, connectedProxyRoute) {
+	if !slices.Contains(routes, "PATCH /api/sessions/{id}") || !slices.Contains(routes, "POST /api/sessions/{id}/chart/pin") {
 		t.Fatalf("route scan missed known routes: %q", routes)
 	}
 	tools := map[string]bool{}

@@ -808,7 +808,7 @@ function useToolActions(item: Item, open: boolean, toggle: () => void, sessionId
   const outputCopy = useBodyCopy(item, copy);
   const { name, arg } = toolLabel(t);
   // The files a local file tool read or wrote open in the preview, as their links in a reply do.
-  const files = sessionId && preview && api.supports('files-v1') ? localHints(item, workdir ?? '').slice(0, 5) : [];
+  const files = sessionId && preview ? localHints(item, workdir ?? '').slice(0, 5) : [];
   const items: ActionItem[] = [
     { key: 'toggle', label: open ? 'Collapse' : 'Expand', icon: <ChevronRight />, onSelect: toggle },
     ...files.map((path, i): ActionItem => ({ key: `file:${path}`, label: `Open ${path.split('/').pop() || path}`, icon: <FileText />, separator: i === 0, onSelect: () => {

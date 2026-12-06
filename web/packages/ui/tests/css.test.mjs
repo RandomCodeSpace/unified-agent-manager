@@ -150,7 +150,7 @@ const LOOKS = [
   ['components/UsageButton.tsx', /<Button \{\.\.\.opener\} className=\{cn\('[^']*\bflex-col\b/, 'the rail\'s Usage and AI button stacks the share over the calls'],
   ['components/UsageButton.tsx', /<Cpu aria-hidden="true" className=\{count \? 'text-accent' : 'text-faint'\} \/>/, 'the model calls glyph is accent while calls run, faint when idle'],
   ['components/UsageButton.tsx', /<Terminal aria-hidden="true" className="text-success" \/>/, 'Threads running locally are green'],
-  ['components/Sidebar.tsx', /<div ref=\{scroller\} className="[^"]*\boverflow-y-auto\b/, 'the Thread list scrolls in its own box'],
+  ['components/Sidebar.tsx', /<div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto\b/, 'the Thread list scrolls in its own box'],
   ['components/Sidebar.tsx', /<div className="max-h-\[40dvh\] overflow-y-auto /, 'an open shelf (Settled) scrolls on its own within 40% of the screen'],
   ['components/Sidebar.tsx', /if \(compact\) \{\s*rowClass = cn\((?:(?!\}\s*else)[\s\S])*!selected && cn\('text-muted'/, 'a shelf row is quiet by colour'],
   ['components/Sidebar.tsx', /if \(compact\) \{\s*rowClass = cn\((?:(?!\}\s*else)[\s\S])*\bopacity-/, 'a shelf row is never quiet by opacity, so its title keeps AA', false],

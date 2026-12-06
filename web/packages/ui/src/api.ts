@@ -491,9 +491,6 @@ export const ACCOUNT_NOT_LINKED = 'account_not_linked';
 export interface Meta {
   /** Output styles built into uam (`output-style-v1`), read only and offered next to `Settings.output_styles`. */
   output_styles?: OutputStyle[];
-  instance_id?: string;
-  protocol_major?: number;
-  capabilities?: string[];
   version: string;
   providers: ProviderInfo[];
   recent_workdirs: string[];
@@ -597,9 +594,6 @@ export interface TaskDefaults {
   context_size: string;
   mode: PermissionMode;
 }
-
-/** The service takes Assisted as the new-Thread default. */
-export const ASSISTED_DEFAULT = 'assisted-default-v1';
 
 export const BADGE_COLORS = ['red', 'orange', 'amber', 'lime', 'green', 'teal', 'cyan', 'blue', 'violet', 'pink'] as const;
 export type BadgeColor = (typeof BADGE_COLORS)[number];
@@ -2238,26 +2232,6 @@ export interface Upload {
  * progress over HTTP/1.1. `onProgress` gets 0…1.
  */
 
-export interface ConnectedInstance {
-  id: string;
-  instance_id: string;
-  label: string;
-  base_url: string;
-  enabled: boolean;
-  generation: number;
-  has_key: boolean;
-  version: string;
-  protocol_major: number;
-  capabilities: string[];
-  allow_private: boolean;
-  /** Set while the instance breaks the one-Copilot-account rule; its workload routes are refused. */
-  status?: 'account_mismatch';
-  reason?: string;
-}
-export interface AddConnectionInput { label: string; base_url: string; token: string; allow_private?: boolean }
-export type UpdateConnectionInput = Partial<AddConnectionInput> & { enabled?: boolean };
-export interface ConnectedStatus { status: 'connecting' | 'online' | 'offline' | 'auth-required' | 'unsupported' | 'account-mismatch'; error?: string }
-
 /** A read-only check using the selected UAM server's glab credentials. Omitted token details are unknown. */
 export interface GitLabStatus {
   installed: boolean;
@@ -2372,52 +2346,7 @@ export interface GitLabReview {
 }
 export type GitLabReviewAction = 'investigate' | 'fix' | 'draft_reply';
 
-/** The capability a connected instance must have for a route family; the first match wins. */
-const CAPABILITY_FAMILIES: ReadonlyArray<readonly [string, (path: string) => boolean]> = [
-  ['gitlab-items-v1', (path) => /^\/api\/sessions\/[^/]+\/gitlab\/(?:items|work-items|pipelines)(?:[/?]|$)/.test(path)],
-  ['gitlab-reviews-v1', (path) => /^\/api\/sessions\/[^/]+\/gitlab\/merge-requests(?:[/?]|$)/.test(path)],
-  ['gitlab-pipelines-v1', (path) => /^\/api\/sessions\/[^/]+\/gitlab(?:[/?]|$)/.test(path)],
-  ['gitlab-status-v1', (path) => /^\/api\/glab(?:[?]|$)/.test(path)],
-  ['configuration-v1', (path) => path.startsWith('/api/configuration')],
-  ['provider-accounts-v1', (path) => /^\/api\/providers\/[^/]+\/account/.test(path)],
-  ['routines-v1', (path) => /^\/api\/(?:projects\/[^/]+\/)?routines(?:[/?]|$)/.test(path)],
-  ['usage-v1', (path) => path.startsWith('/api/usage')],
-  ['branch-switch-v1', (path) => /^\/api\/sessions\/[^/]+\/git\/branch(?:[?]|$)/.test(path)],
-  ['session-stats-v1', (path) => /^\/api\/session-stats(?:[?]|$)/.test(path)],
-  ['thread-messages-v1', (path) => path.startsWith('/api/message-pairs/')],
-  ['worktrees-v1', (path) => /^\/api\/(?:worktrees|projects\/[^/]+\/branches)(?:[/?]|$)/.test(path)],
-  ['terminal-v1', (path) => /\/terminal(?:[?]|$)/.test(path)],
-  ['files-v1', (path) => /^\/api\/fs(?:[/?]|$)/.test(path) || /\/(?:files|attachments|file-grants)(?:[/?]|$)/.test(path)],
-];
-
-/** A client owns one immutable connection generation. It is never retargeted. */
-export function createApiClient(connection: ConnectedInstance | null = null, valid: () => boolean = () => true, onError?: (error: ApiError) => void) {
-  const owner = connection && { ...connection };
-  function url(path: string): string {
-    if (!owner) return path;
-
-    // Grants returned by the home server already include signed generation authority.
-    if (path.startsWith(`/api/connected/${enc(owner.id)}/`)) return path;
-    if (!path.startsWith('/api/')) throw new ApiError(400, 'Invalid connected resource URL');
-    return `/api/connected/${enc(owner.id)}${path}${path.includes('?') ? '&' : '?'}uam_generation=${owner.generation}`;
-  }
-  function admit(path: string): void {
-    if (!owner) return;
-    if (!valid()) throw new ApiError(409, 'This connection changed. Select the instance again.', { code: 'connection_changed' });
-    const family = CAPABILITY_FAMILIES.find(([, matches]) => matches(path))?.[0] ?? null;
-    if (family && !owner.capabilities.includes(family)) throw new ApiError(412, `This instance does not support ${family.replace('-v1', '').replaceAll('-', ' ')}.`, { code: 'feature_unavailable' });
-  }
-  function report(error: ApiError): ApiError { onError?.(error); return error; }
-  /** An older instance refuses a route it predates: that is a missing feature there, not a failure. */
-  function failure(status: number, message: string, body: Record<string, unknown>): ApiError {
-    if (owner && status === 403 && message === 'this route is not available to connected instances') {
-      return new ApiError(412, 'This instance does not support this yet. Update uam there to use it.', { code: 'feature_unavailable' });
-    }
-    return new ApiError(status, message, body);
-  }
-  function homeCall<T>(method: Method, path: string, body?: unknown): Promise<T> {
-    return owner ? homeTransport<T>(method, path, body) : call<T>(method, path, body);
-  }
+export function createApiClient() {
   /**
    * `run` is given up on after `limit`: on a connection that died without a close it would wait for good,
    * holding its place among the reads (lib/reads.ts). `signal` cancels it as before. The service may still
@@ -2433,7 +2362,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
       return await run(late.signal);
     } catch (error) {
       if (late.signal.aborted && !signal?.aborted) {
-        throw report(new ApiError(0, write ? `The server did not answer in ${limit / 60_000} minutes, so it is not known whether this was done` : `The server did not answer in ${limit / 1000} seconds`));
+        throw new ApiError(0, write ? `The server did not answer in ${limit / 60_000} minutes, so it is not known whether this was done` : `The server did not answer in ${limit / 1000} seconds`);
       }
       throw error;
     } finally {
@@ -2454,8 +2383,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     const bodyless = method === 'GET' || (method === 'DELETE' && body === undefined);
     let res: Response;
     try {
-      admit(path);
-      res = await fetch(url(path), {
+      res = await fetch(path, {
         method,
         credentials: 'same-origin',
         signal,
@@ -2464,13 +2392,12 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
       });
     } catch (error) {
       if (signal?.aborted) throw error;
-      if (error instanceof ApiError) throw report(error);
-      throw report(new ApiError(0, 'Could not reach the server'));
+      throw new ApiError(0, 'Could not reach the server');
     }
     if (res.status === 401 && path !== '/api/login') notifyUnauthorized();
     if (!res.ok) {
       const parsed = await errorBody(res);
-      throw report(failure(res.status, parsed.message, parsed.body));
+      throw new ApiError(res.status, parsed.message, parsed.body);
     }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
@@ -2482,17 +2409,15 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     return bounded(signal, async (limited) => {
       let res: Response;
       try {
-        admit(path);
-        res = await fetch(url(path), { credentials: 'same-origin', signal: limited });
+        res = await fetch(path, { credentials: 'same-origin', signal: limited });
       } catch (error) {
         if (limited.aborted) throw error;
-        if (error instanceof ApiError) throw report(error);
-        throw report(new ApiError(0, 'Could not reach the server'));
+        throw new ApiError(0, 'Could not reach the server');
       }
       if (res.status === 401) notifyUnauthorized();
       if (!res.ok) {
         const parsed = await errorBody(res);
-        throw report(failure(res.status, parsed.message, parsed.body));
+        throw new ApiError(res.status, parsed.message, parsed.body);
       }
       const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'download';
       return { blob: await res.blob(), name };
@@ -2506,12 +2431,10 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
       const request = async (method: 'HEAD' | 'GET'): Promise<Response> => {
         let response: Response;
         try {
-          admit(path);
-          response = await fetch(url(path), { method, credentials: 'same-origin', signal, headers: method === 'GET' ? { Range: `bytes=0-${PREVIEW_BYTES - 1}` } : undefined });
+          response = await fetch(path, { method, credentials: 'same-origin', signal, headers: method === 'GET' ? { Range: `bytes=0-${PREVIEW_BYTES - 1}` } : undefined });
         } catch (error) {
           if (signal.aborted) throw error;
-          if (error instanceof ApiError) throw report(error);
-          throw report(new ApiError(0, 'Could not reach the server'));
+          throw new ApiError(0, 'Could not reach the server');
         }
         signal.throwIfAborted();
         if (response.status === 401) notifyUnauthorized();
@@ -2519,11 +2442,11 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
         // and code. A file that turned readable in between is opened afresh.
         if (!response.ok && method === 'HEAD' && response.status !== 401) {
           await (await request('GET')).body?.cancel();
-          throw report(new ApiError(409, 'The file changed while opening. Close and open the preview again.'));
+          throw new ApiError(409, 'The file changed while opening. Close and open the preview again.');
         }
         if (!response.ok && !(method === 'GET' && response.status === 416)) {
           const parsed = await errorBody(response);
-          throw report(response.status === 404 ? new ApiError(404, 'This file is no longer available.', parsed.body) : failure(response.status, parsed.message, parsed.body));
+          throw response.status === 404 ? new ApiError(404, 'This file is no longer available.', parsed.body) : new ApiError(response.status, parsed.message, parsed.body);
         }
         return response;
       };
@@ -2543,8 +2466,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     const xhr = new XMLHttpRequest();
     const modelQuery = model ? `&model=${enc(model)}` : '';
     const done = new Promise<Attachment & { id: string }>((resolve, reject) => {
-      admit(`/api/sessions/${enc(id)}/attachments`);
-      xhr.open('POST', url(`/api/sessions/${enc(id)}/attachments?name=${enc(file.name)}${modelQuery}`));
+      xhr.open('POST', `/api/sessions/${enc(id)}/attachments?name=${enc(file.name)}${modelQuery}`);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && e.total > 0) onProgress(Math.min(1, e.loaded / e.total));
@@ -2559,7 +2481,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
         if (xhr.status === 401) notifyUnauthorized();
         if (xhr.status < 200 || xhr.status >= 300) {
           const message = typeof body.error === 'string' && body.error ? body.error : `${xhr.status} ${xhr.statusText}`.trim();
-          reject(report(new ApiError(xhr.status, message, body)));
+          reject(new ApiError(xhr.status, message, body));
           return;
         }
         resolve(body as unknown as Attachment & { id: string });
@@ -2573,18 +2495,9 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
 
 
   return {
-    owner,
-    supports: (capability: string) => !owner || owner.capabilities.includes(capability),
-    url,
-    storageKey: (key: string) => owner ? `uam.owner.${enc(owner.instance_id)}.${enc(owner.id)}.${key}` : key,
-    cacheKey: (id: string) => owner ? `@uam:${enc(owner.instance_id)}:${enc(owner.id)}:${enc(id)}` : id,
-    connections: () => call<{ instance_id: string; connections: ConnectedInstance[] }>('GET', '/api/connections'),
-    addConnection: (input: AddConnectionInput) => call<ConnectedInstance>('POST', '/api/connections', input),
-    updateConnection: (id: string, input: UpdateConnectionInput) => call<ConnectedInstance>('PATCH', `/api/connections/${enc(id)}`, input),
-    removeConnection: (id: string) => call<void>('DELETE', `/api/connections/${enc(id)}`),
-    auth: () => homeCall<{ authenticated: boolean; required?: boolean }>('GET', '/api/auth'),
-    login: (token: string) => homeCall<void>('POST', '/api/login', { token }),
-    logout: () => homeCall<void>('POST', '/api/logout'),
+    auth: () => call<{ authenticated: boolean; required?: boolean }>('GET', '/api/auth'),
+    login: (token: string) => call<void>('POST', '/api/login', { token }),
+    logout: () => call<void>('POST', '/api/logout'),
     meta: () => call<Meta>('GET', '/api/meta'),
     /** The running and installed UAM; the service looks at its binary first, at most every few seconds. */
     service: () => call<ServiceStatus>('GET', '/api/service'),
@@ -2782,13 +2695,13 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     createFileGrant: (id: string, path: string, signal: AbortSignal) => call<FileGrant>('POST', `/api/sessions/${enc(id)}/file-grants`, { path }, false, signal),
     revokeFileGrant: (id: string, grantId: string) => call<void>('DELETE', `/api/sessions/${enc(id)}/file-grants/${enc(grantId)}`),
     resolveFiles: (id: string, paths: string[], signal?: AbortSignal) => foregroundRead(() => call<{ files: { path: string; exists: boolean; kind: 'file' | 'directory' | 'unavailable'; target?: string }[] }>('POST', `/api/sessions/${enc(id)}/files/resolve`, { paths }, false, signal, true), signal, 'low'),
-    attachmentUrl: (id: string, attachmentId: string) => url(`/api/sessions/${enc(id)}/attachments/${enc(attachmentId)}`),
+    attachmentUrl: (id: string, attachmentId: string) => `/api/sessions/${enc(id)}/attachments/${enc(attachmentId)}`,
     /** An image file of the Task's directory, by absolute path or one relative to it. */
-    rawFileUrl: (id: string, path: string) => url(`/api/sessions/${enc(id)}/files/raw?path=${enc(path)}`),
+    rawFileUrl: (id: string, path: string) => `/api/sessions/${enc(id)}/files/raw?path=${enc(path)}`,
     /** Any file of the Task's directory by its "/"-separated path relative to it, as a path so a page's relative links resolve to its siblings. */
-    viewFileUrl: (id: string, path: string) => url(`/api/sessions/${enc(id)}/files/view/${path.split('/').map(enc).join('/')}`),
+    viewFileUrl: (id: string, path: string) => `/api/sessions/${enc(id)}/files/view/${path.split('/').map(enc).join('/')}`,
     /** A published artifact's page: that version's, or without one the latest's (the stable link). */
-    artifactUrl: (id: string, artifactId: string, version?: number) => url(`/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}/${version ? `v/${version}/` : ''}`),
+    artifactUrl: (id: string, artifactId: string, version?: number) => `/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}/${version ? `v/${version}/` : ''}`,
     artifacts: async (id: string, signal?: AbortSignal) => (await call<{ artifacts: Artifact[] }>('GET', `/api/sessions/${enc(id)}/artifacts`, undefined, false, signal)).artifacts,
     /** Deletes one version, or without one the whole artifact. */
     deleteArtifact: (id: string, artifactId: string, version?: number) => call<void>('DELETE', `/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}${version ? `/versions/${version}` : ''}`),
@@ -2808,7 +2721,7 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     /** The provider's estimate of one prompt's AI credits on a credit-budget Thread's model; no `credits` without one. */
     budgetPrediction: (id: string, signal?: AbortSignal) => call<{ credits?: number }>('GET', `/api/sessions/${enc(id)}/budget/prediction`, undefined, false, signal),
     contextBreakdown: (id: string, attribution = false, signal?: AbortSignal) => call<ContextBreakdown>('GET', `/api/sessions/${enc(id)}/context${attribution ? '?attribution=true' : ''}`, undefined, false, signal),
-    /** Undefined where the runtime (or an older connected instance) reports no prompt prefix. */
+    /** Undefined where the runtime reports no prompt prefix. */
     contextPrefix: async (id: string, signal?: AbortSignal) => (await call<ContextBreakdown>('GET', `/api/sessions/${enc(id)}/context?prefix=true`, undefined, false, signal)).prefix,
     /** Null until the conversation has initialized its context. */
     contextHeaviest: async (id: string, signal?: AbortSignal) => (await call<{ heaviest: ContextHeaviest | null }>('GET', `/api/sessions/${enc(id)}/context/heaviest`, undefined, false, signal)).heaviest,
@@ -2833,8 +2746,8 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
     subagentHistory: (id: string, agentId: string, before: string, signal?: AbortSignal, direction: 'older' | 'newer' = 'older') => foregroundRead(() => call<HistoryPage>('GET', `/api/sessions/${enc(id)}/subagents/${enc(agentId)}/history?${direction === 'older' ? 'before' : 'after'}=${enc(before)}&view=compact-v1`, undefined, false, signal), signal),
     itemDiff: (id: string, itemId: string, agentId: string, eventId: string, path: string, signal?: AbortSignal) => foregroundRead(() => call<ItemDiffData>('GET', `/api/sessions/${enc(id)}/items/${enc(itemId)}/diff?agent_id=${enc(agentId)}&event_id=${enc(eventId)}&path=${enc(path)}`, undefined, false, signal), signal),
     itemBody: (id: string, itemId: string, agentId: string, signal?: AbortSignal) => foregroundRead(() => call<BodyData>('GET', `/api/sessions/${enc(id)}/items/${enc(itemId)}?agent_id=${enc(agentId)}`, undefined, false, signal), signal),
-    detailEventsUrl: (id: string, agentId: string, bodies: BodyReference[], agentBefore?: string, epoch?: string, agentUntil?: string) => url(`/api/events/detail?${detailEventsQuery(id, agentId, bodies, agentBefore, epoch, agentUntil)}`),
-    eventsUrl: (id: string | null) => url(id ? `/api/events?session=${enc(id)}&tool_output=delta&history=recent&view=compact-v1&page=${PAGE_ID}` : `/api/events?page=${PAGE_ID}`),
+    detailEventsUrl: (id: string, agentId: string, bodies: BodyReference[], agentBefore?: string, epoch?: string, agentUntil?: string) => `/api/events/detail?${detailEventsQuery(id, agentId, bodies, agentBefore, epoch, agentUntil)}`,
+    eventsUrl: (id: string | null) => id ? `/api/events?session=${enc(id)}&tool_output=delta&history=recent&view=compact-v1&page=${PAGE_ID}` : `/api/events?page=${PAGE_ID}`,
 
     /** The chart a Task drew with the `uam_chart` call `callId`. */
     chart: (id: string, callId: string, signal?: AbortSignal) => call<Chart>('GET', `/api/sessions/${enc(id)}/chart?call=${enc(callId)}`, undefined, false, signal),
@@ -2876,12 +2789,6 @@ export function createApiClient(connection: ConnectedInstance | null = null, val
 }
 export type ApiClient = ReturnType<typeof createApiClient>;
 export const api = createApiClient();
-function homeTransport<T>(method: Method, path: string, body?: unknown): Promise<T> {
-  if (path === '/api/auth') return api.auth() as Promise<T>;
-  if (path === '/api/logout') return api.logout() as Promise<T>;
-  if (method === 'POST' && path === '/api/login') return api.login((body as {token: string}).token) as Promise<T>;
-  throw new Error('Unsupported home authentication request');
-}
 
 /** UUID v4; crypto.randomUUID needs a secure context, which a plain-HTTP tunnel host may not be. */
 export function newRequestId(): string {

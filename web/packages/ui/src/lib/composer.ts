@@ -64,9 +64,6 @@ export function parseCommand(text: string, commands: readonly (Pick<Command, 'na
   return command ? { name: command.name, args: (m[3] ?? '').trim() } : null;
 }
 
-/** An instance with this capability offers Autopilot only while its Autopilot setting is on; an older one always offers it. */
-export const AUTOPILOT_SETTING = 'autopilot-setting-v1';
-
 /** Whether a plan action hands the plan to autopilot. */
 export function autopilotAction(action: PlanAction | undefined): boolean {
   return action === 'autopilot' || action === 'autopilot_fleet';

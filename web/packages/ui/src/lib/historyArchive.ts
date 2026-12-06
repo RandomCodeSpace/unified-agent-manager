@@ -102,12 +102,12 @@ export function forgetArchive(task: string) {
 }
 
 /** Tasks the service no longer lists lose their pages; false leaves the caller's sweep eligible for retry. */
-export function retainArchive(tasks: readonly string[], prefix = '') {
+export function retainArchive(tasks: readonly string[]) {
   const marks = readMarks();
   if (!marks) return false;
   const listed = new Set(tasks);
   let retained = true;
-  for (const task of Object.keys(marks)) if ((prefix ? task.startsWith(prefix) : !task.startsWith('@uam:')) && !listed.has(task) && !forgetArchive(task)) retained = false;
+  for (const task of Object.keys(marks)) if (!listed.has(task) && !forgetArchive(task)) retained = false;
   return retained;
 }
 

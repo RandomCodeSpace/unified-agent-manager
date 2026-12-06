@@ -1140,9 +1140,5 @@ func sum[K comparable](counts map[K]int) int {
 }
 
 func (s *Server) handleSessionStats(w http.ResponseWriter, r *http.Request) {
-	extra := []SessionStat{{"config.uam_version", cmp.Or(s.version, "unknown")}}
-	if s.connections != nil {
-		extra = append(extra, SessionStat{"config.connected_instances", strconv.Itoa(len(s.connections.List()))})
-	}
-	writeJSON(w, http.StatusOK, s.m.LastSessionStats(r.URL.Query().Get("scan") == "1", extra...))
+	writeJSON(w, http.StatusOK, s.m.LastSessionStats(r.URL.Query().Get("scan") == "1", SessionStat{"config.uam_version", cmp.Or(s.version, "unknown")}))
 }

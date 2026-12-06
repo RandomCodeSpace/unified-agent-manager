@@ -5,14 +5,12 @@
 // service's `notify` events itself: mode `page`. Either way the open Task on a visible page is
 // not announced (the page tells the service which Task it shows, so no push goes out for it),
 // each notice shows once across tabs, and nothing here surfaces an error beyond the Settings switch.
-import { api, PAGE_ID } from '../api';
-import { openEventStream } from './eventStream';
+import { api } from '../api';
 
 export const NOTIFY_KEY = 'uam.notify';
 /** The notices a page already showed or skipped, by key, so other tabs skip them (`claimNotice`). */
 export const SEEN_KEY = 'uam.notified';
 const SEEN_FOR_MS = 10 * 60 * 1000;
-const CONNECTED_SEEN_FOR_MS = 30 * 60 * 1000;
 const SUBSCRIBE_WAIT_MS = 15_000;
 /** How long an open page in push mode waits for the push before showing a notice itself. */
 export const PUSH_GRACE_MS = 6000;
@@ -29,63 +27,21 @@ export interface Notice {
   body?: string;
   /** The notice's name in every tab and in its push, made by the service. */
   key: string;
-  home_id?: string;
-  instance_id?: string;
-  connection_id?: string;
-  generation?: number;
 }
 
 export interface NotificationTarget {
   task: string;
-  home_id?: string;
-  instance_id?: string;
-  connection_id?: string;
-  generation?: number;
 }
 
-export interface NotificationSource { id: string; instance_id: string; generation: number }
-export interface ConnectedAttention {
-  connection_id: string;
-  instance_id: string;
-  generation: number;
-  attention: number;
-  fresh: boolean;
-}
-
-/** Qualified destinations are all-or-nothing; an incomplete remote target must never become a local task. */
 export function parseNotificationTarget(value: unknown): NotificationTarget | null {
   if (!value || typeof value !== 'object') return null;
   const n = value as Record<string, unknown>;
   if (typeof n.task !== 'string' || !n.task || n.task.length > 128) return null;
-  const remote = ['home_id', 'instance_id', 'connection_id', 'generation'].some((key) => key in n);
-  if (!remote) return { task: n.task };
-  if (typeof n.home_id !== 'string' || !n.home_id || typeof n.instance_id !== 'string' || !n.instance_id ||
-      typeof n.connection_id !== 'string' || !n.connection_id || !Number.isSafeInteger(n.generation) || (n.generation as number) <= 0) return null;
-  return { task: n.task, home_id: n.home_id, instance_id: n.instance_id, connection_id: n.connection_id, generation: n.generation as number };
+  return { task: n.task };
 }
 
 export function notificationHash(target: NotificationTarget): string {
-  const params = new URLSearchParams({ task: target.task });
-  if (target.connection_id) {
-    params.set('home', target.home_id ?? '');
-    params.set('instance', target.instance_id ?? '');
-    params.set('connection', target.connection_id);
-    params.set('generation', String(target.generation ?? ''));
-  }
-  return `#${params}`;
-}
-
-let notificationSource: NotificationSource | null = null;
-let connectedAttention: ConnectedAttention[] = [];
-function publishAttention(sources: ConnectedAttention[]): void {
-  connectedAttention = sources;
-}
-
-export function setNotificationSource(source: NotificationSource | null): void {
-  if (source?.id === notificationSource?.id && source?.generation === notificationSource?.generation) return;
-  notificationSource = source;
-  viewing = null;
-  report();
+  return `#${new URLSearchParams({ task: target.task })}`;
 }
 
 /** A stored value as a mode; anything else is off. */
@@ -222,26 +178,18 @@ export async function disableNotifications(): Promise<void> {
 
 let viewing: string | null = null;
 /**
- * Where this tab reports what it shows: this instance's event stream (`local`, POST /api/viewing) and the connected
- * notices stream (`remote`). A service keeps a report only for an open stream of the tab, so none goes before its
- * stream opens; `heard` is what it last heard, undefined before the first report and after a failed one.
+ * Where this tab reports what it shows: this instance's event stream (POST /api/viewing). The service keeps a report
+ * only for an open stream of the tab, so none goes before its stream opens; `heard` is what it last heard, undefined
+ * before the first report and after a failed one.
  */
-const reports: Record<'local' | 'remote', { open: boolean; heard?: string }> = { local: { open: false }, remote: { open: false } };
+const reports: { open: boolean; heard?: string } = { open: false };
 
-/** Tells each service the Task this tab shows while it is visible ("" otherwise), when what it holds changed or its stream just `opened`. */
-function report(opened?: 'local' | 'remote'): void {
+/** Tells the service the Task this tab shows while it is visible ("" otherwise), when what it holds changed or its stream just `opened`. */
+function report(opened = false): void {
   const task = document.visibilityState === 'visible' ? (viewing ?? '') : '';
-  const local = notificationSource ? '' : task;
-  const remote = JSON.stringify({ page: PAGE_ID, connection_id: notificationSource?.id ?? '', generation: notificationSource?.generation ?? 0, task: notificationSource ? task : '' });
-  if (reports.local.open && (opened === 'local' || reports.local.heard !== local)) {
-    reports.local.heard = local;
-    void api.viewing(local).catch(() => { reports.local.heard = undefined; });
-  }
-  if (reports.remote.open && (opened === 'remote' || reports.remote.heard !== remote)) {
-    reports.remote.heard = remote;
-    void fetch('/api/connected-notifications/viewing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: remote })
-      .then((response) => { if (!response.ok) throw new Error('viewing unavailable'); })
-      .catch(() => { reports.remote.heard = undefined; });
+  if (reports.open && (opened || reports.heard !== task)) {
+    reports.heard = task;
+    void api.viewing(task).catch(() => { reports.heard = undefined; });
   }
 }
 
@@ -253,8 +201,8 @@ export function setViewing(id: string | null): void {
 
 /** A new event stream opened: the service learns again what this tab shows, for that stream. */
 export function streamOpened(): void {
-  reports.local.open = true;
-  report('local');
+  reports.open = true;
+  report(true);
 }
 
 function openTask(target: NotificationTarget): void {
@@ -267,50 +215,31 @@ function openTask(target: NotificationTarget): void {
 export function startNotifications(): () => void {
   const container = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
   const onMessage = (event: MessageEvent) => {
-    const data = event.data as { type?: string; task?: unknown; key?: unknown; home_id?: unknown } | null;
+    const data = event.data as { type?: string; task?: unknown; key?: unknown } | null;
     if (data?.type === 'uam-viewing') event.ports[0]?.postMessage({ task: viewing, visible: document.visibilityState === 'visible' });
     else if (data?.type === 'uam-open') { const target = parseNotificationTarget(data); if (target) openTask(target); }
-    else if (data?.type === 'uam-shown' && typeof data.key === 'string') void claim(data.key, typeof data.home_id === 'string' ? data.home_id : undefined);
+    else if (data?.type === 'uam-shown' && typeof data.key === 'string') void claim(data.key);
   };
   container?.addEventListener('message', onMessage);
   container?.startMessages();
-  const stream = typeof EventSource === 'undefined' ? null : openEventStream(`/api/connected-notifications/events?page=${encodeURIComponent(PAGE_ID)}`);
-  stream?.addEventListener('open', () => { reports.remote.open = true; report('remote'); });
-  stream?.addEventListener('notify', (event) => {
-    try {
-      const notice = JSON.parse((event as MessageEvent<string>).data) as Notice;
-      if (parseNotificationTarget({ ...notice, task: notice.session_id })?.connection_id) void handleNotice(notice);
-    } catch { /* A malformed event is not a notification. */ }
-  });
-  stream?.addEventListener('attention', (event) => {
-    try {
-      const sources: unknown = JSON.parse((event as MessageEvent<string>).data);
-      if (Array.isArray(sources) && sources.every((source: ConnectedAttention) => source && typeof source.connection_id === 'string' && typeof source.instance_id === 'string' &&
-          Number.isSafeInteger(source.generation) && Number.isSafeInteger(source.attention) && source.attention >= 0 && typeof source.fresh === 'boolean')) publishAttention(sources);
-    } catch { /* Keep prior counts until a valid snapshot arrives. */ }
-  });
-  stream?.addEventListener('error', () => publishAttention(connectedAttention.map((source) => ({ ...source, fresh: false }))));
   const onVisibility = () => report();
   document.addEventListener('visibilitychange', onVisibility);
   // A subscription the push service rotated, or a service that lost it, is sent again; where push stopped working, the page takes over.
   if (loadNotifyMode() === 'push') void subscribePush().then((ok) => { if (!ok && loadNotifyMode() === 'push') saveNotifyMode('page'); });
   return () => {
-    stream?.close();
-    publishAttention([]);
     container?.removeEventListener('message', onMessage);
     document.removeEventListener('visibilitychange', onVisibility);
-    // Signed out (or gone), this tab's streams close with it: the next sign-in reports afresh.
-    for (const place of Object.values(reports)) { place.open = false; place.heard = undefined; }
+    // Signed out (or gone), this tab's stream closes with it: the next sign-in reports afresh.
+    reports.open = false;
+    reports.heard = undefined;
   };
 }
 
-async function claim(key: string, homeID?: string): Promise<boolean> {
-  const storageKey = homeID ? `${SEEN_KEY}.connected` : SEEN_KEY;
-  const claimKey = homeID ? `${homeID}:${key}` : key;
+async function claim(key: string): Promise<boolean> {
   const take = () => {
     try {
-      const next = claimNotice(JSON.parse(localStorage.getItem(storageKey) ?? '{}') as Record<string, number>, claimKey, Date.now(), homeID ? CONNECTED_SEEN_FOR_MS : SEEN_FOR_MS);
-      if (next) localStorage.setItem(storageKey, JSON.stringify(next));
+      const next = claimNotice(JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}') as Record<string, number>, key, Date.now());
+      if (next) localStorage.setItem(SEEN_KEY, JSON.stringify(next));
       return next !== null;
     } catch {
       return true;
@@ -325,15 +254,13 @@ async function claim(key: string, homeID?: string): Promise<boolean> {
 export async function handleNotice(n: Notice): Promise<void> {
   const mode = loadNotifyMode();
   if (!mode) return;
-  const target = parseNotificationTarget({ task: n.session_id, ...(n.connection_id ? { home_id: n.home_id, instance_id: n.instance_id, connection_id: n.connection_id, generation: n.generation } : {}) });
+  const target = parseNotificationTarget({ task: n.session_id });
   if (!target) return;
-  const current = () => !target.connection_id || connectedAttention.some((source) => source.connection_id === target.connection_id && source.instance_id === target.instance_id && source.generation === target.generation);
-  const onScreen = () => document.visibilityState === 'visible' && viewing === n.session_id &&
-    (target.connection_id ? notificationSource?.id === target.connection_id && notificationSource.generation === target.generation : !notificationSource);
+  const onScreen = () => document.visibilityState === 'visible' && viewing === n.session_id;
   // A page that shows the Task claims the notice first, so other tabs skip it; one that opens it while waiting does too.
   if (!onScreen()) await new Promise((r) => setTimeout(r, mode === 'push' ? PUSH_GRACE_MS : 300));
-  if (!loadNotifyMode() || !current() || !(await claim(n.key, target.home_id)) || onScreen()) return;
-  const tag = target.instance_id ? `uam-task:${target.instance_id}:${n.session_id}` : `uam-task-${n.session_id}`;
+  if (!loadNotifyMode() || !(await claim(n.key)) || onScreen()) return;
+  const tag = `uam-task-${n.session_id}`;
   const options: NotificationOptions & { renotify?: boolean } = { tag, renotify: true, icon: '/icon-192.png', ...(n.body ? { body: n.body } : {}), data: { ...target, key: n.key } };
   try {
     const reg = await navigator.serviceWorker?.getRegistration('/');

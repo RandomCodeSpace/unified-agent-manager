@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { UPDATE_EVENTS, isStatus, type ApiClient, type Aside, type SessionDetail, type SnapshotData, type UpdateData } from '../api';
 import { loggedIn, type Action, type Auth } from '../state';
 import { keepAside, rereadAsides } from '../components/AskAside';
@@ -18,20 +18,17 @@ const STREAM_STALL_MS = 20_000;
 export const increment = (n: number) => n + 1;
 
 /** What the Task list's storage sweep last covered: selection restarts the stream, and only a changed membership needs another full sweep. */
-export type SweptMembership = { owner: string; tasks: Set<string>; projects: Set<string> } | null;
+export type SweptMembership = { tasks: Set<string>; projects: Set<string> } | null;
 
 /**
- * The service's event stream for the selected Thread: it feeds the reducer (and the federation's copy of this
- * machine), keeps this browser's caches, drafts and marks in step with what the service lists, and reopens itself
+ * The service's event stream for the selected Thread: it feeds the reducer, keeps this browser's caches, drafts and marks in step with what the service lists, and reopens itself
  * after a stall or a lost connection. Returns the setter that reopens it.
  */
-export function useEventStream({ api, auth, selectedId, dispatch, forwardEvent, recentTasks, sweptMembership, confirmedDetail, checkVersion, markViewed, setAuth, setNotice, setFilter, setViewed, FILTER_KEY, LOOKED_KEY, VIEWED_KEY }: {
+export function useEventStream({ api, auth, selectedId, dispatch, recentTasks, sweptMembership, confirmedDetail, checkVersion, markViewed, setAuth, setNotice, setFilter, setViewed, FILTER_KEY, LOOKED_KEY, VIEWED_KEY }: {
   api: ApiClient;
   auth: Auth;
   selectedId: string | null;
   dispatch: Dispatch<Action>;
-  /** The federation's handler for this machine's events, when it keeps a copy. */
-  forwardEvent: ((action: Action) => void) | undefined;
   recentTasks: RecentTasks;
   sweptMembership: RefObject<SweptMembership>;
   confirmedDetail: RefObject<SessionDetail | null>;
@@ -49,16 +46,6 @@ export function useEventStream({ api, auth, selectedId, dispatch, forwardEvent, 
   // Whether the stream has been down since it last opened.
   const wasDown = useRef(false);
 
-  // The stream hands what it hears to the federation's copy of this machine through whichever handler is current, so
-  // the handler appearing or going does not reopen it. Forwarding that starts while it is open (a first connection
-  // added) reopens it once, so the copy starts from a snapshot.
-  const onEvent = useEffectEvent((action: Action) => forwardEvent?.(action));
-  const [forwarding, setForwarding] = useState(!!forwardEvent);
-  if (forwarding !== !!forwardEvent) {
-    setForwarding(!!forwardEvent);
-    if (forwardEvent) setStreamKey(increment);
-  }
-
   // One EventSource at a time, scoped to the selected session.
   useEffect(() => {
     if (auth !== 'in') return;
@@ -66,7 +53,7 @@ export function useEventStream({ api, auth, selectedId, dispatch, forwardEvent, 
     let alive = true;
     let retry: number | undefined;
     // Opening a stream is a load; a retry after a failure keeps that failure on screen until the snapshot.
-    if (!wasDown.current) { dispatch({ type: 'connection', status: 'connecting' }); onEvent?.({ type: 'connection', status: 'connecting' }); }
+    if (!wasDown.current) dispatch({ type: 'connection', status: 'connecting' });
     // A stream that never sends its snapshot would leave the load on screen for good: it is a lost connection, shown and reopened.
     const stalled = window.setTimeout(() => {
       if (!alive) return;
@@ -74,7 +61,6 @@ export function useEventStream({ api, auth, selectedId, dispatch, forwardEvent, 
       sweptMembership.current = null;
       wasDown.current = true;
       dispatch({ type: 'connection', status: 'reconnecting' });
-      onEvent?.({ type: 'connection', status: 'reconnecting' });
       setStreamKey(increment);
     }, STREAM_STALL_MS);
     es.onopen = () => {
@@ -92,7 +78,6 @@ export function useEventStream({ api, auth, selectedId, dispatch, forwardEvent, 
       wasDown.current = true;
       if (es.readyState !== EventSource.CLOSED) {
         dispatch({ type: 'connection', status: 'reconnecting' });
-        onEvent?.({ type: 'connection', status: 'reconnecting' });
         return;
       }
       window.clearTimeout(stalled);
@@ -105,7 +90,6 @@ export function useEventStream({ api, auth, selectedId, dispatch, forwardEvent, 
       const reconnect = () => {
         if (!alive) return;
         dispatch({ type: 'connection', status: 'offline' });
-        onEvent?.({ type: 'connection', status: 'offline' });
         api
           .auth()
           .then((r) => { if (alive) { if (loggedIn(r)) later(); else { recentTasks.clear(); confirmedDetail.current = null; dispatch({ type: 'reset' }); setAuth('out'); } } })
@@ -117,7 +101,7 @@ export function useEventStream({ api, auth, selectedId, dispatch, forwardEvent, 
         if (!alive) return;
         if (!isStatus(err, 404)) return reconnect();
         recentTasks.remove(opened);
-        forgetArchive(api.cacheKey(opened));
+        forgetArchive(opened);
         dispatch({ type: 'select', id: null });
         setNotice('That thread no longer exists.');
       });
@@ -145,7 +129,6 @@ export function useEventStream({ api, auth, selectedId, dispatch, forwardEvent, 
       // Asides kept while the stream was down come with the next read.
       rereadAsides(api);
       // Open the Task as soon as its snapshot arrives; a transition would delay readiness.
-      onEvent?.({ type: 'snapshot', data });
       dispatch({ type: 'snapshot', data });
       setFilter((current) => {
         if (!current || data.projects.some((p) => p.id === current)) return current;
@@ -159,23 +142,21 @@ export function useEventStream({ api, auth, selectedId, dispatch, forwardEvent, 
       // Composer drafts of Tasks that no longer exist go with them.
       const taskIds = data.sessions.map((s) => s.id);
       const projectIds = data.projects.map((p) => p.id);
-      const owner = api.storageKey('');
       const previous = sweptMembership.current;
-      if (!previous || previous.owner !== owner || previous.tasks.size !== taskIds.length || previous.projects.size !== projectIds.length || !taskIds.every(id => previous.tasks.has(id)) || !projectIds.every(id => previous.projects.has(id))) {
+      if (!previous || previous.tasks.size !== taskIds.length || previous.projects.size !== projectIds.length || !taskIds.every(id => previous.tasks.has(id)) || !projectIds.every(id => previous.projects.has(id))) {
         // A failed sweep must retry even if the next snapshot lists the same IDs.
         sweptMembership.current = null;
         let swept = true;
         try {
-          const prefix = api.owner ? owner : '';
-          const storageKeys = Object.keys(localStorage).filter(key => !prefix || key.startsWith(prefix)).map(key => prefix ? key.slice(prefix.length) : key);
-          for (const key of staleDraftKeys(storageKeys, taskIds, projectIds)) localStorage.removeItem(api.storageKey(key));
-          for (const key of staleReviewKeys(Object.keys(localStorage).filter(key => api.owner ? key.startsWith(`uam.review.${api.cacheKey('')}`) : !key.startsWith('uam.review.@uam:')), taskIds.map(id => api.cacheKey(id)))) localStorage.removeItem(key);
+          const storageKeys = Object.keys(localStorage);
+          for (const key of staleDraftKeys(storageKeys, taskIds, projectIds)) localStorage.removeItem(key);
+          for (const key of staleReviewKeys(storageKeys, taskIds)) localStorage.removeItem(key);
         } catch {
           // Storage unavailable: nothing to sweep.
           swept = false;
         }
-        if (!retainArchive(taskIds.map(id => api.cacheKey(id)), api.owner ? api.cacheKey('') : '')) swept = false;
-        if (swept) sweptMembership.current = { owner, tasks: new Set(taskIds), projects: new Set(projectIds) };
+        if (!retainArchive(taskIds)) swept = false;
+        if (swept) sweptMembership.current = { tasks: new Set(taskIds), projects: new Set(projectIds) };
       }
       // So are their read and last-looked marks.
       const live = new Set(taskIds);
@@ -204,18 +185,17 @@ export function useEventStream({ api, auth, selectedId, dispatch, forwardEvent, 
     });
     // A Task needs you or finished: a notification, when this browser asked for them (lib/notify.ts).
     es.addEventListener('notify', (e) => {
-      if (alive && !api.owner) void handleNotice(JSON.parse((e as MessageEvent).data) as Notice);
+      if (alive) void handleNotice(JSON.parse((e as MessageEvent).data) as Notice);
     });
     for (const name of UPDATE_EVENTS) {
       es.addEventListener(name, (e) => {
         if (!alive) return;
         const data = { name, ...JSON.parse((e as MessageEvent).data) } as UpdateData;
-        if (['session', 'session_removed', 'project', 'project_removed', 'settings', 'usage'].includes(data.name)) onEvent?.({ type: 'update', data });
         recentTasks.invalidate(data);
         if (data.name === 'session_removed' || data.name === 'project_removed') sweptMembership.current = null;
-        if (data.name === 'session_removed') forgetArchive(api.cacheKey(data.session_id));
+        if (data.name === 'session_removed') forgetArchive(data.session_id);
         // A rewind may drop recorded events that cached archive pages still hold.
-        if (data.name === 'session' && data.session.rewind) forgetArchive(api.cacheKey(data.session.id));
+        if (data.name === 'session' && data.session.rewind) forgetArchive(data.session.id);
         // Invalidations precede React's commit. A click in between must not
         // put the old confirmed reference straight back into the cache.
         const current = confirmedDetail.current;

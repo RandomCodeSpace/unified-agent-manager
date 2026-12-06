@@ -23,7 +23,6 @@ import { gitLabWebHost, gitLabWords, isGitLabCommitUrl, isGitLabProjectUrl, pars
 import { GitLabItemsContext, linkState, plainClick, useSummaries } from './GitLabStrip';
 import { remarkReferences } from '../lib/references';
 import { MdCite, useCites } from './ReferenceCite';
-import { useFederation, type Machine } from '../FederationContext';
 import { TempRootContext, usePreview } from '../lib/previewContext';
 import { Lightbox } from './Attachments';
 import { DiagramCard } from './Diagram';
@@ -711,7 +710,6 @@ function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path
   const [failedUrl, setFailed] = useState<string | null>(null);
   const [size, setSize] = useState(() => imageSizes.get(url));
   const [open, setOpen] = useState(false);
-  if (!api.supports('files-v1')) return <ImageNote alt={alt} detail="Images are unavailable on this instance." />;
   if (failedUrl === url) return <ImageNote alt={alt} detail={path} />;
   const name = path.split('/').pop() || path;
   return (
@@ -757,11 +755,9 @@ function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path
 /** Web images the owner chose to load: kept in memory for the page's lifetime, so a remounted row keeps them. */
 const loadedImages = new Set<string>();
 
-/** Whether a web image's address is this uam server, an enabled connected uam server (scheme, host and port), or the Thread's GitLab host (exactly). */
-function trustedImage(url: URL, gitlabHost: string | undefined, machines: Machine[] | undefined): boolean {
-  if (url.origin === window.location.origin) return true;
-  if (gitlabHost && url.host === gitlabHost.toLowerCase()) return true;
-  return !!machines?.some(m => m.connection && httpsUrl(m.connection.base_url)?.origin === url.origin);
+/** Whether a web image's address is this uam server or the Thread's GitLab host (exactly). */
+function trustedImage(url: URL, gitlabHost: string | undefined): boolean {
+  return url.origin === window.location.origin || (!!gitlabHost && url.host === gitlabHost.toLowerCase());
 }
 
 /** An https address, or null when it does not parse or is not https. */
@@ -778,13 +774,12 @@ function httpsUrl(src: string): URL | null {
 function RemoteImage({ src, alt }: Readonly<{ src: string; alt: string }>) {
   const gitlabOrigin = useContext(GitLabItemsContext)?.origin;
   const gitlabHost = gitlabOrigin && gitLabWebHost(gitlabOrigin);
-  const machines = useFederation()?.machines;
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(() => loadedImages.has(src));
   const url = httpsUrl(src);
   if (!url) return <ImageNote alt={alt} detail={src} />;
   if (failed) return <ImageNote alt={alt} detail={src} href={src} />;
-  if (!loaded && !trustedImage(url, gitlabHost, machines)) {
+  if (!loaded && !trustedImage(url, gitlabHost)) {
     return (
       <span className={IMAGE_NOTE}>
         <ImageIcon className="size-3.5 shrink-0" aria-hidden="true" />
@@ -825,7 +820,7 @@ function MdImage({ src, alt }: Readonly<{ src?: string; alt?: string }>) {
 
 /** Where a link goes: a Task file through the view route once it is known to exist, a web or mail address as it is, nothing otherwise. */
 function linkTarget(api: ReturnType<typeof useApi>, href: string | undefined, file: ReturnType<typeof taskFile>, sessionId: string | undefined, exists: boolean): string | undefined {
-  if (localPath(href)) return api.supports('files-v1') && sessionId && file && exists ? api.viewFileUrl(sessionId, file.path) + file.hash : undefined;
+  if (localPath(href)) return sessionId && file && exists ? api.viewFileUrl(sessionId, file.path) + file.hash : undefined;
   return typeof href === 'string' && /^(https?:|mailto:)/i.test(href) ? href : undefined;
 }
 
@@ -918,7 +913,7 @@ function InlineCode({ text, className }: Readonly<{ text: string; className?: st
   const { eligible, exists, file: resolved, folder } = useFileReference(file?.path, text);
   // A bare name opens the one file it means.
   const target = resolved ?? file?.path;
-  const url = api.supports('files-v1') && sessionId && target ? api.viewFileUrl(sessionId, target) : undefined;
+  const url = sessionId && target ? api.viewFileUrl(sessionId, target) : undefined;
   const temporary = !streaming && sessionId && preview && text.startsWith('/') ? tempFile(text.split('/').map(encodeURIComponent).join('/'), workdir, tempRoots) : null;
   const subagent = useContext(SubagentLinkContext)?.(text, true);
   if (subagent) return subagent;
@@ -1517,14 +1512,3 @@ export function Note({ tone = 'muted', className, children, role, id }: Readonly
   );
 }
 
-/** The connected instance a view belongs to, after its title in the header (DESIGN.md Connected instances); nothing on this instance. */
-export function InstanceName() {
-  const owner = useApi().owner;
-  if (!owner) return null;
-  return (
-    <>
-      <span aria-hidden="true" className="text-muted">·</span>
-      <span className="max-w-40 shrink-0 truncate text-caption text-muted" title={owner.label}>{owner.label}</span>
-    </>
-  );
-}

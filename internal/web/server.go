@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
-	"crypto/tls"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
@@ -110,25 +109,19 @@ type ServerConfig struct {
 
 // Server is the HTTP handler for the web interface.
 type Server struct {
-	connections   *connectionRegistry
-	notices       *connectedNotices
-	federationMux *http.ServeMux
-	// connectionTLS is a test seam for fixture certificate authorities.
-	connectionTLS *tls.Config
-	transports    proxyTransports
-	m             *Manager
-	token         string
-	signKey       []byte // signs cookies and file keys (signingKey)
-	headerLog     bool
-	csrf          *http.CrossOriginProtection
-	assets        fs.FS
-	version       string
-	mux           *http.ServeMux
-	heartbeat     time.Duration
-	grants        *tempGrants
+	m         *Manager
+	token     string
+	signKey   []byte // signs cookies and file keys (signingKey)
+	headerLog bool
+	csrf      *http.CrossOriginProtection
+	assets    fs.FS
+	version   string
+	mux       *http.ServeMux
+	heartbeat time.Duration
+	grants    *tempGrants
 	// revoked is the set of session cookies Log out ended before their expiry.
 	revoked *revokedSessions
-	// signIns limits access-token checks by sign-in and pairing.
+	// signIns limits access-token checks by sign-in.
 	signIns *signInLimiter
 	// terminalOrigins are the public origins as WebSocket origin patterns.
 	terminalOrigins []string
@@ -138,9 +131,6 @@ type Server struct {
 	frameSecurity, frameETag string
 	// publicOrigins are the normalised public origins.
 	publicOrigins []string
-
-	// fleet is each connection's Copilot account as last read.
-	fleet fleetAccounts
 }
 
 // NewServer validates cfg and builds the handler.
@@ -193,17 +183,12 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		return nil, fmt.Errorf("signing key: %w", err)
 	}
 	s.signKey = signingKey(signingSecret, s.token)
-	s.connections, err = openConnectionRegistry(s.m.ctx, filepath.Dir(s.m.store.Path()), s.token)
-	if err != nil {
-		return nil, fmt.Errorf("connection state: %w", err)
-	}
 	s.revoked, err = openRevokedSessions(filepath.Join(filepath.Dir(s.m.store.Path()), signedOutFileName))
 	if err != nil {
 		return nil, err
 	}
 	s.grants = newTempGrants(s.m, cfg.grantTempDir, cfg.grantRuntimeDir)
 	s.routes()
-	s.initConnectedNotifications()
 	return s, nil
 }
 
@@ -220,9 +205,6 @@ func NormalizePublicOrigin(origin string) (string, error) {
 
 func (s *Server) routes() {
 	mux := http.NewServeMux()
-	s.connectionRoutes(mux)
-	s.connectedRoutes(mux)
-	s.connectedNotificationRoutes(mux)
 	mux.HandleFunc("GET /api/auth", s.handleAuth)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
@@ -410,13 +392,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	}
-	if s.serveFederation(w, r) {
-		return
-	}
 	// The event socket serves its stream through ServeHTTP, which checks that
 	// request; it carries a refusal as the stream's status, as EventSource
 	// sees it.
-	if api && r.URL.Path != "/api/auth" && r.URL.Path != "/api/login" && r.URL.Path != eventSocketPath && !s.authenticated(r) && !s.fileKeyRequest(r) && !s.connectedFileKeyRequest(r) {
+	if api && r.URL.Path != "/api/auth" && r.URL.Path != "/api/login" && r.URL.Path != eventSocketPath && !s.authenticated(r) && !s.fileKeyRequest(r) {
 		s.refuse(w, r, http.StatusUnauthorized, "authentication required")
 		return
 	}
@@ -497,14 +476,6 @@ func hasMediaType(value, want string) bool {
 
 // uploadPath matches exactly POST /api/sessions/{id}/attachments.
 func uploadPath(p string) bool {
-	if strings.HasPrefix(p, federationWorkloadPrefix) {
-		p = "/" + strings.TrimPrefix(p, federationWorkloadPrefix)
-	}
-	if rest, ok := strings.CutPrefix(p, "/api/connected/"); ok {
-		if _, tail, found := strings.Cut(rest, "/"); found {
-			p = "/" + tail
-		}
-	}
 	ok, _ := path.Match("/api/sessions/*/attachments", p)
 	return ok
 }
@@ -655,8 +626,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMeta(w http.ResponseWriter, _ *http.Request) {
 	s.m.RefreshModels()
-	descriptor := s.federationDescriptor()
-	meta := Meta{Version: s.version, InstanceID: descriptor.InstanceID, ProtocolMajor: descriptor.ProtocolMajor, Capabilities: descriptor.Capabilities, Providers: s.m.Providers(), RecentWorkdirs: s.m.RecentWorkdirs(), Service: s.m.serviceMeta(), Disk: s.m.Disk(), OutputStyles: builtinOutputStyles}
+	meta := Meta{Version: s.version, Providers: s.m.Providers(), RecentWorkdirs: s.m.RecentWorkdirs(), Service: s.m.serviceMeta(), Disk: s.m.Disk(), OutputStyles: builtinOutputStyles}
 	if roots, err := s.grants.rootsForUse(); err == nil {
 		meta.TempRoot, meta.TempRootAliases = roots.canonical, roots.aliases
 	}

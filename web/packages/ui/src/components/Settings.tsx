@@ -1,5 +1,4 @@
 import { useApi } from '../ApiContext';
-import { useFederation } from '../FederationContext';
 import { ChevronLeft, ChevronRight, FolderOpen, LogOut, X } from 'lucide-react';
 import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import { DEFAULT_BRANCH_PREFIX, DEFAULT_COMPACT_THRESHOLD, describeError, resolveTaskDefaults, type ConfigurationKind, type CustomModel, type Model, type ProviderInfo, type SendDefault, type Settings } from '../api';
@@ -11,15 +10,13 @@ import { GitLabSettings } from './GitLabSettings';
 import { GitSettings } from './GitSettings';
 import { OutputStyleSettings } from './OutputStyles';
 import { restartOffered, UamService } from './UamService';
-import { InstanceSwitcher } from './InstanceSwitcher';
 import { ConfigurationSettings } from './ConfigurationSettings';
 import { McpServersSettings } from './McpServers';
 import { TaskList } from './taskActions';
 import { BAR_BOX, Note, Skeleton, Spinner, VIEW_BAR, useApp, useMedia, useScrolled, ScrollSentinel } from './common';
-import { SETTINGS_PAGES, SettingsRail, isSettingsPage, pageMatches, type PageAttention, type SettingsPage, type SettingsScope } from './SettingsNav';
+import { SETTINGS_PAGES, SettingsRail, pageMatches, type PageAttention, type SettingsPage, type SettingsScope } from './SettingsNav';
 import { cn } from '../lib/cn';
 import { byCodeUnit } from '../lib/order';
-import { AUTOPILOT_SETTING } from '../lib/composer';
 
 import { Field, FieldHelpProvider, ROW_GRID, Row, SectionAction, SectionActionSlot, TaskDefaultsFields, choiceLabel, useInlineForm } from './TaskDefaults';
 import { customProviders, matchingIds, withProvider, type CustomProvider } from '../lib/customModels';
@@ -94,14 +91,6 @@ function PendingSection({ id, title, label, hidden = false }: Readonly<{ id: str
   );
 }
 
-/** The optional connected-instance features (Federation capabilities), named as Settings names them. */
-const OPTIONAL_FEATURES = ['files-v1', 'terminal-v1', 'configuration-v1', 'provider-accounts-v1', 'routines-v1', 'usage-v1', 'project-location-v1'];
-
-/** In place of a section whose routes the connected instance on screen does not offer: why, not a form that fails. */
-function Unsupported({ what }: Readonly<{ what: string }>) {
-  const name = useApi().owner?.label;
-  return <Note role="status">{name} does not offer {what} to connected instances. Update UAM on {name} to manage it here.</Note>;
-}
 
 const UTILITY_HELP = "The model UAM uses to title new threads, summarize completed subagent results, suggest replies, phrase turn outcomes and draft agents, skills and hooks. Utility calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles and result excerpts without utility AI calls.";
 
@@ -510,14 +499,13 @@ function accountSummary(accounts: ProviderInfo[], cliUpdate: ProviderInfo['cli_u
 }
 
 /** The current values under each page's name in the phone's list. */
-function pageSummary({ settings, autopilotSetting, meta, taskDefaults, defaultModel, menuModels, utility, accounts, cliUpdate, configured, theme }: Readonly<{ settings: Settings; autopilotSetting: boolean; meta: Catalog; taskDefaults: ReturnType<typeof resolveTaskDefaults>; defaultModel: Model | null | undefined; menuModels: { owner: string; id: string }[]; utility: ProviderInfo | undefined; accounts: ProviderInfo[]; cliUpdate: ProviderInfo['cli_update']; configured: CustomProvider[]; theme: Theme }>): Partial<Record<SettingsPage, string>> {
+function pageSummary({ settings, meta, taskDefaults, defaultModel, menuModels, utility, accounts, cliUpdate, configured, theme }: Readonly<{ settings: Settings; meta: Catalog; taskDefaults: ReturnType<typeof resolveTaskDefaults>; defaultModel: Model | null | undefined; menuModels: { owner: string; id: string }[]; utility: ProviderInfo | undefined; accounts: ProviderInfo[]; cliUpdate: ProviderInfo['cli_update']; configured: CustomProvider[]; theme: Theme }>): Partial<Record<SettingsPage, string>> {
   const utilityChoice = utility ? settings.title_model?.[utility.name] ?? '' : '';
   const customCount = configured.reduce((n, p) => n + p.models.length, 0);
   const customNoun = customCount === 1 ? 'model' : 'models';
   return {
     'new-tasks': newThreadsSummary(taskDefaults, defaultModel),
-    // An instance too old to have the Autopilot setting has no value to show: its threads always offer Autopilot.
-    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'}${autopilotSetting ? ` · Autopilot ${settings.autopilot ? 'on' : 'off'}` : ''}`,
+    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'}· Autopilot ${settings.autopilot ? 'on' : 'off'}`,
     models: meta ? `${menuModels.filter((m) => !settings.hidden_models?.[m.owner]?.includes(m.id)).length} of ${menuModels.length} in the menus` : undefined,
     'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
     copilot: accountSummary(accounts, cliUpdate),
@@ -528,10 +516,9 @@ function pageSummary({ settings, autopilotSetting, meta, taskDefaults, defaultMo
   };
 }
 
-/** The pages the instance on screen can fill; the others are left out of the rail. */
-function offeredPages(connections: boolean, meta: Catalog, accounts: boolean): readonly (typeof SETTINGS_PAGES)[number][] {
+/** The pages this server can fill; the others are left out of the rail. */
+function offeredPages(meta: Catalog, accounts: boolean): readonly (typeof SETTINGS_PAGES)[number][] {
   return SETTINGS_PAGES.filter((p) => {
-    if (p.id === 'connections') return connections;
     if (p.id === 'copilot') return !meta || accounts;
     if (p.id === 'mcp') return !meta || meta.providers.some((provider) => provider.capabilities.mcp);
     return true;
@@ -552,7 +539,7 @@ function railCurrentPage(searching: boolean, shown: SettingsPage | null, visible
 }
 
 /** The pages mounted only while on screen. */
-const ON_SCREEN_ONLY: readonly SettingsPage[] = ['archived', 'connections', 'gitlab', 'worktrees', 'session-stats'];
+const ON_SCREEN_ONLY: readonly SettingsPage[] = ['archived', 'gitlab', 'worktrees', 'session-stats'];
 
 /**
  * Whether a page's cards are in the tree: on screen, or shown once before and kept (hidden) with its forms and lists;
@@ -580,14 +567,8 @@ function PageSlot({ page, on, searching, line, onOpen, children }: Readonly<{ pa
   </div>;
 }
 
-export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 0, connectionsRequest = 0, connections, focusAccount, threadProject }: Readonly<{ leading?: ReactNode; onClose: () => void; onLogout?: () => void; tokenPricesRequest?: number; /** Counts requests to show Connected instances (the instance switcher's Connect another instance). */ connectionsRequest?: number; connections?: ReactNode; focusAccount?: string; /** The project of the Thread open behind Settings: the Agent toolkit pages start at its scope. */ threadProject?: string }>) {
+export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 0, focusAccount, threadProject }: Readonly<{ leading?: ReactNode; onClose: () => void; onLogout?: () => void; tokenPricesRequest?: number; focusAccount?: string; /** The project of the Thread open behind Settings: the Agent toolkit pages start at its scope. */ threadProject?: string }>) {
   const api = useApi();
-  const federation = useFederation();
-  // Switching the instance on screen keeps the page open (connected instances only).
-  const carry = federation?.carry;
-  // The connected instance on screen, or this one; null without connected instances, where nothing names it.
-  const instance = federation?.machines ? api.owner?.label ?? 'Main Server' : null;
-  const unsupported = OPTIONAL_FEATURES.filter((feature) => !api.supports(feature)).map((feature) => feature.replace('-v1', '').replaceAll('-', ' '));
   const { settings, dispatch, meta, metaError, loaded, refreshMeta } = useApp();
   const [projectDir, setProjectDir] = useState<string | null>(null);
   const [projectBrowsing, setProjectBrowsing] = useState(false);
@@ -604,27 +585,13 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
   const [page, setPage] = useState<SettingsPage | null>(() => {
     if (tokenPricesRequest) return 'models';
     if (focusAccount) return 'copilot';
-    if (connectionsRequest && connections) return 'connections';
-    const next = carry?.read().nextSection;
-    return isSettingsPage(next) && (next !== 'connections' || Boolean(connections)) ? next : null;
+    return null;
   });
   const shown = page ?? (wide ? 'new-tasks' : null);
   const [query, setQuery] = useState('');
   const searching = !!query.trim();
-  // Opened by switching the instance on screen: the header stays put and the body cross-fades, instead of the view rising in.
-  const [switched] = useState(() => !!carry?.read().nextSection);
   // Pages shown once stay mounted (hidden), so their forms and lists survive moving between pages.
   const [visited, setVisited] = useState<ReadonlySet<SettingsPage>>(() => new Set(page ? [page] : []));
-  useEffect(() => carry?.write({ nextSection: null }), [carry]);
-  useEffect(() => carry?.write({ section: shown ?? 'new-tasks' }), [carry, shown]);
-  const [handledConnectionsRequest, setHandledConnectionsRequest] = useState(connectionsRequest);
-  if (handledConnectionsRequest !== connectionsRequest) {
-    setHandledConnectionsRequest(connectionsRequest);
-    if (connectionsRequest && connections) {
-      setPage('connections');
-      setQuery('');
-    }
-  }
   const [handledPriceRequest, setHandledPriceRequest] = useState(tokenPricesRequest);
   if (handledPriceRequest !== tokenPricesRequest) {
     setHandledPriceRequest(tokenPricesRequest);
@@ -729,7 +696,7 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
 
   const other = settings.send_default === 'steer' ? 'After this turn' : 'Send now';
   const titled = (meta?.providers ?? []).filter((p) => p.capabilities.titles);
-  // A connected instance older than the subagent limit does not report it: no section, rather than a form that fails.
+  // A provider that does not report the subagent limit gets no section, rather than a form that fails.
   const limited = (meta?.providers ?? []).filter((p) => p.capabilities.subagent_models);
   // What New task uses today: the setting checked against the live catalog, or the provider's own defaults until it is set.
   const taskDefaults = resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
@@ -757,8 +724,8 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
   const attention = pageAttention({ utilityPaused, pausedPurposes: pausedPurposes.purposes, repliesPaused, missingKeys, accounts, cliUpdate, restart, meta, motionNotice: motionDue && !visited.has('browser') });
   const defaultModel = taskDefaults && meta?.providers.find((p) => p.name === taskDefaults.provider)?.models.find((m) => m.id === taskDefaults.model);
   const menuModels = modelGroups.flatMap((g) => g.models.map((m) => ({ owner: g.owner, id: m.id })));
-  const summary = pageSummary({ settings, autopilotSetting: api.supports(AUTOPILOT_SETTING), meta, taskDefaults, defaultModel, menuModels, utility: titled[0], accounts, cliUpdate, configured, theme });
-  const pages = offeredPages(Boolean(connections), meta, accounts.length > 0);
+  const summary = pageSummary({ settings, meta, taskDefaults, defaultModel, menuModels, utility: titled[0], accounts, cliUpdate, configured, theme });
+  const pages = offeredPages(meta, accounts.length > 0);
   // On screen: the matches while searching on a wide screen (stacked), else the page shown.
   const matches = searching && wide ? pages.filter((p) => pageMatches(p, query, summary[p.id])) : [];
   let onScreen: SettingsPage[] = [];
@@ -775,31 +742,30 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
   // the server, which the rail's group heading says once.
   const scopeLine = (scope: SettingsScope) => {
     if (scope === 'browser') return 'Saved in this browser only.';
-    if (scope === 'copilot') return `Copilot's own files on ${api.owner ? api.owner.label : 'the server'}, global or for one project.`;
+    if (scope === 'copilot') return "Copilot's own files on the server, global or for one project.";
     return '';
   };
   const pageLine = (p: (typeof pages)[number]) => [!wide && p.blurb, scopeLine(p.group.scope)].filter(Boolean).join(' ');
   const current = pages.find((p) => p.id === shown);
 
   const savedPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
-  const branchPrefix = loaded && api.supports('branch-prefix-v1') && <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />;
+  const branchPrefix = loaded && <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />;
 
   // Where Add project starts browsing: the first field of Projects & worktrees' Folders card.
-  const projectFolder = loaded && api.supports('project-location-v1') && (
+  const projectFolder = loaded && (
     <form className="flex flex-col gap-3" onSubmit={(e) => {
       e.preventDefault();
       if (!saving && !projectBrowsing) void save({ default_project_dir: (projectDir ?? settings.default_project_dir ?? '').trim() });
     }}>
-      <Field id="default-project-dir" label="Default project location" hint={`Add project starts browsing here on ${api.owner?.label ?? 'this instance'}. Use this folder saves your choice; press Enter to save a typed path. Leave empty to use the home directory. Existing projects stay where they are.`}>
+      <Field id="default-project-dir" label="Default project location" hint={`Add project starts browsing here on this instance. Use this folder saves your choice; press Enter to save a typed path. Leave empty to use the home directory. Existing projects stay where they are.`}>
         <div className="flex flex-wrap items-center gap-2">
           <Input ref={projectInput} id="default-project-dir" className="min-w-0 flex-1 basis-full text-ui sm:basis-48" spellCheck={false} autoComplete="off" placeholder="/path/to/projects" aria-describedby="default-project-dir-hint" value={projectDir ?? settings.default_project_dir ?? ''} readOnly={saving} onChange={(e) => setProjectDir(e.target.value)} />
-          <Button ref={projectBrowse} variant="secondary" disabled={saving || !api.supports('files-v1')} aria-describedby={api.supports('files-v1') ? undefined : 'default-project-dir-browse-note'} aria-expanded={projectBrowsing} aria-controls={projectBrowsing ? 'default-project-dir-picker' : undefined} onClick={() => setProjectBrowsing(!projectBrowsing)}>
+          <Button ref={projectBrowse} variant="secondary" disabled={saving} aria-expanded={projectBrowsing} aria-controls={projectBrowsing ? 'default-project-dir-picker' : undefined} onClick={() => setProjectBrowsing(!projectBrowsing)}>
             <FolderOpen />
             Browse
           </Button>
         </div>
       </Field>
-      {!api.supports('files-v1') && <Note id="default-project-dir-browse-note">{`${api.owner?.label ?? 'Main Server'} does not offer folder browsing. Type the folder's path, or update UAM there.`}</Note>}
       {projectPicker.mounted && (
         <Collapse open={projectBrowsing} appear onClosed={projectPicker.onClosed}>
           <Suspense fallback={null}>
@@ -817,11 +783,11 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
       )}
     </form>
   );
-  // Each page's cards. Archived, Connected instances, GitLab and Projects & worktrees mount only while on screen, as does
+  // Each page's cards. Archived, GitLab and Projects & worktrees mount only while on screen, as does
   // Token costs on Models; Background AI from the start (the rail's dot reads it); the rest from their first showing,
   // then stay mounted, hidden.
   const cards: Record<SettingsPage, ReactNode> = {
-    gitlab: <Section id="gitlab" title="GitLab">{api.supports('gitlab-status-v1') ? <GitLabSettings automatic={api.supports('gitlab-pipelines-v1') && loaded ? { on: !!settings.gitlab_auto_investigate, saving, onChange: (gitlab_auto_investigate) => void save({ gitlab_auto_investigate }) } : undefined} /> : <Unsupported what="GitLab access checks" />}</Section>,
+    gitlab: <Section id="gitlab" title="GitLab"><GitLabSettings automatic={loaded ? { on: !!settings.gitlab_auto_investigate, saving, onChange: (gitlab_auto_investigate) => void save({ gitlab_auto_investigate }) } : undefined} /></Section>,
     'new-tasks': !loaded || catalogPending ? <PendingSection id="new-tasks" title="New threads" label={loaded ? 'Loading the model catalog…' : ''} /> : taskDefaults && (
       <Section id="new-tasks" title="New threads" help="What a new thread starts with, in every project. The composer can still change each one before the first message.">
         {/* One stacked column of fields, the compaction threshold with them rather than out at the card's edge. */}
@@ -858,33 +824,25 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
       <Row id="suggest-replies" label="Suggest replies" help="Suggests the reply you would likely send next, written by the Utility model; none when no reply is clearly likely.">
         <Switch aria-label="Suggest replies" aria-describedby="suggest-replies-help" checked={settings.suggest_replies !== false} disabled={saving} onCheckedChange={(suggest_replies) => void save({ suggest_replies })} />
       </Row>
-      {api.supports('thread-messages-v1') && (
-        <Row id="thread-messages" label="Threads can message each other" help="Threads get a tool to message another thread; its final reply comes back the same way. You allow the first message of each pair, link pairs with an unattended thread, and allow more after 6 deliveries. An open thread gets the tool only after its conversation reopens.">
-          <Switch aria-label="Threads can message each other" aria-describedby="thread-messages-help" checked={!!settings.thread_messages} disabled={saving} onCheckedChange={(thread_messages) => void save({ thread_messages })} />
-        </Row>
-      )}
+      <Row id="thread-messages" label="Threads can message each other" help="Threads get a tool to message another thread; its final reply comes back the same way. You allow the first message of each pair, link pairs with an unattended thread, and allow more after 6 deliveries. An open thread gets the tool only after its conversation reopens.">
+        <Switch aria-label="Threads can message each other" aria-describedby="thread-messages-help" checked={!!settings.thread_messages} disabled={saving} onCheckedChange={(thread_messages) => void save({ thread_messages })} />
+      </Row>
       {repliesPaused && (
         <Note tone="warn" role="status" className="max-w-3xl">
           {`Paused until tomorrow (${resumeText(pausedPurposes.resetsAt)}) after repeated unusable answers from the Utility model. Settings → Background AI lists them in its log.`}
         </Note>
       )}
     </Section>
-    {/* An instance too old to have the setting always offers Autopilot: nothing to switch there. */}
-    {api.supports(AUTOPILOT_SETTING) && (
-      <Section id="high-risk" title="High risk">
-        <Row id="autopilot" label="Autopilot" helpVisible help="Lets you put a thread in Autopilot: the agent keeps working, turn after turn, without waiting for you, and in Allow all nothing it does waits for you. While off, Autopilot is not offered in a thread and every way to turn it on is refused; a thread already in Autopilot finishes its run. A routine keeps its own Autopilot choice.">
-          <Switch aria-label="Autopilot" aria-describedby="autopilot-help" checked={!!settings.autopilot} disabled={saving} onCheckedChange={(autopilot) => void save({ autopilot })} />
-        </Row>
-        {api.supports('review-held-v1') && <Row id="review-held" label="Review held requests in Allow all" helpVisible help="In Allow all, a few requests still wait for you: commands UAM cannot read in full and, in a Thread with its own worktree, requests outside that worktree. While on, a reviewer model approves the routine ones; the rest wait for you as before. Requests that name a credential file or UAM's own API always wait for you. Each review is a Background AI call.">
-          <Switch aria-label="Review held requests in Allow all" aria-describedby="review-held-help" checked={settings.review_held !== false} disabled={saving} onCheckedChange={(review_held) => void save({ review_held })} />
-        </Row>}
-      </Section>
-    )}
+    <Section id="high-risk" title="High risk">
+      <Row id="autopilot" label="Autopilot" helpVisible help="Lets you put a thread in Autopilot: the agent keeps working, turn after turn, without waiting for you, and in Allow all nothing it does waits for you. While off, Autopilot is not offered in a thread and every way to turn it on is refused; a thread already in Autopilot finishes its run. A routine keeps its own Autopilot choice.">
+        <Switch aria-label="Autopilot" aria-describedby="autopilot-help" checked={!!settings.autopilot} disabled={saving} onCheckedChange={(autopilot) => void save({ autopilot })} />
+      </Row>
+      <Row id="review-held" label="Review held requests in Allow all" helpVisible help="In Allow all, a few requests still wait for you: commands UAM cannot read in full and, in a Thread with its own worktree, requests outside that worktree. While on, a reviewer model approves the routine ones; the rest wait for you as before. Requests that name a credential file or UAM's own API always wait for you. Each review is a Background AI call.">
+        <Switch aria-label="Review held requests in Allow all" aria-describedby="review-held-help" checked={settings.review_held !== false} disabled={saving} onCheckedChange={(review_held) => void save({ review_held })} />
+      </Row>
+    </Section>
     </> : <PendingSection id="composer" title="Composer" label="Loading settings…" />,
-    worktrees: api.supports('worktrees-v1') ? <WorktreesSettings projectFolder={projectFolder} branchPrefix={branchPrefix} /> : <>
-      {projectFolder && <Section id="folders" title="Folders">{projectFolder}</Section>}
-      <Section id="worktrees" title="Worktrees"><Unsupported what="worktrees" /></Section>
-    </>,
+    worktrees: <WorktreesSettings projectFolder={projectFolder} branchPrefix={branchPrefix} />,
     archived: loaded ? <Section id="archived" title="Archived" help="Open an archived thread to read its conversation. Choose Unarchive from its menu to return it to Finished. Search in the sidebar finds archived threads too.">
       <ArchivedTasks />
     </Section> : <PendingSection id="archived" title="Archived" label="Loading threads…" />,
@@ -936,7 +894,7 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
           </div>
         ))}
       </Section>}
-      {loaded && visible.has('models') && <Section id="token-prices" title="Token costs" help="Usage estimates use these current base rates for every period, not provider bills or Copilot credits.">{api.supports('usage-v1') ? <TokenPricing /> : <Unsupported what="token costs" />}</Section>}
+      {loaded && visible.has('models') && <Section id="token-prices" title="Token costs" help="Usage estimates use these current base rates for every period, not provider bills or Copilot credits."><TokenPricing /></Section>}
     </>,
     'background-ai': loaded && <>
       {/* One provider (the usual case): the card's title labels its select and the provider is the secondary line; several get a row each, named by provider. */}
@@ -958,7 +916,7 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
     copilot: <>
       {accounts.map((p) => (
         <Section key={p.name} id={`account-${p.name}`} title={p.display_name}>
-          {api.supports('provider-accounts-v1') ? <CopilotAccount provider={p} /> : <Unsupported what="provider sign-in" />}
+          <CopilotAccount provider={p} />
           {p.capabilities.cli_update && <CopilotCli provider={p} />}
         </Section>
       ))}
@@ -973,7 +931,7 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
     hooks: null,
     instructions: null,
     'output-styles': loaded ? <Section id="output-style" title="Output styles" help="How agents write their replies: tone, length, formatting. A style replaces Copilot's own style instructions rather than adding to them, so it costs only its own length in the context. New Threads use a change; a started Thread keeps the style it began with.">
-      {api.supports('output-style-v1') ? <OutputStyleSettings settings={settings} builtin={meta?.output_styles} saving={saving} onSave={(patch) => void save(patch)} /> : <Unsupported what="output styles" />}
+      <OutputStyleSettings settings={settings} builtin={meta?.output_styles} saving={saving} onSave={(patch) => void save(patch)} />
     </Section> : <PendingSection id="output-style" title="Output styles" label="Loading settings…" />,
     mcp: loaded && (meta?.providers ?? []).some((p) => p.capabilities.mcp) && <Section id="mcp" title="MCP servers">
       <McpServersSettings terminal={!!settings.terminal} githubMcp={(meta?.providers ?? []).some((p) => p.capabilities.github_mcp) ? { on: !!settings.github_mcp, saving, onChange: (github_mcp) => void save({ github_mcp }) } : undefined} />
@@ -984,16 +942,15 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
         <UamService />
       </Section>}
       {loaded && <Section id="access" title="Access">
-        {api.supports('terminal-v1') ? <Row id="terminal" label="Terminal" help={`Open a shell in the project folder from a Thread's header. Anyone signed in can then run commands on ${api.owner ? api.owner.label : 'this machine'} as the uam user, without the agent's permission prompts.`}>
+        <Row id="terminal" label="Terminal" help="Open a shell in the project folder from a Thread's header. Anyone signed in can then run commands on this machine as the uam user, without the agent's permission prompts.">
           <Switch aria-label="Terminal" aria-describedby="terminal-help" checked={!!settings.terminal} disabled={saving} onCheckedChange={(terminal) => void save({ terminal })} />
-        </Row> : <Unsupported what="the terminal" />}
+        </Row>
         {onLogout && <Row id="logout" label="This browser" help="Log out ends this browser's sign-in to UAM.">
           <Button variant="secondary" onClick={onLogout}><LogOut aria-hidden="true" />Log out</Button>
         </Row>}
       </Section>}
     </>,
-    connections: <Section id="connections" title="Connected instances">{connections}</Section>,
-    'session-stats': <Section id="session-stats" title="Session stats" help="Counts from every Copilot session on this server: prompts, turns, tools, stops, failures and permission prompts. No prompt or reply text is read into it. Take a screenshot to share it.">{api.supports('session-stats-v1') ? <SessionStatsSettings /> : <Unsupported what="session stats" />}</Section>,
+    'session-stats': <Section id="session-stats" title="Session stats" help="Counts from every Copilot session on this server: prompts, turns, tools, stops, failures and permission prompts. No prompt or reply text is read into it. Take a screenshot to share it."><SessionStatsSettings /></Section>,
     browser: <Section id="browser" title="Appearance & alerts">
       <NotifyRow />
       <Row id="theme" label="Theme" help="Match system follows your OS's light or dark setting as it changes.">
@@ -1044,17 +1001,17 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
       </Row>
     </Section>,
   };
-  for (const kind of ['agents', 'skills', 'hooks', 'instructions'] as const) cards[kind] = <Section id={kind} title={SETTINGS_PAGES.find((p) => p.id === kind)!.label}>{api.supports('configuration-v1') ? <ConfigurationSettings kind={kind} projects={projects} terminal={!!settings.terminal} scope={toolkitScope} onScope={setToolkitScope} heldBy={held.find((k) => k !== kind)} onHold={hold} /> : <Unsupported what="agents, skills, hooks and instructions" />}</Section>;
+  for (const kind of ['agents', 'skills', 'hooks', 'instructions'] as const) cards[kind] = <Section id={kind} title={SETTINGS_PAGES.find((p) => p.id === kind)!.label}><ConfigurationSettings kind={kind} projects={projects} terminal={!!settings.terminal} scope={toolkitScope} onScope={setToolkitScope} heldBy={held.find((k) => k !== kind)} onHold={hold} /></Section>;
   // UAM's own rules for commits and pull requests, beside the instruction files but saved on the server for every project.
   cards.instructions = <>
     {cards.instructions}
     {loaded ? <Section id="git" title="Commits & pull requests" help="UAM's own rules for every project, whatever the scope above. Agents and their subagents follow them when they commit and open pull or merge requests. A thread already open picks up a change the next time it reopens.">
-      {api.supports('git-rules-v1') ? <GitSettings settings={settings} saving={saving} onSave={(patch) => void save(patch)} /> : <Unsupported what="commit and pull request instructions" />}
+      <GitSettings settings={settings} saving={saving} onSave={(patch) => void save(patch)} />
     </Section> : <PendingSection id="git" title="Commits & pull requests" label="Loading settings…" />}
   </>;
 
   return (
-    <FieldHelpProvider><div className={cn('flex min-h-0 flex-1 flex-col', !switched && 'animate-rise')}>
+    <FieldHelpProvider><div className={cn('flex min-h-0 flex-1 flex-col', 'animate-rise')}>
       <header className={VIEW_BAR} data-scrolled={((wide || shown) && scrolled) || undefined}>
         <div className={BAR_BOX}>
           {leading}
@@ -1065,9 +1022,8 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
                   <ChevronLeft />
                 </Button>
               </Tip>
-              <h1 className="min-w-0 truncate text-title text-ink">{current.label}<span className="sr-only"> · Settings{instance && ` · ${instance}`}</span></h1>
-            </> : <h1 className="shrink-0 text-title text-ink">Settings{instance && <span className="sr-only"> · {instance}</span>}</h1>}
-            {instance && <><span aria-hidden="true" className="text-muted">·</span><InstanceSwitcher place="settings" onConnect={() => { setPage('connections'); setQuery(''); }} /></>}
+              <h1 className="min-w-0 truncate text-title text-ink">{current.label}<span className="sr-only"> · Settings</span></h1>
+            </> : <h1 className="shrink-0 text-title text-ink">Settings</h1>}
           </div>
           {saving && <Spinner className="shrink-0" />}
           <Tip label="Close settings">
@@ -1078,12 +1034,11 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
-        {(wide || !shown) && <SettingsRail pages={pages} current={railCurrent} query={query} onQuery={setQuery} onOpen={open} attention={attention} summary={summary} where={api.owner?.label} list={!wide} />}
+        {(wide || !shown) && <SettingsRail pages={pages} current={railCurrent} query={query} onQuery={setQuery} onOpen={open} attention={attention} summary={summary} list={!wide} />}
         {/* Mounted under the phone's list too: hidden cards keep their forms, and Background AI keeps reading today's state for the rail. */}
         <div ref={scrollArea} hidden={!shown && !wide} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-gutter:stable]">
           <ScrollSentinel sentinelRef={sentinel} />
-          <div className={cn('flex w-full min-w-0 flex-col px-4 py-4 md:pr-6 md:pl-2', searching ? 'gap-6' : 'gap-4', switched && 'animate-fade-in')}>
-            {api.owner && unsupported.length > 0 && <Note>Unavailable on {api.owner.label}: {unsupported.join(', ')}.</Note>}
+          <div className={cn('flex w-full min-w-0 flex-col px-4 py-4 md:pr-6 md:pl-2', searching ? 'gap-6' : 'gap-4')}>
             {searching && visible.size === 0 && <Note role="status">No setting matches “{query.trim()}”.</Note>}
             {pages.map((p) => {
               const on = visible.has(p.id);

@@ -70,7 +70,7 @@ export function GitLabReview({ sessionId, session, iid, sha, onLoad, refresh = 0
   const api = useApi();
   const { meta } = useApp();
   const writable = !!sha;
-  const storageKey = api.storageKey(`uam:gitlab-review:${sessionId}:${iid}:${sha ?? 'read'}`);
+  const storageKey = `uam:gitlab-review:${sessionId}:${iid}:${sha ?? 'read'}`;
   const [saved] = useState(() => savedReview(storageKey));
   const [review, setReview] = useState<Review>();
   const [readError, setReadError] = useState<string>();

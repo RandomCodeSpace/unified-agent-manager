@@ -6,9 +6,6 @@ import { formatMs } from '../lib/transcript';
 import { formatCount } from '../lib/cost';
 import { Summary } from './common';
 
-/** The capability a connected instance needs for the split. */
-export const TIME_SPLIT_CAPABILITY = 'time-split-v1';
-
 /** Tool rows shown before the rest fold. */
 const TOP_TOOLS = 5;
 
@@ -17,13 +14,13 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${formatCou
 
 /**
  * The Thread's split, read from its journal on mount and again when its state, usage or context report changes (as
- * the native metrics do); nothing polls. `supported` is false on a Thread without an id or a service without the split.
+ * the native metrics do); nothing polls. `supported` is false on a Thread without an id.
  */
 export function useTimeSplit(session: SessionSummary): { supported: boolean; split: TimeSplit | null; error: string } {
   const api = useApi();
   const [split, setSplit] = useState<TimeSplit | null>(null);
   const [error, setError] = useState('');
-  const supported = !!session.id && api.supports(TIME_SPLIT_CAPABILITY);
+  const supported = !!session.id;
   const live = [session.usage?.ai_units, session.context?.used, session.state].join('\u0000');
   useEffect(() => {
     if (!supported) return;

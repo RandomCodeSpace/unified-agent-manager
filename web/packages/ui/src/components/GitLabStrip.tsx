@@ -47,16 +47,15 @@ export const GitLabItemsContext = createContext<GitLabItems | null>(null);
  */
 export function useGitLabOrigin(sessionId: string, working: boolean): GitLabPipelineState | undefined {
   const api = useApi();
-  const supported = api.supports('gitlab-items-v1');
   const [state, setState] = useState<{ id: string; value: GitLabPipelineState }>();
   const read = useRef('');
   useEffect(() => {
     // A turn starting reads nothing new: only a Thread not read yet, or a turn's end.
-    if (!supported || (working && read.current === sessionId)) return;
+    if (working && read.current === sessionId) return;
     const controller = new AbortController();
     api.gitlabPipeline(sessionId, controller.signal).then((value) => { read.current = sessionId; setState({ id: sessionId, value }); }, () => {});
     return () => controller.abort();
-  }, [api, supported, sessionId, working]);
+  }, [api, sessionId, working]);
   return state?.id === sessionId ? state.value : undefined;
 }
 
@@ -171,7 +170,7 @@ function listen() {
  */
 export function useSummaries(sessionId: string, refs: GitLabRef[], target?: RefObject<Element | null>): Map<string, GitLabItemSummary | undefined> {
   const api = useApi();
-  const scope = api.cacheKey(sessionId);
+  const scope = sessionId;
   const keys = refs.map(refKey);
   const joined = keys.join(' ');
   // With no items, a poll for others' items must not redraw this caller (every turn head has one).
@@ -197,7 +196,7 @@ export function useSummaries(sessionId: string, refs: GitLabRef[], target?: RefO
 
 /** How many times the item was read again since it was first shown: an open view reads its detail again when it changes. */
 export function useSummaryRevision(sessionId: string, ref: GitLabRef): number {
-  const scope = useApi().cacheKey(sessionId);
+  const scope = sessionId;
   return useSyncExternalStore(subscribe, () => summaries.get(`${scope}\n${refKey(ref)}`)?.rev ?? 0);
 }
 

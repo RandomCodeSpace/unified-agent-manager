@@ -1,7 +1,7 @@
 // Event streams, over EventSource or, on plain HTTP, over the service's event socket.
 //
 // Over HTTP/1.1 a browser allows six connections per host, and every tab holds an event stream or more (a Task's,
-// the connected notices, each connected instance's), so a few tabs hold them all and every request stalls.
+// a subagent's), so a few tabs hold them all and every request stalls.
 // WebSockets have a pool of their own: `/api/events/socket` carries the same stream, served by the same handler,
 // and SocketEventSource reads it as an EventSource would. HTTPS (HTTP/2) shares one connection and needs none of it.
 //

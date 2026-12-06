@@ -67,22 +67,18 @@ test('stable membership skips storage enumeration and archive sweeps across snap
   } }).toEqual({ repeated: { enumerations: 0, archiveReads: 0 }, selection: { enumerations: 0, archiveReads: 0 } });
 });
 
-test('first snapshot and Task or Project membership changes still prune only stale owned data', async () => {
+test('first snapshot and Task or Project membership changes still prune only stale data', async () => {
   localStorage.setItem('uam.draft.gone', 'gone');
   localStorage.setItem('uam.draft.new.gone', 'gone');
   localStorage.setItem('uam.review.gone', 'gone');
   localStorage.setItem('uam.looked', JSON.stringify({ gone: 'old', t3: 'kept' }));
   localStorage.setItem('uam.viewed', JSON.stringify({ gone: 'old', t3: 'kept' }));
-  localStorage.setItem('uam.history-archive', JSON.stringify({ gone: 1, t3: 1, '@uam:other:owner:gone': 1 }));
-  localStorage.setItem('uam.owner.other.owner.uam.draft.gone', 'other draft');
-  localStorage.setItem('uam.review.@uam:other:owner:gone', 'other review');
+  localStorage.setItem('uam.history-archive', JSON.stringify({ gone: 1, t3: 1 }));
   const app = await home();
   for (const key of ['uam.draft.gone', 'uam.draft.new.gone', 'uam.review.gone']) expect(localStorage.getItem(key)).toBeNull();
   expect(JSON.parse(localStorage.getItem('uam.looked')!)).toEqual({ t3: 'kept' });
   expect(JSON.parse(localStorage.getItem('uam.viewed')!)).toEqual({ t3: 'kept' });
-  expect(JSON.parse(localStorage.getItem('uam.history-archive')!)).toEqual({ t3: 1, '@uam:other:owner:gone': 1 });
-  expect(localStorage.getItem('uam.owner.other.owner.uam.draft.gone')).toBe('other draft');
-  expect(localStorage.getItem('uam.review.@uam:other:owner:gone')).toBe('other review');
+  expect(JSON.parse(localStorage.getItem('uam.history-archive')!)).toEqual({ t3: 1 });
 
   const original = app.snapshot();
   const task = original.sessions.find((s) => s.id === 't3')!;
@@ -93,7 +89,7 @@ test('first snapshot and Task or Project membership changes still prune only sta
   app.send({ ...original, sessions: original.sessions.filter((s) => s.id !== task.id) });
   expect(localStorage.getItem('uam.draft.t3')).toBeNull();
   expect(localStorage.getItem('uam.review.t3')).toBeNull();
-  expect(JSON.parse(localStorage.getItem('uam.history-archive')!)).toEqual({ '@uam:other:owner:gone': 1 });
+  expect(localStorage.getItem('uam.history-archive')).toBeNull();
   expect(localStorage.getItem(`uam.draft.new.${project.id}`)).toBe('project draft');
   app.send({ ...app.snapshot(), projects: original.projects.filter((p) => p.id !== project.id) });
   expect(localStorage.getItem(`uam.draft.new.${project.id}`)).toBeNull();

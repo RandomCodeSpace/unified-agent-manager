@@ -16,9 +16,9 @@ import { stopWords } from '../lib/stop';
 import { UNKNOWN_FAILURE_SENTENCE, failureNoticeItem, failureWords } from '../lib/failure';
 import type { ChangesPlace, ChangesTurn } from './Changes';
 import { SetUpGitButton } from './SetUpGitButton';
-import { BAR_ROW, BAR_BOX, Dot, DOT_TONE, GitHubMark, GitLabMark, INTERRUPTED_TEXT, InlineName, InstanceName, Note, ProjectBadge, ReplyContext, SessionContext, Spinner, STATE_LABELS, StateLabel, Summary, type StatusWord, TaskTitle, TranscriptSkeleton, useApp, useMedia, WorkdirContext } from './common';
+import { BAR_ROW, BAR_BOX, Dot, DOT_TONE, GitHubMark, GitLabMark, INTERRUPTED_TEXT, InlineName, Note, ProjectBadge, ReplyContext, SessionContext, Spinner, STATE_LABELS, StateLabel, Summary, type StatusWord, TaskTitle, TranscriptSkeleton, useApp, useMedia, WorkdirContext } from './common';
 import { byCodeUnit } from '../lib/order';
-import { AUTOPILOT_SETTING, autopilotAction } from '../lib/composer';
+import { autopilotAction } from '../lib/composer';
 import { mainCall, parentMap } from '../lib/subagents';
 import { PHONE } from './ui/dialog';
 import { Popover } from './ui/popover';
@@ -31,7 +31,7 @@ import { useLinks } from './Messages';
 import { SubagentScope } from './Subagents';
 import { SubagentBar, SubagentView } from './SubagentView';
 import { CommandOutputPanel, type CommandOutput } from './CommandOutput';
-import { DraftPlaceFoot, PLACE_CAPABILITY, PlaceFoot } from './PlacePicker';
+import { DraftPlaceFoot, PlaceFoot } from './PlacePicker';
 import { away, ChangesButton, FinishEvidence, SinceYouLeft, useTurnEvidence } from './Finish';
 import { HandoffCard, InterruptedCard } from './Handoff';
 import { canRename, taskMenuItems, useTaskActions } from './taskActions';
@@ -367,7 +367,6 @@ const TaskHeader = memo(function TaskHeader({ leading, session, project, state, 
               <TaskTitle session={session} />
             </h1>
           )}
-          <InstanceName />
           {/* The state, in the Thread list's label (StateLabel). A phone keeps the glyph alone, and a Settled Thread says so in its composer row, so the squeezed title keeps the room. */}
           <HeaderState session={session} state={state} shown={shown} phone={phone} />
           {/* A Task action in flight is words: nothing in the header turns. */}
@@ -598,7 +597,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     if (working || readAhead.current?.before === before) return;
     readAhead.current?.controller.abort();
     const controller = new AbortController();
-    const page = historyPage(api.cacheKey(session.id), '', before, 'older', session.epoch, () => api.history(session.id, before, controller.signal, 'older')).catch(() => null);
+    const page = historyPage(session.id, '', before, 'older', session.epoch, () => api.history(session.id, before, controller.signal, 'older')).catch(() => null);
     readAhead.current = { before, page, controller };
   }
 
@@ -659,7 +658,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
       dispatch({ type: 'history_failed', sessionId: session.id, before, error: 'History took too long to load. Scroll up to retry.' });
     }, 10000);
     try {
-      const page = await takeReadAhead(before, direction) ?? await historyPage(api.cacheKey(session.id), '', before, direction, session.epoch, () => api.history(session.id, before, controller.signal, direction));
+      const page = await takeReadAhead(before, direction) ?? await historyPage(session.id, '', before, direction, session.epoch, () => api.history(session.id, before, controller.signal, direction));
       if (controller.signal.aborted) return null;
       if (session.epoch && page.epoch && session.epoch !== page.epoch) {
         onHistoryReset();
@@ -1069,7 +1068,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
   const plan = session.capabilities.plan ? session.interactions.find((i) => awaitsUser(i) && i.kind === 'plan_review' && i.plan) : undefined;
   const onAnswered = useCallback((i: Interaction) => onInteractionUpdate(session.id, i), [onInteractionUpdate, session.id]);
   // While the Autopilot setting is off a plan offers no autopilot action (the service refuses one); a recommended one then recommends nothing.
-  const autopilotOffered = !api.supports(AUTOPILOT_SETTING) || !!settings.autopilot;
+  const autopilotOffered = !!settings.autopilot;
   const answering = useMemo<Answering | null>(() => plan ? { kind: 'plan', interaction: plan, plan: autopilotOffered ? plan.plan! : { ...plan.plan!, actions: plan.plan!.actions?.filter((a) => !autopilotAction(a)) }, onAnswered } : question ? { kind: 'question', interaction: question, question: question.questions![0], onAnswered } : null, [question, plan, onAnswered, autopilotOffered]);
 
   // A decided card collapses in place (its last pending look, inert) instead of vanishing; it leaves once the collapse has run.
@@ -1354,8 +1353,7 @@ export function NewTaskPane({ project, defaults, onSend, leading }: Readonly<{ p
   }));
   const onSettings = useCallback((s: SessionSummary) => setSession((d) => ({ ...d, ...s })), []);
   // Where the Thread runs: chosen at the composer's foot, applied by the first message.
-  const api = useApi();
-  const placeable = api.supports(PLACE_CAPABILITY) && !project.no_git;
+  const placeable = !project.no_git;
   const [place, setPlace] = useState<ThreadPlace>({ mode: 'current' });
   const placed = placeable && place.mode !== 'current';
   // The @ picker lists the branch the Thread will run on.

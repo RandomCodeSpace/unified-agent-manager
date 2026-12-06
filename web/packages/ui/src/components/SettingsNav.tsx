@@ -40,7 +40,6 @@ export const SETTINGS_GROUPS = [
   ] },
   { label: 'Server', scope: 'service', pages: [
     { id: 'uam', label: 'UAM and access', blurb: 'The version and restart, terminal access, and signing out.', keywords: 'version restart update binary terminal shell access log out logout sign out session' },
-    { id: 'connections', label: 'Connected instances', blurb: 'Other UAM servers to switch to.', keywords: 'instance instances federation pair remote server connect' },
     { id: 'session-stats', label: 'Session stats', blurb: 'Counts from every Copilot session, to screenshot and share.', keywords: 'stats statistics usage counts sessions history prompts turns tools failures errors permissions stops screenshot feedback' },
   ] },
   { label: 'This browser', scope: 'browser', pages: [
@@ -75,7 +74,7 @@ export interface PageAttention {
  * The Settings rail: Find a setting, then the pages by group. On a phone (`list`) it is the whole view, each page with
  * its current values under its name and a chevron to open it.
  */
-export function SettingsRail({ pages, current, query, onQuery, onOpen, attention, summary, where, list }: Readonly<{
+export function SettingsRail({ pages, current, query, onQuery, onOpen, attention, summary, list }: Readonly<{
   pages: readonly (Page & { group: Group })[];
   /** The page on screen; none while searching, or on a phone's list. */
   current: SettingsPage | null;
@@ -84,8 +83,6 @@ export function SettingsRail({ pages, current, query, onQuery, onOpen, attention
   onOpen: (page: SettingsPage) => void;
   attention: Partial<Record<SettingsPage, PageAttention>>;
   summary: Partial<Record<SettingsPage, string>>;
-  /** The instance whose settings are on screen, named after each group saved there; none with no connected instance. */
-  where?: string;
   list: boolean;
 }>) {
   const id = useId();
@@ -117,7 +114,7 @@ export function SettingsRail({ pages, current, query, onQuery, onOpen, attention
       {groups.map(({ group, pages: items }, index) => (
         // The index, not the label, in the id: a label with spaces would split `aria-labelledby` into ids that do not exist.
         <div key={group.label} role="group" aria-labelledby={`${id}-group-${index}`} className="flex flex-col gap-0.5">
-          <div id={`${id}-group-${index}`} className="truncate px-2 pb-1 text-eyebrow uppercase text-muted">{group.label}{where && group.scope === 'service' && <span className="normal-case"> · on {where}</span>}</div>
+          <div id={`${id}-group-${index}`} className="truncate px-2 pb-1 text-eyebrow uppercase text-muted">{group.label}</div>
           {items.map((page) => {
             const mark = attention[page.id];
             const on = page.id === current;

@@ -5,7 +5,6 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { Markdown } from '../../src/components/common';
 import { GitLabItemsContext, type GitLabItems } from '../../src/components/GitLabStrip';
-import { FederationContext, type FederationView } from '../../src/FederationContext';
 
 const happy = (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM;
 let before = '';
@@ -16,14 +15,9 @@ beforeEach(() => {
 afterEach(() => happy.setURL(before));
 
 const gitlab = { origin: { host: 'gitlab.test', path: 'group/project' } } as GitLabItems;
-const federation = { machines: [{ id: 'peer', connection: { base_url: 'https://peer.test:8443/' } }] } as unknown as FederationView;
 
 function Trusted({ children }: Readonly<{ children: ReactNode }>) {
-  return (
-    <FederationContext.Provider value={federation}>
-      <GitLabItemsContext.Provider value={gitlab}>{children}</GitLabItemsContext.Provider>
-    </FederationContext.Provider>
-  );
+  return <GitLabItemsContext.Provider value={gitlab}>{children}</GitLabItemsContext.Provider>;
 }
 
 const image = (alt: string, src: string) => `![${alt}](${src})`;
@@ -31,7 +25,6 @@ const image = (alt: string, src: string) => `![${alt}](${src})`;
 describe('remote images', () => {
   test.each([
     ['this server', 'https://uam.test/api/sessions/t1/view/a.png'],
-    ['a connected uam server', 'https://peer.test:8443/b.png'],
     ['the GitLab host', 'https://gitlab.test/group/project/uploads/c.png'],
   ])('an image from %s loads at once with no referrer', (_, src) => {
     render(<Trusted><Markdown text={image('shot', src)} /></Trusted>);
@@ -59,9 +52,6 @@ describe('remote images', () => {
     'https://gitlab.test.other.example/x.png',
     'https://evilgitlab.test/x.png',
     'https://gitlab.test:8443/x.png',
-    'https://peer.test/x.png',
-    'https://peer.test:8444/x.png',
-    'https://peer.test.other.example:8443/x.png',
     'https://uam.test:444/x.png',
     'https://sub.uam.test/x.png',
   ])('a look-alike address is not trusted: %s', (src) => {

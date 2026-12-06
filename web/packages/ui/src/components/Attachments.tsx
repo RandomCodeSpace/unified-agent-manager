@@ -164,7 +164,6 @@ export function ImageThumbs({ sessionId, images, className }: Readonly<{ session
   const [shown, setShown] = useState<StoredImage | null>(null);
   const [open, setOpen] = useState(false);
   if (!images.length) return null;
-  if (!api.supports('files-v1')) return <p className="text-caption text-muted">Images are unavailable on this instance.</p>;
   const nameOf = (a: StoredImage) => a.name || 'Image';
   return (
     <>
@@ -269,7 +268,6 @@ function FileChip({ sessionId, attachment: a }: Readonly<{ sessionId: string; at
   );
   const cls = 'inline-flex h-8 max-w-full items-center gap-1.5 rounded-sm bg-tint-well px-2 text-ui text-ink';
   if (!a.id) {
-    if (!api.supports('files-v1')) return <span className="text-caption text-muted">{a.name} · Files unavailable on this instance</span>;
   return (
       <span className={cn(cls, 'opacity-80')} title="No stored copy of this file">
         {body}

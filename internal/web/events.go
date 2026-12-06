@@ -318,7 +318,6 @@ func (m *Manager) captureSubscription(sessionID string, toolDeltas, recentHistor
 			m.dirty[s.id] = struct{}{}
 		}
 		s.unseenEnd = false
-		m.recordAttentionLocked()
 		var d SessionDetail
 		switch {
 		case compact:
@@ -439,9 +438,6 @@ func (m *Manager) broadcastLocked(event, sessionID string, build func(seq uint64
 // sequence counter; gaps are allowed, and snapshots still cover both.
 func (m *Manager) broadcastFilteredLocked(event, sessionID string, accepts func(*Subscriber) bool, build func(seq uint64) any) {
 	m.seq++
-	if event == "session" || event == "session_removed" {
-		m.recordAttentionLocked()
-	}
 	subs := m.subs
 	if sessionID != "" {
 		subs = m.sessionSubs[sessionID]

@@ -7,7 +7,7 @@ import { useCopied } from '../lib/clipboard';
 import { cn } from '../lib/cn';
 import { hunkText } from '../lib/lens';
 import { LARGE_CHANGE, commentsMessage, emptyReview, fileDigest, parseReview, reviewKey, riskOf, serializeReview, statusLetter, turnFile, viewState, type Review, type ReviewComment } from '../lib/review';
-import { Highlighted, InstanceName, LineCounts, Note, Skeleton } from './common';
+import { Highlighted, LineCounts, Note, Skeleton } from './common';
 import { lineCountsText } from '../lib/cost';
 import { FileIcon } from './FileIcon';
 import { PanelHeader, SidePanel } from './Subagents';
@@ -148,17 +148,17 @@ export function ChangesSheet({
   const dels = files.reduce((n, f) => n + f.deletions, 0);
 
   // Viewed marks and line comments, per Task in localStorage; every change writes through.
-  const [stored, setStored] = useState(() => ({ id: session.id, review: readReview(api.cacheKey(session.id)) }));
-  const review = stored.id === session.id ? stored.review : readReview(api.cacheKey(session.id));
+  const [stored, setStored] = useState(() => ({ id: session.id, review: readReview(session.id) }));
+  const review = stored.id === session.id ? stored.review : readReview(session.id);
   // The latest review, for a change that lands later (a comment send resolving): it must not undo marks made meanwhile.
   const latest = useRef(stored);
   const updateReview = useCallback((change: (r: Review) => Review) => {
     const id = session.id;
-    const next = change(latest.current.id === id ? latest.current.review : readReview(api.cacheKey(id)));
-    writeReview(api.cacheKey(id), next);
+    const next = change(latest.current.id === id ? latest.current.review : readReview(id));
+    writeReview(id, next);
     latest.current = { id, review: next };
     setStored(latest.current);
-  }, [api, session.id]);
+  }, [session.id]);
   const viewedCount = files.filter((f) => viewState(review, f) === 'viewed').length;
   const toggleViewed = (f: ChangeFile, viewed: boolean) => updateReview((r) => {
     const marks = { ...r.viewed };
@@ -329,7 +329,6 @@ export function ChangesSheet({
             </Button>
           </Tip>
           <span className="text-title text-ink">Changes</span>
-          <InstanceName />
           <span className="flex-1" />
           <span className="shrink-0 px-1 text-caption tabular-nums text-muted">{at + 1} of {listed.length}</span>
           <Tip label="Previous file">
@@ -345,7 +344,6 @@ export function ChangesSheet({
         </> : <>
           <FileDiff aria-hidden="true" className="size-4 text-muted" />
           <span className="text-title text-ink">Changes</span>
-          <InstanceName />
           {data?.supported && (
             <span className="line-clamp-2 min-w-0 text-caption leading-tight tabular-nums text-muted">
               <span className="whitespace-nowrap">{files.length} {files.length === 1 ? 'file' : 'files'} by this thread{countsKnown && (adds > 0 || dels > 0) && <> · <LineCounts additions={adds} deletions={dels} /></>}</span>

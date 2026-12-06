@@ -1,6 +1,6 @@
 import { Suspense, lazy, startTransition, useCallback, useEffect, useEffectEvent, useRef, useState, type Ref } from 'react';
 import { SquareTerminal } from 'lucide-react';
-import type { ApiClient, Project, SessionDetail } from '../api';
+import type { Project, SessionDetail } from '../api';
 import type { State } from '../state';
 import { BAR_BOX, Loading, Spinner, TranscriptSkeleton, VIEW_BAR, useLate } from './common';
 import { cn } from '../lib/cn';
@@ -162,7 +162,7 @@ export function usePaneLoad({ state, settingsOpen, routinesFor }: { state: State
  * The terminal docked under the Thread view: which Project's (or worktree Thread's) shell it shows, the header
  * button that opens, moves or closes it, and the dock kept mounted while it slides out.
  */
-export function useTerminalDock({ api, state, onTerminal }: { api: ApiClient; state: State; /** Tells the federation whether a terminal is open here. */ onTerminal: ((open: boolean) => void) | undefined }) {
+export function useTerminalDock({ state }: { state: State }) {
   // The terminal docked under the Task view (TerminalDock): the Project its shell started in, or null.
   const [terminalId, setTerminalId] = useState<string | null>(null);
   // The worktree Thread whose folder the shell started in instead of the Project's, or null.
@@ -170,7 +170,6 @@ export function useTerminalDock({ api, state, onTerminal }: { api: ApiClient; st
   const nextTerminalTask = useRef<string | null>(null);
   // Each opening is a dock of its own: one reopened while the last slides out starts a new shell.
   const [terminalOpens, setTerminalOpens] = useState(0);
-  useEffect(() => { onTerminal?.(!!terminalId); }, [terminalId, onTerminal]);
   // The header's Terminal opens a closed terminal; an open one closes, or moves to the pressed Task's Project, through the panel, which confirms while its shell is connected.
   const terminalPanel = useRef<TerminalHandle>(null);
   const toggleTerminal = useCallback((projectId: string) => {
@@ -193,7 +192,7 @@ export function useTerminalDock({ api, state, onTerminal }: { api: ApiClient; st
     if (!to) document.getElementById('terminal-link')?.focus();
   }, []);
   // Turning Settings → Terminal off ends every shell on the service, and a removed Project takes its shell: the dock leaves.
-  const terminalProject = terminalId && state.settings.terminal && api.supports('terminal-v1') ? state.projects.find((p) => p.id === terminalId) : undefined;
+  const terminalProject = terminalId && state.settings.terminal ? state.projects.find((p) => p.id === terminalId) : undefined;
   // The dock slides out showing the shell it ended, then unmounts (DESIGN.md Terminal).
   const terminalDock = usePresence(!!terminalProject);
   const [docked, setDocked] = useState<{ project: Project; task: string | null }>();

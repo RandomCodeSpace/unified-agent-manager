@@ -69,8 +69,8 @@ export function ComposerTools({ session, model, agentReason, onAgent, onStyle, s
   const { settings, meta } = useApp();
   const builtin = meta?.output_styles ?? [];
   // A new Thread picks from what is on offer; a started one only shows the style it pinned.
-  const styleShown = !!onStyle && api.supports('output-style-v1') && (styleReason ? !!session.output_style : !!(settings.output_styles?.length || builtin.length));
-  const skillsShown = !!onSkills && api.supports('thread-skills-v1') && (styleReason ? !!session.skills : true);
+  const styleShown = !!onStyle && (styleReason ? !!session.output_style : !!(settings.output_styles?.length || builtin.length));
+  const skillsShown = !!onSkills && (styleReason ? !!session.skills : true);
   const tools: Tool[] = subagent ? ['usage', 'agent'] : [
     ...(contextShown(session) ? ['context' as const] : []),
     ...(session.capabilities.usage || session.capabilities.usage_metrics ? ['usage' as const] : []),

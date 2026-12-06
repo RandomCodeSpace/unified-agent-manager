@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -32,9 +31,6 @@ func TestGitRules(t *testing.T) {
 func TestGitRulesSettings(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
-	if !slices.Contains(ts.srv.federationDescriptor().Capabilities, "git-rules-v1") {
-		t.Fatal("connected instances cannot tell the settings are offered")
-	}
 	for _, body := range []string{`{"commit_prompt":null}`, `{"commit_prompt":3}`, `{"commit_prompt":"` + strings.Repeat("é", maxMRPromptRunes+1) + `"}`,
 		`{"coauthor":null}`, `{"coauthor":"Ada"}`, `{"coauthor":{"enabled":true,"name":"Ada\nSigned-off-by: x"}}`, `{"coauthor":{"name":"` + strings.Repeat("a", maxCoAuthorRunes+1) + `"}}`} {
 		if w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts)); w.Code != http.StatusBadRequest {

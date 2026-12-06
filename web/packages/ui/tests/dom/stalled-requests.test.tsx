@@ -122,14 +122,12 @@ describe('a stalled write', () => {
   test('is given up on after 2 minutes with the outcome not known, and is not sent again', async () => {
     vi.useFakeTimers();
     const asked = silent();
-    const reported: ApiError[] = [];
-    const end = ending(createApiClient(null, () => true, (error) => reported.push(error)).rename('t3', 'New name'));
+    const end = ending(createApiClient().rename('t3', 'New name'));
     await vi.advanceTimersByTimeAsync(WRITE_TIMEOUT_MS - 1);
     expect(end.error).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     expect(end.error).toBeInstanceOf(ApiError);
     expect(end.error).toMatchObject({ status: 0, message: 'The server did not answer in 2 minutes, so it is not known whether this was done' });
-    expect(reported).toEqual([end.error]);
     await vi.advanceTimersByTimeAsync(LONG_WRITE_TIMEOUT_MS);
     expect(asked).toEqual(['PATCH /api/sessions/t3']);
   });
@@ -149,16 +147,14 @@ describe('a stalled write', () => {
   test("the caller's own abort still ends it, with the caller's reason", async () => {
     vi.useFakeTimers();
     const asked = silent();
-    const reported: ApiError[] = [];
     const controller = new AbortController();
-    const end = ending(createApiClient(null, () => true, (error) => reported.push(error)).suggestions('t3', controller.signal));
+    const end = ending(createApiClient().suggestions('t3', controller.signal));
     await vi.advanceTimersByTimeAsync(1000);
     const reason = new Error('left the thread');
     controller.abort(reason);
     await vi.advanceTimersByTimeAsync(0);
     expect(end.error).toBe(reason);
     await vi.advanceTimersByTimeAsync(LONG_WRITE_TIMEOUT_MS);
-    expect(reported).toEqual([]);
     expect(asked).toEqual(['POST /api/sessions/t3/suggestions']);
   });
 });
@@ -177,28 +173,24 @@ describe('a stalled download', () => {
   test('the Markdown export is given up on after 60 s like any read', async () => {
     vi.useFakeTimers();
     silent();
-    const reported: ApiError[] = [];
     let end: unknown;
-    createApiClient(null, () => true, (error) => reported.push(error)).exportMarkdown('t3').catch((error: unknown) => { end = error; });
+    createApiClient().exportMarkdown('t3').catch((error: unknown) => { end = error; });
     await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
     expect(end).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     expect(end).toBeInstanceOf(ApiError);
     expect(end).toMatchObject({ status: 0, message: 'The server did not answer in 60 seconds' });
-    expect(reported).toEqual([end]);
   });
 
   test("the caller's own abort still ends it, with the caller's reason", async () => {
     vi.useFakeTimers();
     silent();
-    const reported: ApiError[] = [];
     const controller = new AbortController();
     let end: unknown;
-    createApiClient(null, () => true, (error) => reported.push(error)).exportMarkdown('t3', controller.signal).catch((error: unknown) => { end = error; });
+    createApiClient().exportMarkdown('t3', controller.signal).catch((error: unknown) => { end = error; });
     const reason = new Error('closed the menu');
     controller.abort(reason);
     await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
     expect(end).toBe(reason);
-    expect(reported).toEqual([]);
   });
 });

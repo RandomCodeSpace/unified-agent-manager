@@ -43,7 +43,7 @@ export function WorktreesSettings({ projectFolder, branchPrefix }: Readonly<{ pr
   const total = list.worktrees.reduce((n, w) => n + (w.size_bytes ?? 0), 0);
   return (
     <>
-      {(projectFolder || api.supports('worktree-folder-v1')) && <FolderCard list={list} onChanged={load} projectFolder={projectFolder} />}
+      <FolderCard list={list} onChanged={load} projectFolder={projectFolder} />
       {branchPrefix && (
         <section aria-labelledby="worktrees-branches-title" className={cn(card, 'gap-4')}>
           <h2 id="worktrees-branches-title" className="text-title text-ink">Branches</h2>
@@ -284,7 +284,6 @@ function FolderCard({ list, onChanged, projectFolder }: Readonly<{ list: Worktre
     <section aria-labelledby="worktrees-folder-title" className={cn(card, 'gap-4')}>
       <h2 id="worktrees-folder-title" className="text-title text-ink">Folders</h2>
       {projectFolder}
-      {api.supports('worktree-folder-v1') && <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
           <h3 className="text-caption text-muted">Folder for new worktrees</h3>
@@ -292,7 +291,7 @@ function FolderCard({ list, onChanged, projectFolder }: Readonly<{ list: Worktre
         </div>
         <code className="min-w-0 truncate font-mono text-code-sm text-body" title={list.root}>{homePath(list.root, list.default_root)}</code>
         <div className="flex shrink-0 gap-2">
-          <Button variant="secondary" disabled={saving || !api.supports('files-v1')} aria-expanded={browsing} aria-controls={browsing ? 'worktrees-folder-picker' : undefined} onClick={() => setBrowsing(!browsing)}>Change…</Button>
+          <Button variant="secondary" disabled={saving} aria-expanded={browsing} aria-controls={browsing ? 'worktrees-folder-picker' : undefined} onClick={() => setBrowsing(!browsing)}>Change…</Button>
           <Button disabled={saving || isDefault} onClick={() => void save('')}>Reset to default</Button>
         </div>
       </div>
@@ -302,7 +301,6 @@ function FolderCard({ list, onChanged, projectFolder }: Readonly<{ list: Worktre
         </Suspense>
       )}
       {error && <Note tone="error" role="alert">{error}</Note>}
-      </>}
     </section>
   );
 }

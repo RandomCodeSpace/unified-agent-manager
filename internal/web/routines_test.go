@@ -533,7 +533,13 @@ func TestRoutineRestartRunsAMissedFiringOnce(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	m2 := startManager(t, st, prov)
+	// Subscribed before Start, whose first routine check sends the notice.
+	m2 := NewManager(st, []agentapi.Provider{prov})
+	sub, _, err := m2.Subscribe("")
+	noErr(t, err)
+	defer m2.Unsubscribe(sub)
+	noErr(t, m2.Start(context.Background()))
+	t.Cleanup(func() { _ = m2.Shutdown(context.Background()) })
 	waitUntil(t, "the missed firing", func() bool { return len(routine(t, m2, project, missed.ID).Runs) > 0 })
 	m2.checkRoutines()
 	got := routine(t, m2, project, missed.ID)
@@ -549,11 +555,9 @@ func TestRoutineRestartRunsAMissedFiringOnce(t *testing.T) {
 	if s := mustSummary(t, m2, interrupted.TaskID); s.State != StateFailed || s.StateDetail != restartedDetail {
 		t.Fatalf("interrupted run's thread = %s %q", s.State, s.StateDetail)
 	}
-	m2.mu.Lock()
-	notices := slices.Clone(m2.noticeJournal.records)
-	m2.mu.Unlock()
-	if !slices.ContainsFunc(notices, func(n sourceNotice) bool { return n.SessionID == interrupted.TaskID && n.Kind == noticeFailed }) {
-		t.Fatalf("notices = %+v, want a failure notice for the interrupted run", notices)
+	sent := notices(t, sub)
+	if !slices.ContainsFunc(sent, func(n noticeEvent) bool { return n.SessionID == interrupted.TaskID && n.Kind == noticeFailed }) {
+		t.Fatalf("notices = %+v, want a failure notice for the interrupted run", sent)
 	}
 }
 
@@ -628,6 +632,9 @@ func TestRoutineRunInterruptedWithoutRestart(t *testing.T) {
 	m, _, _, project := newRoutineManager(t)
 	r := mustRoutine(t, m, project, hourly("Cut"))
 	run := runNow(t, m, project, r.ID)
+	sub, _, err := m.Subscribe("")
+	noErr(t, err)
+	defer m.Unsubscribe(sub)
 	m.mu.Lock()
 	m.sessions[run.TaskID].setBase(StateInterrupted, "the provider exited")
 	m.mu.Unlock()
@@ -638,11 +645,9 @@ func TestRoutineRunInterruptedWithoutRestart(t *testing.T) {
 	if s := mustSummary(t, m, run.TaskID); s.State != StateFailed || s.StateDetail != "interrupted" {
 		t.Fatalf("thread = %s %q", s.State, s.StateDetail)
 	}
-	m.mu.Lock()
-	notices := slices.Clone(m.noticeJournal.records)
-	m.mu.Unlock()
-	if !slices.ContainsFunc(notices, func(n sourceNotice) bool { return n.SessionID == run.TaskID && n.Kind == noticeFailed }) {
-		t.Fatalf("notices = %+v, want a failure notice", notices)
+	sent := notices(t, sub)
+	if !slices.ContainsFunc(sent, func(n noticeEvent) bool { return n.SessionID == run.TaskID && n.Kind == noticeFailed }) {
+		t.Fatalf("notices = %+v, want a failure notice", sent)
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -206,9 +205,6 @@ func TestMRDescriptionTemplateStaysInRepo(t *testing.T) {
 func TestMRPromptSetting(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
-	if !slices.Contains(ts.srv.federationDescriptor().Capabilities, "gitlab-mr-prompt-v1") {
-		t.Fatal("connected instances cannot tell the setting is offered")
-	}
 	for _, body := range []string{`{"gitlab_mr_prompt":null}`, `{"gitlab_mr_prompt":3}`, `{"gitlab_mr_prompt":"` + strings.Repeat("é", maxMRPromptRunes+1) + `"}`} {
 		if w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts)); w.Code != http.StatusBadRequest {
 			t.Fatalf("%.40s = %d %s", body, w.Code, w.Body)
