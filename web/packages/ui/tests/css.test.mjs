@@ -108,7 +108,7 @@ test("every @theme shadow is one tailwind-merge group, so a caller's shadow repl
 test('the parent Thread crumb shrinks in a narrow header instead of spilling over the title', async () => {
   const { cn } = await import('../src/lib/cn.ts');
   const base = source('components/ui/button.tsx').match(/buttonVariants = cva\(\s*`([^`]*)`/)[1];
-  const crumb = flat('components/Task.tsx').match(
+  const crumb = flat('components/task/TaskHeader.tsx').match(
     /<Tip label=\{`Started by [^>]*>\s*<Button [^>]*className="([^"]*)"/,
   )[1];
   const merged = cn(base, crumb).split(' ');
@@ -359,7 +359,7 @@ const LOOKS = [
     "a failed subagent's caption is its error, in the error tone",
   ],
   [
-    'components/Task.tsx',
+    'components/task/TaskHeader.tsx',
     /<div className="group\/title flex min-w-28 flex-1 /,
     "the Thread title keeps at least 7rem beside the header's buttons",
   ],

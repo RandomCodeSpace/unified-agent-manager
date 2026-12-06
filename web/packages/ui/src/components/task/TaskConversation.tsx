@@ -1,0 +1,437 @@
+import {
+  Suspense,
+  lazy,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
+  type TouchEvent,
+  type WheelEvent,
+} from 'react';
+import { useApi } from '../../ApiContext';
+import {
+  newRequestId,
+  readOnly,
+  type Interaction,
+  type Item,
+  type Project,
+  type SessionDetail,
+  type SessionSummary,
+} from '../../api';
+import { UNKNOWN_FAILURE_SENTENCE, type FailureWords } from '../../lib/failure';
+import { SurfaceVersions } from '../../lib/surface';
+import { rerunRequest, type InterruptedCall } from '../../lib/transcript';
+import { type HistoryRequest } from '../../state';
+import { HandoffCard, InterruptedCard } from '../Handoff';
+import { HistoryAnchor } from '../HistoryAnchor';
+import { InteractionCard } from '../Interactions';
+import { HistoryStatus } from '../PreviousSessions';
+import { RewindHold, RewindPanel } from '../Rewind';
+import { Transcript } from '../Transcript';
+import { Contained } from '../VisualBoundary';
+import { INTERRUPTED_TEXT, Note, Spinner, Summary, TranscriptSkeleton } from '../common';
+import { useTaskActions } from '../taskActions';
+import { Collapse } from '../ui/collapse';
+import { uamText } from '../ui/uam';
+
+const ForkPicker = lazy(() => import('../Fork').then((m) => ({ default: m.ForkPicker })));
+const NO_SURFACES: Readonly<Record<string, number>> = {};
+
+/**
+ * Why the owner's messages cannot be edited now; '' when they can. Edit stays on every message of theirs and says
+ * this instead of leaving. The service checks each of these again before it rewinds anything.
+ */
+function editBlocked(
+  session: SessionDetail,
+  { live, answering, connected }: { live: boolean; answering: boolean; connected: boolean },
+): string {
+  if (!session.capabilities.rewind) return 'This conversation cannot be rewound, so its messages cannot be edited.';
+  if (readOnly(session)) return 'This thread is read-only. Reopen it to edit a message.';
+  if (!connected) return 'Edit when uam is connected again.';
+  if (session.rewind) return 'Edit when the rewind is settled.';
+  if (answering || session.pending) return 'Answer the waiting request first.';
+  if (live) return 'Edit when this turn ends, or stop it.';
+  if (session.subagents_running)
+    return `Edit when ${session.subagents_running === 1 ? '1 subagent finishes' : `${session.subagents_running} subagents finish`}, or stop ${session.subagents_running === 1 ? 'it' : 'them'}.`;
+  if (session.background_tasks_running) return 'Edit when the background work finishes, or stop it.';
+  if (session.queued) return 'Edit when the waiting messages are sent, or clear them.';
+  if (session.budget?.reached) return 'The budget is reached. Raise or remove it in Tools → Usage to edit.';
+  if (!session.open) return 'The conversation is closed. Send a message to open it, then edit.';
+  return '';
+}
+
+export function NewTaskIntro({ project }: Readonly<{ project: Project | undefined }>) {
+  return (
+    <div className="flex flex-col items-center gap-1 py-10 text-center animate-rise">
+      <p className="text-title text-ink">New thread in {project?.name ?? 'this project'}</p>
+    </div>
+  );
+}
+
+export function TaskConversation({
+  session,
+  project,
+  viewed,
+  scrollerRef,
+  logRef,
+  toward,
+  onConversationPointerDown,
+  onConversationClick,
+  scrollHandlers,
+  historyLoading,
+  historyRequest,
+  historyGeneration,
+  historyItemSeq,
+  snapshotSeq,
+  windowReset,
+  visibleStart,
+  compactWindow,
+  visibleItems,
+  transcriptItems,
+  liveItems,
+  knownIds,
+  visibleInteractions,
+  rerunOf,
+  active,
+  connected,
+  live,
+  working,
+  turnOver,
+  compacting,
+  noGit,
+  answering,
+  onOpenTurnChanges,
+  onOpenChanges,
+  chooseFork,
+  chooseRewind,
+  chooseEdit,
+  rewindAt,
+  onCloseRewind,
+  editError,
+  fork,
+  onCloseFork,
+  onSessionUpdate,
+  cards,
+  carded,
+  onRemoveLingering,
+  onInteractionUpdate,
+  cutCall,
+  onSeed,
+  why,
+  failureDetail,
+}: Readonly<{
+  session: SessionDetail;
+  project: Project | undefined;
+  viewed: boolean;
+  scrollerRef: RefObject<HTMLElement | null>;
+  logRef: RefObject<HTMLDivElement | null>;
+  toward: (direction: 'older' | 'newer' | null) => void;
+  onConversationPointerDown: (e: PointerEvent) => void;
+  onConversationClick: (e: MouseEvent) => void;
+  scrollHandlers: {
+    onScroll: () => void;
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => void;
+    onWheelCapture: (e: WheelEvent<HTMLElement>) => void;
+    onTouchStart: (e: TouchEvent<HTMLElement>) => void;
+    onTouchEnd: (e: TouchEvent<HTMLElement>) => void;
+    onTouchCancel: (e: TouchEvent<HTMLElement>) => void;
+    onTouchMove: (e: TouchEvent<HTMLElement>) => void;
+  };
+  historyLoading: boolean;
+  historyRequest: HistoryRequest | null;
+  historyGeneration: number;
+  historyItemSeq: Record<string, number>;
+  snapshotSeq: number;
+  windowReset: number;
+  visibleStart: number;
+  compactWindow: boolean;
+  visibleItems: Item[];
+  transcriptItems: Item[];
+  liveItems: Item[];
+  knownIds: string[] | undefined;
+  visibleInteractions: Interaction[];
+  rerunOf?: string;
+  active: boolean;
+  connected: boolean;
+  live: boolean;
+  working: boolean;
+  turnOver: boolean;
+  compacting: boolean;
+  noGit: Project['no_git'];
+  answering: boolean;
+  onOpenTurnChanges: (turn: { files: string[]; latest: boolean; line?: number }) => void;
+  onOpenChanges: () => void;
+  chooseFork: (userItemId: string, anchor: HTMLElement | null) => void;
+  chooseRewind: (userItemId: string, anchor: HTMLElement | null) => void;
+  chooseEdit: (userItemId: string) => void;
+  rewindAt: { userItemId: string; anchor: HTMLElement | null } | null;
+  onCloseRewind: () => void;
+  editError: string;
+  fork: { userItemId: string; anchor: HTMLElement | null } | null;
+  onCloseFork: () => void;
+  onSessionUpdate: (s: SessionSummary) => void;
+  cards: Interaction[];
+  carded: (i: Interaction) => boolean;
+  onRemoveLingering: (id: string) => void;
+  onInteractionUpdate: (sessionId: string, i: Interaction) => void;
+  cutCall: InterruptedCall | null;
+  onSeed: (seed: { text: string }) => void;
+  why: FailureWords | null;
+  failureDetail: string;
+}>) {
+  const api = useApi();
+  const actions = useTaskActions();
+  const loadCall = (itemId: string) => api.itemBody(session.id, itemId, '').then((body) => body.item);
+
+  return (
+    /* Its scroll padding clears the dock's 40px overlap, so a row focused near the foot scrolls out from under the composer's fade. Its opaque canvas lets Chrome composite the scroll at 1x (LCD text) instead of repainting every frame. */
+    /* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A labelled scroll region must accept keyboard scrolling, including paging at its upper edge. */
+    <section
+      aria-label="Conversation"
+      inert={viewed}
+      className="min-h-0 flex-1 scroll-pb-12 bg-canvas overflow-x-hidden overflow-y-auto overscroll-contain will-change-scroll [contain:size_layout_style]"
+      ref={scrollerRef}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.
+      tabIndex={0}
+      onPointerDownCapture={(e) => {
+        toward(null);
+        onConversationPointerDown(e);
+      }}
+      onClickCapture={onConversationClick}
+      {...scrollHandlers}
+    >
+      {/* The foot's extra padding is the dock's overlap plus a gap, so the last row can still scroll clear of the composer. */}
+      {historyLoading && <TranscriptSkeleton label="Loading recorded history…" />}
+      <div
+        ref={logRef}
+        className="flex w-full flex-col gap-4 px-3 pt-4 pb-16 sm:px-4 md:px-6"
+        role="log"
+        aria-live="off"
+        aria-busy={historyLoading || undefined}
+      >
+        {!historyLoading && <HistoryStatus key={`${session.history}:${session.history_reason}`} session={session} />}
+        {/* Only at the true start of what the service holds; above it, scrolling still loads more. */}
+        {session.routine_id && visibleStart === 0 && !session.history_before && <Note>Started by a routine.</Note>}
+        {session.rerun_of && visibleStart === 0 && !session.history_before && (
+          <Note>
+            Runs again the last message of{' '}
+            {rerunOf ? (
+              <button
+                type="button"
+                className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+                onClick={() => actions.select(session.rerun_of!)}
+              >
+                {rerunOf}
+              </button>
+            ) : (
+              'another thread'
+            )}
+            , to compare.
+          </Note>
+        )}
+        {session.fork_of && visibleStart === 0 && !session.history_before && (
+          <Note>
+            Branched from{' '}
+            <button
+              type="button"
+              className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+              onClick={() => actions.select(session.fork_of!)}
+            >
+              the source thread
+            </button>
+            . Both threads use the same project and current files.
+          </Note>
+        )}
+        {session.history_truncated && visibleStart === 0 && !session.history_before && (
+          <Note>Earlier history was truncated; only the most recent part is shown.</Note>
+        )}
+        {(visibleStart > 0 || session.history_before) && (
+          <output className="flex items-center gap-2 text-caption text-muted">
+            {historyRequest?.error ??
+              (historyRequest?.loading && historyRequest.direction !== 'newer' ? (
+                <>
+                  <Spinner />
+                  Loading earlier messages…
+                </>
+              ) : (
+                'Scroll up for earlier messages'
+              ))}
+          </output>
+        )}
+        {session.items.length === 0 && session.state === 'idle' && !readOnly(session) && !historyLoading && (
+          <NewTaskIntro project={project} />
+        )}
+        <HistoryAnchor
+          scroller={scrollerRef}
+          firstItem={visibleItems[0]?.id ?? ''}
+          lastItem={visibleItems.at(-1)?.id}
+          itemIds={compactWindow ? visibleItems.map((item) => item.id) : undefined}
+          knownIds={knownIds}
+          resetKey={`${session.epoch}:${historyGeneration}:${windowReset}`}
+          className="flex flex-col gap-4"
+        >
+          <Contained what="This conversation" of={session.id}>
+            <SurfaceVersions value={session.surface_versions ?? NO_SURFACES}>
+              <Transcript
+                sessionId={session.id}
+                planVersion={session.plan_version}
+                planPath={session.plan_path}
+                planAvailable={session.open}
+                items={transcriptItems}
+                identityItems={session.history_index}
+                liveItems={liveItems}
+                historyItemSeq={historyItemSeq}
+                turnTimings={session.turn_timings}
+                steeredPeers={session.steered_peers}
+                childThreads={session.child_threads}
+                forkWakes={session.fork_wakes}
+                interactions={visibleInteractions}
+                subagents={session.subagents}
+                liveCard={!session.history_after}
+                live={live && !session.history_after}
+                working={working && !turnOver && !session.history_after}
+                connected={connected}
+                provider={session.provider}
+                workdir={session.workdir}
+                compacting={compacting}
+                onOpenChanges={onOpenTurnChanges}
+                onOpenThreadChanges={noGit ? undefined : onOpenChanges}
+                readersActive={active && connected}
+                readerGeneration={`${session.epoch}:${snapshotSeq}:${historyGeneration}`}
+                changedLine={!noGit}
+                onBranch={
+                  session.capabilities.fork &&
+                  active &&
+                  connected &&
+                  !live &&
+                  !session.pending &&
+                  !session.queued &&
+                  !session.subagents_running &&
+                  !session.background_tasks_running
+                    ? chooseFork
+                    : undefined
+                }
+                onRewind={
+                  session.capabilities.rewind &&
+                  session.open &&
+                  !readOnly(session) &&
+                  !session.rewind &&
+                  active &&
+                  connected &&
+                  !live &&
+                  !session.pending &&
+                  !session.queued &&
+                  !session.subagents_running &&
+                  !session.background_tasks_running
+                    ? chooseRewind
+                    : undefined
+                }
+                onEdit={chooseEdit}
+                editBlocked={editBlocked(session, {
+                  live,
+                  answering,
+                  connected: active && connected,
+                })}
+              />
+            </SurfaceVersions>
+          </Contained>
+        </HistoryAnchor>
+        {rewindAt && active && connected && (
+          <RewindPanel
+            session={session}
+            userItemId={rewindAt.userItemId}
+            anchor={rewindAt.anchor}
+            onClose={onCloseRewind}
+          />
+        )}
+        {session.rewind && <RewindHold session={session} />}
+        {editError && (
+          <Note tone="error" role="alert">
+            {editError}
+          </Note>
+        )}
+        {fork && active && connected && (
+          <Suspense fallback={null}>
+            <ForkPicker
+              session={session}
+              userItemId={fork.userItemId}
+              anchor={fork.anchor}
+              onClose={onCloseFork}
+              onForked={(result) => {
+                onCloseFork();
+                onSessionUpdate(result);
+                actions.select(result.id);
+              }}
+            />
+          </Suspense>
+        )}
+        {session.history_after && (
+          <output className="flex items-center gap-2 text-caption text-muted">
+            {historyRequest?.direction === 'newer' && historyRequest.loading ? (
+              <>
+                <Spinner />
+                Loading newer messages…
+              </>
+            ) : (
+              'Scroll down for newer messages'
+            )}
+          </output>
+        )}
+        {cards.map((i) => (
+          <Collapse
+            key={i.id}
+            open={session.interactions.some((x) => x.id === i.id && carded(x))}
+            className="-mt-4"
+            inner="pt-4"
+            onClosed={() => onRemoveLingering(i.id)}
+          >
+            <InteractionCard
+              session={session}
+              interaction={i}
+              onUpdate={(next) => onInteractionUpdate(session.id, next)}
+            />
+          </Collapse>
+        ))}
+        {cutCall && !session.history_after ? (
+          <InterruptedCard
+            lead={INTERRUPTED_TEXT}
+            call={cutCall}
+            onRunAgain={
+              !readOnly(session) && !viewed
+                ? async () => onSeed({ text: await rerunRequest(cutCall, loadCall) })
+                : undefined
+            }
+            onAskAgain={
+              !readOnly(session) && !viewed
+                ? async () => api.prompt(session.id, await rerunRequest(cutCall, loadCall), newRequestId(), 'send')
+                : undefined
+            }
+            blocked={session.budget?.reached ? 'The budget is reached; raise it in Tools → Usage to ask again.' : ''}
+          />
+        ) : (
+          session.state === 'interrupted' && <Note tone="warn">{uamText(INTERRUPTED_TEXT)}</Note>
+        )}
+        {session.handoff && !live && !session.history_after && (
+          <HandoffCard
+            session={session}
+            items={liveItems}
+            onContinue={actions.continueFrom ? (text) => actions.continueFrom?.(session.project_id, text) : undefined}
+          />
+        )}
+        {session.state === 'failed' && (
+          <div className="flex flex-col gap-1">
+            <Note tone="error" role="alert">
+              {why?.sentence ?? UNKNOWN_FAILURE_SENTENCE}
+            </Note>
+            {failureDetail && (
+              <details className="text-caption text-muted">
+                <Summary>Details</Summary>
+                <p className="m-0 mt-1 break-words whitespace-pre-wrap">{failureDetail}</p>
+              </details>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
