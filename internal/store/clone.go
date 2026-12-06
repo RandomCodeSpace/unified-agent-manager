@@ -102,6 +102,7 @@ func cloneWebSettings(s *WebSettings) {
 	s.SubagentModels = cloneMap(s.SubagentModels, cloneStrings)
 	s.TitleModel = maps.Clone(s.TitleModel)
 	s.CustomModels = slices.Clone(s.CustomModels)
+	s.GitLabHosts = slices.Clone(s.GitLabHosts)
 	s.UtilityDailyLimit = clonePtr(s.UtilityDailyLimit)
 	s.SuggestReplies = clonePtr(s.SuggestReplies)
 	s.CompactionThreshold = clonePtr(s.CompactionThreshold)

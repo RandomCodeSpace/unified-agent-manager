@@ -838,6 +838,10 @@ type WebSettings struct {
 	// also write GitLab merge request descriptions; the built-in ones when
 	// empty.
 	GitLabMRPrompt string `json:"gitlab_mr_prompt,omitempty"`
+	// GitLabHosts configures direct-HTTP authentication per GitLab host.
+	// Direct PAT tokens are kept in this private store, encrypted with the
+	// key file beside it.
+	GitLabHosts []WebGitLabHost `json:"gitlab_hosts,omitempty"`
 	// CommitPrompt is the instructions for commit messages; the built-in
 	// ones when empty.
 	CommitPrompt string `json:"commit_prompt,omitempty"`
@@ -876,6 +880,17 @@ const (
 	MaxCompactionThreshold     = 90
 	DefaultCompactionThreshold = 80
 )
+
+// WebGitLabHost configures direct-HTTP authentication for one GitLab host.
+// AuthSource is ""/"auto" (sealed PAT -> env -> git credential manager -> glab),
+// or pinned to "pat", "env", "gcm", or "glab".
+type WebGitLabHost struct {
+	Host        string `json:"host"`
+	AuthSource  string `json:"auth_source,omitempty"`
+	Token       string `json:"token,omitempty"`
+	SealedToken string `json:"-"`
+	TokenError  string `json:"-"`
+}
 
 // WebCustomModel is one OpenAI-compatible model. Name names its provider
 // connection, and models with the same Name share BaseURL, WireAPI and
@@ -972,6 +987,14 @@ func ValidCustomModels(list []WebCustomModel) error {
 		conn[m.Name] = m
 	}
 	return nil
+}
+
+// cleanGitLabHosts normalizes loaded GitLab host auth entries in place.
+func cleanGitLabHosts(w *WebSettings) {
+	for i := range w.GitLabHosts {
+		w.GitLabHosts[i].Host = strings.ToLower(strings.TrimSpace(w.GitLabHosts[i].Host))
+		w.GitLabHosts[i].AuthSource = strings.ToLower(strings.TrimSpace(w.GitLabHosts[i].AuthSource))
+	}
 }
 
 // cleanCustomModels drops loaded custom models that could not be stored now.
@@ -1318,7 +1341,7 @@ func (s *Store) loadNoLock() (Config, error) {
 		// Keys stored in clear before encryption are re-saved encrypted
 		// once; a failure here only defers that to the next save.
 		if err := s.saveNoLock(normalize(cfg)); err != nil {
-			log.Warn("could not re-save custom model keys encrypted", "err", err)
+			log.Warn("could not re-save stored keys encrypted", "err", err)
 		}
 	} else if settled(info) && settled(keyFile) {
 		cfg = normalize(cfg)
@@ -1343,6 +1366,10 @@ func (s *Store) clean(cfg *Config) (dropped []string, plainKeys bool) {
 	cleanTitleModels(&cfg.WebSettings)
 	plainKeys = s.openCustomKeys(&cfg.WebSettings)
 	cleanCustomModels(&cfg.WebSettings)
+	if s.openGitLabTokens(&cfg.WebSettings) {
+		plainKeys = true
+	}
+	cleanGitLabHosts(&cfg.WebSettings)
 	cleanTaskDefaults(&cfg.WebSettings)
 	if l := cfg.WebSettings.UtilityDailyLimit; l != nil && *l < 0 {
 		log.Warn("clearing invalid stored utility daily limit")
@@ -1677,12 +1704,17 @@ func (s *Store) save(cfg Config) (*snapshot, error) {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return nil, err
 	}
-	// Saved custom model keys never reach the file in clear.
+	// Saved custom model keys and GitLab host tokens never reach the file in clear.
 	sealed, err := s.sealCustomKeys(cfg.WebSettings.CustomModels)
 	if err != nil {
 		return nil, err
 	}
 	cfg.WebSettings.CustomModels = sealed
+	sealedHosts, err := s.sealGitLabTokens(cfg.WebSettings.GitLabHosts)
+	if err != nil {
+		return nil, err
+	}
+	cfg.WebSettings.GitLabHosts = sealedHosts
 	keyFile := stat(s.keyPath()) // before encode reads the key
 	data, snap, err := s.encode(cfg)
 	if err != nil {
