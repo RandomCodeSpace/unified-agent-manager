@@ -11,6 +11,7 @@ const localTools = new Set(['view', 'create', 'edit', 'apply_patch', 'uam_show_f
 const changingTools = new Set(['create', 'edit', 'apply_patch']);
 const RETRY_MS = 2_000;
 const RETRY_MAX_MS = 30_000;
+const SCROLL_COALESCE_MS = 100;
 
 export function hintPath(path: string, workdir: string): string | undefined {
   // Tool arguments are literal paths, unlike Markdown hrefs.
@@ -118,9 +119,11 @@ export class FileReferences {
   private controller?: AbortController;
   private resolving = new Set<string>();
   private timer?: ReturnType<typeof setTimeout>;
+  private demandFrame?: number;
   private retry?: ReturnType<typeof setTimeout>;
+  private scrollTimer?: ReturnType<typeof setTimeout>;
+  private firstScan = true;
   private retryDelay = RETRY_MS;
-  private scrollFrame?: number;
   private epoch = 0;
   private revision = 0;
   private active = false;
@@ -149,6 +152,7 @@ export class FileReferences {
   eligible(text: string, path: string) { return text.includes('/') || looksLikePath(text) || [...this.sources.values()].some(source => source.hints.has(path)); }
   start() {
     this.active = true;
+    this.firstScan = true;
     this.cache.expired = this.expired;
     this.observer = new IntersectionObserver(entries => {
       let changed = false;
@@ -170,10 +174,12 @@ export class FileReferences {
     this.epoch++;
     this.controller?.abort();
     clearTimeout(this.timer); this.timer = undefined;
+    if (this.demandFrame !== undefined) cancelAnimationFrame(this.demandFrame);
+    this.demandFrame = undefined;
     clearTimeout(this.retry); this.retry = undefined;
     if (this.cache.expired === this.expired) this.cache.expired = undefined;
-    if (this.scrollFrame !== undefined) cancelAnimationFrame(this.scrollFrame);
-    this.scrollFrame = undefined;
+    if (this.scrollTimer !== undefined) clearTimeout(this.scrollTimer);
+    this.scrollTimer = undefined;
     this.observer?.disconnect(); this.observer = undefined;
     this.sources.clear();
     this.attempted = new WeakSet();
@@ -235,33 +241,54 @@ export class FileReferences {
   };
   scrolled = () => {
     // Coalesce scroll events without changing scrolling or anchoring behavior.
-    if (!this.active || this.scrollFrame !== undefined) return;
-    this.scrollFrame = requestAnimationFrame(() => {
-      this.scrollFrame = undefined;
+    if (!this.active || this.scrollTimer !== undefined) return;
+    this.scrollTimer = setTimeout(() => {
+      this.scrollTimer = undefined;
       this.visibilityChanged = true;
       this.demand();
-    });
+    }, SCROLL_COALESCE_MS);
   };
   demand = () => {
-    if (!this.active || this.timer !== undefined) return;
-    this.timer = setTimeout(() => { this.timer = undefined; void this.scan(); }, 0);
+    if (!this.active || this.timer !== undefined || this.demandFrame !== undefined) return;
+    const schedule = () => {
+      this.demandFrame = undefined;
+      this.firstScan = false;
+      if (!this.active || this.timer !== undefined) return;
+      this.timer = setTimeout(() => { this.timer = undefined; void this.scan(); }, 0);
+    };
+    // Yield the initial mount scan past first paint so thread switches never block paint on layout reads.
+    if (this.firstScan && typeof requestAnimationFrame === 'function') this.demandFrame = requestAnimationFrame(schedule);
+    else schedule();
   };
   private forCandidates(root: Element, visit: (element: HTMLElement) => void) {
     // The candidates are the transcript's own spans and divs (common.tsx), so `dataset` is there.
     root.querySelectorAll<HTMLElement>('[data-file-reference]').forEach(visit);
   }
-  private near(candidate: Element): boolean {
+  private near(candidate: Element, replyNear?: Map<Element, boolean>): boolean {
+    if (replyNear) {
+      const block = typeof candidate.closest === 'function' ? candidate.closest('[data-reply], [data-history-anchor]') : null;
+      if (block) {
+        let ok = replyNear.get(block);
+        if (ok === undefined) {
+          const r = block.getBoundingClientRect();
+          ok = r.bottom >= -200 && r.top <= window.innerHeight + 200;
+          replyNear.set(block, ok);
+        }
+        if (!ok) return false;
+      }
+    }
     const rect = candidate.getBoundingClientRect();
-    return !!candidate.getClientRects().length && rect.bottom >= -200 && rect.top <= window.innerHeight + 200;
+    return rect.bottom >= -200 && rect.top <= window.innerHeight + 200 && !!candidate.getClientRects().length;
   }
   private async scan() {
     if (!this.active) return;
+    const replyNear = new Map<Element, boolean>();
     if (this.visibilityChanged) {
       this.visibilityChanged = false;
       for (const [element, root] of this.roots) {
         if (!root.visible) continue;
         this.forCandidates(element, candidate => {
-          const near = this.near(candidate);
+          const near = this.near(candidate, replyNear);
           if (near && !this.nearby.has(candidate)) this.attempted.delete(candidate);
           if (near) this.nearby.add(candidate); else this.nearby.delete(candidate);
         });
@@ -271,7 +298,7 @@ export class FileReferences {
       let wanted = false;
       for (const [element, root] of this.roots) {
         if (root.visible) this.forCandidates(element, candidate => {
-          if (this.resolving.has(candidate.dataset.fileReference ?? '') && this.near(candidate)) wanted = true;
+          if (this.resolving.has(candidate.dataset.fileReference ?? '') && this.near(candidate, replyNear)) wanted = true;
         });
       }
       if (!wanted) { this.epoch++; this.controller.abort(); }
@@ -288,7 +315,7 @@ export class FileReferences {
         // through another spelling of the same visible candidate. No layout reads then.
         if (included.has(path)) { this.attempted.add(candidate); return; }
         if (!fitsFileBatch(paths, path)) return;
-        if (!this.near(candidate)) return;
+        if (!this.near(candidate, replyNear)) return;
         this.nearby.add(candidate);
         if (this.cache.fresh(path)) { this.attempted.add(candidate); return; }
         paths.push(path); included.add(path); this.attempted.add(candidate);

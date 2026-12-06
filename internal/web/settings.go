@@ -389,6 +389,11 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
 	subagentsChanged := !maps.EqualFunc(next.SubagentModels, current.SubagentModels, slices.Equal)
 	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.reviewOn() == current.reviewOn() && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && !subagentsChanged && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && !thresholdChanged && !gitLabHostsChanged {
+		if p.GitLabHosts != nil {
+			m.glab.forget()
+		} else if p.GitLabAutoInvestigate != nil {
+			m.glab.clearNoAuth("")
+		}
 		return current, nil
 	}
 	var oldRoots []string
@@ -438,8 +443,10 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if subagentsChanged {
 		m.setSubagentModels(next.SubagentModels)
 	}
-	if gitLabHostsChanged {
+	if gitLabHostsChanged || p.GitLabHosts != nil {
 		m.glab.forget()
+	} else if p.GitLabAutoInvestigate != nil {
+		m.glab.clearNoAuth("")
 	}
 	if next.GitHubMCP != current.GitHubMCP {
 		m.setGitHubMCP(next.GitHubMCP)

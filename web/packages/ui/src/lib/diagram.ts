@@ -184,18 +184,7 @@ export class DiagramQueue {
   }
 }
 
-/**
- * True when the fenced block spanning `text[start, end)` has its closing fence: same character,
- * at least as long as the opening (CommonMark). While a reply streams, an open fence parses as
- * a code block that runs to the end of the text, and a diagram of half a fence is noise.
- */
-export function fenceClosed(text: string, start: number, end: number): boolean {
-  const block = text.slice(start, end);
-  const open = /^[ \t>]*(`{3,}|~{3,})/.exec(block);
-  if (!open) return true; // an indented code block has no fence to close
-  const close = /\n[ \t>]*(`{3,}|~{3,})[ \t]*$/.exec(block);
-  return !!close && close[1].startsWith(open[1][0]) && close[1].length >= open[1].length;
-}
+export { fenceClosed } from './markdown.ts';
 
 export const svgDataUrl = (svg: string): string => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 

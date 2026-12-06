@@ -277,6 +277,10 @@ func readGitLabSelection(ctx context.Context, gate glabGate, rec store.WebGitLab
 }
 
 func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (GitLabPipelineState, error) {
+	return m.gitLabStateRefresh(ctx, id, refresh, false)
+}
+
+func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, background bool) (GitLabPipelineState, error) {
 	if refresh {
 		m.gitlab.work.Lock()
 		defer m.gitlab.work.Unlock()
@@ -287,6 +291,15 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (Git
 	}
 	cacheKey := gitLabStateCacheKey(key, out)
 	if refresh {
+		if !background {
+			m.glab.clearNoAuth(gate.Host)
+		} else if m.glab.noAuthActive(gate.Host, m.now()) {
+			if cached, found := m.cachedGitLabState(key, out); found {
+				return cached, nil
+			}
+			out.Error = errGitLabNoCredentials.Error()
+			return out, nil
+		}
 		if until := m.gitlab.retryAt[gate.Host]; until.After(m.now()) {
 			cached, found := m.cachedGitLabState(key, out)
 			if found {
@@ -300,8 +313,12 @@ func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (Git
 		out.CheckedAt = &checkedAt
 		m.gitLabRememberBackoff(gate.Host, readErr)
 		if readErr != nil {
+			if background && errors.Is(readErr, errGitLabNoCredentials) {
+				m.glab.rememberNoAuth(gate.Host, checkedAt)
+			}
 			out.Error = readErr.Error()
 		} else {
+			m.glab.clearNoAuth(gate.Host)
 			out.projectID, out.Pipeline, out.Jobs, out.MergeRequests = snapshot.ProjectID, snapshot.Pipeline, snapshot.Jobs, snapshot.MergeRequests
 			m.classifyGitLabJobs(ctx, gate, snapshot.ProjectID, key, out.Jobs)
 		}
@@ -675,7 +692,7 @@ func (m *Manager) gitLabMonitorPass(ctx context.Context) {
 		if err != nil || cached.Commit == nil || gitLabSettled(cached.Pipeline, m.now()) {
 			continue
 		}
-		_, _ = m.gitLabState(ctx, id, true)
+		_, _ = m.gitLabStateRefresh(ctx, id, true, true)
 	}
 }
 

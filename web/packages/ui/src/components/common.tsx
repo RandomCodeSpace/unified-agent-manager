@@ -1,31 +1,36 @@
 import { useApi } from '../ApiContext';
 import { Archive, Ban, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDot, CircleHelp, Check, Clock, Copy, CornerDownLeft, ExternalLink, Eye, ImageIcon, ImageOff, Info, Lightbulb, MessageCircleQuestion, OctagonAlert, Pause, ShieldQuestionMark, SkipForward, Square, TriangleAlert, X, type LucideIcon } from 'lucide-react';
-import { Children, createContext, isValidElement, memo, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps, type Options } from 'react-markdown';
+import { Children, Suspense, createContext, isValidElement, lazy, memo, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { toJsxRuntime } from 'hast-util-to-jsx-runtime';
+import { urlAttributes } from 'html-url-attributes';
+import { defaultUrlTransform, type Components, type ExtraProps, type Options } from 'react-markdown';
+import { Fragment as JsxFragment, jsx, jsxs } from 'react/jsx-runtime';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import remarkRehype from 'remark-rehype';
+import { unified } from 'unified';
 import { taskName, type AccountUsage, type Badge, type BadgeColor, type Meta, type SessionState, type SessionSummary, type Settings } from '../api';
 import { useCopied } from '../lib/clipboard';
 import { COMPACT_FROM, formatCount, fullNumber } from '../lib/cost';
 import { cn } from '../lib/cn';
 import { DEFAULT_SETTINGS, type Action } from '../state';
-import { fenceClosed } from '../lib/diagram';
 import { fenceTable, TABLE_FENCES } from '../lib/fence-table';
 import { magnitude } from '../lib/table-visual';
-import { codeFile, decodePath, localPath, looksLikePath, splitBlocks, taskFile } from '../lib/markdown';
+import { codeFile, decodePath, fenceClosed, localPath, looksLikePath, parseSimpleParagraph, splitBlocks, taskFile } from '../lib/markdown';
 import { SEVERITY_ORDER, STATUS_ORDER, commandsOf, outlineOf, remarkRich, type CalloutKind, type Command, type Outline } from '../lib/richMarkdown';
 import type { TodoStatus } from '../api';
 import type { HighlightTree } from '../lib/highlight';
 import { fileLabel, previewClick, tempFile } from '../lib/preview';
 import { FileIcon } from './FileIcon';
 import { hintPath } from '../lib/fileReferences';
-import { gitLabWebHost, gitLabWords, isGitLabCommitUrl, isGitLabProjectUrl, parseGitLabUrl, remarkGitLabRefs } from '../lib/gitlabRefs';
+import { gitLabWebHost, gitLabWords, isGitLabCommitUrl, isGitLabProjectUrl, parseGitLabUrl, remarkGitLabRefs, type GitLabOrigin } from '../lib/gitlabRefs';
 import { GitLabItemsContext } from './GitLabStrip';
 import { remarkReferences } from '../lib/references';
 import { MdCite, useCites } from './ReferenceCite';
 import { TempRootContext, usePreview } from '../lib/previewContext';
 import { Lightbox } from './Attachments';
-import { DiagramCard } from './Diagram';
+const DiagramCard = lazy(() => import('./Diagram').then((m) => ({ default: m.DiagramCard })));
 import { DataTable, MarkdownTable } from './DataTable';
 import { VisualBoundary } from './VisualBoundary';
 import { useFileDemand, useFileReference } from './FileReferences';
@@ -468,9 +473,110 @@ function remarkDropComments() {
   return (tree: MdNode) => strip(tree);
 }
 
-const remarkPlugins = [remarkGfm, remarkDropComments];
-/** For the owner's own text: a single newline is a line break, as typed with Shift+Enter. */
-const remarkBreakPlugins = [remarkGfm, remarkBreaks, remarkDropComments];
+// Frozen unified pipelines reused across every MarkdownBlock render: avoids rebuilding remarkParse,
+// remarkGfm, and remarkRehype per block or streaming delta without retaining any rendered VNodes.
+const mdParser = unified().use(remarkParse).use(remarkGfm).freeze();
+const dropCommentsTransform = remarkDropComments();
+const breaksTransform = remarkBreaks();
+const uamTransform = remarkUam();
+const richTransforms = {
+  ff: remarkRich({ first: false, tally: false }),
+  ft: remarkRich({ first: false, tally: true }),
+  tf: remarkRich({ first: true, tally: false }),
+  tt: remarkRich({ first: true, tally: true }),
+};
+const gitlabTransforms = new WeakMap<GitLabOrigin, (tree: MdNode) => void>();
+const referenceTransforms = new WeakMap<ReadonlyMap<string, number>, (tree: MdNode) => void>();
+interface RehypeRunner { runSync(tree: never, file?: string): unknown }
+const defaultRehype: RehypeRunner = unified().use(remarkRehype, { allowDangerousHtml: true }).freeze();
+const customRehype = new WeakMap<NonNullable<Options['rehypePlugins']>, RehypeRunner>();
+
+function gitlabTransformOf(origin: GitLabOrigin): (tree: MdNode) => void {
+  let fn = gitlabTransforms.get(origin);
+  if (!fn) {
+    fn = remarkGitLabRefs(origin)();
+    gitlabTransforms.set(origin, fn);
+  }
+  return fn;
+}
+
+function referenceTransformOf(cited: ReadonlyMap<string, number>): (tree: MdNode) => void {
+  let fn = referenceTransforms.get(cited);
+  if (!fn) {
+    fn = remarkReferences(cited)();
+    referenceTransforms.set(cited, fn);
+  }
+  return fn;
+}
+
+function rehypeFor(plugins: Options['rehypePlugins']): RehypeRunner {
+  if (!plugins?.length) return defaultRehype;
+  let proc = customRehype.get(plugins);
+  if (!proc) {
+    proc = unified().use(remarkRehype, { allowDangerousHtml: true }).use(plugins).freeze() as unknown as RehypeRunner;
+    customRehype.set(plugins, proc);
+  }
+  return proc;
+}
+
+interface HastLike {
+  type: string;
+  tagName?: string;
+  value?: unknown;
+  properties?: Record<string, unknown>;
+  children?: HastLike[];
+}
+
+function sanitizeHast(node: HastLike) {
+  const children = node.children;
+  if (!children) return;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    if (child.type === 'raw') {
+      children[i] = { type: 'text', value: String(child.value ?? '') };
+      continue;
+    }
+    if (child.type === 'element') {
+      const props = child.properties;
+      if (props && child.tagName) {
+        for (const key in urlAttributes) {
+          if (Object.hasOwn(urlAttributes, key) && Object.hasOwn(props, key)) {
+            const tags = urlAttributes[key];
+            if (tags === null || tags.includes(child.tagName)) props[key] = mdUrl(String(props[key] || ''));
+          }
+        }
+      }
+      sanitizeHast(child);
+    }
+  }
+}
+
+const TALLY_WORD = /\b(?:passed|failed|skipped|errors?)\b/i;
+
+function renderUnifiedMarkdown(text: string, opts: { breaks: boolean; streaming: boolean; first: boolean; tally: boolean; uam: boolean; origin?: GitLabOrigin; cited?: ReadonlyMap<string, number>; rehypePlugins?: Options['rehypePlugins'] }): ReactNode {
+  const mdast = mdParser.parse(text) as unknown as MdNode;
+  if (opts.breaks) (breaksTransform as (tree: MdNode) => void)(mdast);
+  dropCommentsTransform(mdast);
+  if (!opts.streaming) {
+    const key = `${opts.first ? 't' : 'f'}${opts.tally ? 't' : 'f'}` as keyof typeof richTransforms;
+    richTransforms[key](mdast);
+  }
+  if (opts.origin) gitlabTransformOf(opts.origin)(mdast);
+  if (opts.uam) uamTransform(mdast);
+  if (opts.cited && !opts.streaming) referenceTransformOf(opts.cited)(mdast);
+  const proc = rehypeFor(opts.rehypePlugins);
+  const hast = (opts.rehypePlugins?.length ? proc.runSync(mdast as never, text) : proc.runSync(mdast as never)) as unknown as HastLike;
+  sanitizeHast(hast);
+  return toJsxRuntime(hast as never, {
+    Fragment: JsxFragment,
+    components: mdComponents as never,
+    ignoreInvalidStyle: true,
+    jsx,
+    jsxs,
+    passKeys: true,
+    passNode: true,
+  });
+}
 
 /**
  * A code block (DESIGN.md `code-block`): the `code-bg` well with its inset ring, 10px radius,
@@ -925,9 +1031,11 @@ function MermaidBlock({ source, position, children }: Readonly<{ source: string;
   const { text, streaming } = useContext(MdContext);
   const ready = !streaming || !position || fenceClosed(text, position.start.offset ?? 0, position.end.offset ?? text.length);
   return (
-    <DiagramCard source={source} ready={ready}>
-      {children}
-    </DiagramCard>
+    <Suspense fallback={<CodeBlock language="mermaid">{children}</CodeBlock>}>
+      <DiagramCard source={source} ready={ready}>
+        {children}
+      </DiagramCard>
+    </Suspense>
   );
 }
 
@@ -1443,32 +1551,25 @@ export function PlainText({ text, className }: Readonly<{ text: string; classNam
   return <p ref={fileDemand} className={cn('break-words whitespace-pre-wrap', className)}>{parts}</p>;
 }
 
-/** Single-line plain text with no Markdown syntax, URLs, HTML entities, or list/heading markers. */
-const PLAIN_MD = /^[A-Za-z0-9 ,.:;?'"()]+$/;
-
 const MarkdownBlock = memo(function MarkdownBlock({ text, streaming, first, breaks, tally, uam, rehypePlugins }: { text: string; streaming: boolean; first: boolean; breaks: boolean; tally: boolean; uam: boolean; rehypePlugins?: Options['rehypePlugins'] }) {
   const source = useMemo(() => ({ text, streaming }), [text, streaming]);
   // With the Thread's GitLab project known, "MR !72" and "pipeline #123" in the text link to it.
   const origin = useContext(GitLabItemsContext)?.origin;
   // A reply that ends its turn with its references in: each number it cites opens them.
   const cited = useCites()?.cited;
-  const plain = !streaming && !cited && !rehypePlugins && !origin && PLAIN_MD.test(text) && !text.includes('://') && (!uam || !/\bUAM\b/.test(text)) && (!tally || !/\d/.test(text));
-  const plugins = useMemo(() => {
-    if (plain) return remarkPlugins;
-    const base = breaks ? remarkBreakPlugins : remarkPlugins;
-    // Rich blocks wait for the block to finish, so a half-written list never flips shape mid-stream.
-    const rich: NonNullable<Options['remarkPlugins']> = streaming ? base : [...base, [remarkRich, { first, tally }]];
-    const linked = origin ? [...rich, remarkGitLabRefs(origin)] : rich;
-    const marked = uam ? [...linked, remarkUam] : linked;
-    return cited && !streaming ? [...marked, remarkReferences(cited)] : marked;
-  }, [plain, breaks, origin, streaming, first, tally, cited, uam]);
+  const canFast = !cited && !rehypePlugins && !origin && (!uam || !/\bUAM\b/.test(text)) && (streaming || !tally || !TALLY_WORD.test(text));
+  const simple = canFast ? parseSimpleParagraph(text) : null;
+  let content: ReactNode;
+  if (simple) {
+    content = simple.length === 1 && simple[0].kind === 'text'
+      ? <p>{simple[0].value}</p>
+      : <p>{simple.map((tok, i) => (tok.kind === 'text' ? tok.value : tok.kind === 'code' ? <InlineCode key={i} text={tok.value} /> : <MdStrong key={i}>{tok.value}</MdStrong>))}</p>;
+  } else {
+    content = renderUnifiedMarkdown(text, { breaks, streaming, first, tally, uam, origin, cited, rehypePlugins });
+  }
   return (
     <MdContext.Provider value={source}>
-      {plain ? <p>{text}</p> : (
-        <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={mdComponents} urlTransform={mdUrl}>
-          {text}
-        </ReactMarkdown>
-      )}
+      {content}
     </MdContext.Provider>
   );
 });

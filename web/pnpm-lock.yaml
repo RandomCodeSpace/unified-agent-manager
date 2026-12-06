@@ -116,9 +116,15 @@ importers:
       elkjs:
         specifier: 0.12.1
         version: 0.12.1
+      hast-util-to-jsx-runtime:
+        specifier: 2.3.6
+        version: 2.3.6
       highlight.js:
         specifier: 11.11.2
         version: 11.11.2
+      html-url-attributes:
+        specifier: 3.0.1
+        version: 3.0.1
       lowlight:
         specifier: 3.3.0
         version: 3.3.0
@@ -155,6 +161,9 @@ importers:
       remark-parse:
         specifier: 11.0.0
         version: 11.0.0
+      remark-rehype:
+        specifier: 11.1.2
+        version: 11.1.2
       tailwind-merge:
         specifier: 3.7.0
         version: 3.7.0

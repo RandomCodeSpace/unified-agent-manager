@@ -4,7 +4,7 @@ import type { CommandResult } from '../api';
 import { useInlineEscape } from '../lib/overlays';
 import { BackgroundOutput } from './BackgroundOutput';
 import { Markdown } from './common';
-import { PanelHeader, SidePanel } from './Subagents';
+import { PanelHeader, SidePanel } from './ui/side-panel';
 import { Button } from './ui/button';
 
 /** A native command's output (`/context`, `/env`, `/skills`…), read beside the conversation. */

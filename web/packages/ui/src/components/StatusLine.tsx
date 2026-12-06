@@ -18,7 +18,7 @@
 
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { ArrowDown, Ban, Check, Circle, CircleDot, CircleSmall, CircleStop, Clock as ClockIcon, History, ListChecks, MessagesSquare, Minus, Pause, RotateCw, ShieldQuestionMark, Workflow, X, type LucideProps } from 'lucide-react';
-import { forwardRef, memo, useCallback, useEffect, useId, useRef, useState, type MouseEventHandler, type ReactNode, type RefObject } from 'react';
+import { Suspense, forwardRef, lazy, memo, useCallback, useEffect, useId, useRef, useState, type MouseEventHandler, type ReactNode, type RefObject } from 'react';
 import { sameOutsideTranscript } from '../state';
 import { ATTENTION, LIVE, describeError, readOnly, type Item, type Retry, type SessionDetail, type Subagent, type TodoHistory, type TodoView } from '../api';
 import { useApi } from '../ApiContext';
@@ -34,7 +34,8 @@ import { useItemBody } from './Details';
 import { Key } from './InlinePicker';
 import { LiveOutput } from './LiveOutput';
 import { LinkedReader, useLinks } from './Messages';
-import { SubagentSheetBody, useSheetRequest, useStopConfirming, useSubagentIndex, type SheetTo } from './Subagents';
+import { useSheetRequest, useStopConfirming, useSubagentIndex, type SheetTo } from './Subagents';
+const SubagentSheetBody = lazy(() => import('./SubagentSheet').then((m) => ({ default: m.SubagentSheetBody })));
 import { Reader, type ReaderParts } from './Todos';
 import { Appear } from './ui/appear';
 import { Blocks, type Block } from './ui/blocks';
@@ -521,7 +522,7 @@ export const StatusLine = memo(function StatusLine({ line: given, session, since
         <LinkedReader id={linksId} open={linksReader.open} phone={linksReader.phone} anchor={linksReader.anchor} session={session} onClose={() => setLinksReader((r) => r && { ...r, open: false })} onClosed={() => setLinksReader(null)} />
       )}
       {reader && (
-        <StripReader id={readerId} open={reader.open} phone={reader.phone} row={row} lift={reader.lift} back={reader.leaving ? null : reader.opener} body={<SubagentSheetBody key={reader.n} to={reader.to} error={error} phone={reader.phone} />} onClose={close} onClosed={closed} />
+        <StripReader id={readerId} open={reader.open} phone={reader.phone} row={row} lift={reader.lift} back={reader.leaving ? null : reader.opener} body={<Suspense fallback={null}><SubagentSheetBody key={reader.n} to={reader.to} error={error} phone={reader.phone} /></Suspense>} onClose={close} onClosed={closed} />
       )}
     </>
   );

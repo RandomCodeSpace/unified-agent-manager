@@ -1,12 +1,14 @@
 import { useApi } from '../ApiContext';
 import { ArrowLeft, ArrowUp, ChevronDown, ChevronUp, Download, ExternalLink, MessageSquarePlus, RotateCw, Undo2, X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { describeError, subscribeAuthLoss, type Changes, type FileList } from '../api';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { describeError, type Changes, type FileList } from '../api';
 import { popupOpen, threadCovered } from '../App';
 import { formatSize } from '../lib/attachments';
 import { cn } from '../lib/cn';
-import { downloadUrl, previewMetadata, PreviewOwner, type PreviewMetadata, type TextPreview } from '../lib/preview';
-import { usePreview, type OpenPreview, type PreviewTarget } from '../lib/previewContext';
+import { downloadUrl } from '../lib/preview';
+import { usePreview, type PreviewTarget } from '../lib/previewContext';
+import { useFilePreview, type PreviewSelection as Selection } from '../lib/useFilePreview';
+export { useFilePreview };
 import { Lightbox } from './Attachments';
 import { FileMedia, IMAGE_FILE, Note, Spinner } from './common';
 import { CodeView } from './CodeView';
@@ -15,86 +17,10 @@ import { lensChanges, runText, type Hunk, type LensChange } from '../lib/lens';
 import { lensFile } from '../lib/review';
 import { useFileVersion } from './FileReferences';
 import { isMarkdown, MarkdownFile } from './MarkdownFile';
-import { PanelHeader, SidePanel } from './Subagents';
+import { PanelHeader, SidePanel } from './ui/side-panel';
 import { Button, buttonVariants, rowClass } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
 import { Segmented } from './ui/segmented';
-
-interface Selection {
-  owner: object;
-  target: PreviewTarget;
-  file?: PreviewMetadata & Partial<TextPreview>;
-  error?: string;
-  /** Counts reloads, so a framed page loads again too. */
-  revision?: number;
-  reloading?: boolean;
-}
-
-/** The selected task owns one request and body; replacing or disposing it aborts both. */
-export function useFilePreview(sessionId: string, lifetime: string, active: boolean, onOpen: () => void, fallback: RefObject<HTMLElement | null>) {
-  const api = useApi();
-  const owner = useMemo(() => ({ sessionId, lifetime, active, requests: new PreviewOwner() }), [sessionId, lifetime, active]);
-  const openerRef = useRef<HTMLElement | null>(null);
-  const [selection, setSelection] = useState<Selection | null>(null);
-  // A hidden/inactive task must release its last decoded body, not merely stop drawing it.
-  if (selection && selection.owner !== owner) setSelection(null);
-  const close = useCallback((restoreFocus = true) => {
-    const opener = openerRef.current;
-    openerRef.current = null;
-    owner.requests.stop();
-    setSelection(null);
-    if (restoreFocus && opener) {
-      if (opener.isConnected) opener.focus({ preventScroll: true });
-      else fallback.current?.focus({ preventScroll: true });
-    }
-  }, [owner, fallback]);
-  useLayoutEffect(() => {
-    const unsubscribe = subscribeAuthLoss(() => close(false));
-    return () => {
-      unsubscribe();
-      owner.requests.stop();
-      openerRef.current = null;
-    };
-  }, [owner, close]);
-  const open = useCallback<OpenPreview>((target, opener) => {
-    if (!active) return;
-    const controller = owner.requests.start();
-    openerRef.current = opener;
-    onOpen();
-    let next: Selection = { owner, target };
-    setSelection(next);
-    if (target.image || target.folder !== undefined) return;
-    const load = async () => {
-      let metadata: PreviewMetadata | undefined;
-      if (target.tempPath !== undefined) {
-        const grant = await api.createFileGrant(sessionId, target.tempPath, controller.signal);
-        if (!owner.requests.retain(controller, () => api.revokeFileGrant(sessionId, grant.id))) return;
-        next = { owner, target: { url: grant.url + (target.hash ?? ''), name: grant.name, description: target.tempPath, frameable: true, temporary: true } };
-        setSelection(next);
-        metadata = previewMetadata(new Headers({ 'Content-Type': grant.mime, 'Content-Length': String(grant.size) }));
-      }
-      if (!next.target.url) return;
-      const file = await api.filePreview(next.target.url, controller.signal, metadata);
-      if (owner.requests.owns(controller)) setSelection({ ...next, file });
-    };
-    void load().catch(error => {
-      if (owner.requests.owns(controller)) setSelection({ ...next, error: describeError(error) });
-    });
-  }, [active, owner, onOpen, api, sessionId]);
-  // Reads the file again in place: what is shown stays until the new read answers.
-  const reload = useCallback(() => {
-    const current = selection;
-    if (!current || current.owner !== owner || !current.target.url || current.target.image || current.target.temporary || current.target.tempPath !== undefined) return;
-    const controller = owner.requests.start();
-    const revision = (current.revision ?? 0) + 1;
-    setSelection({ ...current, reloading: true });
-    api.filePreview(current.target.url, controller.signal).then(
-      file => { if (owner.requests.owns(controller)) setSelection({ ...current, file, error: undefined, revision, reloading: false }); },
-      error => { if (owner.requests.owns(controller)) setSelection({ ...current, error: describeError(error), revision, reloading: false }); },
-    );
-  }, [selection, owner, api]);
-  return { open, close, reload, selection: active && selection?.owner === owner ? selection : null };
-}
 
 /**
  * Lens: when the open file is one this Thread changed, its changes as marks on the file. The diff is read again when

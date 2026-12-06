@@ -794,7 +794,10 @@ export const Sidebar = memo(function Sidebar({
   const selectedMounted = listed.findIndex((r) => r.key === selectedKey) < mountedRows;
   useEffect(() => {
     if (!selectedKey || !listShown || !selectedMounted) return;
-    list.current?.querySelector<HTMLElement>(`[data-task-row="${CSS.escape(selectedKey)}"]`)?.scrollIntoView({ block: 'nearest' });
+    const frame = requestAnimationFrame(() => {
+      list.current?.querySelector<HTMLElement>(`[data-task-row="${CSS.escape(selectedKey)}"]`)?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [selectedKey, listShown, selectedMounted]);
 
   const conn = CONNECTION_TONE[connection];

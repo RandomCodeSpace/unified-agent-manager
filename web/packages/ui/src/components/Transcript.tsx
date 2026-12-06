@@ -8,7 +8,6 @@ import { useApi } from '../ApiContext';
 import { todoTally } from '../lib/todos';
 import { shownState, taskNeed } from '../lib/tasks';
 import { proseOnly } from '../lib/richMarkdown';
-import { isChartCall } from '../lib/chart';
 import { isSurfaceCall, parseActionLine } from '../lib/surface';
 import { SurfaceActionChip } from './SurfaceActionChip';
 import { localHints } from '../lib/fileReferences';
@@ -16,7 +15,7 @@ import { usePreview } from '../lib/previewContext';
 import { useCopied } from '../lib/clipboard';
 import { cn } from '../lib/cn';
 import { formatCount, lineCountsText } from '../lib/cost';
-import { agentIdOf, approvalMark, BUDGET_STOPPED, askedOn, callProduct, isPublishCall, callWords, changedFiles, editCounts, firstLine, foldLabel, scratchPlan, currentStep, duration, foregroundItems, formatMs, itemTook, completedDuration, localToolMs, promoted, stepResult, summarizeTurn, timelineRows, timingForTurn, turnElapsed, showTurnEnd, linkInteractions, mergeByTime, peerText, questionOf, readableInput, toolKind, toolLabel, type AskedQuestion, type Entry, type StepIcon, type StepWords, type TimelineRow, type TurnSummary, type WordTone } from '../lib/transcript';
+import { agentIdOf, approvalMark, BUDGET_STOPPED, askedOn, callProduct, isChartCall, isPublishCall, callWords, changedFiles, editCounts, firstLine, foldLabel, scratchPlan, currentStep, duration, foregroundItems, formatMs, itemTook, completedDuration, localToolMs, promoted, stepResult, summarizeTurn, timelineRows, timingForTurn, turnElapsed, showTurnEnd, linkInteractions, mergeByTime, peerText, questionOf, readableInput, toolKind, toolLabel, type AskedQuestion, type Entry, type StepIcon, type StepWords, type TimelineRow, type TurnSummary, type WordTone } from '../lib/transcript';
 import { groupIdentities } from '../lib/historyState';
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { namedSubagent, parentMap, replyIndex, type IdentityTone } from '../lib/subagents';
@@ -34,7 +33,7 @@ import { LiveOutput } from './LiveOutput';
 import { LiveSubagents, SubagentChip, SubagentTag, useFusionRoute, useLiveSubagentIds, useScope, useSubagentReplies } from './Subagents';
 import { todoBlocks } from './StatusLine';
 import { TurnTodo } from './Todos';
-import { TurnWaybill } from './TurnWaybill';
+const TurnWaybill = lazy(() => import('./TurnWaybill').then((m) => ({ default: m.TurnWaybill })));
 import { PlanNotice } from './Plan';
 import { Blocks, type Block } from './ui/blocks';
 import { Button, rowClass } from './ui/button';
@@ -548,7 +547,7 @@ function TurnTook({ timing, at, entries }: Readonly<{ timing?: TurnTiming; at?: 
       <Button ref={setButton} data-turn-waybill="" variant="ghost" size="xs" aria-haspopup="dialog" aria-expanded={!!reader?.open} aria-label={`Took ${elapsed}. Show this turn's waybill`} title={title} className={cn(SIGN_BUTTON, 'text-faint aria-expanded:bg-fill-strong aria-expanded:text-ink')} onClick={() => setReader({ open: true, phone: window.matchMedia(PHONE).matches })}>
         {words}
       </Button>
-      {reader && <TurnWaybill timing={timing} anchor={button} phone={reader.phone} open={reader.open} onClose={() => setReader(r => r && { ...r, open: false })} onClosed={() => setReader(null)} />}
+      {reader && <Suspense fallback={null}><TurnWaybill timing={timing} anchor={button} phone={reader.phone} open={reader.open} onClose={() => setReader(r => r && { ...r, open: false })} onClosed={() => setReader(null)} /></Suspense>}
     </>
   );
 }

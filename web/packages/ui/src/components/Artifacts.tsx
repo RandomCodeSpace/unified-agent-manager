@@ -11,7 +11,7 @@ import { useInlineEscape } from '../lib/overlays';
 import { formatSize } from '../lib/attachments';
 import { ArtifactsContext, ArtifactsRevisionContext, usePreview, type OpenPreview, type PreviewTarget } from '../lib/previewContext';
 import { Note, Skeleton, timeAgo } from './common';
-import { PanelHeader, SidePanel } from './Subagents';
+import { PanelHeader, SidePanel } from './ui/side-panel';
 import { Button, buttonVariants } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
 

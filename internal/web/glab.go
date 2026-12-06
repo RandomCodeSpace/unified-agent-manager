@@ -20,6 +20,12 @@ const glabOutputLimit = 1 << 20
 // for again; changing GitLab settings asks at once.
 const gitLabWebRetry = time.Minute
 
+// gitLabNoAuthBackoff is how long background monitor polling skips a host
+// after credential resolution reports errGitLabNoCredentials, avoiding a
+// per-minute credential helper spawn on unauthenticated hosts. Explicit
+// refreshes, access checks and settings saves clear it immediately.
+const gitLabNoAuthBackoff = 10 * time.Minute
+
 // glabGate is a checkout's GitLab origin. Web is the project's web address
 // GitLab returned (withWeb); empty until read. base is the address its API
 // is under (gitLabAPIBase); api reads it, the default client when nil.
@@ -51,13 +57,16 @@ type glabWeb struct {
 	at  time.Time
 }
 
-// glabGovernor owns GitLab's client and its web address cache
-// independently of the Manager.
+// glabGovernor owns GitLab's client, its web address cache, and its
+// background unauthenticated monitor backoff independently of the Manager.
 type glabGovernor struct {
 	mu  sync.Mutex
 	api *gitLabClient // guarded by mu
 	// webs holds each origin remote URL's project web address (withWeb).
 	webs map[string]glabWeb
+	// noAuthUntil suppresses background monitor polling on hosts that
+	// returned errGitLabNoCredentials until the deadline expires or is cleared.
+	noAuthUntil map[string]time.Time
 }
 
 // client is the governor's GitLab client.
@@ -82,8 +91,8 @@ func (g *glabGovernor) origin(ctx context.Context, dir string) (glabGate, bool) 
 	return gate, ok
 }
 
-// forget drops cached credentials, checks and web addresses, so changed
-// GitLab settings apply at once.
+// forget drops cached credentials, checks, web addresses and unauthenticated
+// monitor backoffs, so changed GitLab settings apply at once.
 func (g *glabGovernor) forget() {
 	if api := g.client(); api != nil {
 		api.forget()
@@ -91,6 +100,41 @@ func (g *glabGovernor) forget() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	clear(g.webs)
+	clear(g.noAuthUntil)
+}
+
+// noAuthActive reports whether background monitor polling for host is backed
+// off at now.
+func (g *glabGovernor) noAuthActive(host string, now time.Time) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.noAuthUntil[host].After(now)
+}
+
+// rememberNoAuth backs off background monitor polling for host until
+// now + gitLabNoAuthBackoff.
+func (g *glabGovernor) rememberNoAuth(host string, now time.Time) {
+	if host == "" {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.noAuthUntil == nil {
+		g.noAuthUntil = make(map[string]time.Time)
+	}
+	g.noAuthUntil[host] = now.Add(gitLabNoAuthBackoff)
+}
+
+// clearNoAuth lifts the background unauthenticated backoff for host, or all
+// hosts when host is empty.
+func (g *glabGovernor) clearNoAuth(host string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if host == "" {
+		clear(g.noAuthUntil)
+		return
+	}
+	delete(g.noAuthUntil, host)
 }
 
 func glabOrigin(ctx context.Context, dir string) (glabGate, bool) {

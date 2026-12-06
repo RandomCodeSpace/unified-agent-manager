@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { codeFile, localPath, looksLikePath, registerRealWorkdir, splitBlocks, taskFile } from '../src/lib/markdown.ts';
+import { codeFile, localPath, looksLikePath, parseSimpleParagraph, registerRealWorkdir, splitBlocks, taskFile } from '../src/lib/markdown.ts';
 
 const html = (text) => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, text));
 
@@ -158,4 +158,60 @@ test('an absolute path through the Task folder\'s real path names the same file'
 
 test('a run of label paragraphs stays one block', () => {
   assert.deepEqual(splitBlocks('a\n\n**A:** 1\n\n**B**: 2\n\nc'), ['a', '**A:** 1\n\n**B**: 2', 'c']);
+});
+
+test('parseSimpleParagraph matches unified/remarkGfm on every accepted line and rejects complex syntax', () => {
+  const renderSimple = (tokens) => renderToStaticMarkup(createElement('p', null, ...tokens.map((t, i) => (
+    t.kind === 'text' ? t.value : createElement(t.kind === 'code' ? 'code' : 'strong', { key: i }, t.value)
+  ))));
+  const accepted = [
+    'Plain sentence with punctuation: a, b; c?',
+    'Step 1: the `pkg0` exports are checked against every caller, and **all** callers updated.',
+    'Reading pkg4: 7 exports, 0 without callers. ',
+    'Use `foo_bar/baz.ts:12` or `a<T>` with **two** bold **spans** here.',
+    'Single char **a** and digits **123** and code `x`.',
+    'Mixed `a+b` and **foo bar** with trailing spaces   ',
+  ];
+  for (const line of accepted) {
+    const tokens = parseSimpleParagraph(line);
+    assert.ok(tokens, `expected fast path for: ${line}`);
+    assert.equal(renderSimple(tokens), html(line), line);
+  }
+  const rejected = [
+    '',
+    '   ',
+    ' leading space',
+    'two\nlines',
+    'two\rlines',
+    '# Heading',
+    '> quote',
+    '- list item',
+    '+ list item',
+    '* list item',
+    '1. ordered item',
+    '1) ordered item',
+    '**TL;DR:** summary lead',
+    '**bold at start**',
+    'See [link](https://example.com)',
+    'Visit https://example.com today',
+    'Visit www.example.com today',
+    'Email a@b.com today',
+    'Html <span>tag</span>',
+    'Entity &amp; here',
+    'Strike ~~old~~ text',
+    'Italic *one* word',
+    'Triple ***bold*** word',
+    'Underline _italic_ word',
+    'Escape \\*star\\*',
+    'Table | cell',
+    'Unclosed `code',
+    'Double ``code`` span',
+    'Padded ` code ` span',
+    'Unclosed **bold',
+    'Punctuation **bold:** here',
+    'Code inside **bold `x` here**',
+  ];
+  for (const line of rejected) {
+    assert.equal(parseSimpleParagraph(line), null, `expected fallback for: ${JSON.stringify(line)}`);
+  }
 });

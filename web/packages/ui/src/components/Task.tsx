@@ -29,15 +29,16 @@ import { HistoryStatus } from './PreviousSessions';
 import { InteractionCard } from './Interactions';
 import { useLinks } from './Messages';
 import { SubagentScope } from './Subagents';
-import { SubagentBar, SubagentView } from './SubagentView';
 import { CommandOutputPanel, type CommandOutput } from './CommandOutput';
+const SubagentBar = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentBar })));
+const SubagentView = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentView })));
 import { DraftPlaceFoot, PlaceFoot } from './PlacePicker';
 import { away, ChangesButton, FinishEvidence, SinceYouLeft, useTurnEvidence } from './Finish';
 import { HandoffCard, InterruptedCard } from './Handoff';
 import { canRename, taskMenuItems, useTaskActions } from './taskActions';
-import { McpTaskDialog } from './McpTask';
 import { Transcript } from './Transcript';
-import { ForkPicker } from './Fork';
+const McpTaskDialog = lazy(() => import('./McpTask').then((m) => ({ default: m.McpTaskDialog })));
+const ForkPicker = lazy(() => import('./Fork').then((m) => ({ default: m.ForkPicker })));
 import { RewindHold, RewindPanel } from './Rewind';
 import type { Editing } from './EditResend';
 import { CUT } from './Details';
@@ -46,7 +47,8 @@ import { StatusLine, statusLine, stripHasAgents, stripHasTodos } from './StatusL
 import { WaitingLine } from './WaitingLine';
 import { FileReferencesProvider } from './FileReferences';
 import { registerRealWorkdir } from '../lib/markdown';
-import { FilePreview, useFilePreview } from './FilePreview';
+import { useFilePreview } from '../lib/useFilePreview';
+const FilePreview = lazy(() => import('./FilePreview').then((m) => ({ default: m.FilePreview })));
 import { HistoryAnchor } from './HistoryAnchor';
 import { Button, buttonVariants } from './ui/button';
 import { Menu, type ActionItem } from './ui/menu';
@@ -109,10 +111,32 @@ interface Props {
   /** The subagent shown in the Conversation pane in the Thread's place (`#task=…&agent=…`), and the way to show one or (null) go back. */
   subagent?: string | null;
   onSubagent: (agentId: string | null) => void;
+  /** Outgoing frozen snapshot being held inert while another Thread loads: skip re-rendering it before unmount. */
+  leaving?: boolean;
 }
 
 /** Distance from the bottom, in px, under which the view counts as "at the bottom". */
 const BOTTOM_SLACK = 32;
+/** 2-phase mount: short/legacy threads render in one pass; compact-v1 and long threads paint the bottom viewport first, then fill the rest. */
+const INITIAL_MOUNT_ITEMS = 40;
+const INITIAL_MOUNT_LEGACY_ITEMS = 60;
+const INITIAL_MOUNT_TURNS = 1;
+const INITIAL_MOUNT_CHARS = 1200;
+
+function initialTailStart(items: Item[], floor: number, compactWindow: boolean): number {
+  const minItems = compactWindow ? INITIAL_MOUNT_ITEMS : INITIAL_MOUNT_LEGACY_ITEMS;
+  if (items.length - floor <= minItems) return floor;
+  let turns = 0;
+  let chars = 0;
+  for (let i = items.length - 1; i > floor; i--) {
+    chars += items[i].text?.length ?? 0;
+    if (isRealUserTurn(items[i])) {
+      turns++;
+      if (turns >= INITIAL_MOUNT_TURNS && (chars >= INITIAL_MOUNT_CHARS || items.length - i >= 16)) return i;
+    }
+  }
+  return floor;
+}
 /** iOS WebKit: a scroll-position write under a finger or during momentum fights the scroller and jumps. */
 const TOUCH_WEBKIT = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-callout', 'none');
 /** The gap left above a row the view lands on. */
@@ -430,7 +454,7 @@ const TaskHeader = memo(function TaskHeader({ leading, session, project, state, 
 
 
 /** The conversation pane: a 44px header, the transcript scrolling across the pane, the composer pinned below. */
-export function Task({ session, project, agents, agentSteps, snapshotSeq, historyGeneration, active, connected, historyRequest, historyItemSeq, itemSeq, onHistoryReset, sheetOpen, sidePanelInline, onSheet, changesRequest, terminalOpen, onTerminal, onSessionUpdate, onInteractionUpdate, leading, spawnedBy, since, rerunOf, subagent, onSubagent }: Readonly<Props>) {
+export const Task = memo(function Task({ session, project, agents, agentSteps, snapshotSeq, historyGeneration, active, connected, historyRequest, historyItemSeq, itemSeq, onHistoryReset, sheetOpen, sidePanelInline, onSheet, changesRequest, terminalOpen, onTerminal, onSessionUpdate, onInteractionUpdate, leading, spawnedBy, since, rerunOf, subagent, onSubagent }: Readonly<Props>) {
   const api = useApi();
   const { dispatch, meta, settings } = useApp();
   const tempRoot = meta?.temp_root;
@@ -541,10 +565,17 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     if (next !== firstVisible) setFirstVisible(next);
   }
   if (compactWindow) visibleStart = 0;
-  const visibleItems = useMemo(() => session.items.slice(visibleStart), [session.items, visibleStart]);
+  const [hydrated, setHydrated] = useState(() => initialTailStart(session.items, compactWindow ? 0 : visibleStart, compactWindow) <= (compactWindow ? 0 : visibleStart));
+  useEffect(() => {
+    if (hydrated) return;
+    const frame = requestAnimationFrame(() => startTransition(() => setHydrated(true)));
+    return () => cancelAnimationFrame(frame);
+  }, [hydrated]);
+  const renderStart = hydrated || session.history_after ? visibleStart : initialTailStart(session.items, visibleStart, compactWindow);
+  const visibleItems = useMemo(() => session.items.slice(renderStart), [session.items, renderStart]);
   // The index changes with items, not with the text streamed into them.
   const knownIds = useMemo(() => session.history_index?.map(item => item.id), [session.history_index]);
-  const visibleInteractions = useMemo(() => windowInteractions(session.items, session.interactions, visibleStart, !!session.history_before, !!session.history_after), [session.items, session.interactions, session.history_before, session.history_after, visibleStart]);
+  const visibleInteractions = useMemo(() => windowInteractions(session.items, session.interactions, renderStart, !!session.history_before, !!session.history_after), [session.items, session.interactions, session.history_before, session.history_after, renderStart]);
 
   const historyAbort = useRef<AbortController | null>(null);
   const historyLive = useRef(active);
@@ -617,6 +648,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     // actual visible position immediately before commit and restores it afterward. A parent
     // locate needs its target in the DOM at once, so it commits synchronously.
     const commit: (update: () => void) => void = synchronous ? flushSync : startTransition;
+    if (!hydrated && direction === 'older') commit(() => setHydrated(true));
     if (widen) {
       const start = transcriptWindowStart(session.items, visibleStart);
       commit(() => setFirstVisible(session.items[start]?.id));
@@ -739,7 +771,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
       jumpShown.current = true;
       setJump(true);
     }
-  }, [session.id, session.items, session.recent_items, session.history_after, session.interactions]);
+  }, [session.id, session.items, session.recent_items, session.history_after, session.interactions, renderStart]);
   // Rows also grow after their own commits (a body arriving, a row expanding); a pinned view follows them.
   useEffect(() => {
     const el = scroller.current, content = log.current;
@@ -881,6 +913,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
       index = current.items.findIndex(item => item.id === id);
     }
     if (index < 0) return false;
+    if (!hydrated) flushSync(() => setHydrated(true));
     if (!compactWindow && index < visibleStart) {
       atBottom.current = false;
       flushSync(() => setFirstVisible(current.items[transcriptWindowStart(current.items, index + 1)]?.id));
@@ -962,6 +995,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
    */
   async function jumpTo(ids: readonly string[]) {
     setSinceMark(undefined);
+    if (!hydrated) flushSync(() => setHydrated(true));
     const root = log.current;
     if (!root) return;
     const folds = [...root.querySelectorAll<HTMLElement>('[data-history-items]')];
@@ -1101,8 +1135,8 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     <ReplyContext.Provider value={replyTools}>
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        {viewed ? <SubagentBar session={session} subagent={viewed} badge={project?.badge} leading={leading} onBack={backToThread} /> : <TaskHeader spawnerName={spawnedBy?.name} spawnerBadge={spawnedBy?.badge} leading={leading} session={session} project={project} state={state} changes={changes} evidenceAvailable={turnEvidence.available} evidenceError={turnEvidence.error} failures={failures} failureCause={why?.cause} sheetOpen={sheetOpen} onOpenChanges={openChanges} chartsOpen={chartsOpen} onToggleCharts={toggleCharts} artifactsOpen={artifactsOpen} onToggleArtifacts={toggleArtifacts} terminal={settings.terminal} terminalOpen={terminalOpen} onTerminal={onTerminal} onMcp={setMcpOpen} />}
-        {mcpOpen && <McpTaskDialog sessionId={session.id} snapshot={session.mcp_status} onClose={() => setMcpOpen(false)} />}
+        {viewed ? <Suspense fallback={null}><SubagentBar session={session} subagent={viewed} badge={project?.badge} leading={leading} onBack={backToThread} /></Suspense> : <TaskHeader spawnerName={spawnedBy?.name} spawnerBadge={spawnedBy?.badge} leading={leading} session={session} project={project} state={state} changes={changes} evidenceAvailable={turnEvidence.available} evidenceError={turnEvidence.error} failures={failures} failureCause={why?.cause} sheetOpen={sheetOpen} onOpenChanges={openChanges} chartsOpen={chartsOpen} onToggleCharts={toggleCharts} artifactsOpen={artifactsOpen} onToggleArtifacts={toggleArtifacts} terminal={settings.terminal} terminalOpen={terminalOpen} onTerminal={onTerminal} onMcp={setMcpOpen} />}
+        {mcpOpen && <Suspense fallback={null}><McpTaskDialog sessionId={session.id} snapshot={session.mcp_status} onClose={() => setMcpOpen(false)} /></Suspense>}
 
         {sinceMark && sinceSummary && !historyLoading && !viewed && (
           <div className="shrink-0 px-3 pt-2 sm:px-4 md:px-6">
@@ -1112,10 +1146,10 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
         {/* 8px below the bar before the conversation clips, so scrolled content never runs into the header. */}
         <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
           {/* The subagent shown in the Thread's place, over its conversation, which keeps its place beneath. */}
-          {viewed && <SubagentView session={session} subagent={viewed} />}
+          {viewed && <Suspense fallback={null}><SubagentView session={session} subagent={viewed} /></Suspense>}
           {/* Its scroll padding clears the dock's 40px overlap, so a row focused near the foot scrolls out from under the composer's fade. Its opaque canvas lets Chrome composite the scroll at 1x (LCD text) instead of repainting every frame. */}
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling, including paging at its upper edge. */}
-          <section aria-label="Conversation" inert={!!viewed} className="min-h-0 flex-1 scroll-pb-12 bg-canvas overflow-x-hidden overflow-y-auto overscroll-contain will-change-scroll" ref={scroller} onScroll={onScroll} tabIndex={0} onPointerDownCapture={e => { toward(null); onConversationPointerDown(e); }} onClickCapture={onConversationClick}
+          <section aria-label="Conversation" inert={!!viewed} className="min-h-0 flex-1 scroll-pb-12 bg-canvas overflow-x-hidden overflow-y-auto overscroll-contain will-change-scroll [contain:size_layout_style]" ref={scroller} onScroll={onScroll} tabIndex={0} onPointerDownCapture={e => { toward(null); onConversationPointerDown(e); }} onClickCapture={onConversationClick}
             onKeyDown={e => {
               if (e.defaultPrevented) return;
               if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) { toward('older'); if (nearEarlier(e.currentTarget)) void loadEarlier(); }
@@ -1178,7 +1212,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
               {rewindAt && active && connected && <RewindPanel session={session} userItemId={rewindAt.userItemId} anchor={rewindAt.anchor} onClose={() => setRewindAt(null)} />}
               {session.rewind && <RewindHold session={session} />}
               {editError && <Note tone="error" role="alert">{editError}</Note>}
-              {fork && active && connected && <ForkPicker session={session} userItemId={fork.userItemId} anchor={fork.anchor} onClose={() => setFork(null)} onForked={result => { setFork(null); onSessionUpdate(result); actions.select(result.id); }} />}
+              {fork && active && connected && <Suspense fallback={null}><ForkPicker session={session} userItemId={fork.userItemId} anchor={fork.anchor} onClose={() => setFork(null)} onForked={result => { setFork(null); onSessionUpdate(result); actions.select(result.id); }} /></Suspense>}
               {session.history_after && <output className="flex items-center gap-2 text-caption text-muted">{historyRequest?.direction === 'newer' && historyRequest.loading ? <><Spinner />Loading newer messages…</> : 'Scroll down for newer messages'}</output>}
               {cards.map((i) => (
                 <Collapse key={i.id} open={session.interactions.some((x) => x.id === i.id && carded(x))} className="-mt-4" inner="pt-4" onClosed={() => setLingering((l) => l.filter((x) => x.id !== i.id))}>
@@ -1242,7 +1276,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
       <Contained what="This panel" of={chartsOpen}>{chartsPresence.mounted && project && <Suspense fallback={null}><PinnedChartsPanel project={project} inline={sidePanelInline} open={chartsOpen} onClose={closeCharts} onClosed={chartsPresence.onClosed} /></Suspense>}</Contained>
       <Contained what="This panel" of={artifactsOpen}>{artifactsPresence.mounted && <Suspense fallback={null}><ArtifactsPanel sessionId={session.id} revision={session.artifacts_revision ?? 0} inline={sidePanelInline} open={artifactsOpen} onClose={closeArtifacts} onClosed={artifactsPresence.onClosed} onOpen={preview.open} /></Suspense>}</Contained>
       <Contained what="This panel" of={!!output}>{outputPresence.mounted && outputView && <CommandOutputPanel output={outputView} inline={sidePanelInline} open={!!output} onClose={closeOutput} onClosed={outputPresence.onClosed} />}</Contained>
-      <Contained what="This panel" of={!!preview.selection}>{previewPresence.mounted && previewView && !sheetOpen && <FilePreview selection={previewView} open={!!preview.selection} sessionId={session.id} workdir={session.workdir} inline={sidePanelInline} onClose={() => closePreview()} onClosed={previewClosed} onReload={preview.reload} changes={changes} readOnly={readOnly(session)} onChanges={openChanges} onComment={(path, line) => openTurnChanges({ files: [path], latest: false, line })} onReverted={() => setChangesTick((t) => t + 1)} />}</Contained>
+      <Contained what="This panel" of={!!preview.selection}>{previewPresence.mounted && previewView && !sheetOpen && <Suspense fallback={null}><FilePreview selection={previewView} open={!!preview.selection} sessionId={session.id} workdir={session.workdir} inline={sidePanelInline} onClose={() => closePreview()} onClosed={previewClosed} onReload={preview.reload} changes={changes} readOnly={readOnly(session)} onChanges={openChanges} onComment={(path, line) => openTurnChanges({ files: [path], latest: false, line })} onReverted={() => setChangesTick((t) => t + 1)} /></Suspense>}</Contained>
     </div>
     </ReplyContext.Provider>
     </GitLabItemsContext.Provider>
@@ -1255,7 +1289,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     </SessionContext.Provider>
     </FileReferencesProvider>
   );
-}
+}, (prev, next) => !!next.leaving && prev.session === next.session);
 
 const NO_WAITING: Interaction[] = [];
 
