@@ -4,7 +4,8 @@ import { taskName, type Badge, type SessionDetail, type Subagent } from '../api'
 import { awaitsUser } from '../lib/transcript';
 import { subagentName as agentName } from '../lib/subagents';
 import { BAR_ROW, BAR_BOX, ProjectBadge, STATE_LABELS, useMedia } from './common';
-import { AgentTranscriptView, NOT_STOPPING, STATUS_LABEL, StopSubagent, SubagentMark, Took, useActions, useScope } from './Subagents';
+import { NOT_STOPPING, STATUS_LABEL, SubagentMark, Took, useActions, useScope } from './Subagents';
+import { AgentTranscriptView, StopSubagent } from './SubagentSheet';
 import { Button } from './ui/button';
 import { PHONE } from './ui/dialog';
 import { Menu, type ActionItem } from './ui/menu';

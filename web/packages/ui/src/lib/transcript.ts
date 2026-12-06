@@ -4,7 +4,12 @@
 // run in node.
 
 import { lineCountsText } from './cost.ts';
-import { isChartCall } from './chart.ts';
+export const CHART_TOOL = 'uam_chart';
+
+/** A completed `uam_chart` call has a chart card; a refused one is an ordinary failed call. */
+export function isChartCall(item: Item): boolean {
+  return item.kind === 'tool' && item.tool?.name === CHART_TOOL && item.tool.status === 'completed';
+}
 import { isSurfaceCall } from './surface.ts';
 import { isRealUserTurn, openCall } from './turnState.ts';
 import type { Interaction, InteractionState, Item, Subagent, ToolCall, TurnTiming } from '../api';

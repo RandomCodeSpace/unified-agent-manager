@@ -74,6 +74,7 @@ func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) glabSt
 	} else {
 		gate = glabGate{Host: m.defaultGitLabHost(ctx), api: api}
 		if gate.Host == "" {
+			m.glab.clearNoAuth("")
 			out.Message = "No GitLab instance is configured. Add a GitLab host in Settings, or set GITLAB_HOST on the UAM server."
 			return out
 		}
@@ -83,6 +84,7 @@ func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) glabSt
 			gate.base, gate.Dir = projGate.base, projGate.Dir
 		}
 	}
+	m.glab.clearNoAuth(gate.Host)
 	out.AuthSource = api.source(ctx, gate.Host, gate.Dir)
 	if out.AuthSource == gitLabAuthNone {
 		out.Hostname = gate.Host

@@ -10,7 +10,7 @@ import { LARGE_CHANGE, commentsMessage, emptyReview, fileDigest, parseReview, re
 import { Highlighted, LineCounts, Note, Skeleton } from './common';
 import { lineCountsText } from '../lib/cost';
 import { FileIcon } from './FileIcon';
-import { PanelHeader, SidePanel } from './Subagents';
+import { PanelHeader, SidePanel } from './ui/side-panel';
 import { Button, rowClass } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { AlertDialog, useConfirm } from './ui/dialog';

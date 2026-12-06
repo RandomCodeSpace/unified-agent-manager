@@ -177,3 +177,74 @@ export function stripInlineMarkdown(text: string): string {
     .replace(/\[([^[\]\n]+)\]\([^()\n]+\)/g, '$1')
     .replace(/`([^`\n]+)`|\*\*([^*\n]+)\*\*|(?<!\w)__([^_\n]+)__(?!\w)/g, (_, code: string | undefined, bold: string | undefined, under: string | undefined) => code ?? bold ?? under ?? '');
 }
+
+export type SimpleInline =
+  | { kind: 'text'; value: string }
+  | { kind: 'code'; value: string }
+  | { kind: 'strong'; value: string };
+
+const BLOCK_OPEN = /^(?:[-+*#>|=]|\d{1,9}[.)](?:\s|$))/;
+const UNSAFE_PROSE = /[<>[\]&~\\_@|]|:\/\/|www\.|mailto:|xmpp:/i;
+const ALNUM = /^[A-Za-z0-9]$/;
+
+/**
+ * Zero-alloc scanner for a single-line paragraph containing only plain text, single-backtick
+ * `inline code`, and unambiguous `**bold**` (flanked by alphanumeric characters inside, matching
+ * CommonMark §6.2). Returns null whenever any block syntax, link, URL, HTML, entity, escape,
+ * underline emphasis, strikethrough, or unclosed delimiter may apply so the caller falls back to unified.
+ */
+export function parseSimpleParagraph(raw: string): SimpleInline[] | null {
+  if (!raw || raw.includes('\n') || raw.includes('\r') || raw[0] === ' ' || raw[0] === '\t') return null;
+  const text = raw.trimEnd();
+  if (!text || BLOCK_OPEN.test(text)) return null;
+  const out: SimpleInline[] = [];
+  let start = 0;
+  const pushPlain = (end: number): boolean => {
+    if (end <= start) return true;
+    const value = text.slice(start, end);
+    if (UNSAFE_PROSE.test(value)) return false;
+    out.push({ kind: 'text', value });
+    return true;
+  };
+  for (let i = 0; i < text.length; ) {
+    const ch = text[i];
+    if (ch === '`') {
+      if (text[i + 1] === '`') return null;
+      const close = text.indexOf('`', i + 1);
+      if (close <= i + 1 || text[close + 1] === '`') return null;
+      const code = text.slice(i + 1, close);
+      if (code.length >= 2 && code[0] === ' ' && code[code.length - 1] === ' ') return null;
+      if (!pushPlain(i)) return null;
+      out.push({ kind: 'code', value: code });
+      i = close + 1;
+      start = i;
+    } else if (ch === '*') {
+      if (text[i + 1] !== '*' || !ALNUM.test(text[i + 2] ?? '')) return null;
+      const close = text.indexOf('**', i + 2);
+      if (close < 0 || text[close + 2] === '*') return null;
+      const inner = text.slice(i + 2, close);
+      if (inner.includes('*') || inner.includes('`') || !ALNUM.test(inner[inner.length - 1]) || UNSAFE_PROSE.test(inner)) return null;
+      if (!pushPlain(i)) return null;
+      out.push({ kind: 'strong', value: inner });
+      i = close + 2;
+      start = i;
+    } else {
+      i++;
+    }
+  }
+  if (!pushPlain(text.length)) return null;
+  return out;
+}
+
+/**
+ * True when the fenced block spanning `text[start, end)` has its closing fence: same character,
+ * at least as long as the opening (CommonMark). While a reply streams, an open fence parses as
+ * a code block that runs to the end of the text, and a diagram of half a fence is noise.
+ */
+export function fenceClosed(text: string, start: number, end: number): boolean {
+  const block = text.slice(start, end);
+  const open = /^[ \t>]*(`{3,}|~{3,})/.exec(block);
+  if (!open) return true; // an indented code block has no fence to close
+  const close = /\n[ \t>]*(`{3,}|~{3,})[ \t]*$/.exec(block);
+  return !!close && close[1].startsWith(open[1][0]) && close[1].length >= open[1].length;
+}

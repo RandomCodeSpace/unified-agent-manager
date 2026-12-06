@@ -148,7 +148,7 @@ export function reducer(state: State, action: Action): State {
     case 'select': {
       if (action.id === state.selectedId) return state;
       const cached = action.cached?.id === action.id && action.cached.representation === 'compact-v1' && action.cached.epoch ? action.cached : undefined;
-      return { ...state, selectedId: action.id, detail: null, previous: action.id ? (cached ?? state.detail ?? state.previous) : null, previousCached: !!cached, detailSeq: -1, bodyVersions: {}, detailGeneration: state.detailGeneration + 1, agents: {}, agentSteps: {}, historyRequest: null, historyItemSeq: {}, itemSeq: -1 };
+      return { ...state, selectedId: action.id, detail: null, previous: action.id ? (cached ?? state.detail ?? state.previous) : null, previousCached: !!cached, connection: state.connection === 'connected' ? 'connecting' : state.connection, detailSeq: -1, bodyVersions: {}, detailGeneration: state.detailGeneration + 1, agents: {}, agentSteps: {}, historyRequest: null, historyItemSeq: {}, itemSeq: -1 };
     }
     case 'connection': {
       if (state.connection === action.status) return state;

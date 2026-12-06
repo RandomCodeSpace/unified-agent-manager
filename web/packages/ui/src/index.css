@@ -1477,6 +1477,12 @@
   .diff .slice {
     content-visibility: auto;
   }
+  /* Settled historical turns skip off-screen layout and paint while remembering their measured height. */
+  [role='log'] [data-reply]:not(:last-child) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 180px;
+    overflow-clip-margin: 12px;
+  }
   .diff caption,
   .diff .head {
     padding: 6px 12px;

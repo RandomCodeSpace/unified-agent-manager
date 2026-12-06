@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useLayoutEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { UPDATE_EVENTS, isStatus, type ApiClient, type Aside, type SessionDetail, type SnapshotData, type UpdateData } from '../api';
 import { loggedIn, type Action, type Auth } from '../state';
 import { keepAside, rereadAsides } from '../components/AskAside';
@@ -46,13 +46,15 @@ export function useEventStream({ api, auth, selectedId, dispatch, recentTasks, s
   // Whether the stream has been down since it last opened.
   const wasDown = useRef(false);
 
-  // One EventSource at a time, scoped to the selected session.
-  useEffect(() => {
+  // One EventSource at a time, scoped to the selected session. Opened in a layout effect so the request
+  // starts before the browser repaints the outgoing pane rather than waiting for passive effects after paint.
+  useLayoutEffect(() => {
     if (auth !== 'in') return;
     const es = openEventStream(api.eventsUrl(selectedId));
     let alive = true;
     let retry: number | undefined;
     // Opening a stream is a load; a retry after a failure keeps that failure on screen until the snapshot.
+    // On normal thread switches `select` already set `connecting`, so this dispatch is a no-op.
     if (!wasDown.current) dispatch({ type: 'connection', status: 'connecting' });
     // A stream that never sends its snapshot would leave the load on screen for good: it is a lost connection, shown and reopened.
     const stalled = window.setTimeout(() => {

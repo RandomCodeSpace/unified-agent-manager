@@ -11,7 +11,7 @@ import { useScheme } from '../lib/theme';
 import { cn } from '../lib/cn';
 import { EChart } from './EChart';
 import { Note, Skeleton, Spinner, timeAgo, useMedia } from './common';
-import { PanelHeader, SidePanel } from './Subagents';
+import { PanelHeader, SidePanel } from './ui/side-panel';
 import { Button } from './ui/button';
 import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
 import { Popover } from './ui/popover';

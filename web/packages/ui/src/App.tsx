@@ -10,8 +10,9 @@ import { ModelCallsContext } from './components/ModelPhase';
 import { MessageOutcomesContext, MessagePairsContext } from './components/Messages';
 import { Login } from './components/Login';
 import { Home } from './components/Home';
-import { AddProjectDialog, EditProjectDialog } from './components/Projects';
 import { NewTaskPalette } from './components/ProjectPicker';
+const AddProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.AddProjectDialog })));
+const EditProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.EditProjectDialog })));
 import { Brand, CONNECTION_TEXT, Sidebar, SidebarRail, SidebarToggle, type WorkspaceActions } from './components/Sidebar';
 import { cn } from './lib/cn';
 import { newTaskKey, parseDraft, serializeDraft } from './lib/drafts';
@@ -575,6 +576,7 @@ export default function App() {
         rerunOf={taskName(state.sessions.find((s) => s.id === shown.rerun_of) ?? { name: '', title: '' })}
         subagent={shown.id === state.selectedId ? shownAgent : null}
         onSubagent={showAgent}
+        leaving={shown.id !== state.selectedId}
       />
       </DetailsProvider>
     );
@@ -721,7 +723,7 @@ export default function App() {
               onAddProject={actions.onAddProject}
             />
             {dialog?.kind === 'add' && (
-              <AddProjectDialog
+              <Suspense fallback={null}><AddProjectDialog
                 open={dialogOpen}
                 onClose={() => setDialogOpen(false)}
                 onClosed={() => setDialog(null)}
@@ -730,10 +732,10 @@ export default function App() {
                   select(null);
                 }}
                 onExisting={showProject}
-              />
+              /></Suspense>
             )}
             {dialog?.kind === 'edit' && (
-              <EditProjectDialog
+              <Suspense fallback={null}><EditProjectDialog
                 open={dialogOpen}
                 onClose={() => setDialogOpen(false)}
                 onClosed={() => setDialog(null)}
@@ -747,7 +749,7 @@ export default function App() {
                   if (confirmedDetail.current?.project_id === id) confirmedDetail.current = null;
                   dispatch({ type: 'remove_project', id });
                 }}
-              />
+              /></Suspense>
             )}
 
             <AlertDialog

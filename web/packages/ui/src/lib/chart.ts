@@ -3,14 +3,8 @@
  * this supplies ECharts options, CSV and a headline value for a pinned chart.
  */
 import type { EChartsOption } from 'echarts';
-import type { Chart, Item } from '../api';
-
-export const CHART_TOOL = 'uam_chart';
-
-/** A completed `uam_chart` call has a chart card; a refused one is an ordinary failed call. */
-export function isChartCall(item: Item): boolean {
-  return item.kind === 'tool' && item.tool?.name === CHART_TOOL && item.tool.status === 'completed';
-}
+import type { Chart } from '../api';
+export { CHART_TOOL, isChartCall } from './transcript.ts';
 
 /**
  * Series colours: the badge tones (DESIGN.md), each at least 4.5:1 on `raised`. The first four
