@@ -1181,7 +1181,7 @@ func turnFilesKey(workdir string, facts turnFacts, now time.Time) (string, bool)
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\x00%d\x00", workdir, facts.start.UnixNano())
 	stamp := func(p string) bool {
-		fi, err := os.Stat(p)
+		fi, err := os.Stat(p) // #nosec G703 -- read-only stat of the session's own git metadata and edited files to build a cache key.
 		if err != nil {
 			fmt.Fprintf(&b, "%s\x00-\x00", p)
 			return true
@@ -1231,7 +1231,7 @@ func gitDirs(dir string) (top, gitdir, common string, ok bool) {
 				}
 			}
 			common = gitdir
-			if raw, err := os.ReadFile(filepath.Join(gitdir, "commondir")); err == nil {
+			if raw, err := os.ReadFile(filepath.Join(gitdir, "commondir")); err == nil { // #nosec G304 G703 -- git worktree's own commondir file inside the session's repository.
 				if common = strings.TrimSpace(string(raw)); !filepath.IsAbs(common) {
 					common = filepath.Join(gitdir, common)
 				}
