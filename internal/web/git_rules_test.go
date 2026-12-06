@@ -63,12 +63,12 @@ func TestGitRulesSettings(t *testing.T) {
 // The browser shows the default as the instructions' placeholder; its copy must match.
 func TestCommitPromptDefaultMirroredInUI(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join("..", "..", "web", "packages", "ui", "src", "api.ts"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "web", "packages", "ui", "src", "api", "types-platform.ts"))
 	if err != nil {
 		t.Skip(err)
 	}
 	if !strings.Contains(string(data), "export const DEFAULT_COMMIT_PROMPT = `"+defaultCommitPrompt+"`;") {
-		t.Fatal("DEFAULT_COMMIT_PROMPT in api.ts differs from defaultCommitPrompt")
+		t.Fatal("DEFAULT_COMMIT_PROMPT in api/types-platform.ts differs from defaultCommitPrompt")
 	}
 }
 
@@ -108,11 +108,11 @@ func TestMRPromptSetting(t *testing.T) {
 // The browser shows the default as the prompt's placeholder; its copy must match.
 func TestMRPromptDefaultMirroredInUI(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join("..", "..", "web", "packages", "ui", "src", "api.ts"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "web", "packages", "ui", "src", "api", "types-platform.ts"))
 	if err != nil {
 		t.Skip(err)
 	}
 	if !strings.Contains(string(data), "export const DEFAULT_MR_PROMPT = `"+defaultMRPrompt+"`;") {
-		t.Fatal("DEFAULT_MR_PROMPT in api.ts differs from defaultMRPrompt")
+		t.Fatal("DEFAULT_MR_PROMPT in api/types-platform.ts differs from defaultMRPrompt")
 	}
 }

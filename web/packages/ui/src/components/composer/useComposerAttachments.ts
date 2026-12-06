@@ -1,0 +1,240 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type Dispatch,
+  type DragEvent,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
+import { useApi } from '../../ApiContext';
+import {
+  describeError,
+  isStatus,
+  newRequestId,
+  type Model,
+  type PromptSettings,
+  type Question,
+  type SessionDetail,
+} from '../../api';
+import { LIMITS, checkUpload, fileKind, kindOf, mediaNote, type Kind } from '../../lib/attachments';
+import { type Draft } from '../../lib/drafts';
+import { type Pending } from '../Attachments';
+import { IMAGES_ONLY, hasFiles, sentence, storedUpload, type Answering, type NewTask } from './shared';
+
+export function useComposerAttachments({
+  session,
+  newTask,
+  draft,
+  selectedModel,
+  modelLabel,
+  selection,
+  locked,
+  answering,
+  answerFirst,
+  answerImages,
+  files,
+  text,
+  caret,
+  pendingCaretRef,
+  textarea,
+  setNotice,
+}: {
+  session: SessionDetail;
+  newTask?: NewTask;
+  draft: Draft | null;
+  selectedModel?: Model;
+  modelLabel: string;
+  selection: PromptSettings;
+  locked: boolean;
+  answering: Answering | null;
+  answerFirst: string;
+  answerImages: Question['images'] | undefined;
+  files: string[];
+  text: string;
+  caret: number;
+  pendingCaretRef: RefObject<number | null>;
+  textarea: RefObject<HTMLTextAreaElement | null>;
+  setNotice: Dispatch<SetStateAction<string | null>>;
+}) {
+  const api = useApi();
+  const fileInput = useRef<HTMLInputElement>(null);
+  // Finished uploads come back from the draft as done chips; an image shows its stored copy.
+  const [uploads, setUploads] = useState<Pending[]>(() =>
+    (draft?.attachments ?? []).map((a) => storedUpload(api, session.id, a)),
+  );
+  const [dragging, setDragging] = useState(0);
+  const media = selectedModel?.media;
+  const gateNote = mediaNote(media, modelLabel);
+  const activeKinds = uploads.filter((u) => u.status !== 'error').map((u) => u.kind);
+  const patch = (key: string, p: Partial<Pending>) =>
+    setUploads((u) => u.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  // Uploads still in flight; leaving the Task (this composer unmounts) cancels them.
+  const inflight = useRef(new Set<() => void>());
+  // A new Task's attachments wait here, by chip key, until its first Send uploads them; leaving it drops them.
+  const held = useRef(new Map<string, File>());
+  useEffect(() => {
+    const running = inflight.current;
+    return () => {
+      for (const abort of running) abort();
+    };
+  }, []);
+
+  /** `pastedText` is the paste a chip of a long paste holds, for Keep as text. */
+  function addFiles(list: File[], pastedText?: string) {
+    if (locked || !list.length) return;
+    // An answer carries no files unless its question takes images: a drop or paste is refused with the Attach button's reason.
+    if (answering && !answerImages) {
+      setNotice(answerFirst);
+      return;
+    }
+    const picked = answerImages ? list.filter((f) => answerImages.mime_types.includes(f.type)) : list;
+    if (picked.length < list.length) setNotice(IMAGES_ONLY);
+    const kinds: Kind[] = [...activeKinds];
+    const next: Pending[] = [];
+    for (const file of picked) {
+      const key = newRequestId();
+      const sniffed = fileKind(file);
+      const kind: Kind = sniffed === 'image' || sniffed === 'pdf' ? sniffed : 'text';
+      const reason = checkUpload(file, media, kinds, modelLabel);
+      if (reason) {
+        next.push({ key, name: file.name, size: file.size, kind, progress: 0, status: 'error', error: reason });
+        continue;
+      }
+      kinds.push(kind);
+      if (kind === 'image') {
+        const reader = new FileReader();
+        // Only while the chip is still an image: the upload may have come back as text first.
+        reader.onload = () => {
+          const preview = reader.result;
+          if (typeof preview === 'string')
+            setUploads((u) => u.map((x) => (x.key === key && x.kind === 'image' ? { ...x, preview } : x)));
+        };
+        reader.readAsDataURL(file);
+      }
+      if (newTask) {
+        held.current.set(key, file);
+        next.push({ key, name: file.name, size: file.size, kind, progress: 1, status: 'done' });
+        continue;
+      }
+      const up = api.upload(session.id, file, (p) => patch(key, { progress: p }), selection.model);
+      next.push({ key, name: file.name, size: file.size, kind, progress: 0, status: 'uploading', abort: up.abort });
+      inflight.current.add(up.abort);
+      up.done
+        .finally(() => inflight.current.delete(up.abort))
+        .then((a) => {
+          // The service sniffs the bytes: what it stored is the kind, whatever the name said (a text file named .png is text).
+          // An image the name did not reveal has no thumbnail of its own yet; it shows the stored copy.
+          const stored = kindOf(a.mime);
+          setUploads((u) =>
+            u.map((x) =>
+              x.key === key
+                ? {
+                    ...x,
+                    status: 'done',
+                    id: a.id,
+                    progress: 1,
+                    name: a.name,
+                    size: a.size ?? file.size,
+                    kind: stored,
+                    preview: stored === 'image' ? (x.preview ?? api.attachmentUrl(session.id, a.id)) : undefined,
+                    abort: undefined,
+                  }
+                : x,
+            ),
+          );
+        })
+        .catch((e) => {
+          if (isStatus(e, 0) && e.message === 'Upload cancelled') return;
+          patch(key, { status: 'error', error: sentence(describeError(e)), abort: undefined });
+        });
+    }
+    setUploads((u) => [...u, ...(pastedText === undefined ? next : next.map((n) => ({ ...n, text: pastedText })))]);
+  }
+
+  function removeUpload(key: string) {
+    uploads.find((u) => u.key === key)?.abort?.();
+    held.current.delete(key);
+    setUploads((u) => u.filter((x) => x.key !== key));
+  }
+
+  /** Keep as text: the paste goes into the message at the caret, as the paste itself would have. */
+  function keepAsText(u: Pending, updateText: (next: string, nextCaret: number) => void) {
+    const pasted = u.text ?? '';
+    removeUpload(u.key);
+    pendingCaretRef.current = caret + pasted.length;
+    updateText(text.slice(0, caret) + pasted + text.slice(caret), caret + pasted.length);
+    textarea.current?.focus();
+  }
+
+  const dragProps = {
+    onDragEnter: (e: DragEvent) => {
+      if (locked || !hasFiles(e)) return;
+      e.preventDefault();
+      setDragging((d) => d + 1);
+    },
+    onDragOver: (e: DragEvent) => {
+      if (locked || !hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (locked || !hasFiles(e)) return;
+      setDragging((d) => Math.max(0, d - 1));
+    },
+    onDrop: (e: DragEvent) => {
+      if (locked || !hasFiles(e)) return;
+      e.preventDefault();
+      setDragging(0);
+      addFiles(Array.from(e.dataTransfer.files));
+    },
+  };
+
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    if (locked) return;
+    const pasted = Array.from(e.clipboardData.files);
+    if (pasted.length) {
+      e.preventDefault();
+      addFiles(pasted);
+      return;
+    }
+    // A long paste goes as a file the agent reads in parts; an answer carries no files, so it keeps the text.
+    const t = e.clipboardData.getData('text/plain');
+    const file = new File([t], 'pasted-text.txt', { type: 'text/plain' });
+    if (answering || file.size <= LIMITS.pasteFile) return;
+    e.preventDefault();
+    addFiles([file], t);
+  }
+
+  const uploadsFull = activeKinds.length >= LIMITS.count;
+  const fullReason = uploadsFull ? `A message carries at most ${LIMITS.count} attachments.` : '';
+  const attachReason = answering && !answerImages ? answerFirst : fullReason;
+  const uploading = uploads.some((u) => u.status === 'uploading');
+  const refused = uploads.some((u) => u.status === 'error');
+  const attachmentIds = uploads.flatMap((u) => (u.status === 'done' && u.id ? [u.id] : []));
+  const extras = {
+    ...(files.length ? { files } : {}),
+    ...(attachmentIds.length ? { attachments: attachmentIds } : {}),
+  };
+
+  return {
+    fileInput,
+    uploads,
+    setUploads,
+    dragging,
+    media,
+    gateNote,
+    held,
+    addFiles,
+    removeUpload,
+    keepAsText,
+    dragProps,
+    onPaste,
+    attachReason,
+    uploading,
+    refused,
+    attachmentIds,
+    extras,
+  };
+}

@@ -1,0 +1,315 @@
+import {
+  Archive,
+  ChevronRight,
+  CircleCheck,
+  Clock,
+  CornerDownLeft,
+  Eye,
+  MessageCircleQuestion,
+  Pause,
+  ShieldQuestionMark,
+  Square,
+  TriangleAlert,
+} from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { taskName, type Badge, type BadgeColor, type SessionState, type SessionSummary } from '../../api';
+import { cn } from '../../lib/cn';
+import { COMPACT_FROM, formatCount, fullNumber } from '../../lib/cost';
+import type { BlockTone } from '../ui/blocks';
+import { chipVariants } from '../ui/chip';
+import { Spinner } from '../ui/spinner';
+
+export const STATE_LABELS: Record<SessionState, string> = {
+  idle: 'Idle',
+  starting: 'Starting',
+  working: 'Working',
+  awaiting_permission: 'Needs permission',
+  awaiting_answer: 'Needs answer',
+  completed: 'Finished',
+  cancelled: 'Stopped',
+  failed: 'Error',
+  interrupted: 'Interrupted',
+  closed: 'Idle',
+};
+
+export type Tone = 'accent' | 'attention' | 'success' | 'error' | 'warning' | 'muted' | 'faint';
+
+export const TONE_TEXT: Record<Tone, string> = {
+  accent: 'text-accent',
+  attention: 'text-attention',
+  success: 'text-success',
+  error: 'text-error',
+  warning: 'text-warning',
+  muted: 'text-muted',
+  // Faint text is muted text: the faint colour is for glyphs only (it is under AA for words).
+  faint: 'text-muted',
+};
+
+const TONE_BG: Record<Tone, string> = {
+  accent: 'bg-accent',
+  attention: 'bg-attention',
+  success: 'bg-success',
+  error: 'bg-error',
+  warning: 'bg-warning',
+  muted: 'bg-muted',
+  faint: 'bg-faint',
+};
+
+/**
+ * The top bars (DESIGN.md Thread header, Sidebar): the 44px row keeps its box, and inside it a 36px box flat on its
+ * ground, 4px from the row's top and bottom, so the sidebar's and the Thread's top rows line up.
+ */
+export const BAR_ROW = 'relative z-10 flex h-header shrink-0 items-center px-1.5 sm:px-2';
+export const BAR_BOX = 'flex h-9 min-w-0 flex-1 items-center gap-1.5 pr-1 pl-1.5';
+/** The same bar as the header of a view that scrolls beneath it (Settings, Routines, a loading pane): `.pane-header` adds the canvas and the scroll fade. */
+export const VIEW_BAR = `pane-header ${BAR_ROW}`;
+
+export const INTERRUPTED_TEXT = 'UAM stopped while this turn was running; it was not resumed or resent.';
+
+/**
+ * A native disclosure's summary with the app's chevron: the browser's own marker is hidden everywhere (index.css).
+ * The chevron turns with its own `<details>`, so one disclosure inside another keeps its own. Tactile: a tonal fill on
+ * hover and press (no transition), drawn 4px past the text on each side so nothing moves.
+ */
+export function Summary({ className, children }: Readonly<{ className?: string; children: ReactNode }>) {
+  return (
+    <summary
+      className={cn(
+        '-mx-1 flex cursor-pointer list-none items-center gap-1.5 rounded-sm px-1 hover:bg-fill-hover active:bg-fill-strong [&::-webkit-details-marker]:hidden',
+        className,
+      )}
+    >
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted transition-transform duration-160 [[open]>summary>&]:rotate-z-90"
+      />
+      {children}
+    </summary>
+  );
+}
+
+/**
+ * The same quiet ring used by requests and buttons, at 14px for task activity.
+ * Its one transform animation stops under the app's reduced-motion setting.
+ */
+export function WorkingMark({ className }: Readonly<{ className?: string }>) {
+  return <Spinner className={cn('size-3.5 border-2 border-current/22 border-t-current text-accent', className)} />;
+}
+
+/** Model work on the strip's live line: a 7px ink dot that breathes (opacity and scale only); still under reduced motion. */
+export function BreathingDot() {
+  return (
+    <span
+      aria-hidden="true"
+      data-breathing-dot=""
+      className="inline-block size-[7px] shrink-0 animate-breathe rounded-full bg-ink motion-reduce:animate-none"
+    />
+  );
+}
+
+/**
+ * A Thread's state in a word (DESIGN.md State labels), by how much it asks of the owner: `now` waits on them and is the
+ * one filled tag, in `attention` like the request's own chip and the Needs you count; `live` and `bad` colour the glyph and the word; `done` colours only the glyph; `off` has no colour.
+ */
+const STATUS_MARKS = {
+  'Needs answer': { icon: MessageCircleQuestion, tone: 'text-attention', rung: 'now' },
+  'Needs permission': { icon: ShieldQuestionMark, tone: 'text-attention', rung: 'now' },
+  Starting: { icon: WorkingMark, tone: 'text-accent', rung: 'live' },
+  Working: { icon: WorkingMark, tone: 'text-accent', rung: 'live' },
+  Finished: { icon: CircleCheck, tone: 'text-success', rung: 'done' },
+  Error: { icon: TriangleAlert, tone: 'text-error', rung: 'bad' },
+  Interrupted: { icon: Pause, tone: 'text-warning', rung: 'bad' },
+  Stopped: { icon: Square, tone: 'text-faint', rung: 'off' },
+  Idle: { icon: Clock, tone: 'text-faint', rung: 'off' },
+  Settled: { icon: CircleCheck, tone: 'text-faint', rung: 'off' },
+  Archived: { icon: Archive, tone: 'text-faint', rung: 'off' },
+} as const;
+export type StatusWord = keyof typeof STATUS_MARKS;
+
+/** The state label of a Thread row and of the Thread header. An unread Finished keeps the word and takes its own glyph and `ink`. */
+export function StateLabel({
+  status,
+  unread = false,
+  bare = false,
+  text = status,
+  icon,
+  title,
+  className,
+}: Readonly<{
+  status: StatusWord;
+  unread?: boolean;
+  /** The glyph alone, the word for screen readers (the phone's Thread header). */ bare?: boolean;
+  /** The word in place of the state's ("Stopped: credit limit"). */ text?: string;
+  /** The glyph in place of the state's. */ icon?: ReactNode;
+  title?: string;
+  className?: string;
+}>) {
+  const { icon: Icon, tone, rung } = STATUS_MARKS[status];
+  const fresh = unread && status === 'Finished';
+  const glyph =
+    icon ??
+    (fresh ? (
+      <Eye aria-hidden="true" className="size-3.5 shrink-0 text-badge-teal" />
+    ) : (
+      <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', tone)} />
+    ));
+  // The glyph springs in when the state changes in place, never when the label first appears: lists and Thread switches stay immediate.
+  const shown = `${status}:${fresh}`;
+  const [prev, setPrev] = useState(shown);
+  const [swapped, setSwapped] = useState(false);
+  if (shown !== prev) {
+    setPrev(shown);
+    setSwapped(true);
+  }
+  return (
+    <span
+      title={title}
+      data-rung={rung}
+      className={cn(
+        'flex shrink-0 items-center gap-1 text-caption font-normal whitespace-nowrap',
+        // The one filled tag is the attention Chip's own classes. -my-0.5: the 20px tag takes a text line's room, so a row with one keeps its two lines where every row has them.
+        rung === 'now' && !bare && [chipVariants({ tone: 'attention' }), '-my-0.5 gap-1 rounded-full font-medium'],
+        (rung === 'live' || rung === 'bad') && tone,
+        (rung === 'done' || rung === 'off') && (fresh ? 'font-medium text-ink' : 'text-muted'),
+        className,
+      )}
+    >
+      <span key={shown} className={cn('flex shrink-0', swapped && 'animate-glyph-in')}>
+        {glyph}
+      </span>
+      {bare ? <span className="sr-only">{text}</span> : text}
+    </span>
+  );
+}
+
+// Full class names so Tailwind emits every tone (DESIGN.md Badges).
+const BADGE_BG: Record<BadgeColor, string> = {
+  red: 'bg-badge-red',
+  orange: 'bg-badge-orange',
+  amber: 'bg-badge-amber',
+  lime: 'bg-badge-lime',
+  green: 'bg-badge-green',
+  teal: 'bg-badge-teal',
+  cyan: 'bg-badge-cyan',
+  blue: 'bg-badge-blue',
+  violet: 'bg-badge-violet',
+  pink: 'bg-badge-pink',
+};
+
+/** A badge tone as text: a Project's name on its Thread row, a subagent's name in its identity tone. */
+export const BADGE_TEXT: Record<BadgeColor, string> = {
+  red: 'text-badge-red',
+  orange: 'text-badge-orange',
+  amber: 'text-badge-amber',
+  lime: 'text-badge-lime',
+  green: 'text-badge-green',
+  teal: 'text-badge-teal',
+  cyan: 'text-badge-cyan',
+  blue: 'text-badge-blue',
+  violet: 'text-badge-violet',
+  pink: 'text-badge-pink',
+};
+
+/** A Project's mark: an 8px dot in its tone, in a 16px slot. Decorative; the name beside it carries the meaning. */
+export function ProjectBadge({ badge, className }: Readonly<{ badge: Badge; className?: string }>) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn('mx-1 inline-block size-2 shrink-0 rounded-full', BADGE_BG[badge.color], className)}
+    />
+  );
+}
+
+export const DOT_TONE: Record<BlockTone, Tone> = {
+  success: 'success',
+  accent: 'accent',
+  warning: 'warning',
+  error: 'error',
+  attention: 'attention',
+  none: 'muted',
+};
+
+/** A tiny dot in a tone; used for connection status and unread marks. */
+export function Dot({ tone, className }: Readonly<{ tone: Tone; className?: string }>) {
+  return (
+    <span
+      aria-hidden="true"
+      data-tone={tone}
+      className={cn('inline-block size-2 shrink-0 rounded-full', TONE_BG[tone], className)}
+    />
+  );
+}
+
+export function SubagentIdleIcon({ className }: Readonly<{ className?: string }>) {
+  return <CornerDownLeft aria-hidden="true" className={cn('size-3.5', className)} />;
+}
+
+/** Display name: name, else title, else a placeholder that says whether the server is making a title. */
+export function TaskTitle({ session, className }: Readonly<{ session: SessionSummary; className?: string }>) {
+  const name = taskName(session);
+  if (name) return <span className={className}>{name}</span>;
+  return (
+    <span className={cn('text-muted', className)}>{session.title_pending ? 'Waiting for a title…' : 'New thread'}</span>
+  );
+}
+
+/** Visually hidden separator so adjacent labels do not run together in accessible names. */
+export function Sep() {
+  return <span className="sr-only">, </span>;
+}
+
+/** A token, credit or other count in the one format (`formatCount`, or `format`); once compacted, its exact value is the title. */
+export function Num({ value, format = formatCount }: Readonly<{ value: number; format?: (n: number) => string }>) {
+  const text = format(value);
+  return Math.abs(value) >= COMPACT_FROM ? <span title={fullNumber(value)}>{text}</span> : <>{text}</>;
+}
+
+/** "+12 −3": a change's line counts, coloured, in the one format. */
+export function LineCounts({ additions, deletions }: Readonly<{ additions: number; deletions: number }>) {
+  return (
+    <>
+      <span className="text-success">
+        +<Num value={additions} />
+      </span>{' '}
+      <span className="text-error">
+        −<Num value={deletions} />
+      </span>
+    </>
+  );
+}
+
+/** GitLab's mark (Tabler `brand-gitlab`, MIT), drawn on Lucide's grid and stroke. */
+export function GitLabMark({ className }: Readonly<{ className?: string }>) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn('inline size-3.5 shrink-0 align-[-2px]', className)}
+    >
+      <path d="M21 14l-9 7l-9 -7l3 -11l3 7h6l3 -7l3 11" />
+    </svg>
+  );
+}
+
+/** GitHub's mark (Tabler `brand-github`, MIT), drawn like GitLabMark. */
+export function GitHubMark({ className }: Readonly<{ className?: string }>) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn('inline size-3.5 shrink-0 align-[-2px]', className)}
+    >
+      <path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5" />
+    </svg>
+  );
+}

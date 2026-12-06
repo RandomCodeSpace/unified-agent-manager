@@ -1,0 +1,474 @@
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { useApi } from '../../ApiContext';
+import {
+  describeError,
+  readOnly,
+  type Changes as ChangesData,
+  type Item,
+  type Project,
+  type SessionDetail,
+} from '../../api';
+import { registerRealWorkdir } from '../../lib/markdown';
+import { completedChanges } from '../../lib/transcript';
+import { useFilePreview } from '../../lib/useFilePreview';
+import type { ChangesPlace, ChangesTurn } from '../Changes';
+import { CommandOutputPanel, type CommandOutput } from '../CommandOutput';
+import { Contained } from '../VisualBoundary';
+import { usePresence } from '../ui/collapse';
+
+// Go to file and the file panel load apart from the Thread: with their first opening, or once an open
+// Thread is idle. The module, once here, is rendered directly: it never suspends, so an open never
+// waits for React's fallback throttle (about 300 ms) the lazy wrappers incur on their first render.
+/** The lazy side panels that have rendered once: a lazy wrapper's first render suspends, to an empty fallback. */
+const lazyShown = new Set<'changes' | 'charts' | 'artifacts'>();
+/** The Changes sheet brings the diff library: it loads with the first sheet opened, or in the idle time after a Task renders. */
+const ChangesSheet = lazy(() =>
+  import('../Changes').then((m) => {
+    lazyShown.add('changes');
+    return { default: m.ChangesSheet };
+  }),
+);
+/** The pinned charts load with their first opening, never with the Task. */
+const PinnedChartsPanel = lazy(() =>
+  import('../Chart').then((m) => {
+    lazyShown.add('charts');
+    return { default: m.PinnedChartsPanel };
+  }),
+);
+const ArtifactsPanel = lazy(() =>
+  import('../Artifacts').then((m) => {
+    lazyShown.add('artifacts');
+    return { default: m.ArtifactsPanel };
+  }),
+);
+const FilePreview = lazy(() => import('../FilePreview').then((m) => ({ default: m.FilePreview })));
+
+export function useTaskSidePanels({
+  session,
+  live,
+  liveItems,
+  historyGeneration,
+  active,
+  sheetOpen,
+  sidePanelInline,
+  onSheet,
+  changesRequest,
+  scrollerRef,
+}: {
+  session: SessionDetail;
+  live: boolean;
+  liveItems: Item[];
+  historyGeneration: number;
+  active: boolean;
+  sheetOpen: boolean;
+  sidePanelInline: boolean;
+  onSheet: (open: boolean, restoreFocus?: boolean) => void;
+  changesRequest?: { id: string; at: number } | null;
+  scrollerRef: RefObject<HTMLElement | null>;
+}) {
+  const api = useApi();
+  const [changes, setChanges] = useState<ChangesData | null>(null);
+  const [changesError, setChangesError] = useState<string | null>(null);
+  const [changesTick, setChangesTick] = useState(0);
+  /** The Project's pinned charts beside the conversation, a right panel like Files. */
+  const [chartsOpen, setChartsOpen] = useState(false);
+  /** The Thread's published pages beside the conversation, a right panel like the pinned charts. */
+  const [artifactsOpen, setArtifactsOpen] = useState(false);
+  /** A command's output in its side panel; like the other right panels, it replaces them. */
+  const [output, setOutput] = useState<CommandOutput | null>(null);
+
+  const alive = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const previewOpened = useCallback(() => {
+    setChartsOpen(false);
+    setArtifactsOpen(false);
+    setOutput(null);
+    onSheet(false);
+  }, [onSheet]);
+  // Paths written through the folder's real path (symbolic links resolved) name the same files.
+  registerRealWorkdir(session.workdir, session.real_workdir);
+  const preview = useFilePreview(
+    session.id,
+    `${session.workdir}:${session.epoch}:${historyGeneration}`,
+    active,
+    previewOpened,
+    scrollerRef,
+  );
+  const closePreview = preview.close;
+  useLayoutEffect(() => {
+    if (sheetOpen || chartsOpen || artifactsOpen || output) closePreview(false);
+  }, [sheetOpen, chartsOpen, artifactsOpen, output, closePreview]);
+  // The Changes sheet can open from outside the header (a settle guard); it replaces the other panels.
+  if (sheetOpen && chartsOpen) setChartsOpen(false);
+  if (sheetOpen && artifactsOpen) setArtifactsOpen(false);
+  if (sheetOpen && output) setOutput(null);
+
+  // The badge count follows turn boundaries, completed file-changing tools and captured turn changes. The open sheet
+  // also reports its refreshed default list; a tool completion during a badge read queues another.
+  const fetching = useRef(false);
+  const again = useRef(false);
+  useEffect(() => {
+    let mounted = true;
+    fetching.current = true;
+    api
+      .changes(session.id, 'task')
+      .then((c) => {
+        if (!mounted) return;
+        setChanges(c);
+        setChangesError(null);
+      })
+      .catch((e: unknown) => {
+        if (!mounted) return;
+        setChanges(null);
+        setChangesError(describeError(e));
+      })
+      .finally(() => {
+        if (!mounted) return;
+        fetching.current = false;
+        if (again.current) {
+          again.current = false;
+          setChangesTick((t) => t + 1);
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [session.id, live, changesTick, api]);
+  // A turn's captured changes can land after the read at its boundary, and a shell command changes files with no file tool.
+  const captured = (session.turn_timings ?? []).flatMap((timing) => timing.changes?.event_id ?? []);
+  const edits = [...liveItems.filter((item) => completedChanges([item]) > 0).map((item) => item.id), ...captured].join(
+    '\n',
+  );
+  const seenEdits = useRef(new Set(edits.split('\n')));
+  useEffect(() => {
+    const current = new Set(edits.split('\n'));
+    const changed = [...current].some((id) => id && !seenEdits.current.has(id));
+    seenEdits.current = current;
+    if (!changed) return;
+    const timer = window.setTimeout(() => {
+      if (fetching.current) again.current = true;
+      else setChangesTick((t) => t + 1);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [edits]);
+
+  // A closing panel stays mounted until its exit has run.
+  const sheetPresence = usePresence(sheetOpen);
+  const chartsPresence = usePresence(chartsOpen);
+  const artifactsPresence = usePresence(artifactsOpen);
+  const outputPresence = usePresence(!!output);
+  const [lastOutput, setLastOutput] = useState<CommandOutput | null>(null);
+  if (output && output !== lastOutput) setLastOutput(output);
+  const outputView = output ?? lastOutput;
+  // The preview holds its last file through its exit and lets go of it after; the Changes sheet or leaving the Thread ends it at once.
+  const previewPresence = usePresence(!!preview.selection);
+  const [lastPreview, setLastPreview] = useState(preview.selection);
+  if (preview.selection && preview.selection !== lastPreview) setLastPreview(preview.selection);
+  const previewView = preview.selection ?? lastPreview;
+  const previewClosed = () => {
+    previewPresence.onClosed();
+    setLastPreview(null);
+  };
+  if (!preview.selection && lastPreview && (!active || sheetOpen)) previewClosed();
+  // Inline, a panel replaced by another leaves at once (no slide-out), so the column takes one width step; not while the incoming one's first render suspends, which would widen the column to full.
+  if (
+    sidePanelInline &&
+    ((sheetOpen && lazyShown.has('changes')) ||
+      (chartsOpen && lazyShown.has('charts')) ||
+      (artifactsOpen && lazyShown.has('artifacts')) ||
+      output ||
+      preview.selection)
+  )
+    for (const [presence, open] of [
+      [sheetPresence, sheetOpen],
+      [chartsPresence, chartsOpen],
+      [artifactsPresence, artifactsOpen],
+      [outputPresence, !!output],
+      [{ mounted: previewPresence.mounted, onClosed: previewClosed }, !!preview.selection],
+    ] as const)
+      if (presence.mounted && !open) presence.onClosed();
+
+  // A turn's "View changes" opens Changes on that turn's edits; the header's button opens it where this Thread left it.
+  const [changesTurn, setChangesTurn] = useState<ChangesTurn | null>(null);
+  const changesPlace = useRef<ChangesPlace | null>(null);
+  const openChanges = useCallback(() => {
+    setChangesTurn(null);
+    closePreview(false);
+    setChartsOpen(false);
+    setArtifactsOpen(false);
+    setOutput(null);
+    onSheet(true);
+  }, [onSheet, closePreview]);
+  // A fresh request for this Thread (a settle guard's) opens Changes once, also when it arrives as the Thread opens.
+  const handledChanges = useRef(0);
+  useEffect(() => {
+    if (
+      !changesRequest ||
+      changesRequest.id !== session.id ||
+      changesRequest.at === handledChanges.current ||
+      Date.now() - changesRequest.at > 5000
+    )
+      return;
+    handledChanges.current = changesRequest.at;
+    openChanges();
+  }, [changesRequest, session.id, openChanges]);
+  const openTurnChanges = useCallback(
+    (turn: { files: string[]; latest: boolean; line?: number }) => {
+      openChanges();
+      setChangesTurn({ ...turn, at: Date.now() });
+    },
+    [openChanges],
+  );
+  // A changed file opens whole in the file viewer, its changes marked (Lens); it replaces Changes.
+  const openChangedFile = useCallback(
+    (path: string, opener: HTMLElement) => {
+      preview.open(
+        {
+          url: api.viewFileUrl(session.id, path),
+          name: path.slice(path.lastIndexOf('/') + 1),
+          description: path,
+          path,
+          frameable: true,
+        },
+        opener,
+      );
+    },
+    [preview, api, session.id],
+  );
+
+  const toggleCharts = useCallback(() => {
+    closePreview(false);
+    setOutput(null);
+    onSheet(false);
+    setArtifactsOpen(false);
+    setChartsOpen((open) => !open);
+  }, [onSheet, closePreview]);
+  const closeCharts = useCallback(() => setChartsOpen(false), []);
+  const toggleArtifacts = useCallback(() => {
+    closePreview(false);
+    setOutput(null);
+    onSheet(false);
+    setChartsOpen(false);
+    setArtifactsOpen((open) => !open);
+  }, [onSheet, closePreview]);
+  const closeArtifacts = useCallback(() => setArtifactsOpen(false), []);
+  const openArtifacts = useCallback(() => {
+    if (!artifactsOpen) toggleArtifacts();
+  }, [artifactsOpen, toggleArtifacts]);
+  const showOutput = useCallback(
+    (next: CommandOutput) => {
+      // A reply that lands after this Task was left must not close the next Task's Changes (App state).
+      if (!alive.current) return;
+      closePreview(false);
+      setChartsOpen(false);
+      setArtifactsOpen(false);
+      onSheet(false, false);
+      setOutput(next);
+    },
+    [closePreview, onSheet],
+  );
+  const closeOutput = useCallback(() => {
+    // Esc from the composer leaves focus there; a close from inside the panel lands on the conversation.
+    const inside = !!document.activeElement?.closest('[data-command-output]');
+    setOutput(null);
+    if (inside) scrollerRef.current?.focus({ preventScroll: true });
+  }, [scrollerRef]);
+
+  // Closes every right side panel without returning focus to its opener.
+  const closeSidePanels = useCallback(() => {
+    closePreview(false);
+    setChartsOpen(false);
+    setArtifactsOpen(false);
+    setOutput(null);
+    onSheet(false, false);
+  }, [closePreview, onSheet]);
+  // A primary press on the conversation's empty canvas, outside any popup (a hover tooltip does not count),
+  // closes the inline side panels; a control in it, the dock and a press that selects text leave them open.
+  // It is judged on pointerdown, before the press can open a popup, and applied on
+  // click (capture): closing mid-press would widen the column under the pointer and lose the click, and
+  // a click that opens a panel batches after it.
+  const conversationPress = useRef(false);
+  const onConversationPointerDown = (e: PointerEvent) => {
+    conversationPress.current =
+      sidePanelInline &&
+      e.button === 0 &&
+      e.currentTarget.contains(e.target as Node) &&
+      !(e.target as Element).closest('button, a, input, textarea, select, label, [role=button], [aria-expanded]') &&
+      !document.querySelector('[data-popup]:not([data-popup="tooltip"])');
+  };
+  const onConversationClick = (e: MouseEvent) => {
+    if (!conversationPress.current || e.detail === 0) return;
+    conversationPress.current = false;
+    if (!getSelection()?.toString()) closeSidePanels();
+  };
+
+  // Warm the Changes sheet's code once the Task is on screen, so the first View changes opens at once.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void import('../Changes'), 2000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  return {
+    changes,
+    setChanges,
+    changesError,
+    setChangesError,
+    refreshChanges: () => setChangesTick((t) => t + 1),
+    isDefaultPending: () => fetching.current,
+    chartsOpen,
+    artifactsOpen,
+    output,
+    outputView,
+    preview,
+    previewView,
+    closePreview,
+    previewClosed,
+    sheetPresence,
+    chartsPresence,
+    artifactsPresence,
+    outputPresence,
+    previewPresence,
+    changesTurn,
+    changesPlace,
+    openChanges,
+    openTurnChanges,
+    openChangedFile,
+    toggleCharts,
+    closeCharts,
+    toggleArtifacts,
+    closeArtifacts,
+    openArtifacts,
+    showOutput,
+    closeOutput,
+    onConversationPointerDown,
+    onConversationClick,
+  };
+}
+
+export function TaskSidePanels({
+  session,
+  project,
+  active,
+  sheetOpen,
+  sidePanelInline,
+  onSheet,
+  evidence,
+  panels,
+}: Readonly<{
+  session: SessionDetail;
+  project: Project | undefined;
+  active: boolean;
+  sheetOpen: boolean;
+  sidePanelInline: boolean;
+  onSheet: (open: boolean, restoreFocus?: boolean) => void;
+  evidence: ReactNode;
+  panels: ReturnType<typeof useTaskSidePanels>;
+}>) {
+  return (
+    <>
+      <Contained what="This panel" of={sheetOpen}>
+        {panels.sheetPresence.mounted && (
+          <Suspense fallback={null}>
+            <ChangesSheet
+              turn={panels.changesTurn}
+              evidence={evidence}
+              session={session}
+              changes={panels.changes}
+              changesError={panels.changesError}
+              isDefaultPending={panels.isDefaultPending}
+              inline={sidePanelInline}
+              open={sheetOpen}
+              active={active}
+              onChanges={(next) => {
+                panels.setChanges(next);
+                panels.setChangesError(null);
+              }}
+              onClose={() => onSheet(false)}
+              onClosed={panels.sheetPresence.onClosed}
+              onOpenFile={panels.openChangedFile}
+              memory={panels.changesPlace}
+            />
+          </Suspense>
+        )}
+      </Contained>
+      <Contained what="This panel" of={panels.chartsOpen}>
+        {panels.chartsPresence.mounted && project && (
+          <Suspense fallback={null}>
+            <PinnedChartsPanel
+              project={project}
+              inline={sidePanelInline}
+              open={panels.chartsOpen}
+              onClose={panels.closeCharts}
+              onClosed={panels.chartsPresence.onClosed}
+            />
+          </Suspense>
+        )}
+      </Contained>
+      <Contained what="This panel" of={panels.artifactsOpen}>
+        {panels.artifactsPresence.mounted && (
+          <Suspense fallback={null}>
+            <ArtifactsPanel
+              sessionId={session.id}
+              revision={session.artifacts_revision ?? 0}
+              inline={sidePanelInline}
+              open={panels.artifactsOpen}
+              onClose={panels.closeArtifacts}
+              onClosed={panels.artifactsPresence.onClosed}
+              onOpen={panels.preview.open}
+            />
+          </Suspense>
+        )}
+      </Contained>
+      <Contained what="This panel" of={!!panels.output}>
+        {panels.outputPresence.mounted && panels.outputView && (
+          <CommandOutputPanel
+            output={panels.outputView}
+            inline={sidePanelInline}
+            open={!!panels.output}
+            onClose={panels.closeOutput}
+            onClosed={panels.outputPresence.onClosed}
+          />
+        )}
+      </Contained>
+      <Contained what="This panel" of={!!panels.preview.selection}>
+        {panels.previewPresence.mounted && panels.previewView && !sheetOpen && (
+          <Suspense fallback={null}>
+            <FilePreview
+              selection={panels.previewView}
+              open={!!panels.preview.selection}
+              sessionId={session.id}
+              workdir={session.workdir}
+              inline={sidePanelInline}
+              onClose={() => panels.closePreview()}
+              onClosed={panels.previewClosed}
+              onReload={panels.preview.reload}
+              changes={panels.changes}
+              readOnly={readOnly(session)}
+              onChanges={panels.openChanges}
+              onComment={(path, line) => panels.openTurnChanges({ files: [path], latest: false, line })}
+              onReverted={panels.refreshChanges}
+            />
+          </Suspense>
+        )}
+      </Contained>
+    </>
+  );
+}

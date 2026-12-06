@@ -1,0 +1,617 @@
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type RefObject,
+  type TouchEvent,
+  type WheelEvent,
+} from 'react';
+import { flushSync } from 'react-dom';
+import { useApi } from '../../ApiContext';
+import { describeError, isStatus, type HistoryPage, type Item, type SessionDetail } from '../../api';
+import { historyPage } from '../../lib/historyArchive';
+import { mainCall, parentMap } from '../../lib/subagents';
+import { transcriptWindowStart, windowInteractions } from '../../lib/transcript';
+import { isRealUserTurn } from '../../lib/turnState';
+import { type Action, type HistoryRequest } from '../../state';
+import { EXIT_MS } from '../ui/collapse';
+
+/** Distance from the bottom, in px, under which the view counts as "at the bottom". */
+const BOTTOM_SLACK = 32;
+/** 2-phase mount: short/legacy threads render in one pass; compact-v1 and long threads paint the bottom viewport first, then fill the rest. */
+const INITIAL_MOUNT_ITEMS = 40;
+const INITIAL_MOUNT_LEGACY_ITEMS = 60;
+const INITIAL_MOUNT_TURNS = 1;
+const INITIAL_MOUNT_CHARS = 1200;
+
+function initialTailStart(items: Item[], floor: number, compactWindow: boolean): number {
+  const minItems = compactWindow ? INITIAL_MOUNT_ITEMS : INITIAL_MOUNT_LEGACY_ITEMS;
+  if (items.length - floor <= minItems) return floor;
+  let turns = 0;
+  let chars = 0;
+  for (let i = items.length - 1; i > floor; i--) {
+    chars += items[i].text?.length ?? 0;
+    if (isRealUserTurn(items[i])) {
+      turns++;
+      if (turns >= INITIAL_MOUNT_TURNS && (chars >= INITIAL_MOUNT_CHARS || items.length - i >= 16)) return i;
+    }
+  }
+  return floor;
+}
+
+/** iOS WebKit: a scroll-position write under a finger or during momentum fights the scroller and jumps. */
+const TOUCH_WEBKIT = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-callout', 'none');
+/** The gap left above a row the view lands on. */
+const LAND_MARGIN = 16;
+
+export function useTaskHistory({
+  session,
+  compactWindow,
+  working,
+  active,
+  snapshotSeq,
+  historyGeneration,
+  historyRequest,
+  itemSeq,
+  dispatch,
+  onHistoryReset,
+  scrollerRef,
+  onClearSince,
+}: {
+  session: SessionDetail;
+  compactWindow: boolean;
+  working: boolean;
+  active: boolean;
+  snapshotSeq: number;
+  historyGeneration: number;
+  historyRequest: HistoryRequest | null;
+  itemSeq: number;
+  dispatch: (a: Action) => void;
+  onHistoryReset: () => void;
+  scrollerRef: RefObject<HTMLElement | null>;
+  onClearSince: () => void;
+}) {
+  const api = useApi();
+  /** The jump-to-bottom control shows while the reader is away from the bottom. */
+  const [jump, setJump] = useState(false);
+  /** `jump` as last set: a scroll that does not change it must not schedule a render, which would restart a history page's render under way. */
+  const jumpShown = useRef(false);
+  const latestSession = useRef(session);
+  useLayoutEffect(() => {
+    latestSession.current = session;
+  }, [session]);
+  const [windowReset, setWindowReset] = useState(0);
+  const [locateError, setLocateError] = useState('');
+  // Said where the reader is (above the composer) and focused, so it is heard too.
+  const locateNote = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (locateError) locateNote.current?.focus({ preventScroll: true });
+  }, [locateError]);
+
+  const atBottom = useRef(true);
+  const log = useRef<HTMLDivElement>(null);
+  const lastScrollTop = useRef(0);
+  const lastScrollHeight = useRef(0);
+  const touching = useRef(false);
+  const lastScrollAt = useRef(0);
+  const touchY = useRef(0);
+  // A landed page moves the view the other way (its rows are anchored), which is not the reader
+  // turning back: scrolling loads nothing in the opposite direction until the reader moves that way.
+  const landed = useRef<'older' | 'newer' | null>(null);
+  const toward = (direction: 'older' | 'newer' | null) => {
+    if (landed.current !== direction) landed.current = null;
+  };
+
+  // Anchor by ID so incoming output cannot move the beginning while someone reads.
+  const [firstVisible, setFirstVisible] = useState<string | undefined>(
+    () => session.items[transcriptWindowStart(session.items)]?.id,
+  );
+  let visibleStart = firstVisible === undefined ? -1 : session.items.findIndex((it) => it.id === firstVisible);
+  if (visibleStart < 0) {
+    visibleStart = transcriptWindowStart(session.items);
+    const next = session.items[visibleStart]?.id;
+    if (next !== firstVisible) setFirstVisible(next);
+  }
+  if (compactWindow) visibleStart = 0;
+  const [hydrated, setHydrated] = useState(
+    () =>
+      initialTailStart(session.items, compactWindow ? 0 : visibleStart, compactWindow) <=
+      (compactWindow ? 0 : visibleStart),
+  );
+  useEffect(() => {
+    if (hydrated) return;
+    const frame = requestAnimationFrame(() => startTransition(() => setHydrated(true)));
+    return () => cancelAnimationFrame(frame);
+  }, [hydrated]);
+  const renderStart =
+    hydrated || session.history_after ? visibleStart : initialTailStart(session.items, visibleStart, compactWindow);
+  const visibleItems = useMemo(() => session.items.slice(renderStart), [session.items, renderStart]);
+  // The index changes with items, not with the text streamed into them.
+  const knownIds = useMemo(() => session.history_index?.map((item) => item.id), [session.history_index]);
+  const visibleInteractions = useMemo(
+    () =>
+      windowInteractions(
+        session.items,
+        session.interactions,
+        renderStart,
+        !!session.history_before,
+        !!session.history_after,
+      ),
+    [session.items, session.interactions, session.history_before, session.history_after, renderStart],
+  );
+
+  const historyAbort = useRef<AbortController | null>(null);
+  const historyLive = useRef(active);
+  const historyRetryAt = useRef(0);
+  /** The page before the last one that landed, read as it landed: scrolling on finds it here instead of waiting for the network. */
+  const readAhead = useRef<{ before: string; page: Promise<HistoryPage | null>; controller: AbortController } | null>(
+    null,
+  );
+  const latestItemSeq = useRef(itemSeq);
+  useLayoutEffect(() => {
+    latestItemSeq.current = itemSeq;
+  }, [itemSeq]);
+  /** The cursor whose page went to the reducer: until that renders, a handler from an earlier render still offers it. */
+  const handed = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    handed.current = null;
+  }, [session.history_before, session.history_after, historyRequest]);
+  useLayoutEffect(() => {
+    historyLive.current = active;
+    return () => {
+      historyLive.current = false;
+      historyAbort.current?.abort();
+      historyAbort.current = null;
+      readAhead.current?.controller.abort();
+      readAhead.current = null;
+    };
+  }, [active, session.id, snapshotSeq, historyGeneration]);
+
+  /** Starts reading the older page at `before` (a running turn's frames would leave it stale before it is needed). */
+  function readOlder(before: string) {
+    if (working || readAhead.current?.before === before) return;
+    readAhead.current?.controller.abort();
+    const controller = new AbortController();
+    const page = historyPage(session.id, '', before, 'older', session.epoch, () =>
+      api.history(session.id, before, controller.signal, 'older'),
+    ).catch(() => null);
+    readAhead.current = { before, page, controller };
+  }
+
+  /** The page read ahead for `before`, unless a frame changed the transcript's items after it was read (the reducer drops frames for items it does not hold); archive items never change. */
+  async function takeReadAhead(before: string, direction: 'older' | 'newer'): Promise<HistoryPage | null> {
+    const ahead = readAhead.current;
+    readAhead.current = null;
+    if (!ahead || direction !== 'older' || ahead.before !== before) {
+      ahead?.controller.abort();
+      return null;
+    }
+    const page = await ahead.page;
+    return page && (page.archive || page.seq >= latestItemSeq.current) ? page : null;
+  }
+
+  useEffect(() => {
+    if (!historyRequest?.loading) return;
+    // A page commit may start the next read before passive cleanup runs.
+    // Cancel only the controller owned by this request, never that next read.
+    const controller = historyAbort.current;
+    return () => {
+      controller?.abort();
+      if (historyAbort.current === controller) historyAbort.current = null;
+    };
+  }, [historyRequest?.loading, historyRequest?.before, historyRequest?.direction]);
+
+  /** Resolves once no finger is down and the view has stopped moving, so a scroll write or page cannot make iOS WebKit jump. */
+  const waitScrollSettled = (signal?: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      const check = () => {
+        if (signal?.aborted || (!touching.current && performance.now() - lastScrollAt.current > 150)) resolve();
+        else window.setTimeout(check, 50);
+      };
+      check();
+    });
+
+  async function loadEarlier(
+    before = session.history_before,
+    synchronous = false,
+    direction: 'older' | 'newer' = 'older',
+  ) {
+    if (
+      !historyLive.current ||
+      historyAbort.current ||
+      before === handed.current ||
+      historyRequest?.loading ||
+      Date.now() < historyRetryAt.current
+    )
+      return null;
+    const widen = direction === 'older' && visibleStart > 0 && before === session.history_before;
+    // With nothing earlier, the view stays pinned: a conversation emptied for a moment (a rewind's reread) puts it
+    // at its top, with nothing to read there, and it must still follow what comes next.
+    if (widen || before) atBottom.current = false;
+    // Rendering older history may yield between rows (a transition). HistoryAnchor reads the
+    // actual visible position immediately before commit and restores it afterward. A parent
+    // locate needs its target in the DOM at once, so it commits synchronously.
+    const commit: (update: () => void) => void = synchronous ? flushSync : startTransition;
+    if (!hydrated && direction === 'older') commit(() => setHydrated(true));
+    if (widen) {
+      const start = transcriptWindowStart(session.items, visibleStart);
+      commit(() => setFirstVisible(session.items[start]?.id));
+      return null;
+    }
+    if (!before) return null;
+    const controller = new AbortController();
+    historyAbort.current = controller;
+    // A page read ahead lands in the same transition, so neither interrupts a render under way.
+    const loading = () => dispatch({ type: 'history_loading', sessionId: session.id, before, direction });
+    if (synchronous) loading();
+    else startTransition(loading);
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      dispatch({
+        type: 'history_failed',
+        sessionId: session.id,
+        before,
+        error: 'History took too long to load. Scroll up to retry.',
+      });
+    }, 10000);
+    try {
+      const page =
+        (await takeReadAhead(before, direction)) ??
+        (await historyPage(session.id, '', before, direction, session.epoch, () =>
+          api.history(session.id, before, controller.signal, direction),
+        ));
+      if (controller.signal.aborted) return null;
+      if (session.epoch && page.epoch && session.epoch !== page.epoch) {
+        onHistoryReset();
+        return null;
+      }
+      if (TOUCH_WEBKIT && !synchronous) {
+        window.clearTimeout(timeout);
+        await waitScrollSettled(controller.signal);
+        if (controller.signal.aborted) return null;
+      }
+      handed.current = before;
+      commit(() => {
+        dispatch({ type: 'history_loaded', sessionId: session.id, before, page });
+        if (!compactWindow && page.items.length) setFirstVisible(page.items[0].id);
+      });
+      landed.current = direction;
+      if (direction === 'older' && page.before) readOlder(page.before);
+      return page;
+    } catch (error) {
+      if (controller.signal.aborted) return null;
+      historyRetryAt.current = Date.now() + 1000;
+      dispatch({
+        type: 'history_failed',
+        sessionId: session.id,
+        before,
+        error: `${describeError(error)}. Scroll up to retry.`,
+      });
+      if (isStatus(error, 409)) onHistoryReset();
+      return null;
+    } finally {
+      window.clearTimeout(timeout);
+      if (historyAbort.current === controller) historyAbort.current = null;
+    }
+  }
+
+  const scrollToBottom = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    historyAbort.current?.abort();
+    historyAbort.current = null;
+    if (session.history_after)
+      flushSync(() => {
+        dispatch({ type: 'history_latest', sessionId: session.id });
+        setWindowReset((value) => value + 1);
+      });
+    el.scrollTop = el.scrollHeight;
+    lastScrollTop.current = el.scrollTop;
+    atBottom.current = true;
+    jumpShown.current = false;
+    setJump(false);
+  }, [dispatch, session.id, session.history_after, scrollerRef]);
+
+  // The button leaves once pressed: focus moves to the conversation it scrolled, not to the page.
+  const jumpToBottom = useCallback(
+    (e: MouseEvent<HTMLButtonElement>) => {
+      const focused = e.currentTarget === e.currentTarget.ownerDocument.activeElement;
+      scrollToBottom();
+      if (focused) scrollerRef.current?.focus({ preventScroll: true });
+    },
+    [scrollToBottom, scrollerRef],
+  );
+
+  // Follow new content only while the reader is at the bottom; otherwise offer a way back.
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    if (atBottom.current && !session.history_after) el.scrollTop = el.scrollHeight;
+    else if (session.history_after || el.scrollHeight - el.scrollTop - el.clientHeight > BOTTOM_SLACK) {
+      jumpShown.current = true;
+      setJump(true);
+    }
+  }, [
+    session.id,
+    session.items,
+    session.recent_items,
+    session.history_after,
+    session.interactions,
+    renderStart,
+    scrollerRef,
+  ]);
+
+  // Rows also grow after their own commits (a body arriving, a row expanding); a pinned view follows them.
+  useEffect(() => {
+    const el = scrollerRef.current,
+      content = log.current;
+    if (!el || !content) return;
+    const observer = new ResizeObserver(() => {
+      if (atBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(content);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [scrollerRef]);
+
+  /** Page the transcript until item `id` is in the window, synchronously so it is in the DOM at once; false when the history held does not reach it. */
+  async function bring(id: string): Promise<boolean> {
+    let current = latestSession.current;
+    let index = current.items.findIndex((item) => item.id === id);
+    const known = current.history_index ?? current.items;
+    const target = known.findIndex((item) => item.id === id);
+    const end = known.findIndex((item) => item.id === current.items.at(-1)?.id);
+    const direction = target > end && end >= 0 ? 'newer' : 'older';
+    const visited = new Set<string>();
+    while (index < 0 && visited.size < 200) {
+      const cursor = direction === 'older' ? current.history_before : current.history_after;
+      if (!cursor || visited.has(cursor)) break;
+      visited.add(cursor);
+      const page = await loadEarlier(cursor, true, direction);
+      if (!page) break;
+      current = latestSession.current;
+      index = current.items.findIndex((item) => item.id === id);
+    }
+    if (index < 0) return false;
+    if (!hydrated) flushSync(() => setHydrated(true));
+    if (!compactWindow && index < visibleStart) {
+      atBottom.current = false;
+      flushSync(() => setFirstVisible(current.items[transcriptWindowStart(current.items, index + 1)]?.id));
+    }
+    return true;
+  }
+
+  /** Resolves after `wait` ms (a fold opening) and, on iOS WebKit, once no finger is down and the view has stopped moving: a scroll write then cannot make it jump. */
+  async function settle(wait: number) {
+    if (wait) await new Promise((resolve) => window.setTimeout(resolve, wait));
+    if (TOUCH_WEBKIT) await waitScrollSettled();
+  }
+
+  /** Scroll the conversation only (scrollIntoView also scrolls clipped ancestors, sliding the app) so `el` starts just under its top, and flash it. */
+  function land(el: HTMLElement, margin = LAND_MARGIN) {
+    atBottom.current = false;
+    const view = scrollerRef.current;
+    if (view)
+      view.scrollTo({
+        top: view.scrollTop + el.getBoundingClientRect().top - view.getBoundingClientRect().top - margin,
+      });
+    el.classList.add('animate-flash');
+    window.setTimeout(() => el.classList.remove('animate-flash'), 1400);
+  }
+
+  /**
+   * Scroll the transcript to the row of the subagent a `task` call spawned (else the chip or turn line holding it), flash it and focus it.
+   * Any other item lands the same way: its own row or message (a reply the references ledger names), else the turn's activity holding it, opened.
+   */
+  async function locate(toolCallId: string) {
+    setLocateError('');
+    // One another subagent spawned is listed in its top-level ancestor's reply: bring that call in.
+    const subagents = latestSession.current.subagents;
+    const spawned = parentMap(subagents).get(toolCallId);
+    const call = (spawned && mainCall(spawned, subagents)) ?? toolCallId;
+    if (!(await bring(call))) {
+      setLocateError(
+        spawned
+          ? 'Where this subagent was spawned is not in the retained history. Open it from the Subagents list on the status strip.'
+          : 'That item is not in the retained history.',
+      );
+      return;
+    }
+    atBottom.current = false;
+    const own = () =>
+      document.getElementById(`item-${toolCallId}`) ??
+      log.current?.querySelector<HTMLElement>(`[data-history-anchor="${CSS.escape(toolCallId)}"]`) ??
+      null;
+    // Its row (the live rows at the foot), else what folds the call: the reply's subagent chip, else the turn's activity, opened.
+    let fold: HTMLElement | undefined;
+    if (!own()) {
+      const root = log.current;
+      const folds = root
+        ? [
+            ...root.querySelectorAll<HTMLElement>('[data-subagent-items]'),
+            ...root.querySelectorAll<HTMLElement>('[data-history-items]'),
+          ]
+        : [];
+      fold = folds.find((node) =>
+        (JSON.parse(node.dataset.subagentItems ?? node.dataset.historyItems ?? '[]') as string[]).includes(toolCallId),
+      );
+      const toggle = fold?.matches('button')
+        ? fold
+        : (fold?.querySelector<HTMLElement>('[data-turn-steps]') ?? fold?.querySelector('button'));
+      if (toggle?.getAttribute('aria-expanded') === 'false') flushSync(() => toggle.click());
+    }
+    if (!own() && !fold) return;
+    // The folds open over EXIT_MS; the row lands where it ends up.
+    await settle(EXIT_MS);
+    const el = own() ?? (fold?.isConnected ? fold : null);
+    if (!el) return;
+    // A quarter of the view down, so the rows above it (the one that spawned it) stay in sight.
+    land(el, Math.max(LAND_MARGIN, Math.round((scrollerRef.current?.clientHeight ?? 0) / 4)));
+    // A message takes focus itself, out of the tab order, so a keyboard reads on from where it landed.
+    const message = el.dataset.historyAnchor === toolCallId && !el.matches('button') ? el : null;
+    if (message) message.tabIndex = -1;
+    (el.querySelector<HTMLElement>('[data-subagent-toggle]') ?? (el.matches('button') ? el : message))?.focus({
+      preventScroll: true,
+    });
+  }
+
+  /** Scroll to the reply a user message started ("start": the one before any) and flash its first entry. */
+  async function jumpToReply(key: string) {
+    setLocateError('');
+    const first = (latestSession.current.history_index ?? latestSession.current.items)[0]?.id;
+    const id = key === 'start' ? first : key;
+    if (!id || !(await bring(id))) {
+      setLocateError('That reply is not in the retained history.');
+      return;
+    }
+    const root = log.current;
+    const turn =
+      root?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(key)}"]`) ??
+      root?.querySelector<HTMLElement>(`[data-history-anchor="${CSS.escape(id)}"]`);
+    if (!turn) return;
+    atBottom.current = false;
+    await settle(0);
+    land(turn.firstElementChild instanceof HTMLElement ? turn.firstElementChild : turn);
+  }
+
+  /**
+   * "Jump to where you stopped": scroll to the first of `ids` on screen, its own row or the folded
+   * run that holds it, once no finger is down and the view has stopped moving (iOS WebKit jumps
+   * on a scroll write mid-scroll). The strip has done its job then.
+   */
+  async function jumpTo(ids: readonly string[]) {
+    onClearSince();
+    if (!hydrated) flushSync(() => setHydrated(true));
+    const root = log.current;
+    if (!root) return;
+    const folds = [...root.querySelectorAll<HTMLElement>('[data-history-items]')];
+    const find = (id: string) =>
+      root.querySelector<HTMLElement>(
+        `[id="${CSS.escape(`item-${id}`)}"], [data-history-anchor="${CSS.escape(id)}"]`,
+      ) ?? folds.find((node) => (JSON.parse(node.dataset.historyItems ?? '[]') as string[]).includes(id));
+    const target = ids.map(find).find(Boolean);
+    if (!target) return;
+    await settle(0);
+    land(target, 0);
+  }
+
+  // A single upward-demand read can start three viewports ahead. This gives
+  // slow responses time to arrive without fetching anything on initial open.
+  const nearEdge = (el: HTMLElement, direction: 'older' | 'newer') => {
+    const content = el.querySelector('[data-history-window]');
+    const edge = el.getBoundingClientRect();
+    const rect = content?.getBoundingClientRect();
+    const above = rect ? edge.top - rect.top : el.scrollTop;
+    const below = rect ? rect.bottom - edge.bottom : el.scrollHeight - el.scrollTop - el.clientHeight;
+    const [distance, other] = direction === 'older' ? [above, below] : [below, above];
+    // A page read at one end drops rows at the other. In a window shorter than both reaches (folded
+    // Compact turns), that is the end in view: read only at the end the reader is closer to. Both
+    // ends in view (nothing to scroll yet) count as equally near, so the wheel still reads earlier.
+    return distance < Math.min(1600, Math.max(200, el.clientHeight * 3)) && Math.max(0, distance) <= Math.max(0, other);
+  };
+  const nearEarlier = (el: HTMLElement) => nearEdge(el, 'older');
+  const loadNewer = () =>
+    session.history_after ? loadEarlier(session.history_after, false, 'newer') : Promise.resolve(null);
+
+  function onScroll() {
+    const el = scrollerRef.current;
+    if (!el) return;
+    // Content that got shorter lowers the bottom and the position with it (an ended turn's outcome joining its head, its
+    // earlier replies becoming notes, the working foot folding away): that is not the reader scrolling up.
+    const shorter = el.scrollHeight < lastScrollHeight.current;
+    lastScrollHeight.current = el.scrollHeight;
+    const upwards = el.scrollTop < lastScrollTop.current && !shorter;
+    lastScrollTop.current = el.scrollTop;
+    lastScrollAt.current = performance.now();
+    // Only the reader scrolling up unpins the view; content growing under a pinned view does not.
+    atBottom.current =
+      !session.history_after &&
+      (el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK || (atBottom.current && !upwards));
+    if (jumpShown.current === atBottom.current) {
+      jumpShown.current = !atBottom.current;
+      setJump(!atBottom.current);
+    }
+    if (upwards && landed.current !== 'newer' && nearEarlier(el)) void loadEarlier();
+    else if (!upwards && landed.current !== 'older' && nearEdge(el, 'newer')) void loadNewer();
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLElement>) {
+    if (e.defaultPrevented) return;
+    if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) {
+      toward('older');
+      if (nearEarlier(e.currentTarget)) void loadEarlier();
+    }
+    if (['ArrowDown', 'PageDown', 'End'].includes(e.key)) {
+      toward('newer');
+      if (nearEdge(e.currentTarget, 'newer')) void loadNewer();
+    }
+  }
+
+  function onWheelCapture(e: WheelEvent<HTMLElement>) {
+    if (e.ctrlKey) return;
+    if (e.deltaY < 0) {
+      toward('older');
+      if (nearEarlier(e.currentTarget)) void loadEarlier();
+    }
+    if (e.deltaY > 0) {
+      toward('newer');
+      if (nearEdge(e.currentTarget, 'newer')) void loadNewer();
+    }
+  }
+
+  function onTouchStart(e: TouchEvent<HTMLElement>) {
+    touching.current = true;
+    touchY.current = e.touches[0]?.clientY ?? 0;
+  }
+
+  function onTouchEnd(e: TouchEvent<HTMLElement>) {
+    touching.current = e.touches.length > 0;
+  }
+
+  function onTouchMove(e: TouchEvent<HTMLElement>) {
+    const y = e.touches[0]?.clientY ?? 0;
+    if (y > touchY.current) {
+      toward('older');
+      if (nearEarlier(e.currentTarget)) void loadEarlier();
+    }
+    if (y < touchY.current) {
+      toward('newer');
+      if (nearEdge(e.currentTarget, 'newer')) void loadNewer();
+    }
+    touchY.current = y;
+  }
+
+  return {
+    jump,
+    windowReset,
+    locateError,
+    setLocateError,
+    locateNote,
+    log,
+    toward,
+    visibleStart,
+    visibleItems,
+    knownIds,
+    visibleInteractions,
+    scrollToBottom,
+    jumpToBottom,
+    locate,
+    jumpToReply,
+    jumpTo,
+    scrollHandlers: {
+      onScroll,
+      onKeyDown,
+      onWheelCapture,
+      onTouchStart,
+      onTouchEnd,
+      onTouchCancel: onTouchEnd,
+      onTouchMove,
+    },
+  };
+}

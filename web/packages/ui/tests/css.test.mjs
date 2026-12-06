@@ -108,7 +108,7 @@ test("every @theme shadow is one tailwind-merge group, so a caller's shadow repl
 test('the parent Thread crumb shrinks in a narrow header instead of spilling over the title', async () => {
   const { cn } = await import('../src/lib/cn.ts');
   const base = source('components/ui/button.tsx').match(/buttonVariants = cva\(\s*`([^`]*)`/)[1];
-  const crumb = flat('components/Task.tsx').match(
+  const crumb = flat('components/task/TaskHeader.tsx').match(
     /<Tip label=\{`Started by [^>]*>\s*<Button [^>]*className="([^"]*)"/,
   )[1];
   const merged = cn(base, crumb).split(' ');
@@ -128,12 +128,12 @@ const LOOKS = [
   ['components/ui/panel.tsx', /\bborder-[bt]\b/, "the anchored reader's parts have no hairlines", false],
   ['components/ui/reader.tsx', /\bborder-[bt]\b/, 'the anchored reader has no hairlines', false],
   [
-    'components/Transcript.tsx',
+    'components/transcript/question.tsx',
     /pending \? '[^']*\bbg-raised\b[^']*' : 'bg-tint-well'/,
     'a waiting question stays raised; only a settled one takes the darker tint-well',
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/question.tsx',
     /answer: 'Not answered', tone: 'text-muted'/,
     'a question a stopped turn left open reads "Not answered" in muted',
   ],
@@ -183,47 +183,47 @@ const LOOKS = [
     'a command that cannot run is dimmed like a disabled menu item',
   ],
   [
-    'components/Composer.tsx',
+    'components/composer/ComposerToolbar.tsx',
     /"relative flex h-7 [^"]*">\s*<div aria-hidden="true" [^>]*\/>\s*<Loading label="Loading the model catalog…" className="absolute /,
     "the catalog's Loading line sits over a bar in the pickers' 28px height, so the row does not move when they land",
   ],
   [
-    'components/Composer.tsx',
+    'components/composer/ComposerToolbar.tsx',
     /<span className="in-data-\[fold~=execution\]:hidden"> · \{execution\}/,
     "the execution fold drops the mode's execution word",
   ],
   [
-    'components/Composer.tsx',
+    'components/composer/ComposerToolbar.tsx',
     /in-data-\[fold~=permissions\]:hidden">\s*\{permission\}/,
     "the permissions fold drops the mode's label",
   ],
   [
-    'components/Composer.tsx',
+    'components/composer/ComposerToolbar.tsx',
     /id="composer-mode" [^>]*className=\{cn\('[^']*\bin-data-\[fold~=more\]:hidden\b/,
     'the More fold moves the mode into More',
   ],
   [
-    'components/Composer.tsx',
+    'components/composer/ComposerToolbar.tsx',
     /<span className="in-data-\[fold~=tuning\]:hidden">\{tuningLabel\}/,
     'the tuning fold drops the effort and context label',
   ],
   [
-    'components/Composer.tsx',
+    'components/composer/ComposerToolbar.tsx',
     /id="composer-effort-context" [^>]*className="[^"]*\bin-data-\[fold~=more\]:hidden\b/,
     'the More fold moves effort and context into More',
   ],
   [
-    'components/Composer.tsx',
+    'components/composer/ComposerToolbar.tsx',
     /id="composer-more" [^>]*className="[^"]*\bsm:in-data-\[fold~=more\]:inline-flex\b/,
     'the More fold shows More on a wide screen',
   ],
   [
-    'components/Composer.tsx',
+    'components/composer/Picker.tsx',
     /data-squeeze="" className="[^"]*\bin-data-\[fold~=model\]:hidden\b/,
     "the model fold drops the model's name last",
   ],
   [
-    'components/Composer.tsx',
+    'components/composer/ComposerToolbar.tsx',
     /data-fold="" className=\{cn\('[^']*\bdata-\[fold~=wrap\]:flex-wrap\b/,
     'the wrap fold wraps the toolbar',
   ],
@@ -233,17 +233,25 @@ const LOOKS = [
     'a data bar runs on a slim track below its figure, never behind its digits, and the figure stays on one line',
   ],
   [
-    'components/common.tsx',
+    'components/common/status.tsx',
     /Finished: \{ icon: CircleCheck, tone: 'text-success', rung: 'done' \}/,
     'Finished is green on its glyph',
   ],
   [
-    'components/common.tsx',
+    'components/common/status.tsx',
     /\(rung === 'done' \|\| rung === 'off'\) && \(fresh \? 'font-medium text-ink' : 'text-muted'\)/,
     'a read Finished keeps its word muted; only its glyph is coloured',
   ],
-  ['components/common.tsx', /Working: \{ icon: WorkingMark, tone: 'text-accent', rung: 'live' \}/, 'Working is blue'],
-  ['components/common.tsx', /\(rung === 'live' \|\| rung === 'bad'\) && tone,/, 'a live or bad state colours its word'],
+  [
+    'components/common/status.tsx',
+    /Working: \{ icon: WorkingMark, tone: 'text-accent', rung: 'live' \}/,
+    'Working is blue',
+  ],
+  [
+    'components/common/status.tsx',
+    /\(rung === 'live' \|\| rung === 'bad'\) && tone,/,
+    'a live or bad state colours its word',
+  ],
   [
     'components/StatusLine.tsx',
     /\{elapsed && \(\s*<span className=\{cn\('shrink-0 tabular-nums max-sm:hidden'/,
@@ -351,12 +359,12 @@ const LOOKS = [
     "a failed subagent's caption is its error, in the error tone",
   ],
   [
-    'components/Task.tsx',
+    'components/task/TaskHeader.tsx',
     /<div className="group\/title flex min-w-28 flex-1 /,
     "the Thread title keeps at least 7rem beside the header's buttons",
   ],
   [
-    'components/common.tsx',
+    'components/common/status.tsx',
     /<span className="text-success">\s*\+<Num value=\{additions\} \/>\s*<\/span>(?:\{' '\}|\s)*<span className="text-error">\s*−<Num value=\{deletions\} \/>\s*<\/span>/,
     'line counts: added in the success tone, removed in the error tone',
   ],
@@ -376,7 +384,7 @@ const LOOKS = [
     'a right-aligned column is right-aligned',
   ],
   [
-    'components/common.tsx',
+    'components/common/status.tsx',
     /export const BAR_BOX = '(?![^']*(shadow-|bg-raised|before:bg-))[^']*\bh-9\b/,
     "the Thread header's bar is a flat 36px box",
   ],
@@ -386,7 +394,7 @@ const LOOKS = [
     "the sidebar's top row is flat on the rail, in the same 36px box",
   ],
   [
-    'components/common.tsx',
+    'components/common/status.tsx',
     /rung === 'now' && !bare && \[chipVariants\(\{ tone: 'attention' \}\)/,
     "the one filled tag is the attention chip itself, and the phone's glyph-only label has none",
   ],
@@ -457,7 +465,7 @@ const LOOKS = [
     'the lightbox scales a sized drawing up to fit, keeping its shape, and shows a picture without a size at most at its own size',
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/shared.tsx',
     /<div className=\{cn\('absolute top-full [^']*\btext-stamp tabular-nums text-muted opacity-0 [^']*\bgroup-hover\/copy:opacity-100\b/,
     "a message's time and copy sit under it out of the flow, in the muted stamp, shown on hover",
   ],
@@ -467,17 +475,17 @@ const LOOKS = [
     "a block's fill is neutral; its tone is on its glyph",
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/turnHead.tsx',
     /const HEAD = '(?![^']*(\babsolute\b|opacity-0|whitespace-nowrap|\bh-6\b))[^']*\bflex-wrap\b/,
     "a turn's head is in the flow, always in view, and wraps",
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/turnHead.tsx',
     /<span data-outcome="" className="contents">/,
     "a turn's outcome is part of its sign-off's own line",
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/turnHead.tsx',
     /^const SIGN =\s*'(?![^']*(\babsolute\b|opacity-0))[^']*\bflex-wrap\b[^']*\bselect-none\b/m,
     "a turn's sign-off is in the flow, always in view, wraps, and stays out of a copied selection",
   ],
@@ -492,26 +500,26 @@ const LOOKS = [
     'the claims with no record take a line of their own',
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/tools.tsx',
     /<span className="max-sm:hidden">\{result\.passed\} passed · <\/span>\{result\.failed\} failed/,
     "a phone keeps a step's failures alone",
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/settledTurn.tsx',
     /^const NOTES =\s*"[^"]*\bbefore:fade-rule-y\b/m,
     'a run of notes shares one fading rail',
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/messages.tsx',
     /data-note=\{note \? '' : undefined\}\s+className=\{\s*note \? 'text-ui text-muted [^']*' : 'text-chat text-body'\s*\}/,
     'a note is 13px and muted, never faint; a whole reply keeps the chat size',
   ],
   [
-    'components/Transcript.tsx',
+    'components/transcript/turnHead.tsx',
     /failures\.map\(\(p\) => \(?<span className="[^"]*\btext-error"/,
     "a running turn's failures on its head are in the error tone",
   ],
-  ['components/common.tsx', /Error: \{ icon: TriangleAlert, tone: 'text-error', rung: 'bad' \}/, 'Error is red'],
+  ['components/common/status.tsx', /Error: \{ icon: TriangleAlert, tone: 'text-error', rung: 'bad' \}/, 'Error is red'],
 ];
 
 test('the looks the DOM tests cannot see stay where they are set', () => {

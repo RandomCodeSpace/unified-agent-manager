@@ -76,7 +76,7 @@ test('every native disclosure draws the app chevron', () => {
   for (const [file, text] of sources()) {
     for (const m of text.matchAll(/<summary\b[\s\S]{0,400}/g)) if (!m[0].includes('Chevron')) bare.push(file);
   }
-  assert.deepEqual(bare, ['components/Composer.tsx']);
+  assert.deepEqual(bare, ['components/composer/ComposerQueue.tsx']);
 });
 
 test("a page heading is `title` in a view's bar or `display-md` on an empty state, and every view header is the shared bar", () => {

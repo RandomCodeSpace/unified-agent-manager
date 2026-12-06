@@ -1,0 +1,366 @@
+import type { Attachment, CommandResult, TaskDefaults } from './types-platform.ts';
+
+export type InteractionKind = 'permission' | 'question' | 'plan_review';
+export type InteractionState = 'pending' | 'answered' | 'rejected' | 'expired';
+
+export type PlanAction = 'autopilot' | 'autopilot_fleet' | 'interactive' | 'exit_only';
+
+/** A pending or on-demand native review; transcript metadata omits both bodies. */
+export interface PlanReview {
+  request_id: string;
+  summary?: string;
+  revision?: number;
+  actions?: PlanAction[];
+  recommended?: PlanAction;
+  content?: string;
+  previous?: string;
+  truncated?: boolean;
+  previous_truncated?: boolean;
+  previous_unavailable?: boolean;
+}
+
+export interface PlanDraft {
+  exists: boolean;
+  content?: string;
+  truncated?: boolean;
+}
+
+export interface Option {
+  id: string;
+  label: string;
+  reject?: boolean;
+  /** What the decision covers beyond this request, when it does. */
+  hint?: string;
+}
+
+export interface Question {
+  text: string;
+  header?: string;
+  choices?: string[];
+  multiple?: boolean;
+  custom: boolean;
+  /** The typed form field this question asks for, on an elicitation form only. */
+  field?: FormField;
+  /** The images an answer may carry, as the provider advertised them; absent means text only. */
+  images?: { mime_types: string[]; max_bytes: number; max_count: number };
+}
+
+/** One form field; the service checks every bound again before the provider sees the answer. */
+export interface FormField {
+  name: string;
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'array';
+  /** An optional field may be left empty. */
+  required?: boolean;
+  format?: 'email' | 'uri' | 'date' | 'date-time';
+  minimum?: number;
+  maximum?: number;
+  min_length?: number;
+  max_length?: number;
+  min_items?: number;
+  max_items?: number;
+  /** On uam's own form (`uam_form`): a line under the field, a text box instead of a line, and the starting answer. */
+  help?: string;
+  multiline?: boolean;
+  default?: string[];
+}
+
+/** A question that stands for a provider's form or link (an MCP elicitation). */
+export interface Elicitation {
+  mode: 'form' | 'url';
+  /** Who asked, such as an MCP server. */
+  source?: string;
+  /** URL mode: the https page the user opens themselves; UAM never opens or fetches it. */
+  url?: string;
+}
+
+export interface Interaction {
+  id: string;
+  kind: InteractionKind;
+  title: string;
+  detail?: string;
+  /** The agent's own short reason for a permission request, when the provider sends one. */
+  intention?: string;
+  /** A permission's decisions; on a question, a form's actions (buttons): its answer names one as `decision`. */
+  options?: Option[];
+  questions?: Question[];
+  plan?: PlanReview;
+  state: InteractionState;
+  resolution?: string;
+  time: string;
+  agent_id?: string;
+  /** The `tool` item (same `agent_id`) this request is for; absent or unmatched means no link. */
+  tool_call_id?: string;
+  /** Yolo mode or an approving assisted review is answering this pending request: it does not wait for the user. */
+  auto?: boolean;
+  /** The provider's assisted review of a permission request; absent when it was not reviewed. */
+  assisted?: { recommendation: string; model?: string; reason?: string };
+  elicitation?: Elicitation;
+}
+
+/** A summary's `ask`: a permission's title, or the first line of a question's first prompt. The Task's detail holds the request whole. */
+export interface Ask {
+  kind: InteractionKind;
+  title: string;
+}
+
+export interface Answer {
+  decision?: string;
+  answers?: string[][];
+  reject?: boolean;
+  plan?: { action?: PlanAction; feedback?: string };
+  /** Dismisses an elicitation without declining it. */
+  cancel?: boolean;
+  /** Upload IDs of images that go with a question's answer, when the question takes images. */
+  attachments?: string[];
+}
+
+export type PromptMode = 'send' | 'steer' | 'queue';
+export type PromptSettings = Pick<TaskDefaults, 'model' | 'effort' | 'context_size'>;
+export type SubmissionStatus = 'accepted' | 'rejected' | 'uncertain' | 'queued' | 'cancelled';
+
+/** The Thread whose message, or reply, a prompt carries: its name and Project as they were when sent. */
+export interface TurnPeer {
+  pair: string;
+  message: string;
+  from: string;
+  from_name?: string;
+  from_project?: string;
+  reply?: boolean;
+}
+
+export interface QueuedPrompt {
+  request_id: string;
+  text: string;
+  queued_at: string;
+  files?: string[];
+  attachments?: Attachment[];
+  settings?: PromptSettings;
+  /** Set for another Thread's message, or the reply to this Thread's. */
+  from?: TurnPeer;
+}
+
+export type PeerStatus =
+  | 'held'
+  | 'queued'
+  | 'working'
+  | 'replying'
+  | 'replied'
+  | 'stopped'
+  | 'failed'
+  | 'interrupted'
+  | 'cancelled'
+  | 'declined'
+  | 'undelivered';
+
+/** One message between the Threads of a pair (`uam_send`). */
+export interface PeerMessage {
+  id: string;
+  from: string;
+  to: string;
+  status: PeerStatus;
+  detail?: string;
+  at: string;
+  updated_at: string;
+}
+
+/**
+ * The owner's decision about messages between two Threads `a` and `b`: `pending` until the first is allowed or denied,
+ * `denied` until reset. `held` waits for the owner: the pair's first message (`first`), one past the allowance
+ * (`limit`), or one the owner must link the pair for (`link`). `used` of `limit` deliveries, a message and its reply each one.
+ */
+export interface MessagePair {
+  id: string;
+  a: string;
+  b: string;
+  state: 'pending' | 'allowed' | 'denied' | 'unlinked';
+  ended_through?: string;
+  linked?: boolean;
+  /** Numbers the owner's allows; each message counts against the one it was sent under. */
+  allowance?: number;
+  used: number;
+  limit: number;
+  held?: { id: string; from: string; to: string; text: string; reason: 'first' | 'limit' | 'link'; at: string };
+  messages: PeerMessage[];
+  updated_at: string;
+}
+
+/** Structured parts of a prompt beside its text. */
+export interface PromptExtras {
+  /** Project paths relative to the Task's directory (at most 20). */
+  files?: string[];
+  /** Upload IDs from `api.upload` (at most 5). */
+  attachments?: string[];
+}
+
+export interface Submission {
+  request_id: string;
+  status: SubmissionStatus;
+  command_result?: CommandResult;
+  error?: string;
+  time: string;
+}
+
+export interface PreviousSession {
+  provider: string;
+  conversation_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  in_use: boolean;
+}
+
+export type RewindMode = 'conversation' | 'conversation-and-files';
+/** What rewinding to before an owner message would discard and restore. `token` binds the confirmation. */
+export interface RewindPreview {
+  user_item_id: string;
+  token: string;
+  /** Owner prompts discarded, this one included. */
+  turns: number;
+  files_available: boolean;
+  files_reason?: string;
+  /** Native forward counts over the discarded turns; a rewind shows their inverse. */
+  files: TurnChangeCounts & { entries?: { path: string; kind: string; additions?: number; deletions?: number }[] };
+}
+/** Every native outcome is kept with the presence of its optional fields. */
+export interface RewindResult {
+  outcome: string;
+  error?: string;
+  events_removed?: number;
+  restored_files: string[];
+  skipped_files: { path: string; reason: string }[];
+  restored_omitted?: number;
+  skipped_omitted?: number;
+}
+export interface RewindReceipt {
+  request_id: string;
+  user_item_id: string;
+  mode: RewindMode;
+  /** pending and applied clear after the conversation is read again; uncertain only by an explicit reconcile. */
+  state: 'pending' | 'applied' | 'uncertain' | 'done';
+  result?: RewindResult;
+  reconcile_failed?: boolean;
+  /** The owner released the hold while the outcome stayed unknown. */
+  released?: boolean;
+}
+/** Edit and resend: the rewind's receipt, and the edited prompt's submission when it was sent. */
+export interface ResendResult {
+  rewind: RewindReceipt;
+  submission?: Submission;
+  /** Why the edited prompt was not sent after the rewind truncated history. */
+  send_error?: string;
+  send_code?: string;
+}
+export interface RewindStatus {
+  request_id: string;
+  state: 'pending' | 'applied' | 'uncertain';
+  mode: RewindMode;
+  outcome?: string;
+  /** The reread could not establish the outcome: the explicit release is offered. */
+  reconcile_failed?: boolean;
+}
+
+export interface TurnChangeCounts {
+  status: 'available' | 'unknown' | 'busy' | 'unsupported';
+  event_id?: string;
+  files?: number;
+  additions?: number;
+  deletions?: number;
+  omitted?: number;
+}
+export interface TurnChanges {
+  timing_id: string;
+  ended_at: string;
+  counts: TurnChangeCounts;
+  files: { path: string; kind: string; additions?: number; deletions?: number }[];
+}
+
+/** A Thread a wake turn delivered the end note of: `thread` is "" for a note an older uam wrote, and for a Thread that was not created. */
+export interface TurnWoke {
+  thread: string;
+  name?: string;
+  end: 'finished' | 'settled' | 'archived' | 'not created';
+}
+/** A wake turn a branch inherited from its source: the branch has its prompt and no timing of it (store.ForkWake). */
+export interface ForkWake {
+  user_item_id: string;
+  started_at: string;
+  woke: TurnWoke[];
+}
+
+/** One event of a Thread this one started (store.WebChildEvent). */
+export interface ChildEvent {
+  at: string;
+  kind: 'started' | 'ask' | 'end' | 'message';
+  ix?: string;
+  ask?: string;
+  answer?: string;
+  /** An ask that ended unanswered: nobody waits on it. */
+  expired?: boolean;
+  /** completed | failed | cancelled | interrupted | owner | settled | archived */
+  end?: string;
+  files?: number;
+}
+
+/** What a Thread knows of one Thread it started: its card in the conversation. */
+export interface ChildThread {
+  id: string;
+  name?: string;
+  /** The uam_create_task call's tool item. */
+  call_id?: string;
+  answered?: number;
+  /** Events cut between the first and the kept ones. */
+  omitted?: number;
+  events: ChildEvent[];
+}
+
+export type TodoStatus = 'pending' | 'in_progress' | 'done' | 'blocked';
+
+/** One row of the agents' todo list: `note` says why a blocked row is blocked; `agent_id` is the subagent that first wrote it, when uam could tell; `changed_at` is when its status last changed, as far as uam saw; `depends_on` the ids of the rows it waits on; `reopened` how many times uam saw it leave done. */
+export interface Todo {
+  id: string;
+  title: string;
+  status: TodoStatus;
+  note?: string;
+  agent_id?: string;
+  changed_at?: string;
+  depends_on?: string[];
+  reopened?: number;
+}
+
+/** Rows by status over the whole list: `open` is `in_progress` plus `pending`, and counts kept before uam split those two carry `open` alone. */
+export interface TodoCounts {
+  done?: number;
+  total?: number;
+  blocked?: number;
+  in_progress?: number;
+  pending?: number;
+  open?: number;
+  omitted?: number;
+}
+
+export interface TurnTiming {
+  id: string;
+  /** Set when uam started the turn to deliver the end notes of Threads this one started with wake. */
+  woke?: TurnWoke[];
+  user_item_id?: string;
+  started_at: string;
+  ended_at?: string;
+  paused_at?: string;
+  paused_ms?: number;
+  state: 'working' | 'completed' | 'cancelled' | 'failed' | 'unknown';
+  /** Set when another Thread's message, or the reply to this Thread's, started the turn. */
+  peer?: TurnPeer;
+  /** The turn's model calls (main agent and subagents) as reported: tokens in and out, and the calls' own duration. */
+  input_tokens?: number;
+  output_tokens?: number;
+  generation_ms?: number;
+  model?: string;
+  cache_read_tokens?: number;
+  calls?: number;
+  nano_aiu?: number;
+  premium_cost?: number;
+  /** The todo list as the turn left it, for a turn that changed it; its rows come from `turnTodos`. */
+  todo?: TodoCounts;
+  /** Immutable native captured changes as this owner turn left them, never current Git. */
+  changes?: TurnChangeCounts;
+}

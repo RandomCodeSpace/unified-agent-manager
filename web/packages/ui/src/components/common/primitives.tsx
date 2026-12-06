@@ -1,0 +1,318 @@
+import {
+  createContext,
+  startTransition,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { type AccountUsage, type Meta, type Settings } from '../../api';
+import { cn } from '../../lib/cn';
+import { DEFAULT_SETTINGS, type Action } from '../../state';
+import { Input } from '../ui/input';
+import { Spinner } from '../ui/spinner';
+
+/** Values shared by most of the tree; avoids threading meta/dispatch through every layer. */
+export interface AppContextValue {
+  /** The catalogs; null until GET /api/meta answers. `metaError` says why it did not, once it failed. */
+  meta: Meta | null;
+  metaError: string | null;
+  /** Whether the first snapshot has arrived: before that, nothing the service holds is known (skeletons, never empty states). */
+  loaded: boolean;
+  dispatch: (a: Action) => void;
+  narrow: boolean;
+  /** The service's settings (the send default the composer follows). */
+  settings: Settings;
+  usage: AccountUsage | null;
+  /** Opens the shared account Usage popover, revealing the sidebar on phones. */
+  openUsage?: () => void;
+  /** Opens Settings on a provider's account section (sign-in). */
+  openAccount?: (provider: string) => void;
+  /** Reads GET /api/meta again: the catalogs and each provider's cheapest_model. */
+  refreshMeta: () => void;
+}
+
+export const AppContext = createContext<AppContextValue>({
+  meta: null,
+  metaError: null,
+  loaded: false,
+  dispatch: () => {},
+  narrow: false,
+  settings: DEFAULT_SETTINGS,
+  usage: null,
+  refreshMeta: () => {},
+});
+
+export const useApp = () => useContext(AppContext);
+
+/** True while the media query matches; follows changes. */
+export function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = () => setMatches(m.matches);
+    on();
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, [query]);
+  return matches;
+}
+
+export function relTime(iso: string, now = Date.now()): string {
+  const ms = now - new Date(iso).getTime();
+  const m = Math.round(ms / 60000);
+  if (m < 1) return 'now';
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.round(h / 24)}d`;
+}
+
+/**
+ * One formatter per format, made on first use: the Date methods build one per call, about an eighth of the CPU time
+ * of history scrolling on a phone. They keep the locale and time zone the page loaded with.
+ */
+const formats = new Map<string, Intl.DateTimeFormat>();
+function formatted(at: Date | string, name: string, options: Intl.DateTimeFormatOptions): string {
+  const date = new Date(at);
+  // As the Date methods: an unreadable time reads "Invalid Date" (a formatter would throw).
+  if (Number.isNaN(date.getTime())) return 'Invalid Date';
+  let format = formats.get(name);
+  if (!format) formats.set(name, (format = new Intl.DateTimeFormat(undefined, options)));
+  return format.format(date);
+}
+
+/** A clock time in the browser's locale ("2:05 PM" or "14:05"); `seconds` adds them for step timelines. */
+export function clockTime(at: Date | string, seconds = false): string {
+  return formatted(at, seconds ? 'clock-seconds' : 'clock', {
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(seconds && { second: '2-digit' }),
+  });
+}
+
+/** A full date and time in the browser's locale ("Oct 5, 2026, 2:05 PM"): tooltips and records. */
+export function dateTime(at: Date | string): string {
+  return formatted(at, 'date-time', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** A past time in words: "just now", else "5m ago". */
+export function timeAgo(iso: string, now = Date.now()): string {
+  const t = relTime(iso, now);
+  return t === 'now' ? 'just now' : `${t} ago`;
+}
+
+/**
+ * Whether a scroll container has been scrolled away from its top, for the pane header's fade
+ * (`data-scrolled`). Watches a sentinel placed first inside the container through an
+ * IntersectionObserver, so nothing runs per scroll event; the returned ref goes on the sentinel.
+ * The fade is a transition: reaching the top must not restart a history page's render under way.
+ */
+export function useScrolled(): [boolean, (el: HTMLElement | null) => void] {
+  const [scrolled, setScrolled] = useState(false);
+  const ref = useCallback((el: HTMLElement | null) => {
+    if (!el?.parentElement) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        // A pane skipped under Settings (content-visibility: hidden) reads as scrolled away; keep its last state, or the fade flashes on the way back.
+        if (el.checkVisibility?.() === false) return;
+        startTransition(() => setScrolled(!entry.isIntersecting));
+      },
+      { root: el.parentElement },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [scrolled, ref];
+}
+
+/** The sentinel `useScrolled` watches: the first child of the scroll container, taking no room. */
+export function ScrollSentinel({ sentinelRef }: Readonly<{ sentinelRef: (el: HTMLElement | null) => void }>) {
+  return <div ref={sentinelRef} aria-hidden="true" className="-mb-px h-px" />;
+}
+
+/**
+ * A skeleton (DESIGN.md Placeholder and loading states): `rows` bars of `sunken` in the shape
+ * of what is coming, with the delayed quiet ring and label while a list or transcript first
+ * loads. Decorative companion skeletons stay still; the caller marks the region `aria-busy`.
+ */
+const SKELETON_WIDTHS = ['w-3/4', 'w-full', 'w-1/2'];
+
+export function Skeleton({
+  label,
+  rows = 3,
+  className,
+  rowClassName,
+  children,
+  ...props
+}: Readonly<{
+  label: string;
+  rows?: number;
+  className?: string;
+  rowClassName?: string;
+  children?: ReactNode;
+  'aria-hidden'?: boolean | 'true';
+}>) {
+  const hidden = !!props['aria-hidden'];
+  return (
+    <div aria-hidden={hidden || undefined} className={cn('flex flex-col gap-3', className)}>
+      {!hidden && <Loading label={label} />}
+      {Array.from({ length: rows }, (_, i) => (
+        <div
+          key={i}
+          aria-hidden="true"
+          className={cn('h-4 rounded-sm bg-fill', SKELETON_WIDTHS[i % 3], rowClassName)}
+        />
+      ))}
+      {children}
+    </div>
+  );
+}
+
+/** The conversation's skeleton: a user bubble at the right, then assistant lines, in the transcript's gutters. */
+export function TranscriptSkeleton({ label = 'Loading the conversation…' }: Readonly<{ label?: string }>) {
+  return (
+    <div className="flex flex-col gap-6 px-3 pt-6 sm:px-4 md:px-6">
+      <Skeleton label={label} rows={0} className="items-end">
+        <div aria-hidden="true" className="h-11 w-[min(60%,480px)] rounded-lg bg-fill" />
+      </Skeleton>
+      <Skeleton label="" rows={4} aria-hidden="true" />
+    </div>
+  );
+}
+
+/** True once `active` has held for `ms`; false again as soon as it ends. Keeps brief waits (a Task switch, a reconnect) from flashing. */
+export function useLate(active: boolean, ms: number): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => setLate(active), active ? ms : 0);
+    return () => window.clearTimeout(id);
+  }, [active, ms]);
+  return active && late;
+}
+
+/** Re-renders once a minute so relative times stay honest. */
+export function useMinuteTick(): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((t) => t + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return tick;
+}
+
+/**
+ * In-place rename (T3 Code): an input that takes the row's place, selects its text,
+ * saves on Enter or blur and cancels on Esc. IME composition is left alone. An empty
+ * value is allowed: it clears the name so the provider's title shows again.
+ */
+export function InlineName({
+  initial,
+  onSave,
+  onCancel,
+  className,
+  label = 'Name',
+}: Readonly<{
+  initial: string;
+  onSave: (value: string) => void;
+  onCancel: () => void;
+  className?: string;
+  label?: string;
+}>) {
+  const [value, setValue] = useState(initial);
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    if (save) onSave(value.trim());
+    else onCancel();
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      finish(true);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      finish(false);
+    }
+  };
+  return (
+    <Input
+      ref={ref}
+      size="sm"
+      aria-label={label}
+      className={className}
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onKeyDown={onKeyDown}
+      onBlur={() => finish(true)}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+    />
+  );
+}
+
+/**
+ * The quiet loading indicator: nothing for `delay` ms (a wait that short shows nothing new),
+ * then a spinner and a word. Replaces skeleton placeholders; what was on screen stays.
+ */
+export function Loading({
+  label = 'Loading…',
+  delay = 300,
+  className,
+}: Readonly<{ label?: string; delay?: number; className?: string }>) {
+  const late = useLate(true, delay);
+  return (
+    <output aria-busy="true" className={cn('flex min-h-8 items-center gap-2 text-caption text-muted', className)}>
+      {late && (
+        <span className="flex items-center gap-2 animate-fade-in">
+          <Spinner className="border-2 border-current/22 border-t-current text-muted" />
+          {label}
+        </span>
+      )}
+      {!late && <span className="sr-only">{label}</span>}
+    </output>
+  );
+}
+
+/** A `caption` line for feedback: `error` and `warn` are the only coloured ones. */
+export function Note({
+  tone = 'muted',
+  className,
+  children,
+  role,
+  id,
+}: Readonly<{
+  tone?: 'muted' | 'error' | 'warn' | 'info';
+  className?: string;
+  children: ReactNode;
+  role?: 'alert' | 'status';
+  id?: string;
+}>) {
+  return (
+    <p
+      id={id}
+      role={role}
+      className={cn(
+        'text-caption animate-fade-in',
+        tone === 'error' && 'text-error',
+        tone === 'warn' && 'text-warning',
+        tone === 'info' && 'text-info',
+        tone === 'muted' && 'text-muted',
+        className,
+      )}
+    >
+      {children}
+    </p>
+  );
+}

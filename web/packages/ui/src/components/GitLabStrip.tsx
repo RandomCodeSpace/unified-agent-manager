@@ -35,7 +35,7 @@ import {
   type GitLabOwnPipeline,
   type GitLabRef,
 } from '../lib/gitlabRefs';
-import { Note, Skeleton } from './common';
+import { Note, Skeleton } from './common/primitives';
 import { useBodyRead } from './Details';
 import { useTaskActions } from './taskActions';
 import type { Block, BlockTone } from './ui/blocks';

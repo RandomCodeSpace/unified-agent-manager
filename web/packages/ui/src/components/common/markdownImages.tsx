@@ -1,0 +1,240 @@
+import { ExternalLink, ImageIcon, ImageOff } from 'lucide-react';
+import { useContext, useState } from 'react';
+import { useApi } from '../../ApiContext';
+import { cn } from '../../lib/cn';
+import { gitLabWebHost } from '../../lib/gitlabRefs';
+import { localPath, taskFile } from '../../lib/markdown';
+import { tempFile } from '../../lib/preview';
+import { TempRootContext, usePreview } from '../../lib/previewContext';
+import { Lightbox } from '../Attachments';
+import { GitLabItemsContext } from '../GitLabStrip';
+import { buttonVariants } from '../ui/button';
+import { MdBaseContext, MdContext, SessionContext, WorkdirContext } from './codeBlock';
+import { TempFileAction } from './markdownLinks';
+
+/** Natural sizes of local images that loaded, by URL, so a block parsed again reserves the same box before the bytes arrive. */
+const imageSizes = new Map<string, { width: number; height: number }>();
+
+const IMAGE_NOTE =
+  'inline-flex max-w-full items-center gap-1.5 rounded-sm bg-sunken px-2 py-1 align-middle text-caption text-body';
+
+/** A compact stand-in where an image cannot show: the alt text and the path, never a broken-image glyph. */
+function ImageNote({ alt, detail, href }: { alt: string; detail: string; href?: string }) {
+  const body = (
+    <>
+      <ImageOff className="size-3.5 shrink-0" aria-hidden="true" />
+      <span>{alt || 'Image'}</span>
+      <span className="truncate text-muted">{detail}</span>
+    </>
+  );
+  return href ? (
+    <a href={href} rel="noopener noreferrer" target="_blank" className={cn(IMAGE_NOTE, 'hover:underline')}>
+      {body}
+    </a>
+  ) : (
+    <span className={IMAGE_NOTE}>{body}</span>
+  );
+}
+
+/** A PDF, audio or video file shown in place, with the browser's own viewer or player; null for any other kind. */
+export function FileMedia({ kind, url, name }: Readonly<{ kind: string; url: string; name: string }>) {
+  if (kind === 'pdf')
+    return (
+      <iframe
+        src={url}
+        title={`Preview ${name}`}
+        referrerPolicy="no-referrer"
+        className="min-h-96 w-full flex-1 rounded-sm bg-raised"
+      />
+    );
+  // A file the agent made carries no caption track to offer.
+  if (kind === 'video')
+    return (
+      // eslint-disable-next-line jsx-a11y/media-has-caption
+      <video
+        src={url}
+        controls
+        preload="metadata"
+        className="max-h-[70vh] w-full rounded-sm bg-sunken"
+        aria-label={name}
+      />
+    );
+  // eslint-disable-next-line jsx-a11y/media-has-caption
+  if (kind === 'audio') return <audio src={url} controls preload="metadata" className="w-full" aria-label={name} />;
+  return null;
+}
+
+/**
+ * An image the agent named by path, from the raw file route. Lazy, never wider than the
+ * column; one that fails (outside the Task's folder, missing, not an image) becomes a note.
+ * Clicking it opens the lightbox with the file's name.
+ */
+function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path: string; alt: string }>) {
+  const api = useApi();
+  const preview = usePreview();
+  const url = api.rawFileUrl(sessionId, path);
+  // Keyed to the URL: a new file or connection generation gets a fresh attempt.
+  const [failedUrl, setFailed] = useState<string | null>(null);
+  const [size, setSize] = useState(() => imageSizes.get(url));
+  const [open, setOpen] = useState(false);
+  if (failedUrl === url) return <ImageNote alt={alt} detail={path} />;
+  const name = path.split('/').pop() || path;
+  return (
+    <>
+      <button
+        type="button"
+        className="lift block max-w-full rounded-sm text-left"
+        aria-label={`Open ${alt || name}`}
+        onClick={(event) =>
+          preview
+            ? preview({ url, name: alt || name, description: path, image: true }, event.currentTarget)
+            : setOpen(true)
+        }
+      >
+        <img
+          src={url}
+          alt={alt}
+          title={path}
+          width={size?.width}
+          height={size?.height}
+          loading="lazy"
+          decoding="async"
+          className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm bg-sunken object-contain"
+          onError={() => setFailed(url)}
+          onLoad={(e) => {
+            const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
+            if (width && height && !size) {
+              imageSizes.set(url, { width, height });
+              setSize({ width, height });
+            }
+          }}
+        />
+      </button>
+      {!preview && (
+        <Lightbox
+          open={open}
+          onOpenChange={setOpen}
+          title={alt || name}
+          description={path}
+          src={url}
+          alt={alt || name}
+          footer={
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({ variant: 'secondary', size: 'md' })}
+            >
+              <ExternalLink />
+              Open original
+            </a>
+          }
+        />
+      )}
+    </>
+  );
+}
+
+/** Web images the owner chose to load: kept in memory for the page's lifetime, so a remounted row keeps them. */
+const loadedImages = new Set<string>();
+
+/** Whether a web image's address is this uam server or the Thread's GitLab host (exactly). */
+function trustedImage(url: URL, gitlabHost: string | undefined): boolean {
+  return url.origin === window.location.origin || (!!gitlabHost && url.host === gitlabHost.toLowerCase());
+}
+
+/** An https address, or null when it does not parse or is not https. */
+function httpsUrl(src: string): URL | null {
+  try {
+    const url = new URL(src);
+    return url.protocol === 'https:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A web image (`img-src https:`): one from a trusted origin loads at once from its host with no referrer, and links to itself; any other waits for a click; one that fails to load is the link card. */
+function RemoteImage({ src, alt }: Readonly<{ src: string; alt: string }>) {
+  const gitlabOrigin = useContext(GitLabItemsContext)?.origin;
+  const gitlabHost = gitlabOrigin && gitLabWebHost(gitlabOrigin);
+  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(() => loadedImages.has(src));
+  const url = httpsUrl(src);
+  if (!url) return <ImageNote alt={alt} detail={src} />;
+  if (failed) return <ImageNote alt={alt} detail={src} href={src} />;
+  if (!loaded && !trustedImage(url, gitlabHost)) {
+    return (
+      <span className={IMAGE_NOTE}>
+        <ImageIcon className="size-3.5 shrink-0" aria-hidden="true" />
+        <span>{alt || 'Image'}</span>
+        <a
+          href={src}
+          rel="noopener noreferrer"
+          target="_blank"
+          title={src}
+          className="truncate text-muted hover:underline"
+        >
+          {url.host}
+        </a>
+        <button
+          type="button"
+          aria-label={`Load image from ${url.host}`}
+          title="Images from other sites load only when you ask"
+          className="shrink-0 rounded-xs text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]"
+          onClick={() => {
+            loadedImages.add(src);
+            setLoaded(true);
+          }}
+        >
+          Load image
+        </button>
+      </span>
+    );
+  }
+  return (
+    <a href={src} rel="noopener noreferrer" target="_blank" className="inline-block max-w-full">
+      <img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(true)}
+        className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm"
+      />
+    </a>
+  );
+}
+
+/** A markdown image: by path from the Task's directory; `data:` inline; an https address loads from its host (`RemoteImage`); anything else is a link card. */
+export function MdImage({ src, alt }: Readonly<{ src?: string; alt?: string }>) {
+  const preview = usePreview();
+  const tempRoots = useContext(TempRootContext);
+  const sessionId = useContext(SessionContext);
+  const workdir = useContext(WorkdirContext);
+  const base = useContext(MdBaseContext);
+  const { streaming } = useContext(MdContext);
+  const text = alt ?? '';
+  const path = localPath(src);
+  const file = taskFile(src, workdir, base);
+  const temporary = !streaming && sessionId && preview ? tempFile(src, workdir, tempRoots) : null;
+  if (temporary) return <TempFileAction file={temporary}>{text && <span>{text}</span>}</TempFileAction>;
+  if (path)
+    return sessionId && file ? (
+      <LocalImage sessionId={sessionId} path={file.path} alt={text} />
+    ) : (
+      <ImageNote alt={text} detail={path} />
+    );
+  if (src && /^(data|blob):/i.test(src))
+    return (
+      <img
+        src={src}
+        alt={text}
+        loading="lazy"
+        decoding="async"
+        className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm"
+      />
+    );
+  if (src && /^https:/i.test(src)) return <RemoteImage key={src} src={src} alt={text} />;
+  return <ImageNote alt={text} detail={src ?? ''} href={src && /^https?:/i.test(src) ? src : undefined} />;
+}

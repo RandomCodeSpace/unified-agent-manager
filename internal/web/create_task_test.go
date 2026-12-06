@@ -578,9 +578,24 @@ func TestCreateTaskDuringShutdownWritesNoRecord(t *testing.T) {
 	m.mu.Lock()
 	m.spawnWait = 10 * time.Millisecond
 	m.mu.Unlock()
-	release := blockSpawnOpens(prov)
+	entered := make(chan struct{}, 1)
+	release := make(chan error, 1)
+	prov.script(func(p *scriptedProvider) {
+		p.onOpen = func(agentapi.OpenRequest) error {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			return <-release
+		}
+	})
 	if res := spawnCall(t, m, conv, agentapi.HostToolCall{CallID: "call-1", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID))}); !strings.Contains(res.Text, "still opening") {
 		t.Fatalf("slow create = %+v", res)
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("spawn never reached provider Open before shutdown")
 	}
 	stopped := make(chan error, 1)
 	go func() { stopped <- m.Shutdown(context.Background()) }()

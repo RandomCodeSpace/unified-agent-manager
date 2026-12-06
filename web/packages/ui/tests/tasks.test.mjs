@@ -499,7 +499,7 @@ test("only a Thread in its own worktree has its folder's work stop Settle", asyn
 test('"Input" is no Thread state label: waiting states read Needs answer or Needs permission', () => {
   // "Needs you" is only the aggregate count, never one Thread's state.
   for (const file of [
-    'components/common.tsx',
+    'components/common/status.tsx',
     'components/Sidebar.tsx',
     'components/StatusLine.tsx',
     'components/SubagentView.tsx',
