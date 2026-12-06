@@ -652,6 +652,8 @@ export interface Settings {
   review_held?: boolean;
   /** Investigate failed pipelines for commits made through UAM, starting with the Utility model. Off by default. */
   gitlab_auto_investigate?: boolean;
+  /** How UAM signs in to each GitLab host; omitted when there are none. PATCH `GitLabHostPatch[]` replaces the whole list. */
+  gitlab_hosts?: GitLabHostSetting[];
   /** Agents' pull and merge request instructions, which the Utility model also writes GitLab merge request descriptions with; absent for `DEFAULT_MR_PROMPT`. PATCH `''` puts the default back. */
   gitlab_mr_prompt?: string;
   /** Agents' commit message instructions (`git-rules-v1`); absent for `DEFAULT_COMMIT_PROMPT`. PATCH `''` puts the default back. */
@@ -667,6 +669,13 @@ export interface Settings {
   /** What the names of new Thread branches start with (`branch-prefix-v1`): `''` for none; absent for `DEFAULT_BRANCH_PREFIX`. A prefix not ending in `/` or `-` gets a `/`. Existing branches keep their names. */
   branch_prefix?: string;
 }
+
+export type GitLabAuthSource = '' | 'auto' | 'pat' | 'env' | 'gcm' | 'glab';
+/** A GitLab host's sign-in; the token itself is never sent back. */
+export interface GitLabHostSetting { host: string; auth_source?: GitLabAuthSource; token_present: boolean; token_error?: string }
+/** `token` omitted or `''` keeps the saved one; `clear_token` drops it. A host left out of the list loses its token. */
+export interface GitLabHostPatch { host: string; auth_source?: string; token?: string; clear_token?: boolean }
+export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts'>> & { gitlab_hosts?: GitLabHostPatch[] };
 
 /** The prefix of new Thread branches while `Settings.branch_prefix` is absent. */
 export const DEFAULT_BRANCH_PREFIX = 'uam/';
@@ -2232,9 +2241,12 @@ export interface Upload {
  * progress over HTTP/1.1. `onProgress` gets 0…1.
  */
 
-/** A read-only check using the selected UAM server's glab credentials. Omitted token details are unknown. */
+/** A read-only check using the selected UAM server's GitLab credentials. Omitted token details are unknown. */
 export interface GitLabStatus {
+  /** Only whether the glab CLI is on the server's PATH; GitLab works without it. */
   installed: boolean;
+  /** The credential source the check signed in with. */
+  auth_source?: 'pat' | 'env' | 'gcm' | 'glab' | 'none';
   checked_at: string;
   hostname?: string;
   authenticated: boolean;
@@ -2251,43 +2263,21 @@ export interface GitLabPipelineState {
   message?: string;
   /** The failed pipeline opens its investigation by itself; false for a runner-only failure, which offers Investigate. */
   auto_investigate: boolean;
-  commit?: { sha: string; branch: string; task_id: string; task_name: string; created_at: string };
+  /** `source: 'head'`: the branch's latest commit, found for a branch UAM did not commit (its `task_id` is the Thread itself). */
+  commit?: { sha: string; branch: string; task_id: string; task_name: string; created_at: string; source?: 'head' };
   pipeline?: { id: number; status: string; sha: string; ref: string; web_url: string; duration?: number; created_at?: string; updated_at?: string };
   merge_requests?: { iid: number; title: string; state: string; draft: boolean; web_url: string }[];
-  jobs?: { id: number; name: string; stage: string; status: string; allow_failure: boolean; web_url: string; duration?: number }[];
+  /** A failed job's `failure_kind` ("Tests failed") and `failure_detail` ("2 tests"). */
+  jobs?: { id: number; name: string; stage: string; status: string; allow_failure: boolean; web_url: string; duration?: number; failure_kind?: string; failure_detail?: string }[];
   investigation_task_id?: string;
   can_investigate: boolean;
   reason?: string;
   checked_at?: string;
   error?: string;
-  /** The Thread's signed-in GitLab project: its items in the conversation open in the side panel. */
+  /** The Thread's signed-in GitLab project: its items in the conversation link to it. */
   origin?: { host: string; path: string; web_url?: string };
 }
 
-/** One GitLab item a conversation names: `ref` is `mr:2`, `issue:14`, `epic:3[:group/path]`, `pipeline:91` or `job:7`. */
-export interface GitLabItemSummary {
-  ref: string;
-  kind: string;
-  title?: string;
-  state?: string;
-  draft?: boolean;
-  /** A job's pipeline, or a merge request's head pipeline. */
-  pipeline_id?: number;
-  /** A merge request's head pipeline status. */
-  pipeline_state?: string;
-  /** A merge request's readiness: GitLab's detailed_merge_status ("not_approved", "mergeable"…), conflicts, unresolved blocking threads, auto-merge set. */
-  merge_status?: string;
-  conflicts?: boolean;
-  threads_open?: boolean;
-  auto_merge?: boolean;
-  web_url?: string;
-  error?: string;
-  /** The last known state, kept while GitLab rate limits reads. */
-  stale?: boolean;
-  /** A failed job's failure kind ("Tests failed") and its detail ("2 tests"), read from the job log. */
-  failure_kind?: string;
-  failure_detail?: string;
-}
 /** A numbered item a reply cites ("issue 4", "#4"), resolved to where the Thread itself defined it. */
 export interface Reference {
   label: string;
@@ -2303,48 +2293,6 @@ export interface Reference {
   /** An ambiguous number's matches. */
   candidates?: { title: string; noun?: string; item_id?: string }[];
 }
-export interface GitLabWorkItemLink { ref?: string; iid: number; kind: string; title: string; state: string; web_url?: string }
-export interface GitLabWorkItem {
-  ref: string;
-  iid: number;
-  kind: string;
-  title: string;
-  state: string;
-  web_url?: string;
-  author?: { name: string; username: string };
-  created_at?: string;
-  labels: string[];
-  assignees: { name: string; username: string }[];
-  milestone?: string;
-  description?: string;
-  parent?: GitLabWorkItemLink;
-  children: GitLabWorkItemLink[];
-  child_count: number;
-}
-export interface GitLabPipelineDetail {
-  pipeline: NonNullable<GitLabPipelineState['pipeline']>;
-  jobs: NonNullable<GitLabPipelineState['jobs']>;
-}
-
-export interface GitLabReviewNote {
-  id: number;
-  body: string;
-  author: { name: string; username: string };
-  created_at: string;
-  updated_at: string;
-  resolvable: boolean;
-  resolved: boolean;
-  system: boolean;
-  position?: { old_path: string; new_path: string; old_line?: number; new_line?: number; base_sha: string; head_sha: string; start_sha: string };
-}
-export interface GitLabDiscussion { id: string; individual_note: boolean; notes: GitLabReviewNote[] }
-export interface GitLabReview {
-  merge_request: { iid: number; title: string; state: string; draft: boolean; web_url: string; source_branch: string; target_branch: string; head_sha?: string; author?: { name: string; username: string }; head_pipeline?: NonNullable<GitLabPipelineState['pipeline']> };
-  discussions: GitLabDiscussion[];
-  truncated: boolean;
-  checked_at: string;
-}
-export type GitLabReviewAction = 'investigate' | 'fix' | 'draft_reply';
 
 export function createApiClient() {
   /**
@@ -2540,20 +2488,11 @@ export function createApiClient() {
     gitlabStatus: (projectId = '') => call<GitLabStatus>('GET', `/api/glab${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`),
     /** The Thread's pipeline state and its GitLab project (`origin`): a local read that asks GitLab nothing. */
     gitlabPipeline: (id: string, signal?: AbortSignal) => call<GitLabPipelineState>('GET', `/api/sessions/${enc(id)}/gitlab`, undefined, false, signal),
-    /** Without a commit: any merge request of the Thread's project, read-only (`gitlab-items-v1`). */
-    gitlabReview: (id: string, iid: number, commitSHA: string | undefined, signal?: AbortSignal) => call<GitLabReview>('GET', `/api/sessions/${enc(id)}/gitlab/merge-requests/${iid}${commitSHA ? `?commit_sha=${enc(commitSHA)}` : ''}`, undefined, false, signal),
-    gitlabItems: (id: string, refs: string[], signal?: AbortSignal) => call<{ items: GitLabItemSummary[] }>('GET', `/api/sessions/${enc(id)}/gitlab/items?${refs.map((ref) => `ref=${encodeURIComponent(ref)}`).join('&')}`, undefined, false, signal),
     /** The numbered items a reply that ends a turn cites, in the reply's order, each resolved from the Thread's own record. */
     references: (id: string, reply: string, signal?: AbortSignal) => call<{ references?: Reference[] }>('GET', `/api/sessions/${enc(id)}/references?reply=${encodeURIComponent(reply)}`, undefined, false, signal),
-    gitlabWorkItem: (id: string, ref: string, signal?: AbortSignal) => call<GitLabWorkItem>('GET', `/api/sessions/${enc(id)}/gitlab/work-items?ref=${encodeURIComponent(ref)}`, undefined, false, signal),
-    gitlabPipelineDetail: (id: string, pipelineId: number, signal?: AbortSignal) => call<GitLabPipelineDetail>('GET', `/api/sessions/${enc(id)}/gitlab/pipelines/${pipelineId}`, undefined, false, signal),
-    postGitlabComment: (id: string, iid: number, body: { commit_sha: string; discussion_id?: string; body: string }) => call<{ discussion_id?: string; note_id?: number }>('POST', `/api/sessions/${enc(id)}/gitlab/merge-requests/${iid}/comments`, body),
-    resolveGitlabThread: (id: string, iid: number, body: { commit_sha: string; discussion_id: string; resolved: boolean }) => call<{ resolved: boolean }>('POST', `/api/sessions/${enc(id)}/gitlab/merge-requests/${iid}/resolve`, body),
-    gitlabReviewAction: (id: string, iid: number, body: { commit_sha: string; discussion_id: string; action: GitLabReviewAction; request_id: string; mode: 'send' | 'queue' }) => slow<Submission>(`/api/sessions/${enc(id)}/gitlab/merge-requests/${iid}/actions`, body),
     refreshGitlabPipeline: (id: string, signal?: AbortSignal) => call<GitLabPipelineState>('POST', `/api/sessions/${enc(id)}/gitlab/refresh`, undefined, false, signal),
     investigateGitlabPipeline: (id: string, commitSHA: string, pipelineId: number) => slow<{ task_id: string }>(`/api/sessions/${enc(id)}/gitlab/investigate`, { commit_sha: commitSHA, pipeline_id: pipelineId }),
-    /** Without a commit: a job of any pipeline of the Thread's project (`gitlab-items-v1`). */
-    gitlabJobTrace: (id: string, jobId: number, commitSHA: string | undefined, pipelineId: number, signal?: AbortSignal) => call<{ text: string; truncated: boolean }>('GET', `/api/sessions/${enc(id)}/gitlab/jobs/${jobId}/trace?${commitSHA ? `commit_sha=${enc(commitSHA)}&` : ''}pipeline_id=${pipelineId}`, undefined, false, signal),
+    gitlabJobTrace: (id: string, jobId: number, commitSHA: string, pipelineId: number, signal?: AbortSignal) => call<{ text: string; truncated: boolean }>('GET', `/api/sessions/${enc(id)}/gitlab/jobs/${jobId}/trace?commit_sha=${enc(commitSHA)}&pipeline_id=${pipelineId}`, undefined, false, signal),
     /** Without `bodies`, agents and skills are listed without `content` (hook and instruction files keep theirs). */
     configuration: (projectId = '', bodies = true) => {
       const query = [projectId ? `project_id=${encodeURIComponent(projectId)}` : '', bodies ? '' : 'content=0'].filter(Boolean).join('&');
@@ -2573,7 +2512,7 @@ export function createApiClient() {
     listSkills: (source: string, projectId = '') => slow<{ output: string }>(`/api/configuration/skills/list${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`, { source }),
     installSkills: (source: string, skills: string[], projectId = '') => slow<{ output: string; installed: string[] }>(`/api/configuration/skills/install${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`, { source, skills }),
     /** The service refuses an unknown key or value with 400 and changes nothing. */
-    updateWebSettings: (body: Partial<Settings>) => call<Settings>('PATCH', '/api/settings', body),
+    updateWebSettings: (body: SettingsPatch) => call<Settings>('PATCH', '/api/settings', body),
     /** The model IDs an OpenAI-compatible endpoint lists; the service fetches them with the named key variable. */
     discoverModels: (body: { name?: string; base_url: string; api_key_env: string; api_key?: string; wire_api?: string }) =>
       call<{ models: string[]; truncated?: boolean; key_present: boolean }>('POST', '/api/settings/custom-models/discover', body),

@@ -3,7 +3,7 @@
 // for `/api/*` and window.EventSource, and plays scripted continuations so the
 // workspace feels alive. Not part of the production bundle.
 
-import { BADGE_COLORS, DEFAULT_BRANCH_PREFIX, DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, LIVE, type Aside, type Ask, type Attachment, type CustomModel, type Badge, type Interaction, type Item, type ModelCalls, type Project, type QueuedPrompt, type SessionDetail, type SessionSummary, type Settings, type Subagent, type SubagentStatus, type Submission, type TaskDefaults } from '../api';
+import { BADGE_COLORS, DEFAULT_BRANCH_PREFIX, DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, LIVE, type Aside, type Ask, type Attachment, type CustomModel, type GitLabAuthSource, type GitLabHostPatch, type Badge, type Interaction, type Item, type ModelCalls, type Project, type QueuedPrompt, type SessionDetail, type SessionSummary, type Settings, type Subagent, type SubagentStatus, type Submission, type TaskDefaults } from '../api';
 import { itemCursor } from '../lib/historyWindow';
 import { gitMock } from './git';
 import { worktreesMock } from './worktrees';
@@ -848,7 +848,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     if (worktreed) return worktreed;
     if (path === '/api/glab' && method === 'GET') return json(200, {
       installed: true, checked_at: new Date().toISOString(), hostname: 'gitlab.example.com',
-      authenticated: true, username: 'alex', name: 'Alex Morgan',
+      authenticated: true, auth_source: 'pat', username: 'alex', name: 'Alex Morgan',
       token: { scopes: ['api', 'read_repository', 'write_repository'], expires_at: '2027-01-31' },
       ...(url.searchParams.get('project_id') ? { project: { path: 'platform/customer-portal', readable: true, access_level: 40 } } : {}),
     });
@@ -860,15 +860,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       const files = t.items.flatMap((i) => i.tool?.file_edits ?? []).map(({ path, kind, additions, deletions }) => ({ path, kind, additions, deletions }));
       return json(200, { timing_id: timing.id, ended_at: timing.ended_at, counts: timing.changes, files });
     }
-    // t20 touched a merge request and an issue in a signed-in GitLab project: its reply's outcome bar shows them.
+    // t20 touched a merge request and an issue in a signed-in GitLab project: its reply's outcome bar links them.
     if (path === '/api/sessions/t20/gitlab' && method === 'GET') return json(200, { supported: true, auto_investigate: false, can_investigate: false, origin: { host: 'gitlab.example.com', path: 'group/repo' } });
-    if (path === '/api/sessions/t20/gitlab/items' && method === 'GET') {
-      const known: Record<string, object> = {
-        'mr:42': { kind: 'mr', title: 'Replay focus events on re-attach', state: 'opened', pipeline_id: 91, pipeline_state: 'success', web_url: 'https://gitlab.example.com/group/repo/-/merge_requests/42' },
-        'issue:17': { kind: 'issue', title: 'Focus lost after re-attach', state: 'closed', web_url: 'https://gitlab.example.com/group/repo/-/issues/17' },
-      };
-      return json(200, { items: url.searchParams.getAll('ref').map((ref) => ({ ref, ...(known[ref] ?? { kind: '', error: 'unavailable' }) })) });
-    }
     if (/^\/api\/sessions\/[^/]+\/gitlab(?:\/refresh)?$/.test(path) && (method === 'GET' || method === 'POST')) return json(200, { supported: false, auto_investigate: !!st.settings.gitlab_auto_investigate, can_investigate: false });
     const accounted = account.route(method, path, body);
     if (accounted) return accounted;
@@ -901,7 +894,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       return json(200, { models: ['deepseek-v3.1:671b', 'gemma3:27b', 'gpt-oss:120b', 'gpt-oss:20b', 'kimi-k2:1t', 'qwen3-coder:480b', 'qwen3.5:397b'], key_present: true });
     }
     if (path === '/api/settings' && method === 'PATCH') {
-      for (const key of Object.keys(body)) if (key !== 'default_project_dir' && key !== 'token_prices' && key !== 'send_default' && key !== 'custom_models' && key !== 'task_defaults' && key !== 'terminal' && key !== 'utility_daily_limit' && key !== 'utility_unlimited' && key !== 'suggest_replies' && key !== 'compact_threshold' && key !== 'github_mcp' && key !== 'thread_messages' && key !== 'autopilot' && key !== 'review_held' && key !== 'gitlab_auto_investigate' && key !== 'gitlab_mr_prompt' && key !== 'commit_prompt' && key !== 'output_style' && key !== 'output_styles' && key !== 'coauthor' && key !== 'worktrees_dir' && key !== 'branch_prefix') return fail(400, `unknown setting "${key}"`);
+      for (const key of Object.keys(body)) if (key !== 'default_project_dir' && key !== 'token_prices' && key !== 'send_default' && key !== 'custom_models' && key !== 'task_defaults' && key !== 'terminal' && key !== 'utility_daily_limit' && key !== 'utility_unlimited' && key !== 'suggest_replies' && key !== 'compact_threshold' && key !== 'github_mcp' && key !== 'thread_messages' && key !== 'autopilot' && key !== 'review_held' && key !== 'gitlab_auto_investigate' && key !== 'gitlab_hosts' && key !== 'gitlab_mr_prompt' && key !== 'commit_prompt' && key !== 'output_style' && key !== 'output_styles' && key !== 'coauthor' && key !== 'worktrees_dir' && key !== 'branch_prefix') return fail(400, `unknown setting "${key}"`);
       if (body.default_project_dir !== undefined) {
         if (typeof body.default_project_dir !== 'string') return fail(400, 'default_project_dir must be a string');
         const dir = cleanPath(body.default_project_dir);
@@ -975,6 +968,15 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       if (body.gitlab_auto_investigate !== undefined) {
         if (typeof body.gitlab_auto_investigate !== 'boolean') return fail(400, 'gitlab_auto_investigate must be true or false');
         st.settings = { ...st.settings, gitlab_auto_investigate: body.gitlab_auto_investigate };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (Array.isArray(body.gitlab_hosts)) {
+        // Like the service: a host keeps its saved token unless a new one comes or it is cleared; the token never goes back.
+        const hosts = body.gitlab_hosts as GitLabHostPatch[];
+        if (hosts.some((h) => !h.host?.trim()) || new Set(hosts.map((h) => h.host.trim())).size < hosts.length) return fail(400, 'every GitLab host must be named once');
+        const had = (host: string) => !!st.settings.gitlab_hosts?.some((h) => h.host === host && h.token_present);
+        const saved = hosts.map((h) => ({ host: h.host.trim(), auth_source: (h.auth_source || 'auto') as GitLabAuthSource, token_present: !h.clear_token && (!!h.token || had(h.host.trim())) }));
+        st.settings = { ...st.settings, gitlab_hosts: saved.length ? saved : undefined };
         broadcast('settings', { settings: st.settings });
       }
       if (body.gitlab_mr_prompt !== undefined) {

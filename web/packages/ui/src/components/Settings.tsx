@@ -1,7 +1,7 @@
 import { useApi } from '../ApiContext';
 import { ChevronLeft, ChevronRight, FolderOpen, LogOut, X } from 'lucide-react';
 import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
-import { DEFAULT_BRANCH_PREFIX, DEFAULT_COMPACT_THRESHOLD, describeError, resolveTaskDefaults, type ConfigurationKind, type CustomModel, type Model, type ProviderInfo, type SendDefault, type Settings } from '../api';
+import { DEFAULT_BRANCH_PREFIX, DEFAULT_COMPACT_THRESHOLD, describeError, resolveTaskDefaults, type ConfigurationKind, type CustomModel, type Model, type ProviderInfo, type SendDefault, type Settings, type SettingsPatch } from '../api';
 import { ArchivedTasks } from './ArchivedTasks';
 import { BackgroundAI } from './BackgroundAI';
 import { CopilotAccount } from './CopilotAccount';
@@ -677,17 +677,17 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
     }
   }
 
-  /** Custom models are saved without the optimistic step: the model lists reload from what the service stored. */
-  async function saveCustom(custom_models: CustomModel[]) {
+  /** Custom models and GitLab hosts are saved without the optimistic step: the page shows what the service stored (keys and tokens never come back). */
+  async function saveList(patch: SettingsPatch, what: string) {
     const sequence = ++saveSequence.current;
     setError(null);
     setSaving(true);
     try {
-      const saved = await api.updateWebSettings({ custom_models });
+      const saved = await api.updateWebSettings(patch);
       if (sequence === saveSequence.current) dispatch({ type: 'settings', settings: saved });
       return true;
     } catch (e) {
-      if (sequence === saveSequence.current) setError(`Could not save the custom models: ${describeError(e)}`);
+      if (sequence === saveSequence.current) setError(`Could not save ${what}: ${describeError(e)}`);
       return false;
     } finally {
       if (sequence === saveSequence.current) setSaving(false);
@@ -787,7 +787,7 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
   // Token costs on Models; Background AI from the start (the rail's dot reads it); the rest from their first showing,
   // then stay mounted, hidden.
   const cards: Record<SettingsPage, ReactNode> = {
-    gitlab: <Section id="gitlab" title="GitLab"><GitLabSettings automatic={loaded ? { on: !!settings.gitlab_auto_investigate, saving, onChange: (gitlab_auto_investigate) => void save({ gitlab_auto_investigate }) } : undefined} /></Section>,
+    gitlab: <Section id="gitlab" title="GitLab"><GitLabSettings automatic={loaded ? { on: !!settings.gitlab_auto_investigate, saving, onChange: (gitlab_auto_investigate) => void save({ gitlab_auto_investigate }) } : undefined} hosts={loaded ? { list: settings.gitlab_hosts ?? [], saving, onSave: (gitlab_hosts) => saveList({ gitlab_hosts }, 'the GitLab hosts') } : undefined} /></Section>,
     'new-tasks': !loaded || catalogPending ? <PendingSection id="new-tasks" title="New threads" label={loaded ? 'Loading the model catalog…' : ''} /> : taskDefaults && (
       <Section id="new-tasks" title="New threads" help="What a new thread starts with, in every project. The composer can still change each one before the first message.">
         {/* One stacked column of fields, the compaction threshold with them rather than out at the card's edge. */}
@@ -924,7 +924,7 @@ export function SettingsView({ leading, onClose, onLogout, tokenPricesRequest = 
     providers: loaded ? <Section id="providers" title="Custom providers" help="OpenAI-compatible endpoints and their keys. Choose which of their models the menus offer in Models.">
       {catalogPending && <Note role="status">Loading provider accounts…</Note>}
       {metaError && <Note tone="error" role="alert">Could not load provider accounts: {metaError} <Button size="sm" onClick={refreshMeta}>Retry</Button></Note>}
-      <CustomModels models={settings.custom_models ?? []} disabled={saving} onSave={saveCustom} />
+      <CustomModels models={settings.custom_models ?? []} disabled={saving} onSave={(custom_models) => saveList({ custom_models }, 'the custom models')} />
     </Section> : <PendingSection id="providers" title="Custom providers" label="Loading settings…" />,
     agents: null,
     skills: null,

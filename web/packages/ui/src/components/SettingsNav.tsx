@@ -26,7 +26,7 @@ export const SETTINGS_GROUPS = [
   ] },
   { label: 'Accounts', scope: 'service', pages: [
     { id: 'copilot', label: 'GitHub Copilot', blurb: 'Sign-in and the Copilot CLI on the server.', keywords: 'sign in sign out login token account link unlink cli update version' },
-    { id: 'gitlab', label: 'GitLab', blurb: 'Pipeline investigation and glab access.', keywords: 'glab gitlab pipeline commit investigate automatic utility account host instance token scopes permissions expiry expires access authentication' },
+    { id: 'gitlab', label: 'GitLab', blurb: 'Pipeline investigation and GitLab sign-in.', keywords: 'glab gitlab pipeline commit investigate automatic utility account host instance token personal access pat credential manager gcm environment scopes permissions expiry expires access authentication' },
   ] },
   { label: 'Agent toolkit', scope: 'copilot', pages: [
     { id: 'agents', label: 'Agents', blurb: 'Named agents a thread can switch to.', keywords: 'custom agent persona' },

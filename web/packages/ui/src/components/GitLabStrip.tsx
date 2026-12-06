@@ -1,18 +1,21 @@
-import { Check, CircleCheck, CircleDashed, CircleDot, CircleX, GitPullRequest, GitPullRequestDraft, Layers, SquareCheck, X } from 'lucide-react';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type RefObject } from 'react';
+import { CircleCheck, CircleDashed, CircleDot, CircleX, GitPullRequest, GitPullRequestDraft, Layers, RefreshCw, Search } from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useApi } from '../ApiContext';
-import { describeError, type GitLabItemSummary, type GitLabPipelineState, type Item } from '../api';
+import { describeError, type GitLabPipelineState, type Item } from '../api';
 import { cn } from '../lib/cn';
-import { needsBody, refKey, refText, sameRef, turnGitLabRefs, type GitLabOrigin, type GitLabOwnPipeline, type GitLabRef } from '../lib/gitlabRefs';
+import { gitLabCommitUrl, gitLabTreeUrl, gitLabUrl, needsBody, refKey, refText, turnGitLabRefs, type GitLabOrigin, type GitLabOwnPipeline, type GitLabRef } from '../lib/gitlabRefs';
+import { Note, Skeleton } from './common';
 import { useBodyRead } from './Details';
-import { Blocks, type Block, type BlockTone } from './ui/blocks';
+import { useTaskActions } from './taskActions';
+import type { Block, BlockTone } from './ui/blocks';
 import { Button, buttonVariants } from './ui/button';
-import type { ChipProps } from './ui/chip';
+import { Chip, type ChipProps } from './ui/chip';
+import { PanelSection } from './ui/panel';
+import { Popover } from './ui/popover';
 
 // GitLab from the conversation (DESIGN.md outcome bar): each reply that ended a turn which touched
-// GitLab items carries them in its outcome bar, one chip per item with its state as blocks; a chip opens the item in the
-// GitLab side panel, which steps between the turn's items. The Thread's own commit's merge
-// requests keep their writes; every other item is read-only.
+// GitLab items carries them in its outcome bar, one chip per item that opens it in GitLab. The Thread
+// header's pipeline chip opens the branch's pipeline: its jobs, a failed job's log and Investigate.
 
 export function statusTone(status: string): ChipProps['tone'] {
   if (status === 'failed') return 'error';
@@ -28,24 +31,23 @@ export function statusLabel(status: string) {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-/** What the Thread knows about its GitLab project, and how the conversation opens an item. */
+/** What the Thread knows about its GitLab project. */
 export interface GitLabItems {
   sessionId: string;
   origin: GitLabOrigin;
   own?: GitLabOwnPipeline;
   state: GitLabPipelineState;
-  /** The item open in the side panel, if any. */
-  current?: GitLabRef;
-  open: (refs: GitLabRef[], ref: GitLabRef) => void;
+  /** Takes the state a Refresh read. */
+  update: (state: GitLabPipelineState) => void;
 }
 
 export const GitLabItemsContext = createContext<GitLabItems | null>(null);
 
 /**
- * The Thread's GitLab project, read once per Thread, also while a turn runs (a Thread opened mid-turn
- * links GitLab at once), and again when a turn ends; the service reads no GitLab data for it.
+ * The Thread's GitLab project and pipeline state, read once per Thread, also while a turn runs (a Thread opened mid-turn
+ * links GitLab at once), and again when a turn ends; the service reads no GitLab data for it. The setter takes a Refresh.
  */
-export function useGitLabOrigin(sessionId: string, working: boolean): GitLabPipelineState | undefined {
+export function useGitLabOrigin(sessionId: string, working: boolean): [GitLabPipelineState | undefined, (value: GitLabPipelineState) => void] {
   const api = useApi();
   const [state, setState] = useState<{ id: string; value: GitLabPipelineState }>();
   const read = useRef('');
@@ -56,148 +58,8 @@ export function useGitLabOrigin(sessionId: string, working: boolean): GitLabPipe
     api.gitlabPipeline(sessionId, controller.signal).then((value) => { read.current = sessionId; setState({ id: sessionId, value }); }, () => {});
     return () => controller.abort();
   }, [api, sessionId, working]);
-  return state?.id === sessionId ? state.value : undefined;
-}
-
-/* ---------- item states: read in batches, kept live while on screen ---------- */
-
-// An item an on-screen strip or the open panel shows is read again while the tab is visible: a
-// running pipeline or job every 20 s, an open merge request or work item every minute. A finished
-// item is not read again. Due items go to the service together, 20 to a request; the service
-// shares one cached read per item between every viewer.
-const RUNNING = new Set(['created', 'waiting_for_resource', 'preparing', 'pending', 'running', 'scheduled']);
-const FAST = 20_000;
-const SLOW = 60_000;
-/** A tab that comes back reads again what is older than this. */
-const FRESH = 15_000;
-type Reader = (refs: string[]) => Promise<GitLabItemSummary[]>;
-/** `rev` counts the reads since the first, so an open view knows to read its detail again. */
-type Entry = { at: number; item?: GitLabItemSummary; loading?: boolean; rev: number };
-interface Watch { scope: string; read: Reader; keys: string[]; visible: boolean }
-const summaries = new Map<string, Entry>();
-const watches = new Set<Watch>();
-const listeners = new Set<() => void>();
-let version = 0;
-const changed = () => { version++; listeners.forEach((listener) => listener()); };
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); };
-
-/** How long an item's state holds before it is read again; null once it no longer changes. */
-function cadence(item?: GitLabItemSummary): number | null {
-  if (!item) return 0;
-  // An item GitLab would not give while rate limiting is asked again; the service answers it without GitLab.
-  if (item.error) return item.stale ? SLOW : null;
-  if (item.kind === 'pipeline' || item.kind === 'job') return RUNNING.has(item.state ?? '') ? FAST : null;
-  return item.state === 'opened' ? SLOW : null;
-}
-
-const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
-let timer: number | undefined;
-let queued = false;
-let listening = false;
-
-function schedule() {
-  if (queued) return;
-  queued = true;
-  queueMicrotask(() => { queued = false; pass(); });
-}
-
-/** Reads the on-screen items that are due; `within` reads sooner, as when the tab comes back. */
-function pass(within?: number) {
-  window.clearTimeout(timer);
-  timer = undefined;
-  if (hidden()) return;
-  const now = Date.now();
-  let next = Infinity;
-  const due = new Map<string, { read: Reader; keys: Set<string> }>();
-  for (const watch of watches) {
-    if (!watch.visible) continue;
-    for (const key of watch.keys) {
-      const entry = summaries.get(`${watch.scope}\n${key}`);
-      if (entry?.loading) continue;
-      const every = cadence(entry?.item);
-      if (every === null) continue;
-      const wait = entry?.item ? entry.at + Math.min(every, within ?? every) - now : 0;
-      if (wait > 0) { next = Math.min(next, wait); continue; }
-      const batch = due.get(watch.scope) ?? { read: watch.read, keys: new Set<string>() };
-      batch.keys.add(key);
-      due.set(watch.scope, batch);
-    }
-  }
-  for (const [scope, batch] of due) read(scope, batch.read, [...batch.keys]);
-  if (next < Infinity) timer = window.setTimeout(() => pass(), next);
-}
-
-function read(scope: string, reader: Reader, keys: string[]) {
-  for (const key of keys) {
-    const entry = summaries.get(`${scope}\n${key}`);
-    summaries.set(`${scope}\n${key}`, { at: entry?.at ?? 0, item: entry?.item, rev: entry?.rev ?? 0, loading: true });
-  }
-  for (let i = 0; i < keys.length; i += 20) {
-    const chunk = keys.slice(i, i + 20);
-    const settle = (answer: (key: string, before?: GitLabItemSummary) => GitLabItemSummary) => {
-      const at = Date.now();
-      for (const key of chunk) {
-        const before = summaries.get(`${scope}\n${key}`);
-        summaries.set(`${scope}\n${key}`, { at, item: answer(key, before?.item), rev: before?.item ? before.rev + 1 : 0 });
-      }
-    };
-    reader(chunk).then((items) => {
-      const byRef = new Map(items.map((item) => [item.ref, item]));
-      settle((key, before) => {
-        const item = byRef.get(key);
-        // A stale answer the service had no state for keeps the state this page last saw.
-        if (item?.stale && item.error && before && !before.error) return { ...before, stale: true };
-        return item ?? before ?? { ref: key, kind: '', error: 'unavailable' };
-      });
-    }, (error: unknown) => {
-      // A failed read keeps the last state, marked stale, and is asked again later.
-      settle((key, before) => before && !before.error ? { ...before, stale: true } : { ref: key, kind: '', error: describeError(error), stale: true });
-    }).finally(() => { changed(); schedule(); });
-  }
-}
-
-function listen() {
-  if (listening || typeof document === 'undefined') return;
-  listening = true;
-  const back = () => { if (!hidden()) pass(FRESH); };
-  document.addEventListener('visibilitychange', () => (hidden() ? pass() : back()));
-  window.addEventListener('focus', back);
-}
-
-/**
- * The state of each item, keyed by its reference, kept live while it is on screen: while
- * `target`'s element is in view, or always when there is no `target` (the open panel).
- */
-export function useSummaries(sessionId: string, refs: GitLabRef[], target?: RefObject<Element | null>): Map<string, GitLabItemSummary | undefined> {
-  const api = useApi();
-  const scope = sessionId;
-  const keys = refs.map(refKey);
-  const joined = keys.join(' ');
-  // With no items, a poll for others' items must not redraw this caller (every turn head has one).
-  useSyncExternalStore(subscribe, () => (joined ? version : 0));
-  useEffect(() => {
-    if (!joined) return;
-    listen();
-    const element = target?.current;
-    const observe = !!element && typeof IntersectionObserver !== 'undefined';
-    const watch: Watch = { scope, read: async (chunk) => (await api.gitlabItems(sessionId, chunk)).items, keys: joined.split(' '), visible: !target || (!!element && !observe) };
-    watches.add(watch);
-    const observer = observe ? new IntersectionObserver(([entry]) => {
-      if (watch.visible === entry.isIntersecting) return;
-      watch.visible = entry.isIntersecting;
-      schedule();
-    }) : undefined;
-    if (element) observer?.observe(element);
-    schedule();
-    return () => { observer?.disconnect(); watches.delete(watch); schedule(); };
-  }, [api, scope, sessionId, joined, target]);
-  return new Map(keys.map((key) => [key, summaries.get(`${scope}\n${key}`)?.item]));
-}
-
-/** How many times the item was read again since it was first shown: an open view reads its detail again when it changes. */
-export function useSummaryRevision(sessionId: string, ref: GitLabRef): number {
-  const scope = sessionId;
-  return useSyncExternalStore(subscribe, () => summaries.get(`${scope}\n${refKey(ref)}`)?.rev ?? 0);
+  const update = useCallback((value: GitLabPipelineState) => setState({ id: sessionId, value }), [sessionId]);
+  return [state?.id === sessionId ? state.value : undefined, update];
 }
 
 /* ---------- glyphs and words ---------- */
@@ -206,37 +68,35 @@ const TONE_TEXT = { success: 'text-success', error: 'text-error', accent: 'text-
 /** The state word's colour; the word itself carries the state. */
 export const toneText = (status: string) => TONE_TEXT[statusTone(status) ?? 'muted'];
 
-export function stateWord(item?: GitLabItemSummary): string {
-  if (!item) return '';
-  if (item.error) return 'unavailable';
-  if (item.kind === 'mr' && item.draft && item.state === 'opened') return 'draft';
-  return item.state ? statusLabel(item.state).toLowerCase() : '';
-}
-
-export function KindGlyph({ r, item, className }: Readonly<{ r: GitLabRef; item?: GitLabItemSummary; className?: string }>) {
+export function KindGlyph({ r, state, draft, className }: Readonly<{ r: GitLabRef; state?: string; draft?: boolean; className?: string }>) {
   const c = cn('size-3.5 shrink-0', className);
   if (r.kind === 'pipeline' || r.kind === 'job') {
-    if (item?.state === 'failed') return <CircleX aria-hidden="true" className={cn(c, 'text-error')} />;
-    if (item?.state === 'success') return <CircleCheck aria-hidden="true" className={cn(c, 'text-success')} />;
+    if (state === 'failed') return <CircleX aria-hidden="true" className={cn(c, 'text-error')} />;
+    if (state === 'success') return <CircleCheck aria-hidden="true" className={cn(c, 'text-success')} />;
     return <CircleDashed aria-hidden="true" className={cn(c, 'text-muted')} />;
   }
-  if (r.kind === 'mr') return item?.draft ? <GitPullRequestDraft aria-hidden="true" className={cn(c, 'text-muted')} /> : <GitPullRequest aria-hidden="true" className={cn(c, 'text-muted')} />;
-  if (r.kind === 'epic' || item?.kind === 'epic') return <Layers aria-hidden="true" className={cn(c, 'text-muted')} />;
-  if (item?.kind === 'task') return <SquareCheck aria-hidden="true" className={cn(c, 'text-muted')} />;
+  if (r.kind === 'mr') return draft ? <GitPullRequestDraft aria-hidden="true" className={cn(c, 'text-muted')} /> : <GitPullRequest aria-hidden="true" className={cn(c, 'text-muted')} />;
+  if (r.kind === 'epic') return <Layers aria-hidden="true" className={cn(c, 'text-muted')} />;
   return <CircleDot aria-hidden="true" className={cn(c, 'text-muted')} />;
 }
 
 export const KIND_WORD: Record<string, string> = { mr: 'Merge request', issue: 'Issue', incident: 'Incident', task: 'Task', epic: 'Epic', pipeline: 'Pipeline', job: 'Job' };
 
-/** The item's name as the strip and the panel write it. */
-export function itemLabel(r: GitLabRef, item?: GitLabItemSummary, long = false): string {
+/** The item's name as the strip and the header write it. */
+export function itemLabel(r: GitLabRef, long = false): string {
   if (r.kind === 'pipeline') return `Pipeline #${r.id}`;
-  if (r.kind === 'job') return item?.title || `Job #${r.id}`;
-  return long ? `${KIND_WORD[item?.kind || r.kind] ?? 'Issue'} ${refText(r)}` : refText(r);
+  if (r.kind === 'job') return `Job #${r.id}`;
+  return long ? `${KIND_WORD[r.kind] ?? 'Issue'} ${refText(r)}` : refText(r);
 }
 
-/** A modified or middle click keeps the browser's own handling: GitLab in a new tab. */
-export const plainClick = (e: MouseEvent) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+const BLOCK_TONE: Record<NonNullable<ChipProps['tone']>, BlockTone> = { success: 'success', error: 'error', accent: 'accent', warning: 'warning', attention: 'warning', muted: 'none' };
+export const blockTone = (status: string): BlockTone => BLOCK_TONE[statusTone(status) ?? 'muted'];
+
+/** A merge request's state as a block: its state word, "draft" for an open draft. */
+export function stateBlocks(mr: Readonly<{ state: string; draft?: boolean }>): Block[] {
+  const word = mr.draft && mr.state === 'opened' ? 'draft' : statusLabel(mr.state).toLowerCase();
+  return [{ key: 'state', tone: blockTone(mr.draft ? 'draft' : mr.state), label: word, title: word }];
+}
 
 /* ---------- the whole calls a strip reads ---------- */
 
@@ -245,12 +105,16 @@ export const plainClick = (e: MouseEvent) => e.button === 0 && !e.metaKey && !e.
 const BODY_LIMIT = 300;
 const callBodies = new Map<string, Item>();
 const bodyReads = new Set<string>();
+const listeners = new Set<() => void>();
+let version = 0;
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); };
 
 function rememberBody(key: string, item: Item) {
   if (callBodies.size >= BODY_LIMIT) callBodies.delete(callBodies.keys().next().value!);
   const t = item.tool;
   callBodies.set(key, t ? { ...item, tool: { ...t, input: t.input?.slice(0, 64 << 10), output: (t.output ?? '').slice(0, 64 << 10) } } : item);
-  changed();
+  version++;
+  listeners.forEach((listener) => listener());
 }
 
 /** Every GitLab item a turn's calls touched (`calls` are its candidates, `gitLabCandidates`), each call's whole body read once. */
@@ -278,90 +142,139 @@ export function useTurnGitLabRefs(calls: Item[]): GitLabRef[] {
 }
 
 /** A GitLab item's chip: the reply's outcome bar and the Thread header's branch place. */
-export const CHIP_CLASS = 'min-w-0 max-w-full shrink bg-raised pr-0.5 pl-2 font-normal text-ink shadow-raised not-aria-disabled:hover:bg-fill-hover aria-[current=true]:bg-fill-strong [&_svg]:size-3';
+export const CHIP_CLASS = 'min-w-0 max-w-full shrink bg-raised pr-0.5 pl-2 font-normal text-ink shadow-raised not-aria-disabled:hover:bg-fill-hover aria-expanded:bg-fill-strong [&_svg]:size-3';
 
-/** Every GitLab item a turn touched, at its reply's end, but those in `hide` (the reply's references list them, by `refKey`); `items` are its candidates (`gitLabCandidates`). */
-export function TurnStrip({ items: calls, hide }: Readonly<{ items: Item[]; hide?: ReadonlySet<string> }>) {
+/** Every GitLab item a turn touched, at its reply's end, each a link to it in GitLab; `items` are its candidates (`gitLabCandidates`). */
+export function TurnStrip({ items: calls }: Readonly<{ items: Item[] }>) {
   const gl = useContext(GitLabItemsContext);
-  const sessionId = gl?.sessionId ?? '';
-  const all = useTurnGitLabRefs(calls);
-  const refs = useMemo(() => (hide?.size ? all.filter((r) => !hide.has(refKey(r))) : all), [all, hide]);
-  const box = useRef<HTMLSpanElement>(null);
-  const items = useSummaries(sessionId, gl ? refs : [], box);
+  const refs = useTurnGitLabRefs(calls);
   if (!gl || !refs.length) return null;
   return (
-    <span ref={box} role="group" aria-label="GitLab items in this turn" className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 font-sans">
-      {refs.map((r) => {
-        const item = items.get(refKey(r));
-        const on = sameRef(gl.current, r);
-        const body = <>
-          <KindGlyph r={r} item={item} className="size-3" />
-          <span className={cn('min-w-0 truncate font-semibold', r.kind === 'job' && 'font-mono font-medium')}>{itemLabel(r, item)}</span>
-          <Blocks items={stateBlocks(item)} />
-        </>;
-        const name = item?.title && r.kind !== 'job' ? `${itemLabel(r, item, true)} · ${item.title}` : undefined;
-        const title = item?.stale && !item.error ? `${name ? `${name} · ` : ''}Last known state: GitLab is rate limiting reads` : name;
-        return item?.web_url
-          ? <a key={refKey(r)} href={item.web_url} target="_blank" rel="noreferrer" aria-current={on || undefined} title={title} className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS)} onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); gl.open(refs, r); }}>{body}</a>
-          : <Button key={refKey(r)} size="xs" aria-current={on || undefined} title={title} className={CHIP_CLASS} onClick={() => gl.open(refs, r)}>{body}</Button>;
-      })}
+    <span role="group" aria-label="GitLab items in this turn" className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 font-sans">
+      {refs.map((r) => (
+        <a key={refKey(r)} href={gitLabUrl(r, gl.origin)} target="_blank" rel="noopener noreferrer" title={itemLabel(r, true)} className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS)}>
+          <KindGlyph r={r} className="size-3" />
+          <span className={cn('min-w-0 truncate font-semibold', r.kind === 'job' && 'font-mono font-medium')}>{itemLabel(r)}</span>
+        </a>
+      ))}
     </span>
   );
 }
 
-const BLOCK_TONE: Record<NonNullable<ChipProps['tone']>, BlockTone> = { success: 'success', error: 'error', accent: 'accent', warning: 'warning', attention: 'warning', muted: 'none' };
-const blockTone = (status: string): BlockTone => BLOCK_TONE[statusTone(status) ?? 'muted'];
+/* ---------- the branch's pipeline ---------- */
 
-/** GitLab's detailed_merge_status words the chip says; the rest (checking, a draft, conflicts and threads, said on their own) say nothing. */
-const MERGE_STATUS: Record<string, Block> = {
-  not_approved: { key: 'merge', tone: 'warning', label: 'needs approval', title: 'needs approval' },
-  need_rebase: { key: 'merge', tone: 'warning', label: 'needs rebase', title: 'needs rebase' },
-  mergeable: { key: 'merge', tone: 'success', label: 'ready', title: 'ready to merge' },
-};
+const external = { target: '_blank', rel: 'noopener noreferrer' } as const;
+const LINK = 'text-link hover:underline';
 
-/**
- * An item's state as blocks: its state word, an open merge request's pipeline (a glyph and "pipeline", its state in words)
- * and readiness (auto-merge, conflict, threads open, needs approval or rebase, ready), a failed job's failure kind and
- * "stale" while GitLab rate limits reads.
- */
-export function stateBlocks(item?: GitLabItemSummary): Block[] {
-  const word = stateWord(item);
-  if (!item || !word) return [];
-  if (item.error) return [{ key: 'state', tone: 'none', label: word, title: word }];
-  const out: Block[] = [{ key: 'state', tone: blockTone(item.draft ? 'draft' : item.state ?? ''), label: word, title: word }];
-  if (item.pipeline_state && item.state === 'opened') {
-    const pipeline = item.pipeline_state;
-    out.push({ key: 'pipeline', tone: blockTone(pipeline), Icon: pipeline === 'success' ? Check : pipeline === 'failed' ? X : CircleDashed, label: 'pipeline', title: `pipeline ${statusLabel(pipeline).toLowerCase()}` });
-  }
-  if (item.kind === 'mr' && item.state === 'opened') {
-    if (item.auto_merge) out.push({ key: 'auto', tone: 'accent', label: 'auto-merge', title: 'auto-merge when the pipeline succeeds' });
-    if (item.conflicts) out.push({ key: 'conflict', tone: 'error', label: 'conflict', title: 'merge conflict' });
-    if (item.threads_open) out.push({ key: 'threads', tone: 'warning', label: 'threads open', title: 'unresolved threads' });
-    const merge = item.merge_status ? MERGE_STATUS[item.merge_status] : undefined;
-    if (merge) out.push(merge);
-  }
-  if (item.failure_kind) {
-    const failure = item.failure_detail ? `${item.failure_kind} · ${item.failure_detail}` : item.failure_kind;
-    out.push({ key: 'failure', tone: 'none', label: failure, title: failure });
-  }
-  if (item.stale) out.push({ key: 'stale', tone: 'none', label: 'stale', title: 'stale' });
-  return out;
-}
-
-export const URGENCY: BlockTone[] = ['error', 'attention', 'warning', 'accent', 'success', 'none'];
-/** The most urgent tone of an item's blocks and their words, for the dot on an in-text link; nothing until it is read. */
-export function linkState(item?: GitLabItemSummary): { tone: BlockTone; words: string } | undefined {
-  const blocks = item && !item.error ? stateBlocks(item) : [];
-  if (!blocks.length) return undefined;
-  return { tone: URGENCY.find((t) => blocks.some((b) => b.tone === t)) ?? 'none', words: blocks.map((b) => b.title).join(' · ') };
-}
-
-/** The open item's name and address in GitLab, for the panel's head. */
-export function useGitLabItemHead(current?: GitLabRef): { label?: string; url?: string } {
+/** The header's pipeline chip: it opens the pipeline's jobs, a failed job's log, Refresh and Investigate. */
+export function PipelineChip({ compact }: Readonly<{ compact: boolean }>) {
   const gl = useContext(GitLabItemsContext);
-  const items = useSummaries(gl?.sessionId ?? '', gl && current ? [current] : []);
-  if (!current) return {};
-  const item = items.get(refKey(current));
-  return { label: current.kind === 'job' ? `Job ${item?.title ?? `#${current.id}`}` : itemLabel(current, item, true), url: item?.web_url };
+  const p = gl?.state.pipeline;
+  if (!gl || !p) return null;
+  return (
+    <Popover.Root>
+      <Popover.Trigger render={<Button id="branch-pipeline" size="xs" aria-label={`Pipeline #${p.id}: ${statusLabel(p.status).toLowerCase()}`} className={cn(CHIP_CLASS, 'shrink-0', compact && 'pr-0')} />}>
+        <KindGlyph r={{ kind: 'pipeline', id: p.id }} state={p.status} className="size-3" />
+        {!compact && <span className="pr-1 font-semibold">#{p.id}</span>}
+      </Popover.Trigger>
+      <Popover.Content aria-label={`Pipeline #${p.id}`} side="bottom" align="end" sideOffset={4} className="w-md gap-3 p-3">
+        <PipelineView gl={gl} />
+      </Popover.Content>
+    </Popover.Root>
+  );
 }
 
+function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
+  const api = useApi();
+  const tasks = useTaskActions();
+  const { state, sessionId, origin } = gl;
+  const p = state.pipeline!;
+  const commit = state.commit;
+  const jobs = state.jobs ?? [];
+  const failed = jobs.filter((job) => job.status === 'failed' && !job.allow_failure).length;
+  const [logId, setLogId] = useState<number>();
+  const shown = jobs.find((job) => job.id === logId);
+  const [busy, setBusy] = useState<'refresh' | 'investigate'>();
+  const [error, setError] = useState<string>();
+  const act = async (what: 'refresh' | 'investigate', run: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(what);
+    setError(undefined);
+    try { await run(); } catch (e) { setError(describeError(e)); } finally { setBusy(undefined); }
+  };
+  const investigation = state.investigation_task_id && state.investigation_task_id !== sessionId ? state.investigation_task_id : undefined;
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-2">
+        <KindGlyph r={{ kind: 'pipeline', id: p.id }} state={p.status} />
+        <a href={p.web_url} {...external} className="min-w-0 truncate text-ui font-medium text-ink hover:underline">Pipeline #{p.id}</a>
+        <Chip tone={statusTone(p.status)} className="px-0 font-medium">{statusLabel(p.status)}</Chip>
+        <span className="flex-1" />
+        <Button size="icon" aria-label="Refresh pipeline" className="text-muted" loading={busy === 'refresh'} onClick={() => void act('refresh', async () => gl.update(await api.refreshGitlabPipeline(sessionId)))}><RefreshCw /></Button>
+      </div>
+      {commit && (
+        <p className="text-caption text-muted [overflow-wrap:anywhere]">
+          {commit.source === 'head' ? 'Latest commit on ' : `UAM commit by ${commit.task_name} on `}
+          <a href={gitLabTreeUrl(origin, commit.branch)} {...external} className={cn(LINK, 'font-mono')}>{commit.branch}</a>
+          {' · '}<a href={gitLabCommitUrl(origin, commit.sha)} {...external} className={cn(LINK, 'font-mono')}>{commit.sha.slice(0, 8)}</a>
+        </p>
+      )}
+      {investigation
+        ? <div><Button size="sm" variant="secondary" onClick={() => tasks.select(investigation)}>Open investigation</Button></div>
+        : p.status === 'failed' && (commit && state.can_investigate && !state.auto_investigate
+          ? <div><Button size="sm" variant="primary" loading={busy === 'investigate'} onClick={() => void act('investigate', async () => tasks.select((await api.investigateGitlabPipeline(sessionId, commit.sha, p.id)).task_id))}><Search />Investigate</Button></div>
+          : state.reason && <Note>{state.reason}</Note>)}
+      {error && <Note tone="error" role="alert">{error}</Note>}
+      <PanelSection label="Jobs" meta={`${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} · ${failed} failed`}>
+        {jobs.length ? (
+          <ul className="flex flex-col">
+            {jobs.map((job) => (
+              <li key={job.id} className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-ui">
+                <KindGlyph r={{ kind: 'job', id: job.id }} state={job.status} />
+                <a href={job.web_url} {...external} className="min-w-0 truncate font-mono text-code-sm text-ink hover:underline">{job.name}</a>
+                <span className="text-caption text-muted">{job.stage}</span>
+                <span className={cn('text-caption', toneText(job.status))}>{statusLabel(job.status).toLowerCase()}{job.allow_failure && job.status === 'failed' && ' · allowed'}</span>
+                {job.failure_kind && <Chip fill="well">{job.failure_detail ? `${job.failure_kind} · ${job.failure_detail}` : job.failure_kind}</Chip>}
+                <span className="flex-1" />
+                {job.status === 'failed' && commit && <Button size="xs" aria-pressed={logId === job.id} aria-label={`${job.name} log`} onClick={() => setLogId(logId === job.id ? undefined : job.id)}>Log</Button>}
+              </li>
+            ))}
+          </ul>
+        ) : <Note>No jobs were returned for this pipeline.</Note>}
+      </PanelSection>
+      {shown && commit && <JobLog key={shown.id} sessionId={sessionId} sha={commit.sha} pipelineId={p.id} job={shown} />}
+    </>
+  );
+}
+
+/** Error lines of a job log, picked out without colour alone: they also read as errors. */
+const ERROR_LINE = /\berror\b|\bfailed\b|^FAIL|\.go:\d+:\d+:|\bpanic:/i;
+const LOG_LINES = 60;
+
+function JobLog({ sessionId, sha, pipelineId, job }: Readonly<{ sessionId: string; sha: string; pipelineId: number; job: NonNullable<GitLabPipelineState['jobs']>[number] }>) {
+  const api = useApi();
+  const [trace, setTrace] = useState<{ text?: string; error?: string }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    api.gitlabJobTrace(sessionId, job.id, sha, pipelineId, controller.signal).then(
+      (value) => setTrace({ text: value.text }),
+      (e: unknown) => { if (!controller.signal.aborted) setTrace({ error: describeError(e) }); },
+    );
+    return () => controller.abort();
+  }, [api, sessionId, job.id, sha, pipelineId]);
+  const lines = (trace?.text ?? '').replace(/\n$/, '').split('\n').slice(-LOG_LINES);
+  // The failure is at the end: the log opens there.
+  const box = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [trace?.text]);
+  return (
+    <PanelSection label={`${job.name} log`} meta={trace?.text && `last ${lines.length} lines`}>
+      {trace?.error ? <Note tone="error" role="alert">{trace.error}</Note> : !trace ? <Skeleton label={`Loading the ${job.name} log…`} rows={3} /> : !trace.text ? <Note>No log is available for this job yet.</Note> : (
+        <pre ref={box} aria-label={`${job.name} log`} className="max-h-72 overflow-auto rounded-md bg-sunken px-3 py-2 font-mono text-code-sm leading-5 text-body">
+          {lines.map((line, i) => <div key={i} className={cn('whitespace-pre-wrap [overflow-wrap:anywhere]', ERROR_LINE.test(line) && 'text-error')}>{line || ' '}</div>)}
+        </pre>
+      )}
+    </PanelSection>
+  );
+}
