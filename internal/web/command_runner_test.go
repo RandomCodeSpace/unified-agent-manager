@@ -386,6 +386,17 @@ func TestCommandRunKeepsTheDirectory(t *testing.T) {
 	if res.done.Cwd != sub || res.done.ExitCode != 0 {
 		t.Fatalf("exec = %+v", res)
 	}
+	// A directory outside the Project works once a command actually cd'd into it.
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	noErr(t, err)
+	res = runCommand(t, ts, project, map[string]string{"command": "cd '" + outside + "'"})
+	if res.done.Cwd != outside || res.done.ExitCode != 0 {
+		t.Fatalf("cd outside = %+v", res)
+	}
+	res = runCommand(t, ts, project, map[string]string{"command": "pwd", "cwd": outside})
+	if res.start.Cwd != outside || res.stdout != outside+"\n" || res.done.ExitCode != 0 {
+		t.Fatalf("run outside = %+v", res)
+	}
 	// A Thread's command starts in the Thread's folder.
 	thread, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "task"})
 	noErr(t, err)

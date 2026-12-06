@@ -244,8 +244,10 @@ type Manager struct {
 	fileGrants map[*tempGrants]struct{}
 	// cmdRuns are the running web terminal commands by run ID
 	// (command_runner.go); cmdRunWG counts them until they end, and Shutdown
-	// waits for it.
+	// waits for it. cmdCwds records directories outside a project that an
+	// earlier command ended in.
 	cmdRuns  map[string]*commandRun
+	cmdCwds  map[string]struct{}
 	cmdRunWG sync.WaitGroup
 	// utilityWhy is each provider's last logged reason its Utility model is
 	// not the one the owner chose (utilityModelLocked). Guarded by mu.

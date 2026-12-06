@@ -81,12 +81,16 @@ func (m *Manager) startCommandRun(ctx context.Context, projectID, taskID, cwd, r
 		return nil, newError(http.StatusNotFound, msgSessionNotFound)
 	case cwd != "" && (!filepath.IsAbs(cwd) || filepath.Clean(cwd) != cwd):
 		return nil, newError(http.StatusConflict, "cwd must be an absolute, clean path")
-	case cwd != "":
-		dir = cwd
 	}
-	if !isDir(dir) {
-		return nil, newError(http.StatusConflict, "the directory %s no longer exists", dir)
+	resolvedDir, ok := m.resolveCommandDir(dir, cwd)
+	if !ok {
+		missing := dir
+		if cwd != "" {
+			missing = cwd
+		}
+		return nil, newError(http.StatusConflict, "the directory %s no longer exists", missing)
 	}
+	dir = resolvedDir
 	if runID == "" {
 		runID = uuid.NewString()
 	}
@@ -140,9 +144,62 @@ func (m *Manager) cancelCommandRunsLocked(reason error) {
 	}
 }
 
-// isDir reports whether dir is an existing directory.
+const maxCommandCwds = 64
+
+// recordCommandCwd remembers a directory a shell actually ended in (from fd 3)
+// so a later command can continue there even when outside the Project folder.
+func (m *Manager) recordCommandCwd(dir string) {
+	if dir == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cmdCwds == nil {
+		m.cmdCwds = make(map[string]struct{})
+	} else if len(m.cmdCwds) >= maxCommandCwds {
+		clear(m.cmdCwds)
+	}
+	m.cmdCwds[dir] = struct{}{}
+}
+
+// resolveCommandDir verifies the directory a command runs in without passing
+// untrusted HTTP paths directly to os.Stat: empty cwd checks baseDir; a cwd
+// inside baseDir is verified through os.OpenRoot(baseDir); a cwd outside
+// baseDir must match a directory recorded from an earlier command's fd 3.
+func (m *Manager) resolveCommandDir(baseDir, cwd string) (string, bool) {
+	if cwd == "" {
+		return baseDir, isDir(baseDir)
+	}
+	if rel, err := filepath.Rel(baseDir, cwd); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		root, err := os.OpenRoot(baseDir)
+		if err != nil {
+			return "", false
+		}
+		defer func() { _ = root.Close() }()
+		info, err := root.Stat(rel)
+		if err != nil || !info.IsDir() {
+			return "", false
+		}
+		return filepath.Join(baseDir, rel), true
+	}
+	m.mu.Lock()
+	var known string
+	for d := range m.cmdCwds {
+		if d == cwd {
+			known = d
+			break
+		}
+	}
+	m.mu.Unlock()
+	if known == "" {
+		return "", false
+	}
+	return known, isDir(known)
+}
+
+// isDir reports whether a server-known dir is an existing directory.
 func isDir(dir string) bool {
-	info, err := os.Stat(dir) // #nosec G703 -- running commands in a folder the owner names is the endpoint's purpose; the caller passed the sign-in and origin checks.
+	info, err := os.Stat(dir) // #nosec G703 -- dir is a server-known project/worktree directory or a directory reported by the shell on fd 3.
 	return err == nil && info.IsDir()
 }
 
@@ -181,7 +238,11 @@ func (s *Server) handleRunCommand(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	out := &commandStream{w: w, rc: http.NewResponseController(w), gone: func() { run.cancel(context.Canceled) }}
 	out.send("start", map[string]string{"run_id": run.id, "cwd": run.dir})
-	out.send("done", run.exec(body.Command, out, s.heartbeat))
+	done := run.exec(body.Command, out, s.heartbeat)
+	if done.Cwd != "" && done.Cwd != run.dir {
+		s.m.recordCommandCwd(done.Cwd)
+	}
+	out.send("done", done)
 }
 
 func (s *Server) handleCancelCommand(w http.ResponseWriter, r *http.Request) {
