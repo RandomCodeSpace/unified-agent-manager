@@ -1,0 +1,575 @@
+import type { Attachment, Badge } from './types-platform.ts';
+
+export type ConfigurationKind = 'agents' | 'skills' | 'hooks' | 'instructions';
+/** An AI suggestion for the guided creator. It is not saved until explicitly added. */
+export interface ConfigurationDraft {
+  name: string;
+  description?: string;
+  prompt?: string;
+  model?: string;
+  tools?: string[];
+  disable_model_invocation?: boolean;
+  user_invocable?: boolean;
+  event?: string;
+  bash?: string;
+  powershell?: string;
+  cwd?: string;
+  timeout_sec?: number;
+  env?: Record<string, string>;
+  similar_skills?: { name: string; path: string; project_id?: string; reason: string }[];
+  provider: string;
+  utility_model: string;
+}
+export interface ConfigurationDefinition {
+  id: string;
+  name: string;
+  display_name?: string;
+  description?: string;
+  source: string;
+  path?: string;
+  enabled?: boolean;
+  user_invocable?: boolean;
+}
+export interface ConfigurationFile {
+  name: string;
+  path: string;
+  /** Absent for an agent or skill listed without bodies (`configuration(id, false)`); `configurationFile` loads it. */
+  content?: string;
+  /** The frontmatter description of a listed agent or skill. */
+  description?: string;
+  revision: string;
+  editable: boolean;
+  disabled?: boolean;
+  read_only_reason?: string;
+  error?: string;
+  native?: ConfigurationDefinition;
+  metadata_only?: boolean;
+}
+export interface Configuration {
+  scope: 'global' | 'project';
+  discovery?: Partial<Record<ConfigurationKind, { supported: boolean; ready: boolean; warnings?: string[] }>>;
+  project_id?: string;
+  terminal_allowed: boolean;
+  agents: ConfigurationFile[];
+  skills: ConfigurationFile[];
+  hooks: ConfigurationFile[];
+  instructions: ConfigurationFile;
+  /** Named instruction files for this scope; older services return only instructions. */
+  instruction_files?: ConfigurationFile[];
+  /** Different canonical files share one discovered agent or skill name. */
+  conflicts?: { kind: 'agents' | 'skills'; name: string; paths: string[] }[];
+  conflict_details?: { kind: 'agents' | 'skills'; path?: string; message: string }[];
+  conflict_warnings?: string[];
+}
+
+/** A suggested branch link: `source` says whether it was built from the GitLab project's web address glab read (`gitlab_url`) or from the origin remote; an older server sends neither. */
+export interface BranchLinkDetection {
+  branch_link: string;
+  source?: 'gitlab' | 'remote';
+  gitlab_url?: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  dir: string;
+  created_at: string;
+  badge: Badge;
+  /** Current git branch of the directory; absent unless it is a checkout on a named branch. May change between `project` frames. */
+  branch?: string;
+  /** Why the directory has no Changes or Files views: git is not installed, or the directory is in no Git repository. Absent in a repository and when git cannot tell. */
+  no_git?: 'not_installed' | 'not_repository';
+  /** The default branch of the directory's origin, from its local refs; absent without an origin, when git cannot tell, and from older servers. */
+  default_branch?: string;
+  /** How many charts are pinned to the Project; absent when none. */
+  charts?: number;
+  /** An https address with `{branch}` where the branch name goes, detected from origin or set in Edit project; '' once cleared (no link), absent until detected. */
+  branch_link?: string;
+  /** The output style its Threads use (`output-style-v1`): a library name or `PROVIDER_STYLE`; absent uses the default. */
+  output_style?: string;
+  /** The skills its new Threads are offered (`thread-skills-v1`), besides uam's own; absent offers every skill. */
+  skills?: string[];
+  /** What the names of its new Thread branches start with (`branch-prefix-v1`); absent uses `Settings.branch_prefix`. */
+  branch_prefix?: string;
+}
+
+/** One component of a surface: its `id`, its catalog name and the catalog's props for it. */
+export interface SurfaceComponent {
+  id: string;
+  component: string;
+  [prop: string]: unknown;
+}
+/** A surface an agent drew with `uam_surface` (A2UI v1.0); `version` goes up with every applied message, and a surface the agent deleted answers `deleted`. */
+export interface Surface {
+  surface_id: string;
+  call_id: string;
+  catalog_id: string;
+  version: number;
+  deleted: boolean;
+  components: SurfaceComponent[];
+  data_model: Record<string, unknown>;
+}
+/**
+ * A Button's press: `version` is the card version shown (the server refuses any other with 409), `base_path` the
+ * template item it was pressed in ("" outside a template), and `request_id` stays the same when the press is retried,
+ * so a retry after a lost answer is queued once.
+ */
+export interface SurfaceAction {
+  surface_id: string;
+  name: string;
+  source_component_id: string;
+  context: Record<string, unknown>;
+  base_path: string;
+  request_id: string;
+  version: number;
+}
+
+/** A skill a Thread's skill list can name (`thread-skills-v1`). */
+export interface SkillOption {
+  name: string;
+  description?: string;
+}
+
+/** One published snapshot of an artifact; `entry` is its page, `call_id` the `uam_publish` call that made it. */
+export interface ArtifactVersion {
+  version: number;
+  at: string;
+  entry: string;
+  files: number;
+  bytes: number;
+  call_id?: string;
+}
+/** A page a Thread published with `uam_publish`, its versions oldest first. */
+export interface Artifact {
+  id: string;
+  title: string;
+  source: string;
+  versions: ArtifactVersion[];
+}
+
+/** A chart an agent drew with `uam_chart`: what it shows, where its rows came from, and the rows column-wise. */
+export interface Chart {
+  title: string;
+  kind: 'line' | 'bar' | 'echarts';
+  /** A validated JSON chart specification; advanced charts do not have tabular rows. */
+  options?: import('echarts').EChartsOption;
+  x_label?: string;
+  y_label?: string;
+  /** The shell command that printed the rows, run in the Project directory; absent for rows the agent passed. */
+  command?: string;
+  format?: 'csv' | 'json';
+  x: string;
+  y: string[];
+  labels: string[];
+  series: { name: string; values: number[] }[];
+  /** When the rows were read. */
+  at: string;
+  /** The Project's pinned copy of this chart, if any. */
+  pinned_id?: string;
+}
+
+/** A chart pinned to a Project. `error` says why the latest refresh failed; the rows are then the last good ones. */
+export interface PinnedChart extends Omit<Chart, 'pinned_id'> {
+  id: string;
+  project_id: string;
+  pinned_at: string;
+  error?: string;
+  error_at?: string;
+  /** The owner's Pin made it, so Refresh may re-run its command. An older peer never sends it. */
+  by_owner?: boolean;
+}
+
+/**
+ * Where a new Thread runs: the Project's current branch, a new `uam/…` branch in its folder, an existing `branch` the folder
+ * switches to (`switch`, `branch-switch-v1`; with `remote`, a remote branch a new local branch tracks), or a new worktree
+ * from `base` (HEAD when absent; with `remote`, origin's copy of that branch, fetched first).
+ */
+export interface ThreadPlace {
+  mode: 'current' | 'branch' | 'switch' | 'worktree';
+  /** A new worktree's new branch starts here. */
+  base?: string;
+  /** The existing branch a switch or a new worktree checks out ("origin/x" with `remote`). */
+  branch?: string;
+  remote?: boolean;
+}
+
+/** GET /api/projects/{id}/branches. */
+export interface BranchList {
+  branches: { name: string; remote: boolean; updated_at?: string }[];
+  /** Why the list is empty or cut short. */
+  reason?: string;
+  /** What keeps the Project folder on its branch now: the first Thread there that has not finished, and its changed tracked files. Absent from older servers. */
+  busy?: { id: string; name: string };
+  uncommitted?: number;
+}
+
+/** `task`: files this Task's agent edited; `turn`: those of its latest turn; `workspace`: every uncommitted change; `session`: the provider's own record. */
+export type Scope = 'task' | 'turn' | 'workspace' | 'session';
+
+/** A repository's unsaved git work: changed tracked files (untracked left out), and commits on no remote. */
+export interface GitPending {
+  uncommitted: number;
+  unpushed: number;
+}
+
+export interface DiffStat {
+  files: number;
+  additions: number;
+  deletions: number;
+}
+
+export interface ChangeFile {
+  /** Native patches can omit textual counts (binary or truncated). */
+  counts_unknown?: boolean;
+  binary?: boolean;
+  truncated?: boolean;
+  old_path?: string;
+  path: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  /** Changes whenever the file's content may have; absent where the scope cannot tell. */
+  digest?: string;
+  /** On the task and turn scopes: all of the file's change since the Thread started is in commits, or only part of it; absent when none is. */
+  committed?: 'committed' | 'partly';
+  /** On the task scope: only the provider's session tracking lists this file (a shell write, say), no edit tool touched it. */
+  session_tracked?: boolean;
+}
+
+export interface Changes {
+  scope: Scope;
+  label: string;
+  supported: boolean;
+  reason?: string;
+  files: ChangeFile[];
+  /** The Thread's folder inside the repository ("sub/") on the git scopes: `files` are repository paths. */
+  prefix?: string;
+  /** The commits holding the task or turn scope's committed files, newest first; `files` counts the Thread's files each touched. */
+  commits?: { hash: string; subject: string; files: number }[];
+  /** File counts of the task, turn and workspace scopes; set on those scopes. */
+  counts?: { task: number; turn: number; workspace: number };
+  /** On the task scope: the other changed files in the Thread's folder, attributed to no Thread. */
+  others?: ChangeFile[];
+}
+
+/** Threads whose conversation holds the search words, best first (GET /api/search): the Copilot CLI's own index. */
+export interface SearchResults {
+  available: boolean;
+  reason?: string;
+  hits: { thread_id: string; snippet: { text: string; match?: boolean }[] }[];
+}
+
+/** One command of a turn that ran checks, as the service read it (GET /api/sessions/{id}/evidence). */
+export interface EvidenceCheck {
+  item_id: string;
+  kinds: CheckKind[];
+  command: string;
+  /** The worst of its checks: a failing run is never shown as passed. */
+  outcome: 'pass' | 'fail' | 'unclear' | 'running';
+  exit?: number;
+  /** What its output counted ("2 packages ok"). */
+  counts?: string;
+  took_ms?: number;
+  /** Why the outcome is unclear, or how it passed. */
+  note?: string;
+  has_output: boolean;
+  /** The subagent that ran it (absent for the main agent), and its name when known. */
+  agent_id?: string;
+  agent_name?: string;
+}
+
+export type CheckKind = 'test' | 'build' | 'lint' | 'vet' | 'typecheck';
+
+/** A sentence of the final message that claims what evidence should back. */
+export interface EvidenceClaim {
+  text: string;
+  verified: boolean;
+  /** What backs it, or "Not verified · why". */
+  detail: string;
+}
+
+/**
+ * The evidence of a Task's latest turn, read by the service from the whole turn (the finish
+ * card), and what changed since a look ("Since you left"); the outcome line reads the same.
+ */
+export interface TurnEvidence {
+  checks: EvidenceCheck[];
+  claims: EvidenceClaim[];
+  /** The files the turn's edit tools changed, relative to the repository as Changes lists them; counts when Changes lists them. */
+  files: { path: string; additions?: number; deletions?: number }[];
+  since?: { text: string; ids: string[] };
+}
+
+/** A changed file of the Task's repository, with whose edit tools touched it. */
+export interface GitFile extends ChangeFile {
+  /** This Task's edit tools touched it. */
+  mine?: boolean;
+  /** Another Task's edit tools touched it and this Task's did not. */
+  other_task?: boolean;
+}
+
+/** The Task's repository as the commit panel shows it (`GET /api/sessions/{id}/git`). */
+export interface GitState {
+  /** False when the Task's folder is in no repository: `reason` says why, `can_init` whether "Set up git here" may run. */
+  repo: boolean;
+  reason?: string;
+  can_init?: boolean;
+  /** Absent when HEAD is detached. */
+  branch?: string;
+  /** The branch's upstream, e.g. `origin/main`; ahead/behind count against it as last fetched. */
+  upstream?: string;
+  ahead: number;
+  behind: number;
+  /** Whether Push has somewhere to go: an upstream, or a remote named origin. */
+  remote: boolean;
+  has_commits: boolean;
+  files: GitFile[];
+  /** False when edits from before the Task's history was read may be unknown (after a restart), so `mine` may be incomplete. */
+  task_files_known: boolean;
+  /** Why commit, push, pull and set-up are refused now (a Task in the repository could still be writing); absent when they may run. */
+  busy?: string;
+}
+
+export interface GitResult {
+  summary: string;
+  commit?: string;
+  output?: string;
+}
+
+/** A commit message the Utility model drafted; `conventional` says the repository's recent subjects use Conventional Commits. */
+export interface CommitDraft {
+  message: string;
+  conventional: boolean;
+  model: string;
+}
+
+export interface FileDiff {
+  counts_unknown?: boolean;
+  binary?: boolean;
+  truncated?: boolean;
+  old_path?: string;
+  path: string;
+  status?: string;
+  additions: number;
+  deletions: number;
+  before?: string;
+  after?: string;
+  patch?: string;
+}
+
+/** An env variable or header of an MCP server: its name and that a value is stored; the value never leaves the service. */
+export interface McpSecret {
+  key: string;
+  set: boolean;
+}
+export type McpType = 'stdio' | 'http' | 'sse';
+/** How the runtime loads a server's tools: on demand behind tool search (`auto`), always (`never` deferred); none leaves it to the runtime. */
+export type McpDeferTools = '' | 'auto' | 'never';
+
+/** One server of the provider's user-wide MCP configuration (Settings → MCP servers). `source` other than `user` is read-only. */
+export interface McpServer {
+  name: string;
+  type: McpType | '';
+  command?: string;
+  args?: string[];
+  cwd?: string;
+  url?: string;
+  env: McpSecret[];
+  headers: McpSecret[];
+  enabled: boolean;
+  source: string;
+  defer_tools?: McpDeferTools;
+}
+
+export interface McpServers {
+  available: boolean;
+  /** Settings → UAM and access → Terminal: a server that runs a command can be added or edited only while it is on. */
+  stdio_allowed: boolean;
+  servers: McpServer[];
+}
+
+/** An env variable or header to save; no `value` keeps the stored one (edit only). */
+export interface McpSecretInput {
+  key: string;
+  value?: string;
+}
+
+export interface McpServerInput {
+  name?: string;
+  type: McpType;
+  command?: string;
+  args?: string[];
+  cwd?: string;
+  url?: string;
+  env?: McpSecretInput[];
+  headers?: McpSecretInput[];
+  defer_tools?: McpDeferTools;
+}
+
+export interface McpTool {
+  name: string;
+  description?: string;
+}
+
+/** One MCP server as a Task's conversation sees it. */
+export interface McpServerStatus {
+  name: string;
+  status: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | 'stopped' | 'not_configured' | (string & {});
+  error?: string;
+  source?: string;
+  /** A remote server, which may need a sign-in. */
+  remote?: boolean;
+  /** A server that uses a sign-in, so it may be signed in again. */
+  sign_in?: boolean;
+  needs_reconnect?: boolean;
+}
+
+export interface McpStatus extends McpServerStatus {
+  tools?: McpTool[];
+}
+
+export interface McpStatusSnapshot {
+  /** Typed status capability, independent of whether an event was observed. */
+  supported: boolean;
+  /** A full initial snapshot is available. */
+  ready: boolean;
+  servers: McpServerStatus[];
+  truncated?: boolean;
+}
+
+export interface McpTaskStatus {
+  servers: McpStatus[];
+  /** Absent from older services. */
+  mcp_status?: McpStatusSnapshot;
+}
+
+/** A started MCP sign-in: the browser page (none when kept credentials sufficed) and how its callback completes. */
+export interface McpSignIn {
+  url?: string;
+  relay?: boolean;
+  /** The browser completes directly at the configured HTTPS service origin. */
+  callback?: boolean;
+}
+
+/** When a routine runs, in the service's local time: `time` is HH:MM, `weekday` 0 (Sunday) to 6. */
+export type RoutineSchedule =
+  | { kind: 'daily' | 'weekdays'; time: string }
+  | { kind: 'weekly'; time: string; weekday: number }
+  | { kind: 'hours'; hours: number };
+
+export type RoutineOutcome = 'running' | 'finished' | 'failed' | 'cancelled' | 'time_limit' | 'skipped';
+
+/** One firing of a routine: the schedule's, one missed while the service was down, or Run now. */
+export interface RoutineRun {
+  id: string;
+  at: string;
+  trigger: 'schedule' | 'missed' | 'manual';
+  task_id?: string;
+  outcome: RoutineOutcome;
+  reason?: string;
+  ended_at?: string;
+}
+
+export interface RoutineInput {
+  name: string;
+  prompt: string;
+  model: string;
+  schedule: RoutineSchedule;
+  enabled: boolean;
+  mode: 'safe' | 'yolo';
+  /** Each run's Task turns autopilot on before its first message. */
+  autopilot: boolean;
+  max_runs_per_day: number;
+  max_minutes: number;
+  /** Where each run's Thread works (`routine-place-v1`): the Project folder when absent or `current`, or `worktree`, a new worktree for every run from `base`. */
+  place?: ThreadPlace;
+  /** The budget each run's Thread starts with (`routine-budget-v1`), as a Thread's: AI credits and the account quota used, in percent. A limit an edit leaves out is kept; zero removes it. */
+  budget?: { credits?: number; quota_percent?: number };
+}
+
+/** Recurring work in a Project: each run starts a Task. `next_run` is absent while paused; `runs` is newest first. */
+export interface Routine extends RoutineInput {
+  id: string;
+  project_id: string;
+  provider: string;
+  created_at: string;
+  next_run?: string;
+  runs: RoutineRun[];
+}
+
+export interface Upload {
+  done: Promise<Attachment & { id: string }>;
+  abort: () => void;
+}
+
+/** A read-only check using the selected UAM server's GitLab credentials. Omitted token details are unknown. */
+export interface GitLabStatus {
+  /** Only whether the glab CLI is on the server's PATH; GitLab works without it. */
+  installed: boolean;
+  /** The credential source the check signed in with. */
+  auth_source?: 'pat' | 'env' | 'gcm' | 'glab' | 'none';
+  checked_at: string;
+  hostname?: string;
+  authenticated: boolean;
+  username?: string;
+  name?: string;
+  message?: string;
+  token?: { scopes?: string[]; expires_at: string | null };
+  project?: { path: string; readable: boolean; access_level?: number };
+}
+
+/** Only the latest tracked UAM commit on this Task's current branch can offer investigation. */
+export interface GitLabPipelineState {
+  supported: boolean;
+  message?: string;
+  /** The failed pipeline opens its investigation by itself; false for a runner-only failure, which offers Investigate. */
+  auto_investigate: boolean;
+  /** `source: 'head'`: the branch's latest commit, found for a branch UAM did not commit (its `task_id` is the Thread itself). */
+  commit?: { sha: string; branch: string; task_id: string; task_name: string; created_at: string; source?: 'head' };
+  pipeline?: {
+    id: number;
+    status: string;
+    sha: string;
+    ref: string;
+    web_url: string;
+    duration?: number;
+    created_at?: string;
+    updated_at?: string;
+  };
+  merge_requests?: { iid: number; title: string; state: string; draft: boolean; web_url: string }[];
+  /** A failed job's `failure_kind` ("Tests failed") and `failure_detail` ("2 tests"). */
+  jobs?: {
+    id: number;
+    name: string;
+    stage: string;
+    status: string;
+    allow_failure: boolean;
+    web_url: string;
+    duration?: number;
+    failure_kind?: string;
+    failure_detail?: string;
+  }[];
+  investigation_task_id?: string;
+  can_investigate: boolean;
+  reason?: string;
+  checked_at?: string;
+  error?: string;
+  /** The Thread's signed-in GitLab project: its items in the conversation link to it. */
+  origin?: { host: string; path: string; web_url?: string };
+}
+
+/** A numbered item a reply cites ("issue 4", "#4"), resolved to where the Thread itself defined it. */
+export interface Reference {
+  label: string;
+  noun: string;
+  number: string;
+  status: 'resolved' | 'ambiguous' | 'unresolved';
+  title?: string;
+  /** The state the Thread recorded for it; empty when none was recorded. */
+  state?: string;
+  /** The state word the reply itself attached to it; empty when none. */
+  claimed?: string;
+  source?: { item_id: string; time?: string };
+  /** An ambiguous number's matches. */
+  candidates?: { title: string; noun?: string; item_id?: string }[];
+}
