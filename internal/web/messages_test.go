@@ -28,9 +28,7 @@ func sendTo(t *testing.T, conv *agenttest.Conversation, callID, to, message stri
 	t.Helper()
 	args, _ := json.Marshal(map[string]string{"id": to, "message": message})
 	res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: sendToolName, CallID: callID, Arguments: args})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return res
 }
 
@@ -339,9 +337,7 @@ func TestNoReplyAfterAStopOrACancel(t *testing.T) {
 	if len(q) != 1 || q[0].From == nil || q[0].From.FromName != "task" {
 		t.Fatalf("queue = %+v", q)
 	}
-	if err := m.CancelQueued(b.ID, q[0].RequestID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.CancelQueued(b.ID, q[0].RequestID))
 	if p := onlyPair(t, m); lastStatus(p) != peerCancelled || p.Used != 1 {
 		t.Fatalf("after cancel = %+v", p)
 	}
@@ -405,9 +401,7 @@ func TestSettleEndsTheAllowance(t *testing.T) {
 	if _, err := m.Archive(a.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Delete(a.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Delete(a.ID))
 	m.mu.Lock()
 	n := len(m.pairs)
 	m.mu.Unlock()
@@ -426,9 +420,7 @@ func TestSettleKeepsWhatBecameOfAMessage(t *testing.T) {
 	messagesOn(t, m)
 	a, ca := createSession(t, m, prov)
 	b, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: a.ProjectID, Name: "task"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	cb := taskConv(t, prov, b.ID)
 	sendTo(t, ca, "c1", b.ID, "one")
 	msg := onlyPair(t, m).Messages[0].ID
@@ -464,9 +456,7 @@ func TestSettleKeepsWhatBecameOfAMessage(t *testing.T) {
 	if len(ca.Sends()) != 0 || len(cb.Sends()) != 0 {
 		t.Fatalf("sends: a %q, b %q", ca.Sends(), cb.Sends())
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	check(startManager(t, st, agenttest.NewProvider("fake", allCaps)))
 }
 
@@ -485,9 +475,7 @@ func TestArchiveEndsAQueuedMessageUndelivered(t *testing.T) {
 	if len(got) != 1 || got[0].From != a.ID || got[0].Status != peerUndelivered || got[0].Detail != `"task" was archived` {
 		t.Fatalf("outcomes of the receiver = %+v", got)
 	}
-	if err := m.ResumeQueue(b.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ResumeQueue(b.ID))
 	waitUntil(t, "the queue to drop the message", func() bool { return len(detail(t, m, b.ID).Queue) == 0 })
 	if len(cb.Sends()) != 0 {
 		t.Fatalf("the receiver got %q", cb.Sends())
@@ -513,9 +501,7 @@ func TestMessagesAcrossARestart(t *testing.T) {
 	m.sessions[b.ID].queuePaused = true
 	m.mu.Unlock()
 	sendTo(t, ca, "c2", b.ID, "queued one")
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 
 	prov2 := agenttest.NewProvider("fake", allCaps)
 	m2 := startManager(t, st, prov2)
@@ -550,9 +536,7 @@ func TestStoreDropsInvalidMessagePairs(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, ok := cfg.WebMessagePairs["p2"]; ok || len(cfg.WebMessagePairs["p1"].Messages) != store.MaxPairMessages {
 		t.Fatalf("loaded = %+v", cfg.WebMessagePairs)
 	}
@@ -573,9 +557,7 @@ func TestDeliveryRechecksTheLink(t *testing.T) {
 	if _, err := m.SetMode(b.ID, "yolo"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.ResumeQueue(b.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ResumeQueue(b.ID))
 	waitUntil(t, "the message to fail", func() bool { return lastStatus(onlyPair(t, m)) == peerFailed })
 	if p := onlyPair(t, m); p.Used != 0 || len(cb.Sends()) != 0 {
 		t.Fatalf("after the recheck = %+v, sends %q", p, cb.Sends())
@@ -590,9 +572,7 @@ func TestMessagePairRoutes(t *testing.T) {
 	messagesOn(t, ts.m)
 	a, ca := createSession(t, ts.m, ts.prov)
 	b, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: a.ProjectID, Name: "b"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	sendTo(t, ca, "c1", b.ID, "one")
 	id := onlyPair(t, ts.m).ID
 	for _, c := range []struct {
@@ -613,9 +593,7 @@ func TestMessagePairRoutes(t *testing.T) {
 	}
 	sendTo(t, ca, "c2", b.ID, "two")
 	_, snap, err := ts.m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !strings.Contains(string(snap), `"message_pairs":[{"id":`) || !strings.Contains(string(snap), `"text":"two"`) {
 		t.Fatalf("snapshot = %.400s", snap)
 	}
@@ -637,9 +615,7 @@ func allowedQueued(t *testing.T, m *Manager, ca *agenttest.Conversation, b Sessi
 	m.mu.Unlock()
 	sendTo(t, ca, "c1", b.ID, "one")
 	p, err := m.MessagePairAction(onlyPair(t, m).ID, "allow", false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return p
 }
 
@@ -657,9 +633,7 @@ func TestSwitchOffStopsQueuedMessages(t *testing.T) {
 	m, _, _, _, ca, b, cb := twoThreads(t)
 	allowedQueued(t, m, ca, b)
 	messagesOff(t, m)
-	if err := m.ResumeQueue(b.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ResumeQueue(b.ID))
 	waitUntil(t, "the message to fail", func() bool { return lastStatus(onlyPair(t, m)) == peerFailed })
 	if p := onlyPair(t, m); len(cb.Sends()) != 0 || !strings.Contains(p.Messages[0].Detail, "turned messages between threads off") {
 		t.Fatalf("after the switch went off = %+v, sends %q", p, cb.Sends())
@@ -694,9 +668,7 @@ func TestDenyDuringDispatchIsSeen(t *testing.T) {
 	})
 	sendTo(t, ca, "c1", b.ID, "one")
 	p, err := m.MessagePairAction(onlyPair(t, m).ID, "allow", false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	select {
 	case <-opening:
 	case <-time.After(5 * time.Second):
@@ -720,9 +692,7 @@ func TestSenderTurningUnattendedBlocks(t *testing.T) {
 	if _, err := m.SetMode(a.ID, "yolo"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.ResumeQueue(b.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ResumeQueue(b.ID))
 	waitUntil(t, "the message to fail", func() bool { return lastStatus(onlyPair(t, m)) == peerFailed })
 	if len(cb.Sends()) != 0 {
 		t.Fatalf("sent to an unlinked pair with an unattended sender: %q", cb.Sends())
@@ -763,9 +733,7 @@ func TestRefundsStayWithTheirAllowance(t *testing.T) {
 	if p := onlyPair(t, m); p.Used != 2 || p.Allowance != 2 {
 		t.Fatalf("renewed = %+v", p)
 	}
-	if err := m.ClearQueue(b.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ClearQueue(b.ID))
 	if p := onlyPair(t, m); p.Used != 2 {
 		t.Fatalf("old cancels refunded the new allowance: used %d", p.Used)
 	}
@@ -797,9 +765,7 @@ func TestListingShowsTheLastOutcome(t *testing.T) {
 	m, prov := messagesManager(t)
 	a, ca := createSession(t, m, prov)
 	b, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: a.ProjectID, Name: "b"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	cb := taskConv(t, prov, b.ID)
 	sendTo(t, ca, "c1", b.ID, "one")
 	if _, err := m.MessagePairAction(onlyPair(t, m).ID, "allow", false, nil); err != nil {
@@ -931,9 +897,7 @@ func TestPairLimitRoutes(t *testing.T) {
 	messagesOn(t, ts.m)
 	a, ca := createSession(t, ts.m, ts.prov)
 	b, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: a.ProjectID, Name: "b"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	sendTo(t, ca, "c1", b.ID, "one")
 	id := onlyPair(t, ts.m).ID
 	for _, c := range []struct {
@@ -964,9 +928,7 @@ func replyTo(t *testing.T, conv *agenttest.Conversation, to, msg, text string) a
 	t.Helper()
 	args, _ := json.Marshal(map[string]string{"id": to, "reply_to": msg, "message": text})
 	res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: sendToolName, CallID: mustUUID(t), Arguments: args})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return res
 }
 
@@ -979,9 +941,7 @@ func steeredMessage(t *testing.T, m *Manager, ca, cb *agenttest.Conversation, b 
 	if _, err := m.MessagePairAction(onlyPair(t, m).ID, "allow", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[0].ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[0].ID))
 	waitUntil(t, "the steer", func() bool { return lastStatus(onlyPair(t, m)) == peerWorking })
 	return onlyPair(t, m).Messages[0].ID
 }
@@ -1164,9 +1124,7 @@ func TestSendNowRefusesAMessageQueuedBeforeARestart(t *testing.T) {
 	ts.m.sessions[b.ID].queue[0].body = ""
 	ts.m.mu.Unlock()
 	cb.EmitTurn(agentapi.TurnWorking, "")
-	if w := ts.do(http.MethodPost, "/api/sessions/"+b.ID+"/queue/"+reqID+"/steer", "", auth); w.Code != http.StatusConflict {
-		t.Fatalf("steer = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusConflict, http.MethodPost, "/api/sessions/"+b.ID+"/queue/"+reqID+"/steer", "", auth)
 	if q := detail(t, ts.m, b.ID).Queue; len(q) != 1 || q[0].RequestID != reqID {
 		t.Fatalf("queue = %+v", q)
 	}
@@ -1218,9 +1176,7 @@ func TestOwnerUnlinkKeepsHistoryAcrossRestart(t *testing.T) {
 			t.Fatalf("queue, held count or transcript attribution after unlink on %s", id)
 		}
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	m = startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	p = onlyPair(t, m)
 	if p.State != store.PairUnlinked || p.ID != ended.ID || p.EndedThrough != ended.Messages[3].ID || p.Linked || p.Held != nil || len(p.Messages) != 4 || lastStatus(p) != peerUndelivered {
@@ -1246,9 +1202,7 @@ func TestAgentUnlinkEitherThread(t *testing.T) {
 			call := func(op, id, agent string) agentapi.HostToolResult {
 				t.Helper()
 				res, err := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: uamToolName, AgentID: agent, Arguments: fmt.Appendf(nil, `{"op":%q,"args":{"id":%q}}`, op, id)})
-				if err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, err)
 				return res
 			}
 			p := onlyPair(t, m)
@@ -1331,9 +1285,7 @@ func TestMessagePairCapEvictsOldestUnlinked(t *testing.T) {
 	m.pairs["pair-05"] = live
 	m.mu.Unlock()
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	if res := sendTo(t, ca, "second", b.ID, "hello"); res.Failed {
 		t.Fatalf("send at cap with ended pairs = %+v", res)
@@ -1365,9 +1317,7 @@ func TestAgentUnlinkDeliversItsTurnsFinalReply(t *testing.T) {
 	waitSends(t, cb, 1)
 	cb.EmitTurn(agentapi.TurnWorking, "")
 	sendTo(t, ca, "second", b.ID, "another question")
-	if err := m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[1].ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[1].ID))
 	waitUntil(t, "the second message to be steered", func() bool { return lastStatus(onlyPair(t, m)) == peerWorking })
 	steered := onlyPair(t, m).Messages[1].ID
 	var result struct{ State, Deliveries string }
@@ -1482,9 +1432,7 @@ func TestUnlinkDuringAcceptedSteer(t *testing.T) {
 				m.mu.Lock()
 				m.sessions[a.ID].queuePaused = true
 				m.mu.Unlock()
-				if err := m.ResumeQueue(b.ID); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, m.ResumeQueue(b.ID))
 				waitSends(t, cb, 1)
 				runTurn(cb, "answer", "reply")
 				waitUntil(t, "the queued reply", func() bool { return len(detail(t, m, a.ID).Queue) == 1 })
@@ -1496,9 +1444,7 @@ func TestUnlinkDuringAcceptedSteer(t *testing.T) {
 				_, err := m.MessagePairAction(p.ID, "unlink", false, nil)
 				return err
 			})
-			if err := m.SteerQueued(to, req); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, m.SteerQueued(to, req))
 			if got := lastStatus(onlyPair(t, m)); got != want {
 				t.Fatalf("accepted steer recorded %q, want %q", got, want)
 			}
@@ -1613,8 +1559,6 @@ func TestAcceptedPeerSteerKeepsTheProviderItemSender(t *testing.T) {
 		}
 	}
 	check(m)
-	if err := m.Shutdown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(t.Context()))
 	check(startManager(t, st, agenttest.NewProvider(prov.Name(), allCaps)))
 }

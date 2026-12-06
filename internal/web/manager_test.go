@@ -22,21 +22,25 @@ var allCaps = agentapi.Capabilities{Cancel: true, Permissions: true, Questions: 
 
 var utilityCaps = func() agentapi.Capabilities { c := allCaps; c.Titles, c.HostTools = true, true; return c }()
 
+// noErr fails the test at once on err.
+func noErr(tb testing.TB, err error) {
+	tb.Helper()
+	if err != nil {
+		tb.Fatal(err)
+	}
+}
+
 func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "sessions.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return st
 }
 
 func startManager(t *testing.T, st *store.Store, providers ...agentapi.Provider) *Manager {
 	t.Helper()
 	m := NewManager(st, providers)
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 	return m
 }
@@ -74,9 +78,7 @@ func createSession(t *testing.T, m *Manager, prov *agenttest.Provider) (SessionS
 func mustUUID(t *testing.T) string {
 	t.Helper()
 	id, err := newUUID()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return id
 }
 
@@ -88,9 +90,7 @@ func statusOf(err error) int {
 func detail(t *testing.T, m *Manager, id string) SessionDetail {
 	t.Helper()
 	d, err := m.Detail(id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return d
 }
 
@@ -134,9 +134,7 @@ func TestViewerDisconnectMidTurnLeavesProviderRunning(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "do it", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
 		t.Fatal(err)
 	}
@@ -170,13 +168,9 @@ func TestEmitNeverBlocksOnAbsentOrStalledSubscribers(t *testing.T) {
 	}
 
 	stalled, _, err := m.Subscribe(sum.ID) // never read
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	global, _, err := m.Subscribe("") // never read either
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	payload := strings.Repeat("x", 1024)
 	start = time.Now()
 	for i := range 5000 {
@@ -207,9 +201,7 @@ func TestSnapshotHasAccumulatedItemsOnceAndLaterEventsHaveGreaterSeq(t *testing.
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	first, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv.EmitItem(agentapi.Item{ID: "a", Kind: agentapi.ItemAssistant, Text: "one"})
 	conv.EmitItem(agentapi.Item{ID: "b", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolRunning}})
 	conv.EmitItem(agentapi.Item{ID: "b", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted}})
@@ -217,17 +209,13 @@ func TestSnapshotHasAccumulatedItemsOnceAndLaterEventsHaveGreaterSeq(t *testing.
 	m.Unsubscribe(first)
 
 	sub, snapRaw, err := m.Subscribe(sum.ID) // browser reconnects
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	snap := parseFrame(t, snapRaw)
 	if snap.event != "snapshot" {
 		t.Fatalf("first frame = %s", snap.event)
 	}
 	var session SessionDetail
-	if err := json.Unmarshal(snap.data["session"], &session); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(snap.data["session"], &session))
 	if len(session.Items) != 2 || session.Items[0].Text != "one two" || session.Items[1].Tool.Status != agentapi.ToolCompleted {
 		t.Fatalf("snapshot items = %+v", session.Items)
 	}
@@ -483,9 +471,7 @@ func TestInteractionToolCallIDReachesStreamAndDetail(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	want := map[string]string{
 		"linked": "call_1", "none": "", "long": "", "control": "", "spaced": "", "invalid": "",
@@ -505,9 +491,7 @@ func TestInteractionToolCallIDReachesStreamAndDetail(t *testing.T) {
 	for range want {
 		f := frameOf(t, sub, "interaction")
 		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(f.data["interaction"], &fields); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(f.data["interaction"], &fields))
 		var id, got string
 		_ = json.Unmarshal(fields["id"], &id)
 		raw, present := fields["tool_call_id"]
@@ -575,17 +559,13 @@ func TestCloseKeepsRecordAndExpiresInteractions(t *testing.T) {
 		t.Fatalf("pending interaction after close: %+v", d.Interactions[0])
 	}
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	rec := cfg.Sessions[store.Key("fake", sum.ID)]
 	if rec.ID != sum.ID || rec.Web == nil || rec.Web.Turn != StateClosed {
 		t.Fatalf("closed record = %+v", rec)
 	}
 	// Viewing a closed session does not reopen it.
-	if err := m.View(context.Background(), sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.View(context.Background(), sum.ID))
 	if n := len(prov.Opens()); n != 1 {
 		t.Fatalf("viewing a closed session opened a conversation (%d opens)", n)
 	}
@@ -609,9 +589,7 @@ func TestRuntimeExitFailsWithoutReplayOrReplacement(t *testing.T) {
 	if d.Interactions[0].State != agentapi.InteractionExpired {
 		t.Fatalf("pending interaction after exit: %+v", d.Interactions[0])
 	}
-	if err := m.View(context.Background(), sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.View(context.Background(), sum.ID))
 	time.Sleep(20 * time.Millisecond)
 	if len(prov.Opens()) != 1 || len(conv.Sends()) != 1 {
 		t.Fatalf("exit triggered replay or replacement: opens=%d sends=%d", len(prov.Opens()), len(conv.Sends()))
@@ -653,9 +631,7 @@ func TestRestartMarksRunningTurnsInterrupted(t *testing.T) {
 		}
 	}
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if rec := cfg.Sessions[store.Key("fake", working)]; rec.Web == nil || rec.Web.Turn != StateInterrupted {
 		t.Fatalf("interrupted state not persisted: %+v", rec.Web)
 	}
@@ -669,25 +645,19 @@ func TestShutdownInterruptsClosesAndShutsDownProviders(t *testing.T) {
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := NewManager(st, []agentapi.Provider{prov})
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	sum, conv := createSession(t, m, prov)
 	rid := mustUUID(t)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: rid, Mode: ModeSend}); err != nil {
 		t.Fatal(err)
 	}
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if conv.Closes() != 1 || prov.ShutdownCalls() != 1 {
 		t.Fatalf("closes=%d shutdowns=%d", conv.Closes(), prov.ShutdownCalls())
 	}
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	rec := cfg.Sessions[store.Key("fake", sum.ID)]
 	if rec.Web == nil || rec.Web.Turn != StateInterrupted || rec.Web.RequestID != rid || rec.Web.RequestStatus != SubmissionAccepted {
 		t.Fatalf("persisted after shutdown: %+v", rec.Web)
@@ -735,9 +705,7 @@ func TestShutdownMarksTheStopAndItsDenialsFeedNoFuse(t *testing.T) {
 		t.Fatalf("a running turn's unasked denial counts: fuse = %d", fuse())
 	}
 	before := time.Now()
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	failed(t.Context(), denied, unasked) // the CLI, once its client closed
 	if fuse() != 1 {
 		t.Fatalf("the stop's denial counted: fuse = %d", fuse())
@@ -762,16 +730,12 @@ func TestReopenUsesExactConversationAndHistory(t *testing.T) {
 	})
 	m := startManager(t, st, prov)
 
-	if err := m.View(context.Background(), id); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.View(context.Background(), id))
 	d := detail(t, m, id)
 	if !d.Open || d.State != StateCompleted || len(d.Items) != 2 || d.Items[1].Text != "earlier answer" {
 		t.Fatalf("reopened detail = %+v", d)
 	}
-	if err := m.View(context.Background(), gone); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.View(context.Background(), gone))
 	d = detail(t, m, gone)
 	if d.State != StateFailed || !strings.Contains(d.StateDetail, "no longer exists") || d.Open {
 		t.Fatalf("missing conversation detail = %+v", d.SessionSummary)
@@ -853,9 +817,7 @@ func TestCreateValidatesProjectModelAndProvider(t *testing.T) {
 	}
 	realDir := t.TempDir()
 	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(realDir, link); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(realDir, link))
 	project := addProject(t, m, link)
 	for _, req := range []CreateRequest{
 		{Provider: "fake"},
@@ -872,9 +834,7 @@ func TestCreateValidatesProjectModelAndProvider(t *testing.T) {
 		t.Fatal("an invalid create reached the provider")
 	}
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "start", RequestID: mustUUID(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	canonical, _ := filepath.EvalSymlinks(realDir)
 	if sum.Workdir != canonical || sum.ProjectID != project || sum.Name != "" || sum.Model != "" || prov.Last().Request().Workdir != canonical || prov.Last().Request().Model != "" {
 		t.Fatalf("created task = %+v, open %+v", sum, prov.Last().Request())
@@ -893,9 +853,7 @@ func TestCreateValidatesProjectModelAndProvider(t *testing.T) {
 	}
 	gone := t.TempDir()
 	goneProject := addProject(t, m, gone)
-	if err := os.Remove(gone); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(gone))
 	if _, err := m.Create(CreateRequest{Provider: "fake", ProjectID: goneProject}); statusOf(err) != http.StatusConflict {
 		t.Fatalf("project directory removed = %v, want 409", err)
 	}
@@ -907,9 +865,7 @@ func TestCreateWithRepeatedRequestIDReturnsSameSession(t *testing.T) {
 	rid := mustUUID(t)
 	project := addProject(t, m, t.TempDir())
 	first, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "go", RequestID: rid})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	second, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "go", RequestID: rid})
 	if err != nil || second.ID != first.ID {
 		t.Fatalf("repeat create = %+v, %v", second, err)
@@ -1008,9 +964,7 @@ func TestFailedSaveIsShownUntilASaveSucceeds(t *testing.T) {
 	m, prov, st := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	saveError := func(f frame) string {
 		var msg string
@@ -1021,20 +975,14 @@ func TestFailedSaveIsShownUntilASaveSucceeds(t *testing.T) {
 	}
 	snapshotError := func() string {
 		late, snapshot, err := m.Subscribe("")
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		m.Unsubscribe(late)
 		return saveError(parseFrame(t, snapshot))
 	}
 	// The store cannot be read: a folder where its file was.
 	path := st.Path()
-	if err := os.Rename(path, path+".kept"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Rename(path, path+".kept"))
+	noErr(t, os.Mkdir(path, 0o700))
 	m.mu.Lock()
 	m.dirty[sum.ID] = struct{}{}
 	m.mu.Unlock()
@@ -1053,15 +1001,9 @@ func TestFailedSaveIsShownUntilASaveSucceeds(t *testing.T) {
 		t.Fatal("snapshot lacks the save error")
 	}
 
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(path+".kept", path); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(path))
+	noErr(t, os.Rename(path+".kept", path))
+	noErr(t, m.flush())
 	if msg := saveError(frameOf(t, sub, "save_status")); msg != "" {
 		t.Fatalf("frame after a good save = %q", msg)
 	}

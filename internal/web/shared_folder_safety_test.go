@@ -24,9 +24,7 @@ func TestSharedFolderBranchSwitchRefreshesPlaceNotes(t *testing.T) {
 
 	// Thread A starts on its own uam/ branch inside the shared Project folder.
 	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Feature A", Place: &PlaceRequest{Mode: placeBranch}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	convA := ts.prov.Last()
 	if !strings.HasPrefix(a.Branch, store.DefaultBranchPrefix) {
 		t.Fatalf("thread A branch = %q, want %s*", a.Branch, store.DefaultBranchPrefix)
@@ -38,16 +36,12 @@ func TestSharedFolderBranchSwitchRefreshesPlaceNotes(t *testing.T) {
 
 	// Thread W runs in its own worktree and must stay unaffected by switches in the Project folder.
 	w, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Own worktree", Place: &PlaceRequest{Mode: placeWorktree}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	convW := ts.prov.Last()
 
 	// Thread B shares the Project folder with A.
 	b, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread B"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	convB := ts.prov.Last()
 
 	// 1. B switches the shared folder to main via SwitchBranch.
@@ -98,9 +92,7 @@ func TestSharedFolderBranchSwitchRefreshesPlaceNotes(t *testing.T) {
 
 	// 2. A switches to a new branch, then Thread C is created with placeSwitch to feature.
 	aSwitched, err := ts.m.SwitchBranch(t.Context(), a.ID, PlaceRequest{Mode: placeBranch})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got := convA.Request().Hooks.Prompt(t.Context()); !strings.Contains(got, "uam place:") || !strings.Contains(got, aSwitched.Branch) {
 		t.Fatalf("A note after own SwitchBranch = %q", got)
 	}
@@ -150,9 +142,7 @@ func TestSharedFolderBranchPlaceSurvivesDetachedHead(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Feature A", Place: &PlaceRequest{Mode: placeBranch}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	convA := ts.prov.Last()
 	check := func(when, branch string, noted func(string) bool) {
 		t.Helper()
@@ -184,9 +174,7 @@ func TestPromptNoteFollowsLiveBranchRead(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	b, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread B"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	convB := ts.prov.Last()
 	for _, branch := range []string{"feature", "main"} {
 		if _, err := ts.m.SwitchBranch(t.Context(), b.ID, PlaceRequest{Mode: placeSwitch, Branch: branch}); err != nil {
@@ -225,13 +213,9 @@ func TestOwnBranchNoteNotRepeatedAfterReopen(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	_, project := switchProject(t, ts)
 	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread A"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	switched, err := ts.m.SwitchBranch(t.Context(), a.ID, PlaceRequest{Mode: placeBranch})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	// The conversation reopens before the next turn: its instructions carry the place.
 	if _, err := ts.m.Close(a.ID); err != nil {
 		t.Fatal(err)
@@ -263,9 +247,7 @@ func TestRewindWithFilesRefusedInSharedFolderAndAllowedInWorktree(t *testing.T) 
 	makeRewindable := func(req CreateRequest) (SessionSummary, *rewindConversation) {
 		t.Helper()
 		sum, err := m.Create(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		c := p.Last()
 		for _, turn := range []string{"first", "second"} {
 			finishTurn(c, turn, "reply "+turn)
@@ -289,9 +271,7 @@ func TestRewindWithFilesRefusedInSharedFolderAndAllowedInWorktree(t *testing.T) 
 
 	// Another active Thread shares the folder: PreviewRewind disables files with a reason.
 	prev, err := m.PreviewRewind(a.ID, "u-second")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if prev.FilesAvailable || prev.FilesReason != rewindReasonSharedFolder {
 		t.Fatalf("preview in shared folder = %+v, want files_available=false reason=%q", prev, rewindReasonSharedFolder)
 	}
@@ -331,9 +311,7 @@ func TestRewindWithFilesRefusedInSharedFolderAndAllowedInWorktree(t *testing.T) 
 		return rewindResult("success"), nil
 	}
 	prevW, err := m.PreviewRewind(w.ID, "u-second")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !prevW.FilesAvailable {
 		t.Fatalf("worktree preview = %+v, want files_available=true", prevW)
 	}
@@ -350,9 +328,7 @@ func TestRewindWithFilesRefusedInSharedFolderAndAllowedInWorktree(t *testing.T) 
 	c, rcC := makeRewindable(CreateRequest{ProjectID: project, Provider: "fake", Name: "Unverifiable"})
 	setSession(m, c.ID, func(s *webSession) { s.workdir = "" })
 	prevC, err := m.PreviewRewind(c.ID, "u-second")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if prevC.FilesAvailable || prevC.FilesReason != rewindReasonSharedCheckFailed {
 		t.Fatalf("fail-closed preview = %+v", prevC)
 	}
@@ -374,9 +350,7 @@ func TestRewindWithFilesRefusedInSharedFolderAndAllowedInWorktree(t *testing.T) 
 	}
 	// An active git write blocks RewindConversationAndFiles before recording any receipt.
 	endWrite, err := m.beginWrite(repo)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	_, err = m.Rewind(b.ID, RewindRequest{
 		UserItemID: "u-second",
 		Mode:       agentapi.RewindConversationAndFiles,
@@ -434,23 +408,17 @@ func TestRevertFileRefusedWhenAnotherThreadEditedItAndAllowedInWorktree(t *testi
 	project := addProject(t, m, dir)
 
 	a, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Thread A"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	convA := prov.Last()
 	convA.EmitItem(toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
 
 	b, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Sibling active"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	convB := prov.Last()
 
 	modify := func() {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("one\nthree\nfour\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("one\nthree\nfour\n"), 0o644))
 	}
 
 	// An active Thread sharing the folder that never touched the file does not block whole-file revert.
@@ -491,14 +459,10 @@ func TestRevertFileRefusedWhenAnotherThreadEditedItAndAllowedInWorktree(t *testi
 
 	// A Thread in its own worktree can still whole-file revert even while A is active and edited the same relative path in the main folder.
 	w, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Worktree thread", Place: &PlaceRequest{Mode: placeWorktree}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	convW := prov.Last()
 	wtFile := filepath.Join(w.Workdir, "tracked.txt")
-	if err := os.WriteFile(wtFile, []byte("one\nworktree\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(wtFile, []byte("one\nworktree\n"), 0o644))
 	convW.EmitItem(toolEdit("e3", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
 	if err := m.RevertChange(t.Context(), w.ID, "tracked.txt", "", ""); err != nil {
 		t.Fatalf("whole-file revert in own worktree = %v", err)
@@ -530,22 +494,16 @@ func TestRevertFileReadsSiblingEditsNotLoadedYet(t *testing.T) {
 	m := startManager(t, openTestStore(t), prov)
 	project := addProject(t, m, dir)
 	a, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Thread A"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	prov.Last().EmitItem(toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
 	b, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Thread B"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	// B's edit is only in its record, as after a restart before B is opened.
 	prov.SetHistory(prov.Last().ID(), agentapi.History{Items: []agentapi.Item{toolEdit("e2", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now())}})
 	forget := func() { setSession(m, b.ID, func(s *webSession) { s.edits, s.editsKnown = nil, false }) }
 	file := filepath.Join(dir, "tracked.txt")
 	edited := "one\nthree\nfour\n"
-	if err := os.WriteFile(file, []byte(edited), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(file, []byte(edited), 0o644))
 	refused := func(when, want string) {
 		t.Helper()
 		var refusal *Error
@@ -575,39 +533,29 @@ func TestRevertFileIgnoresEditsAForkOnlyInherited(t *testing.T) {
 	m := startManager(t, openTestStore(t), prov)
 	project := addProject(t, m, dir)
 	a, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Thread A"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	edit := toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now())
 	prov.Last().EmitItem(edit)
 	fork, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Branch of A"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	// An unopened branch: its record is A's, copied.
 	prov.SetHistory(prov.Last().ID(), agentapi.History{Items: []agentapi.Item{edit}})
 	setSession(m, fork.ID, func(s *webSession) {
 		s.fork, s.edits, s.editsKnown, s.turnTimings = &store.ForkLineage{SourceTaskID: a.ID, UserItemID: "u1"}, nil, false, nil
 	})
 	file := filepath.Join(dir, "tracked.txt")
-	if err := os.WriteFile(file, []byte("one\nthree\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(file, []byte("one\nthree\n"), 0o644))
 	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "", ""); err != nil {
 		t.Fatalf("whole-file revert beside an unopened branch = %v", err)
 	}
 	// Viewing the branch reads its record too; still only A's edits.
 	setSession(m, fork.ID, func(s *webSession) { s.note(noteOf(edit)) })
-	if err := os.WriteFile(file, []byte("one\nthree\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(file, []byte("one\nthree\n"), 0o644))
 	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "", ""); err != nil {
 		t.Fatalf("whole-file revert beside a branch with only inherited edits = %v", err)
 	}
 	setSession(m, fork.ID, func(s *webSession) { s.turnTimings = []TurnTiming{{ID: "t1", StartedAt: time.Now()}} })
-	if err := os.WriteFile(file, []byte("one\nthree\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(file, []byte("one\nthree\n"), 0o644))
 	var refusal *Error
 	if err := m.RevertChange(t.Context(), a.ID, "tracked.txt", "", ""); !errors.As(err, &refusal) || refusal.Code != codeSharedFolder {
 		t.Fatalf("whole-file revert beside a branch that ran a turn = %v, want %s", err, codeSharedFolder)
@@ -625,15 +573,11 @@ func TestRevertFileSiblingReadsShareOneDeadline(t *testing.T) {
 	m := startManager(t, openTestStore(t), prov)
 	project := addProject(t, m, dir)
 	a, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: "Thread A"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	prov.Last().EmitItem(toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
 	for i := range 4 {
 		b, err := m.Create(CreateRequest{Provider: "native", ProjectID: project, Name: fmt.Sprintf("Sibling %d", i)})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		setSession(m, b.ID, func(s *webSession) { s.editsKnown = false })
 	}
 	// Each read is quick enough alone; together they pass the deadline.
@@ -645,9 +589,7 @@ func TestRevertFileSiblingReadsShareOneDeadline(t *testing.T) {
 			return agentapi.History{}, ctx.Err()
 		}
 	})
-	if err := os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("one\nthree\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("one\nthree\n"), 0o644))
 	start := time.Now()
 	var refusal *Error
 	err = m.RevertChange(t.Context(), a.ID, "tracked.txt", "", "")
@@ -665,9 +607,7 @@ func TestDetachedHeadKeepsBranchInstructionsNeutral(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	repo, project := switchProject(t, ts)
 	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Feature A", Place: &PlaceRequest{Mode: placeBranch}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := ts.m.Close(a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -686,9 +626,7 @@ func TestDetachedHeadKeepsBranchInstructionsNeutral(t *testing.T) {
 	gitIn(t, repo, "switch", "-q", a.Branch)
 	ts.m.refreshBranches(t.Context(), true, project)
 	b, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread B"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	convB := ts.prov.Last()
 	if _, err := ts.m.SwitchBranch(t.Context(), b.ID, PlaceRequest{Mode: placeSwitch, Branch: "main"}); err != nil {
 		t.Fatal(err)
@@ -705,9 +643,7 @@ func TestOlderBranchReadKeepsNewerPlace(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	_, project := switchProject(t, ts)
 	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread A"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var fired atomic.Bool
 	done := make(chan error, 1)
 	ts.m.mu.Lock()
@@ -731,9 +667,7 @@ func TestOlderBranchReadKeepsNewerPlace(t *testing.T) {
 	}
 	ts.m.mu.Unlock()
 	ts.m.refreshBranches(t.Context(), true, project)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, <-done)
 	ts.m.mu.Lock()
 	place, branch := ts.m.sessions[a.ID].place, ts.m.sessions[a.ID].branch
 	ts.m.mu.Unlock()
@@ -749,17 +683,13 @@ func TestSharedFolderThreadsAfterSubfolderBecameRepository(t *testing.T) {
 	t.Parallel()
 	repo := gitRepoFixture(t)
 	sub, deeper := filepath.Join(repo, "sub"), filepath.Join(repo, "sub", "deeper")
-	if err := os.MkdirAll(deeper, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(deeper, 0o755))
 	prov := agenttest.NewProvider("fake", agentapi.Capabilities{})
 	m := startManager(t, openTestStore(t), prov)
 	create := func(project, name string) string {
 		t.Helper()
 		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: name})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return sum.ID
 	}
 	subProject := addProject(t, m, sub)
@@ -778,9 +708,7 @@ func TestSharedFolderThreadsAfterSubfolderBecameRepository(t *testing.T) {
 	if err != nil || !slices.Equal(shared, []string{"B", "C"}) {
 		t.Fatalf("shared = %v %v, want B and C", shared, err)
 	}
-	if err := os.RemoveAll(deeper); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.RemoveAll(deeper))
 	if shared, err := m.sharedFolderThreads(t.Context(), top, isRepo, s); err == nil {
 		t.Fatalf("a sibling git cannot read = %v, want an error", shared)
 	}

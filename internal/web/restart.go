@@ -413,19 +413,9 @@ func restartService(path string, args, env []string) error {
 }
 
 func (s *Server) handleService(w http.ResponseWriter, r *http.Request) {
-	st, err := s.m.ServiceStatus(r.Context(), true)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, st)
+	respond(w, http.StatusOK)(s.m.ServiceStatus(r.Context(), true))
 }
 
 func (s *Server) handleRestartService(w http.ResponseWriter, r *http.Request) {
-	st, err := s.m.RequestRestart(r.Context())
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, st)
+	respond(w, http.StatusOK)(s.m.RequestRestart(r.Context()))
 }

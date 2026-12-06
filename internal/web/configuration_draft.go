@@ -340,10 +340,5 @@ func (s *Server) handleDraftConfiguration(w http.ResponseWriter, r *http.Request
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	draft, err := s.m.DraftConfiguration(r.Context(), r.URL.Query().Get("project_id"), r.PathValue("kind"), body.Brief)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, draft)
+	respond(w, http.StatusOK)(s.m.DraftConfiguration(r.Context(), r.URL.Query().Get("project_id"), r.PathValue("kind"), body.Brief))
 }

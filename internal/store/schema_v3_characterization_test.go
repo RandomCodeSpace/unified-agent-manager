@@ -12,29 +12,19 @@ func TestSchemaV3BaselineLoadsCurrentRecordsAndTopLevelUnknown(t *testing.T) {
 	// Given
 	path := filepath.Join(t.TempDir(), "sessions.json")
 	fixture, err := os.ReadFile(filepath.Join("testdata", "schema-v3-full.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, fixture, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
+	ok(t, os.WriteFile(path, fixture, 0o600))
 	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// When
 	cfg, err := store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
+	ok(t, store.Save(cfg))
 
 	// Then
-	record, ok := cfg.Sessions["claude:12345678"]
-	if !ok {
+	record, found := cfg.Sessions["claude:12345678"]
+	if !found {
 		t.Fatal("schema-v3 session was dropped")
 	}
 	if record.ID != "12345678-1234-4234-9234-123456789abc" || record.ProviderSessionID != "provider_session_12345678" {
@@ -44,13 +34,9 @@ func TestSchemaV3BaselineLoadsCurrentRecordsAndTopLevelUnknown(t *testing.T) {
 		t.Fatalf("schema-v3 exit or PR fields changed: %+v", record)
 	}
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(after, &raw); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, json.Unmarshal(after, &raw))
 	if _, ok := raw["top_level_extension"]; !ok {
 		t.Fatalf("top-level unknown field was dropped: %s", after)
 	}
@@ -61,13 +47,9 @@ func TestSchemaV3BaselineCreatesBackupBeforeOlderMigration(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sessions.json")
 	original := []byte(`{"schema_version":2,"sessions":{}}`)
-	if err := os.WriteFile(path, original, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, original, 0o600))
 	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// When
 	if _, err := store.Load(); err != nil {
@@ -80,9 +62,7 @@ func TestSchemaV3BaselineCreatesBackupBeforeOlderMigration(t *testing.T) {
 		t.Fatalf("migration backups=%v err=%v", backups, err)
 	}
 	backup, err := os.ReadFile(backups[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !bytes.Equal(backup, original) {
 		t.Fatalf("backup differs from original: got=%s want=%s", backup, original)
 	}
@@ -93,19 +73,13 @@ func TestSchemaV3BaselineQuarantinesMalformedJSON(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sessions.json")
 	original := []byte("{malformed")
-	if err := os.WriteFile(path, original, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, original, 0o600))
 	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// When
 	cfg, err := store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	// Then
 	if len(cfg.Sessions) != 0 {
@@ -116,9 +90,7 @@ func TestSchemaV3BaselineQuarantinesMalformedJSON(t *testing.T) {
 		t.Fatalf("quarantine backups=%v err=%v", backups, err)
 	}
 	quarantined, err := os.ReadFile(backups[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !bytes.Equal(quarantined, original) {
 		t.Fatalf("quarantine changed malformed bytes: got=%q want=%q", quarantined, original)
 	}

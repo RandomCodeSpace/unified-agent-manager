@@ -27,12 +27,7 @@ func (s *Server) handleGitLabReviewAction(w http.ResponseWriter, r *http.Request
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	sub, err := s.m.gitLabReviewAction(r.Context(), r.PathValue("id"), iid, body)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, sub)
+	respond(w, http.StatusAccepted)(s.m.gitLabReviewAction(r.Context(), r.PathValue("id"), iid, body))
 }
 
 func (m *Manager) gitLabReviewAction(ctx context.Context, id string, iid int64, req GitLabReviewActionRequest) (Submission, error) {

@@ -96,10 +96,5 @@ func (m *Manager) cancelBackgroundTask(s *webSession, taskID string, expected ag
 }
 
 func (s *Server) handleCancelBackgroundTask(w http.ResponseWriter, r *http.Request) {
-	result, err := s.m.CancelBackgroundTask(r.PathValue("id"), r.PathValue("task_id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
+	respond(w, http.StatusOK)(s.m.CancelBackgroundTask(r.PathValue("id"), r.PathValue("task_id")))
 }

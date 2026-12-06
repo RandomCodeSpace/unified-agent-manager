@@ -167,8 +167,10 @@ type Manager struct {
 	epoch     string
 	seq       uint64
 	subs      map[*Subscriber]struct{}
-	closed    bool
-	now       func() time.Time
+	// sessionSubs indexes subs by the session they follow (addSubLocked).
+	sessionSubs map[string]map[*Subscriber]struct{}
+	closed      bool
+	now         func() time.Time
 	// pick returns a random int in [0, n) for badge choices; tests replace
 	// it before Start.
 	pick func(n int) int
@@ -179,6 +181,9 @@ type Manager struct {
 	connectedNotices *connectedNotices
 	// branchAt is when each Project's branch was last read.
 	branchAt map[string]time.Time
+	// branchRefreshing is set while a subscription's background branch read
+	// runs (refreshBranchesLaterLocked).
+	branchRefreshing bool
 	// worktreeRoot, when set, replaces ~/.uam/worktrees as the default
 	// worktrees folder (defaultWorktreesDir).
 	worktreeRoot string

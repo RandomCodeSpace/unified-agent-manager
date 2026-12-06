@@ -117,9 +117,7 @@ func TestYoloResolutionSurvivesTheProviderReport(t *testing.T) {
 		return nil
 	})
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv.EmitInteraction(onceRequest("p1", ""))
 	var states []string
 	for len(states) < 2 {
@@ -142,9 +140,7 @@ func TestYoloClaimedRequestNeverWaitsForTheUser(t *testing.T) {
 	release := make(chan struct{})
 	conv.SetRespondHook(func(context.Context, string, agentapi.Answer) error { <-release; return errors.New("provider hiccup") })
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	next := func() agentapi.Interaction {
 		var ix agentapi.Interaction
 		decodeField(t, frameOf(t, sub, "interaction"), "interaction", &ix)
@@ -208,9 +204,7 @@ func TestYoloAndABrowserNeverBothAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(block)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, <-done)
 	time.Sleep(30 * time.Millisecond)
 	if got := responded(conv); got != "p1=once,p2=deny" {
 		t.Fatalf("responds = %s", got)
@@ -234,9 +228,7 @@ func TestModeSwitchAnswersPendingAndAppliesToLaterRequests(t *testing.T) {
 	}
 
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	later := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	m.mu.Lock()
 	m.now = func() time.Time { return later }
@@ -279,9 +271,7 @@ func TestOnlyYoloAnswersAreMarkedAutomatic(t *testing.T) {
 	yconv.EmitInteraction(onceRequest("p1", ""))
 	waitAllowed(t, ts.m, yolo.ID, "p1")
 	sconv.EmitInteraction(onceRequest("p2", ""))
-	if w := ts.do(http.MethodPost, "/api/sessions/"+safe.ID+"/interactions/p2", `{"decision":"once","auto":true}`, auth); w.Code != http.StatusOK {
-		t.Fatalf("browser answer = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusOK, http.MethodPost, "/api/sessions/"+safe.ID+"/interactions/p2", `{"decision":"once","auto":true}`, auth)
 	if r := yconv.Responds(); len(r) != 1 || !r[0].Answer.Auto {
 		t.Fatalf("yolo responds = %+v", r)
 	}
@@ -319,9 +309,7 @@ func TestModeValidation(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"mode":"safe"`) || !strings.Contains(w.Body.String(), `"name":"careful"`) {
 		t.Fatalf("PATCH mode and name = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodPatch, "/api/sessions/missing", `{"mode":"yolo"}`, auth); w.Code != http.StatusNotFound {
-		t.Fatalf("PATCH missing = %d, want 404", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodPatch, "/api/sessions/missing", `{"mode":"yolo"}`, auth)
 }
 
 func TestYoloModeSurvivesARestart(t *testing.T) {
@@ -329,14 +317,10 @@ func TestYoloModeSurvivesARestart(t *testing.T) {
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := NewManager(st, []agentapi.Provider{prov})
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	yolo, _ := createTask(t, m, prov, "yolo")
 	safe, _ := createTask(t, m, prov, "safe")
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	for id, want := range map[string]store.Mode{yolo.ID: store.ModeYolo, safe.ID: store.ModeSafe} {
 		if rec, _ := loadRecord(t, st, "fake", id); rec.Mode != want {
 			t.Fatalf("stored mode of %s = %q, want %q", id, rec.Mode, want)
@@ -349,9 +333,7 @@ func TestYoloModeSurvivesARestart(t *testing.T) {
 	if d := detail(t, m2, yolo.ID); d.Mode != "yolo" {
 		t.Fatalf("mode after restart = %q", d.Mode)
 	}
-	if err := m2.View(context.Background(), yolo.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m2.View(context.Background(), yolo.ID))
 	conv := prov2.Last()
 	conv.EmitInteraction(onceRequest("p1", ""))
 	waitAllowed(t, m2, yolo.ID, "p1")

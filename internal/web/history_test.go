@@ -31,9 +31,7 @@ func closedTasks(t *testing.T, stages ...string) (*Manager, *agenttest.Provider,
 	var tasks []SessionSummary
 	for _, stage := range stages {
 		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		switch stage {
 		case StageSettled:
 			_, err = m.Settle(sum.ID)
@@ -43,14 +41,10 @@ func closedTasks(t *testing.T, stages ...string) (*Manager, *agenttest.Provider,
 			prov.Last().EmitTurn(agentapi.TurnWorking, "")
 			prov.Last().Emit(agentapi.Event{Kind: agentapi.EventExit, Error: "the CLI died"})
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		tasks = append(tasks, sum)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	prov2 := agenttest.NewProvider("fake", allCaps)
 	for i, task := range tasks {
 		prov2.SetHistory(task.ConversationID, agentapi.History{
@@ -72,9 +66,7 @@ func closedTasks(t *testing.T, stages ...string) (*Manager, *agenttest.Provider,
 func mustSummary(t *testing.T, m *Manager, id string) SessionSummary {
 	t.Helper()
 	s, err := m.Summary(id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return s
 }
 
@@ -92,29 +84,21 @@ func TestClosedTasksShowTheirTranscriptReadOnlyAfterRestart(t *testing.T) {
 	t.Parallel()
 	m, prov, st, tasks := closedTasks(t, StageSettled, StageArchived, "")
 	before, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, task := range tasks {
 		sub, snapshot, err := m.Subscribe(task.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		var snap struct {
 			Session SessionDetail `json:"session"`
 		}
-		if err := json.Unmarshal(parseFrame(t, snapshot).data["session"], &snap.Session); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(parseFrame(t, snapshot).data["session"], &snap.Session))
 		if snap.Session.History != HistoryLoading || len(snap.Session.Items) != 0 {
 			t.Fatalf("%s snapshot = history %q, %d items", task.Stage, snap.Session.History, len(snap.Session.Items))
 		}
 		f := frameOf(t, sub, "history")
 		var ev historyEvent
 		raw, _ := json.Marshal(f.data)
-		if err := json.Unmarshal(raw, &ev); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(raw, &ev))
 		if ev.SessionID != task.ID || ev.History != HistoryLoaded || len(ev.Items) != 2 || ev.Items[1].Text != "done" ||
 			len(ev.Subagents) != 1 || ev.Subagents[0].Status != agentapi.SubagentCancelled {
 			t.Fatalf("history event = %+v", ev)
@@ -142,13 +126,9 @@ func TestClosedTasksShowTheirTranscriptReadOnlyAfterRestart(t *testing.T) {
 			t.Fatalf("mode change of a %s task = %v", task.Stage, err)
 		}
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	after, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for key, rec := range before.Sessions {
 		got := after.Sessions[key]
 		// Opening records the Task as read for the badge; nothing else.
@@ -279,9 +259,7 @@ func TestIdleHistoryIsDroppedAndReadAgain(t *testing.T) {
 	waitHistory(t, m, settled.ID, HistoryLoaded)
 	waitHistory(t, m, archived.ID, HistoryLoaded)
 	watch, _, err := m.Subscribe(archived.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	later := time.Now().Add(historyIdle + time.Second)
 	m.mu.Lock()
 	m.now = func() time.Time { return later }
@@ -337,19 +315,13 @@ func TestHistoryFrameStaysBelowSubscriberLimit(t *testing.T) {
 	}
 	prov.SetHistory(tasks[0].ConversationID, h)
 	sub, _, err := m.Subscribe(tasks[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(func() { m.Unsubscribe(sub) })
 	f := frameOf(t, sub, "history")
 	frame, err := json.Marshal(f.data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var event historyEvent
-	if err := json.Unmarshal(frame, &event); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(frame, &event))
 	if len(frame) >= subscriberBytes || !event.Truncated || len(event.Items) == 0 || event.Items[len(event.Items)-1].ID != "9" {
 		t.Fatalf("history frame = %d bytes, truncated %v, items %d", len(frame), event.Truncated, len(event.Items))
 	}
@@ -405,9 +377,7 @@ func TestDeleteCancelsHistoryLoad(t *testing.T) {
 	})
 	_ = detail(t, m, tasks[0].ID)
 	<-started
-	if err := m.Delete(tasks[0].ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Delete(tasks[0].ID))
 	select {
 	case <-cancelled:
 	case <-time.After(time.Second):

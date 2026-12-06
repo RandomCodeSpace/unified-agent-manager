@@ -177,10 +177,5 @@ func (s *Server) handleResend(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	out, err := s.m.Resend(r.PathValue("id"), req)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	respond(w, http.StatusOK)(s.m.Resend(r.PathValue("id"), req))
 }

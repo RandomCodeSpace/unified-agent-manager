@@ -33,9 +33,7 @@ func TestUsageTelemetryCreatesPrivateExport(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	config, err := usageTelemetry([]string{"PATH=/bin"}, func() (string, error) { return home, nil })
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if config.ExporterType != "file" || config.SourceName != "uam" || config.CaptureContent == nil || *config.CaptureContent {
 		t.Fatalf("config=%+v", config)
 	}
@@ -75,15 +73,11 @@ func TestUsageOwnershipBeforeTaskSend(t *testing.T) {
 				req.ConversationID = "existing-provider-session"
 			}
 			conv, err := p.Open(context.Background(), req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			if recorded != conv.ID() {
 				t.Fatalf("recorded=%q actual=%q", recorded, conv.ID())
 			}
-			if err := conv.Send(context.Background(), agentapi.Prompt{Text: "synthetic"}); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, conv.Send(context.Background(), agentapi.Prompt{Text: "synthetic"}))
 		})
 	}
 }
@@ -170,15 +164,9 @@ func TestUsageOwnershipReleasedAfterDisconnect(t *testing.T) {
 				}
 			} else {
 				conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "task", Model: "test", Events: &recSink{}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err = conv.Close(context.Background()); err != nil {
-					t.Fatal(err)
-				}
-				if err = conv.Close(context.Background()); err != nil {
-					t.Fatal(err)
-				}
+				mustOK(t, err)
+				mustOK(t, conv.Close(context.Background()))
+				mustOK(t, conv.Close(context.Background()))
 			}
 			if !slices.Equal(states, []bool{true, false}) {
 				t.Fatalf("ownership=%v", states)
@@ -199,9 +187,7 @@ func TestUsageOwnershipReleaseErrorSurfaced(t *testing.T) {
 		return nil
 	})
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "task", Model: "test", Events: &recSink{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if err = conv.Close(context.Background()); err == nil || !strings.Contains(err.Error(), failed.Error()) {
 		t.Fatalf("close hid release error: %v", err)
 	}
@@ -213,18 +199,12 @@ func TestSDKUsageTelemetryFailureDoesNotBlockClient(t *testing.T) {
 		key, _, _ := strings.Cut(entry, "=")
 		if strings.HasPrefix(key, "OTEL_") || strings.HasPrefix(key, "COPILOT_OTEL_") {
 			t.Setenv(key, "")
-			if err := os.Unsetenv(key); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, os.Unsetenv(key))
 		}
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "copilot"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".copilot"), []byte("blocked directory"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte("#!/bin/sh\nexit 1\n"), 0700))
+	mustOK(t, os.WriteFile(filepath.Join(dir, ".copilot"), []byte("blocked directory"), 0600))
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", dir)
 	client, err := newSDKClient()
@@ -247,13 +227,9 @@ func TestUsageOwnershipReleasedWhenClientStops(t *testing.T) {
 				return nil
 			})
 			conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "task", Model: "test", Events: &recSink{}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			// Utility sessions do not appear in p.convs but still need stop cleanup.
-			if err := p.recordUsageSession(fc, "utility", true); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, p.recordUsageSession(fc, "utility", true))
 			if kind == "watchdog" {
 				p.fail(fc, "synthetic runtime exit")
 			} else {
@@ -262,9 +238,7 @@ func TestUsageOwnershipReleasedWhenClientStops(t *testing.T) {
 					t.Fatal("disconnect error hidden")
 				}
 			}
-			if err := conv.Close(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, conv.Close(context.Background()))
 			for _, id := range []string{"task", "utility"} {
 				if !slices.Equal(states[id], []bool{true, false}) {
 					t.Fatalf("%s ownership=%v", id, states[id])
@@ -283,29 +257,21 @@ func TestUsageOwnershipStoppedClientCannotReleaseReplacement(t *testing.T) {
 	if _, err := p.ensureStarted(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.recordUsageSession(old, "same-session", true); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, p.recordUsageSession(old, "same-session", true))
 	replacement := &fakeClient{}
 	p.mu.Lock()
 	p.client = replacement
 	p.mu.Unlock()
-	if err := p.recordUsageSession(replacement, "same-session", true); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, p.recordUsageSession(replacement, "same-session", true))
 	old.ForceStop()
-	if err := p.releaseClientUsage(old); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, p.releaseClientUsage(old))
 	if !slices.Equal(states["same-session"], []bool{true, true}) {
 		t.Fatalf("old runtime released replacement: %v", states)
 	}
 	if err := p.recordUsageSession(old, "late-old-session", true); !errors.Is(err, agentapi.ErrClosed) {
 		t.Fatalf("detached client registration=%v", err)
 	}
-	if err := p.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, p.Shutdown(context.Background()))
 	if !slices.Equal(states["same-session"], []bool{true, true, false}) {
 		t.Fatalf("replacement release=%v", states)
 	}
@@ -326,6 +292,9 @@ func TestUsageOwnershipFailureDoesNotWaitOnAHungDetach(t *testing.T) {
 			}
 			failed := errors.New("ownership persistence failed")
 			p.SetUsageSessionRecorder(func(string, bool) error { return failed })
+			// The deadline bounds the detach, not a CLI start a busy machine slows.
+			_, err := p.ensureStarted(context.Background())
+			mustOK(t, err)
 			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 			defer cancel()
 			done := make(chan error, 1)
@@ -354,20 +323,14 @@ func TestUsageTelemetryPrunesOldEmptyExports(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	dir := filepath.Join(home, ".copilot", "otel")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.MkdirAll(dir, 0o700))
 	old := time.Now().Add(-exportPruneAge - time.Hour)
 	files := map[string]string{"uam-old.jsonl": "", "uam-new.jsonl": "", "uam-kept.jsonl": "{}\n", "owner.jsonl": ""}
 	for name, body := range files {
 		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.WriteFile(path, []byte(body), 0o600))
 		if name != "uam-new.jsonl" {
-			if err := os.Chtimes(path, old, old); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, os.Chtimes(path, old, old))
 		}
 	}
 	if _, err := usageTelemetry(nil, func() (string, error) { return home, nil }); err != nil {
@@ -386,9 +349,7 @@ func TestStoppedClientRemovesItsEmptyExport(t *testing.T) {
 	dir := t.TempDir()
 	empty, written := filepath.Join(dir, "uam-empty.jsonl"), filepath.Join(dir, "uam-written.jsonl")
 	for path, body := range map[string]string{empty: "", written: "{}\n"} {
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.WriteFile(path, []byte(body), 0o600))
 	}
 	for _, path := range []string{empty, written} {
 		sdkClientAdapter{c: sdk.NewClient(&sdk.ClientOptions{Mode: sdk.ModeCodingAgent, Runtime: sdk.TCPConnection{Host: "localhost", Port: 1}}), export: path}.ForceStop()

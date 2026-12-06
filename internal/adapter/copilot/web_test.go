@@ -713,6 +713,14 @@ func ev(id string, data rpc.SessionEventData) copilot.SessionEvent {
 	return copilot.SessionEvent{ID: id, Timestamp: time.Unix(100, 0), Data: data}
 }
 
+// mustOK fails the test at once when err is set.
+func mustOK(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
@@ -800,9 +808,7 @@ func TestWebSkillLoadsOnCreateAndResume(t *testing.T) {
 				req.ConversationID = "skills"
 			}
 			conv, err := p.Open(context.Background(), req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			journal := skillJournal(t)
 			fs := fc.sessions[0]
 			fs.events = journal
@@ -847,9 +853,7 @@ func TestWebSkillLoadsOnCreateAndResume(t *testing.T) {
 			}
 			before := len(sink.all())
 			recorded, err := conv.History(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			if got := itemIDs(recorded.Items); !reflect.DeepEqual(got, []string{"u1", "a1"}) || !reflect.DeepEqual(recorded.Skills, want) {
 				t.Fatalf("recorded items %v, skills %+v", got, recorded.Skills)
 			}
@@ -1146,9 +1150,7 @@ func TestWebErrorAndIdleBeforeTheSendReturnsFailTheTurn(t *testing.T) {
 		h.fs.onEvent(ev("err1", &rpc.SessionErrorData{ErrorType: "quota", Message: "no quota"}))
 		h.fs.onEvent(ev("i2", &rpc.AssistantIdleData{}))
 	}
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "again"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "again"}))
 	if got := lastTurn(h.sink); got.State != agentapi.TurnFailed || got.Error != "no quota" {
 		t.Fatalf("turn = %+v", got)
 	}
@@ -1531,9 +1533,7 @@ func askAsync(fs *fakeSession, req copilot.UserInputRequest) <-chan userReply {
 func TestWebHistoryRebuildsReasoningFromMessages(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("testdata", "reasoning_history.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	var evs []copilot.SessionEvent
 	for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte("\n")) {
 		var ev copilot.SessionEvent
@@ -1678,9 +1678,7 @@ func TestWebQuestionLinksPairByRequestID(t *testing.T) {
 	if q := questions()[5]; q.ToolCallID != "call_own" || q.State != agentapi.InteractionPending {
 		t.Fatalf("question with its own event = %+v", q)
 	}
-	if err := h.conv.Respond(ctx, questions()[5].ID, agentapi.Answer{Answers: [][]string{{"a"}}}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Respond(ctx, questions()[5].ID, agentapi.Answer{Answers: [][]string{{"a"}}}))
 	<-d6
 }
 
@@ -1831,9 +1829,7 @@ func TestWebWatchdogFailureEndsConversationsAndResetsClient(t *testing.T) {
 	ctx := context.Background()
 	s1, s2 := &recSink{}, &recSink{}
 	c1, err := p.Open(ctx, agentapi.OpenRequest{SessionID: "a", Events: s1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if _, err := p.Open(ctx, agentapi.OpenRequest{ConversationID: "b", Events: s2}); err != nil {
 		t.Fatal(err)
 	}
@@ -1912,15 +1908,11 @@ func npmCopilot(t *testing.T) (cmd, root string) {
 	prefix := t.TempDir()
 	root = filepath.Join(prefix, "lib", "node_modules")
 	for _, d := range []string{filepath.Join(root, "@github", "copilot"), filepath.Join(prefix, "bin")} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.MkdirAll(d, 0o755))
 	}
 	writeFile(t, filepath.Join(root, "@github", "copilot", "npm-loader.js"), "#!/usr/bin/env node\n", 0o755)
 	cmd = filepath.Join(prefix, "bin", "copilot")
-	if err := os.Symlink("../lib/node_modules/@github/copilot/npm-loader.js", cmd); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.Symlink("../lib/node_modules/@github/copilot/npm-loader.js", cmd))
 	return cmd, root
 }
 
@@ -1930,16 +1922,12 @@ func platformPackage(t *testing.T, modules, platform, exports string, mode os.Fi
 	t.Helper()
 	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
 	dir := filepath.Join(modules, "@github", "copilot-"+platform+"-"+arch)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.MkdirAll(dir, 0o755))
 	writeFile(t, filepath.Join(dir, "package.json"), `{"name":"@github/copilot-`+platform+`-`+arch+`","exports":`+exports+`}`, 0o644)
 	bin := filepath.Join(dir, "copilot")
 	writeFile(t, bin, "\x7fELF", mode)
 	real, err := filepath.EvalSymlinks(bin)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	return real
 }
 
@@ -2033,9 +2021,7 @@ func TestWebReopen(t *testing.T) {
 	}
 	fc.resumeErr = nil
 	conv, err := p.Open(ctx, agentapi.OpenRequest{ConversationID: "c-7", Workdir: "/w", Events: &recSink{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	cfg := fc.resume[0]
 	if conv.ID() != "c-7" || cfg.WorkingDirectory != "/w" || cfg.Events.Streaming == nil || !*cfg.Events.Streaming || cfg.Model != "" {
 		t.Fatalf("resume config = %+v", cfg)
@@ -2067,9 +2053,7 @@ func TestWebHistory(t *testing.T) {
 		ev("e10", &rpc.SessionIdleData{}),
 	}
 	recorded, err := h.conv.History(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	var got []string
 	for _, it := range recorded.Items {
 		s := string(it.Kind) + ":" + it.ID + ":" + it.Text
@@ -2106,13 +2090,9 @@ func TestWebSendOmitsModeAndSteerInterjects(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
-	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "start"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "start"}))
 	before := len(h.sink.all())
-	if err := h.conv.Steer(ctx, agentapi.Prompt{Text: "also this"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Steer(ctx, agentapi.Prompt{Text: "also this"}))
 	if got := strings.Join(h.fs.modes, ","); got != ",immediate" || strings.Join(h.fs.sent, ",") != "start,also this" {
 		t.Fatalf("modes = %s, sent = %v", got, h.fs.sent)
 	}
@@ -2141,9 +2121,7 @@ func TestWebSteerReceiptReconcilesByProviderMessageID(t *testing.T) {
 		if i == 0 {
 			prompt.Attachments = []agentapi.Blob{{Name: "note.txt", MIME: "text/plain", Data: []byte("raw bytes")}}
 		}
-		if err := h.conv.Steer(ctx, prompt); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, h.conv.Steer(ctx, prompt))
 	}
 	if !slices.Equal(accepted, []string{"msg-2", "msg-3"}) {
 		t.Fatalf("accepted item IDs = %v", accepted)
@@ -2172,9 +2150,7 @@ func TestWebSteerReceiptReconcilesByProviderMessageID(t *testing.T) {
 		t.Fatalf("provider echo must replace receipt without pending status: %s", data)
 	}
 	beforeClose := len(h.sink.all())
-	if err := h.conv.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Close(ctx))
 	h.fs.onEvent(ev("u3", userMessage("msg-3", rpc.UserMessageDeliverySteering, "same text")))
 	if got := len(h.sink.all()); got != beforeClose {
 		t.Fatalf("closed conversation claimed a late provider echo: %d events, want %d", got, beforeClose)
@@ -2326,9 +2302,7 @@ func TestWebSteerUsedBeforeSendReturns(t *testing.T) {
 		h.fs.onEvent(ev("u2", userMessage(id, rpc.UserMessageDeliverySteering, "quick")))
 	}
 	before := len(h.sink.all())
-	if err := h.conv.Steer(ctx, agentapi.Prompt{Text: "quick"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Steer(ctx, agentapi.Prompt{Text: "quick"}))
 	var sameID []agentapi.Item
 	for _, event := range h.sink.all()[before:] {
 		if event.Kind == agentapi.EventItem && event.Item != nil && event.Item.ID == "msg-2" {
@@ -2361,9 +2335,7 @@ func TestWebSteerIdleBeforeSendReturns(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/used=%t", tc.name, used), func(t *testing.T) {
 				h := openWeb(t)
 				ctx := context.Background()
-				if err := h.conv.Send(ctx, agentapi.Prompt{Text: "start"}); err != nil {
-					t.Fatal(err)
-				}
+				mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "start"}))
 				if tc.name == "aborted" {
 					h.fs.onEvent(ev("permission", shellRequest("p1")))
 				}
@@ -2376,9 +2348,7 @@ func TestWebSteerIdleBeforeSendReturns(t *testing.T) {
 					}
 					h.fs.onEvent(ev("idle", tc.idle))
 				}
-				if err := h.conv.Steer(ctx, agentapi.Prompt{Text: "line one\ntwo"}); err != nil {
-					t.Fatal(err)
-				}
+				mustOK(t, h.conv.Steer(ctx, agentapi.Prompt{Text: "line one\ntwo"}))
 				h.fs.beforeReturn = nil
 				if tc.name == "aborted" && h.sink.interaction("p1").State != agentapi.InteractionExpired {
 					t.Fatal("aborted idle did not expire the pending permission")
@@ -2393,9 +2363,7 @@ func TestWebSteerIdleBeforeSendReturns(t *testing.T) {
 				if got := notices(h.sink.all()); strings.Join(got, "#") != strings.Join(want, "#") {
 					t.Fatalf("notices after Send returned = %q, want %q", got, want)
 				}
-				if err := h.conv.Send(ctx, agentapi.Prompt{Text: "again"}); err != nil {
-					t.Fatal(err)
-				}
+				mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "again"}))
 				h.fs.onEvent(ev("later-idle", &rpc.SessionIdleData{Aborted: copilot.Bool(true)}))
 				if got := notices(h.sink.all()); strings.Join(got, "#") != strings.Join(want, "#") {
 					t.Fatalf("notices after a later abort = %q, want %q", got, want)
@@ -2409,9 +2377,7 @@ func TestWebSteerConcurrentSendsBeforeAbortedIdle(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
-	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "start"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "start"}))
 	started := make(chan string, 2)
 	release := map[string]chan struct{}{
 		"msg-2": make(chan struct{}, 1),
@@ -2437,14 +2403,10 @@ func TestWebSteerConcurrentSendsBeforeAbortedIdle(t *testing.T) {
 	// Return the unused call first; the used call must retain its delivery
 	// evidence until it receives its own response.
 	release["msg-3"] <- struct{}{}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, <-done)
 	h.fs.onEvent(ev("later-idle", &rpc.SessionIdleData{}))
 	release["msg-2"] <- struct{}{}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, <-done)
 	h.fs.onEvent(ev("later-abort", &rpc.SessionIdleData{Aborted: copilot.Bool(true)}))
 	want := "steer-undelivered:msg-3|Steer not delivered: the turn was stopped\n\n> unused"
 	if got := notices(h.sink.all()); len(got) != 1 || got[0] != want {
@@ -2461,9 +2423,7 @@ func TestWebHistoryMarksSteers(t *testing.T) {
 		ev("e3", userMessage("u3", rpc.UserMessageDeliveryQueued, "queued")),
 	}
 	recorded, err := h.conv.History(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	var got []string
 	for _, it := range recorded.Items {
 		got = append(got, it.ID+":"+it.Delivery)
@@ -2484,9 +2444,7 @@ func TestWebModelsKeepOnlySelectableEntries(t *testing.T) {
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	models, err := p.Models(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	want := []agentapi.Model{{ID: "auto", Name: "Fusion"}, {ID: "claude-haiku-4.5", Name: "Claude Haiku 4.5"}}
 	if fmt.Sprint(models) != fmt.Sprint(want) {
 		t.Fatalf("models = %+v, want %+v", models, want)
@@ -2506,18 +2464,14 @@ func TestWebModelOnCreateOnlyAndSetModel(t *testing.T) {
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	ctx := context.Background()
 	conv, err := p.Open(ctx, agentapi.OpenRequest{SessionID: "s-1", Workdir: "/w", Model: "gpt-5-mini", Events: &recSink{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if fc.create[0].Model != "gpt-5-mini" {
 		t.Fatalf("create model = %q", fc.create[0].Model)
 	}
 	if _, err := p.Open(ctx, agentapi.OpenRequest{ConversationID: "c-1", Model: "ignored", Events: &recSink{}}); err != nil || fc.resume[0].Model != "" {
 		t.Fatalf("resume model = %q, %v", fc.resume[0].Model, err)
 	}
-	if err := conv.SetModel(ctx, "claude-haiku-4.5", "", "default"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.SetModel(ctx, "claude-haiku-4.5", "", "default"))
 	fs := fc.sessions[0]
 	if strings.Join(fs.models, ",") != "claude-haiku-4.5" {
 		t.Fatalf("switched models = %q", fs.models)
@@ -2526,9 +2480,7 @@ func TestWebModelOnCreateOnlyAndSetModel(t *testing.T) {
 	if err := conv.SetModel(ctx, "x", "", "default"); err == nil || !strings.Contains(err.Error(), "bad") {
 		t.Fatalf("refused switch err = %v", err)
 	}
-	if err := conv.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Close(ctx))
 	if err := conv.SetModel(ctx, "x", "", "default"); !errors.Is(err, agentapi.ErrClosed) {
 		t.Fatalf("SetModel after Close err = %v", err)
 	}
@@ -2646,9 +2598,7 @@ func TestWebHistorySeparatesSubagents(t *testing.T) {
 		ev("e9", &rpc.AssistantMessageData{MessageID: "m2", Content: "Done."}),
 	}
 	recorded, err := h.conv.History(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	var main, sub []string
 	for _, it := range recorded.Items {
 		if it.AgentID == "" {
@@ -2741,9 +2691,7 @@ func TestWebToolImagesFromHistory(t *testing.T) {
 		h.fs.events = append(h.fs.events, e)
 	}
 	recorded, err := h.conv.History(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if len(recorded.Items) != 3 {
 		t.Fatalf("history items = %+v", recorded.Items)
 	}
@@ -2770,9 +2718,7 @@ func TestWebCheck(t *testing.T) {
 	}
 	script := func(body string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, "copilot"), []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte(body), 0o755))
 	}
 	script("#!/bin/sh\necho 'GitHub Copilot CLI 1.0.88.'\n")
 	if err := p.Check(ctx); err != nil {
@@ -2805,9 +2751,7 @@ func TestWebCheckStopsTheLoadersChild(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	pidFile, argsFile := filepath.Join(dir, "child.pid"), filepath.Join(dir, "args")
 	script := "#!/bin/sh\necho \"$@\" >" + argsFile + "\nsleep 60 >/dev/null 2>&1 &\necho $! >" + pidFile + "\nwait\n"
-	if err := os.WriteFile(filepath.Join(dir, "copilot"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte(script), 0o755))
 	p := newWebProvider(func() (sdkClient, error) { return nil, errors.New("no runtime in this test") }, time.Hour)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -2918,9 +2862,7 @@ func TestWebCancelSubagentTargetsExactAgent(t *testing.T) {
 	ctx := context.Background()
 	h.fs.onEvent(agentEv("s1", "agent-1", &rpc.SubagentStartedData{ToolCallID: "parent-call-1"}))
 	h.fs.onEvent(agentEv("s2", "agent-2", &rpc.SubagentStartedData{ToolCallID: "parent-call-2"}))
-	if err := h.conv.CancelSubagent(ctx, "agent-1"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.CancelSubagent(ctx, "agent-1"))
 	if len(h.fs.subCancels) != 1 || h.fs.subCancels[0] != "agent-1" {
 		t.Fatalf("cancel calls = %v", h.fs.subCancels)
 	}
@@ -2933,9 +2875,7 @@ func TestWebCancelSubagentTargetsExactAgent(t *testing.T) {
 	if e := h.sink.last(); e.Subagent == nil || e.Subagent.Status != agentapi.SubagentCancelled || e.Subagent.Error != stopCauseUser {
 		t.Fatalf("cancel event = %+v", e)
 	}
-	if err := h.conv.CancelSubagent(ctx, "agent-1"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.CancelSubagent(ctx, "agent-1"))
 	if len(h.fs.subCancels) != 1 || len(h.fs.sent) != 0 {
 		t.Fatalf("repeat resent or prompted: cancels %v sends %v", h.fs.subCancels, h.fs.sent)
 	}
@@ -2961,9 +2901,7 @@ func TestWebCancelledSubagentPermissionsStayExpired(t *testing.T) {
 			h.fs.onEvent(ev("p3", shellRequest("parent-permission")))
 			switch source {
 			case "response":
-				if err := h.conv.CancelSubagent(ctx, "target"); err != nil {
-					t.Fatal(err)
-				}
+				mustOK(t, h.conv.CancelSubagent(ctx, "target"))
 			case "event":
 				h.fs.onEvent(ended)
 			case "history":
@@ -2987,9 +2925,7 @@ func TestWebCancelledSubagentPermissionsStayExpired(t *testing.T) {
 				if ix := h.sink.interaction(id); ix.State != agentapi.InteractionPending {
 					t.Fatalf("unrelated permission = %+v", ix)
 				}
-				if err := h.conv.Respond(ctx, id, agentapi.Answer{Decision: "approve_once"}); err != nil {
-					t.Fatal(err)
-				}
+				mustOK(t, h.conv.Respond(ctx, id, agentapi.Answer{Decision: "approve_once"}))
 			}
 		})
 	}
@@ -3013,12 +2949,8 @@ func TestWebCancelSubagentFailureKeepsPermissionForRetry(t *testing.T) {
 				t.Fatalf("failure retried or expired request: %v %+v", h.fs.subCancels, h.sink.interaction("pending"))
 			}
 			h.fs.subCancelRejected, h.fs.subCancelErr = false, nil
-			if err := h.conv.CancelSubagent(context.Background(), "target"); err != nil {
-				t.Fatal(err)
-			}
-			if err := h.conv.CancelSubagent(context.Background(), "target"); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, h.conv.CancelSubagent(context.Background(), "target"))
+			mustOK(t, h.conv.CancelSubagent(context.Background(), "target"))
 			if len(h.fs.subCancels) != 2 || h.sink.interaction("pending").State != agentapi.InteractionExpired {
 				t.Fatalf("retry = %v %+v", h.fs.subCancels, h.sink.interaction("pending"))
 			}
@@ -3182,9 +3114,7 @@ func TestWindowFoldKeepsOneOversizedItemOnEachSide(t *testing.T) {
 			f.add(it)
 		}
 		w, err := f.window()
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		return w
 	}
 	if w := fold(agentapi.WindowRequest{Before: 10}); !slices.Equal(itemIDs(w.Items), []string{"c"}) || w.At != 1 || w.Start {
@@ -3599,9 +3529,7 @@ func TestShutdownDuringACLIStartLeavesNoCLIRunning(t *testing.T) {
 		got := make(chan error, 1)
 		go func() { _, err := p.ensureStarted(context.Background()); got <- err }()
 		synctest.Wait()
-		if err := p.Shutdown(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, p.Shutdown(context.Background()))
 		if err := <-got; !errors.Is(err, agentapi.ErrClosed) {
 			t.Fatalf("the call that waited for the start = %v", err)
 		}
@@ -3635,9 +3563,7 @@ func TestRestartWaitsForACLIStartInFlight(t *testing.T) {
 		default:
 		}
 		close(h.release)
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, <-done)
 		if started, stopped, _ := h.lifecycle(); started != 1 || stopped != 1 {
 			t.Fatalf("started = %d, stopped = %d", started, stopped)
 		}

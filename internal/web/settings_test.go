@@ -25,9 +25,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 		t.Fatalf("default settings = %+v", got)
 	}
 	sub, snap, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if f := parseFrame(t, snap); string(f.data["settings"]) != `{"send_default":"steer","terminal":false}` {
 		t.Fatalf("snapshot settings = %s", f.data["settings"])
 	}
@@ -53,9 +51,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 
 	// No change writes nothing and sends nothing.
 	before, err := os.Stat(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, same := range []*string{setting("queue"), nil} {
 		if got, err := m.UpdateSettings(SettingsPatch{SendDefault: same}); err != nil || got.SendDefault != "queue" {
 			t.Fatalf("no change = %+v, %v", got, err)
@@ -71,9 +67,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 		t.Fatalf("frame after an unchanged setting = %s, want the next change", f.event)
 	}
 
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if got := startManager(t, st).Settings(); got.SendDefault != "queue" {
 		t.Fatalf("settings after restart = %+v", got)
 	}
@@ -82,9 +76,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 func TestSettingsLoadInvalidAsSteer(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t)
-	if err := os.WriteFile(st.Path(), []byte(`{"schema_version":4,"default_agent":"opencode","profiles":{},"sessions":{},"ui":{"sort":"state","peek_width":60},"web_settings":{"send_default":"bogus"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(st.Path(), []byte(`{"schema_version":4,"default_agent":"opencode","profiles":{},"sessions":{},"ui":{"sort":"state","peek_width":60},"web_settings":{"send_default":"bogus"}}`), 0o600))
 	if got := startManager(t, st).Settings(); got.SendDefault != "steer" {
 		t.Fatalf("invalid stored send default loaded as %+v", got)
 	}
@@ -95,9 +87,7 @@ func TestSettingsRoutes(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	queue, queued := `{"send_default":"queue"}`, `{"send_default":"queue","terminal":false}`
-	if w := ts.do(http.MethodGet, "/api/settings", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("GET without sign-in = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/settings", "")
 	for name, opts := range map[string][]reqOpt{
 		"no sign-in":   nil,
 		"foreign host": {auth, withHost("evil.example")},
@@ -158,9 +148,7 @@ func TestHiddenModelsStoredStreamedAndNotEnforced(t *testing.T) {
 	other := agenttest.NewProvider("other", allCaps)
 	m := startManager(t, st, fake, other)
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	hide := func(byProvider map[string][]string) (Settings, error) {
 		return m.UpdateSettings(SettingsPatch{HiddenModels: byProvider})
 	}
@@ -206,9 +194,7 @@ func TestHiddenModelsStoredStreamedAndNotEnforced(t *testing.T) {
 		t.Fatalf("task default on a hidden model: %v", err)
 	}
 	project, err := m.AddProject(t.TempDir(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project.ID, Model: "b"})
 	if err != nil {
 		t.Fatalf("task on a hidden model: %v", err)
@@ -217,9 +203,7 @@ func TestHiddenModelsStoredStreamedAndNotEnforced(t *testing.T) {
 		t.Fatalf("switch to a hidden model: %v", err)
 	}
 
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	wantStored := map[string][]string{"fake": {"a", "b", strings.Repeat("m", store.MaxHiddenModelBytes)}}
 	if cfg, err := st.Load(); err != nil || !reflect.DeepEqual(cfg.WebSettings.HiddenModels, wantStored) {
 		t.Fatalf("stored hidden models = %v, %v", cfg.WebSettings.HiddenModels, err)
@@ -353,9 +337,7 @@ func TestOpenTaskReportsItsCompactionThreshold(t *testing.T) {
 	if got := threshold(sum.ID); got != 80 {
 		t.Fatalf("open with the default: %d", got)
 	}
-	if w := ts.do(http.MethodPatch, "/api/settings", `{"compact_threshold":60}`, withCookie(ts)); w.Code != http.StatusOK {
-		t.Fatalf("set = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"compact_threshold":60}`, withCookie(ts))
 	if got := threshold(sum.ID); got != 80 {
 		t.Fatalf("still open after the change: %d, want 80", got)
 	}
@@ -397,24 +379,18 @@ func (p *githubMCPProvider) given() []bool {
 func TestGitHubMCPSetting(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t)
-	if err := st.Update(func(cfg *store.Config) error { cfg.WebSettings.Terminal = true; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, st.Update(func(cfg *store.Config) error { cfg.WebSettings.Terminal = true; return nil }))
 	prov := &githubMCPProvider{Provider: agenttest.NewProvider("fake", allCaps)}
 	m := startManager(t, st, prov)
 	if m.Settings().GitHubMCP || !slices.Equal(prov.given(), []bool{false}) {
 		t.Fatalf("default = %v, provider given %v", m.Settings().GitHubMCP, prov.given())
 	}
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m}
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	patch := func(body string, want int) string {
 		t.Helper()
 		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
@@ -443,9 +419,7 @@ func TestGitHubMCPSetting(t *testing.T) {
 	if !slices.Equal(prov.given(), []bool{false, true}) {
 		t.Fatalf("provider given %v", prov.given())
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	again := &githubMCPProvider{Provider: agenttest.NewProvider("fake", allCaps)}
 	if !startManager(t, st, again).Settings().GitHubMCP || !slices.Equal(again.given(), []bool{true}) {
 		t.Fatalf("after a restart the provider was given %v", again.given())
@@ -482,9 +456,7 @@ func TestOutputStyles(t *testing.T) {
 	create := func(style string) SessionSummary {
 		t.Helper()
 		sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: pid, Name: "task", OutputStyle: style})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return sum
 	}
 	opened := func() string {
@@ -511,9 +483,7 @@ func TestOutputStyles(t *testing.T) {
 	// longer patchable.
 	patch("/api/projects/"+pid, `{"output_style":"Copilot"}`, http.StatusOK)
 	s, err := ts.m.lookup(warm.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	style := func() string {
 		ts.m.mu.Lock()
 		defer ts.m.mu.Unlock()
@@ -543,20 +513,14 @@ func TestBuiltinOutputStyle(t *testing.T) {
 	if w := ts.do(http.MethodGet, "/api/meta", "", withCookie(ts)); !strings.Contains(w.Body.String(), `"output_styles":[{"name":"`+name+`"`) {
 		t.Fatalf("meta = %.300s", w.Body)
 	}
-	if w := ts.do(http.MethodPatch, "/api/settings", `{"output_styles":[{"name":"simplified technical english","text":"x"}]}`, withCookie(ts)); w.Code != http.StatusBadRequest {
-		t.Fatalf("shadowing name = %d %s", w.Code, w.Body)
-	}
-	if w := ts.do(http.MethodPatch, "/api/settings", `{"output_style":"`+name+`"}`, withCookie(ts)); w.Code != http.StatusOK {
-		t.Fatalf("default = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodPatch, "/api/settings", `{"output_styles":[{"name":"simplified technical english","text":"x"}]}`, withCookie(ts))
+	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"output_style":"`+name+`"}`, withCookie(ts))
 	// Saving an empty library keeps a built-in default.
 	if w := ts.do(http.MethodPatch, "/api/settings", `{"output_styles":[]}`, withCookie(ts)); !strings.Contains(w.Body.String(), `"output_style":"`+name+`"`) {
 		t.Fatalf("default after an empty library = %s", w.Body)
 	}
 	sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: addProject(t, ts.m, t.TempDir()), Name: "task"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	opens := ts.prov.Opens()
 	if sum.OutputStyle != name || opens[len(opens)-1].OutputStyle != builtinOutputStyles[0].Text {
 		t.Fatalf("pinned %q, opened with %.40q", sum.OutputStyle, opens[len(opens)-1].OutputStyle)

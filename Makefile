@@ -42,7 +42,7 @@ run: build
 	./bin/$(BINARY) web
 
 test: web
-	CGO_ENABLED=0 go test ./...
+	CGO_ENABLED=0 scripts/go-test-split test
 
 # Same command as the CI test-race job: internal/web split across processes.
 test-race: web

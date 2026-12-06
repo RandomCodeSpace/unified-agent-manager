@@ -28,9 +28,7 @@ func startUsageManager(t *testing.T, quotas []agentapi.Quota, err error) (*Manag
 	m := NewManager(openTestStore(t), []agentapi.Provider{prov})
 	m.now = func() time.Time { return usageT0 }
 	m.quotaTick = time.Hour
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 	waitUntil(t, "the start-up quota read", func() bool {
 		u := m.AccountUsage()
@@ -55,9 +53,7 @@ func noFrame(t *testing.T, sub *Subscriber, what string) {
 func usageJSON(t *testing.T, u AccountUsage) string {
 	t.Helper()
 	data, err := json.Marshal(u)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return string(data)
 }
 
@@ -87,9 +83,7 @@ func TestAccountUsageCleanedCachedAndInSnapshot(t *testing.T) {
 		m.AccountUsage()
 	}
 	_, snap, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got := string(parseFrame(t, snap).data["usage"]); got != want {
 		t.Fatalf("snapshot usage = %s", got)
 	}
@@ -120,9 +114,7 @@ func TestAccountUsageRefreshCadence(t *testing.T) {
 	calls(1, "no browser")
 
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m.pollQuota()
 	calls(2, "browser connected, last read ten minutes ago")
 	noFrame(t, sub, "a read that changed nothing")
@@ -164,9 +156,7 @@ func TestAccountUsageFailedReadKeepsLastValueStale(t *testing.T) {
 	t.Parallel()
 	m, prov := startUsageManager(t, []agentapi.Quota{premium(180)}, nil)
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	prov.SetQuota(nil, errors.New("not signed in"))
 	setNow(m, usageT0.Add(time.Minute))
 	m.pollQuota()
@@ -216,14 +206,10 @@ func TestUsageRoute(t *testing.T) {
 	t.Parallel()
 	m, prov := startUsageManager(t, []agentapi.Quota{premium(180)}, nil)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov}
-	if w := ts.do(http.MethodGet, "/api/usage", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("GET without sign-in = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/usage", "")
 	if w := ts.do(http.MethodGet, "/api/usage", "", withCookie(ts), withHost("evil.example")); w.Code/100 != 4 {
 		t.Fatalf("GET from a foreign host = %d", w.Code)
 	}
@@ -247,9 +233,7 @@ func TestTaskUsageIsTheConversationTotal(t *testing.T) {
 		t.Fatalf("usage before any report = %+v", sum.Usage)
 	}
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	report := func(units float64) {
 		conv.Emit(agentapi.Event{Kind: agentapi.EventUsage, Usage: &agentapi.Usage{AIUnits: units}})
 	}
@@ -305,9 +289,7 @@ func TestMetaModelCostTierAndDiscount(t *testing.T) {
 	}, nil)
 	m := startManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov}
 	w := ts.do(http.MethodGet, "/api/meta", "", withCookie(ts))
@@ -320,9 +302,7 @@ func TestMetaModelCostTierAndDiscount(t *testing.T) {
 			Models       []json.RawMessage `json:"models"`
 		} `json:"providers"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &meta); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &meta))
 	p := meta.Providers[0]
 	if !p.Capabilities["usage"] || len(p.Models) != 3 {
 		t.Fatalf("provider = %s", w.Body)
@@ -348,9 +328,7 @@ func TestMetaModelPrices(t *testing.T) {
 	}, nil)
 	m := startManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov}
 	w := ts.do(http.MethodGet, "/api/meta", "", withCookie(ts))
@@ -362,9 +340,7 @@ func TestMetaModelPrices(t *testing.T) {
 			Models []json.RawMessage `json:"models"`
 		} `json:"providers"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &meta); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &meta))
 	// Negative and non-finite prices are dropped; nothing left means no prices.
 	want := []string{
 		`"prices":{"batch_size":1000000,"input":200,"output":1000,"cache_read":20,"cache_write":0,"max_prompt_tokens":200000,"long_context":{"input":400,"max_prompt_tokens":936000}}`,

@@ -27,9 +27,7 @@ func TestSDKShellHistoryDisabled(t *testing.T) {
 	dir := t.TempDir()
 	history := filepath.Join(dir, "history")
 	const original = "user command\n"
-	if err := os.WriteFile(history, []byte(original), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(history, []byte(original), 0o600))
 	t.Setenv("HISTFILE", history)
 	t.Setenv("HISTSIZE", "100")
 	t.Setenv("UAM_TEST_BASH", bash)
@@ -49,13 +47,9 @@ history -a
 history -w
 '
 `
-	if err := os.WriteFile(filepath.Join(dir, "copilot"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte(script), 0o700))
 	client, err := newSDKClient()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	defer client.ForceStop()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -87,9 +81,7 @@ func TestSDKRealShellHistoryMainAndSubagent(t *testing.T) {
 	t.Setenv("COPILOT_HOME", filepath.Join(dir, ".copilot"))
 	history := filepath.Join(dir, ".bash_history")
 	const original = "user command\n"
-	if err := os.WriteFile(history, []byte(original), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(history, []byte(original), 0o600))
 	t.Setenv("HISTFILE", history)
 	t.Setenv("HISTSIZE", "100")
 	probe := filepath.Join(dir, "probe.bash")
@@ -106,9 +98,7 @@ history -w
 test -z "$(history)"
 printf '%s\n' "$HISTFILE:$HISTSIZE" > "${BASH_SOURCE[0]%/*}/$1.result"
 `
-	if err := os.WriteFile(probe, []byte(script), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(probe, []byte(script), 0o600))
 	commands := map[string]string{}
 	for _, role := range []string{"main", "child"} {
 		commands[role] = fmt.Sprintf(`bash --noprofile --norc %q %s "$HISTFILE" "$HISTSIZE"`, probe, role)
@@ -116,18 +106,12 @@ printf '%s\n' "$HISTFILE:$HISTSIZE" > "${BASH_SOURCE[0]%/*}/$1.result"
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	client, err := newSDKClient()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	defer client.ForceStop()
-	if err := client.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, client.Start(ctx))
 	const model = "gpt-6-luna"
 	list, err := client.ListModels(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	found := false
 	for _, m := range list.Models {
 		found = found || m.ID == model
@@ -153,9 +137,7 @@ printf '%s\n' "$HISTFILE:$HISTSIZE" > "${BASH_SOURCE[0]%/*}/$1.result"
 			Prompt: "Run the exact supplied command once using bash. Do not change environment variables or files yourself. Report the exit status.",
 		}}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	cleanup := sync.OnceFunc(func() {
 		if err := session.Disconnect(); err != nil {
 			t.Errorf("disconnect test session: %v", err)
@@ -252,13 +234,9 @@ func TestSDKCLIEnvironmentEnablesAutoApproval(t *testing.T) {
 	t.Setenv("UAM_TEST_KEEP", "inherited")
 	t.Setenv("PATH", dir)
 	script := "#!" + sh + "\nprintf '%s\\n%s\\n' \"$COPILOT_CLI_ENABLED_FEATURE_FLAGS\" \"$UAM_TEST_KEEP\" > \"$UAM_TEST_OUTPUT\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "copilot"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte(script), 0o700))
 	client, err := newSDKClient()
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	defer client.ForceStop()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

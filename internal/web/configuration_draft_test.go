@@ -38,9 +38,7 @@ func newConfigurationDraftServer(t *testing.T) *testServer {
 	m.projects["project"] = &Project{ID: "project", Dir: filepath.Join(t.TempDir(), "unreadable-project")}
 	m.mu.Unlock()
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test", Assets: frameAssets()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	t.Setenv("COPILOT_HOME", filepath.Join(t.TempDir(), ".copilot"))
 	return &testServer{srv: srv, m: m, prov: prov}
@@ -352,9 +350,7 @@ func TestConfigurationDraftCancellationAndShutdown(t *testing.T) {
 			if shutdown != nil {
 				select {
 				case err := <-shutdown:
-					if err != nil {
-						t.Fatal(err)
-					}
+					noErr(t, err)
 				case <-time.After(5 * time.Second):
 					t.Fatal("shutdown did not finish")
 				}
@@ -382,12 +378,8 @@ func TestConfigurationDraftToolListsAndHookEvents(t *testing.T) {
 
 func writeDraftSkill(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(path), 0700))
+	noErr(t, os.WriteFile(path, []byte(content), 0600))
 }
 
 func TestConfigurationDraftSimilarSkillsUseOneCallAndResolvedIdentity(t *testing.T) {
@@ -401,12 +393,8 @@ func TestConfigurationDraftSimilarSkillsUseOneCallAndResolvedIdentity(t *testing
 			writeDraftSkill(t, globalSkill, content)
 			writeDraftSkill(t, projectSkill, "Deploy a reviewed release.")
 			alias := filepath.Join(project, ".agents", "skills", "review-alias")
-			if err := os.MkdirAll(filepath.Dir(alias), 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(filepath.Dir(globalSkill), alias); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.MkdirAll(filepath.Dir(alias), 0700))
+			noErr(t, os.Symlink(filepath.Dir(globalSkill), alias))
 			writeDraftSkill(t, filepath.Join(os.Getenv("HOME"), ".agents", "skills", "writing", "SKILL.md"), "Write clear documentation.")
 			writeDraftSkill(t, filepath.Join(project, "AGENTS.md"), "DO_NOT_INCLUDE_INSTRUCTIONS")
 			writeDraftSkill(t, filepath.Join(project, ".github", "hooks", "secret.json"), "DO_NOT_INCLUDE_HOOKS")
@@ -421,17 +409,13 @@ func TestConfigurationDraftSimilarSkillsUseOneCallAndResolvedIdentity(t *testing
 					t.Fatalf("expected three unique project and global skills: %s", encoded)
 				}
 				var reply map[string]any
-				if err := json.Unmarshal([]byte(tc.reply), &reply); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, json.Unmarshal([]byte(tc.reply), &reply))
 				reply["similar_skills"] = []map[string]string{{"id": catalog[0].ID, "reason": "Covers the release deployment."}, {"id": catalog[1].ID, "reason": "Covers the release review."}, {"id": catalog[2].ID, "reason": "Explains how to document the release."}}
 				b, err := json.Marshal(reply)
 				return string(b), err
 			})
 			draft, err := ts.m.DraftConfiguration(context.Background(), "project", tc.kind, "Prepare, review, and document a release")
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			if len(draft.SimilarSkills) != 3 || draft.SimilarSkills[0].Path != projectSkill || draft.SimilarSkills[0].ProjectID != "project" || draft.SimilarSkills[1].Path != globalSkill || draft.SimilarSkills[1].ProjectID != "project" || draft.SimilarSkills[2].ProjectID != "" {
 				t.Fatalf("resolved suggestions = %+v", draft.SimilarSkills)
 			}
@@ -481,12 +465,8 @@ func TestConfigurationDraftUnavailableSkillsDoNotBlockGeneration(t *testing.T) {
 			switch mode {
 			case "broken link":
 				dir := filepath.Join(os.Getenv("COPILOT_HOME"), "skills")
-				if err := os.MkdirAll(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), filepath.Join(dir, "broken")); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.MkdirAll(dir, 0700))
+				noErr(t, os.Symlink(filepath.Join(t.TempDir(), "missing"), filepath.Join(dir, "broken")))
 			case "invalid root":
 				t.Setenv("COPILOT_HOME", "relative-is-invalid")
 			case "too many":
@@ -593,17 +573,13 @@ func TestConfigurationDraftHookExampleAndNotification(t *testing.T) {
 func TestConfigurationDraftSkillsExcludeDisabled(t *testing.T) {
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if catalog := m.configurationDraftSkills("project"); len(catalog) != 1 {
 		t.Fatalf("initial catalogue = %+v", catalog)
 	}
 	disabled := true
 	stored, err := m.SaveConfiguration("project", "skills", file.Name, configurationInput{Path: file.Path, Revision: file.Revision, Disabled: &disabled}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if catalog := m.configurationDraftSkills("project"); len(catalog) != 0 {
 		t.Fatalf("disabled skill recommended = %+v", catalog)
 	}

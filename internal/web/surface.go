@@ -730,23 +730,13 @@ func (m *Manager) surfaceAction(taskID string, a SurfaceAction) (Submission, err
 
 func (s *Server) surfaceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sessions/{id}/surface", func(w http.ResponseWriter, r *http.Request) {
-		surface, err := s.m.TaskSurface(r.PathValue("id"), r.URL.Query().Get("call"))
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, surface)
+		respond(w, http.StatusOK)(s.m.TaskSurface(r.PathValue("id"), r.URL.Query().Get("call")))
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/surface/action", func(w http.ResponseWriter, r *http.Request) {
 		var body SurfaceAction
 		if !decodeBody(w, r, &body) {
 			return
 		}
-		sub, err := s.m.surfaceAction(r.PathValue("id"), body)
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusAccepted, sub)
+		respond(w, http.StatusAccepted)(s.m.surfaceAction(r.PathValue("id"), body))
 	})
 }

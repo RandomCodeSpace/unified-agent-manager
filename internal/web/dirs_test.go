@@ -14,18 +14,14 @@ import (
 func mkdirs(t *testing.T, root string, names ...string) {
 	t.Helper()
 	for _, name := range names {
-		if err := os.MkdirAll(filepath.Join(root, name), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(filepath.Join(root, name), 0o755))
 	}
 }
 
 func writeFiles(t *testing.T, root string, names ...string) {
 	t.Helper()
 	for _, name := range names {
-		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(root, name), []byte("x"), 0o600))
 	}
 }
 
@@ -35,9 +31,7 @@ func lockDir(t *testing.T, dir string, mode os.FileMode) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
 	}
-	if err := os.Chmod(dir, mode); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Chmod(dir, mode))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 }
 
@@ -47,9 +41,7 @@ func TestListDirsPathRules(t *testing.T) {
 	mkdirs(t, root, "a", "ctl\x01")
 	writeFiles(t, root, "file")
 	for link, target := range map[string]string{"loop1": "loop2", "loop2": "loop1"} {
-		if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink(target, filepath.Join(root, link)))
 	}
 	for _, tc := range []struct {
 		name, path string
@@ -93,14 +85,10 @@ func TestListDirsEntries(t *testing.T) {
 	mkdirs(t, root, "beta", "Alpha", "alpha", ".hidden", "repo/.git", "worktree", "x\x1b[31mred", "bad\xff")
 	writeFiles(t, root, "file.txt", "worktree/.git")
 	for link, target := range map[string]string{"linkdir": "beta", "linkfile": "file.txt", "dangling": "nope"} {
-		if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink(target, filepath.Join(root, link)))
 	}
 	list, err := listDirs(root, false, "", maxDirEntries)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	at := func(name string) string { return filepath.Join(root, name) }
 	// Names that display cleaning would change ("x\x1b[31mred") and dot-folders are left out.
 	want := []DirEntry{
@@ -123,9 +111,7 @@ func TestListDirsEntries(t *testing.T) {
 		}
 	}
 	withHidden, err := listDirs(root, true, "", maxDirEntries)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if want := append([]DirEntry{{Name: ".hidden", Path: at(".hidden"), Hidden: true}}, want...); !slices.Equal(withHidden.Entries, want) {
 		t.Fatalf("entries with hidden =\n%+v\nwant\n%+v", withHidden.Entries, want)
 	}
@@ -136,9 +122,7 @@ func TestListDirsCap(t *testing.T) {
 	root := t.TempDir()
 	mkdirs(t, root, "c", "a", "b", ".h1", ".h2")
 	list, err := listDirs(root, false, "", 2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(list.Entries) != 2 || list.Entries[0].Name != "a" || list.Entries[1].Name != "b" || !list.Truncated {
 		t.Fatalf("capped list = %+v", list)
 	}
@@ -157,9 +141,7 @@ func TestListDirsFilterSearchesPastTheCap(t *testing.T) {
 	root := t.TempDir()
 	mkdirs(t, root, "a1", "a2", "a3", "Zeta-Target", "zz-target-2", ".target-hidden")
 	list, err := listDirs(root, false, "TARGET", 2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(list.Entries) != 2 || list.Entries[0].Name != "Zeta-Target" || list.Entries[1].Name != "zz-target-2" || list.Truncated {
 		t.Fatalf("filtered list = %+v", list)
 	}
@@ -212,9 +194,7 @@ func TestCheckPathText(t *testing.T) {
 func TestListDirsRootHasNoParent(t *testing.T) {
 	t.Parallel()
 	list, err := listDirs("/", false, "", maxDirEntries)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	raw, _ := json.Marshal(list)
 	if list.Path != "/" || strings.Contains(string(raw), `"parent"`) {
 		t.Fatalf("root list = %s", raw)
@@ -316,17 +296,11 @@ func TestFolderRoutes(t *testing.T) {
 			t.Fatalf("%s without sign-in = %d, want 401", method, w.Code)
 		}
 	}
-	if w := ts.do(http.MethodGet, list, "", withCookie(ts), withHost("evil.example")); w.Code != http.StatusUnauthorized {
-		t.Fatalf("foreign Host with another host's cookie = %d, want 401", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, list, "", withCookie(ts), withHost("evil.example"))
 	for _, opt := range []reqOpt{withHeader("Sec-Fetch-Site", "cross-site"), withHeader("Origin", "https://evil.example")} {
-		if w := ts.do(http.MethodPost, "/api/fs/dirs", create, withCookie(ts), opt); w.Code != http.StatusForbidden {
-			t.Fatalf("cross-origin POST = %d, want 403", w.Code)
-		}
+		ts.want(t, http.StatusForbidden, http.MethodPost, "/api/fs/dirs", create, withCookie(ts), opt)
 	}
-	if w := ts.do(http.MethodPost, "/api/fs/dirs", create, withCookie(ts), withHeader("Content-Type", "text/plain")); w.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("text/plain POST = %d, want 415", w.Code)
-	}
+	ts.want(t, http.StatusUnsupportedMediaType, http.MethodPost, "/api/fs/dirs", create, withCookie(ts), withHeader("Content-Type", "text/plain"))
 	if _, err := os.Stat(filepath.Join(root, "made")); !os.IsNotExist(err) {
 		t.Fatalf("a refused request created the folder: %v", err)
 	}
@@ -345,9 +319,7 @@ func TestFolderRoutes(t *testing.T) {
 		len(got.Entries) != 1 || got.Entries[0].Name != ".dot" {
 		t.Fatalf("list with filter = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodGet, list+"&filter="+strings.Repeat("x", maxDirNameBytes+1), "", withCookie(ts)); w.Code != http.StatusBadRequest {
-		t.Fatalf("list with an overlong filter = %d %s, want 400", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodGet, list+"&filter="+strings.Repeat("x", maxDirNameBytes+1), "", withCookie(ts))
 	t.Setenv("HOME", root)
 	if w := ts.do(http.MethodGet, "/api/fs/dirs", "", withCookie(ts)); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Path != root {
 		t.Fatalf("list without a path = %d %s, want the home directory", w.Code, w.Body)
@@ -363,10 +335,6 @@ func TestFolderRoutes(t *testing.T) {
 	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &made) != nil || made.Path != filepath.Join(root, "made") {
 		t.Fatalf("create = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodPost, "/api/fs/dirs", create, withCookie(ts)); w.Code != http.StatusConflict {
-		t.Fatalf("create again = %d %s, want 409", w.Code, w.Body)
-	}
-	if w := ts.do(http.MethodPost, "/api/fs/dirs", `{"parent":`, withCookie(ts)); w.Code != http.StatusBadRequest {
-		t.Fatalf("invalid JSON = %d, want 400", w.Code)
-	}
+	ts.want(t, http.StatusConflict, http.MethodPost, "/api/fs/dirs", create, withCookie(ts))
+	ts.want(t, http.StatusBadRequest, http.MethodPost, "/api/fs/dirs", `{"parent":`, withCookie(ts))
 }

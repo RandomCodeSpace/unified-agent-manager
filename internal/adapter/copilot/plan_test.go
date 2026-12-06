@@ -92,16 +92,12 @@ func TestWebPlanEarlyResumeReviewUsesExistingNativeRevisions(t *testing.T) {
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	conv, err := p.Open(t.Context(), agentapi.OpenRequest{ConversationID: "existing", Workdir: "/work", Events: sink})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	ix := pendingPlan(sink)
 	if ix.Plan.Revision != 2 || ix.Plan.Previous != "# Prior" {
 		t.Fatalf("early resumed review = %+v", ix.Plan)
 	}
-	if err := conv.Respond(t.Context(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Feedback: "Revise"}}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Respond(t.Context(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Feedback: "Revise"}}))
 	<-fc.done
 }
 
@@ -175,9 +171,7 @@ func TestWebPlanSettledBodiesReloadFromTheNativeJournal(t *testing.T) {
 	if ix.Plan.Revision != 2 || ix.Plan.Previous != "# First" {
 		t.Fatalf("prior native revision = %+v", ix.Plan)
 	}
-	if err := h.conv.Respond(t.Context(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Feedback: "Revise"}}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Respond(t.Context(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Feedback: "Revise"}}))
 	<-done
 	h.fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
 	c.mu.Lock()
@@ -227,15 +221,11 @@ func TestWebPlanBlockedHistoryCannotRestoreBodiesAfterExpiry(t *testing.T) {
 			}
 			switch action {
 			case "stop-new-turn":
-				if err := c.Cancel(t.Context()); err != nil {
-					t.Fatal(err)
-				}
+				mustOK(t, c.Cancel(t.Context()))
 				h.fs.onEvent(ev("stopped", &rpc.SessionIdleData{Aborted: copilot.Bool(true)}))
 				h.fs.onEvent(ev("new-user", userMessage("new-user", rpc.UserMessageDeliveryIdle, "new turn")))
 			case "close":
-				if err := c.Close(t.Context()); err != nil {
-					t.Fatal(err)
-				}
+				mustOK(t, c.Close(t.Context()))
 			case "settle":
 				h.fs.onEvent(ev("settled", &rpc.SessionIdleData{}))
 			}
@@ -278,9 +268,7 @@ func TestWebPlanBlockedRehydrationCannotSurviveExpiryOrANewTurn(t *testing.T) {
 				t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 				sink := &recSink{}
 				conv, err := p.Open(t.Context(), agentapi.OpenRequest{SessionID: "blocked-plan", Workdir: "/work", Events: sink})
-				if err != nil {
-					t.Fatal(err)
-				}
+				mustOK(t, err)
 				c := conv.(*conversation)
 				if dropped {
 					c.mu.Lock()
@@ -304,15 +292,11 @@ func TestWebPlanBlockedRehydrationCannotSurviveExpiryOrANewTurn(t *testing.T) {
 				}
 				switch action {
 				case "stop-new-turn":
-					if err := conv.Cancel(t.Context()); err != nil {
-						t.Fatal(err)
-					}
+					mustOK(t, conv.Cancel(t.Context()))
 					fc.sessions[0].onEvent(ev("stopped", &rpc.SessionIdleData{Aborted: copilot.Bool(true)}))
 					fc.sessions[0].onEvent(ev("new-user", userMessage("new-user", rpc.UserMessageDeliveryIdle, "new turn")))
 				case "close":
-					if err := conv.Close(t.Context()); err != nil {
-						t.Fatal(err)
-					}
+					mustOK(t, conv.Close(t.Context()))
 				case "settle":
 					fc.sessions[0].onEvent(ev("settled", &rpc.SessionIdleData{}))
 				case "new-turn":
@@ -377,12 +361,8 @@ func planJournal(t *testing.T) []copilot.SessionEvent {
 		records[i].Timestamp = records[i].Timestamp.Add(time.Duration(i) * time.Second)
 	}
 	data, err := json.Marshal(records)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &records); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
+	mustOK(t, json.Unmarshal(data, &records))
 	return records
 }
 
@@ -393,9 +373,7 @@ func TestReadPlanReviewUsesTheExactHistoricalSnapshot(t *testing.T) {
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	req := agentapi.ReadRequest{ConversationID: "plans"}
 	plan, err := p.ReadPlanReview(context.Background(), req, "r2")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if plan.Content != "# Plan\n1. Preserve data.\n2. Validate it." || plan.Previous != "# Plan\n1. Preserve data." || plan.Revision != 2 {
 		t.Fatalf("historical snapshot = %+v", plan)
 	}
@@ -407,9 +385,7 @@ func TestReadPlanReviewUsesTheExactHistoricalSnapshot(t *testing.T) {
 		t.Fatalf("missing review = %v", err)
 	}
 	h, err := p.ReadHistory(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if len(h.Items) != 2 || h.Items[0].ID != "plan-r1" || h.Items[1].ID != "plan-r2" {
 		t.Fatalf("review records = %+v", h.Items)
 	}
@@ -456,9 +432,7 @@ func TestWebPlanReviewWaitsForAnExplicitAnswer(t *testing.T) {
 			if ix.Plan == nil || ix.Plan.Recommended != agentapi.PlanInteractive || ix.Plan.Content != "# Plan\n1. Preserve data." || ix.Plan.Revision != 1 {
 				t.Fatalf("review = %+v", ix)
 			}
-			if err := h.conv.Respond(context.Background(), ix.ID, agentapi.Answer{Plan: &answer}); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, h.conv.Respond(context.Background(), ix.ID, agentapi.Answer{Plan: &answer}))
 			select {
 			case got := <-results:
 				if got.Approved != (answer.Action != "") || got.SelectedAction != string(answer.Action) || got.Feedback != answer.Feedback {
@@ -499,9 +473,7 @@ func TestWebPlanReviewStopAndCloseRefuseImplementation(t *testing.T) {
 			} else {
 				err = h.conv.Cancel(context.Background())
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			select {
 			case result := <-results:
 				if result.Approved || result.SelectedAction != "" || result.Feedback == "" {
@@ -547,9 +519,7 @@ func TestWebPlanReviewRevisionsAndOfferedActions(t *testing.T) {
 		if err := h.conv.Respond(context.Background(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Action: agentapi.PlanAutopilot}}); err == nil {
 			t.Fatal("unoffered action accepted")
 		}
-		if err := h.conv.Respond(context.Background(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Feedback: "Please revise"}}); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, h.conv.Respond(context.Background(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Feedback: "Please revise"}}))
 		if result := <-results; result.Approved || result.Feedback != "Please revise" {
 			t.Fatalf("feedback = %+v", result)
 		}
@@ -602,9 +572,7 @@ func TestLivePlanReceiptNamesTheReviewItDecided(t *testing.T) {
 	if !strings.HasPrefix(ix.ID, "plan-") {
 		t.Fatalf("review ID = %q", ix.ID)
 	}
-	if err := h.conv.Respond(context.Background(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Action: agentapi.PlanInteractive}}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Respond(context.Background(), ix.ID, agentapi.Answer{Plan: &agentapi.PlanAnswer{Action: agentapi.PlanInteractive}}))
 	<-done
 	receipt := func(native string, approved bool, action string) *agentapi.Item {
 		d := &rpc.ExitPlanModeCompletedData{RequestID: native, Approved: copilot.Bool(approved)}

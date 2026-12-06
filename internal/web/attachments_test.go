@@ -31,9 +31,7 @@ func encoded(t *testing.T, enc func(*bytes.Buffer, image.Image) error) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	img.Set(0, 0, color.RGBA{R: 255, A: 255})
 	var b bytes.Buffer
-	if err := enc(&b, img); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, enc(&b, img))
 	return b.Bytes()
 }
 
@@ -65,9 +63,7 @@ func uploadTask(t *testing.T, model string) (*Manager, *agenttest.Provider, Sess
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir()), Model: model})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return m, prov, sum, prov.Last(), &storeDir{filepath.Dir(st.Path())}
 }
 
@@ -299,9 +295,7 @@ func TestAttachmentOnlyMessages(t *testing.T) {
 	m, _, sum, conv, _ := uploadTask(t, "docs")
 	doc := []byte("codeword: PLUM")
 	a := mustUpload(t, m, sum.ID, "note.txt", doc)
-	if err := os.WriteFile(filepath.Join(sum.Workdir, "main.go"), []byte("package main\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(sum.Workdir, "main.go"), []byte("package main\n"), 0o600))
 	for _, req := range []PromptRequest{{}, {Text: " \n\t"}, {Text: " ", Files: []string{}, Attachments: []string{}}, {Mode: ModeQueue}, {Mode: ModeSteer}} {
 		req.RequestID = mustUUID(t)
 		if _, err := m.Submit(sum.ID, req); statusOf(err) != http.StatusBadRequest || err.Error() != "prompt text, a file or an attachment is required" {
@@ -428,9 +422,7 @@ func TestTranscriptAttachmentsLinkToTheStoredCopy(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir()), Model: "docs"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	img := pngBytes(t)
 	a := mustUpload(t, m, sum.ID, "shot.png", img)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "see", RequestID: mustUUID(t), Attachments: []string{a.ID}}); err != nil {
@@ -456,20 +448,14 @@ func TestTranscriptAttachmentsLinkToTheStoredCopy(t *testing.T) {
 	// history links to them.
 	// A directory whose Task is gone is removed then.
 	orphan := filepath.Join(filepath.Dir(st.Path()), uploadsDir, mustUUID(t))
-	if err := os.MkdirAll(orphan, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(orphan, 0o700))
 	convID := sum.ConversationID
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	prov2 := agenttest.NewProvider("fake", allCaps)
 	prov2.SetModels(mediaModels, nil)
 	prov2.AddConversation(convID, []agentapi.Item{user})
 	m2 := startManager(t, st, prov2)
-	if err := m2.View(context.Background(), sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m2.View(context.Background(), sum.ID))
 	if items := detail(t, m2, sum.ID).Items; len(items) != 1 || items[0].Attachments[0].ID != a.ID {
 		t.Fatalf("history items = %+v", items)
 	}
@@ -514,17 +500,13 @@ func TestUploadsGoWithTheTaskAndExpireUnused(t *testing.T) {
 	if _, err := m.Archive(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Delete(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Delete(sum.ID))
 	if _, err := os.Stat(dirs.task(sum.ID)); !os.IsNotExist(err) {
 		t.Fatalf("uploads survived deleting the task: %v", err)
 	}
 
 	other, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Model: "docs"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	mustUpload(t, m, other.ID, "a.txt", []byte("a"))
 	if _, err := m.Archive(other.ID); err != nil {
 		t.Fatal(err)
@@ -532,9 +514,7 @@ func TestUploadsGoWithTheTaskAndExpireUnused(t *testing.T) {
 	if _, err := m.Upload(other.ID, "b.txt", []byte("b")); statusOf(err) != http.StatusConflict {
 		t.Fatalf("upload to an archived task = %v", err)
 	}
-	if err := m.RemoveProject(other.ProjectID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.RemoveProject(other.ProjectID))
 	if _, err := os.Stat(dirs.task(other.ID)); !os.IsNotExist(err) {
 		t.Fatalf("uploads survived removing the project: %v", err)
 	}
@@ -547,9 +527,7 @@ func TestAttachmentRoutes(t *testing.T) {
 	ts.m.RefreshModels()
 	auth := withCookie(ts)
 	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, ts.m, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	base := "/api/sessions/" + sum.ID + "/attachments"
 	octet := withHeader("Content-Type", "application/octet-stream")
 	img := pngBytes(t)
@@ -582,20 +560,12 @@ func TestAttachmentRoutes(t *testing.T) {
 	if w := ts.do(http.MethodPost, base, strings.Repeat("a", maxUploadBytes+1), auth, octet); w.Code != http.StatusRequestEntityTooLarge || !strings.Contains(w.Body.String(), "at most 10 MiB") {
 		t.Fatalf("oversized upload = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodPost, base, `<svg xmlns="http://www.w3.org/2000/svg"/>`, auth, octet); w.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("SVG upload = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusUnsupportedMediaType, http.MethodPost, base, `<svg xmlns="http://www.w3.org/2000/svg"/>`, auth, octet)
 	// Only the upload route takes a non-JSON body, and the others keep the
 	// 1 MiB cap.
-	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/prompt", `{"text":"x"}`, auth, octet); w.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("octet-stream prompt = %d", w.Code)
-	}
-	if w := ts.do(http.MethodPost, base+"/extra", string(img), auth, octet); w.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("octet-stream to another path = %d", w.Code)
-	}
-	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/prompt", `{"text":"`+strings.Repeat("x", maxBodyBytes)+`"}`, auth); w.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("large JSON prompt = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnsupportedMediaType, http.MethodPost, "/api/sessions/"+sum.ID+"/prompt", `{"text":"x"}`, auth, octet)
+	ts.want(t, http.StatusUnsupportedMediaType, http.MethodPost, base+"/extra", string(img), auth, octet)
+	ts.want(t, http.StatusRequestEntityTooLarge, http.MethodPost, "/api/sessions/"+sum.ID+"/prompt", `{"text":"`+strings.Repeat("x", maxBodyBytes)+`"}`, auth)
 
 	w = ts.do(http.MethodGet, base+"/"+att.ID, "", auth)
 	h := w.Header()
@@ -620,19 +590,11 @@ func TestAttachmentRoutes(t *testing.T) {
 	if h := w.Header(); h.Get("Content-Type") != "text/plain; charset=utf-8" || !strings.HasPrefix(h.Get("Content-Disposition"), "attachment; filename*=utf-8''r%C3%A9sum%C3%A9%22.html") || h.Get("Content-Security-Policy") != contentSecurity || h.Get("X-Frame-Options") != "DENY" {
 		t.Fatalf("serve text = %v", h)
 	}
-	if w := ts.do(http.MethodGet, base+"/"+mustUUID(t), "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("unknown attachment = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, base+"/"+att.ID, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("serve without cookie = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, base+"/"+mustUUID(t), "", auth)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, base+"/"+att.ID, "")
 	other, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, ts.m, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions/"+other.ID+"/attachments/"+att.ID, "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("another task's attachment = %d", w.Code)
-	}
+	noErr(t, err)
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/sessions/"+other.ID+"/attachments/"+att.ID, "", auth)
 }
 
 // toolItem is a completed tool call that returned images.
@@ -731,9 +693,7 @@ func TestToolImagesAreSniffedDedupedAndKeptWithTheTask(t *testing.T) {
 	if _, err := m.Archive(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Delete(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Delete(sum.ID))
 	if _, err := os.Stat(dirs.task(sum.ID)); !os.IsNotExist(err) {
 		t.Fatalf("tool images survived deleting the task: %v", err)
 	}
@@ -826,9 +786,7 @@ func TestToolImagesFromStaleConversationAreNotStored(t *testing.T) {
 	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	s, err := m.lookup(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	// The old provider may deliver an event after UAM has replaced its
 	// conversation. It must not create either a row or an image file.
 	m.mu.Lock()
@@ -850,9 +808,7 @@ func TestToolImagesSurviveARestart(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	img, later := pngBytes(t), append(pngBytes(t), 1)
 	prov.Last().EmitItem(toolItem("t1", "", toolImage("shot.png", img)))
 	m.imageWG.Wait()
@@ -860,15 +816,9 @@ func TestToolImagesSurviveARestart(t *testing.T) {
 
 	// A directory whose Task is gone is removed at start.
 	orphan := filepath.Join(filepath.Dir(st.Path()), uploadsDir, mustUUID(t))
-	if err := os.MkdirAll(orphan, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(orphan, mustUUID(t)+".json"), []byte(`{"tool":true}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(orphan, 0o700))
+	noErr(t, os.WriteFile(filepath.Join(orphan, mustUUID(t)+".json"), []byte(`{"tool":true}`), 0o600))
+	noErr(t, m.Shutdown(context.Background()))
 	// The provider's record keeps the first image by digest only, and the
 	// second with its bytes, which UAM had not stored.
 	prov2 := agenttest.NewProvider("fake", allCaps)
@@ -880,9 +830,7 @@ func TestToolImagesSurviveARestart(t *testing.T) {
 	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
 		t.Fatalf("an unknown task's image directory survived a start: %v", err)
 	}
-	if err := m2.View(context.Background(), sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m2.View(context.Background(), sum.ID))
 	items := detail(t, m2, sum.ID).Items
 	if len(items) != 2 || len(items[0].Images) != 1 || !reflect.DeepEqual(items[0].Images[0], stored) || len(items[1].Images) != 1 || !validRequestID(items[1].Images[0].ID) {
 		t.Fatalf("history items = %+v, want %+v first", items, stored)
@@ -898,9 +846,7 @@ func TestToolImageRoutes(t *testing.T) {
 	auth := withCookie(ts)
 	sum, conv := createSession(t, ts.m, ts.prov)
 	sub, _, err := ts.m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer ts.m.Unsubscribe(sub)
 	img := pngBytes(t)
 	conv.EmitSubagent(agentapi.Subagent{ID: "agent-1", Name: "helper", Status: agentapi.SubagentRunning})
@@ -936,16 +882,10 @@ func TestToolImageRoutes(t *testing.T) {
 		h.Get("Content-Disposition") != "inline" || h.Get("Content-Security-Policy") != contentSecurity || h.Get("Cache-Control") != "no-store" {
 		t.Fatalf("serve tool image = %d %v", w.Code, h)
 	}
-	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/attachments/"+id, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("serve without cookie = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/attachments/"+id, "", auth, withHost("evil.example")); w.Code != http.StatusUnauthorized {
-		t.Fatalf("serve to a foreign host with another host's cookie = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions/"+sum.ID+"/attachments/"+id, "")
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions/"+sum.ID+"/attachments/"+id, "", auth, withHost("evil.example"))
 	other, _ := createSession(t, ts.m, ts.prov)
-	if w := ts.do(http.MethodGet, "/api/sessions/"+other.ID+"/attachments/"+id, "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("another task's image = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/sessions/"+other.ID+"/attachments/"+id, "", auth)
 }
 
 // History loading and importing bypass conversation.Open, but must still keep tool images.
@@ -963,17 +903,13 @@ func TestToolImagesInReadOnlyHistoryAndImport(t *testing.T) {
 				prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA}}, nil)
 				prov.SetHistory(prevA, h)
 				sum, err := m.Import(context.Background(), project.ID, prevA)
-				if err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, err)
 				id = sum.ID
 			} else {
 				manager, prov, _, tasks := closedTasks(t, StageSettled)
 				m, id = manager, tasks[0].ID
 				prov.SetHistory(tasks[0].ConversationID, h)
-				if err := m.View(context.Background(), id); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, m.View(context.Background(), id))
 			}
 			d := waitHistory(t, m, id, HistoryLoaded)
 			if len(d.Items) != 1 || len(d.Items[0].Images) != 1 {
@@ -1018,9 +954,7 @@ func TestUploadNamesMissingTasksAndShutdown(t *testing.T) {
 	}
 
 	files, _ := os.ReadDir(dirs.task(sum.ID))
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if _, err := m.Upload(sum.ID, "late.txt", []byte("late")); err != errShuttingDown {
 		t.Fatalf("upload while stopping = %v", err)
 	}
@@ -1037,14 +971,10 @@ func TestUploadsRootThatIsNotADirectory(t *testing.T) {
 	prov.SetModels(mediaModels, nil)
 	st := openTestStore(t)
 	root := filepath.Join(filepath.Dir(st.Path()), uploadsDir)
-	if err := os.WriteFile(root, []byte("not a directory"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(root, []byte("not a directory"), 0o600))
 	m := startManager(t, st, prov)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir()), Model: "docs"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.Upload(sum.ID, "a.txt", []byte("a")); statusOf(err) != http.StatusInternalServerError || err.Error() != "store attachment: "+root+" is not a directory" {
 		t.Fatalf("upload = %v", err)
 	}
@@ -1067,21 +997,15 @@ func TestUploadRecordsLoadOnlyWhole(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	kept := mustUpload(t, m, sum.ID, "kept.txt", []byte("kept"))
 	lost := mustUpload(t, m, sum.ID, "lost.txt", []byte("lost"))
 	moved := mustUpload(t, m, sum.ID, "moved.txt", []byte("moved"))
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	root := filepath.Join(filepath.Dir(st.Path()), uploadsDir)
 	task := filepath.Join(root, sum.ID)
 	record, err := os.ReadFile(filepath.Join(task, kept.ID+".json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	garbled, renamed := mustUUID(t), mustUUID(t)
 	for name, data := range map[string][]byte{
 		garbled + ".json": []byte("{not json"),
@@ -1089,26 +1013,14 @@ func TestUploadRecordsLoadOnlyWhole(t *testing.T) {
 		renamed + ".json": record, // names kept, not renamed
 		renamed:           []byte("kept"),
 	} {
-		if err := os.WriteFile(filepath.Join(task, name), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(task, name), data, 0o600))
 	}
-	if err := os.Remove(filepath.Join(task, lost.ID)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(task, moved.ID)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(task, moved.ID), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(filepath.Join(task, lost.ID)))
+	noErr(t, os.Remove(filepath.Join(task, moved.ID)))
+	noErr(t, os.Mkdir(filepath.Join(task, moved.ID), 0o700))
 	stray := []string{filepath.Join(root, "README"), filepath.Join(root, "not-a-task")}
-	if err := os.WriteFile(stray[0], []byte("left alone"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(stray[1], 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(stray[0], []byte("left alone"), 0o600))
+	noErr(t, os.Mkdir(stray[1], 0o700))
 
 	m2 := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	if _, data, _, err := m2.Attachment(sum.ID, kept.ID); err != nil || string(data) != "kept" {
@@ -1141,14 +1053,10 @@ func TestUploadStorageWithoutPermissions(t *testing.T) {
 	base := filepath.Dir(st.Path())
 	root := filepath.Join(base, uploadsDir)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	chmod := func(dir string, mode os.FileMode) {
 		t.Helper()
-		if err := os.Chmod(dir, mode); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Chmod(dir, mode))
 	}
 
 	chmod(base, 0o500)
@@ -1173,20 +1081,12 @@ func TestUploadStorageWithoutPermissions(t *testing.T) {
 	}
 
 	other, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	unlisted := mustUpload(t, m, other.ID, "b.txt", []byte("b"))
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	locked := filepath.Join(root, mustUUID(t), "locked")
-	if err := os.MkdirAll(locked, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(locked, "file"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(locked, 0o700))
+	noErr(t, os.WriteFile(filepath.Join(locked, "file"), []byte("x"), 0o600))
 	otherTask := filepath.Join(root, other.ID)
 	chmod(locked, 0o500)
 	chmod(otherTask, 0o300)
@@ -1225,18 +1125,12 @@ func TestPromptPDFWithoutANamedCopy(t *testing.T) {
 		a := mustUpload(t, m, sum.ID, "doc.pdf", pdfBytes)
 		copyDir := filepath.Join(task, a.ID+".d")
 		if tc.lockCopy {
-			if err := os.Mkdir(copyDir, 0o500); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Mkdir(copyDir, 0o500))
 			t.Cleanup(func() { _ = os.Chmod(copyDir, 0o700) })
 		}
-		if err := os.Chmod(task, tc.mode); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Chmod(task, tc.mode))
 		sub, err := m.Submit(sum.ID, PromptRequest{Text: "read it", RequestID: mustUUID(t), Attachments: []string{a.ID}})
-		if err := os.Chmod(task, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Chmod(task, 0o700))
 		if err != nil || sub.Status != SubmissionAccepted {
 			t.Fatalf("%s: send = %+v, %v", tc.what, sub, err)
 		}
@@ -1284,12 +1178,8 @@ func TestUploadWhoseFileChangedIsRefused(t *testing.T) {
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	gone := mustUpload(t, m, sum.ID, "gone.txt", []byte("gone"))
 	short := mustUpload(t, m, sum.ID, "short.txt", []byte("twelve bytes"))
-	if err := os.Remove(filepath.Join(dirs.task(sum.ID), gone.ID)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dirs.task(sum.ID), short.ID), []byte("short"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(filepath.Join(dirs.task(sum.ID), gone.ID)))
+	noErr(t, os.WriteFile(filepath.Join(dirs.task(sum.ID), short.ID), []byte("short"), 0o600))
 	for _, a := range []agentapi.Attachment{gone, short} {
 		sub, err := m.Submit(sum.ID, PromptRequest{Text: "x", RequestID: mustUUID(t), Attachments: []string{a.ID}})
 		if err != nil || sub.Status != SubmissionRejected || sub.Error != "attachment "+a.Name+" is no longer stored" {
@@ -1328,9 +1218,7 @@ func TestFilesOfADeletedTaskAreNotKept(t *testing.T) {
 	t.Parallel()
 	m, _, sum, conv, dirs := uploadTask(t, "docs")
 	s, err := m.lookup(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	m.storeImageHook = func() {
 		entered <- struct{}{}
@@ -1341,9 +1229,7 @@ func TestFilesOfADeletedTaskAreNotKept(t *testing.T) {
 	if _, err := m.Archive(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Delete(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Delete(sum.ID))
 	close(release)
 	m.imageWG.Wait()
 	if _, err := os.Stat(dirs.task(sum.ID)); !os.IsNotExist(err) {

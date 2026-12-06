@@ -47,36 +47,20 @@ func goodRecord() map[string]any {
 	}
 }
 
-func TestLoadDropsRecordWithMetacharIdentifier(t *testing.T) {
-	cases := []struct {
-		name string
-		key  string
-		rec  map[string]any
-		desc string
+func TestLoadDropsInvalidRecord(t *testing.T) {
+	badAlias := goodRecord()
+	badAlias["command_alias"] = "ghcp;rm"
+	for _, tc := range []struct {
+		desc, key string
+		rec       map[string]any
 	}{
-		{
-			name: "tmux_session",
-			key:  "claude:evil1234",
-			rec: map[string]any{
-				"id":           "evil1234",
-				"agent":        "claude",
-				"tmux_session": "evil'; touch x #",
-			},
-			desc: "shell-metachar tmux_session",
-		},
-		{
-			name: "id",
-			key:  "claude:bad",
-			rec: map[string]any{
-				"id":           "evil'; rm -rf /",
-				"agent":        "claude",
-				"tmux_session": "uam-claude-evilrmrf",
-			},
-			desc: "shell-metachar id",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+		{"shell-metachar tmux_session", "claude:evil1234", map[string]any{"id": "evil1234", "agent": "claude", "tmux_session": "evil'; touch x #"}},
+		{"shell-metachar id", "claude:bad", map[string]any{"id": "evil'; rm -rf /", "agent": "claude", "tmux_session": "uam-claude-evilrmrf"}},
+		{"non-absolute workdir", "claude:relwd111", map[string]any{"id": "relwd111", "agent": "claude", "tmux_session": "uam-claude-relwd111", "workdir": "relative/path"}},
+		{"control-char workdir", "claude:ctlwd111", map[string]any{"id": "ctlwd111", "agent": "claude", "tmux_session": "uam-claude-ctlwd111", "workdir": "/tmp/re\npo"}},
+		{"unsafe command_alias", "claude:badalias", badAlias},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
 			s := writeConfig(t, map[string]any{
 				"claude:12345678": goodRecord(),
 				tc.key:            tc.rec,
@@ -123,75 +107,6 @@ func TestLoadClearsBadPRURLAndKeepsRecord(t *testing.T) {
 	}
 	if rec.Name != "fix tests" || rec.Workdir != "/tmp/repo" {
 		t.Fatalf("record fields must survive PR clearing, got %+v", rec)
-	}
-	if _, ok := cfg.Sessions["claude:12345678"]; !ok {
-		t.Fatal("valid sibling record was wrongly dropped")
-	}
-}
-
-func TestLoadDropsRecordWithInvalidWorkdir(t *testing.T) {
-	cases := []struct {
-		name string
-		key  string
-		rec  map[string]any
-		desc string
-	}{
-		{
-			name: "relative",
-			key:  "claude:relwd111",
-			rec: map[string]any{
-				"id":           "relwd111",
-				"agent":        "claude",
-				"tmux_session": "uam-claude-relwd111",
-				"workdir":      "relative/path",
-			},
-			desc: "non-absolute workdir",
-		},
-		{
-			name: "control_char",
-			key:  "claude:ctlwd111",
-			rec: map[string]any{
-				"id":           "ctlwd111",
-				"agent":        "claude",
-				"tmux_session": "uam-claude-ctlwd111",
-				"workdir":      "/tmp/re\npo",
-			},
-			desc: "control-char workdir",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			s := writeConfig(t, map[string]any{
-				"claude:12345678": goodRecord(),
-				tc.key:            tc.rec,
-			})
-			cfg, err := s.Load()
-			if err != nil {
-				t.Fatalf("Load: %v", err)
-			}
-			if _, ok := cfg.Sessions[tc.key]; ok {
-				t.Fatalf("record with %s was NOT dropped", tc.desc)
-			}
-			if _, ok := cfg.Sessions["claude:12345678"]; !ok {
-				t.Fatal("valid sibling record was wrongly dropped")
-			}
-		})
-	}
-}
-
-func TestLoadDropsRecordWithUnsafeCommandAlias(t *testing.T) {
-	rec := goodRecord()
-	rec["command_alias"] = "ghcp;rm"
-	s := writeConfig(t, map[string]any{
-		"claude:12345678": goodRecord(),
-		"claude:badalias": rec,
-	})
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if _, ok := cfg.Sessions["claude:badalias"]; ok {
-		t.Fatal("record with unsafe command_alias was NOT dropped")
 	}
 	if _, ok := cfg.Sessions["claude:12345678"]; !ok {
 		t.Fatal("valid sibling record was wrongly dropped")
@@ -303,9 +218,7 @@ func TestLoadKeepsMigratedRecord(t *testing.T) {
 		},
 	}
 	data, _ := json.Marshal(old)
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, data, 0o600))
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)

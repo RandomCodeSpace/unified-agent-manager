@@ -30,13 +30,9 @@ func TestHistoryPagesStayBoundedAndWalkEveryItem(t *testing.T) {
 	m.applyHistoryLocked(s, agentapi.History{Items: items}, false)
 	m.mu.Unlock()
 	_, raw, err := m.subscribeHistory(sum.ID, true, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var first SessionDetail
-	if err := json.Unmarshal(parseFrame(t, raw).data["session"], &first); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(parseFrame(t, raw).data["session"], &first))
 	if first.HistoryBefore == nil || *first.HistoryBefore == "" || len(first.Items) >= len(items) || len(raw) > 80<<10 {
 		t.Fatalf("recent snapshot: %d items, %d bytes, cursor %v", len(first.Items), len(raw), first.HistoryBefore)
 	}
@@ -48,9 +44,7 @@ func TestHistoryPagesStayBoundedAndWalkEveryItem(t *testing.T) {
 	before := *first.HistoryBefore
 	for before != "" {
 		page, err := m.OlderHistory(t.Context(), sum.ID, before)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		encoded, _ := json.Marshal(page.Items)
 		if len(page.Items) == 0 || len(page.Items) > historyPageItems || len(encoded) > historyPageBytes+2 {
 			t.Fatalf("unbounded/non-progressing page: %d items, %d bytes", len(page.Items), len(encoded))
@@ -90,9 +84,7 @@ func TestHistoryPageRoutesAndLegacyCompatibility(t *testing.T) {
 	ts.m.applyHistoryLocked(ts.m.sessions[sum.ID], agentapi.History{Items: historyPageFixture(120, 20)}, false)
 	ts.m.mu.Unlock()
 	path := "/api/sessions/" + sum.ID
-	if w := ts.do(http.MethodGet, path+"/history?before=anything", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("auth = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, path+"/history?before=anything", "")
 	for _, tc := range []struct {
 		query string
 		code  int
@@ -109,18 +101,14 @@ func TestHistoryPageRoutesAndLegacyCompatibility(t *testing.T) {
 		}
 		w := ts.do(http.MethodGet, path+query, "", withCookie(ts))
 		var d SessionDetail
-		if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(w.Body.Bytes(), &d))
 		if w.Code != http.StatusOK || len(d.Items) != want || (d.HistoryBefore != nil) != recent {
 			t.Fatalf("detail recent=%v: %d items, status %d", recent, len(d.Items), w.Code)
 		}
 		if recent {
 			w = ts.do(http.MethodGet, path+"/history?before="+*d.HistoryBefore, "", withCookie(ts))
 			var page HistoryPage
-			if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, json.Unmarshal(w.Body.Bytes(), &page))
 			if w.Code != 200 || len(page.Items) != historyPageItems || page.Items[0].ID != "item-0020" {
 				t.Fatalf("older page = %d, %+v", w.Code, page)
 			}
@@ -133,13 +121,9 @@ func TestHistoryFramesRespectRecentNegotiation(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, _ := createSession(t, m, prov)
 	legacy, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	recent, _, err := m.subscribeHistory(sum.ID, true, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
 	m.applyHistoryLocked(s, agentapi.History{Items: historyPageFixture(120, 2000)}, false)
@@ -148,9 +132,7 @@ func TestHistoryFramesRespectRecentNegotiation(t *testing.T) {
 	for _, sub := range []*Subscriber{legacy, recent} {
 		frame := frameOf(t, sub, "history")
 		var items []agentapi.Item
-		if err := json.Unmarshal(frame.data["items"], &items); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(frame.data["items"], &items))
 		if sub == legacy && len(items) != 120 {
 			t.Fatal("legacy transcript changed")
 		}
@@ -170,9 +152,7 @@ func TestHistoryFramesRespectRecentNegotiation(t *testing.T) {
 		frame := frameOf(t, recent, "item")
 		var appended bool
 		if raw := frame.data["append"]; raw != nil {
-			if err := json.Unmarshal(raw, &appended); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, json.Unmarshal(raw, &appended))
 		}
 		if appended != tc.append {
 			t.Fatalf("item %s append = %v", tc.id, appended)

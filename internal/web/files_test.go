@@ -22,14 +22,10 @@ func rawImageTask(t *testing.T, ts *testServer) (SessionSummary, string, string)
 	realDir := filepath.Join(base, "real")
 	outside := filepath.Join(base, "outside")
 	for _, d := range []string{filepath.Join(realDir, "shots"), outside} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(d, 0o755))
 	}
 	link := filepath.Join(base, "link")
-	if err := os.Symlink(realDir, link); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(realDir, link))
 	png := pngBytes(t)
 	files := map[string][]byte{
 		filepath.Join(realDir, "sky-dodge.png"):  png,
@@ -44,23 +40,17 @@ func rawImageTask(t *testing.T, ts *testServer) (SessionSummary, string, string)
 		filepath.Join(realDir, "shots", "x.txt"): []byte("x"),
 	}
 	for name, data := range files {
-		if err := os.WriteFile(name, data, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(name, data, 0o644))
 	}
 	for link, target := range map[string]string{
 		filepath.Join(realDir, "inside-link.png"):  filepath.Join(realDir, "sky-dodge.png"),
 		filepath.Join(realDir, "outside-link.png"): filepath.Join(outside, "secret.png"),
 		filepath.Join(realDir, "outside-dir"):      outside,
 	} {
-		if err := os.Symlink(target, link); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink(target, link))
 	}
 	sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: addProject(t, ts.m, link), Name: "task"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return sum, realDir, outside
 }
 
@@ -152,36 +142,24 @@ func TestRawImageRefusesEverythingElse(t *testing.T) {
 	// A file over the cap is refused before any byte is read.
 	big := filepath.Join(realDir, "big.png")
 	f, err := os.Create(big)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Truncate(maxServedImageBytes + 1); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
+	noErr(t, f.Truncate(maxServedImageBytes+1))
 	_ = f.Close()
 	if w := ts.do(http.MethodGet, rawURL(sum.ID, "big.png"), "", auth); w.Code != http.StatusUnsupportedMediaType || !strings.Contains(w.Body.String(), "20 MiB") {
 		t.Fatalf("over cap = %d %s", w.Code, w.Body)
 	}
 
 	// The route follows the API's checks: session, host-bound cookie and method.
-	if w := ts.do(http.MethodGet, rawURL("nope", "sky-dodge.png"), "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("unknown task = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, rawURL(sum.ID, "sky-dodge.png"), ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("without cookie = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, rawURL(sum.ID, "sky-dodge.png"), "", auth, withHost("evil.example")); w.Code != http.StatusUnauthorized {
-		t.Fatalf("foreign host with another host's cookie = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, rawURL("nope", "sky-dodge.png"), "", auth)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, rawURL(sum.ID, "sky-dodge.png"), "")
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, rawURL(sum.ID, "sky-dodge.png"), "", auth, withHost("evil.example"))
 	// The route is GET only; another method falls through to the API's 404.
 	if w := ts.do(http.MethodPost, rawURL(sum.ID, "sky-dodge.png"), "{}", auth); w.Code != http.StatusNotFound || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
 		t.Fatalf("POST = %d %q", w.Code, w.Header().Get("Content-Type"))
 	}
 	// Another Task's directory does not hold the file.
 	other, _ := createSession(t, ts.m, ts.prov)
-	if w := ts.do(http.MethodGet, rawURL(other.ID, filepath.Join(realDir, "sky-dodge.png")), "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("another task = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, rawURL(other.ID, filepath.Join(realDir, "sky-dodge.png")), "", auth)
 }
 
 // viewTask makes a Task whose directory holds a page with sibling assets,
@@ -192,9 +170,7 @@ func viewTask(t *testing.T, ts *testServer) (SessionSummary, string) {
 	realDir := filepath.Join(base, "real")
 	outside := filepath.Join(base, "outside")
 	for _, d := range []string{filepath.Join(realDir, "out"), filepath.Join(realDir, "assets"), filepath.Join(realDir, "site"), outside} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(d, 0o755))
 	}
 	files := map[string][]byte{
 		"out/report.html":       []byte(`<link rel="stylesheet" href="style.css"><script src="app.js"></script><img src="../shot.png">`),
@@ -215,23 +191,17 @@ func viewTask(t *testing.T, ts *testServer) (SessionSummary, string) {
 		"site/data.json":        []byte(`{"a":1}`),
 	}
 	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(realDir, name), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(realDir, name), data, 0o644))
 	}
 	for link, target := range map[string]string{
 		"inside-link.md": filepath.Join(realDir, "notes.md"),
 		"outside-link.x": filepath.Join(outside, "secret.x"),
 		"outside-dir":    outside,
 	} {
-		if err := os.Symlink(target, filepath.Join(realDir, link)); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink(target, filepath.Join(realDir, link)))
 	}
 	sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: addProject(t, ts.m, realDir), Name: "task"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return sum, realDir
 }
 
@@ -322,9 +292,7 @@ func TestViewFilePreviewMetadataRangeAndDownload(t *testing.T) {
 	view := authenticatedFileView(t, ts)
 	text := strings.Repeat("a", 64<<10) + "tail"
 	for name, data := range map[string]string{"large.txt": text, "empty.txt": ""} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644))
 	}
 
 	w := view(http.MethodHead, viewURL(sum.ID, "large.txt"))
@@ -449,9 +417,7 @@ func TestViewFileRefusesKeysFromBeforeTheCurrentLabel(t *testing.T) {
 	sum, _ := viewTask(t, ts)
 	e := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
 	old := e + "." + legacyMAC("uam-web-file-v1|127.0.0.1:8260|"+sum.ID+"|"+e)
-	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/files/key/"+old+"/notes.md", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("old file key = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions/"+sum.ID+"/files/key/"+old+"/notes.md", "")
 }
 
 func TestViewFileUnderAuthenticationRedirectsToAFileKey(t *testing.T) {
@@ -461,9 +427,7 @@ func TestViewFileUnderAuthenticationRedirectsToAFileKey(t *testing.T) {
 	sum, _ := viewTask(t, ts)
 	other, _ := createSession(t, ts.m, ts.prov)
 
-	if w := ts.do(http.MethodGet, viewURL(sum.ID, "out/report.html"), ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("without cookie = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, viewURL(sum.ID, "out/report.html"), "")
 	w := ts.do(http.MethodGet, viewURL(sum.ID, "a%20b.txt"), "", auth)
 	loc := w.Header().Get("Location")
 	prefix := "/api/sessions/" + sum.ID + "/files/key/"
@@ -479,9 +443,7 @@ func TestViewFileUnderAuthenticationRedirectsToAFileKey(t *testing.T) {
 			t.Errorf("keyed %s = %d", p, w.Code)
 		}
 	}
-	if w := ts.do(http.MethodHead, keyURL(sum.ID, key, "notes.md"), ""); w.Code != http.StatusOK {
-		t.Fatalf("keyed HEAD = %d", w.Code)
-	}
+	ts.want(t, http.StatusOK, http.MethodHead, keyURL(sum.ID, key, "notes.md"), "")
 	// Browsers refuse their PDF viewer in a sandboxed document; a PDF runs no
 	// page script under nosniff, while script-capable SVG stays sandboxed.
 	for p, policy := range map[string]string{"doc.pdf": mediaSecurity, "logo.svg": viewSecurity} {
@@ -490,9 +452,7 @@ func TestViewFileUnderAuthenticationRedirectsToAFileKey(t *testing.T) {
 		}
 	}
 	// Confinement still applies under a key.
-	if w := ts.do(http.MethodGet, keyURL(sum.ID, key, "outside-link.x"), ""); w.Code != http.StatusNotFound {
-		t.Fatalf("keyed outside link = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, keyURL(sum.ID, key, "outside-link.x"), "")
 
 	expired := fileKey(ts.srv.signKey, "127.0.0.1:8260", "test-session", sum.ID, time.Now().Add(-time.Minute).Unix())
 	// The last hex digit changed, never replaced by itself.
@@ -522,12 +482,8 @@ func TestViewFileUnderAuthenticationRedirectsToAFileKey(t *testing.T) {
 		}
 	}
 	// The key opens only this GET route: not another method, not another route.
-	if w := ts.do(http.MethodPost, keyURL(sum.ID, key, "notes.md"), "{}"); w.Code != http.StatusUnauthorized {
-		t.Fatalf("keyed POST = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/files/raw?path=shot.png&key="+key, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("key on the raw route = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodPost, keyURL(sum.ID, key, "notes.md"), "{}")
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions/"+sum.ID+"/files/raw?path=shot.png&key="+key, "")
 }
 
 // The view redirect is built from the route's values: the escaped Task id,

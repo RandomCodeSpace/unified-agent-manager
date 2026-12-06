@@ -52,15 +52,11 @@ func archivedTask(t *testing.T, record agentapi.History, pager bool) (*Manager, 
 	st := openTestStore(t)
 	first := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	sum, err := first.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, first, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := first.Settle(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := first.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, first.Shutdown(context.Background()))
 	prov := agenttest.NewPager("fake", allCaps)
 	prov.SetHistory(sum.ConversationID, record)
 	var m *Manager
@@ -124,9 +120,7 @@ func TestArchivePagingReachesTheRecordStartAcrossRestarts(t *testing.T) {
 	}
 	walk := func(m *Manager) ([]string, []string) {
 		d, err := m.CompactDetail(sum.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		if d.HistoryTruncated || d.HistoryBefore == nil || *d.HistoryBefore == "" {
 			t.Fatalf("reachable history reported truncated %v, before %v", d.HistoryTruncated, d.HistoryBefore)
 		}
@@ -153,9 +147,7 @@ func TestArchivePagingReachesTheRecordStartAcrossRestarts(t *testing.T) {
 	}
 	m.archive.mu.Unlock()
 
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	restarted := startManager(t, st, pager)
 	waitHistory(t, restarted, sum.ID, HistoryLoaded)
 	if _, again := walk(restarted); !slices.Equal(again, cursors) {
@@ -217,9 +209,7 @@ func TestArchiveCursorsBodiesAndFailures(t *testing.T) {
 	refs := []bodyRef{{"", "item-0006"}, {"", "item-2400"}}
 	m.warmDetailBodies(sum.ID, "", refs)
 	sub, frames, err := m.subscribeDetail(sum.ID, "", refs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m.Unsubscribe(sub)
 	var texts []string
 	for _, part := range frames {
@@ -272,13 +262,9 @@ func TestSubagentTranscriptsAreReadWhenOpened(t *testing.T) {
 	m, pager, _, sum := archivedTask(t, record, true)
 	plain, _, _, other := archivedTask(t, record, false)
 	d, err := m.CompactDetail(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	want, err := plain.CompactDetail(other.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	// The list entry is unchanged although no subagent item is retained.
 	if len(d.Subagents) != 1 || fmt.Sprint(d.Subagents) != fmt.Sprint(want.Subagents) || d.Subagents[0].Preview != "found three files" {
 		t.Fatalf("subagents = %+v, want %+v", d.Subagents, want.Subagents)
@@ -288,9 +274,7 @@ func TestSubagentTranscriptsAreReadWhenOpened(t *testing.T) {
 	}
 
 	sa, err := m.CompactSubagent(sum.ID, "sa1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !sa.Archive || len(sa.Items) != 50 || sa.Items[49].ID != "s-119" || !strings.HasPrefix(sa.Before, archiveCursorPrefix) {
 		t.Fatalf("subagent detail: archive %v, %d items, before %q", sa.Archive, len(sa.Items), sa.Before)
 	}
@@ -316,9 +300,7 @@ func TestSubagentTranscriptsAreReadWhenOpened(t *testing.T) {
 	m.archive.forget(sum.ID)
 	m.warmDetailBodies(sum.ID, "sa1", nil)
 	sub, frames, err := m.subscribeDetail(sum.ID, "sa1", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m.Unsubscribe(sub)
 	snap := frames[0].payload.(detailSnapshot)
 	if !snap.Archive || snap.HistoryTruncated || len(snap.Items) != 50 || snap.Items[0].ID != "s-070" || !strings.HasPrefix(*snap.Before, archiveCursorPrefix) {
@@ -339,15 +321,11 @@ func TestClippedItemsHaveWholeBodies(t *testing.T) {
 	st := openTestStore(t)
 	first := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	sum, err := first.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, first, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := first.Settle(sum.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := first.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, first.Shutdown(context.Background()))
 	pager := agenttest.NewPager("fake", allCaps)
 	pager.SetHistory(sum.ConversationID, record)
 	// The adapter's read keeps 64 KiB of this output, as Copilot's does.
@@ -362,14 +340,10 @@ func TestClippedItemsHaveWholeBodies(t *testing.T) {
 	m := startManager(t, st, pager)
 	waitHistory(t, m, sum.ID, HistoryLoaded)
 	d, err := m.CompactDetail(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	// The long message fills a page of its own.
 	older, err := m.CompactHistoryPage(sum.ID, "", *d.HistoryBefore, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	clipped := map[string]bool{}
 	for _, it := range append(older.Items, d.Items...) {
 		clipped[it.ID] = it.Clipped
@@ -392,9 +366,7 @@ func TestClippedItemsHaveWholeBodies(t *testing.T) {
 	refs := []bodyRef{{"", "long"}, {"", "big"}, {"", "clipped"}}
 	m.warmDetailBodies(sum.ID, "", refs)
 	sub, frames, err := m.subscribeDetail(sum.ID, "", refs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m.Unsubscribe(sub)
 	n := 0
 	for _, part := range frames {
@@ -418,9 +390,7 @@ func TestSettledClippedToolIsSentWhole(t *testing.T) {
 	running := agentapi.Item{ID: "tool", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolRunning}}
 	conv.EmitItem(running)
 	sub, _, err := m.subscribeDetail(sum.ID, "", []bodyRef{{"", "tool"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	output := strings.Repeat("o", 100<<10)
 	whole := running
@@ -461,9 +431,7 @@ func TestArchivePagingFollowsAnOpenConversation(t *testing.T) {
 	}
 	emit(2100)
 	d, err := m.CompactDetail(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if d.HistoryTruncated || !d.Open {
 		t.Fatalf("open conversation: truncated %v, open %v", d.HistoryTruncated, d.Open)
 	}
@@ -545,9 +513,7 @@ func compactIDs(subs []compactSubagent) []string {
 func walkSubagents(t *testing.T, m *Manager, id string) (ids, cursors []string) {
 	t.Helper()
 	d, err := m.CompactDetail(id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	ids = compactIDs(d.Subagents)
 	for before := d.SubagentsBefore; before != ""; {
 		cursors = append(cursors, before)
@@ -573,9 +539,7 @@ func TestSubagentListPagesToTheFirstRecordedOneAcrossRestarts(t *testing.T) {
 		all = append(all, sa.ID)
 	}
 	d, err := m.CompactDetail(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	// The newest 200 are held; the list says older ones can be read.
 	if len(d.Subagents) != maxSubagents || d.Subagents[0].ID != "sa-250" || d.SubagentsBefore != archiveCursor("sa-250") {
 		t.Fatalf("held %d subagents from %s, before %q", len(d.Subagents), d.Subagents[0].ID, d.SubagentsBefore)
@@ -612,15 +576,11 @@ func TestSubagentListPagesToTheFirstRecordedOneAcrossRestarts(t *testing.T) {
 	}
 
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test", Assets: fstest.MapFS{"index.html": {Data: []byte("app")}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m}
 	path := "/api/sessions/" + sum.ID + "/subagents"
-	if w := ts.do("GET", path+"?before="+url.QueryEscape(cursors[0]), ""); w.Code != 401 {
-		t.Fatalf("unauthenticated page = %d", w.Code)
-	}
+	ts.want(t, 401, "GET", path+"?before="+url.QueryEscape(cursors[0]), "")
 	w := ts.do("GET", path+"?before="+url.QueryEscape(cursors[0]), "", withCookie(ts))
 	var got compactSubagentPage
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 || len(got.Subagents) != subagentPageRecords || got.Subagents[0].ID != "sa-150" || got.Before != archiveCursor("sa-150") {
@@ -632,9 +592,7 @@ func TestSubagentListPagesToTheFirstRecordedOneAcrossRestarts(t *testing.T) {
 		}
 	}
 
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	restarted := startManager(t, st, pager)
 	waitHistory(t, restarted, sum.ID, HistoryLoaded)
 	if again, cursorsAgain := walkSubagents(t, restarted, sum.ID); !slices.Equal(again, all) || !slices.Equal(cursorsAgain, cursors) {
@@ -650,9 +608,7 @@ func TestSubagentOnlyTheRecordListsOpens(t *testing.T) {
 		t.Fatal("sa-005 is held")
 	}
 	sa, err := m.CompactSubagent(sum.ID, "sa-005")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if sa.Subagent.ID != "sa-005" || sa.Subagent.Status != agentapi.SubagentCompleted || sa.Subagent.ResultSummary != "result sa-005" || !sa.Archive || len(sa.Items) != 50 || sa.Items[49].ID != "sa-005-59" {
 		t.Fatalf("subagent detail: %+v, archive %v, %d items", sa.Subagent, sa.Archive, len(sa.Items))
 	}
@@ -674,9 +630,7 @@ func TestSubagentOnlyTheRecordListsOpens(t *testing.T) {
 	m.archive.forget(sum.ID)
 	m.warmDetailBodies(sum.ID, "sa-005", nil)
 	sub, frames, err := m.subscribeDetail(sum.ID, "sa-005", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m.Unsubscribe(sub)
 	snap := frames[0].payload.(detailSnapshot)
 	if snap.Subagent == nil || snap.Subagent.ID != "sa-005" || !snap.Archive || snap.HistoryTruncated || len(snap.Items) != 50 || snap.Items[0].ID != "sa-005-10" {
@@ -711,9 +665,7 @@ func TestSubagentListPagesAnOpenConversation(t *testing.T) {
 	}
 	pager.SetHistory(sum.ConversationID, record)
 	d, err := m.CompactDetail(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(d.Subagents) != maxSubagents || d.Subagents[0].ID != "sa-000" || d.Subagents[1].ID != "sa-052" || d.SubagentsBefore != archiveCursor("sa-052") {
 		t.Fatalf("held %v.., before %q", compactIDs(d.Subagents[:2]), d.SubagentsBefore)
 	}
@@ -791,9 +743,7 @@ func TestArchiveReadFailuresKeepTheRecordReachable(t *testing.T) {
 	}
 
 	m.archive.forget(sum.ID)
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	for len(m.reads) < cap(m.reads) {
 		m.reads <- struct{}{}
 	}
@@ -825,9 +775,7 @@ func TestArchivePagingStartsAfterLeadingReasoning(t *testing.T) {
 		t.Fatalf("first retained item %s is %s", held[0].ID, held[0].Kind)
 	}
 	d, err := m.CompactDetail(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	ids, cursors, _ := walkBack(t, m, sum.ID, "", d.Items, *d.HistoryBefore)
 	if !slices.Equal(ids, recordIDs(record, "")) || !slices.Contains(cursors, archiveCursor("item-0711")) {
 		t.Fatalf("walked %d items with cursors %v", len(ids), cursors)
@@ -885,9 +833,7 @@ func TestSettledClippedBodyNeedsAUsableRecord(t *testing.T) {
 			running := agentapi.Item{ID: "tool", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolRunning}}
 			conv.EmitItem(running)
 			sub, _, err := m.subscribeDetail(sum.ID, "", []bodyRef{{"", "tool"}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			recorded := running
 			recorded.Tool = &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted, Output: "recorded " + output}
 			pager.SetHistory(sum.ConversationID, agentapi.History{Items: []agentapi.Item{recorded}})
@@ -937,9 +883,7 @@ func TestSettledClippedBodyNeedsAUsableRecord(t *testing.T) {
 				})
 			}
 			// Shutdown waits for a record read the settled item started.
-			if err := m.Shutdown(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, m.Shutdown(context.Background()))
 			var outputs []string
 			for drained := false; !drained; {
 				select {
@@ -995,9 +939,7 @@ func TestOlderSubagentsEdgesAndFailures(t *testing.T) {
 	record := subagentRecord(250)
 	record.Subagents[20].Status = agentapi.SubagentIdle
 	first, pager, st, sum := archivedTask(t, record, true)
-	if err := first.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, first.Shutdown(context.Background()))
 	m := startManager(t, st, &failingSubagents{Pager: pager, errs: map[string]error{
 		"sa-030": errors.New("disk on fire"),
 		"sa-031": newError(http.StatusTooManyRequests, "slow down"),

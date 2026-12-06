@@ -46,14 +46,10 @@ func TestHarnessUsageOwnershipPersistenceAndPrivacy(t *testing.T) {
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	m, ledger := harnessTestManager(t, now)
 	m.recordTokensLocked("copilot", agentapi.TokenUsage{Model: "test-model", Time: now, Input: 100, Output: 20})
-	if err := m.recordCopilotUsageSession("uam-session", true); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.recordCopilotUsageSession("uam-session", true))
 	// Before adoption, this was an external session: that history must survive.
 	m.now = func() time.Time { return now.Add(time.Minute) }
-	if err := m.recordCopilotUsageSession("adopted-session", true); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.recordCopilotUsageSession("adopted-session", true))
 	m.now = func() time.Time { return now.Add(2 * time.Minute) }
 	events := []coremodel.UsageEvent{
 		harnessTestEvent("copilot", "uam-session", "owned", now.Add(time.Second), 100, 20),
@@ -71,13 +67,9 @@ func TestHarnessUsageOwnershipPersistenceAndPrivacy(t *testing.T) {
 			Activity:     []coremodel.ActivityEvent{{Tool: "copilot", Name: "PRIVATE-CANARY"}},
 			TurnContexts: []coremodel.TurnContext{{}}, CodeChanges: []coremodel.CodeChange{{}},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 	}
-	if err := m.refreshHarnessUsage(context.Background(), ledger.Reader, false); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.refreshHarnessUsage(context.Background(), ledger.Reader, false))
 	got := m.TokenUsage()
 	if got.Periods["today"].Total.Total != 144 || got.Collection.Status != "partial" {
 		t.Fatalf("SDK + external only: %+v", got)
@@ -91,12 +83,8 @@ func TestHarnessUsageOwnershipPersistenceAndPrivacy(t *testing.T) {
 			t.Fatal("usage stored raw content")
 		}
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
-	if err := ledger.Close(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
+	noErr(t, ledger.Close())
 	again := NewManager(m.store, nil)
 	again.now = m.now
 	again.usageHome = m.usageHome
@@ -113,16 +101,12 @@ func TestHarnessUsageOwnershipPersistenceAndPrivacy(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if err := again.refreshHarnessUsage(context.Background(), next.Reader, false); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, again.refreshHarnessUsage(context.Background(), next.Reader, false))
 	if !reflect.DeepEqual(got.Periods, again.TokenUsage().Periods) {
 		t.Fatal("restart changed counts")
 	}
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(filepath.Dir(m.store.Path()), "web-token-usage.db")+"?mode=ro")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)
@@ -149,9 +133,7 @@ func TestHarnessUsageCostsAndCache(t *testing.T) {
 	if _, err := (usageOnlyStore{Ledger: ledger, m: m}).ApplyBatch(context.Background(), corestore.ObservationBatch{Events: []coremodel.UsageEvent{claude, open, crush}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.refreshHarnessUsage(context.Background(), ledger.Reader, false); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.refreshHarnessUsage(context.Background(), ledger.Reader, false))
 	m.settings.TokenPrices = map[string]map[string]store.WebTokenPrice{"claude-code": {"test-model": {Input: new(2.0), Output: new(10.0), CacheRead: new(0.0)}}}
 	p := m.TokenUsage().Periods["today"]
 	if p.Total.Total != 1_100_015 || p.Total.Input != 1_000_010 || p.Total.Output != 100_005 || p.CostUSD == nil || *p.CostUSD != 2.5 || p.UnpricedModels != 1 {
@@ -176,9 +158,7 @@ func TestHarnessUsageTerminalHandoff(t *testing.T) {
 		active bool
 	}{{0, true}, {2, false}, {4, true}, {6, false}} {
 		m.now = func() time.Time { return now.Add(time.Duration(step.minute) * time.Minute) }
-		if err := m.recordCopilotUsageSession("shared-session", step.active); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, m.recordCopilotUsageSession("shared-session", step.active))
 	}
 	// Parent and subagent SDK usage is already included in the daily ledger.
 	m.recordTokensLocked("copilot", agentapi.TokenUsage{Model: "test-model", Input: 20})
@@ -191,9 +171,7 @@ func TestHarnessUsageTerminalHandoff(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := m.refreshHarnessUsage(context.Background(), ledger.Reader, false); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.refreshHarnessUsage(context.Background(), ledger.Reader, false))
 	if got := m.TokenUsage(); got.Periods["today"].Total.Total != 40 || got.Collection.Status != "ready" {
 		t.Fatalf("terminal handoff: %+v", got)
 	}
@@ -209,33 +187,21 @@ func TestHarnessUsageFailedOwnershipDoesNotHideTerminalUsage(t *testing.T) {
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	m, ledger := harnessTestManager(t, now)
 	path := m.tokenLedgerPath()
-	if err := os.Rename(path, path+".saved"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(path, 0700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Rename(path, path+".saved"))
+	noErr(t, os.Mkdir(path, 0700))
 	if err := m.recordCopilotUsageSession("failed-session", true); err == nil {
 		t.Fatal("ownership accepted failed persistence")
 	}
 	if m.copilotOwnedAtLocked("failed-session", now.Add(time.Second)) {
 		t.Fatal("failed start retained ownership")
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(path+".saved", path); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(path))
+	noErr(t, os.Rename(path+".saved", path))
+	noErr(t, m.flush())
 	if _, err := (usageOnlyStore{Ledger: ledger, m: m}).ApplyBatch(context.Background(), corestore.ObservationBatch{Events: []coremodel.UsageEvent{harnessTestEvent("copilot", "failed-session", "terminal", now.Add(time.Second), 10, 0)}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.refreshHarnessUsage(context.Background(), ledger.Reader, false); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.refreshHarnessUsage(context.Background(), ledger.Reader, false))
 	if got := m.TokenUsage().Periods["today"].Total.Total; got != 10 {
 		t.Fatalf("terminal tokens after failed ownership: %d", got)
 	}
@@ -272,14 +238,10 @@ func TestHarnessUsageCollectsMultipleHarnesses(t *testing.T) {
 		root := t.TempDir()
 		path := filepath.Join(root, "fixture.jsonl")
 		if f.a.ID() == "claude-code" {
-			if err := os.Mkdir(filepath.Join(root, "projects"), 0700); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Mkdir(filepath.Join(root, "projects"), 0700))
 			path = filepath.Join(root, "projects", "fixture.jsonl")
 		}
-		if err := os.WriteFile(path, []byte(f.text+"\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(path, []byte(f.text+"\n"), 0600))
 		sourcePath := path
 		if f.a.ID() == "claude-code" {
 			sourcePath = root
@@ -292,9 +254,7 @@ func TestHarnessUsageCollectsMultipleHarnesses(t *testing.T) {
 			t.Fatalf("collect: %+v, %v", stats, err)
 		}
 	}
-	if err := m.refreshHarnessUsage(context.Background(), ledger.Reader, false); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.refreshHarnessUsage(context.Background(), ledger.Reader, false))
 	p := m.TokenUsage().Periods["today"]
 	if len(p.Models) != 2 || p.Total.Total != 2200 || p.Total.Input != 2000 || p.Total.CacheRead != 1200 {
 		t.Fatalf("parsed and deduplicated: %+v", p)
@@ -303,9 +263,7 @@ func TestHarnessUsageCollectsMultipleHarnesses(t *testing.T) {
 
 func TestHarnessUsageCalendarWindows(t *testing.T) {
 	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	old := time.Local
 	time.Local = loc
 	t.Cleanup(func() { time.Local = old })
@@ -319,9 +277,7 @@ func TestHarnessUsageCalendarWindows(t *testing.T) {
 	if _, err := ledger.InsertEvents(context.Background(), events); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.refreshHarnessUsage(context.Background(), ledger.Reader, false); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.refreshHarnessUsage(context.Background(), ledger.Reader, false))
 	for period, want := range map[string]int64{"today": 2, "7d": 4, "30d": 6, "lifetime": 7} {
 		if got := m.TokenUsage().Periods[period].Total.Total; got != want {
 			t.Fatalf("%s: %d != %d", period, got, want)

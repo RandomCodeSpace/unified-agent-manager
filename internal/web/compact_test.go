@@ -35,9 +35,7 @@ func (m *Manager) CompactOlderHistory(id, agent, before string) (compactHistoryP
 func compactFrame(t *testing.T, part initialDetailFrame) frame {
 	t.Helper()
 	raw, err := encodeFrame(part.event, part.payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return parseFrame(t, raw)
 }
 
@@ -211,9 +209,7 @@ func TestCompactPagesAndLegacyOptIn(t *testing.T) {
 	}
 	w := ts.do("GET", path+"?view=compact-v1", "", withCookie(ts))
 	var d compactSessionDetail
-	if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &d))
 	if w.Code != 200 || d.Epoch == "" || d.Representation != compactRepresentation || !d.DetailStream || len(d.Items) != 50 || strings.Contains(w.Body.String(), "private-output") {
 		t.Fatalf("compact response %d %d items", w.Code, len(d.Items))
 	}
@@ -253,9 +249,7 @@ func TestCompactPagesAndLegacyOptIn(t *testing.T) {
 		t.Fatal("child older page")
 	}
 	_, raw, err := ts.m.subscribeView(sum.ID, true, true, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	f := parseFrame(t, raw)
 	var epoch, repr string
 	decodeField(t, f, "epoch", &epoch)
@@ -284,13 +278,9 @@ func TestCompactDetailBodiesOrderingCompletionAndIdentity(t *testing.T) {
 	m.upsertItemLocked(s, makeItem("helper", "child", agentapi.ToolCompleted), false)
 	m.mu.Unlock()
 	main, _, err := m.subscribeView(sum.ID, true, true, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	detail, initial, err := m.subscribeDetail(sum.ID, "helper", []bodyRef{{"", "same"}, {"helper", "same"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(initial) != 4 {
 		t.Fatalf("initial resources %d", len(initial))
 	}
@@ -419,12 +409,8 @@ func TestCompactReadAuthMissingAndInterestValidation(t *testing.T) {
 	ts.m.upsertItemLocked(ts.m.sessions[sum.ID], agentapi.Item{ID: "body", Kind: agentapi.ItemAssistant, Text: "retained"}, false)
 	ts.m.mu.Unlock()
 	path := "/api/sessions/" + sum.ID + "/items/body"
-	if w := ts.do("GET", path, " "); w.Code != 401 {
-		t.Fatalf("body auth %d", w.Code)
-	}
-	if w := ts.do("GET", "/api/events/detail?session="+sum.ID+"&item=%5B%22%22,%22body%22%5D", ""); w.Code != 401 {
-		t.Fatalf("stream auth %d", w.Code)
-	}
+	ts.want(t, 401, "GET", path, " ")
+	ts.want(t, 401, "GET", "/api/events/detail?session="+sum.ID+"&item=%5B%22%22,%22body%22%5D", "")
 	w := ts.do("GET", path, "", withCookie(ts))
 	var body itemBody
 	_ = json.Unmarshal(w.Body.Bytes(), &body)
@@ -432,9 +418,7 @@ func TestCompactReadAuthMissingAndInterestValidation(t *testing.T) {
 		t.Fatalf("body response %d %+v", w.Code, body)
 	}
 	for _, suffix := range []string{"missing/items/body", sum.ID + "/items/missing", sum.ID + "/items/body?agent_id=wrong"} {
-		if w := ts.do("GET", "/api/sessions/"+suffix, "", withCookie(ts)); w.Code != 404 {
-			t.Fatalf("missing read %d", w.Code)
-		}
+		ts.want(t, 404, "GET", "/api/sessions/"+suffix, "", withCookie(ts))
 	}
 	valid := "?session=" + sum.ID + "&item=" + url.QueryEscape(`["","body"]`)
 	for _, q := range []string{"?session=" + sum.ID, valid + "&item=" + url.QueryEscape(`["","body"]`), "?session=" + sum.ID + "&item=bad", valid + strings.Repeat("&item="+url.QueryEscape(`["","other"]`), 8)} {
@@ -464,9 +448,7 @@ func TestCompactReconnectCoversLoadedAgentRangeAndTrims(t *testing.T) {
 	m.mu.Unlock()
 	before := base64.RawURLEncoding.EncodeToString([]byte("old-000"))
 	sub, initial, err := m.subscribeDetailRange(sum.ID, "helper", nil, before)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	count := 0
 	corrected := false
 	barrier := compactFrame(t, initial[0]).seq
@@ -497,9 +479,7 @@ func TestCompactReconnectCoversLoadedAgentRangeAndTrims(t *testing.T) {
 	s.rebuildIndex()
 	m.mu.Unlock()
 	sub, initial, err = m.subscribeDetailRange(sum.ID, "helper", nil, before)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var truncated bool
 	decodeField(t, compactFrame(t, initial[0]), "history_truncated", &truncated)
 	if !truncated {
@@ -542,9 +522,7 @@ func TestCompactPreviewEvictionAndBodyTrimCleanup(t *testing.T) {
 	m.upsertItemLocked(s, agentapi.Item{ID: "tool", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash"}}, false)
 	m.mu.Unlock()
 	sub, _, err := m.subscribeDetail(sum.ID, "", []bodyRef{{"", "tool"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m.mu.Lock()
 	m.publishItemsTrimmedLocked(s, []trimmedItem{{ID: "tool"}})
 	if len(sub.bodies) != 0 {
@@ -564,9 +542,7 @@ func TestCompactDetailSlowSubscriberBound(t *testing.T) {
 	m.upsertItemLocked(s, agentapi.Item{ID: "thought", Kind: agentapi.ItemReasoning, Text: "start"}, false)
 	m.mu.Unlock()
 	sub, _, err := m.subscribeDetail(sum.ID, "", []bodyRef{{"", "thought"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m.mu.Lock()
 	for range subscriberQueue + 1 {
 		m.applyDeltaLocked(s, agentapi.Delta{ItemID: "thought", Kind: agentapi.ItemReasoning, Text: "x"})
@@ -593,16 +569,12 @@ func TestCompactBodyResumeCoversHiddenMutationsAndHistory(t *testing.T) {
 	m.upsertItemLocked(s, it, false)
 	m.mu.Unlock()
 	first, err := m.ItemBody(sum.ID, "", "thought")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	ref := bodyRef{"", "thought"}
 	check := func(epoch string, seq uint64, want string) {
 		t.Helper()
 		sub, initial, err := m.subscribeDetailKnown(sum.ID, "", []bodyRef{ref}, "", epoch, map[bodyRef]uint64{ref: seq})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		defer m.Unsubscribe(sub)
 		if len(initial) != 3 || initial[1].event != want {
 			t.Fatalf("resume epoch%q seq%d got%s want%s", epoch, seq, initial[1].event, want)
@@ -708,16 +680,12 @@ func TestCompactForwardHistoryWalkAndLimits(t *testing.T) {
 	m.applyHistoryLocked(s, agentapi.History{Items: items}, false)
 	m.mu.Unlock()
 	recent, err := m.CompactDetail(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	before := *recent.HistoryBefore
 	var oldest compactHistoryPage
 	for before != "" {
 		oldest, err = m.CompactOlderHistory(sum.ID, "", before)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		before = oldest.Before
 	}
 	got := append([]compactItem{}, oldest.Items...)
@@ -728,9 +696,7 @@ func TestCompactForwardHistoryWalkAndLimits(t *testing.T) {
 	m.mu.Unlock()
 	for after != "" {
 		page, err := m.CompactHistoryPage(sum.ID, "", "", after)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		raw, _ := json.Marshal(page.Items)
 		if len(page.Items) == 0 || len(page.Items) > historyPageItems || len(raw) > historyPageBytes+2 || page.Epoch != recent.Epoch {
 			t.Fatal("invalid forward page bounds")
@@ -830,9 +796,7 @@ func TestCompactDetailWindowSkipsEvictedGap(t *testing.T) {
 	m.mu.Unlock()
 	cursor := func(id string) string { return base64.RawURLEncoding.EncodeToString([]byte(id)) }
 	sub, initial, err := m.subscribeDetailWindow(sum.ID, "helper", nil, cursor("row-0400"), cursor("row-0549"), "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	snapshot := compactFrame(t, initial[0])
 	var rangeMode bool
@@ -889,9 +853,7 @@ func TestCompactDetailWindowSkipsEvictedGap(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		var reset, truncated bool
 		f := compactFrame(t, parts[0])
 		decodeField(t, f, "range_reset", &reset)
@@ -978,9 +940,7 @@ func TestCompactWindowAccountingMatchesBrowser(t *testing.T) {
 	} {
 		projected := projectItem(it)
 		raw, err := json.Marshal(projected)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		var wire any
 		if err = json.Unmarshal(raw, &wire); err != nil {
 			t.Fatal(err)

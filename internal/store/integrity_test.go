@@ -16,119 +16,53 @@ func writeV1Config(t *testing.T, path string, sessions map[string]any) {
 	t.Helper()
 	old := map[string]any{"schema_version": 1, "sessions": sessions}
 	data, err := json.Marshal(old)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
+	ok(t, os.WriteFile(path, data, 0o600))
 }
 
-func TestMigrateV1_DeadSessionName_BecomesClosedByUser(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "sessions.json")
-	writeV1Config(t, path, map[string]any{
-		"claude:dead1234": map[string]any{
-			"id":           "dead1234",
-			"agent":        "claude",
-			"tmux_session": "uam-claude-dead1234",
-		},
-	})
-	s, err := Open(path)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	// Probe reports the pane is gone -> the record was a user-stopped session.
-	s.SetSessionProbe(func(string) bool { return false })
-
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	rec, ok := cfg.Sessions["claude:dead1234"]
-	if !ok {
-		t.Fatalf("session lost during migration: %+v", cfg.Sessions)
-	}
-	if rec.Status != StatusClosedByUser {
-		t.Fatalf("status = %q, want %q (dead v1 pane must become closed-by-user)", rec.Status, StatusClosedByUser)
-	}
-}
-
-func TestMigrateV1_LiveSessionName_StaysActive(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "sessions.json")
-	writeV1Config(t, path, map[string]any{
-		"claude:live1234": map[string]any{
-			"id":           "live1234",
-			"agent":        "claude",
-			"tmux_session": "uam-claude-live1234",
-		},
-	})
-	s, err := Open(path)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	// Probe reports the pane is alive (reboot survivor) -> keep it Active.
-	s.SetSessionProbe(func(name string) bool { return name == "uam-claude-live1234" })
-
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	rec := cfg.Sessions["claude:live1234"]
-	if rec.Status != StatusActive {
-		t.Fatalf("status = %q, want %q (live v1 pane must stay active)", rec.Status, StatusActive)
-	}
-}
-
-func TestMigrateWithNilProbe_FallsBackToActive(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "sessions.json")
-	writeV1Config(t, path, map[string]any{
-		"claude:noprobe1": map[string]any{
-			"id":           "noprobe1",
-			"agent":        "claude",
-			"tmux_session": "uam-claude-noprobe1",
-		},
-	})
-	s, err := Open(path)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	// No probe set -> conservative fallback keeps the legacy Active behavior.
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if got := cfg.Sessions["claude:noprobe1"].Status; got != StatusActive {
-		t.Fatalf("status = %q, want %q (nil probe must fall back to active)", got, StatusActive)
-	}
-}
-
-func TestMigrateV1_DoesNotOverrideExplicitStatus(t *testing.T) {
-	// A v1 record that already carries an explicit status must be left alone;
-	// reclassification only targets the Statusless records.
-	dir := t.TempDir()
-	path := filepath.Join(dir, "sessions.json")
-	writeV1Config(t, path, map[string]any{
-		"claude:explicit": map[string]any{
-			"id":           "explicit",
-			"agent":        "claude",
-			"tmux_session": "uam-claude-explicit",
-			"status":       string(StatusActive),
-		},
-	})
-	s, err := Open(path)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	s.SetSessionProbe(func(string) bool { return false })
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if got := cfg.Sessions["claude:explicit"].Status; got != StatusActive {
-		t.Fatalf("status = %q, want %q (explicit status must survive)", got, StatusActive)
+func TestMigrateV1ReclassifiesStatuslessRecordsByProbe(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status string            // the v1 record's own status; "" for none
+		probe  func(string) bool // nil sets none
+		want   Status
+	}{
+		// The probe reports the pane is gone: the record was a user-stopped session.
+		{"dead v1 pane must become closed-by-user", "", func(string) bool { return false }, StatusClosedByUser},
+		// The probe reports the pane is alive (reboot survivor): keep it Active.
+		{"live v1 pane must stay active", "", func(name string) bool { return name == "uam-claude-v1record" }, StatusActive},
+		// No probe set: the conservative fallback keeps the legacy Active behavior.
+		{"nil probe must fall back to active", "", nil, StatusActive},
+		// A v1 record that already carries an explicit status must be left alone;
+		// reclassification only targets the Statusless records.
+		{"explicit status must survive", string(StatusActive), func(string) bool { return false }, StatusActive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "sessions.json")
+			rec := map[string]any{"id": "v1record", "agent": "claude", "tmux_session": "uam-claude-v1record"}
+			if tc.status != "" {
+				rec["status"] = tc.status
+			}
+			writeV1Config(t, path, map[string]any{"claude:v1record": rec})
+			s, err := Open(path)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			if tc.probe != nil {
+				s.SetSessionProbe(tc.probe)
+			}
+			cfg, err := s.Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			got, found := cfg.Sessions["claude:v1record"]
+			if !found {
+				t.Fatalf("session lost during migration: %+v", cfg.Sessions)
+			}
+			if got.Status != tc.want {
+				t.Fatalf("status = %q, want %q (%s)", got.Status, tc.want, tc.name)
+			}
+		})
 	}
 }
 
@@ -148,16 +82,10 @@ func TestLoadNewerSchemaIsPreservedNotClobbered(t *testing.T) {
 		"future_only":    map[string]any{"some": "value"},
 	}
 	data, err := json.MarshalIndent(future, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
+	ok(t, os.WriteFile(path, data, 0o600))
 	original, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 
 	s, err := Open(path)
 	if err != nil {
@@ -179,9 +107,7 @@ func TestLoadNewerSchemaIsPreservedNotClobbered(t *testing.T) {
 	}
 	// The on-disk file must be byte-identical (unknown field intact).
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !bytes.Equal(original, after) {
 		t.Fatalf("newer-schema file mutated on disk:\nbefore=%s\nafter=%s", original, after)
 	}
@@ -199,12 +125,8 @@ func TestEqualSchemaUnknownFieldsPreserved(t *testing.T) {
 		"experimental":   "keep-me",
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
+	ok(t, os.WriteFile(path, data, 0o600))
 
 	s, err := Open(path)
 	if err != nil {
@@ -221,9 +143,7 @@ func TestEqualSchemaUnknownFieldsPreserved(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(after, &m); err != nil {
 		t.Fatalf("re-saved file is not valid JSON: %v", err)
@@ -313,12 +233,8 @@ func TestLoadNewerSchemaStillDropsInvalidAndCoercesRecords(t *testing.T) {
 		"ui": map[string]any{"sort": "state", "peek_width": 60},
 	}
 	data, err := json.MarshalIndent(future, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
+	ok(t, os.WriteFile(path, data, 0o600))
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -337,9 +253,7 @@ func TestLoadNewerSchemaStillDropsInvalidAndCoercesRecords(t *testing.T) {
 		t.Fatalf("mode = %q, want %q (newer-schema load must still coerce)", rec.Mode, ModeSafe)
 	}
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if !bytes.Equal(data, after) {
 		t.Fatalf("newer-schema file mutated on disk:\nbefore=%s\nafter=%s", data, after)
 	}

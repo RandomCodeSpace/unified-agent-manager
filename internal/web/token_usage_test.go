@@ -34,9 +34,7 @@ func TestTokenUsagePeriodsAndPersistence(t *testing.T) {
 			t.Fatalf("%s = %+v, want %+v with 3 separate models", period, p, want)
 		}
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	info, err := os.Stat(m.tokenLedgerPath())
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("ledger permissions: %v, %v", info, err)
@@ -58,9 +56,7 @@ func TestTokenUsageSinkAndUtility(t *testing.T) {
 		report(agentapi.UtilityUsage{InputTokens: 50, OutputTokens: 3, Tokens: []agentapi.TokenUsage{{Model: "actual-model", Input: 50, Output: 3, CacheRead: 30}}})
 		return "ok", nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	// Estimates from a provider with no usage report never enter these totals.
 	_, _ = m.runUtility(context.Background(), UtilityCall{Provider: "fake", Model: "auto"}, "test", func(context.Context, func(agentapi.UtilityUsage)) (string, error) { return "ok", nil })
 	p := m.TokenUsage().Periods["today"]
@@ -75,12 +71,8 @@ func TestTokenLedgerWriteFailureRefusesNoPrompt(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	path := m.tokenLedgerPath()
-	if err := os.RemoveAll(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(path, 0700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.RemoveAll(path))
+	noErr(t, os.Mkdir(path, 0700))
 	m.mu.Lock()
 	m.recordTokensLocked("p", agentapi.TokenUsage{Model: "m", Input: 1})
 	m.mu.Unlock()
@@ -97,27 +89,19 @@ func TestTokenUsageWriteFailureAndInvalidLedger(t *testing.T) {
 	m := NewManager(st, nil)
 	m.loadTokenLedger()
 	path := m.tokenLedgerPath()
-	if err := os.Mkdir(path, 0700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(path, 0700))
 	m.recordTokensLocked("p", agentapi.TokenUsage{Model: "m", Input: 1})
 	if err := m.flush(); err == nil {
 		t.Fatal("write failure hidden")
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(path))
+	noErr(t, m.flush())
 	again := NewManager(st, nil)
 	again.loadTokenLedger()
 	if again.TokenUsage().Periods["lifetime"].Total.Input != 1 {
 		t.Fatal("failed write lost tokens")
 	}
-	if err := os.WriteFile(filepath.Clean(path), []byte("{bad"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Clean(path), []byte("{bad"), 0600))
 	damaged := NewManager(st, nil)
 	damaged.loadTokenLedger()
 	if damaged.tokens.Version != 1 || len(damaged.tokens.Days) != 0 {
@@ -137,9 +121,7 @@ func TestDamagedTokenLedgerIsSetAsideAndTheServiceStarts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			st := openTestStore(t)
 			path := filepath.Join(filepath.Dir(st.Path()), "web-token-usage.json")
-			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(path, []byte(content), 0o600))
 			m := startManager(t, st)
 			backups, _ := filepath.Glob(path + ".bak.*")
 			if len(backups) != 1 {
@@ -151,9 +133,7 @@ func TestDamagedTokenLedgerIsSetAsideAndTheServiceStarts(t *testing.T) {
 			m.mu.Lock()
 			m.recordTokensLocked("p", agentapi.TokenUsage{Model: "m", Input: 1})
 			m.mu.Unlock()
-			if err := m.flush(); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, m.flush())
 			again := NewManager(st, nil)
 			again.loadTokenLedger()
 			if again.TokenUsage().Periods["lifetime"].Total.Input != 1 {
@@ -175,9 +155,7 @@ func TestTokenUsageAPI(t *testing.T) {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
 	var report TokenUsageReport
-	if err := json.Unmarshal(w.Body.Bytes(), &report); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &report))
 	if len(report.Periods) != 4 || report.Since.IsZero() || report.Periods["today"].Models == nil {
 		t.Fatalf("empty report: %+v", report)
 	}

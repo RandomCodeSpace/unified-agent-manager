@@ -22,18 +22,14 @@ func chartTask(t *testing.T, m *Manager, prov *agenttest.Provider, mode string) 
 	t.Helper()
 	dir := t.TempDir()
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, dir), Name: "task", Mode: mode})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return sum, prov.Last(), dir
 }
 
 func chartCall(t *testing.T, conv *agenttest.Conversation, callID, args string) agentapi.HostToolResult {
 	t.Helper()
 	res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: chartToolName, CallID: callID, Arguments: json.RawMessage(args)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return res
 }
 
@@ -41,18 +37,14 @@ func chartCall(t *testing.T, conv *agenttest.Conversation, callID, args string) 
 // callID, as an earlier uam_chart did for a command chart.
 func storeChart(t *testing.T, m *Manager, taskID, callID string, c Chart) {
 	t.Helper()
-	if err := writePrivateJSON(m.uploadRoot(), m.chartFile(taskID, callID), c); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, writePrivateJSON(m.uploadRoot(), m.chartFile(taskID, callID), c))
 }
 
 // commandChart is a chart an earlier uam drew from spec's command, run in dir.
 func commandChart(t *testing.T, spec ChartSpec, dir string) Chart {
 	t.Helper()
 	data, err := readChart(context.Background(), spec, dir, chartInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return Chart{ChartSpec: spec, ChartData: data}
 }
 
@@ -67,9 +59,7 @@ func pinCount(m *Manager, projectID string) int {
 
 func writeFile(t *testing.T, path, text string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(path, []byte(text), 0o600))
 }
 
 // Concurrent charts reads (every Project's charts view opened at once)
@@ -112,9 +102,7 @@ func TestPinnedChartsConcurrentCallsShareReads(t *testing.T) {
 	}
 	time.Sleep(50 * time.Millisecond)
 	close(release)
-	if err := <-wrote; err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, <-wrote)
 	for range callers {
 		if got := <-results; len(got) != 1 || got[0].Title != "First" {
 			t.Fatalf("pinned = %+v, want the pin made before the call", got)
@@ -174,9 +162,7 @@ func TestUnshownPinsNeitherCountNorFill(t *testing.T) {
 	if cfg, err := st.Load(); err != nil || len(cfg.WebProjects[task.ProjectID].Charts) != maxPinnedCharts+1 || cfg.WebProjects[task.ProjectID].Charts[0].Kind != "radar" {
 		t.Fatalf("stored pins = %+v, %v", cfg.WebProjects[task.ProjectID].Charts, err)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if n := pinCount(startManager(t, st, prov), task.ProjectID); n != 1 {
 		t.Fatalf("project charts after a restart = %d, want 1", n)
 	}
@@ -240,9 +226,7 @@ func TestOwnerPinOfACommandChartRunsOnlyOnRefresh(t *testing.T) {
 		t.Fatalf("pinned = %+v, %v", list, err)
 	}
 
-	if err := m.UnpinChart(task.ProjectID, pin.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.UnpinChart(task.ProjectID, pin.ID))
 	if list, err := m.PinnedCharts(task.ProjectID); err != nil || len(list) != 0 || pinCount(m, task.ProjectID) != 0 {
 		t.Fatalf("after unpin = %+v, %v", list, err)
 	}
@@ -270,9 +254,7 @@ func TestStoredPinNotByTheOwnerNeverRuns(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := writePrivateJSON(filepath.Dir(m.pinRoot()), m.pinFile(id), pinData{ChartData: ChartData{Labels: []string{"old"}, Series: []ChartSeries{{Name: "v", Values: []float64{2}}}}}); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, writePrivateJSON(filepath.Dir(m.pinRoot()), m.pinFile(id), pinData{ChartData: ChartData{Labels: []string{"old"}, Series: []ChartSeries{{Name: "v", Values: []float64{2}}}}}))
 	list, err := m.PinnedCharts(project)
 	if err != nil || len(list) != 1 || list[0].Command != "" || list[0].Format != "" || list[0].ByOwner || !slices.Equal(list[0].Labels, []string{"old"}) {
 		t.Fatalf("pinned = %+v, %v", list, err)
@@ -383,9 +365,7 @@ func TestChartReadsJSONOutput(t *testing.T) {
 	spec := ChartSpec{Title: "t", Kind: "line", X: "n", Y: []string{"v"}, Command: "x", Format: "json"}
 	for _, out := range []string{`[{"n":1,"v":2.5},{"n":2,"v":"3"}]`, "{\"n\":1,\"v\":2.5}\n{\"n\":2,\"v\":\"3\"}\n"} {
 		rows, fields, err := parseChartOutput("json", []byte(out))
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		labels, series, err := chartRows(spec, rows, fields)
 		if err != nil || !slices.Equal(labels, []string{"1", "2"}) || !slices.Equal(series[0].Values, []float64{2.5, 3}) {
 			t.Fatalf("%q: %q %+v %v", out, labels, series, err)

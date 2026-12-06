@@ -86,9 +86,7 @@ func TestNoticesFireOncePerTransition(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -123,9 +121,7 @@ func TestNoFinishedNoticeWhileTheQueueDrains(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	sum, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -166,9 +162,7 @@ func TestNeedsYouCountMatchesTheNeedsYouGroup(t *testing.T) {
 		t.Fatalf("needs you = %d, want 2 (%s asking, %s failed unread)", n, asking.ID, failed.ID)
 	}
 	sub, _, err := m.Subscribe(failed.ID) // a page opens the failed Task
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if n := count(); n != 1 {
 		t.Fatalf("needs you after opening the failed Task = %d, want 1", n)
 	}
@@ -188,9 +182,7 @@ func TestNeedsYouCountSurvivesARestart(t *testing.T) {
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := NewManager(st, []agentapi.Provider{prov})
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	crashed, crashConv := createSession(t, m, prov)
 	crashConv.EmitTurn(agentapi.TurnWorking, "")
 	_, stopConv := createSession(t, m, prov)
@@ -202,13 +194,9 @@ func TestNeedsYouCountSurvivesARestart(t *testing.T) {
 	readConv.EmitTurn(agentapi.TurnWorking, "")
 	readConv.EmitTurn(agentapi.TurnFailed, "boom")
 	sub, _, err := m.Subscribe(read.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m.Unsubscribe(sub)
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	// One record is as a crash mid-turn leaves it: still working.
 	if err := st.Update(func(cfg *store.Config) error {
 		for key, rec := range cfg.Sessions {
@@ -236,24 +224,16 @@ func TestNoFinishedNoticeWhenARestartedThreadReopens(t *testing.T) {
 	prov := agenttest.NewProvider("fake", allCaps)
 	st := openTestStore(t)
 	m := NewManager(st, []agentapi.Provider{prov})
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	sum, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	m2 := startManager(t, st, prov)
 	sub, _, err := m2.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m2.Unsubscribe(sub)
-	if err := m2.View(context.Background(), sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m2.View(context.Background(), sum.ID))
 	if got := notices(t, sub); len(got) != 0 {
 		t.Fatalf("notices after reopening a finished Thread: %+v", got)
 	}
@@ -303,9 +283,7 @@ type pushReceiver struct {
 func newPushReceiver(t *testing.T) *pushReceiver {
 	t.Helper()
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	auth := make([]byte, 16)
 	_, _ = rand.Read(auth)
 	return &pushReceiver{key: key, auth: auth}
@@ -328,18 +306,12 @@ func (r *pushReceiver) decrypt(t *testing.T, body []byte) []byte {
 	_ = binary.BigEndian.Uint32(body[16:20])
 	serverKey, ciphertext := body[21:21+idLen], body[21+idLen:]
 	pub, err := ecdh.P256().NewPublicKey(serverKey)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	secret, err := r.key.ECDH(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	info := append(append([]byte("WebPush: info\x00"), r.key.PublicKey().Bytes()...), serverKey...)
 	ikm, err := hkdf.Key(sha256.New, secret, r.auth, string(info), 32)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	cek, _ := hkdf.Key(sha256.New, ikm, salt, "Content-Encoding: aes128gcm\x00", 16)
 	nonce, _ := hkdf.Key(sha256.New, ikm, salt, "Content-Encoding: nonce\x00", 12)
 	block, _ := aes.NewCipher(cek)
@@ -383,9 +355,7 @@ func TestPushSendsEncryptedNoticeAndForgetsExpired(t *testing.T) {
 	defer srv.Close()
 	m.push.client = srv.Client()
 	public, err := m.push.publicKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if again, _ := m.push.publicKey(); again != public {
 		t.Fatal("the VAPID key changed on the second call")
 	}
@@ -398,9 +368,7 @@ func TestPushSendsEncryptedNoticeAndForgetsExpired(t *testing.T) {
 		{Subscription: live.subscription(srv.URL + "/live"), Subscriber: "https://uam.example"},
 		{Subscription: gone.subscription(srv.URL + "/gone")},
 	} {
-		if err := m.push.subscribe(sub); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, m.push.subscribe(sub))
 	}
 	sum, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -425,9 +393,7 @@ func TestPushSendsEncryptedNoticeAndForgetsExpired(t *testing.T) {
 		t.Fatalf("push headers: %v", h)
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(live.decrypt(t, req.body), &payload); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(live.decrypt(t, req.body), &payload))
 	key, _ := payload["key"].(string)
 	if !strings.HasPrefix(key, sum.ID+":permission:") {
 		t.Fatalf("payload key = %q", key)
@@ -467,9 +433,7 @@ func TestPushSendReportsWhetherAnyServiceAccepted(t *testing.T) {
 	if m.push.send(t.Context(), payload) {
 		t.Fatal("sent with no subscriptions")
 	}
-	if err := m.push.subscribe(pushSubscription{Subscription: newPushReceiver(t).subscription(srv.URL + "/live")}); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.push.subscribe(pushSubscription{Subscription: newPushReceiver(t).subscription(srv.URL + "/live")}))
 	if m.push.send(t.Context(), payload) {
 		t.Fatal("sent when the push service refused")
 	}
@@ -483,9 +447,7 @@ func TestPushRoutes(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
-	if w := ts.do(http.MethodGet, "/api/push", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("signed out GET /api/push = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/push", "")
 	w := ts.do(http.MethodGet, "/api/push", "", auth)
 	var key struct {
 		PublicKey string `json:"public_key"`
@@ -505,18 +467,14 @@ func TestPushRoutes(t *testing.T) {
 			t.Fatalf("subscribe %s = %d", body, w.Code)
 		}
 	}
-	if w := ts.do(http.MethodPost, "/api/push/subscribe", string(good), auth, withHeader("Origin", "http://127.0.0.1:8260")); w.Code != http.StatusNoContent {
-		t.Fatalf("subscribe = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/push/subscribe", string(good), auth, withHeader("Origin", "http://127.0.0.1:8260"))
 	ts.m.push.mu.Lock()
 	n := len(ts.m.push.file.Subscriptions)
 	ts.m.push.mu.Unlock()
 	if n != 1 {
 		t.Fatalf("subscriptions = %d", n)
 	}
-	if w := ts.do(http.MethodPost, "/api/push/unsubscribe", `{"endpoint":"https://push.example/send/abc"}`, auth); w.Code != http.StatusNoContent {
-		t.Fatalf("unsubscribe = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/push/unsubscribe", `{"endpoint":"https://push.example/send/abc"}`, auth)
 	ts.m.push.mu.Lock()
 	n = len(ts.m.push.file.Subscriptions)
 	ts.m.push.mu.Unlock()
@@ -559,9 +517,7 @@ func TestNoPushForTheTaskOnScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	browser := newPushReceiver(t)
-	if err := m.push.subscribe(pushSubscription{Subscription: browser.subscription(srv.URL + "/live")}); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.push.subscribe(pushSubscription{Subscription: browser.subscription(srv.URL + "/live")}))
 	pushes := func() [][]byte {
 		mu.Lock()
 		defer mu.Unlock()
@@ -569,9 +525,7 @@ func TestNoPushForTheTaskOnScreen(t *testing.T) {
 	}
 	sum, conv := createSession(t, m, prov)
 	sub, _, err := m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer m.Unsubscribe(sub)
 	m.notePage(sub, "page-1")
 	m.SetViewing("page-1", sum.ID)
@@ -608,9 +562,7 @@ func TestNoPushForTheTaskOnScreen(t *testing.T) {
 	key := frameKey()
 	waitUntil(t, "a push", func() bool { return len(pushes()) == 1 })
 	var payload pushPayload
-	if err := json.Unmarshal(browser.decrypt(t, pushes()[0]), &payload); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(browser.decrypt(t, pushes()[0]), &payload))
 	if payload.Key != key || payload.Kind != noticeFinished {
 		t.Fatalf("push key %q kind %q, notify key %q", payload.Key, payload.Kind, key)
 	}
@@ -621,9 +573,7 @@ func TestViewingRoute(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sub, _, err := ts.m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer ts.m.Unsubscribe(sub)
 	ts.m.notePage(sub, "page-1")
 	for _, bad := range []string{`{"page":"","task":"x"}`, `{"page":"` + strings.Repeat("a", 65) + `","task":"x"}`, `{"page":"a b","task":"x"}`} {
@@ -631,9 +581,7 @@ func TestViewingRoute(t *testing.T) {
 			t.Fatalf("POST /api/viewing %s = %d", bad, w.Code)
 		}
 	}
-	if w := ts.do(http.MethodPost, "/api/viewing", `{"page":"page-1","task":"t1"}`, auth); w.Code != http.StatusNoContent {
-		t.Fatalf("POST /api/viewing = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/viewing", `{"page":"page-1","task":"t1"}`, auth)
 	ts.m.mu.Lock()
 	on := ts.m.onScreenLocked("t1")
 	ts.m.mu.Unlock()

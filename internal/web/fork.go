@@ -596,11 +596,7 @@ func (s *Server) handleDismissFork(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := s.m.DismissFork(r.PathValue("id"), req); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.m.DismissFork(r.PathValue("id"), req))
 }
 
 func (s *Server) handleFork(w http.ResponseWriter, r *http.Request) {

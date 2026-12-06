@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -107,25 +108,24 @@ func (m *Manager) TaskTimeSplit(ctx context.Context, id string) (*TimeSplit, err
 
 func (s *Server) handleTaskTimeSplit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	out, err := s.m.TaskTimeSplit(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	respond(w, http.StatusOK)(s.m.TaskTimeSplit(r.Context(), r.PathValue("id")))
 }
 
 // timeSplitCache keeps each journal's split until its size or modification
-// time changes; journals reach several MB.
+// time changes; journals reach several MB. A journal that grew is folded on
+// from where the last read stopped, at its last complete line.
 type timeSplitCache struct {
 	mu      sync.Mutex
 	entries map[string]timeSplitEntry
 }
 
 type timeSplitEntry struct {
-	size  int64
-	mod   time.Time
+	info  os.FileInfo
 	split TimeSplit
+	// fold holds the journal's complete lines up to offset; it is never
+	// changed once cached.
+	fold   splitFold
+	offset int64
 }
 
 func (c *timeSplitCache) read(ctx context.Context, path string) (TimeSplit, error) {
@@ -141,20 +141,32 @@ func (c *timeSplitCache) read(ctx context.Context, path string) (TimeSplit, erro
 	c.mu.Lock()
 	e, ok := c.entries[path]
 	c.mu.Unlock()
-	if ok && e.size == info.Size() && e.mod.Equal(info.ModTime()) {
+	if ok && e.info.Size() == info.Size() && e.info.ModTime().Equal(info.ModTime()) {
 		return e.split, nil
 	}
-	split, err := readTimeSplit(ctx, io.LimitReader(f, info.Size()))
+	fold, offset := newSplitFold(), int64(0)
+	if ok && os.SameFile(e.info, info) && info.Size() > e.info.Size() {
+		if _, err := f.Seek(e.offset, io.SeekStart); err != nil {
+			return TimeSplit{}, err
+		}
+		fold, offset = e.fold.clone(), e.offset
+	}
+	n, rest, err := fold.read(ctx, io.LimitReader(f, info.Size()-offset))
 	if err != nil {
 		return TimeSplit{}, err
 	}
+	entry := timeSplitEntry{info: info, fold: fold, offset: offset + n}
+	last := fold.clone()
+	last.addLine(rest)
+	last.end(last.last)
+	entry.split = last.split()
 	c.mu.Lock()
 	if c.entries == nil || len(c.entries) >= timeSplitCacheSize {
 		c.entries = map[string]timeSplitEntry{}
 	}
-	c.entries[path] = timeSplitEntry{size: info.Size(), mod: info.ModTime(), split: split}
+	c.entries[path] = entry
 	c.mu.Unlock()
-	return split, nil
+	return entry.split, nil
 }
 
 // splitEvent is the part of an events.jsonl line the split reads.
@@ -219,30 +231,60 @@ type splitFold struct {
 // last event the old CLI wrote, so the time it was down never counts; at the
 // journal's end they end at its last event.
 func readTimeSplit(ctx context.Context, r io.Reader) (TimeSplit, error) {
-	f := splitFold{open: map[[2]string]toolRun{}, asking: map[string]asked{}}
+	f := newSplitFold()
+	_, rest, err := f.read(ctx, r)
+	if err != nil {
+		return TimeSplit{}, err
+	}
+	f.addLine(rest)
+	f.end(f.last)
+	return f.split(), nil
+}
+
+func newSplitFold() splitFold {
+	return splitFold{open: map[[2]string]toolRun{}, asking: map[string]asked{}}
+}
+
+// read folds r's newline-terminated lines and returns the bytes they took
+// and the unterminated line after them, which it leaves to the caller.
+func (f *splitFold) read(ctx context.Context, r io.Reader) (int64, []byte, error) {
 	br := bufio.NewReader(r)
-	for n := 0; ; n++ {
-		if n%4096 == 0 {
+	var n int64
+	for lines := 0; ; lines++ {
+		if lines%4096 == 0 {
 			if err := ctx.Err(); err != nil {
-				return TimeSplit{}, err
+				return 0, nil, err
 			}
 		}
 		line, err := br.ReadBytes('\n')
-		if line = bytes.TrimSpace(line); len(line) > 0 {
-			var e splitEvent
-			if json.Unmarshal(line, &e) == nil {
-				f.add(&e)
-			}
-		}
 		if errors.Is(err, io.EOF) {
-			break
+			return n, line, nil
 		}
 		if err != nil {
-			return TimeSplit{}, err
+			return 0, nil, err
+		}
+		n += int64(len(line))
+		f.addLine(line)
+	}
+}
+
+// addLine folds one line; a line that does not parse is skipped.
+func (f *splitFold) addLine(line []byte) {
+	if line = bytes.TrimSpace(line); len(line) > 0 {
+		var e splitEvent
+		if json.Unmarshal(line, &e) == nil {
+			f.add(&e)
 		}
 	}
-	f.end(f.last)
-	return f.split(), nil
+}
+
+// clone is a copy that shares nothing f could see changed.
+func (f *splitFold) clone() splitFold {
+	c := *f
+	c.model, c.waits, c.runs = slices.Clip(f.model), slices.Clip(f.waits), slices.Clip(f.runs)
+	c.open, c.asking = maps.Clone(f.open), maps.Clone(f.asking)
+	c.tokens = TimeSplitTokens{Input: snapshotValue(f.tokens.Input), Output: snapshotValue(f.tokens.Output), CacheRead: snapshotValue(f.tokens.CacheRead), Reasoning: snapshotValue(f.tokens.Reasoning)}
+	return c
 }
 
 func (f *splitFold) add(e *splitEvent) {

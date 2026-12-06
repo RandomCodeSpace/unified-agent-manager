@@ -32,16 +32,12 @@ func restartWithQueue(t *testing.T) (m2 *Manager, prov2 *agenttest.Provider, st 
 	queued = detail(t, m, sum.ID).Queue
 	// A kill loses nothing: the queue is on disk as soon as the change is
 	// saved, by reference and without the attachment's bytes.
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	rec, _ := loadRecord(t, st, prov.Name(), sum.ID)
 	if saved := string(rec.Web.Queue); !strings.Contains(saved, a) || !strings.Contains(saved, att.ID) || strings.Contains(saved, queuedAttachmentBytes) {
 		t.Fatalf("saved queue = %s", saved)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	prov2 = agenttest.NewProvider("fake", allCaps)
 	prov2.AddConversation(sum.ConversationID, nil)
 	return startManager(t, st, prov2), prov2, st, sum, a, b, queued
@@ -50,9 +46,7 @@ func restartWithQueue(t *testing.T) (m2 *Manager, prov2 *agenttest.Provider, st 
 func queueJSON(t *testing.T, queue []QueuedPrompt) string {
 	t.Helper()
 	data, err := json.Marshal(queue)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return string(data)
 }
 
@@ -80,32 +74,24 @@ func TestQueuedPromptsSurviveARestartPaused(t *testing.T) {
 func TestRestoredQueueIsRemovedAndResumedByTheOwner(t *testing.T) {
 	t.Parallel()
 	m, prov, st, sum, a, b, _ := restartWithQueue(t)
-	if err := m.CancelQueued(sum.ID, a); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.CancelQueued(sum.ID, a))
 	if d := detail(t, m, sum.ID); queueTexts(d) != "b" || !d.QueuePaused {
 		t.Fatalf("after removing one: queue %q, paused %v", queueTexts(d), d.QueuePaused)
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	rec, _ := loadRecord(t, st, prov.Name(), sum.ID)
 	if saved := string(rec.Web.Queue); strings.Contains(saved, a) || !strings.Contains(saved, b) {
 		t.Fatalf("saved queue after removing one = %s", saved)
 	}
 
-	if err := m.ResumeQueue(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.ResumeQueue(sum.ID))
 	if last := waitLastSubmission(t, m, sum.ID, b); last.Status != SubmissionAccepted {
 		t.Fatalf("resumed prompt = %+v", last)
 	}
 	if sends := prov.Last().Sends(); len(sends) != 1 || sends[0] != "b" {
 		t.Fatalf("sends after the resume = %q", sends)
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	rec, _ = loadRecord(t, st, prov.Name(), sum.ID)
 	if d := detail(t, m, sum.ID); len(d.Queue) != 0 || d.QueuePaused || len(rec.Web.Queue) != 0 {
 		t.Fatalf("after the resume: queue %q, paused %v, saved %s", queueTexts(d), d.QueuePaused, rec.Web.Queue)
@@ -124,9 +110,7 @@ func TestLoadedQueueKeepsOnlyWellFormedOwnerPrompts(t *testing.T) {
 		{RequestID: "33333333-3333-4333-8333-333333333333", Text: strings.Repeat("x", maxPromptBytes+1)},
 		{RequestID: "44444444-4444-4444-8444-444444444444", Text: " "},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got := loadedQueue(saved); len(got) != 1 || got[0].Text != "keep" {
 		t.Fatalf("loaded queue = %+v", got)
 	}
@@ -150,9 +134,7 @@ func TestQueuedPromptTakenForSendingWhenTheServiceStopsIsKept(t *testing.T) {
 	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
 	m := NewManager(st, []agentapi.Provider{prov})
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	sum, conv := busySession(t, m, prov)
 	mustSubmit(t, m, sum.ID, "B", mustUUID(t), ModeQueue, SubmissionQueued)
 	// A git action in the Thread's folder holds the next turn's start.
@@ -166,9 +148,7 @@ func TestQueuedPromptTakenForSendingWhenTheServiceStopsIsKept(t *testing.T) {
 		defer m.mu.Unlock()
 		return s.queueSending != nil
 	})
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if len(conv.Sends()) != 1 {
 		t.Fatalf("stopping sent the queue: %q", conv.Sends())
 	}
@@ -183,17 +163,11 @@ func TestQueuedPromptTakenForSendingWhenTheServiceStopsIsKept(t *testing.T) {
 func crashCopy(t *testing.T, st *store.Store) *store.Store {
 	t.Helper()
 	data, err := os.ReadFile(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	path := filepath.Join(t.TempDir(), filepath.Base(st.Path()))
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(path, data, 0600))
 	copied, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return copied
 }
 
@@ -220,18 +194,14 @@ func TestQueuedPromptTakenForSendingSurvivesACrash(t *testing.T) {
 	if err := m.CancelQueued(sum.ID, b); err == nil {
 		t.Fatal("the prompt taken for sending was cancelled")
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	prov2 := agenttest.NewProvider("fake", allCaps)
 	prov2.AddConversation(sum.ConversationID, nil)
 	m2 := startManager(t, crashCopy(t, st), prov2)
 	if d := detail(t, m2, sum.ID); queueTexts(d) != "B" || !d.QueuePaused {
 		t.Fatalf("after the crash: queue %q, paused %v", queueTexts(d), d.QueuePaused)
 	}
-	if err := m2.ResumeQueue(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m2.ResumeQueue(sum.ID))
 	if last := waitLastSubmission(t, m2, sum.ID, b); last.Status != SubmissionAccepted {
 		t.Fatalf("resumed prompt = %+v", last)
 	}
@@ -266,9 +236,7 @@ func TestQueuedPromptReservedBeforeACrashIsNotSentAgain(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the queued prompt was not sent")
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	prov2 := agenttest.NewProvider("fake", allCaps)
 	prov2.AddConversation(sum.ConversationID, nil)
 	m2 := startManager(t, crashCopy(t, st), prov2)
@@ -278,9 +246,7 @@ func TestQueuedPromptReservedBeforeACrashIsNotSentAgain(t *testing.T) {
 	if sub, err := m2.Submit(sum.ID, PromptRequest{Text: "B", RequestID: b, Mode: ModeQueue}); err != nil || sub.Status != SubmissionUncertain {
 		t.Fatalf("retry after the crash = %+v, %v", sub, err)
 	}
-	if err := m2.ResumeQueue(sum.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m2.ResumeQueue(sum.ID))
 	if opens := prov2.Opens(); len(opens) != 0 {
 		t.Fatalf("the reserved prompt was sent again: %d opens", len(opens))
 	}
@@ -296,9 +262,7 @@ func TestQueueRemovalSavesCancellationBeforeReturning(t *testing.T) {
 		} else {
 			err = m.ClearQueue(sum.ID)
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		rec, _ := loadRecord(t, st, prov.Name(), sum.ID)
 		s := sessionFromRecord(rec)
 		sub, ok := s.findRequest(id)

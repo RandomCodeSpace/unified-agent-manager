@@ -513,6 +513,18 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
+// respond answers v with status, or err as a failure:
+// respond(w, http.StatusOK)(s.m.Summary(id)).
+func respond(w http.ResponseWriter, status int) func(any, error) {
+	return func(v any, err error) {
+		if err != nil {
+			writeFailure(w, err)
+			return
+		}
+		writeJSON(w, status, v)
+	}
+}
+
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
@@ -659,12 +671,7 @@ func (s *Server) handleAddProject(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	p, err := s.m.AddProject(body.Dir, body.Name)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, p)
+	respond(w, http.StatusCreated)(s.m.AddProject(body.Dir, body.Name))
 }
 
 func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
@@ -691,20 +698,11 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p, err := s.m.patchProject(r.PathValue("id"), body.Name, body.BranchLink, body.OutputStyle, skills, body.BranchPrefix)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, p)
+	respond(w, http.StatusOK)(s.m.patchProject(r.PathValue("id"), body.Name, body.BranchLink, body.OutputStyle, skills, body.BranchPrefix))
 }
 
 func (s *Server) handleRemoveProject(w http.ResponseWriter, r *http.Request) {
-	if err := s.m.RemoveProject(r.PathValue("id")); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.m.RemoveProject(r.PathValue("id")))
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, _ *http.Request) {
@@ -878,12 +876,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	settings, err := s.m.UpdateSettings(patch)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, settings)
+	respond(w, http.StatusOK)(s.m.UpdateSettings(patch))
 }
 
 func (s *Server) handleDiscoverModels(w http.ResponseWriter, r *http.Request) {
@@ -891,12 +884,7 @@ func (s *Server) handleDiscoverModels(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	res, err := s.m.DiscoverModels(r.Context(), req)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
+	respond(w, http.StatusOK)(s.m.DiscoverModels(r.Context(), req))
 }
 
 // hiddenModelsBody decodes a hidden_models or subagent_models object, or
@@ -932,12 +920,7 @@ func (s *Server) handleListDirs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "filter is longer than a folder name")
 		return
 	}
-	list, err := listDirs(path, q.Get("hidden") == "1", filter, maxDirEntries)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, list)
+	respond(w, http.StatusOK)(listDirs(path, q.Get("hidden") == "1", filter, maxDirEntries))
 }
 
 func (s *Server) handleMakeDir(w http.ResponseWriter, r *http.Request) {
@@ -957,32 +940,17 @@ func (s *Server) handleMakeDir(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePrevious(w http.ResponseWriter, r *http.Request) {
-	list, err := s.m.Previous(r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, list)
+	respond(w, http.StatusOK)(s.m.Previous(r.PathValue("id")))
 }
 
 func (s *Server) handlePreviousCounts(w http.ResponseWriter, r *http.Request) {
-	counts, err := s.m.PreviousCounts(r.Context())
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, counts)
+	respond(w, http.StatusOK)(s.m.PreviousCounts(r.Context()))
 }
 
 // handleImport imports a previous conversation as a Task. The body, if any,
 // is ignored.
 func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
-	summary, err := s.m.Import(r.Context(), r.PathValue("id"), r.PathValue("conversation_id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, summary)
+	respond(w, http.StatusCreated)(s.m.Import(r.Context(), r.PathValue("id"), r.PathValue("conversation_id")))
 }
 
 func (s *Server) handleList(w http.ResponseWriter, _ *http.Request) {
@@ -994,12 +962,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	summary, err := s.m.Create(req)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, summary)
+	respond(w, http.StatusCreated)(s.m.Create(req))
 }
 
 func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
@@ -1010,12 +973,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	s.m.checkBranchLink(r.Context(), id)
 	if r.URL.Query().Get("view") == compactRepresentation {
-		d, err := s.m.CompactDetail(id)
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, d)
+		respond(w, http.StatusOK)(s.m.CompactDetail(id))
 		return
 	}
 	detail, err := s.m.Detail(id)
@@ -1101,11 +1059,7 @@ func (s *Server) handlePatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.m.Delete(r.PathValue("id")); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.m.Delete(r.PathValue("id")))
 }
 
 func (s *Server) handleSubagent(w http.ResponseWriter, r *http.Request) {
@@ -1115,20 +1069,10 @@ func (s *Server) handleSubagent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("view") == compactRepresentation {
-		d, err := s.m.CompactSubagent(id, r.PathValue("agent_id"))
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, d)
+		respond(w, http.StatusOK)(s.m.CompactSubagent(id, r.PathValue("agent_id")))
 		return
 	}
-	detail, err := s.m.subagent(r.Context(), id, r.PathValue("agent_id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, detail)
+	respond(w, http.StatusOK)(s.m.subagent(r.Context(), id, r.PathValue("agent_id")))
 }
 
 func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
@@ -1136,12 +1080,7 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	sub, err := s.m.Submit(r.PathValue("id"), body)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, sub)
+	respond(w, http.StatusAccepted)(s.m.Submit(r.PathValue("id"), body))
 }
 
 func (s *Server) handleCommand(w http.ResponseWriter, r *http.Request) {
@@ -1149,12 +1088,7 @@ func (s *Server) handleCommand(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	sub, err := s.m.Command(r.PathValue("id"), body)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, sub)
+	respond(w, http.StatusAccepted)(s.m.Command(r.PathValue("id"), body))
 }
 
 // handleTaskAgents lists the custom agents a Task of the Project can select
@@ -1191,12 +1125,7 @@ func (s *Server) handleFileList(list func(*Manager, context.Context, string, str
 			}
 			limit = n
 		}
-		files, err := list(s.m, r.Context(), r.PathValue("id"), q.Get("q"), limit)
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, files)
+		respond(w, http.StatusOK)(list(s.m, r.Context(), r.PathValue("id"), q.Get("q"), limit))
 	}
 }
 
@@ -1212,12 +1141,7 @@ func (s *Server) handleProjectFiles(w http.ResponseWriter, r *http.Request) {
 // handleTree lists one folder of the Task's directory, named by the dir
 // query parameter relative to it, for the Files panel.
 func (s *Server) handleTree(w http.ResponseWriter, r *http.Request) {
-	list, err := s.m.Tree(r.Context(), r.PathValue("id"), r.URL.Query().Get("dir"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, list)
+	respond(w, http.StatusOK)(s.m.Tree(r.Context(), r.PathValue("id"), r.URL.Query().Get("dir")))
 }
 
 // handleRawImage serves an image file of the Task's directory, named by the
@@ -1345,12 +1269,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		value := r.URL.Query().Get("model")
 		model = &value
 	}
-	att, err := s.m.upload(r.PathValue("id"), r.URL.Query().Get("name"), data, model)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, att)
+	respond(w, http.StatusCreated)(s.m.upload(r.PathValue("id"), r.URL.Query().Get("name"), data, model))
 }
 
 // handleAttachment serves a stored upload with the type UAM sniffed, never
@@ -1416,12 +1335,7 @@ func writeNoContent(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) handleCancelSubagent(w http.ResponseWriter, r *http.Request) {
-	subagent, err := s.m.CancelSubagent(r.PathValue("id"), r.PathValue("agent_id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, subagent)
+	respond(w, http.StatusOK)(s.m.CancelSubagent(r.PathValue("id"), r.PathValue("agent_id")))
 }
 
 func (s *Server) handlePromptSubagent(w http.ResponseWriter, r *http.Request) {
@@ -1432,30 +1346,15 @@ func (s *Server) handlePromptSubagent(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	sub, err := s.m.PromptSubagent(r.PathValue("id"), r.PathValue("agent_id"), body.Text, body.RequestID)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, sub)
+	respond(w, http.StatusAccepted)(s.m.PromptSubagent(r.PathValue("id"), r.PathValue("agent_id"), body.Text, body.RequestID))
 }
 
 func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
-	summary, err := s.m.Cancel(r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, summary)
+	respond(w, http.StatusAccepted)(s.m.Cancel(r.PathValue("id")))
 }
 
 func (s *Server) handleClose(w http.ResponseWriter, r *http.Request) {
-	summary, err := s.m.Close(r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, summary)
+	respond(w, http.StatusOK)(s.m.Close(r.PathValue("id")))
 }
 
 // handleStage serves a Task stage change, answering with the summary.
@@ -1474,11 +1373,7 @@ func (s *Server) handlePutAway(move func(*Manager, string) (SessionSummary, erro
 // unforced Archive would meet now, or 204. Nothing moves. It is a GET so an
 // older instance answers 405 instead of archiving.
 func (s *Server) handleArchiveCheck(w http.ResponseWriter, r *http.Request) {
-	if err := s.m.checkUnsaved(r.Context(), r.PathValue("id")); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeNoContent(w, s.m.checkUnsaved(r.Context(), r.PathValue("id")))
 }
 
 func (s *Server) stageHandler(move func(*Manager, string) (SessionSummary, error), guarded bool) http.HandlerFunc {
@@ -1497,12 +1392,7 @@ func (s *Server) stageHandler(move func(*Manager, string) (SessionSummary, error
 				}
 			}
 		}
-		summary, err := move(s.m, r.PathValue("id"))
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, summary)
+		respond(w, http.StatusOK)(move(s.m, r.PathValue("id")))
 	}
 }
 
@@ -1511,31 +1401,16 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &answer) {
 		return
 	}
-	ix, err := s.m.Answer(r.PathValue("id"), r.PathValue("iid"), answer)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, ix)
+	respond(w, http.StatusOK)(s.m.Answer(r.PathValue("id"), r.PathValue("iid"), answer))
 }
 
 func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
-	changes, err := s.m.Changes(r.Context(), r.PathValue("id"), r.URL.Query().Get("scope"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, changes)
+	respond(w, http.StatusOK)(s.m.Changes(r.Context(), r.PathValue("id"), r.URL.Query().Get("scope")))
 }
 
 func (s *Server) handleFileChange(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	diff, err := s.m.FileChange(r.Context(), r.PathValue("id"), q.Get("scope"), q.Get("path"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, diff)
+	respond(w, http.StatusOK)(s.m.FileChange(r.Context(), r.PathValue("id"), q.Get("scope"), q.Get("path")))
 }
 
 // handleEvents streams events. The stream only observes: it ending, for any

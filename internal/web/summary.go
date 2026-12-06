@@ -57,6 +57,14 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 
 // detailLocked builds the retained web transcript and controls.
 func (m *Manager) detailLocked(s *webSession) SessionDetail {
+	d := m.detailControlsLocked(s)
+	d.Items, d.Subagents = s.agentItems(""), s.subagentList()
+	return d
+}
+
+// detailControlsLocked is detailLocked without the transcript lists, which
+// the compact representation shadows with its own.
+func (m *Manager) detailControlsLocked(s *webSession) SessionDetail {
 	timings := store.CloneTurnTimings(s.turnTimings)
 	if timings == nil {
 		timings = []TurnTiming{}
@@ -69,9 +77,7 @@ func (m *Manager) detailLocked(s *webSession) SessionDetail {
 		TurnTimings:      timings,
 		SteeredPeers:     slices.Clone(s.steeredPeers),
 		ChildThreads:     cloneChildThreads(s.childThreads),
-		Items:            s.agentItems(""),
 		Interactions:     make([]agentapi.Interaction, 0, len(s.interactions)),
-		Subagents:        s.subagentList(),
 		HistoryTruncated: s.truncated,
 		Queue:            s.queueSnapshot(),
 		QueuePaused:      s.queuePaused,

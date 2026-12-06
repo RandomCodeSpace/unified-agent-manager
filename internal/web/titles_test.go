@@ -36,9 +36,7 @@ func titleManager(t *testing.T) (*Manager, *agenttest.Provider, *store.Store, st
 func summaryOf(t *testing.T, m *Manager, id string) SessionSummary {
 	t.Helper()
 	sum, err := m.Summary(id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return sum
 }
 
@@ -49,9 +47,7 @@ func TestFirstMessageTitlesTheTask(t *testing.T) {
 		return `"Add dark mode toggle."`, nil
 	})
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	// The provider's own title comes as the prompt is taken, before the job
 	// has one.
@@ -71,16 +67,12 @@ func TestFirstMessageTitlesTheTask(t *testing.T) {
 	conv.EmitTitle("Add dark mode toggle")
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	mustSubmit(t, m, sum.ID, "and a light one", mustUUID(t), ModeSend, SubmissionAccepted)
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if n := len(prov.TitleRequests()); n != 1 {
 		t.Fatalf("title requests after a second message = %d", n)
 	}
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if rec := cfg.Sessions[store.Key("fake", sum.ID)]; rec.Web == nil || rec.Web.Title != "Add dark mode toggle" || rec.Name != "" {
 		t.Fatalf("stored record = %+v", rec)
 	}
@@ -94,9 +86,7 @@ func TestTitleTriggerRules(t *testing.T) {
 	create := func(name string) (SessionSummary, *agenttest.Conversation) {
 		t.Helper()
 		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: name})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return sum, prov.Last()
 	}
 
@@ -126,9 +116,7 @@ func TestTitleTriggerRules(t *testing.T) {
 	// A first message of only a file has no text to title from: its title
 	// waits for the agent's reply, which never comes here.
 	fileOnly, _ := create("")
-	if err := os.WriteFile(filepath.Join(fileOnly.Workdir, "notes.txt"), []byte("notes\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(fileOnly.Workdir, "notes.txt"), []byte("notes\n"), 0o600))
 	if sub, err := m.Submit(fileOnly.ID, PromptRequest{RequestID: mustUUID(t), Files: []string{"notes.txt"}}); err != nil || sub.Status != SubmissionAccepted {
 		t.Fatalf("file-only first message = %+v, %v", sub, err)
 	}
@@ -140,9 +128,7 @@ func TestTitleTriggerRules(t *testing.T) {
 	unset, _ := create("")
 	mustSubmit(t, m, unset.ID, "no model", mustUUID(t), ModeSend, SubmissionAccepted)
 
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	var texts []string
 	for _, req := range prov.TitleRequests() {
 		texts = append(texts, req.Text)
@@ -170,9 +156,7 @@ func TestReopenedTaskIsNotTitled(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustSubmit(t, m, id, "a later prompt", mustUUID(t), ModeSend, SubmissionAccepted)
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if n := len(prov.TitleRequests()); n != 0 {
 		t.Fatalf("a reopened Task was titled %d times", n)
 	}
@@ -188,9 +172,7 @@ func TestRenameDuringTitleWins(t *testing.T) {
 		return "Generated", nil
 	})
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "do it"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	conv.EmitTitle("do it")
 	<-started
@@ -201,9 +183,7 @@ func TestRenameDuringTitleWins(t *testing.T) {
 		}
 	}
 	close(release)
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if got := summaryOf(t, m, sum.ID); got.Title != "do it" || len(conv.Titles()) != 0 {
 		t.Fatalf("title %q, provider renames %v after a rename during the job", got.Title, conv.Titles())
 	}
@@ -231,9 +211,7 @@ func TestTitleFailureKeepsTheProviderTitle(t *testing.T) {
 			m, prov, _, project := titleManager(t)
 			prov.SetTitleHook(hook)
 			sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "fix the build"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			conv := prov.Last()
 			conv.EmitTitle("fix the build")
 			// A reply that holds no title is asked once more; a failure is not.
@@ -242,9 +220,7 @@ func TestTitleFailureKeepsTheProviderTitle(t *testing.T) {
 				want = 2
 			}
 			waitUntil(t, "the title job", func() bool { return len(prov.TitleRequests()) == want })
-			if err := m.Shutdown(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, m.Shutdown(context.Background()))
 			if got := summaryOf(t, m, sum.ID); got.Title != "fix the build" || len(conv.Titles()) != 0 || len(prov.TitleRequests()) != want {
 				t.Fatalf("title %q, provider renames %v, %d requests", got.Title, conv.Titles(), len(prov.TitleRequests()))
 			}
@@ -258,9 +234,7 @@ func TestTitleKeptWhenTheProviderRenameFails(t *testing.T) {
 	m, prov, _, project := titleManager(t)
 	prov.SetTitleHook(func(context.Context, agentapi.TitleRequest) (string, error) { return "Generated", nil })
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	prov.Last().SetTitleError(errors.New("rename refused"))
 	mustSubmit(t, m, sum.ID, "go", mustUUID(t), ModeSend, SubmissionAccepted)
 	waitUntil(t, "the generated title", func() bool { return summaryOf(t, m, sum.ID).Title == "Generated" })
@@ -291,9 +265,7 @@ func TestAtMostTwoTitleJobsRunAtOnce(t *testing.T) {
 	var ids []string
 	for _, text := range []string{"one", "two", "three"} {
 		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: text})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		ids = append(ids, sum.ID)
 	}
 	waitUntil(t, "two running jobs", func() bool { mu.Lock(); defer mu.Unlock(); return running >= 2 })
@@ -325,9 +297,7 @@ func TestShutdownWaitsForTitleJobsBeforeProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the title job", func() bool { return len(prov.TitleRequests()) == 1 })
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if <-stoppedFirst {
 		t.Fatal("the provider stopped while a title job ran")
 	}
@@ -377,9 +347,7 @@ func TestTitleModelSetting(t *testing.T) {
 	plain.SetModels(selectionModels(), nil)
 	m := startManager(t, st, fake, plain)
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	set := func(change map[string]string) (Settings, error) {
 		return m.UpdateSettings(SettingsPatch{TitleModel: change})
 	}
@@ -415,9 +383,7 @@ func TestTitleModelSetting(t *testing.T) {
 	if got, err := set(map[string]string{"plain": ""}); err != nil || got.TitleModel["fake"] != "auto" {
 		t.Fatalf("clear plain = %+v, %v", got, err)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if cfg, err := st.Load(); err != nil || cfg.WebSettings.TitleModel["fake"] != "auto" {
 		t.Fatalf("stored title model = %v, %v", cfg.WebSettings.TitleModel, err)
 	}
@@ -581,9 +547,7 @@ func TestUtilityModelDefaultsToCheapest(t *testing.T) {
 	titled := func(prompt string) {
 		t.Helper()
 		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		mustSubmit(t, m, sum.ID, prompt, mustUUID(t), ModeSend, SubmissionAccepted)
 	}
 	set := func(model string) {
@@ -599,9 +563,7 @@ func TestUtilityModelDefaultsToCheapest(t *testing.T) {
 	waitUntil(t, "chosen title request", func() bool { return len(prov.TitleRequests()) == 2 })
 	set(store.WebTitleModelNone)
 	titled("opted out")
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if cfg, err := st.Load(); err != nil || cfg.WebSettings.TitleModel["fake"] != store.WebTitleModelNone {
 		t.Fatalf("stored opt-out = %v, %v", cfg.WebSettings.TitleModel, err)
 	}
@@ -616,9 +578,7 @@ func TestUtilityModelDefaultsToCheapest(t *testing.T) {
 	}
 	titled("unset again")
 	waitUntil(t, "unset again title request", func() bool { return len(prov.TitleRequests()) == 3 })
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	var got []string
 	for _, req := range prov.TitleRequests() {
 		got = append(got, req.Text+"="+req.Model)
@@ -660,9 +620,7 @@ func TestImageOnlyFirstMessageIsTitledFromTheImage(t *testing.T) {
 		return "Login error screenshot", nil
 	})
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "vision"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	img := mustUpload(t, m, sum.ID, "shot.png", pngBytes(t))
 	submitUploads(t, m, sum.ID, img.ID)
@@ -686,9 +644,7 @@ func TestImageOnlyFirstMessageIsTitledFromTheImage(t *testing.T) {
 	submitUploads(t, m, sum.ID, more.ID)
 	conv.EmitItem(agentapi.Item{ID: "r2", Kind: agentapi.ItemAssistant, Text: "Also fixed."})
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if n := len(prov.TitleRequests()); n != 1 {
 		t.Fatalf("an image-only follow-up titled again: %d requests", n)
 	}
@@ -705,9 +661,7 @@ func TestImageOnlyFirstMessageIsTitledFromTheReply(t *testing.T) {
 	}
 	prov.SetTitleHook(func(context.Context, agentapi.TitleRequest) (string, error) { return "Fix the login 500 error", nil })
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "vision"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	img := mustUpload(t, m, sum.ID, "shot.png", pngBytes(t))
 	submitUploads(t, m, sum.ID, img.ID)
@@ -733,9 +687,7 @@ func TestImageOnlyFirstMessageIsTitledFromTheReply(t *testing.T) {
 	submitUploads(t, m, sum.ID, more.ID)
 	conv.EmitItem(agentapi.Item{ID: "r2", Kind: agentapi.ItemAssistant, Text: "Done."})
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if n := len(prov.TitleRequests()); n != 1 {
 		t.Fatalf("an image-only follow-up titled again: %d requests", n)
 	}
@@ -760,9 +712,7 @@ func TestCheapestModelTitlesWithoutAUtilityModel(t *testing.T) {
 	titled := func(model, text string) SessionSummary {
 		t.Helper()
 		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: model})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		mustSubmit(t, m, sum.ID, text, mustUUID(t), ModeSend, SubmissionAccepted)
 		return sum
 	}
@@ -810,9 +760,7 @@ func TestCheapestModelTitlesWithoutAUtilityModel(t *testing.T) {
 	if c := calls(4)[0]; c.Outcome != utilitySkipped || c.Reason != skippedLimit || c.Model != "cheap" || c.SessionModel {
 		t.Fatalf("capped call = %+v", c)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if n := len(prov.TitleRequests()); n != before || len(m.UtilityLog(0, utilityPage).Calls) != 4 || summaryOf(t, m, capped.ID).Title != "Add a dark mode toggle" || summaryOf(t, m, capped.ID).TitlePending {
 		t.Fatalf("past the limit: %d new requests, %d calls", n-before, len(m.UtilityLog(0, utilityPage).Calls))
 	}
@@ -827,9 +775,7 @@ func TestThreadModelTitlesWithoutAPricedModel(t *testing.T) {
 		return "Title by " + req.Model, nil
 	})
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Model: "b"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	mustSubmit(t, m, sum.ID, "Fix the login form", mustUUID(t), ModeSend, SubmissionAccepted)
 	waitUntil(t, "the Thread model's title", func() bool { return summaryOf(t, m, sum.ID).Title == "Title by b" })
 	if c := m.UtilityLog(0, utilityPage).Calls[0]; c.Model != "b" || c.TaskID != sum.ID {
@@ -844,9 +790,7 @@ func TestRegenerateTitleRoute(t *testing.T) {
 	t.Parallel()
 	m, prov, st, project := titleManager(t)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov}
 	started, release := make(chan struct{}, 1), make(chan struct{})
@@ -859,9 +803,7 @@ func TestRegenerateTitleRoute(t *testing.T) {
 		return "Regenerated title", nil
 	})
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "make the widget spin"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	waitUntil(t, "the first title", func() bool { s := summaryOf(t, m, sum.ID); return s.Title == "First title" && !s.TitlePending })
 	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "make the widget spin"})
@@ -892,13 +834,9 @@ func TestRegenerateTitleRoute(t *testing.T) {
 	if reqs := prov.TitleRequests(); len(reqs) != 2 || reqs[1].Model != "a" || reqs[1].Text != "make the widget spin" || reqs[1].Reply != "The widget now spins." {
 		t.Fatalf("title requests = %+v", reqs)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if rec := cfg.Sessions[store.Key("fake", sum.ID)]; rec.Web == nil || rec.Web.Title != "Regenerated title" || rec.Name != "" {
 		t.Fatalf("stored record = %+v", rec)
 	}
@@ -914,9 +852,7 @@ func TestRegenerateTitleReadsTheRecordOfAThreadNotViewed(t *testing.T) {
 		return "From the record", nil
 	})
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	prov.SetHistory(sum.ConversationID, agentapi.History{Items: []agentapi.Item{
 		{ID: "u1", Kind: agentapi.ItemUser, Text: "make the widget spin"},
 		{ID: "r1", Kind: agentapi.ItemAssistant, Text: "The widget now spins."},
@@ -957,9 +893,7 @@ func TestRejectedTitleIsAskedAgainWithTheReason(t *testing.T) {
 		return "Develop a communication language", nil
 	})
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: "start a thread on a new language"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	waitUntil(t, "the title from the second reply", func() bool { return summaryOf(t, m, sum.ID).Title == "Develop a communication language" })
 	reqs := prov.TitleRequests()
 	if len(reqs) != 2 || reqs[0].Rejected != "" || reqs[1].Model != reqs[0].Model ||

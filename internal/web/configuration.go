@@ -1045,12 +1045,7 @@ func (s *Server) handleConfiguration(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleConfigurationFile(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	file, err := s.m.ConfigurationFile(q.Get("project_id"), r.PathValue("kind"), r.PathValue("name"), q.Get("path"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, file)
+	respond(w, http.StatusOK)(s.m.ConfigurationFile(q.Get("project_id"), r.PathValue("kind"), r.PathValue("name"), q.Get("path")))
 }
 
 func (s *Server) handleSaveConfiguration(w http.ResponseWriter, r *http.Request) {

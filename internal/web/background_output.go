@@ -59,10 +59,5 @@ func (m *Manager) BackgroundOutput(id, taskID, cursor string) (agentapi.Backgrou
 }
 
 func (s *Server) handleBackgroundOutput(w http.ResponseWriter, r *http.Request) {
-	result, err := s.m.BackgroundOutput(r.PathValue("id"), r.PathValue("task_id"), r.URL.Query().Get("cursor"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
+	respond(w, http.StatusOK)(s.m.BackgroundOutput(r.PathValue("id"), r.PathValue("task_id"), r.URL.Query().Get("cursor")))
 }

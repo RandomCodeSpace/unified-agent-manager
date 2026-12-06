@@ -60,9 +60,7 @@ func rewindManager(t *testing.T) (*Manager, *taskForkProvider, *store.Store, Ses
 	st := openTestStore(t)
 	m := startManager(t, st, p)
 	sum, err := m.Create(CreateRequest{ProjectID: addProject(t, m, t.TempDir()), Provider: "fake"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	c := p.Last()
 	for _, turn := range []string{"first", "second", "third"} {
 		finishTurn(c, turn, "reply "+turn)
@@ -78,9 +76,7 @@ func rewindManager(t *testing.T) (*Manager, *taskForkProvider, *store.Store, Ses
 func previewToken(t *testing.T, m *Manager, id string) string {
 	t.Helper()
 	p, err := m.PreviewRewind(id, "u-second")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if p.Turns != 2 || !p.FilesAvailable || p.Files.Files != 1 || p.Token == "" {
 		t.Fatalf("preview = %+v", p)
 	}
@@ -100,9 +96,7 @@ func timingUsers(m *Manager, id string) []string {
 func storedRewind(t *testing.T, st *store.Store, id string) *store.WebRewind {
 	t.Helper()
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return cfg.Sessions[store.Key("fake", id)].Web.Rewind
 }
 
@@ -135,9 +129,7 @@ func TestRewindPreservesEveryNativeOutcome(t *testing.T) {
 				return tc.result, nil
 			}
 			got, err := m.Rewind(sum.ID, req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			if got.State != tc.state || got.Result == nil || !reflect.DeepEqual(*got.Result, tc.result) || rc.calls[0] != "native-second conversation-and-files" {
 				t.Fatalf("receipt = %+v %+v, calls %v", got, got.Result, rc.calls)
 			}
@@ -299,9 +291,7 @@ func TestRewindLostResultHoldsTaskUntilReconciled(t *testing.T) {
 func TestRewindPendingReceiptLoadsUncertainAfterRestart(t *testing.T) {
 	t.Parallel()
 	m, p, st, sum, _ := rewindManager(t)
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	if err := st.Update(func(cfg *store.Config) error {
 		rec := cfg.Sessions[store.Key("fake", sum.ID)]
 		rec.Web.Rewind = &store.WebRewind{RequestID: "11111111-1111-4111-8111-111111111111", UserItemID: "u-second", State: rewindPending, Mode: agentapi.RewindConversation}
@@ -383,9 +373,7 @@ func TestRewindRefusesAConversationHeldElsewhere(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st, p)
 	sum, err := m.Create(CreateRequest{ProjectID: addProject(t, m, t.TempDir()), Provider: "fake"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	c := p.Last()
 	for _, turn := range []string{"first", "second", "third"} {
 		finishTurn(c, turn, "reply "+turn)
@@ -434,9 +422,7 @@ func TestRewindReleaseOnlyAfterAFailedReconcile(t *testing.T) {
 			if d := detail(t, m, sum.ID); d.Rewind.State != rewindUncertain || !d.Rewind.ReconcileFailed {
 				t.Fatalf("after failed reconcile = %+v", d.Rewind)
 			}
-			if err := m.flush(); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, m.flush())
 			if r := storedRewind(t, st, sum.ID); r == nil || !r.ReconcileFailed {
 				t.Fatalf("stored = %+v", r)
 			}
@@ -478,9 +464,7 @@ func TestRewindRefusesATokenTakenBeforeAnOutsideEdit(t *testing.T) {
 	t.Parallel()
 	m, _, st, sum, rc := rewindManager(t)
 	own := filepath.Join(t.TempDir(), "a.txt")
-	if err := os.WriteFile(own, []byte("agent edit"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(own, []byte("agent edit"), 0o600))
 	rc.preview = func(user string) (agentapi.RewindPreview, error) {
 		p, err := secondTurnPreview(user)
 		p.Files.Entries[0].Path = own
@@ -488,15 +472,9 @@ func TestRewindRefusesATokenTakenBeforeAnOutsideEdit(t *testing.T) {
 	}
 	token := previewToken(t, m, sum.ID)
 	info, err := os.Stat(own)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(own, []byte("owner edit"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(own, info.ModTime(), info.ModTime()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
+	noErr(t, os.WriteFile(own, []byte("owner edit"), 0o600))
+	noErr(t, os.Chtimes(own, info.ModTime(), info.ModTime()))
 	rc.rewind = func(string, string) (agentapi.RewindResult, error) {
 		t.Fatal("stale rewind reached the provider")
 		return agentapi.RewindResult{}, nil
@@ -557,9 +535,7 @@ func TestRewindWaitsForAFlushAppendingTheTurnRecordsItPrunes(t *testing.T) {
 				rc.rewind = func(string, string) (agentapi.RewindResult, error) {
 					return agentapi.RewindResult{}, fmt.Errorf("%w: connection lost", agentapi.ErrRewindUncertain)
 				}
-				if err := run(); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, run())
 				p.readHook = func(agentapi.ForkBoundaryRequest) error {
 					flush()
 					return agentapi.ErrItemNotFound
@@ -587,9 +563,7 @@ func TestRewindWaitsForAFlushAppendingTheTurnRecordsItPrunes(t *testing.T) {
 				m.appendTurnChanges(changes)
 			}
 			m.persistMu.Unlock()
-			if err := <-done; err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, <-done)
 			if pruned {
 				t.Fatal("the rewind pruned queued turn records while a flush was appending them")
 			}

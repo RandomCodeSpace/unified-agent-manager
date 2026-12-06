@@ -202,12 +202,7 @@ func snippetParts(snippet string) []SnippetPart {
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	results, err := s.m.SearchThreads(r.Context(), r.URL.Query().Get("q"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, results)
+	respond(w, http.StatusOK)(s.m.SearchThreads(r.Context(), r.URL.Query().Get("q")))
 }
 
 // searchSource names where a passage is: "turn 12" for a turn (its

@@ -87,12 +87,8 @@ func refusal(result copilot.ToolResult, err error) (copilot.ToolResult, error) {
 func readyHostTools(t *testing.T, call func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) (*toolGate, []copilot.Tool) {
 	t.Helper()
 	gate, tools, err := sessionTools("task", nil, notesTools(), call)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := gate.catalog(context.Background(), &fakeSession{id: "session", catalog: catalogOf("notes_get", "notes_list")}, tools...); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
+	mustOK(t, gate.catalog(context.Background(), &fakeSession{id: "session", catalog: catalogOf("notes_get", "notes_list")}, tools...))
 	return gate, tools
 }
 
@@ -114,9 +110,7 @@ func TestHostToolsRegisterBesideDeclarationAndAnswer(t *testing.T) {
 				req.ConversationID = "session"
 			}
 			conv, err := p.Open(context.Background(), req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			firstProof(conv)
 			var registered []copilot.Tool
 			if resume {
@@ -179,9 +173,7 @@ func TestHostToolsRegisterBesideDeclarationAndAnswer(t *testing.T) {
 			if _, err := invokeFile(registered[0], "after-change", map[string]any{"path": "report.txt"}); err == nil || !strings.Contains(err.Error(), "unavailable") {
 				t.Fatalf("uam_show_file after a tool list change = %v", err)
 			}
-			if err := conv.Close(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, conv.Close(context.Background()))
 			if n := len(calls.recorded()); n != 3 {
 				t.Fatalf("refused calls reached CallTool: %d calls", n)
 			}
@@ -211,9 +203,7 @@ func TestHostToolCatalogRefusals(t *testing.T) {
 		t.Run(label, func(t *testing.T) {
 			calls := &hostCalls{}
 			gate, tools, err := sessionTools("session", validate, notesTools(), calls.call)
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			defer gate.stop()
 			if err := gate.catalog(context.Background(), &fakeSession{id: "session", toolCatalogs: tc.catalogs}, tools...); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("proof = %v", err)
@@ -222,9 +212,7 @@ func TestHostToolCatalogRefusals(t *testing.T) {
 			p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 			conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "session", Workdir: t.TempDir(), Events: &recSink{}, Tools: notesTools(), CallTool: calls.call, ValidateFile: validate})
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			firstProof(conv)
 			if _, err := callTool(fc.create[0].Tools.Definitions[1], "session", "call", map[string]any{}); err == nil || len(calls.recorded()) != 0 || fc.sessions[0].disconnected {
 				t.Fatalf("an unverified host tool answered: %v; calls %v", err, fc.sessions[0].toolCalls)
@@ -301,9 +289,7 @@ func TestHostToolHandlerGuards(t *testing.T) {
 	}
 	// Tools answer only once their catalog is verified.
 	_, unverified, err := sessionTools("task", nil, notesTools(), calls.call)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	if _, err := callTool(unverified[0], "session", "early", map[string]any{}); err == nil || len(calls.recorded()) != 0 {
 		t.Fatalf("an unverified tool answered: %v", err)
 	}
@@ -322,9 +308,7 @@ func TestHostToolRepeatedCallReturnsTheFirstResult(t *testing.T) {
 	gate, tools := readyHostTools(t, calls.call)
 	defer gate.stop()
 	first, err := callTool(tools[0], "session", "same", map[string]any{"ref": "#1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	again, err := callTool(tools[0], "session", "same", map[string]any{"ref": "#1"})
 	if err != nil || again.TextResultForLLM != first.TextResultForLLM || again.ResultType != "success" || len(calls.recorded()) != 1 {
 		t.Fatalf("repeat = %+v, %v; calls %d", again, err, len(calls.recorded()))
@@ -547,22 +531,16 @@ func TestHostToolMainAgentOnlyRefusesSubagentAndUnattributedCalls(t *testing.T) 
 	calls := &hostCalls{}
 	defs := []agentapi.HostTool{{Name: "notes_get", Description: "Read"}, {Name: "notes_send", Description: "Send", MainAgentOnly: true}}
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "session", Workdir: t.TempDir(), Events: &recSink{}, Tools: defs, CallTool: calls.call})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	firstProof(conv)
 	c := conv.(*conversation)
 	get, send := fc.create[0].Tools.Definitions[0], fc.create[0].Tools.Definitions[1]
 	hook := func(raw string) *copilot.PreToolUseHookOutput {
 		t.Helper()
 		var in copilot.PreToolUseHookInput
-		if err := json.Unmarshal([]byte(raw), &in); err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, json.Unmarshal([]byte(raw), &in))
 		out, err := c.preToolUse(in, copilot.HookInvocation{SessionID: "session"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		return out
 	}
 	invoke := func(tool copilot.Tool, callID, agentID string) error {
@@ -630,18 +608,14 @@ func TestHostToolMainAgentRecordFollowsTheFinalDecision(t *testing.T) {
 		return agentapi.ToolVerdict{}
 	}
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "session", Workdir: t.TempDir(), Events: &recSink{}, Tools: defs, CallTool: calls.call, Hooks: agentapi.ToolHooks{Pre: pre}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	firstProof(conv)
 	c := conv.(*conversation)
 	get, send, start := fc.create[0].Tools.Definitions[0], fc.create[0].Tools.Definitions[1], fc.create[0].Tools.Definitions[2]
 	hook := func(tool, callID, agentID string, args map[string]any) string {
 		t.Helper()
 		out, err := c.preToolUse(copilot.PreToolUseHookInput{ToolCallID: callID, ToolName: tool, AgentID: agentID, ToolArgs: args}, copilot.HookInvocation{SessionID: "session"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 		if out == nil || out.PermissionDecision != "deny" {
 			return ""
 		}

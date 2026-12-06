@@ -189,7 +189,7 @@ test('a job log opens at its end, where the failure is, and follows a running jo
 
 test('the Thread\'s GitLab project is read once also while a turn runs, again when a turn ends, never when one starts', async () => {
   vi.spyOn(api, 'supports').mockReturnValue(true);
-  const origin = vi.spyOn(api, 'gitlabOrigin').mockResolvedValue({ supported: true, auto_investigate: false, can_investigate: false, origin: { host: 'gitlab.example.com', path: 'group/repo' } });
+  const origin = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue({ supported: true, auto_investigate: false, can_investigate: false, origin: { host: 'gitlab.example.com', path: 'group/repo' } });
   const wrapper = ({ children }: { children: ReactNode }) => <ApiContext.Provider value={api}>{children}</ApiContext.Provider>;
   const { result, rerender } = renderHook(({ working }) => useGitLabOrigin('live', working), { wrapper, initialProps: { working: true } });
   // Opened mid-turn: read at once, so the conversation links GitLab before the turn ends.

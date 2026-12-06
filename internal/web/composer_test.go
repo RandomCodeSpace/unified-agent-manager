@@ -32,12 +32,8 @@ func composerRepo(t *testing.T) string {
 	write := func(name, text string) {
 		t.Helper()
 		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		noErr(t, os.WriteFile(path, []byte(text), 0o644))
 	}
 	git1 := func(args ...string) {
 		t.Helper()
@@ -57,9 +53,7 @@ func composerRepo(t *testing.T) string {
 	write("notes.txt", "untracked\n")
 	write("bin.dat", "a\x00b")
 	for name, target := range map[string]string{"link.md": "README.md", "outside": "/etc", "linkdir": "src"} {
-		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Symlink(target, filepath.Join(dir, name)))
 	}
 	git1("add", "README.md", "src", ".gitignore", "link.md", "outside", "linkdir")
 	return dir
@@ -69,9 +63,7 @@ func composerTask(t *testing.T, dir string) (*Manager, *agenttest.Provider, Sess
 	t.Helper()
 	m, prov, _ := newTestManager(t)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, dir)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return m, prov, sum, prov.Last()
 }
 
@@ -87,9 +79,7 @@ func TestFilesListGitPathsWithParentsAndNoLinks(t *testing.T) {
 	t.Parallel()
 	m, _, sum, _ := composerTask(t, composerRepo(t))
 	list, err := m.Files(context.Background(), sum.ID, "", 50)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	got := filePaths(list)
 	for _, want := range []string{"README.md:file", "src:directory", "src/util:directory", "src/util/helper.go:file", "notes.txt:file", ".gitignore:file", "bin.dat:file"} {
 		if !slices.Contains(got, want) {
@@ -172,9 +162,7 @@ func TestFilesMatchLettersInOrderRanked(t *testing.T) {
 
 	m, _, sum, _ := composerTask(t, composerRepo(t))
 	list, err := m.Files(context.Background(), sum.ID, "sutlhpr", 50)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got := filePaths(list); !slices.Equal(got, []string{"src/util/helper.go:file"}) {
 		t.Fatalf("q=sutlhpr = %v", got)
 	}
@@ -212,19 +200,13 @@ func TestTreeMarksChangedFilesAndFolders(t *testing.T) {
 	}
 	run("commit", "-q", "-m", "init")
 	for name, text := range map[string]string{"README.md": "# changed\n", "src/util/new.go": "package util\n"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644))
 	}
-	if err := os.Remove(filepath.Join(dir, "src/main.go")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(filepath.Join(dir, "src/main.go")))
 	statuses := func(m *Manager, id, folder string) map[string]string {
 		t.Helper()
 		list, err := m.Tree(context.Background(), id, folder)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		out := map[string]string{}
 		for _, f := range list.Files {
 			out[f.Path] = f.Status
@@ -278,13 +260,9 @@ func TestTreeListsOneFolderFoldersFirstWithoutLinks(t *testing.T) {
 
 	ts := newTestServer(t, ServerConfig{})
 	web, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: addProject(t, ts.m, composerRepo(t))})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	route := "/api/sessions/" + web.ID + "/files/tree?dir=src"
-	if w := ts.do(http.MethodGet, route, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("without cookie = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, route, "")
 	w := ts.do(http.MethodGet, route, "", withCookie(ts))
 	var body FileList
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &body) != nil || !slices.Equal(filePaths(body), []string{"src/util:directory", "src/main.go:file"}) {
@@ -301,9 +279,7 @@ func TestTreeListsOneFolderFoldersFirstWithoutLinks(t *testing.T) {
 func TestPromptFilesAreCheckedInsideTheProject(t *testing.T) {
 	t.Parallel()
 	dir := composerRepo(t)
-	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o600))
 	m, _, sum, conv := composerTask(t, dir)
 	send := func(files ...string) error {
 		_, err := m.Submit(sum.ID, PromptRequest{Text: "look", RequestID: mustUUID(t), Files: files})
@@ -341,9 +317,7 @@ func TestPromptFilesAreCheckedInsideTheProject(t *testing.T) {
 		t.Fatal("a refused reference must send and record nothing")
 	}
 
-	if err := send("src/main.go", "src/util", "README.md", "src/main.go"); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, send("src/main.go", "src/util", "README.md", "src/main.go"))
 	prompts := conv.Prompts()
 	want := []agentapi.File{
 		{Path: filepath.Join(dir, "src/main.go"), Rel: "src/main.go"},
@@ -391,9 +365,7 @@ func TestQueuedPromptKeepsItsFilesAndChecksThemAgain(t *testing.T) {
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "gone", RequestID: rid, Mode: ModeQueue, Files: []string{"notes.txt"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(dir, "notes.txt")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(filepath.Join(dir, "notes.txt")))
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	waitUntil(t, "rejected drain", func() bool {
 		last := detail(t, m, sum.ID).LastSubmission
@@ -415,9 +387,7 @@ func TestCommandRunsOnlyListedCommandsLikeASend(t *testing.T) {
 		{Name: "review"},
 	}, nil)
 	commands, err := m.Commands(context.Background(), sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	want := []agentapi.Command{
 		{Name: "review", Description: "Review changes", Kind: agentapi.CommandPrompt, InputHint: "what"},
 		{Name: "probe-skill", Kind: agentapi.CommandSkill},
@@ -499,12 +469,8 @@ func TestProjectFilesRoute(t *testing.T) {
 			t.Fatalf("limit %s = %d", limit, w.Code)
 		}
 	}
-	if w := ts.do(http.MethodGet, "/api/projects/nope/files", "", auth); w.Code != http.StatusNotFound {
-		t.Fatalf("unknown project = %d %s", w.Code, w.Body)
-	}
-	if w := ts.do(http.MethodGet, base+"/files", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("files without cookie = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/projects/nope/files", "", auth)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, base+"/files", "")
 	if n := len(ts.m.List()); n != 0 {
 		t.Fatalf("listing created %d tasks", n)
 	}
@@ -516,9 +482,7 @@ func TestComposerRoutes(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, ts.m, dir)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	ts.prov.SetCommands([]agentapi.Command{{Name: "init", Kind: agentapi.CommandPrompt}}, nil)
 	base := "/api/sessions/" + sum.ID
 
@@ -535,9 +499,7 @@ func TestComposerRoutes(t *testing.T) {
 			t.Fatalf("limit %s = %d", limit, w.Code)
 		}
 	}
-	if w := ts.do(http.MethodGet, base+"/files", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("files without cookie = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, base+"/files", "")
 	w = ts.do(http.MethodPost, base+"/prompt", `{"text":"see @README.md","request_id":"`+mustUUID(t)+`","files":["README.md"]}`, auth)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("prompt with files = %d %s", w.Code, w.Body)
@@ -552,7 +514,5 @@ func TestComposerRoutes(t *testing.T) {
 	if w.Code != http.StatusAccepted || json.Unmarshal(w.Body.Bytes(), &sub) != nil || sub.Status != SubmissionAccepted {
 		t.Fatalf("command = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodPost, base+"/command", `{"request_id":"`+mustUUID(t)+`","name":"nope"}`, auth); w.Code != http.StatusConflict {
-		t.Fatalf("command while working = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusConflict, http.MethodPost, base+"/command", `{"request_id":"`+mustUUID(t)+`","name":"nope"}`, auth)
 }

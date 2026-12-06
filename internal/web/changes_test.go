@@ -41,12 +41,8 @@ func gitRepoFixture(t *testing.T) string {
 	write := func(name, text string) {
 		t.Helper()
 		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		noErr(t, os.WriteFile(path, []byte(text), 0o644))
 	}
 	run("init", "-q")
 	write("tracked.txt", "one\ntwo\n")
@@ -64,9 +60,7 @@ func TestWorkspaceChangesListAndDiffOnlyStatusPaths(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	auth := withCookie(ts)
 	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, ts.m, filepath.Join(repo, "sub"))})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/changes?scope=workspace", "", auth)
 	var changes Changes
 	if err := json.Unmarshal(w.Body.Bytes(), &changes); err != nil || w.Code != http.StatusOK {
@@ -96,9 +90,7 @@ func TestWorkspaceChangesListAndDiffOnlyStatusPaths(t *testing.T) {
 			return nil, w.Code
 		}
 		var d agentapi.FileDiff
-		if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(w.Body.Bytes(), &d))
 		return &d, w.Code
 	}
 	if d, code := fileDiff("tracked.txt"); code != http.StatusOK || !strings.Contains(d.Patch, "+three") || !strings.Contains(d.Patch, "-two") || d.Additions != 2 || d.Deletions != 1 {
@@ -112,9 +104,7 @@ func TestWorkspaceChangesListAndDiffOnlyStatusPaths(t *testing.T) {
 			t.Fatalf("path %q = %d, want 400", bad, code)
 		}
 	}
-	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/changes?scope=everything", "", auth); w.Code != http.StatusBadRequest {
-		t.Fatalf("bad scope = %d", w.Code)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodGet, "/api/sessions/"+sum.ID+"/changes?scope=everything", "", auth)
 }
 
 func TestWorkspaceChangesOutsideGit(t *testing.T) {
@@ -124,9 +114,7 @@ func TestWorkspaceChangesOutsideGit(t *testing.T) {
 	}
 	ts := newTestServer(t, ServerConfig{})
 	sum, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, ts.m, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/changes?scope=workspace", "", withCookie(ts))
 	var changes Changes
 	if err := json.Unmarshal(w.Body.Bytes(), &changes); err != nil || changes.Supported || !strings.Contains(changes.Reason, "not in a Git working tree") {
@@ -149,20 +137,14 @@ func TestSessionScopeChanges(t *testing.T) {
 	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/changes/file?scope=session&path=main.go", "", auth); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"after":"b\n"`) {
 		t.Fatalf("session file diff = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/changes/file?scope=session&path=other.go", "", auth); w.Code != http.StatusBadRequest {
-		t.Fatalf("unknown session path = %d", w.Code)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodGet, "/api/sessions/"+sum.ID+"/changes/file?scope=session&path=other.go", "", auth)
 	conv.SetDiff(nil, errors.New("server gone"))
-	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/changes?scope=session", "", auth); w.Code != http.StatusBadGateway {
-		t.Fatalf("provider diff failure = %d", w.Code)
-	}
+	ts.want(t, http.StatusBadGateway, http.MethodGet, "/api/sessions/"+sum.ID+"/changes?scope=session", "", auth)
 
 	noDiff := agenttest.NewProvider("nodiff", agentapi.Capabilities{History: true})
 	m := startManager(t, openTestStore(t), noDiff)
 	created, err := m.Create(CreateRequest{Provider: "nodiff", ProjectID: addProject(t, m, t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	out, err := m.Changes(t.Context(), created.ID, ScopeSession)
 	if err != nil || out.Supported || !strings.Contains(out.Reason, "does not record file changes") || out.Label != sessionLabel {
 		t.Fatalf("unsupported session diff = %+v, %v", out, err)
@@ -173,22 +155,16 @@ func TestCountLinesSkipsLinksAndSpecialFiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = root.Close() }()
 	fifo := filepath.Join(dir, "fifo")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Skipf("mkfifo: %v", err)
 	}
 	link := filepath.Join(dir, "link")
-	if err := os.Symlink(fifo, link); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(fifo, link))
 	regular := filepath.Join(dir, "file")
-	if err := os.WriteFile(regular, []byte("a\nb\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(regular, []byte("a\nb\n"), 0o600))
 	done := make(chan [2]int, 1)
 	go func() {
 		a, _, _ := countLines(root, "link", 1<<20)
@@ -212,27 +188,15 @@ func TestCountLinesRejectsChangedParentSymlink(t *testing.T) {
 	t.Parallel()
 	dir, outside := t.TempDir(), t.TempDir()
 	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = root.Close() }()
 	parent := filepath.Join(dir, "new")
-	if err := os.Mkdir(parent, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(parent, "file"), []byte("inside\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(outside, "file"), []byte("private\ncontents\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(parent, 0o700))
+	noErr(t, os.WriteFile(filepath.Join(parent, "file"), []byte("inside\n"), 0o600))
+	noErr(t, os.WriteFile(filepath.Join(outside, "file"), []byte("private\ncontents\n"), 0o600))
 	// Git listed new/file before a concurrent writer replaced its parent.
-	if err := os.Rename(parent, parent+"-old"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, parent); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Rename(parent, parent+"-old"))
+	noErr(t, os.Symlink(outside, parent))
 	const budget = 1024
 	if n, left, _ := countLines(root, "new/file", budget); n != 0 || left != budget {
 		t.Fatalf("read outside repository: lines=%d, remaining budget=%d", n, left)
@@ -244,13 +208,9 @@ func TestWorkspaceDiffTreatsGitReportedNamesAsPaths(t *testing.T) {
 	repo := gitRepoFixture(t)
 	for _, name := range []string{"--output=should-not-exist", "$(touch should-not-exist)", "semi; touch should-not-exist"} {
 		t.Run(name, func(t *testing.T) {
-			if err := os.WriteFile(filepath.Join(repo, name), []byte("literal-data\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(filepath.Join(repo, name), []byte("literal-data\n"), 0o600))
 			diff, err := workspaceFileDiff(t.Context(), repo, name)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			if diff.Path != name || !strings.Contains(diff.Patch, "+literal-data\n") {
 				t.Fatalf("filename was not treated literally: %+v", diff)
 			}
@@ -266,22 +226,16 @@ func TestWorkspaceDiffOfATrackedFileIsLiteral(t *testing.T) {
 	t.Parallel()
 	repo := gitRepoFixture(t)
 	for _, name := range []string{"*", "[ab].ts", "a.ts", ":(glob)*"} {
-		if err := os.WriteFile(filepath.Join(repo, name), []byte("old\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(repo, name), []byte("old\n"), 0o600))
 	}
 	gitIn(t, repo, "add", "--", ".")
 	gitIn(t, repo, "commit", "-q", "-m", "patterns")
 	for _, name := range []string{"*", "[ab].ts", "a.ts", ":(glob)*"} {
-		if err := os.WriteFile(filepath.Join(repo, name), []byte("new "+name+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(repo, name), []byte("new "+name+"\n"), 0o600))
 	}
 	for _, name := range []string{"*", "[ab].ts", ":(glob)*"} {
 		diff, err := workspaceFileDiff(t.Context(), repo, name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		if strings.Count(diff.Patch, "diff --git ") != 1 || !strings.Contains(diff.Patch, "+new "+name+"\n") {
 			t.Fatalf("%s: diff = %q", name, diff.Patch)
 		}
@@ -328,9 +282,7 @@ func TestProjectBranchFromGit(t *testing.T) {
 	repo := branchRepo(t)
 	gitIn(t, repo, "switch", "-q", "-c", "feature/x")
 	sub := filepath.Join(repo, "sub")
-	if err := os.Mkdir(sub, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(sub, 0o755))
 	linked := filepath.Join(t.TempDir(), "linked")
 	gitIn(t, repo, "worktree", "add", "-q", "-b", "topic", linked)
 	if info, err := os.Lstat(filepath.Join(linked, ".git")); err != nil || !info.Mode().IsRegular() {
@@ -350,9 +302,7 @@ func TestProjectBranchFromGit(t *testing.T) {
 		}
 	}
 	_, snapRaw, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var listed []struct {
 		Dir    string  `json:"dir"`
 		Branch *string `json:"branch"`
@@ -384,9 +334,7 @@ func TestProjectDefaultBranchFollowsOriginHead(t *testing.T) {
 		t.Fatalf("no origin: default_branch = %q, want none", p.DefaultBranch)
 	}
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	// What a clone records: origin's HEAD names its default branch, whatever is checked out here.
 	gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 	m.refreshBranches(t.Context(), true, project)
@@ -406,9 +354,7 @@ func TestProjectNoGitClearsOnceInitialised(t *testing.T) {
 		t.Fatalf("plain folder = %+v, want no_git %q", p, noGitRepository)
 	}
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	gitIn(t, dir, "init", "-q", "-b", "main")
 	m.refreshBranches(t.Context(), true, project)
 	var announced Project
@@ -424,14 +370,10 @@ func TestProjectBranchRereadAtTurnEndChangesAndListing(t *testing.T) {
 	repo := branchRepo(t)
 	project := addProject(t, m, repo)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: project})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	expect := func(branch string) {
 		t.Helper()
 		var announced Project
@@ -473,9 +415,7 @@ func taskInDir(t *testing.T, dir string) (*Manager, string) {
 	t.Helper()
 	m, prov, _ := newTestManager(t)
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, dir)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return m, sum.ID
 }
 
@@ -483,21 +423,15 @@ func taskInDir(t *testing.T, dir string) (*Manager, string) {
 func writeRepoFile(t *testing.T, dir, name, text string) {
 	t.Helper()
 	path := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	noErr(t, os.WriteFile(path, []byte(text), 0o644))
 }
 
 // listWorkspace lists the workspace changes of a Task by path.
 func listWorkspace(t *testing.T, m *Manager, id string) (Changes, map[string]ChangedFile) {
 	t.Helper()
 	out, err := m.Changes(t.Context(), id, ScopeWorkspace)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	files := map[string]ChangedFile{}
 	for _, f := range out.Files {
 		files[f.Path] = f
@@ -589,13 +523,9 @@ func TestWorkspaceChangesGitFailures(t *testing.T) {
 	})
 	t.Run("folder removed", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "gone")
-		if err := os.Mkdir(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Mkdir(dir, 0o755))
 		m, id := taskInDir(t, dir)
-		if err := os.Remove(dir); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Remove(dir))
 		out, err := m.Changes(t.Context(), id, ScopeWorkspace)
 		if err != nil || out.Supported || !strings.HasPrefix(out.Reason, "git could not read this directory: fatal: cannot change to") {
 			t.Fatalf("removed folder changes = %+v, %v", out, err)
@@ -607,9 +537,7 @@ func TestWorkspaceChangesGitFailures(t *testing.T) {
 	t.Run("corrupt index", func(t *testing.T) {
 		repo := gitRepoFixture(t)
 		m, id := taskInDir(t, repo)
-		if err := os.WriteFile(filepath.Join(repo, ".git", "index"), []byte(strings.Repeat("garbage!", 8)), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(repo, ".git", "index"), []byte(strings.Repeat("garbage!", 8)), 0o644))
 		// git explains a bad index over two stderr lines; only the first is shown.
 		if _, err := m.Changes(t.Context(), id, ScopeWorkspace); statusOf(err) != http.StatusBadGateway ||
 			!strings.HasPrefix(err.Error(), "git status failed: ") || strings.Contains(err.Error(), "\n") {
@@ -622,9 +550,7 @@ func TestWorkspaceChangesGitFailures(t *testing.T) {
 	t.Run("missing object", func(t *testing.T) {
 		repo := gitRepoFixture(t)
 		blob := gitOutput(t, repo, "rev-parse", "HEAD:tracked.txt")
-		if err := os.Remove(filepath.Join(repo, ".git", "objects", blob[:2], blob[2:])); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Remove(filepath.Join(repo, ".git", "objects", blob[:2], blob[2:])))
 		m, id := taskInDir(t, repo)
 		// Status needs no blob, so the file is still listed, without counts.
 		_, files := listWorkspace(t, m, id)
@@ -645,9 +571,7 @@ func TestWorkspaceChangesGitFailures(t *testing.T) {
 		}
 		repo := gitRepoFixture(t)
 		m, id := taskInDir(t, repo)
-		if err := os.Chmod(repo, 0o100); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Chmod(repo, 0o100))
 		t.Cleanup(func() { _ = os.Chmod(repo, 0o755) })
 		if _, err := m.Changes(t.Context(), id, ScopeWorkspace); statusOf(err) != http.StatusBadGateway ||
 			!strings.Contains(err.Error(), "could not open working tree") {
@@ -696,9 +620,7 @@ func TestWorkspaceChangesRenamesDeletionsAndBinaries(t *testing.T) {
 	gitIn(t, dir, "mv", "from.txt", "to.txt")
 	gitIn(t, dir, "mv", "moved.txt", "moved2.txt")
 	writeRepoFile(t, dir, "moved2.txt", "l1\nl2\nl3\nl4\nl5\n")
-	if err := os.Remove(filepath.Join(dir, "doomed.txt")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(filepath.Join(dir, "doomed.txt")))
 	writeRepoFile(t, dir, "data.bin", "\x00\x02")
 	m, id := taskInDir(t, dir)
 	out, files := listWorkspace(t, m, id)
@@ -714,9 +636,7 @@ func TestWorkspaceChangesRenamesDeletionsAndBinaries(t *testing.T) {
 	}
 	for path, want := range map[string]string{"to.txt": "similarity index 100%\nrename from from.txt\nrename to to.txt\n", "moved2.txt": "rename from moved.txt\nrename to moved2.txt\n"} {
 		diff, err := m.FileChange(t.Context(), id, ScopeWorkspace, path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		if diff.OldPath != files[path].OldPath || !strings.Contains(diff.Patch, want) || strings.Contains(diff.Patch, "new file mode") {
 			t.Fatalf("diff of %s = %+v", path, diff)
 		}
@@ -789,9 +709,7 @@ func TestCountLinesTextOnlyWithinBudget(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = root.Close() }()
 	writeRepoFile(t, dir, "text", "a\nb")
 	writeRepoFile(t, dir, "binary", "a\x00b\n")
@@ -811,9 +729,7 @@ func TestCountLinesTextOnlyWithinBudget(t *testing.T) {
 	}
 	if os.Geteuid() != 0 {
 		writeRepoFile(t, dir, "locked", "a\n")
-		if err := os.Chmod(filepath.Join(dir, "locked"), 0); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.Chmod(filepath.Join(dir, "locked"), 0))
 		if lines, left, _ := countLines(root, "locked", 100); lines != 0 || left != 100 {
 			t.Errorf("unreadable: countLines = %d lines, %d left; want 0, 100", lines, left)
 		}
@@ -835,12 +751,8 @@ func TestRunGitReportsUnrunnableBinary(t *testing.T) {
 func TestRepoPathsOutsideRepository(t *testing.T) {
 	t.Parallel()
 	top, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(top, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
+	noErr(t, os.Mkdir(filepath.Join(top, "sub"), 0o755))
 	elsewhere := repoPaths(top, t.TempDir())
 	if rel, ok := elsewhere("README.md"); ok {
 		t.Fatalf("relative path from another folder mapped to %q", rel)
@@ -877,9 +789,7 @@ func TestTaskChangesKeepCommittedEdits(t *testing.T) {
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})
 	m := startManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, dir)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	conv.EmitItem(toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
 	conv.EmitItem(toolEdit("e2", "create", filepath.Join(dir, "sub/new file.txt"), agentapi.ToolCompleted, time.Now()))
@@ -892,9 +802,7 @@ func TestTaskChangesKeepCommittedEdits(t *testing.T) {
 	byPath := func() map[string]ChangedFile {
 		t.Helper()
 		got, err := m.Changes(t.Context(), sum.ID, ScopeTask)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		files := map[string]ChangedFile{}
 		for _, f := range got.Files {
 			files[f.Path] = f
@@ -911,9 +819,7 @@ func TestTaskChangesKeepCommittedEdits(t *testing.T) {
 	if f, ok := files["sub/new file.txt"]; !ok || f.Committed != "" {
 		t.Fatalf("uncommitted file = %+v (%v), want listed without a mark", f, ok)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("one\nthree\nfour\nfive\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("one\nthree\nfour\nfive\n"), 0o644))
 	if f := byPath()["tracked.txt"]; f.Committed != committedPart || f.Additions != 3 || f.Deletions != 1 {
 		t.Fatalf("partly committed file = %+v, want partly +3 -1", f)
 	}
@@ -921,9 +827,7 @@ func TestTaskChangesKeepCommittedEdits(t *testing.T) {
 	if err != nil || !strings.Contains(diff.Patch, "-two\n+three\n+four\n+five\n") {
 		t.Fatalf("diff = %q, %v; want the change since the Thread started", diff.Patch, err)
 	}
-	if err := m.RevertChange(t.Context(), sum.ID, "tracked.txt", "", ""); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.RevertChange(t.Context(), sum.ID, "tracked.txt", "", ""))
 	if data, _ := os.ReadFile(filepath.Join(dir, "tracked.txt")); string(data) != "one\ntwo\n" {
 		t.Fatalf("reverted file = %q, want it as the Thread found it", data)
 	}

@@ -12,7 +12,8 @@ test('the Thread header has no GitLab button or menu item; GitLab opens from the
   expect(within(header).queryByRole('button', { name: /GitLab/ })).toBeNull();
   const menu = await openMenu(user, 'Thread actions');
   expect(menu.queryByRole('menuitem', { name: /GitLab/ })).toBeNull();
-  expect(read).not.toHaveBeenCalled();
+  // The conversation's own origin read (useGitLabOrigin) alone: the header reads nothing.
+  expect(read).toHaveBeenCalledTimes(1);
 });
 
 test('a narrow header folds no GitLab item into the menu either', async () => {

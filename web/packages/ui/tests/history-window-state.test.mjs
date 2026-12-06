@@ -121,6 +121,21 @@ test('window snapshots preserve a huge message intact and directional cursors pr
   assert.equal(state.detail.history_after, '');
 });
 
+test('a batch of streamed deltas lands as its frames would one by one, and a frame that evicts nothing keeps the seq maps', () => {
+  let state = loaded(transcript(400), 200);
+  state = update(state, { name: 'item', seq: 20, item: { ...item('live', ''), partial: true }, append: true });
+  const delta = (seq, id, text) => ({ name: 'delta', seq, session_id: 'task', item_id: id, kind: 'assistant', text });
+  const frames = [delta(20, 'live', 'stale'), delta(21, 'live', 'a'), delta(22, 'live', 'b'), delta(23, '399', '+'), delta(24, 'live', 'c'), delta(24, 'live', 'dup'), delta(25, 'live', 'd')];
+  const oneByOne = frames.reduce((next, data) => reducer(next, { type: 'update', data }), state);
+  const batched = reducer(state, { type: 'updates', data: frames });
+  assert.deepEqual(batched, oneByOne);
+  assert.equal(batched.detail.items.at(-1).text, 'abcd');
+  assert.equal(batched.historyItemSeq.live, 25);
+  assert.equal(batched.bodyVersions, state.bodyVersions);
+  const next = update(batched, delta(26, 'live', 'e'));
+  assert.equal(Object.keys(next.historyItemSeq).length, Object.keys(batched.historyItemSeq).length);
+});
+
 test('UTF-16 byte bounds apply to snapshots, older pages, and growing live messages', () => {
   // Each text is 1.8 MB in UTF-16, so two fit the 4 MiB budget and three do not.
   const text = '界🙂'.repeat(300_000);

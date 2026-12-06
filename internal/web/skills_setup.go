@@ -55,12 +55,7 @@ func (s *Server) handleSkillSetup(w http.ResponseWriter, r *http.Request, instal
 	if !decodeBody(w, r, &input) {
 		return
 	}
-	result, err := s.m.setupSkills(r.Context(), r.URL.Query().Get("project_id"), input, install, runSkillsSetup)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
+	respond(w, http.StatusOK)(s.m.setupSkills(r.Context(), r.URL.Query().Get("project_id"), input, install, runSkillsSetup))
 }
 
 // setupSkills always lets the CLI work in a disposable project. Publishing is a

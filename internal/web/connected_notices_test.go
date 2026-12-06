@@ -56,9 +56,7 @@ func TestConnectedNoticeForwarderDeduplicatesWithoutReexport(t *testing.T) {
 		if name == "snapshot" {
 			seq = 0
 		}
-		if err := h.accept(state, name, testSourceEvent(seq)); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, h.accept(state, name, testSourceEvent(seq)))
 	}
 	waitUntil(t, "a forwarded notice", func() bool { return sent.count() == 1 })
 	if sent.count() != 1 {
@@ -100,25 +98,17 @@ func TestConnectedNoticeViewingUsesSourceAndStreamLifetime(t *testing.T) {
 	h, state, sent := testNoticeHome(t)
 	reader := &connectedNoticeReader{page: "page", connection: "other-source", task: "same-task", ch: make(chan []byte, subscriberQueue), gone: make(chan struct{})}
 	h.readers[reader] = struct{}{}
-	if err := h.accept(state, "snapshot", testSourceEvent(0)); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.accept(state, "notice", testSourceEvent(1)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, h.accept(state, "snapshot", testSourceEvent(0)))
+	noErr(t, h.accept(state, "notice", testSourceEvent(1)))
 	waitUntil(t, "the other-source notice", func() bool { return sent.count() == 1 })
 	h.mu.Lock()
 	reader.connection = "saved-b"
 	h.mu.Unlock()
-	if err := h.accept(state, "notice", testSourceEvent(2)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, h.accept(state, "notice", testSourceEvent(2)))
 	h.mu.Lock()
 	delete(h.readers, reader)
 	h.mu.Unlock()
-	if err := h.accept(state, "notice", testSourceEvent(3)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, h.accept(state, "notice", testSourceEvent(3)))
 	waitUntil(t, "two scoped notices", func() bool { return sent.count() == 2 })
 	if sent.count() != 2 {
 		t.Fatalf("pushes = %d, want other-source + closed-page", sent.count())
@@ -128,9 +118,7 @@ func TestConnectedNoticeViewingUsesSourceAndStreamLifetime(t *testing.T) {
 func TestConnectedNoticeDisableDropsCursorAndQueuedGeneration(t *testing.T) {
 	t.Parallel()
 	h, state, sent := testNoticeHome(t)
-	if err := h.accept(state, "snapshot", testSourceEvent(0)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, h.accept(state, "snapshot", testSourceEvent(0)))
 	h.reconcile(nil)
 	if err := h.accept(state, "notice", testSourceEvent(1)); err == nil {
 		t.Fatal("removed generation accepted")
@@ -221,12 +209,8 @@ func TestConnectedNoticeSlowPushDoesNotBlockSourceAndCancelStopsQueue(t *testing
 		started <- struct{}{}
 		<-ctx.Done()
 	}
-	if err := h.accept(state, "snapshot", testSourceEvent(0)); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.accept(state, "notice", testSourceEvent(1)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, h.accept(state, "snapshot", testSourceEvent(0)))
+	noErr(t, h.accept(state, "notice", testSourceEvent(1)))
 	select {
 	case <-started:
 	case <-time.After(time.Second):
@@ -236,9 +220,7 @@ func TestConnectedNoticeSlowPushDoesNotBlockSourceAndCancelStopsQueue(t *testing
 	go func() { consumed <- h.accept(state, "notice", testSourceEvent(2)) }()
 	select {
 	case err := <-consumed:
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 	case <-time.After(time.Second):
 		t.Fatal("slow push blocked the source cursor")
 	}
@@ -254,9 +236,7 @@ func TestConnectedNoticeSlowPushDoesNotBlockSourceAndCancelStopsQueue(t *testing
 func TestConnectedNoticeRejectsBackwardsBaselineAndCursorGap(t *testing.T) {
 	t.Parallel()
 	h, state, _ := testNoticeHome(t)
-	if err := h.accept(state, "snapshot", testSourceEvent(4)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, h.accept(state, "snapshot", testSourceEvent(4)))
 	if err := h.accept(state, "snapshot", testSourceEvent(3)); err == nil {
 		t.Fatal("backwards baseline could repeat an alert")
 	}

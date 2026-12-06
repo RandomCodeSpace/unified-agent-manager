@@ -104,12 +104,8 @@ func TestConfigurationListingWithoutBodiesAndFileRead(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	home := filepath.Join(t.TempDir(), ".copilot")
 	t.Setenv("COPILOT_HOME", home)
-	if err := os.MkdirAll(filepath.Join(home, "skills", "example"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "skills", "example", "SKILL.md"), []byte(testSkillDefinition), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(home, "skills", "example"), 0o700))
+	noErr(t, os.WriteFile(filepath.Join(home, "skills", "example", "SKILL.md"), []byte(testSkillDefinition), 0o600))
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
 	get := func(url string) map[string]any {
 		t.Helper()
@@ -118,9 +114,7 @@ func TestConfigurationListingWithoutBodiesAndFileRead(t *testing.T) {
 			t.Fatalf("GET %s = %d %s", url, w.Code, w.Body)
 		}
 		var body map[string]any
-		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(w.Body.Bytes(), &body))
 		return body
 	}
 	full := get("/api/configuration")["skills"].([]any)[0].(map[string]any)
@@ -157,9 +151,7 @@ func TestConfigurationListingWithoutBodiesAndFileRead(t *testing.T) {
 func TestConfigurationSkillRemovalPreservesSupportFiles(t *testing.T) {
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	support := filepath.Join(filepath.Dir(file.Path), "helper.sh")
 	if err = os.WriteFile(support, []byte("keep this"), 0600); err != nil {
 		t.Fatal(err)
@@ -203,20 +195,12 @@ func TestConfigurationRefusesSymlinksAndNonRegularFiles(t *testing.T) {
 			m := configurationManager(t)
 			scope, _ := m.configurationScope("project")
 			outside := t.TempDir()
-			if err := os.WriteFile(filepath.Join(outside, "copilot-instructions.md"), []byte("private"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(filepath.Join(outside, "copilot-instructions.md"), []byte("private"), 0600))
 			if target == "parent" {
-				if err := os.Symlink(outside, filepath.Join(scope.base, ".github")); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Symlink(outside, filepath.Join(scope.base, ".github")))
 			} else {
-				if err := os.Mkdir(filepath.Join(scope.base, ".github"), 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(filepath.Join(outside, "copilot-instructions.md"), filepath.Join(scope.base, ".github", "copilot-instructions.md")); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Mkdir(filepath.Join(scope.base, ".github"), 0700))
+				noErr(t, os.Symlink(filepath.Join(outside, "copilot-instructions.md"), filepath.Join(scope.base, ".github", "copilot-instructions.md")))
 			}
 			if _, err := m.SaveConfiguration("project", "instructions", "copilot-instructions", configurationInput{Content: "changed"}, false); configurationStatus(err) != http.StatusConflict {
 				t.Fatalf("symlink write = %v", err)
@@ -236,22 +220,16 @@ func TestConfigurationPublishDoesNotOverwriteConcurrentChange(t *testing.T) {
 	m := configurationManager(t)
 	scope, _ := m.configurationScope("project")
 	root, err := openConfigurationRoot(scope, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = root.Close() }()
 	for _, name := range []string{"staged", "destination"} {
-		if err := os.WriteFile(filepath.Join(scope.base, name), []byte(name), 0600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(scope.base, name), []byte(name), 0600))
 	}
 	if err := publishConfiguration(root, "staged", "destination", ""); configurationStatus(err) != http.StatusConflict {
 		t.Fatalf("concurrent creation = %v", err)
 	}
 	_, revision, err := readConfiguration(root, "destination")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if err = os.WriteFile(filepath.Join(scope.base, "destination"), []byte("external edit"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -267,12 +245,8 @@ func TestConfigurationCatalogSharedSkillsEditableAndBuiltinsReadOnly(t *testing.
 	m := configurationManager(t)
 	scope, _ := m.configurationScope("project")
 	shared := filepath.Join(scope.base, ".agents", "skills", "shared")
-	if err := os.MkdirAll(shared, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(shared, "SKILL.md"), []byte(testSkillDefinition), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(shared, 0700))
+	noErr(t, os.WriteFile(filepath.Join(shared, "SKILL.md"), []byte(testSkillDefinition), 0600))
 	cfg, err := m.Configuration("project")
 	if err != nil || len(cfg.Skills) != 1 || !cfg.Skills[0].Editable || cfg.Skills[0].Content != testSkillDefinition {
 		t.Fatalf("shared skill catalog = %v", err)
@@ -281,13 +255,9 @@ func TestConfigurationCatalogSharedSkillsEditableAndBuiltinsReadOnly(t *testing.
 		t.Fatal("scope or missing instructions incorrect")
 	}
 	m.skillDirs = []string{filepath.Join(t.TempDir(), "skills")}
-	if err := installSkills(m.skillDirs[0]); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, installSkills(m.skillDirs[0]))
 	cfg, err = m.Configuration("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	found := false
 	for _, f := range cfg.Skills {
 		if f.Name == "uam" && strings.HasPrefix(f.Path, m.skillDirs[0]) {
@@ -310,21 +280,15 @@ func TestConfigurationValidationAndHTTP(t *testing.T) {
 	}
 	t.Setenv("COPILOT_HOME", filepath.Join(t.TempDir(), ".copilot"))
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
-	if w := ts.do(http.MethodGet, "/api/configuration", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/configuration", "")
 	body, _ := json.Marshal(configurationInput{Content: "Global instructions"})
 	url := "/api/configuration/instructions/copilot-instructions"
 	w := ts.do(http.MethodPut, url, string(body), withCookie(ts))
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT = %d %s", w.Code, w.Body)
 	}
-	if w := ts.do(http.MethodPut, url, `{"revision":""}`, withCookie(ts)); w.Code != http.StatusBadRequest {
-		t.Fatalf("missing content = %d", w.Code)
-	}
-	if w := ts.do(http.MethodDelete, url, `{}`, withCookie(ts)); w.Code != http.StatusBadRequest {
-		t.Fatalf("missing revision = %d", w.Code)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodPut, url, `{"revision":""}`, withCookie(ts))
+	ts.want(t, http.StatusBadRequest, http.MethodDelete, url, `{}`, withCookie(ts))
 }
 
 func TestConfigurationProjectAgentInstructions(t *testing.T) {
@@ -340,9 +304,7 @@ func TestConfigurationProjectAgentInstructions(t *testing.T) {
 		t.Fatalf("missing AGENTS.md placeholder = %+v", file)
 	}
 	copilot, err := m.SaveConfiguration("project", "instructions", "copilot-instructions", configurationInput{Content: "Existing Copilot instructions.\n"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	content := "# Agent instructions\nKeep changes focused.\n"
 	created, err := m.SaveConfiguration("project", "instructions", "agents", configurationInput{Content: content}, false)
 	if err != nil || created.Path != file.Path || created.Content != content || created.Revision == "" {
@@ -396,12 +358,8 @@ func TestConfigurationAgentInstructionsGlobalAndSymlinkGuards(t *testing.T) {
 		t.Fatalf("unsupported global AGENTS.md created: %v", err)
 	}
 	outside := filepath.Join(t.TempDir(), "AGENTS.md")
-	if err := os.WriteFile(outside, []byte("Leave these instructions alone."), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(m.projects["project"].Dir, "AGENTS.md")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(outside, []byte("Leave these instructions alone."), 0600))
+	noErr(t, os.Symlink(outside, filepath.Join(m.projects["project"].Dir, "AGENTS.md")))
 	cfg, err = m.Configuration("project")
 	if err != nil || len(cfg.InstructionFiles) != 2 || cfg.InstructionFiles[1].Editable || cfg.InstructionFiles[1].Content != "" || cfg.InstructionFiles[1].Error == "" {
 		t.Fatalf("symlinked AGENTS.md exposed = %+v, %v", cfg, err)
@@ -420,45 +378,27 @@ func TestConfigurationSkillSymlinksResolveAndDeduplicate(t *testing.T) {
 			m := configurationManager(t)
 			scope, _ := m.configurationScope(project)
 			direct, err := m.SaveConfiguration(project, "skills", "z-managed", configurationInput{Content: testSkillDefinition}, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			root := scope.root("skills")
-			if err := os.Symlink(filepath.Dir(direct.Path), filepath.Join(root, "a-directory-alias")); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Symlink(filepath.Dir(direct.Path), filepath.Join(root, "a-directory-alias")))
 			fileAlias := filepath.Join(root, "b-file-alias", "SKILL.md")
-			if err := os.MkdirAll(filepath.Dir(fileAlias), 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(direct.Path, fileAlias); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.MkdirAll(filepath.Dir(fileAlias), 0700))
+			noErr(t, os.Symlink(direct.Path, fileAlias))
 			sharedRoot := filepath.Join(scope.base, ".agents", "skills")
 			if scope.global {
 				sharedRoot = filepath.Join(t.TempDir(), "builtin-pack")
 				m.skillDirs = []string{sharedRoot}
 			}
-			if err := os.MkdirAll(sharedRoot, 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(filepath.Dir(direct.Path), filepath.Join(sharedRoot, "shared")); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.MkdirAll(sharedRoot, 0700))
+			noErr(t, os.Symlink(filepath.Dir(direct.Path), filepath.Join(sharedRoot, "shared")))
 			rootAlias := filepath.Join(scope.base, ".claude", "skills")
-			if err := os.MkdirAll(filepath.Dir(rootAlias), 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(sharedRoot, rootAlias); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.MkdirAll(filepath.Dir(rootAlias), 0700))
+			noErr(t, os.Symlink(sharedRoot, rootAlias))
 			if scope.global {
 				m.skillDirs = append(m.skillDirs, rootAlias)
 			}
 			cfg, err := m.Configuration(project)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			count := 0
 			for _, file := range cfg.Skills {
 				if file.Path == direct.Path {
@@ -489,23 +429,13 @@ func TestConfigurationExternalSkillAliasesAreReadableAndReadOnly(t *testing.T) {
 	m := configurationManager(t)
 	scope, _ := m.configurationScope("project")
 	target := filepath.Join(t.TempDir(), "external", "SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(target, []byte(testSkillDefinition), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(target), 0700))
+	noErr(t, os.WriteFile(target, []byte(testSkillDefinition), 0600))
 	for _, kind := range []string{".github", ".agents", ".claude"} {
 		root := filepath.Join(scope.base, kind, "skills")
-		if err := os.MkdirAll(filepath.Join(root, "file-alias"), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(target, filepath.Join(root, "file-alias", "SKILL.md")); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(filepath.Dir(target), filepath.Join(root, "directory-alias")); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(filepath.Join(root, "file-alias"), 0700))
+		noErr(t, os.Symlink(target, filepath.Join(root, "file-alias", "SKILL.md")))
+		noErr(t, os.Symlink(filepath.Dir(target), filepath.Join(root, "directory-alias")))
 	}
 	cfg, err := m.Configuration("project")
 	if err != nil || len(cfg.Skills) != 1 {
@@ -521,26 +451,14 @@ func TestConfigurationBrokenSkillLinksAreNotUsable(t *testing.T) {
 	m := configurationManager(t)
 	scope, _ := m.configurationScope("project")
 	good, err := m.SaveConfiguration("project", "skills", "valid", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	root := scope.root("skills")
-	if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), filepath.Join(root, "broken-directory")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "broken-file"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(t.TempDir(), "missing.md"), filepath.Join(root, "broken-file", "SKILL.md")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(filepath.Join(t.TempDir(), "missing"), filepath.Join(root, "broken-directory")))
+	noErr(t, os.MkdirAll(filepath.Join(root, "broken-file"), 0700))
+	noErr(t, os.Symlink(filepath.Join(t.TempDir(), "missing.md"), filepath.Join(root, "broken-file", "SKILL.md")))
 	shared := filepath.Join(scope.base, ".agents", "skills")
-	if err := os.MkdirAll(filepath.Dir(shared), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(t.TempDir(), "missing-skills"), shared); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(shared), 0700))
+	noErr(t, os.Symlink(filepath.Join(t.TempDir(), "missing-skills"), shared))
 	cfg, err := m.Configuration("project")
 	if err != nil || len(cfg.Skills) != 1 {
 		t.Fatalf("broken links appear as usable skills: %+v, %v", cfg.Skills, err)
@@ -566,25 +484,17 @@ func TestConfigurationLinkedSkillReadLimits(t *testing.T) {
 			target := filepath.Join(t.TempDir(), "SKILL.md")
 			switch kind {
 			case "directory":
-				if err := os.Mkdir(target, 0700); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Mkdir(target, 0700))
 			default:
 				data := []byte{0xff}
 				if kind == "oversize" {
 					data = []byte(strings.Repeat("a", maxConfigurationBytes+1))
 				}
-				if err := os.WriteFile(target, data, 0600); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.WriteFile(target, data, 0600))
 			}
 			root := filepath.Join(m.projects["project"].Dir, ".agents", "skills", "linked")
-			if err := os.MkdirAll(root, 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(target, filepath.Join(root, "SKILL.md")); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.MkdirAll(root, 0700))
+			noErr(t, os.Symlink(target, filepath.Join(root, "SKILL.md")))
 			cfg, err := m.Configuration("project")
 			if err != nil || len(cfg.Skills) != 0 || len(cfg.ConflictDetails) != 1 || cfg.ConflictDetails[0].Kind != "skills" || cfg.ConflictDetails[0].Path != target {
 				t.Fatalf("unsafe linked content exposed or its diagnostic lost: %+v, %v", cfg, err)
@@ -607,16 +517,12 @@ func TestConfigurationDuplicatesAcrossProjectAndGlobal(t *testing.T) {
 				resource, content = "copilot-instructions", "Instructions for "+project
 			}
 			file, err := m.SaveConfiguration(project, kind, resource, configurationInput{Content: content}, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			paths[kind] = append(paths[kind], file.Path)
 		}
 	}
 	cfg, err := m.Configuration("project")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, kind := range []string{"agents", "skills"} {
 		i := slices.IndexFunc(cfg.Conflicts, func(conflict ConfigurationConflict) bool { return conflict.Kind == kind && conflict.Name == name })
 		if i < 0 {
@@ -648,34 +554,20 @@ func TestConfigurationDuplicateSkillsExcludeAliasesAndInvalidEntries(t *testing.
 	m := configurationManager(t)
 	name := "duplicate-alias-fixture"
 	global, err := m.SaveConfiguration("", "skills", name, configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	shared := filepath.Join(m.projects["project"].Dir, ".agents", "skills")
-	if err := os.MkdirAll(shared, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Dir(global.Path), filepath.Join(shared, name)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(shared, 0700))
+	noErr(t, os.Symlink(filepath.Dir(global.Path), filepath.Join(shared, name)))
 	cfg, err := m.Configuration("project")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if slices.ContainsFunc(cfg.Conflicts, func(conflict ConfigurationConflict) bool { return conflict.Name == name }) {
 		t.Fatal("a project/global canonical alias was marked as a duplicate definition")
 	}
 	other := filepath.Join(m.projects["project"].Dir, ".claude", "skills", name, "SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(other), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(other, []byte(testSkillDefinition), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(other), 0700))
+	noErr(t, os.WriteFile(other, []byte(testSkillDefinition), 0600))
 	cfg, err = m.Configuration("project")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	i := slices.IndexFunc(cfg.Conflicts, func(conflict ConfigurationConflict) bool { return conflict.Name == name })
 	if i < 0 || len(cfg.Conflicts[i].Paths) != 2 || !slices.Contains(cfg.Conflicts[i].Paths, other) || !slices.Contains(cfg.Conflicts[i].Paths, global.Path) {
 		t.Fatal("distinct same-name files were not grouped after canonical alias deduplication")
@@ -695,22 +587,14 @@ func TestConfigurationGlobalDuplicateSkills(t *testing.T) {
 	m := configurationManager(t)
 	name := "duplicate-builtin-fixture"
 	native, err := m.SaveConfiguration("", "skills", name, configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	root := filepath.Join(t.TempDir(), "builtin-pack")
 	builtin := filepath.Join(root, name, "SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(builtin), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(builtin, []byte(testSkillDefinition), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(builtin), 0700))
+	noErr(t, os.WriteFile(builtin, []byte(testSkillDefinition), 0600))
 	m.skillDirs = []string{root}
 	cfg, err := m.Configuration("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	i := slices.IndexFunc(cfg.Conflicts, func(conflict ConfigurationConflict) bool { return conflict.Kind == "skills" && conflict.Name == name })
 	if i < 0 || len(cfg.Conflicts[i].Paths) != 2 || !slices.Contains(cfg.Conflicts[i].Paths, native.Path) || !slices.Contains(cfg.Conflicts[i].Paths, builtin) {
 		t.Fatal("global native/builtin duplicate not reported")
@@ -721,29 +605,17 @@ func TestConfigurationAliasNameDoesNotHideOtherDuplicateIdentity(t *testing.T) {
 	m := configurationManager(t)
 	name := "duplicate-identity-fixture"
 	global, err := m.SaveConfiguration("", "skills", name, configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	shared := filepath.Join(m.projects["project"].Dir, ".agents", "skills")
-	if err := os.MkdirAll(shared, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Dir(global.Path), filepath.Join(shared, "different-alias-name")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(shared, 0700))
+	noErr(t, os.Symlink(filepath.Dir(global.Path), filepath.Join(shared, "different-alias-name")))
 	root := filepath.Join(t.TempDir(), "builtin-pack")
 	other := filepath.Join(root, name, "SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(other), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(other, []byte(testSkillDefinition), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(other), 0700))
+	noErr(t, os.WriteFile(other, []byte(testSkillDefinition), 0600))
 	m.skillDirs = []string{root}
 	cfg, err := m.Configuration("project")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	i := slices.IndexFunc(cfg.Conflicts, func(conflict ConfigurationConflict) bool { return conflict.Kind == "skills" && conflict.Name == name })
 	if i < 0 || len(cfg.Conflicts[i].Paths) != 2 || !slices.Contains(cfg.Conflicts[i].Paths, global.Path) || !slices.Contains(cfg.Conflicts[i].Paths, other) {
 		t.Fatal("a differently named project alias hid the global same-name duplicate")
@@ -756,13 +628,9 @@ func TestConfigurationAliasNameDoesNotHideOtherDuplicateIdentity(t *testing.T) {
 func TestConfigurationConflictWarningsKeepProjectListingAvailable(t *testing.T) {
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "local", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	badHome := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(badHome, []byte("unreadable global configuration"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(badHome, []byte("unreadable global configuration"), 0600))
 	t.Setenv("COPILOT_HOME", badHome)
 	cfg, err := m.Configuration("project")
 	if err != nil || len(cfg.Skills) != 1 || cfg.Skills[0] != file {
@@ -782,21 +650,13 @@ func TestConfigurationSharedSkillExactPathMutations(t *testing.T) {
 				base = os.Getenv("HOME")
 			}
 			native, err := m.SaveConfiguration(project, "skills", "example", configurationInput{Content: testSkillDefinition}, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			paths := []string{}
 			for _, dir := range []string{".agents", ".claude"} {
 				path := filepath.Join(base, dir, "skills", "example", "SKILL.md")
-				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(testSkillDefinition), 0644); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Chmod(path, 0644); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.MkdirAll(filepath.Dir(path), 0700))
+				noErr(t, os.WriteFile(path, []byte(testSkillDefinition), 0644))
+				noErr(t, os.Chmod(path, 0644))
 				paths = append(paths, path)
 			}
 			cfg, err := m.Configuration(project)
@@ -828,9 +688,7 @@ func TestConfigurationSharedSkillExactPathMutations(t *testing.T) {
 				}
 			}
 			support := filepath.Join(filepath.Dir(paths[0]), "helper.sh")
-			if err := os.WriteFile(support, []byte("keep"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(support, []byte("keep"), 0600))
 			if _, err := m.SaveConfiguration(project, "skills", "example", configurationInput{Revision: updated.Revision, Path: paths[0]}, true); err != nil {
 				t.Fatal(err)
 			}
@@ -847,17 +705,11 @@ func TestConfigurationSharedSkillExactPathMutations(t *testing.T) {
 func TestConfigurationExplicitPathGuards(t *testing.T) {
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	other, err := m.SaveConfiguration("project", "skills", "other", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	outside := filepath.Join(t.TempDir(), "SKILL.md")
-	if err := os.WriteFile(outside, []byte(testSkillDefinition), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(outside, []byte(testSkillDefinition), 0600))
 	for _, tc := range []struct{ name, path, revision string }{
 		{"example", outside, file.Revision},
 		{"example", other.Path, file.Revision},
@@ -891,51 +743,31 @@ func TestConfigurationExplicitPathProtectsBuiltinExternalAndChangedLinks(t *test
 			project := m.projects["project"].Dir
 			base := filepath.Join(project, ".agents", "skills")
 			path := filepath.Join(base, "example", "SKILL.md")
-			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(testSkillDefinition), 0600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.MkdirAll(filepath.Dir(path), 0700))
+			noErr(t, os.WriteFile(path, []byte(testSkillDefinition), 0600))
 			cfg, err := m.Configuration("project")
 			if err != nil || len(cfg.Skills) != 1 {
 				t.Fatal("fixture missing")
 			}
 			file := cfg.Skills[0]
 			outside := filepath.Join(t.TempDir(), "SKILL.md")
-			if err := os.WriteFile(outside, []byte(testSkillDefinition), 0600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(outside, []byte(testSkillDefinition), 0600))
 			switch scenario {
 			case "builtin":
 				m.skillDirs = []string{base}
 			case "external":
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(outside, path); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Remove(path))
+				noErr(t, os.Symlink(outside, path))
 				file.Path = outside
 			case "replaced-file":
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(outside, path); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Remove(path))
+				noErr(t, os.Symlink(outside, path))
 			case "replaced-directory":
-				if err := os.Rename(filepath.Dir(path), filepath.Dir(path)+"-old"); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(filepath.Dir(outside), filepath.Dir(path)); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Rename(filepath.Dir(path), filepath.Dir(path)+"-old"))
+				noErr(t, os.Symlink(filepath.Dir(outside), filepath.Dir(path)))
 			}
 			cfg, err = m.Configuration("project")
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			for _, item := range cfg.Skills {
 				if item.Path == outside || scenario == "builtin" && item.Path == path {
 					if item.Editable || item.ReadOnlyReason == "" {
@@ -962,12 +794,8 @@ func TestConfigurationExplicitPathProtectsBuiltinExternalAndChangedLinks(t *test
 func TestConfigurationGlobalSkillErrorDetailsStayKindSpecific(t *testing.T) {
 	m := configurationManager(t)
 	broken := filepath.Join(os.Getenv("HOME"), ".claude", "skills", "broken")
-	if err := os.MkdirAll(filepath.Dir(broken), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), broken); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(broken), 0700))
+	noErr(t, os.Symlink(filepath.Join(t.TempDir(), "missing"), broken))
 	for _, project := range []string{"", "project"} {
 		cfg, err := m.Configuration(project)
 		if err != nil || len(cfg.Skills) != 0 || len(cfg.ConflictDetails) != 1 {
@@ -990,17 +818,13 @@ func TestConfigurationExplicitPathHTTP(t *testing.T) {
 		t.Fatalf("create = %d %s", w.Code, w.Body)
 	}
 	var file ConfigurationFile
-	if err := json.Unmarshal(w.Body.Bytes(), &file); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &file))
 	body, _ := json.Marshal(configurationInput{Content: "Updated", Revision: file.Revision, Path: file.Path})
 	w = ts.do(http.MethodPut, url, string(body), withCookie(ts))
 	if w.Code != http.StatusOK {
 		t.Fatalf("explicit PUT = %d %s", w.Code, w.Body)
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &file); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &file))
 	body, _ = json.Marshal(configurationInput{Revision: file.Revision, Path: file.Path})
 	w = ts.do(http.MethodDelete, url, string(body), withCookie(ts))
 	if w.Code != http.StatusNoContent {
@@ -1011,9 +835,7 @@ func TestConfigurationExplicitPathHTTP(t *testing.T) {
 func TestConfigurationSharedSkillDiscoveryLimitIsDiagnosed(t *testing.T) {
 	m := configurationManager(t)
 	root := filepath.Join(m.projects["project"].Dir, ".agents", "skills")
-	if err := os.MkdirAll(root, 0700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(root, 0700))
 	for i := 0; i <= maxConfigurationFiles; i++ {
 		if _, err := os.MkdirTemp(root, "entry-"); err != nil {
 			t.Fatal(err)
@@ -1036,35 +858,19 @@ func TestConfigurationSkillRootRemainsAnchoredAfterParentReplacement(t *testing.
 	path := filepath.Join(base, ".agents", "skills", "example", "SKILL.md")
 	other := filepath.Join(base, "other", "skills", "example", "SKILL.md")
 	for _, file := range []string{path, other} {
-		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(testSkillDefinition), 0600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(filepath.Dir(file), 0700))
+		noErr(t, os.WriteFile(file, []byte(testSkillDefinition), 0600))
 	}
 	root, relative, err := openConfigurationSkillRoot(scope, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = root.Close() }()
 	_, revision, err := readConfiguration(root, relative)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(base, ".agents"), filepath.Join(base, ".agents-old")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(base, "other"), filepath.Join(base, ".agents")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
+	noErr(t, os.Rename(filepath.Join(base, ".agents"), filepath.Join(base, ".agents-old")))
+	noErr(t, os.Symlink(filepath.Join(base, "other"), filepath.Join(base, ".agents")))
 	staged := filepath.Join(filepath.Dir(relative), "staged")
-	if err := root.WriteFile(staged, []byte("Changed through anchored root"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := publishConfiguration(root, staged, relative, revision); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, root.WriteFile(staged, []byte("Changed through anchored root"), 0600))
+	noErr(t, publishConfiguration(root, staged, relative, revision))
 	if data, err := os.ReadFile(other); err != nil || string(data) != testSkillDefinition {
 		t.Fatal("parent replacement redirected write outside the known skills root")
 	}
@@ -1072,9 +878,7 @@ func TestConfigurationSkillRootRemainsAnchoredAfterParentReplacement(t *testing.
 		t.Fatal("opened skills root was not retained")
 	}
 	if replacement, _, err := openConfigurationSkillRoot(scope, path); err == nil {
-		if err := replacement.Close(); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, replacement.Close())
 		t.Fatal("linked known root was accepted")
 	}
 }
@@ -1089,21 +893,15 @@ func TestConfigurationDisableRestoreAndRemove(t *testing.T) {
 					content = `{"version":1,"hooks":{"sessionStart":[{"type":"command","bash":"printf hello"}]}}`
 				}
 				file, err := m.SaveConfiguration(project, kind, "example", configurationInput{Content: content}, false)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Chmod(file.Path, 0640); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, err)
+				noErr(t, os.Chmod(file.Path, 0640))
 				if project != "" {
 					if _, err := m.SaveConfiguration("", kind, "example", configurationInput{Content: content}, false); err != nil {
 						t.Fatal(err)
 					}
 				}
 				cfg, err := m.Configuration(project)
-				if err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, err)
 				wantConflict := project != "" && kind != "hooks"
 				if (len(cfg.Conflicts) != 0) != wantConflict {
 					t.Fatalf("initial conflicts = %+v", cfg.Conflicts)
@@ -1142,9 +940,7 @@ func TestConfigurationDisableRestoreAndRemove(t *testing.T) {
 				}
 				disabled = true
 				stored, err = m.SaveConfiguration(project, kind, file.Name, configurationInput{Path: file.Path, Revision: file.Revision, Disabled: &disabled}, false)
-				if err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, err)
 				if _, err := m.SaveConfiguration(project, kind, stored.Name, configurationInput{Path: stored.Path, Revision: stored.Revision}, true); err != nil {
 					t.Fatal(err)
 				}
@@ -1165,13 +961,9 @@ func TestConfigurationDisableCollisionAndStaleRevision(t *testing.T) {
 				content = `{"version":1,"hooks":{}}`
 			}
 			file, err := m.SaveConfiguration("project", kind, "example", configurationInput{Content: content}, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			disabled := true
-			if err := os.WriteFile(file.Path+disabledConfigurationSuffix, []byte(content+"\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(file.Path+disabledConfigurationSuffix, []byte(content+"\n"), 0600))
 			if _, err := m.SaveConfiguration("project", kind, file.Name, configurationInput{Path: file.Path, Revision: file.Revision, Disabled: &disabled}, false); configurationStatus(err) != http.StatusConflict {
 				t.Fatalf("disable collision = %v", err)
 			}
@@ -1179,9 +971,7 @@ func TestConfigurationDisableCollisionAndStaleRevision(t *testing.T) {
 				t.Fatal("disabled destination overwritten")
 			}
 			cfg, err := m.Configuration("project")
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			files := map[string][]ConfigurationFile{"agents": cfg.Agents, "skills": cfg.Skills, "hooks": cfg.Hooks}[kind]
 			if len(files) != 2 {
 				t.Fatalf("active and disabled definitions not both listed: %+v", files)
@@ -1194,12 +984,8 @@ func TestConfigurationDisableCollisionAndStaleRevision(t *testing.T) {
 			if data, err := os.ReadFile(file.Path); err != nil || string(data) != content {
 				t.Fatal("active destination overwritten")
 			}
-			if err := os.Remove(stored.Path); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(file.Path, []byte(content+"\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Remove(stored.Path))
+			noErr(t, os.WriteFile(file.Path, []byte(content+"\n"), 0600))
 			disabled = true
 			if _, err := m.SaveConfiguration("project", kind, file.Name, configurationInput{Path: file.Path, Revision: file.Revision, Disabled: &disabled}, false); configurationStatus(err) != http.StatusConflict {
 				t.Fatalf("stale disable = %v", err)
@@ -1220,37 +1006,21 @@ func TestConfigurationDisabledSharedSkillAliasesRestore(t *testing.T) {
 				base = os.Getenv("HOME")
 			}
 			path := filepath.Join(base, ".agents", "skills", "example", "SKILL.md")
-			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(testSkillDefinition), 0640); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.MkdirAll(filepath.Dir(path), 0700))
+			noErr(t, os.WriteFile(path, []byte(testSkillDefinition), 0640))
 			support := filepath.Join(filepath.Dir(path), "helper.sh")
-			if err := os.WriteFile(support, []byte("keep"), 0700); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(support, []byte("keep"), 0700))
 			scope, _ := m.configurationScope(project)
 			root := scope.root("skills")
 			for _, name := range []string{"file-alias", "chained-alias"} {
-				if err := os.MkdirAll(filepath.Join(root, name), 0700); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.MkdirAll(filepath.Join(root, name), 0700))
 			}
 			alias := filepath.Join(root, "file-alias", "SKILL.md")
 			target, err := filepath.Rel(filepath.Dir(alias), path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(target, alias); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink("../file-alias/SKILL.md", filepath.Join(root, "chained-alias", "SKILL.md")); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(filepath.Dir(path), filepath.Join(root, "directory-alias")); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
+			noErr(t, os.Symlink(target, alias))
+			noErr(t, os.Symlink("../file-alias/SKILL.md", filepath.Join(root, "chained-alias", "SKILL.md")))
+			noErr(t, os.Symlink(filepath.Dir(path), filepath.Join(root, "directory-alias")))
 			cfg, err := m.Configuration(project)
 			if err != nil || len(cfg.Skills) != 1 || !cfg.Skills[0].Editable {
 				t.Fatalf("initial aliases = %+v, %v", cfg, err)
@@ -1258,9 +1028,7 @@ func TestConfigurationDisabledSharedSkillAliasesRestore(t *testing.T) {
 			file := cfg.Skills[0]
 			disabled := true
 			stored, err := m.SaveConfiguration(project, "skills", file.Name, configurationInput{Path: file.Path, Revision: file.Revision, Disabled: &disabled}, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			cfg, err = m.Configuration(project)
 			if err != nil || len(cfg.Skills) != 1 || cfg.Skills[0] != stored || len(cfg.Conflicts) != 0 || len(cfg.ConflictDetails) != 0 {
 				t.Fatalf("disabled aliases = %+v, %v", cfg, err)
@@ -1287,9 +1055,7 @@ func TestConfigurationDisabledSharedSkillAliasesRestore(t *testing.T) {
 func TestConfigurationDisableGuards(t *testing.T) {
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	disabled := true
 	for _, tc := range []struct {
 		project, kind, name string
@@ -1329,9 +1095,7 @@ func TestConfigurationDisableHTTP(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
 	ts.m.settings.Terminal = true
 	file, err := ts.m.SaveConfiguration("", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	url := "/api/configuration/skills/example"
 	for _, tc := range []struct {
 		method string
@@ -1344,9 +1108,7 @@ func TestConfigurationDisableHTTP(t *testing.T) {
 		{http.MethodPut, map[string]any{"revision": file.Revision, "disabled": true}, http.StatusBadRequest},
 	} {
 		body, _ := json.Marshal(tc.fields)
-		if w := ts.do(tc.method, url, string(body), withCookie(ts)); w.Code != tc.status {
-			t.Fatalf("invalid toggle = %d %s", w.Code, w.Body)
-		}
+		ts.want(t, tc.status, tc.method, url, string(body), withCookie(ts))
 	}
 	for _, disabled := range []bool{true, false} {
 		body, _ := json.Marshal(map[string]any{"path": file.Path, "revision": file.Revision, "disabled": disabled})
@@ -1365,18 +1127,12 @@ func TestConfigurationDisableHTTP(t *testing.T) {
 func TestConfigurationDisableRollsBackLinkAfterRevisionChange(t *testing.T) {
 	m := configurationManager(t)
 	file, err := m.SaveConfiguration("project", "skills", "example", configurationInput{Content: testSkillDefinition}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	scope, _ := m.configurationScope("project")
 	root, path, err := openConfigurationSkillRoot(scope, file.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = root.Close() }()
-	if err := os.WriteFile(file.Path, []byte(testSkillDefinition+"Changed."), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(file.Path, []byte(testSkillDefinition+"Changed."), 0600))
 	if err := moveConfiguration(root, path, path+disabledConfigurationSuffix, file.Revision); configurationStatus(err) != http.StatusConflict {
 		t.Fatalf("changed during move = %v", err)
 	}

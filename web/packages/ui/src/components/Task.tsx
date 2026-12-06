@@ -5,7 +5,7 @@ import { Suspense, lazy, memo, startTransition, useCallback, useContext, useEffe
 import { Contained } from './VisualBoundary';
 import { flushSync } from 'react-dom';
 import { LIVE, describeError, type Badge, isStatus, newRequestId, provider, readOnly, stageLabel, taskName, type Changes as ChangesData, type GitLabItemSummary, type HistoryPage, type Interaction, type Item, type Project, type SessionDetail, type SessionState, type SessionSummary, type TaskDefaults, type ThreadPlace, type TodoView } from '../api';
-import { SUMMARY_KEYS, type AgentTranscript, type HistoryRequest } from '../state';
+import { sameOutsideTranscript, type AgentTranscript, type HistoryRequest } from '../state';
 import { historyPage } from '../lib/historyArchive';
 import { ArtifactsContext, ArtifactsRevisionContext, PreviewContext, TempRootContext } from '../lib/previewContext';
 import { askShown, awaitsUser, completedChanges, interruptedCall, rerunRequest, transcriptWindowStart, windowInteractions } from '../lib/transcript';
@@ -448,7 +448,7 @@ const TaskHeader = memo(function TaskHeader({ leading, session, project, state, 
       </div>
     </header>
   );
-}, (a, b) => (Object.keys(a) as (keyof HeaderProps)[]).every((key) => a[key] === b[key] || (key === 'session' && SUMMARY_KEYS.every((field) => a.session[field] === b.session[field]))));
+}, (a, b) => (Object.keys(a) as (keyof HeaderProps)[]).every((key) => a[key] === b[key] || (key === 'session' && sameOutsideTranscript(a.session, b.session))));
 
 
 /** The conversation pane: a 44px header, the transcript scrolling across the pane, the composer pinned below. */
@@ -568,6 +568,8 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
   }
   if (compactWindow) visibleStart = 0;
   const visibleItems = useMemo(() => session.items.slice(visibleStart), [session.items, visibleStart]);
+  // The index changes with items, not with the text streamed into them.
+  const knownIds = useMemo(() => session.history_index?.map(item => item.id), [session.history_index]);
   const visibleInteractions = useMemo(() => windowInteractions(session.items, session.interactions, visibleStart, !!session.history_before, !!session.history_after), [session.items, session.interactions, session.history_before, session.history_after, visibleStart]);
 
   const historyAbort = useRef<AbortController | null>(null);
@@ -748,11 +750,11 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
     setJump(false);
   }, [dispatch, session.id, session.history_after]);
   // The button leaves once pressed: focus moves to the conversation it scrolled, not to the page.
-  const jumpToBottom = (e: MouseEvent<HTMLButtonElement>) => {
+  const jumpToBottom = useCallback((e: MouseEvent<HTMLButtonElement>) => {
     const focused = e.currentTarget === e.currentTarget.ownerDocument.activeElement;
     scrollToBottom();
     if (focused) scroller.current?.focus({ preventScroll: true });
-  };
+  }, [scrollToBottom]);
 
   // Follow new content only while the reader is at the bottom; otherwise offer a way back.
   useLayoutEffect(() => {
@@ -1179,7 +1181,7 @@ export function Task({ session, project, agents, agentSteps, snapshotSeq, histor
               {session.history_truncated && visibleStart === 0 && !session.history_before && <Note>Earlier history was truncated; only the most recent part is shown.</Note>}
               {(visibleStart > 0 || session.history_before) && <output className="flex items-center gap-2 text-caption text-muted">{historyRequest?.error ?? (historyRequest?.loading && historyRequest.direction !== 'newer' ? <><Spinner />Loading earlier messages…</> : 'Scroll up for earlier messages')}</output>}
               {session.items.length === 0 && session.state === 'idle' && !readOnly(session) && !historyLoading && <NewTaskIntro project={project} />}
-              <HistoryAnchor scroller={scroller} firstItem={visibleItems[0]?.id ?? ''} lastItem={visibleItems.at(-1)?.id} itemIds={compactWindow ? visibleItems.map(item => item.id) : undefined} knownIds={session.history_index?.map(item => item.id)} resetKey={`${session.epoch}:${historyGeneration}:${windowReset}`} className="flex flex-col gap-4">
+              <HistoryAnchor scroller={scroller} firstItem={visibleItems[0]?.id ?? ''} lastItem={visibleItems.at(-1)?.id} itemIds={compactWindow ? visibleItems.map(item => item.id) : undefined} knownIds={knownIds} resetKey={`${session.epoch}:${historyGeneration}:${windowReset}`} className="flex flex-col gap-4">
               <Contained what="This conversation" of={session.id}>
               <SurfaceVersions value={session.surface_versions ?? NO_SURFACES}>
               <Transcript

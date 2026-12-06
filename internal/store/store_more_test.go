@@ -35,25 +35,19 @@ func TestPathsUpdatePruneAndHelpers(t *testing.T) {
 		t.Fatalf("path=%s", got)
 	}
 	s, err := Open("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if s.Path() != filepath.Join(dir, "sessions.json") {
 		t.Fatal(s.Path())
 	}
 	if ShortID("123456789") != "12345678" || Key("Claude", "abcdefghi") != "claude:abcdefgh" {
 		t.Fatal("helpers")
 	}
-	if err := s.Update(func(cfg *Config) error {
+	ok(t, s.Update(func(cfg *Config) error {
 		cfg.Sessions["a:old"] = SessionRecord{ID: "old", Agent: "a", SessionName: "missing", LastSeenAt: time.Now().Add(-10 * 24 * time.Hour)}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	cfg, err := s.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	PruneOld(&cfg, 7*24*time.Hour, func(string) bool { return false })
 	if len(cfg.Sessions) != 0 {
 		t.Fatalf("not pruned %+v", cfg.Sessions)
@@ -62,9 +56,7 @@ func TestPathsUpdatePruneAndHelpers(t *testing.T) {
 
 func TestOpenAndSaveErrors(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(file, []byte("x"), 0o644))
 	if _, err := Open(filepath.Join(file, "sessions.json")); err == nil {
 		t.Fatal("expected open mkdir error")
 	}
@@ -85,12 +77,8 @@ func TestNormalizeMigrateBackupMoveAside(t *testing.T) {
 	if migrated := migrate(old); migrated.SchemaVersion != CurrentSchemaVersion {
 		t.Fatalf("bad migrate %+v", migrated)
 	}
-	if err := os.WriteFile(s.path, []byte("ok"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.copyBackup(); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(s.path, []byte("ok"), 0o644))
+	ok(t, s.copyBackup())
 	if matches, _ := filepath.Glob(filepath.Join(dir, "sessions.json.bak.*")); len(matches) == 0 {
 		t.Fatal("no backup")
 	}

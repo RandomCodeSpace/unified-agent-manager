@@ -299,8 +299,19 @@ export function reducer(state: State, action: Action): State {
       delete agents[action.agentId];
       return { ...state, agents };
     }
-    case 'updates':
-      return action.data.reduce((next, data) => reducer(next, { type: 'update', data }), state);
+    case 'updates': {
+      const frames = action.data;
+      for (let i = 0; i < frames.length; i++) {
+        const first = frames[i];
+        let last = i;
+        if (streamed(state, first)) while (last + 1 < frames.length && sameStream(frames[last], frames[last + 1])) last++;
+        // A run of one stream's text applies as one frame: each would be accepted as the first is, so only the text adds up.
+        const data = last === i ? first : { ...frames[last], text: frames.slice(i, last + 1).map(f => (f as Streamed).text).join('') } as UpdateData;
+        state = reducer(state, { type: 'update', data });
+        i = last;
+      }
+      return state;
+    }
     case 'update': {
       const d = action.data;
       if (d.seq <= state.snapshotSeq) return state;
@@ -356,7 +367,7 @@ export function reducer(state: State, action: Action): State {
         const id = d.name === 'item' ? d.item.id : d.item_id;
         if (d.seq <= (state.historyItemSeq[id] ?? -1)) return state;
         // Updates to items not fetched yet belong to a future history page.
-        if (detail.history_before !== undefined && !detail.items.some(i => i.id === id) && !detail.recent_items?.some(i => i.id === id) && !detail.history_index?.some(i => i.id === id) && !(d.name === 'item' && d.append)) return state;
+        if (detail.history_before !== undefined && !detail.items.some(i => i.id === id) && !detail.recent_items?.some(i => i.id === id) && !(detail.history_index && idsOf(detail.history_index).has(id)) && !(d.name === 'item' && d.append)) return state;
         state = { ...state, historyItemSeq: { ...state.historyItemSeq, [id]: d.seq } };
       }
       switch (d.name) {
@@ -412,6 +423,33 @@ export function reducer(state: State, action: Action): State {
       }
     }
   }
+}
+
+type Streamed = Extract<UpdateData, { name: 'delta' | 'tool_output' }>;
+
+/**
+ * A text frame the reducer accepts whole: past every seq it is held to, outside a buffering fetch, and for the main
+ * transcript or an open subagent one. The later frames of its stream, in wire order, are then accepted the same way.
+ */
+function streamed(state: State, d: UpdateData): d is Streamed {
+  if ((d.name !== 'delta' && d.name !== 'tool_output') || d.session_id !== state.detail?.id || d.seq <= state.snapshotSeq || d.seq <= state.detailSeq || state.historyRequest?.loading) return false;
+  if (!d.agent_id) return d.seq > (state.historyItemSeq[d.item_id] ?? -1);
+  const agent = state.agents[d.agent_id];
+  return !!agent && !agent.loading && !agent.error && d.seq > agent.snapshotSeq;
+}
+
+/** `next` continues `prev`'s stream: the same item's text, the frame after it. */
+function sameStream(prev: UpdateData, next: UpdateData): boolean {
+  const a = prev as Streamed;
+  return next.name === a.name && next.session_id === a.session_id && next.item_id === a.item_id && next.agent_id === a.agent_id && next.seq > a.seq && (next.name !== 'delta' || next.kind === (a as Extract<Streamed, { name: 'delta' }>).kind);
+}
+
+/** Each identity index's IDs, built once per index: it is replaced, never changed, so live frames reuse one. */
+const indexIds = new WeakMap<Item[], Set<string>>();
+function idsOf(items: Item[]): Set<string> {
+  let ids = indexIds.get(items);
+  if (!ids) indexIds.set(items, (ids = new Set(items.map(item => item.id))));
+  return ids;
 }
 
 function appendDelta(items: Item[], itemId: string, kind: ItemKind, text: string, agentId?: string): Item[] {
@@ -523,6 +561,15 @@ export const SUMMARY_KEYS = Object.keys({
   open: 1, pending: 1, messages_held: 1, artifacts: 1, artifacts_revision: 1, ask: 1, event_at: 1, created_at: 1, updated_at: 1, capabilities: 1,
 } satisfies Record<keyof SessionSummary, 1>) as (keyof SessionSummary)[];
 
+/** The same Task apart from its transcript rows: the window, the latest rows and the index are new arrays on every streamed frame. */
+export function sameOutsideTranscript(a: SessionDetail, b: SessionDetail): boolean {
+  if (a === b) return true;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof SessionDetail)[]);
+  for (const k of ['items', 'recent_items', 'history_index'] as const) keys.delete(k);
+  for (const k of keys) if (a[k] !== b[k]) return false;
+  return true;
+}
+
 function withSession(state: State, s: SessionSummary): State {
   const detail = state.detail;
   let merged = detail;
@@ -550,10 +597,14 @@ function withoutProject(state: State, id: string): State {
   return { ...next, projects: next.projects.filter((p) => p.id !== id) };
 }
 
+const MAX_BODY_VERSIONS = 2000;
+
+/** Drop the seqs of items that left the window and the oldest body versions; each map stays as it is when nothing goes. */
 function withWindow(state: State, detail: SessionDetail): State {
   if (detail.representation !== 'compact-v1') return { ...state, detail };
   const retained = new Set([...detail.items, ...(detail.recent_items ?? [])].map(item => item.id));
-  const historyItemSeq = Object.fromEntries(Object.entries(state.historyItemSeq).filter(([id]) => retained.has(id)));
-  const bodyVersions = Object.fromEntries(Object.entries(state.bodyVersions).slice(-2000));
+  const ids = Object.keys(state.historyItemSeq);
+  const historyItemSeq = ids.every(id => retained.has(id)) ? state.historyItemSeq : Object.fromEntries(ids.flatMap(id => (retained.has(id) ? [[id, state.historyItemSeq[id]]] : [])));
+  const bodyVersions = Object.keys(state.bodyVersions).length > MAX_BODY_VERSIONS ? Object.fromEntries(Object.entries(state.bodyVersions).slice(-MAX_BODY_VERSIONS)) : state.bodyVersions;
   return { ...state, detail, historyItemSeq, bodyVersions };
 }

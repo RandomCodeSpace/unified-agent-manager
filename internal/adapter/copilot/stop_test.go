@@ -71,9 +71,7 @@ func lastTurn(sink *recSink) *agentapi.Turn {
 // startTurn sends a prompt, which starts a turn.
 func startTurn(t *testing.T, h webHarness) {
 	t.Helper()
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "work"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "work"}))
 	if turn := lastTurn(h.sink); turn == nil || turn.State != agentapi.TurnWorking {
 		t.Fatalf("turn after send = %+v", turn)
 	}
@@ -96,9 +94,7 @@ func TestWebStopUnconfirmedDetachesOnlyThisConversation(t *testing.T) {
 			h := openWeb(t)
 			otherSink := &recSink{}
 			other, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "other", Events: otherSink})
-			if err != nil {
-				t.Fatal(err)
-			}
+			mustOK(t, err)
 			startTurn(t, h)
 			tc.abort(h)
 			began := time.Now()
@@ -158,9 +154,7 @@ func TestWebStopFailsTheRuntimeWhenThePingFails(t *testing.T) {
 	h.fc.mu.Lock()
 	h.fc.pingErr = errors.New("CLI process exited: signal: killed")
 	h.fc.mu.Unlock()
-	if err := h.conv.Cancel(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Cancel(context.Background()))
 	waitFor(t, "the runtime failure", func() bool { return exitOf(h.sink) != nil && exitOf(otherSink) != nil })
 	for _, sink := range []*recSink{h.sink, otherSink} {
 		if exit := exitOf(sink); exit.Detached || exit.Error == "" {
@@ -178,9 +172,7 @@ func TestWebStopConfirmedKeepsTheConversation(t *testing.T) {
 	shortStop(t)
 	h := openWeb(t)
 	startTurn(t, h)
-	if err := h.conv.Cancel(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Cancel(context.Background()))
 	h.fs.onEvent(ev("idle", &rpc.SessionIdleData{Aborted: option(true)}))
 	if turn := lastTurn(h.sink); turn.State != agentapi.TurnCancelled || turn.Error != "" {
 		t.Fatalf("turn = %+v", turn)
@@ -191,9 +183,7 @@ func TestWebStopConfirmedKeepsTheConversation(t *testing.T) {
 	}
 	// A later turn gets its own check.
 	startTurn(t, h)
-	if err := h.conv.Cancel(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Cancel(context.Background()))
 	waitFor(t, "the detached exit", func() bool { return exitOf(h.sink) != nil })
 }
 
@@ -210,9 +200,7 @@ func TestWebStopDoesNotWaitForAStuckControlHolder(t *testing.T) {
 	go func() { done <- h.conv.Cancel(context.Background()) }()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		mustOK(t, err)
 	case <-time.After(time.Second):
 		t.Fatal("Stop waited for the control holder")
 	}
@@ -241,9 +229,7 @@ func TestWebStopDuringASendEndsTheTurnItStarts(t *testing.T) {
 	sent := make(chan error, 1)
 	go func() { sent <- h.conv.Send(context.Background(), agentapi.Prompt{Text: "work"}) }()
 	<-entered
-	if err := h.conv.Cancel(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Cancel(context.Background()))
 	waitFor(t, "the detached exit", func() bool { return exitOf(h.sink) != nil })
 	if turn := lastTurn(h.sink); turn == nil || turn.State != agentapi.TurnCancelled {
 		t.Fatalf("turn = %+v", turn)
@@ -265,16 +251,12 @@ func TestWebStopPingTimeoutDetachesOnlyTheStoppedConversation(t *testing.T) {
 	h := openWeb(t)
 	otherSink := &recSink{}
 	other, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "other", Events: otherSink})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	startTurn(t, h)
 	h.fc.mu.Lock()
 	h.fc.pingErr = context.DeadlineExceeded
 	h.fc.mu.Unlock()
-	if err := h.conv.Cancel(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Cancel(context.Background()))
 	waitFor(t, "the detached exit", func() bool { return exitOf(h.sink) != nil })
 	if exit := exitOf(h.sink); !exit.Detached {
 		t.Fatalf("exit = %+v", exit)
@@ -318,9 +300,7 @@ func TestWebStopForAFailedSendSparesTheNextTurn(t *testing.T) {
 	sent := make(chan error, 1)
 	go func() { sent <- h.conv.Send(context.Background(), agentapi.Prompt{Text: "first"}) }()
 	<-sess.entered
-	if err := h.conv.Cancel(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Cancel(context.Background()))
 	close(sess.release)
 	if err := <-sent; err == nil {
 		t.Fatal("the first send went through")
@@ -351,13 +331,9 @@ func TestWebStopOvertakingASendAbortsTheTurnItStarts(t *testing.T) {
 	sent := make(chan error, 1)
 	go func() { sent <- h.conv.Send(context.Background(), agentapi.Prompt{Text: "work"}) }()
 	<-entered
-	if err := h.conv.Cancel(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Cancel(context.Background()))
 	close(release)
-	if err := <-sent; err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, <-sent)
 	aborts := func() int {
 		h.fs.mu.Lock()
 		defer h.fs.mu.Unlock()
@@ -377,9 +353,7 @@ func TestWebStopDetachAnswersPendingPermissions(t *testing.T) {
 	h := openWeb(t)
 	startTurn(t, h)
 	h.fs.onEvent(ev("request", shellRequest("p")))
-	if err := h.conv.Cancel(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Cancel(context.Background()))
 	waitFor(t, "the detached exit", func() bool { return exitOf(h.sink) != nil })
 	waitFor(t, "the permission answer", func() bool { return h.fs.answer("p") != nil })
 	if _, ok := h.fs.answer("p").(*rpc.PermissionDecisionUserNotAvailable); !ok {
@@ -499,9 +473,7 @@ func TestWebReopenWaitsForADetachStillAnsweringPermissions(t *testing.T) {
 		return true, nil
 	}
 	h.fs.mu.Unlock()
-	if err := h.conv.Cancel(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Cancel(context.Background()))
 	<-answering
 	opened := make(chan error, 1)
 	go func() {
@@ -644,9 +616,7 @@ func TestWebErrorShutdownReleasesTheSession(t *testing.T) {
 	})
 	conv := h.conv.(*conversation)
 	// Ownership as Open records it; the recorder was set after the open.
-	if err := h.p.recordUsageSession(conv.client, conv.id, true); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.p.recordUsageSession(conv.client, conv.id, true))
 	h.fs.onEvent(ev("shutdown", &rpc.SessionShutdownData{ShutdownType: rpc.ShutdownTypeError}))
 	if exit := exitOf(h.sink); exit == nil || exit.Detached {
 		t.Fatalf("exit = %+v", exit)

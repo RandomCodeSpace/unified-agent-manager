@@ -26,24 +26,18 @@ func TestLoadCorruptJSONQuarantineFailurePreservesOriginal(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sessions.json")
 	corrupt := []byte("{bad json")
-	if err := os.WriteFile(path, corrupt, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, corrupt, 0o644))
 	// Pre-create the lock file so the flock OpenFile succeeds on an EXISTING file
 	// even after the directory is made read-only: that isolates the failure to
 	// the moveAside rename (which needs write perm on the directory), which is
 	// exactly the path under test.
-	if err := os.WriteFile(path+".lock", nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path+".lock", nil, 0o600))
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	// Make the parent directory read-only so the moveAside rename fails.
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.Chmod(dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
 	cfg, err := s.Load()
@@ -66,9 +60,7 @@ func TestLoadCorruptJSONQuarantineSuccessStartsFreshWithNonNilMap(t *testing.T) 
 	// and no error, preserving TestLoadCorruptJSONBacksUpAndStartsFresh behavior.
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sessions.json")
-	if err := os.WriteFile(path, []byte("{bad json"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, []byte("{bad json"), 0o644))
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -95,13 +87,9 @@ func TestFirstLoadSetAsideRefusesWritesUntilRestart(t *testing.T) {
 	t.Cleanup(func() { log.SetLogger(previous) })
 	path := filepath.Join(t.TempDir(), "sessions.json")
 	corrupt := []byte(`{"default_agent": FILE-CONTENT}`)
-	if err := os.WriteFile(path, corrupt, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, os.WriteFile(path, corrupt, 0o600))
 	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if s.SetAside() != nil {
 		t.Fatal("set aside before any load")
 	}
@@ -128,9 +116,7 @@ func TestFirstLoadSetAsideRefusesWritesUntilRestart(t *testing.T) {
 		t.Fatalf("SetAside = %v", msg)
 	}
 	restarted, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if err := restarted.Update(func(cfg *Config) error { cfg.DefaultAgent = "copilot"; return nil }); err != nil {
 		t.Fatalf("update after a restart: %v", err)
 	}
@@ -144,15 +130,9 @@ func TestFirstLoadSetAsideRefusesWritesUntilRestart(t *testing.T) {
 func TestSetAsideAfterLoadRefusesWrites(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.json")
 	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Update(func(cfg *Config) error { cfg.DefaultAgent = "copilot"; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(`{"schema_version": "x"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
+	ok(t, s.Update(func(cfg *Config) error { cfg.DefaultAgent = "copilot"; return nil }))
+	ok(t, os.WriteFile(path, []byte(`{"schema_version": "x"}`), 0o600))
 	for i := range 2 {
 		if err := s.Update(func(*Config) error { return nil }); !errors.Is(err, ErrSetAside) {
 			t.Fatalf("update %d after set-aside = %v, want %v", i, err, ErrSetAside)

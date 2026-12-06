@@ -22,9 +22,7 @@ func worktreeRepo(t *testing.T) string {
 	repo := branchRepo(t)
 	writeRepoFile(t, repo, "README.md", "# demo\n")
 	writeRepoFile(t, repo, "docs/guide.md", "guide\n")
-	if err := os.WriteFile(filepath.Join(repo, "shot.png"), pngBytes(t), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(repo, "shot.png"), pngBytes(t), 0o644))
 	gitIn(t, repo, "add", ".")
 	gitIn(t, repo, "commit", "-q", "-m", "seed")
 	gitIn(t, repo, "switch", "-q", "-c", "feature")
@@ -45,9 +43,7 @@ func useWorktreeRoot(t *testing.T, m *Manager) string {
 	home := t.TempDir()
 	t.Setenv("COPILOT_HOME", home)
 	settings, _ := json.Marshal(map[string]string{"worktreePathTemplate": root + "/{repo}/{branchSlug}"})
-	if err := os.WriteFile(filepath.Join(home, "settings.json"), settings, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(home, "settings.json"), settings, 0o600))
 	return root
 }
 
@@ -58,9 +54,7 @@ func worktreeThread(t *testing.T, ts *testServer, repo, base string) (SessionSum
 	useWorktreeRoot(t, ts.m)
 	project := addProject(t, ts.m, repo)
 	sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Place: &PlaceRequest{Mode: placeWorktree, Base: base}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return sum, project
 }
 
@@ -117,9 +111,7 @@ func TestWorktreeThreadFileRoutes(t *testing.T) {
 	wt := sum.Workdir
 	writeRepoFile(t, wt, "wt-only.md", "only in the worktree\n")
 	writeRepoFile(t, wt, "README.md", "# changed in the worktree\n")
-	if err := os.WriteFile(filepath.Join(wt, "wt.png"), pngBytes(t), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(wt, "wt.png"), pngBytes(t), 0o644))
 	auth := withCookie(ts)
 	get := func(target string, out any) {
 		t.Helper()
@@ -128,9 +120,7 @@ func TestWorktreeThreadFileRoutes(t *testing.T) {
 			t.Fatalf("%s = %d %s", target, w.Code, w.Body)
 		}
 		if out != nil {
-			if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, json.Unmarshal(w.Body.Bytes(), out))
 		}
 	}
 	base := "/api/sessions/" + sum.ID
@@ -165,9 +155,7 @@ func TestWorktreeThreadFileRoutes(t *testing.T) {
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" {
 			t.Fatalf("raw = %d %s", w.Code, w.Header())
 		}
-		if w := ts.do(http.MethodGet, base+"/files/raw?path="+filepath.Join(repo, "shot.png"), "", auth); w.Code != http.StatusNotFound {
-			t.Fatalf("the Project's own folder is outside the Thread's: %d", w.Code)
-		}
+		ts.want(t, http.StatusNotFound, http.MethodGet, base+"/files/raw?path="+filepath.Join(repo, "shot.png"), "", auth)
 	})
 	t.Run("markdown links", func(t *testing.T) {
 		w := ts.do(http.MethodPost, base+"/files/resolve", `{"paths":["wt-only.md","`+filepath.Join(wt, "README.md")+`"]}`, auth)
@@ -197,9 +185,7 @@ func TestWorktreeThreadFileRoutes(t *testing.T) {
 	t.Run("terminal", func(t *testing.T) {
 		setTerminal(t, ts.m, true)
 		term, err := ts.m.openTerminal(project, sum.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		dir := term.dir
 		ts.m.closeTerminal(term)
 		if dir != wt {
@@ -266,9 +252,7 @@ func TestProjectBranchesRoute(t *testing.T) {
 	if len(got) != 3 || got["main"] || got["feature"] || !got["origin/main"] {
 		t.Fatalf("branches = %+v", out.Branches)
 	}
-	if w := ts.do(http.MethodGet, "/api/projects/missing/branches", "", withCookie(ts)); w.Code != http.StatusNotFound {
-		t.Fatalf("missing project = %d", w.Code)
-	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/projects/missing/branches", "", withCookie(ts))
 }
 
 func TestCreateOnNewBranch(t *testing.T) {
@@ -304,9 +288,7 @@ func TestNewBranchRefusedWhileAThreadWorksInTheFolder(t *testing.T) {
 	useWorktreeRoot(t, ts.m)
 	project := addProject(t, ts.m, repo)
 	other, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Write docs"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	setSession(ts.m, other.ID, func(s *webSession) { s.base = StateWorking })
 	w := ts.do(http.MethodPost, "/api/sessions", `{"project_id":"`+project+`","provider":"fake","place":{"mode":"branch"}}`, withCookie(ts))
 	var reply struct {
@@ -363,9 +345,7 @@ func TestWorktreeBranchIsNamedOnceFromTheThread(t *testing.T) {
 	useWorktreeRoot(t, ts.m)
 	project := addProject(t, ts.m, repo)
 	sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Fix the parser!", Place: &PlaceRequest{Mode: placeWorktree}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if sum.Branch != "uam/fix-the-parser" || sum.Worktree.Branch != sum.Branch || filepath.Base(sum.Worktree.Path) != "uam-fix-the-parser" {
 		t.Fatalf("summary = %+v", sum)
 	}
@@ -383,9 +363,7 @@ func TestWorktreeBranchIsNamedOnceFromTheThread(t *testing.T) {
 	// never lands on an older branch.
 	gitIn(t, repo, "update-ref", "refs/remotes/origin/uam/add-tests", "main")
 	again, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Add tests", Place: &PlaceRequest{Mode: placeWorktree}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if b := again.Worktree.Branch; !strings.HasPrefix(b, "uam/add-tests-") || len(b) != len("uam/add-tests-")+8 {
 		t.Fatalf("branch = %q", b)
 	}
@@ -414,17 +392,11 @@ func TestWorktreeThreadSurvivesRestart(t *testing.T) {
 	m := startManager(t, st, prov)
 	useWorktreeRoot(t, m)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Place: &PlaceRequest{Mode: placeWorktree, Base: "feature"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
+	noErr(t, m.Shutdown(context.Background()))
 	again := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	got, err := again.Summary(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got.Workdir != sum.Workdir || got.Worktree != sum.Worktree {
 		t.Fatalf("after restart = %+v / %+v, want %+v / %+v", got.Workdir, got.Worktree, sum.Workdir, sum.Worktree)
 	}
@@ -560,9 +532,7 @@ func TestShutdownUndoRemovesWorktreeAndBranch(t *testing.T) {
 	project := addProject(t, ts.m, repo)
 
 	_, place, undo, err := ts.m.makePlace(t.Context(), Project{ID: project, Dir: repo}, &PlaceRequest{Mode: placeWorktree}, "Shutdown undo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	ts.m.cancel()
 	undo()
 

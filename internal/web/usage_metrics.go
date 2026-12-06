@@ -64,10 +64,5 @@ func (m *Manager) TaskUsageMetrics(ctx context.Context, id string) (*agentapi.Ta
 
 func (s *Server) handleTaskUsageMetrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	out, err := s.m.TaskUsageMetrics(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	respond(w, http.StatusOK)(s.m.TaskUsageMetrics(r.Context(), r.PathValue("id")))
 }

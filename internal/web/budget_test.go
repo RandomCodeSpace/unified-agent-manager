@@ -32,9 +32,7 @@ func budgetSession(t *testing.T, m *Manager, id string) *webSession {
 func budgetThread(t *testing.T, m *Manager, prov *agenttest.Provider, dir string) (SessionSummary, *agenttest.Conversation) {
 	t.Helper()
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, dir), Name: "task"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t), Mode: ModeSend}); err != nil {
 		t.Fatal(err)
@@ -150,9 +148,7 @@ func TestBudgetLimitMidToolWrapsUpWithTheHandoffReply(t *testing.T) {
 	if v := m.preToolUse(t.Context(), s, use); v.Deny == "" {
 		t.Fatalf("tool after the handoff = %+v", v)
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	if rec, _ := loadRecord(t, m.store, "fake", sum.ID); rec.Web == nil || rec.Web.Handoff == nil || rec.Web.Handoff.ReplyID != "r2" || rec.Web.Budget == nil || !rec.Web.Budget.Reached || rec.Web.Budget.WrapUp || rec.Web.Budget.From != 5 {
 		t.Fatalf("stored = %+v", rec.Web)
 	}
@@ -317,9 +313,7 @@ func TestBudgetRestartDuringTheWrapUpLeavesTheFacts(t *testing.T) {
 		m := NewManager(st, []agentapi.Provider{prov})
 		m.now = func() time.Time { return usageT0 }
 		m.quotaTick = time.Hour
-		if err := m.Start(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, m.Start(context.Background()))
 		t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 		return m, prov
 	}
@@ -327,9 +321,7 @@ func TestBudgetRestartDuringTheWrapUpLeavesTheFacts(t *testing.T) {
 	sum, conv := budgetThread(t, m, prov, t.TempDir())
 	reportUnits(conv, 7.1)
 	wrapping(t, m, conv, sum.ID)
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if rec, _ := loadRecord(t, st, "fake", sum.ID); rec.Web == nil || rec.Web.Budget == nil || !rec.Web.Budget.WrapUp {
 		t.Fatalf("stored while wrapping up = %+v", rec.Web)
 	}
@@ -342,9 +334,7 @@ func TestBudgetRestartDuringTheWrapUpLeavesTheFacts(t *testing.T) {
 	if d := detail(t, m, sum.ID); d.State != StateInterrupted {
 		t.Fatalf("state after the restart = %s", d.State)
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	if rec, _ := loadRecord(t, st, "fake", sum.ID); rec.Web == nil || rec.Web.Handoff == nil || rec.Web.Budget.WrapUp {
 		t.Fatalf("stored after the restart = %+v", rec.Web)
 	}
@@ -594,21 +584,13 @@ func TestHandoffFactsListCommitsSinceTheStartAndNestedRepos(t *testing.T) {
 	}
 	commitAt(dir, "parent work")
 	nested := filepath.Join(dir, "svc")
-	if err := os.MkdirAll(nested, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(nested, 0o755))
 	gitOutput(t, nested, "init", "-q")
-	if err := os.WriteFile(filepath.Join(nested, "a.txt"), []byte("one\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(nested, "a.txt"), []byte("one\n"), 0o644))
 	gitOutput(t, nested, "add", ".")
 	commitAt(nested, "svc work")
-	if err := os.WriteFile(filepath.Join(nested, "a.txt"), []byte("two\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("svc/\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(nested, "a.txt"), []byte("two\n"), 0o644))
+	noErr(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("svc/\n"), 0o644))
 	// A repository outside the Thread's folder is not read, edited or not.
 	outside := t.TempDir()
 	gitOutput(t, outside, "init", "-q")
@@ -746,9 +728,7 @@ func TestBudgetedThreadStreamsWithoutSummaryFrames(t *testing.T) {
 	sum, conv := budgetThread(t, m, prov, t.TempDir())
 	conv.EmitDelta("a1", agentapi.ItemAssistant, "one")
 	sub, _, err := m.Subscribe("") // a tab with no Thread open
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for range 200 {
 		conv.EmitDelta("a1", agentapi.ItemAssistant, " more")
 	}

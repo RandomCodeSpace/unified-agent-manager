@@ -64,13 +64,9 @@ func taskForkManager(t *testing.T) (*Manager, *taskForkProvider, *store.Store, S
 	m := startManager(t, st, p)
 	project := addProject(t, m, t.TempDir())
 	source, err := m.Create(CreateRequest{ProjectID: project, Provider: "fake", Model: "a", Effort: "high", ContextSize: "long_context", Mode: "yolo"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	finishTurn(p.Last(), "original", "original reply")
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	return m, p, st, source
 }
 
@@ -78,9 +74,7 @@ func TestForkRegistersExactNativePrefixWithoutOpeningOrSending(t *testing.T) {
 	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	ownedFile := filepath.Join(source.Workdir, "source.txt")
-	if err := os.WriteFile(ownedFile, []byte("unchanged"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(ownedFile, []byte("unchanged"), 0600))
 	req := ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)}
 	p.forkHook = func(native agentapi.ForkRequest) (string, error) {
 		cfg, err := st.Load()
@@ -95,9 +89,7 @@ func TestForkRegistersExactNativePrefixWithoutOpeningOrSending(t *testing.T) {
 		return "native-copy", nil
 	}
 	branch, err := m.Fork(source.ID, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if branch.ID == source.ID || branch.ConversationID != "native-copy" || branch.ForkOf != source.ID || branch.ForkUserItemID != req.UserItemID || branch.RerunOf != "" || branch.Open || branch.Stage != StageActive || branch.ProjectID != source.ProjectID || branch.Workdir != source.Workdir || branch.Model != "a" || branch.Effort != "high" || branch.ContextSize != "long_context" || branch.Mode != "yolo" {
 		t.Fatalf("branch = %+v", branch)
 	}
@@ -114,13 +106,9 @@ func TestForkRegistersExactNativePrefixWithoutOpeningOrSending(t *testing.T) {
 	if sourceCount != 2 {
 		t.Fatalf("source item count changed: %d", sourceCount)
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	stored := cfg.Sessions[store.Key("fake", branch.ID)]
 	if stored.Web.Fork == nil || stored.Web.Fork.RequestID != req.RequestID || len(cfg.WebForks) != 0 {
 		t.Fatalf("durable receipt = %+v, pending %+v", stored.Web, cfg.WebForks)
@@ -154,9 +142,7 @@ func TestForkConcurrentRetryAndRestartCreateOnce(t *testing.T) {
 	if p.forkCount() != 1 || results[0].Model != "b" || results[0].Effort != "" || results[0].ContextSize != "default" || results[0].Mode != "yolo" {
 		t.Fatalf("model/duplicate = %+v calls=%d", results[0], p.forkCount())
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	m2 := startManager(t, st, p)
 	again, err := m2.Fork(source.ID, req)
 	if err != nil || again.ID != results[0].ID || p.forkCount() != 1 {
@@ -181,9 +167,7 @@ func TestForkUncertainOutcomeNeverBlindlyRetries(t *testing.T) {
 	if p.forkCount() != 1 {
 		t.Fatalf("uncertain RPC retried %d times", p.forkCount())
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	m2 := startManager(t, st, p)
 	if _, err := m2.Fork(source.ID, req); err == nil || p.forkCount() != 1 {
 		t.Fatal("restart blindly forked again")
@@ -220,9 +204,7 @@ func TestForkSavedProviderResultReconcilesRegistrationFailure(t *testing.T) {
 		t.Fatal("registration succeeded in removed project")
 	}
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	reserved := cfg.WebForks[req.RequestID]
 	if reserved.ProviderSessionID != "native-preserved" || reserved.ID == "" {
 		t.Fatalf("lost native result: %+v", reserved)
@@ -261,9 +243,7 @@ func TestForkRegistrationPreservesAnOccupiedReservedTaskIdentity(t *testing.T) {
 		t.Fatal("fork overwrote occupied target identity")
 	}
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	other := cfg.Sessions[store.Key("fake", targetID)]
 	if other.ProviderSessionID != "other-native-session" || other.Web.Fork != nil || cfg.WebForks[req.RequestID].ProviderSessionID != "preserved-native-fork" {
 		t.Fatal("registration lost another Task or its exact native result")
@@ -303,9 +283,7 @@ func TestForkRejectsInvalidModelBusyHolderAndChangedSourceBeforeRPC(t *testing.T
 				delete(m.projects, source.ProjectID)
 				m.mu.Unlock()
 			case "missing-source-record":
-				if err := st.Update(func(cfg *store.Config) error { delete(cfg.Sessions, store.Key("fake", source.ID)); return nil }); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, st.Update(func(cfg *store.Config) error { delete(cfg.Sessions, store.Key("fake", source.ID)); return nil }))
 			}
 			if _, err := m.Fork(source.ID, req); err == nil {
 				t.Fatal("invalid fork accepted")
@@ -318,9 +296,7 @@ func TestForkRejectsInvalidModelBusyHolderAndChangedSourceBeforeRPC(t *testing.T
 				t.Fatalf("native calls=%d want%d", p.forkCount(), wantCalls)
 			}
 			cfg, err := st.Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			if len(cfg.WebForks) != 0 {
 				t.Fatal("definite refusal left an uncertain reservation")
 			}
@@ -331,9 +307,7 @@ func TestForkRejectsInvalidModelBusyHolderAndChangedSourceBeforeRPC(t *testing.T
 func pendingForks(t *testing.T, st *store.Store) map[string]store.WebFork {
 	t.Helper()
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return cfg.WebForks
 }
 
@@ -341,9 +315,7 @@ func TestForkSourceDeleteClearsOnlyItsReservations(t *testing.T) {
 	t.Parallel()
 	m, p, st, source := taskForkManager(t)
 	other, err := m.Create(CreateRequest{ProjectID: source.ProjectID, Provider: "fake", Model: "a"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	finishTurn(p.Last(), "second", "second reply")
 	p.forkHook = func(agentapi.ForkRequest) (string, error) { return "", agentapi.ErrForkUncertain }
 	mine, kept := ForkRequest{UserItemID: "u-original", RequestID: mustUUID(t)}, ForkRequest{UserItemID: "u-second", RequestID: mustUUID(t)}
@@ -356,9 +328,7 @@ func TestForkSourceDeleteClearsOnlyItsReservations(t *testing.T) {
 	if _, err := m.Archive(source.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Delete(source.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Delete(source.ID))
 	pending := pendingForks(t, st)
 	if _, ok := pending[mine.RequestID]; ok || len(pending) != 1 || pending[kept.RequestID].Lineage.SourceTaskID != other.ID {
 		t.Fatalf("pending after deleting the source = %+v", pending)
@@ -375,9 +345,7 @@ func TestForkDismissClearsExactlyThatUncertainReservation(t *testing.T) {
 			t.Fatalf("fork = %v, want uncertain", err)
 		}
 	}
-	if err := m.DismissFork(source.ID, ForkRequest{UserItemID: dismissed.UserItemID, Model: dismissed.Model}); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.DismissFork(source.ID, ForkRequest{UserItemID: dismissed.UserItemID, Model: dismissed.Model}))
 	if pending := pendingForks(t, st); len(pending) != 1 || pending[kept.RequestID].Lineage.Model != "a" {
 		t.Fatalf("pending after dismiss = %+v", pending)
 	}
@@ -412,9 +380,7 @@ func TestForkSavedResultIsAddedOrDismissedWithoutForking(t *testing.T) {
 	if _, err := m.Fork(source.ID, again); errCode(err) != "fork_saved" || p.forkCount() != 1 {
 		t.Fatalf("add while the project is gone = %v, calls %d", err, p.forkCount())
 	}
-	if err := m.DismissFork(source.ID, ForkRequest{UserItemID: saved.UserItemID, Model: saved.Model}); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.DismissFork(source.ID, ForkRequest{UserItemID: saved.UserItemID, Model: saved.Model}))
 	if len(pendingForks(t, st)) != 0 {
 		t.Fatal("dismiss left the saved reservation")
 	}
@@ -458,9 +424,7 @@ func TestForkDismissWaitsForAnInFlightFork(t *testing.T) {
 	if err := <-forked; errCode(err) != "fork_uncertain" {
 		t.Fatalf("fork = %v", err)
 	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, <-done)
 	if _, ok := pendingForks(t, st)[flying.RequestID]; ok {
 		t.Fatal("dismiss left the uncertain reservation")
 	}
@@ -507,13 +471,9 @@ func forkAgentManager(t *testing.T) (*Manager, *forkAgentProvider, *store.Store,
 	st := openTestStore(t)
 	m := startManager(t, st, p)
 	source, err := m.Create(CreateRequest{ProjectID: addProject(t, m, t.TempDir()), Provider: "fake", Model: "a", Agent: "reviewer"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	finishTurn(p.Last(), "original", "original reply")
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	return m, p, st, source
 }
 
@@ -530,9 +490,7 @@ func TestForkInheritsTheSourceCustomAgent(t *testing.T) {
 	if err != nil || branch.Agent != "reviewer" || branch.Model != "b" || branch.Open || len(p.Opens()) != 1 {
 		t.Fatalf("branch = %+v, %v; opens %d", branch, err, len(p.Opens()))
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	if rec, _ := loadRecord(t, st, "fake", branch.ID); rec.Web == nil || rec.Web.Agent != "reviewer" || rec.Web.Model != "b" {
 		t.Fatalf("stored branch = %+v", rec.Web)
 	}
@@ -580,9 +538,7 @@ func TestForkIsTitledNotStartedAndKeepsItsAttachments(t *testing.T) {
 	t.Parallel()
 	m, p, _, source := taskForkManager(t)
 	att, err := m.Upload(source.ID, "note.txt", []byte("branch note"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	s, _ := m.lookup(source.ID)
 	m.mu.Lock()
 	u := s.uploads[att.ID]
@@ -594,9 +550,7 @@ func TestForkIsTitledNotStartedAndKeepsItsAttachments(t *testing.T) {
 	}
 	sourceTitle := summaryOf(t, m, source.ID).Title
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if sourceTitle == "" || branch.Title != sourceTitle+" (branch)" || branch.State != StateClosed || !branch.NotStarted {
 		t.Fatalf("branch title %q (source %q), state %q, not started %v", branch.Title, sourceTitle, branch.State, branch.NotStarted)
 	}
@@ -613,9 +567,7 @@ func TestForkIsTitledNotStartedAndKeepsItsAttachments(t *testing.T) {
 		t.Fatalf("branch attachment = %+v %q, %v", info, data, err)
 	}
 	// The branch's copy outlives the source's.
-	if err := os.RemoveAll(m.taskUploadDir(source.ID)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.RemoveAll(m.taskUploadDir(source.ID)))
 	if _, data, _, err := m.Attachment(branch.ID, att.ID); err != nil || string(data) != "branch note" {
 		t.Fatalf("branch attachment after the source went = %q, %v", data, err)
 	}
@@ -636,18 +588,12 @@ func TestForkCarriesTheThreadFiles(t *testing.T) {
 	if res := callSurface(t, p.Last(), "c1", string(surfaceArgs(surfaceCreate("a", root)))); res.Failed {
 		t.Fatal(res.Text)
 	}
-	if err := writePrivateJSON(m.uploadRoot(), m.chartFile(source.ID, "chart-1"), Chart{}); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, writePrivateJSON(m.uploadRoot(), m.chartFile(source.ID, "chart-1"), Chart{}))
 	s, _ := m.lookup(source.ID)
-	if err := m.keepAside(s, &Aside{Question: "why", Answer: "because"}); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.keepAside(s, &Aside{Question: "why", Answer: "because"}))
 	m.appendTurnTodos(keptTodos{s: s, live: TodoView{Known: true}})
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if _, err := m.TaskSurface(branch.ID, "c1"); err != nil {
 		t.Errorf("branch surface: %v", err)
 	}
@@ -661,9 +607,7 @@ func TestForkCarriesTheThreadFiles(t *testing.T) {
 		t.Errorf("branch asides = %+v, %v", got, err)
 	}
 	// The copies are the branch's own: the source's next aside stays with it.
-	if err := m.keepAside(s, &Aside{Question: "and", Answer: "then"}); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.keepAside(s, &Aside{Question: "and", Answer: "then"}))
 	if got, _ := m.Asides(branch.ID); len(got) != 1 {
 		t.Errorf("branch asides after the source's next = %+v", got)
 	}
@@ -682,17 +626,13 @@ func TestForkCarriesPublishedPages(t *testing.T) {
 		t.Fatal(res.Text)
 	}
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	list, err := m.Artifacts(branch.ID)
 	if err != nil || len(list) != 1 || list[0].Versions[0].CallID != "c1" || summaryArtifacts(m, branch.ID) != 1 {
 		t.Fatalf("branch artifacts = %+v, %v", list, err)
 	}
 	f, err := m.ArtifactFile(branch.ID, list[0].ID, 1, "css/a.css")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	_ = f.File.Close()
 }
 
@@ -730,12 +670,8 @@ func TestForkCopyHoldsOffABranchPublish(t *testing.T) {
 		}
 	}()
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := <-published; err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
+	noErr(t, <-published)
 	list, err := m.Artifacts(branch.ID)
 	if err != nil || len(list) != 2 || summaryArtifacts(m, branch.ID) != 2 {
 		t.Fatalf("branch artifacts = %+v, %v, count %d", list, err, summaryArtifacts(m, branch.ID))

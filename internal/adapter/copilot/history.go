@@ -3,11 +3,12 @@ package copilot
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -84,15 +85,12 @@ func (p *webProvider) readHistory(ctx context.Context, client sdkClient, req age
 		if !truncated {
 			start := len(res.Events)
 			for start > 0 {
-				encoded, err := json.Marshal(res.Events[start-1])
-				if err != nil {
-					return agentapi.History{}, fmt.Errorf("measure copilot history: %w", err)
-				}
-				if bytesKept+len(encoded) > webReadBytes {
+				size := heldBytes(reflect.ValueOf(res.Events[start-1]))
+				if bytesKept+size > webReadBytes {
 					truncated = true
 					break
 				}
-				bytesKept += len(encoded)
+				bytesKept += size
 				start--
 			}
 			pages = append(pages, slices.Clone(res.Events[start:]))
@@ -151,6 +149,43 @@ func (p *webProvider) readHistory(ctx context.Context, client sdkClient, req age
 	return recorded, nil
 }
 
+var timeType = reflect.TypeFor[time.Time]()
+
+// heldBytes approximates the memory v holds, an event or a part of one, by
+// walking it: the bytes of every string, key and byte slice and a word for
+// each other value. It encodes nothing.
+func heldBytes(v reflect.Value) int {
+	n := 0
+	switch v.Kind() {
+	case reflect.String:
+		return v.Len()
+	case reflect.Pointer, reflect.Interface:
+		if !v.IsNil() {
+			n = heldBytes(v.Elem())
+		}
+	case reflect.Struct:
+		if v.Type() == timeType {
+			break // its location is shared
+		}
+		for i := range v.NumField() {
+			n += heldBytes(v.Field(i))
+		}
+		return n
+	case reflect.Slice, reflect.Array:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			return v.Len()
+		}
+		for i := range v.Len() {
+			n += heldBytes(v.Index(i))
+		}
+	case reflect.Map:
+		for it := v.MapRange(); it.Next(); {
+			n += heldBytes(it.Key()) + heldBytes(it.Value())
+		}
+	}
+	return n + 8
+}
+
 var errJournalChanged = errors.New("read copilot history: the journal changed while it was read")
 
 // readEvents reads one page of a persisted journal.
@@ -191,19 +226,35 @@ func (p *webProvider) ReadHistoryWindow(ctx context.Context, req agentapi.Window
 }
 
 func (p *webProvider) readWindow(ctx context.Context, client sdkClient, req agentapi.WindowRequest) (agentapi.HistoryWindow, error) {
+	cached, keep := p.journals.open(journalKey{req.ConversationID, "items:" + req.AgentID})
+	if kept, ok := cached.(*itemFold); ok {
+		w, err := kept.window(req)
+		ownItems(w.Items)
+		return w, err
+	}
+	var rec *itemFold
+	if keep != nil {
+		rec = &itemFold{byID: map[string]int{}}
+	}
 	t, f := newTranscript(), newWindowFold(req)
 	t.whole = true
 	err := p.readForward(ctx, client, req.ConversationID, func(ev copilot.SessionEvent) {
 		for _, it := range t.items(ev) {
 			if it.AgentID == req.AgentID {
 				f.add(it)
+				rec.add(it)
 			}
 		}
 	})
 	if err != nil {
 		return agentapi.HistoryWindow{}, err
 	}
-	return f.window()
+	w, err := f.window()
+	if rec != nil {
+		keep(rec, rec.bytes)
+		ownItems(w.Items)
+	}
+	return w, err
 }
 
 // readForward folds the whole persisted journal into fold, oldest first and
@@ -242,8 +293,23 @@ func (p *webProvider) ReadSubagents(ctx context.Context, req agentapi.SubagentRe
 		return agentapi.SubagentWindow{}, err
 	}
 	for attempt := 1; ; attempt++ {
-		f := newSubagentFold(req)
-		err := p.readForward(ctx, client, req.ConversationID, f.add)
+		f, calls := newSubagentFold(req), map[string]bool{}
+		// What f.add reads: task calls, subagent events and the results of
+		// the calls that started a subagent.
+		err := p.foldEvents(ctx, client, journalKey{req.ConversationID, "subagents"}, func(ev copilot.SessionEvent) bool {
+			switch d := ev.Data.(type) {
+			case *rpc.ToolExecutionStartData:
+				return d.ToolName == taskTool
+			case *rpc.ToolExecutionCompleteData:
+				return calls[d.ToolCallID]
+			case *rpc.SubagentStartedData:
+				calls[d.ToolCallID] = true
+			case *rpc.SubagentConfiguredData, *rpc.SubagentCompletedData, *rpc.SubagentFailedData:
+			default:
+				return false
+			}
+			return true
+		}, f.add)
 		if err == nil {
 			return f.window()
 		}

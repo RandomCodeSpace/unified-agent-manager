@@ -81,9 +81,7 @@ func TestOpenAppliesAssistedPermissionsWithTheExplicitReviewer(t *testing.T) {
 	t.Parallel()
 	fc := &fakeClient{}
 	conv, err := openAssisted(t, fc, "gpt-6-luna")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	fs := fc.sessions[0]
 	if len(fs.permModes) != 1 || fs.permModes[0].Mode != rpc.PermissionModeAssisted || fs.permModes[0].AssistedApprovalModel == nil || *fs.permModes[0].AssistedApprovalModel != "gpt-6-luna" || fs.sentAtPermMode != 0 {
 		t.Fatalf("set mode = %+v", fs.permModes)
@@ -94,9 +92,7 @@ func TestOpenAppliesAssistedPermissionsWithTheExplicitReviewer(t *testing.T) {
 	if !newWebProvider(nil, time.Hour).Capabilities().AssistedPermissions {
 		t.Fatal("assisted permissions capability absent")
 	}
-	if err := conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), ""); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), ""))
 	if last := fs.permModes[1]; last.Mode != rpc.PermissionModeManual || last.AssistedApprovalModel != nil || len(fs.configures) != 1 {
 		t.Fatalf("off = %+v, rules sent %d times", last, len(fs.configures))
 	}
@@ -117,9 +113,7 @@ func TestAssistedRulesUnsupportedCLIRefusesAssisted(t *testing.T) {
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", Workdir: "/work", Events: &recSink{}, AssistedApprovalModel: "gpt-6-luna"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	fs := fc.sessions[0]
 	setter := conv.(agentapi.AssistedPermissionSetter)
 	fs.configure = func(*rpc.PermissionsConfigureParams) (*rpc.PermissionsConfigureResult, error) {
@@ -183,9 +177,7 @@ func TestPermissionRequestCarriesOnlyAnAssistedModeReview(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	setter := h.conv.(agentapi.AssistedPermissionSetter)
-	if err := setter.SetAssistedPermissions(context.Background(), "gpt-6-luna"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, setter.SetAssistedPermissions(context.Background(), "gpt-6-luna"))
 	assisted, manual := rpc.PermissionModeAssisted, rpc.PermissionModeManual
 	approve := &rpc.AssistedApprovalAssessmentCompleted{Recommendation: rpc.AssistedApprovalCompletedRecommendationApprove, Rationale: copilot.String("  writes \x1b[31mone file  ")}
 	// The per-kind verdict is no longer read: only the assessment counts. Its
@@ -220,9 +212,7 @@ func TestPermissionRequestCarriesOnlyAnAssistedModeReview(t *testing.T) {
 		}
 	}
 	// The reviewer is the one uam set: none once the session is manual again.
-	if err := setter.SetAssistedPermissions(context.Background(), ""); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, setter.SetAssistedPermissions(context.Background(), ""))
 	if got := send("left", &assisted, approve); got != (agentapi.AssistedReview{Recommendation: "approve", Reason: "writes one file"}) {
 		t.Fatalf("review after leaving assisted = %+v", got)
 	}
@@ -233,9 +223,7 @@ func TestPermissionRequestCarriesOnlyAnAssistedModeReview(t *testing.T) {
 func TestUnknownPermissionKindKeepsToolCallIntentionAndAssistedVerdict(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
-	if err := h.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), "gpt-6-luna"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), "gpt-6-luna"))
 	var d rpc.PermissionRequestedData
 	if err := json.Unmarshal([]byte(`{"requestId":"future","permissionMode":"assisted",
 		"assistedApprovalAssessment":{"status":"completed","recommendation":"approve","rationale":"reads one file"},
@@ -261,9 +249,7 @@ func TestUnknownPermissionKindKeepsToolCallIntentionAndAssistedVerdict(t *testin
 func TestAssistedReviewKeepsTheReviewerTheRuntimeReports(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
-	if err := h.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), "gpt-6-luna"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), "gpt-6-luna"))
 	var d rpc.PermissionRequestedData
 	if err := json.Unmarshal([]byte(`{"requestId":"other","permissionMode":"assisted",
 		"assistedApprovalAssessment":{"status":"completed","recommendation":"approve","rationale":"fine"},
@@ -281,9 +267,7 @@ func TestAssistedPermissionsOnReadsTheRuntimeModeBack(t *testing.T) {
 	t.Parallel()
 	fc := &fakeClient{}
 	conv, err := openAssisted(t, fc, "gpt-6-luna")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	reader := conv.(agentapi.AssistedPermissionSetter)
 	fs := fc.sessions[0]
 	for name, tc := range map[string]struct {
@@ -309,9 +293,7 @@ func TestAssistedPermissionsOnReadsTheRuntimeModeBack(t *testing.T) {
 			}
 		})
 	}
-	if err := conv.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, conv.Close(context.Background()))
 	if _, err := reader.AssistedPermissionsOn(context.Background()); !errors.Is(err, agentapi.ErrClosed) {
 		t.Fatalf("closed read back = %v", err)
 	}
@@ -377,9 +359,7 @@ func TestPermissionCapabilitiesInformTheAssistedOffer(t *testing.T) {
 		_, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", Workdir: "/work", Events: &recSink{}, AssistedApprovalModel: model})
 		return err
 	}
-	if err := open(""); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, open(""))
 	if caps := p.Capabilities(); caps.AssistedPermissions || !strings.Contains(caps.AssistedUnavailable, "policy does not enable assisted approval") {
 		t.Fatalf("after a policy without assisted: assisted %t, reason %q", caps.AssistedPermissions, caps.AssistedUnavailable)
 	}
@@ -391,9 +371,7 @@ func TestPermissionCapabilitiesInformTheAssistedOffer(t *testing.T) {
 	p.mu.Lock()
 	p.assistedProbed = false
 	p.mu.Unlock()
-	if err := open("gpt-6-luna"); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, open("gpt-6-luna"))
 	if caps := p.Capabilities(); !caps.AssistedPermissions || caps.AssistedUnavailable != "" {
 		t.Fatalf("after an applied mode: assisted %t, reason %q", caps.AssistedPermissions, caps.AssistedUnavailable)
 	}

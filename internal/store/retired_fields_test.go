@@ -12,14 +12,10 @@ import (
 func TestRetiredSubagentSummariesDropOnSave(t *testing.T) {
 	var web WebState
 	old := `{"subagent_summaries":[{"agent_id":"child","item_id":"result","digest":"` + strings.Repeat("a", 64) + `","text":"Verified."}],"future_field":{"keep":true}}`
-	if err := json.Unmarshal([]byte(old), &web); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, json.Unmarshal([]byte(old), &web))
 	web.Update(WebState{Turn: "completed"})
 	encoded, err := json.Marshal(web)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if strings.Contains(string(encoded), "subagent_summaries") || !strings.Contains(string(encoded), `"future_field":{"keep":true}`) {
 		t.Fatalf("saved = %s", encoded)
 	}
@@ -30,16 +26,12 @@ func TestRetiredSubagentSummariesDropOnSave(t *testing.T) {
 func TestPlannerRetiredFieldDropsOnSave(t *testing.T) {
 	var web WebState
 	old := `{"turn":"completed","stage":"settled","retired":"its lane was removed"}`
-	if err := json.Unmarshal([]byte(old), &web); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, json.Unmarshal([]byte(old), &web))
 	if web.Stage != "settled" {
 		t.Fatalf("stage = %q", web.Stage)
 	}
 	encoded, err := json.Marshal(web)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if strings.Contains(string(encoded), "retired") || !strings.Contains(string(encoded), `"stage":"settled"`) {
 		t.Fatalf("saved = %s", encoded)
 	}
@@ -50,13 +42,9 @@ func TestPlannerRetiredFieldDropsOnSave(t *testing.T) {
 func TestReviewedItemDropsOnSave(t *testing.T) {
 	var web WebState
 	old := `{"turn":"completed","stage":"settled","settled_by":"reviewed","reviewed_item":"a1"}`
-	if err := json.Unmarshal([]byte(old), &web); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, json.Unmarshal([]byte(old), &web))
 	encoded, err := json.Marshal(web)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if strings.Contains(string(encoded), "reviewed_item") || !strings.Contains(string(encoded), `"settled_by":"reviewed"`) {
 		t.Fatalf("saved = %s", encoded)
 	}
@@ -67,16 +55,12 @@ func TestReviewedItemDropsOnSave(t *testing.T) {
 func TestDoneVerdictDropsOnSave(t *testing.T) {
 	var web WebState
 	old := `{"turn":"completed","stage":"active","done":{"item_id":"a1","verdict":"done","by":"model","line":"All tests pass.","at":"2026-10-10T10:00:00Z"}}`
-	if err := json.Unmarshal([]byte(old), &web); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, json.Unmarshal([]byte(old), &web))
 	if web.Turn != "completed" || len(web.unknown) != 0 {
 		t.Fatalf("loaded = %+v", web)
 	}
 	encoded, err := json.Marshal(web)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if strings.Contains(string(encoded), `"done"`) || !strings.Contains(string(encoded), `"stage":"active"`) {
 		t.Fatalf("saved = %s", encoded)
 	}
@@ -86,9 +70,7 @@ func TestDoneVerdictDropsOnSave(t *testing.T) {
 // save writes the current budget, also when it was removed or reached.
 func TestBudgetSavesItsCurrentValue(t *testing.T) {
 	var web WebState
-	if err := json.Unmarshal([]byte(`{"turn":"working","budget":{"credits":2,"from":5}}`), &web); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, json.Unmarshal([]byte(`{"turn":"working","budget":{"credits":2,"from":5}}`), &web))
 	if web.Budget == nil || web.Budget.Credits != 2 || web.Budget.From != 5 {
 		t.Fatalf("loaded budget = %+v", web.Budget)
 	}
@@ -133,14 +115,10 @@ func TestEveryWebProjectFieldIsKnown(t *testing.T) {
 // A cleared agent and capture mark stay cleared after a save.
 func TestClearedAgentAndNativeChangesStayCleared(t *testing.T) {
 	var web WebState
-	if err := json.Unmarshal([]byte(`{"turn":"completed","agent":"reviewer","native_changes":true}`), &web); err != nil {
-		t.Fatal(err)
-	}
+	ok(t, json.Unmarshal([]byte(`{"turn":"completed","agent":"reviewer","native_changes":true}`), &web))
 	web.Agent, web.NativeChanges = "", false
 	encoded, err := json.Marshal(web)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ok(t, err)
 	if strings.Contains(string(encoded), "reviewer") || strings.Contains(string(encoded), "native_changes") {
 		t.Fatalf("saved = %s", encoded)
 	}

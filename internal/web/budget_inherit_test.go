@@ -133,9 +133,7 @@ func TestCreateTaskFromABudgetedThreadIsTheOwnersException(t *testing.T) {
 func modeOf(t *testing.T, m *Manager, id string) string {
 	t.Helper()
 	sum, err := m.Summary(id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return sum.Mode
 }
 
@@ -169,9 +167,7 @@ func TestStartedThreadsFollowTheirCreatorOutOfYolo(t *testing.T) {
 		t.Fatal(err)
 	}
 	setSession(m, inherited.ID, func(s *webSession) { s.fuses = map[fuseKey]*fuseEntry{{}: {}} })
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	m = startManager(t, st, prov)
 	setSession(m, inherited.ID, func(s *webSession) { s.fuses = map[fuseKey]*fuseEntry{{}: {}} })
 	// A failed mode change left this one's runtime mode unknown; it follows too.
@@ -200,13 +196,9 @@ func TestStartedThreadsFollowTheirCreatorOutOfYolo(t *testing.T) {
 	if got := modeOf(t, m, inherited.ID); got != "safe" {
 		t.Fatalf("mode after the creator returned to Allow all = %q", got)
 	}
-	if err := m.flush(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.flush())
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, rec := range cfg.Sessions {
 		if rec.Web != nil && rec.Web.ModeInherited {
 			t.Fatalf("stored record %s still marks an inherited mode", rec.ID)
@@ -301,9 +293,7 @@ func TestRestartTakesAMarkedThreadOutOfYoloWithItsCreator(t *testing.T) {
 	args := fmt.Sprintf(`{"project":%q,"prompt":"p"}`, caller.ProjectID)
 	marked, _ := spawnOK(t, m, prov, conv, "a", args)
 	legacy, _ := spawnOK(t, m, prov, conv, "b", args)
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if err := st.Update(func(cfg *store.Config) error {
 		for key, rec := range cfg.Sessions {
 			switch rec.ID {
@@ -323,9 +313,7 @@ func TestRestartTakesAMarkedThreadOutOfYoloWithItsCreator(t *testing.T) {
 		t.Fatalf("modes after the restart = %q", got)
 	}
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if rec := cfg.Sessions[store.Key(prov.Name(), marked.ID)]; rec.Mode == store.ModeYolo || rec.Web == nil || rec.Web.ModeInherited {
 		t.Fatalf("stored record after the restart = mode %q, web %+v", rec.Mode, rec.Web)
 	}
@@ -358,9 +346,7 @@ func TestRoutineBudgetStartsEachRunsThread(t *testing.T) {
 	}
 	run := runNow(t, m, project, r.ID)
 	sum, err := m.Summary(run.TaskID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if b := sum.Budget; b == nil || b.Credits != 5 || b.QuotaPercent != 80 || b.Spent != 0 || b.Reached {
 		t.Fatalf("the run's thread budget = %+v", b)
 	}
@@ -370,13 +356,9 @@ func TestRoutineBudgetStartsEachRunsThread(t *testing.T) {
 	if sends := taskConv(t, prov, sum.ID).Sends(); !slices.Equal(sends, []string{"check the dependencies"}) {
 		t.Fatalf("sends = %q", sends)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if b := cfg.WebRoutines[r.ID].Budget; b == nil || *b != want {
 		t.Fatalf("stored routine budget = %+v", b)
 	}
@@ -410,9 +392,7 @@ func TestRoutineBudgetStartsEachRunsThread(t *testing.T) {
 func withBudget(t *testing.T, in RoutineInput, budget string) RoutineInput {
 	t.Helper()
 	var body RoutineInput
-	if err := json.Unmarshal([]byte(`{"budget":`+budget+`}`), &body); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal([]byte(`{"budget":`+budget+`}`), &body))
 	in.Budget = body.Budget
 	return in
 }
@@ -445,9 +425,7 @@ func TestRoutineBudgetLimitsItsRun(t *testing.T) {
 	r := mustRoutine(t, m, project, withBudget(t, in, `{"quota_percent":80}`))
 	second := runNow(t, m, project, r.ID)
 	sum, err := m.Summary(second.TaskID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if sends := taskConv(t, prov, sum.ID).Sends(); sum.Budget == nil || !sum.Budget.Reached || len(sends) != 0 {
 		t.Fatalf("thread past the quota = %+v, sends %q", sum.Budget, sends)
 	}

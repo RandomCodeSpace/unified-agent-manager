@@ -479,21 +479,11 @@ func (m *Manager) suspendForCLI(s *webSession) bool {
 }
 
 func (s *Server) handleProviderCLI(w http.ResponseWriter, r *http.Request) {
-	cli, err := s.m.ProviderCLI(r.Context(), r.PathValue("provider"), r.URL.Query().Get("refresh") == "1")
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, cli)
+	respond(w, http.StatusOK)(s.m.ProviderCLI(r.Context(), r.PathValue("provider"), r.URL.Query().Get("refresh") == "1"))
 }
 
 func (s *Server) handleUpdateProviderCLI(w http.ResponseWriter, r *http.Request) {
-	cli, err := s.m.StartCLIUpdate(r.Context(), r.PathValue("provider"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, cli)
+	respond(w, http.StatusOK)(s.m.StartCLIUpdate(r.Context(), r.PathValue("provider")))
 }
 
 // RestartProviderCLI stops the provider's runtime whatever runs on it, so
@@ -515,10 +505,5 @@ func (m *Manager) RestartProviderCLI(ctx context.Context, name string) (CLIResta
 }
 
 func (s *Server) handleRestartProviderCLI(w http.ResponseWriter, r *http.Request) {
-	res, err := s.m.RestartProviderCLI(r.Context(), r.PathValue("provider"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
+	respond(w, http.StatusOK)(s.m.RestartProviderCLI(r.Context(), r.PathValue("provider")))
 }

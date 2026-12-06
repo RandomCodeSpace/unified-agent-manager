@@ -261,6 +261,10 @@ type statsScan struct {
 type cachedJournal struct {
 	Size, Modified int64
 	Tally          sessionTally
+	// Recent is the journal's counts at or after Since. They hold for a
+	// later window start up to RecentFirst, its earliest event counted.
+	Recent             *sessionTally
+	Since, RecentFirst time.Time
 }
 
 // statsCacheShape names the tally a cache file holds: its fields, and a
@@ -386,13 +390,19 @@ func (m *Manager) SessionStats(ctx context.Context, extra ...SessionStat) (Sessi
 		// The size before the read: a journal that grows meanwhile is read again next time.
 		info, statErr := os.Stat(path)
 		entry, unchanged := cached[path], false
-		if last, err := time.Parse(time.RFC3339Nano, entry.Tally.Last); statErr == nil && err == nil && last.Before(since) {
-			unchanged = entry.Size == info.Size() && entry.Modified == info.ModTime().UnixNano()
+		if statErr == nil && entry.Size == info.Size() && entry.Modified == info.ModTime().UnixNano() {
+			if last, err := time.Parse(time.RFC3339Nano, entry.Tally.Last); err == nil && last.Before(since) {
+				unchanged = true
+			} else if entry.Recent != nil && !since.Before(entry.Since) && !since.After(entry.RecentFirst) {
+				// No event left the window since it was counted.
+				unchanged = true
+				recent.merge(entry.Recent)
+			}
 		}
 		if !unchanged {
-			entry = cachedJournal{Tally: newSessionTally()}
 			late := newSessionTally()
-			entry.Tally.scan(path, &late, since)
+			entry = cachedJournal{Tally: newSessionTally(), Recent: &late, Since: since}
+			entry.RecentFirst = entry.Tally.scan(path, &late, since)
 			recent.merge(&late)
 			read++
 		}
@@ -538,8 +548,9 @@ func (c *journalCount) done() {
 }
 
 // scan counts one journal into t, and its events at or after since into
-// recent, which counts it as a session only when one of them is.
-func (t *sessionTally) scan(path string, recent *sessionTally, since time.Time) {
+// recent, which counts it as a session only when one of them is. It returns
+// the earliest of those events' times, zero when there is none.
+func (t *sessionTally) scan(path string, recent *sessionTally, since time.Time) (first time.Time) {
 	f, err := os.Open(path) // #nosec G304 -- a journal under the service's own COPILOT_HOME.
 	if err != nil {
 		t.Skipped++
@@ -558,6 +569,9 @@ func (t *sessionTally) scan(path string, recent *sessionTally, since time.Time) 
 				all.add(&e)
 				if at, err := time.Parse(time.RFC3339Nano, e.Timestamp); err == nil && !at.Before(since) {
 					last.add(&e)
+					if first.IsZero() || at.Before(first) {
+						first = at
+					}
 				}
 			}
 		}
@@ -570,6 +584,7 @@ func (t *sessionTally) scan(path string, recent *sessionTally, since time.Time) 
 	}
 	all.done()
 	last.done()
+	return first
 }
 
 // add counts one event; it reports whether the event is a user prompt.

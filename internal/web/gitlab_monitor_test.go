@@ -58,17 +58,13 @@ func newGitLabWorkflowFixture(t *testing.T, customize ...func(map[string]gitLabF
 		t.Fatal(err)
 	}
 	source, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "Source Task"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return gitLabWorkflowFixture{m: m, prov: prov, st: st, repo: repo, sha: sha, source: source, gate: gate}
 }
 
 func (f gitLabWorkflowFixture) record(t *testing.T) {
 	t.Helper()
-	if err := f.m.recordGitLabCommit(t.Context(), f.source.ID, f.sha, "main"); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.m.recordGitLabCommit(t.Context(), f.source.ID, f.sha, "main"))
 }
 
 func TestGitLabMonitorCommitScope(t *testing.T) {
@@ -89,12 +85,8 @@ func TestGitLabMonitorCommitScope(t *testing.T) {
 		t.Fatal("manual monitoring started a model without an investigation request")
 	}
 	other, err := f.m.Create(CreateRequest{Provider: "fake", ProjectID: f.source.ProjectID, Name: "Other Task"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.m.recordGitLabCommit(t.Context(), other.ID, f.sha, "main"); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
+	noErr(t, f.m.recordGitLabCommit(t.Context(), other.ID, f.sha, "main"))
 	state, err = f.m.gitLabState(t.Context(), other.ID, true)
 	if err != nil || state.Commit != nil || state.Pipeline != nil {
 		t.Fatalf("another Task claimed the commit: %+v, %v", state, err)
@@ -172,9 +164,7 @@ func TestGitLabInvestigationConcurrentAutoManualAndRestart(t *testing.T) {
 		t.Fatalf("investigation did not receive bounded commit evidence: %q", prompt)
 	}
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	if err := f.m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.m.Shutdown(context.Background()))
 	again := startManager(t, f.st, f.prov)
 	before := len(f.prov.Opens())
 	got, err := again.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
@@ -184,9 +174,7 @@ func TestGitLabInvestigationConcurrentAutoManualAndRestart(t *testing.T) {
 	if _, err := again.Archive(investigation); err != nil {
 		t.Fatal(err)
 	}
-	if err := again.Delete(investigation); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, again.Delete(investigation))
 	state, err := again.gitLabState(t.Context(), f.source.ID, true)
 	if err != nil || state.CanInvestigate || state.InvestigationTaskID != "" || !strings.Contains(state.Reason, "already investigated") {
 		t.Fatalf("deleted investigation was eligible again: %+v, %v", state, err)
@@ -234,17 +222,13 @@ func TestGitLabInvestigationReservationSurvivesFailedOpen(t *testing.T) {
 		t.Fatal("provider open failure was ignored")
 	}
 	cfg, err := f.st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	key := gitLabCommitKey("gitlab.example.com", "group/sub/repo", f.sha)
 	reserved := cfg.WebGitLab[key].Investigations[gitLabEventKey(42, 91)]
 	if reserved.TaskID == "" || reserved.Registered {
 		t.Fatalf("failed open receipt = %+v", reserved)
 	}
-	if err := f.m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.m.Shutdown(context.Background()))
 	f.prov.SetOpenError(nil)
 	again := startManager(t, f.st, f.prov)
 	id, err := again.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
@@ -252,9 +236,7 @@ func TestGitLabInvestigationReservationSurvivesFailedOpen(t *testing.T) {
 		t.Fatalf("reservation was not reused after restart: %s, %v", id, err)
 	}
 	cfg, err = f.st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if receipt := cfg.WebGitLab[key].Investigations[gitLabEventKey(42, 91)]; !receipt.Registered || receipt.TaskID != id {
 		t.Fatalf("created Task was not durably registered: %+v", receipt)
 	}
@@ -271,12 +253,8 @@ func TestGitLabAutoSettingRoutesAndRestart(t *testing.T) {
 	if ts.m.Settings().GitLabAutoInvestigate {
 		t.Fatal("invalid requests enabled automation")
 	}
-	if w := ts.do(http.MethodPatch, "/api/settings", `{"gitlab_auto_investigate":true}`, withCookie(ts)); w.Code != http.StatusOK {
-		t.Fatalf("enable automation = %d %s", w.Code, w.Body)
-	}
-	if err := ts.m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"gitlab_auto_investigate":true}`, withCookie(ts))
+	noErr(t, ts.m.Shutdown(context.Background()))
 	again := startManager(t, ts.m.store, ts.prov)
 	if !again.Settings().GitLabAutoInvestigate {
 		t.Fatal("global automation setting did not survive restart")
@@ -286,16 +264,12 @@ func TestGitLabAutoSettingRoutesAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := ts.m.store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if cfg.WebSettings.GitLabAutoInvestigate {
 		t.Fatal("disabling global automation was not persisted")
 	}
 	encoded, err := json.Marshal(again.Settings())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if strings.Contains(string(encoded), "gitlab_auto_investigate") {
 		t.Fatalf("disabled default is not omitted: %s", encoded)
 	}
@@ -305,9 +279,7 @@ func TestGitLabTraceRequiresOwnedPipelineJob(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
 	f.record(t)
 	srv, err := NewServer(ServerConfig{Manager: f.m, Token: testToken, Version: "test", Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: f.m, prov: f.prov}
 	base := "/api/sessions/" + f.source.ID + "/gitlab/jobs/"
@@ -340,9 +312,7 @@ func TestGitLabInvestigationBoundsUnicodeEvidence(t *testing.T) {
 	f := newGitLabWorkflowFixture(t, func(responses map[string]gitLabFixtureResponse) {
 		const jobsEndpoint = "projects/42/pipelines/91/jobs?include_retried=false&per_page=100&page=1"
 		var fixture []map[string]any
-		if err := json.Unmarshal([]byte(responses[jobsEndpoint].body), &fixture); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal([]byte(responses[jobsEndpoint].body), &fixture))
 		jobs := make([]map[string]any, 0, 6)
 		for id := 1; id <= 6; id++ {
 			job := make(map[string]any, len(fixture[0]))
@@ -381,9 +351,7 @@ func TestGitLabInvestigationRechecksScopeAfterProviderOpen(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			f := newGitLabWorkflowFixture(t)
 			f.record(t)
-			if err := f.m.Shutdown(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, f.m.Shutdown(context.Background()))
 			prov := &scriptedProvider{Provider: f.prov}
 			m := startManager(t, f.st, prov)
 			if change == "Auto disabled" {
@@ -416,9 +384,7 @@ func TestGitLabInvestigationRechecksScopeAfterProviderOpen(t *testing.T) {
 				t.Fatalf("scope changed during provider open but registration was not refused: %v", err)
 			}
 			cfg, err := f.st.Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			key := gitLabCommitKey("gitlab.example.com", "group/sub/repo", f.sha)
 			receipt := cfg.WebGitLab[key].Investigations[gitLabEventKey(42, 91)]
 			if receipt.TaskID == "" || receipt.Registered {
@@ -440,23 +406,15 @@ func TestGitLabInvestigationRechecksScopeAfterProviderOpen(t *testing.T) {
 func TestGitLabCommitRejectsMismatchedReceiptOrigin(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
 	wrongOrigin := gitLabOriginFingerprint(glabGate{Host: "gitlab.example.com", Path: "group/other"})
-	if err := f.m.recordGitLabCommit(t.Context(), f.source.ID, f.sha, "main", wrongOrigin); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.m.recordGitLabCommit(t.Context(), f.source.ID, f.sha, "main", wrongOrigin))
 	cfg, err := f.st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(cfg.WebGitLab) != 0 {
 		t.Fatalf("a receipt for a different origin persisted commit ownership: %+v", cfg.WebGitLab)
 	}
-	if err := f.m.recordGitLabCommit(t.Context(), f.source.ID, f.sha, "main", gitLabOriginFingerprint(f.gate)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.m.recordGitLabCommit(t.Context(), f.source.ID, f.sha, "main", gitLabOriginFingerprint(f.gate)))
 	cfg, err = f.st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	key := gitLabCommitKey("gitlab.example.com", "group/sub/repo", f.sha)
 	if rec := cfg.WebGitLab[key]; len(cfg.WebGitLab) != 1 || rec.TaskID != f.source.ID || rec.SHA != f.sha {
 		t.Fatalf("matching receipt origin did not persist ownership: %+v", cfg.WebGitLab)
@@ -475,9 +433,7 @@ func TestGitLabInvestigationShowsSourcePipeline(t *testing.T) {
 	})
 	f.record(t)
 	id, err := f.m.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	assertSource := func(m *Manager, refresh bool) {
 		t.Helper()
 		state, err := m.gitLabState(t.Context(), id, refresh)
@@ -502,22 +458,16 @@ func TestGitLabInvestigationShowsSourcePipeline(t *testing.T) {
 	}
 	gitIn(t, f.repo, "commit", "-q", "--allow-empty", "-m", "new source commit")
 	newSHA := gitOutput(t, f.repo, "rev-parse", "HEAD")
-	if err := f.m.recordGitLabCommit(t.Context(), f.source.ID, newSHA, "main"); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.m.recordGitLabCommit(t.Context(), f.source.ID, newSHA, "main"))
 	assertSource(f.m, true)
 	if len(f.prov.Opens()) != 2 {
 		t.Fatal("refreshing an investigation opened another Task")
 	}
-	if err := f.m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.m.Shutdown(context.Background()))
 	again := startManager(t, f.st, f.prov)
 	assertSource(again, true)
 	srv, err := NewServer(ServerConfig{Manager: again, Token: testToken, Version: "test", Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: again, prov: f.prov}
 	w := ts.do(http.MethodGet, "/api/sessions/"+id+"/gitlab/jobs/1/trace?pipeline_id=91&commit_sha="+f.sha, "", withCookie(ts))
@@ -532,9 +482,7 @@ func TestGitLabInvestigationAssociationScope(t *testing.T) {
 			f := newGitLabWorkflowFixture(t)
 			f.record(t)
 			id, err := f.m.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			switch change {
 			case "branch":
 				gitIn(t, f.repo, "switch", "-q", "-c", "other")
@@ -560,14 +508,10 @@ func TestGitLabInvestigationAssociationScope(t *testing.T) {
 				if _, err := f.m.Archive(f.source.ID); err != nil {
 					t.Fatal(err)
 				}
-				if err := f.m.Delete(f.source.ID); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, f.m.Delete(f.source.ID))
 			}
 			before, err := os.ReadFile(f.gate.executable + ".calls")
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			for _, refresh := range []bool{false, true} {
 				state, err := f.m.gitLabState(t.Context(), id, refresh)
 				if err != nil || state.Commit != nil || state.Pipeline != nil || len(state.Jobs) != 0 || len(state.MergeRequests) != 0 || state.CanInvestigate {
@@ -575,9 +519,7 @@ func TestGitLabInvestigationAssociationScope(t *testing.T) {
 				}
 			}
 			after, err := os.ReadFile(f.gate.executable + ".calls")
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			if string(before) != string(after) {
 				t.Fatal("invalid association fetched GitLab data")
 			}
@@ -595,9 +537,7 @@ func TestGitLabMonitorLogsAStoreLoadFailure(t *testing.T) {
 	if err := os.Remove(st.Path()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(st.Path(), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(st.Path(), 0o700))
 	t.Cleanup(func() { _ = os.Remove(st.Path()) }) // let the closing flush write again
 	m.gitLabMonitorPass(t.Context())
 	if !strings.Contains(logs.String(), "GitLab monitor could not load the store") {
@@ -638,9 +578,7 @@ func TestGitLabMonitorStopsOnSettledPipelinesAndPrunesDeletedThreads(t *testing.
 	if _, err := f.m.Archive(f.source.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.m.Delete(f.source.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, f.m.Delete(f.source.ID))
 	cfg, err := f.st.Load()
 	if err != nil || len(cfg.WebGitLab) != 0 {
 		t.Fatalf("deleted Thread kept its receipts: %+v, %v", cfg.WebGitLab, err)

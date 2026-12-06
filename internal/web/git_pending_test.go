@@ -32,9 +32,7 @@ func TestGitPendingCountsTrackedChangesAndUnpushedCommits(t *testing.T) {
 	g := newGitTask(t, repo)
 	// A second Task in a Project on a subdirectory shares the repository's count.
 	sub, err := g.m.Create(CreateRequest{Provider: g.prov.Name(), ProjectID: addProject(t, g.m, filepath.Join(repo, "sub"))})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	want := func(what string, p GitPending) {
 		t.Helper()
 		waitUntil(t, what, func() bool { return pendingOf(t, g.m, g.id) == p && pendingOf(t, g.m, sub.ID) == p })
@@ -69,9 +67,7 @@ func TestGitPendingOutsideARepository(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	dir := t.TempDir()
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, dir)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	m.refreshGitPending(context.Background(), dir)
 	if p := summaryOf(t, m, sum.ID).GitPending; p != nil {
 		t.Fatalf("git_pending outside a repository = %+v", p)
@@ -138,9 +134,7 @@ func TestSettleAndArchiveAskFirstWithUnsavedWork(t *testing.T) {
 	conv.EmitItem(toolEdit("e2", "create", "notes.txt", agentapi.ToolCompleted, time.Now()))
 
 	other, err := g.m.Create(CreateRequest{Provider: g.prov.Name(), ProjectID: summaryOf(t, g.m, g.id).ProjectID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if w := g.ts.do(http.MethodPost, "/api/sessions/"+other.ID+"/settle", "", withCookie(g.ts)); w.Code != http.StatusOK {
 		t.Fatalf("settle beside others' work = %d %s", w.Code, w.Body)
 	}
@@ -196,9 +190,7 @@ func TestSettleGuardReadsTheNativeSessionDiff(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, repo)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if refused := unsavedRefusal(t, m, sum.ID); refused != nil {
 		t.Fatalf("refused with no work of its own: %+v", refused)
 	}
@@ -220,9 +212,7 @@ func TestSettleGuardReadsTheNativeSessionDiff(t *testing.T) {
 	}
 	// The last read survives a restart; another file's dirt stays the others'.
 	writeRepoFile(t, repo, "other.txt", "not mine\n")
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	prov = agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	m = startManager(t, st, prov)
 	if refused := unsavedRefusal(t, m, sum.ID); refused == nil || *refused.Pending != (GitPending{Uncommitted: 1}) || !slices.Equal(refused.Refs, []string{"shell.txt"}) {
@@ -247,9 +237,7 @@ func TestChangesListSessionTrackedFilesAndOthers(t *testing.T) {
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	m := startManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, repo)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	writeRepoFile(t, repo, "README.md", "edited\n")
 	setSession(m, sum.ID, func(s *webSession) { s.edits = map[string]time.Time{"README.md": time.Now()}; s.editsKnown = true })
 	writeRepoFile(t, repo, "regions.json", "{}\n") // sed -i, say
@@ -260,9 +248,7 @@ func TestChangesListSessionTrackedFilesAndOthers(t *testing.T) {
 	}, nil)
 
 	out, err := m.Changes(t.Context(), sum.ID, ScopeTask)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	tracked := map[string]bool{}
 	for _, f := range out.Files {
 		tracked[f.Path] = f.SessionTracked
@@ -317,9 +303,7 @@ func TestSessionPathsReadAtTurnEndSurviveRestart(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, repo)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := prov.Last()
 	conv.EmitTurn(agentapi.TurnWorking, "")
 	writeRepoFile(t, repo, "shell.txt", "printf\n")
@@ -331,12 +315,8 @@ func TestSessionPathsReadAtTurnEndSurviveRestart(t *testing.T) {
 		return slices.Equal(m.sessions[sum.ID].nativePaths, []string{"shell.txt"})
 	})
 	idle, err := m.Create(CreateRequest{Provider: "native", ProjectID: sum.ProjectID}) // never prompted
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
+	noErr(t, m.Shutdown(context.Background()))
 	prov = agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	m = startManager(t, st, prov)
 	if refused := unsavedRefusal(t, m, sum.ID); refused == nil || !slices.Equal(refused.Refs, []string{"shell.txt"}) {
@@ -409,9 +389,7 @@ func TestAutoSettleSparesUnsavedWork(t *testing.T) {
 	writeRepoFile(t, repo, "notes.txt", "new\n")
 	g.prov.Last().EmitItem(toolEdit("e1", "create", "notes.txt", agentapi.ToolCompleted, time.Now()))
 	other, err := g.m.Create(CreateRequest{Provider: g.prov.Name(), ProjectID: summaryOf(t, g.m, g.id).ProjectID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	setNow(g.m, time.Now().Add(autoSettleAfter+time.Hour))
 	g.m.autoSettle()
 	if got := summaryOf(t, g.m, g.id); got.Stage != StageActive {
@@ -435,9 +413,7 @@ func TestSessionTrackedFileDiffWithoutEdits(t *testing.T) {
 	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true, SessionDiff: true, SessionDiffNeedsTracking: true})
 	m := startManager(t, openTestStore(t), prov)
 	sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, repo)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	writeRepoFile(t, repo, "w2-shell.txt", "w2\n")
 	prov.Last().SetDiff([]agentapi.FileDiff{{Path: "w2-shell.txt", Status: "added", Patch: "--- /dev/null\n+++ b/w2-shell.txt\n@@ -0,0 +1 @@\n+w2\n"}}, nil)
 	if _, err := m.Changes(t.Context(), sum.ID, ScopeTask); err != nil {

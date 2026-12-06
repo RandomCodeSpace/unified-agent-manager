@@ -157,7 +157,21 @@ const NO_CARDS: ReadonlySet<string> = new Set();
 /** The started Threads that have a card: their `uam thread:` notes are not drawn as lines. */
 const CardedThreads = createContext(NO_CARDS);
 
-export const Transcript = memo(function Transcript({ sessionId, planVersion, planAvailable, planPath, agentId, items, identityItems = items, liveItems = items, historyItemSeq, turnTimings = [], forkWakes = NO_WAKES, steeredPeers = [], childThreads = NO_CHILDREN, interactions, subagents, live, working, connected = true, workdir, onOpenChanges, onOpenThreadChanges, readersActive = true, readerGeneration = '', changedLine = true, compacting = false, liveCard = false, onBranch, onRewind, onEdit, editBlocked = '' }: Readonly<Props>) {
+const NO_TIMINGS: TurnTiming[] = [];
+const NO_STEERED: { id: string; peer: TurnPeer }[] = [];
+
+/** `list`, or the previous one while its entries are the same: a caller that filters anew on every frame keeps caches keyed on it. */
+function useSameList<T>(list: T[]): T[] {
+  const [held, setHeld] = useState(list);
+  if (held === list || sameList(held, list)) return held;
+  setHeld(list);
+  return list;
+}
+
+const sameList = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+export const Transcript = memo(function Transcript({ sessionId, planVersion, planAvailable, planPath, agentId, items, identityItems = items, liveItems = items, historyItemSeq, turnTimings = NO_TIMINGS, forkWakes = NO_WAKES, steeredPeers = NO_STEERED, childThreads = NO_CHILDREN, interactions: given, subagents, live, working, connected = true, workdir, onOpenChanges, onOpenThreadChanges, readersActive = true, readerGeneration = '', changedLine = true, compacting = false, liveCard = false, onBranch, onRewind, onEdit, editBlocked = '' }: Readonly<Props>) {
+  const interactions = useSameList(given);
   const arrival = useArrivals([...items.map((i) => i.id), ...interactions.map((i) => i.id)], historyItemSeq);
   const byParent = parentMap(subagents);
   // Only the main transcript draws subagents; a subagent's own has none.
@@ -174,9 +188,11 @@ export const Transcript = memo(function Transcript({ sessionId, planVersion, pla
   const groupItems = useIdentityEntries(identityItems, loose, questions);
   const turnIds = useGroupIdentities(groupItems);
   const replyActions = useMemo(() => ({ threadChanges: onOpenThreadChanges, branch: agentId ? undefined : onBranch, rewind: agentId ? undefined : onRewind, active: readersActive, generation: readerGeneration }), [onOpenThreadChanges, agentId, onBranch, onRewind, readersActive, readerGeneration]);
-  const stamps = new Map<string, Stamp[]>();
-  const peers = new Map(turnTimings.flatMap((t) => (t.peer && t.user_item_id ? [[t.user_item_id, t.peer] as const] : [])));
-  for (const { id, peer } of steeredPeers) peers.set(id, peer);
+  const peers = useMemo(() => {
+    const byItem = new Map(turnTimings.flatMap((t) => (t.peer && t.user_item_id ? [[t.user_item_id, t.peer] as const] : [])));
+    for (const { id, peer } of steeredPeers) byItem.set(id, peer);
+    return byItem;
+  }, [turnTimings, steeredPeers]);
   // A card stands after its uam_create_task call. A subagent's transcript has none; an older instance sends none;
   // a Thread whose call is not among the loaded items has none either: its notes stay lines.
   const calls = new Set(agentId ? [] : items.flatMap((item) => (item.kind === 'tool' && !item.agent_id ? [item.id] : [])));
@@ -185,21 +201,15 @@ export const Transcript = memo(function Transcript({ sessionId, planVersion, pla
   const carded = useMemo(() => (cardedIds ? new Set(cardedIds.split('\n')) : NO_CARDS), [cardedIds]);
   // The turns uam started to deliver a started Thread's note, by their prompt's item.
   const wakes = new Map<string, Wake>(agentId ? [] : [...forkWakes, ...turnTimings].flatMap((t) => (t.woke?.length && t.user_item_id ? [[t.user_item_id, t] as const] : [])));
-  const gitlab = useContext(GitLabItemsContext);
-  const ctx: RenderContext = { peers: agentId ? undefined : peers, replyActions, sessionId, planVersion, planAvailable, live, streamingId: working ? liveItems.at(-1)?.id : undefined, thoughtEnd: thoughtEnds(items), replyEnd: replyEnds(identityItems, turnTimings, working), receipts: stamps, arrival, approvals: linked, subagentOf: (item) => (inline ? byParent.get(item.id) : undefined) };
-  const scratch = scratchPlan(planPath, workdir);
-  // What a call produced for the person stands in the answer while the call folds like any
-  // other: a chart or the images its result returned.
-  const product = (item: Item) => {
-    const kind = callProduct(item);
-    return kind ? <CallProduct key={`${item.agent_id ?? 'main'}:${item.id}`} item={item} sessionId={sessionId} className={arrival(item.id)} /> : null;
-  };
-  const own = (item: Item) => callProduct(item) === 'chart' || callProduct(item) === 'surface' || callProduct(item) === 'artifact';
+  const streamingId = working ? liveItems.at(-1)?.id : undefined;
+  const replyEnd = useMemo(() => replyEnds(identityItems, turnTimings, working), [identityItems, turnTimings, working]);
+  const subagentOf = useCallback((item: Item) => (inline ? byParent.get(item.id) : undefined), [inline, byParent]);
+  const scratch = useMemo(() => scratchPlan(planPath, workdir), [planPath, workdir]);
 
   const foreground = new Set(foregroundItems(items).map((item) => item.id));
   // A turn's asides chip sits in its reply's foot once it ended with one, else in its message's foot.
   // The reply that ends each ended turn, by the turn's key: known from the index, also while that reply is outside the window.
-  const replied = new Map(ctx.replyEnd ? [...ctx.replyEnd].map(([reply, end]) => [end.turn, reply]) : []);
+  const replied = new Map(replyEnd ? [...replyEnd].map(([reply, end]) => [end.turn, reply]) : []);
   const out: ReactNode[] = [];
   let group: Entry[] = [];
   let showedWorking = false;
@@ -224,30 +234,13 @@ export const Transcript = memo(function Transcript({ sessionId, planVersion, pla
       if (showEnd) out.push(<TurnStatus key={`end-${timing!.id}`} timing={timing} empty={ownMessage && (!last || liveCard)} />);
       return;
     }
-    let refs: Item[] | undefined;
-    // The turn's last reply, once the turn is over, gets its receipts from the turn's calls (the main agent's, held here).
-    if (!agentId && !open) {
-      const reply = group.map((e) => e.item).filter((i): i is Item => !!i && !i.agent_id && i.kind === 'assistant').at(-1);
-      if (reply?.text && ctx.replyEnd?.has(reply.id)) stamps.set(reply.id, stampsFor(reply, group.flatMap((e) => (e.item ? [e.item] : []))));
-      // And the GitLab items the turn touched, when the Thread's project is a signed-in GitLab one.
-      if (reply && gitlab && ctx.replyEnd?.has(reply.id)) refs = gitLabCallsFor(reply, group.flatMap((e) => (e.item ? [e.item] : [])), gitlab.origin);
-    }
     const groupLive = live && group.some((entry) => entry.item && foreground.has(entry.item.id) && begunSince(entry));
-    const gctx = { ...ctx, live: groupLive, streamingId: groupLive ? ctx.streamingId : undefined };
     if (last) footLive = groupLive;
     const runs = last && working && open;
     if (runs) showedWorking = true;
-    // One status row heads the turn and keeps its slot while it runs, so "Took 12s" lands there
-    // at the end and streamed content lands below it: nothing on screen moves at either moment.
-    // Compact: the head row carries the turn's counts and opens its timeline; only promoted
-    // entries stand in the answer, and a steer bubble sits in the turn at its place.
-    const summary = summarizeTurn(group, { live: groupLive, streamingId: gctx.streamingId, approvals: linked, scratch });
-    const changed = changedFiles(group, scratch);
     // What the turn left sits in its card's head: the reply that ends it brings copy, the turn's
     // menu and its outcome chips; a turn without one (still working, or ended without a reply) has its edits' chip alone.
     const lastReply = group.map((e) => e.item).filter((i): i is Item => !!i && !i.agent_id && i.kind === 'assistant').at(-1);
-    const replyEnd = lastReply && ctx.replyEnd?.get(lastReply.id);
-    const edits = changedLine && changed.length > 0 ? turnChangeFor(lastReply ?? group[0].item, changed, last && liveCard, onOpenChanges, editCounts(group, scratch)) : undefined;
     const first = (group[0].item ?? group[0].interaction).id;
     const id = (first && turnIds.get(first)) ?? userItemId ?? 'start';
     const reply = inline ? replies?.byKey.get(userItemId ?? 'start') : undefined;
@@ -256,11 +249,10 @@ export const Transcript = memo(function Transcript({ sessionId, planVersion, pla
     // they show (a nested subagent's call may or may not be among the reply's: it is in its parent's transcript).
     const covered = !!(liveCard && liveIds && reply && spawned.every((s) => liveIds.has(s.id)) && reply.calls.every((call) => spawned.some((s) => s.parent_tool_call_id === call)));
     out.push(
-      <TurnShell key={`turn-${id}`} replyKey={userItemId ?? 'start'} head={
-        runs || showEnd || summary.count > 0 || spawned.length > 0 || replyEnd || edits ? <TurnHead id={id} agentId={agentId} working={runs} timing={timing} at={timing?.ended_at ?? replyEnd?.at} summary={summary} entries={group} ctx={gctx} subagents={spawned} calls={reply?.calls.length} chip={!covered} replyKey={userItemId ?? 'start'} tones={tones} reply={replyEnd ? lastReply : undefined} end={replyEnd} edits={edits} gitlab={refs} /> : null
-      }>
-        <SubagentLinkContext.Provider value={subagentLinker(spawned)}>{renderCompact(group, gctx, product, own, userItemId && replied.get(userItemId))}</SubagentLinkContext.Provider>
-      </TurnShell>,
+      <SettledTurn key={`turn-${id}`} id={id} entries={group} agentId={agentId} sessionId={sessionId} planVersion={planVersion} planAvailable={planAvailable} timing={timing} open={open} runs={runs} showEnd={showEnd}
+        live={groupLive} streamingId={groupLive ? streamingId : undefined} replyKey={userItemId ?? 'start'} lastReply={lastReply} end={lastReply && replyEnd?.get(lastReply.id)} latest={last && liveCard}
+        final={userItemId && replied.get(userItemId)} approvals={linked} peers={agentId ? undefined : peers} arrival={arrival} replyActions={replyActions} subagentOf={subagentOf} scratch={scratch}
+        changedLine={changedLine} onOpenChanges={onOpenChanges} spawned={spawned} calls={reply?.calls.length} chip={!covered} tones={tones} />,
     );
     // The Threads the turn started, at the "Started …" point.
     for (const { item } of group) {
@@ -288,7 +280,7 @@ export const Transcript = memo(function Transcript({ sessionId, planVersion, pla
   });
   flush(true);
   // Compact draws no live activity row, so the foot shows the current step itself, unfolded.
-  const step = working && !compacting ? currentStep(items, { live: footLive, streamingId: footLive ? ctx.streamingId : undefined, approvals: linked }, own) : null;
+  const step = working && !compacting ? currentStep(items, { live: footLive, streamingId: footLive ? streamingId : undefined, approvals: linked }, ownsProduct) : null;
   // A streaming thought is the strip's "Thinking" and its peek: the foot shows only a running call.
   const current = step?.item?.kind === 'tool' && <LiveStep key={step.item.id} item={step.item} live={live} sessionId={sessionId} approvals={linked.get(step.item.id)} />;
   return (
@@ -356,6 +348,85 @@ function renderCompact(entries: Entry[], ctx: RenderContext, special: (item: Ite
   push(null);
   return out;
 }
+
+/** Whether a call's product stands in the answer in its own card (`CallProduct`). */
+const ownsProduct = (item: Item) => callProduct(item) === 'chart' || callProduct(item) === 'surface' || callProduct(item) === 'artifact';
+
+/** Two lists of entries for the same items and requests. */
+const sameEntries = (a: Entry[], b: Entry[]) => a.length === b.length && a.every((x, i) => (x.item ?? x.interaction) === (b[i].item ?? b[i].interaction));
+
+interface SettledTurnProps {
+  id: string;
+  entries: Entry[];
+  agentId?: string;
+  sessionId: string;
+  planVersion?: number;
+  planAvailable?: boolean;
+  timing?: TurnTiming;
+  /** The turn has not ended: its reply has no receipts yet. */
+  open: boolean;
+  /** The Thread's running turn: its head says it works. */
+  runs: boolean;
+  showEnd: boolean;
+  live: boolean;
+  streamingId?: string;
+  replyKey: string;
+  /** The main agent's last reply in the turn. */
+  lastReply?: Item;
+  /** The turn's end, once a reply ends it. */
+  end?: ReplyEnd;
+  /** The Thread's latest turn, at the live tail. */
+  latest: boolean;
+  /** The reply that ends the turn, once it has ended. */
+  final?: string;
+  approvals: Map<string, Interaction[]>;
+  peers?: ReadonlyMap<string, TurnPeer>;
+  arrival: (id: string) => string;
+  replyActions: ReplyActions;
+  subagentOf: (item: Item) => Subagent | undefined;
+  scratch?: (path: string) => boolean;
+  changedLine: boolean;
+  onOpenChanges?: (turn: { files: string[]; latest: boolean }) => void;
+  spawned: Subagent[];
+  calls?: number;
+  chip: boolean;
+  tones: ReadonlyMap<string, IdentityTone>;
+}
+
+/**
+ * One turn with content: what stands in the answer, then its head. It draws again only when its entries or what it is
+ * told changes, so while a reply streams the turns that ended hold and only the open one draws.
+ */
+const SettledTurn = memo(function SettledTurn({ id, entries, agentId, sessionId, planVersion, planAvailable, timing, open, runs, showEnd, live, streamingId, replyKey, lastReply, end, latest, final, approvals, peers, arrival, replyActions, subagentOf, scratch, changedLine, onOpenChanges, spawned, calls, chip, tones }: Readonly<SettledTurnProps>) {
+  const gitlab = useContext(GitLabItemsContext);
+  const items = entries.flatMap((e) => (e.item ? [e.item] : []));
+  const receipts = new Map<string, Stamp[]>();
+  let refs: Item[] | undefined;
+  // The turn's last reply, once the turn is over, gets its receipts from the turn's calls (the main agent's, held here),
+  // and the GitLab items the turn touched, when the Thread's project is a signed-in GitLab one.
+  if (!agentId && !open && lastReply && end) {
+    if (lastReply.text) receipts.set(lastReply.id, stampsFor(lastReply, items));
+    if (gitlab) refs = gitLabCallsFor(lastReply, items, gitlab.origin);
+  }
+  const ctx: RenderContext = { peers, replyActions, sessionId, planVersion, planAvailable, live, streamingId, thoughtEnd: thoughtEnds(items), receipts, arrival, approvals, subagentOf };
+  // One status row heads the turn and keeps its slot while it runs, so "Took 12s" lands there
+  // at the end and streamed content lands below it: nothing on screen moves at either moment.
+  // Compact: the head row carries the turn's counts and opens its timeline; only promoted
+  // entries stand in the answer, and a steer bubble sits in the turn at its place.
+  const summary = summarizeTurn(entries, { live, streamingId, approvals, scratch });
+  const changed = changedFiles(entries, scratch);
+  const edits = changedLine && changed.length > 0 ? turnChangeFor(lastReply ?? entries[0].item, changed, latest, onOpenChanges, editCounts(entries, scratch)) : undefined;
+  // What a call produced for the person stands in the answer while the call folds like any
+  // other: a chart or the images its result returned.
+  const product = (item: Item) => (callProduct(item) ? <CallProduct key={`${item.agent_id ?? 'main'}:${item.id}`} item={item} sessionId={sessionId} className={arrival(item.id)} /> : null);
+  return (
+    <TurnShell replyKey={replyKey} head={
+      runs || showEnd || summary.count > 0 || spawned.length > 0 || end || edits ? <TurnHead id={id} agentId={agentId} working={runs} timing={timing} at={timing?.ended_at ?? end?.at} summary={summary} entries={entries} ctx={ctx} subagents={spawned} calls={calls} chip={chip} replyKey={replyKey} tones={tones} reply={end ? lastReply : undefined} end={end} edits={edits} gitlab={refs} /> : null
+    }>
+      <SubagentLinkContext.Provider value={subagentLinker(spawned)}>{renderCompact(entries, ctx, product, ownsProduct, final)}</SubagentLinkContext.Provider>
+    </TurnShell>
+  );
+}, (a, b) => (Object.keys(a) as (keyof SettledTurnProps)[]).every((key) => (key === 'entries' ? sameEntries(a.entries, b.entries) : Object.is(a[key], b[key]))));
 
 /** One transcript entry that fails alone; it draws again when the entry changes. */
 function contained(entry: { id: string }, node: ReactNode): ReactNode {
@@ -588,11 +659,10 @@ const TurnHead = memo(function TurnHead({ id, agentId, working, timing, at, summ
     </>
   );
 }, (a, b) => {
-  const same = (x: Entry, y: Entry) => (x.item ?? x.interaction) === (y.item ?? y.interaction);
   // Its counts and its steps follow from its entries and these context fields alone; `summary` is rebuilt every render.
   return a.id === b.id && a.agentId === b.agentId && a.working === b.working && a.timing === b.timing && a.at === b.at && a.subagents === b.subagents && a.calls === b.calls && a.chip === b.chip && a.replyKey === b.replyKey && a.tones === b.tones
     && a.ctx.live === b.ctx.live && a.ctx.sessionId === b.ctx.sessionId && a.ctx.replyActions === b.ctx.replyActions && a.ctx.approvals === b.ctx.approvals
-    && streamingIn(a.entries, a.ctx.streamingId) === streamingIn(b.entries, b.ctx.streamingId) && a.entries.length === b.entries.length && a.entries.every((e, i) => same(e, b.entries[i]))
+    && streamingIn(a.entries, a.ctx.streamingId) === streamingIn(b.entries, b.ctx.streamingId) && sameEntries(a.entries, b.entries)
     && a.entries.every((e) => !e.item || a.ctx.subagentOf?.(e.item) === b.ctx.subagentOf?.(e.item))
     && a.reply === b.reply && a.end === b.end && a.edits === b.edits && a.gitlab === b.gitlab;
 });
@@ -1089,8 +1159,6 @@ interface RenderContext {
   streamingId: string | undefined;
   /** For each reasoning item with a recorded end: when it ended. */
   thoughtEnd: Map<string, string>;
-  /** For the last reply of each ended turn: when the turn ended and its timing, so that reply alone carries the foot with the time and the turn's tokens. */
-  replyEnd?: ReadonlyMap<string, ReplyEnd>;
   /** For the last reply of each ended turn: its claims stamped against the turn's record (lib/receipts). */
   receipts?: ReadonlyMap<string, Stamp[]>;
   arrival: (id: string) => string;
@@ -1103,7 +1171,7 @@ interface RenderContext {
 
 
 /** Each reasoning item's recorded end. */
-function thoughtEnds(items: Item[]): Map<string, string> {
+export function thoughtEnds(items: Item[]): Map<string, string> {
   const m = new Map<string, string>();
   for (const item of items) if (item.kind === 'reasoning' && item.ended_at) m.set(item.id, item.ended_at);
   return m;

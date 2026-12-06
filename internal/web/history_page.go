@@ -85,18 +85,8 @@ func (s *Server) handleHistoryPage(w http.ResponseWriter, r *http.Request) {
 			writeFailure(w, newError(400, "provide exactly one history cursor"))
 			return
 		}
-		page, err := s.m.CompactHistoryPage(r.PathValue("id"), r.PathValue("agent_id"), q.Get("before"), q.Get("after"))
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, page)
+		respond(w, http.StatusOK)(s.m.CompactHistoryPage(r.PathValue("id"), r.PathValue("agent_id"), q.Get("before"), q.Get("after")))
 		return
 	}
-	page, err := s.m.OlderHistory(r.Context(), r.PathValue("id"), r.URL.Query().Get("before"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, page)
+	respond(w, http.StatusOK)(s.m.OlderHistory(r.Context(), r.PathValue("id"), r.URL.Query().Get("before")))
 }

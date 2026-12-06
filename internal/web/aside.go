@@ -235,12 +235,7 @@ func (s *Server) handleAside(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	out, err := s.m.AskAside(r.Context(), r.PathValue("id"), req.Question, req.Typed)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	respond(w, http.StatusOK)(s.m.AskAside(r.Context(), r.PathValue("id"), req.Question, req.Typed))
 }
 
 func (s *Server) handleAsides(w http.ResponseWriter, r *http.Request) {

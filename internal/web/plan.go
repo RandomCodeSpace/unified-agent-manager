@@ -214,12 +214,7 @@ func (m *Manager) PlanDraft(ctx context.Context, id string) (agentapi.PlanDraft,
 }
 
 func (s *Server) handlePlanDraft(w http.ResponseWriter, r *http.Request) {
-	draft, err := s.m.PlanDraft(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, draft)
+	respond(w, http.StatusOK)(s.m.PlanDraft(r.Context(), r.PathValue("id")))
 }
 
 // PlanReview reads a reviewed plan snapshot without opening the
@@ -259,12 +254,7 @@ func (m *Manager) PlanReview(ctx context.Context, id, requestID string) (agentap
 }
 
 func (s *Server) handlePlanReview(w http.ResponseWriter, r *http.Request) {
-	plan, err := s.m.PlanReview(r.Context(), r.PathValue("id"), r.PathValue("rid"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, plan)
+	respond(w, http.StatusOK)(s.m.PlanReview(r.Context(), r.PathValue("id"), r.PathValue("rid")))
 }
 
 // isPlanPath compares the exact provider-owned identity, never a basename.

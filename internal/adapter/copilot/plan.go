@@ -428,7 +428,10 @@ func (p *webProvider) readPlanVersions(ctx context.Context, req agentapi.ReadReq
 		versions = planVersions{}
 		restored = nil
 		seen := map[string]bool{}
-		err = p.readForward(ctx, client, req.ConversationID, func(ev copilot.SessionEvent) {
+		err = p.foldEvents(ctx, client, journalKey{req.ConversationID, "plan"}, func(ev copilot.SessionEvent) bool {
+			_, _, _, ok := recordedPlan(ev)
+			return ok && agentOf(ev) == ""
+		}, func(ev copilot.SessionEvent) {
 			requestID, summary, content, ok := recordedPlan(ev)
 			if !ok || agentOf(ev) != "" || seen[requestID] {
 				return

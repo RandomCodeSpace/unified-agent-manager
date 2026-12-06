@@ -19,9 +19,7 @@ import (
 func gitIdentity(t *testing.T) string {
 	t.Helper()
 	cfg := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(cfg, []byte("[user]\n\tname = Owner\n\temail = owner@example.com\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(cfg, []byte("[user]\n\tname = Owner\n\temail = owner@example.com\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n"), 0o600))
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	return cfg
@@ -43,18 +41,14 @@ func newGitTask(t *testing.T, repo string) *gitTask {
 	prov.SetModels(selectionModels(), nil)
 	m := startManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	g := &gitTask{t: t, ts: &testServer{srv: srv, m: m, prov: prov}, m: m, prov: prov, repo: repo}
 	if w := g.ts.do(http.MethodPatch, "/api/settings", `{"title_model":{"fake":"b"}}`, withCookie(g.ts)); w.Code != http.StatusOK {
 		t.Fatalf("settings = %d %s", w.Code, w.Body)
 	}
 	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, repo), Name: "Fix the parser"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	g.id = sum.ID
 	return g
 }
@@ -111,9 +105,7 @@ func TestGitWritesWaitForTasksMidTurn(t *testing.T) {
 	g := newGitTask(t, repo)
 	// A Task in a subdirectory of the same repository.
 	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, g.m, filepath.Join(repo, "sub")), Name: "Write docs"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	setSession(g.m, other.ID, func(s *webSession) { s.base = StateWorking })
 	if st := g.state(); st.Busy != "“Write docs” is still working in this repository. Wait for it to finish." {
 		t.Fatalf("busy = %q", st.Busy)
@@ -129,9 +121,7 @@ func TestGitWritesWaitForTasksMidTurn(t *testing.T) {
 		"“Write docs” and 2 other threads are still working in this repository. Wait for them to finish.",
 	} {
 		s, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: other.ProjectID, Name: fmt.Sprintf("Zeta %d", i)})
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		more = append(more, s.ID)
 		setSession(g.m, s.ID, func(s *webSession) { s.base = StateWorking })
 		if st := g.state(); st.Busy != want {
@@ -187,9 +177,7 @@ func TestGitStateOwnershipFromEditRecords(t *testing.T) {
 	writeRepoFile(t, repo, "theirs.txt", "b\n")
 	g := newGitTask(t, repo)
 	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: g.m.Projects()[0].ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	setEdits(g.m, g.id, true, filepath.Join(repo, "tracked.txt"))
 	setEdits(g.m, other.ID, true, "theirs.txt")
 	setSession(g.m, other.ID, func(s *webSession) { s.items = nil })
@@ -215,9 +203,7 @@ func TestGitWritesWaitForBackgroundJobsAndStartingTasks(t *testing.T) {
 	repo := gitRepoFixture(t)
 	g := newGitTask(t, repo)
 	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: g.m.Projects()[0].ID, Name: "Build it"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := g.prov.Last()
 	conv.Emit(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "sleep", Status: "running"}}}})
 	if st := g.state(); !strings.Contains(st.Busy, "“Build it” is still working") {
@@ -243,15 +229,11 @@ func TestGitWriteHoldsTurnStarts(t *testing.T) {
 	repo := gitRepoFixture(t)
 	g := newGitTask(t, repo)
 	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: g.m.Projects()[0].ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	conv := g.prov.Last()
 	// The repository's write lock, as a revert or a set-up holds it.
 	end, err := g.m.beginWrite(repo)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	sent := make(chan error, 1)
 	go func() {
 		_, err := g.m.Submit(other.ID, PromptRequest{Text: "edit things", RequestID: mustUUID(t), Mode: ModeSend})
@@ -262,9 +244,7 @@ func TestGitWriteHoldsTurnStarts(t *testing.T) {
 		t.Fatalf("a turn started mid-write: %d sends", n)
 	}
 	end()
-	if err := <-sent; err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, <-sent)
 	if n := len(conv.Sends()); n != 1 {
 		t.Fatalf("sends after the write = %d", n)
 	}
@@ -278,9 +258,7 @@ func TestGitStateIgnoresEditsInOtherRepositories(t *testing.T) {
 	g := newGitTask(t, repo)
 	elsewhere := gitRepoFixture(t)
 	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, g.m, elsewhere)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	setEdits(g.m, g.id, true)
 	setEdits(g.m, other.ID, true, "tracked.txt", filepath.Join(elsewhere, "sub/new file.txt"))
 	for _, f := range g.state().Files {

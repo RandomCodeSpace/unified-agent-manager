@@ -1,7 +1,6 @@
 import { SquareSlash, SquareTerminal, X } from 'lucide-react';
-import { useEffect } from 'react';
 import type { CommandResult } from '../api';
-import { popupOpen, threadCovered } from '../App';
+import { useInlineEscape } from '../lib/overlays';
 import { BackgroundOutput } from './BackgroundOutput';
 import { Markdown } from './common';
 import { PanelHeader, SidePanel } from './Subagents';
@@ -45,15 +44,7 @@ export function CommandOutputPanel({ output, inline, open, onClose, onClosed }: 
   onClose: () => void;
   onClosed: () => void;
 }>) {
-  // Inline, the panel is no dialog: Esc closes it unless a popup owns the key.
-  useEffect(() => {
-    if (!inline || !open) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !popupOpen() && !threadCovered()) onClose();
-    };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [inline, open, onClose]);
+  useInlineEscape(inline && open, onClose);
 
   const heading = output.title ?? `/${output.name}`;
   const Icon = output.title ? SquareTerminal : SquareSlash;

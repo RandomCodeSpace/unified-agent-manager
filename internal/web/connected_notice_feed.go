@@ -36,10 +36,8 @@ type noticeJournal struct {
 }
 
 func (m *Manager) recordAttentionLocked() {
-	n := m.needsYouLocked()
-	if n != m.noticeJournal.attention {
-		m.noticeJournal.attention = n
-		m.appendNoticeLocked(sourceNotice{})
+	if n := m.needsYouLocked(); n != m.noticeJournal.attention {
+		m.appendNoticeAttentionLocked(sourceNotice{}, n)
 	}
 }
 
@@ -48,10 +46,16 @@ func (m *Manager) recordNoticeLocked(task, kind, title, body string) {
 }
 
 func (m *Manager) appendNoticeLocked(event sourceNotice) {
+	m.appendNoticeAttentionLocked(event, m.needsYouLocked())
+}
+
+// appendNoticeAttentionLocked is appendNoticeLocked with the Needs you count
+// already taken.
+func (m *Manager) appendNoticeAttentionLocked(event sourceNotice, attention int) {
 	j := &m.noticeJournal
 	j.seq++
 	event.Epoch, event.Seq = m.epoch, j.seq
-	event.Attention, event.EmittedAt = m.needsYouLocked(), m.now().UTC()
+	event.Attention, event.EmittedAt = attention, m.now().UTC()
 	j.attention = event.Attention
 	j.records = append(j.records, event)
 	for len(j.records) > subscriberQueue || len(j.records) > 0 && event.EmittedAt.Sub(j.records[0].EmittedAt) > pushTTL*time.Second {

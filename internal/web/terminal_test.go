@@ -48,9 +48,7 @@ func setTerminal(t *testing.T, m *Manager, on bool) {
 func dialTerminal(t *testing.T, httpSrv *httptest.Server, project, query string, header http.Header) (*websocket.Conn, *http.Response, error) {
 	t.Helper()
 	u, err := url.Parse(httpSrv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if header == nil {
 		header = http.Header{}
 	}
@@ -67,9 +65,7 @@ func dialTerminal(t *testing.T, httpSrv *httptest.Server, project, query string,
 func openTestTerminal(t *testing.T, httpSrv *httptest.Server, project, query string) *websocket.Conn {
 	t.Helper()
 	conn, _, err := dialTerminal(t, httpSrv, project, query, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return conn
 }
 
@@ -77,9 +73,7 @@ func send(t *testing.T, conn *websocket.Conn, typ websocket.MessageType, msg str
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := conn.Write(ctx, typ, []byte(msg)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, conn.Write(ctx, typ, []byte(msg)))
 }
 
 // readOutput reads output until it matches re and returns the last group.
@@ -127,9 +121,7 @@ func shellPID(t *testing.T, conn *websocket.Conn) int {
 	t.Helper()
 	send(t, conn, websocket.MessageBinary, "echo shell:$$\n")
 	pid, err := strconv.Atoi(readOutput(t, conn, regexp.MustCompile(`shell:(\d+)`)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	return pid
 }
 
@@ -149,15 +141,11 @@ func TestTerminalSetting(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m}
 	sub, _, err := m.Subscribe("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	patch := func(body string, want int) string {
 		t.Helper()
 		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
@@ -184,9 +172,7 @@ func TestTerminalSetting(t *testing.T) {
 	if cfg, err := st.Load(); err != nil || !cfg.WebSettings.Terminal {
 		t.Fatalf("stored settings = %+v, %v", cfg.WebSettings, err)
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	if !startManager(t, st).Settings().Terminal {
 		t.Fatal("the terminal setting did not survive a restart")
 	}
@@ -198,32 +184,24 @@ func TestTerminalRouteRefusals(t *testing.T) {
 	auth := withCookie(ts)
 	project := addProject(t, ts.m, t.TempDir())
 	target := "/api/projects/" + project + "/terminal"
-	if w := ts.do(http.MethodGet, target, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, target, "")
 	if w := ts.do(http.MethodGet, target, "", auth); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "turned off in Settings") {
 		t.Fatalf("turned off = %d %s", w.Code, w.Body)
 	}
 	setTerminal(t, ts.m, true)
-	if w := ts.do(http.MethodGet, target, "", auth, withHeader("Sec-Fetch-Site", "cross-site")); w.Code != http.StatusForbidden {
-		t.Fatalf("cross-site = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusForbidden, http.MethodGet, target, "", auth, withHeader("Sec-Fetch-Site", "cross-site"))
 	if w := ts.do(http.MethodGet, "/api/projects/missing/terminal", "", auth); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "project not found") {
 		t.Fatalf("unknown project = %d %s", w.Code, w.Body)
 	}
 	gone := t.TempDir()
 	goneProject := addProject(t, ts.m, gone)
-	if err := os.Remove(gone); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(gone))
 	if w := ts.do(http.MethodGet, "/api/projects/"+goneProject+"/terminal", "", auth); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "no longer exists") {
 		t.Fatalf("missing directory = %d %s", w.Code, w.Body)
 	}
 	for range maxTerminals {
 		term, err := ts.m.openTerminal(project, "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		defer ts.m.closeTerminal(term)
 	}
 	if w := ts.do(http.MethodGet, target, "", auth); w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), "too many terminals open") {
@@ -297,9 +275,7 @@ func TestTerminalCloseKillsShell(t *testing.T) {
 	shell := shellPID(t, conn)
 	send(t, conn, websocket.MessageBinary, "sh -c 'echo job:$$; exec sleep 30'\n")
 	job, err := strconv.Atoi(readOutput(t, conn, regexp.MustCompile(`job:(\d+)`)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 	waitGone(t, shell)
 	waitGone(t, job)
@@ -311,9 +287,7 @@ func TestTerminalTurnedOffOrShutDown(t *testing.T) {
 	ts, httpSrv, project := newTerminalServer(t, ServerConfig{})
 	conn := openTestTerminal(t, httpSrv, project, "")
 	shell := shellPID(t, conn)
-	if w := ts.do(http.MethodPatch, "/api/settings", `{"terminal":false}`, withCookie(ts)); w.Code != http.StatusOK {
-		t.Fatalf("turn off = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"terminal":false}`, withCookie(ts))
 	if closed := readClose(t, conn); closed.Code != websocket.StatusGoingAway || closed.Reason != errTerminalOff.Message {
 		t.Fatalf("close when turned off = %v", closed)
 	}
@@ -332,9 +306,7 @@ func TestTerminalTurnedOffOrShutDown(t *testing.T) {
 			}
 		}
 	}()
-	if err := ts.m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, ts.m.Shutdown(context.Background()))
 	if daemonruntime.ProcAlive(shell) {
 		t.Fatal("the shell outlived Shutdown")
 	}

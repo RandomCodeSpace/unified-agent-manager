@@ -54,7 +54,7 @@ export function useGitLabOrigin(sessionId: string, working: boolean): GitLabPipe
     // A turn starting reads nothing new: only a Thread not read yet, or a turn's end.
     if (!supported || (working && read.current === sessionId)) return;
     const controller = new AbortController();
-    api.gitlabOrigin(sessionId, controller.signal).then((value) => { read.current = sessionId; setState({ id: sessionId, value }); }, () => {});
+    api.gitlabPipeline(sessionId, controller.signal).then((value) => { read.current = sessionId; setState({ id: sessionId, value }); }, () => {});
     return () => controller.abort();
   }, [api, supported, sessionId, working]);
   return state?.id === sessionId ? state.value : undefined;

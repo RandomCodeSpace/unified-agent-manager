@@ -87,9 +87,7 @@ func newMCPServer(t *testing.T) (*testServer, *mcpProvider, reqOpt) {
 	}}
 	m := startManager(t, openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov.Provider}
 	return ts, prov, ts.login(t, "127.0.0.1:8260")
@@ -101,9 +99,7 @@ func mcpList(t *testing.T, w *httptest.ResponseRecorder) MCPServers {
 		t.Fatalf("status %d: %s", w.Code, w.Body.String())
 	}
 	var out MCPServers
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &out))
 	return out
 }
 
@@ -135,16 +131,12 @@ func TestMCPStdioNeedsTerminal(t *testing.T) {
 		t.Fatalf("stdio add with Terminal off = %d %s", w.Code, w.Body.String())
 	}
 	// Editing an existing command server is refused too, even into a remote one.
-	if w := ts.do(http.MethodPut, "/api/mcp/servers/local", `{"type":"http","url":"https://x.example/mcp"}`, auth); w.Code != http.StatusForbidden {
-		t.Fatalf("stdio edit with Terminal off = %d", w.Code)
-	}
+	ts.want(t, http.StatusForbidden, http.MethodPut, "/api/mcp/servers/local", `{"type":"http","url":"https://x.example/mcp"}`, auth)
 	if prov.writes != 0 {
 		t.Fatalf("refused changes wrote %d times", prov.writes)
 	}
 	// Remote servers need no Terminal; enabling and removing a command server neither.
-	if w := ts.do(http.MethodPost, "/api/mcp/servers", `{"name":"remote","type":"sse","url":"https://x.example/sse","headers":[{"key":"X-Key","value":"k"}]}`, auth); w.Code != http.StatusOK {
-		t.Fatalf("remote add = %d %s", w.Code, w.Body.String())
-	}
+	ts.want(t, http.StatusOK, http.MethodPost, "/api/mcp/servers", `{"name":"remote","type":"sse","url":"https://x.example/sse","headers":[{"key":"X-Key","value":"k"}]}`, auth)
 	if w := ts.do(http.MethodPatch, "/api/mcp/servers/local", `{"enabled":true}`, auth); w.Code != http.StatusOK || !prov.server("local").Enabled {
 		t.Fatalf("enable = %d", w.Code)
 	}
@@ -172,34 +164,22 @@ func TestMCPEditKeepsOrReplacesSecretValues(t *testing.T) {
 	}
 	// API_KEY kept (no value), MODE dropped, NEW added.
 	body := `{"type":"stdio","command":"node","args":["v2.js"],"env":[{"key":"API_KEY"},{"key":"NEW","value":"n"}]}`
-	if w := ts.do(http.MethodPut, "/api/mcp/servers/local", body, auth); w.Code != http.StatusOK {
-		t.Fatalf("edit = %d %s", w.Code, w.Body.String())
-	}
+	ts.want(t, http.StatusOK, http.MethodPut, "/api/mcp/servers/local", body, auth)
 	if got := prov.server("local").Env; !maps.Equal(got, map[string]string{"API_KEY": "secret-env-value", "NEW": "n"}) {
 		t.Fatalf("env = %v", got)
 	}
-	if w := ts.do(http.MethodPut, "/api/mcp/servers/docs", `{"type":"http","url":"https://mcp.example/v2","headers":[{"key":"Authorization","value":"Bearer new"}],"defer_tools":"never"}`, auth); w.Code != http.StatusOK {
-		t.Fatalf("header edit = %d", w.Code)
-	}
+	ts.want(t, http.StatusOK, http.MethodPut, "/api/mcp/servers/docs", `{"type":"http","url":"https://mcp.example/v2","headers":[{"key":"Authorization","value":"Bearer new"}],"defer_tools":"never"}`, auth)
 	if got := prov.server("docs"); got.URL != "https://mcp.example/v2" || got.Headers["Authorization"] != "Bearer new" || got.DeferTools != agentapi.MCPDeferNever {
 		t.Fatalf("docs = %+v", got)
 	}
 	if docs := mcpList(t, ts.do(http.MethodGet, "/api/mcp", "", auth)).Servers[0]; docs.Name != "docs" || docs.DeferTools != agentapi.MCPDeferNever {
 		t.Fatalf("listed docs = %+v", docs)
 	}
-	if w := ts.do(http.MethodPut, "/api/mcp/servers/docs", `{"type":"http","url":"https://mcp.example/v2","defer_tools":"always"}`, auth); w.Code != http.StatusBadRequest {
-		t.Fatalf("bad tool loading = %d", w.Code)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodPut, "/api/mcp/servers/docs", `{"type":"http","url":"https://mcp.example/v2","defer_tools":"always"}`, auth)
 	// A key with no value that is not stored yet is refused.
-	if w := ts.do(http.MethodPut, "/api/mcp/servers/docs", `{"type":"http","url":"https://mcp.example/v2","headers":[{"key":"X-Other"}]}`, auth); w.Code != http.StatusBadRequest {
-		t.Fatalf("missing value = %d", w.Code)
-	}
-	if w := ts.do(http.MethodPut, "/api/mcp/servers/plugin", `{"type":"http","url":"https://x.example"}`, auth); w.Code != http.StatusConflict {
-		t.Fatalf("plugin edit = %d", w.Code)
-	}
-	if w := ts.do(http.MethodPost, "/api/mcp/servers", `{"name":"docs","type":"http","url":"https://x.example"}`, auth); w.Code != http.StatusConflict {
-		t.Fatalf("duplicate add = %d", w.Code)
-	}
+	ts.want(t, http.StatusBadRequest, http.MethodPut, "/api/mcp/servers/docs", `{"type":"http","url":"https://mcp.example/v2","headers":[{"key":"X-Other"}]}`, auth)
+	ts.want(t, http.StatusConflict, http.MethodPut, "/api/mcp/servers/plugin", `{"type":"http","url":"https://x.example"}`, auth)
+	ts.want(t, http.StatusConflict, http.MethodPost, "/api/mcp/servers", `{"name":"docs","type":"http","url":"https://x.example"}`, auth)
 }
 
 func TestMCPInputValidation(t *testing.T) {
@@ -435,9 +415,7 @@ func TestMCPSignInRelayNeedsOneRedirectAndState(t *testing.T) {
 		ts.m.sessions[sum.ID].conv = c
 		ts.m.mu.Unlock()
 		out, err := ts.m.StartMCPSignIn(sum.ID, "notes", false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		if out.Relay != tc.relay || out.URL != c.address {
 			t.Fatalf("%s: sign-in = %+v, want relay %v", tc.query, out, tc.relay)
 		}

@@ -7,6 +7,7 @@
 # each with a disjoint share of its top-level tests, while the other packages
 # test as usual. The shares are checked to add up to exactly the full list.
 #
+#   scripts/go-test-split test        # = go test -count=1 ./...
 #   scripts/go-test-split race        # = go test -race -count=1 ./...
 #   scripts/go-test-split cover OUT   # = go test -count=1 -coverpkg=./... -coverprofile=OUT ./...
 #
@@ -15,7 +16,7 @@
 # script where internal/web does not build.
 set -euo pipefail
 
-mode=${1:?usage: go-test-split race | cover OUT}
+mode=${1:?usage: go-test-split test | race | cover OUT}
 out=${2:-}
 parts=${GO_TEST_SPLIT_PARTS:-4}
 split_pkg=${GO_TEST_SPLIT_PKG:-./internal/web}
@@ -46,6 +47,10 @@ split_import=$(go list "$split_pkg")
 mapfile -t others < <(go list "${packages[@]}" | grep -vxF "$split_import")
 
 case "$mode" in
+  test)
+    build_flags=()
+    others_flags=(-count=1)
+    ;;
   race)
     build_flags=(-race)
     others_flags=(-race -count=1)

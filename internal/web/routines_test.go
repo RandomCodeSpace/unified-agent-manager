@@ -52,9 +52,7 @@ func mustRoutine(t *testing.T, m *Manager, project string, in RoutineInput) Rout
 func routine(t *testing.T, m *Manager, project, id string) Routine {
 	t.Helper()
 	list, err := m.Routines(project)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	for _, r := range list {
 		if r.ID == id {
 			return r
@@ -267,9 +265,7 @@ func TestRoutineAutopilotIsByChoice(t *testing.T) {
 	}
 	run := runNow(t, m, project, r.ID)
 	sum, err := m.Summary(run.TaskID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if sum.Mode != "yolo" {
 		t.Fatalf("task mode = %q", sum.Mode)
 	}
@@ -356,9 +352,7 @@ func TestRoutineRunStartsATaskAndRecordsItsOutcome(t *testing.T) {
 		t.Fatalf("run = %+v", run)
 	}
 	sum, err := m.Summary(run.TaskID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !strings.HasPrefix(sum.Name, "Deps check · ") || sum.RoutineID != r.ID || sum.Mode != "safe" || sum.ProjectID != project || sum.Model != "m1" || sum.State != StateWorking {
 		t.Fatalf("task = %+v", sum)
 	}
@@ -404,9 +398,7 @@ func TestRoutineRunsNeverOverlap(t *testing.T) {
 	first := runNow(t, m, project, r.ID)
 	opens := len(prov.Opens())
 	second, err := m.RunRoutine(r.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got := second.Runs[0]; got.Outcome != RunSkipped || got.Reason != "still running" || got.TaskID != "" {
 		t.Fatalf("second run = %+v", got)
 	}
@@ -457,9 +449,7 @@ func TestRoutineTimeLimitCancelsTheTurn(t *testing.T) {
 	}
 	// The Task says the routine stopped it, not the owner.
 	sum, err := m.Summary(run.TaskID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if sum.State != StateCancelled || sum.StateDetail != "Stopped at the routine's time limit (5 min)" || sum.StopReason != stopTimeLimit {
 		t.Fatalf("task = %s, %q, %q", sum.State, sum.StateDetail, sum.StopReason)
 	}
@@ -494,9 +484,7 @@ func TestRoutineDailyLimit(t *testing.T) {
 	taskConv(t, prov, second.TaskID).EmitTurn(agentapi.TurnCompleted, "")
 	m.checkRoutines()
 	again, err := m.RunRoutine(r.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if got := again.Runs[0]; got.Outcome != RunSkipped || !strings.Contains(got.Reason, "limit of 2 runs a day") {
 		t.Fatalf("third run = %+v", got)
 	}
@@ -515,9 +503,7 @@ func TestRoutinePauseAndResume(t *testing.T) {
 	if err != nil || !resumed.Enabled || resumed.NextRun.IsZero() || resumed.Mode != "yolo" {
 		t.Fatalf("resumed = %+v, %v", resumed, err)
 	}
-	if err := m.DeleteRoutine(r.ID); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.DeleteRoutine(r.ID))
 	if list, _ := m.Routines(project); len(list) != 0 {
 		t.Fatalf("routines after delete = %+v", list)
 	}
@@ -532,16 +518,12 @@ func TestRoutineRestartRunsAMissedFiringOnce(t *testing.T) {
 	prov.SetModels(routineModels, nil)
 	st := openTestStore(t)
 	m := NewManager(st, []agentapi.Provider{prov})
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	project := addProject(t, m, t.TempDir())
 	kept := mustRoutine(t, m, project, hourly("Kept"))
 	missed := mustRoutine(t, m, project, hourly("Missed"))
 	interrupted := runNow(t, m, project, kept.ID)
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	// Three days pass with the service down.
 	if err := st.Update(func(cfg *store.Config) error {
 		r := cfg.WebRoutines[missed.ID]
@@ -584,9 +566,7 @@ func TestRoutineRestartKeepsARunningRunBeforeASkip(t *testing.T) {
 	prov.SetModels(routineModels, nil)
 	st := openTestStore(t)
 	m := NewManager(st, []agentapi.Provider{prov})
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	project := addProject(t, m, t.TempDir())
 	r := mustRoutine(t, m, project, hourly("Busy"))
 	run := runNow(t, m, project, r.ID)
@@ -594,9 +574,7 @@ func TestRoutineRestartKeepsARunningRunBeforeASkip(t *testing.T) {
 		t.Fatalf("second run = %+v, %v", again.Runs, err)
 	}
 	taskConv(t, prov, run.TaskID).EmitTurn(agentapi.TurnCompleted, "")
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	// The stored run is as the crash left it: still running.
 	if err := st.Update(func(cfg *store.Config) error {
 		stored := cfg.WebRoutines[r.ID]
@@ -622,9 +600,7 @@ func TestRoutineTaskExportNamesTheRoutine(t *testing.T) {
 	r := mustRoutine(t, m, project, hourly("Nightly"))
 	run := runNow(t, m, project, r.ID)
 	body, _, err := m.ExportMarkdown(context.Background(), run.TaskID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !strings.Contains(string(body), "\n- Started by routine "+r.ID+"\n") {
 		t.Fatalf("export = %s", body)
 	}
@@ -690,9 +666,7 @@ func TestWeeklyRoutineOnSundayListsItsDay(t *testing.T) {
 	in.Schedule = &store.RoutineSchedule{Kind: store.ScheduleWeekly, Time: "09:00", Weekday: 0}
 	r := mustRoutine(t, m, project, in)
 	body, err := json.Marshal(routine(t, m, project, r.ID))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if !strings.Contains(string(body), `"schedule":{"kind":"weekly","time":"09:00","weekday":0}`) {
 		t.Fatalf("listed routine = %s", body)
 	}
@@ -703,13 +677,9 @@ func TestRemoveProjectRemovesItsRoutines(t *testing.T) {
 	t.Parallel()
 	m, _, st, project := newRoutineManager(t)
 	mustRoutine(t, m, project, hourly("Gone"))
-	if err := m.RemoveProject(project); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.RemoveProject(project))
 	cfg, err := st.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if len(cfg.WebRoutines) != 0 {
 		t.Fatalf("stored routines = %+v", cfg.WebRoutines)
 	}
@@ -730,27 +700,17 @@ func TestStoredSavedPromptsSurvive(t *testing.T) {
 	raw := func() map[string]json.RawMessage {
 		t.Helper()
 		data, err := os.ReadFile(st.Path())
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		var file map[string]json.RawMessage
-		if err := json.Unmarshal(data, &file); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(data, &file))
 		var web map[string]json.RawMessage
-		if err := json.Unmarshal(file["web_settings"], &web); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal(file["web_settings"], &web))
 		return web
 	}
 	data, err := os.ReadFile(st.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	var file map[string]any
-	if err := json.Unmarshal(data, &file); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(data, &file))
 	web, _ := file["web_settings"].(map[string]any)
 	if web == nil {
 		web = map[string]any{}
@@ -760,15 +720,11 @@ func TestStoredSavedPromptsSurvive(t *testing.T) {
 	if data, err = json.Marshal(file); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(st.Path(), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(st.Path(), data, 0o600))
 	if _, err := m.UpdateSettings(SettingsPatch{SendDefault: ptr(store.WebSendQueue)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.RemoveProject(project); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.RemoveProject(project))
 	got := raw()
 	var gotList, wantList any
 	if err := json.Unmarshal(got["saved_prompts"], &gotList); err != nil {
@@ -806,25 +762,19 @@ func TestAllRoutinesListsEveryProject(t *testing.T) {
 	t.Parallel()
 	m, prov, _, a := newRoutineManager(t)
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(srv.Close)
 	ts := &testServer{srv: srv, m: m, prov: prov}
 	b := addProject(t, ts.m, t.TempDir())
 	first := mustRoutine(t, ts.m, a, hourly("First"))
 	second := mustRoutine(t, ts.m, b, hourly("Second"))
-	if w := ts.do(http.MethodGet, "/api/routines", ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("signed out = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/routines", "")
 	w := ts.do(http.MethodGet, "/api/routines", "", withCookie(ts))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
 	}
 	var got struct{ Routines []Routine }
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &got))
 	ids := make([]string, 0, len(got.Routines))
 	for _, r := range got.Routines {
 		ids = append(ids, r.ProjectID+"/"+r.ID)
@@ -981,9 +931,7 @@ func TestRoutineWorktreeLimit(t *testing.T) {
 	m.checkRoutines()
 	skipped("a scheduled firing", routine(t, m, project, r.ID).Runs[0], TriggerSchedule)
 	now, err := m.RunRoutine(r.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	skipped("Run now", now.Runs[0], TriggerManual)
 	// The uam tool's routines list gives an agent the whole reason.
 	var page uamTestPage
@@ -1025,9 +973,7 @@ func TestRoutineWorktreeLimit(t *testing.T) {
 	skipped("back in worktrees", now.Runs[0], TriggerManual)
 
 	// One worktree removed, as Settings does: the next run starts.
-	if err := m.RemoveWorktree(t.Context(), kept.Worktree.Path, true); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.RemoveWorktree(t.Context(), kept.Worktree.Path, true))
 	if next := start("after one worktree was removed"); next.Worktree.Path == "" || worktreeGone(next.Worktree.Path) {
 		t.Fatalf("the run after a removal worked in %+v", next.Worktree)
 	}
@@ -1042,9 +988,7 @@ func TestRoutinePlaceIsStoredAndEdited(t *testing.T) {
 	prov.SetModels(routineModels, nil)
 	st := openTestStore(t)
 	m := NewManager(st, []agentapi.Provider{prov})
-	if err := m.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Start(context.Background()))
 	project := addProject(t, m, t.TempDir())
 	in := hourly("Deps check")
 	in.Place = &PlaceRequest{Mode: placeWorktree, Base: "origin/main"}
@@ -1054,15 +998,11 @@ func TestRoutinePlaceIsStoredAndEdited(t *testing.T) {
 			t.Errorf("place %+v: err = %v, want 400", bad, err)
 		}
 	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, m.Shutdown(context.Background()))
 	stored := func() *store.WebPlace {
 		t.Helper()
 		cfg, err := st.Load()
-		if err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, err)
 		return cfg.WebRoutines[r.ID].Place
 	}
 	if p := stored(); p == nil || *p != (store.WebPlace{Mode: placeWorktree, Base: "origin/main"}) {

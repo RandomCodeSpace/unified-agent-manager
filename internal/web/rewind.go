@@ -760,22 +760,12 @@ func (s *Server) handleRewindRelease(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	out, err := s.m.ReleaseRewind(r.PathValue("id"), req.RequestID)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	respond(w, http.StatusOK)(s.m.ReleaseRewind(r.PathValue("id"), req.RequestID))
 }
 
 func (s *Server) handleRewindPreview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	p, err := s.m.PreviewRewind(r.PathValue("id"), r.URL.Query().Get("user_item_id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, p)
+	respond(w, http.StatusOK)(s.m.PreviewRewind(r.PathValue("id"), r.URL.Query().Get("user_item_id")))
 }
 
 func (s *Server) handleRewind(w http.ResponseWriter, r *http.Request) {
@@ -799,10 +789,5 @@ func (s *Server) handleRewindReconcile(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	out, err := s.m.ReconcileRewind(r.PathValue("id"), req.RequestID)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	respond(w, http.StatusOK)(s.m.ReconcileRewind(r.PathValue("id"), req.RequestID))
 }

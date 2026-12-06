@@ -24,12 +24,8 @@ func TestCancelSubagentRouteIsolatesTargetAndWaitsForProvider(t *testing.T) {
 		conv.EmitInteraction(ix)
 	}
 	path := "/api/sessions/" + sum.ID + "/subagents/target/cancel"
-	if w := ts.do(http.MethodPost, path, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated = %d", w.Code)
-	}
-	if w := ts.do(http.MethodPost, path, "", auth, withHeader("Sec-Fetch-Site", "cross-site")); w.Code != http.StatusForbidden {
-		t.Fatalf("cross-site = %d", w.Code)
-	}
+	ts.want(t, http.StatusUnauthorized, http.MethodPost, path, "")
+	ts.want(t, http.StatusForbidden, http.MethodPost, path, "", auth, withHeader("Sec-Fetch-Site", "cross-site"))
 	for i := 0; i < 2; i++ {
 		w := ts.do(http.MethodPost, path, "", auth)
 		var sa agentapi.Subagent
@@ -53,13 +49,9 @@ func TestCancelSubagentRouteIsolatesTargetAndWaitsForProvider(t *testing.T) {
 			t.Fatalf("interaction = %+v, want %s", ix, want)
 		}
 	}
-	if w := ts.do(http.MethodPost, "/api/sessions/"+sum.ID+"/interactions/permission-target", `{"decision":"once"}`, auth); w.Code != http.StatusGone {
-		t.Fatalf("late approval = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusGone, http.MethodPost, "/api/sessions/"+sum.ID+"/interactions/permission-target", `{"decision":"once"}`, auth)
 	sub, _, err := ts.m.Subscribe(sum.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer ts.m.Unsubscribe(sub)
 	conv.EmitSubagent(agentapi.Subagent{ID: "target", Status: agentapi.SubagentCancelled})
 	var event agentapi.Subagent
@@ -75,9 +67,7 @@ func TestCancelSubagentRouteIsolatesTargetAndWaitsForProvider(t *testing.T) {
 	if d := detail(t, ts.m, sum.ID); len(d.Items) != 1 || d.Items[0].Text != "continuing" {
 		t.Fatalf("parent transcript = %+v", d.Items)
 	}
-	if w := ts.do(http.MethodPost, path, "", auth); w.Code != http.StatusOK {
-		t.Fatalf("repeat terminal = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusOK, http.MethodPost, path, "", auth)
 	if len(conv.SubagentCancels()) != 1 {
 		t.Fatal("terminal repeat reached provider")
 	}
@@ -85,9 +75,7 @@ func TestCancelSubagentRouteIsolatesTargetAndWaitsForProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	opens := len(ts.prov.Opens())
-	if w := ts.do(http.MethodPost, path, "", auth); w.Code != http.StatusOK {
-		t.Fatalf("closed terminal = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusOK, http.MethodPost, path, "", auth)
 	if len(ts.prov.Opens()) != opens {
 		t.Fatal("terminal cancellation reopened conversation")
 	}
@@ -101,23 +89,17 @@ func TestCancelSubagentFailuresAndLifecycle(t *testing.T) {
 	conv.EmitSubagent(agentapi.Subagent{ID: "target", Status: agentapi.SubagentRunning})
 	path := "/api/sessions/" + sum.ID + "/subagents/target/cancel"
 	for _, path := range []string{"/api/sessions/missing/subagents/target/cancel", "/api/sessions/" + sum.ID + "/subagents/missing/cancel"} {
-		if w := ts.do(http.MethodPost, path, "", auth); w.Code != http.StatusNotFound {
-			t.Fatalf("unknown = %d %s", w.Code, w.Body)
-		}
+		ts.want(t, http.StatusNotFound, http.MethodPost, path, "", auth)
 	}
 	conv.EmitInteraction(onceRequest("permission", "target"))
 	conv.SetCancelSubagentHook(func(context.Context, string) error { return errors.New("provider refused") })
-	if w := ts.do(http.MethodPost, path, "", auth); w.Code != http.StatusBadGateway {
-		t.Fatalf("provider failure = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusBadGateway, http.MethodPost, path, "", auth)
 	d := detail(t, ts.m, sum.ID)
 	if d.Subagents[0].Status != agentapi.SubagentRunning || d.Interactions[0].State != agentapi.InteractionPending {
 		t.Fatalf("failed cancel changed state: %+v", d)
 	}
 	conv.SetCancelSubagentHook(nil)
-	if w := ts.do(http.MethodPost, path, "", auth); w.Code != http.StatusOK {
-		t.Fatalf("retry = %d %s", w.Code, w.Body)
-	}
+	ts.want(t, http.StatusOK, http.MethodPost, path, "", auth)
 	if len(conv.SubagentCancels()) != 2 {
 		t.Fatalf("retry calls = %v", conv.SubagentCancels())
 	}
@@ -148,9 +130,7 @@ func TestCancelledSubagentInteractionsStayExpired(t *testing.T) {
 				seedWebRecord(t, st, id, "cancelled-history", StateCompleted)
 				prov.AddConversation("cancelled-history", nil, agentapi.Subagent{ID: "target", Status: agentapi.SubagentCancelled})
 				m = startManager(t, st, prov)
-				if err := m.View(context.Background(), id); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, m.View(context.Background(), id))
 				sum.ID, conv = id, prov.Last()
 			}
 			conv.EmitInteraction(onceRequest("permission", "target"))
@@ -190,9 +170,7 @@ func TestCancelSubagentTerminalDoesNotReopenInactiveTask(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if w := ts.do(http.MethodPost, path, "", withCookie(ts)); w.Code != http.StatusOK {
-					t.Fatalf("terminal inactive = %d %s", w.Code, w.Body)
-				}
+				ts.want(t, http.StatusOK, http.MethodPost, path, "", withCookie(ts))
 				if len(conv.SubagentCancels()) != 0 || len(ts.prov.Opens()) != 1 {
 					t.Fatal("terminal inactive cancellation called provider")
 				}
@@ -210,9 +188,7 @@ func TestCancelSubagentProviderConflictAndCompletionRace(t *testing.T) {
 			conv.EmitSubagent(agentapi.Subagent{ID: "target", Status: agentapi.SubagentRunning})
 			conv.SetCancelSubagentHook(func(context.Context, string) error { return providerErr })
 			path := "/api/sessions/" + sum.ID + "/subagents/target/cancel"
-			if w := ts.do(http.MethodPost, path, "", withCookie(ts)); w.Code != http.StatusConflict {
-				t.Fatalf("conflict = %d %s", w.Code, w.Body)
-			}
+			ts.want(t, http.StatusConflict, http.MethodPost, path, "", withCookie(ts))
 		})
 	}
 	ts := newTestServer(t, ServerConfig{})

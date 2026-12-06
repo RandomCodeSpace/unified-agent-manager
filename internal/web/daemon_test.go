@@ -57,9 +57,7 @@ func (p shutdownFails) Shutdown(ctx context.Context) error {
 func ownerOnlyDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Chmod(dir, 0o700))
 	return dir
 }
 
@@ -75,9 +73,7 @@ func serveDaemon(t *testing.T, cfg DaemonConfig) (dir string, done <-chan error,
 	previous := uamlog.SetLogger(slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() { uamlog.SetLogger(previous) })
 	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
 	result := make(chan error, 1)
 	go func() { result <- runDaemon(cfg, w) }()
@@ -152,9 +148,7 @@ func TestDaemonServesUntilStopped(t *testing.T) {
 		t.Fatalf("published settings = %+v", st)
 	}
 	token, err := LoadOrCreateToken(TokenPath())
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	if data, err := os.ReadFile(statePath(dir)); err != nil || strings.Contains(string(data), token) {
 		t.Fatalf("web.json = %q, %v; it must not hold the access token", data, err)
 	}
@@ -162,14 +156,10 @@ func TestDaemonServesUntilStopped(t *testing.T) {
 		t.Fatalf("/api/auth = %d %q, %v", code, body, err)
 	}
 	login, err := http.NewRequest(http.MethodPost, st.URL()+"api/login", strings.NewReader(`{"token":"`+token+`"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	login.Header.Set("Content-Type", "application/json")
 	resp, err := daemonClient.Do(login)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent || len(resp.Cookies()) != 1 {
 		t.Fatalf("login with the token file's token = %d", resp.StatusCode)
@@ -183,9 +173,7 @@ func TestDaemonServesUntilStopped(t *testing.T) {
 		t.Fatalf("refused second service changed the state: %+v, %v", again, ok)
 	}
 
-	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))
 	waitUntil(t, "SIGHUP to be ignored", func() bool { return strings.Contains(logs.String(), "uam web ignoring SIGHUP") })
 	select {
 	case err := <-done:
@@ -246,22 +234,16 @@ func TestDaemonStartupRefusals(t *testing.T) {
 	}{
 		{"runtime dir is a file", func(t *testing.T, dir string) string {
 			file := filepath.Join(dir, "file")
-			if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(file, []byte("x"), 0o600))
 			return file
 		}, "not a directory"},
 		{"lock is not a file", func(t *testing.T, dir string) string {
-			if err := os.Mkdir(filepath.Join(dir, lockFileName), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Mkdir(filepath.Join(dir, lockFileName), 0o700))
 			return dir
 		}, "open web lock"},
 		{"lock is held", func(t *testing.T, dir string) string {
 			lock, err := lockDaemon(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, err)
 			t.Cleanup(func() { _ = lock.Close() })
 			return dir
 		}, "uam web is already running"},
@@ -309,9 +291,7 @@ func TestReadRunningRefusesUnusableState(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := ownerOnlyDir(t)
-			if err := os.WriteFile(statePath(dir), []byte(tc.data), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(statePath(dir), []byte(tc.data), 0o600))
 			st, running := ReadRunning(dir)
 			want := DaemonState{}
 			if tc.running {
@@ -341,9 +321,7 @@ func TestStopReturnsWhenTheCallerGivesUp(t *testing.T) {
 	}
 	dir := ownerOnlyDir(t)
 	lock, err := lockDaemon(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, err)
 	defer func() { _ = lock.Close() }()
 	if _, err := lockDaemon(dir); err == nil || err.Error() != "uam web is already running" {
 		t.Fatalf("second lock = %v, want already running", err)
@@ -353,9 +331,7 @@ func TestStopReturnsWhenTheCallerGivesUp(t *testing.T) {
 	terms := make(chan os.Signal, 1)
 	signal.Notify(terms, syscall.SIGTERM)
 	defer signal.Stop(terms)
-	if err := writeStateFile(dir, DaemonState{PID: os.Getpid(), StartTime: start, Listen: "127.0.0.1:8260"}); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, writeStateFile(dir, DaemonState{PID: os.Getpid(), StartTime: start, Listen: "127.0.0.1:8260"}))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if running, err := Stop(ctx, dir); !running || !errors.Is(err, context.Canceled) {

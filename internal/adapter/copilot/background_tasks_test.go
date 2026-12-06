@@ -16,9 +16,7 @@ import (
 func TestWebAssistantIdleEndsForegroundWithBackgroundShell(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "start a server"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "start a server"}))
 	h.fs.setTasks(&rpc.TaskShellInfo{ID: "server", Command: "python3 -m http.server 8000", Status: rpc.TaskStatusRunning})
 	h.fs.onEvent(ev("final", &rpc.AssistantMessageData{MessageID: "reply", Content: "The server is running."}))
 	h.fs.onEvent(ev("model-end", &rpc.AssistantTurnEndData{TurnID: "1"}))
@@ -60,9 +58,7 @@ func TestWebSendWithBackgroundShellIsDeliveredNotHeld(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	ctx := context.Background()
-	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "start a server"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "start a server"}))
 	h.fs.setTasks(&rpc.TaskShellInfo{ID: "server", Command: "python3 -m http.server 8000", Status: rpc.TaskStatusRunning})
 	h.fs.onEvent(ev("background", &rpc.SessionBackgroundTasksChangedData{}))
 	settleTasks(t, h, 1)
@@ -70,9 +66,7 @@ func TestWebSendWithBackgroundShellIsDeliveredNotHeld(t *testing.T) {
 		t.Fatalf("Send during a running turn = %v, want ErrBusy", err)
 	}
 	h.fs.onEvent(ev("main-idle", &rpc.AssistantIdleData{}))
-	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "follow-up"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "follow-up"}))
 	if got := h.sink.last(); got.Turn == nil || got.Turn.State != agentapi.TurnWorking {
 		t.Fatalf("follow-up did not start a turn: %+v", got)
 	}
@@ -158,9 +152,7 @@ func TestWebAssistantIdleDuringSendDoesNotRestoreWorking(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	h.fs.beforeReturn = func(string) { h.fs.onEvent(ev("fast-idle", &rpc.AssistantIdleData{})) }
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "quick"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "quick"}))
 	if got := h.sink.last(); got.Turn == nil || got.Turn.State != agentapi.TurnCompleted {
 		t.Fatalf("Send restored working after foreground completion: %+v", got)
 	}
@@ -169,9 +161,7 @@ func TestWebAssistantIdleDuringSendDoesNotRestoreWorking(t *testing.T) {
 func TestWebRepeatedAssistantIdlePreservesFailureAndRejectedSend(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "go"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "go"}))
 	h.fs.onEvent(ev("error", &rpc.SessionErrorData{ErrorType: "rate_limit", Message: "rate limited"}))
 	idle := ev("foreground-idle", &rpc.AssistantIdleData{})
 	h.fs.onEvent(idle)
@@ -197,9 +187,7 @@ func TestWebRepeatedAssistantIdlePreservesFailureAndRejectedSend(t *testing.T) {
 		h.fs.onEvent(ev("next-start", &rpc.AssistantTurnStartData{TurnID: "2"}))
 		h.fs.onEvent(ev("next-idle", &rpc.AssistantIdleData{}))
 	}
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "retry"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "retry"}))
 	if got := h.sink.last(); got.Turn == nil || got.Turn.State != agentapi.TurnCompleted {
 		t.Fatalf("fast follow-up restored working: %+v", got)
 	}
@@ -208,14 +196,10 @@ func TestWebRepeatedAssistantIdlePreservesFailureAndRejectedSend(t *testing.T) {
 func TestWebReopenPublishesKnownEmptyShellSnapshot(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
-	if err := h.conv.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Close(context.Background()))
 	nextSink := &recSink{}
 	conv, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: "s-1", Workdir: "/work", Events: nextSink})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	next := webHarness{p: h.p, fc: h.fc, fs: h.fc.sessions[len(h.fc.sessions)-1], conv: conv, sink: nextSink}
 	settleTasks(t, next, 1)
 	// The todo list read on reopening may report after the shells.
@@ -247,9 +231,7 @@ func unresolvedIdle(t *testing.T, resolved agentapi.ExecutionState) (webHarness,
 	runtime.runtimeMu.Lock()
 	runtime.readErr, runtime.state = nil, resolved
 	runtime.runtimeMu.Unlock()
-	if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "start a server"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "start a server"}))
 	h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "1"}))
 	h.fs.setTasks(&rpc.TaskShellInfo{ID: "server", Command: "python3 -m http.server 8000", Status: rpc.TaskStatusRunning})
 	h.fs.onEvent(ev("background", &rpc.SessionBackgroundTasksChangedData{}))
@@ -306,9 +288,7 @@ func TestWebAutopilotAssistantIdleWithAttachedShellEndsTurn(t *testing.T) {
 		}
 		return last
 	}
-	if err := h.conv.Send(ctx, agentapi.Prompt{Text: "start a server"}); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, h.conv.Send(ctx, agentapi.Prompt{Text: "start a server"}))
 	h.fs.onEvent(ev("user", userMessage("p1", rpc.UserMessageDeliveryIdle, "start a server")))
 	h.fs.onEvent(ev("start", &rpc.AssistantTurnStartData{TurnID: "0"}))
 	h.fs.setTasks(&rpc.TaskShellInfo{ID: "0", Command: "python3 -m http.server 8390", AttachmentMode: rpc.TaskShellInfoAttachmentModeAttached, Status: rpc.TaskStatusRunning})
