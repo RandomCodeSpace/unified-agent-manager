@@ -66,92 +66,145 @@ func (p *webProvider) readBoundary(ctx context.Context, client sdkClient, req ag
 		return agentapi.ForkBoundary{}, nil, 0, agentapi.ErrItemNotFound
 	}
 	for attempt := 1; ; attempt++ {
-		var boundary agentapi.ForkBoundary
-		var matches, turns int
-		var suffix []string
-		// The CLI journal records no session.idle. The latest turn has ended
-		// at the root step end whose message requested no tools, or at an
-		// accepted task completion; a later step start reopens it.
-		settled, taskComplete, final, invalid := false, false, false, false
-		err := p.readForward(ctx, &forkJournalClient{sdkClient: client}, req.ConversationID, func(ev copilot.SessionEvent) {
-			if ev.ID == "" || len(ev.ID) > 256 {
-				invalid = true
-				return
-			}
-			boundary.TailEventID = strings.Clone(ev.ID)
-			if agentOf(ev) != "" {
-				return
-			}
-			switch d := ev.Data.(type) {
-			case *rpc.UserMessageData:
-				root := (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation)
-				if !root {
-					if boundary.UserEventID != "" && boundary.ToEventID == "" {
-						settled, taskComplete = false, false
-					}
-					return
-				}
-				id := ev.ID
-				if d.MessageID != nil && *d.MessageID != "" {
-					id = *d.MessageID
-				}
-				if boundary.UserEventID != "" && boundary.ToEventID == "" {
-					boundary.ToEventID = strings.Clone(ev.ID)
-					settled = true
-				}
-				if id == req.UserItemID {
-					matches++
-					if matches == 1 {
-						boundary.UserEventID = strings.Clone(ev.ID)
-						settled, taskComplete = false, false
-					}
-				}
-				if boundary.UserEventID != "" {
-					turns++
-					if len(suffix) == agentapi.MaxRewindDiscarded {
-						suffix = slices.Delete(suffix, 0, 1)
-					}
-					suffix = append(suffix, strings.Clone(id))
-				}
-			case *rpc.AssistantTurnStartData:
-				if boundary.UserEventID != "" && boundary.ToEventID == "" {
-					settled, final = false, false
-				}
-			case *rpc.AssistantMessageData:
-				final = len(d.ToolRequests) == 0
-			case *rpc.AssistantTurnEndData:
-				if boundary.UserEventID != "" && boundary.ToEventID == "" && final {
-					settled = true
-				}
-			case *rpc.SessionTaskCompleteData:
-				taskComplete = true
-				// Only an explicit request to continue keeps the run going.
-				final = completionDecision(d) != agentapi.CompletionRejected
-				if boundary.UserEventID != "" && boundary.ToEventID == "" && final {
-					settled = true
-				}
-			case *rpc.SessionIdleData:
-				if boundary.UserEventID != "" && boundary.ToEventID == "" && (d.Mode == nil || *d.Mode != rpc.SessionModeAutopilot || taskComplete || d.Aborted != nil && *d.Aborted) {
-					settled = true
-				}
-			}
-		})
+		scan := boundaryScan{user: req.UserItemID}
+		tail, invalid, err := p.foldBoundary(ctx, client, req.ConversationID, scan.step)
 		if errors.Is(err, errJournalChanged) && attempt < webWindowAttempts {
 			continue
 		}
 		if err != nil {
 			return agentapi.ForkBoundary{}, nil, 0, err
 		}
-		if invalid || matches > 1 {
+		if invalid || scan.matches > 1 {
 			return agentapi.ForkBoundary{}, nil, 0, errors.New("the recorded branch boundary is ambiguous")
 		}
-		if matches == 0 {
+		if scan.matches == 0 {
 			return agentapi.ForkBoundary{}, nil, 0, agentapi.ErrItemNotFound
 		}
-		if !settled {
+		if !scan.settled {
 			return agentapi.ForkBoundary{}, nil, 0, agentapi.ErrBusy
 		}
-		return boundary, suffix, turns, nil
+		scan.boundary.TailEventID = tail
+		return scan.boundary, scan.suffix, scan.turns, nil
+	}
+}
+
+type boundaryKind uint8
+
+const (
+	stepPrompt boundaryKind = iota // a root prompt
+	stepSteer                      // a steering message or an autopilot continuation
+	stepTurnStart
+	stepMessage
+	stepTurnEnd
+	stepTaskComplete
+	stepIdle
+)
+
+// boundaryStep is what a branch boundary reads of one recorded root event:
+// small exact identities, never an event body.
+type boundaryStep struct {
+	kind boundaryKind
+	// flag is, of a message, that it requested no tools; of a task
+	// completion, that it was not rejected; of an idle, that it ends the run
+	// whether or not the task completed.
+	flag  bool
+	event string // a root prompt's event ID
+	owner string // a root prompt's visible item ID
+}
+
+// boundaryStepBytes is what a step holds besides its IDs.
+const boundaryStepBytes = 40
+
+// boundaryStepOf is the step ev records; false for an event no boundary reads.
+func boundaryStepOf(ev copilot.SessionEvent) (boundaryStep, bool) {
+	if agentOf(ev) != "" {
+		return boundaryStep{}, false
+	}
+	switch d := ev.Data.(type) {
+	case *rpc.UserMessageData:
+		root := (d.Delivery == nil || *d.Delivery != rpc.UserMessageDeliverySteering) && (d.IsAutopilotContinuation == nil || !*d.IsAutopilotContinuation)
+		if !root {
+			return boundaryStep{kind: stepSteer}, true
+		}
+		owner := ev.ID
+		if d.MessageID != nil && *d.MessageID != "" {
+			owner = *d.MessageID
+		}
+		return boundaryStep{kind: stepPrompt, event: strings.Clone(ev.ID), owner: strings.Clone(owner)}, true
+	case *rpc.AssistantTurnStartData:
+		return boundaryStep{kind: stepTurnStart}, true
+	case *rpc.AssistantMessageData:
+		return boundaryStep{kind: stepMessage, flag: len(d.ToolRequests) == 0}, true
+	case *rpc.AssistantTurnEndData:
+		return boundaryStep{kind: stepTurnEnd}, true
+	case *rpc.SessionTaskCompleteData:
+		// Only an explicit request to continue keeps the run going.
+		return boundaryStep{kind: stepTaskComplete, flag: completionDecision(d) != agentapi.CompletionRejected}, true
+	case *rpc.SessionIdleData:
+		return boundaryStep{kind: stepIdle, flag: d.Mode == nil || *d.Mode != rpc.SessionModeAutopilot || d.Aborted != nil && *d.Aborted}, true
+	}
+	return boundaryStep{}, false
+}
+
+// boundaryScan folds a journal's steps, oldest first, into the boundary of
+// the root prompt user and the rewind suffix from it on.
+type boundaryScan struct {
+	user           string
+	boundary       agentapi.ForkBoundary
+	matches, turns int
+	suffix         []string
+	// The CLI journal records no session.idle. The latest turn has ended
+	// at the root step end whose message requested no tools, or at an
+	// accepted task completion; a later step start reopens it.
+	settled, taskComplete, final bool
+}
+
+func (s *boundaryScan) step(st boundaryStep) {
+	// The selected turn is the journal's latest so far.
+	latest := s.boundary.UserEventID != "" && s.boundary.ToEventID == ""
+	switch st.kind {
+	case stepSteer:
+		if latest {
+			s.settled, s.taskComplete = false, false
+		}
+	case stepPrompt:
+		if latest {
+			s.boundary.ToEventID = st.event
+			s.settled = true
+		}
+		if st.owner == s.user {
+			s.matches++
+			if s.matches == 1 {
+				s.boundary.UserEventID = st.event
+				s.settled, s.taskComplete = false, false
+			}
+		}
+		if s.boundary.UserEventID != "" {
+			s.turns++
+			if len(s.suffix) == agentapi.MaxRewindDiscarded {
+				s.suffix = slices.Delete(s.suffix, 0, 1)
+			}
+			s.suffix = append(s.suffix, st.owner)
+		}
+	case stepTurnStart:
+		if latest {
+			s.settled, s.final = false, false
+		}
+	case stepMessage:
+		s.final = st.flag
+	case stepTurnEnd:
+		if latest && s.final {
+			s.settled = true
+		}
+	case stepTaskComplete:
+		s.taskComplete, s.final = true, st.flag
+		if latest && s.final {
+			s.settled = true
+		}
+	case stepIdle:
+		if latest && (st.flag || s.taskComplete) {
+			s.settled = true
+		}
 	}
 }
 

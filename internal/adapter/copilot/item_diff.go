@@ -169,7 +169,12 @@ func (p *webProvider) ReadItemDiff(ctx context.Context, req agentapi.ItemDiffReq
 	}
 	for attempt := 1; ; attempt++ {
 		result, found, ambiguous := agentapi.ItemDiff{}, false, false
-		err = p.readForward(ctx, client, req.ConversationID, func(ev copilot.SessionEvent) {
+		// The journal cache keeps the completions that record a file edit,
+		// which is every event the lookup can match.
+		err = p.foldEvents(ctx, client, journalKey{req.ConversationID, "edits"}, func(ev copilot.SessionEvent) bool {
+			d, ok := ev.Data.(*rpc.ToolExecutionCompleteData)
+			return ok && len(d.FileEdits) > 0
+		}, func(ev copilot.SessionEvent) {
 			if ev.ID != req.EventID {
 				return
 			}

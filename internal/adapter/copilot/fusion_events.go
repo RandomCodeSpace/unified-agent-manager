@@ -81,13 +81,7 @@ func (p *webProvider) ReadFusion(ctx context.Context, req agentapi.ReadRequest) 
 			}
 			return &turns[i]
 		}
-		err := p.foldEvents(ctx, client, journalKey{req.ConversationID, "fusion"}, func(ev copilot.SessionEvent) bool {
-			switch ev.Data.(type) {
-			case *rpc.SessionFusionResolvedData, *rpc.AssistantFusionPhaseCompletedData, *rpc.AssistantFusionPhaseFailedData:
-				return true
-			}
-			return false
-		}, func(ev copilot.SessionEvent) {
+		err := p.foldEvents(ctx, client, journalKey{req.ConversationID, "fusion"}, fusionRecorded, func(ev copilot.SessionEvent) {
 			switch d := ev.Data.(type) {
 			case *rpc.SessionFusionResolvedData:
 				turns = append(turns, *newFusion(ev, d))
@@ -108,6 +102,18 @@ func (p *webProvider) ReadFusion(ctx context.Context, req agentapi.ReadRequest) 
 			return nil, err
 		}
 	}
+}
+
+// fusionRecorded reports the events the journal cache keeps for the Fusion
+// reads, which share one fold: ReadFusion's routes and phases, and what makes
+// or ends a Standard pick.
+func fusionRecorded(ev copilot.SessionEvent) bool {
+	switch ev.Data.(type) {
+	case *rpc.SessionFusionResolvedData, *rpc.AssistantFusionPhaseCompletedData, *rpc.AssistantFusionPhaseFailedData,
+		*rpc.SessionAutoModeResolvedData, *rpc.SessionModelChangeData:
+		return true
+	}
+	return false
 }
 
 // newFusion is a route as Fusion resolved it: its phases planned.
@@ -138,15 +144,7 @@ func (c *conversation) readStandardPickLocked() {
 		defer log.Recover("copilot standard pick read", &c.mu, &c.p.mu)
 		ctx, cancel := context.WithTimeout(context.Background(), webStartTimeout)
 		defer cancel()
-		var pick *agentapi.Fusion
-		err := p.readForward(ctx, client, id, func(ev copilot.SessionEvent) {
-			switch d := ev.Data.(type) {
-			case *rpc.SessionAutoModeResolvedData:
-				pick = autoRoute(ev, d)
-			case *rpc.SessionFusionResolvedData, *rpc.SessionModelChangeData:
-				pick = nil
-			}
-		})
+		pick, err := p.readStandardPick(ctx, client, id)
 		if err != nil || pick == nil {
 			return
 		}
@@ -156,6 +154,21 @@ func (c *conversation) readStandardPickLocked() {
 			c.standardPick = pick
 		}
 	}()
+}
+
+// readStandardPick is the model Standard last picked in conv's journal, nil
+// once a Fusion route or a model change ended the pick.
+func (p *webProvider) readStandardPick(ctx context.Context, client sdkClient, conv string) (*agentapi.Fusion, error) {
+	var pick *agentapi.Fusion
+	err := p.foldEvents(ctx, client, journalKey{conv, "fusion"}, fusionRecorded, func(ev copilot.SessionEvent) {
+		switch d := ev.Data.(type) {
+		case *rpc.SessionAutoModeResolvedData:
+			pick = autoRoute(ev, d)
+		case *rpc.SessionFusionResolvedData, *rpc.SessionModelChangeData:
+			pick = nil
+		}
+	})
+	return pick, err
 }
 
 // autoRoute is the one model Fusion Standard picked and why; Standard reports

@@ -2,9 +2,11 @@ package copilot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +65,12 @@ const benchEvents = 10_000
 // recorded conversation does on disk.
 func benchReader(b *testing.B, journals ...string) *webProvider {
 	b.Helper()
+	return benchReaderOf(b, benchJournal(benchEvents), journals...)
+}
+
+// benchReaderOf is benchReader serving journal.
+func benchReaderOf(b *testing.B, journal []copilot.SessionEvent, journals ...string) *webProvider {
+	b.Helper()
 	home := b.TempDir()
 	for _, conv := range journals {
 		dir := filepath.Join(home, "session-state", conv)
@@ -76,7 +84,7 @@ func benchReader(b *testing.B, journals ...string) *webProvider {
 		}
 		return old(name)
 	}
-	p := readerProvider(&fakeClient{journal: benchJournal(benchEvents), pageSize: webReadEvents})
+	p := readerProvider(&fakeClient{journal: journal, pageSize: webReadEvents})
 	b.Cleanup(func() {
 		_ = p.Shutdown(context.Background())
 		lookupEnv = old
@@ -156,6 +164,71 @@ func BenchmarkJournalScans(b *testing.B) {
 				mustOK(b, scan(p))
 			}
 		})
+	}
+}
+
+// benchEdited is benchJournal as a Thread on Fusion Standard that edits a
+// file in every turn: each turn's first tool call records a native patch, and
+// the journal ends with Standard's pick.
+func benchEdited() []copilot.SessionEvent {
+	patch := "diff --git a/work/main.go b/work/main.go\n--- a/work/main.go\n+++ b/work/main.go\n@@ -1,20 +1,20 @@\n" +
+		strings.Repeat("-an old line of code\n", 20) + strings.Repeat("+a new line of code\n", 20)
+	journal := benchJournal(benchEvents)
+	for _, e := range journal {
+		if d, ok := e.Data.(*rpc.ToolExecutionCompleteData); ok && strings.HasSuffix(d.ToolCallID, "-0") {
+			d.FileEdits, d.Result.DetailedContent = []rpc.ToolExecutionCompleteFileEdit{{Path: "/work/main.go", Kind: "edit"}}, &patch
+		}
+	}
+	return append(journal, ev("pick", &rpc.SessionAutoModeResolvedData{ChosenModel: "gpt-6-luna"}))
+}
+
+// The whole-journal lookups of a recorded conversation: a tool call's patch,
+// a branch boundary and Standard's pick, each from the middle of the journal.
+// Cold reads a conversation with no journal file, so every read folds the
+// whole journal; repeat reads an unchanged journal again.
+func BenchmarkJournalLookups(b *testing.B) {
+	ctx, read, journal := context.Background(), agentapi.ReadRequest{ConversationID: "bench"}, benchEdited()
+	edit := slices.IndexFunc(journal, func(e copilot.SessionEvent) bool {
+		d, ok := e.Data.(*rpc.ToolExecutionCompleteData)
+		return ok && d.ToolCallID == "t00500-0"
+	})
+	lookups := map[string]func(*webProvider) error{
+		"item_diff": func(p *webProvider) error {
+			d, err := p.ReadItemDiff(ctx, agentapi.ItemDiffRequest{ReadRequest: read, ItemID: "t00500-0", EventID: journal[edit].ID, Path: "/work/main.go"})
+			if err == nil && d.Status != "available" {
+				err = fmt.Errorf("patch is %s", d.Status)
+			}
+			return err
+		},
+		"fork_boundary": func(p *webProvider) error {
+			boundary, err := p.ReadForkBoundary(ctx, agentapi.ForkBoundaryRequest{ConversationID: read.ConversationID, UserItemID: "u00500"})
+			if err == nil && boundary.ToEventID == "" {
+				err = fmt.Errorf("boundary %+v", boundary)
+			}
+			return err
+		},
+		"standard_pick": func(p *webProvider) error {
+			client, err := p.ensureStarted(ctx)
+			if err != nil {
+				return err
+			}
+			pick, err := p.readStandardPick(ctx, client, read.ConversationID)
+			if err == nil && pick == nil {
+				err = errors.New("no pick")
+			}
+			return err
+		},
+	}
+	for name, lookup := range lookups {
+		for mode, files := range map[string][]string{"cold": nil, "repeat": {read.ConversationID}} {
+			b.Run(name+"/"+mode, func(b *testing.B) {
+				p := benchReaderOf(b, journal, files...)
+				b.ReportAllocs()
+				for b.Loop() {
+					mustOK(b, lookup(p))
+				}
+			})
+		}
 	}
 }
 
