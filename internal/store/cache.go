@@ -8,7 +8,6 @@ import (
 	"os"
 	"reflect"
 	"slices"
-	"sync"
 	"time"
 )
 
@@ -160,81 +159,4 @@ func (s *Store) encode(cfg Config) ([]byte, *snapshot, error) {
 		}
 	}
 	return data, next, nil
-}
-
-// clone returns a copy of v that shares nothing a caller can change with it:
-// every pointer, slice and map reachable through exported fields is copied.
-// Unexported fields (the unknown-field maps, time.Time) are shared; nothing
-// changes them once decoded.
-func clone[T any](v T) T {
-	deepCopy(reflect.ValueOf(&v).Elem())
-	return v
-}
-
-// deepCopy replaces what v refers to with a copy of it, in place.
-func deepCopy(v reflect.Value) {
-	switch v.Kind() {
-	case reflect.Pointer:
-		if !v.IsNil() {
-			p := reflect.New(v.Type().Elem())
-			p.Elem().Set(v.Elem())
-			deepCopy(p.Elem())
-			v.Set(p)
-		}
-	case reflect.Slice:
-		if !v.IsNil() {
-			s := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-			reflect.Copy(s, v)
-			if hasRefs(v.Type().Elem()) {
-				for i := range s.Len() {
-					deepCopy(s.Index(i))
-				}
-			}
-			v.Set(s)
-		}
-	case reflect.Map:
-		if !v.IsNil() {
-			m := reflect.MakeMapWithSize(v.Type(), v.Len())
-			e := reflect.New(v.Type().Elem()).Elem()
-			for it := v.MapRange(); it.Next(); {
-				e.Set(it.Value())
-				deepCopy(e)
-				m.SetMapIndex(it.Key(), e)
-			}
-			v.Set(m)
-		}
-	case reflect.Struct:
-		for _, i := range refFields(v.Type()) {
-			deepCopy(v.Field(i))
-		}
-	}
-}
-
-// refFieldsOf caches refFields by struct type.
-var refFieldsOf sync.Map
-
-// refFields returns the indexes of the exported fields of struct type t that
-// hold a pointer, slice or map, themselves or in a struct.
-func refFields(t reflect.Type) []int {
-	if fields, ok := refFieldsOf.Load(t); ok {
-		return fields.([]int)
-	}
-	var fields []int
-	for i := range t.NumField() {
-		if f := t.Field(i); f.IsExported() && hasRefs(f.Type) {
-			fields = append(fields, i)
-		}
-	}
-	refFieldsOf.Store(t, fields)
-	return fields
-}
-
-func hasRefs(t reflect.Type) bool {
-	switch t.Kind() {
-	case reflect.Pointer, reflect.Slice, reflect.Map:
-		return true
-	case reflect.Struct:
-		return len(refFields(t)) > 0
-	}
-	return false
 }

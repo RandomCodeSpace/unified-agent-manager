@@ -52,9 +52,11 @@ func TestSaveStoresCustomKeyEncrypted(t *testing.T) {
 	path := filepath.Join(dir, "sessions.json")
 	s, err := Open(path)
 	ok(t, err)
-	cfg := DefaultConfig()
-	cfg.WebSettings.CustomModels = []WebCustomModel{testCustomModel()}
-	ok(t, s.Save(cfg))
+	models := []WebCustomModel{testCustomModel()}
+	ok(t, s.Update(func(cfg *Config) error {
+		cfg.WebSettings.CustomModels = models
+		return nil
+	}))
 	if data := readState(t, path); strings.Contains(data, testPlainKey) || !strings.Contains(data, `"api_key": "`+sealedKeyPrefix) {
 		t.Fatal("state file holds the key in clear or without the sealed prefix")
 	}
@@ -63,8 +65,8 @@ func TestSaveStoresCustomKeyEncrypted(t *testing.T) {
 		t.Fatalf("key file: %v, mode %v", err, info.Mode())
 	}
 	// The caller's list is left in clear for use.
-	if cfg.WebSettings.CustomModels[0].APIKey != testPlainKey {
-		t.Fatal("Save changed the caller's key")
+	if models[0].APIKey != testPlainKey {
+		t.Fatal("Update changed the caller's key")
 	}
 	loaded, err := s.Load()
 	ok(t, err)
@@ -98,9 +100,10 @@ func TestLoadWithoutKeyFileKeepsSealedKey(t *testing.T) {
 	path := filepath.Join(dir, "sessions.json")
 	s, err := Open(path)
 	ok(t, err)
-	cfg := DefaultConfig()
-	cfg.WebSettings.CustomModels = []WebCustomModel{testCustomModel()}
-	ok(t, s.Save(cfg))
+	ok(t, s.Update(func(cfg *Config) error {
+		cfg.WebSettings.CustomModels = []WebCustomModel{testCustomModel()}
+		return nil
+	}))
 	keyFile := filepath.Join(dir, customKeyFileName)
 	key, err := os.ReadFile(keyFile)
 	ok(t, err)
@@ -112,7 +115,7 @@ func TestLoadWithoutKeyFileKeepsSealedKey(t *testing.T) {
 		t.Fatalf("APIKey %q, SealedKey set %v, KeyError %q", m.APIKey, m.SealedKey != "", m.KeyError)
 	}
 	// A save without the key file keeps the stored value and never a plain key.
-	ok(t, s.Save(loaded))
+	ok(t, s.Update(func(*Config) error { return nil }))
 	if data := readState(t, path); !strings.Contains(data, m.SealedKey) || strings.Contains(data, testPlainKey) {
 		t.Fatal("save without the key file dropped or exposed the sealed key")
 	}

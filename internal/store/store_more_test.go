@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestDefaultPathBranches(t *testing.T) {
@@ -28,7 +27,7 @@ func TestDefaultPathBranches(t *testing.T) {
 	}
 }
 
-func TestPathsUpdatePruneAndHelpers(t *testing.T) {
+func TestPathsUpdateAndHelpers(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("UAM_CONFIG_DIR", dir)
 	if got := DefaultPath(); got != filepath.Join(dir, "sessions.json") {
@@ -43,14 +42,13 @@ func TestPathsUpdatePruneAndHelpers(t *testing.T) {
 		t.Fatal("helpers")
 	}
 	ok(t, s.Update(func(cfg *Config) error {
-		cfg.Sessions["a:old"] = SessionRecord{ID: "old", Agent: "a", SessionName: "missing", LastSeenAt: time.Now().Add(-10 * 24 * time.Hour)}
+		cfg.Sessions["a:old"] = SessionRecord{ID: "old", Agent: "a", SessionName: "missing"}
 		return nil
 	}))
 	cfg, err := s.Load()
 	ok(t, err)
-	PruneOld(&cfg, 7*24*time.Hour, func(string) bool { return false })
-	if len(cfg.Sessions) != 0 {
-		t.Fatalf("not pruned %+v", cfg.Sessions)
+	if _, found := cfg.Sessions["a:old"]; !found {
+		t.Fatalf("saved record missing: %+v", cfg.Sessions)
 	}
 }
 
@@ -61,8 +59,8 @@ func TestOpenAndSaveErrors(t *testing.T) {
 		t.Fatal("expected open mkdir error")
 	}
 	s := &Store{path: filepath.Join(file, "sessions.json")}
-	if err := s.Save(DefaultConfig()); err == nil {
-		t.Fatal("expected save mkdir error")
+	if err := s.Update(func(*Config) error { return nil }); err == nil {
+		t.Fatal("expected update mkdir error")
 	}
 }
 
@@ -70,7 +68,7 @@ func TestNormalizeMigrateBackupMoveAside(t *testing.T) {
 	dir := t.TempDir()
 	s := &Store{path: filepath.Join(dir, "sessions.json")}
 	cfg := normalize(Config{})
-	if cfg.SchemaVersion != CurrentSchemaVersion || cfg.DefaultAgent != "copilot" || cfg.UI.PeekWidth != 60 || cfg.Sessions == nil {
+	if cfg.SchemaVersion != CurrentSchemaVersion || cfg.DefaultAgent != "copilot" || cfg.Sessions == nil {
 		t.Fatalf("bad normalize %+v", cfg)
 	}
 	old := Config{SchemaVersion: 0}

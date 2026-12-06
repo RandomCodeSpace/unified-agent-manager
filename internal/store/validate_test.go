@@ -79,40 +79,6 @@ func TestLoadDropsInvalidRecord(t *testing.T) {
 	}
 }
 
-// A PR URL is display metadata, never argv-bound. A malformed one must not
-// cost the session its only durable record: the PR field is cleared and the
-// record survives (audit 2026-09-12 row 17).
-func TestLoadClearsBadPRURLAndKeepsRecord(t *testing.T) {
-	bad := goodRecord()
-	bad["id"] = "badpr111"
-	bad["tmux_session"] = "uam-claude-badpr111"
-	bad["pr"] = map[string]any{
-		"url":    "https://evil.example.com/not/a/pull/req",
-		"number": 1,
-	}
-	s := writeConfig(t, map[string]any{
-		"claude:12345678": goodRecord(),
-		"claude:badpr111": bad,
-	})
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	rec, ok := cfg.Sessions["claude:badpr111"]
-	if !ok {
-		t.Fatal("record with non-github PR url was dropped; only the PR field should be cleared")
-	}
-	if rec.PR != nil {
-		t.Fatalf("invalid PR should be cleared, got %+v", rec.PR)
-	}
-	if rec.Name != "fix tests" || rec.Workdir != "/tmp/repo" {
-		t.Fatalf("record fields must survive PR clearing, got %+v", rec)
-	}
-	if _, ok := cfg.Sessions["claude:12345678"]; !ok {
-		t.Fatal("valid sibling record was wrongly dropped")
-	}
-}
-
 func TestLoadKeepsSafeCommandAlias(t *testing.T) {
 	rec := goodRecord()
 	rec["command_alias"] = "ghcp.local"
@@ -164,49 +130,10 @@ func TestLoadKeepsListDiscoveredShape(t *testing.T) {
 	}
 }
 
-func TestLoadKeepsNilPRRecord(t *testing.T) {
-	rec := goodRecord()
-	delete(rec, "pr")
-	s := writeConfig(t, map[string]any{"claude:12345678": rec})
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	got, ok := cfg.Sessions["claude:12345678"]
-	if !ok {
-		t.Fatal("nil-PR record was wrongly dropped")
-	}
-	if got.PR != nil {
-		t.Fatalf("PR unexpectedly populated: %+v", got.PR)
-	}
-}
-
-func TestLoadKeepsValidPRRecord(t *testing.T) {
-	rec := goodRecord()
-	rec["pr"] = map[string]any{
-		"url":    "https://github.com/owner/repo/pull/42",
-		"number": 42,
-	}
-	s := writeConfig(t, map[string]any{"claude:12345678": rec})
-	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	got, ok := cfg.Sessions["claude:12345678"]
-	if !ok {
-		t.Fatal("record with valid github PR url was wrongly dropped")
-	}
-	if got.PR == nil || got.PR.Number != 42 {
-		t.Fatalf("PR not preserved: %+v", got.PR)
-	}
-}
-
 func TestLoadKeepsMigratedRecord(t *testing.T) {
 	// A pre-v2 record (no status field) must survive both migration and
-	// validation. This mirrors TestMigrateV1BackfillsStatusActive but proves
-	// validation does not regress the migration path.
-	dir := t.TempDir()
-	path := filepath.Join(dir, "sessions.json")
+	// validation. This mirrors TestMigrateOlderSchemas but proves validation
+	// does not regress the migration path.
 	old := map[string]any{
 		"schema_version": 1,
 		"sessions": map[string]any{
@@ -217,16 +144,12 @@ func TestLoadKeepsMigratedRecord(t *testing.T) {
 			},
 		},
 	}
-	data, _ := json.Marshal(old)
-	ok(t, os.WriteFile(path, data, 0o600))
-	s, err := Open(path)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
+	s := openTestStore(t)
+	data, err := json.Marshal(old)
+	ok(t, err)
+	ok(t, os.WriteFile(s.Path(), data, 0o600))
 	cfg, err := s.Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	ok(t, err)
 	rec, ok := cfg.Sessions["claude:abcd1234"]
 	if !ok {
 		t.Fatalf("migrated record dropped by validation: %+v", cfg.Sessions)

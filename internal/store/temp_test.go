@@ -20,8 +20,8 @@ func TestSaveLeavesNoTempOrphan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if err := s.Save(DefaultConfig()); err != nil {
-		t.Fatalf("Save: %v", err)
+	if err := s.Update(func(*Config) error { return nil }); err != nil {
+		t.Fatalf("Update: %v", err)
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -44,8 +44,8 @@ func TestSaveFailedRenameLeavesNoTempOrphan(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Store{path: path}
-	if err := s.Save(DefaultConfig()); err == nil {
-		t.Fatal("Save replaced a directory")
+	if err := s.saveNoLock(DefaultConfig()); err == nil {
+		t.Fatal("saveNoLock replaced a directory")
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -74,8 +74,8 @@ func TestSaveDoesNotUsePredictablePidTempName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if err := s.Save(DefaultConfig()); err != nil {
-		t.Fatalf("Save must not rely on the predictable PID temp name: %v", err)
+	if err := s.Update(func(*Config) error { return nil }); err != nil {
+		t.Fatalf("Update must not rely on the predictable PID temp name: %v", err)
 	}
 	if _, err := s.Load(); err != nil {
 		t.Fatalf("Load after Save: %v", err)
@@ -91,8 +91,8 @@ func TestLoadRemovesTempOrphansOfKilledSaves(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if err := s.Save(DefaultConfig()); err != nil {
-		t.Fatalf("Save: %v", err)
+	if err := s.Update(func(*Config) error { return nil }); err != nil {
+		t.Fatalf("Update: %v", err)
 	}
 	backup := path + ".bak.1"
 	for _, p := range []string{path + ".tmp.578666143", backup} {

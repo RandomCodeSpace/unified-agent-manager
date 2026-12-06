@@ -1,0 +1,165 @@
+package store
+
+import (
+	"maps"
+	"slices"
+)
+
+// cloneConfig returns a copy of cfg that shares nothing a caller can change
+// with it: every pointer, slice and map reachable through exported fields is
+// copied. Unexported fields (the unknown-field maps, time.Time) are shared;
+// nothing changes them once decoded.
+//
+// It names every such field: TestCloneConfigCopiesEveryField fails for a new
+// one that is not copied here.
+func cloneConfig(cfg Config) Config {
+	cfg.Sessions = cloneMap(cfg.Sessions, cloneSessionRecord)
+	cfg.WebProjects = cloneMap(cfg.WebProjects, cloneWebProject)
+	cloneWebSettings(&cfg.WebSettings)
+	cfg.WebRoutines = cloneMap(cfg.WebRoutines, cloneWebRoutine)
+	cfg.WebAccountLinks = maps.Clone(cfg.WebAccountLinks)
+	cfg.WebForks = cloneMap(cfg.WebForks, cloneWebFork)
+	cfg.WebGitLab = cloneMap(cfg.WebGitLab, func(c *WebGitLabCommit) {
+		c.Investigations = maps.Clone(c.Investigations)
+		c.Failures = maps.Clone(c.Failures)
+	})
+	cfg.WebMessagePairs = cloneMap(cfg.WebMessagePairs, func(p *WebMessagePair) {
+		p.Held = clonePtr(p.Held)
+		p.Messages = slices.Clone(p.Messages)
+	})
+	cfg.WebBranches = cloneMap(cfg.WebBranches, cloneStrings)
+	return cfg
+}
+
+// The functions below take a value that is already a copy, and replace each
+// pointer, slice and map in it with a copy.
+
+func cloneSessionRecord(r *SessionRecord) {
+	r.LastExitCode = clonePtr(r.LastExitCode)
+	r.Web = cloneDeep(r.Web, cloneWebState)
+}
+
+func cloneWebState(w *WebState) {
+	var changes []TurnChangeCounts // one allocation for the change counts of every turn
+	turns := len(w.TurnTimings)
+	w.TurnTimings = cloneSlice(w.TurnTimings, func(t *TurnTiming) {
+		if t.Changes != nil {
+			if changes == nil {
+				changes = make([]TurnChangeCounts, 0, turns)
+			}
+			changes = append(changes, *t.Changes)
+			t.Changes = &changes[len(changes)-1]
+		}
+		t.Peer = cloneDeep(t.Peer, cloneTurnPeer)
+		t.Woke = slices.Clone(t.Woke)
+	})
+	w.CommandResult = slices.Clone(w.CommandResult)
+	w.CommandSubmissions = slices.Clone(w.CommandSubmissions)
+	w.Skills = cloneDeep(w.Skills, cloneStrings)
+	w.SteeredPeers = cloneSlice(w.SteeredPeers, func(p *SteeredPeer) { cloneTurnPeer(&p.Peer) })
+	w.ChildNotes = cloneSlice(w.ChildNotes, func(n *WebChildNote) { n.Answers = slices.Clone(n.Answers) })
+	w.ChildThreads = cloneSlice(w.ChildThreads, func(c *WebChildThread) { c.Events = slices.Clone(c.Events) })
+	w.Fork = cloneDeep(w.Fork, cloneForkLineage)
+	w.Rewind = cloneDeep(w.Rewind, func(r *WebRewind) {
+		r.Discarded = slices.Clone(r.Discarded)
+		r.Result = slices.Clone(r.Result)
+	})
+	w.Suggestions = cloneDeep(w.Suggestions, func(s *WebSuggestions) { s.Replies = slices.Clone(s.Replies) })
+	w.SubagentLabels = maps.Clone(w.SubagentLabels)
+	w.OwnerStop = clonePtr(w.OwnerStop)
+	w.Budget = clonePtr(w.Budget)
+	w.Handoff = clonePtr(w.Handoff)
+	w.MemoryNotes = slices.Clone(w.MemoryNotes)
+	w.Place = clonePtr(w.Place)
+	w.Context = clonePtr(w.Context)
+	w.NativePaths = cloneDeep(w.NativePaths, func(p *WebNativePaths) { p.Paths = slices.Clone(p.Paths) })
+	w.MessageOutcomes = slices.Clone(w.MessageOutcomes)
+	w.Queue = slices.Clone(w.Queue)
+}
+
+func cloneTurnPeer(p *TurnPeer) { p.UnlinkReplyLinked = clonePtr(p.UnlinkReplyLinked) }
+
+func cloneForkLineage(l *ForkLineage) {
+	l.Wakes = cloneSlice(l.Wakes, func(w *ForkWake) { w.Woke = slices.Clone(w.Woke) })
+}
+
+func cloneWebProject(p *WebProject) {
+	p.Charts = cloneSlice(p.Charts, func(c *WebChart) { c.Y = slices.Clone(c.Y) })
+	p.BranchLink = clonePtr(p.BranchLink)
+	p.Skills = cloneDeep(p.Skills, cloneStrings)
+}
+
+func cloneWebSettings(s *WebSettings) {
+	s.TokenPrices = cloneMap(s.TokenPrices, func(models *map[string]WebTokenPrice) {
+		*models = cloneMap(*models, func(p *WebTokenPrice) {
+			p.Input = clonePtr(p.Input)
+			p.Output = clonePtr(p.Output)
+			p.CacheRead = clonePtr(p.CacheRead)
+			p.CacheWrite = clonePtr(p.CacheWrite)
+		})
+	})
+	s.HiddenModels = cloneMap(s.HiddenModels, cloneStrings)
+	s.SubagentModels = cloneMap(s.SubagentModels, cloneStrings)
+	s.TitleModel = maps.Clone(s.TitleModel)
+	s.CustomModels = slices.Clone(s.CustomModels)
+	s.UtilityDailyLimit = clonePtr(s.UtilityDailyLimit)
+	s.SuggestReplies = clonePtr(s.SuggestReplies)
+	s.CompactionThreshold = clonePtr(s.CompactionThreshold)
+	s.ReviewHeld = clonePtr(s.ReviewHeld)
+	s.OutputStyles = slices.Clone(s.OutputStyles)
+	s.WorktreeRoots = slices.Clone(s.WorktreeRoots)
+	s.BranchPrefix = clonePtr(s.BranchPrefix)
+}
+
+func cloneWebRoutine(r *WebRoutine) {
+	r.Place = clonePtr(r.Place)
+	r.Budget = clonePtr(r.Budget)
+	r.Runs = slices.Clone(r.Runs)
+}
+
+func cloneWebFork(f *WebFork) {
+	f.Skills = cloneDeep(f.Skills, cloneStrings)
+	cloneForkLineage(&f.Lineage)
+	f.Place = clonePtr(f.Place)
+}
+
+func cloneStrings(s *[]string) { *s = slices.Clone(*s) }
+
+// clonePtr copies what p points to, which holds no pointer, slice or map.
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+// cloneDeep copies what p points to, and with each what that holds.
+func cloneDeep[T any](p *T, each func(*T)) *T {
+	if p = clonePtr(p); p != nil {
+		each(p)
+	}
+	return p
+}
+
+// cloneSlice copies s, and with each what its elements hold.
+func cloneSlice[E any](s []E, each func(*E)) []E {
+	s = slices.Clone(s)
+	for i := range s {
+		each(&s[i])
+	}
+	return s
+}
+
+// cloneMap copies m, and with each what its values hold.
+func cloneMap[K comparable, V any](m map[K]V, each func(*V)) map[K]V {
+	if m == nil {
+		return nil
+	}
+	out := make(map[K]V, len(m))
+	for k, v := range m {
+		each(&v)
+		out[k] = v
+	}
+	return out
+}

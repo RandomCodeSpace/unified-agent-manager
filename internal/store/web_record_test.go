@@ -4,25 +4,40 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestWebRecordRoundTripKeepsSurfaceStateAndUnknownFields(t *testing.T) {
-	dir := t.TempDir()
-	s, err := Open(filepath.Join(dir, "sessions.json"))
-	ok(t, err)
-	now := time.Now().UTC().Truncate(time.Second)
-	raw := `{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60},"sessions":{"copilot:0f0e0d0c":{
-		"id":"0f0e0d0c-1111-4222-8333-444455556666","agent":"copilot","name":"web task","mode":"safe","workdir":"/tmp/repo",
-		"tmux_session":"","created_at":"` + now.Format(time.RFC3339) + `","last_seen_at":"` + now.Format(time.RFC3339) + `",
-		"pinned":false,"group":"","sort_index":0,"status":"active","provider_session_id":"conv_1",
-		"surface":"web","web":{"turn":"working","request_id":"req-1","request_status":"accepted","updated_at":"` + now.Format(time.RFC3339) + `","detail":"short"},
-		"future_field":{"kept":true}}}}`
+func writeLegacyV4State(t *testing.T, s *Store, body string) {
+	t.Helper()
+	raw := `{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60}` + body + `}`
 	ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
+}
+
+// webSettingsMap reads the saved web_settings object, or nil when absent.
+func webSettingsMap(t *testing.T, path string) map[string]json.RawMessage {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	ok(t, err)
+	var decoded struct {
+		WebSettings map[string]json.RawMessage `json:"web_settings"`
+	}
+	ok(t, json.Unmarshal(data, &decoded))
+	return decoded.WebSettings
+}
+
+func TestWebRecordRoundTripKeepsSurfaceStateAndUnknownFields(t *testing.T) {
+	s := openTestStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	ts := now.Format(time.RFC3339)
+	writeLegacyV4State(t, s, `,"sessions":{"copilot:0f0e0d0c":{`+
+		`"id":"0f0e0d0c-1111-4222-8333-444455556666","agent":"copilot","name":"web task","mode":"safe","workdir":"/tmp/repo",`+
+		`"tmux_session":"","created_at":"`+ts+`","last_seen_at":"`+ts+`",`+
+		`"pinned":false,"group":"","sort_index":0,"status":"active","provider_session_id":"conv_1",`+
+		`"surface":"web","web":{"turn":"working","request_id":"req-1","request_status":"accepted","updated_at":"`+ts+`","detail":"short"},`+
+		`"future_field":{"kept":true}}}`)
 	cfg, err := s.Load()
 	ok(t, err)
 	rec := cfg.Sessions["copilot:0f0e0d0c"]
@@ -32,7 +47,7 @@ func TestWebRecordRoundTripKeepsSurfaceStateAndUnknownFields(t *testing.T) {
 	if rec.Web.Turn != "working" || rec.Web.RequestID != "req-1" || rec.Web.RequestStatus != "accepted" || rec.Web.Detail != "short" || !rec.Web.UpdatedAt.Equal(now) {
 		t.Fatalf("web state = %+v", *rec.Web)
 	}
-	ok(t, s.Save(cfg))
+	ok(t, s.Update(func(*Config) error { return nil }))
 	data, err := os.ReadFile(s.Path())
 	ok(t, err)
 	var decoded struct {
@@ -54,14 +69,12 @@ func TestWebRecordRoundTripKeepsSurfaceStateAndUnknownFields(t *testing.T) {
 }
 
 func TestOlderWebConfigRoundTripsWithoutProjectFields(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
-	raw := `{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60},"sessions":{"copilot:0f0e0d0c":{
-		"id":"0f0e0d0c-1111-4222-8333-444455556666","agent":"copilot","name":"web task","mode":"safe","workdir":"/tmp/repo",
-		"tmux_session":"","created_at":"2026-09-01T00:00:00Z","last_seen_at":"2026-09-01T00:00:00Z",
-		"pinned":false,"group":"","sort_index":0,"status":"active","provider_session_id":"conv_1",
-		"surface":"web","web":{"turn":"completed","updated_at":"2026-09-01T00:00:00Z"}}}}`
-	ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
+	s := openTestStore(t)
+	writeLegacyV4State(t, s, `,"sessions":{"copilot:0f0e0d0c":{`+
+		`"id":"0f0e0d0c-1111-4222-8333-444455556666","agent":"copilot","name":"web task","mode":"safe","workdir":"/tmp/repo",`+
+		`"tmux_session":"","created_at":"2026-09-01T00:00:00Z","last_seen_at":"2026-09-01T00:00:00Z",`+
+		`"pinned":false,"group":"","sort_index":0,"status":"active","provider_session_id":"conv_1",`+
+		`"surface":"web","web":{"turn":"completed","updated_at":"2026-09-01T00:00:00Z"}}}`)
 	cfg, err := s.Load()
 	ok(t, err)
 	if cfg.WebProjects != nil {
@@ -70,7 +83,7 @@ func TestOlderWebConfigRoundTripsWithoutProjectFields(t *testing.T) {
 	if web := cfg.Sessions["copilot:0f0e0d0c"].Web; web == nil || web.ProjectID != "" || web.Model != "" || web.Title != "" || web.Turn != "completed" || web.Stage != "" || !web.SettledAt.IsZero() {
 		t.Fatalf("web state = %+v", web)
 	}
-	ok(t, s.Save(cfg))
+	ok(t, s.Update(func(*Config) error { return nil }))
 	data, err := os.ReadFile(s.Path())
 	ok(t, err)
 	for _, key := range []string{`"web_projects"`, `"project_id"`, `"model"`, `"title"`, `"stage"`, `"settled_at"`, `"archived_at"`, `"terminal_session"`, `"spawned_by"`} {
@@ -81,8 +94,7 @@ func TestOlderWebConfigRoundTripsWithoutProjectFields(t *testing.T) {
 }
 
 func TestWebProjectsAndTaskFieldsPersist(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
+	s := openTestStore(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	project := WebProject{ID: "7d0c5a4e-1111-4222-8333-444455556666", Name: "repo", Dir: "/tmp/repo", CreatedAt: now}
 	ok(t, s.Update(func(cfg *Config) error {
@@ -111,9 +123,7 @@ func TestWebProjectsAndTaskFieldsPersist(t *testing.T) {
 	}
 	data, err := os.ReadFile(s.Path())
 	ok(t, err)
-	var top map[string]json.RawMessage
-	ok(t, json.Unmarshal(data, &top))
-	if _, ok := top["web_projects"]; !ok || len(cfg.unknown) != 0 {
+	if !hasJSONPath(t, data, "web_projects") || len(cfg.unknown) != 0 {
 		t.Fatalf("web_projects not a modeled top-level field: unknown=%v file=%s", cfg.unknown, data)
 	}
 }
@@ -121,16 +131,13 @@ func TestWebProjectsAndTaskFieldsPersist(t *testing.T) {
 // A newer uam may add fields inside web state and projects; saving here must
 // keep them, also after a writer changed the modeled fields.
 func TestNestedWebUnknownFieldsRoundTrip(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
-	raw := `{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60},
-		"web_projects":{"p1":{"id":"p1","name":"repo","dir":"/tmp/repo","created_at":"2026-09-01T00:00:00Z","archived":true}},
-		"sessions":{"copilot:0f0e0d0c":{
-		"id":"0f0e0d0c-1111-4222-8333-444455556666","agent":"copilot","name":"","mode":"safe","workdir":"/tmp/repo",
-		"tmux_session":"","created_at":"2026-09-01T00:00:00Z","last_seen_at":"2026-09-01T00:00:00Z",
-		"pinned":false,"group":"","sort_index":0,"status":"active","provider_session_id":"conv_1",
-		"surface":"web","web":{"turn":"idle","updated_at":"2026-09-01T00:00:00Z","project_id":"p1","sort":{"pinned":3}}}}}`
-	ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
+	s := openTestStore(t)
+	writeLegacyV4State(t, s, `,"web_projects":{"p1":{"id":"p1","name":"repo","dir":"/tmp/repo","created_at":"2026-09-01T00:00:00Z","archived":true}},`+
+		`"sessions":{"copilot:0f0e0d0c":{`+
+		`"id":"0f0e0d0c-1111-4222-8333-444455556666","agent":"copilot","name":"","mode":"safe","workdir":"/tmp/repo",`+
+		`"tmux_session":"","created_at":"2026-09-01T00:00:00Z","last_seen_at":"2026-09-01T00:00:00Z",`+
+		`"pinned":false,"group":"","sort_index":0,"status":"active","provider_session_id":"conv_1",`+
+		`"surface":"web","web":{"turn":"idle","updated_at":"2026-09-01T00:00:00Z","project_id":"p1","sort":{"pinned":3}}}}`)
 	ok(t, s.Update(func(cfg *Config) error {
 		p := cfg.WebProjects["p1"]
 		p.Name = "renamed"
@@ -162,26 +169,13 @@ func TestNestedWebUnknownFieldsRoundTrip(t *testing.T) {
 	}
 }
 
-// webSettingsField reads one web_settings key from the saved file; nil when absent.
-func webSettingsField(t *testing.T, path, key string) json.RawMessage {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	ok(t, err)
-	var decoded struct {
-		WebSettings map[string]json.RawMessage `json:"web_settings"`
-	}
-	ok(t, json.Unmarshal(data, &decoded))
-	return decoded.WebSettings[key]
-}
-
 // Task defaults are one setting shared by every browser: absent loads as
 // unset, a value survives a save, and invalid stored values are cleared.
 func TestWebTaskDefaultsRoundTripAndLoadClean(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
+	s := openTestStore(t)
 	write := func(settings string) {
 		t.Helper()
-		ok(t, os.WriteFile(s.Path(), []byte(`{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60},"web_settings":`+settings+`}`), 0o600))
+		writeLegacyV4State(t, s, `,"web_settings":`+settings)
 	}
 	write(`{"send_default":"steer"}`)
 	cfg, err := s.Load()
@@ -194,30 +188,27 @@ func TestWebTaskDefaultsRoundTripAndLoadClean(t *testing.T) {
 		return nil
 	}))
 	var saved WebTaskDefaults
-	if raw := webSettingsField(t, s.Path(), "task_defaults"); json.Unmarshal(raw, &saved) != nil || saved != want {
+	if raw := webSettingsMap(t, s.Path())["task_defaults"]; json.Unmarshal(raw, &saved) != nil || saved != want {
 		t.Fatalf("task defaults after save = %s", raw)
 	}
 	if cfg, err = s.Load(); err != nil || cfg.WebSettings.TaskDefaults != want {
 		t.Fatalf("task defaults after reload = %+v, %v", cfg.WebSettings.TaskDefaults, err)
 	}
-	write(`{"task_defaults":{"provider":"copilot","model":"","effort":"","context_size":"","mode":"safe"}}`)
-	if cfg, err = s.Load(); err != nil || cfg.WebSettings.TaskDefaults != (WebTaskDefaults{Provider: "copilot", ContextSize: "default", Mode: "safe"}) {
-		t.Fatalf("unset context size after load = %+v, %v", cfg.WebSettings.TaskDefaults, err)
-	}
-	write(`{"task_defaults":{"provider":"copilot","model":"a","effort":"","context_size":"default","mode":"assisted"}}`)
-	if cfg, err = s.Load(); err != nil || cfg.WebSettings.TaskDefaults != (WebTaskDefaults{Provider: "copilot", Model: "a", ContextSize: "default", Mode: "assisted"}) {
-		t.Fatalf("assisted task defaults after load = %+v, %v", cfg.WebSettings.TaskDefaults, err)
-	}
-	for name, defaults := range map[string]string{
-		"noprovider": `{"provider":"","model":"a","effort":"","context_size":"default","mode":"safe"}`,
-		"badmodel":   `{"provider":"copilot","model":"a\u001b","effort":"","context_size":"default","mode":"safe"}`,
-		"badsize":    `{"provider":"copilot","model":"a","effort":"","context_size":"huge","mode":"safe"}`,
-		"badmode":    `{"provider":"copilot","model":"a","effort":"","context_size":"default","mode":"auto"}`,
-		"nomode":     `{"provider":"copilot","model":"a","effort":"","context_size":"default"}`,
+	for name, tc := range map[string]struct {
+		raw  string
+		want WebTaskDefaults
+	}{
+		"unset context size": {`{"provider":"copilot","model":"","effort":"","context_size":"","mode":"safe"}`, WebTaskDefaults{Provider: "copilot", ContextSize: "default", Mode: "safe"}},
+		"assisted":           {`{"provider":"copilot","model":"a","effort":"","context_size":"default","mode":"assisted"}`, WebTaskDefaults{Provider: "copilot", Model: "a", ContextSize: "default", Mode: "assisted"}},
+		"noprovider":         {`{"provider":"","model":"a","effort":"","context_size":"default","mode":"safe"}`, WebTaskDefaults{}},
+		"badmodel":           {`{"provider":"copilot","model":"a\u001b","effort":"","context_size":"default","mode":"safe"}`, WebTaskDefaults{}},
+		"badsize":            {`{"provider":"copilot","model":"a","effort":"","context_size":"huge","mode":"safe"}`, WebTaskDefaults{}},
+		"badmode":            {`{"provider":"copilot","model":"a","effort":"","context_size":"default","mode":"auto"}`, WebTaskDefaults{}},
+		"nomode":             {`{"provider":"copilot","model":"a","effort":"","context_size":"default"}`, WebTaskDefaults{}},
 	} {
-		write(`{"task_defaults":` + defaults + `}`)
-		if cfg, err = s.Load(); err != nil || cfg.WebSettings.TaskDefaults != (WebTaskDefaults{}) {
-			t.Fatalf("%s task defaults after load = %+v, %v, want none", name, cfg.WebSettings.TaskDefaults, err)
+		write(`{"task_defaults":` + tc.raw + `}`)
+		if cfg, err = s.Load(); err != nil || cfg.WebSettings.TaskDefaults != tc.want {
+			t.Fatalf("%s task defaults after load = %+v, %v, want %+v", name, cfg.WebSettings.TaskDefaults, err, tc.want)
 		}
 	}
 }
@@ -226,15 +217,13 @@ func TestWebTaskDefaultsRoundTripAndLoadClean(t *testing.T) {
 // are no longer settings: a file that has them still loads, and the next save
 // drops the keys.
 func TestRetiredWebSettingsDropOnSave(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
+	s := openTestStore(t)
+	writeLegacyV4State(t, s, `,"web_settings":{"planner":true,"drawio":{"origin":"https://embed.diagrams.net","enabled":true}}`)
+	_, err := s.Load()
 	ok(t, err)
-	ok(t, os.WriteFile(s.Path(), []byte(`{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60},"web_settings":{"planner":true,"drawio":{"origin":"https://embed.diagrams.net","enabled":true}}}`), 0o600))
-	if _, err := s.Load(); err != nil {
-		t.Fatal(err)
-	}
 	ok(t, s.Update(func(cfg *Config) error { cfg.WebSettings.SendDefault = WebSendQueue; return nil }))
 	data, err := os.ReadFile(s.Path())
-	if err != nil || strings.Contains(string(data), `"planner"`) || strings.Contains(string(data), `"drawio"`) || string(webSettingsField(t, s.Path(), "send_default")) != `"queue"` {
+	if err != nil || strings.Contains(string(data), `"planner"`) || strings.Contains(string(data), `"drawio"`) || string(webSettingsMap(t, s.Path())["send_default"]) != `"queue"` {
 		t.Fatalf("settings after save: %s, %v", data, err)
 	}
 }
@@ -243,8 +232,7 @@ func TestRetiredWebSettingsDropOnSave(t *testing.T) {
 // newest Project's valid ones when the setting is unset, never over a set one;
 // every Project loses them and the next save writes none.
 func TestWebProjectDefaultsMigrateIntoSettings(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
+	s := openTestStore(t)
 	project := func(id, created, defaults string) string {
 		return `"` + id + `":{"id":"` + id + `","name":"x","dir":"/tmp/` + id + `","created_at":"` + created + `","archived":true,"defaults":` + defaults + `}`
 	}
@@ -254,11 +242,7 @@ func TestWebProjectDefaultsMigrateIntoSettings(t *testing.T) {
 		project("newest-invalid", "2026-09-24T00:00:00Z", `{"provider":"","model":"bad","effort":"","context_size":"default","mode":"safe"}`),
 		`"none":{"id":"none","name":"x","dir":"/tmp/none","created_at":"2026-09-25T00:00:00Z"}`,
 	}, ",") + `}`
-	write := func(settings string) {
-		t.Helper()
-		ok(t, os.WriteFile(s.Path(), []byte(`{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60},`+settings+projects+`}`), 0o600))
-	}
-	write(``)
+	writeLegacyV4State(t, s, `,`+projects)
 	cfg, err := s.Load()
 	ok(t, err)
 	if got := cfg.WebSettings.TaskDefaults; got != (WebTaskDefaults{Provider: "copilot", Model: "new", Effort: "high", ContextSize: "default", Mode: "yolo"}) {
@@ -269,7 +253,7 @@ func TestWebProjectDefaultsMigrateIntoSettings(t *testing.T) {
 			t.Fatalf("project %s kept defaults after load: %+v", id, p.LegacyDefaults)
 		}
 	}
-	ok(t, s.Update(func(cfg *Config) error { return nil }))
+	ok(t, s.Update(func(*Config) error { return nil }))
 	data, err := os.ReadFile(s.Path())
 	ok(t, err)
 	var decoded struct {
@@ -284,49 +268,31 @@ func TestWebProjectDefaultsMigrateIntoSettings(t *testing.T) {
 		}
 	}
 	var migrated WebTaskDefaults
-	if raw := webSettingsField(t, s.Path(), "task_defaults"); json.Unmarshal(raw, &migrated) != nil || migrated.Model != "new" {
+	if raw := webSettingsMap(t, s.Path())["task_defaults"]; json.Unmarshal(raw, &migrated) != nil || migrated.Model != "new" {
 		t.Fatalf("task defaults after migration = %s", raw)
 	}
 	// A set setting is kept over the Projects' defaults.
-	write(`"web_settings":{"task_defaults":{"provider":"copilot","model":"chosen","effort":"","context_size":"default","mode":"safe"}},`)
+	writeLegacyV4State(t, s, `,"web_settings":{"task_defaults":{"provider":"copilot","model":"chosen","effort":"","context_size":"default","mode":"safe"}},`+projects)
 	if cfg, err = s.Load(); err != nil || cfg.WebSettings.TaskDefaults.Model != "chosen" {
 		t.Fatalf("set task defaults after load = %+v, %v", cfg.WebSettings.TaskDefaults, err)
 	}
 }
 
 func TestWebSettingsRoundTrip(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
-	write := func(raw string) {
-		t.Helper()
-		ok(t, os.WriteFile(s.Path(), []byte(`{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60}`+raw+`}`), 0o600))
-	}
-	settings := func() map[string]json.RawMessage {
-		t.Helper()
-		data, err := os.ReadFile(s.Path())
-		ok(t, err)
-		var decoded map[string]json.RawMessage
-		ok(t, json.Unmarshal(data, &decoded))
-		var out map[string]json.RawMessage
-		if raw, found := decoded["web_settings"]; found {
-			ok(t, json.Unmarshal(raw, &out))
-		}
-		return out
-	}
-
-	write(``)
+	s := openTestStore(t)
+	writeLegacyV4State(t, s, ``)
 	ok(t, s.Update(func(cfg *Config) error {
 		if cfg.WebSettings.SendDefault != "" {
 			t.Fatalf("absent settings loaded as %+v", cfg.WebSettings)
 		}
-		cfg.UI.GroupByDir = true
+		cfg.DefaultAgent = "claude"
 		return nil
 	}))
-	if got := settings(); got != nil {
+	if got := webSettingsMap(t, s.Path()); got != nil {
 		t.Fatalf("an unrelated write added web_settings: %v", got)
 	}
 
-	write(`,"web_settings":{"send_default":"steer","later_setting":"gpt-5-mini","title_model":{"copilot":"gpt-6-luna"}}`)
+	writeLegacyV4State(t, s, `,"web_settings":{"send_default":"steer","later_setting":"gpt-5-mini","title_model":{"copilot":"gpt-6-luna"}}`)
 	ok(t, s.Update(func(cfg *Config) error {
 		if cfg.WebSettings.SendDefault != WebSendSteer || cfg.WebSettings.TitleModel["copilot"] != "gpt-6-luna" {
 			t.Fatalf("stored settings loaded as %+v", cfg.WebSettings)
@@ -334,7 +300,7 @@ func TestWebSettingsRoundTrip(t *testing.T) {
 		cfg.WebSettings.SendDefault = WebSendQueue
 		return nil
 	}))
-	got := settings()
+	got := webSettingsMap(t, s.Path())
 	var titles map[string]string
 	if err := json.Unmarshal(got["title_model"], &titles); err != nil || string(got["send_default"]) != `"queue"` || string(got["later_setting"]) != `"gpt-5-mini"` || titles["copilot"] != "gpt-6-luna" || len(titles) != 1 {
 		t.Fatalf("web_settings after save = %s, %v", got, err)
@@ -344,7 +310,7 @@ func TestWebSettingsRoundTrip(t *testing.T) {
 	}
 
 	for _, value := range []string{`"interrupt"`, `""`, `"Steer"`} {
-		write(`,"web_settings":{"send_default":` + value + `}`)
+		writeLegacyV4State(t, s, `,"web_settings":{"send_default":`+value+`}`)
 		cfg, err := s.Load()
 		var want string
 		ok(t, json.Unmarshal([]byte(value), &want))
@@ -352,91 +318,107 @@ func TestWebSettingsRoundTrip(t *testing.T) {
 			t.Fatalf("send default %s loaded as %+v, %v", value, cfg.WebSettings, err)
 		}
 		ok(t, s.Update(func(cfg *Config) error {
-			cfg.UI.GroupByDir = true
+			cfg.DefaultAgent = "claude"
 			return nil
 		}))
-		if got := settings(); want != "" && string(got["send_default"]) != value {
+		if got := webSettingsMap(t, s.Path()); want != "" && string(got["send_default"]) != value {
 			t.Fatalf("unrelated write changed unknown send default %s: %v", value, got)
 		}
 	}
 }
 
-// Hidden models load sorted, without duplicates or invalid IDs and within
-// the caps, and round-trip with keys a newer uam wrote.
-func TestWebHiddenModelsLoadClean(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
-	many := make([]string, MaxHiddenModels+5)
-	for i := range many {
-		many[i] = strconv.Quote(fmt.Sprintf("m%03d", i))
+// Model list/map settings load clean (deduped, bounded, invalid entries
+// dropped) and round-trip alongside keys a newer uam wrote.
+func TestWebModelSettingsLoadClean(t *testing.T) {
+	manyAsc := make([]string, MaxHiddenModels+5)
+	manyDesc := make([]string, MaxHiddenModels+5)
+	for i := range manyAsc {
+		manyAsc[i] = strconv.Quote(fmt.Sprintf("m%03d", i))
+		manyDesc[i] = strconv.Quote(fmt.Sprintf("m%03d", len(manyDesc)-i))
 	}
-	long := strconv.Quote(strings.Repeat("x", MaxHiddenModelBytes+1))
-	raw := `{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60},"web_settings":{"later_setting":"t","hidden_models":{` +
-		`"copilot":["b","a","b","","bad\u0007",` + long + `],"empty":[""],"":["a"],"many":[` + strings.Join(many, ",") + `]}}}`
-	ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
-	cfg, err := s.Load()
-	ok(t, err)
-	hidden := cfg.WebSettings.HiddenModels
-	if len(hidden) != 2 || strings.Join(hidden["copilot"], ",") != "a,b" || len(hidden["many"]) != MaxHiddenModels || hidden["many"][0] != "m000" {
-		t.Fatalf("loaded hidden models = %v", hidden)
-	}
-	ok(t, s.Update(func(cfg *Config) error {
-		cfg.WebSettings.HiddenModels["copilot"] = []string{"c"}
-		return nil
-	}))
-	data, err := os.ReadFile(s.Path())
-	ok(t, err)
-	var saved struct {
-		WebSettings struct {
-			LaterSetting string              `json:"later_setting"`
-			HiddenModels map[string][]string `json:"hidden_models"`
-		} `json:"web_settings"`
-	}
-	ok(t, json.Unmarshal(data, &saved))
-	if w := saved.WebSettings; w.LaterSetting != "t" || len(w.HiddenModels) != 2 || strings.Join(w.HiddenModels["copilot"], ",") != "c" || len(w.HiddenModels["many"]) != MaxHiddenModels {
-		t.Fatalf("saved web_settings = %s", data)
-	}
-}
-
-// Subagent models load in their stored order, without duplicates or invalid
-// IDs, within the cap and without invalid providers, and round-trip.
-func TestWebSubagentModelsLoadClean(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
-	many := make([]string, MaxHiddenModels+5)
-	for i := range many {
-		many[i] = strconv.Quote(fmt.Sprintf("m%03d", len(many)-i))
-	}
-	long := strconv.Quote(strings.Repeat("x", MaxHiddenModelBytes+1))
+	longID := strconv.Quote(strings.Repeat("x", MaxHiddenModelBytes+1))
+	longModel := strconv.Quote(strings.Repeat("x", maxWebModelBytes+1))
 	longProvider := strconv.Quote(strings.Repeat("p", maxWebModelBytes+1))
-	raw := `{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60},"web_settings":{"later_setting":"t","subagent_models":{` +
-		`"copilot":["b","a","b","","bad\u0007",` + long + `,"c"],"empty":["",` + long + `],"":["a"],"bad\u0007":["a"],` + longProvider + `:["a"],"many":["m000",` + strings.Join(many, ",") + `]}}}`
-	ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
-	cfg, err := s.Load()
-	ok(t, err)
-	sub := cfg.WebSettings.SubagentModels
-	if len(sub) != 2 || strings.Join(sub["copilot"], ",") != "b,a,c" || len(sub["many"]) != MaxHiddenModels || sub["many"][0] != "m000" || sub["many"][1] != fmt.Sprintf("m%03d", len(many)) {
-		t.Fatalf("loaded subagent models = %v", sub)
-	}
-	ok(t, s.Update(func(cfg *Config) error {
-		cfg.UI.GroupByDir = true
-		return nil
-	}))
-	data, err := os.ReadFile(s.Path())
-	ok(t, err)
-	var saved struct {
-		WebSettings struct {
-			LaterSetting   string              `json:"later_setting"`
-			SubagentModels map[string][]string `json:"subagent_models"`
-		} `json:"web_settings"`
-	}
-	ok(t, json.Unmarshal(data, &saved))
-	if w := saved.WebSettings; w.LaterSetting != "t" || len(w.SubagentModels) != 2 || strings.Join(w.SubagentModels["copilot"], ",") != "b,a,c" || len(w.SubagentModels["many"]) != MaxHiddenModels {
-		t.Fatalf("saved web_settings = %s", data)
-	}
-	if again, err := s.Load(); err != nil || strings.Join(again.WebSettings.SubagentModels["copilot"], ",") != "b,a,c" {
-		t.Fatalf("reloaded subagent models = %v, %v", again.WebSettings.SubagentModels, err)
-	}
+
+	t.Run("hidden models", func(t *testing.T) {
+		s := openTestStore(t)
+		writeLegacyV4State(t, s, `,"web_settings":{"later_setting":"t","hidden_models":{`+
+			`"copilot":["b","a","b","","bad\u0007",`+longID+`],"empty":[""],"":["a"],"many":[`+strings.Join(manyAsc, ",")+`]}}`)
+		cfg, err := s.Load()
+		ok(t, err)
+		if h := cfg.WebSettings.HiddenModels; len(h) != 2 || strings.Join(h["copilot"], ",") != "a,b" || len(h["many"]) != MaxHiddenModels || h["many"][0] != "m000" {
+			t.Fatalf("loaded hidden models = %v", h)
+		}
+		ok(t, s.Update(func(cfg *Config) error {
+			cfg.WebSettings.HiddenModels["copilot"] = []string{"c"}
+			return nil
+		}))
+		got := webSettingsMap(t, s.Path())
+		var hidden map[string][]string
+		if err := json.Unmarshal(got["hidden_models"], &hidden); err != nil || string(got["later_setting"]) != `"t"` || len(hidden) != 2 || strings.Join(hidden["copilot"], ",") != "c" || len(hidden["many"]) != MaxHiddenModels {
+			t.Fatalf("saved web_settings = %s, %v", got, err)
+		}
+	})
+
+	t.Run("subagent models", func(t *testing.T) {
+		s := openTestStore(t)
+		writeLegacyV4State(t, s, `,"web_settings":{"later_setting":"t","subagent_models":{`+
+			`"copilot":["b","a","b","","bad\u0007",`+longID+`,"c"],"empty":["",`+longID+`],"":["a"],"bad\u0007":["a"],`+longProvider+`:["a"],"many":["m000",`+strings.Join(manyDesc, ",")+`]}}`)
+		cfg, err := s.Load()
+		ok(t, err)
+		if sub := cfg.WebSettings.SubagentModels; len(sub) != 2 || strings.Join(sub["copilot"], ",") != "b,a,c" || len(sub["many"]) != MaxHiddenModels || sub["many"][0] != "m000" || sub["many"][1] != fmt.Sprintf("m%03d", len(manyDesc)) {
+			t.Fatalf("loaded subagent models = %v", sub)
+		}
+		ok(t, s.Update(func(cfg *Config) error { cfg.DefaultAgent = "claude"; return nil }))
+		got := webSettingsMap(t, s.Path())
+		var sub map[string][]string
+		if err := json.Unmarshal(got["subagent_models"], &sub); err != nil || string(got["later_setting"]) != `"t"` || len(sub) != 2 || strings.Join(sub["copilot"], ",") != "b,a,c" || len(sub["many"]) != MaxHiddenModels {
+			t.Fatalf("saved web_settings = %s, %v", got, err)
+		}
+		if again, err := s.Load(); err != nil || strings.Join(again.WebSettings.SubagentModels["copilot"], ",") != "b,a,c" {
+			t.Fatalf("reloaded subagent models = %v, %v", again.WebSettings.SubagentModels, err)
+		}
+	})
+
+	t.Run("title models", func(t *testing.T) {
+		s := openTestStore(t)
+		dirty := `"empty":"","":"m","bell":"a\u0007","long":` + longModel
+		writeLegacyV4State(t, s, `,"web_settings":{"title_model":{"copilot":"gpt-6-luna",`+dirty+`}}`)
+		cfg, err := s.Load()
+		ok(t, err)
+		if got := cfg.WebSettings.TitleModel; len(got) != 1 || got["copilot"] != "gpt-6-luna" {
+			t.Fatalf("loaded title models = %v", got)
+		}
+		writeLegacyV4State(t, s, `,"web_settings":{"title_model":{`+dirty+`}}`)
+		if cfg, err := s.Load(); err != nil || cfg.WebSettings.TitleModel != nil {
+			t.Fatalf("only invalid title models loaded as %v, %v", cfg.WebSettings.TitleModel, err)
+		}
+	})
+
+	t.Run("custom models", func(t *testing.T) {
+		s := openTestStore(t)
+		writeLegacyV4State(t, s, `,"web_settings":{"later_setting":"t","custom_models":[`+
+			`{"name":"acme","display_name":"Acme Coder","base_url":"https://llm.example/v1","model_id":"coder","vision":true,"api_key_env":"UAM_BYOM_ACME"},`+
+			`{"name":"acme","base_url":"https://other.example/v1","model_id":"other","api_key_env":"UAM_BYOM_ACME"},`+
+			`{"name":"bad/name","base_url":"https://llm.example/v1","model_id":"m","api_key_env":"UAM_BYOM_K"},`+
+			`{"name":"acme","display_name":"Dup","base_url":"https://llm.example/v1","model_id":"coder","api_key_env":"UAM_BYOM_ACME"},`+
+			`{"name":"local","base_url":"http://127.0.0.1:8080/v1","model_id":"org/m","wire_api":"responses","api_key_env":"UAM_BYOM_LOCAL"}]}`)
+		cfg, err := s.Load()
+		ok(t, err)
+		loaded := cfg.WebSettings.CustomModels
+		if len(loaded) != 2 || loaded[0].DisplayName != "Acme Coder" || !loaded[0].Vision || loaded[1].Vision || loaded[1].Name != "local" || loaded[1].WireAPI != "responses" || loaded[1].ModelID != "org/m" {
+			t.Fatalf("loaded custom models = %+v", loaded)
+		}
+		ok(t, s.Update(func(cfg *Config) error {
+			cfg.WebSettings.CustomModels = cfg.WebSettings.CustomModels[:1]
+			return nil
+		}))
+		got := webSettingsMap(t, s.Path())
+		var models []WebCustomModel
+		if err := json.Unmarshal(got["custom_models"], &models); err != nil || string(got["later_setting"]) != `"t"` || len(models) != 1 || models[0] != loaded[0] {
+			t.Fatalf("saved web_settings = %s, %v", got, err)
+		}
+	})
 }
 
 func TestUniqueModelIDsKeepsFirstOrder(t *testing.T) {
@@ -445,62 +427,6 @@ func TestUniqueModelIDsKeepsFirstOrder(t *testing.T) {
 	}
 	if got := UniqueModelIDs(nil); len(got) != 0 {
 		t.Fatalf("UniqueModelIDs(nil) = %v", got)
-	}
-}
-
-// Title models load without entries whose provider or model ID is empty,
-// too long or holds a control character.
-func TestWebTitleModelsLoadClean(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
-	long := strconv.Quote(strings.Repeat("x", maxWebModelBytes+1))
-	raw := `{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60},"web_settings":{"title_model":{` +
-		`"copilot":"gpt-6-luna","empty":"","":"m","bell":"a\u0007","long":` + long + `}}}`
-	ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
-	cfg, err := s.Load()
-	ok(t, err)
-	if got := cfg.WebSettings.TitleModel; len(got) != 1 || got["copilot"] != "gpt-6-luna" {
-		t.Fatalf("loaded title models = %v", got)
-	}
-	ok(t, os.WriteFile(s.Path(), []byte(strings.Replace(raw, `"copilot":"gpt-6-luna",`, "", 1)), 0o600))
-	if cfg, err := s.Load(); err != nil || cfg.WebSettings.TitleModel != nil {
-		t.Fatalf("only invalid title models loaded as %v, %v", cfg.WebSettings.TitleModel, err)
-	}
-}
-
-// Custom models load without invalid entries and round-trip with keys a
-// newer uam wrote; no field holds a key.
-func TestWebCustomModelsLoadClean(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
-	raw := `{"schema_version":4,"default_agent":"opencode","profiles":{},"ui":{"sort":"state","peek_width":60},"web_settings":{"later_setting":"t","custom_models":[` +
-		`{"name":"acme","display_name":"Acme Coder","base_url":"https://llm.example/v1","model_id":"coder","vision":true,"api_key_env":"UAM_BYOM_ACME"},` +
-		`{"name":"acme","base_url":"https://other.example/v1","model_id":"other","api_key_env":"UAM_BYOM_ACME"},` +
-		`{"name":"bad/name","base_url":"https://llm.example/v1","model_id":"m","api_key_env":"UAM_BYOM_K"},` +
-		`{"name":"acme","display_name":"Dup","base_url":"https://llm.example/v1","model_id":"coder","api_key_env":"UAM_BYOM_ACME"},` +
-		`{"name":"local","base_url":"http://127.0.0.1:8080/v1","model_id":"org/m","wire_api":"responses","api_key_env":"UAM_BYOM_LOCAL"}]}}`
-	ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
-	cfg, err := s.Load()
-	ok(t, err)
-	got := cfg.WebSettings.CustomModels
-	if len(got) != 2 || got[0].DisplayName != "Acme Coder" || !got[0].Vision || got[1].Vision || got[1].Name != "local" || got[1].WireAPI != "responses" || got[1].ModelID != "org/m" {
-		t.Fatalf("loaded custom models = %+v", got)
-	}
-	ok(t, s.Update(func(cfg *Config) error {
-		cfg.WebSettings.CustomModels = cfg.WebSettings.CustomModels[:1]
-		return nil
-	}))
-	data, err := os.ReadFile(s.Path())
-	ok(t, err)
-	var saved struct {
-		WebSettings struct {
-			LaterSetting string           `json:"later_setting"`
-			CustomModels []WebCustomModel `json:"custom_models"`
-		} `json:"web_settings"`
-	}
-	ok(t, json.Unmarshal(data, &saved))
-	if w := saved.WebSettings; w.LaterSetting != "t" || len(w.CustomModels) != 1 || w.CustomModels[0] != got[0] {
-		t.Fatalf("saved web_settings = %s", data)
 	}
 }
 
@@ -574,8 +500,7 @@ func TestCustomModelDirectKeyValidation(t *testing.T) {
 // settled_by is a modeled field: it loads, and clearing it is saved rather
 // than restored from the record read.
 func TestWebStateKeepsSettledBy(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
-	ok(t, err)
+	s := openTestStore(t)
 	const key = "copilot:0f0e0d0c"
 	set := func(by string) {
 		t.Helper()

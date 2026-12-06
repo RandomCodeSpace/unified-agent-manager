@@ -14,32 +14,24 @@ import (
 func TestLoadQuarantinesWronglyTypedNestedField(t *testing.T) {
 	const record = `"id":"0f0e0d0c-1111-4222-8333-444455556666","agent":"copilot","mode":"safe","status":"active"`
 	cases := map[string]string{
-		"top level":         `{"schema_version":"four"}`,
-		"session record":    `{"schema_version":4,"sessions":{"copilot:0f0e0d0c":{"id":1}}}`,
-		"web state":         `{"schema_version":4,"sessions":{"copilot:0f0e0d0c":{` + record + `,"surface":"web","web":{"turn":1}}}}`,
-		"profile overrides": `{"schema_version":4,"sessions":{"copilot:0f0e0d0c":{` + record + `,"profile_overrides":{"scrollback_lines":"many"}}}}`,
-		"profile":           `{"schema_version":4,"profiles":{"work":{"mode":1}}}`,
-		"web project":       `{"schema_version":4,"web_projects":{"p":{"id":"p","dir":1}}}`,
-		"web settings":      `{"schema_version":4,"web_settings":{"terminal":"yes"}}`,
+		"top level":      `{"schema_version":"four"}`,
+		"session record": `{"schema_version":4,"sessions":{"copilot:0f0e0d0c":{"id":1}}}`,
+		"web state":      `{"schema_version":4,"sessions":{"copilot:0f0e0d0c":{` + record + `,"surface":"web","web":{"turn":1}}}}`,
+		"web project":    `{"schema_version":4,"web_projects":{"p":{"id":"p","dir":1}}}`,
+		"web settings":   `{"schema_version":4,"web_settings":{"terminal":"yes"}}`,
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			s, err := Open(filepath.Join(dir, "sessions.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(s.Path(), []byte(raw), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			s := openTestStore(t)
+			ok(t, os.WriteFile(s.Path(), []byte(raw), 0o600))
 			cfg, err := s.Load()
-			if err != nil || len(cfg.Sessions) != 0 || len(cfg.Profiles) != 0 || len(cfg.WebProjects) != 0 || cfg.WebSettings.Terminal {
+			if err != nil || len(cfg.Sessions) != 0 || len(cfg.WebProjects) != 0 || cfg.WebSettings.Terminal {
 				t.Fatalf("Load = %+v, %v; want a fresh default config", cfg, err)
 			}
 			if _, err := os.Stat(s.Path()); !os.IsNotExist(err) {
 				t.Fatalf("corrupt file left in place: %v", err)
 			}
-			backups, _ := filepath.Glob(filepath.Join(dir, "sessions.json.bak.*"))
+			backups, _ := filepath.Glob(s.Path() + ".bak.*")
 			if len(backups) != 1 {
 				t.Fatalf("backups = %v, want one", backups)
 			}
@@ -72,17 +64,15 @@ func TestSaveRefusesUnencodableConfig(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := s.Save(DefaultConfig()); err != nil {
+			if err := s.Update(func(*Config) error { return nil }); err != nil {
 				t.Fatal(err)
 			}
 			before, err := os.ReadFile(s.Path())
 			if err != nil {
 				t.Fatal(err)
 			}
-			cfg := DefaultConfig()
-			spoil(&cfg)
-			if err := s.Save(cfg); err == nil {
-				t.Fatal("Save encoded an unencodable config")
+			if err := s.Update(func(cfg *Config) error { spoil(cfg); return nil }); err == nil {
+				t.Fatal("Update encoded an unencodable config")
 			}
 			if after, err := os.ReadFile(s.Path()); err != nil || string(after) != string(before) {
 				t.Fatalf("file changed by a failed save: %q, %v", after, err)
