@@ -1,3 +1,13 @@
+---
+id: adr/0004-web-interface
+kind: adr
+summary: Architectural decision to build uam web as a thin browser SPA backed by a persistent Go service over the Copilot SDK.
+status: current
+topics: [adr, web, architecture, copilot-sdk]
+covers:
+  - internal/web/types.go
+---
+
 # ADR 0004: Web interface through provider APIs
 
 > Current scope, 2026-09-26: Copilot web/SDK only. The TUI, terminal provider
@@ -5,7 +15,9 @@
 > of a separate UAM terminal interface are historical. The optional API
 > `terminal_session` status field and its badge are removed. Saved terminal
 > links remain as compatibility metadata and still require Copilot's in-use
-> check; provider conversation import remains supported.
+> check; provider conversation import remains supported. Managed Copilot CLI
+> updates (`internal/web/cli_update.go`) were also added later, superseding the
+> original note below that UAM does not update the CLI.
 
 - Status: Accepted
 - Date: 2026-09-23
@@ -114,5 +126,5 @@ stop it and start the secure service; no restart or token replacement is automat
 
 ## Reference
 
-The routes and payloads are in the [HTTP API reference](../reference/http-api.md). The design notes for
-each feature built on this decision are in the [web design notes](../reference/web-design-notes.md).
+The routes and payloads are in [[reference/http-api]]. The design notes for
+each feature built on this decision are in [[reference/web-design-notes]].

@@ -68,8 +68,6 @@ can also work on their own branch or git worktree. See
   ([Notifications](docs/guide/running-the-service.md#notifications))
 - **Since you left** sums up what happened while you were away.
   ([Since you left](docs/guide/threads.md#since-you-left))
-- **Connected instances** show Threads from your other machines in one list.
-  ([web guide](docs/web.md))
 
 ## Get started
 
@@ -117,7 +115,7 @@ The full walk-through is in [getting started](docs/guide/getting-started.md).
 | `uam help` | Show help |
 
 `uam web` also accepts `--listen`, `--public-origin` and `--log-headers`; see
-the [web guide](docs/web.md).
+the [web guide](docs/guide/index.md).
 
 ## Good to know
 
@@ -136,15 +134,15 @@ the [web guide](docs/web.md).
 
 ## Documentation
 
-- [Web guide](docs/web.md): one page per topic, from getting started to
+- [Web guide](docs/guide/index.md): one page per topic, from getting started to
   budgets and GitLab
-- [Commands a Thread accepts](docs/web-commands.md)
-- [Agents, skills, hooks and instructions](docs/settings-management.md)
+- [Commands a Thread accepts](docs/reference/web-commands.md)
+- [Agents, skills, hooks and instructions](docs/reference/settings-management.md)
 - [All documentation](docs/README.md)
 
 ## Build from source
 
-Source builds need Go 1.26.6 or newer, Node.js and pnpm (`corepack enable`
+Source builds need Go 1.26.11 or newer, Node.js and pnpm (`corepack enable`
 gives the pinned version).
 
 ```sh
@@ -156,8 +154,8 @@ make test-ui
 Release archives are static builds made with `-tags copilot_no_inprocess`;
 add that tag to `go install` for the same binary. Published tags already
 contain the built UI, so `go install` of a release does not need Node.js.
-See [testing](docs/testing.md), [`web/README.md`](web/README.md) and
-[release preparation](docs/releasing.md).
+See [testing](docs/testing/overview.md), [`web/README.md`](web/README.md) and
+[release preparation](docs/contributing/releasing.md).
 
 <details>
 <summary>Verify a release</summary>

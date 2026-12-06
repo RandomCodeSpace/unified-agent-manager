@@ -1,3 +1,19 @@
+---
+id: reference/web-commands
+kind: reference
+summary: Reference of slash commands and built-in commands accepted by a Thread in uam web.
+status: current
+topics: [commands, slash-commands, reference]
+covers:
+  - internal/adapter/copilot/commands.go
+  - internal/web/commands.go
+  - internal/web/slash_commands.go
+  - internal/web/autopilot.go
+  - internal/web/background_cancel.go
+  - internal/web/background_output.go
+  - web/e2e/composer-commands.spec.ts
+---
+
 # Web commands and execution state
 
 The command menu reads the current provider catalogue. A command is executable
@@ -9,21 +25,22 @@ Threads remain read-only.
 
 ## Copilot support
 
-This table describes the web adapter for the pinned Copilot Go SDK 1.0.34. A
+This table describes the web adapter for the Copilot Go SDK (`go.mod`, currently `v2.0.7`). A
 command also has to exist in the installed runtime's catalogue. Its native
 aliases are accepted, including `goal`, `yolo`, and `models`.
 
 | Commands | Web behavior |
 | --- | --- |
+| `btw` | Ask aside without adding a turn to the conversation (`POST /api/sessions/{id}/aside`; see [[guide/conversation#Ask aside (`/btw`)]]). |
 | Discovered skills; `init`, `review`, `blame`, `fleet`, `research`, `security-review` | Resolve the native prompt and submit it with the selected Thread model. Referenced files and attachments are supported. |
-| `autopilot` / `goal` | Invoke native autopilot, including its on/off, objective, and credit-limit arguments. Reconcile execution mode and report the native objective state. Autopilot does not change permissions. While Settings → Conversation → Autopilot is off (the default) it is not listed in the composer and every argument but `off` is refused (the CLI takes any other word, `show` included, as an objective). |
-| `allow-all` / `yolo` | Change the Thread's existing permission policy: `on` means Allow all, `off` means Safe, `show` reports it, and no argument toggles it. |
-| `permissions` | Open permission settings; `default`, `allow-all`, and `show` select Safe, select Allow all, or report the policy. |
+| `autopilot` / `goal` | Invoke native autopilot, including its on/off, objective, and credit-limit arguments. Reconcile execution mode and report the native objective state. Autopilot does not change permissions. While Settings → Conversation → High risk → Autopilot is off (the default) it is not listed in the composer and every argument but `off` is refused (the CLI takes any other word, `show` included, as an objective). |
+| `allow-all` / `yolo` | Change the Thread's permission policy: `on`/`allow-all` selects Allow all, `off`/`default` selects Safe, `show` reports it, and no argument toggles it. |
+| `permissions` | Open permission settings when given no argument; `on`/`allow-all` selects Allow all, `off`/`default` selects Safe, and `show` reports the policy. |
 | `model` / `models` | Open model settings, or select one offered Thread model ID. Native global/repository and plan-model options are not accepted. |
 | `rename` | Open rename, or rename this web Thread. |
 | `context`, `usage`, `list-dirs`, `env`, `skills` | Display native read-only output. Arguments are rejected before invocation. |
 | `compact` | Invoke native compaction, with optional focus instructions. The Thread shows Compacting while it runs; the outcome is a transcript notice, and the command result only says it completed. |
-| `plan` | Start Copilot's native plan mode. The plan is reviewed above the composer (see Native planning in `guide/approvals-and-safety.md`); nothing leaves plan mode without your decision. |
+| `plan` | Start Copilot's native plan mode. The plan is reviewed above the composer (see [[guide/approvals-and-safety#Native planning]]); nothing leaves plan mode without your decision. |
 | `every`, `after` | Disabled: web scheduling is not supported. |
 | `cwd`, `add-dir` | Disabled: these change directories outside Thread project settings. |
 | `share`, `remote` | Disabled: publishing and remote-session handlers are not implemented. |
@@ -39,22 +56,10 @@ through an unsupported command to bypass Thread model settings.
 
 ## Autopilot and Stop
 
-Autopilot is a high-risk setting, off by default: turn it on in Settings →
-Conversation → High risk → Autopilot. While it is off the menu has no Execution
-mode group and the service refuses every way to turn autopilot on in a Thread
-(`guide/approvals-and-safety.md`, Execution mode); a routine's own Autopilot choice is separate.
-
-With the setting on, choose Interactive or Autopilot from the Permissions and
-execution menu beside the model control. Selecting a mode preserves the draft and attachments and
-does not send a message or change Safe/Allow all permissions. Entering Autopilot
-while in Allow all, or Allow all while Autopilot runs, asks for confirmation
-first on every route: the menu, a typed command (`/permissions on` included)
-and a plan approved with an autopilot action. Selecting Interactive
-disables future continuation; use Stop to abort current work as well. Objective
-details appear inside the dropdown, without a separate execution banner.
+For user-facing safety policy, confirmation rules, and Settings toggles, see [[guide/approvals-and-safety#Execution mode]] and [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default]].
 
 Execution mode (`interactive`, `plan`, or `autopilot`) is separate from the
-Thread's permission policy (`safe` or `yolo`). Runtime mode and objective state come
+Thread's permission policy (`safe`, `assisted`, or `yolo`). Runtime mode and objective state come
 from `session.mode.get` and `session.autopilotObjective.getState`, refreshed on
 provider events and exact reopen. Objective state is `active`, `paused`, or
 `completed`; credits are the provider's current credit-window usage and limit.

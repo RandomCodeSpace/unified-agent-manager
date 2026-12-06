@@ -1,12 +1,27 @@
+---
+id: guide/approvals-and-safety
+kind: guide
+summary: Approvals, questions, Allow all, Assisted, Autopilot, execution modes, git guard, and docked Terminal.
+status: current
+topics: [approvals, safety, allow-all, assisted, autopilot, git-guard, terminal]
+covers:
+  - internal/adapter/copilot/sandbox.go
+  - internal/adapter/copilot/git_rules.go
+  - internal/web/command_runner.go
+  - web/e2e/act-permissions.spec.ts
+  - web/e2e/act-autopilot-setting.spec.ts
+  - web/e2e/workspace-terminal.spec.ts
+---
+
 # Approvals and safety
 
-Part of the [web guide](../web.md).
+Part of [[guide/index]].
 
 ## Approvals and questions
 
 When the provider asks for permission or asks a
 question, a card appears in the conversation and the Thread's row in the
-sidebar says it needs input; the row stays where it is (see [Sidebar](threads.md#sidebar)).
+sidebar says it needs input; the row stays where it is (see [[guide/threads#Sidebar]]).
 When the agent gave a reason for a command, file write or read, or URL
 fetch, the permission card shows it in grey under the request, cut at
 about 300 characters. A file write shows the proposed change as a diff,
@@ -230,12 +245,10 @@ unknown"), beside the icon that still rates the last reported mode.
 
 Settings →
 Conversation → High risk → **Autopilot** (`autopilot` in
-`PATCH /api/settings`; connected instances advertise
-`autopilot-setting-v1`, and one that does not always offers Autopilot and
-shows no switch and no Autopilot value in its Settings). While it is off a Thread does not offer Autopilot: the
+`PATCH /api/settings`). While it is off a Thread does not offer Autopilot: the
 menu has no Execution mode group, `/autopilot` is not among the listed
 commands, and a plan has no autopilot action. The service refuses every
-way to turn it on, whoever asks and through a connected instance too:
+way to turn it on:
 the `autopilot` command under any alias with any argument but `off` (the
 CLI takes any other word as an objective; 403, before the provider is
 asked; no confirmation is asked first), another command whose result asks for autopilot or that switched
@@ -251,7 +264,7 @@ mode cannot be read is treated the same way: it is set to Interactive
 first. If it cannot leave, that message is not sent and says why. A
 steer that reaches the provider just as the run ends can still start one
 turn in the run's mode. A routine's own
-Autopilot choice does not depend on the setting (see [Routines](agents-and-automation.md#routines)).
+Autopilot choice does not depend on the setting (see [[guide/agents-and-automation#Routines]]).
 Stop remains available between autopilot turns, disables continuation and
 pauses queued follow-ups through the existing cancellation operation. Partial
 cancellation failures remain errors rather than a claimed stopped state.
@@ -263,11 +276,7 @@ the reason), and its summary is folded under it as **Summary**: whole,
 as Markdown with its line breaks. A summary longer than every reply of
 the turn is the turn's reply instead and is not repeated. A summary over
 64 KiB is cut there and ends with "[truncated by uam]". An export
-carries the summary as a quote under the line, headed **Summary**. A
-connected instance on an older UAM still sends the summary cut to 512
-bytes on one line; it shows in the same place, except when that summary
-is also the turn's reply, which is not repeated under the line. An older
-UAM showing a newer instance's Thread shows the line without its summary.
+carries the summary as a quote under the line, headed **Summary**.
 With Copilot CLI 1.0.103 or later, an autopilot turn ends when Copilot
 reports the run stopped (completed, stopped, timed out on background work
 or failed), even while a shell it started is still attached; older CLIs
@@ -340,65 +349,12 @@ new failure starts a new block.
 
 ## Terminal
 
-Off by default. Turn on Settings → Server → UAM and access →
-Access → Terminal and the Thread
-header shows a "Terminal" button after Changes and Charts, also when the project has no
-Git and on settled and archived Threads. It opens a command line for the
-project folder, docked at the bottom of the window under the conversation
-(drag its top edge to resize). It slides up from the bottom when it opens
-and back down when it closes, and stays open while you switch Threads.
-Anyone signed in can then run commands on the machine, as the user the
-service runs as, without the agent's permission prompts; agents do not use
-it.
+Off by default. Turn on **Settings → Server → UAM and access → Access → Terminal** (`terminal` in `sessions.json` / `PATCH /api/settings` `{"terminal": true}`) and the Thread header shows a **Terminal** button after Changes and Charts, also when the project has no Git and on settled and archived Threads. It opens a command line for the Project's folder (or the Thread's worktree), docked at the bottom of the window under the conversation (drag its top edge to resize). It slides up when opened, slides back down when closed, and stays open while you switch Threads; in a Thread of another Project, the header's Terminal button moves the panel to that Project's folder with an empty log.
 
-Type a command and press Enter (or Run). Each command runs in a shell of
-its own on the server, and what it prints streams into the log above the
-command line as it comes, stderr in red, with the command's exit code and
-time beside it. A command gets no input and no terminal: a program that
-asks a question or draws a full-screen interface (an editor, `top`, a
-password prompt) does not work here. One command runs at a time. `cd`
-carries over: the folder a command ends in is where the next one starts,
-and the panel's header shows it. Other shell state (variables, functions,
-background jobs) does not: whatever a command leaves running ends with it.
+Each command runs via your shell's `-c` (`$SHELL` if an absolute path to an executable, otherwise `bash` or `sh`) on the server, streaming stdout and stderr (in red) into the log above the command line with exit code and elapsed time. A command gets no stdin and no PTY (full-screen editors or interactive prompts do not work here). One command runs at a time per panel, and at most 8 commands run at once across the service. `cd` carries over between commands (shown in the panel header); shell variables, functions, and background jobs do not persist across commands.
 
-The header shows how the last command stands: Running with its time so far,
-Exit and its code, or Canceled. Stop, or Ctrl+C with nothing selected, ends
-the running command and everything it started. ↑ and ↓ step through the
-commands you ran; Clear, or Ctrl+L, empties the log. The log is plain text:
-select and copy it as on any page. It keeps the last 100 commands and about
-512 KB of output, dropping the oldest first.
+The header shows the status (`Running`, `Exit N`, or `Canceled`). **Stop** (or `Ctrl+C` with nothing selected) stops the running command and its children. `↑`/`↓` step through command history; **Clear** (or `Ctrl+L`) empties the log. The log is plain selectable text holding the last 100 commands and ~512 KB of output (oldest dropped first). While the terminal has focus, keys stay with it rather than UAM shortcuts; only `×` or the header's Terminal button closes it. Side panels (Changes, Subagents, file previews) open beside the conversation above it. A command refused by the service (too many running, missing folder, or setting off) reports the reason in the log.
 
-A command lives only as long as the panel: closing it, reloading the page,
-losing the connection or turning the setting off ends the command, and
-there is no reattaching. In a Thread of another project, the header's
-Terminal button moves the panel to that project's folder with an empty log.
-While a command runs, closing and moving ask first. While the terminal has
-focus, keys stay with it, not with uam's shortcuts; only × (or the header's
-Terminal button) closes it. Changes, Files, Subagents and file previews
-open beside the conversation above it. At most eight commands run at once
-across the service. A command the service refuses (too many, the folder is
-gone, or the setting is off) says why in the log.
+**Kill-on-close:** a command lives only as long as its request/panel. Closing the panel, reloading the page, losing the connection, turning the setting off, or stopping the service ends the command and whatever it started (`SIGTERM`, then `SIGKILL` after 2 seconds); there is no reattaching. Closing or moving while a command runs asks for confirmation first.
 
-Settings → Server → UAM and access → Access → Terminal, off by
-default, adds a terminal panel that runs each command with your shell's
-`-c` in the Project's folder, or in the Thread's worktree when opened from a
-Thread in one: your `$SHELL` if it is an absolute path to an
-executable, otherwise `bash` or `sh`. The setting is kept in `sessions.json`
-as `terminal` and can also be changed with `PATCH /api/settings`
-`{"terminal": true}`. At most 8 commands run at once.
-
-**Security warning.** While the setting is on, anyone who can sign in gets a
-shell on this host as the user running `uam web`, with that user's files and
-credentials. Anyone signed in could already have the agent run commands in
-yolo mode, so this adds no new capability, but it is a plain shell: the agent's
-permission prompts and policy do not govern it. Turn it on only if you would
-hand every holder of the access token a shell. A connected instance acts with
-the access key it was paired with, so anyone who can sign in to an instance
-connected to this one can turn the setting on here and open a shell, with no
-further confirmation: connect only an instance whose users you would trust with
-that.
-
-A command lives as long as its request. Closing the panel, reloading the
-page or losing the connection ends the command and what it started
-(SIGTERM, then SIGKILL after 2 seconds); there is no reattach. Turning the
-setting off or stopping the service ends every running command the same way.
+**Security warning.** While Terminal is on, anyone signed in gets a shell on this host as the user running `uam web`, with that user's files and credentials and without the agent's permission prompts or policy (agents never use this panel). Turn it on only if you would hand every holder of the access token a shell.

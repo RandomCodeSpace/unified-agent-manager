@@ -1,24 +1,22 @@
+---
+id: reference/settings-management
+kind: reference
+summary: Reference for managing Copilot agents, skills, hooks, and instruction files from UAM.
+status: current
+topics: [settings, agents, skills, hooks, instructions]
+covers:
+  - internal/web/configuration.go
+  - internal/web/configuration_discovery.go
+  - internal/web/configuration_draft.go
+  - internal/web/skills_setup.go
+  - web/packages/ui/src/components/ConfigurationSettings.tsx
+  - web/e2e/settings-toolkit.spec.ts
+---
+
 # Configure agents, skills, hooks, and instructions
 
-Open **Settings** and choose a page in the rail on the left, or type in
-**Find a setting** to list the pages that hold those words; Enter opens the
-first one listed.
-Field and setting descriptions are available from the info icon beside their
-labels. Hover, focus, or tap the icon to read the help. Errors and reasons an
-action is unavailable stay visible.
-
-The pages are grouped. **Threads** holds New threads (thread defaults), Composer,
-Worktrees (Threads' worktrees and the disk they use) and Archived. **Models &
-AI** holds Models (visibility and subagent models), Background AI (the
-Utility model and its daily limit) and Token costs. **Accounts** holds GitHub
-Copilot (sign-in, CLI updates and Restart Copilot runtime), GitLab (pipeline investigation, merge
-request descriptions and `glab` access) and Custom providers (your own
-endpoints). **Agent toolkit** holds Agents, Skills,
-Hooks, Instructions and MCP servers. **Server** holds UAM and access (the
-version, Terminal and Log out) and Connected instances. **This browser**
-holds Appearance & alerts. A dot on a page means something there needs you,
-such as a missing API key or a paused Background AI. On a phone the rail is
-a list showing each page's current values; tap a page to open it.
+For the full Settings navigation rail (all seven groups), see [[guide/settings]].
+This reference covers **Settings → Agent toolkit** (Agents, Skills, Hooks, and Instructions) and the underlying Configuration HTTP API. For Copilot's runtime discovery rules, built-in skills, and git rules, see [[guide/copilot#Copilot configuration]].
 
 ## Choose the scope
 

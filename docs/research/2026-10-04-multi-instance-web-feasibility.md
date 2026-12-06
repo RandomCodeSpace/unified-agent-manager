@@ -1,4 +1,14 @@
+---
+id: research/2026-10-04-multi-instance-web-feasibility
+kind: research
+summary: Feasibility study and phase-one design for a unified hosted web UI across multiple UAM instances (archival; only @uam/ui extraction is active on this branch).
+status: archival
+topics: [research, multi-instance, federation, ui-package, feasibility]
+---
+
 # Unified web UI for multiple UAM instances
+
+> Archival status: Multi-instance federation / connected instances was later removed from `uam web`; only the `@uam/ui` workspace package extraction (`web/packages/ui/`) remains active on this branch.
 
 Research date: 2026-10-04. Implementation baseline: `29ab70093cba185edec7dfa2e1b3dd85cc3ea3f9`.
 

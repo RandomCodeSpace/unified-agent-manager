@@ -1,3 +1,13 @@
+---
+id: adr/0007-remove-the-planner
+kind: adr
+summary: Architectural decision to remove the separate UAM planner subsystem.
+status: current
+topics: [adr, planner, architecture]
+covers:
+  - internal/web/planner_leftovers.go
+---
+
 # ADR 0007: Remove the planner
 
 - Status: Accepted

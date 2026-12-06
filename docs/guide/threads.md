@@ -1,6 +1,20 @@
+---
+id: guide/threads
+kind: guide
+summary: Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history.
+status: current
+topics: [projects, threads, sidebar, settle, archive, history, since-you-left]
+covers:
+  - internal/web/git_pending.go
+  - web/e2e/nav-sidebar.spec.ts
+  - web/e2e/nav-projects.spec.ts
+  - web/e2e/shell-stage.spec.ts
+  - web/e2e/transcript-history.spec.ts
+---
+
 # Projects and Threads
 
-Part of the [web guide](../web.md).
+Part of [[guide/index]].
 
 ## Projects
 
@@ -21,7 +35,7 @@ the first 1,000; there **Filter folders** (and typing a name the list does
 not show) asks the server, which searches every folder in it. A directory
 has one Project; adding it again points you to the existing one. "Edit
 project" (the gear beside the Project in the sidebar's filter list) renames
-it, sets its **Branch link**, and offers "Previous sessions" and "Remove
+it, sets its **Branch link**, **Branch prefix**, **Output style**, and **Skills**, and offers "Previous sessions" and "Remove
 project". Editing a Project changes only its record in UAM. Web sessions from before Projects existed are placed in
 a Project for their directory, named after it, when the service starts.
 Each Project has a badge of two characters on a colour: the first letter or
@@ -64,7 +78,7 @@ its first message as its title the moment it is sent: the text on one
 line, cut at a word to 60 characters with an ellipsis; a command keeps its
 `/name`; a message of only images or files takes the first one's name.
 A model then titles the Thread from its first message a few seconds later
-(see **Utility model** in [Settings](settings.md)), and that title replaces it; a first
+(see **Utility model** in [[guide/settings#Models & AI]]), and that title replaces it; a first
 message of only images or files is titled from its images, or once the
 agent replied. A Thread that still has no title when a turn ends takes
 its first message, else the first line of the agent's reply. A branch
@@ -164,8 +178,7 @@ matching passage. `GET /api/search?q=` reads the Copilot CLI's own full-text
 index (`session-store.db` in the Copilot home, kept up to date by the CLI)
 read-only; uam builds no index and runs nothing between searches. One search
 runs at a time, for at most 2 seconds, and returns at most 30 Threads. Tool
-output is not in that index, so it is not searched. The index is this
-server's own: while you view a connected instance, the group is not shown.
+output is not in that index, so it is not searched.
 Right-click a row, press Shift+F10 or the Menu key, or long-press on touch
 for Rename, Close conversation (while one is open), Run again, Try with
 another model…, Export as Markdown, Settle (or Reopen for a settled Thread)
@@ -180,8 +193,8 @@ filter below shows one Project's Threads.
   search box, "All projects" and every Project; choosing one shows only that
   Project's Threads, shelves included, and New thread starts on it. The choice
   is kept per browser. The gear at the right of each Project opens "Edit
-  project", with its name, "Routines", "Previous sessions" and "Remove
-  project". What new Threads start with is in Settings → New threads, for
+  project", with its name, branch link, branch prefix, output style, skills, "Routines", "Previous sessions" and "Remove
+  project". What new Threads start with is in Settings → Threads → New threads, for
   every Project.
 - **Collapse the sidebar**: the UAM mark and wordmark beside Search in the sidebar
   header, or Ctrl+B (⌘+B on a Mac), shrinks the sidebar to a narrow icon
@@ -200,8 +213,8 @@ filter below shows one Project's Threads.
   back to the button that opened it.
 - With no Thread open, the main pane shows the UAM mark, "What are you
   working on?", a **New thread** button and only what the sidebar cannot
-  show: **Needs you**, the active Threads waiting for you on every connected
-  instance, and **Budgets**, the active Threads with a budget and what they
+  show: **Needs you**, the active Threads waiting for you,
+  and **Budgets**, the active Threads with a budget and what they
   have spent of it; latest update first, click one to open it. With nothing
   waiting it says "Nothing needs you." Without a Project it says
   "Start with a project" and offers **Add project**. Settings → This browser →
@@ -318,7 +331,7 @@ activated (centred only on a phone), and shows the counts, the first three files
 **Open Changes** (the Thread's Changes), Cancel and
 **Settle anyway** or **Archive anyway**. A clean Thread settles at once.
 A Thread whose own worktree is not on its branch (a detached `HEAD` or
-another branch, see [Branches and worktrees](git-and-gitlab.md#branches-and-worktrees)) is refused first, with a
+another branch, see [[guide/git-and-gitlab#Branches and worktrees]]) is refused first, with a
 plain 409 that says where the worktree is and to switch it back; the
 notice shows it. `{"force": true}` settles or archives it anyway and its
 worktree is kept.
@@ -357,7 +370,7 @@ never got a commit of its own, the worktree is on another branch or has a
 changed or untracked file (ignored ones aside), a stash was made on the
 branch, or git fails or cannot tell. Only the local branch uam made for
 the Thread (one it recorded, or a legacy `uam/…` one; see
-[Branches and worktrees](git-and-gitlab.md#branches-and-worktrees)) is removed, with `git branch -D` after the worktree is
+[[guide/git-and-gitlab#Branches and worktrees]]) is removed, with `git branch -D` after the worktree is
 gone and only while it is still at the proven commit; git refuses one
 checked out in another worktree, which then stays. Settling by hand keeps
 the branch as before.
@@ -374,8 +387,7 @@ truncation note.
 
 ## Archived
 
-Settings → **Archived** lists the archived Threads of the
-instance on screen, in every Project, newest archived first: the Project
+Settings → Threads → **Archived** lists archived Threads across every Project, newest archived first: the Project
 badge, the Thread title, the Project name and how long ago it was archived.
 Past eight Threads a filter box narrows them by Thread, Project, folder or
 branch. Clicking a row opens the Thread, read-only; its **⋯** menu holds the

@@ -1,5 +1,5 @@
 // The browser regression pack: Chromium drives the built uam (UAM_E2E_BIN)
-// running the real Copilot CLI against aimock. See docs/testing.md.
+// running the real Copilot CLI against aimock. See docs/testing/overview.md.
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({

@@ -1,4 +1,4 @@
-// The browser regression pack's harness (docs/testing.md, "Browser regression pack").
+// The browser regression pack's harness (docs/testing/overview.md, "Browser regression pack").
 // Each Playwright worker runs its own aimock (the model) and its own uam service
 // on free loopback ports with a fresh home; each test gets a fresh Project
 // directory and a script for the model scoped to that directory.

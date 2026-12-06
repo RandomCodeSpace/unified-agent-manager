@@ -1,3 +1,18 @@
+---
+id: testing/overview
+kind: testing
+summary: Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack.
+status: current
+topics: [testing, e2e, playwright, aimock, coverage, vitest]
+covers:
+  - scripts/go-test-split
+  - web/e2e/playwright.config.ts
+  - web/e2e/harness.ts
+  - web/vitest.config.ts
+  - web/scripts/coverage-gate.mjs
+  - Makefile
+---
+
 # Testing UAM
 
 UAM now supports the Copilot web/SDK interface. Terminal host, attach, dashboard,
@@ -16,8 +31,16 @@ The web and Copilot adapter tests use deterministic provider doubles. They do
 not send prompts to real models. Each lifecycle test uses disposable config,
 runtime directories, and tokens.
 
-`make test` runs the repository tests. `make cover` records coverage, and
-`make lint` runs the Go linter. Frontend commands live in `web/package.json`.
+Key Makefile & web targets:
+- `make test` — Go repository tests (`scripts/go-test-split test`)
+- `make test-race` — Go race tests (`scripts/go-test-split race`, matches CI `test-race`)
+- `make cover` — Go coverage (`scripts/go-test-split cover coverage.out`, 85% floor)
+- `make cover-web` — Node unit + Vitest DOM merged coverage (`web/scripts/coverage-gate.mjs`, 85% floor)
+- `make lint` — Go linter (`golangci-lint run ./...`)
+- `make check-docs` — developer docs validation (`./scripts/docs check`, run in CI `lint`)
+- `make check-web` — verifies `internal/web/dist/index.html` and tagged bundle cleanliness
+- `make cpd` — `jscpd` code duplication check (run in CI `web`)
+- `pnpm --dir web run test` / `test:dom` / `test:e2e` — Node unit tests, Vitest DOM component tests, and Playwright E2E specs (see [[contributing/web]])
 
 ## Real Copilot CLI against a mock model
 
@@ -44,7 +67,7 @@ the required `ci` check waits for.
 
 **The rule:** a fix for a `uam web` bug lands with the spec that reproduces it,
 in the same pull request. When a fix cannot be covered by a spec, the pull
-request says why. `web/e2e/COVERAGE.md` lists what is covered and what is planned.
+request says why. [[testing/e2e-coverage]] lists what is covered and what is planned.
 
 **Exception, Copilot Fusion:** Fusion routes a turn on GitHub's side, and
 aimock serves one model, so the pack cannot produce a Fusion route, phase or
@@ -79,7 +102,7 @@ on its retry as flaky; fix it rather than lean on the retry.
 
 Specs are `web/e2e/*.spec.ts`. Import `test`, `expect` and the helpers from
 `./harness`; the fixtures are `page` (signed in), `project` (a registered
-Project; `workdir` is its directory), `model` (the script) and `uam` (the
+Project; `project.dir` is its directory, also provided as the `workdir` fixture), `model` (the script) and `uam` (the
 service: `url`, `token`, `mock`, `api`). Locate by role, accessible name, label
 and text: the UI has no test IDs, and the pack adds none. No fixed waits: use
 Playwright's waiting assertions.
@@ -148,10 +171,10 @@ These patterns caused measurable CI and local slowdowns and are enforced by conv
 
 - **Avoid per-test disk `fsync` stalls**: `Manager.Start` installs embedded skill files atomically into each test's `t.TempDir()`. `scripts/go-test-split` automatically places `TMPDIR` on an executable `/dev/shm` tmpfs when `TMPDIR` is unset (cutting local `go-test-split race` by ~44% and `cover` by ~39%). Avoid adding unnecessary atomic writes or `fsync`s in test setup paths.
 - **Avoid repeated startup work and failing subprocesses**: cache work derived from immutable embedded assets (`embeddedFramePolicy` via `sync.Once`), short-circuit git probes once a directory is known to have `noGit`, and read `git remote get-url origin` once per lookup.
-- **No multi-second real sleeps or multi-MiB fixtures under `-race`**: use `testing/synctest` for timer/debounce/stall tests (`internal/adapter/copilot/todos_test.go`, `stall_test.go`), make multi-second timeouts package-level `var`s (`fleetCheckTimeout`, `titleDeleteTimeout`), and make byte/item retention limits injectable (`sessionItemLimit`, `maxSessionBytes`, `maxHistoryBytes`, `subscriberBytes`, `maxCachedHistoryBytes`) so tests exercise the same eviction logic at KiB scale.
+- **No multi-second real sleeps or multi-MiB fixtures under `-race`**: use `testing/synctest` for timer/debounce/stall tests (`internal/adapter/copilot/todos_test.go`, `stall_test.go`), make multi-second timeouts package-level `var`s (such as `titleDeleteTimeout`), and make byte/item retention limits injectable (`sessionItemLimit`, `maxSessionBytes`, `maxHistoryBytes`, `subscriberBytes`, `maxCachedHistoryBytes`) so tests exercise the same eviction logic at KiB scale.
 - **Keep Vitest DOM tests fast and balanced**:
   - Prefer mounting the feature component directly (`<ConfigurationSettings>`, `<SettingsView>`, `<RoutinesView>`, `<CopilotAccount>`, `<AddProjectDialog>`) over mounting the entire `<UamApp>` when the test does not exercise the sidebar, URL hash routing, or app-wide banners (whole-app renders cost ~10× component renders; porting those suites plus splitting oversized specs cut summed DOM test time by 301 s / -22% and the longest single file from 107 s to 44.5 s).
-  - Keep `<StrictMode>` opt-in (`renderApp(hash, true)` / `federated(..., true)`) on targeted shell smoke tests rather than doubling every render and effect across all ~1,000 tests.
+  - Keep `<StrictMode>` opt-in (`renderApp(hash, true)`) on targeted shell smoke tests rather than doubling every render and effect across all ~1,000 tests.
   - Keep `userEvent.setup()` at its default `delay: 0` (do **not** pass `delay: null`, which skips the macrotask yield between actions and races with React effects/dialogs).
   - Never rely on an unstubbed `window.open` in happy-dom: `web/packages/ui/tests/dom/setup.ts` stubs `window.open = () => null` so clicks on external links never issue live HTTPS requests.
   - `web/vitest.config.ts` packs `--shard` by `FILE_DURATION_MS` instead of path hashing. If a new DOM spec grows past ~10 s, add its measured duration there (or split it so no single file sets a high wall-clock floor).

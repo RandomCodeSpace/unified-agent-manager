@@ -1,103 +1,70 @@
+---
+id: guide/settings
+kind: guide
+summary: Settings view navigation rail and options across Threads, Models & AI, Accounts, Agent toolkit, Replies (Output styles), Server, and This browser.
+status: current
+topics: [settings, preferences, output-styles, task-defaults, configuration]
+covers:
+  - internal/web/settings.go
+  - internal/web/output_style.go
+  - web/e2e/settings*.spec.ts
+  - web/packages/ui/src/components/Settings.tsx
+  - web/packages/ui/src/components/SettingsNav.tsx
+  - web/packages/ui/src/components/OutputStyles.tsx
+---
+
 # Settings
 
-Part of the [web guide](../web.md).
+Part of [[guide/index]].
 
-The gear at the bottom of the sidebar opens the Settings view
-over the main pane (`#settings` in the address bar). The Thread stays
-open beneath it: closing Settings with × or Esc brings the Thread back
-where you left it, with its scroll position, open rows and side panels.
-Routines covers the Thread the same way. UAM keeps the web
-interface's settings in `sessions.json`, so they apply in every browser.
-The first is what Enter does while a turn runs: **Send now** (steer, the
-default) or **After this turn** (queue). A change is saved as you make
-it; if the service refuses it, the old value comes back with the reason. `GET /api/settings` returns the
-settings as `{"send_default": "steer", "terminal": false}` (see
-[Terminal](approvals-and-safety.md#terminal)), and `PATCH /api/settings` with
-`{"send_default": "queue"}` changes them. An unknown key or value is
-refused and changes nothing. **New threads** holds what every new Thread
-starts with, in every Project: model, effort, context size (where the
-provider allows it) and Safe, Assisted or Allow all mode (Assisted falls back
-to Safe when the provider cannot offer it, see
-[Assisted](approvals-and-safety.md#assisted)), kept as `task_defaults`, e.g.
-`{"task_defaults": {"provider": "copilot", "model": "gpt-5-mini",
-"effort": "high", "context_size": "default", "mode": "safe"}}`; the
-service checks them as it checks a Thread's selection. Until they are set,
-a new Thread starts with the provider's own defaults. Defaults that older
-versions kept per Project are adopted from the newest Project that had
-them the first time the service loads the store. **Compact the
-conversation when its context reaches** sets where Copilot starts
-compacting a Thread's conversation: 50% to 90% in steps of 5, 80% (Copilot's
-own default) unless changed. Compacting earlier keeps answers faster and
-cheaper but drops older detail sooner. It is kept as `compact_threshold`
-(a whole percent; `null` or 80 puts the default back, which is not
-stored) and applies to new Threads and to a Thread already open the next time
-its conversation reopens. Where a turn waits for compaction to finish
-stays Copilot's default, 95%. `hidden_models`, e.g.
-`{"hidden_models": {"copilot": ["gpt-5-mini"]}}`, lists the models not
-offered in the pickers; a `PATCH` replaces the list of each provider it
-names, and an empty list shows all of that provider's models again. At
-least one model the provider lists must stay visible, and a provider can
-hide at most 200 IDs of up to 128 bytes each. An ID the provider no longer
-lists is kept. Hiding is only a display preference: a Thread or Project
-already on a hidden model keeps it. Under the GitHub Copilot models, a line
-names the decision model ("Decision API · …") that suggested replies and CI
-failure kinds ask, or says why there is none: the Copilot CLI has no
-decisions API, the account offers no decision model, or Copilot is signed
-out. Without it those two features do not run. A connected instance running
-an older UAM shows no line. **UAM** (Server → UAM and access)
-shows the version the service runs and, once another version is
-installed at the binary it started from, **Restart**; see
-[Restart onto a new version](running-the-service.md#restart-onto-a-new-version).
-The **Utility model** is the model UAM uses for its own small AI jobs,
-including Thread titles, completed subagent result lines and suggested
-replies. Pick the cheapest
-that does the job. It is kept per provider under `title_model` (the key keeps
-its first name). With no entry, or when the chosen model can no longer be
-used (no longer listed, or a custom model without its key), UAM
-uses the provider's cheapest priced
-model, worked out whenever it is needed: among the models `/api/meta`
-lists with input and output prices, leaving out `auto` and models hidden
-in Settings, the lowest input plus output price per token wins, then the
-lower input price, then the lower ID. `/api/meta` gives it per provider
-as `cheapest_model`, omitted when no model is priced. When neither
-resolves, a job that belongs to a Thread (its title, suggested replies,
-memory notes, merge request description) runs on the Thread's own model,
-and any other job is not run. A failed call is not retried on another
-model: when the title call fails, the Thread keeps its first
-message as the title. A `PATCH`
-with a model ID, e.g. `{"title_model": {"copilot": "gpt-5-mini"}}`,
-chooses that model; `"none"` opts the provider out, so a Thread keeps its
-first message as the title, a subagent its own report, and UAM makes no utility AI call; an empty ID removes the entry, back to
-the cheapest. Only a provider with the `titles` capability can have a
-model, and the model must be in its current list.
-In Settings the **Utility model** section shows "Cheapest (currently
-GPT-6 Luna)", None, then each visible model
-with its prices. When Background AI does not run on the model the owner
-would expect, a note under it says which one it uses and why ("GPT-6 Luna,
-the cheapest model, is hidden in Settings, so Background AI uses Claude
-Haiku 5.5.", or a chosen model that can no longer be used; with no other
-model priced, it says a Thread's jobs run on that Thread's own model and
-other jobs, such as configuration drafts, are skipped). Settings reloads it
-after hiding a model or choosing the Utility model; the service log
-records each such change once. UAM asks the model apart from the Thread's
-conversation, with no tools.
-The model is asked for 2 to 6 words naming what the message asks, not
-answering it. A reply longer than 60 characters or 7 words, or one that
-reads as an answer (it opens like "Sure", "I will" or "It is", gives a
-reason with "because", or holds two sentences), is no title: UAM asks
-the same model once more, saying which reply was not used and why, and
-when that reply is no title either, the first message stays the title. UAM
-then shows the title and writes it into the
-Copilot session, so `copilot --resume` shows it too. Only the first
-message counts: later messages, attachment-only ones included, commands,
-reopened Threads and a changed setting never retitle a Thread. A first
-message with no text goes with its images (at most 3) to a title model
-that accepts images; otherwise, or when it carried only files, the title
-waits for the end of the first turn that has a reply and is made from that
-reply, over the provider's placeholder. A name you type wins, even while the title is on its way. The
-model has 45 s; if it fails or runs out of time, the Thread keeps the
-title it has, and the service log says why. In the Background AI log
-a call that ran out of time says how long it waited and at which step,
-e.g. "the Utility model did not answer within 45 s (its session was open
-after 0.1 s)". Each title costs AI credits,
-about 0.002 with gpt-6-luna.
+The gear at the bottom of the sidebar opens the Settings view over the main pane (`#settings` in the address bar). The open Thread stays mounted beneath it: closing Settings with × or Esc restores the Thread where you left it.
+Type in **Find a setting** at the top of the rail to filter pages by group, name, description, keywords, or current values. A warning or error dot on a page means something needs attention (such as Copilot signed out, a missing custom-provider key, Background AI paused, a Copilot CLI update, or a pending UAM restart).
+
+Server-side settings are persisted in `sessions.json` via `GET /api/settings` and `PATCH /api/settings` (unknown keys or invalid values are refused with 400 and change nothing). Browser-only settings are stored in `localStorage`.
+
+## Threads
+
+- **New threads** (`task_defaults`): default provider, model, effort, context size (where supported), and permission mode (`Safe`, `Assisted`, or `Allow all`; Assisted falls back to Safe when unavailable — see [[guide/approvals-and-safety#Assisted]]) for every new Thread across all Projects. Also sets **Compact the conversation when its context reaches** (`compact_threshold`, 50%–90% in steps of 5, default 80%; applies to new Threads and existing Threads on next reopen; see [[guide/usage-and-budgets#Compacting]]).
+- **Conversation**:
+  - **Enter while a thread is running** (`send_default`): **Send now** (`steer`, default) or **After this turn** (`queue`).
+  - **Suggest replies**: enables Utility-model reply suggestions in the empty composer (see [[guide/conversation#Suggested reply]]).
+  - **High risk → Autopilot**: off by default; enables Autopilot execution mode in Threads (see [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default]]).
+- **Projects & worktrees**: default project location for Add project, default global branch prefix (`branch_prefix`), and worktree disk usage/cleanup (see [[guide/git-and-gitlab#Branches and worktrees]]).
+- **Archived**: lists archived Threads newest first with **Unarchive** (restores as Finished without starting a turn) and **Delete** (see [[guide/threads#Settle, archive, and delete]]).
+
+## Models & AI
+
+- **Models**: hides or shows models in pickers (`hidden_models`; display preference only, keeping at least one model visible per provider; see [[guide/copilot#Model visibility]]), configures subagent models, shows the **Decision API** model (used for CI failure classification and Assisted held-request review), and hosts **Token costs** (custom pricing table; see [[guide/usage-and-budgets]]).
+- **Background AI**: selects the **Utility model** (`title_model` per provider: Cheapest priced model by default, a specific model, or `none` to opt out), sets the daily call limit or **No daily limit**, and exposes the Background AI call log (see [[guide/usage-and-budgets#Background AI]]).
+  - *Thread titling details*: runs on the first message only (45 s timeout, 2–6 words, max 60 chars / 7 words, one retry on invalid answer; image-only first prompts use images if supported, else wait for the first reply; falls back to the Thread's own model if no priced Utility model resolves).
+- **Custom providers**: BYOM / OpenAI-compatible and Ollama endpoints routed through Copilot (see [[guide/copilot]]).
+
+## Accounts
+
+- **GitHub Copilot**: Copilot sign-in (device code or PAT), CLI updates, and **Restart Copilot runtime** (see [[guide/copilot#GitHub Copilot sign-in]]).
+- **GitLab**: per-host authentication (`auto`, saved encrypted PAT, `env`, `gcm`, `glab`), access check, and automatic pipeline investigation (see [[guide/git-and-gitlab]]).
+
+## Agent toolkit
+
+- **Agents, Skills, Hooks, Instructions**: manage native Copilot configuration files globally or per Project, plus UAM's **Commits & pull requests** instructions (see [[reference/settings-management]] and [[guide/copilot#Copilot configuration]]).
+- **MCP servers**: configure global HTTP, SSE, and Command MCP servers and toggle built-in `github-mcp-server` (see [[guide/copilot#MCP servers]]).
+
+## Replies
+
+- **Output styles** (`output_style`, `output_styles` in `internal/web/output_style.go`): named response-style instruction sets (up to 20 custom styles, 40-char name, 2,000-rune body, plus built-in styles such as **Simplified Technical English** and **Copilot** for the provider's default style). A Thread's output style is fixed when it starts: the Thread's choice, else its Project's style (set in Edit project), else the global default set here.
+
+## Server
+
+- **UAM and access**:
+  - **UAM**: shows the running binary version and offers **Restart** when a newer binary is installed (see [[guide/running-the-service#Restart onto a new version]]).
+  - **Access → Terminal** (`terminal`, off by default): enables the docked host command runner (see [[guide/approvals-and-safety#Terminal]]).
+  - **Access → This browser → Log out**: revokes the current browser session on the server (see [[guide/getting-started#Sign in]]).
+- **Session stats**: usage and activity statistics across Threads (see [[guide/usage-and-budgets]]).
+
+## This browser
+
+Stored in `localStorage` for this browser only:
+- **Notifications**: browser push notifications when a Thread needs you or finishes (see [[guide/running-the-service#Notifications]]).
+- **Theme**: `Light`, `Dark`, or `Match system` (default; see [[design/foundations#Theme]]).
+- **Motion**: `Always on` (desktop default) or `Match system` (touch default; see [[design/motion-accessibility-csp#Motion]]).
+- **Todo dependencies**: `Rails` (default) or `Board` view in the todo reader (see [[design/controls-and-status#Strip sheet and todo reader]]).
