@@ -21,8 +21,8 @@ const response = (body, status = 206, headers = {}) =>
 test('a temp action inside a file link opens its exact target without ancestor preview or navigation', async () => {
   // Exercise the actual inline handler without adding a production seam or DOM dependency.
   const { program, text } = parse(
-    'common.tsx',
-    await readFile(new URL('../src/components/common.tsx', import.meta.url), 'utf8'),
+    'markdownLinks.tsx',
+    await readFile(new URL('../src/components/common/markdownLinks.tsx', import.meta.url), 'utf8'),
   );
   const component = program.body
     .map((node) => (node.type === 'ExportNamedDeclaration' ? node.declaration : node))

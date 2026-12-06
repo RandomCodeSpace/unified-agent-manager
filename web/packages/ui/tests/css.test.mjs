@@ -233,17 +233,25 @@ const LOOKS = [
     'a data bar runs on a slim track below its figure, never behind its digits, and the figure stays on one line',
   ],
   [
-    'components/common.tsx',
+    'components/common/status.tsx',
     /Finished: \{ icon: CircleCheck, tone: 'text-success', rung: 'done' \}/,
     'Finished is green on its glyph',
   ],
   [
-    'components/common.tsx',
+    'components/common/status.tsx',
     /\(rung === 'done' \|\| rung === 'off'\) && \(fresh \? 'font-medium text-ink' : 'text-muted'\)/,
     'a read Finished keeps its word muted; only its glyph is coloured',
   ],
-  ['components/common.tsx', /Working: \{ icon: WorkingMark, tone: 'text-accent', rung: 'live' \}/, 'Working is blue'],
-  ['components/common.tsx', /\(rung === 'live' \|\| rung === 'bad'\) && tone,/, 'a live or bad state colours its word'],
+  [
+    'components/common/status.tsx',
+    /Working: \{ icon: WorkingMark, tone: 'text-accent', rung: 'live' \}/,
+    'Working is blue',
+  ],
+  [
+    'components/common/status.tsx',
+    /\(rung === 'live' \|\| rung === 'bad'\) && tone,/,
+    'a live or bad state colours its word',
+  ],
   [
     'components/StatusLine.tsx',
     /\{elapsed && \(\s*<span className=\{cn\('shrink-0 tabular-nums max-sm:hidden'/,
@@ -356,7 +364,7 @@ const LOOKS = [
     "the Thread title keeps at least 7rem beside the header's buttons",
   ],
   [
-    'components/common.tsx',
+    'components/common/status.tsx',
     /<span className="text-success">\s*\+<Num value=\{additions\} \/>\s*<\/span>(?:\{' '\}|\s)*<span className="text-error">\s*−<Num value=\{deletions\} \/>\s*<\/span>/,
     'line counts: added in the success tone, removed in the error tone',
   ],
@@ -376,7 +384,7 @@ const LOOKS = [
     'a right-aligned column is right-aligned',
   ],
   [
-    'components/common.tsx',
+    'components/common/status.tsx',
     /export const BAR_BOX = '(?![^']*(shadow-|bg-raised|before:bg-))[^']*\bh-9\b/,
     "the Thread header's bar is a flat 36px box",
   ],
@@ -386,7 +394,7 @@ const LOOKS = [
     "the sidebar's top row is flat on the rail, in the same 36px box",
   ],
   [
-    'components/common.tsx',
+    'components/common/status.tsx',
     /rung === 'now' && !bare && \[chipVariants\(\{ tone: 'attention' \}\)/,
     "the one filled tag is the attention chip itself, and the phone's glyph-only label has none",
   ],
@@ -511,7 +519,7 @@ const LOOKS = [
     /failures\.map\(\(p\) => \(?<span className="[^"]*\btext-error"/,
     "a running turn's failures on its head are in the error tone",
   ],
-  ['components/common.tsx', /Error: \{ icon: TriangleAlert, tone: 'text-error', rung: 'bad' \}/, 'Error is red'],
+  ['components/common/status.tsx', /Error: \{ icon: TriangleAlert, tone: 'text-error', rung: 'bad' \}/, 'Error is red'],
 ];
 
 test('the looks the DOM tests cannot see stay where they are set', () => {
