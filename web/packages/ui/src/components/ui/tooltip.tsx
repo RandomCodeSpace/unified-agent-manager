@@ -41,6 +41,8 @@ const HOVER_DELAY_MS = 400;
 const WARM_WINDOW_MS = 300;
 let lastOpenAt = 0;
 let activeTip: { id: string; close: () => void } | null = null;
+/** Most recently mounted tooltip: immediately unmounted if another tooltip opens before its exit fade finishes. */
+let lastTip: { id: string; unmount: () => void } | null = null;
 /** Active interaction state keyed by tooltip id: idle tips allocate zero entries here. */
 const runtimes = new Map<string, TipRuntime>();
 
@@ -79,13 +81,14 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
   useId();
   const triggerId = useId();
 
-  const close = useCallback((warm = false) => {
+  const close = useCallback((warm = false, instant = false) => {
     const rt = runtimes.get(popupId);
     clearRuntimeTimer(rt);
     if (warm && rt?.shown) lastOpenAt = Date.now();
     if (activeTip?.id === popupId) activeTip = null;
     if (rt) rt.shown = false;
     setOpen(false);
+    if (instant) setAnchor(null);
   }, [popupId]);
 
   const show = useCallback((target?: Element | null) => {
@@ -93,7 +96,9 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
     clearRuntimeTimer(rt);
     if (target) rt.anchor = target;
     if (activeTip && activeTip.id !== popupId) activeTip.close();
-    activeTip = { id: popupId, close: () => close(false) };
+    if (lastTip && lastTip.id !== popupId) lastTip.unmount();
+    activeTip = { id: popupId, close: () => close(false, true) };
+    lastTip = { id: popupId, unmount: () => setAnchor(null) };
     rt.shown = true;
     setAnchor(rt.anchor);
     setOpen(true);
@@ -103,6 +108,7 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
     clearRuntimeTimer(runtimes.get(popupId));
     runtimes.delete(popupId);
     if (activeTip?.id === popupId) activeTip = null;
+    if (lastTip?.id === popupId) lastTip = null;
   }, [popupId]);
 
   useEffect(() => {
