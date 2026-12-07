@@ -70,7 +70,7 @@ func callMindMap(t *testing.T, m *Manager, thread, args string, v any) agentapi.
 func TestMindMapRun(t *testing.T) {
 	mindMapMask, mindMapMaskAvailable = fakeMask, func() error { return nil }
 	caps := assistCaps
-	caps.DecisionModel, caps.DecisionModels = "d1", &choicesDecisionModels
+	caps.DecisionModel, caps.DecisionModels = "First", &choicesDecisionModels
 	prov := &matchProvider{Pager: agenttest.NewPager("fake", caps)}
 	prov.SetModels(selectionModels(), nil)
 	m := startManager(t, openTestStore(t), prov)
@@ -193,7 +193,8 @@ func TestMindMapRun(t *testing.T) {
 	prov.mu.Lock()
 	asked := prov.asked
 	prov.mu.Unlock()
-	if len(asked) != 1 || asked[0].Model != "d1" || asked[0].Purpose != mindMapPurpose {
+	// No model is set, so the account default answers: "" asks for it.
+	if len(asked) != 1 || asked[0].Model != "" || asked[0].Purpose != mindMapPurpose {
 		t.Fatalf("asked = %+v", asked)
 	}
 	log := m.UtilityLog(0, 10)
@@ -213,7 +214,15 @@ func TestMindMapRun(t *testing.T) {
 	}
 	status, err := m.MindMapStatus()
 	noErr(t, err)
-	if !raw.Done || !status.Available || status.Run != nil || status.PendingPrompts != 0 || status.DecisionModel != "d1" {
+	_, err = m.UpdateSettings(SettingsPatch{MindMapDecisionModel: map[string]string{prov.Name(): "d2"}})
+	noErr(t, err)
+	m.mu.Lock()
+	id, shown, _ := m.mindMapDeciderLocked()
+	m.mu.Unlock()
+	if id != "d2" || shown != "Second" {
+		t.Fatalf("decider = %q, %q", id, shown)
+	}
+	if !raw.Done || !status.Available || status.Run != nil || status.PendingPrompts != 0 || status.DecisionModel != "First" {
 		t.Fatalf("done = %v, status = %+v", raw.Done, status)
 	}
 }

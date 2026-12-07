@@ -151,19 +151,30 @@ type MindMapOpenRun struct {
 	ThreadID string `json:"thread_id"`
 }
 
-// mindMapDeciderLocked is the first provider with a decision model, and the
-// model matching uses: the one Settings name, else its default. why is set
-// when there is none. The caller holds mu.
-func (m *Manager) mindMapDeciderLocked() (provider, model, why string) {
+// mindMapDeciderLocked is the decision model matching uses, of the first
+// provider with one: id is the model Settings name, "" for the account's
+// default, and shown its name. why is set when there is none. The caller
+// holds mu.
+func (m *Manager) mindMapDeciderLocked() (id, shown, why string) {
 	for _, name := range m.order {
 		caps := m.infos[name].Capabilities
 		if _, ok := m.providers[name].(agentapi.ChoicesRunner); !ok || !m.infos[name].Available {
 			continue
 		}
-		if caps.DecisionModel != "" {
-			return name, cmp.Or(m.mindMapDecisionModelLocked(name), caps.DecisionModel), ""
+		if caps.DecisionModel == "" {
+			why = cmp.Or(why, caps.DecisionUnavailable)
+			continue
 		}
-		why = cmp.Or(why, caps.DecisionUnavailable)
+		// Capabilities.DecisionModel is the default's name, not an ID to ask with.
+		id, shown = m.mindMapDecisionModelLocked(name), caps.DecisionModel
+		if caps.DecisionModels != nil {
+			for _, choice := range *caps.DecisionModels {
+				if choice.ID == id {
+					shown = cmp.Or(choice.Name, choice.ID)
+				}
+			}
+		}
+		return id, shown, ""
 	}
 	return "", "", cmp.Or(why, "no provider has a decision model")
 }
@@ -175,8 +186,8 @@ func (m *Manager) MindMapStatus() (MindMapStatus, error) {
 		return MindMapStatus{}, err
 	}
 	m.mu.Lock()
-	_, model, why := m.mindMapDeciderLocked()
-	out := MindMapStatus{DecisionModel: model, ProjectID: m.mindMapProjectLocked()}
+	_, shown, why := m.mindMapDeciderLocked()
+	out := MindMapStatus{DecisionModel: shown, ProjectID: m.mindMapProjectLocked()}
 	m.mu.Unlock()
 	switch err := mindMapMaskAvailable(); {
 	case err != nil:
@@ -328,7 +339,7 @@ func (m *Manager) mindMapRun(ctx context.Context, taskID string, call agentapi.H
 func (m *Manager) mindMapJudge(taskID string) mindmap.Judge {
 	return func(ctx context.Context, statement string, questions map[string]mindmap.Question) (map[string]map[string]float64, string, error) {
 		m.mu.Lock()
-		_, model, why := m.mindMapDeciderLocked()
+		model, _, why := m.mindMapDeciderLocked()
 		m.mu.Unlock()
 		if why != "" {
 			return nil, "", errors.New("no decision model is available: " + why)
