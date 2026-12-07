@@ -121,6 +121,17 @@ func TestMindMapRun(t *testing.T) {
 		}
 		return false
 	}
+	// The run's folder is inside uam's private folder: only a run Thread
+	// uses it without asking, and the database beside it stays private.
+	asks := func(thread, path string) bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.neverAutoLocked(m.sessions[thread], &interaction{Interaction: agentapi.Interaction{Files: []string{path}}})
+	}
+	batchFile, database := filepath.Join(workdir, "runs", "1", "r1-b000.json"), filepath.Join(filepath.Dir(workdir), "mindmap.db")
+	if asks(run.ID, batchFile) || !asks(own.ID, batchFile) || !asks(run.ID, database) {
+		t.Fatalf("asks: run Thread batch %v, own Thread batch %v, run Thread database %v", asks(run.ID, batchFile), asks(own.ID, batchFile), asks(run.ID, database))
+	}
 	if has(ownTools) || !has(runTools) || mode != "yolo" {
 		t.Fatalf("uam_mindmap: own Thread %v, run Thread %v, mode %s", has(ownTools), has(runTools), mode)
 	}
