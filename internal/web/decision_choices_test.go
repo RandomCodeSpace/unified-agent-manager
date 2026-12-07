@@ -101,7 +101,7 @@ func TestDecideChoicesAnswers(t *testing.T) {
 	if len(asked) != 1 || asked[0].Model != "d2" || asked[0].Purpose != "mind-map" || len(asked[0].Questions) != 2 {
 		t.Fatalf("asked = %+v", asked)
 	}
-	if c := m.UtilityLog(0, 10).Calls[0]; c.Purpose != "decision-mind-map" || c.Model != "decider" || c.Valid == nil || !*c.Valid || c.Outcome != utilityOK {
+	if c := m.UtilityLog(0, 10).Calls[0]; c.Purpose != "decision-mind-map" || c.Model != "decider" || c.Valid == nil || !*c.Valid || c.Outcome != utilityOK || c.Answer != "kind=explained 0.80" {
 		t.Fatalf("log = %+v", c)
 	}
 	for name, probs := range map[string]map[string]map[string]float64{

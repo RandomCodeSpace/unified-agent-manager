@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"regexp"
@@ -314,11 +315,33 @@ func (m *Manager) DecideChoices(ctx context.Context, req ChoicesRequest) (Choice
 		}, func(call *UtilityCall, _ string, err error) {
 			call.Model = answer.Model
 			logDecision(call, DecisionResult{}, err)
+			if err == nil {
+				call.Answer = choicesSummary(result, req.Questions)
+			}
 		})
 	if err != nil {
 		return ChoicesResult{}, err
 	}
 	return result, nil
+}
+
+// choicesSummary is the log's line of an answer: each question's likeliest
+// option and its probability, in the order asked. Option IDs only, so no
+// text of the options reaches the log.
+func choicesSummary(result ChoicesResult, questions []ChoiceQuestion) string {
+	var parts []string
+	for _, q := range questions {
+		best, top := "", -1.0
+		for _, o := range q.Options {
+			if p, ok := result.Probabilities[q.Name][o.ID]; ok && p > top {
+				best, top = o.ID, p
+			}
+		}
+		if best != "" {
+			parts = append(parts, fmt.Sprintf("%s=%s %.2f", q.Name, best, top))
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 // mindMapDecisionModelLocked is the decision model Settings name for the
