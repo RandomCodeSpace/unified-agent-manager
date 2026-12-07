@@ -334,21 +334,12 @@ func TestSDKClientAdapterRequests(t *testing.T) {
 		t.Fatalf("ReadEvents = %+v, %v", res, err)
 	}
 
-	// Import needs both probes; a missing journal still proves the method.
-	if !a.ImportSupported(ctx) {
-		t.Fatal("ImportSupported = false with both methods answering")
-	}
-	rt.fail("sessions.readPersistedEvents", "journal is unavailable for this session")
-	if !a.ImportSupported(ctx) {
-		t.Fatal("ImportSupported = false for a missing journal")
-	}
+	// Import is not probed: minCLIVersion guarantees both methods, so a
+	// failing one neither costs a request nor turns Import off.
 	rt.fail("sessions.readPersistedEvents", "unknown method")
-	if a.ImportSupported(ctx) {
-		t.Fatal("ImportSupported = true without journal reads")
-	}
 	rt.fail("sessions.checkInUse", "unknown method")
-	if _, err := a.CheckInUse(ctx, nil); err == nil || a.ImportSupported(ctx) {
-		t.Fatalf("CheckInUse err %v; ImportSupported without in-use checks", err)
+	if _, err := a.CheckInUse(ctx, nil); err == nil || !a.ImportSupported(ctx) {
+		t.Fatalf("CheckInUse err %v; ImportSupported probed the CLI", err)
 	}
 
 	rt.set("session.create", `{"sessionId":"s-1"}`)
@@ -509,6 +500,15 @@ func TestSDKSessionAdapterRequests(t *testing.T) {
 	if ok, err := s.RespondPermission(ctx, "req-1", rpc.PermissionDecision(&rpc.PermissionDecisionReject{})); !ok || err != nil || rt.last("session.permissions.handlePendingPermissionRequest")["requestId"] != "req-1" {
 		t.Fatalf("RespondPermission = %v, %v", ok, err)
 	}
+	if dc, sent := rt.last("session.permissions.handlePendingPermissionRequest")["decisionContext"]; sent {
+		t.Fatalf("unattributed decision sent a context: %v", dc)
+	}
+	if ok, err := s.RespondPermissionAs(ctx, "req-2", &rpc.PermissionDecisionReject{}, humanDecision()); !ok || err != nil {
+		t.Fatalf("RespondPermissionAs = %v, %v", ok, err)
+	}
+	if dc, _ := rt.last("session.permissions.handlePendingPermissionRequest")["decisionContext"].(map[string]any); dc["source"] != "human_response" || dc["surface"] != "sdk" || dc["outcome"] != "prompted_user" || dc["responseCapability"] != "interactive" {
+		t.Fatalf("human decision context = %v", dc)
+	}
 	rt.fail("session.permissions.handlePendingPermissionRequest", "not pending")
 	if ok, err := s.RespondPermission(ctx, "req-1", rpc.PermissionDecision(&rpc.PermissionDecisionReject{})); ok || err == nil {
 		t.Fatalf("failed RespondPermission = %v, %v", ok, err)
@@ -541,9 +541,6 @@ func TestSDKSessionAdapterRequests(t *testing.T) {
 	rt.fail("session.tools.initializeAndValidate", "invalid tools")
 	if _, err := s.ToolCatalog(ctx); err == nil {
 		t.Fatal("ToolCatalog hid a failed validation")
-	}
-	if err := s.SetTools(ctx, []rpc.ProtocolExternalToolDefinition{}); err != nil || !reflect.DeepEqual(rt.last("session.tools.set")["tools"], []any{}) {
-		t.Fatalf("SetTools err %v, params %v", err, rt.last("session.tools.set"))
 	}
 
 	if err := s.Disconnect(); err != nil || rt.last("session.detach")["sessionId"] != "s-1" {

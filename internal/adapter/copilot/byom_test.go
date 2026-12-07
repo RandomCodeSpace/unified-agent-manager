@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -314,5 +315,58 @@ func TestBYOMDirectKey(t *testing.T) {
 		if len(providers) != 1 || providers[0].APIKey != "fixture-key" {
 			t.Fatal("direct key did not reach SDK conversation")
 		}
+	}
+}
+
+// AllowRequestRewrites reaches both registries, the session options and
+// session.provider.add, and stays unset unless the owner set it.
+func TestBYOMAllowRequestRewrites(t *testing.T) {
+	t.Parallel()
+	off := false
+	providers, models := byom([]agentapi.CustomModel{
+		{Name: "strict", BaseURL: "https://a.example/v1", ModelID: "m", AllowRequestRewrites: &off},
+		{Name: "plain", BaseURL: "https://b.example/v1", ModelID: "m"},
+	})
+	if len(providers) != 2 || providers[0].AllowRequestRewrites == nil || *providers[0].AllowRequestRewrites || providers[1].AllowRequestRewrites != nil {
+		t.Fatalf("providers = %+v", providers)
+	}
+	req := addProviders(providers, models)
+	if req.Providers[0].AllowRequestRewrites == nil || *req.Providers[0].AllowRequestRewrites || req.Providers[1].AllowRequestRewrites != nil {
+		t.Fatalf("provider.add = %+v", req.Providers)
+	}
+	raw, err := json.Marshal(agentapi.CustomModel{Name: "plain"})
+	if err != nil || strings.Contains(string(raw), "AllowRequestRewrites") {
+		t.Fatalf("unset option serialized: %s, %v", raw, err)
+	}
+}
+
+// Model warnings and custom-model ownership reach the catalog; the name of
+// the configured API key does not.
+func TestWebModelsCarryIssuesAndCustomModel(t *testing.T) {
+	t.Parallel()
+	fc := &fakeClient{models: []rpc.Model{
+		{ID: "plain", Name: "Plain"},
+		{ID: "org-model", Name: "Org", Issues: []rpc.ModelMessage{{Code: "missing_tool_calls", Message: "No tool calls\x1b[31m"}},
+			CustomModel: &rpc.ModelCustomModel{Provider: copilot.String("Azure OpenAI"), OwnerType: copilot.String("organization"), OwnerName: copilot.String("acme"), KeyName: copilot.String("prod-key")}},
+	}}
+	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	models, err := p.Models(context.Background())
+	if err != nil || len(models) != 2 {
+		t.Fatalf("models = %+v, %v", models, err)
+	}
+	if m := models[0]; m.Issues != nil || m.CustomModel != nil {
+		t.Fatalf("plain model = %+v", m)
+	}
+	m := models[1]
+	if len(m.Issues) != 1 || m.Issues[0] != (agentapi.ModelIssue{Code: "missing_tool_calls", Message: "No tool calls"}) {
+		t.Fatalf("issues = %+v", m.Issues)
+	}
+	if m.CustomModel == nil || *m.CustomModel != (agentapi.ModelCustomModel{Provider: "Azure OpenAI", OwnerType: "organization", OwnerName: "acme"}) {
+		t.Fatalf("custom model = %+v", m.CustomModel)
+	}
+	raw, _ := json.Marshal(models)
+	if strings.Contains(string(raw), "prod-key") || strings.Contains(string(raw[:strings.Index(string(raw), "org-model")]), "issues") {
+		t.Fatalf("catalog JSON = %s", raw)
 	}
 }

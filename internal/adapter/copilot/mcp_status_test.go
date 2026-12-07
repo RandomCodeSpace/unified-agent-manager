@@ -168,3 +168,30 @@ func TestMCPStatusMarksOnlyServersThatUseASignIn(t *testing.T) {
 		t.Fatalf("status = %+v", got.Servers)
 	}
 }
+
+func TestMCPStatusIgnoresSubagentEvents(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	h.fs.onEvent(ev("loaded", &rpc.SessionMCPServersLoadedData{Servers: []rpc.MCPServersLoadedServer{
+		{Name: "notes", Status: rpc.MCPServerStatusConnected},
+	}}))
+	before := len(h.sink.all())
+	agentID := "sub-1"
+	for _, e := range []rpc.SessionEventData{
+		&rpc.SessionMCPServersLoadedData{Servers: []rpc.MCPServersLoadedServer{{Name: "other", Status: rpc.MCPServerStatusFailed}}},
+		&rpc.SessionMCPServerStatusChangedData{ServerName: "notes", Status: rpc.MCPServerStatusFailed},
+		&rpc.SessionMCPServerNeedsReconnectData{ServerName: "notes"},
+		&rpc.SessionMCPServerRemovedData{ServerName: "notes"},
+	} {
+		se := ev("sub", e)
+		se.AgentID = &agentID
+		h.fs.onEvent(se)
+	}
+	if len(h.sink.all()) != before {
+		t.Fatalf("subagent MCP events emitted %d extra frames", len(h.sink.all())-before)
+	}
+	got := latestMCPStatus(t, h)
+	if len(got.Servers) != 1 || got.Servers[0].Name != "notes" || got.Servers[0].Status != agentapi.MCPConnected || got.Servers[0].NeedsReconnect {
+		t.Fatalf("subagent events mutated MCP status = %+v", got)
+	}
+}

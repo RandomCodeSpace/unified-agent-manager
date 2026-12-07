@@ -150,7 +150,7 @@ func TestNativeChangesMissingMethodIsUnsupportedButTransportFailureIsNot(t *test
 		unsupported bool
 	}{
 		{"missing RPC", &copilot.RPCError{Code: -32601, Message: "missing"}, true},
-		{"older CLI", &copilot.RPCError{Code: -32000, Message: "Unhandled method session.workspaces.diff"}, true},
+		{"non-32601 RPC error", &copilot.RPCError{Code: -32000, Message: "Unhandled method session.workspaces.diff"}, false},
 		{"transport", errors.New("connection lost: method not found in transport log"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

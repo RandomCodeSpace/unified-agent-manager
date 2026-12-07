@@ -14,6 +14,9 @@ type ConfigurationDefinition struct {
 	Path          string `json:"path,omitempty"`
 	Enabled       *bool  `json:"enabled,omitempty"`
 	UserInvocable *bool  `json:"user_invocable,omitempty"`
+	// ManagedEnabled is the enabled state enterprise managed settings force
+	// on a hook; nil when they do not control it.
+	ManagedEnabled *bool `json:"managed_enabled,omitempty"`
 }
 
 // ConfigurationCatalog is metadata only. Diagnostics mean discovery was

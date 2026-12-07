@@ -76,7 +76,6 @@ type fakeClient struct {
 	catalogErr    error
 	catalogHook   func(read int)
 	toolCatalogs  []fakeToolCatalog
-	setToolErrors []error
 	// expireRead makes the read with that number (from 1) append grow to
 	// the journal and report its cursor expired, as when the CLI replaced
 	// the journal a read had pinned.
@@ -205,7 +204,7 @@ func (f *fakeClient) CreateSession(_ context.Context, cfg *copilot.CreateSession
 	if id == "" {
 		id = fmt.Sprintf("created-%d", len(f.sessions)+1)
 	}
-	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnElicitationRequest, perm: cfg.Permissions.OnRequest, reply: f.reply, catalog: f.catalog, catalogErr: f.catalogErr, catalogHook: f.catalogHook, toolCatalogs: f.toolCatalogs, setToolErrors: f.setToolErrors, permMode: f.permMode, permCaps: f.permCaps, agents: f.agents, modelErr: f.switchErr}
+	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnAttributedElicitationRequest, perm: cfg.Permissions.OnRequest, reply: f.reply, catalog: f.catalog, catalogErr: f.catalogErr, catalogHook: f.catalogHook, toolCatalogs: f.toolCatalogs, permMode: f.permMode, permCaps: f.permCaps, agents: f.agents, modelErr: f.switchErr}
 	f.create = append(f.create, cfg)
 	f.sessions = append(f.sessions, s)
 	if f.wrap != nil {
@@ -220,7 +219,7 @@ func (f *fakeClient) ResumeSession(_ context.Context, id string, cfg *copilot.Re
 	if f.resumeErr != nil {
 		return nil, f.resumeErr
 	}
-	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnElicitationRequest, perm: cfg.Permissions.OnRequest, catalog: f.catalog, catalogErr: f.catalogErr, toolCatalogs: f.toolCatalogs, setToolErrors: f.setToolErrors, todoRows: f.todos, permMode: f.permMode, permCaps: f.permCaps, agents: f.agents, modelErr: f.switchErr}
+	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnAttributedElicitationRequest, perm: cfg.Permissions.OnRequest, catalog: f.catalog, catalogErr: f.catalogErr, toolCatalogs: f.toolCatalogs, todoRows: f.todos, permMode: f.permMode, permCaps: f.permCaps, agents: f.agents, modelErr: f.switchErr}
 	f.resume = append(f.resume, cfg)
 	f.sessions = append(f.sessions, s)
 	if f.wrap != nil {
@@ -248,7 +247,7 @@ type fakeSession struct {
 	workspace string
 	onEvent   copilot.SessionEventHandler
 	askUser   copilot.AttributedUserInputHandler
-	elicit    copilot.ElicitationHandler
+	elicit    copilot.AttributedElicitationHandler
 	perm      copilot.PermissionHandlerFunc
 
 	mu        sync.Mutex
@@ -306,18 +305,12 @@ type fakeSession struct {
 	catalogReads      int
 	catalogHook       func(read int) // runs during catalog read number read, from 0
 	toolCatalogs      []fakeToolCatalog
-	setToolErrors     []error
-	setTools          [][]rpc.ProtocolExternalToolDefinition
 	toolCalls         []string
-	// staleTools models CLI 1.0.93: from a turn's start, the catalog keeps
-	// the tools the turn started with until an agent change builds the tool
-	// set again; held marks that.
-	staleTools, held bool
-	permMode         func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error)
-	permModes        []*rpc.PermissionsSetModeRequest
-	permCaps         func() (*rpc.PermissionsCapabilities, error)
-	permCapReads     int
-	sentAtPermMode   int // sends before the first permission mode change
+	permMode          func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error)
+	permModes         []*rpc.PermissionsSetModeRequest
+	permCaps          func() (*rpc.PermissionsCapabilities, error)
+	permCapReads      int
+	sentAtPermMode    int // sends before the first permission mode change
 	// configure answers ConfigurePermissions, nil succeeds; configures are
 	// the requests it got.
 	configure  func(*rpc.PermissionsConfigureParams) (*rpc.PermissionsConfigureResult, error)
@@ -359,16 +352,7 @@ func (s *fakeSession) ToolCatalog(ctx context.Context) ([]rpc.CurrentToolMetadat
 	if i < len(s.toolCatalogs) {
 		return s.toolCatalogs[i].tools, s.toolCatalogs[i].err
 	}
-	if s.clearedLocked() && !s.held {
-		return []rpc.CurrentToolMetadata{}, nil
-	}
 	return s.catalog, s.catalogErr
-}
-
-// clearedLocked reports whether the latest set cleared uam's tools.
-func (s *fakeSession) clearedLocked() bool {
-	n := len(s.setTools)
-	return n > 0 && len(s.setTools[n-1]) == 0
 }
 
 func (s *fakeSession) CurrentAgent(ctx context.Context) (*rpc.AgentInfo, error) {
@@ -392,7 +376,7 @@ func (s *fakeSession) SelectAgent(ctx context.Context, id string) (*rpc.AgentInf
 	}
 	for _, agent := range s.agents {
 		if agent.ID == id {
-			s.agent, s.held = &agent, false
+			s.agent = &agent
 			if agent.Model != nil {
 				s.current.ModelID = agent.Model
 			}
@@ -415,26 +399,7 @@ func (s *fakeSession) DeselectAgent(ctx context.Context) error {
 	if s.deselectErr != nil {
 		return s.deselectErr
 	}
-	s.agent, s.held = nil, false
-	return nil
-}
-
-func (s *fakeSession) SetTools(ctx context.Context, tools []rpc.ProtocolExternalToolDefinition) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	stage := "restore"
-	if len(tools) == 0 {
-		stage = "clear"
-	}
-	s.toolCalls = append(s.toolCalls, stage)
-	i := len(s.setTools)
-	s.setTools = append(s.setTools, tools)
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if i < len(s.setToolErrors) {
-		return s.setToolErrors[i]
-	}
+	s.agent = nil
 	return nil
 }
 
@@ -527,9 +492,6 @@ func (s *fakeSession) Send(_ context.Context, msg copilot.MessageOptions) (strin
 	s.sent = append(s.sent, msg.Prompt)
 	s.modes = append(s.modes, msg.Mode)
 	s.msgs = append(s.msgs, msg)
-	if s.staleTools {
-		s.held = !s.clearedLocked()
-	}
 	id := fmt.Sprintf("msg-%d", len(s.sent))
 	if s.returnID != nil {
 		id = *s.returnID
@@ -1026,12 +988,20 @@ func TestWebTurnStates(t *testing.T) {
 	if got := turn(); got.State != agentapi.TurnFailed || got.Error != "rate limited retry later" {
 		t.Fatalf("failed turn = %+v", got)
 	}
+	// A request too large for the model says what to do about it.
+	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "big"})
+	h.fs.onEvent(ev("err2", &rpc.SessionErrorData{ErrorType: "query", ErrorCode: copilot.String(requestTooLarge), Message: "Request too large"}))
+	h.fs.onEvent(ev("i2b", &rpc.SessionIdleData{}))
+	if got := turn(); got.State != agentapi.TurnFailed || !strings.HasPrefix(got.Error, "Request too large The request is too large") || !strings.Contains(got.Error, "Compact the conversation") ||
+		got.Failure == nil || got.Failure.Code != requestTooLarge {
+		t.Fatalf("too-large turn = %+v", got)
+	}
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "third"})
 	h.fs.onEvent(ev("i3", &rpc.SessionIdleData{}))
 	if got := turn(); got.State != agentapi.TurnCompleted || got.Error != "" {
 		t.Fatalf("completed turn = %+v", got)
 	}
-	if strings.Join(h.fs.sent, ",") != "hi,again,third" {
+	if strings.Join(h.fs.sent, ",") != "hi,again,big,third" {
 		t.Fatalf("sent = %v", h.fs.sent)
 	}
 }

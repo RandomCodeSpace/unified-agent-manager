@@ -197,10 +197,12 @@ func (p *webProvider) SignIn(ctx context.Context, token string) (agentapi.Accoun
 	res, err := ac.Login(lctx, &rpc.AccountLoginRequest{Host: githubHost, Token: token})
 	cancel()
 	if err != nil {
-		msg := strings.ReplaceAll(err.Error(), token, "[token]")
-		if isRPCError(err) {
-			return agentapi.Account{}, fmt.Errorf("%w: %s", agentapi.ErrSignInRejected, rpcText(errors.New(msg)))
+		if rpcErr, ok := errors.AsType[*copilot.RPCError](err); ok {
+			redacted := *rpcErr
+			redacted.Message = strings.ReplaceAll(redacted.Message, token, "[token]")
+			return agentapi.Account{}, fmt.Errorf("%w: %s", agentapi.ErrSignInRejected, rpcText(&redacted))
 		}
+		msg := strings.ReplaceAll(err.Error(), token, "[token]")
 		return agentapi.Account{}, fmt.Errorf("sign in to Copilot: %s", rpcText(errors.New(msg)))
 	}
 	p.signInChanged()
@@ -286,11 +288,19 @@ func accountSource(authType string) string {
 
 // rpcText is an RPC error's message without the JSON-RPC wrapping.
 func rpcText(err error) string {
-	msg := err.Error()
-	if _, after, ok := strings.Cut(msg, "failed with message: "); ok {
-		msg = after
+	if rpcErr, ok := errors.AsType[*copilot.RPCError](err); ok {
+		msg := rpcErr.Message
+		if _, after, ok := strings.Cut(msg, "failed with message: "); ok {
+			msg = after
+		}
+		if clean := cleanText(msg); clean != "" {
+			return clean
+		}
 	}
-	return cleanText(msg)
+	if _, after, ok := strings.Cut(err.Error(), "failed with message: "); ok {
+		return cleanText(after)
+	}
+	return strings.TrimSpace(errText(err))
 }
 
 func cleanText(s string) string {

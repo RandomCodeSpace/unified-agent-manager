@@ -366,6 +366,11 @@ type CustomModel struct {
 	WireAPI   string
 	APIKeyEnv string
 	APIKey    string `json:"-"`
+	// AllowRequestRewrites, when false, stops the provider's runtime from
+	// compacting, truncating or stripping a request to fit the model's
+	// window; nil keeps the provider default (allowed). Like BaseURL it is
+	// per connection: the first model of a Name decides.
+	AllowRequestRewrites *bool `json:",omitempty"`
 }
 
 // SelectionID is the model's ID among the provider's models.
@@ -588,6 +593,29 @@ type Model struct {
 	// Prices are the model's token prices; nil when the provider reports
 	// none.
 	Prices *Prices `json:"prices,omitempty"`
+	// Issues are the provider's warnings about the model, such as a custom
+	// model without tool calls; the model stays selectable.
+	Issues []ModelIssue `json:"issues,omitempty"`
+	// CustomModel is set for a model an organization or enterprise
+	// configured, nil for a standard one.
+	CustomModel *ModelCustomModel `json:"custom_model,omitempty"`
+}
+
+// ModelIssue is one provider warning about a model. Code is the provider's
+// stable identifier (missing_tool_calls, client_version_deprecated); show
+// Message for a code the caller does not know.
+type ModelIssue struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// ModelCustomModel says who owns an organization's or enterprise's custom
+// model. OwnerType is the provider's word, such as "enterprise" or
+// "organization"; Provider is the upstream label, such as "Azure OpenAI".
+type ModelCustomModel struct {
+	Provider  string `json:"provider,omitempty"`
+	OwnerType string `json:"owner_type,omitempty"`
+	OwnerName string `json:"owner_name,omitempty"`
 }
 
 // Prices are a model's token prices in AI Credits, the unit of
@@ -1617,11 +1645,9 @@ type Turn struct {
 	// Reason is the provider's code for why a TurnCancelled turn stopped,
 	// such as "autopilot_credit_limit"; "" when it gave none.
 	Reason string `json:"reason,omitempty"`
-	// ReadOnceHits counts the repeat views the provider's read-once replaced
-	// in the turn; StallGaveUp is set when a second model stall ended it.
-	// Only uam's own counts read them.
-	ReadOnceHits int  `json:"-"`
-	StallGaveUp  bool `json:"-"`
+	// StallGaveUp is set when a second model stall ended the turn.
+	// Only uam's own counts read it.
+	StallGaveUp bool `json:"-"`
 	// CacheBreaks counts, by the provider's primary reason, the times a
 	// cached prompt prefix was lost since the last turn ended;
 	// CacheBreakTokens totals the tokens that were cached before each.

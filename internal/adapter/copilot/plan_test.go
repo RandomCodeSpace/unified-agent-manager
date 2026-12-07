@@ -22,11 +22,11 @@ type earlyPlanClient struct {
 	*fakeClient
 	t    *testing.T
 	sink *recSink
-	done chan copilot.ExitPlanModeResult
+	done chan copilot.AttributedExitPlanModeResult
 	fail bool
 }
 
-func (f *earlyPlanClient) review(handler copilot.ExitPlanModeRequestHandler) {
+func (f *earlyPlanClient) review(handler copilot.AttributedExitPlanModeRequestHandler) {
 	go func() {
 		result, _ := handler(copilot.ExitPlanModeRequest{PlanContent: "# Early plan", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{})
 		f.done <- result
@@ -35,7 +35,7 @@ func (f *earlyPlanClient) review(handler copilot.ExitPlanModeRequestHandler) {
 }
 
 func (f *earlyPlanClient) CreateSession(ctx context.Context, cfg *copilot.CreateSessionOptions) (sdkSession, error) {
-	f.review(cfg.Interaction.OnExitPlanModeRequest)
+	f.review(cfg.Interaction.OnAttributedExitPlanModeRequest)
 	if f.fail {
 		return nil, errors.New("create failed after callback registration")
 	}
@@ -43,7 +43,7 @@ func (f *earlyPlanClient) CreateSession(ctx context.Context, cfg *copilot.Create
 }
 
 func (f *earlyPlanClient) ResumeSession(ctx context.Context, id string, cfg *copilot.ResumeSessionOptions) (sdkSession, error) {
-	f.review(cfg.Interaction.OnExitPlanModeRequest)
+	f.review(cfg.Interaction.OnAttributedExitPlanModeRequest)
 	if f.fail {
 		return nil, errors.New("resume failed after callback registration")
 	}
@@ -56,7 +56,7 @@ func TestWebPlanOpenFailureReleasesEarlyReview(t *testing.T) {
 		for _, usageFailure := range []bool{false, true} {
 			t.Run(fmt.Sprintf("resume=%t/usage=%t", resumed, usageFailure), func(t *testing.T) {
 				sink := &recSink{}
-				fc := &earlyPlanClient{fakeClient: &fakeClient{}, t: t, sink: sink, done: make(chan copilot.ExitPlanModeResult, 1), fail: !usageFailure}
+				fc := &earlyPlanClient{fakeClient: &fakeClient{}, t: t, sink: sink, done: make(chan copilot.AttributedExitPlanModeResult, 1), fail: !usageFailure}
 				p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 				t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 				if usageFailure {
@@ -88,7 +88,7 @@ func TestWebPlanEarlyResumeReviewUsesExistingNativeRevisions(t *testing.T) {
 	fc := &earlyPlanClient{fakeClient: &fakeClient{journal: []copilot.SessionEvent{
 		ev("prior", &rpc.ExitPlanModeRequestedData{RequestID: "prior", PlanContent: "# Prior"}),
 		ev("current", &rpc.ExitPlanModeRequestedData{RequestID: "current", PlanContent: "# Early plan"}),
-	}}, t: t, sink: sink, done: make(chan copilot.ExitPlanModeResult, 1)}
+	}}, t: t, sink: sink, done: make(chan copilot.AttributedExitPlanModeResult, 1)}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	conv, err := p.Open(t.Context(), agentapi.OpenRequest{ConversationID: "existing", Workdir: "/work", Events: sink})
@@ -161,9 +161,9 @@ func TestWebPlanSettledBodiesReloadFromTheNativeJournal(t *testing.T) {
 	if retained {
 		t.Fatal("settled conversation retains full plan bodies")
 	}
-	done := make(chan copilot.ExitPlanModeResult, 1)
+	done := make(chan copilot.AttributedExitPlanModeResult, 1)
 	go func() {
-		result, _ := h.fc.create[0].Interaction.OnExitPlanModeRequest(copilot.ExitPlanModeRequest{PlanContent: "# Second", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{})
+		result, _ := h.fc.create[0].Interaction.OnAttributedExitPlanModeRequest(copilot.ExitPlanModeRequest{PlanContent: "# Second", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{})
 		done <- result
 	}()
 	waitFor(t, "rehydrated review", func() bool { return pendingPlan(h.sink) != nil })
@@ -277,12 +277,12 @@ func TestWebPlanBlockedRehydrationCannotSurviveExpiryOrANewTurn(t *testing.T) {
 					c.mu.Unlock()
 				}
 				type callbackResult struct {
-					result copilot.ExitPlanModeResult
+					result copilot.AttributedExitPlanModeResult
 					err    error
 				}
 				done := make(chan callbackResult, 1)
 				go func() {
-					result, err := fc.create[0].Interaction.OnExitPlanModeRequest(copilot.ExitPlanModeRequest{PlanContent: "# Next", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{})
+					result, err := fc.create[0].Interaction.OnAttributedExitPlanModeRequest(copilot.ExitPlanModeRequest{PlanContent: "# Next", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{})
 					done <- callbackResult{result, err}
 				}()
 				select {
@@ -412,12 +412,12 @@ func TestWebPlanReviewWaitsForAnExplicitAnswer(t *testing.T) {
 	} {
 		t.Run(string(answer.Action)+answer.Feedback, func(t *testing.T) {
 			h := openWeb(t)
-			callback := h.fc.create[0].Interaction.OnExitPlanModeRequest
-			results := make(chan copilot.ExitPlanModeResult, 1)
+			callback := h.fc.create[0].Interaction.OnAttributedExitPlanModeRequest
+			results := make(chan copilot.AttributedExitPlanModeResult, 1)
 			go func() {
 				result, err := callback(copilot.ExitPlanModeRequest{Summary: "A safe migration", PlanContent: "# Plan\n1. Preserve data.", Actions: []string{"autopilot", "autopilot_fleet", "interactive", "exit_only"}, RecommendedAction: "interactive"}, copilot.ExitPlanModeInvocation{})
 				if err != nil {
-					results <- copilot.ExitPlanModeResult{Feedback: err.Error()}
+					results <- copilot.AttributedExitPlanModeResult{ExitPlanModeResult: copilot.ExitPlanModeResult{Feedback: err.Error()}}
 					return
 				}
 				results <- result
@@ -460,9 +460,9 @@ func TestWebPlanReviewStopAndCloseRefuseImplementation(t *testing.T) {
 	for _, closeTask := range []bool{false, true} {
 		t.Run(map[bool]string{false: "stop", true: "close"}[closeTask], func(t *testing.T) {
 			h := openWeb(t)
-			results := make(chan copilot.ExitPlanModeResult, 1)
+			results := make(chan copilot.AttributedExitPlanModeResult, 1)
 			go func() {
-				result, _ := h.fc.create[0].Interaction.OnExitPlanModeRequest(copilot.ExitPlanModeRequest{PlanContent: "# Plan", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{})
+				result, _ := h.fc.create[0].Interaction.OnAttributedExitPlanModeRequest(copilot.ExitPlanModeRequest{PlanContent: "# Plan", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{})
 				results <- result
 			}()
 			waitFor(t, "pending review", func() bool { return pendingPlan(h.sink) != nil })
@@ -488,7 +488,7 @@ func TestWebPlanReviewStopAndCloseRefuseImplementation(t *testing.T) {
 			if err := h.conv.Respond(context.Background(), id, agentapi.Answer{Plan: &agentapi.PlanAnswer{Action: agentapi.PlanInteractive}}); err == nil {
 				t.Fatal("late approval succeeded")
 			}
-			if result, err := h.fc.create[0].Interaction.OnExitPlanModeRequest(copilot.ExitPlanModeRequest{PlanContent: "Late callback", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{}); err == nil || result.Approved {
+			if result, err := h.fc.create[0].Interaction.OnAttributedExitPlanModeRequest(copilot.ExitPlanModeRequest{PlanContent: "Late callback", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{}); err == nil || result.Approved {
 				t.Fatalf("late review after withdrawal = %+v, %v", result, err)
 			}
 		})
@@ -499,9 +499,9 @@ func TestWebPlanReviewRevisionsAndOfferedActions(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	for i, content := range []string{"# First", "# Second", "# Second"} {
-		results := make(chan copilot.ExitPlanModeResult, 1)
+		results := make(chan copilot.AttributedExitPlanModeResult, 1)
 		go func() {
-			result, _ := h.fc.create[0].Interaction.OnExitPlanModeRequest(copilot.ExitPlanModeRequest{PlanContent: content, Actions: []string{"interactive", "unknown", "interactive"}, RecommendedAction: "autopilot"}, copilot.ExitPlanModeInvocation{})
+			result, _ := h.fc.create[0].Interaction.OnAttributedExitPlanModeRequest(copilot.ExitPlanModeRequest{PlanContent: content, Actions: []string{"interactive", "unknown", "interactive"}, RecommendedAction: "autopilot"}, copilot.ExitPlanModeInvocation{})
 			results <- result
 		}()
 		waitFor(t, "new review", func() bool { return pendingPlan(h.sink) != nil })
@@ -561,7 +561,7 @@ func TestSDKNativePlanModeRequiresReadbackAndNoModelHandoff(t *testing.T) {
 func TestLivePlanReceiptNamesTheReviewItDecided(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
-	callback := h.fc.create[0].Interaction.OnExitPlanModeRequest
+	callback := h.fc.create[0].Interaction.OnAttributedExitPlanModeRequest
 	done := make(chan struct{})
 	go func() {
 		_, _ = callback(copilot.ExitPlanModeRequest{Summary: "Migrate", PlanContent: "# Plan", Actions: []string{"interactive"}}, copilot.ExitPlanModeInvocation{})

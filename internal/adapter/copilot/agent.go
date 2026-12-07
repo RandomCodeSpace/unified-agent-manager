@@ -89,7 +89,10 @@ func sameModel(a, b *rpc.CurrentModel) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return deref(a.ModelID) == deref(b.ModelID) && deref(a.ReasoningEffort) == deref(b.ReasoningEffort) && derefTier(a.ContextTier) == derefTier(b.ContextTier)
+	return deref(a.ModelID) == deref(b.ModelID) &&
+		deref(a.ReasoningEffort) == deref(b.ReasoningEffort) &&
+		deref(a.FusionTier) == deref(b.FusionTier) &&
+		derefTier(a.ContextTier) == derefTier(b.ContextTier)
 }
 
 func derefTier(t *rpc.ContextTier) string {
@@ -131,21 +134,6 @@ func (p *webProvider) abandonOpen(ctx context.Context, client sdkClient, c *conv
 	dctx, cancel := context.WithTimeout(ctx, titleDeleteTimeout)
 	defer cancel()
 	_ = client.DeleteSession(dctx, c.id)
-}
-
-// rebuildTools builds the tool set again for a stale catalog by changing
-// to the agent the session already uses (rebuildTools in declaration.go),
-// keeping the Task's model when that is a custom agent. The caller holds
-// the tool proof.
-func (c *conversation) rebuildTools(ctx context.Context) error {
-	current, err := c.sess.CurrentAgent(ctx)
-	if err != nil {
-		return err
-	}
-	if current == nil {
-		return c.sess.DeselectAgent(ctx)
-	}
-	return c.endIfModelNotKept(ctx, c.selectAgentKeepingModel(ctx, current.ID))
 }
 
 // SelectAgent selects id for the next turns, or the default agent for "",

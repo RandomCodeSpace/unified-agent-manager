@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -277,14 +278,14 @@ func (c *conversation) releaseTurnLocked() {
 }
 
 // ReadTodos reads the session's todo rows through the experimental plan
-// RPCs: with their dependencies, else, from a CLI that refuses that, the
-// rows alone.
+// RPCs: with their dependencies, else, from a CLI without that method
+// (-32601), the rows alone.
 func (a sdkSessionAdapter) ReadTodos(ctx context.Context) (*rpc.PlanReadSQLTodosWithDependenciesResult, error) {
 	res, err := a.s.RPC.Plan.ReadSqlTodosWithDependencies(ctx)
 	if err == nil {
 		return res, nil
 	}
-	if !isRPCError(err) {
+	if rpcErr, ok := errors.AsType[*copilot.RPCError](err); !ok || rpcErr.Code != -32601 {
 		return nil, err
 	}
 	rows, err := a.s.RPC.Plan.ReadSqlTodos(ctx)

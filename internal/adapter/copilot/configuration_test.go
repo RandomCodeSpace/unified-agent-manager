@@ -86,7 +86,7 @@ func TestConfigurationDiscoveryHooksAndInstructionsMetadata(t *testing.T) {
 	hookFile, plugin, disableKey, project := "/home/user/.copilot/hooks/audit.json", "audit-plugin", "private-disable-hash", "/project"
 	description, global := "private instruction description", "/home/user/.copilot/copilot-instructions.md"
 	client := &configurationFakeClient{fakeClient: &fakeClient{},
-		hooks: &rpc.HooksDiscoverResult{Hooks: []rpc.DiscoveredHook{{ID: "hook-one", HookType: rpc.HookTypePreToolUse, Origin: rpc.HookOriginUser, Source: &hookFile, DisableKey: &disableKey}, {ID: "hook-two", HookType: rpc.HookTypeSessionStart, Origin: rpc.HookOriginPlugin, Source: &plugin, Enabled: true}}, Errors: []string{"Hook file could not be parsed"}, Warnings: []string{"Recoverable hook warning"}},
+		hooks: &rpc.HooksDiscoverResult{Hooks: []rpc.DiscoveredHook{{ID: "hook-one", HookType: rpc.HookTypePreToolUse, Origin: rpc.HookOriginUser, Source: &hookFile, DisableKey: &disableKey}, {ID: "hook-two", HookType: rpc.HookTypeSessionStart, Origin: rpc.HookOriginPlugin, Source: &plugin, Enabled: true, ManagedDesiredEnabled: copilot.Bool(true)}}, Errors: []string{"Hook file could not be parsed"}, Warnings: []string{"Recoverable hook warning"}},
 		instructions: &rpc.ServerInstructionSourceList{Sources: []rpc.InstructionSource{
 			{ID: "repo", Label: "Repository instructions", Location: rpc.InstructionSourceLocationRepository, SourcePath: ".github/copilot-instructions.md", ProjectPath: &project, Content: "private instruction content", Description: &description, ApplyTo: []string{"**/*.go"}, Type: rpc.InstructionSourceTypeRepo},
 			{ID: "home", Label: "Personal instructions", Location: rpc.InstructionSourceLocationUser, SourcePath: global, Content: "private home content", Type: rpc.InstructionSourceTypeHome},
@@ -104,6 +104,9 @@ func TestConfigurationDiscoveryHooksAndInstructionsMetadata(t *testing.T) {
 	}
 	if second.Path != "" || second.Description != plugin || second.Source != "plugin" || second.Enabled == nil || !*second.Enabled {
 		t.Fatalf("pathless hook metadata = %+v", second)
+	}
+	if first.ManagedEnabled != nil || second.ManagedEnabled == nil || !*second.ManagedEnabled {
+		t.Fatalf("managed hook state = %v, %v", first.ManagedEnabled, second.ManagedEnabled)
 	}
 	if !slices.Equal(hooks.Warnings, []string{"Hook file could not be parsed"}) {
 		t.Fatalf("hook diagnostics = %v", hooks.Warnings)

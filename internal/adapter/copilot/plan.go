@@ -178,14 +178,14 @@ func planAction(raw string) agentapi.PlanAction {
 // reviewPlan is the sole response owner for the SDK's native review. It
 // answers by returning, so it waits like askUser rather than answering out of
 // band by request ID; requested/completed events never answer it a second time.
-func (c *conversation) reviewPlan(req copilot.ExitPlanModeRequest, _ copilot.ExitPlanModeInvocation) (copilot.ExitPlanModeResult, error) {
+func (c *conversation) reviewPlan(req copilot.ExitPlanModeRequest, _ copilot.ExitPlanModeInvocation) (copilot.AttributedExitPlanModeResult, error) {
 	if len(req.PlanContent) > maxPlanContent {
-		return copilot.ExitPlanModeResult{Feedback: "The plan is too large for web review. Shorten it before requesting approval."}, nil
+		return copilot.AttributedExitPlanModeResult{ExitPlanModeResult: copilot.ExitPlanModeResult{Feedback: "The plan is too large for web review. Shorten it before requesting approval."}}, nil
 	}
 	c.mu.Lock()
 	if c.closed || c.planStopped {
 		c.mu.Unlock()
-		return copilot.ExitPlanModeResult{}, errNoUser
+		return copilot.AttributedExitPlanModeResult{}, errNoUser
 	}
 	metadata, id, epoch := c.plans, c.id, c.planEpoch
 	c.mu.Unlock()
@@ -210,17 +210,17 @@ func (c *conversation) reviewPlan(req copilot.ExitPlanModeRequest, _ copilot.Exi
 		}
 	}
 	if len(plan.Actions) == 0 {
-		return copilot.ExitPlanModeResult{Feedback: "This runtime offered no supported plan actions. The plan was not approved."}, nil
+		return copilot.AttributedExitPlanModeResult{ExitPlanModeResult: copilot.ExitPlanModeResult{Feedback: "This runtime offered no supported plan actions. The plan was not approved."}}, nil
 	}
 	if action := planAction(req.RecommendedAction); slices.Contains(plan.Actions, action) {
 		plan.Recommended = action
 	}
-	in := &interaction{Interaction: agentapi.Interaction{ID: "plan-" + rand.Text(), Kind: agentapi.InteractionPlanReview, Title: "Plan ready", State: agentapi.InteractionPending, Time: time.Now(), Plan: plan}, planReply: make(chan copilot.ExitPlanModeResult, 1)}
+	in := &interaction{Interaction: agentapi.Interaction{ID: "plan-" + rand.Text(), Kind: agentapi.InteractionPlanReview, Title: "Plan ready", State: agentapi.InteractionPending, Time: time.Now(), Plan: plan}, planReply: make(chan copilot.AttributedExitPlanModeResult, 1)}
 	plan.RequestID = in.ID
 	c.mu.Lock()
 	if c.closed || c.planStopped || c.planEpoch != epoch {
 		c.mu.Unlock()
-		return copilot.ExitPlanModeResult{}, errNoUser
+		return copilot.AttributedExitPlanModeResult{}, errNoUser
 	}
 	c.plans.observe(req.PlanContent)
 	plan.Revision, plan.Previous, plan.PreviousTruncated = c.plans.revision, c.plans.previous, c.plans.previousTruncated
@@ -255,7 +255,8 @@ func (c *conversation) answerPlanLocked(in *interaction, ans agentapi.Answer) er
 		c.act.now.Plan = a.Action != "" && a.Action != agentapi.PlanExitOnly
 		c.emitActivityLocked()
 	}
-	in.planReply <- copilot.ExitPlanModeResult{Approved: a.Action != "", SelectedAction: string(a.Action), Feedback: a.Feedback}
+	// Only a person answers a review (Auto is refused above).
+	in.planReply <- copilot.AttributedExitPlanModeResult{ExitPlanModeResult: copilot.ExitPlanModeResult{Approved: a.Action != "", SelectedAction: string(a.Action), Feedback: a.Feedback}, DecisionContext: humanDecision()}
 	return nil
 }
 
@@ -319,7 +320,7 @@ func (c *conversation) expirePlansLocked() {
 		clearPlanBody(in)
 		c.emitInteractionLocked(in)
 		c.answeredPlanLocked(answeredPlan{id: in.ID, feedback: planCancelled})
-		in.planReply <- copilot.ExitPlanModeResult{Feedback: planCancelled}
+		in.planReply <- copilot.AttributedExitPlanModeResult{ExitPlanModeResult: copilot.ExitPlanModeResult{Feedback: planCancelled}}
 	}
 	c.plans.dropBodies()
 }

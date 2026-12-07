@@ -74,7 +74,7 @@ Part of [[guide/index]].
   the selection succeeded or try to roll it back. The next explicit send
   must first restore the recorded settings successfully.
 - **Detached shells (Copilot).** UAM reads detached shells via the typed
-  `tasks.list` RPC (`copilot-sdk/go/v2`, requiring Copilot CLI 1.0.115+).
+  `tasks.list` RPC (`copilot-sdk/go/v2`, requiring Copilot CLI 1.0.121+).
   Once a turn is stopped while a detached shell is running, Copilot CLI 1.0.117+
   refuses to cancel that shell through UAM (see [[guide/threads#Stop turn]]).
   When a `tasks.list` read fails, the background-tasks chip shows

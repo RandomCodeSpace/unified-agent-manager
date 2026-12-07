@@ -61,9 +61,6 @@ func (c *conversation) observeMCPStatusLocked(ev copilot.SessionEvent, agentID s
 	snapshot.Supported = true
 	switch d := ev.Data.(type) {
 	case *rpc.SessionMCPServersLoadedData:
-		if agentID != "" {
-			return true
-		}
 		snapshot = agentapi.MCPStatusSnapshot{Supported: true, Ready: true, Servers: []agentapi.MCPServerStatus{}}
 		for _, s := range d.Servers {
 			auth := s.Status == rpc.MCPServerStatusNeedsAuth
@@ -77,9 +74,6 @@ func (c *conversation) observeMCPStatusLocked(ev copilot.SessionEvent, agentID s
 			boundedMCPStatus(&snapshot, row)
 		}
 	case *rpc.SessionMCPServerStatusChangedData:
-		if agentID != "" {
-			return true
-		}
 		row := agentapi.MCPServerStatus{Name: d.ServerName}
 		if i := slices.IndexFunc(snapshot.Servers, func(s agentapi.MCPServerStatus) bool { return s.Name == d.ServerName }); i >= 0 {
 			row = snapshot.Servers[i]
@@ -92,9 +86,6 @@ func (c *conversation) observeMCPStatusLocked(ev copilot.SessionEvent, agentID s
 		}
 		boundedMCPStatus(&snapshot, row)
 	case *rpc.SessionMCPServerNeedsReconnectData:
-		if agentID != "" {
-			return true
-		}
 		row := agentapi.MCPServerStatus{Name: d.ServerName, Status: agentapi.MCPNotConfigured}
 		if i := slices.IndexFunc(snapshot.Servers, func(s agentapi.MCPServerStatus) bool { return s.Name == d.ServerName }); i >= 0 {
 			row = snapshot.Servers[i]
@@ -102,9 +93,6 @@ func (c *conversation) observeMCPStatusLocked(ev copilot.SessionEvent, agentID s
 		row.NeedsReconnect = true
 		boundedMCPStatus(&snapshot, row)
 	case *rpc.SessionMCPServerRemovedData:
-		if agentID != "" {
-			return true
-		}
 		snapshot.Servers = slices.DeleteFunc(snapshot.Servers, func(s agentapi.MCPServerStatus) bool { return s.Name == d.ServerName })
 	default:
 		return false
@@ -165,7 +153,7 @@ func (c *conversation) MCPTools(ctx context.Context, name string) ([]agentapi.MC
 	}
 	out := make([]agentapi.MCPTool, 0, len(tools))
 	for _, t := range tools {
-		out = append(out, agentapi.MCPTool{Name: t.Name, Description: clip(displaytext.Sanitize(deref(t.Description)), maxErrorText)})
+		out = append(out, mcpTool(t))
 	}
 	return out, nil
 }

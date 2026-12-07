@@ -132,7 +132,7 @@ func TestFusePermissionKindUsesVerifiedCatalog(t *testing.T) {
 	after := append(append([]rpc.CurrentToolMetadata{}, mcp...), rpc.CurrentToolMetadata{Name: declarationToolName})
 	d := newDeclarationTool(func(context.Context, string) (string, error) { return "/tmp/file", nil })
 	defer d.stop()
-	fs := &fakeSession{id: "session", toolCatalogs: []fakeToolCatalog{{tools: mcp}, {tools: after}}}
+	fs := &fakeSession{id: "session", catalog: after}
 	if err := d.catalog(t.Context(), fs, d.tool()); err != nil {
 		t.Fatal(err)
 	}

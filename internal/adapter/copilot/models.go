@@ -42,6 +42,7 @@ func (p *webProvider) Models(ctx context.Context) ([]agentapi.Model, error) {
 			continue
 		}
 		mo := agentapi.Model{ID: m.ID, Name: m.Name, Efforts: append([]string{}, m.SupportedReasoningEfforts...), ContextSizes: []agentapi.ContextSize{}, Media: media(m.Capabilities), CostTier: costTier(m.ModelPickerPriceCategory)}
+		mo.Issues, mo.CustomModel = modelIssues(m.Issues), modelCustom(m.CustomModel)
 		if m.Billing != nil {
 			if d := m.Billing.DiscountPercent; d != nil && *d > 0 && *d <= 100 {
 				mo.DiscountPercent = int(*d)
@@ -322,4 +323,29 @@ func (c *conversation) selectionUncertain(ctx context.Context, err error) error 
 	c.mu.Unlock()
 	_ = c.Close(ctx)
 	return fmt.Errorf("copilot model settings: %s", reason)
+}
+
+// maxModelIssues bounds the warnings kept for one model.
+const maxModelIssues = 8
+
+// modelIssues are the provider's warnings for a model, as display text.
+func modelIssues(in []rpc.ModelMessage) []agentapi.ModelIssue {
+	var out []agentapi.ModelIssue
+	for _, i := range in[:min(len(in), maxModelIssues)] {
+		issue := agentapi.ModelIssue{Code: clip(displaytext.Sanitize(i.Code), 128), Message: clip(displaytext.Sanitize(i.Message), maxErrorText)}
+		if issue.Code != "" || issue.Message != "" {
+			out = append(out, issue)
+		}
+	}
+	return out
+}
+
+// modelCustom is the ownership of an organization's or enterprise's custom
+// model. The name of its configured API key is left out.
+func modelCustom(c *rpc.ModelCustomModel) *agentapi.ModelCustomModel {
+	if c == nil {
+		return nil
+	}
+	label := func(s *string) string { return clip(displaytext.Sanitize(deref(s)), 256) }
+	return &agentapi.ModelCustomModel{Provider: label(c.Provider), OwnerType: label(c.OwnerType), OwnerName: label(c.OwnerName)}
 }

@@ -13,6 +13,8 @@ import (
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 // taskSystem is appended to Copilot's own system message in every Task
@@ -59,9 +61,6 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		return nil, err
 	}
 	c.tools, c.uamTools = gate, uamTools
-	if gate != nil {
-		gate.rebuild = c.rebuildTools
-	}
 	if req.ConversationID == "" {
 		c.selected = req.Model
 	}
@@ -75,6 +74,12 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	custom := p.customModels()
 	providers, models := byom(custom)
 	c.byom = newRegistered(custom)
+	// Interaction.AutoModeRecovery stays off: CLI 1.0.121 does not report the
+	// capability, and the SDK then fails the open ("the runtime does not
+	// support AutoModeRecovery", probed 2026-12-07). confirmAuto already
+	// meets its contract (it only answers), so it can be enabled as is once
+	// minCLIVersion reaches a CLI that has it.
+	//
 	// Permission requests are answered through the pending-permission RPC
 	// with the request id from the permission.requested event; the SDK
 	// callback only registers this client as the one that decides.
@@ -121,11 +126,11 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			Filesystem:    copilot.CreateSessionFilesystemOptions{TrackFileChanges: copilot.Bool(true)},
 			Permissions:   copilot.SessionPermissionOptions{OnRequest: deferPermission},
 			Interaction: copilot.SessionInteractionOptions{
-				OnAttributedUserInputRequest: c.askUser,
-				OnAutoModeSwitchRequest:      c.confirmAuto,
-				AskUserVariant:               copilot.AskUserVariantLegacy, // forms and links come from elicitations only
-				OnElicitationRequest:         c.elicit,
-				OnExitPlanModeRequest:        c.reviewPlan,
+				OnAttributedUserInputRequest:    c.askUser,
+				OnAutoModeSwitchRequest:         c.confirmAuto,
+				AskUserVariant:                  copilot.AskUserVariantLegacy, // forms and links come from elicitations only
+				OnAttributedElicitationRequest:  c.elicitAttributed,
+				OnAttributedExitPlanModeRequest: c.reviewPlan,
 			},
 			Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{OnPreToolUse: c.preToolUse, OnPostToolUse: c.succeededToolUse, OnPostToolUseFailure: c.failedToolUse, OnUserPromptSubmitted: c.userPromptSubmitted, OnSubagentStart: p.subagentStart}},
 			// Discovery loads what the terminal CLI loads for this directory:
@@ -157,11 +162,11 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			ContinuePendingWork: copilot.Bool(false),
 			Permissions:         copilot.SessionPermissionOptions{OnRequest: deferPermission},
 			Interaction: copilot.SessionInteractionOptions{
-				OnAttributedUserInputRequest: c.askUser,
-				AskUserVariant:               copilot.AskUserVariantLegacy,
-				OnElicitationRequest:         c.elicit,
-				OnAutoModeSwitchRequest:      c.confirmAuto,
-				OnExitPlanModeRequest:        c.reviewPlan,
+				OnAttributedUserInputRequest:    c.askUser,
+				AskUserVariant:                  copilot.AskUserVariantLegacy,
+				OnAttributedElicitationRequest:  c.elicitAttributed,
+				OnAutoModeSwitchRequest:         c.confirmAuto,
+				OnAttributedExitPlanModeRequest: c.reviewPlan,
 			},
 			Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{OnPreToolUse: c.preToolUse, OnPostToolUse: c.succeededToolUse, OnPostToolUseFailure: c.failedToolUse, OnUserPromptSubmitted: c.userPromptSubmitted, OnSubagentStart: p.subagentStart}},
 			// Resumed Tasks discover the same configuration as new ones.
@@ -199,6 +204,11 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	// Under mu: a subagent event may already start a task-list read.
 	c.mu.Lock()
 	c.sess, c.id = sess, sess.ID()
+	if r, ok := sess.(interface {
+		TranscriptRecovery() *copilot.TranscriptRecoveryReport
+	}); ok {
+		c.transcriptRecoveredLocked(r.TranscriptRecovery())
+	}
 	c.checkSchedulesLocked()
 	if runtime, ok := sess.(sandboxSession); ok {
 		// The read outlives the open request.
@@ -258,4 +268,19 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	}
 	c.mu.Unlock()
 	return c, nil
+}
+
+// transcriptRecoveredLocked tells the owner that the resume repaired a damaged
+// journal: the lines it dropped are gone from the conversation.
+func (c *conversation) transcriptRecoveredLocked(r *copilot.TranscriptRecoveryReport) {
+	if r == nil {
+		return
+	}
+	text := fmt.Sprintf("Copilot repaired this conversation's damaged history while resuming it: %d unreadable line(s) were dropped, so some earlier messages may be missing.", len(r.InvalidLineNumbers))
+	if path := displaytext.Sanitize(r.PlannedBackupPath); path != "" {
+		text += " A backup of the original was kept at " + clip(path, 4096) + "."
+	}
+	log.Warn("copilot resume repaired a damaged transcript", "conversation", c.id, "dropped_lines", len(r.InvalidLineNumbers), "session_start_moved", r.SessionStartMoved)
+	it := agentapi.Item{ID: "transcript-recovery:" + c.id, Kind: agentapi.ItemNotice, Time: time.Now(), Text: text}
+	c.emitLocked(agentapi.Event{Kind: agentapi.EventItem, Item: &it})
 }

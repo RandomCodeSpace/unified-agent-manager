@@ -314,3 +314,22 @@ func TestHeldRequestsAreNotReviewedWithTheSettingOffOrOutsideYolo(t *testing.T) 
 	waitResolution(t, m, s.id, "off", reviewedResolution)
 	waitResolution(t, m, s.id, "safe", reviewedResolution)
 }
+
+// Long unread commands up to the 16 KiB Decide limit (and unread commands
+// mentioning ordinary code properties like obj.key / process.env / res.token)
+// remain eligible for held-request auto-review in yolo mode.
+func TestHeldReviewApprovesLongUnreadAndCodePropertyCommands(t *testing.T) {
+	t.Parallel()
+	m, prov, conv, s, _ := heldThread(t)
+	decides(prov, "approve")
+	// 13 KiB exceeds the old 12 KiB bound but fits inside maxHeldEvidence (16 KiB).
+	longUnread := `eval "$BUILD_CMD" # ` + strings.Repeat("x", 13<<10)
+	codeProps := `eval "$BUILD_CMD" # obj.key res.token process.env .env.example`
+	conv.EmitInteraction(heldCommand("long-ok", longUnread))
+	conv.EmitInteraction(heldCommand("props-ok", codeProps))
+	waitResolution(t, m, s.id, "long-ok", reviewedResolution)
+	waitResolution(t, m, s.id, "props-ok", reviewedResolution)
+	if n := len(prov.DecisionRequests()); n != 2 {
+		t.Fatalf("decisions = %d, want 2", n)
+	}
+}

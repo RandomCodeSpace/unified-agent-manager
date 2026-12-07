@@ -99,17 +99,24 @@ func (p *webProvider) releaseClientUsage(client sdkClient) error {
 // Any explicit telemetry environment belongs to the owner, including empty
 // values and disable flags. A nonnil SDK Telemetry would override enablement.
 func usageTelemetry(env []string, homeDir func() (string, error)) (*copilot.TelemetryConfig, error) {
+	copilotHome := ""
 	for _, entry := range env {
-		key, _, _ := strings.Cut(entry, "=")
+		key, val, ok := strings.Cut(entry, "=")
 		if strings.HasPrefix(key, "OTEL_") || strings.HasPrefix(key, "COPILOT_OTEL_") {
 			return nil, nil
 		}
+		if ok && key == "COPILOT_HOME" && val != "" {
+			copilotHome = val
+		}
 	}
-	home, err := homeDir()
-	if err != nil {
-		return nil, fmt.Errorf("locate copilot usage directory: %w", err)
+	if copilotHome == "" {
+		home, err := homeDir()
+		if err != nil {
+			return nil, fmt.Errorf("locate copilot usage directory: %w", err)
+		}
+		copilotHome = filepath.Join(home, ".copilot")
 	}
-	dir := filepath.Join(home, ".copilot", "otel")
+	dir := filepath.Join(copilotHome, "otel")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create copilot usage directory: %w", err)
 	}

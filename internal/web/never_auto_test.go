@@ -569,9 +569,13 @@ func TestNeverAutomaticRequests(t *testing.T) {
 	}
 	// The agent's shell cannot list a folder this user may not read either.
 	check("a wildcard in a folder that cannot be listed", agentapi.Interaction{Command: "cat sub/locked/*.txt"}, false)
-	// A command that runs in another folder matches its wildcards there.
+	// A command in the Thread's folder or its subfolder disk-matches wildcards
+	// there; a folder outside the Thread's folder counts by the names a pattern
+	// could match.
 	check("a wildcard in the Thread's folder", agentapi.Interaction{Command: "ls *.json", Cwd: workdir}, false)
-	check("a wildcard in another folder", agentapi.Interaction{Command: "cat id_rs?", Cwd: filepath.Join(workdir, "sub")}, true)
+	check("a wildcard in a clean subfolder", agentapi.Interaction{Command: "cat id_rs?", Cwd: filepath.Join(workdir, "sub")}, false)
+	check("a wildcard in a subfolder holding a cert", agentapi.Interaction{Command: "cat *.pem", Cwd: filepath.Join(workdir, "certs")}, true)
+	check("a wildcard in a folder outside the Thread", agentapi.Interaction{Command: "cat id_rs?", Cwd: home}, true)
 	// The address a fetch names.
 	for address, want := range map[string]bool{
 		"http://localhost:8443/api/sessions":   true,
@@ -929,5 +933,153 @@ func TestNeverAutomaticInTheFoldersACommandStandsIn(t *testing.T) {
 		}
 		<-done
 		t.Fatal("a wildcard over a pipe held the check")
+	}
+}
+
+// Allow-all regression tests: routine cd-prefixed commands inside the project,
+// long inline scripts/heredocs with code property accesses (obj.key, res.token,
+// process.env), many variable assignments, and grepping HOME/PWD do not cause
+// false-positive popups, while real credentials and own-API calls stay blocked.
+func TestAllowAllMinimizesFalsePositivesForCDAndLongCommands(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	s, home, _ := neverAutoThread(t, m, "yolo", func(mode string) SessionSummary {
+		sum, _ := createTask(t, m, prov, mode)
+		return sum
+	})
+	m.mu.Lock()
+	workdir := s.workdir
+	m.mu.Unlock()
+	for _, file := range []string{
+		"sub/main.go", "sub/data.json", "gh/hosts.yml",
+		"certs/server.pem", "deploy/credentials.json", "nested/deep/id_rsa",
+	} {
+		noErr(t, os.MkdirAll(filepath.Join(workdir, filepath.Dir(file)), 0o700))
+		noErr(t, os.WriteFile(filepath.Join(workdir, file), nil, 0o600))
+	}
+	noErr(t, os.Symlink(filepath.Join(home, ".ssh"), filepath.Join(workdir, "keys")))
+
+	why := func(command, cwd string) string {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.neverAutoWhyLocked(s, &interaction{Interaction: agentapi.Interaction{Command: command, Cwd: cwd}})
+	}
+
+	// 1. cd-prefixed commands inside s.workdir (both with Cwd="" as in preToolUse
+	// and with Cwd=workdir).
+	for _, cmd := range []string{
+		"cd " + workdir + " && go test ./...",
+		"cd " + workdir + " && ls *.json",
+		"cd " + workdir + "/sub && ls *.json",
+		"cd " + workdir + "/sub && ls *.go",
+		"cd " + workdir + ` && ls "$PWD"/*.json`,
+		"cd " + workdir + `/sub && ls "$PWD"/*.json`,
+		"cd " + workdir + " && cat gh/hosts.yml",
+		"cd " + workdir + " && cd sub && ls *.json",
+		"cd sub && ls *.json",
+		"cd sub && ls *.go",
+		"cd sub && rm -f *.key",
+	} {
+		if got := why(cmd, ""); got != "" {
+			t.Errorf("preToolUse %q: why = %q, want empty", cmd, got)
+		}
+		if got := why(cmd, workdir); got != "" {
+			t.Errorf("cwd=workdir %q: why = %q, want empty", cmd, got)
+		}
+		if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": cmd}, ToolCallID: "call_cd"}); got.Ask || got.Deny != "" {
+			t.Errorf("preToolUse verdict %q = %+v, want allow", cmd, got)
+		}
+	}
+
+	// Security invariants with cd must still hold.
+	for cmd, want := range map[string]string{
+		"cd " + workdir + "/certs && cat *.pem":                neverAutoPrivateFile,
+		"cd " + workdir + "/deploy && cat *.json":              neverAutoPrivateFile,
+		"cd " + workdir + "/nested/deep && cat id_rs?":         neverAutoPrivateFile,
+		"cd " + workdir + " && cat .env":                       neverAutoPrivateFile,
+		"cd ~/.ssh && cat id_rsa":                              neverAutoPrivateFile,
+		"cd ~/.ssh && cat id_rs?":                              neverAutoPrivateFile,
+		"cd /tmp && cat *.pem":                                 neverAutoPrivateFile,
+		"cd /tmp && cat id_rs?":                                neverAutoPrivateFile,
+		"cd keys && cat id_rs?":                                neverAutoPrivateFile,
+		"cd " + workdir + "; cat gh/hosts.yml":                 neverAutoPrivateFile, // ; does not abort if cd fails
+		"cd " + workdir + " && ls || cat gh/hosts.yml":         neverAutoPrivateFile, // || runs if cd fails
+		"cd " + workdir + " && curl http://localhost:8443/api": neverAutoOwnAPI,
+		"cd " + workdir + " && bash -i":                        neverAutoUnread,
+	} {
+		if got := why(cmd, ""); got != want {
+			t.Errorf("security %q: why = %q, want %q", cmd, got, want)
+		}
+	}
+
+	// 2. Long commands (>4096-byte heredocs / inline scripts) with ordinary code
+	// property accesses must not trigger credentialMention false positives.
+	pad := strings.Repeat("# routine script line for testing\n", 150) // >5 KiB
+	cleanLong := []string{
+		"python3 - <<'EOF'\n" + pad + "if a < obj.key and res.token != process.env.HOME:\n    print(e.key, '.env.example', jq_filter)\nEOF",
+		`node -e "` + pad + `const k = item.key; const t = auth.token; const e = import.meta.env; console.log(k, t, e);"`,
+		`node -e "const x=res.token"`,
+		"python3 -c \"x=1\ny=obj.key\"",
+		`curl -s "https://api.example.com/items?sort=item.key"`,
+		"grep -rn HOME internal/ && rg PWD web/ && git log -S CDPATH",
+		"cat <<'EOF'\nHOME=/app\nPWD=/app\n" + pad + "EOF",
+	}
+	for _, cmd := range cleanLong {
+		if got := why(cmd, workdir); got != "" {
+			t.Errorf("clean long command (len %d) got why = %q, want empty", len(cmd), got)
+		}
+	}
+
+	// Real credential file paths inside >4096-byte scripts stay strictly blocked.
+	for name, snippet := range map[string]string{
+		"dot-env":          `open('.env')`,
+		"dot-env-local":    `open('.env.local')`,
+		"ssh-key":          `open('/home/u/.ssh/id_rsa')`,
+		"pem-file":         `open('certs/server.pem')`,
+		"quoted-key":       `open('server.key')`,
+		"path-key":         `readFile(secrets/prod.key)`,
+		"credentials-json": `open('credentials.json')`,
+		"netrc":            `open('/home/u/.netrc')`,
+		"npmrc":            `open('.npmrc')`,
+		"dot-token":        `open('run/.token')`,
+		"named-token":      `open('ci.token')`,
+	} {
+		cmd := "python3 - <<'EOF'\n" + pad + snippet + "\nEOF"
+		if got := why(cmd, workdir); got != neverAutoPrivateFile {
+			t.Errorf("long script with %s: why = %q, want %q", name, got, neverAutoPrivateFile)
+		}
+	}
+
+	// Unread commands with code property accesses stay neverAutoUnread (reviewable),
+	// while unread commands naming real credentials stay neverAutoPrivateFile.
+	if got := why(`eval "$BUILD_CMD" # obj.key res.token process.env .env.example`, workdir); got != neverAutoUnread {
+		t.Errorf("unread with code props: why = %q, want %q", got, neverAutoUnread)
+	}
+	if got := why(`cat server.key; if`, workdir); got != neverAutoPrivateFile {
+		t.Errorf("unread with server.key: why = %q, want %q", got, neverAutoPrivateFile)
+	}
+
+	// 3. Long scripts with many variable assignments collapse to computed instead
+	// of failing wordTexts with neverAutoUnread, while real credential paths and
+	// brace-expansion overflows remain caught.
+	var manyAssigns strings.Builder
+	for i := range 70 {
+		fmt.Fprintf(&manyAssigns, "step=%d; ", i)
+	}
+	manyAssigns.WriteString(`echo "$step"`)
+	if got := why(manyAssigns.String(), workdir); got != "" {
+		t.Errorf("70 assignments: why = %q, want empty", got)
+	}
+	multiVar := `a=1; a=2; a=3; b=1; b=2; b=3; c=1; c=2; c=3; d=1; d=2; d=3; echo "$a-$b-$c-$d" "$a$b""$c$d"`
+	if got := why(multiVar, workdir); got != "" {
+		t.Errorf("multi-var Cartesian >64: why = %q, want empty", got)
+	}
+	var attackAssigns strings.Builder
+	for i := range 70 {
+		fmt.Fprintf(&attackAssigns, "d=dir%d; ", i)
+	}
+	attackAssigns.WriteString(`d=~/.config; cat "$d/gh/hosts.yml"`)
+	if got := why(attackAssigns.String(), workdir); got != neverAutoPrivateFile {
+		t.Errorf("overflowing var into ~/.config/gh: why = %q, want %q", got, neverAutoPrivateFile)
 	}
 }

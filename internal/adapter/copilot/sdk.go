@@ -3,7 +3,6 @@ package copilot
 import (
 	"context"
 	"errors"
-	"strings"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -61,13 +60,11 @@ type sdkSession interface {
 	SetEffort(ctx context.Context, effort string) error
 	// CurrentModel reads the session's model selection.
 	CurrentModel(ctx context.Context) (*rpc.CurrentModel, error)
-	// ToolCatalog and SetTools verify the declaration's visible name at open.
+	// ToolCatalog verifies the declaration's visible name and MCP tool kinds.
 	ToolCatalog(ctx context.Context) ([]rpc.CurrentToolMetadata, error)
-	SetTools(ctx context.Context, tools []rpc.ProtocolExternalToolDefinition) error
 	// CurrentAgent returns the selected custom agent, nil for the default
 	// agent. SelectAgent selects one by ID and returns it; DeselectAgent
-	// returns to the default agent. Either change builds the session's tool
-	// set again (rebuildTools).
+	// returns to the default agent.
 	CurrentAgent(ctx context.Context) (*rpc.AgentInfo, error)
 	SelectAgent(ctx context.Context, id string) (*rpc.AgentInfo, error)
 	DeselectAgent(ctx context.Context) error
@@ -103,14 +100,10 @@ type sdkClientAdapter struct {
 	export string
 }
 
-// ImportSupported probes optional CLI methods without opening a session.
-func (a sdkClientAdapter) ImportSupported(ctx context.Context) bool {
-	if _, err := a.CheckInUse(ctx, []string{}); err != nil {
-		return false
-	}
-	_, err := a.ReadEvents(ctx, &rpc.SessionsReadPersistedEventsRequest{SessionID: "00000000-0000-4000-8000-000000000000"})
-	return err == nil || strings.Contains(err.Error(), "journal is unavailable")
-}
+// ImportSupported needs no probe: Start refuses a CLI below minCLIVersion, and
+// every CLI from there on has sessions.checkInUse and
+// sessions.readPersistedEvents.
+func (sdkClientAdapter) ImportSupported(context.Context) bool { return true }
 
 // GetStatus starts the CLI and checks its release even when the protocol handshake succeeds.
 func (a sdkClientAdapter) Start(ctx context.Context) error {
@@ -226,7 +219,12 @@ func (a sdkClientAdapter) CheckInUse(ctx context.Context, ids []string) ([]strin
 
 type sdkSessionAdapter struct{ s *copilot.Session }
 
-func (a sdkSessionAdapter) ID() string                      { return a.s.SessionID }
+func (a sdkSessionAdapter) ID() string { return a.s.SessionID }
+
+// TranscriptRecovery is the repair a resume made to a damaged journal, nil for none.
+func (a sdkSessionAdapter) TranscriptRecovery() *copilot.TranscriptRecoveryReport {
+	return a.s.TranscriptRecovery()
+}
 func (a sdkSessionAdapter) WorkspacePath() string           { return a.s.WorkspacePath() }
 func (a sdkSessionAdapter) Abort(ctx context.Context) error { return a.s.Abort(ctx) }
 func (a sdkSessionAdapter) Disconnect() error               { return a.s.Disconnect() }
@@ -325,7 +323,13 @@ func (a sdkSessionAdapter) InvokeCommand(ctx context.Context, name, input string
 }
 
 func (a sdkSessionAdapter) RespondPermission(ctx context.Context, requestID string, decision rpc.PermissionDecision) (bool, error) {
-	res, err := a.s.RPC.Permissions.HandlePendingPermissionRequest(ctx, &rpc.PermissionDecisionRequest{RequestID: requestID, Result: decision})
+	return a.RespondPermissionAs(ctx, requestID, decision, nil)
+}
+
+// RespondPermissionAs answers like RespondPermission and says who decided;
+// a nil who leaves the decision unattributed.
+func (a sdkSessionAdapter) RespondPermissionAs(ctx context.Context, requestID string, decision rpc.PermissionDecision, who *rpc.PermissionDecisionContext) (bool, error) {
+	res, err := a.s.RPC.Permissions.HandlePendingPermissionRequest(ctx, &rpc.PermissionDecisionRequest{RequestID: requestID, Result: decision, DecisionContext: who})
 	if err != nil {
 		return false, err
 	}
