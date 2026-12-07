@@ -119,7 +119,7 @@ func loadView(db q, conceptID *string, units []int64, before string) (*explainVi
 }
 
 // writeExplainBatch writes one explain batch for the given cards into d and records it as planned.
-func writeExplainBatch(tx q, d string, runID int64, bid string, cardIDs []int64) error {
+func writeExplainBatch(tx q, root *os.Root, d string, runID int64, bid string, cardIDs []int64) error {
 	var items []explainItem
 	for _, id := range cardIDs {
 		c, err := loadCard(tx, id)
@@ -166,7 +166,7 @@ func writeExplainBatch(tx q, d string, runID int64, bid string, cardIDs []int64)
 		OutputSchema json.RawMessage `json:"output_schema"`
 		Cards        []explainItem   `json:"cards"`
 	}{bid, explainInstructions, json.RawMessage(explainSchema), items}
-	if err := writeJSONFile(filepath.Join(d, bid+".json"), payload); err != nil {
+	if err := writeJSONFile(root, filepath.Join(d, bid+".json"), payload); err != nil {
 		return err
 	}
 	ids := make([]string, len(cardIDs))
@@ -188,8 +188,8 @@ type explanation struct {
 var errBadExplain = errors.New("explain output does not match its schema")
 
 // readExplain loads an explain batch's output.
-func readExplain(d, bid string) ([]explanation, error) {
-	raw, err := os.ReadFile(filepath.Join(d, bid+".out.json"))
+func readExplain(root *os.Root, d, bid string) ([]explanation, error) {
+	raw, err := readOutput(root, filepath.Join(d, bid+".out.json"))
 	if err != nil {
 		return nil, errBadExplain
 	}

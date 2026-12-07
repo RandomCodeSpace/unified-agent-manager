@@ -510,3 +510,36 @@ func TestAnswerSucceedsWhileTheJudgeIsBlocked(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 }
+
+// The run Thread can write its folder. A link it plants there never leads
+// a batch file out of the folder, nor an outside file in as an output.
+func TestRunFolderLinksNeverLeaveIt(t *testing.T) {
+	h := setup(t)
+	h.addPrompts("A", [2]string{"p1", "route docs to a small model"})
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(h.dir, "runs")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.s.Plan(context.Background(), PlanRequest{Dir: h.dir}); err == nil {
+		t.Fatal("Plan wrote through a link that leaves the run folder")
+	}
+	if left, err := os.ReadDir(outside); err != nil || len(left) != 0 {
+		t.Fatalf("outside the folder: %v, %v", left, err)
+	}
+	if err := os.Remove(filepath.Join(h.dir, "runs")); err != nil {
+		t.Fatal(err)
+	}
+
+	p := h.plan(nil)
+	secret := filepath.Join(outside, "elsewhere.json")
+	if err := os.WriteFile(secret, []byte(`{"batch_id":"`+p.Batches[0].ID+`","units":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(h.dir, p.Batches[0].OutputFile)); err != nil {
+		t.Fatal(err)
+	}
+	r := must(h.s.Apply(context.Background(), ApplyRequest{RunID: p.RunID, Dir: h.dir, Judge: h.judge, MatchCap: 5}))
+	if len(r.Failed) != 1 || r.Batches != 0 {
+		t.Fatalf("Apply read an output through a link that leaves the run folder: %+v", r)
+	}
+}

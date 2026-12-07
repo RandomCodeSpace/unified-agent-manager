@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -217,13 +218,20 @@ func (s *Store) Plan(ctx context.Context, req PlanRequest) (*PlanOut, error) {
 		return &PlanOut{RunID: runID, Batches: []BatchRef{}, Done: true, Message: msg}, err
 	}
 
-	rel := runDir(runID)
-	d := filepath.Join(req.Dir, rel)
-	if err := os.MkdirAll(d, 0o700); err != nil {
+	// The run Thread can write its folder: every file is reached through a
+	// root, so a link it planted there never leads a write or a read outside.
+	root, err := os.OpenRoot(req.Dir)
+	if err != nil {
 		return nil, err
 	}
-	for _, p := range []string{filepath.Join(req.Dir, "runs"), d} {
-		if err := os.Chmod(p, 0o700); err != nil {
+	defer func() { _ = root.Close() }()
+	d := runDir(runID)
+	rel := d
+	if err := root.MkdirAll(d, 0o700); err != nil {
+		return nil, err
+	}
+	for _, p := range []string{"runs", d} {
+		if err := root.Chmod(p, 0o700); err != nil {
 			return nil, err
 		}
 	}
@@ -258,7 +266,7 @@ func (s *Store) Plan(ctx context.Context, req PlanRequest) (*PlanOut, error) {
 				Themes       []Theme         `json:"themes"`
 				Prompts      []promptIn      `json:"prompts"`
 			}{bid, instructions, json.RawMessage(outputSchema), themes, ps}
-			if err := writeJSONFile(filepath.Join(d, bid+".json"), payload); err != nil {
+			if err := writeJSONFile(root, filepath.Join(d, bid+".json"), payload); err != nil {
 				return err
 			}
 			idsJSON, _ := json.Marshal(ids)
@@ -273,7 +281,7 @@ func (s *Store) Plan(ctx context.Context, req PlanRequest) (*PlanOut, error) {
 				return err
 			}
 			bid := fmt.Sprintf("r%d-x%03d", runID, n)
-			if err := writeExplainBatch(tx, d, runID, bid, exp); err != nil {
+			if err := writeExplainBatch(tx, root, d, runID, bid, exp); err != nil {
 				return err
 			}
 			out = append(out, BatchRef{bid, filepath.Join(rel, bid+".json"), filepath.Join(rel, bid+".out.json")})
@@ -288,17 +296,17 @@ func (s *Store) Plan(ctx context.Context, req PlanRequest) (*PlanOut, error) {
 }
 
 // writeJSONFile writes v owner-only, without HTML escaping: extraction quotes verbatim.
-func writeJSONFile(path string, v any) error {
+func writeJSONFile(root *os.Root, path string, v any) error {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(v); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, bytes.TrimRight(buf.Bytes(), "\n"), 0o600); err != nil {
+	if err := root.WriteFile(path, bytes.TrimRight(buf.Bytes(), "\n"), 0o600); err != nil {
 		return err
 	}
-	return os.Chmod(path, 0o600)
+	return root.Chmod(path, 0o600)
 }
 
 type pendingPrompt struct {
@@ -368,7 +376,13 @@ func (s *Store) finish(dir string, runID int64) (string, error) {
 		return "", err
 	}
 	if dir != "" {
-		if err := os.RemoveAll(filepath.Join(dir, runDir(runID))); err != nil {
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return "", err
+		}
+		err = root.RemoveAll(runDir(runID))
+		_ = root.Close()
+		if err != nil {
 			return "", err
 		}
 	}
@@ -805,9 +819,9 @@ func stripFences(s string) string {
 }
 
 // readBatch loads a planned batch's validated extraction output.
-func readBatch(d, bid string) (batchOut, error) {
+func readBatch(root *os.Root, d, bid string) (batchOut, error) {
 	var out batchOut
-	raw, err := os.ReadFile(filepath.Join(d, bid+".out.json"))
+	raw, err := readOutput(root, filepath.Join(d, bid+".out.json"))
 	if err != nil {
 		return out, err
 	}
@@ -817,9 +831,26 @@ func readBatch(d, bid string) (batchOut, error) {
 	return out, validate(out)
 }
 
-func removeBatchFiles(d, bid string) {
-	_ = os.Remove(filepath.Join(d, bid+".json"))
-	_ = os.Remove(filepath.Join(d, bid+".out.json"))
+func removeBatchFiles(root *os.Root, d, bid string) {
+	_ = root.Remove(filepath.Join(d, bid+".json"))
+	_ = root.Remove(filepath.Join(d, bid+".out.json"))
+}
+
+// maxOutputBytes bounds an output file: the run Thread wrote it.
+const maxOutputBytes = 8 << 20
+
+// readOutput reads an output file the run Thread wrote, inside root.
+func readOutput(root *os.Root, path string) ([]byte, error) {
+	f, err := root.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(f, maxOutputBytes+1))
+	if err == nil && len(raw) > maxOutputBytes {
+		err = fmt.Errorf("%s is larger than %d bytes", path, maxOutputBytes)
+	}
+	return raw, err
 }
 
 // Apply stores the outputs of the run's planned batches, then judges the
@@ -838,7 +869,12 @@ func (s *Store) Apply(ctx context.Context, req ApplyRequest) (*ApplyResult, erro
 	if req.Judge == nil {
 		return nil, errors.New("apply: no judge")
 	}
-	d := filepath.Join(req.Dir, runDir(runID))
+	root, err := os.OpenRoot(req.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	d := runDir(runID)
 	type batch struct {
 		id, kind string
 		ids      []string
@@ -874,7 +910,7 @@ func (s *Store) Apply(ctx context.Context, req ApplyRequest) (*ApplyResult, erro
 	}
 	for _, b := range planned {
 		if b.kind == "explain" {
-			out, err := readExplain(d, b.id)
+			out, err := readExplain(root, d, b.id)
 			if err != nil {
 				if err := fail(b.id); err != nil {
 					return nil, err
@@ -893,11 +929,11 @@ func (s *Store) Apply(ctx context.Context, req ApplyRequest) (*ApplyResult, erro
 			if err != nil {
 				return nil, err
 			}
-			removeBatchFiles(d, b.id)
+			removeBatchFiles(root, d, b.id)
 			res.Batches++
 			continue
 		}
-		out, err := readBatch(d, b.id)
+		out, err := readBatch(root, d, b.id)
 		if err != nil {
 			if err := fail(b.id); err != nil {
 				return nil, err
@@ -907,7 +943,7 @@ func (s *Store) Apply(ctx context.Context, req ApplyRequest) (*ApplyResult, erro
 		if err := s.inTx(func(tx *sql.Tx) error { return storeBatch(tx, runID, b.id, b.ids, out, res) }); err != nil {
 			return nil, err
 		}
-		removeBatchFiles(d, b.id)
+		removeBatchFiles(root, d, b.id)
 		res.Batches++
 	}
 
