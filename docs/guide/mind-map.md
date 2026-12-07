@@ -15,6 +15,9 @@ A Thread shows what you asked for. The mind map shows how you think: the
 principles, preferences, decisions, constraints and open questions in the
 messages you typed, grouped into concepts under a few themes.
 
+Open it with the Mind map button in the sidebar header, beside Routines.
+It has five tabs: Map, Inbox, Rules, Timeline and Runs.
+
 ## What it reads
 
 Only the messages you typed in this UAM's Threads. Left out are Threads
@@ -51,7 +54,9 @@ is left waits for the next run, and the run ends as partial. The calls are
 in the Background AI log but do not count against its daily limit
 ([[guide/usage-and-budgets]]). Without a decision model no run starts.
 
-Each run shows the model that extracted and the model that matched.
+Each run shows the model that extracted and the model that matched, and
+links to its Thread. A run that left prompts or thoughts for the next one is
+marked Partial. The Background AI log shows each match's likeliest options.
 
 ## The inbox
 

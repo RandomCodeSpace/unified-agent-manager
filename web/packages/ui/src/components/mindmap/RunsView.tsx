@@ -11,7 +11,7 @@ const RUN_STATUS: Readonly<
   Record<MindMapRunRecord['status'], { label: string; tone: 'success' | 'warning' | 'accent' }>
 > = {
   complete: { label: 'Complete', tone: 'success' },
-  partial: { label: 'Stopped at budget', tone: 'warning' },
+  partial: { label: 'Partial', tone: 'warning' },
   open: { label: 'In progress', tone: 'accent' },
 };
 
