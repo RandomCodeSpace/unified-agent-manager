@@ -311,6 +311,8 @@ function Breakdown({
   else if (!view) status = 'Loading context breakdown…';
   else if (!info) status = 'Context breakdown has not been initialized by this conversation.';
   const shown = !status && info;
+  // The composer's meter counts against the live usage report's window; the headline uses it too, so the two agree.
+  const limit = session.context?.limit || (shown ? shown.limit : 0);
   const attribution = view?.attribution;
   const occupied: readonly (readonly [string, number])[] = attribution
     ? [
@@ -334,9 +336,9 @@ function Breakdown({
         <div className="space-y-1 tabular-nums">
           <p className="text-ui text-ink">
             {shown ? (
-              shown.limit > 0 ? (
+              limit > 0 ? (
                 <>
-                  <Num value={shown.total_tokens} /> of {tokens(shown.limit)}
+                  <Num value={shown.total_tokens} /> of {tokens(limit)}
                 </>
               ) : (
                 <>{tokens(shown.total_tokens)}; capacity not reported</>

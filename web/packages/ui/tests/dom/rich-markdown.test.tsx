@@ -514,6 +514,16 @@ test('a line with counts of two kinds gets a count line, failures first; one kin
   ).toBeNull();
 });
 
+test("a GitLab item's number is never a test count", () => {
+  const counts = (text: string) => render(<Markdown text={text} />).container.querySelector('.md-counts')?.textContent;
+  // The regression: two pipeline IDs drew "2213456790 failed · 2213456789 passed".
+  expect(counts('The pipeline #2213456789 passed on main, but #2213456790 failed on the branch.')).toBeUndefined();
+  expect(counts('MR !72 passed review; pipeline 2283401 failed and job 501 skipped.')).toBeUndefined();
+  // Counts beside an item still tally, the item's number left out.
+  expect(counts('Pipeline #2213456790 failed: 3 passed, 1 failed.')).toBe('1 failed · 3 passed');
+  expect(counts('1,204 passed, 2 skipped.')).toBe('2 skipped · 1204 passed');
+});
+
 test('the mouse over inline code highlights every identical inline code span in the message', async () => {
   const set = vi.fn(),
     del = vi.fn();

@@ -216,14 +216,17 @@ export function RoutinesView({
           </h2>
           <span className="text-caption tabular-nums text-muted">{g.routines.length}</span>
           <span className="flex-1" />
-          <Button
-            variant="subtle"
-            aria-label={`New routine in ${g.project.name}`}
-            onClick={() => edit(undefined, g.project)}
-          >
-            <Plus />
-            <span className="max-[480px]:hidden">New routine</span>
-          </Button>
+          <Tip label={`New routine in ${g.project.name}`}>
+            <Button
+              size="icon"
+              variant="subtle"
+              aria-label={`New routine in ${g.project.name}`}
+              className="text-muted"
+              onClick={() => edit(undefined, g.project)}
+            >
+              <Plus />
+            </Button>
+          </Tip>
         </div>
         {g.routines.map((r) => card(r, 'h3'))}
       </section>
@@ -349,7 +352,7 @@ function RoutineCard({
           </Chip>
         )}
       </div>
-      <dl className="grid gap-x-6 gap-y-1.5 text-ui sm:grid-cols-[max-content_minmax(0,1fr)] max-sm:gap-y-0 max-sm:[&>dt]:mt-2 max-sm:[&>dt]:text-caption max-sm:[&>dt:first-child]:mt-0">
+      <dl className="grid items-baseline gap-x-6 gap-y-1.5 text-ui sm:grid-cols-[max-content_minmax(0,1fr)] max-sm:gap-y-0 max-sm:[&>dt]:mt-2 max-sm:[&>dt]:text-caption max-sm:[&>dt:first-child]:mt-0">
         <dt className="text-muted">When</dt>
         <dd className="text-ink">
           {describeSchedule(r.schedule)}
@@ -392,7 +395,7 @@ function RoutineCard({
         </Note>
       )}
       <div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <Button
             variant="secondary"
             loading={busy === 'run'}
@@ -422,7 +425,7 @@ function RoutineCard({
           {r.runs.length > 0 && (
             <Button
               variant="subtle"
-              className="ml-auto text-muted"
+              className="col-span-2 text-muted sm:col-span-1 sm:ml-auto"
               aria-expanded={history}
               aria-controls={`routine-${r.id}-history`}
               onClick={() => setHistory((o) => !o)}
@@ -468,12 +471,12 @@ function RunLine({
   const task = run.task_id ? sessions.find((s) => s.id === run.task_id) : undefined;
   const label = outcomeLabel(run, task?.state);
   return (
-    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+    <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
       <span className={cn('font-medium', TONE[outcomeTone(run, task?.state)])}>{label}</span>
       {run.reason && <span className="min-w-0 text-body [overflow-wrap:anywhere]">{run.reason}</span>}
       {time && <span className="text-muted">{runTime(run.at)}</span>}
       {task && (
-        <Button variant="subtle" size="sm" className="text-accent" onClick={() => onOpenTask(task.id)}>
+        <Button variant="subtle" size="sm" className="-my-1 text-accent" onClick={() => onOpenTask(task.id)}>
           Open thread
         </Button>
       )}

@@ -780,7 +780,7 @@ function SubagentReader({
           </div>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-2 px-4 pb-3">
+      <div className="flex shrink-0 items-center gap-2 border-t border-hairline px-4 py-3">
         <Button
           size="sm"
           variant="secondary"
@@ -812,6 +812,9 @@ function SubagentReader({
     </ListReader>
   );
 }
+
+/** The least height a list row's reader keeps beside the sheet, in px. */
+const READER_MIN = 320;
 
 /**
  * Where a row of the sheet's list reads (SubagentReader, FusionPhaseReader): beside the sheet, level with
@@ -869,11 +872,12 @@ function ListReader({
       </section>
     );
   }
+  // Level with the row, ending where the sheet ends (rising when the row is near its foot), so it never hangs over the composer.
   const anchor = {
     getBoundingClientRect: () => {
       const edge = sheet.getBoundingClientRect();
-      const at = row.getBoundingClientRect();
-      return DOMRect.fromRect({ x: edge.left, y: at.top, width: edge.width, height: at.height });
+      const top = Math.min(row.getBoundingClientRect().top, edge.bottom - READER_MIN);
+      return DOMRect.fromRect({ x: edge.left, y: top, width: edge.width, height: edge.bottom - top });
     },
   };
   return (
@@ -884,7 +888,7 @@ function ListReader({
       anchor={anchor}
       side="left"
       label={label}
-      className="w-[440px]"
+      className="max-h-(--anchor-height) w-[440px]"
       backdrop={false}
       initialFocus={heading}
       finalFocus={() => (leaving.current || !row.isConnected ? false : row)}

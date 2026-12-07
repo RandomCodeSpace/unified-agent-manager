@@ -10,11 +10,13 @@ import {
   gitLabTreeUrl,
   gitLabUrl,
   gitLabWebHost,
+  gitLabWords,
   isGitLabProjectUrl,
   needsBody,
   parseGitLabUrl,
   parseRefKey,
   refKey,
+  remarkGitLabRefs,
   turnGitLabRefs,
 } from '../src/lib/gitlabRefs.ts';
 
@@ -189,4 +191,43 @@ test("a reply's prose names merge requests and pipelines for the bar, after its 
   assert.equal(isGitLabCommitUrl(`${P}/commit/${'a'.repeat(40)}`, origin), true);
   assert.equal(isGitLabCommitUrl(`${P}/commit/main`, origin), false);
   assert.equal(isGitLabCommitUrl(`https://gitlab.com/other/demo/-/commit/${'a'.repeat(40)}`, origin), false);
+});
+
+test('a bare address is named once, in the reply own words or by its kind in the sentence case', () => {
+  const text = (value) => ({ type: 'text', value });
+  const bare = (path) => ({ type: 'link', url: `${P}/${path}`, children: [text(`${P}/${path}`)] });
+  // A paragraph's children after the transform: text as written, a link as [its words].
+  const shown = (...children) => {
+    const tree = { type: 'root', children: [{ type: 'paragraph', children }] };
+    remarkGitLabRefs(origin)()(tree);
+    return tree.children[0].children.map((c) => (c.type === 'link' ? [c.children[0].value] : c.value));
+  };
+  // The noun before the address joins the link: never "job Job #501".
+  assert.deepEqual(shown(text('See the job '), bare('jobs/501'), text(' for the trace.')), [
+    'See the ',
+    ['job #501'],
+    ' for the trace.',
+  ]);
+  assert.deepEqual(shown(text('Merge request '), bare('merge_requests/7')), [['Merge request !7']]);
+  // Another kind's noun is not the item's name.
+  assert.deepEqual(shown(text('The pipeline job '), bare('pipelines/91')), ['The pipeline job ', ['pipeline #91']]);
+  // No noun: lower case inside a sentence, capitalised where one starts.
+  assert.deepEqual(shown(text('It failed in '), bare('pipelines/91'), text('.')), [
+    'It failed in ',
+    ['pipeline #91'],
+    '.',
+  ]);
+  assert.deepEqual(shown(bare('pipelines/91'), text(' failed. '), bare('jobs/501')), [
+    ['Pipeline #91'],
+    ' failed. ',
+    ['Job #501'],
+  ]);
+  assert.deepEqual(shown(text('Opened '), bare('merge_requests/7')), ['Opened ', ['MR !7']]);
+  // A name that repeats the address keeps the reply's words, also where the sentence starts.
+  assert.deepEqual(shown(text('Pipeline #91: '), bare('pipelines/91')), [['Pipeline #91']]);
+  // A link with words of its own stays as written.
+  const worded = { type: 'link', url: `${P}/jobs/501`, children: [text('the trace')] };
+  assert.deepEqual(shown(text('the job '), worded), ['the job ', ['the trace']]);
+  assert.equal(gitLabWords({ kind: 'epic', id: 3 }), 'Epic &3');
+  assert.equal(gitLabWords({ kind: 'epic', id: 3 }, true), 'epic &3');
 });

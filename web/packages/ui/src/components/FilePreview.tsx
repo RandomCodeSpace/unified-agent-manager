@@ -87,6 +87,8 @@ function FolderList({
   const api = useApi();
   const preview = usePreview();
   const [list, setList] = useState<{ dir: string; files?: FileList; error?: string } | null>(null);
+  // An image opens over the folder, which stays listed beneath it; closing it returns focus to its row.
+  const [image, setImage] = useState<{ name: string; path: string; url: string; open: boolean } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     api.tree(sessionId, dir, controller.signal).then(
@@ -124,6 +126,8 @@ function FolderList({
                   title={f.path}
                   onClick={(event) => {
                     if (folder) onFolder(f.path);
+                    else if (IMAGE_FILE.test(f.path))
+                      setImage({ name, path: f.path, url: api.viewFileUrl(sessionId, f.path), open: true });
                     else
                       preview?.(
                         {
@@ -132,7 +136,6 @@ function FolderList({
                           description: f.path,
                           path: f.path,
                           frameable: true,
-                          image: IMAGE_FILE.test(f.path),
                         },
                         event.currentTarget,
                       );
@@ -151,6 +154,38 @@ function FolderList({
         </ul>
       )}
       {!files.length && !reason && <Note>Nothing is listed in this folder.</Note>}
+      {image && (
+        <Lightbox
+          open={image.open}
+          onOpenChange={(next) => !next && setImage({ ...image, open: false })}
+          onClosed={() => setImage(null)}
+          title={image.name}
+          description={image.path}
+          src={image.url}
+          alt={image.name}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <a
+                href={image.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+              >
+                <ExternalLink />
+                Open original
+              </a>
+              <a
+                href={downloadUrl(image.url)}
+                download={image.name}
+                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+              >
+                <Download />
+                Download
+              </a>
+            </div>
+          }
+        />
+      )}
     </>
   );
 }

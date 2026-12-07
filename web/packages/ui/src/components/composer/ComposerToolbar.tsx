@@ -521,7 +521,7 @@ export function ComposerToolbar({
               <button
                 type="button"
                 aria-label={`Model: ${modelLabel}. Effort and context size: ${tuningLabel}. Permissions and execution: ${runLabel}. This thread is read-only.`}
-                className="flex h-7 min-w-0 cursor-default items-center rounded-sm text-caption text-muted"
+                className="relative flex h-7 min-w-0 cursor-default items-center rounded-sm text-caption text-muted after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] pointer-coarse:after:-inset-y-2"
               >
                 <span data-squeeze="" className="truncate">
                   {modelLabel} · {tuningLabel} · {runLabel}
@@ -576,14 +576,16 @@ export function ComposerToolbar({
               })}
               disabled={settingsLocked}
               // On a phone it wraps the row by its 44px target, not its label, and grows back to the label where there is room.
-              className="pointer-coarse:min-w-11 max-sm:max-w-max max-sm:grow max-sm:basis-11"
+              className="pointer-coarse:min-w-11 max-sm:min-w-11 max-sm:max-w-max max-sm:grow max-sm:basis-11"
               reason={subagent ? SPAWNED : undefined}
               hint={routed && !subagent ? `Latest turn ran on ${routed}` : undefined}
               lock={!!subagent}
               onChange={(v) => onSettings({ model: v })}
             />
           )}
-          {hiddenModel && <span className="text-caption text-muted max-sm:hidden">Hidden in Settings</span>}
+          {hiddenModel && (
+            <span className="min-w-0 truncate text-caption text-muted max-sm:hidden">Hidden in Settings</span>
+          )}
           <ComposerTools
             ref={tools}
             session={session}

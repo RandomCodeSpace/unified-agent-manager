@@ -369,6 +369,7 @@ test('a folder reference opens its listing in the preview: files open, folders l
         src: [
           { path: 'src/lib', type: 'directory' },
           { path: 'src/app.go', type: 'file', status: 'modified' },
+          { path: 'src/logo.png', type: 'file' },
         ],
         'src/lib': [{ path: 'src/lib/util.go', type: 'file' }],
         '': [{ path: 'src', type: 'directory' }],
@@ -397,6 +398,18 @@ test('a folder reference opens its listing in the preview: files open, folders l
   expect(screen.queryByRole('button', { name: /^Up to/ })).toBeNull();
   expect(trees).toEqual(['src', 'src/lib', 'src', '']);
   fireEvent.click(screen.getByRole('button', { name: 'src/' }));
+  // An image opens over the folder, which stays listed beneath it; closing it gives the focus back to its row.
+  const logo = within(await screen.findByRole('list', { name: 'Files in src' })).getByRole('button', {
+    name: /logo\.png/,
+  });
+  logo.focus();
+  fireEvent.click(logo);
+  const lightbox = await screen.findByRole('dialog', { name: 'logo.png' });
+  expect(screen.getByRole('list', { name: 'Files in src', hidden: true })).toBeTruthy();
+  fireEvent.click(within(lightbox).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('complementary', { name: 'Preview src' })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(logo));
   fireEvent.click(
     within(await screen.findByRole('list', { name: 'Files in src' })).getByRole('button', { name: /app\.go/ }),
   );

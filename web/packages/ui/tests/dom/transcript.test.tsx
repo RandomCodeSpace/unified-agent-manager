@@ -569,7 +569,7 @@ describe('messages', () => {
       view.getByText('Patching.').compareDocumentPosition(working) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(working.textContent).toMatch(/^Working/);
-    expect(working.textContent).toContain('610 tokens · 203 tok/s');
+    expect(working.textContent).toContain('610 tokens·203 tok/s');
     expect(within(working).queryByRole('button', { name: /tokens|Took/ })).toBeNull();
     // Once it ends, its sign-off follows its last reply with the outcome.
     view.rerender(
@@ -1468,7 +1468,7 @@ describe('activity', () => {
     expect(running.closest('.animate-rise')?.textContent).not.toContain('internal/agentapi');
     expect(log().queryByRole('group', { name: 'Live output, last lines' })).toBeNull();
     // Once it completes it leaves the foot and the turn line counts it; nothing of it stays outside.
-    await waitFor(() => expect(head().textContent).toMatch(/1 thought · 1 command/), { timeout: 6000 });
+    await waitFor(() => expect(head().textContent).toMatch(/1 thought·1 command/), { timeout: 6000 });
     expect(log().queryByRole('button', { name: /^bash.*go test \.\/\.\.\. -count=1/ })).toBeNull();
     expect(conversation().textContent).not.toContain('a small, safe change');
   }, 20000);
@@ -2352,11 +2352,40 @@ describe('turn card', () => {
     );
     const head = view.container.querySelector('[data-history-anchor^="turn-head-"]') as HTMLElement;
     expect(head.textContent).toMatch(/^Working/);
-    expect(head.textContent).toContain('4,100 tokens · 52 tok/s');
+    expect(head.textContent).toContain('4,100 tokens·52 tok/s');
     expect(within(head).getByText('1 failed')).toBeTruthy();
     expect(head.textContent).not.toContain('go test');
     // One step mark: the running step's dots, at the foot.
     expect(view.container.querySelectorAll('[data-step-mark]')).toHaveLength(1);
+  });
+
+  test('a turn whose only step failed shows the failure then the chevron, with no dot before an empty count', () => {
+    const failed: Item = {
+      id: 'x1',
+      kind: 'tool',
+      time: at(1),
+      ended_at: at(2),
+      tool: { name: 'bash', status: 'failed', input: JSON.stringify({ command: 'go test ./...' }), output: 'boom' },
+    };
+    const timing = [{ ...ended, ended_at: at(3) }];
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={[items[0], failed]}
+        turnTimings={timing}
+        interactions={[]}
+        subagents={[]}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
+    const steps = view.getByRole('button', { name: '1 failed. Show the activity of this turn' });
+    expect(steps.textContent).toBe('');
+    // The sign-off's time is a word under the caption, so it is `muted`, never `faint`.
+    const head = steps.closest('[data-history-anchor^="turn-head-"]') as HTMLElement;
+    expect(head.className).toContain('text-muted');
+    expect(head.className).not.toContain('text-faint');
+    expect(steps.previousElementSibling?.textContent).not.toBe('·');
   });
 
   test("a turn head's counts are a name with separators, its failure says what broke, and each received step shows at once while the turn runs", () => {

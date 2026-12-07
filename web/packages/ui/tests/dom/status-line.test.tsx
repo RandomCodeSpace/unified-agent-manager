@@ -98,7 +98,11 @@ test('a working turn with nothing of its own says "Working", never a blank strip
       jump: true,
     }),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Jump to bottom' }));
+  // The arrow floats over the conversation on an opaque surface: the translucent tonal fill would let the text show through.
+  const jumpButton = screen.getByRole('button', { name: 'Jump to bottom' });
+  expect(jumpButton.className).toMatch(/(^| )bg-raised( |$)/);
+  expect(jumpButton.className).not.toMatch(/(^| )bg-fill( |$)/);
+  fireEvent.click(jumpButton);
   expect(onJump).toHaveBeenCalledTimes(1);
   // A retry of the main agent's call stands beside the intent.
   view.rerender(

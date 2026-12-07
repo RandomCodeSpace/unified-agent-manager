@@ -59,7 +59,7 @@ export function Segmented({
       aria-invalid={invalid || undefined}
       style={vars}
       className={cn(
-        'group/seg relative isolate grid h-7 shrink-0 auto-cols-fr grid-flow-col bg-fill p-0.5 shadow-well pointer-coarse:h-9',
+        'group/seg relative isolate grid h-7 shrink-0 auto-cols-fr grid-flow-col bg-fill p-0.5 shadow-well pointer-coarse:h-11',
         corner.sm,
         className,
       )}

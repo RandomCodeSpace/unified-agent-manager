@@ -32,7 +32,7 @@ import { cn } from '../lib/cn';
 import { EChart } from './EChart';
 import { Note, Skeleton, Spinner, timeAgo, useMedia } from './common';
 import { PanelHeader, SidePanel } from './ui/side-panel';
-import { Button } from './ui/button';
+import { Button, corner } from './ui/button';
 import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
 import { Popover } from './ui/popover';
 
@@ -118,7 +118,8 @@ function Legend({
             aria-pressed={!hidden.has(s.name)}
             aria-label={`Show ${s.name} series`}
             className={cn(
-              'flex min-h-7 max-w-full items-center gap-1.5 rounded-xs px-1 text-left pointer-coarse:min-h-11',
+              'flex min-h-7 max-w-full items-center gap-1.5 px-1 text-left pointer-coarse:min-h-11',
+              corner.sm,
               hidden.has(s.name) && 'text-muted line-through',
             )}
             onClick={() => onToggle(s.name)}

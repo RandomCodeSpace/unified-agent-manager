@@ -547,7 +547,7 @@ export const Task = memo(
                                     <Button
                                       variant="secondary"
                                       size="sm"
-                                      className="shadow-float"
+                                      className="bg-raised shadow-float not-aria-disabled:hover:bg-canvas not-aria-disabled:active:bg-sunken"
                                       onClick={history.jumpToBottom}
                                     >
                                       <ArrowDown />

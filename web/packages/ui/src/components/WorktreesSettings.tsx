@@ -21,6 +21,18 @@ const STAGE = { active: 'Active', settled: 'Settled', archived: 'Archived' } as 
 const card = 'flex flex-col gap-2 rounded-lg bg-raised p-5 shadow-raised';
 /** While a size is still being measured, the list is read again this often. */
 const MEASURING_POLL_MS = 3000;
+const KB = 1024;
+const MB = 1024 ** 2;
+/** Floor for worktree size bar scaling so tiny/0-byte worktrees never render a full-width bar. */
+const MIN_BAR_BYTES = 10 * MB;
+
+/** Format a worktree size: delegate >= 1 MB to sizeText, show KB or < 1 KB for tiny non-zero worktrees, and 0 B for 0. */
+function worktreeSizeText(bytes: number): string {
+  if (bytes >= MB - 512) return sizeText(Math.max(bytes, MB));
+  if (bytes <= 0) return '0 B';
+  if (bytes < KB) return '< 1 KB';
+  return `${Math.round(bytes / KB)} KB`;
+}
 
 /**
  * Settings → Projects & worktrees (mock C, "storage first"): the folders new projects and worktrees go in, the disk
@@ -195,7 +207,7 @@ function WorktreeList({
   const confirm = useConfirm<WorktreeEntry>();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const largest = Math.max(1, ...list.worktrees.map((w) => w.size_bytes ?? 0));
+  const largest = Math.max(MIN_BAR_BYTES, ...list.worktrees.map((w) => w.size_bytes ?? 0));
   const remove = async (w: WorktreeEntry, force: boolean) => {
     setBusy(w.path);
     setError(null);
@@ -230,7 +242,7 @@ function WorktreeList({
         {list.worktrees.length > 0 && (
           <span className="text-ui text-body tabular-nums">
             {list.worktrees.length} {list.worktrees.length === 1 ? 'worktree' : 'worktrees'} · {measuring && '≥ '}
-            {sizeText(total)}
+            {worktreeSizeText(total)}
           </span>
         )}
       </div>
@@ -251,19 +263,23 @@ function WorktreeList({
                     {w.size_bytes === undefined ? (
                       <span className="text-muted">Measuring…</span>
                     ) : (
-                      `${w.size_partial ? '≥ ' : ''}${sizeText(w.size_bytes)}`
+                      `${w.size_partial ? '≥ ' : ''}${worktreeSizeText(w.size_bytes)}`
                     )}
                   </span>
                   <span aria-hidden="true" className="h-1 w-full overflow-hidden rounded-full bg-sunken">
                     <span
                       className="block h-full origin-right rounded-full bg-accent"
-                      style={{ transform: `scaleX(${(w.size_bytes ?? 0) / largest})` }}
+                      style={{ transform: `scaleX(${w.size_bytes ? Math.min(1, w.size_bytes / largest) : 0})` }}
                     />
                   </span>
                 </div>
                 <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
                   <div className="flex min-w-0 items-center gap-2">
-                    {project && <ProjectBadge badge={project.badge} />}
+                    {project ? (
+                      <ProjectBadge badge={project.badge} />
+                    ) : (
+                      <span aria-hidden="true" className="mx-1 inline-block size-2 shrink-0" />
+                    )}
                     {w.task_id ? (
                       <button
                         type="button"
@@ -281,17 +297,19 @@ function WorktreeList({
                     {w.branch || w.path}
                   </span>
                 </div>
-                <Pending w={w} />
-                <Button
-                  size="sm"
-                  variant={loses ? 'danger' : 'subtle'}
-                  data-tone={loses ? 'error' : undefined}
-                  aria-label={`Remove worktree ${w.branch || w.path}`}
-                  disabled={busy !== null}
-                  onClick={() => (loses ? confirm.ask(w) : void remove(w, false))}
-                >
-                  Remove
-                </Button>
+                <div className="ml-auto flex shrink-0 items-center justify-between gap-3 max-sm:w-full">
+                  <Pending w={w} />
+                  <Button
+                    size="sm"
+                    variant={loses ? 'danger' : 'subtle'}
+                    data-tone={loses ? 'error' : undefined}
+                    aria-label={`Remove worktree ${w.branch || w.path}`}
+                    disabled={busy !== null}
+                    onClick={() => (loses ? confirm.ask(w) : void remove(w, false))}
+                  >
+                    Remove
+                  </Button>
+                </div>
               </li>
             );
           })}
@@ -339,14 +357,14 @@ function WorktreeList({
 function Pending({ w }: Readonly<{ w: WorktreeEntry }>) {
   if (!w.uncommitted && !w.unpushed) {
     return (
-      <span className="flex w-36 shrink-0 items-center gap-1 text-caption text-muted">
+      <span className="flex shrink-0 items-center gap-1 text-caption text-muted sm:w-36">
         <Check aria-hidden="true" className="size-3.5" />
         Saved
       </span>
     );
   }
   return (
-    <span className="flex w-36 shrink-0 flex-col gap-0.5 text-caption text-warning">
+    <span className="flex shrink-0 flex-col gap-0.5 text-caption text-warning sm:w-36">
       {w.uncommitted > 0 && (
         <span className="flex items-center gap-1 whitespace-nowrap">
           <CircleDot aria-hidden="true" className="size-3.5" />
@@ -383,19 +401,27 @@ function RemovedCard({ list }: Readonly<{ list: Worktrees }>) {
           return (
             <li
               key={`${r.path}:${r.at}`}
-              className="flex min-h-9 flex-wrap items-center gap-x-3 px-2 text-ui text-muted"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 rounded-sm px-2 py-2 text-ui text-muted sm:flex sm:min-h-9 sm:items-center sm:py-1.5"
             >
-              {project && <ProjectBadge badge={project.badge} className="opacity-60" />}
-              <span className="min-w-0 flex-1 basis-40 truncate">{r.thread || 'New thread'}</span>
-              <span className="min-w-0 truncate font-mono text-code-sm">{r.branch}</span>
-              {r.branch_removed && <span className="shrink-0 text-caption">merged, branch removed</span>}
-              {r.size_bytes !== undefined && (
-                <span className="shrink-0 text-right text-caption tabular-nums">{sizeText(r.size_bytes)} freed</span>
-              )}
+              <div className="flex min-w-0 items-center gap-2 sm:flex-1">
+                {project ? (
+                  <ProjectBadge badge={project.badge} className="opacity-60" />
+                ) : (
+                  <span aria-hidden="true" className="mx-1 inline-block size-2 shrink-0" />
+                )}
+                <span className="min-w-0 flex-1 truncate">{r.thread || 'New thread'}</span>
+              </div>
+              <div className="col-span-full row-start-2 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 pl-6 text-caption sm:col-span-1 sm:row-start-auto sm:max-w-[55%] sm:pl-0">
+                <span className="min-w-0 truncate font-mono text-code-sm">{r.branch}</span>
+                {r.branch_removed && <span className="shrink-0">merged, branch removed</span>}
+                {r.size_bytes !== undefined && (
+                  <span className="shrink-0 text-right tabular-nums">{worktreeSizeText(r.size_bytes)} freed</span>
+                )}
+              </div>
               <time
                 dateTime={r.at}
                 title={dateTime(r.at)}
-                className="w-16 shrink-0 text-right text-caption tabular-nums"
+                className="col-start-2 row-start-1 shrink-0 text-right text-caption tabular-nums sm:w-16"
               >
                 {timeAgo(r.at)}
               </time>

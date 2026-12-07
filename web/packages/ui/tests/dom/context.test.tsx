@@ -93,7 +93,8 @@ test('context categories and sources read only when requested and never sum capa
   view.select({ ...session, context: { used: 51, limit: 204, prompt: 61, cached: 20 } });
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   expect(screen.getByRole('dialog', { name: 'Tools' })).toBeTruthy();
-  expect(screen.getByText('75 of 200 tokens')).toBeTruthy();
+  // The headline's window is the live report's, the one the composer's meter counts against.
+  expect(screen.getByText('75 of 204 tokens')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Show sources' }));
   expect(await screen.findByText('Included in Shared tools')).toBeTruthy();
   expect(screen.getByText('auto → resolved-model')).toBeTruthy();

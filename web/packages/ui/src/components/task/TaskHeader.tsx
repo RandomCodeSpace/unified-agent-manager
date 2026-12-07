@@ -17,6 +17,7 @@ import {
   taskName,
   type Badge,
   type Changes as ChangesData,
+  type GitLabPipelineState,
   type Project,
   type SessionDetail,
   type SessionState,
@@ -71,13 +72,27 @@ const TITLE_ROOM = { min: 112, max: 400 };
  * the header buttons as icons (`snug`); and, `tight`, Charts and
  * Terminal folded into the actions menu as on a phone. The title comes first: its width (up to
  * 400px) is kept before any button label, so a side panel drops the labels instead of cutting the
- * title to "Fix …". 0 is unmeasured: everything.
+ * title to "Fix …". The branch's GitLab chips (`chips`, `gitLabChipsRoom`) take their room before the buttons do.
+ * 0 is unmeasured: everything.
  */
-export function headerRoom(width: number, title = 0): 'wide' | 'snug' | 'tight' {
+export function headerRoom(width: number, title = 0, chips = 0): 'wide' | 'snug' | 'tight' {
   if (!width) return 'wide';
-  const rest = width - Math.min(Math.max(title, TITLE_ROOM.min), TITLE_ROOM.max);
+  const rest = width - Math.min(Math.max(title, TITLE_ROOM.min), TITLE_ROOM.max) - chips;
   if (rest >= 720) return 'wide';
   return rest >= 460 ? 'snug' : 'tight';
+}
+
+/**
+ * The room the branch's GitLab chips take unfolded, from their text (40px of glyph and padding, 7px a character):
+ * measuring the chips themselves would change with the fold this decides.
+ */
+export function gitLabChipsRoom(state?: Pick<GitLabPipelineState, 'merge_requests' | 'pipeline'>): number {
+  const chip = (text: string) => 40 + 7 * text.length;
+  const mrs = state?.merge_requests ?? [];
+  return (
+    (mrs.length ? chip(`!${mrs[0].iid} opened${mrs.length > 1 ? ' +1' : ''}`) : 0) +
+    (state?.pipeline ? chip(`#${state.pipeline.id}`) : 0)
+  );
 }
 
 export interface HeaderProps {
@@ -191,7 +206,10 @@ function ParentCrumb({
     );
   }
   return (
-    <span className="-ml-1.5 flex min-w-0 shrink items-center gap-0.5">
+    // Only the named crumb's button can give room: the "…" menu and "Another thread" keep theirs, or the chevron lands on the title.
+    <span
+      className={cn('-ml-1.5 flex items-center gap-0.5', phone || name === undefined ? 'shrink-0' : 'min-w-0 shrink')}
+    >
       {crumb}
       <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
     </span>
@@ -208,7 +226,7 @@ function BranchLinkIcon({ href }: Readonly<{ href: string }>) {
 /**
  * The branch link's place once GitLab knows the branch's work: its merge request (the newest open one, with "+N" for the
  * others; all merged or closed: the newest) as a link to it in GitLab, and the branch's pipeline chip, which opens its jobs;
- * nothing for neither. `compact` (a folded header) keeps the glyph, the number and one dot in the state's tone.
+ * nothing for neither. `compact` (a folded header) keeps the glyph, the number and one dot in the state's tone; a phone drops the number.
  */
 export function BranchGitLab({ compact }: Readonly<{ compact: boolean }>) {
   const state = useContext(GitLabItemsContext)?.state;
@@ -231,11 +249,14 @@ export function BranchGitLab({ compact }: Readonly<{ compact: boolean }>) {
       {top && (
         <Tip
           label={
-            <>
+            <div className="flex max-w-72 flex-col gap-1.5 text-left">
               {order.map((mr) => (
-                <div key={mr.iid}>{`!${mr.iid} · ${mr.title} · ${words(mr)}`}</div>
+                <div key={mr.iid}>
+                  <div className="font-medium">{`!${mr.iid} · ${words(mr)}`}</div>
+                  <div className="line-clamp-2 text-on-primary/70 [overflow-wrap:anywhere]">{mr.title}</div>
+                </div>
               ))}
-            </>
+            </div>
           }
         >
           <a
@@ -244,13 +265,14 @@ export function BranchGitLab({ compact }: Readonly<{ compact: boolean }>) {
             target="_blank"
             rel="noopener noreferrer"
             aria-label={label}
-            className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, 'shrink-0', compact && 'pr-0')}
+            className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, 'shrink-0', compact && 'px-1.5')}
           >
             <KindGlyph r={ref(top.iid)} draft={top.draft} className="size-3" />
-            <span className="font-semibold">!{top.iid}</span>
-            {more > 0 && <span className="tabular-nums text-muted">+{more}</span>}
+            {/* A phone's folded header has no room for the number: the glyph, "+N" and the dot stay, the name keeps it. */}
+            <span className={cn(compact && 'max-sm:sr-only')}>!{top.iid}</span>
+            {more > 0 && <span className="text-muted">+{more}</span>}
             {compact ? (
-              <Dot tone={DOT_TONE[blockTone(top.state)]} className="mr-1.5 size-1.5" />
+              <Dot tone={DOT_TONE[blockTone(top.state)]} className="size-1.5" />
             ) : (
               <Blocks items={stateBlocks(top)} />
             )}
@@ -327,16 +349,20 @@ export const TaskHeader = memo(
     const header = useRef<HTMLElement>(null);
     const titleText = useRef<HTMLHeadingElement>(null);
     const [room, setRoom] = useState<'wide' | 'snug' | 'tight'>('wide');
+    // The branch's merge request or pipeline takes the branch link's place (BranchGitLab); the link then moves to the menu.
+    const gitlabState = useContext(GitLabItemsContext)?.state;
+    const gitlabChip = !!(gitlabState?.merge_requests?.length || gitlabState?.pipeline);
+    const chipsRoom = gitLabChipsRoom(gitlabState);
     useLayoutEffect(() => {
       const el = header.current;
       if (!el || typeof ResizeObserver === 'undefined') return;
       // The title's full width, also while it is truncated: a new name measures again.
-      const measure = () => setRoom(headerRoom(el.clientWidth, titleText.current?.scrollWidth ?? 0));
+      const measure = () => setRoom(headerRoom(el.clientWidth, titleText.current?.scrollWidth ?? 0, chipsRoom));
       measure();
       const observer = new ResizeObserver(measure);
       observer.observe(el);
       return () => observer.disconnect();
-    }, [name, renaming]);
+    }, [name, renaming, chipsRoom]);
     const labels = !phone && room === 'wide';
     const fold = phone || room === 'tight';
     const folded: ActionItem[] = [];
@@ -348,9 +374,6 @@ export const TaskHeader = memo(
       session.branch_link_branch === branch
         ? `Open ${branch} on the web`
         : `${branch} is not pushed: open ${session.branch_link_branch}`;
-    // The branch's merge request or pipeline takes the branch link's place (BranchGitLab); the link then moves to the menu.
-    const gitlabState = useContext(GitLabItemsContext)?.state;
-    const gitlabChip = !!(gitlabState?.merge_requests?.length || gitlabState?.pipeline);
     if ((fold || gitlabChip) && branchHref)
       folded.push({
         key: 'branch-link',

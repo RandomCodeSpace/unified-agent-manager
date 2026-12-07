@@ -171,7 +171,7 @@ function FileItem({
   return (
     <li className={className}>
       <FileIcon path={path} className="md-file-icon" />
-      <span className="min-w-0 flex-1">{children}</span>
+      <span className="md-file-body min-w-0 flex-1">{children}</span>
       {add != null && (
         <span className="md-file-counts">
           <LineCounts additions={add} deletions={del} />

@@ -422,7 +422,9 @@ function choices(list: MdNode, prev: MdNode | undefined): boolean {
   return true;
 }
 
-const TALLY = /\b(\d[\d,]*)\s+(passed|failed|skipped|errors?)\b/gi;
+// A count, never an item's number: "#2213456789 passed", "!72 failed" and "pipeline 2283401 failed" name GitLab items.
+const TALLY =
+  /(?<![#!&\w,]|\b(?:pipeline|job|issue|MR|merge request|epic)\s+)(\d[\d,]*)\s+(passed|failed|skipped|errors?)\b/gi;
 const TALLY_ORDER = ['failed', 'errors', 'skipped', 'passed'];
 
 /** A paragraph with counts of two or more kinds ("979 passed, 3 skipped, 1 failed"): the tally for a count line above it, failures first. */

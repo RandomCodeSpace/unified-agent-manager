@@ -69,13 +69,13 @@ export const INTERRUPTED_TEXT = 'UAM stopped while this turn was running; it was
 /**
  * A native disclosure's summary with the app's chevron: the browser's own marker is hidden everywhere (index.css).
  * The chevron turns with its own `<details>`, so one disclosure inside another keeps its own. Tactile: a tonal fill on
- * hover and press (no transition), drawn 4px past the text on each side so nothing moves.
+ * hover and press (no transition), keeping >= 24px fine / 44px coarse target height without horizontal negative margin overflow.
  */
 export function Summary({ className, children }: Readonly<{ className?: string; children: ReactNode }>) {
   return (
     <summary
       className={cn(
-        '-mx-1 flex cursor-pointer list-none items-center gap-1.5 rounded-sm px-1 hover:bg-fill-hover active:bg-fill-strong [&::-webkit-details-marker]:hidden',
+        'flex min-h-6 cursor-pointer list-none items-center gap-1.5 rounded-sm px-1 py-0.5 hover:bg-fill-hover active:bg-fill-strong pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden',
         className,
       )}
     >

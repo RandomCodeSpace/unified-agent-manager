@@ -78,11 +78,13 @@ function ToolFlow({ c }: Readonly<{ c: Counts }>) {
   };
   const tools = [...named, rest].filter((t) => t.calls > 0);
   if (!total) return <p className="text-caption text-muted">No tool calls.</p>;
-  // Each node keeps an 18px slot so its label fits; the scale shares what is left.
+  // Each node keeps a label slot so its text fits; on narrow containers (phone) use stacked 2-line slots and tighter margins so bands stay readable.
+  const compact = w < 460;
+  const svgW = Math.max(w, 320);
   const gap = 6,
-    slot = 18,
-    lw = 172,
-    rw = 112,
+    slot = compact ? 34 : 18,
+    lw = compact ? 124 : 172,
+    rw = compact ? 96 : 112,
     nodeW = 8;
   const k0 = (SANKEY_H - gap * (tools.length - 1)) / total;
   const small = tools.filter((t) => t.calls * k0 < slot);
@@ -90,7 +92,7 @@ function ToolFlow({ c }: Readonly<{ c: Counts }>) {
     (SANKEY_H - gap * (tools.length - 1) - slot * small.length) /
     Math.max(1, total - small.reduce((a, t) => a + t.calls, 0));
   const xl = lw,
-    xr = w - rw - nodeW,
+    xr = svgW - rw - nodeW,
     xm = (xl + nodeW + xr) / 2;
   const band = (y0: number, y1: number, t: number) =>
     `M${xl + nodeW},${y0} C${xm},${y0} ${xm},${y1} ${xr},${y1} L${xr},${y1 + t} C${xm},${y1 + t} ${xm},${y0 + t} ${xl + nodeW},${y0 + t} Z`;
@@ -112,9 +114,9 @@ function ToolFlow({ c }: Readonly<{ c: Counts }>) {
   });
   const failH = Math.max(2, failAt - failY);
   return (
-    <div ref={ref} className="min-w-0">
+    <div ref={ref} className="min-w-0 overflow-x-auto">
       <svg
-        width={w}
+        width={svgW}
         height={Math.max(y, failY + failH + 30)}
         role="img"
         aria-label={`${fmt(total)} tool calls, ${fmt(failed)} failed`}
@@ -126,7 +128,7 @@ function ToolFlow({ c }: Readonly<{ c: Counts }>) {
             <path d={t.links[0]} className="fill-badge-blue/20" />
             {t.links[1] && <path d={t.links[1]} className="fill-error/55" />}
             <rect x={xl} y={t.top} width={nodeW} height={t.h} rx={2} className="fill-ink" />
-            {t.h + gap >= 34 ? (
+            {compact || t.h + gap >= 34 ? (
               <>
                 <text x={xl - 8} y={t.mid - 3} textAnchor="end" className="fill-ink text-caption">
                   {t.name}
@@ -214,7 +216,7 @@ function TurnTime({ c }: Readonly<{ c: Counts }>) {
                 style={{ width: `${Math.min(100, (r.p50 * 100) / max)}%` }}
               />
             </span>
-            <span className="text-caption tabular-nums text-ink">
+            <span className="text-caption whitespace-nowrap tabular-nums text-ink">
               {fmt(r.p50, 1)} s <span className="text-muted">· p90 {fmt(r.p90, 1)}</span>
             </span>
           </div>
@@ -268,12 +270,12 @@ function Permissions({ c, all }: Readonly<{ c: Counts; all: Counts }>) {
               <span key={name} className={`rounded-xs ${permissionTone(name)}`} style={{ flexGrow: v }} />
             ))}
           </span>
-          <ul className="grid grid-cols-2 gap-x-3 text-caption">
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-caption">
             {others.map(([name, v]) => (
-              <li key={name} className="flex items-center gap-1.5 truncate" title={name}>
+              <li key={name} className="flex min-w-0 max-w-full items-center gap-1.5" title={name}>
                 <span aria-hidden="true" className={`size-2 shrink-0 rounded-xs ${permissionTone(name)}`} />
                 <span className="truncate">{PERMISSION_NAMES[name] ?? name.replaceAll('-', ' ')}</span>
-                <b className="font-medium tabular-nums text-ink">{fmt(v)}</b>
+                <b className="shrink-0 font-medium tabular-nums text-ink">{fmt(v)}</b>
               </li>
             ))}
           </ul>
@@ -316,7 +318,7 @@ function CostSteps({ c }: Readonly<{ c: Counts }>) {
     top = 18,
     base = h - 20,
     colGap = 10,
-    bw = (w - colGap * 3) / 4;
+    bw = Math.max(24, (w - colGap * 3) / 4);
   const scale = total ? (base - top) / total : 0;
   const costs = WHO.map((who) => num(c, `tokens.${who.group}_cost`));
   const steps = WHO.map((who, i) => ({
@@ -581,8 +583,8 @@ export function SessionStatsSettings() {
     : stats.stats;
   const body = (
     <div className={cn('flex flex-col gap-4', every && 'h-full')}>
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="flex min-w-0 flex-1 flex-col text-caption text-muted">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="flex min-w-0 flex-1 basis-full flex-col text-caption text-muted sm:basis-60">
           <span className="truncate font-mono">{stats.path}</span>
           <span className="tabular-nums">
             Scanned {all.get('scan.at')?.replace('T', ' ').replace('Z', ' UTC')}
@@ -610,7 +612,7 @@ export function SessionStatsSettings() {
           {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <Segmented
           aria-label="View"
           value={every ? 'every' : view}
@@ -623,7 +625,7 @@ export function SessionStatsSettings() {
             { value: 'spend', label: 'Spend' },
             { value: 'every', label: 'Every counter' },
           ]}
-          className="w-80 max-w-full"
+          className="w-80 max-w-full max-sm:w-full"
         />
         {stats.recent && (
           <Segmented
@@ -634,7 +636,7 @@ export function SessionStatsSettings() {
               { value: 'recent', label: 'Last 7 days' },
               { value: 'all', label: 'All time' },
             ]}
-            className="w-56"
+            className="w-56 max-sm:w-full"
           />
         )}
       </div>

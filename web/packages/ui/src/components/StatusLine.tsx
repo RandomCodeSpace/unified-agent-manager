@@ -419,6 +419,7 @@ export const StatusLine = memo(
     const index = useSubagentIndex();
     const any = !!index?.subagents.length;
     const subagents = hidden || !any ? undefined : index!.subagents;
+    const running = subagents ? countSubagents(subagents).running : 0;
     // Only inside a Thread, whose scope holds the list it opens.
     const listable = !!index && (any || stripHasAgents(session));
     const agents = !hidden && listable;
@@ -527,7 +528,13 @@ export const StatusLine = memo(
     const arrow = (
       <Appear show={jump} className={cn('shrink-0', !rowShown && 'ml-auto')}>
         <Tip label="Jump to bottom">
-          <Button variant="secondary" size="icon" aria-label="Jump to bottom" className="shadow-float" onClick={onJump}>
+          <Button
+            variant="secondary"
+            size="icon"
+            aria-label="Jump to bottom"
+            className="bg-raised shadow-float not-aria-disabled:hover:bg-canvas not-aria-disabled:active:bg-sunken"
+            onClick={onJump}
+          >
             <ArrowDown />
           </Button>
         </Tip>
@@ -704,17 +711,25 @@ export const StatusLine = memo(
                 <Workflow aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
                 {subagents ? (
                   <>
-                    {/* A phone keeps the glyph, a failed cell and "3/5" (running of all), so the live line keeps its room. */}
-                    <Blocks aria-hidden="true" items={subagentBlocks(subagents)} className="max-sm:hidden" />
+                    {/* While some run, a phone keeps the glyph, a failed cell and "3/5" (running of all), so the live line keeps its room; with none running it shows the desktop's cells. */}
                     <Blocks
                       aria-hidden="true"
-                      items={subagentBlocks(subagents).filter((b) => b.key === 'failed')}
-                      className="sm:hidden"
+                      items={subagentBlocks(subagents)}
+                      className={cn(running > 0 && 'max-sm:hidden')}
                     />
-                    <span
-                      aria-hidden="true"
-                      className="shrink-0 tabular-nums sm:hidden"
-                    >{`${countSubagents(subagents).running}/${subagents.length}`}</span>
+                    {running > 0 && (
+                      <>
+                        <Blocks
+                          aria-hidden="true"
+                          items={subagentBlocks(subagents).filter((b) => b.key === 'failed')}
+                          className="sm:hidden"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="shrink-0 tabular-nums sm:hidden"
+                        >{`${running}/${subagents.length}`}</span>
+                      </>
+                    )}
                     <span className="sr-only">{`${subagentSentence(subagents, index?.before)}. Show the subagents`}</span>
                   </>
                 ) : (
@@ -877,8 +892,8 @@ function StripReader({
       side="top"
       align="end"
       label="Agents and commands"
-      surface="flex h-[min(70vh,var(--available-height))] w-[560px] max-w-(--available-width) origin-bottom-right flex-col overflow-hidden rounded-lg bg-raised text-body shadow-modal outline-hidden transition-[opacity,translate] duration-140 ease-app data-ending-style:duration-100 data-ending-style:ease-exit data-starting-style:translate-y-2 data-starting-style:opacity-0 data-ending-style:translate-y-2 data-ending-style:opacity-0 starting:translate-y-2 starting:opacity-0"
-      sheetClassName="h-[70dvh]"
+      surface="flex max-h-[min(70vh,var(--available-height))] w-[560px] max-w-(--available-width) origin-bottom-right flex-col overflow-hidden rounded-lg bg-raised text-body shadow-modal outline-hidden transition-[opacity,translate] duration-140 ease-app data-ending-style:duration-100 data-ending-style:ease-exit data-starting-style:translate-y-2 data-starting-style:opacity-0 data-ending-style:translate-y-2 data-ending-style:opacity-0 starting:translate-y-2 starting:opacity-0"
+      sheetClassName="max-h-[70dvh]"
       initialFocus={initialFocus}
       finalFocus={finalFocus}
       onClose={onClose}

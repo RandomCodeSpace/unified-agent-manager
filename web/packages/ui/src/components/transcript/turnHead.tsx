@@ -66,7 +66,7 @@ export function TurnShell({
 
 /** The turn sign-off (DESIGN.md turn sign-off): one caption line that wraps whole onto the next line, then within itself on a narrow screen. */
 const SIGN =
-  'inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 align-baseline text-caption tabular-nums text-faint select-none';
+  'inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 align-baseline text-caption tabular-nums text-muted select-none';
 /** A ghost `xs` Button on the sign-off, kept to the caption line's 20px: its hit area reaches past the line. Its width may pass the line's by the 8px its margins take back, or a button alone on the line is clipped. */
 const SIGN_BUTTON =
   '-mx-1 flex h-5 min-w-0 max-w-[calc(100%+--spacing(2))] justify-start gap-1 px-1 text-left font-normal pointer-coarse:after:-inset-y-3 [&_svg]:size-3';
@@ -119,9 +119,8 @@ function TurnTokens({ timing }: Readonly<{ timing: TurnTiming }>) {
       {formatCount(out)} tokens
       {rate > 0 && (
         <>
-          <span aria-hidden="true" className="text-faint">
-            {' '}
-            ·{' '}
+          <span aria-hidden="true" className="mx-1.5 text-faint">
+            ·
           </span>
           {rate} tok/s
         </>
@@ -180,7 +179,7 @@ function TurnTook({ timing, at, entries }: Readonly<{ timing?: TurnTiming; at?: 
         aria-expanded={!!reader?.open}
         aria-label={`Took ${elapsed}. Show this turn's waybill`}
         title={title}
-        className={cn(SIGN_BUTTON, 'text-faint aria-expanded:bg-fill-strong aria-expanded:text-ink')}
+        className={cn(SIGN_BUTTON, 'text-muted aria-expanded:bg-fill-strong aria-expanded:text-ink')}
         onClick={() => setReader({ open: true, phone: window.matchMedia(PHONE).matches })}
       >
         {words}
@@ -307,7 +306,7 @@ export const TurnHead = memo(
         className={SIGN}
       >
         {dotted(facts)}
-        {facts.length > 0 && counts.length + failures.length > 0 && (
+        {facts.length > 0 && counts.length > 0 && (
           <span aria-hidden="true" className="text-faint">
             ·
           </span>
@@ -325,19 +324,20 @@ export const TurnHead = memo(
             className={cn(SIGN_BUTTON, 'text-muted', summary.tone === 'attention' && 'text-attention')}
             onClick={toggle}
           >
-            <span className="min-w-0 truncate">
-              {counts.map((p, k) => (
-                <Fragment key={k}>
-                  {k > 0 && (
-                    <span aria-hidden="true" className="text-faint">
-                      {' '}
-                      ·{' '}
-                    </span>
-                  )}
-                  {p.text}
-                </Fragment>
-              ))}
-            </span>
+            {counts.length > 0 && (
+              <span className="min-w-0 truncate">
+                {counts.map((p, k) => (
+                  <Fragment key={k}>
+                    {k > 0 && (
+                      <span aria-hidden="true" className="mx-1.5 text-faint">
+                        ·
+                      </span>
+                    )}
+                    {p.text}
+                  </Fragment>
+                ))}
+              </span>
+            )}
             <ChevronRight
               aria-hidden="true"
               className={cn(

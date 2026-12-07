@@ -79,24 +79,25 @@ const FOLD_ICONS: Record<NonNullable<StepWords['fold']>, LucideIcon> = {
 };
 const ICON_TONE: Record<WordTone, string> = { muted: 'text-muted', error: 'text-error', attention: 'text-attention' };
 
-/** A long text in a call's raw view: three lines, then "Show all N lines". */
+/** A long text in a call's raw view: three lines, then "Show all N lines"; up to four lines show whole, as hiding one line is not worth a button. */
 function RawLines({ text: raw, className }: Readonly<{ text: string; className?: string }>) {
   const [all, setAll] = useState(false);
   const text = raw.replace(/^\n+|\s+$/g, '');
   const lines = text.split('\n').length;
+  const clamped = lines > 4;
   return (
     <>
       <pre
         translate="no"
         className={cn(
           'm-0 font-mono text-code-sm whitespace-pre-wrap text-body [overflow-wrap:anywhere]',
-          !all && 'max-h-[3lh] overflow-hidden',
+          clamped && !all && 'max-h-[3lh] overflow-hidden',
           className,
         )}
       >
         {isDiff(text) ? <Highlighted language="diff" code={text} /> : text}
       </pre>
-      {lines > 3 && (
+      {clamped && (
         <Button variant="link" aria-expanded={all} className="w-fit" onClick={() => setAll((a) => !a)}>
           <ChevronDown aria-hidden="true" className={cn('size-3', all && 'rotate-180')} />
           {all ? 'Show less' : `Show all ${lines} lines`}
