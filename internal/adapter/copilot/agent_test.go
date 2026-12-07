@@ -366,3 +366,18 @@ func TestCreateFailedByItsDeadlineDeletesTheSession(t *testing.T) {
 		t.Fatalf("open = %t, %v; deleted %v", conv != nil, err, fc.deleted)
 	}
 }
+
+func TestSameModelComparesFusionTier(t *testing.T) {
+	t.Parallel()
+	auto := fusionModel
+	standard, high := "standard", "high"
+	a := &rpc.CurrentModel{ModelID: &auto, FusionTier: &standard}
+	b := &rpc.CurrentModel{ModelID: &auto, FusionTier: &high}
+	c := &rpc.CurrentModel{ModelID: &auto, FusionTier: &standard}
+	if sameModel(a, b) {
+		t.Fatal("sameModel ignored differing FusionTier")
+	}
+	if !sameModel(a, c) {
+		t.Fatal("sameModel rejected identical FusionTier")
+	}
+}

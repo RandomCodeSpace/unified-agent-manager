@@ -89,7 +89,10 @@ func sameModel(a, b *rpc.CurrentModel) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return deref(a.ModelID) == deref(b.ModelID) && deref(a.ReasoningEffort) == deref(b.ReasoningEffort) && derefTier(a.ContextTier) == derefTier(b.ContextTier)
+	return deref(a.ModelID) == deref(b.ModelID) &&
+		deref(a.ReasoningEffort) == deref(b.ReasoningEffort) &&
+		deref(a.FusionTier) == deref(b.FusionTier) &&
+		derefTier(a.ContextTier) == derefTier(b.ContextTier)
 }
 
 func derefTier(t *rpc.ContextTier) string {

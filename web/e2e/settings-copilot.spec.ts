@@ -97,25 +97,25 @@ test('Restart Copilot runtime names the waiting Thread, stops it, and both Threa
 });
 
 test('a Copilot CLI too old for this uam says so in plain words and offers the update', async ({ page }) => {
-  const tooOld = { installed: '1.0.114', latest: '1.0.120', update_available: true, minimum: '1.0.115', state: 'idle' };
+  const tooOld = { installed: '1.0.120', latest: '1.0.121', update_available: true, minimum: '1.0.121', state: 'idle' };
   let cli: Record<string, unknown> = tooOld;
   await page.route(/\/api\/providers\/copilot\/cli(\?|$)/, (route) => route.fulfill({ json: cli }));
   let updates = 0;
   await page.route('**/api/providers/copilot/cli/update', (route) => {
     updates++;
-    cli = { installed: '1.0.120', latest: '1.0.120', update_available: false, state: 'updated', target: '1.0.120' };
-    return route.fulfill({ json: { ...tooOld, state: 'updating', target: '1.0.120' } });
+    cli = { installed: '1.0.121', latest: '1.0.121', update_available: false, state: 'updated', target: '1.0.121' };
+    return route.fulfill({ json: { ...tooOld, state: 'updating', target: '1.0.121' } });
   });
 
   await openHome(page);
   await openSettings(page, 'GitHub Copilot');
   const card = page.getByRole('group', { name: 'Copilot CLI' });
   await expect(
-    card.getByText('Copilot CLI 1.0.114 is too old for this UAM. Update to 1.0.115 or newer.', { exact: true }),
+    card.getByText('Copilot CLI 1.0.120 is too old for this UAM. Update to 1.0.121 or newer.', { exact: true }),
   ).toBeVisible();
   await expect(card).not.toContainText('protocol');
-  await card.getByRole('button', { name: 'Update to 1.0.120' }).click();
-  await expect(card.getByRole('status').filter({ hasText: 'Copilot CLI updated to 1.0.120.' })).toBeVisible();
+  await card.getByRole('button', { name: 'Update to 1.0.121' }).click();
+  await expect(card.getByRole('status').filter({ hasText: 'Copilot CLI updated to 1.0.121.' })).toBeVisible();
   await expect(card.getByText(/is too old for this UAM/)).toHaveCount(0);
   expect(updates).toBe(1);
 });

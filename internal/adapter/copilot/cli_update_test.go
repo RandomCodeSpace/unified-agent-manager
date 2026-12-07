@@ -388,30 +388,30 @@ func TestUpdateCLIRefusesAReleaseTheSDKCannotDrive(t *testing.T) {
 
 func TestCLIReleaseFlagsAnInstallOlderThanTheMinimum(t *testing.T) {
 	ctx := context.Background()
-	f := fakeNPMInstall(t, "1.0.114", "1.1.95")
+	f := fakeNPMInstall(t, "1.0.120", "1.1.95")
 	p, _ := cliProvider(t)
 	rel, err := p.CLIRelease(ctx)
-	if err != nil || rel != (agentapi.CLIRelease{Installed: "1.0.114", Latest: "1.1.95", Newer: true, Minimum: minCLIVersion}) {
+	if err != nil || rel != (agentapi.CLIRelease{Installed: "1.0.120", Latest: "1.1.95", Newer: true, Minimum: minCLIVersion}) {
 		t.Fatalf("CLIRelease = %+v, %v", rel, err)
 	}
 	// A newer release still older than the minimum is not offered.
 	writeFile(t, filepath.Join(f.dir, "installed"), "1.0.100\n", 0o644)
-	writeFile(t, filepath.Join(f.dir, "latest"), "1.0.114\n", 0o644)
+	writeFile(t, filepath.Join(f.dir, "latest"), "1.0.120\n", 0o644)
 	if rel, err = p.CLIRelease(ctx); err != nil || rel.Newer || rel.Minimum != minCLIVersion {
 		t.Fatalf("CLIRelease with a latest below the minimum = %+v, %v", rel, err)
 	}
 	// A suffixed build of the minimum is not too old.
-	writeFile(t, filepath.Join(f.dir, "installed"), "1.0.115-1\n", 0o644)
+	writeFile(t, filepath.Join(f.dir, "installed"), "1.0.121-1\n", 0o644)
 	if rel, err = p.CLIRelease(ctx); err != nil || rel.Minimum != "" {
-		t.Fatalf("CLIRelease for 1.0.115-1 = %+v, %v", rel, err)
+		t.Fatalf("CLIRelease for 1.0.121-1 = %+v, %v", rel, err)
 	}
 }
 
 func TestUpdateCLIRefusesAReleaseOlderThanTheMinimum(t *testing.T) {
-	f := fakeNPMInstall(t, "1.0.100", "1.0.114")
+	f := fakeNPMInstall(t, "1.0.100", "1.0.120")
 	fakeProbe(t, &fakeClient{})
 	p, _ := cliProvider(t)
-	if err := p.UpdateCLI(context.Background(), "1.0.114"); err == nil || !strings.Contains(err.Error(), "older than "+minCLIVersion) {
+	if err := p.UpdateCLI(context.Background(), "1.0.120"); err == nil || !strings.Contains(err.Error(), "older than "+minCLIVersion) {
 		t.Fatalf("UpdateCLI = %v", err)
 	}
 	if calls := f.calls(t); len(calls) != 1 || calls[0] != "" {
@@ -428,11 +428,11 @@ func TestStartReportsACLIOlderThanTheMinimum(t *testing.T) {
 	p := newWebProvider(func() (sdkClient, error) { return &fakeClient{startErr: mismatch}, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	_, err := p.ensureStarted(ctx)
-	if err == nil || err.Error() != "the installed Copilot CLI 1.0.112 is too old for this uam. Update to 1.0.115 or newer in Settings" {
+	if err == nil || err.Error() != "the installed Copilot CLI 1.0.112 is too old for this uam. Update to 1.0.121 or newer in Settings" {
 		t.Fatalf("ensureStarted on 1.0.112 = %v", err)
 	}
 	// Check reports it too, not a healthy or signed-out CLI.
-	if err := p.Check(ctx); err == nil || errors.Is(err, agentapi.ErrSignedOut) || !strings.Contains(err.Error(), "is too old for this uam. Update to 1.0.115 or newer") {
+	if err := p.Check(ctx); err == nil || errors.Is(err, agentapi.ErrSignedOut) || !strings.Contains(err.Error(), "is too old for this uam. Update to 1.0.121 or newer") {
 		t.Fatalf("Check on 1.0.112 = %v", err)
 	}
 	writeFile(t, filepath.Join(f.dir, "installed"), "1.1.95\n", 0o644)

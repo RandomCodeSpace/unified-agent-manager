@@ -57,7 +57,12 @@ func sdkClientAt(path string, export bool) sdkClient {
 			log.Warn("copilot local usage export unavailable; SDK usage remains enabled")
 		}
 	}
-	a := sdkClientAdapter{c: copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.SpawnedStdioConnection{Path: path, Env: env}, Observability: copilot.ClientObservabilityOptions{Telemetry: telemetry}})}
+	a := sdkClientAdapter{c: copilot.NewClient(&copilot.ClientOptions{
+		Mode:          copilot.ModeCodingAgent,
+		Runtime:       copilot.SpawnedStdioConnection{Path: path, Env: env},
+		ClientInfo:    &copilot.ClientInfo{ApplicationName: "uam"},
+		Observability: copilot.ClientObservabilityOptions{Telemetry: telemetry},
+	})}
 	if telemetry != nil && telemetry.FilePath != "" {
 		a.export = telemetry.FilePath
 	}

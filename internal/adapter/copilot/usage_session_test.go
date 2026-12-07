@@ -48,6 +48,15 @@ func TestUsageTelemetryCreatesPrivateExport(t *testing.T) {
 	if err != nil || next.FilePath == config.FilePath {
 		t.Fatalf("export reused: %+v %v", next, err)
 	}
+	customHome := filepath.Join(t.TempDir(), "custom-copilot")
+	custom, err := usageTelemetry([]string{"COPILOT_HOME=" + customHome}, func() (string, error) {
+		t.Fatal("COPILOT_HOME should take precedence over homeDir")
+		return "", nil
+	})
+	mustOK(t, err)
+	if filepath.Dir(custom.FilePath) != filepath.Join(customHome, "otel") {
+		t.Fatalf("COPILOT_HOME export path=%q", custom.FilePath)
+	}
 }
 
 func TestUsageOwnershipBeforeTaskSend(t *testing.T) {
