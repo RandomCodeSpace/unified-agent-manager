@@ -115,13 +115,6 @@ func (m *Manager) mindMapProjectLocked() string {
 	return ""
 }
 
-// mindMapThreadLocked reports whether the Thread id runs in the Mind map
-// Project. The caller holds mu.
-func (m *Manager) mindMapThreadLocked(id string) bool {
-	s := m.sessions[id]
-	return s != nil && s.projectID != "" && s.projectID == m.mindMapProjectLocked()
-}
-
 func (m *Manager) mindMapChanged() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -282,7 +275,7 @@ func (m *Manager) mindMapRun(ctx context.Context, taskID string, call agentapi.H
 	defer end()
 	m.mu.Lock()
 	s := m.sessions[taskID]
-	ok := s != nil && m.mindMapThreadLocked(taskID)
+	ok := s != nil && s.projectID != "" && s.projectID == m.mindMapProjectLocked()
 	var provider, model, workdir string
 	if ok {
 		provider, model, workdir = s.provider, s.model, s.workdir

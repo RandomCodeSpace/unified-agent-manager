@@ -79,6 +79,7 @@ func TestMindMapRun(t *testing.T) {
 
 	own, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: addProject(t, m, t.TempDir()), Name: "own"})
 	noErr(t, err)
+	ownTools := prov.Last().Request().Tools
 	db, err := sql.Open("sqlite", filepath.Join(m.copilotHome, sessionStoreFile))
 	noErr(t, err)
 	_, err = db.Exec(`CREATE TABLE turns (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, turn_index INTEGER NOT NULL,
@@ -106,9 +107,10 @@ func TestMindMapRun(t *testing.T) {
 	if _, err := m.StartMindMapRun(MindMapRunRequest{Provider: prov.Name()}); err == nil {
 		t.Fatal("a second run started while the first works")
 	}
+	// The tools each conversation was opened with: the run Thread's is opened
+	// before the Thread is registered.
+	runTools := prov.Last().Request().Tools
 	m.mu.Lock()
-	ownTools, _ := m.taskToolsLocked(own.ID, false)
-	runTools, _ := m.taskToolsLocked(run.ID, false)
 	workdir, mode := m.sessions[run.ID].workdir, m.sessions[run.ID].mode
 	m.mu.Unlock()
 	has := func(tools []agentapi.HostTool) bool {

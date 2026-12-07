@@ -109,7 +109,8 @@ type createTaskArgs struct {
 // taskToolsLocked is the Manager's hostTools: uam_create_task unless
 // spawned (that tool or a routine's run created the Task), uam_chart
 // (charts.go), uam_publish (artifacts.go), uam_form (form.go), uam_surface (surface.go) and the uam
-// read tool, and uam_mindmap in the Mind map Project (mindmap.go). Its
+// read tool; a Thread of the Mind map Project also gets uam_mindmap
+// (withHostToolsLocked), which is dispatched here. Its
 // CallTool dispatches by tool name. The caller holds mu.
 func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
 	var tools []agentapi.HostTool
@@ -118,9 +119,6 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 	}
 	if m.settings.ThreadMessages {
 		tools = append(tools, sendTool)
-	}
-	if m.mindMapThreadLocked(taskID) {
-		tools = append(tools, mindMapTool)
 	}
 	return append(tools, chartTool, publishTool, formTool, surfaceTool, uamTool), func(ctx context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
 		switch {
