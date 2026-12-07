@@ -143,8 +143,11 @@ func uploadFile(f *rpc.AttachmentFile) (agentapi.Attachment, bool) {
 	uploadSums.Unlock()
 	if ok {
 		// Only metadata: a copy removed since keeps no hash, as below.
-		if _, err := os.Lstat(f.Path); err == nil {
-			att.SHA256, att.Size = known.sha256, known.size
+		if r, err := os.OpenRoot(root); err == nil {
+			if _, err := r.Lstat(rel); err == nil {
+				att.SHA256, att.Size = known.sha256, known.size
+			}
+			_ = r.Close()
 		}
 		return att, true
 	}
