@@ -153,7 +153,7 @@ func (c *conversation) MCPTools(ctx context.Context, name string) ([]agentapi.MC
 	}
 	out := make([]agentapi.MCPTool, 0, len(tools))
 	for _, t := range tools {
-		out = append(out, agentapi.MCPTool{Name: t.Name, Description: clip(displaytext.Sanitize(deref(t.Description)), maxErrorText)})
+		out = append(out, mcpTool(t))
 	}
 	return out, nil
 }

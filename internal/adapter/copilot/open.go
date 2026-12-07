@@ -61,9 +61,6 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		return nil, err
 	}
 	c.tools, c.uamTools = gate, uamTools
-	if gate != nil {
-		gate.rebuild = c.rebuildTools
-	}
 	if req.ConversationID == "" {
 		c.selected = req.Model
 	}
@@ -121,7 +118,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 				Providers:       providers,
 				Models:          models,
 			},
-			GitHub:        copilot.SessionGitHubOptions{Capi: capi, InteractiveUser: copilot.Bool(true)},
+			GitHub:        copilot.SessionGitHubOptions{Capi: capi},
 			Tools:         copilot.SessionToolOptions{Definitions: uamTools, LargeOutput: largeOutput()},
 			SystemMessage: systemMessage(system, req.OutputStyle),
 			Git:           copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
@@ -132,7 +129,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 				OnAttributedUserInputRequest:    c.askUser,
 				OnAutoModeSwitchRequest:         c.confirmAuto,
 				AskUserVariant:                  copilot.AskUserVariantLegacy, // forms and links come from elicitations only
-				OnElicitationRequest:            c.elicit,
+				OnAttributedElicitationRequest:  c.elicitAttributed,
 				OnAttributedExitPlanModeRequest: c.reviewPlan,
 			},
 			Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{OnPreToolUse: c.preToolUse, OnPostToolUse: c.succeededToolUse, OnPostToolUseFailure: c.failedToolUse, OnUserPromptSubmitted: c.userPromptSubmitted, OnSubagentStart: p.subagentStart}},
@@ -149,12 +146,10 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		sess, err = client.ResumeSession(ctx, req.ConversationID, &copilot.ResumeSessionOptions{
 			WorkingDirectory: req.Workdir,
 			Inference:        copilot.SessionInferenceOptions{Providers: providers, Models: models},
-			// A person drives a Thread; automated messages stay excluded by the runtime.
-			GitHub:        copilot.SessionGitHubOptions{InteractiveUser: copilot.Bool(true)},
-			Tools:         copilot.SessionToolOptions{Definitions: uamTools, LargeOutput: largeOutput()},
-			SystemMessage: systemMessage(system, req.OutputStyle),
-			Git:           copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
-			Events:        copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
+			Tools:            copilot.SessionToolOptions{Definitions: uamTools, LargeOutput: largeOutput()},
+			SystemMessage:    systemMessage(system, req.OutputStyle),
+			Git:              copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
+			Events:           copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
 			// Native capture survives only when the resumed session has a valid
 			// baseline; this option cannot reconstruct earlier untracked edits.
 			Filesystem: copilot.SessionFilesystemOptions{TrackFileChanges: copilot.Bool(true)},
@@ -169,7 +164,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			Interaction: copilot.SessionInteractionOptions{
 				OnAttributedUserInputRequest:    c.askUser,
 				AskUserVariant:                  copilot.AskUserVariantLegacy,
-				OnElicitationRequest:            c.elicit,
+				OnAttributedElicitationRequest:  c.elicitAttributed,
 				OnAutoModeSwitchRequest:         c.confirmAuto,
 				OnAttributedExitPlanModeRequest: c.reviewPlan,
 			},

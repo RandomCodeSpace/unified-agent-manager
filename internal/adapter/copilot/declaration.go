@@ -65,9 +65,6 @@ type toolGate struct {
 	changes uint64
 	// calls is every uam tool's call idempotence for the session.
 	calls toolCalls
-	// rebuild is unused since the proof stopped clearing tools; open.go
-	// still sets it. Remove both with the integration.
-	rebuild func(context.Context) error
 }
 
 // maxToolCalls bounds the calls a session remembers for idempotence; the
@@ -308,11 +305,6 @@ func (a sdkSessionAdapter) ToolCatalog(ctx context.Context) ([]rpc.CurrentToolMe
 		return nil, err
 	}
 	return metadata.Tools, nil
-}
-
-func (a sdkSessionAdapter) SetTools(ctx context.Context, tools []rpc.ProtocolExternalToolDefinition) error {
-	_, err := a.s.RPC.Tools.Set(ctx, &rpc.ToolsSetRequest{Tools: tools})
-	return err
 }
 
 func (a sdkSessionAdapter) CurrentAgent(ctx context.Context) (*rpc.AgentInfo, error) {

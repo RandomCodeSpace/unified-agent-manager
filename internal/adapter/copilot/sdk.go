@@ -60,13 +60,11 @@ type sdkSession interface {
 	SetEffort(ctx context.Context, effort string) error
 	// CurrentModel reads the session's model selection.
 	CurrentModel(ctx context.Context) (*rpc.CurrentModel, error)
-	// ToolCatalog and SetTools verify the declaration's visible name at open.
+	// ToolCatalog verifies the declaration's visible name and MCP tool kinds.
 	ToolCatalog(ctx context.Context) ([]rpc.CurrentToolMetadata, error)
-	SetTools(ctx context.Context, tools []rpc.ProtocolExternalToolDefinition) error
 	// CurrentAgent returns the selected custom agent, nil for the default
 	// agent. SelectAgent selects one by ID and returns it; DeselectAgent
-	// returns to the default agent. Either change builds the session's tool
-	// set again (rebuildTools).
+	// returns to the default agent.
 	CurrentAgent(ctx context.Context) (*rpc.AgentInfo, error)
 	SelectAgent(ctx context.Context, id string) (*rpc.AgentInfo, error)
 	DeselectAgent(ctx context.Context) error

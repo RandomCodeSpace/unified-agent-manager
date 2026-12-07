@@ -57,16 +57,6 @@ func unreadChoice(prop map[string]any, allowed []string) string {
 
 var stringFormats = []string{agentapi.FormatEmail, agentapi.FormatURI, agentapi.FormatDate, agentapi.FormatDateTime}
 
-// elicit is the SDK's elicitation callback: an MCP server's (or the agent's)
-// form or link. Like askUser it runs on its own goroutine and blocks until
-// the user accepts, declines or cancels, or the conversation ends (an error,
-// which the SDK sends as cancel). A request UAM cannot show whole is declined
-// at once and shown as declined, never shown in part.
-func (c *conversation) elicit(req copilot.ElicitationContext) (copilot.ElicitationResult, error) {
-	r, err := c.elicitAttributed(req)
-	return r.ElicitationResult, err
-}
-
 // humanAnswer marks a result the user gave in UAM: Assisted Permissions
 // counts it as the person's own authority.
 func humanAnswer() *copilot.PermissionDecisionContext {

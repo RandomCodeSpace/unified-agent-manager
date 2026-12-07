@@ -76,7 +76,6 @@ type fakeClient struct {
 	catalogErr    error
 	catalogHook   func(read int)
 	toolCatalogs  []fakeToolCatalog
-	setToolErrors []error
 	// expireRead makes the read with that number (from 1) append grow to
 	// the journal and report its cursor expired, as when the CLI replaced
 	// the journal a read had pinned.
@@ -205,7 +204,7 @@ func (f *fakeClient) CreateSession(_ context.Context, cfg *copilot.CreateSession
 	if id == "" {
 		id = fmt.Sprintf("created-%d", len(f.sessions)+1)
 	}
-	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnElicitationRequest, perm: cfg.Permissions.OnRequest, reply: f.reply, catalog: f.catalog, catalogErr: f.catalogErr, catalogHook: f.catalogHook, toolCatalogs: f.toolCatalogs, setToolErrors: f.setToolErrors, permMode: f.permMode, permCaps: f.permCaps, agents: f.agents, modelErr: f.switchErr}
+	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnAttributedElicitationRequest, perm: cfg.Permissions.OnRequest, reply: f.reply, catalog: f.catalog, catalogErr: f.catalogErr, catalogHook: f.catalogHook, toolCatalogs: f.toolCatalogs, permMode: f.permMode, permCaps: f.permCaps, agents: f.agents, modelErr: f.switchErr}
 	f.create = append(f.create, cfg)
 	f.sessions = append(f.sessions, s)
 	if f.wrap != nil {
@@ -220,7 +219,7 @@ func (f *fakeClient) ResumeSession(_ context.Context, id string, cfg *copilot.Re
 	if f.resumeErr != nil {
 		return nil, f.resumeErr
 	}
-	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnElicitationRequest, perm: cfg.Permissions.OnRequest, catalog: f.catalog, catalogErr: f.catalogErr, toolCatalogs: f.toolCatalogs, setToolErrors: f.setToolErrors, todoRows: f.todos, permMode: f.permMode, permCaps: f.permCaps, agents: f.agents, modelErr: f.switchErr}
+	s := &fakeSession{id: id, onEvent: cfg.Events.OnEvent, askUser: cfg.Interaction.OnAttributedUserInputRequest, elicit: cfg.Interaction.OnAttributedElicitationRequest, perm: cfg.Permissions.OnRequest, catalog: f.catalog, catalogErr: f.catalogErr, toolCatalogs: f.toolCatalogs, todoRows: f.todos, permMode: f.permMode, permCaps: f.permCaps, agents: f.agents, modelErr: f.switchErr}
 	f.resume = append(f.resume, cfg)
 	f.sessions = append(f.sessions, s)
 	if f.wrap != nil {
@@ -248,7 +247,7 @@ type fakeSession struct {
 	workspace string
 	onEvent   copilot.SessionEventHandler
 	askUser   copilot.AttributedUserInputHandler
-	elicit    copilot.ElicitationHandler
+	elicit    copilot.AttributedElicitationHandler
 	perm      copilot.PermissionHandlerFunc
 
 	mu        sync.Mutex
@@ -306,8 +305,6 @@ type fakeSession struct {
 	catalogReads      int
 	catalogHook       func(read int) // runs during catalog read number read, from 0
 	toolCatalogs      []fakeToolCatalog
-	setToolErrors     []error
-	setTools          [][]rpc.ProtocolExternalToolDefinition
 	toolCalls         []string
 	permMode          func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error)
 	permModes         []*rpc.PermissionsSetModeRequest
@@ -403,25 +400,6 @@ func (s *fakeSession) DeselectAgent(ctx context.Context) error {
 		return s.deselectErr
 	}
 	s.agent = nil
-	return nil
-}
-
-func (s *fakeSession) SetTools(ctx context.Context, tools []rpc.ProtocolExternalToolDefinition) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	stage := "restore"
-	if len(tools) == 0 {
-		stage = "clear"
-	}
-	s.toolCalls = append(s.toolCalls, stage)
-	i := len(s.setTools)
-	s.setTools = append(s.setTools, tools)
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if i < len(s.setToolErrors) {
-		return s.setToolErrors[i]
-	}
 	return nil
 }
 

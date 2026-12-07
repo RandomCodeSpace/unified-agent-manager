@@ -132,8 +132,8 @@ func TestHostToolsRegisterBesideDeclarationAndAnswer(t *testing.T) {
 				t.Fatal("the registered schema follows the caller's map")
 			}
 			fs := fc.sessions[0]
-			if !slices.Equal(fs.toolCalls, catalogProof) || len(fs.setTools) != 0 || len(registered) != 3 {
-				t.Fatalf("catalog calls %v, tool sets %+v", fs.toolCalls, fs.setTools)
+			if !slices.Equal(fs.toolCalls, catalogProof) || len(registered) != 3 {
+				t.Fatalf("catalog calls %v, registered %d", fs.toolCalls, len(registered))
 			}
 			for _, tool := range registered {
 				if !tool.SkipPermission || tool.Defer != copilot.ToolDeferNever {

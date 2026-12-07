@@ -136,21 +136,6 @@ func (p *webProvider) abandonOpen(ctx context.Context, client sdkClient, c *conv
 	_ = client.DeleteSession(dctx, c.id)
 }
 
-// rebuildTools builds the tool set again by changing to the agent the
-// session already uses, keeping the Task's model when that is a custom
-// agent. Unused since the tool proof stopped clearing tools; open.go still
-// assigns it to toolGate.rebuild. Remove both with the integration.
-func (c *conversation) rebuildTools(ctx context.Context) error {
-	current, err := c.sess.CurrentAgent(ctx)
-	if err != nil {
-		return err
-	}
-	if current == nil {
-		return c.sess.DeselectAgent(ctx)
-	}
-	return c.endIfModelNotKept(ctx, c.selectAgentKeepingModel(ctx, current.ID))
-}
-
 // SelectAgent selects id for the next turns, or the default agent for "",
 // keeping the Task's model. It waits for a tool proof in flight, since an
 // agent change builds the tool set again, and the next message proves the

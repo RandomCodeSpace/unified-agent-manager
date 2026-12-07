@@ -323,7 +323,7 @@ prompts steered and queued, your permission answers by decision, assisted
 reviews approved and escalated, Allow all held-request reviews by kind
 (`held_review_unreadable`, `held_review_outside_worktree`) and by kind and
 outcome (`_approved`, `_asked_owner`, `_abstained`, `_failed`), turns given up after a second stall,
-read-once hits, prompt cache breaks by the provider's primary reason
+prompt cache breaks by the provider's primary reason
 (`cache_breaks_*`) and the tokens that were cached before them
 (`cache_break_frontier_tokens`), fuse trips, web_fetch hosts blocked, tool calls uam refused, Auto fallback
 questions asked and answered, Threads `uam_create_task` started or refused

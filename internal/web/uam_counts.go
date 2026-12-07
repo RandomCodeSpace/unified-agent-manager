@@ -105,9 +105,6 @@ func (c *uamCounts) close() {
 
 // countTurn counts what the provider reported of an ended turn.
 func (m *Manager) countTurn(t agentapi.Turn) {
-	if t.ReadOnceHits > 0 {
-		m.countN("read_once_hits", t.ReadOnceHits)
-	}
 	if t.StallGaveUp {
 		m.count("stall_gave_up")
 	}

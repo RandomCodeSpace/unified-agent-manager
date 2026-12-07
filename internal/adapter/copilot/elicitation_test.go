@@ -23,7 +23,7 @@ func elicitAsync(fs *fakeSession, req copilot.ElicitationContext) <-chan elicitR
 	done := make(chan elicitReply, 1)
 	go func() {
 		res, err := fs.elicit(req)
-		done <- elicitReply{res, err}
+		done <- elicitReply{res.ElicitationResult, err}
 	}()
 	return done
 }
@@ -49,15 +49,15 @@ func TestWebElicitationRegisteredOnCreateAndResume(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	create := h.fc.create[0]
-	if create.Interaction.OnElicitationRequest == nil || create.Interaction.AskUserVariant != copilot.AskUserVariantLegacy || create.Interaction.OnAttributedUserInputRequest == nil {
-		t.Fatalf("create: elicitation %v, ask_user variant %q", create.Interaction.OnElicitationRequest != nil, create.Interaction.AskUserVariant)
+	if create.Interaction.OnAttributedElicitationRequest == nil || create.Interaction.OnElicitationRequest != nil || create.Interaction.AskUserVariant != copilot.AskUserVariantLegacy || create.Interaction.OnAttributedUserInputRequest == nil {
+		t.Fatalf("create: elicitation %v, ask_user variant %q", create.Interaction.OnAttributedElicitationRequest != nil, create.Interaction.AskUserVariant)
 	}
 	if _, err := h.p.Open(context.Background(), agentapi.OpenRequest{ConversationID: "c-2", Workdir: "/w", Events: &recSink{}}); err != nil {
 		t.Fatal(err)
 	}
 	resume := h.fc.resume[0]
-	if resume.Interaction.OnElicitationRequest == nil || resume.Interaction.AskUserVariant != copilot.AskUserVariantLegacy || resume.Interaction.OnAttributedUserInputRequest == nil {
-		t.Fatalf("resume: elicitation %v, ask_user variant %q", resume.Interaction.OnElicitationRequest != nil, resume.Interaction.AskUserVariant)
+	if resume.Interaction.OnAttributedElicitationRequest == nil || resume.Interaction.OnElicitationRequest != nil || resume.Interaction.AskUserVariant != copilot.AskUserVariantLegacy || resume.Interaction.OnAttributedUserInputRequest == nil {
+		t.Fatalf("resume: elicitation %v, ask_user variant %q", resume.Interaction.OnAttributedElicitationRequest != nil, resume.Interaction.AskUserVariant)
 	}
 }
 

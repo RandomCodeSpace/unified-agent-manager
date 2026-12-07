@@ -542,9 +542,6 @@ func TestSDKSessionAdapterRequests(t *testing.T) {
 	if _, err := s.ToolCatalog(ctx); err == nil {
 		t.Fatal("ToolCatalog hid a failed validation")
 	}
-	if err := s.SetTools(ctx, []rpc.ProtocolExternalToolDefinition{}); err != nil || !reflect.DeepEqual(rt.last("session.tools.set")["tools"], []any{}) {
-		t.Fatalf("SetTools err %v, params %v", err, rt.last("session.tools.set"))
-	}
 
 	if err := s.Disconnect(); err != nil || rt.last("session.detach")["sessionId"] != "s-1" {
 		t.Fatalf("Disconnect err %v, params %v", err, rt.last("session.detach"))

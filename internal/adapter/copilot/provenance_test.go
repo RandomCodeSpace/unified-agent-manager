@@ -19,7 +19,7 @@ type attributingSession struct {
 
 func (s *attributingSession) RespondPermissionAs(ctx context.Context, id string, d rpc.PermissionDecision, who *rpc.PermissionDecisionContext) (bool, error) {
 	s.who[id] = who
-	return s.fakeSession.RespondPermission(ctx, id, d)
+	return s.RespondPermission(ctx, id, d)
 }
 
 func isHuman(who *rpc.PermissionDecisionContext) bool {
@@ -81,17 +81,25 @@ func TestWebPlanReviewCarriesHumanProvenance(t *testing.T) {
 	}
 }
 
-// A person drives every Thread, so create and resume both say so.
-func TestWebSessionsDeclareAnInteractiveUser(t *testing.T) {
+// Sessions leave GitHub.InteractiveUser unset (false default) so UAM does
+// not opt user-authored messages into extra analysis telemetry, while keeping
+// attributed human provenance on permissions, questions, elicitations and plans.
+func TestWebSessionsKeepInteractiveTelemetryOffAndAttributeElicitation(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	_, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-2", ConversationID: "conv-2", Workdir: "/work", Events: &recSink{}})
 	mustOK(t, err)
-	if v := h.fc.create[0].GitHub.InteractiveUser; v == nil || !*v {
-		t.Fatal("create does not declare an interactive user")
+	if h.fc.create[0].GitHub.InteractiveUser != nil {
+		t.Fatalf("create set InteractiveUser = %v, want nil", *h.fc.create[0].GitHub.InteractiveUser)
 	}
-	if v := h.fc.resume[0].GitHub.InteractiveUser; v == nil || !*v {
-		t.Fatal("resume does not declare an interactive user")
+	if h.fc.resume[0].GitHub.InteractiveUser != nil {
+		t.Fatalf("resume set InteractiveUser = %v, want nil", *h.fc.resume[0].GitHub.InteractiveUser)
+	}
+	if h.fc.create[0].Interaction.OnAttributedElicitationRequest == nil || h.fc.create[0].Interaction.OnElicitationRequest != nil {
+		t.Fatal("create does not register the attributed elicitation handler alone")
+	}
+	if h.fc.resume[0].Interaction.OnAttributedElicitationRequest == nil || h.fc.resume[0].Interaction.OnElicitationRequest != nil {
+		t.Fatal("resume does not register the attributed elicitation handler alone")
 	}
 }
 
