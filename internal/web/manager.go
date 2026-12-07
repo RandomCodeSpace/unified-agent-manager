@@ -17,6 +17,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/mindmap"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -258,6 +259,12 @@ type Manager struct {
 	// takes no lock. NewManager sets it to uam_create_task, uam_chart, uam_form and the others
 	// (create_task.go).
 	hostTools func(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult)
+	// mindMapDB is the mind map's database, opened on first use
+	// (mindmap.go); mindMapStep lets one run step go at a time.
+	mindMapOnce sync.Once
+	mindMapDB   *mindmap.Store
+	mindMapErr  error
+	mindMapStep sync.Mutex
 	// skillDirs hold the built-in skills every Task's conversation loads
 	// (skills.go); Start installs them.
 	skillDirs []string
@@ -658,6 +665,13 @@ func (m *Manager) shutdown(ctx context.Context, idleOnly bool) (bool, error) {
 		firstErr = fmt.Errorf("persist web sessions: %w", err)
 	}
 	m.counts.close()
+	// After the host tool calls ended: Do waits for an open in progress.
+	m.mindMapOnce.Do(func() {})
+	if m.mindMapDB != nil {
+		if err := m.mindMapDB.Close(); err != nil {
+			log.Warn("close the mind map database failed", "error", err)
+		}
+	}
 	return true, firstErr
 }
 

@@ -337,6 +337,7 @@ func (s *Server) routes() {
 	s.routineRoutes(mux)
 	s.assistRoutes(mux)
 	s.mcpRoutes(mux)
+	s.mindMapRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})

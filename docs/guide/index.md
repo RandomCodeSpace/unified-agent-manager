@@ -32,6 +32,7 @@ See [[adr/0004-web-interface]] for the design.
 - [[guide/git-and-gitlab]]: branches and worktrees, Changes, GitLab
 - [[guide/agents-and-automation]]: what agents do through UAM: started Threads, messages, subagents, charts, forms, cards, published pages, routines
 - [[guide/usage-and-budgets]]: context, compacting, credits, budgets, stats, Background AI, token usage and cost
+- [[guide/mind-map]]: a map of how you think from the messages you typed: runs, the inbox, rules
 - [[guide/settings]]: the Settings view (including Output styles)
 - [[guide/running-the-service]]: notifications, reconnecting, stop, restart, listening beyond loopback, reverse proxy
 - [[guide/limitations]]: what the web interface does not do

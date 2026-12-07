@@ -50,7 +50,7 @@ Additional domain route families live in `internal/web/server.go` (and typed mir
 - **Lifecycle, queue, branch/rewind, search & export**: `/api/sessions/{id}/{settle,reopen,archive,unarchive,delete,queue,branch,rewind,edit,export,aside,diagram-graph,todos}`, `/api/search` (see [[architecture/tasks-and-lifecycle]], [[architecture/turns-and-subagents]])
 - **Commands, autopilot, background shells & terminal**: `/api/sessions/{id}/{command,autopilot,background-tasks,terminal}` (see [[reference/web-commands]], [[architecture/safety-and-workspace]])
 - **Subagents, surfaces, charts, forms & published pages**: `/api/sessions/{id}/{agents,surface,charts,artifacts}` (see [[guide/agents-and-automation]])
-- **Settings, configuration, MCP, providers, GitLab, routines & usage**: `/api/settings`, `/api/configuration/*`, `/api/mcp/*`, `/api/providers/*`, `/api/gitlab/*`, `/api/routines/*`, `/api/usage/*`, `/api/session-stats` (see [[reference/settings-management]], [[architecture/settings-and-usage]])
+- **Settings, configuration, MCP, providers, GitLab, routines & usage**: `/api/settings`, `/api/configuration/*`, `/api/mcp/*`, `/api/providers/*`, `/api/gitlab/*`, `/api/routines/*`, `/api/mindmap/*`, `/api/usage/*`, `/api/session-stats` (see [[reference/settings-management]], [[architecture/settings-and-usage]])
 
 `request_id` is a client-generated UUID per submission. A repeated
 `request_id` returns the recorded `Submission` without contacting the
