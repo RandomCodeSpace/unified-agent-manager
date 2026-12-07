@@ -135,6 +135,10 @@ type Capabilities struct {
 	// has no decisions API, the account offers no decision model, or it is
 	// signed out. Empty while unknown or available.
 	DecisionUnavailable string `json:"decision_unavailable,omitempty"`
+	// DecisionModels lists the decision models the account offers, for
+	// ChoicesRequest.Model; nil while unknown or unavailable. A pointer keeps
+	// Capabilities comparable; the list it points at is never changed.
+	DecisionModels *[]DecisionModelChoice `json:"decision_models,omitempty"`
 	// CustomAgents is true when the provider implements
 	// ConfigurationDiscoverer, applies OpenRequest.Agent and its
 	// conversations implement AgentSelector.
@@ -286,6 +290,44 @@ type DecisionAnswer struct {
 	Choice    string
 	Abstained bool
 	Model     string
+}
+
+// DecisionModelChoice is one decision model the account offers. Default
+// marks the one a request without a model uses.
+type DecisionModelChoice struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Default bool   `json:"default,omitempty"`
+}
+
+// ChoicesRunner is implemented by a provider whose decision model answers
+// several choice questions in one call with the probability of every option.
+type ChoicesRunner interface {
+	RunChoices(ctx context.Context, req ChoicesRequest) (ChoicesAnswer, error)
+}
+
+// ChoiceQuestion is one question of a ChoicesRequest. Name is unique in the
+// request; Instructions are trusted.
+type ChoiceQuestion struct {
+	Name, Instructions string
+	Options            []DecisionOption
+}
+
+// ChoicesRequest is one ChoicesRunner call. Model is a decision model ID from
+// Capabilities.DecisionModels; "" asks the account default. Input is
+// untrusted evidence, as in DecisionRequest.
+type ChoicesRequest struct {
+	Purpose, Model, Input string
+	Questions             []ChoiceQuestion
+	// OnUsage is as in UtilityRequest.
+	OnUsage func(UtilityUsage)
+}
+
+// ChoicesAnswer maps question name to option ID to probability. A refused
+// question is absent. Model is the decision model that answered.
+type ChoicesAnswer struct {
+	Model         string
+	Probabilities map[string]map[string]float64
 }
 
 // TokenUsage is one model call, including subagent calls. Input includes

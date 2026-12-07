@@ -44,9 +44,9 @@ Query or fetch sections with `./scripts/docs`:
 | [[guide/git-and-gitlab]] | [docs/guide/git-and-gitlab.md](guide/git-and-gitlab.md) | 322 | current | Git branches and worktrees, Changes panel, revert safety, No Git handling, and GitLab integration. | git, worktrees, changes, revert, gitlab |
 | [[guide/limitations]] | [docs/guide/limitations.md](guide/limitations.md) | 100 | current | Known limitations and out-of-scope behaviours of uam web. | limitations, caveats |
 | [[guide/running-the-service]] | [docs/guide/running-the-service.md](guide/running-the-service.md) | 256 | current | Browser notifications, reconnecting, stopping/restarting uam web, listening beyond loopback, and reverse proxy setup. | service, notifications, reconnect, reverse-proxy, loopback, daemon |
-| [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | 70 | current | Settings view navigation rail and options across Threads, Models & AI, Accounts, Agent toolkit, Replies (Output styles), Server, and This browser. | settings, preferences, output-styles, task-defaults, configuration |
+| [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | 71 | current | Settings view navigation rail and options across Threads, Models & AI, Accounts, Agent toolkit, Replies (Output styles), Server, and This browser. | settings, preferences, output-styles, task-defaults, configuration |
 | [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | 455 | current | Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, settle, archive, history, since-you-left |
-| [[guide/usage-and-budgets]] | [docs/guide/usage-and-budgets.md](guide/usage-and-budgets.md) | 465 | current | Context usage, compacting, Copilot credits, thread budgets, stats, Background AI, and token cost tracking. | usage, budgets, credits, context, background-ai, tokens, cost |
+| [[guide/usage-and-budgets]] | [docs/guide/usage-and-budgets.md](guide/usage-and-budgets.md) | 470 | current | Context usage, compacting, Copilot credits, thread budgets, stats, Background AI, and token cost tracking. | usage, budgets, credits, context, background-ai, tokens, cost |
 
 ## Reference (`docs/reference/`, `CONTEXT.md`)
 

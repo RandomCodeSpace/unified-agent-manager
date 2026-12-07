@@ -746,6 +746,11 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "title_model must map providers to model IDs")
 				return
 			}
+		case "mind_map_decision_model":
+			if json.Unmarshal(raw, &patch.MindMapDecisionModel) != nil || patch.MindMapDecisionModel == nil {
+				writeError(w, http.StatusBadRequest, "mind_map_decision_model must map providers to decision model IDs")
+				return
+			}
 		case "custom_models":
 			// key_present is output only; any other unknown entry key is ignored.
 			var list []store.WebCustomModel

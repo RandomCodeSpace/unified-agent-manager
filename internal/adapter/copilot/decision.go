@@ -71,31 +71,8 @@ func (p *webProvider) RunDecision(ctx context.Context, req agentapi.DecisionRequ
 				WhenFalse:    copilot.String("None of the options is a reasonable answer, or the context is unrelated to the task.")},
 		},
 	})
-	if err != nil {
-		if rpcErr, ok := errors.AsType[*copilot.RPCError](err); ok && rpcErr.Code == -32601 {
-			reason := "this Copilot CLI has no decisions API; update the Copilot CLI"
-			// Withdrawn while this CLI runs, as a refused Assisted mode is.
-			p.mu.Lock()
-			if p.client == client {
-				p.decisionRefused.Store(&reason)
-			}
-			p.mu.Unlock()
-			return agentapi.DecisionAnswer{}, fmt.Errorf("%w: %s", agentapi.ErrUnsupported, reason)
-		}
-		return agentapi.DecisionAnswer{}, fmt.Errorf("ask the decision model: %s", errText(err))
-	}
-	if res == nil {
-		return agentapi.DecisionAnswer{}, errors.New("the decision model returned no answers")
-	}
-	if u := res.Usage; u != nil && req.OnUsage != nil {
-		tokens := agentapi.TokenUsage{Model: res.Model, Input: u.InputTokens, Output: u.OutputTokens, DurationMS: res.LatencyMs}
-		if u.CachedInputTokens != nil {
-			tokens.CacheRead = *u.CachedInputTokens
-		}
-		if u.CacheWriteTokens != nil {
-			tokens.CacheWrite = *u.CacheWriteTokens
-		}
-		req.OnUsage(agentapi.UtilityUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, Tokens: []agentapi.TokenUsage{tokens}})
+	if err = p.decisionResult(client, res, err, req.OnUsage); err != nil {
+		return agentapi.DecisionAnswer{}, err
 	}
 	// A refused question has neither answer type, so it abstains too.
 	answer, fits := agentapi.DecisionAnswer{Model: res.Model}, false
@@ -111,6 +88,86 @@ func (p *webProvider) RunDecision(ctx context.Context, req agentapi.DecisionRequ
 	}
 	if !fits || answer.Choice == "" {
 		answer.Choice, answer.Abstained = "", true
+	}
+	return answer, nil
+}
+
+// decisionResult turns a decisions.ask error or empty result into the error
+// to return, and reports res's usage to onUsage. A CLI without the decisions
+// API withdraws the decision model while it runs, as a refused Assisted mode
+// is.
+func (p *webProvider) decisionResult(client sdkClient, res *rpc.DecisionsAskResult, err error, onUsage func(agentapi.UtilityUsage)) error {
+	if err != nil {
+		if rpcErr, ok := errors.AsType[*copilot.RPCError](err); ok && rpcErr.Code == -32601 {
+			reason := "this Copilot CLI has no decisions API; update the Copilot CLI"
+			p.mu.Lock()
+			if p.client == client {
+				p.decisionRefused.Store(&reason)
+			}
+			p.mu.Unlock()
+			return fmt.Errorf("%w: %s", agentapi.ErrUnsupported, reason)
+		}
+		return fmt.Errorf("ask the decision model: %s", errText(err))
+	}
+	if res == nil {
+		return errors.New("the decision model returned no answers")
+	}
+	if u := res.Usage; u != nil && onUsage != nil {
+		tokens := agentapi.TokenUsage{Model: res.Model, Input: u.InputTokens, Output: u.OutputTokens, DurationMS: res.LatencyMs}
+		if u.CachedInputTokens != nil {
+			tokens.CacheRead = *u.CachedInputTokens
+		}
+		if u.CacheWriteTokens != nil {
+			tokens.CacheWrite = *u.CacheWriteTokens
+		}
+		onUsage(agentapi.UtilityUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, Tokens: []agentapi.TokenUsage{tokens}})
+	}
+	return nil
+}
+
+// RunChoices asks every question of req in one decisions.ask request, on
+// req.Model or the account default, and returns each option's probability.
+// A refused question has no choice answer and is left out.
+func (p *webProvider) RunChoices(ctx context.Context, req agentapi.ChoicesRequest) (agentapi.ChoicesAnswer, error) {
+	client, done, err := p.startUtility(ctx)
+	if err != nil {
+		return agentapi.ChoicesAnswer{}, err
+	}
+	defer done()
+	asker, ok := client.(decisionClient)
+	if !ok {
+		return agentapi.ChoicesAnswer{}, agentapi.ErrUnsupported
+	}
+	questions := make([]rpc.DecisionQuestion, len(req.Questions))
+	for i, q := range req.Questions {
+		options := make([]rpc.DecisionOption, len(q.Options))
+		for j, o := range q.Options {
+			options[j] = rpc.DecisionOption{Value: o.ID, Description: o.Description}
+		}
+		questions[i] = &rpc.DecisionQuestionChoice{Name: q.Name, Instructions: q.Instructions, Options: options}
+	}
+	ask := &rpc.DecisionsAskRequest{
+		Context:   &rpc.DecisionContextText{Text: req.Input},
+		Purpose:   copilot.String("uam." + req.Purpose),
+		TimeoutMs: new(int32(decisionTimeoutMS)),
+		Questions: questions,
+	}
+	if req.Model != "" {
+		ask.Model = copilot.String(req.Model)
+	}
+	res, err := asker.AskDecision(ctx, ask)
+	if err = p.decisionResult(client, res, err, req.OnUsage); err != nil {
+		return agentapi.ChoicesAnswer{}, err
+	}
+	answer := agentapi.ChoicesAnswer{Model: res.Model, Probabilities: map[string]map[string]float64{}}
+	for _, a := range res.Answers {
+		if a, ok := a.(*rpc.DecisionAnswerChoice); ok {
+			probs := make(map[string]float64, len(a.Probabilities))
+			for _, o := range a.Probabilities {
+				probs[o.Value] = o.Probability
+			}
+			answer.Probabilities[a.Name] = probs
+		}
 	}
 	return answer, nil
 }

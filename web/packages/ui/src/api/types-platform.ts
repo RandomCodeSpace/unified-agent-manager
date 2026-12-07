@@ -44,6 +44,8 @@ export interface Capabilities {
   decision_model?: string;
   /** Why the decision API cannot run; absent while unknown, available, or from an older service. */
   decision_unavailable?: string;
+  /** The decision models the account offers, the default marked; absent while unknown or unavailable. */
+  decision_models?: { id: string; name: string; default?: boolean }[];
   /** A chosen model can title the provider's new Tasks (#183). */
   titles?: boolean;
   /** The provider can run Utility AI jobs with host tools. */
@@ -699,6 +701,8 @@ export interface Settings {
    * unsets.
    */
   title_model?: Record<string, string>;
+  /** The decision model the Mind map asks, by provider: one of its `decision_models`. Absent uses the account default; PATCH `''` unsets. */
+  mind_map_decision_model?: Record<string, string>;
   /** OpenAI-compatible models the owner brought; omitted when there are none. PATCH replaces the whole list. */
   custom_models?: CustomModel[];
   /** What a new Task starts with, shared by every browser; omitted until set, and the provider's own defaults apply then. */
@@ -787,6 +791,8 @@ export interface UtilityCall {
   valid?: boolean;
   retry?: boolean;
   fallback?: boolean;
+  /** Not counted against the daily limit (the Mind map's decisions). */
+  uncounted?: boolean;
   /** Why it was skipped (`daily_limit`, `invalid_streak`, `off`) or failed. */
   reason?: string;
 }

@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -174,5 +175,65 @@ func TestModelsReportTheDecisionModel(t *testing.T) {
 	}
 	if caps := p.Capabilities(); caps.DecisionModel != "" || caps.DecisionUnavailable != "Copilot is signed out" {
 		t.Fatalf("signed out: %q, %q", caps.DecisionModel, caps.DecisionUnavailable)
+	}
+}
+
+func choicesRequest() agentapi.ChoicesRequest {
+	return agentapi.ChoicesRequest{Purpose: "mind-map", Model: "d2", Input: "It explained the setting.", Questions: []agentapi.ChoiceQuestion{
+		{Name: "kind", Instructions: "Classify the reply.", Options: []agentapi.DecisionOption{{ID: "explained", Description: "Explained something"}, {ID: "changed", Description: "Changed something"}}},
+		{Name: "tone", Instructions: "Classify the tone.", Options: []agentapi.DecisionOption{{ID: "calm", Description: "Calm"}, {ID: "urgent", Description: "Urgent"}}},
+	}}
+}
+
+// Every question goes in one request on the chosen model; each answered
+// question returns every option's probability, a refused one is left out.
+func TestRunChoices(t *testing.T) {
+	t.Parallel()
+	f := &decisionFake{fakeClient: &fakeClient{}, res: &rpc.DecisionsAskResult{Model: "d2", Usage: &rpc.DecisionUsage{InputTokens: 300, OutputTokens: 2},
+		Answers: []rpc.DecisionAnswer{
+			&rpc.DecisionAnswerChoice{Name: "kind", Value: "explained", Probabilities: []rpc.DecisionOptionProbability{{Value: "explained", Probability: 0.7}, {Value: "changed", Probability: 0.3}}},
+			&rpc.DecisionAnswerRefused{Name: "tone"},
+		}}}
+	var usage agentapi.UtilityUsage
+	req := choicesRequest()
+	req.OnUsage = func(u agentapi.UtilityUsage) { usage = u }
+	got, err := decisionProvider(t, f).RunChoices(context.Background(), req)
+	if err != nil || got.Model != "d2" || len(got.Probabilities) != 1 || got.Probabilities["kind"]["explained"] != 0.7 || got.Probabilities["kind"]["changed"] != 0.3 {
+		t.Fatalf("answer = %+v, %v", got, err)
+	}
+	if len(f.asked) != 1 || deref(f.asked[0].Model) != "d2" || deref(f.asked[0].Purpose) != "uam.mind-map" || len(f.asked[0].Questions) != 2 {
+		t.Fatalf("asked = %+v", f.asked)
+	}
+	if q, _ := f.asked[0].Questions[1].(*rpc.DecisionQuestionChoice); q == nil || q.Name != "tone" || q.Instructions != "Classify the tone." || len(q.Options) != 2 || q.Options[1] != (rpc.DecisionOption{Value: "urgent", Description: "Urgent"}) {
+		t.Fatalf("second question = %+v", f.asked[0].Questions[1])
+	}
+	if usage.InputTokens != 300 || usage.OutputTokens != 2 || len(usage.Tokens) != 1 || usage.Tokens[0].Model != "d2" {
+		t.Fatalf("usage = %+v", usage)
+	}
+	req.Model = ""
+	if _, err := decisionProvider(t, f).RunChoices(context.Background(), req); err != nil || f.asked[1].Model != nil {
+		t.Fatalf("default model request = %+v, %v", f.asked[1], err)
+	}
+	f.err = &copilot.RPCError{Code: -32601, Message: "method not found"}
+	p := decisionProvider(t, f)
+	if _, err := p.RunChoices(context.Background(), req); !errors.Is(err, agentapi.ErrUnsupported) {
+		t.Fatalf("old CLI = %v", err)
+	}
+	if caps := p.Capabilities(); !strings.Contains(caps.DecisionUnavailable, "no decisions API") || caps.DecisionModels != nil {
+		t.Fatalf("after a refusal: %+v", caps)
+	}
+}
+
+// models.list's decision models reach Capabilities, the default marked.
+func TestModelsListTheDecisionModels(t *testing.T) {
+	t.Parallel()
+	p := decisionProvider(t, &fakeClient{decisionModels: []rpc.DecisionModelInfo{{ID: ""}, {ID: "d1", Name: "First"}, {ID: "d2", Name: "Second", IsDefault: true}}})
+	if _, err := p.Models(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	caps := p.Capabilities()
+	want := []agentapi.DecisionModelChoice{{ID: "d1", Name: "First"}, {ID: "d2", Name: "Second", Default: true}}
+	if caps.DecisionModels == nil || !slices.Equal(*caps.DecisionModels, want) {
+		t.Fatalf("decision models = %+v", caps.DecisionModels)
 	}
 }

@@ -70,8 +70,11 @@ func (p *webProvider) Models(ctx context.Context) ([]agentapi.Model, error) {
 }
 
 // decisionStatus is the account's decision model, by name, or why it has
-// none.
-type decisionStatus struct{ model, why string }
+// none, and every decision model it offers.
+type decisionStatus struct {
+	model, why string
+	models     *[]agentapi.DecisionModelChoice
+}
 
 // defaultDecisionModel is the decision model decisions.ask uses without a
 // model: the one marked default, else the first listed.
@@ -83,8 +86,17 @@ func defaultDecisionModel(models []rpc.DecisionModelInfo) *decisionStatus {
 	if i < 0 {
 		return &decisionStatus{why: "this account offers no decision model"}
 	}
-	name := strings.TrimSpace(displaytext.Sanitize(models[i].Name))
-	return &decisionStatus{model: clip(cmp.Or(name, models[i].ID), maxAssistedReason)}
+	var choices []agentapi.DecisionModelChoice
+	for j, m := range models {
+		if m.ID != "" {
+			choices = append(choices, agentapi.DecisionModelChoice{ID: m.ID, Name: decisionModelName(m), Default: j == i})
+		}
+	}
+	return &decisionStatus{model: decisionModelName(models[i]), models: &choices}
+}
+
+func decisionModelName(m rpc.DecisionModelInfo) string {
+	return clip(cmp.Or(strings.TrimSpace(displaytext.Sanitize(m.Name)), m.ID), maxAssistedReason)
 }
 
 // fusionModel is the catalog ID of Copilot Fusion; the CLI also accepts
