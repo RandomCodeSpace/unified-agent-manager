@@ -285,7 +285,7 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
                 role="tooltip"
                 data-popup="tooltip"
                 className={cn(
-                  'max-w-64 origin-(--transform-origin) bg-ink px-2 py-1 text-caption text-on-primary shadow-float transition-[opacity,scale] duration-160 data-ending-style:duration-100 data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:opacity-0 data-instant:transition-none in-data-[theme=dark]:bg-float in-data-[theme=dark]:[--color-on-primary:var(--color-ink)]',
+                  'max-w-64 origin-(--transform-origin) bg-ink px-2 py-1 text-caption text-on-primary shadow-float transition-[opacity,scale] duration-120 ease-app data-ending-style:duration-90 data-ending-style:ease-exit data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:opacity-0 data-instant:transition-none in-data-[theme=dark]:bg-float in-data-[theme=dark]:[--color-on-primary:var(--color-ink)]',
                   corner.sm,
                 )}
               >

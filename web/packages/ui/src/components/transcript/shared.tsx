@@ -304,7 +304,7 @@ export function Copyable({
                 )}
                 onClick={run}
               >
-                {copied ? <Check /> : <Copy />}
+                {copied ? <Check className="animate-glyph-in" /> : <Copy />}
               </Button>
             </Tip>
           )}

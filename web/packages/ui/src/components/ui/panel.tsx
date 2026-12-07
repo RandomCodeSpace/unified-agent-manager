@@ -103,7 +103,7 @@ export function Clamp({
           {open ? `Show less` : `Show the whole ${noun}`}
           <ChevronDown
             aria-hidden="true"
-            className={cn('size-3 transition-transform duration-160', open && 'rotate-z-180')}
+            className={cn('size-3 transition-transform duration-120 ease-app', open && 'rotate-z-180')}
           />
         </Button>
       )}

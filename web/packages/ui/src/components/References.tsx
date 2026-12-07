@@ -8,7 +8,7 @@ import { held, put, useHeld } from './ReferenceCite';
 import { useLocateItem } from './Subagents';
 import { Blocks, type Block, type BlockTone } from './ui/blocks';
 import { rowClass } from './ui/button';
-import { Collapse, EXIT_MS } from './ui/collapse';
+import { Collapse, EXIT_MS, FLASH_MS } from './ui/collapse';
 
 // References ledger (DESIGN.md turn outcome): the numbered items the reply that ends a turn cites
 // ("issues 4, 8 and 17"), each resolved by the service to where the Thread itself defined it.
@@ -88,7 +88,7 @@ export function useReferenceLedger({
       if (!row) return;
       row.scrollIntoView({ block: 'nearest' });
       row.classList.add('animate-flash');
-      window.setTimeout(() => row.classList.remove('animate-flash'), 1400);
+      window.setTimeout(() => row.classList.remove('animate-flash'), FLASH_MS);
     }, EXIT_MS);
     return () => window.clearTimeout(timer);
   }, [flash, listId]);

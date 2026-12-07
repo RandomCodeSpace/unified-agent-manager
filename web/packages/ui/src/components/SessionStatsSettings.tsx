@@ -606,7 +606,7 @@ export function SessionStatsSettings() {
         </Button>
         {/* The same key=value lines as the file, for pasting where the file cannot go. */}
         <Button size="sm" variant="secondary" onClick={() => copy(lines(stats))}>
-          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {copied ? <Check aria-hidden="true" className="animate-glyph-in" /> : <Copy aria-hidden="true" />}
           {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>

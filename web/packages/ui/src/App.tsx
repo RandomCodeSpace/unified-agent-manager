@@ -928,7 +928,7 @@ export default function App() {
                       <aside ref={aside} className="rail-edge relative min-h-0 overflow-clip">
                         <div
                           className={cn(
-                            'h-full w-rail transition-opacity duration-240 ease-app',
+                            'h-full w-rail transition-opacity duration-150 ease-app',
                             !sidebarOpen && 'opacity-0',
                           )}
                           inert={!sidebarOpen}

@@ -30,8 +30,8 @@ export function StepDots({ className }: Readonly<{ className?: string }>) {
       className={cn('inline-flex size-3.5 shrink-0 items-center justify-center gap-[2px] text-accent', className)}
     >
       <span className="size-[3px] animate-step rounded-full bg-current motion-reduce:animate-none" />
-      <span className="size-[3px] animate-step rounded-full bg-current [animation-delay:160ms] motion-reduce:animate-none" />
-      <span className="size-[3px] animate-step rounded-full bg-current [animation-delay:320ms] motion-reduce:animate-none" />
+      <span className="size-[3px] animate-step rounded-full bg-current [animation-delay:150ms] motion-reduce:animate-none" />
+      <span className="size-[3px] animate-step rounded-full bg-current [animation-delay:300ms] motion-reduce:animate-none" />
     </span>
   );
 }

@@ -426,7 +426,7 @@ export function Thinking({
           <ChevronRight
             aria-hidden="true"
             className={cn(
-              'size-3 shrink-0 text-faint transition-transform duration-160 ease-app',
+              'size-3 shrink-0 text-faint transition-transform duration-120 ease-app',
               expanded && 'rotate-z-90',
             )}
           />

@@ -62,7 +62,7 @@ export function CodeBlock({
           )}
           onClick={() => copy(read())}
         >
-          {copied ? <Check /> : <Copy />}
+          {copied ? <Check className="animate-glyph-in" /> : <Copy />}
         </Button>
       </div>
       {body ?? (
@@ -227,7 +227,7 @@ function CommandRow({ command }: Readonly<{ command: Command }>) {
           className={cn('text-muted', copied && 'text-success')}
           onClick={() => copy(command.command)}
         >
-          {copied ? <Check /> : <Copy />}
+          {copied ? <Check className="animate-glyph-in" /> : <Copy />}
         </Button>
       </div>
       {command.output.length > 0 && <pre className="md-cmd-out">{command.output.join('\n')}</pre>}

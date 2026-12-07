@@ -387,7 +387,7 @@ export const ChartCard = memo(function ChartCard({
                 className="justify-start px-2 text-muted"
                 onClick={() => copy(advanced ? JSON.stringify(chart.options, null, 2) : chartCsv(chart))}
               >
-                {copied ? <Check /> : <Copy />}
+                {copied ? <Check className="animate-glyph-in" /> : <Copy />}
                 <span>{copied ? 'Copied' : advanced ? 'Copy JSON' : 'Copy CSV'}</span>
               </Button>
               <PinButton
@@ -517,7 +517,7 @@ function PinnedCard({
             <ChevronDown
               aria-hidden="true"
               className={cn(
-                'size-3.5 text-faint transition-[opacity,transform] duration-160',
+                'size-3.5 text-faint transition-[opacity,transform] duration-120 ease-app',
                 expanded
                   ? 'rotate-z-180'
                   : 'absolute right-0 bottom-0 opacity-0 group-hover/spark:opacity-100 group-focus-visible/spark:opacity-100',

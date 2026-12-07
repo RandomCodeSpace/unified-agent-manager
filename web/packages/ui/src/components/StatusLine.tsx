@@ -877,7 +877,7 @@ function StripReader({
       side="top"
       align="end"
       label="Agents and commands"
-      surface="flex h-[min(70vh,var(--available-height))] w-[560px] max-w-(--available-width) origin-bottom-right flex-col overflow-hidden rounded-lg bg-raised text-body shadow-modal outline-hidden transition-[opacity,translate] duration-160 ease-app data-starting-style:translate-y-2 data-starting-style:opacity-0 data-ending-style:translate-y-2 data-ending-style:opacity-0 starting:translate-y-2 starting:opacity-0"
+      surface="flex h-[min(70vh,var(--available-height))] w-[560px] max-w-(--available-width) origin-bottom-right flex-col overflow-hidden rounded-lg bg-raised text-body shadow-modal outline-hidden transition-[opacity,translate] duration-140 ease-app data-ending-style:duration-100 data-ending-style:ease-exit data-starting-style:translate-y-2 data-starting-style:opacity-0 data-ending-style:translate-y-2 data-ending-style:opacity-0 starting:translate-y-2 starting:opacity-0"
       sheetClassName="h-[70dvh]"
       initialFocus={initialFocus}
       finalFocus={finalFocus}
@@ -922,10 +922,10 @@ function Progress({ line, since }: Readonly<{ line: Line; since?: string }>) {
   const words = (
     <>
       <span
-        key={line.kind}
+        key={`${line.kind}:${live?.phase ?? ''}`}
         aria-hidden="true"
         data-progress-words=""
-        className="flex min-w-0 animate-fade-in items-center gap-2 sm:gap-2.5"
+        className="flex min-w-0 animate-step-in items-center gap-2 sm:gap-2.5"
       >
         {line.kind === 'working' ? (
           <Working line={line} since={since} />

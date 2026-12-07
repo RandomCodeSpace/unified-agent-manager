@@ -12,7 +12,7 @@ export { RadioGroup } from '@base-ui/react/radio-group';
  * scales it to .92 (transform only). On a coarse pointer an invisible 44px hit area surrounds it.
  */
 const box = cn(
-  'relative inline-flex size-4 shrink-0 items-center justify-center bg-fill text-on-accent-fill shadow-[inset_0_0_0_1.5px_var(--color-track)] transition-[scale] duration-100 ease-app select-none',
+  'relative inline-flex size-4 shrink-0 items-center justify-center bg-fill text-on-accent-fill shadow-[inset_0_0_0_1.5px_var(--color-track)] transition-[scale] duration-100 ease-app active:duration-75 select-none',
   'not-data-disabled:hover:bg-fill-strong not-data-disabled:active:scale-[0.92]',
   'data-checked:bg-accent-fill data-checked:shadow-highlight not-data-disabled:data-checked:hover:bg-accent-fill-hover not-data-disabled:data-checked:active:bg-accent-fill-press',
   'data-disabled:cursor-not-allowed data-disabled:opacity-45',
@@ -25,7 +25,7 @@ export function Checkbox({
 }: Omit<ComponentProps<typeof BaseCheckbox.Root>, 'className'> & { className?: string }) {
   return (
     <BaseCheckbox.Root className={cn(box, 'rounded-xs', className)} {...props}>
-      <BaseCheckbox.Indicator className="flex">
+      <BaseCheckbox.Indicator className="flex animate-pop-in">
         <Check aria-hidden="true" strokeWidth={3} className="size-3" />
       </BaseCheckbox.Indicator>
     </BaseCheckbox.Root>
@@ -39,7 +39,7 @@ export function Radio({
 }: Omit<ComponentProps<typeof BaseRadio.Root>, 'className'> & { className?: string }) {
   return (
     <BaseRadio.Root className={cn(box, 'rounded-full', className)} {...props}>
-      <BaseRadio.Indicator className="size-1.5 rounded-full bg-current" />
+      <BaseRadio.Indicator className="size-1.5 animate-pop-in rounded-full bg-current" />
     </BaseRadio.Root>
   );
 }

@@ -143,7 +143,7 @@ export function BottomSheet({
           initialFocus={initialFocus}
           finalFocus={finalFocus}
           className={cn(
-            'fixed inset-x-0 bottom-[var(--app-bottom,0px)] z-50 flex max-h-[min(85dvh,var(--app-height,100dvh))] flex-col overflow-hidden rounded-t-xl pb-[env(safe-area-inset-bottom)] text-body shadow-modal outline-hidden transition-transform duration-240 ease-app data-starting-style:translate-y-full data-ending-style:translate-y-full starting:translate-y-full',
+            'fixed inset-x-0 bottom-[var(--app-bottom,0px)] z-50 flex max-h-[min(85dvh,var(--app-height,100dvh))] flex-col overflow-hidden rounded-t-xl pb-[env(safe-area-inset-bottom)] text-body shadow-modal outline-hidden transition-transform duration-160 ease-app data-ending-style:duration-120 data-ending-style:ease-exit data-starting-style:translate-y-full data-ending-style:translate-y-full starting:translate-y-full',
             floatClass,
             className,
           )}
@@ -253,8 +253,8 @@ export function AnchoredReader({
         onClose={onClose}
         onClosed={onClosed}
         label={label}
-        className={cn('duration-160', sheetClassName)}
-        backdropClassName="duration-160"
+        className={cn('duration-140', sheetClassName)}
+        backdropClassName="duration-140"
         initialFocus={initialFocus}
         finalFocus={finalFocus}
       >
@@ -274,7 +274,7 @@ export function AnchoredReader({
       onOpenChangeComplete={(o) => !o && onClosed()}
     >
       <BasePopover.Portal>
-        {backdrop && <BasePopover.Backdrop className={cn(backdropClass, 'duration-160')} />}
+        {backdrop && <BasePopover.Backdrop className={cn(backdropClass, 'duration-140')} />}
         {lift?.isConnected && <LiftedRow row={lift} className={liftClassName} />}
         <BasePopover.Positioner
           anchor={anchor}

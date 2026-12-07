@@ -23,6 +23,7 @@ import {
   type ReactNode,
 } from 'react';
 import { type ExtraProps } from 'react-markdown';
+import { FLASH_MS } from '../ui/collapse';
 import type { TodoStatus } from '../../api';
 import { cn } from '../../lib/cn';
 import { SEVERITY_ORDER, STATUS_ORDER, type CalloutKind, type Outline } from '../../lib/richMarkdown';
@@ -364,7 +365,7 @@ export function OutlineIndex({ sections }: Readonly<{ sections: string[] }>) {
     if (!heading) return;
     heading.scrollIntoView({ block: 'start' });
     heading.classList.add('animate-flash');
-    window.setTimeout(() => heading.classList.remove('animate-flash'), 1400);
+    window.setTimeout(() => heading.classList.remove('animate-flash'), FLASH_MS);
   };
   return (
     <ol aria-label="Sections">
