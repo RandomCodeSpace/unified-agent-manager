@@ -147,8 +147,7 @@ func (c *conversation) nativeDiff(ctx context.Context) ([]agentapi.FileDiff, err
 	}
 	result, err := sess.WorkspaceDiff(ctx)
 	if err != nil {
-		var rpcErr *copilot.RPCError
-		if errors.As(err, &rpcErr) && (rpcErr.Code == -32601 || rpcErr.Message == "Unhandled method session.workspaces.diff") {
+		if rpcErr, ok := errors.AsType[*copilot.RPCError](err); ok && rpcErr.Code == -32601 {
 			return nil, fmt.Errorf("%w: this Copilot runtime does not support native session changes", agentapi.ErrUnsupported)
 		}
 		return nil, err

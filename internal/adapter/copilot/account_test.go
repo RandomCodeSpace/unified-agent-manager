@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -99,13 +100,39 @@ func TestSignInSendsTheTokenOnlyToTheRuntime(t *testing.T) {
 		t.Fatalf("SignIn = %+v, %v", acct, err)
 	}
 
+	// Structured *copilot.RPCError extracts Message directly and still redacts the token.
+	fc.loginErr = &copilot.RPCError{Code: -32603, Message: "token " + token + " rejected by GitHub"}
+	_, err = p.SignIn(context.Background(), token)
+	if !errors.Is(err, agentapi.ErrSignInRejected) || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "JSON-RPC Error") || !strings.Contains(err.Error(), "rejected by GitHub") {
+		t.Fatalf("RPCError SignIn = %v", err)
+	}
+
 	for _, bad := range []string{"", "two words", strings.Repeat("x", maxTokenBytes+1)} {
 		if _, err := p.SignIn(context.Background(), bad); !errors.Is(err, agentapi.ErrSignInRejected) {
 			t.Fatalf("SignIn(%q) = %v", bad, err)
 		}
 	}
-	if len(fc.logins) != 2 {
+	if len(fc.logins) != 3 {
 		t.Fatalf("malformed tokens reached the runtime: %d logins", len(fc.logins))
+	}
+}
+
+func TestRPCTextExtractsStructuredRPCErrorAndFallsBack(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"plain rpc error", &copilot.RPCError{Code: -32603, Message: "invalid credentials"}, "invalid credentials"},
+		{"wrapped rpc error", fmt.Errorf("outer: %w", &copilot.RPCError{Code: -32000, Message: "  rate limited \n"}), "rate limited"},
+		{"rpc error with method prefix", &copilot.RPCError{Code: -32603, Message: "Request account.login failed with message: bad token"}, "bad token"},
+		{"empty rpc message falls back", &copilot.RPCError{Code: -32603, Message: ""}, "JSON-RPC Error -32603:"},
+		{"non-rpc error", errors.New("connection refused"), "connection refused"},
+	} {
+		if got := rpcText(tc.err); got != tc.want {
+			t.Errorf("%s: rpcText = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 

@@ -37,8 +37,8 @@ var heldReasons = map[string]string{
 	heldOutsideWorktree: "The Thread works in its own git worktree, and this request writes outside that folder or runs a shell command on the Project's main folder or another Thread's worktree.",
 }
 
-// maxHeldEvidence keeps a review's evidence within what Decide takes.
-const maxHeldEvidence = 12 << 10
+// maxHeldEvidence keeps a review's evidence within what Decide takes (16 KiB).
+const maxHeldEvidence = 16 << 10
 
 // reviewOn reports whether held requests of yolo Threads get a review; on
 // unless the owner turned it off.

@@ -1,11 +1,16 @@
 package copilot
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -253,35 +258,126 @@ func TestWebOpenResumeReadsTheTodosOnce(t *testing.T) {
 
 func TestSDKSessionReadTodosFallsBack(t *testing.T) {
 	t.Parallel()
-	rt := startFakeRuntime(t)
-	s := openFakeSDKSession(t, rt)
+	type rpcReply struct {
+		result string
+		code   int
+		errMsg string
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	var mu sync.Mutex
+	var conns []net.Conn
+	replies := map[string]rpcReply{
+		"connect":        {result: fmt.Sprintf(`{"protocolVersion":%d}`, copilot.SDKProtocolVersion)},
+		"session.create": {result: `{"sessionId":"s-1","workspacePath":"/ws"}`},
+		"session.detach": {result: `{"success":true}`},
+	}
+	calls := map[string]int{}
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			conns = append(conns, conn)
+			mu.Unlock()
+			go func(c net.Conn) {
+				defer func() { _ = c.Close() }()
+				in := bufio.NewReader(c)
+				for {
+					body, err := readFrame(in)
+					if err != nil {
+						return
+					}
+					var req struct {
+						ID     json.RawMessage `json:"id"`
+						Method string          `json:"method"`
+					}
+					if json.Unmarshal(body, &req) != nil || len(req.ID) == 0 {
+						continue
+					}
+					mu.Lock()
+					calls[req.Method]++
+					rep, ok := replies[req.Method]
+					mu.Unlock()
+					msg := map[string]any{"jsonrpc": "2.0", "id": req.ID}
+					switch {
+					case ok && rep.errMsg != "":
+						msg["error"] = map[string]any{"code": rep.code, "message": rep.errMsg}
+					case ok && rep.result != "":
+						msg["result"] = json.RawMessage(rep.result)
+					default:
+						msg["result"] = json.RawMessage(`{}`)
+					}
+					if writeFrame(c, msg) != nil {
+						return
+					}
+				}
+			}(conn)
+		}
+	}()
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	portNum, _ := strconv.Atoi(port)
+	a := sdkClientAdapter{c: copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{Host: host, Port: portNum}})}
+	if err := a.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() {
+		mu.Lock()
+		for _, c := range conns {
+			_ = c.Close()
+		}
+		mu.Unlock()
+		a.ForceStop()
+	})
+	rawSess, err := a.CreateSession(context.Background(), &copilot.CreateSessionOptions{SessionID: "s-1", Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	s := rawSess.(sdkSessionAdapter)
+	setReply := func(method string, rep rpcReply) {
+		mu.Lock()
+		defer mu.Unlock()
+		replies[method] = rep
+	}
+	fallbackCount := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls["session.plan.readSqlTodos"]
+	}
+
 	ctx := context.Background()
-	rt.set("session.plan.readSqlTodosWithDependencies", `{"rows":[{"id":"a","title":"Step","status":"done"}],"dependencies":[{"todoId":"a","dependsOn":"b"}]}`)
-	if res, err := s.ReadTodos(ctx); err != nil || len(res.Rows) != 1 || *res.Rows[0].ID != "a" || len(res.Dependencies) != 1 || res.Dependencies[0].DependsOn != "b" || rt.last("session.plan.readSqlTodos") != nil {
-		t.Fatalf("ReadTodos = %+v, %v", res, err)
+	setReply("session.plan.readSqlTodosWithDependencies", rpcReply{result: `{"rows":[{"id":"a","title":"Step","status":"done"}],"dependencies":[{"todoId":"a","dependsOn":"b"}]}`})
+	if res, err := s.ReadTodos(ctx); err != nil || len(res.Rows) != 1 || *res.Rows[0].ID != "a" || len(res.Dependencies) != 1 || res.Dependencies[0].DependsOn != "b" || fallbackCount() != 0 {
+		t.Fatalf("ReadTodos = %+v, %v, fallbacks %d", res, err, fallbackCount())
 	}
-	// A CLI that refuses the read with dependencies is asked for the rows alone.
-	rt.fail("session.plan.readSqlTodosWithDependencies", "unknown method")
-	rt.set("session.plan.readSqlTodos", `{"rows":[{"id":"b","title":"Other"}]}`)
-	if res, err := s.ReadTodos(ctx); err != nil || len(res.Rows) != 1 || *res.Rows[0].ID != "b" || res.Rows[0].Status != nil || len(res.Dependencies) != 0 {
-		t.Fatalf("fallback ReadTodos = %+v, %v", res, err)
+	// Only JSON-RPC -32601 (Method Not Found) falls back to readSqlTodos.
+	setReply("session.plan.readSqlTodosWithDependencies", rpcReply{code: -32601, errMsg: "Method not found"})
+	setReply("session.plan.readSqlTodos", rpcReply{result: `{"rows":[{"id":"b","title":"Other"}]}`})
+	if res, err := s.ReadTodos(ctx); err != nil || len(res.Rows) != 1 || *res.Rows[0].ID != "b" || res.Rows[0].Status != nil || len(res.Dependencies) != 0 || fallbackCount() != 1 {
+		t.Fatalf("fallback ReadTodos = %+v, %v, fallbacks %d", res, err, fallbackCount())
 	}
-	rt.fail("session.plan.readSqlTodos", "unknown method")
+	// Non--32601 RPC errors are surfaced rather than swallowed by fallback.
+	setReply("session.plan.readSqlTodosWithDependencies", rpcReply{code: -32603, errMsg: "database locked"})
+	if _, err := s.ReadTodos(ctx); err == nil || !strings.Contains(err.Error(), "database locked") || fallbackCount() != 1 {
+		t.Fatalf("internal RPC error ReadTodos = %v, fallbacks %d", err, fallbackCount())
+	}
+	setReply("session.plan.readSqlTodosWithDependencies", rpcReply{code: -32601, errMsg: "Method not found"})
+	setReply("session.plan.readSqlTodos", rpcReply{code: -32601, errMsg: "Method not found"})
 	if _, err := s.ReadTodos(ctx); err == nil {
 		t.Fatal("ReadTodos hid a failure")
 	}
 	// A failure that is not the CLI's answer is not retried another way.
-	fallbacks := func() int {
-		rt.mu.Lock()
-		defer rt.mu.Unlock()
-		return len(rt.requests["session.plan.readSqlTodos"])
-	}
-	before := fallbacks()
+	before := fallbackCount()
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	rt.set("session.plan.readSqlTodos", `{"rows":[]}`)
-	if _, err := s.ReadTodos(cancelled); err == nil || fallbacks() != before {
-		t.Fatalf("cancelled ReadTodos = %v, fallback reads %d", err, fallbacks()-before)
+	setReply("session.plan.readSqlTodos", rpcReply{result: `{"rows":[]}`})
+	if _, err := s.ReadTodos(cancelled); err == nil || fallbackCount() != before {
+		t.Fatalf("cancelled ReadTodos = %v, fallback reads %d", err, fallbackCount()-before)
 	}
 }
 
