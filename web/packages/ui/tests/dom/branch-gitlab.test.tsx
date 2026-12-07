@@ -8,6 +8,7 @@ import { ApiContext } from '../../src/ApiContext';
 import { api, type GitLabPipelineState } from '../../src/api';
 import { GitLabItemsContext, useGitLabOrigin } from '../../src/components/GitLabStrip';
 import { BranchGitLab } from '../../src/components/Task';
+import { gitLabChipsRoom, headerRoom } from '../../src/components/task/TaskHeader';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
 import { openMenu, openTask } from './render';
 
@@ -99,11 +100,23 @@ test('several merge requests: the newest open one, +N, every one in the tooltip'
   expect(chip().textContent).toContain('!6+2');
   await userEvent.setup().hover(chip());
   const tip = await screen.findByRole('tooltip');
-  expect([...tip.querySelectorAll('div')].map((d) => d.textContent).filter((t) => t?.startsWith('!'))).toEqual([
-    '!6 · Change 6 · open',
-    '!5 · Change 5 · open',
-    '!7 · Change 7 · merged',
-  ]);
+  // Each merge request is its number and state, then its title on a line of its own.
+  const lines = [...tip.querySelectorAll('div')].map((d) => d.textContent ?? '');
+  expect(lines.filter((t) => /^!\d+ · \w+$/.test(t))).toEqual(['!6 · open', '!5 · open', '!7 · merged']);
+  expect(lines.filter((t) => t.startsWith('Change'))).toEqual(['Change 6', 'Change 5', 'Change 7']);
+});
+
+test('the GitLab chips take their room before the header buttons do', () => {
+  const state = failedPipeline({
+    merge_requests: [mr(123456)],
+    pipeline: { id: 2213456789012, status: 'failed', sha: SHA, ref: 'demo', web_url: `${P}/pipelines/1` },
+  });
+  expect(gitLabChipsRoom(undefined)).toBe(0);
+  expect(gitLabChipsRoom(base({}))).toBe(0);
+  // 768px with a 200px title: icons fit without the chips, with them the header folds and the title keeps its room.
+  expect(headerRoom(768, 200)).toBe('snug');
+  expect(headerRoom(768, 200, gitLabChipsRoom(state))).toBe('tight');
+  expect(headerRoom(1500, 400, gitLabChipsRoom(state))).toBe('wide');
 });
 
 test('folded (a phone) the merge request keeps the glyph, !iid, +N and one dot', () => {
@@ -129,8 +142,43 @@ test('the pipeline opens its jobs: each links to GitLab, a failed one shows its 
   expect(panel.getByText('Tests failed · 2 tests')).toBeTruthy();
   expect(panel.queryByRole('button', { name: 'lint log' })).toBeNull();
   await user.click(panel.getByRole('button', { name: 'unit log' }));
-  expect(await panel.findByText('--- FAIL: TestWidget')).toBeTruthy();
+  // Go's "--- FAIL:" reads as the error it is; a passing line does not.
+  expect((await panel.findByText('--- FAIL: TestWidget')).className).toContain('text-error');
+  expect(panel.getByText('ok line').className).not.toContain('text-error');
+  expect(within(panel.getByRole('region', { name: 'unit log' })).getByText('last 3 lines')).toBeTruthy();
   expect(trace).toHaveBeenCalledWith('thread', 7, SHA, 91, expect.any(AbortSignal));
+});
+
+test("a job's row is its name, then one line of stage, state and failure", async () => {
+  show(failedPipeline());
+  const { panel } = await openPipeline();
+  const row = panel.getByRole('link', { name: 'unit' }).closest('li')!;
+  expect(row.querySelector('p')?.textContent).toBe('test · failed · Tests failed · 2 tests');
+  expect(panel.getByRole('link', { name: 'lint' }).closest('li')!.querySelector('p')?.textContent).toBe(
+    'test · success',
+  );
+});
+
+test("the service's error and message show in the pipeline", async () => {
+  show(failedPipeline({ error: 'GitLab is rate limiting requests. Try again later.', message: 'Stale since 10:00.' }));
+  const { panel } = await openPipeline();
+  expect(panel.getByRole('alert').textContent).toBe('GitLab is rate limiting requests. Try again later.');
+  expect(panel.getByText('Stale since 10:00.')).toBeTruthy();
+});
+
+test('a failed pipeline with no Investigate says why: UAM investigates by itself, or no commit is tracked', async () => {
+  show(failedPipeline({ can_investigate: true, auto_investigate: true }));
+  const { panel } = await openPipeline();
+  expect(panel.getByText(/^UAM investigates this failure by itself/)).toBeTruthy();
+  expect(panel.queryByRole('button', { name: 'Investigate' })).toBeNull();
+});
+
+test('with no tracked commit the pipeline says its logs and Investigate are unavailable', async () => {
+  show(failedPipeline({ can_investigate: true, commit: undefined }));
+  const { panel } = await openPipeline();
+  expect(panel.getByText(/^No commit is tracked for this pipeline/)).toBeTruthy();
+  expect(panel.queryByRole('button', { name: 'unit log' })).toBeNull();
+  expect(panel.queryByRole('button', { name: 'Investigate' })).toBeNull();
 });
 
 test('Refresh reads the pipeline again and hands the new state up', async () => {

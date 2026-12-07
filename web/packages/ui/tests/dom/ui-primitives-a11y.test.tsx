@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import { AlertDialog } from '../../src/components/ui/dialog';
+import { AlertDialog, Sheet } from '../../src/components/ui/dialog';
 import { Tip, TooltipProvider } from '../../src/components/ui/tooltip';
 
 test('an open tip describes its trigger, so text the accessible name lacks reaches a screen reader', async () => {
@@ -111,4 +111,65 @@ test('the anchored confirmation is a modal alert dialog', async () => {
   expect(dialog.className).toContain('max-w-80');
   await waitFor(() => expect(dialog.getAttribute('aria-modal')).toBe('true'));
   anchor.remove();
+});
+
+test('programmatic focus without :focus-visible does not open a tooltip, while keyboard focus does', async () => {
+  render(
+    <TooltipProvider>
+      <Tip label="All changed files">
+        <button type="button" aria-label="Back">
+          Back
+        </button>
+      </Tip>
+    </TooltipProvider>,
+  );
+  const trigger = screen.getByRole('button', { name: 'Back' });
+  const matches = vi.spyOn(trigger, 'matches').mockImplementation((selector) => selector !== ':focus-visible');
+  trigger.focus();
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  trigger.blur();
+
+  // Keyboard focus (:focus-visible matches) opens the tooltip.
+  matches.mockReturnValue(true);
+  await userEvent.tab();
+  expect((await screen.findByRole('tooltip')).textContent).toBe('All changed files');
+  trigger.blur();
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+  // Safe fallback when matches(':focus-visible') throws in an unsupported engine.
+  matches.mockImplementation(() => {
+    throw new Error('unsupported');
+  });
+  trigger.focus();
+  expect((await screen.findByRole('tooltip')).textContent).toBe('All changed files');
+  matches.mockRestore();
+});
+
+test('a phone confirmation sheet backdrop stacks above an open side-panel Sheet', async () => {
+  const view = (confirmOpen: boolean) => (
+    <Sheet open onOpenChange={() => {}} side="right" label="Changes">
+      <div>Changes content</div>
+      <AlertDialog
+        open={confirmOpen}
+        onOpenChange={() => {}}
+        title="Revert file?"
+        confirmLabel="Revert"
+        onConfirm={() => {}}
+        anchor={null}
+      />
+    </Sheet>
+  );
+  const { rerender } = render(view(false));
+  const sheet = await screen.findByRole('dialog', { name: 'Changes' });
+  rerender(view(true));
+  const confirm = await screen.findByRole('alertdialog', { name: 'Revert file?' });
+  const sheetZ = Number(/\bz-(\d+)\b/.exec(sheet.className)?.[1] ?? 0);
+  const confirmViewport = confirm.parentElement!;
+  const confirmBackdrop = confirmViewport.parentElement!.querySelector<HTMLElement>('.bg-backdrop');
+  expect(confirmBackdrop).not.toBeNull();
+  const backdropZ = Number(/\bz-(\d+)\b/.exec(confirmBackdrop!.className)?.[1] ?? 0);
+  const viewportZ = Number(/\bz-(\d+)\b/.exec(confirmViewport.className)?.[1] ?? 0);
+  expect(sheetZ).toBeGreaterThan(0);
+  expect(backdropZ).toBeGreaterThan(sheetZ);
+  expect(viewportZ).toBeGreaterThan(sheetZ);
 });

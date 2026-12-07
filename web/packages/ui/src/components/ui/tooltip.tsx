@@ -73,6 +73,15 @@ function clearRuntimeTimer(rt: TipRuntime | undefined) {
   }
 }
 
+/** Focus opens a tooltip only for keyboard focus (`:focus-visible`), never for pointer or programmatic focus. */
+function isFocusVisible(target: Element): boolean {
+  try {
+    return target.matches(':focus-visible');
+  } catch {
+    return true;
+  }
+}
+
 /**
  * A hint on hover and keyboard focus; the trigger must carry its own accessible name, and while the tip is open
  * it describes the trigger (`aria-describedby`), so text the name lacks reaches a screen reader too. `label` may
@@ -219,7 +228,7 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
       const fromPointer = rt.pointerDown;
       rt.pointerDown = false;
       ownFocus?.(event);
-      if (!fromPointer) show(event.currentTarget);
+      if (!fromPointer && isFocusVisible(event.currentTarget)) show(event.currentTarget);
     },
     [popupId, ownFocus, show],
   );
@@ -275,9 +284,11 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
           <BaseTooltip.Portal>
             <BaseTooltip.Positioner
               anchor={anchor}
+              positionMethod="fixed"
               side={side}
               sideOffset={6}
               collisionPadding={8}
+              collisionAvoidance={{ side: 'flip', align: 'shift' }}
               className="pointer-events-none z-60"
             >
               <BaseTooltip.Popup
@@ -285,7 +296,7 @@ export function Tip({ label, children, side = 'top', disabled = false, openOnCli
                 role="tooltip"
                 data-popup="tooltip"
                 className={cn(
-                  'max-w-64 origin-(--transform-origin) bg-ink px-2 py-1 text-caption text-on-primary shadow-float transition-[opacity,scale] duration-120 ease-app data-ending-style:duration-90 data-ending-style:ease-exit data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:opacity-0 data-instant:transition-none in-data-[theme=dark]:bg-float in-data-[theme=dark]:[--color-on-primary:var(--color-ink)]',
+                  'max-w-[min(16rem,calc(100vw-16px))] origin-(--transform-origin) bg-ink px-2 py-1 text-caption text-on-primary shadow-float transition-[opacity,scale] duration-120 ease-app data-ending-style:duration-90 data-ending-style:ease-exit data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:opacity-0 data-instant:transition-none in-data-[theme=dark]:bg-float in-data-[theme=dark]:[--color-on-primary:var(--color-ink)]',
                   corner.sm,
                 )}
               >

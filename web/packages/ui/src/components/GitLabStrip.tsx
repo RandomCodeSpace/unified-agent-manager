@@ -2,12 +2,16 @@ import {
   CircleCheck,
   CircleDashed,
   CircleDot,
+  CirclePause,
+  CirclePlay,
+  CircleSlash,
   CircleX,
   GitPullRequest,
   GitPullRequestDraft,
   Layers,
   RefreshCw,
   Search,
+  type LucideIcon,
 } from 'lucide-react';
 import {
   createContext,
@@ -115,6 +119,21 @@ const TONE_TEXT = {
 /** The state word's colour; the word itself carries the state. */
 export const toneText = (status: string) => TONE_TEXT[statusTone(status) ?? 'muted'];
 
+/** A pipeline's or a job's state as a shape of its own, so the glyph alone tells running from waiting from canceled; any other state is the dashed circle. */
+const STATE_GLYPH: Record<string, LucideIcon> = {
+  failed: CircleX,
+  success: CircleCheck,
+  running: CirclePlay,
+  pending: CirclePause,
+  waiting_for_resource: CirclePause,
+  preparing: CirclePause,
+  scheduled: CirclePause,
+  manual: CirclePause,
+  canceled: CircleSlash,
+  canceling: CircleSlash,
+  skipped: CircleSlash,
+};
+
 export function KindGlyph({
   r,
   state,
@@ -123,9 +142,8 @@ export function KindGlyph({
 }: Readonly<{ r: GitLabRef; state?: string; draft?: boolean; className?: string }>) {
   const c = cn('size-3.5 shrink-0', className);
   if (r.kind === 'pipeline' || r.kind === 'job') {
-    if (state === 'failed') return <CircleX aria-hidden="true" className={cn(c, 'text-error')} />;
-    if (state === 'success') return <CircleCheck aria-hidden="true" className={cn(c, 'text-success')} />;
-    return <CircleDashed aria-hidden="true" className={cn(c, 'text-muted')} />;
+    const Glyph = STATE_GLYPH[state ?? ''] ?? CircleDashed;
+    return <Glyph aria-hidden="true" className={cn(c, toneText(state ?? ''))} />;
   }
   if (r.kind === 'mr')
     return draft ? (
@@ -230,36 +248,61 @@ export function useTurnGitLabRefs(calls: Item[]): GitLabRef[] {
   }, [calls, origin, own, sessionId, seen]);
 }
 
-/** A GitLab item's chip: the reply's outcome bar and the Thread header's branch place. */
+/** A GitLab item's chip: the reply's outcome bar and the Thread header's branch place. Its number is in proportional digits, whatever the row around it sets. */
 export const CHIP_CLASS =
-  'min-w-0 max-w-full shrink bg-raised pr-0.5 pl-2 font-normal text-ink shadow-raised not-aria-disabled:hover:bg-fill-hover aria-expanded:bg-fill-strong [&_svg]:size-3';
+  'min-w-0 max-w-full shrink bg-raised px-2 font-medium normal-nums text-ink shadow-raised not-aria-disabled:hover:bg-fill-hover aria-expanded:bg-fill-strong [&_svg]:size-3';
+/** In the outcome bar a chip is the caption row's 20px, pressed over 44px on a coarse pointer. */
+const STRIP_CHIP = 'h-5 pointer-coarse:after:-inset-y-3';
+/** How many of a turn's items show before "+N more". */
+const STRIP_CAP = 6;
+
+/** What the Thread's tracked pipeline says of an item: its own state, or one of its jobs'. */
+function knownState(r: GitLabRef, state: GitLabPipelineState): string | undefined {
+  if (r.kind === 'pipeline') return state.pipeline?.id === r.id ? state.pipeline.status : undefined;
+  return r.kind === 'job' ? state.jobs?.find((job) => job.id === r.id)?.status : undefined;
+}
 
 /** Every GitLab item a turn touched, at its reply's end, each a link to it in GitLab; `items` are its candidates (`gitLabCandidates`). */
 export function TurnStrip({ items: calls }: Readonly<{ items: Item[] }>) {
   const gl = useContext(GitLabItemsContext);
   const refs = useTurnGitLabRefs(calls);
+  const [all, setAll] = useState(false);
   if (!gl || !refs.length) return null;
+  // One more than the cap shows too: "+1 more" would take the room of the chip it hides.
+  const capped = refs.length > STRIP_CAP + 1;
   return (
     <span
       role="group"
       aria-label="GitLab items in this turn"
       className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 font-sans"
     >
-      {refs.map((r) => (
-        <a
-          key={refKey(r)}
-          href={gitLabUrl(r, gl.origin)}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={itemLabel(r, true)}
-          className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS)}
+      {(capped && !all ? refs.slice(0, STRIP_CAP) : refs).map((r) => {
+        const state = knownState(r, gl.state);
+        const name = itemLabel(r, true);
+        return (
+          <a
+            key={refKey(r)}
+            href={gitLabUrl(r, gl.origin)}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={state ? `${name}: ${statusLabel(state).toLowerCase()}` : name}
+            className={cn(buttonVariants({ size: 'xs' }), CHIP_CLASS, STRIP_CHIP)}
+          >
+            <KindGlyph r={r} state={state} className="size-3" />
+            <span className="min-w-0 truncate">{itemLabel(r)}</span>
+          </a>
+        );
+      })}
+      {capped && (
+        <Button
+          size="xs"
+          aria-expanded={all}
+          className={cn(STRIP_CHIP, 'px-1 font-normal text-muted')}
+          onClick={() => setAll(!all)}
         >
-          <KindGlyph r={r} className="size-3" />
-          <span className={cn('min-w-0 truncate font-semibold', r.kind === 'job' && 'font-mono font-medium')}>
-            {itemLabel(r)}
-          </span>
-        </a>
-      ))}
+          {all ? 'Show fewer' : `+${refs.length - STRIP_CAP} more`}
+        </Button>
+      )}
     </span>
   );
 }
@@ -282,19 +325,19 @@ export function PipelineChip({ compact }: Readonly<{ compact: boolean }>) {
             id="branch-pipeline"
             size="xs"
             aria-label={`Pipeline #${p.id}: ${statusLabel(p.status).toLowerCase()}`}
-            className={cn(CHIP_CLASS, 'shrink-0', compact && 'pr-0')}
+            className={cn(CHIP_CLASS, 'shrink-0', compact && 'px-1.5')}
           />
         }
       >
         <KindGlyph r={{ kind: 'pipeline', id: p.id }} state={p.status} className="size-3" />
-        {!compact && <span className="pr-1 font-semibold">#{p.id}</span>}
+        {!compact && <span>#{p.id}</span>}
       </Popover.Trigger>
       <Popover.Content
         aria-label={`Pipeline #${p.id}`}
         side="bottom"
         align="end"
         sideOffset={4}
-        className="w-md gap-3 p-3"
+        className="max-h-(--available-height) w-md gap-3 overflow-y-auto p-3"
       >
         <PipelineView gl={gl} />
       </Popover.Content>
@@ -328,6 +371,14 @@ function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
   };
   const investigation =
     state.investigation_task_id && state.investigation_task_id !== sessionId ? state.investigation_task_id : undefined;
+  // Why a failed pipeline offers no Investigate (and, with no commit, no job log): the service's reason, else what the state itself shows.
+  const why =
+    state.reason ||
+    (!commit
+      ? 'No commit is tracked for this pipeline, so job logs and Investigate are unavailable.'
+      : state.auto_investigate
+        ? 'UAM investigates this failure by itself; its Thread opens from here once it starts.'
+        : '');
   return (
     <>
       <div className="flex min-w-0 items-center gap-2">
@@ -386,8 +437,14 @@ function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
             </Button>
           </div>
         ) : (
-          state.reason && <Note>{state.reason}</Note>
+          why && <Note>{why}</Note>
         ))
+      )}
+      {state.message && <Note>{state.message}</Note>}
+      {state.error && (
+        <Note tone="error" role="alert">
+          {state.error}
+        </Note>
       )}
       {error && (
         <Note tone="error" role="alert">
@@ -396,28 +453,37 @@ function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
       )}
       <PanelSection label="Jobs" meta={`${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} · ${failed} failed`}>
         {jobs.length ? (
-          <ul className="flex flex-col">
+          <ul className="-mr-1 flex max-h-64 flex-col overflow-y-auto pr-1">
             {jobs.map((job) => (
-              <li key={job.id} className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-ui">
-                <KindGlyph r={{ kind: 'job', id: job.id }} state={job.status} />
-                <a
-                  href={job.web_url}
-                  {...external}
-                  className="min-w-0 truncate font-mono text-code-sm text-ink hover:underline"
-                >
-                  {job.name}
-                </a>
-                <span className="text-caption text-muted">{job.stage}</span>
-                <span className={cn('text-caption', toneText(job.status))}>
-                  {statusLabel(job.status).toLowerCase()}
-                  {job.allow_failure && job.status === 'failed' && ' · allowed'}
-                </span>
-                {job.failure_kind && (
-                  <Chip fill="well">
-                    {job.failure_detail ? `${job.failure_kind} · ${job.failure_detail}` : job.failure_kind}
-                  </Chip>
-                )}
-                <span className="flex-1" />
+              <li key={job.id} className="flex min-w-0 shrink-0 items-start gap-2 py-1 text-ui">
+                <KindGlyph r={{ kind: 'job', id: job.id }} state={job.status} className="mt-0.5" />
+                {/* Two lines: the name, cut when long; then the stage, the state and why it failed, wrapping as text. */}
+                <div className="min-w-0 flex-1">
+                  <a
+                    href={job.web_url}
+                    {...external}
+                    title={job.name}
+                    className="block truncate font-mono text-code-sm text-ink hover:underline"
+                  >
+                    {job.name}
+                  </a>
+                  <p className="text-caption text-muted [overflow-wrap:anywhere]">
+                    {job.stage}
+                    {' · '}
+                    <span className={toneText(job.status)}>
+                      {statusLabel(job.status).toLowerCase()}
+                      {job.allow_failure && job.status === 'failed' && ' · allowed'}
+                    </span>
+                    {job.failure_kind && (
+                      <>
+                        {' · '}
+                        <span>
+                          {job.failure_detail ? `${job.failure_kind} · ${job.failure_detail}` : job.failure_kind}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
                 {job.status === 'failed' && commit && (
                   <Button
                     size="xs"
@@ -443,7 +509,7 @@ function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
 }
 
 /** Error lines of a job log, picked out without colour alone: they also read as errors. */
-const ERROR_LINE = /\berror\b|\bfailed\b|^FAIL|\.go:\d+:\d+:|\bpanic:/i;
+const ERROR_LINE = /\berror\b|\bfailed\b|^\s*(?:--- )?FAIL\b|\.go:\d+:\d+:|\bpanic:/i;
 const LOG_LINES = 60;
 
 function JobLog({
@@ -473,10 +539,18 @@ function JobLog({
   // The failure is at the end: the log opens there.
   const box = useRef<HTMLPreElement>(null);
   useLayoutEffect(() => {
-    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+    if (!box.current) return;
+    box.current.scrollTop = box.current.scrollHeight;
+    // Below a long job list the log may open out of sight.
+    box.current.scrollIntoView?.({ block: 'nearest' });
   }, [trace?.text]);
   return (
-    <PanelSection label={`${job.name} log`} meta={trace?.text && `last ${lines.length} lines`}>
+    // A long job name truncates in the head instead of pushing it out of the popover; the line count keeps its room.
+    <PanelSection
+      label={`${job.name} log`}
+      meta={trace?.text && `last ${lines.length} lines`}
+      className="[&_h3]:min-w-0 [&_h3]:shrink [&_h3]:truncate [&_h3+span]:shrink-0"
+    >
       {trace?.error ? (
         <Note tone="error" role="alert">
           {trace.error}

@@ -488,7 +488,7 @@ export function ChangesSheet({
           </>
         ) : (
           <>
-            <FileDiff aria-hidden="true" className="size-4 text-muted" />
+            <FileDiff aria-hidden="true" className="size-4 shrink-0 text-muted" />
             <span className="text-title text-ink">Changes</span>
             {data?.supported && (
               <span className="line-clamp-2 min-w-0 text-caption leading-tight tabular-nums text-muted">
@@ -504,15 +504,17 @@ export function ChangesSheet({
                 {committedCount > 0 && (
                   <>
                     {' '}
-                    · <span className="whitespace-nowrap">{committedCount} committed</span>
+                    <span className="whitespace-nowrap">· {committedCount} committed</span>
                   </>
                 )}
                 {files.length > 0 && (
                   <>
                     {' '}
-                    ·{' '}
                     <span className="whitespace-nowrap">
-                      {viewedCount} of {files.length} viewed
+                      <span aria-hidden="true">· </span>
+                      <span>
+                        {viewedCount} of {files.length} viewed
+                      </span>
                     </span>
                   </>
                 )}
@@ -1003,41 +1005,43 @@ function OpenFile({
               <span className="shrink-0 text-meta text-muted">Session tracking</span>
             </Tip>
           )}
-          <span className="flex-1" />
-          <div className="flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-1 hover:bg-fill-hover pointer-coarse:min-h-11">
-            <Checkbox
-              id={viewedId}
-              aria-label={`Viewed ${f.path}`}
-              checked={viewed === 'viewed'}
-              onCheckedChange={onViewed}
-            />
-            <label htmlFor={viewedId} className="cursor-pointer" aria-hidden="true">
-              Viewed
-            </label>
-          </div>
-          {onOpenFile && (
-            <Tip label="Open file">
-              <Button
-                size="icon-sm"
-                aria-label={`Open ${f.path}`}
-                className="text-muted"
-                disabled={f.status === 'deleted'}
-                onClick={(e) => onOpenFile(e.currentTarget)}
+          {/* Viewed, Open and the menu wrap as one group, so "⋯" never lands on a line alone. */}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-1 hover:bg-fill-hover pointer-coarse:min-h-11">
+              <Checkbox
+                id={viewedId}
+                aria-label={`Viewed ${f.path}`}
+                checked={viewed === 'viewed'}
+                onCheckedChange={onViewed}
+              />
+              <label htmlFor={viewedId} className="cursor-pointer" aria-hidden="true">
+                Viewed
+              </label>
+            </div>
+            {onOpenFile && (
+              <Tip label="Open file">
+                <Button
+                  size="icon-sm"
+                  aria-label={`Open ${f.path}`}
+                  className="text-muted"
+                  disabled={f.status === 'deleted'}
+                  onClick={(e) => onOpenFile(e.currentTarget)}
+                >
+                  <Eye />
+                </Button>
+              </Tip>
+            )}
+            <Menu.Root modal={false}>
+              <Menu.Trigger
+                render={<Button size="icon-sm" aria-label={`Actions for ${f.path}`} className="text-muted" />}
               >
-                <Eye />
-              </Button>
-            </Tip>
-          )}
-          <Menu.Root modal={false}>
-            <Menu.Trigger
-              render={<Button size="icon-sm" aria-label={`Actions for ${f.path}`} className="text-muted" />}
-            >
-              <Ellipsis />
-            </Menu.Trigger>
-            <Menu.Content align="end">
-              <Menu.Actions items={items} />
-            </Menu.Content>
-          </Menu.Root>
+                <Ellipsis />
+              </Menu.Trigger>
+              <Menu.Content align="end">
+                <Menu.Actions items={items} />
+              </Menu.Content>
+            </Menu.Root>
+          </div>
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3">
@@ -1571,7 +1575,7 @@ function renderHunk(
             <button
               type="button"
               aria-label={label ?? undefined}
-              className="group/line inline-flex w-full items-center justify-end gap-1.5 text-inherit focus-visible:-outline-offset-2"
+              className="group/line relative inline-flex w-full items-center justify-end gap-1.5 text-inherit after:absolute after:inset-x-0 after:-inset-y-[3px] after:content-[''] focus-visible:-outline-offset-2"
               onClick={(e) => {
                 e.stopPropagation();
                 open(anchor);

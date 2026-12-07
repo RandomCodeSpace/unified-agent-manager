@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import { cn } from '../lib/cn';
 import { useScheme } from '../lib/theme';
 import { Note } from './common';
-import { Button } from './ui/button';
+import { Button, corner } from './ui/button';
 
 type ZoomRange = {
   type: string;
@@ -387,7 +387,7 @@ export function EChart({
                   index={index}
                   aria-label={`${index === 0 ? 'Start' : 'End'} of chart range${menuRanges.length > 1 ? ` ${i + 1}` : ''}`}
                   aria-valuetext={value}
-                  className="size-4 rounded-full border-2 border-accent bg-raised shadow-xs outline-none focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 pointer-coarse:size-5"
+                  className="size-4 rounded-full border-2 border-accent bg-raised shadow-thumb outline-hidden focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-focus pointer-coarse:size-5"
                 />
               ))}
             </Slider.Control>
@@ -407,7 +407,8 @@ export function EChart({
             aria-pressed={entry.shown}
             aria-label={`Show ${entry.name} series`}
             className={cn(
-              'flex min-h-7 w-full items-center rounded-xs px-2 text-left [overflow-wrap:anywhere] pointer-coarse:min-h-11',
+              'flex min-h-7 w-full items-center px-2 text-left [overflow-wrap:anywhere] pointer-coarse:min-h-11',
+              corner.sm,
               !entry.shown && 'text-muted line-through',
             )}
             onClick={() => chart.current?.dispatchAction({ type: 'legendToggleSelect', name: entry.name })}

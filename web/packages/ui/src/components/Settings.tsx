@@ -84,8 +84,9 @@ import { HelpTip, Tip } from './ui/tooltip';
 
 const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
-/** Wide enough for the rail beside the page; narrower, the rail is a list of pages that opens one at a time. */
-const WIDE = '(min-width: 768px)';
+/** Minimum Settings pane width for the rail beside the page (keeps >= 512px for cards beside the 256px rail). */
+const WIDE_PX = 768;
+const WIDE = `(min-width: ${WIDE_PX}px)`;
 
 /**
  * One titled group of settings, a floating card (DESIGN.md Settings view); a new group is another `Section` below the last.
@@ -1048,8 +1049,23 @@ export function SettingsView({
   const { projects } = useContext(TaskList);
   // The catalogs are not here yet and have not failed: their sections are skeletons, never absent or empty.
   const catalogPending = !meta && !metaError;
-  // A phone shows the rail as a list of pages and opens one at a time; wider screens keep the rail beside the page.
-  const wide = useMedia(WIDE);
+  // Measure the Settings pane itself so opening the Thread sidebar at 960–1151px never squeezes Settings cards
+  // beside the 256px Settings rail; fall back to the viewport media query when unmeasured (headless DOM tests).
+  const mediaWide = useMedia(WIDE);
+  const [paneWidth, setPaneWidth] = useState(0);
+  const paneRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const measure = () => setPaneWidth(Math.floor(el.getBoundingClientRect().width));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width;
+      if (w !== undefined) setPaneWidth(Math.floor(w));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const wide = paneWidth > 0 ? paneWidth >= WIDE_PX : mediaWide;
   // Opened for Token costs, or on a provider's account (`focusAccount`, the blocked app's Open Settings); none is the
   // phone's list, or New tasks beside the rail.
   const [page, setPage] = useState<SettingsPage | null>(() => {
@@ -1933,7 +1949,7 @@ export function SettingsView({
 
   return (
     <FieldHelpProvider>
-      <div className={cn('flex min-h-0 flex-1 flex-col', 'animate-rise')}>
+      <div ref={paneRef} className={cn('flex min-h-0 flex-1 flex-col', 'animate-rise')}>
         <header className={VIEW_BAR} data-scrolled={((wide || shown) && scrolled) || undefined}>
           <div className={BAR_BOX}>
             {leading}
@@ -1992,7 +2008,11 @@ export function SettingsView({
           >
             <ScrollSentinel sentinelRef={sentinel} />
             <div
-              className={cn('flex w-full min-w-0 flex-col px-4 py-4 md:pr-6 md:pl-2', searching ? 'gap-6' : 'gap-4')}
+              className={cn(
+                'flex w-full min-w-0 flex-col py-4',
+                wide ? 'px-4 md:pr-6 md:pl-2' : 'px-4 md:px-6',
+                searching ? 'gap-6' : 'gap-4',
+              )}
             >
               {searching && visible.size === 0 && <Note role="status">No setting matches “{query.trim()}”.</Note>}
               {pages.map((p) => {

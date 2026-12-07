@@ -844,7 +844,7 @@ export function CommandRow({ command: c }: Readonly<{ command: BackgroundCommand
         <code translate="no" className="font-mono text-code-sm text-body">
           {c.command}
         </code>
-        <span className="ml-1.5 font-mono text-code-sm text-muted">background</span>
+        <span className="ml-1.5 text-caption text-muted">background</span>
       </span>
       {c.description && (
         <span

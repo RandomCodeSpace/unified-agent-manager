@@ -30,7 +30,7 @@ import {
 import { cn } from '../lib/cn';
 import { barColumns, cellStatus, magnitude, rowsBelow, statusColumns, type CellStatus } from '../lib/table-visual';
 import { VisualBoundary } from './VisualBoundary';
-import { Button } from './ui/button';
+import { Button, corner } from './ui/button';
 import { Input } from './ui/input';
 import { Popover } from './ui/popover';
 
@@ -240,7 +240,8 @@ export const DataTable = memo(function DataTable({
     });
   const region = useRef<HTMLElement>(null);
   const [more, setMore] = useState(0);
-  // Count the rows past the region's visible bottom on scroll and on any resize of the region or its table (sort, filter, page, fonts).
+  const [overflowX, setOverflowX] = useState({ left: false, right: false });
+  // Count the rows past the region's visible bottom and horizontal scroll cues on scroll/resize (sort, filter, page, fonts).
   useEffect(() => {
     const element = region.current;
     if (!element) return;
@@ -257,6 +258,10 @@ export const DataTable = memo(function DataTable({
           ),
         ),
       );
+      const maxScrollLeft = element.scrollWidth - element.clientWidth;
+      const left = element.scrollLeft > 2;
+      const right = maxScrollLeft > 2 && element.scrollLeft < maxScrollLeft - 2;
+      setOverflowX((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
     };
     const schedule = () => {
       frame ||= requestAnimationFrame(measure);
@@ -274,264 +279,271 @@ export const DataTable = memo(function DataTable({
   return (
     <div ref={named} className="my-2.5 min-w-0 max-w-full">
       {/* Long cells wrap; a table wider than the message (its headings do not break inside a word) scrolls sideways in this box, never the page. */}
-      <section
-        aria-label={
-          label ??
-          `Table: ${
-            heading ||
-            columns
-              .slice(0, 3)
-              .map((column) => column.name)
-              .join(', ')
-          }`
-        }
-        ref={region}
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The labelled scroll region accepts keyboard scrolling.
-        tabIndex={0}
-        className="max-h-[32rem] max-w-full overflow-auto [overflow-wrap:normal] pointer-coarse:max-h-none"
+      <div
+        className="table-scroll-wrap min-w-0 max-w-full"
+        data-scroll-left={overflowX.left || undefined}
+        data-scroll-right={overflowX.right || undefined}
       >
-        <table className="data-table w-full">
-          <thead>
-            <tr onKeyDown={roving.onKeyDown}>
-              {columns.map((column, index) => {
-                const selected = sort?.column === index;
-                const filter = filters[index]?.trim();
-                const Icon = selected ? (sort.descending ? ArrowDown : ArrowUp) : filter ? Filter : ArrowUpDown;
-                const grouped = group === index;
-                const state = [
-                  selected ? `Sorted ${sort.descending ? 'descending' : 'ascending'}` : '',
-                  filter ? `Contains: ${filter}` : '',
-                  grouped ? 'Rows grouped' : '',
-                ]
-                  .filter(Boolean)
-                  .join(', ');
-                return (
-                  <th
-                    key={index}
-                    scope="col"
-                    aria-sort={selected ? (sort.descending ? 'descending' : 'ascending') : 'none'}
-                    className={alignment(column.align)}
-                  >
-                    <div className={cn('flex items-center gap-1.5', column.align === 'right' && 'justify-end')}>
-                      <span className="min-w-0">{column.heading ?? column.name}</span>
-                      {/* One small control per column: 20px so the head row stays 28px, with the `icon-sm` hit area (32px, 44px on a coarse pointer) without taking width. */}
-                      <Popover.Root open={menu === index} onOpenChange={(open) => setMenu(open ? index : null)}>
-                        <Popover.Trigger
-                          render={
-                            <Button
-                              size="icon-sm"
-                              {...roving.item(index)}
-                              aria-label={`Sort or filter ${column.name}`}
-                              title={state || 'Sort or filter'}
-                              className={cn(
-                                'size-5 rounded-xs after:-inset-1.5 pointer-coarse:after:-inset-3',
-                                selected || filter || grouped ? 'text-accent' : 'text-faint',
-                                filter && 'bg-accent-wash',
+        <section
+          aria-label={
+            label ??
+            `Table: ${
+              heading ||
+              columns
+                .slice(0, 3)
+                .map((column) => column.name)
+                .join(', ')
+            }`
+          }
+          ref={region}
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The labelled scroll region accepts keyboard scrolling.
+          tabIndex={0}
+          className="max-h-[32rem] max-w-full overflow-auto [overflow-wrap:normal] pointer-coarse:max-h-none"
+        >
+          <table className="data-table w-full">
+            <thead>
+              <tr onKeyDown={roving.onKeyDown}>
+                {columns.map((column, index) => {
+                  const selected = sort?.column === index;
+                  const filter = filters[index]?.trim();
+                  const Icon = selected ? (sort.descending ? ArrowDown : ArrowUp) : filter ? Filter : ArrowUpDown;
+                  const grouped = group === index;
+                  const state = [
+                    selected ? `Sorted ${sort.descending ? 'descending' : 'ascending'}` : '',
+                    filter ? `Contains: ${filter}` : '',
+                    grouped ? 'Rows grouped' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(', ');
+                  return (
+                    <th
+                      key={index}
+                      scope="col"
+                      aria-sort={selected ? (sort.descending ? 'descending' : 'ascending') : 'none'}
+                      className={alignment(column.align)}
+                    >
+                      <div className={cn('flex items-center gap-1.5', column.align === 'right' && 'justify-end')}>
+                        <span className="min-w-0">{column.heading ?? column.name}</span>
+                        {/* One small control per column: 20px so the head row stays 28px, with the `icon-sm` hit area (32px, 44px on a coarse pointer) without taking width. */}
+                        <Popover.Root open={menu === index} onOpenChange={(open) => setMenu(open ? index : null)}>
+                          <Popover.Trigger
+                            render={
+                              <Button
+                                size="icon-sm"
+                                {...roving.item(index)}
+                                aria-label={`Sort or filter ${column.name}`}
+                                title={state || 'Sort or filter'}
+                                className={cn(
+                                  'size-5 after:-inset-1.5 pointer-coarse:after:-inset-3',
+                                  corner.xs,
+                                  selected || filter || grouped ? 'text-accent' : 'text-faint',
+                                  filter && 'bg-accent-wash',
+                                )}
+                              />
+                            }
+                          >
+                            <Icon className="size-3.5" />
+                          </Popover.Trigger>
+                          <Popover.Content side="bottom" align="end" className="max-w-72">
+                            <Popover.Title>{column.name}</Popover.Title>
+                            <div className="flex flex-col">
+                              <Button
+                                size="md"
+                                aria-pressed={selected && !sort.descending}
+                                className="justify-start px-2"
+                                onClick={() => order({ column: index, descending: false })}
+                              >
+                                <ArrowUp />
+                                Sort ascending
+                              </Button>
+                              <Button
+                                size="md"
+                                aria-pressed={selected && sort.descending}
+                                className="justify-start px-2"
+                                onClick={() => order({ column: index, descending: true })}
+                              >
+                                <ArrowDown />
+                                Sort descending
+                              </Button>
+                              <Button
+                                size="md"
+                                disabled={!selected}
+                                className="justify-start px-2"
+                                onClick={() => order(null)}
+                              >
+                                <ArrowUpDown />
+                                Original order
+                              </Button>
+                              {grouped ? (
+                                <Button
+                                  size="md"
+                                  aria-pressed
+                                  className="justify-start px-2"
+                                  onClick={() => groupBy(null)}
+                                >
+                                  <ListTree />
+                                  Ungroup rows
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="md"
+                                  disabled={distinct < 2 || distinct >= rows.length}
+                                  title={
+                                    distinct < 2
+                                      ? 'Every row has the same value here'
+                                      : distinct >= rows.length
+                                        ? 'No two rows share a value here'
+                                        : undefined
+                                  }
+                                  className="justify-start px-2"
+                                  onClick={() => groupBy(index)}
+                                >
+                                  <ListTree />
+                                  Group rows by this column
+                                </Button>
                               )}
+                            </div>
+                            <Input
+                              size="md"
+                              aria-label={`${column.name} contains`}
+                              placeholder="Contains…"
+                              value={filters[index] ?? ''}
+                              onChange={(event) => {
+                                setFilters({ ...filters, [index]: event.target.value });
+                                setPage(0);
+                              }}
                             />
-                          }
-                        >
-                          <Icon className="size-3.5" />
-                        </Popover.Trigger>
-                        <Popover.Content side="bottom" align="end" className="max-w-72">
-                          <Popover.Title>{column.name}</Popover.Title>
-                          <div className="flex flex-col">
                             <Button
-                              size="md"
-                              aria-pressed={selected && !sort.descending}
-                              className="justify-start px-2"
-                              onClick={() => order({ column: index, descending: false })}
+                              size="sm"
+                              disabled={!filters[index]}
+                              onClick={() => {
+                                setFilters({ ...filters, [index]: '' });
+                                setPage(0);
+                              }}
                             >
-                              <ArrowUp />
-                              Sort ascending
+                              Clear this filter
                             </Button>
-                            <Button
-                              size="md"
-                              aria-pressed={selected && sort.descending}
-                              className="justify-start px-2"
-                              onClick={() => order({ column: index, descending: true })}
-                            >
-                              <ArrowDown />
-                              Sort descending
-                            </Button>
-                            <Button
-                              size="md"
-                              disabled={!selected}
-                              className="justify-start px-2"
-                              onClick={() => order(null)}
-                            >
-                              <ArrowUpDown />
-                              Original order
-                            </Button>
-                            {grouped ? (
-                              <Button
-                                size="md"
-                                aria-pressed
-                                className="justify-start px-2"
-                                onClick={() => groupBy(null)}
-                              >
-                                <ListTree />
-                                Ungroup rows
-                              </Button>
-                            ) : (
-                              <Button
-                                size="md"
-                                disabled={distinct < 2 || distinct >= rows.length}
-                                title={
-                                  distinct < 2
-                                    ? 'Every row has the same value here'
-                                    : distinct >= rows.length
-                                      ? 'No two rows share a value here'
-                                      : undefined
-                                }
-                                className="justify-start px-2"
-                                onClick={() => groupBy(index)}
-                              >
-                                <ListTree />
-                                Group rows by this column
-                              </Button>
-                            )}
-                          </div>
-                          <Input
-                            size="md"
-                            aria-label={`${column.name} contains`}
-                            placeholder="Contains…"
-                            value={filters[index] ?? ''}
-                            onChange={(event) => {
-                              setFilters({ ...filters, [index]: event.target.value });
-                              setPage(0);
-                            }}
-                          />
-                          <Button
-                            size="sm"
-                            disabled={!filters[index]}
-                            onClick={() => {
-                              setFilters({ ...filters, [index]: '' });
-                              setPage(0);
-                            }}
-                          >
-                            Clear this filter
-                          </Button>
-                        </Popover.Content>
-                      </Popover.Root>
-                    </div>
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          {sections.map((section, at) => {
-            const closed = !!section.group && folded.has(section.group.key);
-            const Fold = closed ? ChevronRight : ChevronDown;
-            return (
-              <tbody key={section.group ? `${at}:${section.group.key}` : 'rows'}>
-                {/* A group's head: the whole row folds it, and says how many rows it holds. */}
-                {section.group && (
-                  <tr data-group="">
-                    <th colSpan={columns.length} scope="rowgroup">
-                      <button
-                        type="button"
-                        aria-expanded={!closed}
-                        className="flex min-h-[27px] w-full items-center gap-1.5 px-2.5 text-left pointer-coarse:min-h-11"
-                        onClick={() => fold(section.group!.key)}
-                      >
-                        <Fold aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-                        <span className="min-w-0 text-ink">{section.group.key || 'No value'}</span>
-                        <span className="text-caption font-normal text-muted tabular-nums">
-                          {section.group.rows.length} {section.group.rows.length === 1 ? 'row' : 'rows'}
-                        </span>
-                      </button>
+                          </Popover.Content>
+                        </Popover.Root>
+                      </div>
                     </th>
-                  </tr>
-                )}
-                {section.rows.map((row) => (
-                  <tr key={row.id}>
-                    {columns.map((column, index) => {
-                      const Cell = rowHeaders && index === 0 ? 'th' : 'td';
-                      const status = statuses?.[index] ? cellStatus(row.values[index]) : null;
-                      if (status)
+                  );
+                })}
+              </tr>
+            </thead>
+            {sections.map((section, at) => {
+              const closed = !!section.group && folded.has(section.group.key);
+              const Fold = closed ? ChevronRight : ChevronDown;
+              return (
+                <tbody key={section.group ? `${at}:${section.group.key}` : 'rows'}>
+                  {/* A group's head: the whole row folds it, and says how many rows it holds. */}
+                  {section.group && (
+                    <tr data-group="">
+                      <th colSpan={columns.length} scope="rowgroup">
+                        <button
+                          type="button"
+                          aria-expanded={!closed}
+                          className="flex min-h-[27px] w-full items-center gap-1.5 px-2.5 text-left pointer-coarse:min-h-11"
+                          onClick={() => fold(section.group!.key)}
+                        >
+                          <Fold aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+                          <span className="min-w-0 text-ink">{section.group.key || 'No value'}</span>
+                          <span className="text-caption font-normal text-muted tabular-nums">
+                            {section.group.rows.length} {section.group.rows.length === 1 ? 'row' : 'rows'}
+                          </span>
+                        </button>
+                      </th>
+                    </tr>
+                  )}
+                  {section.rows.map((row) => (
+                    <tr key={row.id}>
+                      {columns.map((column, index) => {
+                        const Cell = rowHeaders && index === 0 ? 'th' : 'td';
+                        const status = statuses?.[index] ? cellStatus(row.values[index]) : null;
+                        if (status)
+                          return (
+                            <Cell
+                              key={index}
+                              scope={Cell === 'th' ? 'row' : undefined}
+                              className={alignment(column.align)}
+                            >
+                              <StatusLabel status={status} text={String(row.values[index])} />
+                            </Cell>
+                          );
+                        const max = bars?.[index];
+                        const n = max ? magnitude(row.values[index]) : null;
+                        if (!max || !n)
+                          return (
+                            <Cell
+                              key={index}
+                              scope={Cell === 'th' ? 'row' : undefined}
+                              className={cn(alignment(column.align), column.align === 'right' && 'tabular-nums')}
+                            >
+                              {row.cells[index]}
+                            </Cell>
+                          );
+                        // The bar runs on a slim track just under the number, never behind it (so it cannot read as a selection): below its line
+                        // (the cell's top padding is 3px, and it ends a pixel above the row's rule), at most 9rem wide, from the side the column is aligned to. The figure stays on one line.
+                        const pct = (n / max) * 100;
+                        const end = column.align === 'right';
                         return (
                           <Cell
                             key={index}
                             scope={Cell === 'th' ? 'row' : undefined}
-                            className={alignment(column.align)}
-                          >
-                            <StatusLabel status={status} text={String(row.values[index])} />
-                          </Cell>
-                        );
-                      const max = bars?.[index];
-                      const n = max ? magnitude(row.values[index]) : null;
-                      if (!max || !n)
-                        return (
-                          <Cell
-                            key={index}
-                            scope={Cell === 'th' ? 'row' : undefined}
-                            className={cn(alignment(column.align), column.align === 'right' && 'tabular-nums')}
+                            className={cn('relative whitespace-nowrap', alignment(column.align), 'tabular-nums')}
                           >
                             {row.cells[index]}
+                            <svg
+                              aria-hidden="true"
+                              className={cn(
+                                'pointer-events-none absolute top-[calc(1lh+2px)] h-0.75 w-[min(calc(100%-1.25rem),9rem)] rounded-full bg-accent-wash',
+                                end ? 'right-2.5' : 'left-2.5',
+                              )}
+                            >
+                              <rect
+                                x={end ? `${100 - pct}%` : 0}
+                                y="0"
+                                width={`${pct}%`}
+                                height="100%"
+                                className="fill-accent/50"
+                              />
+                            </svg>
                           </Cell>
                         );
-                      // The bar runs on a slim track just under the number, never behind it (so it cannot read as a selection): below its line
-                      // (the cell's top padding is 3px, and it ends a pixel above the row's rule), at most 9rem wide, from the side the column is aligned to. The figure stays on one line.
-                      const pct = (n / max) * 100;
-                      const end = column.align === 'right';
-                      return (
-                        <Cell
-                          key={index}
-                          scope={Cell === 'th' ? 'row' : undefined}
-                          className={cn('relative whitespace-nowrap', alignment(column.align), 'tabular-nums')}
-                        >
-                          {row.cells[index]}
-                          <svg
-                            aria-hidden="true"
-                            className={cn(
-                              'pointer-events-none absolute top-[calc(1lh+2px)] h-0.75 w-[min(calc(100%-1.25rem),9rem)] rounded-full bg-accent-wash',
-                              end ? 'right-2.5' : 'left-2.5',
-                            )}
-                          >
-                            <rect
-                              x={end ? `${100 - pct}%` : 0}
-                              y="0"
-                              width={`${pct}%`}
-                              height="100%"
-                              className="fill-accent/50"
-                            />
-                          </svg>
-                        </Cell>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            );
-          })}
-        </table>
-        {visible.length === 0 && <p className="px-2 py-4 text-center text-caption text-muted">No matching rows</p>}
-        {/* Pinned over the last visible row (its negative margin adds no scroll height); it stays put when a wide table scrolls sideways. */}
-        {more > 0 && (
-          <button
-            type="button"
-            className="sticky bottom-0 left-0 -mt-7 flex h-7 w-full items-center justify-center gap-1.5 border-t border-hairline-strong bg-surface text-caption"
-            onClick={() => {
-              // Focus stays in the table when the bar goes away at the end.
-              region.current?.focus({ preventScroll: true });
-              region.current?.scrollTo({ top: region.current.scrollHeight });
-            }}
-          >
-            <span>
-              <span className="sr-only">Scroll to the end: </span>
-              <span className="text-ink">
-                {more} more {more === 1 ? 'row' : 'rows'}
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              );
+            })}
+          </table>
+          {visible.length === 0 && <p className="px-2 py-4 text-center text-caption text-muted">No matching rows</p>}
+          {/* Pinned over the last visible row (its negative margin adds no scroll height); it stays put when a wide table scrolls sideways. */}
+          {more > 0 && (
+            <button
+              type="button"
+              className="sticky bottom-0 left-0 -mt-7 flex h-7 w-full items-center justify-center gap-1.5 border-t border-hairline-strong bg-surface text-caption"
+              onClick={() => {
+                // Focus stays in the table when the bar goes away at the end.
+                region.current?.focus({ preventScroll: true });
+                region.current?.scrollTo({ top: region.current.scrollHeight });
+              }}
+            >
+              <span>
+                <span className="sr-only">Scroll to the end: </span>
+                <span className="text-ink">
+                  {more} more {more === 1 ? 'row' : 'rows'}
+                </span>
+                <span className="text-muted">
+                  {' '}
+                  · {shown.length} {paginated ? 'on this page' : 'total'}
+                </span>
               </span>
-              <span className="text-muted">
-                {' '}
-                · {shown.length} {paginated ? 'on this page' : 'total'}
-              </span>
-            </span>
-            <ArrowDown aria-hidden="true" className="size-3.5 text-accent" />
-          </button>
-        )}
-      </section>
+              <ArrowDown aria-hidden="true" className="size-3.5 text-accent" />
+            </button>
+          )}
+        </section>
+      </div>
       {(active.length > 0 || paginated || groups) && (
         <div className="flex items-center gap-2 pt-1 text-caption text-muted">
           <span role="status">

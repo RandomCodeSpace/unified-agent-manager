@@ -45,11 +45,8 @@ export function CodeBlock({
   const items: ActionItem[] = [{ key: 'copy', label: 'Copy code', icon: <Copy />, onSelect: () => copy(read()) }];
   const context = useLazyContextMenu();
   return (
-    <div
-      className={cn('group/code relative my-2.5 overflow-hidden rounded-md bg-code-bg shadow-well', className)}
-      {...context.shell}
-    >
-      <div className="flex h-6 items-center gap-2 px-3 text-code-sm text-muted">
+    <div className={cn('group/code relative my-2.5 rounded-md bg-code-bg shadow-well', className)} {...context.shell}>
+      <div className="flex min-h-8 items-center gap-2 px-3 py-1 text-code-sm text-muted">
         <span className="font-mono">{language ?? 'code'}</span>
         {head ?? <span className="flex-1" />}
         <Button
@@ -69,7 +66,7 @@ export function CodeBlock({
         <pre
           ref={pre}
           translate="no"
-          className="!my-0 !rounded-none !shadow-none max-h-[480px] overflow-x-hidden overflow-y-auto px-3 pt-0.5 pb-2.5 font-mono text-code text-ink whitespace-pre-wrap [overflow-wrap:anywhere]"
+          className="!my-0 !rounded-none !rounded-b-md !shadow-none max-h-[480px] overflow-x-hidden overflow-y-auto px-3 pt-0.5 pb-2.5 font-mono text-code text-ink whitespace-pre-wrap [overflow-wrap:anywhere]"
         >
           {children}
         </pre>

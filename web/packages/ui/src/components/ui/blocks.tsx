@@ -49,7 +49,7 @@ export function Blocks({ items, className, ...props }: { items: Block[] } & Comp
             Icon && QUIET.has(tone) ? 'text-ink' : TONES[tone],
           )}
         >
-          {Icon && <Icon aria-hidden className={cn('size-2.75 shrink-0', TONES[tone])} strokeWidth={2.5} />}
+          {Icon && <Icon aria-hidden className={cn('size-3 shrink-0', TONES[tone])} strokeWidth={2.5} />}
           <span aria-hidden>{label}</span>
           <span className="sr-only">{title}</span>
         </span>

@@ -315,8 +315,8 @@ const LOOKS = [
   ],
   [
     'components/StatusLine.tsx',
-    /items=\{subagentBlocks\(subagents\)\} className="max-sm:hidden" \/>\s*<Blocks aria-hidden="true" items=\{subagentBlocks\(subagents\)\.filter\(\(b\) => b\.key === 'failed'\)\} className="sm:hidden"\s*\/>\s*<span aria-hidden="true" className="[^"]*\bsm:hidden"/,
-    'the subagents button: every block on a wide screen; a phone keeps the failed one and "3/5"',
+    /items=\{subagentBlocks\(subagents\)\} className=\{cn\(running > 0 && 'max-sm:hidden'\)\} \/>\s*\{running > 0 && \(<><Blocks aria-hidden="true" items=\{subagentBlocks\(subagents\)\.filter\(\(b\) => b\.key === 'failed'\)\} className="sm:hidden"\s*\/>\s*<span aria-hidden="true" className="[^"]*\bsm:hidden"/,
+    'the subagents button: every block on a wide screen and once none run; while some run a phone keeps the failed one and "3/5"',
   ],
   [
     'components/StatusLine.tsx',
@@ -345,8 +345,8 @@ const LOOKS = [
   ],
   [
     'components/Changes.tsx',
-    /<span className="line-clamp-2 (?![^"]*\btruncate\b)[^"]*">\s*<span className="whitespace-nowrap">\s*\{files\.length\}[\s\S]*?<span className="whitespace-nowrap">\s*\{viewedCount\} of \{files\.length\} viewed\s*<\/span>/,
-    'the Changes head count wraps to two lines rather than clips, each fact whole',
+    /<span className="line-clamp-2 (?![^"]*\btruncate\b)[^"]*">\s*<span className="whitespace-nowrap">\s*\{files\.length\}[\s\S]*?<span className="whitespace-nowrap">\s*<span aria-hidden="true">· <\/span>\s*<span>\s*\{viewedCount\} of \{files\.length\} viewed\s*<\/span>\s*<\/span>/,
+    'the Changes head count wraps to two lines rather than clips, each fact whole with its leading dot',
   ],
   [
     'components/Subagents.tsx',

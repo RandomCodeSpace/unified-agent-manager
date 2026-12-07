@@ -133,7 +133,7 @@ export function InlinePicker({
 /** A keycap in a hint line. */
 export function Key({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs bg-sunken px-1 text-keycap text-muted">
+    <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs bg-sunken px-1 font-sans text-keycap font-medium text-muted">
       {children}
     </kbd>
   );

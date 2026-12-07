@@ -174,13 +174,7 @@ export function DiagramCard({
   const toggle = ready && (
     <div role="group" aria-label="View" className="flex items-center gap-0.5">
       {views.map((v) => (
-        <Button
-          key={v}
-          size="sm"
-          className="h-5 px-1.5 text-code-sm font-normal text-muted"
-          aria-pressed={view === v}
-          onClick={() => setView(v)}
-        >
+        <Button key={v} size="xs" className="text-muted" aria-pressed={view === v} onClick={() => setView(v)}>
           {VIEW_LABELS[v]}
         </Button>
       ))}

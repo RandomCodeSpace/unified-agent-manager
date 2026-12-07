@@ -32,7 +32,7 @@ export function Switch({
       aria-describedby={describedBy}
       className={cn(
         'group/switch relative inline-flex h-5 w-[34px] shrink-0 items-center rounded-full bg-track p-0.5 shadow-well data-checked:bg-accent-fill data-disabled:cursor-not-allowed data-disabled:opacity-45',
-        "pointer-coarse:after:absolute pointer-coarse:after:-inset-x-[5px] pointer-coarse:after:-inset-y-3 pointer-coarse:after:content-['']",
+        "after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] pointer-coarse:after:-inset-x-[5px] pointer-coarse:after:-inset-y-3",
         className,
       )}
     >

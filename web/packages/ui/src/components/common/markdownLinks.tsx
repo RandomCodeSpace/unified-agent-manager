@@ -1,4 +1,4 @@
-import { useContext, useMemo, type ReactNode } from 'react';
+import { Fragment, useContext, useMemo, type ReactNode } from 'react';
 import { type ExtraProps } from 'react-markdown';
 import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
@@ -55,6 +55,12 @@ export function TempFileAction({
 /** A file name the preview opens as an image, larger at once. */
 export const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg)$/i;
 
+/** A file's or folder's chip: 20px in its line, pressed over 24px (44px on a coarse pointer) through `after:`, so the line keeps its height. */
+const FILE_CHIP = cn(
+  chipVariants({ fill: 'well' }),
+  'relative max-w-full min-w-0 align-middle text-file-link hover:bg-sunken after:absolute after:inset-x-0 after:-inset-y-0.5 pointer-coarse:after:-inset-y-3',
+);
+
 function FileLink({ path, url, label: words }: Readonly<{ path: string; url: string; label?: string }>) {
   const preview = usePreview();
   const label = fileLabel(path);
@@ -67,7 +73,7 @@ function FileLink({ path, url, label: words }: Readonly<{ path: string; url: str
       rel="noopener noreferrer"
       title={line ? `${label.path}:${line}` : label.path}
       aria-label={`Open ${label.path}${line ? ` at line ${line}` : ''}`}
-      className={cn(chipVariants({ fill: 'well' }), 'max-w-full min-w-0 align-middle text-file-link hover:bg-sunken')}
+      className={FILE_CHIP}
       onClick={(event) => {
         if (preview && previewClick(event)) {
           event.preventDefault();
@@ -100,7 +106,7 @@ function FolderLink({ path, label: words }: Readonly<{ path: string; label?: str
       type="button"
       title={path}
       aria-label={`Open folder ${path}`}
-      className={cn(chipVariants({ fill: 'well' }), 'max-w-full min-w-0 align-middle text-file-link hover:bg-sunken')}
+      className={FILE_CHIP}
       onClick={(event) => preview?.({ folder: path, name, description: path }, event.currentTarget)}
     >
       <FileIcon path={path} folder className="size-3.5" />
@@ -152,18 +158,30 @@ function linkTarget(
   return typeof href === 'string' && /^(https?:|mailto:)/i.test(href) ? href : undefined;
 }
 
+/** The longest piece of a GitLab link's words kept on one line. */
+const WHOLE = 28;
+
 /**
  * A link to an item of the Thread's GitLab project, or to the project or one of its commits: GitLab's mark, then the reply's own words, or
- * "MR !72" for a bare address. It opens GitLab in a new tab.
+ * "MR !72" for a bare address. It opens GitLab in a new tab. A line never breaks between the mark and the first word, or
+ * between a noun and its number ("pipeline #5", "MR !72"); a longer piece (an address, a SHA) wraps as text does.
  */
+
 function GitLabLink({ href, words }: Readonly<{ href: string; words: string }>) {
   const gitlab = useContext(GitLabItemsContext);
   const ref = gitlab ? parseGitLabUrl(href, gitlab.origin) : null;
   const label = !words || /^https?:\/\//i.test(words) ? (ref ? gitLabWords(ref) : words) : words;
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" data-gitlab-link="" title={href}>
-      <GitLabMark className="mr-1" />
-      {label}
+      {label.split(/ (?![!#&]?\d)/).map((piece, i) => (
+        <Fragment key={i}>
+          {i > 0 && ' '}
+          <span className={cn(piece.length <= WHOLE && 'whitespace-nowrap')}>
+            {i === 0 && <GitLabMark className="mr-1" />}
+            {piece}
+          </span>
+        </Fragment>
+      ))}
     </a>
   );
 }

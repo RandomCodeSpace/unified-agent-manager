@@ -374,10 +374,22 @@ export const isGitLabProjectUrl = (href: string, origin: GitLabOrigin) => projec
 export const isGitLabCommitUrl = (href: string, origin: GitLabOrigin) =>
   /^\/-\/commit\/[0-9a-f]{7,64}$/i.test(projectRest(href, origin) ?? '');
 
-/** How a reply names the item when it gave only its address: "MR !72", "Pipeline #2283401". */
-export function gitLabWords(r: GitLabRef): string {
-  return `${{ mr: 'MR', issue: 'Issue', epic: 'Epic', pipeline: 'Pipeline', job: 'Job' }[r.kind]} ${refText(r)}`;
+/** How a reply names the item when it gave only its address: "MR !72", "Pipeline #2283401"; `inline`, inside a sentence, "pipeline #2283401". */
+export function gitLabWords(r: GitLabRef, inline = false): string {
+  const noun = { mr: 'MR', issue: 'Issue', epic: 'Epic', pipeline: 'Pipeline', job: 'Job' }[r.kind];
+  return `${inline && r.kind !== 'mr' ? noun.toLowerCase() : noun} ${refText(r)}`;
 }
+
+/** A kind's noun closing the text before a bare address ("the job <address>"), and the kind each names. */
+const NOUN = /\b(MR|merge request|pipeline|issue|job|epic) $/i;
+const NOUN_KIND: Record<string, GitLabKind> = {
+  mr: 'mr',
+  'merge request': 'mr',
+  pipeline: 'pipeline',
+  issue: 'issue',
+  job: 'job',
+  epic: 'epic',
+};
 
 // "MR !72", "merge request !72", a bare "!72", "pipeline #2283401" or "pipeline 2283401", "issue #14" and
 // "job #501" in prose. An issue and a job need their noun: a bare "#14" is Markdown's and GitHub's too.
@@ -431,7 +443,8 @@ function proseItems(text: string, origin: GitLabOrigin): GitLabRef[] {
  * A remark plugin: merge requests and pipelines a reply names in its text link to the Thread's
  * GitLab project, as do the issues and jobs it names with their noun, the project's exact path and its commits. Text inside links and code stays as written. A name right before a link to the
  * same item that reads as its address or its name ("MR !36: <address>") is left out, so the item
- * shows once.
+ * shows once. A bare address is named in the reply's own words where it has them ("the job <address>" is
+ * "the job #5", never "job Job #5"), else by its kind, capitalised only where a sentence starts.
  */
 export function remarkGitLabRefs(origin: GitLabOrigin) {
   const prose = proseRefs(origin);
@@ -444,13 +457,31 @@ export function remarkGitLabRefs(origin: GitLabOrigin) {
     const named = WHOLE_REF.exec(label);
     return /^https?:\/\//i.test(label) || (!!named && sameRef(textRef(named), ref));
   };
+  /** The item a link names by its address alone. */
+  const bareRef = (link: MdNode | undefined) =>
+    link?.type === 'link' && /^https?:\/\//i.test(link.children?.map((c) => c.value ?? '').join('') ?? '')
+      ? parseGitLabUrl(link.url ?? '', origin)
+      : null;
+  const rename = (link: MdNode, words: string) => {
+    link.children = [{ type: 'text', value: words }];
+  };
   const visit = (node: MdNode) => {
     if (!node.children || node.type === 'link' || node.type === 'linkReference') return;
     const children = node.children;
     node.children = children.flatMap((child, i): MdNode[] => {
       if (child.type !== 'text' || !child.value) {
+        const bare = bareRef(child);
+        const prev = children[i - 1];
+        const starts = !prev || prev.type === 'break' || (prev.type === 'text' && /[.!?\n]\s*$/.test(prev.value ?? ''));
+        if (bare) rename(child, gitLabWords(bare, !starts));
         visit(child);
         return [child];
+      }
+      const next = bareRef(children[i + 1]);
+      const noun = next ? NOUN.exec(child.value) : null;
+      if (next && noun && NOUN_KIND[noun[1].toLowerCase()] === next.kind) {
+        rename(children[i + 1], `${noun[1]} ${refText(next)}`);
+        child.value = child.value.slice(0, noun.index);
       }
       const value = child.value;
       const out: MdNode[] = [];
@@ -470,6 +501,7 @@ export function remarkGitLabRefs(origin: GitLabOrigin) {
         const ref = textRef(m);
         if (!ref) continue;
         if (/^[\s:\u2013\u2014-]*$/.test(value.slice(end)) && repeats(children[i + 1], ref)) {
+          if (next) rename(children[i + 1], m[0]);
           out.push({ type: 'text', value: value.slice(at, m.index) });
           at = value.length;
           break;
@@ -480,7 +512,7 @@ export function remarkGitLabRefs(origin: GitLabOrigin) {
         );
         at = end;
       }
-      if (!out.length) return [child];
+      if (!out.length) return value ? [child] : [];
       out.push({ type: 'text', value: value.slice(at) });
       return out.filter((n) => n.type !== 'text' || n.value);
     });

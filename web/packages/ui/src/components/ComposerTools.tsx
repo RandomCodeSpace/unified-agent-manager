@@ -156,7 +156,7 @@ export function ComposerTools({
               key={t}
               value={t}
               ref={t === tab ? activeTab : undefined}
-              className="flex h-7 items-center rounded-sm px-2 text-ui whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-active:bg-tint-selected data-active:text-ink pointer-coarse:h-9"
+              className="flex h-7 items-center rounded-sm px-2 text-ui whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-active:bg-tint-selected data-active:text-ink pointer-coarse:h-11"
             >
               {LABEL[t]}
             </Tabs.Tab>

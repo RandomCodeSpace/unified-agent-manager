@@ -19,8 +19,14 @@ import { PanelHead } from './panel';
 export const PHONE = '(width < 481px)';
 
 // `starting:` (CSS @starting-style) repeats each `data-starting-style` value: Base UI sets that attribute only when a mounted Root opens, so a popup that mounts open enters through it.
-export const backdropClass =
-  'fixed inset-0 z-40 bg-backdrop transition-opacity duration-150 ease-app data-ending-style:duration-100 data-ending-style:ease-exit data-starting-style:opacity-0 data-ending-style:opacity-0 starting:opacity-0';
+// Stacking ladder: Sheets (drawer / overlay side panels) sit at z-40/z-45; Dialogs and Readers sit at z-50;
+// Confirmations (AlertDialog) sit at z-55 so their backdrop always dims side panels and dialogs beneath them.
+const backdropBase =
+  'fixed inset-0 bg-backdrop transition-opacity duration-150 ease-app data-ending-style:duration-100 data-ending-style:ease-exit data-starting-style:opacity-0 data-ending-style:opacity-0 starting:opacity-0';
+
+export const backdropClass = `z-50 ${backdropBase}`;
+const sheetBackdropClass = `z-40 ${backdropBase}`;
+const alertBackdropClass = `z-55 ${backdropBase}`;
 
 /** An anchored reader's popup (DESIGN.md Floating panels): the modal surface scaling from 0.98 and fading (`base`); the caller gives its size. */
 export const readerPopupClass =
@@ -67,7 +73,7 @@ export function Dialog({
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()}>
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={backdropClass} />
+        <BaseDialog.Backdrop forceRender className={backdropClass} />
         <BaseDialog.Viewport className={viewportClass}>
           <BaseDialog.Popup
             data-popup=""
@@ -125,7 +131,7 @@ export function ViewerDialog({
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()}>
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={cn(backdropClass, 'bg-scrim')} />
+        <BaseDialog.Backdrop forceRender className={cn(backdropClass, 'bg-scrim')} />
         <BaseDialog.Viewport className="fixed inset-0 z-50 grid place-items-center p-4">
           <BaseDialog.Popup
             data-popup=""
@@ -178,7 +184,7 @@ export function CommandDialog({
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()}>
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={backdropClass} />
+        <BaseDialog.Backdrop forceRender className={backdropClass} />
         <BaseDialog.Viewport className={cn(viewportClass, 'sm:items-start sm:pt-[12dvh]')}>
           <BaseDialog.Popup
             data-popup=""
@@ -327,7 +333,7 @@ function AnchoredAlert({
           align="end"
           sideOffset={6}
           collisionPadding={8}
-          className="z-50 outline-hidden"
+          className="z-55 outline-hidden"
         >
           {/* Modal like the centred one (focus trapped, the page aria-hidden), so it says so. */}
           <BasePopover.Popup
@@ -385,8 +391,8 @@ function CentredAlert({
   return (
     <BaseAlertDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()}>
       <BaseAlertDialog.Portal>
-        <BaseAlertDialog.Backdrop className={backdropClass} />
-        <BaseAlertDialog.Viewport className={viewportClass}>
+        <BaseAlertDialog.Backdrop forceRender className={alertBackdropClass} />
+        <BaseAlertDialog.Viewport className={cn(viewportClass, 'z-55')}>
           <BaseAlertDialog.Popup data-popup="" className={cn(popupClass, className)} initialFocus={cancel}>
             <BaseAlertDialog.Title className="text-display-sm text-ink">{title}</BaseAlertDialog.Title>
             {description && (
@@ -452,7 +458,7 @@ export function Sheet({
       }}
     >
       <BaseDialog.Portal keepMounted={keepMounted}>
-        <BaseDialog.Backdrop className={cn(backdropClass, backdropClassName)} />
+        <BaseDialog.Backdrop className={cn(sheetBackdropClass, backdropClassName)} />
         <BaseDialog.Popup
           data-popup={present ? '' : undefined}
           aria-label={label}
@@ -461,7 +467,7 @@ export function Sheet({
           // read), which keeps the rendering state it had on screen.
           {...(keepMounted && { hidden: false, 'aria-hidden': !present || undefined })}
           className={cn(
-            'fixed inset-y-0 z-50 flex w-drawer max-w-[calc(100vw-44px)] flex-col bg-rail pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-modal outline-hidden transition-transform duration-160 ease-app data-ending-style:duration-120 data-ending-style:ease-exit',
+            'fixed inset-y-0 z-45 flex w-drawer max-w-[calc(100vw-44px)] flex-col bg-rail pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-modal outline-hidden transition-transform duration-160 ease-app data-ending-style:duration-120 data-ending-style:ease-exit',
             side === 'left'
               ? 'left-0 pl-[env(safe-area-inset-left)] data-starting-style:-translate-x-full data-ending-style:-translate-x-full starting:-translate-x-full'
               : 'right-0 pr-[env(safe-area-inset-right)] data-starting-style:translate-x-full data-ending-style:translate-x-full starting:translate-x-full',

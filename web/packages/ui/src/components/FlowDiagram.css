@@ -4,6 +4,8 @@
   --flow-wash: 11%;
   position: relative;
   width: 100%;
+  overflow: hidden;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
   font-family: var(--font-sans);
 }
 :root[data-theme='dark'] .flow-diagram {
@@ -22,8 +24,25 @@
   --xy-controls-box-shadow: var(--elevation-float);
 }
 .flow-diagram .react-flow__controls {
-  border-radius: var(--radius-md);
-  overflow: hidden;
+  border-radius: var(--radius-sm);
+  overflow: visible;
+}
+.flow-diagram .react-flow__controls-button {
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+}
+.flow-diagram .react-flow__controls-button:first-child {
+  border-top-left-radius: var(--radius-sm);
+  border-bottom-left-radius: var(--radius-sm);
+}
+.flow-diagram .react-flow__controls-button:last-child {
+  border-top-right-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+}
+.flow-diagram .react-flow__controls-button:focus-visible {
+  position: relative;
+  z-index: 1;
 }
 .flow-diagram .react-flow__controls-button svg {
   fill: currentColor;
@@ -95,7 +114,7 @@
   justify-content: center;
   gap: 8px;
   padding: 0 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--color-raised);
   box-shadow:
     0 0 0 1px var(--ring),
@@ -114,7 +133,7 @@
   --ring: color-mix(in oklab, var(--tone) 55%, var(--color-hairline));
 }
 .flow-terminal {
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: color-mix(in oklab, var(--tone) var(--flow-wash), var(--color-raised));
   box-shadow:
     0 0 0 1px var(--ring),
@@ -198,7 +217,7 @@
   box-sizing: border-box;
   width: 100%;
   height: 100%;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: color-mix(in oklab, var(--color-badge-blue) 5%, transparent);
   border: 1px dashed color-mix(in oklab, var(--color-badge-blue) 35%, var(--color-hairline));
 }
@@ -248,7 +267,7 @@
   white-space: pre;
   text-align: center;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   color: var(--color-body);
   background: var(--color-float);
   box-shadow: var(--elevation-raised);
