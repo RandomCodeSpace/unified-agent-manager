@@ -64,7 +64,15 @@ import { useMeta } from './lib/useMeta';
 import { COARSE, useNewTask, type NewTaskDraft } from './lib/useNewTask';
 import { usePageTitle } from './lib/usePageTitle';
 import { useReadMarks } from './lib/useReadMarks';
-import { ALL_ROUTINES, SETTINGS_HASH, hashAgent, hashRoutines, hashSelection, useHashRoute } from './lib/useHashRoute';
+import {
+  ALL_ROUTINES,
+  MINDMAP_HASH,
+  SETTINGS_HASH,
+  hashAgent,
+  hashRoutines,
+  hashSelection,
+  useHashRoute,
+} from './lib/useHashRoute';
 import { useDrawer, useSidebar } from './lib/useSidebar';
 import { useThreadKeys } from './lib/useThreadKeys';
 import { useTypeToCompose } from './lib/useTypeToCompose';
@@ -84,9 +92,10 @@ import {
 
 export { keysTaken, popupOpen, sessionsUpdate, threadCovered } from './lib/overlays';
 
-/** Settings and Routines are off the first paint: each loads with its first open and stays. */
+/** Settings, Routines and Mind map are off the first paint: each loads with its first open and stays. */
 const SettingsView = lazy(() => import('./components/Settings').then((m) => ({ default: m.SettingsView })));
 const RoutinesView = lazy(() => import('./components/Routines').then((m) => ({ default: m.RoutinesView })));
+const MindMapView = lazy(() => import('./components/mindmap/MindMapView').then((m) => ({ default: m.MindMapView })));
 
 type ProjectDialog = { kind: 'add' } | { kind: 'edit'; project: Project } | null;
 type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
@@ -155,6 +164,7 @@ export default function App() {
   // The provider whose account Settings opens on (the blocked app's Open Settings), or null.
   const [accountFocus, setAccountFocus] = useState<string | null>(null);
   const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines());
+  const [mindMapOpen, setMindMapOpen] = useState(() => window.location.hash === MINDMAP_HASH);
   // New task opens a draft for a Project on its defaults; nothing exists on the service until its first Send.
   // `tick` refocuses its composer when New task is chosen again.
   const [newTask, setNewTask] = useState<NewTaskDraft | null>(null);
@@ -215,8 +225,8 @@ export default function App() {
 
   const { sheetOpen, setSheetOpen, onSheet } = useChangesSheet();
 
-  // Settings or Routines over the selected Task: the owner is not looking at it, as if the page were hidden.
-  const viewOpen = settingsOpen || !!routinesFor;
+  // Settings, Routines or Mind map over the selected Task: the owner is not looking at it, as if the page were hidden.
+  const viewOpen = settingsOpen || !!routinesFor || mindMapOpen;
   const viewShown = useRef(false);
   const { setViewed, markViewed, hasNews, opened } = useReadMarks({
     selectedId: state.selectedId,
@@ -249,6 +259,7 @@ export default function App() {
     state,
     settingsOpen,
     routinesFor,
+    mindMapOpen,
   });
 
   const openUsage = useCallback(() => {
@@ -278,6 +289,7 @@ export default function App() {
     void api.logout().finally(() => {
       dispatch({ type: 'reset' });
       setSettingsOpen(false);
+      setMindMapOpen(false);
       setAuth('out');
     });
   }, [api, recentTasks]);
@@ -325,6 +337,7 @@ export default function App() {
       setDrawerOpen(false);
       setSettingsOpen(false);
       setRoutinesFor(null);
+      setMindMapOpen(false);
       setNewTask(null);
     },
     [recentTasks, setSheetOpen, setDrawerOpen],
@@ -351,7 +364,14 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [shownAgent, viewOpen, showAgent]);
-  const { noteOpener, closeView } = useViewFocus({ viewOpen, viewShown, pushView, setSettingsOpen, setRoutinesFor });
+  const { noteOpener, closeView } = useViewFocus({
+    viewOpen,
+    viewShown,
+    pushView,
+    setSettingsOpen,
+    setRoutinesFor,
+    setMindMapOpen,
+  });
   const taskList = useMemo(
     () => ({ sessions: state.sessions, projects: state.projects, openTask }),
     [state.sessions, state.projects, openTask],
@@ -366,6 +386,7 @@ export default function App() {
       setAccountFocus(null);
       setSettingsOpen(true);
       setRoutinesFor(null);
+      setMindMapOpen(false);
       setNewTask(null);
     });
   }, [noteOpener, setDrawerOpen]);
@@ -383,6 +404,7 @@ export default function App() {
         setAccountFocus(name);
         setSettingsOpen(true);
         setRoutinesFor(null);
+        setMindMapOpen(false);
         setNewTask(null);
       });
     },
@@ -411,19 +433,31 @@ export default function App() {
       startTransition(() => {
         setRoutinesFor(projectId);
         setSettingsOpen(false);
+        setMindMapOpen(false);
         setNewTask(null);
       });
     },
     [noteOpener, setDrawerOpen],
   );
+  /** Mind map in the main pane (like Settings and Routines, keeps the selected Thread behind it). */
+  const showMindMap = useCallback(() => {
+    noteOpener();
+    setDrawerOpen(false);
+    startTransition(() => {
+      setMindMapOpen(true);
+      setSettingsOpen(false);
+      setRoutinesFor(null);
+      setNewTask(null);
+    });
+  }, [noteOpener, setDrawerOpen]);
 
   useEffect(() => {
     if (auth === 'in') return startNotifications();
   }, [auth]);
-  // The Task on screen is not announced while this page is visible; Settings and Routines cover it.
+  // The Task on screen is not announced while this page is visible; Settings, Routines and Mind map cover it.
   useEffect(() => {
-    if (auth === 'in') setViewing(settingsOpen || routinesFor || mismatched ? null : state.selectedId);
-  }, [auth, state.selectedId, settingsOpen, routinesFor, mismatched]);
+    if (auth === 'in') setViewing(settingsOpen || routinesFor || mindMapOpen || mismatched ? null : state.selectedId);
+  }, [auth, state.selectedId, settingsOpen, routinesFor, mindMapOpen, mismatched]);
 
   useHashRoute({
     pushView,
@@ -431,9 +465,11 @@ export default function App() {
     shownAgent,
     settingsOpen,
     routinesFor,
+    mindMapOpen,
     select,
     showSettings,
     showRoutines,
+    showMindMap,
     setAgentView,
   });
 
@@ -630,6 +666,12 @@ export default function App() {
         if (routinesFor && !settingsOpen) startTransition(() => setRoutinesFor(null));
         else showRoutines(ALL_ROUTINES);
       },
+      mindMapOpen: mindMapOpen && !settingsOpen,
+      onMindMap: () => {
+        pushView.current = true;
+        if (mindMapOpen && !settingsOpen) startTransition(() => setMindMapOpen(false));
+        else showMindMap();
+      },
       filter,
       onFilter: applyFilter,
       sidebarOpen: narrow ? drawerOpen : sidebarOpen,
@@ -643,6 +685,7 @@ export default function App() {
           setAccountFocus(null);
           setSettingsOpen((o) => (target ? true : !o));
           setRoutinesFor(null);
+          setMindMapOpen(false);
           setNewTask(null);
         });
       },
@@ -653,10 +696,12 @@ export default function App() {
       drawerOpen,
       sidebarOpen,
       settingsOpen,
+      mindMapOpen,
       openNewTask,
       openDialog,
       toggleSidebar,
       showRoutines,
+      showMindMap,
       routinesFor,
       noteOpener,
       applyFilter,
@@ -689,6 +734,7 @@ export default function App() {
   let shownName: string | null = null;
   if (settingsOpen) shownName = 'Settings';
   else if (mismatched) shownName = null;
+  else if (mindMapOpen) shownName = 'Mind map';
   else if (routinesFor) shownName = 'Routines';
   else if (newTask) shownName = '';
   else if (selected) shownName = taskName(selected);
@@ -709,7 +755,8 @@ export default function App() {
   let shown: SessionDetail | null = null;
   if (state.detail && selected && state.detail.id === mountedId) shown = state.detail;
   else if (state.selectedId && selected && (state.previousCached || !lateLoad)) shown = state.previous ?? held.detail;
-  const stale = !settingsOpen && !mismatched && !routinesFor && !newTask && !!shown && shown !== state.detail;
+  const stale =
+    !settingsOpen && !mismatched && !routinesFor && !mindMapOpen && !newTask && !!shown && shown !== state.detail;
   const project = shown ? state.projects.find((p) => p.id === shown.project_id) : undefined;
   const spawner = shown?.spawned_by ? state.sessions.find((s) => s.id === shown.spawned_by) : undefined;
   if (terminalId && !terminalProject) setTerminalId(null);
@@ -779,6 +826,8 @@ export default function App() {
         threadProject={selected?.project_id}
       />
     );
+  } else if (mindMapOpen && !mismatched) {
+    view = <MindMapView leading={leading} onOpenTask={openTask} onClose={closeView} />;
   } else if (routinesShown && !mismatched) {
     view = (
       <RoutinesView
@@ -1064,7 +1113,10 @@ export default function App() {
                         >
                           {view && (
                             <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
-                              <Contained what="This view" of={settingsOpen ? 'settings' : routinesFor}>
+                              <Contained
+                                what="This view"
+                                of={settingsOpen ? 'settings' : mindMapOpen ? 'mindmap' : routinesFor}
+                              >
                                 {view}
                               </Contained>
                             </div>
@@ -1072,7 +1124,15 @@ export default function App() {
                         </Suspense>
                         {/* Settings, routines and a new Task do not wait on the stream; the skeleton's own loading line is its one ring. */}
                         <LoadingVeil
-                          show={loading && !skeletonPane && !settingsOpen && !mismatched && !routinesShown && !newTask}
+                          show={
+                            loading &&
+                            !skeletonPane &&
+                            !settingsOpen &&
+                            !mismatched &&
+                            !routinesShown &&
+                            !mindMapOpen &&
+                            !newTask
+                          }
                         />
                       </div>
                       {terminalDock.mounted && docked && (

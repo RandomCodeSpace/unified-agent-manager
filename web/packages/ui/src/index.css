@@ -1606,4 +1606,44 @@
     text-indent: 0;
     font-weight: 500;
   }
+
+  /* Mind Map 3D sphere stage & CSS2DRenderer node labels (no backdrop-filter; always on the dark sphere canvas). */
+  .mm-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+  .mm-labels {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .mm-lbl {
+    pointer-events: none;
+    user-select: none;
+    max-width: 15rem;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(6, 10, 20, 0.78);
+    color: #eef2fa;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mm-lbl.hub {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    background: rgba(6, 10, 20, 0.88);
+  }
+  .mm-lbl.sel {
+    color: #ffffff;
+    font-weight: 600;
+    background: rgba(16, 26, 48, 0.94);
+  }
 }
