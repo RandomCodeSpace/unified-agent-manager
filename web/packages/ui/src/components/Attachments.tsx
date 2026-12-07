@@ -135,7 +135,7 @@ export function UploadChip({
         <span
           ref={bar}
           aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-0.5 origin-left scale-x-(--fill) bg-accent transition-transform duration-160 ease-app"
+          className="absolute inset-x-0 bottom-0 h-0.5 origin-left scale-x-(--fill) bg-accent transition-transform duration-120 ease-app"
         />
       )}
     </div>
@@ -265,7 +265,7 @@ export function ImageThumbs({
               alt={nameOf(a)}
               loading="lazy"
               decoding="async"
-              className="block max-h-40 max-w-full object-contain transition-transform duration-160 ease-app group-hover/thumb:scale-[1.02]"
+              className="block max-h-40 max-w-full object-contain transition-transform duration-120 ease-app group-hover/thumb:scale-[1.02]"
             />
           </button>
         ))}

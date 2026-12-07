@@ -525,7 +525,7 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
           </span>
           <ChevronRight
             aria-hidden="true"
-            className={cn('size-3 text-faint transition-transform duration-160 ease-app', view.open && 'rotate-z-90')}
+            className={cn('size-3 text-faint transition-transform duration-120 ease-app', view.open && 'rotate-z-90')}
           />
         </button>
       </div>

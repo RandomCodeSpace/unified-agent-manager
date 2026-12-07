@@ -33,6 +33,7 @@ import { useCopied } from '../lib/clipboard';
 import { cn } from '../lib/cn';
 import { historyPage } from '../lib/historyArchive';
 import { formatCount } from '../lib/cost';
+import { FLASH_MS } from './ui/collapse';
 import {
   commandRunning,
   countSubagents,
@@ -428,7 +429,7 @@ export function SubagentSheetBody({
       top: view.scrollTop + row.getBoundingClientRect().top - view.getBoundingClientRect().top - view.clientHeight / 4,
     });
     row.classList.add('animate-flash');
-    window.setTimeout(() => row.classList.remove('animate-flash'), 1400);
+    window.setTimeout(() => row.classList.remove('animate-flash'), FLASH_MS);
     row.querySelector<HTMLElement>('[data-subagent-toggle]')?.focus({ preventScroll: true });
   };
   // ArrowDown from the search box enters the rows; the arrows move between them, ArrowUp from the first goes back.
@@ -1368,7 +1369,7 @@ function CopyText({ text, label }: Readonly<{ text: string; label: string }>) {
   return (
     <Tip label={copied ? 'Copied' : label}>
       <Button size="icon-sm" aria-label={label} className="text-muted" onClick={() => copy(text)}>
-        {copied ? <Check /> : <Copy />}
+        {copied ? <Check className="animate-glyph-in" /> : <Copy />}
       </Button>
     </Tip>
   );

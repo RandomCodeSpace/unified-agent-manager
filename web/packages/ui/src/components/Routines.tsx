@@ -427,7 +427,7 @@ function RoutineCard({
               aria-controls={`routine-${r.id}-history`}
               onClick={() => setHistory((o) => !o)}
             >
-              <ChevronRight className={cn('transition-transform duration-160', history && 'rotate-z-90')} />
+              <ChevronRight className={cn('transition-transform duration-120 ease-app', history && 'rotate-z-90')} />
               History · {r.runs.length}
             </Button>
           )}

@@ -20,7 +20,7 @@ import { mainCall, parentMap } from '../../lib/subagents';
 import { transcriptWindowStart, windowInteractions } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
 import { type Action, type HistoryRequest } from '../../state';
-import { EXIT_MS } from '../ui/collapse';
+import { EXIT_MS, FLASH_MS } from '../ui/collapse';
 
 /** Distance from the bottom, in px, under which the view counts as "at the bottom". */
 const BOTTOM_SLACK = 32;
@@ -402,7 +402,7 @@ export function useTaskHistory({
         top: view.scrollTop + el.getBoundingClientRect().top - view.getBoundingClientRect().top - margin,
       });
     el.classList.add('animate-flash');
-    window.setTimeout(() => el.classList.remove('animate-flash'), 1400);
+    window.setTimeout(() => el.classList.remove('animate-flash'), FLASH_MS);
   }
 
   /**

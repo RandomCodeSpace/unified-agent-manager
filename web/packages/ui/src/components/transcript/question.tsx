@@ -152,7 +152,7 @@ function SettledQuestion({ id, asked }: Readonly<{ id: string; asked: AskedQuest
         )}
         <ChevronRight
           aria-hidden="true"
-          className={cn('size-3 shrink-0 text-faint transition-transform duration-160 ease-app', open && 'rotate-z-90')}
+          className={cn('size-3 shrink-0 text-faint transition-transform duration-120 ease-app', open && 'rotate-z-90')}
         />
       </button>
       {opened && (

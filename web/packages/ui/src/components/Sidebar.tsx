@@ -57,7 +57,7 @@ import { lineCountsText } from '../lib/cost';
 import { ProjectFilterPicker } from './ProjectPicker';
 import { canRename, taskMenuItems, useTaskActions } from './taskActions';
 import { Button, rowClass as baseRowClass } from './ui/button';
-import { Collapse, usePresence } from './ui/collapse';
+import { Collapse, FLASH_MS, usePresence } from './ui/collapse';
 import { CommandDialog } from './ui/dialog';
 import { ContextMenu, useLazyContextMenu } from './ui/menu';
 import { Tip } from './ui/tooltip';
@@ -965,7 +965,7 @@ function Shelf({
         <span className="fade-rule flex-1" aria-hidden="true" />
         <ChevronRight
           aria-hidden="true"
-          className={cn('size-3.5 text-faint transition-transform duration-160 ease-app', open && 'rotate-z-90')}
+          className={cn('size-3.5 text-faint transition-transform duration-120 ease-app', open && 'rotate-z-90')}
         />
       </button>
       <Collapse open={open} onClosed={list.onClosed}>
@@ -1136,7 +1136,7 @@ export const Sidebar = memo(function Sidebar({
     const header = moved && list.current?.querySelector<HTMLElement>('[data-nav="shelf:Settled"]');
     if (!header) return;
     header.classList.add('animate-flash');
-    window.setTimeout(() => header.classList.remove('animate-flash'), 1400);
+    window.setTimeout(() => header.classList.remove('animate-flash'), FLASH_MS);
   });
   // A progressive list first mounts the rows that fill the drawer, then a batch per frame while it is on screen: each
   // row's menu and tip set themselves up as it mounts, and the whole list at once is a long task on a phone. Rows

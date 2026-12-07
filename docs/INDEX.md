@@ -13,7 +13,7 @@ Query or fetch sections with `./scripts/docs`:
 
 | WikiLink | File | Lines | Status | Summary | Topics |
 |---|---|---:|---|---|---|
-| [[design/tokens]] | [DESIGN.md](../DESIGN.md) | 541 | current | Canonical YAML design tokens for uam web (@theme) and top-level index of all UI design specs under docs/design/. | design, tokens, colors, typography, shadows, ui |
+| [[design/tokens]] | [DESIGN.md](../DESIGN.md) | 542 | current | Canonical YAML design tokens for uam web (@theme) and top-level index of all UI design specs under docs/design/. | design, tokens, colors, typography, shadows, ui |
 | [[design/composer-and-review]] | [docs/design/composer-and-review.md](design/composer-and-review.md) | 177 | current | Composer layout, toolbar folding, answer mode, background tasks, and Since you left / evidence review design. | design, composer, answer-mode, background-tasks, evidence-review, since-you-left |
 | [[design/controls-and-status]] | [docs/design/controls-and-status.md](design/controls-and-status.md) | 323 | current | Shared UI primitives, menus, dialogs, scrolling, floating panels, confirmations, folder picker, state marks, status line, todo reader, and Usage allowance. | design, menus, dialogs, scrolling, confirmations, folder-picker, buttons, status-line, todo-reader, state-marks, usage |
 | [[design/foundations]] | [docs/design/foundations.md](design/foundations.md) | 283 | current | Core visual principles, Light/Dark color system, typography scale, shell/side-panel layout, elevation, and shapes. | design, colors, typography, layout, elevation, shapes, badges, breakpoints |

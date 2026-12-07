@@ -31,7 +31,7 @@ export const floatClass = 'bg-float [--color-raised:var(--color-float)]';
  * shadow (its 1px ring is the edge), 12px continuous corners, 4px padding; 30px rows. It scales in from 0.96 at
  * its anchor and fades over `base`, and leaves over `fast`.
  */
-export const popupClass = `z-50 min-w-44 origin-(--transform-origin) ${corner.md} ${floatClass} p-1 text-ink shadow-float outline-hidden transition-[opacity,scale] duration-160 data-ending-style:duration-100 data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:scale-[0.96] data-ending-style:opacity-0 starting:scale-[0.96] starting:opacity-0`;
+export const popupClass = `z-50 min-w-44 origin-(--transform-origin) ${corner.md} ${floatClass} p-1 text-ink shadow-float outline-hidden transition-[opacity,scale] duration-120 ease-app data-ending-style:duration-90 data-ending-style:ease-exit data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:scale-[0.96] data-ending-style:opacity-0 starting:scale-[0.96] starting:opacity-0`;
 
 /** One row of any popup list (menus, selects, the composer's inline picker): 8px corners, concentric with the popup's; the keyboard or pointer highlight is the tonal `fill`, a press the `fill-strong` step. */
 export const itemClass = `relative flex min-h-[30px] w-full cursor-default select-none items-center gap-2 ${corner.sm} px-2 py-1 text-ui text-body outline-hidden data-highlighted:bg-fill data-highlighted:text-ink data-highlighted:active:bg-fill-strong data-disabled:opacity-45 pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted data-highlighted:[&_svg]:text-ink`;

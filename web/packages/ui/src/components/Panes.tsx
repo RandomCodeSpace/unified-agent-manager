@@ -93,8 +93,8 @@ export function TerminalDock({
       <div className="flex min-h-0 flex-1 flex-col overflow-clip">
         <div
           className={cn(
-            'flex min-h-0 flex-1 flex-col transition-transform duration-240 ease-app',
-            shown && open ? 'translate-y-0' : 'translate-y-full',
+            'flex min-h-0 flex-1 flex-col transition-transform',
+            shown && open ? 'translate-y-0 duration-160 ease-app' : 'translate-y-full duration-120 ease-exit',
           )}
           inert={!open}
         >

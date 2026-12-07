@@ -35,7 +35,7 @@ export function Appear({
       inert={!show}
       className={cn(
         'inline-flex transition-[opacity,scale]',
-        show && entered ? 'duration-(--spring-base) ease-spring' : 'scale-90 opacity-0 duration-160 ease-app',
+        show && entered ? 'duration-(--spring-base) ease-spring' : 'scale-90 opacity-0 duration-100 ease-exit',
         className,
       )}
     >

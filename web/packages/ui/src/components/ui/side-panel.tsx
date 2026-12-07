@@ -72,8 +72,8 @@ export function SidePanel({
     >
       <div
         className={cn(
-          'flex min-h-0 flex-1 flex-col transition-transform duration-240 ease-app',
-          shown && open ? 'translate-x-0' : 'translate-x-full',
+          'flex min-h-0 flex-1 flex-col transition-transform',
+          shown && open ? 'translate-x-0 duration-160 ease-app' : 'translate-x-full duration-120 ease-exit',
         )}
         inert={!open}
       >

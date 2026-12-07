@@ -17,23 +17,23 @@ covers:
 
 ## Motion
 
-One set of values.
-The easing is the `--ease-app` token in `index.css`; the durations are the bare `duration-100`, `duration-160` and `duration-240` utilities and nothing else (named here as fast, base and slow):
+One set of values, tuned for 3-to-5-frame snappiness even on 30 FPS remote sessions.
+The easing tokens are `--ease-app` (entrances and state changes) and `--ease-exit` (faster, decisive exits) in `index.css`; durations stay inside 75–160ms (`fast`, `base`, `slow`):
 
 | Token | Value | Use |
 |---|---|---|
-| `fast` | 100ms | Hover and press steps, menu and tooltip enter/exit, the row slot cross-fade, a disclosure's closing fade |
-| `base` | 160ms | Chevrons, disclosure rows, panel fade-in, anchored readers and their dim |
-| `slow` | 240ms | Dialogs and the drawer, the sidebar fade, group and shelf expand, the meter fill |
-| easing | `cubic-bezier(0.2, 0, 0, 1)` | Everything above (exponential ease-out) |
-| `spring` | `--ease-spring`: a damped spring (ζ 0.78, 2% over) as CSS `linear()` | The segmented thumb (240ms) and the switch thumb (160ms), a small control entering its slot (`Appear`: Stop, Jump to bottom; 240ms), a state label's glyph when the state changes in place (`glyph-in`: scale 0.6→1 with the fade, 240ms) |
-| `spin` | 1s linear | Quiet rings for the sidebar row's state glyph, the live line's local work and request loading |
-| `breathe` | 2.4s ease-in-out | The live line's model work (opacity 0.25→1, scale 0.72→1); with `spin`, the only loops |
+| `fast` | 90–100ms | Immediate press detents (`75ms`), hover/focus opacity shifts, menu and tooltip exits (`90ms`), disclosure closing fade (`100ms`) |
+| `base` | 120–140ms | Chevrons, menus, tooltips, anchored readers, state glyph swaps, copy confirmations, status phase micro-reveals, `.lift`, disclosure rows |
+| `slow` | 150–160ms | Dialogs, sheets, drawer, inline panels, terminal dock, sidebar fade, meter fill, `animate-rise` |
+| easing | `cubic-bezier(0.16, 1, 0.3, 1)` | Entrances and state transitions (aggressive exponential ease-out) |
+| exit | `cubic-bezier(0.4, 0, 1, 1)` | Exits run faster than entrances (90–120ms) so closed surfaces never linger |
+| `spring` | `--ease-spring`: critically damped `cubic-bezier(0.16, 1, 0.3, 1)` | Switch thumb (`100ms`), segmented thumb and `Appear` (`140ms`), glyph swaps (`130ms`), checkbox/radio pop-in (`110ms`) — zero overshoot tail |
+| `spin` | `800ms steps(8, end)` | Stepped 45° ring ticks for the sidebar row's state glyph, the live line's local work and request loading |
+| `breathe` | `1.6s steps(4, end)` | Discrete 4-step pulse for the live line's model work (opacity `0.35→1`, scale `0.8→1`); with `spin` and `step` (`900ms steps(3, end)`), the only loops, mounted only while work runs |
 
-The spring is for those few small parts only: menus, readers, dialogs, panels and everything that enters or leaves the page keep `--ease-app`.
-It runs one duration step longer than the curve it replaced, because a spring spends its tail settling, and only on transform, scale and opacity.
-Where the browser does not parse `linear()` the token is `--ease-app` and the durations stay at 100 and 160ms (`--spring-fast`, `--spring-base`, set by an `@supports` rule), so nothing is lost; exits stay on `--ease-app`.
-A state label's glyph springs only on a change, never when a list or a Thread first draws.
+Exits run faster than entrances on `--ease-exit`.
+All motion uses compositor-only properties (`transform`, `scale`, `translate`, `opacity`, and discrete colour shifts), with `contain: layout paint` on bounded chrome and activity indicators so remote desktop dirty-rects stay small.
+A state label's glyph pops only on a change, never when a list or a Thread first draws.
 
 Authored moments:
 - **Sidebar collapse** steps the shell's first `grid-template-columns` track 384px ↔ 48px at once (the width never animates); the sidebar keeps its width inside the clipped column, fades in (opacity, `slow`) when it opens and is `inert` once collapsed, and the rail fades in over it (`fade-in`).
@@ -154,7 +154,7 @@ Consequences:
 
 ## Iteration guide
 
-1. Add a token before you add a value: colours, sizes, radii, shadows and the easing live in `web/packages/ui/src/index.css` under `@theme`, mirrored here; durations are the bare `duration-100/160/240` utilities.
+1. Add a token before you add a value: colours, sizes, radii, shadows and the easings live in `web/packages/ui/src/index.css` under `@theme`, mirrored here; durations stay within the 75–160ms frame budget.
    A new surface picks a level from the elevation ladder; it does not get a border.
 2. Add a component here before adding one there; use the Base UI wrapper in `components/ui/` rather than a raw primitive.
 3. A new state extends the State marks table; do not invent a fifth semantic colour.

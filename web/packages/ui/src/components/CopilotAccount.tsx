@@ -411,7 +411,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
                     {code}
                   </span>
                   <Button ref={copyButton} size="md" variant="secondary" onClick={() => copy(code)}>
-                    {copied ? <Check /> : <Copy />}
+                    {copied ? <Check className="animate-glyph-in" /> : <Copy />}
                     {copied ? 'Copied' : 'Copy code'}
                   </Button>
                 </div>

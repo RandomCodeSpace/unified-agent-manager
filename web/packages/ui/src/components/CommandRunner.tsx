@@ -46,7 +46,7 @@ function outcome(run: Run): { label: string; tone: 'success' | 'error' | 'muted'
 function Elapsed({ since }: Readonly<{ since: number }>) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 100);
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
   }, []);
   return formatDuration(Math.max(0, now - since));

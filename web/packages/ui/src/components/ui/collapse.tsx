@@ -1,11 +1,14 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
-/** How long an exit takes (DESIGN.md `slow`), plus a frame so the last transition step has painted. */
-export const EXIT_MS = 260;
+/** How long an exit takes (DESIGN.md `slow`, 160ms), plus a half-frame margin so the last step has painted. */
+export const EXIT_MS = 175;
 
-/** How long a disclosure's closing fade takes (DESIGN.md `fast`), plus a frame, before its track steps to 0fr. */
+/** How long a disclosure's closing fade takes (DESIGN.md `fast`, 100ms), plus a paint margin, before its track steps to 0fr. */
 const FADE_MS = 120;
+
+/** How long a locate highlight (`animate-flash`, 560ms) stays mounted before its class is cleared. */
+export const FLASH_MS = 600;
 
 /**
  * Keeps something mounted through its exit: `mounted` holds from the first `open` until the
@@ -80,8 +83,8 @@ export function Collapse({
       <div
         className={cn(
           'min-h-0 min-w-0',
-          shown && 'transition-[opacity,translate] duration-240 ease-app',
-          fading && 'opacity-0 transition-opacity duration-100 ease-app motion-reduce:overflow-hidden',
+          shown && 'transition-[opacity,translate] duration-150 ease-app',
+          fading && 'opacity-0 transition-opacity duration-100 ease-exit motion-reduce:overflow-hidden',
           !shown && !fading && 'overflow-hidden -translate-y-1 opacity-0',
           inner,
         )}

@@ -38,9 +38,9 @@ test("only the ring, the live line's breathing dot and the step dots loop: the s
   assert.deepEqual(
     endless.map((line) => line.trim()),
     [
-      '--animate-spin: spin 1s linear infinite;',
-      '--animate-breathe: breathe 2.4s ease-in-out infinite;',
-      '--animate-step: step 1.2s ease-in-out infinite;',
+      '--animate-spin: spin 800ms steps(8, end) infinite;',
+      '--animate-breathe: breathe 1.6s steps(4, end) infinite;',
+      '--animate-step: step 900ms steps(3, end) infinite;',
     ],
   );
 });

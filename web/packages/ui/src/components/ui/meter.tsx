@@ -8,7 +8,7 @@ export function Meter({ share, fill, className }: Readonly<{ share: number; fill
       className={cn('relative block h-1.5 w-full overflow-hidden rounded-full bg-fill-strong', className)}
     >
       <span
-        className={cn('absolute inset-0 origin-left rounded-full transition-transform duration-240', fill)}
+        className={cn('absolute inset-0 origin-left rounded-full transition-transform duration-150 ease-app', fill)}
         style={{ transform: `scaleX(${Math.min(1, Math.max(0, share))})` }}
       />
     </span>

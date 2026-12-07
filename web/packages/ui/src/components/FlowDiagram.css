@@ -31,7 +31,7 @@
 /* The zoom buttons show while the pointer or focus is on the diagram, so they never cover a node at rest; touch has none. */
 .flow-controls {
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transition: opacity 100ms var(--ease-app);
 }
 .flow-diagram:hover .flow-controls,
 .flow-diagram:focus-within .flow-controls {
@@ -101,7 +101,6 @@
     0 0 0 1px var(--ring),
     0 1px 2px rgb(0 0 0 / 0.05),
     0 6px 16px -10px rgb(0 0 0 / 0.25);
-  transition: box-shadow 120ms ease-out;
 }
 /* A step's or store's accent: a straight bar on its leading edge, clipped by the corners. */
 .flow-node:not(.flow-terminal)::before {

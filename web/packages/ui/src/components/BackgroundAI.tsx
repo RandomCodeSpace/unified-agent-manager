@@ -304,7 +304,7 @@ export function BackgroundAI({
             aria-controls="utility-log"
             onClick={() => setOpen((o) => !o)}
           >
-            <ChevronRight className={cn('transition-transform duration-160', open && 'rotate-z-90')} />
+            <ChevronRight className={cn('transition-transform duration-120 ease-app', open && 'rotate-z-90')} />
             {open ? 'Hide log' : 'Show log'}
           </Button>
           <HelpTip label="Background AI log">

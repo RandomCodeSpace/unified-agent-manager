@@ -81,7 +81,7 @@ export function Summary({ className, children }: Readonly<{ className?: string; 
     >
       <ChevronRight
         aria-hidden="true"
-        className="size-4 shrink-0 text-muted transition-transform duration-160 [[open]>summary>&]:rotate-z-90"
+        className="size-4 shrink-0 text-muted transition-transform duration-120 ease-app [[open]>summary>&]:rotate-z-90"
       />
       {children}
     </summary>
@@ -166,7 +166,7 @@ export function StateLabel({
       title={title}
       data-rung={rung}
       className={cn(
-        'flex shrink-0 items-center gap-1 text-caption font-normal whitespace-nowrap',
+        'flex shrink-0 items-center gap-1 text-caption font-normal whitespace-nowrap transition-colors duration-120 ease-app',
         // The one filled tag is the attention Chip's own classes. -my-0.5: the 20px tag takes a text line's room, so a row with one keeps its two lines where every row has them.
         rung === 'now' && !bare && [chipVariants({ tone: 'attention' }), '-my-0.5 gap-1 rounded-full font-medium'],
         (rung === 'live' || rung === 'bad') && tone,

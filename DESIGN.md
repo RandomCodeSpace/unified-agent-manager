@@ -193,11 +193,12 @@ spacing:
 
 motion:
   fast: 100ms
-  base: 160ms
-  slow: 240ms
-  easing: "cubic-bezier(0.2, 0, 0, 1)"
-  spring: "a damped linear() spring at 160ms / 240ms where the browser has linear(); the easing above at 100ms / 160ms elsewhere"
-  spin: 1s
+  base: 120ms
+  slow: 160ms
+  easing: "cubic-bezier(0.16, 1, 0.3, 1)"
+  exit: "cubic-bezier(0.4, 0, 1, 1)"
+  spring: "critically damped cubic-bezier(0.16, 1, 0.3, 1) at 100ms / 140ms (zero overshoot jitter at 30 FPS)"
+  spin: "800ms steps(8, end)"
 
 layout:
   sidebar-width: 384px
