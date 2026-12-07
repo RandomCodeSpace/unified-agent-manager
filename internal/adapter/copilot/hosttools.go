@@ -7,15 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 )
-
-// maxHostToolCalls bounds the calls a session remembers for idempotence; the
-// oldest finished one makes room for a new one.
-const maxHostToolCalls = 256
 
 var hostToolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
@@ -23,23 +18,14 @@ var hostToolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // the SDK can make an invocation that reports.
 var reportToolProgress = copilot.ToolInvocation.ReportProgress
 
-type hostToolCall struct {
-	name, args string
-	done       chan struct{}
-	result     copilot.ToolResult
-}
-
 // hostTools forwards the calls of the web service's host tools to its
 // CallTool. It shares the session's gate with uam_show_file, whose guards
 // it keeps: bounded arguments, a call identity from the verified session,
 // one CallTool per (session, call ID), and cancellation on stop.
 type hostTools struct {
 	*toolGate
-	call  func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult
-	task  string
-	calls map[string]*hostToolCall
-	// order holds the keys of calls oldest first.
-	order []string
+	call func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult
+	task string
 }
 
 // sessionTools builds one session's uam tools behind one gate: uam_show_file
@@ -79,7 +65,7 @@ func sessionTools(task string, validate func(context.Context, string) (string, e
 	if gate == nil {
 		gate = newToolGate()
 	}
-	h := &hostTools{toolGate: gate, call: call, task: task, calls: make(map[string]*hostToolCall)}
+	h := &hostTools{toolGate: gate, call: call, task: task}
 	for i, tool := range tools {
 		name := tool.Name
 		if tool.MainAgentOnly {
@@ -131,17 +117,9 @@ func (h *hostTools) invoke(name string, inv copilot.ToolInvocation) (copilot.Too
 		h.mu.Unlock()
 		return copilot.ToolResult{}, errors.New(subagentRefusal)
 	}
-	if previous := h.calls[key]; previous != nil {
+	if previous := h.calls.byKey[key]; previous != nil {
 		h.mu.Unlock()
-		if previous.name != name || previous.args != string(encoded) {
-			return copilot.ToolResult{}, fmt.Errorf("the %s call was repeated with different arguments", name)
-		}
-		select {
-		case <-previous.done:
-			return previous.result, nil
-		case <-ctx.Done():
-			return copilot.ToolResult{}, ctx.Err()
-		}
+		return previous.wait(ctx, name, string(encoded))
 	}
 	if h.mainOnly[name] {
 		main := h.mainCalls[inv.ToolCallID] == name
@@ -151,13 +129,11 @@ func (h *hostTools) invoke(name string, inv copilot.ToolInvocation) (copilot.Too
 			return copilot.ToolResult{}, errors.New(unattributedRefusal)
 		}
 	}
-	if !h.makeRoomLocked() {
+	call := h.calls.add(key, name, string(encoded))
+	if call == nil {
 		h.mu.Unlock()
 		return copilot.ToolResult{}, fmt.Errorf("too many uam tool calls are running; retry %s later", name)
 	}
-	call := &hostToolCall{name: name, args: string(encoded), done: make(chan struct{})}
-	h.calls[key] = call
-	h.order = append(h.order, key)
 	h.mu.Unlock()
 	r := h.call(ctx, agentapi.HostToolCall{Name: name, CallID: inv.ToolCallID, TaskID: h.task, AgentID: inv.AgentID, Arguments: encoded,
 		Progress: func(message string) { reportToolProgress(inv, ctx, message) }})
@@ -168,8 +144,7 @@ func (h *hostTools) invoke(name string, inv copilot.ToolInvocation) (copilot.Too
 		result.ResultType = "failure"
 	}
 	h.mu.Lock()
-	call.result = result
-	close(call.done)
+	call.finish(result, nil)
 	h.mu.Unlock()
 	return result, nil
 }
@@ -232,7 +207,7 @@ func (g *toolGate) noteMainAgentCall(tool, callID string, allowed bool) {
 	}
 	// shortcut: only allowed calls that never ran stay here; at the bound they
 	// are all dropped, refusing a call caught between its hook and its run.
-	if len(g.mainCalls) >= maxHostToolCalls {
+	if len(g.mainCalls) >= maxToolCalls {
 		clear(g.mainCalls)
 	}
 	g.mainCalls[callID] = tool
@@ -250,22 +225,4 @@ func modelVisible(handler copilot.ToolHandler) copilot.ToolHandler {
 		text := err.Error()
 		return copilot.ToolResult{ResultType: "failure", TextResultForLLM: text, Error: text, SessionLog: text}, nil
 	}
-}
-
-// makeRoomLocked forgets the oldest finished call when the session remembers
-// as many as it may, and reports whether a new one fits.
-func (h *hostTools) makeRoomLocked() bool {
-	if len(h.order) < maxHostToolCalls {
-		return true
-	}
-	for i, key := range h.order {
-		select {
-		case <-h.calls[key].done:
-			delete(h.calls, key)
-			h.order = slices.Delete(h.order, i, i+1)
-			return true
-		default:
-		}
-	}
-	return false
 }

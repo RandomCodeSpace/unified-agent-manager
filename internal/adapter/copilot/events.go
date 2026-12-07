@@ -177,9 +177,6 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		return
 	case *rpc.SubagentStartedData, *rpc.SubagentConfiguredData, *rpc.SubagentCompletedData, *rpc.SubagentFailedData:
 		if sa, ok := c.subs.apply(ev); ok {
-			if sa.Status.Terminal() {
-				c.forgetViewsLocked(sa.ID)
-			}
 			if sa.Status == agentapi.SubagentCancelled {
 				c.expireSubagentLocked(sa.ID)
 			}
@@ -229,15 +226,11 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		// Between turns it ends no turn and stays the notice below. One that
 		// arrives while a prompt is on its way belongs to that prompt's turn.
 		if agentID == "" && (c.turnRunning || c.sending > 0) {
-			c.turnErr = clip(displaytext.Sanitize(d.Message), maxErrorText)
+			c.turnErr = turnErrorText(d)
 			c.turnFailure = turnFailure(d)
 		}
-	case *rpc.SessionTruncationData, *rpc.SessionContextClearedData, *rpc.SessionSnapshotRewindData:
-		// The agent's context lost earlier messages, its views among them.
-		c.forgetViewsLocked(agentID)
 	case *rpc.SessionCompactionStartData:
 		// Manual (/compact) and automatic compaction both report here.
-		c.forgetViewsLocked(agentID)
 		if agentID == "" {
 			c.compaction = compactionBlocking
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventCompaction, Compacting: true})
@@ -245,7 +238,6 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		return
 	case *rpc.SessionCompactionCompleteData:
 		// Its notice item follows.
-		c.forgetViewsLocked(agentID)
 		if agentID == "" {
 			c.compaction = compactionNone
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventCompaction, Compacted: d.Success, CompactionSummary: deref(d.SummaryContent)})

@@ -309,15 +309,11 @@ type fakeSession struct {
 	setToolErrors     []error
 	setTools          [][]rpc.ProtocolExternalToolDefinition
 	toolCalls         []string
-	// staleTools models CLI 1.0.93: from a turn's start, the catalog keeps
-	// the tools the turn started with until an agent change builds the tool
-	// set again; held marks that.
-	staleTools, held bool
-	permMode         func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error)
-	permModes        []*rpc.PermissionsSetModeRequest
-	permCaps         func() (*rpc.PermissionsCapabilities, error)
-	permCapReads     int
-	sentAtPermMode   int // sends before the first permission mode change
+	permMode          func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error)
+	permModes         []*rpc.PermissionsSetModeRequest
+	permCaps          func() (*rpc.PermissionsCapabilities, error)
+	permCapReads      int
+	sentAtPermMode    int // sends before the first permission mode change
 	// configure answers ConfigurePermissions, nil succeeds; configures are
 	// the requests it got.
 	configure  func(*rpc.PermissionsConfigureParams) (*rpc.PermissionsConfigureResult, error)
@@ -359,16 +355,7 @@ func (s *fakeSession) ToolCatalog(ctx context.Context) ([]rpc.CurrentToolMetadat
 	if i < len(s.toolCatalogs) {
 		return s.toolCatalogs[i].tools, s.toolCatalogs[i].err
 	}
-	if s.clearedLocked() && !s.held {
-		return []rpc.CurrentToolMetadata{}, nil
-	}
 	return s.catalog, s.catalogErr
-}
-
-// clearedLocked reports whether the latest set cleared uam's tools.
-func (s *fakeSession) clearedLocked() bool {
-	n := len(s.setTools)
-	return n > 0 && len(s.setTools[n-1]) == 0
 }
 
 func (s *fakeSession) CurrentAgent(ctx context.Context) (*rpc.AgentInfo, error) {
@@ -392,7 +379,7 @@ func (s *fakeSession) SelectAgent(ctx context.Context, id string) (*rpc.AgentInf
 	}
 	for _, agent := range s.agents {
 		if agent.ID == id {
-			s.agent, s.held = &agent, false
+			s.agent = &agent
 			if agent.Model != nil {
 				s.current.ModelID = agent.Model
 			}
@@ -415,7 +402,7 @@ func (s *fakeSession) DeselectAgent(ctx context.Context) error {
 	if s.deselectErr != nil {
 		return s.deselectErr
 	}
-	s.agent, s.held = nil, false
+	s.agent = nil
 	return nil
 }
 
@@ -527,9 +514,6 @@ func (s *fakeSession) Send(_ context.Context, msg copilot.MessageOptions) (strin
 	s.sent = append(s.sent, msg.Prompt)
 	s.modes = append(s.modes, msg.Mode)
 	s.msgs = append(s.msgs, msg)
-	if s.staleTools {
-		s.held = !s.clearedLocked()
-	}
 	id := fmt.Sprintf("msg-%d", len(s.sent))
 	if s.returnID != nil {
 		id = *s.returnID
@@ -1026,12 +1010,20 @@ func TestWebTurnStates(t *testing.T) {
 	if got := turn(); got.State != agentapi.TurnFailed || got.Error != "rate limited retry later" {
 		t.Fatalf("failed turn = %+v", got)
 	}
+	// A request too large for the model says what to do about it.
+	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "big"})
+	h.fs.onEvent(ev("err2", &rpc.SessionErrorData{ErrorType: "query", ErrorCode: copilot.String(requestTooLarge), Message: "Request too large"}))
+	h.fs.onEvent(ev("i2b", &rpc.SessionIdleData{}))
+	if got := turn(); got.State != agentapi.TurnFailed || !strings.HasPrefix(got.Error, "Request too large The request is too large") || !strings.Contains(got.Error, "Compact the conversation") ||
+		got.Failure == nil || got.Failure.Code != requestTooLarge {
+		t.Fatalf("too-large turn = %+v", got)
+	}
 	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "third"})
 	h.fs.onEvent(ev("i3", &rpc.SessionIdleData{}))
 	if got := turn(); got.State != agentapi.TurnCompleted || got.Error != "" {
 		t.Fatalf("completed turn = %+v", got)
 	}
-	if strings.Join(h.fs.sent, ",") != "hi,again,third" {
+	if strings.Join(h.fs.sent, ",") != "hi,again,big,third" {
 		t.Fatalf("sent = %v", h.fs.sent)
 	}
 }

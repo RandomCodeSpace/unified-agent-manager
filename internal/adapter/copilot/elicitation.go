@@ -28,16 +28,31 @@ const (
 	maxElicitURL    = 2 << 10
 )
 
-// fieldKeywords are the schema keywords each field type may carry: what the
-// form shows or checks, and annotations that change no answer. Any other
-// keyword could make a valid answer invalid (a pattern, a multipleOf), so a
-// form that uses one is declined rather than shown without it.
-var fieldKeywords = map[string][]string{
-	agentapi.FieldString:  {"type", "title", "description", "default", "minLength", "maxLength", "format", "enum", "enumNames", "oneOf", "anyOf"},
-	agentapi.FieldNumber:  {"type", "title", "description", "default", "minimum", "maximum"},
-	agentapi.FieldInteger: {"type", "title", "description", "default", "minimum", "maximum"},
-	agentapi.FieldBoolean: {"type", "title", "description", "default"},
-	agentapi.FieldArray:   {"type", "title", "description", "default", "items", "minItems", "maxItems", "uniqueItems"},
+// choiceKeywords enumerate a field's answers. A field type the form shows
+// without choices declines a form that uses one, since it would offer
+// answers the schema rules out; strings take all but const, and arrays take
+// them in items. Other keywords UAM does not read (a pattern, a $schema, an
+// annotation) are ignored: the server still checks the answer.
+var choiceKeywords = []string{"enum", "enumNames", "oneOf", "anyOf", "const"}
+
+// fieldChoices are the choice keywords each field type reads.
+var fieldChoices = map[string][]string{
+	agentapi.FieldString:  {"enum", "enumNames", "oneOf", "anyOf"},
+	agentapi.FieldNumber:  nil,
+	agentapi.FieldInteger: nil,
+	agentapi.FieldBoolean: nil,
+	agentapi.FieldArray:   nil,
+}
+
+// unreadChoice is the first choice keyword in prop that allowed does not
+// read, "" for none.
+func unreadChoice(prop map[string]any, allowed []string) string {
+	for _, k := range choiceKeywords {
+		if _, ok := prop[k]; ok && !slices.Contains(allowed, k) {
+			return k
+		}
+	}
+	return ""
 }
 
 var stringFormats = []string{agentapi.FormatEmail, agentapi.FormatURI, agentapi.FormatDate, agentapi.FormatDateTime}
@@ -48,13 +63,33 @@ var stringFormats = []string{agentapi.FormatEmail, agentapi.FormatURI, agentapi.
 // which the SDK sends as cancel). A request UAM cannot show whole is declined
 // at once and shown as declined, never shown in part.
 func (c *conversation) elicit(req copilot.ElicitationContext) (copilot.ElicitationResult, error) {
+	r, err := c.elicitAttributed(req)
+	return r.ElicitationResult, err
+}
+
+// humanAnswer marks a result the user gave in UAM: Assisted Permissions
+// counts it as the person's own authority.
+func humanAnswer() *copilot.PermissionDecisionContext {
+	interactive := copilot.PermissionResponseCapabilityInteractive
+	return &copilot.PermissionDecisionContext{
+		Source:             copilot.PermissionDecisionSourceHumanResponse,
+		ResponseCapability: &interactive,
+		Outcome:            copilot.PermissionDecisionOutcomePromptedUser,
+		Surface:            copilot.PermissionDecisionSurfaceSDK,
+	}
+}
+
+// elicitAttributed is elicit for OnAttributedElicitationRequest: a result
+// the user gave carries human provenance; a form UAM declined itself
+// carries none.
+func (c *conversation) elicitAttributed(req copilot.ElicitationContext) (copilot.AttributedElicitationResult, error) {
 	now := time.Now()
 	ix, err := elicitationOf(req, now)
 	in := &interaction{Interaction: ix, requestID: req.RequestID}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return copilot.ElicitationResult{}, errNoUser
+		return copilot.AttributedElicitationResult{}, errNoUser
 	}
 	c.linkedLocked(in, now)
 	if err != nil {
@@ -62,14 +97,17 @@ func (c *conversation) elicit(req copilot.ElicitationContext) (copilot.Elicitati
 		c.links.settled(in)
 		c.emitInteractionLocked(in)
 		c.mu.Unlock()
-		return copilot.ElicitationResult{Action: copilot.ElicitationActionDecline}, nil
+		return copilot.AttributedElicitationResult{ElicitationResult: copilot.ElicitationResult{Action: copilot.ElicitationActionDecline}}, nil
 	}
 	in.reply = make(chan userReply, 1)
 	c.pending[in.ID] = in
 	c.emitInteractionLocked(in)
 	c.mu.Unlock()
 	r := <-in.reply
-	return r.elicit, r.err
+	if r.err != nil {
+		return copilot.AttributedElicitationResult{}, r.err
+	}
+	return copilot.AttributedElicitationResult{ElicitationResult: r.elicit, DecisionContext: humanAnswer()}, nil
 }
 
 // answerElicitationLocked releases a blocked elicitation handler with the
@@ -226,14 +264,12 @@ func fieldOf(name string, raw any, required bool) (agentapi.Question, error) {
 		return agentapi.Question{}, errors.New("not a schema")
 	}
 	typ, _ := prop["type"].(string)
-	allowed, ok := fieldKeywords[typ]
+	allowed, ok := fieldChoices[typ]
 	if !ok {
 		return agentapi.Question{}, errors.New("unsupported type")
 	}
-	for k := range prop {
-		if !slices.Contains(allowed, k) {
-			return agentapi.Question{}, fmt.Errorf("unsupported keyword %q", clip(k, 64))
-		}
+	if k := unreadChoice(prop, allowed); k != "" {
+		return agentapi.Question{}, fmt.Errorf("unsupported keyword %q", k)
 	}
 	title, err := label(prop, "title")
 	if err != nil {
@@ -301,10 +337,8 @@ func fieldOf(name string, raw any, required bool) (agentapi.Question, error) {
 		if !ok {
 			return q, errors.New("array without items")
 		}
-		for k := range items {
-			if !slices.Contains([]string{"type", "enum", "enumNames", "oneOf", "anyOf"}, k) {
-				return q, fmt.Errorf("unsupported items keyword %q", clip(k, 64))
-			}
+		if k := unreadChoice(items, fieldChoices[agentapi.FieldString]); k != "" {
+			return q, fmt.Errorf("unsupported items keyword %q", k)
 		}
 		if t, ok := items["type"]; ok && t != agentapi.FieldString {
 			return q, errors.New("items are not strings")
@@ -361,11 +395,6 @@ func choicesOf(prop map[string]any) (labels, values []string, err error) {
 			opt, ok := entry.(map[string]any)
 			if !ok {
 				return nil, nil, fmt.Errorf("%s entry is not a schema", key)
-			}
-			for k := range opt {
-				if k != "const" && k != "title" {
-					return nil, nil, fmt.Errorf("unsupported %s keyword %q", key, clip(k, 64))
-				}
 			}
 			v, ok := opt["const"].(string)
 			if !ok {

@@ -125,8 +125,8 @@ func TestDeclarationDuplicateConcurrentInvocationUsesOneValidation(t *testing.T)
 	close(release)
 	wg.Wait()
 	a, b := <-answers, <-answers
-	if a.err != nil || b.err != nil || a.result.TextResultForLLM != b.result.TextResultForLLM || validations.Load() != 1 || d.successes != 1 || len(d.calls) != 1 {
-		t.Fatalf("duplicate results %v %v; validations=%d successes=%d calls=%d", a.err, b.err, validations.Load(), d.successes, len(d.calls))
+	if a.err != nil || b.err != nil || a.result.TextResultForLLM != b.result.TextResultForLLM || validations.Load() != 1 || d.successes != 1 || len(d.calls.byKey) != 1 {
+		t.Fatalf("duplicate results %v %v; validations=%d successes=%d calls=%d", a.err, b.err, validations.Load(), d.successes, len(d.calls.byKey))
 	}
 }
 
@@ -155,36 +155,25 @@ func TestDeclarationCloseCancelsActiveAndDuplicateCalls(t *testing.T) {
 	}
 }
 
-// changingDeclarationCatalog reports a tool list change during catalog read
-// number at (1 when unset).
+// changingDeclarationCatalog reports a tool list change during the catalog
+// read.
 type changingDeclarationCatalog struct {
 	*fakeSession
 	declaration *declarationTool
-	reads, at   int
 }
 
 func (s *changingDeclarationCatalog) ToolCatalog(ctx context.Context) ([]rpc.CurrentToolMetadata, error) {
 	tools, err := s.fakeSession.ToolCatalog(ctx)
-	s.reads++
-	if s.reads == max(s.at, 1) {
-		s.declaration.observe(ev("change", &rpc.MCPToolsListChangedData{}))
-	}
+	s.declaration.observe(ev("change", &rpc.MCPToolsListChangedData{}))
 	return tools, err
 }
 
 func TestDeclarationStartupListChangeInvalidatesCatalog(t *testing.T) {
 	t.Parallel()
 	d := newDeclarationTool(func(context.Context, string) (string, error) { return "/tmp/report.txt", nil })
-	tool := d.tool()
 	s := &changingDeclarationCatalog{fakeSession: &fakeSession{id: "session", catalog: []rpc.CurrentToolMetadata{{Name: declarationToolName}}}, declaration: d}
-	if err := d.catalog(context.Background(), s, tool); err == nil || len(s.setTools) != 2 || len(s.setTools[1]) != 1 {
-		t.Fatalf("startup change accepted or tools left cleared: %v; tool sets=%v", err, s.setTools)
-	}
-	// A change seen while the restored catalog is read also invalidates it.
-	d = newDeclarationTool(func(context.Context, string) (string, error) { return "/tmp/report.txt", nil })
-	s = &changingDeclarationCatalog{fakeSession: &fakeSession{id: "session", catalog: []rpc.CurrentToolMetadata{{Name: declarationToolName}}}, declaration: d, at: 2}
-	if err := d.catalog(context.Background(), s, d.tool()); err == nil || !strings.Contains(err.Error(), "invalidated") || d.ready {
-		t.Fatalf("restored-catalog change accepted: %v", err)
+	if err := d.catalog(context.Background(), s, d.tool()); err == nil || !strings.Contains(err.Error(), "invalidated") || d.ready || len(s.setTools) != 0 {
+		t.Fatalf("change during the read accepted: %v; tool sets=%v", err, s.setTools)
 	}
 	// A change seen before the proof starts is part of what it reads.
 	d = newDeclarationTool(func(context.Context, string) (string, error) { return "/tmp/report.txt", nil })
@@ -195,8 +184,8 @@ func TestDeclarationStartupListChangeInvalidatesCatalog(t *testing.T) {
 	}
 }
 
-// catalogProof is the tool RPCs of one proof that reaches its end.
-var catalogProof = []string{"clear", "catalog", "restore", "catalog"}
+// catalogProof is the tool RPCs of one proof: a read, nothing changed.
+var catalogProof = []string{"catalog"}
 
 // openProved opens a conversation whose uam_show_file and sample host tools
 // the open proved, and returns them in that order.
@@ -243,10 +232,10 @@ func toolsChanged(fs *fakeSession, id string) {
 	fs.onEvent(ev(id, &rpc.MCPToolsListChangedData{ServerName: "notes"}))
 }
 
-// toolsRegistered reports whether the latest SetTools left all three of
-// openProved's tools registered.
+// toolsRegistered reports whether openProved's tools are still registered
+// as created: no proof changed them.
 func toolsRegistered(fs *fakeSession) bool {
-	return len(fs.setTools) > 0 && len(fs.setTools[len(fs.setTools)-1]) == 3
+	return len(fs.setTools) == 0
 }
 
 // The open does not wait for the first proof, which waits for the runtime's
@@ -294,7 +283,7 @@ func TestToolListChangeIsProvedAgainBeforeTheNextTurn(t *testing.T) {
 	t.Parallel()
 	conv, fs, tools := openProved(t, &fakeClient{})
 	ctx := context.Background()
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "first"}); err != nil || !toolsAnswer(t, tools, "proved") || len(fs.toolCalls) != 4 {
+	if err := conv.Send(ctx, agentapi.Prompt{Text: "first"}); err != nil || !toolsAnswer(t, tools, "proved") || len(fs.toolCalls) != len(catalogProof) {
 		t.Fatalf("first turn = %v; tool RPCs %v", err, fs.toolCalls)
 	}
 	toolsChanged(fs, "mid-turn")
@@ -306,7 +295,7 @@ func TestToolListChangeIsProvedAgainBeforeTheNextTurn(t *testing.T) {
 	}
 	mustOK(t, conv.Steer(ctx, agentapi.Prompt{Text: "steer"}))
 	fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
-	if len(fs.toolCalls) != 4 || toolsAnswer(t, tools, "idle") {
+	if len(fs.toolCalls) != len(catalogProof) || toolsAnswer(t, tools, "idle") {
 		t.Fatalf("proved again before the next message: tool RPCs %v", fs.toolCalls)
 	}
 	fs.beforeReturn = func(string) {
@@ -324,8 +313,8 @@ func TestToolListChangeIsProvedAgainBeforeTheNextTurn(t *testing.T) {
 // after proves them again.
 func TestToolListChangeDuringTheProofKeepsToolsRefused(t *testing.T) {
 	t.Parallel()
-	for _, read := range []int{2, 3} {
-		t.Run(map[int]string{2: "cleared read", 3: "restored read"}[read], func(t *testing.T) {
+	for _, read := range []int{1} {
+		t.Run("catalog read", func(t *testing.T) {
 			conv, fs, tools := openProved(t, &fakeClient{})
 			ctx := context.Background()
 			toolsChanged(fs, "first")
@@ -355,10 +344,9 @@ func TestFailedProofKeepsToolsRefusedUntilALaterOnePasses(t *testing.T) {
 	t.Parallel()
 	fail := errors.New("offline")
 	for name, fc := range map[string]*fakeClient{
-		"clear fails":     {setToolErrors: []error{nil, nil, fail}},
-		"read times out":  {toolCatalogs: []fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{}}, {tools: catalogOf(declarationToolName, "notes_get", "notes_list")}, {err: context.DeadlineExceeded}}},
-		"restore fails":   {setToolErrors: []error{nil, nil, nil, fail}},
-		"restored misses": {toolCatalogs: []fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{}}, {tools: catalogOf(declarationToolName, "notes_get", "notes_list")}, {tools: []rpc.CurrentToolMetadata{}}, {tools: catalogOf(declarationToolName)}}},
+		"read fails":     {toolCatalogs: []fakeToolCatalog{{tools: catalogOf(declarationToolName, "notes_get", "notes_list")}, {err: fail}}},
+		"read times out": {toolCatalogs: []fakeToolCatalog{{tools: catalogOf(declarationToolName, "notes_get", "notes_list")}, {err: context.DeadlineExceeded}}},
+		"read misses":    {toolCatalogs: []fakeToolCatalog{{tools: catalogOf(declarationToolName, "notes_get", "notes_list")}, {tools: catalogOf(declarationToolName)}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fc.catalog = catalogOf(declarationToolName, "notes_get", "notes_list")
@@ -368,7 +356,7 @@ func TestFailedProofKeepsToolsRefusedUntilALaterOnePasses(t *testing.T) {
 			if err := conv.Send(ctx, agentapi.Prompt{Text: "next"}); err != nil || !slices.Equal(fs.sent, []string{"next"}) {
 				t.Fatalf("send = %v; sent %v", err, fs.sent)
 			}
-			if len(fs.toolCalls) <= 4 || toolsAnswer(t, tools, "failed") || !toolsRegistered(fs) {
+			if len(fs.toolCalls) <= len(catalogProof) || toolsAnswer(t, tools, "failed") || !toolsRegistered(fs) {
 				t.Fatalf("failed proof answered or left the tools cleared: tool RPCs %v", fs.toolCalls)
 			}
 			fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
@@ -386,16 +374,13 @@ func TestShadowingMCPToolStaysRefusedAfterTheProof(t *testing.T) {
 	server, raw := "notes", "notes_list"
 	shadow := rpc.CurrentToolMetadata{Name: "notes_list", MCPServerName: &server, MCPToolName: &raw}
 	own := catalogOf(declarationToolName, "notes_get", "notes_list")
-	empty := []rpc.CurrentToolMetadata{}
+	replaced := append(catalogOf(declarationToolName, "notes_get"), shadow)
 	for name, tc := range map[string]struct {
 		catalogs []fakeToolCatalog
 		reads    int // per proof
 	}{
-		// The cleared catalog is built again and still has it.
-		"in the cleared catalog": {[]fakeToolCatalog{{tools: empty}, {tools: own}, {tools: []rpc.CurrentToolMetadata{shadow}}, {tools: []rpc.CurrentToolMetadata{shadow}},
-			{tools: []rpc.CurrentToolMetadata{shadow}}, {tools: []rpc.CurrentToolMetadata{shadow}}}, 2},
-		"beside uam's own": {[]fakeToolCatalog{{tools: empty}, {tools: own}, {tools: empty}, {tools: append(slices.Clone(own), shadow)},
-			{tools: empty}, {tools: append(slices.Clone(own), shadow)}}, 2},
+		"in place of uam's own": {[]fakeToolCatalog{{tools: own}, {tools: replaced}, {tools: replaced}}, 1},
+		"beside uam's own":      {[]fakeToolCatalog{{tools: own}, {tools: append(slices.Clone(own), shadow)}, {tools: append(slices.Clone(own), shadow)}}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			conv, fs, tools := openProved(t, &fakeClient{toolCatalogs: tc.catalogs})
@@ -403,7 +388,7 @@ func TestShadowingMCPToolStaysRefusedAfterTheProof(t *testing.T) {
 			toolsChanged(fs, "shadowed")
 			for turn := 1; turn <= 2; turn++ {
 				mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: fmt.Sprint("turn ", turn)}))
-				if fs.catalogReads != 2+turn*tc.reads || toolsAnswer(t, tools, fmt.Sprint("shadowed-", turn)) || !toolsRegistered(fs) {
+				if fs.catalogReads != 1+turn*tc.reads || toolsAnswer(t, tools, fmt.Sprint("shadowed-", turn)) || !toolsRegistered(fs) {
 					t.Fatalf("turn %d: shadowed tools answered or were not proved; tool RPCs %v", turn, fs.toolCalls)
 				}
 				if _, err := callTool(tools[2], "session", fmt.Sprint("shadowed-list-", turn), map[string]any{}); err == nil {
@@ -415,45 +400,6 @@ func TestShadowingMCPToolStaysRefusedAfterTheProof(t *testing.T) {
 	}
 }
 
-// After the session's first turn, the CLI's catalog keeps a cleared tool
-// until the tool set is built again. The proof builds it again, so the
-// first message after a change already has working tools.
-func TestStaleCatalogIsBuiltAgainForTheNextMessage(t *testing.T) {
-	t.Parallel()
-	conv, fs, tools := openProved(t, &fakeClient{})
-	fs.staleTools = true
-	ctx := context.Background()
-	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "first"}))
-	toolsChanged(fs, "mid-turn")
-	fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
-	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "next"}))
-	want := slices.Concat(catalogProof, []string{"clear", "catalog", "deselect", "catalog", "restore", "catalog"})
-	if !slices.Equal(fs.toolCalls, want) || !toolsAnswer(t, tools, "next") {
-		t.Fatalf("first message after the change: tool RPCs %v", fs.toolCalls)
-	}
-}
-
-// A catalog that cannot be built again cannot prove the clear: the tools stay registered and refused,
-// and a later message proves them once it can.
-func TestToolsStayRefusedWhileTheCatalogCannotBeBuiltAgain(t *testing.T) {
-	t.Parallel()
-	conv, fs, tools := openProved(t, &fakeClient{})
-	fs.staleTools, fs.deselectErr = true, errors.New("agent change refused")
-	ctx := context.Background()
-	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "first"}))
-	toolsChanged(fs, "mid-turn")
-	fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
-	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "next"}))
-	if !slices.Contains(fs.toolCalls[4:], "deselect") || toolsAnswer(t, tools, "unbuilt") || !toolsRegistered(fs) {
-		t.Fatalf("unbuilt catalog: tool RPCs %v, sets %d", fs.toolCalls, len(fs.setTools))
-	}
-	fs.onEvent(ev("idle-2", &rpc.SessionIdleData{}))
-	fs.deselectErr = nil
-	if err := conv.Send(ctx, agentapi.Prompt{Text: "after"}); err != nil || !toolsAnswer(t, tools, "built") {
-		t.Fatalf("retry = %v; tool RPCs %v", err, fs.toolCalls)
-	}
-}
-
 // A close while the proof runs leaves the tools refused, and a closed
 // conversation proves nothing.
 func TestCloseDuringTheProofKeepsToolsRefused(t *testing.T) {
@@ -462,12 +408,12 @@ func TestCloseDuringTheProofKeepsToolsRefused(t *testing.T) {
 	ctx := context.Background()
 	toolsChanged(fs, "changed")
 	fs.catalogHook = func(i int) {
-		if i == 2 {
+		if i == 1 {
 			_ = conv.Close(ctx)
 		}
 	}
 	_ = conv.Send(ctx, agentapi.Prompt{Text: "next"})
-	if fs.catalogReads != 3 || toolsAnswer(t, tools, "closed") {
+	if fs.catalogReads != 2 || toolsAnswer(t, tools, "closed") {
 		t.Fatalf("a proof the close overlapped holds: tool RPCs %v", fs.toolCalls)
 	}
 	calls := len(fs.toolCalls)
@@ -476,8 +422,8 @@ func TestCloseDuringTheProofKeepsToolsRefused(t *testing.T) {
 	}
 }
 
-// The declaration tool is ready only when the catalog around it proves it is
-// the one uam registered: tools are compared with their MCP origin.
+// The declaration tool is ready only when the catalog lists it once, from
+// no MCP server; the proof never changes the session's tools.
 func TestDeclarationCatalogRefusals(t *testing.T) {
 	t.Parallel()
 	server, tool, namespaced := "files", "search", "files/search"
@@ -486,29 +432,26 @@ func TestDeclarationCatalogRefusals(t *testing.T) {
 	shadow := rpc.CurrentToolMetadata{Name: declarationToolName, MCPServerName: &server}
 	fail := errors.New("offline")
 	for name, tc := range map[string]struct {
-		s    *fakeSession
-		want string
+		catalog fakeToolCatalog
+		want    string
 	}{
-		"clear fails":        {&fakeSession{setToolErrors: []error{fail}}, "clear declaration tools"},
-		"unshadowed read":    {&fakeSession{toolCatalogs: []fakeToolCatalog{{err: fail}}}, "unshadowed declaration tool catalog is unavailable"},
-		"restore fails":      {&fakeSession{toolCatalogs: []fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{mcp}}}, setToolErrors: []error{nil, fail}}, "restore declaration tool"},
-		"restored read":      {&fakeSession{toolCatalogs: []fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{mcp}}, {err: fail}}}, "restored declaration tool catalog is unavailable"},
-		"ambiguous origin":   {&fakeSession{toolCatalogs: []fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{mcp}}, {tools: []rpc.CurrentToolMetadata{mcp, shadow}}}}, "ambiguous tool origin"},
-		"catalog changed":    {&fakeSession{toolCatalogs: []fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{mcp}}, {tools: []rpc.CurrentToolMetadata{own}}}}, "changed or is ambiguous"},
-		"MCP origin changed": {&fakeSession{toolCatalogs: []fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{mcp}}, {tools: []rpc.CurrentToolMetadata{{Name: "search"}, own}}}}, "changed or is ambiguous"},
+		"read fails":       {fakeToolCatalog{err: fail}, "uam tool catalog is unavailable"},
+		"missing":          {fakeToolCatalog{tools: []rpc.CurrentToolMetadata{mcp}}, "missing or ambiguous"},
+		"repeated":         {fakeToolCatalog{tools: []rpc.CurrentToolMetadata{own, own}}, "missing or ambiguous"},
+		"ambiguous origin": {fakeToolCatalog{tools: []rpc.CurrentToolMetadata{mcp, shadow}}, "ambiguous tool origin"},
 	} {
-		tc.s.id = "session"
+		s := &fakeSession{id: "session", toolCatalogs: []fakeToolCatalog{tc.catalog}}
 		d := newDeclarationTool(func(context.Context, string) (string, error) { return "/tmp/report.txt", nil })
-		if err := d.catalog(context.Background(), tc.s, d.tool()); err == nil || !strings.Contains(err.Error(), tc.want) || d.ready {
-			t.Errorf("%s: err = %v, ready %v", name, err, d.ready)
+		if err := d.catalog(context.Background(), s, d.tool()); err == nil || !strings.Contains(err.Error(), tc.want) || d.ready || len(s.setTools) != 0 {
+			t.Errorf("%s: err = %v, ready %v, tool sets %v", name, err, d.ready, s.setTools)
 		}
 	}
 
-	s := &fakeSession{id: "session", toolCatalogs: []fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{mcp}}, {tools: []rpc.CurrentToolMetadata{mcp, own}}}}
+	s := &fakeSession{id: "session", toolCatalogs: []fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{mcp, own}}}}
 	d := newDeclarationTool(func(context.Context, string) (string, error) { return "/tmp/report.txt", nil })
 	defer d.stop()
-	if err := d.catalog(context.Background(), s, d.tool()); err != nil || !d.ready {
-		t.Fatalf("unchanged MCP catalog = %v, ready %v", err, d.ready)
+	if err := d.catalog(context.Background(), s, d.tool()); err != nil || !d.ready || d.permissionKind("search") != "mcp" || d.permissionKind(declarationToolName) != "" {
+		t.Fatalf("MCP catalog = %v, ready %v", err, d.ready)
 	}
 	// Only a tool list change invalidates it.
 	d.observe(ev("idle", &rpc.SessionIdleData{}))
@@ -518,6 +461,22 @@ func TestDeclarationCatalogRefusals(t *testing.T) {
 	d.observe(ev("changed", &rpc.MCPToolsListChangedData{}))
 	if d.ready {
 		t.Fatal("a tool list change kept the catalog ready")
+	}
+}
+
+// A session with more tools than any former bound still gets its uam
+// tools and MCP classification.
+func TestDeclarationCatalogHasNoToolCountCliff(t *testing.T) {
+	t.Parallel()
+	tools := []rpc.CurrentToolMetadata{{Name: declarationToolName}}
+	for i := range 1000 {
+		name := fmt.Sprint("mcp-", i)
+		tools = append(tools, rpc.CurrentToolMetadata{Name: name, MCPServerName: copilot.String("big"), MCPToolName: copilot.String(name)})
+	}
+	d := newDeclarationTool(func(context.Context, string) (string, error) { return "/tmp/report.txt", nil })
+	defer d.stop()
+	if err := d.catalog(context.Background(), &fakeSession{id: "session", catalog: tools}, d.tool()); err != nil || !d.ready || d.permissionKind("mcp-999") != "mcp" {
+		t.Fatalf("large catalog = %v, ready %v", err, d.ready)
 	}
 }
 
@@ -610,7 +569,7 @@ func TestDeclarationRegistrationCollisionAndReadiness(t *testing.T) {
 			} else {
 				tools = fc.create[0].Tools.Definitions
 			}
-			if len(tools) != 1 || tools[0].Name != declarationToolName || len(fs.toolCalls) != 4 || fs.disconnected {
+			if len(tools) != 1 || tools[0].Name != declarationToolName || !slices.Equal(fs.toolCalls, catalogProof) || fs.disconnected {
 				t.Fatalf("registration tools=%+v calls=%v disconnected=%v", tools, fs.toolCalls, fs.disconnected)
 			}
 			fs.onEvent(ev("changed", &rpc.MCPToolsListChangedData{}))
@@ -620,11 +579,10 @@ func TestDeclarationRegistrationCollisionAndReadiness(t *testing.T) {
 			_ = conv.Close(context.Background())
 		})
 	}
-	// The clash is still there once the catalog is built again: the first
-	// proof fails and leaves the tool refused, and the next message tries
-	// again and goes either way.
-	clash := fakeToolCatalog{tools: []rpc.CurrentToolMetadata{{Name: declarationToolName}}}
-	fc := &fakeClient{toolCatalogs: []fakeToolCatalog{clash, clash, clash, clash}}
+	// A clashing name fails the first proof and leaves the tool refused, and
+	// the next message tries again and goes either way.
+	clash := fakeToolCatalog{tools: []rpc.CurrentToolMetadata{{Name: declarationToolName}, {Name: declarationToolName}}}
+	fc := &fakeClient{toolCatalogs: []fakeToolCatalog{clash, clash}}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	defer func() { _ = p.Shutdown(context.Background()) }()
 	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "collision", Workdir: t.TempDir(), Events: &recSink{}, ValidateFile: func(context.Context, string) (string, error) { return "/tmp/report.txt", nil }})
@@ -632,10 +590,10 @@ func TestDeclarationRegistrationCollisionAndReadiness(t *testing.T) {
 	firstProof(conv)
 	fs, tool := fc.sessions[0], fc.create[0].Tools.Definitions[0]
 	if _, err := invokeFile(tool, "clash", map[string]any{"path": "report.txt"}); err == nil || fs.disconnected ||
-		!slices.Equal(fs.toolCalls, []string{"clear", "catalog", "deselect", "catalog", "restore"}) {
+		!slices.Equal(fs.toolCalls, catalogProof) {
 		t.Fatalf("collision = %v; calls=%v", err, fs.toolCalls)
 	}
-	if err := conv.Send(context.Background(), agentapi.Prompt{Text: "after the clash"}); err != nil || len(fs.sent) != 1 || len(fs.toolCalls) != 10 {
+	if err := conv.Send(context.Background(), agentapi.Prompt{Text: "after the clash"}); err != nil || len(fs.sent) != 1 || len(fs.toolCalls) != 2 {
 		t.Fatalf("send after the clash = %v; calls=%v", err, fs.toolCalls)
 	}
 	if _, err := invokeFile(tool, "still", map[string]any{"path": "report.txt"}); err == nil {

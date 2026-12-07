@@ -8,7 +8,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 func (c *conversation) startTurnLocked() {
@@ -50,6 +49,24 @@ func (c *conversation) forgetUnendedToolsLocked() {
 		}
 	}
 	maps.DeleteFunc(c.tr.hidden, func(_, agent string) bool { return !c.subagentRunsLocked(agent) })
+}
+
+// requestTooLarge is the session error code for a turn whose request does
+// not fit the model endpoint's size limit (CLI 1.0.121).
+const requestTooLarge = "request_too_large"
+
+// turnErrorText is a failed turn's error text: the provider's message, with
+// what the owner can do about a request too large for the model.
+func turnErrorText(d *rpc.SessionErrorData) string {
+	text := clip(displaytext.Sanitize(d.Message), maxErrorText)
+	if deref(d.ErrorCode) != requestTooLarge {
+		return text
+	}
+	hint := "The request is too large for the model. Compact the conversation, remove large attachments or pasted text, or start a new thread."
+	if text == "" {
+		return hint
+	}
+	return clip(text+" "+hint, maxErrorText+len(hint)+1)
 }
 
 // turnFailure is what a session error says beside its message: its category
@@ -103,11 +120,7 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 	c.turnErr, c.turnModel = "", ""
 	c.act = activity{}
 	c.endBackgroundCompactionLocked()
-	turn.ReadOnceHits, turn.StallGaveUp = c.viewRepeats, c.stall.retries > 1
-	if c.viewRepeats > 0 {
-		log.Info("copilot read-once: repeat views not re-sent", "session", c.id, "count", c.viewRepeats)
-		c.viewRepeats = 0
-	}
+	turn.StallGaveUp = c.stall.retries > 1
 	turn.CacheBreaks, turn.CacheBreakTokens = c.cacheBreaks, c.cacheBreakTokens
 	c.cacheBreaks, c.cacheBreakTokens = nil, 0
 	// Subagents still running go on between turns: their phase follows the

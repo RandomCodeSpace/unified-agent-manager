@@ -132,12 +132,12 @@ func TestHostToolsRegisterBesideDeclarationAndAnswer(t *testing.T) {
 				t.Fatal("the registered schema follows the caller's map")
 			}
 			fs := fc.sessions[0]
-			if !slices.Equal(fs.toolCalls, []string{"clear", "catalog", "restore", "catalog"}) || len(fs.setTools[1]) != 3 {
-				t.Fatalf("catalog calls %v, restored %+v", fs.toolCalls, fs.setTools)
+			if !slices.Equal(fs.toolCalls, catalogProof) || len(fs.setTools) != 0 || len(registered) != 3 {
+				t.Fatalf("catalog calls %v, tool sets %+v", fs.toolCalls, fs.setTools)
 			}
-			for _, definition := range fs.setTools[1] {
-				if definition.SkipPermission == nil || !*definition.SkipPermission || definition.Defer == nil || *definition.Defer != rpc.ProtocolExternalToolDeferNever {
-					t.Fatalf("restored definition %+v", definition)
+			for _, tool := range registered {
+				if !tool.SkipPermission || tool.Defer != copilot.ToolDeferNever {
+					t.Fatalf("registered tool %+v", tool)
 				}
 			}
 
@@ -194,11 +194,9 @@ func TestHostToolCatalogRefusals(t *testing.T) {
 		catalogs []fakeToolCatalog
 		want     string
 	}{
-		"name clash":    {[]fakeToolCatalog{{tools: catalogOf("notes_list")}, {tools: catalogOf("notes_list")}}, "notes_list already exists in the unshadowed tool catalog"},
-		"from MCP":      {[]fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{}}, {tools: append(catalogOf(declarationToolName, "notes_get"), mcpNotes)}}, "notes_list has ambiguous tool origin"},
-		"one missing":   {[]fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{}}, {tools: own[:2]}}, "changed or is ambiguous"},
-		"one repeated":  {[]fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{}}, {tools: append(slices.Clone(own), own[1])}}, "changed or is ambiguous"},
-		"other changed": {[]fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{}}, {tools: append(slices.Clone(own), rpc.CurrentToolMetadata{Name: "bash"})}}, "changed or is ambiguous"},
+		"from MCP":     {[]fakeToolCatalog{{tools: append(catalogOf(declarationToolName, "notes_get"), mcpNotes)}}, "notes_list has ambiguous tool origin"},
+		"one missing":  {[]fakeToolCatalog{{tools: own[:2]}}, "notes_list is missing or ambiguous"},
+		"one repeated": {[]fakeToolCatalog{{tools: append(slices.Clone(own), own[1])}}, "notes_get is missing or ambiguous"},
 	} {
 		t.Run(label, func(t *testing.T) {
 			calls := &hostCalls{}
@@ -378,25 +376,25 @@ func TestHostToolCallsForgetTheOldestFinished(t *testing.T) {
 	calls := &hostCalls{}
 	gate, tools := readyHostTools(t, calls.call)
 	defer gate.stop()
-	for i := range maxHostToolCalls + 1 {
+	for i := range maxToolCalls + 1 {
 		if _, err := callTool(tools[0], "session", fmt.Sprint("call-", i), map[string]any{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := callTool(tools[0], "session", "call-0", map[string]any{}); err != nil || len(calls.recorded()) != maxHostToolCalls+2 {
+	if _, err := callTool(tools[0], "session", "call-0", map[string]any{}); err != nil || len(calls.recorded()) != maxToolCalls+2 {
 		t.Fatalf("forgotten call = %v; calls %d", err, len(calls.recorded()))
 	}
-	h := &hostTools{calls: map[string]*hostToolCall{}}
-	for i := range maxHostToolCalls {
-		key := fmt.Sprint(i)
-		h.calls[key], h.order = &hostToolCall{done: make(chan struct{})}, append(h.order, key)
+	var c toolCalls
+	for i := range maxToolCalls {
+		c.add(fmt.Sprint(i), "notes_get", "{}")
 	}
-	if h.makeRoomLocked() {
+	if c.add("new", "notes_get", "{}") != nil {
 		t.Fatal("room made while every call runs")
 	}
-	close(h.calls["5"].done)
-	if !h.makeRoomLocked() || h.calls["5"] != nil || len(h.order) != maxHostToolCalls-1 || slices.Contains(h.order, "5") {
-		t.Fatalf("finished call kept: %d remembered", len(h.order))
+	c.byKey["7"].finish(copilot.ToolResult{}, nil)
+	c.byKey["5"].finish(copilot.ToolResult{}, nil)
+	if c.add("new", "notes_get", "{}") == nil || c.byKey["5"] != nil || c.byKey["7"] == nil || len(c.order) != maxToolCalls || c.order[len(c.order)-1] != "new" {
+		t.Fatalf("not the oldest finished call forgotten: %d remembered", len(c.order))
 	}
 }
 
@@ -452,7 +450,7 @@ func TestRunUtilityRegistersOnlyItsHostTools(t *testing.T) {
 		t.Fatalf("permission decision = %T", d)
 	}
 	fs := fc.sessions[0]
-	if !slices.Equal(fs.toolCalls, []string{"clear", "catalog", "restore", "catalog", "disconnect"}) || !slices.Equal(fc.deleted, []string{"created-1"}) {
+	if !slices.Equal(fs.toolCalls, []string{"catalog", "disconnect"}) || !slices.Equal(fc.deleted, []string{"created-1"}) {
 		t.Fatalf("tool calls %v, deleted %v", fs.toolCalls, fc.deleted)
 	}
 	if _, err := callTool(cfg.Tools.Definitions[1], "created-1", "late", map[string]any{}); err == nil || len(calls.recorded()) != 1 {
@@ -472,12 +470,12 @@ func TestRunUtilityRegistersOnlyItsHostTools(t *testing.T) {
 func TestRunUtilityRefusesAClashingTool(t *testing.T) {
 	t.Parallel()
 	calls := &hostCalls{}
-	clash := fakeToolCatalog{tools: catalogOf("notes_get")}
+	clash := fakeToolCatalog{tools: catalogOf("notes_get", "notes_get", "notes_list")}
 	fc := &fakeClient{toolCatalogs: []fakeToolCatalog{clash, clash}, reply: func(context.Context, copilot.MessageOptions) (string, error) { return "sent", nil }}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	_, err := p.RunUtility(context.Background(), agentapi.UtilityRequest{Model: "gpt-6-luna", Purpose: "summary", Prompt: "Split it", Tools: notesTools(), CallTool: calls.call})
-	if err == nil || !strings.Contains(err.Error(), "notes_get already exists") || len(fc.sessions[0].sent) != 0 || !slices.Equal(fc.deleted, []string{"created-1"}) {
+	if err == nil || !strings.Contains(err.Error(), "notes_get is missing or ambiguous") || len(fc.sessions[0].sent) != 0 || !slices.Equal(fc.deleted, []string{"created-1"}) {
 		t.Fatalf("clash = %v; sent %v, deleted %v", err, fc.sessions[0].sent, fc.deleted)
 	}
 	fc.createErr = errors.New("no session")

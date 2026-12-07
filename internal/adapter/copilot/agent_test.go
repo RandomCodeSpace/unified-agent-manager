@@ -87,11 +87,10 @@ func TestOpenFailsClosedWhenTheTaskAgentIsGone(t *testing.T) {
 	}
 }
 
-// After a turn the CLI's catalog keeps cleared tools until the tool set is
-// built again. With a custom agent selected, the proof builds it again by
-// selecting that agent again, never by returning to the default agent, so
-// the uam host tools stay available and the agent stays selected.
-func TestSelectedAgentKeepsHostToolsAfterAStaleCatalog(t *testing.T) {
+// The proof only reads the catalog: with a custom agent selected it never
+// clears the tools or changes the agent, so the uam host tools stay
+// available and the agent stays selected.
+func TestSelectedAgentKeepsHostToolsAcrossAProof(t *testing.T) {
 	t.Parallel()
 	fc := &fakeClient{agents: []rpc.AgentInfo{reviewerAgent}}
 	conv, err := openAgent(t, fc, "", "reviewer")
@@ -99,13 +98,12 @@ func TestSelectedAgentKeepsHostToolsAfterAStaleCatalog(t *testing.T) {
 	firstProof(conv)
 	fs := fc.sessions[0]
 	tools := fc.create[0].Tools.Definitions
-	fs.staleTools = true
 	ctx := context.Background()
 	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "first"}))
 	toolsChanged(fs, "mid-turn")
 	fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
 	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "next"}))
-	want := slices.Concat([]string{"select reviewer"}, catalogProof, []string{"clear", "catalog", "select reviewer", "catalog", "restore", "catalog"})
+	want := slices.Concat([]string{"select reviewer"}, catalogProof, catalogProof)
 	if !slices.Equal(fs.toolCalls, want) || !toolsAnswer(t, tools, "next") || fs.agent == nil || fs.agent.ID != "reviewer" {
 		t.Fatalf("tool and agent RPCs %v, agent %v", fs.toolCalls, fs.agent)
 	}
@@ -237,7 +235,7 @@ func TestAgentModelDoesNotReplaceTheTaskModelOnOpen(t *testing.T) {
 	keptTaskModel(t, fs, "untracked")
 }
 
-// A change between turns, the stale-catalog rebuild and a reload select the
+// A change between turns and a reload select the
 // agent again; each restores the Task's model before anything is sent.
 func TestAgentModelDoesNotReplaceTheTaskModelLater(t *testing.T) {
 	t.Parallel()
@@ -259,20 +257,6 @@ func TestAgentModelDoesNotReplaceTheTaskModelLater(t *testing.T) {
 		if err := conv.(agentapi.AgentSelector).SelectAgent(ctx, ""); err != nil || deref(fs.current.ModelID) != "gpt-6-luna" {
 			t.Fatalf("default agent = %v, model %q", err, deref(fs.current.ModelID))
 		}
-	})
-	t.Run("rebuild", func(t *testing.T) {
-		conv, fc, fs := openPinned(t, "")
-		fs.staleTools = true
-		mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "first"}))
-		toolsChanged(fs, "mid-turn")
-		fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
-		calls := len(fs.toolCalls)
-		mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "next"}))
-		want := []string{"clear", "catalog", "select pinned", "model " + taskModel, "catalog", "restore", "catalog"}
-		if !slices.Equal(fs.toolCalls[calls:], want) || !toolsAnswer(t, fc.create[0].Tools.Definitions, "next") {
-			t.Fatalf("RPCs %v, want %v", fs.toolCalls[calls:], want)
-		}
-		keptTaskModel(t, fs, "rebuild")
 	})
 	t.Run("reload", func(t *testing.T) {
 		conv, _, fs := openPinned(t, "conv")
@@ -324,29 +308,6 @@ func TestAgentChangeFailsClosedWhenTheTaskModelCannotBeRestored(t *testing.T) {
 			t.Fatalf("send after a failed restore = %v, sent %v", err, fs.sent)
 		}
 	})
-}
-
-// A stale-catalog rebuild whose Task model restore fails ends the
-// conversation inside the proof; the message that started the proof is
-// not sent on the agent's model.
-func TestRebuildThatCannotKeepTheTaskModelSendsNothing(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	conv, _, fs := openPinned(t, "")
-	fs.staleTools = true
-	mustOK(t, conv.Send(ctx, agentapi.Prompt{Text: "first"}))
-	toolsChanged(fs, "mid-turn")
-	fs.onEvent(ev("idle", &rpc.SessionIdleData{}))
-	fs.mu.Lock()
-	fs.modelErr = errors.New("switch broke")
-	fs.mu.Unlock()
-	err := conv.Send(ctx, agentapi.Prompt{Text: "next"})
-	fs.mu.Lock()
-	sent := slices.Clone(fs.sent)
-	fs.mu.Unlock()
-	if !errors.Is(err, agentapi.ErrClosed) || slices.Contains(sent, "next") {
-		t.Fatalf("send after a failed restore in the rebuild = %v, sent %v", err, sent)
-	}
 }
 
 // An open whose deadline ended during the agent selection still deletes

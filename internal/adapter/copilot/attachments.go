@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -34,6 +35,7 @@ func attachments(p agentapi.Prompt) []copilot.Attachment {
 	}
 	for _, b := range p.Attachments {
 		if b.Path != "" {
+			noteUpload(b.Path, b.Data)
 			out = append(out, &rpc.AttachmentFile{Path: b.Path, DisplayName: b.Name})
 			continue
 		}
@@ -86,11 +88,41 @@ func blobAttachments(atts []copilot.Attachment, native, fallback []string) []age
 	return out
 }
 
+// maxUploadSums bounds the upload copies whose hash uam remembers.
+const maxUploadSums = 1024
+
+// uploadSums holds the SHA-256 and size of each upload copy uam sent, by
+// path, from the bytes it sent: describing the user message the CLI echoes
+// back runs on the SDK event goroutine under the conversation's lock, and
+// must not read or hash the file there.
+var uploadSums = struct {
+	sync.Mutex
+	m map[string]uploadSum
+}{m: map[string]uploadSum{}}
+
+type uploadSum struct {
+	sha256 string
+	size   int64
+}
+
+func noteUpload(path string, data []byte) {
+	sum := sha256.Sum256(data)
+	uploadSums.Lock()
+	defer uploadSums.Unlock()
+	// shortcut: forgets every hash at the bound; a message replayed after that hashes from disk.
+	if len(uploadSums.m) >= maxUploadSums {
+		clear(uploadSums.m)
+	}
+	uploadSums.m[filepath.Clean(path)] = uploadSum{hex.EncodeToString(sum[:]), int64(len(data))}
+}
+
 // uploadFile describes a file attachment that is an upload's named copy,
 // <task>/<id>.d/<name> in the web service's upload store, UploadsDir beside
 // the uam store; any other file is a reference, not an upload. The copy of a
 // PDF ends in .pdf and that of a text file does not. A copy no longer on disk
-// keeps its name and type, without a hash.
+// keeps its name and type, without a hash. A copy uam sent is described
+// from noteUpload's hash, after a stat; only another (a replayed message) is
+// read and hashed from disk.
 func uploadFile(f *rpc.AttachmentFile) (agentapi.Attachment, bool) {
 	root, err := filepath.Abs(filepath.Join(filepath.Dir(store.DefaultPath()), agentapi.UploadsDir))
 	if err != nil {
@@ -105,6 +137,16 @@ func uploadFile(f *rpc.AttachmentFile) (agentapi.Attachment, bool) {
 	att := agentapi.Attachment{Name: f.DisplayName, MIME: "text/plain"}
 	if strings.EqualFold(filepath.Ext(rel), ".pdf") {
 		att.MIME = "application/pdf"
+	}
+	uploadSums.Lock()
+	known, ok := uploadSums.m[filepath.Clean(f.Path)]
+	uploadSums.Unlock()
+	if ok {
+		// Only metadata: a copy removed since keeps no hash, as below.
+		if _, err := os.Lstat(f.Path); err == nil {
+			att.SHA256, att.Size = known.sha256, known.size
+		}
+		return att, true
 	}
 	file, err := os.OpenInRoot(root, rel)
 	if err != nil {

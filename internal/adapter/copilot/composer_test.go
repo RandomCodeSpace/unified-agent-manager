@@ -364,6 +364,23 @@ func TestWebSendCarriesLargeTextAsAPath(t *testing.T) {
 	}
 }
 
+// An upload copy uam sent is described from the bytes it sent, so the echo
+// on the SDK event goroutine reads nothing from disk.
+func TestSentUploadIsDescribedWithoutReadingIt(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("UAM_CONFIG_DIR", config)
+	pdf := []byte("%PDF-1.4\n%%EOF\n")
+	path := filepath.Join(config, agentapi.UploadsDir, "task-1", "up-2.d", "Sent.pdf")
+	mustOK(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	// The copy on disk differs: a hash of the sent bytes was not read from it.
+	mustOK(t, os.WriteFile(path, []byte("other"), 0o600))
+	atts := attachments(agentapi.Prompt{Attachments: []agentapi.Blob{{Name: "Sent.pdf", MIME: "application/pdf", Data: pdf, Path: path}}})
+	sum := sha256.Sum256(pdf)
+	if got := blobAttachments(atts, nil, nil); len(got) != 1 || got[0].SHA256 != hex.EncodeToString(sum[:]) || got[0].Size != int64(len(pdf)) {
+		t.Fatalf("sent upload = %+v", got)
+	}
+}
+
 // Only a named copy inside the web service's upload store is an upload; a
 // file laid out the same way anywhere else stays a reference.
 func TestUploadFileStaysInsideTheUploadStore(t *testing.T) {

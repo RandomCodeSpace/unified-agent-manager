@@ -41,7 +41,7 @@ needs, all in one step when it needs several:
   your final reply: answer it with `uam_send` `reply_to` before the turn ends.
 - `references/git.md`: commits, pushes, branches and worktrees, and the git
   commands uam refuses.
-- `references/notes.md`: `uam trail:`, `uam memory:` and `uam read-once:`
+- `references/notes.md`: `uam trail:` and `uam memory:`
   notes, repeated denials, and a budget (`uam budget:` notes and the handoff
   at the limit).
 - `references/commands.md`: the slash commands the owner can run, plan mode

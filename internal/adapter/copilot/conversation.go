@@ -2,7 +2,6 @@ package copilot
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"sync"
 	"time"
@@ -75,10 +74,6 @@ type conversation struct {
 	unsettled chan struct{}
 	// compaction is the main conversation's compaction in progress.
 	compaction compactionState
-	// views holds the hash of each view result an agent has in its context
-	// (readOnceLocked); viewRepeats counts the turn's replaced repeats.
-	views       map[readKey][sha256.Size]byte
-	viewRepeats int
 	// cacheBreaks counts the prompt cache breaks since the last turn ended,
 	// by primary reason; cacheBreakTokens totals their prior cached tokens.
 	cacheBreaks      map[string]int

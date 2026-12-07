@@ -164,7 +164,8 @@ func TestWebElicitationUnsupportedFormsAreDeclined(t *testing.T) {
 		many[string(rune('a'+i))] = map[string]any{"type": "string"}
 	}
 	for name, schema := range map[string]*copilot.ElicitationSchema{
-		"pattern":      {Properties: map[string]any{"code": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}},
+		"number enum":  {Properties: map[string]any{"n": map[string]any{"type": "number", "enum": []any{1.0, 2.0}}}},
+		"const":        {Properties: map[string]any{"x": map[string]any{"type": "string", "const": "a"}}},
 		"object":       {Properties: map[string]any{"who": map[string]any{"type": "object"}}},
 		"format":       {Properties: map[string]any{"when": map[string]any{"type": "string", "format": "time"}}},
 		"no type":      {Properties: map[string]any{"x": map[string]any{"title": "X"}}},
@@ -284,5 +285,41 @@ func TestWebCloseReleasesPendingElicitations(t *testing.T) {
 	}
 	if r, err := h.fs.elicit(copilot.ElicitationContext{Message: "Late", Mode: urlMode(), URL: &link}); err == nil {
 		t.Fatalf("elicitation after Close = %+v, want an error", r)
+	}
+}
+
+// Keywords UAM does not read are ignored, not a reason to decline: the form
+// shows, and its server checks the answer.
+func TestElicitationIgnoresUnreadKeywords(t *testing.T) {
+	t.Parallel()
+	qs, err := formQuestions(&copilot.ElicitationSchema{Properties: map[string]any{
+		"code":  map[string]any{"type": "string", "pattern": "^[0-9]+$", "$comment": "x", "examples": []any{"1"}},
+		"n":     map[string]any{"type": "number", "multipleOf": 2.0, "exclusiveMinimum": 0.0},
+		"pick":  map[string]any{"type": "string", "oneOf": []any{map[string]any{"const": "a", "title": "A", "description": "first"}}},
+		"picks": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{"x"}, "description": "d"}, "contains": map[string]any{}},
+	}})
+	if err != nil || len(qs) != 4 || !qs[0].Custom || qs[2].Choices[0] != "A" || qs[3].Field.Values[0] != "x" {
+		t.Fatalf("questions = %+v, %v", qs, err)
+	}
+}
+
+// Only an answer the user gave carries human provenance.
+func TestElicitAttributedMarksTheUsersAnswer(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	schema := &copilot.ElicitationSchema{Properties: map[string]any{"x": map[string]any{"type": "string"}}}
+	done := make(chan copilot.AttributedElicitationResult, 1)
+	go func() {
+		r, _ := h.conv.(*conversation).elicitAttributed(copilot.ElicitationContext{Message: "form", RequestedSchema: schema})
+		done <- r
+	}()
+	q := pendingElicitation(t, h)
+	mustOK(t, h.conv.Respond(context.Background(), q.ID, agentapi.Answer{Reject: true}))
+	if r := <-done; r.Action != copilot.ElicitationActionDecline || r.DecisionContext == nil || r.DecisionContext.Source != copilot.PermissionDecisionSourceHumanResponse {
+		t.Fatalf("user answer = %+v", r)
+	}
+	r, err := h.conv.(*conversation).elicitAttributed(copilot.ElicitationContext{Message: "bad"})
+	if err != nil || r.Action != copilot.ElicitationActionDecline || r.DecisionContext != nil {
+		t.Fatalf("UAM's own decline = %+v, %v", r, err)
 	}
 }

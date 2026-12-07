@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -28,9 +27,7 @@ const (
 	maxDeclarationTitle   = 128
 	maxDeclarationType    = 32
 	maxDeclarationJSON    = 32 << 10
-	maxDeclarationCalls   = 256
 	maxDeclarationSuccess = 128
-	maxDeclarationCatalog = 256
 )
 
 type declarationInput struct {
@@ -39,17 +36,10 @@ type declarationInput struct {
 	TypeHint string `json:"type_hint,omitempty" jsonschema:"Optional display hint; does not control file handling"`
 }
 
-type declarationCall struct {
-	args   string
-	done   chan struct{}
-	result copilot.ToolResult
-	err    error
-}
-
 // toolGate is the SDK registration observation every uam tool of one session
-// shares: their calls run only after catalog proved each of them is uam's
+// shares: their calls run only after catalog found each of them is uam's
 // own, only for that session, and only until the tool list changes or stop.
-// After a change, reprove proves them again between turns. mu also guards
+// After a change, reprove checks them again between turns. mu also guards
 // the tools' own call state.
 type toolGate struct {
 	// proof is held while a proof runs, so a message waits for one in flight.
@@ -73,9 +63,76 @@ type toolGate struct {
 	// the change, and ToolCatalog's InitializeAndValidate, even called as
 	// the event arrives, waits for that listing (measured on CLI 1.0.93).
 	changes uint64
-	// rebuild builds the tool set again for a stale catalog; nil uses
-	// rebuildTools. A conversation's also keeps its model (agent.go).
+	// calls is every uam tool's call idempotence for the session.
+	calls toolCalls
+	// rebuild is unused since the proof stopped clearing tools; open.go
+	// still sets it. Remove both with the integration.
 	rebuild func(context.Context) error
+}
+
+// maxToolCalls bounds the calls a session remembers for idempotence; the
+// oldest finished one makes room for a new one.
+const maxToolCalls = 256
+
+type idemCall struct {
+	name, args string
+	done       chan struct{}
+	result     copilot.ToolResult
+	err        error
+}
+
+// toolCalls maps (session, call ID) to a call, so a repeated call gets the
+// first one's result instead of running again. The gate's mu guards it.
+type toolCalls struct {
+	byKey map[string]*idemCall
+	order []string // keys, oldest first
+}
+
+// wait returns the outcome of call, made earlier under the same key, for a
+// repeat of it with name and args.
+func (call *idemCall) wait(ctx context.Context, name, args string) (copilot.ToolResult, error) {
+	if call.name != name || call.args != args {
+		return copilot.ToolResult{}, fmt.Errorf("the %s call was repeated with different arguments", name)
+	}
+	select {
+	case <-call.done:
+		return call.result, call.err
+	case <-ctx.Done():
+		return copilot.ToolResult{}, ctx.Err()
+	}
+}
+
+// add registers a new call under key, forgetting the oldest finished one
+// when full; nil means every remembered call is still running.
+func (c *toolCalls) add(key, name, args string) *idemCall {
+	if len(c.order) >= maxToolCalls {
+		i := slices.IndexFunc(c.order, func(k string) bool {
+			select {
+			case <-c.byKey[k].done:
+				return true
+			default:
+				return false
+			}
+		})
+		if i < 0 {
+			return nil
+		}
+		delete(c.byKey, c.order[i])
+		c.order = slices.Delete(c.order, i, i+1)
+	}
+	if c.byKey == nil {
+		c.byKey = map[string]*idemCall{}
+	}
+	call := &idemCall{name: name, args: args, done: make(chan struct{})}
+	c.byKey[key] = call
+	c.order = append(c.order, key)
+	return call
+}
+
+// finish records a call's outcome; the caller holds the gate's mu.
+func (call *idemCall) finish(result copilot.ToolResult, err error) {
+	call.result, call.err = result, err
+	close(call.done)
 }
 
 func newToolGate() *toolGate {
@@ -89,7 +146,6 @@ func newToolGate() *toolGate {
 type declarationTool struct {
 	*toolGate
 	validate  func(context.Context, string) (string, error)
-	calls     map[string]*declarationCall
 	successes int
 }
 
@@ -97,7 +153,7 @@ func newDeclarationTool(validate func(context.Context, string) (string, error)) 
 	if validate == nil {
 		return nil
 	}
-	return &declarationTool{toolGate: newToolGate(), validate: validate, calls: make(map[string]*declarationCall)}
+	return &declarationTool{toolGate: newToolGate(), validate: validate}
 }
 
 func declarationText(s string, limit int) bool {
@@ -164,25 +220,19 @@ func (d *declarationTool) tool() copilot.Tool {
 			d.mu.Unlock()
 			return copilot.ToolResult{}, errors.New("file declaration is unavailable; continue without a declaration")
 		}
-		if previous := d.calls[key]; previous != nil {
-			if previous.args != string(encoded) {
-				d.mu.Unlock()
-				return copilot.ToolResult{}, errors.New("the declaration call was repeated with different arguments")
-			}
+		if previous := d.calls.byKey[key]; previous != nil {
 			d.mu.Unlock()
-			select {
-			case <-previous.done:
-				return previous.result, previous.err
-			case <-ctx.Done():
-				return copilot.ToolResult{}, ctx.Err()
-			}
+			return previous.wait(ctx, declarationToolName, string(encoded))
 		}
-		if len(d.calls) >= maxDeclarationCalls || d.successes >= maxDeclarationSuccess {
+		if d.successes >= maxDeclarationSuccess {
 			d.mu.Unlock()
 			return copilot.ToolResult{}, errors.New("file declaration limit reached for this session")
 		}
-		call := &declarationCall{args: string(encoded), done: make(chan struct{})}
-		d.calls[key] = call
+		call := d.calls.add(key, declarationToolName, string(encoded))
+		if call == nil {
+			d.mu.Unlock()
+			return copilot.ToolResult{}, errors.New("too many uam tool calls are running; retry the declaration later")
+		}
 		d.mu.Unlock()
 		result, err := typed(inv)
 		d.mu.Lock()
@@ -195,8 +245,7 @@ func (d *declarationTool) tool() copilot.Tool {
 				d.successes++
 			}
 		}
-		call.result, call.err = result, err
-		close(call.done)
+		call.finish(result, err)
 		d.mu.Unlock()
 		return result, err
 	}
@@ -250,44 +299,6 @@ func parseDeclarationResult(raw string) *agentapi.FileDeclaration {
 	return &value
 }
 
-func declarationDefinition(tool copilot.Tool) rpc.ProtocolExternalToolDefinition {
-	definition := rpc.ProtocolExternalToolDefinition{
-		Name: tool.Name, Description: tool.Description, Parameters: tool.Parameters, Metadata: tool.Metadata,
-		OverridesBuiltInTool: &tool.OverridesBuiltInTool, SkipPermission: &tool.SkipPermission, IsTerminal: &tool.IsTerminal,
-	}
-	if tool.Defer != "" {
-		mode := rpc.ProtocolExternalToolDefer(tool.Defer)
-		definition.Defer = &mode
-	}
-	return definition
-}
-
-type declarationCatalogName struct {
-	name, server, tool, namespace    string
-	serverSet, toolSet, namespaceSet bool
-}
-
-func declarationCatalogNames(tools []rpc.CurrentToolMetadata, excluding map[string]bool) map[declarationCatalogName]int {
-	names := make(map[declarationCatalogName]int, len(tools))
-	for _, tool := range tools {
-		if excluding[tool.Name] {
-			continue
-		}
-		name := declarationCatalogName{name: tool.Name}
-		if tool.MCPServerName != nil {
-			name.server, name.serverSet = *tool.MCPServerName, true
-		}
-		if tool.MCPToolName != nil {
-			name.tool, name.toolSet = *tool.MCPToolName, true
-		}
-		if tool.NamespacedName != nil {
-			name.namespace, name.namespaceSet = *tool.NamespacedName, true
-		}
-		names[name]++
-	}
-	return names
-}
-
 func (a sdkSessionAdapter) ToolCatalog(ctx context.Context) ([]rpc.CurrentToolMetadata, error) {
 	if _, err := a.s.RPC.Tools.InitializeAndValidate(ctx); err != nil {
 		return nil, err
@@ -331,104 +342,30 @@ func (a sdkSessionAdapter) DeselectAgent(ctx context.Context) error {
 	return err
 }
 
-// rebuildTools has the CLI build the session's tool set again by changing
-// to the agent it already uses. After the session's first turn, the catalog
-// shows added tools at once but keeps removed ones until the tool set is
-// built again: at a turn's start, an agent change or a model switch
-// (measured on CLI 1.0.93). The default agent is deselected again; a
-// selected custom agent is selected again, so it stays selected.
-func rebuildTools(ctx context.Context, session sdkSession) error {
-	current, err := session.CurrentAgent(ctx)
-	if err != nil {
-		return err
-	}
-	if current == nil {
-		return session.DeselectAgent(ctx)
-	}
-	selected, err := session.SelectAgent(ctx, current.ID)
-	if err != nil {
-		return err
-	}
-	if selected == nil || selected.ID != current.ID {
-		return errors.New("the custom agent changed while the tool set was built again")
-	}
-	return nil
-}
-
-// catalog proves originals are the session's uam tools: with the external
-// tools cleared, no tool has one of their names; with them restored, each
-// name is there exactly once, from no MCP server, and nothing else changed.
-// A proof that fails restores the tools, refused until one passes, so the
-// model's tool list stays as it was.
-func (d *toolGate) catalog(ctx context.Context, session sdkSession, originals ...copilot.Tool) (err error) {
+// catalog reads the session's tool catalog without changing it: each of
+// originals must be listed exactly once and from no MCP server, so no MCP
+// tool shadows it. The MCP tools it lists are kept for permission
+// classification.
+func (d *toolGate) catalog(ctx context.Context, session sdkSession, originals ...copilot.Tool) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	d.mu.Lock()
 	changes := d.changes
 	d.mu.Unlock()
-	own := make(map[string]bool, len(originals))
-	definitions := make([]rpc.ProtocolExternalToolDefinition, 0, len(originals))
+	tools, err := session.ToolCatalog(ctx)
+	if err != nil || tools == nil {
+		return errors.New("uam tool catalog is unavailable")
+	}
+	matches := make(map[string]int, len(originals))
 	for _, tool := range originals {
-		own[tool.Name] = true
-		definitions = append(definitions, declarationDefinition(tool))
+		matches[tool.Name] = 0
 	}
-	restored := false
-	defer func() {
-		d.mu.Lock()
-		closed := d.closed
-		d.mu.Unlock()
-		if err == nil || restored || closed {
-			return
+	kinds := make(map[string]string)
+	for _, tool := range tools {
+		if tool.MCPServerName != nil && tool.MCPToolName != nil {
+			kinds[tool.Name] = "mcp"
 		}
-		// The proof's own deadline may be what failed it.
-		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if restoreErr := session.SetTools(restoreCtx, definitions); restoreErr != nil {
-			err = errors.Join(err, fmt.Errorf("restore declaration tools: %w", restoreErr))
-		}
-	}()
-	if err := session.SetTools(ctx, []rpc.ProtocolExternalToolDefinition{}); err != nil {
-		return fmt.Errorf("clear declaration tools: %w", err)
-	}
-	before, err := session.ToolCatalog(ctx)
-	// A catalog still listing a cleared tool may predate the clear; one built
-	// again shows it. It only lists more than the session has, never less,
-	// so a catalog without the names proves them unshadowed either way.
-	if err == nil && slices.ContainsFunc(before, func(tool rpc.CurrentToolMetadata) bool { return own[tool.Name] }) {
-		rebuild := func(ctx context.Context) error { return rebuildTools(ctx, session) }
-		if d.rebuild != nil {
-			rebuild = d.rebuild
-		}
-		if err := rebuild(ctx); err != nil {
-			return fmt.Errorf("rebuild the tool catalog: %w", err)
-		}
-		before, err = session.ToolCatalog(ctx)
-	}
-	if err != nil || before == nil || len(before) > maxDeclarationCatalog {
-		return errors.New("unshadowed declaration tool catalog is unavailable")
-	}
-	for _, tool := range before {
-		if own[tool.Name] {
-			return fmt.Errorf("%s already exists in the unshadowed tool catalog", tool.Name)
-		}
-	}
-	d.mu.Lock()
-	invalidated := d.closed || d.changes != changes
-	d.mu.Unlock()
-	if invalidated || ctx.Err() != nil {
-		return errors.New("declaration catalog observation was invalidated")
-	}
-	if err := session.SetTools(ctx, definitions); err != nil {
-		return fmt.Errorf("restore declaration tool: %w", err)
-	}
-	restored = true
-	after, err := session.ToolCatalog(ctx)
-	if err != nil || after == nil || len(after) > maxDeclarationCatalog {
-		return errors.New("restored declaration tool catalog is unavailable")
-	}
-	matches := make(map[string]int, len(own))
-	for _, tool := range after {
-		if !own[tool.Name] {
+		if _, own := matches[tool.Name]; !own {
 			continue
 		}
 		matches[tool.Name]++
@@ -436,33 +373,25 @@ func (d *toolGate) catalog(ctx context.Context, session sdkSession, originals ..
 			return fmt.Errorf("%s has ambiguous tool origin", tool.Name)
 		}
 	}
-	for name := range own {
-		if matches[name] != 1 {
-			return errors.New("restored declaration catalog changed or is ambiguous")
+	for name, n := range matches {
+		if n != 1 {
+			return fmt.Errorf("%s is missing or ambiguous in the tool catalog", name)
 		}
-	}
-	if !maps.Equal(declarationCatalogNames(before, own), declarationCatalogNames(after, own)) {
-		return errors.New("restored declaration catalog changed or is ambiguous")
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed || d.changes != changes || ctx.Err() != nil {
-		return errors.New("declaration catalog observation was invalidated")
+		return errors.New("uam tool catalog observation was invalidated")
 	}
-	d.permissionKinds = make(map[string]string)
-	for _, tool := range after {
-		if tool.MCPServerName != nil && tool.MCPToolName != nil {
-			d.permissionKinds[tool.Name] = "mcp"
-		}
-	}
+	d.permissionKinds = kinds
 	d.session, d.ready = session.ID(), true
 	return nil
 }
 
 // proveFirst starts the session's first proof without waiting for it. It
-// holds proof until the proof ends, so a message sent meanwhile waits for it
-// and the tools are never cleared during a turn. After a failed proof the
-// tools stay refused, and the next message tries again, as after a change.
+// holds proof until the proof ends, so a message sent meanwhile waits for
+// it. After a failed proof the tools stay refused, and the next message
+// tries again, as after a change.
 func (d *toolGate) proveFirst(session sdkSession, originals []copilot.Tool) {
 	d.proof.Lock()
 	go func() {
@@ -478,10 +407,9 @@ func (d *toolGate) proveFirst(session sdkSession, originals []copilot.Tool) {
 	}()
 }
 
-// reprove proves originals again after a tool list change refused them.
-// Call it only between turns, before uam sends the next message: catalog
-// clears the session's tools for a moment. After a failed proof they stay
-// refused, and the next message tries again.
+// reprove proves originals again after a tool list change refused them,
+// between turns, before uam sends the next message. After a failed proof
+// they stay refused, and the next message tries again.
 func (d *toolGate) reprove(ctx context.Context, session sdkSession, originals ...copilot.Tool) error {
 	d.proof.Lock()
 	defer d.proof.Unlock()

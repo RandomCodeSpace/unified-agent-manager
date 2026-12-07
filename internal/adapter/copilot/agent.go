@@ -136,10 +136,10 @@ func (p *webProvider) abandonOpen(ctx context.Context, client sdkClient, c *conv
 	_ = client.DeleteSession(dctx, c.id)
 }
 
-// rebuildTools builds the tool set again for a stale catalog by changing
-// to the agent the session already uses (rebuildTools in declaration.go),
-// keeping the Task's model when that is a custom agent. The caller holds
-// the tool proof.
+// rebuildTools builds the tool set again by changing to the agent the
+// session already uses, keeping the Task's model when that is a custom
+// agent. Unused since the tool proof stopped clearing tools; open.go still
+// assigns it to toolGate.rebuild. Remove both with the integration.
 func (c *conversation) rebuildTools(ctx context.Context) error {
 	current, err := c.sess.CurrentAgent(ctx)
 	if err != nil {
