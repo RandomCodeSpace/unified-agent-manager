@@ -56,7 +56,7 @@ func byom(models []agentapi.CustomModel) ([]copilot.NamedProviderConfig, []copil
 	var out []copilot.ProviderModelConfig
 	for _, m := range models {
 		if !slices.ContainsFunc(providers, func(pc copilot.NamedProviderConfig) bool { return pc.Name == m.Name }) {
-			providers = append(providers, copilot.NamedProviderConfig{Name: m.Name, Type: "openai", WireAPI: m.WireAPI, BaseURL: m.BaseURL, APIKey: cmp.Or(m.APIKey, os.Getenv(m.APIKeyEnv))})
+			providers = append(providers, copilot.NamedProviderConfig{Name: m.Name, Type: "openai", WireAPI: m.WireAPI, BaseURL: m.BaseURL, APIKey: cmp.Or(m.APIKey, os.Getenv(m.APIKeyEnv)), AllowRequestRewrites: m.AllowRequestRewrites})
 		}
 		out = append(out, copilot.ProviderModelConfig{ID: m.ModelID, Provider: m.Name, Name: cmp.Or(m.DisplayName, m.SelectionID()), Capabilities: &rpc.ModelCapabilitiesOverride{Supports: &rpc.ModelCapabilitiesOverrideSupports{Vision: copilot.Bool(m.Vision)}}})
 	}
@@ -137,7 +137,7 @@ func addProviders(providers []copilot.NamedProviderConfig, models []copilot.Prov
 	req := &rpc.ProviderAddRequest{}
 	for _, pc := range providers {
 		typ := rpc.ProviderConfigType(pc.Type)
-		np := rpc.NamedProviderConfig{Name: pc.Name, Type: &typ, BaseURL: pc.BaseURL}
+		np := rpc.NamedProviderConfig{Name: pc.Name, Type: &typ, BaseURL: pc.BaseURL, AllowRequestRewrites: pc.AllowRequestRewrites}
 		if pc.WireAPI != "" {
 			wire := rpc.ProviderConfigWireAPI(pc.WireAPI)
 			np.WireAPI = &wire

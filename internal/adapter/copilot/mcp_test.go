@@ -297,3 +297,20 @@ func TestGitHubMCPSwitchReachesOpenSessions(t *testing.T) {
 		t.Fatalf("last switch %q, want the setting, off", last)
 	}
 }
+
+func TestMCPToolCarriesTitleAndHints(t *testing.T) {
+	t.Parallel()
+	yes, no := true, false
+	got := mcpTool(rpc.MCPTools{Name: "delete_repo", Description: copilot.String("Deletes"), Annotations: &rpc.MCPToolAnnotations{Title: copilot.String("Delete\x1b[31m repository"), ReadOnlyHint: &no, DestructiveHint: &yes, OpenWorldHint: &yes}})
+	if got.Name != "delete_repo" || got.Description != "Deletes" || got.Title != "Delete repository" || got.ReadOnly != &no || got.Destructive != &yes || got.Idempotent != nil || got.OpenWorld != &yes {
+		t.Fatalf("annotated tool = %+v", got)
+	}
+	// The tool's own title wins over the annotation's.
+	if got := mcpTool(rpc.MCPTools{Name: "t", Title: copilot.String("Own"), Annotations: &rpc.MCPToolAnnotations{Title: copilot.String("Hint")}}); got.Title != "Own" {
+		t.Fatalf("title = %q", got.Title)
+	}
+	raw, err := json.Marshal(mcpTool(rpc.MCPTools{Name: "bare"}))
+	if err != nil || string(raw) != `{"name":"bare"}` {
+		t.Fatalf("bare tool = %s, %v", raw, err)
+	}
+}

@@ -18,19 +18,32 @@ type interaction struct {
 	permissionUse          agentapi.ToolUse // original tool plus native permission kind
 	permissionHookResolved bool             // native hook requests never become owner interactions
 	agentapi.Interaction
-	decisions map[string]rpc.PermissionDecision // permissions: option id -> decision
-	reply     chan userReply                    // questions: releases the blocked SDK handler
-	planReply chan copilot.ExitPlanModeResult   // native review: one explicit owner response
-	answering bool                              // a permission answer is in flight
-	auto      bool                              // Auto fallback needs a person's explicit Yes
-	onceKey   string                            // permissions: the session option's scope, "" without one
-	requestID string                            // questions and elicitations: the CLI's request ID from the callback
+	decisions map[string]rpc.PermissionDecision         // permissions: option id -> decision
+	reply     chan userReply                            // questions: releases the blocked SDK handler
+	planReply chan copilot.AttributedExitPlanModeResult // native review: one explicit owner response
+	answering bool                                      // a permission answer is in flight
+	auto      bool                                      // Auto fallback needs a person's explicit Yes
+	onceKey   string                                    // permissions: the session option's scope, "" without one
+	requestID string                                    // questions and elicitations: the CLI's request ID from the callback
 }
 
 type userReply struct {
 	resp   copilot.AttributedUserInputResponse
 	elicit copilot.ElicitationResult
 	err    error
+}
+
+// attributedPermissionSession is optional so test sessions need not implement it.
+type attributedPermissionSession interface {
+	RespondPermissionAs(ctx context.Context, requestID string, decision rpc.PermissionDecision, who *rpc.PermissionDecisionContext) (bool, error)
+}
+
+// humanDecision attributes a permission or plan answer to the owner, who was
+// asked in the browser. The runtime honours it only from the session's
+// owning connection, which this client is.
+func humanDecision() *rpc.PermissionDecisionContext {
+	interactive := rpc.PermissionResponseCapabilityInteractive
+	return &rpc.PermissionDecisionContext{Outcome: rpc.PermissionDecisionOutcomePromptedUser, Source: rpc.PermissionDecisionSourceHumanResponse, Surface: rpc.PermissionDecisionSurfaceSDK, ResponseCapability: &interactive}
 }
 
 func (c *conversation) emitInteractionLocked(in *interaction) {
@@ -71,7 +84,15 @@ func (c *conversation) Respond(ctx context.Context, id string, ans agentapi.Answ
 	in.answering = true
 	c.mu.Unlock()
 
-	applied, err := c.sess.RespondPermission(ctx, id, decision)
+	var applied bool
+	var err error
+	// Only an answer a person gave carries human provenance; an automated
+	// one (Yolo, a rule) goes unattributed.
+	if s, ok := c.sess.(attributedPermissionSession); ok && !ans.Auto {
+		applied, err = s.RespondPermissionAs(ctx, id, decision, humanDecision())
+	} else {
+		applied, err = c.sess.RespondPermission(ctx, id, decision)
+	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()

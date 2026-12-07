@@ -516,7 +516,7 @@ func (c *conversation) MCPStatus(ctx context.Context) ([]agentapi.MCPStatus, err
 				st.Error = "could not list its tools: " + rpcText(err)
 			}
 			for _, t := range tools {
-				st.Tools = append(st.Tools, agentapi.MCPTool{Name: t.Name, Description: clip(displaytext.Sanitize(deref(t.Description)), maxErrorText)})
+				st.Tools = append(st.Tools, mcpTool(t))
 			}
 		}
 		out = append(out, st)
@@ -616,4 +616,15 @@ func (c *conversation) CompleteMCPSignIn(ctx context.Context, authorizationID, c
 		return errors.New("the provider could not complete MCP sign-in; start the sign-in again")
 	}
 	return nil
+}
+
+// mcpTool is a server's tool with its display title and behavior hints.
+func mcpTool(t rpc.MCPTools) agentapi.MCPTool {
+	out := agentapi.MCPTool{Name: t.Name, Description: clip(displaytext.Sanitize(deref(t.Description)), maxErrorText), Title: deref(t.Title)}
+	if a := t.Annotations; a != nil {
+		out.Title = cmp.Or(out.Title, deref(a.Title))
+		out.ReadOnly, out.Destructive, out.Idempotent, out.OpenWorld = a.ReadOnlyHint, a.DestructiveHint, a.IdempotentHint, a.OpenWorldHint
+	}
+	out.Title = clip(displaytext.Sanitize(out.Title), 256)
+	return out
 }

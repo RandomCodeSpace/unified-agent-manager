@@ -441,3 +441,15 @@ func TestUnattendedFusionDeadline(t *testing.T) {
 		})
 	}
 }
+
+// CLI 1.0.121 has no AutoModeRecovery capability and the SDK fails an open
+// that asks for it, so neither create nor resume may enroll.
+func TestWebAutoRecoveryStaysOff(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	_, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-2", ConversationID: "conv-2", Workdir: "/work", Events: &recSink{}})
+	mustOK(t, err)
+	if h.fc.create[0].Interaction.AutoModeRecovery || h.fc.resume[0].Interaction.AutoModeRecovery {
+		t.Fatal("AutoModeRecovery requested from a CLI that does not support it")
+	}
+}

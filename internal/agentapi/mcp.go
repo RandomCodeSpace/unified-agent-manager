@@ -82,6 +82,15 @@ type MCPStatus struct {
 type MCPTool struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	// Title is the server's display name for the tool.
+	Title string `json:"title,omitempty"`
+	// The server's own hints about the tool, nil when it gave none. They
+	// are claims by the server, not guarantees: never base a permission on
+	// them.
+	ReadOnly    *bool `json:"read_only,omitempty"`
+	Destructive *bool `json:"destructive,omitempty"`
+	Idempotent  *bool `json:"idempotent,omitempty"`
+	OpenWorld   *bool `json:"open_world,omitempty"`
 }
 
 // MCPController is implemented by a conversation of a provider whose

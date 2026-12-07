@@ -1,6 +1,7 @@
 package copilot
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -129,30 +130,10 @@ func (p *webProvider) DiscoverSkills(ctx context.Context, projectPaths, skillDir
 	if res == nil {
 		return agentapi.ConfigurationCatalog{}, errors.New("native skills discovery returned no result")
 	}
-	out := agentapi.ConfigurationCatalog{}
-	if len(res.Skills) > maxConfigurationDefinitions {
-		out.Warnings = append(out.Warnings, "Native skills discovery exceeded the 128-definition limit.")
-	}
-	invalid := false
-	for _, skill := range res.Skills[:min(len(res.Skills), maxConfigurationDefinitions)] {
+	return configurationCatalog("skill", res.Skills, res.Errors, func(skill rpc.ServerSkill) agentapi.ConfigurationDefinition {
 		enabled, invocable := skill.Enabled, skill.UserInvocable
-		entry := agentapi.ConfigurationDefinition{ID: skill.Name, Name: skill.Name, Description: skill.Description, Source: string(skill.Source), Path: deref(skill.Path), Enabled: &enabled, UserInvocable: &invocable}
-		if !boundedConfigurationDefinition(&entry) {
-			invalid = true
-			continue
-		}
-		out.Definitions = append(out.Definitions, entry)
-	}
-	if invalid {
-		out.Warnings = append(out.Warnings, "A native skill definition had invalid or oversized metadata.")
-	}
-	if len(res.Errors) > 16 {
-		out.Warnings = append(out.Warnings, "Additional native skill diagnostics were omitted.")
-	}
-	for _, warning := range res.Errors[:min(len(res.Errors), 16)] {
-		out.Warnings = append(out.Warnings, clip(displaytext.Sanitize(warning), 1024))
-	}
-	return out, nil
+		return agentapi.ConfigurationDefinition{ID: skill.Name, Name: skill.Name, Description: skill.Description, Source: string(skill.Source), Path: deref(skill.Path), Enabled: &enabled, UserInvocable: &invocable}
+	}), nil
 }
 
 func (p *webProvider) DiscoverAgents(ctx context.Context, projectPaths []string) (agentapi.ConfigurationCatalog, error) {
@@ -167,31 +148,13 @@ func (p *webProvider) DiscoverAgents(ctx context.Context, projectPaths []string)
 	if res == nil {
 		return agentapi.ConfigurationCatalog{}, errors.New("native agents discovery returned no result")
 	}
-	out := agentapi.ConfigurationCatalog{}
-	if len(res.Agents) > maxConfigurationDefinitions {
-		out.Warnings = append(out.Warnings, "Native agents discovery exceeded the 128-definition limit.")
-	}
-	invalid := false
-	for _, agent := range res.Agents[:min(len(res.Agents), maxConfigurationDefinitions)] {
+	return configurationCatalog("agent", res.Agents, nil, func(agent rpc.AgentInfo) agentapi.ConfigurationDefinition {
 		source := ""
 		if agent.Source != nil {
 			source = string(*agent.Source)
 		}
-		id := agent.ID
-		if id == "" {
-			id = agent.Name
-		}
-		entry := agentapi.ConfigurationDefinition{ID: id, Name: agent.Name, DisplayName: agent.DisplayName, Description: agent.Description, Source: source, Path: deref(agent.Path), UserInvocable: agent.UserInvocable}
-		if !boundedConfigurationDefinition(&entry) {
-			invalid = true
-			continue
-		}
-		out.Definitions = append(out.Definitions, entry)
-	}
-	if invalid {
-		out.Warnings = append(out.Warnings, "A native agent definition had invalid or oversized metadata.")
-	}
-	return out, nil
+		return agentapi.ConfigurationDefinition{ID: cmp.Or(agent.ID, agent.Name), Name: agent.Name, DisplayName: agent.DisplayName, Description: agent.Description, Source: source, Path: deref(agent.Path), UserInvocable: agent.UserInvocable}
+	}), nil
 }
 
 // DiscoverHooks lists hook actions by event, origin and source. DisableKey is a
@@ -211,7 +174,7 @@ func (p *webProvider) DiscoverHooks(ctx context.Context, projectPaths []string) 
 	// Errors make discovery incomplete; native warnings leave it complete.
 	return configurationCatalog("hook", res.Hooks, res.Errors, func(hook rpc.DiscoveredHook) agentapi.ConfigurationDefinition {
 		enabled, source := hook.Enabled, deref(hook.Source)
-		entry := agentapi.ConfigurationDefinition{ID: hook.ID, Name: string(hook.HookType), Source: string(hook.Origin), Enabled: &enabled}
+		entry := agentapi.ConfigurationDefinition{ID: hook.ID, Name: string(hook.HookType), Source: string(hook.Origin), Enabled: &enabled, ManagedEnabled: hook.ManagedDesiredEnabled}
 		if filepath.IsAbs(source) {
 			entry.Path = source
 		} else {
