@@ -22,14 +22,22 @@ type maskFinding struct {
 }
 
 var (
-	maskResolve = func() (string, error) {
-		return execpath.Resolve("gitleaks")
-	}
-	maskRun = func(ctx context.Context, exe string, args ...string) ([]byte, error) {
-		// #nosec G204 -- exe is resolved from fixed system directories via execpath.Resolve.
+	maskResolve = func() (string, error) { return findProgram("gitleaks") }
+	maskRun     = func(ctx context.Context, exe string, args ...string) ([]byte, error) {
+		// #nosec G204 -- exe is the gitleaks program findProgram resolved; the arguments are fixed.
 		return exec.CommandContext(ctx, exe, args...).CombinedOutput()
 	}
 )
+
+// findProgram looks in the fixed system directories first, then on uam's
+// PATH: gitleaks is installed per user (go install, Homebrew) as often as
+// system-wide.
+func findProgram(name string) (string, error) {
+	if exe, err := execpath.Resolve(name); err == nil {
+		return exe, nil
+	}
+	return exec.LookPath(name)
+}
 
 // MaskAvailable reports why masking cannot run (gitleaks missing), or nil.
 func MaskAvailable() error {

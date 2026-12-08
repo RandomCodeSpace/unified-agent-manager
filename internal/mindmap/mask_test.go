@@ -275,3 +275,18 @@ func TestMaskRealGitleaks(t *testing.T) {
 		t.Fatalf("non-secret entries changed: got %q and %q", got[1], got[2])
 	}
 }
+
+func TestFindProgramFallsBackToPath(t *testing.T) {
+	dir := t.TempDir()
+	want := filepath.Join(dir, "uam-mindmap-test-tool")
+	if err := os.WriteFile(want, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	if got, err := findProgram("uam-mindmap-test-tool"); err != nil || got != want {
+		t.Fatalf("findProgram = %q, %v; want %q", got, err, want)
+	}
+	if _, err := findProgram("uam-mindmap-missing-tool"); err == nil {
+		t.Fatal("a program in neither place must not resolve")
+	}
+}
