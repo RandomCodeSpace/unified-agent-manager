@@ -121,6 +121,10 @@ test('the agent says hello', async ({ page, project, model }) => {
 - `model.toolRound(prompt, calls, final)` answers with tool calls, then the
   result of the last call with `final`. It registers the result's script first:
   the prompt is still the last user message when the results come back.
+- The CLI ends each request with a `<system_reminder>` user message naming the
+  tools behind tool search. The harness matches the prompt and the tool result
+  itself and skips that message; use `lastUserText` for the prompt, never the
+  last message of a request.
 - `model.fail(prompt, status, message)` answers with an upstream error. The CLI
   retries five times: a 429 fails the turn in 5 to 9 s, a 500 in 16 to 20 s.
 - `model.title(prompt, title)` answers uam's background title request.

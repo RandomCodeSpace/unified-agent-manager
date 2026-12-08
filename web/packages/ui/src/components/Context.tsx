@@ -163,7 +163,7 @@ function Prefix({ session }: Readonly<{ session: SessionDetail }>) {
         <PanelSection label="MCP tool cost">
           <p className="text-caption text-muted">
             {servers.length
-              ? 'Tool definitions sent with every model call, by server.'
+              ? 'Tool definitions sent with every model call, by server. A tool loaded on demand costs nothing until it is used.'
               : "No MCP tools in this Thread's tool set."}
           </p>
           {servers.map((server) => (

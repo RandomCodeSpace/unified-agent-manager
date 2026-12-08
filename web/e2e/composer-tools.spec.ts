@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { after } from './activity-helpers';
+import { after, script, subagentAsked } from './activity-helpers';
 import { systemText } from './composer-helpers';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
 import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
@@ -123,7 +123,7 @@ test('Tools opens one panel of tabs that the arrow keys switch and Esc closes; t
   await closeTools(page);
 });
 
-test('the Context tab lists what fills the prompt prefix: MCP tool cost by server with its tools, and the loaded instruction files with their size', async ({
+test('MCP tools are loaded on demand, not sent with every call; a server set to Always loaded is; the Context tab lists both and the instruction files', async ({
   browser,
   uam,
   workdir,
@@ -135,15 +135,30 @@ test('the Context tab lists what fills the prompt prefix: MCP tool cost by serve
     { name: 'pack_echo', description: 'Echoes the pack.' },
     { name: 'pack_manual', description: 'Explains the pack at length. '.repeat(60) },
   ]);
+  const pinned = await mockMcpServer([
+    { name: 'pin_short', description: 'Pins the pack.' },
+    { name: 'pin_long', description: 'Pins the pack at length. '.repeat(60) },
+  ]);
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     const copilotHome = path.join(own.root, 'home', '.copilot');
     fs.mkdirSync(copilotHome, { recursive: true });
     fs.writeFileSync(
       path.join(copilotHome, 'mcp-config.json'),
-      JSON.stringify({ mcpServers: { packtools: { type: 'http', url: mcp.url, tools: ['*'] } } }),
+      JSON.stringify({
+        mcpServers: {
+          packtools: { type: 'http', url: mcp.url, tools: ['*'] },
+          pintools: { type: 'http', url: pinned.url, tools: ['*'], deferTools: 'never' },
+        },
+      }),
     );
     model.reply('prefix please', 'Ready.');
+    // The model searches for a tool it was only told the name of; the request that carries the result is the next one.
+    model.toolRound(
+      'find the echo tool',
+      [{ id: 'call_search', name: 'tool_search_tool', arguments: { query: 'pack_echo' } }],
+      'Found.',
+    );
     const { page } = own;
     await page.goto('/');
     await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
@@ -156,32 +171,79 @@ test('the Context tab lists what fills the prompt prefix: MCP tool cost by serve
     const context = panel(page).getByRole('tabpanel', { name: 'Context' });
     const count = (text: string) => Number(/([\d,]+) tokens/.exec(text)![1].replace(/,/g, ''));
     const cost = context.getByRole('region', { name: 'MCP tool cost' });
-    const server = cost.getByRole('group').filter({ hasText: 'packtools' });
-    await expect(server.locator('summary')).toHaveText(/^packtools\(2\)[\d,]+ tokens$/);
+    const server = cost.getByRole('group').filter({ hasText: 'pintools' });
+    await expect(server.locator('summary')).toHaveText(/^pintools\(2\)[\d,]+ tokens$/);
     const total = count(await server.locator('summary').innerText());
-    const tools = server.getByRole('list', { name: 'packtools tools' });
+    const tools = server.getByRole('list', { name: 'pintools tools' });
     await expect(tools).toBeHidden();
     await server.locator('summary').click();
     // Most expensive first, and the tools add up to their server.
-    await expect(tools.getByRole('listitem')).toHaveText([/^pack_manual[\d,]+ tokens$/, /^pack_echo[\d,]+ tokens$/]);
+    await expect(tools.getByRole('listitem')).toHaveText([/^pin_long[\d,]+ tokens$/, /^pin_short[\d,]+ tokens$/]);
     const each = (await tools.getByRole('listitem').allInnerTexts()).map(count);
     expect(each[0]).toBeGreaterThan(each[1]);
     expect(each[0] + each[1]).toBe(total);
+    // A server left to the default costs nothing up front.
+    const routed = cost.getByRole('group').filter({ hasText: 'packtools' });
+    await routed.locator('summary').click();
+    await expect(routed.getByRole('list', { name: 'packtools tools' }).getByRole('listitem')).toHaveText([
+      'pack_echoOn demand',
+      'pack_manualOn demand',
+    ]);
 
     const files = context.getByRole('region', { name: 'Instruction files' }).getByRole('listitem');
     await expect(files.filter({ hasText: 'AGENTS.md' })).toHaveText(
       `AGENTS.mdRepository${instructions.length.toLocaleString('en-US')} chars`,
     );
-    // The model was sent that file and that server's tools: the listing is the prefix it paid for.
-    const served = model.served().find((s) => s.fixture === 'reply prefix please')!.request;
-    expect(systemText(served)).toContain('Keep the fixture tidy.');
-    expect(served.tools!.map((t) => t.function.name)).toEqual(
-      expect.arrayContaining(['packtools-pack_echo', 'packtools-pack_manual']),
+    // The model was sent that file, the pinned server's tools and only the names of the other's.
+    const first = model.served().find((s) => s.fixture === 'reply prefix please')!.request;
+    expect(systemText(first)).toContain('Keep the fixture tidy.');
+    const names = (req: typeof first) => (req.tools ?? []).map((t) => t.function.name);
+    expect(names(first)).toEqual(
+      expect.arrayContaining(['pintools-pin_short', 'pintools-pin_long', 'tool_search_tool']),
     );
+    expect(names(first).filter((n) => n.startsWith('packtools'))).toEqual([]);
+    expect(JSON.stringify(first.messages)).toContain('pack_manual');
     await closeTools(page);
+
+    // A subagent's calls leave them out too.
+    script(
+      model,
+      { userMessage: 'delegate a look' },
+      [
+        [
+          {
+            id: 'call_task',
+            name: 'task',
+            arguments: {
+              name: 'looker',
+              description: 'Run looker',
+              prompt: 'Look at the pack',
+              agent_type: 'general-purpose',
+            },
+          },
+        ],
+        'Looked.',
+      ],
+      {},
+      'main',
+    );
+    script(model, subagentAsked('Look at the pack'), ['Nothing to see.'], {}, 'subagent');
+    await send(page, 'delegate a look');
+    await expect(conversation(page).getByText('Looked.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    const sub = model.served().find((s) => s.fixture === 'subagent step 0')!.request;
+    expect(names(sub).filter((n) => n.startsWith('packtools'))).toEqual([]);
+
+    // What the search finds is loaded for the calls after it.
+    await send(page, 'find the echo tool');
+    await expect(conversation(page).getByText('Found.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    const second = model.served().find((s) => s.fixture === 'result of call_search')!.request;
+    expect(names(second)).toEqual(expect.arrayContaining(['packtools-pack_echo']));
   } finally {
     await own.stop();
     await mcp.close();
+    await pinned.close();
   }
 });
 
