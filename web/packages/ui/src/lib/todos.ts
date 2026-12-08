@@ -220,6 +220,9 @@ const STAMP: Record<TodoStatus, string> = {
   pending: 'added',
 };
 
+/** When a ledger row's stamp happened: a row to do was added when the provider says, else when uam first saw it so. */
+export const stampAt = (row: LedgerRow) => (row.todo.status === 'pending' && row.todo.created_at) || row.at;
+
 /** A ledger row's stamp: "done 13:58 · turn 2", "in progress since 14:03", "added 13:40 · turn 1"; `clock` is `at` as a clock time, "" without one. */
 export function ledgerStamp(row: LedgerRow, clock: string): string {
   const state = STAMP[row.todo.status];
@@ -330,7 +333,8 @@ export function todoDetail(todo: Todo, rows: readonly Todo[], history?: TodoHist
     if (!t || t.status === was) return;
     const word =
       t.status === 'pending' ? (was === undefined ? 'added' : was === 'done' ? 'reopened' : 'to do') : STAMP[t.status];
-    steps.push({ word, at });
+    // The provider's creation time, when it gives one, over the time uam first saw the row.
+    steps.push({ word, at: (word === 'added' && (todo.created_at ?? t.created_at)) || at });
     was = t.status;
   };
   for (const rec of history?.turns ?? []) {

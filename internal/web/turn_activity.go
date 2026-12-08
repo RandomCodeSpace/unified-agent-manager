@@ -183,11 +183,7 @@ func cleanTodo(t agentapi.Todo) agentapi.Todo {
 	default:
 		t.Status = agentapi.TodoPending
 	}
-	if t.Status == agentapi.TodoBlocked {
-		t.Note = clipRunes(strings.TrimSpace(displaytext.Sanitize(t.Note)), maxTodoNoteRunes)
-	} else {
-		t.Note = ""
-	}
+	t.Note = clipRunes(strings.TrimSpace(displaytext.Sanitize(t.Note)), maxTodoNoteRunes)
 	return t
 }
 

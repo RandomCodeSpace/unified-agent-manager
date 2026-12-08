@@ -278,7 +278,7 @@ func TestTurnActivityTodosCountsNowAndCap(t *testing.T) {
 		{ID: "b", Title: "Build", Status: agentapi.TodoInProgress, AgentID: "sub-1", ChangedAt: at(20)},
 		{ID: "c", Title: "Test", Status: agentapi.TodoInProgress, ChangedAt: at(20)},
 		{ID: "d", Title: "Ship", Status: agentapi.TodoBlocked, Note: "needs\nsign-in", ChangedAt: at(15)},
-		{ID: "e", Title: "Docs", Status: agentapi.TodoPending, Note: "not a reason"},
+		{ID: "e", Title: "Docs", Status: agentapi.TodoPending, Note: " what \x1b[1mto write ", CreatedAt: at(3)},
 		{ID: "f", Title: strings.Repeat("t", 300), Status: "archived"},
 		{ID: "g", Title: "Same time, later in order", Status: agentapi.TodoInProgress, ChangedAt: at(20)},
 		{ID: "h", Title: "Older", Status: agentapi.TodoInProgress, ChangedAt: at(5)},
@@ -308,7 +308,7 @@ func TestTurnActivityTodosCountsNowAndCap(t *testing.T) {
 	if v.Now != "c" {
 		t.Fatalf("now = %q", v.Now)
 	}
-	if d, e, f := v.Todos[2], v.Todos[3], v.Todos[4]; d.Note != "needs sign-in" || e.Note != "" || f.Status != agentapi.TodoPending || f.Title != strings.Repeat("t", maxTodoTitleRunes)+"…" {
+	if d, e, f := v.Todos[2], v.Todos[3], v.Todos[4]; d.Note != "needs sign-in" || e.Note != "what to write" || !e.CreatedAt.Equal(at(3)) || f.Status != agentapi.TodoPending || f.Title != strings.Repeat("t", maxTodoTitleRunes)+"…" {
 		t.Fatalf("rows = %+v", v.Todos[:5])
 	}
 	// None in progress: no row is Now.

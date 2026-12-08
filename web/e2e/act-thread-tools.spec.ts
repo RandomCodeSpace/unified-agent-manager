@@ -5,51 +5,51 @@ import { conversation, expect, newThread, openHome, send, startThread, test, thr
 import { pickMode, script, subagentAsked } from './activity-helpers';
 import { systemText, useMockUtility } from './composer-helpers';
 
-test('todo dependencies draw as rails beside the list, and as a board once the setting says so', async ({
+test('todo dependencies draw as rails beside the list: a row to do with a rail waits on an open row, one without is ready, and a row opens to read its description', async ({
   page,
   project,
   model,
+  uam,
 }) => {
   const sql = (id: string, query: string) => [{ id, name: 'sql', arguments: { description: 'Update todos', query } }];
   script(model, { userMessage: 'plan with dependencies' }, [
     sql(
       'call_add',
-      "INSERT INTO todos (id, title, status) VALUES ('a','Read code','done'),('b','Write fix','in_progress'),('c','Test fix','pending'),('d','Ship fix','pending');",
+      "INSERT INTO todos (id, title, description, status) VALUES ('a','Read code','Find the failing path','done'),('b','Write fix','Patch the parser','in_progress'),('c','Test fix','Run the parser tests','pending'),('d','Ship fix','Tag and publish','pending'),('e','Write notes','Summarise what changed','pending');",
     ),
-    sql('call_deps', "INSERT INTO todo_deps (todo_id, depends_on) VALUES ('b','a'),('c','b'),('d','c');"),
+    sql('call_deps', "INSERT INTO todo_deps (todo_id, depends_on) VALUES ('b','a'),('c','b'),('d','c'),('e','a');"),
     'Planned with dependencies.',
   ]);
+  const started = Date.now();
   const url = await startThread(page, project, 'plan with dependencies');
   const conv = conversation(page);
   await expect(conv.getByText('Planned with dependencies.')).toBeVisible();
-  const kept = conv.getByRole('button', { name: 'Todo at the end of this turn: 1 of 4 done, 1 in progress, 2 to do' });
+  const kept = conv.getByRole('button', { name: 'Todo at the end of this turn: 1 of 5 done, 1 in progress, 3 to do' });
   await kept.click();
   const reader = page.getByRole('dialog', { name: 'Todo at the end of this turn' });
-  await expect(
-    reader.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Test fix' }) }),
-  ).toContainText('waits on Write fix');
-  await expect(
-    reader.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Ship fix' }) }),
-  ).toContainText('waits on Test fix');
-  // One rail per wait between open rows; the wait on a done row is met and draws none.
+  const item = (title: string) =>
+    reader.getByRole('listitem').filter({ has: page.getByRole('button', { name: title }) });
+  await expect(item('Test fix')).toContainText('waits on Write fix');
+  await expect(item('Ship fix')).toContainText('waits on Test fix');
+  // Ready: the one row it depends on is done, so it waits on nothing and draws no rail.
+  await expect(item('Write notes')).not.toContainText('waits on');
+  // One rail per wait between open rows, each a plain link: no row here is blocked.
   await expect(reader.locator('svg g[data-kind]')).toHaveCount(2);
-  await expect(reader.getByRole('group', { name: 'Todo board' })).toHaveCount(0);
-  await reader.getByRole('button', { name: 'Close' }).click();
-
-  await page.goto('/#settings');
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('button', { name: 'Appearance & alerts' })
-    .click();
-  await page.getByRole('radio', { name: 'Board' }).click();
-  await page.goto(url);
-  await kept.click();
-  const board = reader.getByRole('group', { name: 'Todo board' });
-  await expect(board).toBeVisible();
-  await expect(board).toContainText('waits on Write fix');
-  await expect(board).toContainText('waits on Test fix');
-  await expect(reader).toContainText('3 links');
-  await expect(reader.locator('svg g[data-kind]')).toHaveCount(0);
+  await expect(reader.locator('svg g[data-kind="link"]')).toHaveCount(2);
+  // A row that is not blocked keeps its description in its detail, not under its title.
+  await expect(item('Write notes')).not.toContainText('Summarise what changed');
+  await reader.getByRole('button', { name: 'Write notes' }).click();
+  await expect(item('Write notes')).toContainText('Summarise what changed');
+  await expect(item('Write notes')).toContainText(/History\s*added/);
+  // The service sends when the agent added each row, read from the session's own clock.
+  const history = (await uam.api('GET', `/api/sessions/${url.split('#task=')[1]}/todos/history`)) as {
+    live: { todos: { id: string; note?: string; created_at?: string }[] };
+  };
+  const notes = history.live.todos.find((t) => t.id === 'e')!;
+  expect(notes.note).toBe('Summarise what changed');
+  const created = Date.parse(notes.created_at!);
+  expect(created).toBeGreaterThan(started - 60_000);
+  expect(created).toBeLessThan(Date.now() + 60_000);
 });
 
 test('/compact reads Compacting the conversation on the status line of a working Thread, then leaves a quiet note', async ({

@@ -199,7 +199,8 @@ func TestWebTodosMapCleanAndBoundRows(t *testing.T) {
 		if b := got[0]; b.Title != "Blocked row" || b.Status != agentapi.TodoBlocked || b.Note != "needs sign-in" {
 			t.Fatalf("blocked = %+v", b)
 		}
-		if p := got[1]; p.Note != "" || got[2].Status != agentapi.TodoPending || got[3].Status != agentapi.TodoPending || got[4].ID != "long" {
+		// Every row keeps its description, cleaned as the blocked reason is.
+		if p := got[1]; p.Note != "needs sign-in" || got[2].Status != agentapi.TodoPending || got[3].Status != agentapi.TodoPending || got[4].ID != "long" {
 			t.Fatalf("rows = %+v", got[:5])
 		}
 		if title := got[4].Title; title != strings.Repeat("é", maxTodoTitleRunes) {
@@ -512,6 +513,42 @@ func TestWebTurnEndIsReleasedByAStallTheNextTurnAndClose(t *testing.T) {
 	}
 	if got := turnEndOrder(h, n); !slices.Equal(got, []string{"completed"}) {
 		t.Fatalf("events = %v", got)
+	}
+}
+
+func TestTodoOfKeepsTheDescriptionAndCreationTime(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 8, 9, 30, 5, 0, time.UTC)
+	for in, want := range map[string]time.Time{
+		"2026-12-08 09:30:05":       at,
+		" 2026-12-08 09:30:05\n":    at,
+		"2026-12-08T09:30:05Z":      at,
+		"2026-12-08T10:30:05+01:00": at,
+		"":                          {},
+		"yesterday":                 {},
+		"2026-13-40 00:00:00":       {},
+	} {
+		if got := todoTime(in); !got.Equal(want) || got.Location() != time.UTC {
+			t.Errorf("todoTime(%q) = %v, want %v", in, got, want)
+		}
+	}
+	row := todoRow("a", "Step", "in_progress")
+	row.Description, row.CreatedAt = copilot.String(" \x1b[1mRun "+strings.Repeat("é", 400)), copilot.String("2026-12-08 09:30:05")
+	got := todoOf(row)
+	if want := "Run " + strings.Repeat("é", maxTodoNoteRunes-4); got.Note != want || !got.CreatedAt.Equal(at) {
+		t.Fatalf("row = %d runes of note, created %v", len([]rune(got.Note)), got.CreatedAt)
+	}
+	// A row with no creation time, or one that does not parse, has none.
+	row.CreatedAt = copilot.String("soon")
+	bad, none := todoOf(row), todoOf(todoRow("b", "Other", "pending"))
+	if !bad.CreatedAt.IsZero() || !none.CreatedAt.IsZero() || none.Note != "" {
+		t.Fatalf("created: bad %v, none %v, note %q", bad.CreatedAt, none.CreatedAt, none.Note)
+	}
+	// The creation time is part of the row: a list that differs only by it is emitted again.
+	later := got
+	later.CreatedAt = at.Add(time.Second)
+	if !got.Equal(got) || got.Equal(later) || got.Equal(bad) {
+		t.Fatal("Equal ignores the creation time")
 	}
 }
 

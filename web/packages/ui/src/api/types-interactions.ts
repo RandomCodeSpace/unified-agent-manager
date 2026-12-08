@@ -315,7 +315,7 @@ export interface ChildThread {
 
 export type TodoStatus = 'pending' | 'in_progress' | 'done' | 'blocked';
 
-/** One row of the agents' todo list: `note` says why a blocked row is blocked; `agent_id` is the subagent that first wrote it, when uam could tell; `changed_at` is when its status last changed, as far as uam saw; `depends_on` the ids of the rows it waits on; `reopened` how many times uam saw it leave done. */
+/** One row of the agents' todo list: `note` is its description (why a blocked row is blocked, what any other row is about); `agent_id` is the subagent that first wrote it, when uam could tell; `changed_at` is when its status last changed, as far as uam saw; `depends_on` the ids of the rows it waits on; `reopened` how many times uam saw it leave done; `created_at` when the agent added it, when the provider says. */
 export interface Todo {
   id: string;
   title: string;
@@ -325,6 +325,7 @@ export interface Todo {
   changed_at?: string;
   depends_on?: string[];
   reopened?: number;
+  created_at?: string;
 }
 
 /** Rows by status over the whole list: `open` is `in_progress` plus `pending`, and counts kept before uam split those two carry `open` alone. */

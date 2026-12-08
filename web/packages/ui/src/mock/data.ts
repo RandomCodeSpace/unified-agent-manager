@@ -1392,7 +1392,13 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
               changed_at: ago(2),
               depends_on: ['contrast'],
             },
-            { id: 'install', title: 'Install axe-core', status: 'pending' },
+            {
+              id: 'install',
+              title: 'Install axe-core',
+              status: 'pending',
+              note: 'Add axe-core as a dev dependency so the linter can run in this project.',
+              created_at: ago(11.5),
+            },
             {
               id: 'lint',
               title: 'Run the accessibility linter',
@@ -1406,6 +1412,8 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
               id: 'summary',
               title: 'Summarise the fixes in the reply',
               status: 'pending',
+              note: 'List each fix with its file, then what is still open.',
+              created_at: ago(41),
               depends_on: ['alt', 'headings', 'contrast', 'lint'],
             },
           ],
