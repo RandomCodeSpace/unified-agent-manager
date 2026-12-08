@@ -40,6 +40,7 @@ export function SphereView({
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [day, setDay] = useState<number | null>(null);
+  const [pacing, setPacing] = useState('');
 
   useEffect(() => {
     activeRef.current = active;
@@ -68,6 +69,7 @@ export function SphereView({
               ownFocus.current = next;
               onFocusRef.current(next);
             },
+            onHud: setPacing,
           },
           () => cancelled,
         ),
@@ -143,6 +145,7 @@ export function SphereView({
         <HelpTip label="How to read the map">
           Drag to rotate, scroll or pinch to zoom, select a concept. Each spark is one prompt (
           {graph.motes.concept.length.toLocaleString('en')} mapped).
+          {pacing && <span className="mt-1 block">Drawing: {pacing}</span>}
         </HelpTip>
       </div>
 
