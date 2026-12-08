@@ -1607,43 +1607,31 @@
     font-weight: 500;
   }
 
-  /* Mind Map 3D sphere stage & CSS2DRenderer node labels (no backdrop-filter; always on the dark sphere canvas). */
-  .mm-canvas {
-    display: block;
-    width: 100%;
-    height: 100%;
-    touch-action: none;
+  /* Mind map sky: daytime in the light theme, night in the dark one. Flat gradients only, no filters. */
+  .mm-sky {
+    --mm-sky: linear-gradient(180deg, #8fbdf2 0%, #c4dcf8 52%, #eaf3fd 100%);
+    --mm-stars: 0;
+    --mm-clouds: 0.75;
+    --mm-ink: #1a2440;
+    --mm-ink-strong: #0a1124;
+    --mm-ink-soft: #46557a;
+    --mm-edge: rgb(255 255 255 / 0.88);
+    --mm-link: #3f5488;
+    --mm-pill: rgb(255 255 255 / 0.84);
+    --mm-tint: 45%;
+    --mm-tension: #dc2f4c;
   }
-  .mm-labels {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    overflow: hidden;
-  }
-  .mm-lbl {
-    pointer-events: none;
-    user-select: none;
-    max-width: 15rem;
-    padding: 2px 6px;
-    border-radius: 6px;
-    background: rgba(6, 10, 20, 0.78);
-    color: #eef2fa;
-    font-family: var(--font-sans);
-    font-size: 11px;
-    line-height: 1.3;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .mm-lbl.hub {
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    background: rgba(6, 10, 20, 0.88);
-  }
-  .mm-lbl.sel {
-    color: #ffffff;
-    font-weight: 600;
-    background: rgba(16, 26, 48, 0.94);
+  :root[data-theme='dark'] .mm-sky {
+    --mm-sky: radial-gradient(ellipse at 50% 38%, #15224a 0%, #070c1a 58%, #02040a 100%);
+    --mm-stars: 1;
+    --mm-clouds: 0;
+    --mm-ink: #e3e9f8;
+    --mm-ink-strong: #ffffff;
+    --mm-ink-soft: #a9b4cc;
+    --mm-edge: #050914;
+    --mm-link: #9fb1e0;
+    --mm-pill: rgb(10 15 28 / 0.9);
+    --mm-tint: 100%;
+    --mm-tension: #ff5d73;
   }
 }

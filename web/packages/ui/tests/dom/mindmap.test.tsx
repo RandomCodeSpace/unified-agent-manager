@@ -9,22 +9,6 @@ import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 import { renderApp, sidebar } from './render';
 
-vi.mock('../../src/components/mindmap/sphere', () => ({
-  createSphere: vi.fn(async (host: HTMLElement) => {
-    const canvas = document.createElement('canvas');
-    host.appendChild(canvas);
-    return {
-      select: vi.fn(),
-      highlight: vi.fn(),
-      clearHighlight: vi.fn(),
-      setDay: vi.fn(),
-      play: vi.fn(),
-      setActive: vi.fn(),
-      dispose: vi.fn(() => canvas.remove()),
-    };
-  }),
-}));
-
 function MindMapHost({ onOpenTask = () => {} }: Readonly<{ onOpenTask?: (id: string) => void }>) {
   const [fixture] = useState(seed);
   const context: AppContextValue = {
@@ -61,6 +45,24 @@ describe('mind map', () => {
     await user.click(side.getByRole('button', { name: 'Mind map' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Mind map' })).toBeTruthy();
     expect(window.location.hash).toBe('#mindmap');
+  });
+
+  test('the map draws every concept as a button; selecting one opens its details and selecting it again closes them', async () => {
+    const { user } = renderMindMap();
+    const map = await screen.findByRole('group', { name: 'Concept map' });
+    const star = within(map).getByRole('button', { name: /^Keep pull requests small and focused, / });
+    expect(star.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
+
+    await user.click(star);
+    expect(star.getAttribute('aria-pressed')).toBe('true');
+    const details = screen.getByRole('complementary', { name: 'Details' });
+    expect(within(details).getByRole('heading', { name: 'Keep pull requests small and focused' })).toBeTruthy();
+
+    star.focus();
+    await user.keyboard('{Enter}');
+    expect(star.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
   });
 
   test('answering an inbox card posts the option, updates state, and supports undo', async () => {
