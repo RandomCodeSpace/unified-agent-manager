@@ -106,6 +106,7 @@ func cloneWebSettings(s *WebSettings) {
 	s.GitLabHosts = slices.Clone(s.GitLabHosts)
 	s.UtilityDailyLimit = clonePtr(s.UtilityDailyLimit)
 	s.SuggestReplies = clonePtr(s.SuggestReplies)
+	s.ToolsOnDemand = clonePtr(s.ToolsOnDemand)
 	s.CompactionThreshold = clonePtr(s.CompactionThreshold)
 	s.OutputStyles = slices.Clone(s.OutputStyles)
 	s.WorktreeRoots = slices.Clone(s.WorktreeRoots)

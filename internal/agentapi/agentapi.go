@@ -385,6 +385,15 @@ type GitHubMCPUser interface {
 	SetGitHubMCP(on bool)
 }
 
+// ToolsOnDemandUser is implemented by a provider that can keep tool
+// definitions and skill descriptions out of every request until the model
+// searches for one. SetToolsOnDemand(false) restores the runtime's own
+// lists: the tools for every conversation opened or reopened afterwards, the
+// skills from the runtime's next start. It is on until the first call.
+type ToolsOnDemandUser interface {
+	SetToolsOnDemand(on bool)
+}
+
 // GitRulesUser is implemented by a provider whose agents commit and open
 // pull or merge requests. SetGitRules gives conversations opened or reopened
 // afterwards, and the subagents they start, the owner's rules for them;

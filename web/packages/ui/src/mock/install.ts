@@ -1218,6 +1218,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'utility_daily_limit' &&
           key !== 'utility_unlimited' &&
           key !== 'suggest_replies' &&
+          key !== 'tools_on_demand' &&
           key !== 'compact_threshold' &&
           key !== 'github_mcp' &&
           key !== 'thread_messages' &&
@@ -1260,6 +1261,12 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         st.settings = { ...st.settings, token_prices: body.token_prices as Settings['token_prices'] };
       if (typeof body.suggest_replies === 'boolean') {
         st.settings = { ...st.settings, suggest_replies: body.suggest_replies };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.tools_on_demand !== undefined) {
+        if (typeof body.tools_on_demand !== 'boolean') return fail(400, 'tools_on_demand must be true or false');
+        const { tools_on_demand: _, ...rest } = st.settings;
+        st.settings = body.tools_on_demand ? rest : { ...rest, tools_on_demand: false };
         broadcast('settings', { settings: st.settings });
       }
       if (body.utility_unlimited !== undefined) {

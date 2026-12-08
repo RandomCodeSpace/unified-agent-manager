@@ -828,6 +828,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "suggest_replies must be true or false")
 				return
 			}
+		case "tools_on_demand":
+			patch.ToolsOnDemand = new(bool)
+			if json.Unmarshal(raw, patch.ToolsOnDemand) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "tools_on_demand must be true or false")
+				return
+			}
 		case "task_defaults":
 			patch.TaskDefaults = new(TaskDefaults)
 			if json.Unmarshal(raw, patch.TaskDefaults) != nil || string(raw) == "null" {

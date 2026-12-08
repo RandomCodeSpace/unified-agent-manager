@@ -100,6 +100,10 @@ func (s *webSession) lastMainItem() int {
 // suggestReplies reports whether replies are suggested after a turn.
 func (s Settings) suggestReplies() bool { return s.SuggestReplies == nil || *s.SuggestReplies }
 
+// toolsOnDemand reports whether providers keep tool definitions and skill
+// descriptions out of every request until the model searches for one.
+func (s Settings) toolsOnDemand() bool { return s.ToolsOnDemand == nil || *s.ToolsOnDemand }
+
 // suggestSetting is the stored form of the setting: nil when on, the
 // default, so only turning it off writes anything.
 func suggestSetting(on bool) *bool {

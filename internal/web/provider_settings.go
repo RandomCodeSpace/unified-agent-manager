@@ -119,6 +119,16 @@ func (m *Manager) setGitHubMCP(on bool) {
 	}
 }
 
+// setToolsOnDemand tells each provider that can load tools and skills on
+// demand whether to.
+func (m *Manager) setToolsOnDemand(on bool) {
+	for _, name := range m.order {
+		if u, ok := m.providers[name].(agentapi.ToolsOnDemandUser); ok {
+			u.SetToolsOnDemand(on)
+		}
+	}
+}
+
 // reloadCustomCatalogs reloads the catalog of each available provider that
 // offers custom models, so a change is selectable at once. A failed load
 // keeps the old catalog and marks it stale for the next /api/meta.

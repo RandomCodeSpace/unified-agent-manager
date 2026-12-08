@@ -983,6 +983,7 @@ function pageSummary({
       : undefined,
     'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
     copilot: accountSummary(accounts, cliUpdate),
+    mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'}`,
     providers: configured.length
       ? `${configured.map((p) => p.name).join(', ')} · ${customCount} ${customNoun}`
       : 'None added',
@@ -1840,6 +1841,19 @@ export function SettingsView({
     ),
     mcp: loaded && (meta?.providers ?? []).some((p) => p.capabilities.mcp) && (
       <Section id="mcp" title="MCP servers">
+        <Row
+          id="tools-on-demand"
+          label="Load tools and skills on demand"
+          help="MCP tools and skill descriptions stay out of every request until the agent searches for one. Off restores Copilot's own lists. Tool loading changes for Threads opened afterwards; the skill list changes when Copilot CLI next starts."
+        >
+          <Switch
+            aria-label="Load tools and skills on demand"
+            aria-describedby="tools-on-demand-help"
+            checked={settings.tools_on_demand !== false}
+            disabled={saving}
+            onCheckedChange={(tools_on_demand) => void save({ tools_on_demand })}
+          />
+        </Row>
         <McpServersSettings
           terminal={!!settings.terminal}
           githubMcp={

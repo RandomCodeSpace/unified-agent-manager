@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import * as data from '../../src/mock/data';
 import { openMenu, openTask, renderApp } from './render';
 
 describe('MCP servers', () => {
@@ -314,6 +315,41 @@ describe('MCP servers', () => {
     await user.click(row.getByRole('button', { name: 'View MCP server github-mcp-server' }));
     const reader = within(await screen.findByRole('dialog', { name: 'MCP server github-mcp-server' }));
     expect(reader.queryByRole('button', { name: /^(Edit|Remove)/ })).toBeNull();
+  });
+
+  test('Load tools and skills on demand is on by default, saves off, and shows a stored off', async () => {
+    const opened = async () => {
+      const view = renderApp('#settings');
+      await view.user.click(await screen.findByRole('button', { name: 'MCP servers', exact: true }));
+      const section = within(await screen.findByRole('region', { name: 'MCP servers' }));
+      return { ...view, toggle: section.getByRole('switch', { name: 'Load tools and skills on demand' }) };
+    };
+    const { user, toggle, unmount } = await opened();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
+      /stay out of every request until the agent searches for one/,
+    );
+    const fetch = vi.spyOn(window, 'fetch');
+    onTestFinished(() => fetch.mockRestore());
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(
+        fetch.mock.calls.some(
+          ([url, init]) =>
+            url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"tools_on_demand":false}',
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+    fetch.mockRestore();
+    unmount();
+
+    // A service that stored the setting off shows it off from the start.
+    const state = data.seed();
+    state.settings.tools_on_demand = false;
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    expect((await opened()).toggle.getAttribute('aria-checked')).toBe('false');
   });
 
   test('a Task leaves the built-in GitHub server off until Settings turns it on, and can still turn it on for itself', async () => {

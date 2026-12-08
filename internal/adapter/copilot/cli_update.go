@@ -57,7 +57,7 @@ var (
 // probeClient builds the SDK client an update starts on a staged release,
 // the way the runtime's is built: the SDK's protocol handshake is what says
 // whether it can drive that release. Tests replace it.
-var probeClient = func(path string) sdkClient { return sdkClientAt(nativeCopilot(path), false) }
+var probeClient = func(path string) sdkClient { return sdkClientAt(nativeCopilot(path), false, false) }
 
 // cliInstall is how the copilot on PATH was put there, which decides how
 // it is updated: with the npm that installed it, or by replacing the

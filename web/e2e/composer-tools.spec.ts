@@ -4,7 +4,17 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { after, script, subagentAsked } from './activity-helpers';
 import { systemText } from './composer-helpers';
-import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  searchableTools,
+  send,
+  startThread,
+  test,
+  threadState,
+} from './harness';
 import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
@@ -244,6 +254,112 @@ test('MCP tools are loaded on demand, not sent with every call; a server set to 
     await own.stop();
     await mcp.close();
     await pinned.close();
+  }
+});
+
+test('skills cost a request their names and one search tool, however many are installed; the search finds one by what it does and the skill tool loads it', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  const skill = (name: string, description: string, body: string) => {
+    fs.mkdirSync(path.join(workdir, '.github/skills', name), { recursive: true });
+    fs.writeFileSync(
+      path.join(workdir, '.github/skills', name, 'SKILL.md'),
+      `---\nname: ${name}\ndescription: ${description}\n---\n${body}\n`,
+    );
+  };
+  for (let i = 0; i < 300; i++)
+    skill(
+      `helper-${String(i).padStart(3, '0')}-of-the-pack`,
+      `Fixture skill ${i}. ${'Use it when the pack needs a thing done. '.repeat(6)}`,
+      `Body ${i}.`,
+    );
+  skill('zz-crossing-poet', 'Translates zebra crossings into haiku.', 'Write three lines about the crossing.');
+  model.reply('count skills', 'Ready.');
+  script(
+    model,
+    { userMessage: 'find the poet' },
+    [
+      [{ id: 'call_find', name: 'skill_search', arguments: { query: 'zebra haiku' } }],
+      [{ id: 'call_load', name: 'skill', arguments: { skill: 'zz-crossing-poet' } }],
+      'Poem written.',
+    ],
+    {},
+    'poet',
+  );
+  await startThread(page, project, 'count skills');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+
+  // The list names skills and describes none; past about 5,000 characters the CLI stops naming them.
+  const first = model.served().find((s) => s.fixture === 'reply count skills')!.request;
+  const list = /<available_skills>[\s\S]*?<\/available_skills>/.exec(systemText(first))?.[0] ?? '';
+  expect(list).toContain('helper-000-of-the-pack');
+  expect(list).not.toContain('zz-crossing-poet');
+  expect(list.length).toBeLessThan(6000);
+  // One tool searches them all, and nothing else in the request grows with them.
+  const tools = first.tools!.map((t) => t.function.name);
+  expect(tools.filter((n) => n.startsWith('skill')).sort()).toEqual(['skill', 'skill_search']);
+  expect(searchableTools(first)).not.toContain('of-the-pack');
+  expect(JSON.stringify(first)).not.toMatch(/Fixture skill|zebra/);
+
+  // The search answers with what the skill does, and the skill tool loads one the list left out.
+  await send(page, 'find the poet');
+  await expect(conversation(page).getByText('Poem written.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const served = (step: number) =>
+    JSON.stringify(model.served().find((s) => s.fixture === `poet step ${step}`)!.request.messages);
+  expect(served(1)).toContain('- zz-crossing-poet: Translates zebra crossings into haiku.');
+  expect(served(2)).toContain('Write three lines about the crossing.');
+});
+
+test("Load tools and skills on demand is turned off in Settings: a Thread opened afterwards gets Copilot's own tool list, and its described skill list is back once the service restarts", async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  fs.mkdirSync(path.join(workdir, '.github/skills/crossing-poet'), { recursive: true });
+  fs.writeFileSync(
+    path.join(workdir, '.github/skills/crossing-poet/SKILL.md'),
+    '---\nname: crossing-poet\ndescription: Translates zebra crossings into haiku.\n---\nWrite three lines.\n',
+  );
+  const own = await ownService(browser, uam.mock.url, workdir);
+  try {
+    const { page } = own;
+    const ask = async (prompt: string) => {
+      model.reply(prompt, `Answered ${prompt}.`);
+      await page.goto('/');
+      await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+      await newThread(page, own.project);
+      await send(page, prompt);
+      await expect(conversation(page).getByText(`Answered ${prompt}.`)).toBeVisible();
+      await expect(threadState(page, 'Finished')).toBeVisible();
+      const request = model.served().find((s) => s.fixture === `reply ${prompt}`)!.request;
+      return {
+        search: searchableTools(request) !== '',
+        skillSearch: request.tools!.some((t) => t.function.name === 'skill_search'),
+        described: systemText(request).includes('Translates zebra crossings into haiku.'),
+      };
+    };
+    expect(await ask('on demand')).toEqual({ search: true, skillSearch: true, described: false });
+
+    await openSettings(page, 'MCP servers');
+    const toggle = page.getByRole('switch', { name: 'Load tools and skills on demand' });
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    const stored = async () =>
+      (await (await own.context.request.get(`${own.url}/api/settings`)).json()).tools_on_demand;
+    await expect.poll(stored).toBe(false);
+
+    // The running CLI still lists skills by name, so the skill search stays until it restarts.
+    expect(await ask('switched off')).toEqual({ search: false, skillSearch: true, described: false });
+    await own.restart();
+    expect(await ask('restarted')).toEqual({ search: false, skillSearch: false, described: true });
+  } finally {
+    await own.stop();
   }
 });
 
