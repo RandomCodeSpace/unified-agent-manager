@@ -43,6 +43,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import type { MindMapConcept } from '../../api';
 import type { NormalizedGraph } from './graph';
+import { createPacer, probeHz } from './pacing';
 
 export interface SphereEvents {
   onSelect(concept: MindMapConcept | null): void;
@@ -99,7 +100,7 @@ export async function createSphere(
 ): Promise<SphereHandle> {
   const { graph, totalDays, dayOf } = normalized;
   const renderer = new THREE.WebGPURenderer({ antialias: true });
-  await renderer.init();
+  const [hz] = await Promise.all([probeHz(), renderer.init()]);
   if (isCancelled?.()) {
     renderer.dispose();
     return {
@@ -438,7 +439,6 @@ export async function createSphere(
   let active = true;
   let raf = 0;
   let last = 0;
-  let acc = 0;
   let dragging = false;
   let inTick = false;
   let settleUntil = 0;
@@ -450,17 +450,6 @@ export async function createSphere(
     { name: 'Low', pr: 1, out: OUT.bloom, motes: 1 },
     { name: 'Minimal', pr: 1, out: OUT.plain, motes: 0.5 },
   ];
-  const FLOOR = 1 / 55;
-  const HOPELESS = 1 / 48;
-  let level = 0;
-  let cap30 = false;
-  let hz = 60;
-  let ema = 1 / 60;
-  let slowFor = 0;
-  let fastFor = 0;
-  let upWait = 6;
-  let sinceUp = 1e9;
-  const samples: number[] = [];
 
   function resize() {
     if (disposed) return;
@@ -473,7 +462,7 @@ export async function createSphere(
     camera.updateProjectionMatrix();
   }
 
-  const applyLevel = () => {
+  const applyLevel = (level: number) => {
     const L = LEVELS[level];
     renderer.setPixelRatio(L.pr);
     pipe.outputNode = L.out;
@@ -482,43 +471,7 @@ export async function createSphere(
     resize();
   };
 
-  const governor = (interval: number) => {
-    if (samples.length < 45) {
-      samples.push(interval);
-      if (samples.length === 45) {
-        hz = Math.round(1 / [...samples].sort((a, b) => a - b)[22]);
-        if (hz < 50) cap30 = true;
-      }
-      return;
-    }
-    if (cap30) return;
-    ema += (interval - ema) * 0.1;
-    sinceUp += interval;
-    const lowest = level === LEVELS.length - 1;
-    if (ema > (lowest ? HOPELESS : FLOOR)) {
-      slowFor += interval;
-      fastFor = 0;
-    } else {
-      slowFor = 0;
-      fastFor = ema < 1.08 / hz ? fastFor + interval : 0;
-    }
-    if (slowFor > 0.75) {
-      slowFor = 0;
-      ema = 1 / hz;
-      if (lowest) cap30 = true;
-      else {
-        level++;
-        applyLevel();
-        if (sinceUp < 10) upWait = Math.min(upWait * 2, 120);
-      }
-    }
-    if (fastFor > upWait && level > 0) {
-      fastFor = 0;
-      sinceUp = 0;
-      level--;
-      applyLevel();
-    }
-  };
+  const pacer = createPacer(hz, LEVELS.length, applyLevel);
 
   const wake = (settleSeconds = 0.25) => {
     if (disposed || !active || document.hidden) return;
@@ -641,7 +594,7 @@ export async function createSphere(
     wake(0);
   });
   ro.observe(host);
-  applyLevel();
+  applyLevel(0);
   resize();
 
   const damp = (cur: number, target: number, rate: number, dt: number) =>
@@ -660,19 +613,13 @@ export async function createSphere(
     if (disposed || !active || document.hidden || !host.clientWidth) return;
     inTick = true;
     try {
-      const interval = last ? (now - last) / 1000 : 1 / 60;
+      const interval = last ? (now - last) / 1000 : 1 / hz;
       last = now;
-      const resync = interval > 1;
-      if (!resync) governor(Math.min(interval, 0.25));
-      if (cap30 && !resync) {
-        acc += interval;
-        if (acc < 1 / 30 - 0.002) {
-          raf = requestAnimationFrame(tick);
-          return;
-        }
+      const dt = pacer.frame(interval);
+      if (!dt) {
+        raf = requestAnimationFrame(tick);
+        return;
       }
-      const dt = resync ? 1 / 60 : Math.min(cap30 ? acc : interval, 0.1);
-      acc = 0;
 
       if (playing) {
         playing.t = reduced ? 1 : Math.min(1, playing.t + dt / 12);
@@ -766,9 +713,7 @@ export async function createSphere(
       labels.render(scene, camera);
       if (ev.onHud && (hudT += dt) > 0.5) {
         hudT = 0;
-        ev.onHud(
-          `${backend} · ${samples.length < 45 ? 'measuring…' : (cap30 ? 30 : hz) + ' Hz'} · ${LEVELS[level].name}${cap30 ? ' · capped' : ''}`,
-        );
+        ev.onHud(`${backend} · ${hz} Hz · ${LEVELS[pacer.level].name}${pacer.capped ? ' · capped at 30' : ''}`);
       }
 
       const stillMoving = Boolean(playing || fly || dragging || camMoved || animating || now < settleUntil);
