@@ -7,7 +7,7 @@
   <a href="https://github.com/RandomCodeSpace/unified-agent-manager/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/RandomCodeSpace/unified-agent-manager/ci.yml?branch=main&label=ci&style=for-the-badge&logo=githubactions&logoColor=white"></a>
   <a href="https://github.com/RandomCodeSpace/unified-agent-manager/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/RandomCodeSpace/unified-agent-manager?style=for-the-badge&logo=github"></a>
   <a href="https://github.com/RandomCodeSpace/unified-agent-manager/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/RandomCodeSpace/unified-agent-manager/total?style=for-the-badge&logo=github&label=downloads"></a>
-  <img alt="Linux and macOS" src="https://img.shields.io/badge/Linux%20%7C%20macOS-supported-0ea5e9?style=for-the-badge&logo=terminal&logoColor=white">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-supported-0ea5e9?style=for-the-badge&logo=terminal&logoColor=white">
 </p>
 <br>
 <img src="docs/assets/banner.svg" alt="UAM, a browser workspace for GitHub Copilot" width="100%">
@@ -71,7 +71,7 @@ can also work on their own branch or git worktree. See
 
 ## Get started
 
-You need Linux or macOS, Node.js, and
+You need Linux, Node.js, and
 [GitHub Copilot CLI](https://github.com/github/copilot-cli) 1.0.115 or newer,
 signed in to your Copilot account.
 

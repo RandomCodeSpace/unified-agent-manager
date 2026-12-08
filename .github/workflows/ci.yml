@@ -626,9 +626,9 @@ jobs:
         shell: bash
         run: |
           mapfile -t archives < <(find dist -maxdepth 1 -type f -name 'uam_*.tar.gz' -print | sort)
-          test "${#archives[@]}" -eq 4
+          test "${#archives[@]}" -eq 2
           for archive in "${archives[@]}"; do
-            basename "${archive}" | grep -Eq '^uam_.+_(linux|darwin)_(amd64|arm64)\.tar\.gz$'
+            basename "${archive}" | grep -Eq '^uam_.+_linux_(amd64|arm64)\.tar\.gz$'
             tar -tzf "${archive}" | grep -Eq '(^|/)uam$'
           done
           linux_archive="$(find dist -maxdepth 1 -type f -name 'uam_*_linux_amd64.tar.gz' -print -quit)"

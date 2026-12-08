@@ -87,13 +87,13 @@ in a generated child. It does not publish tags or contact a provider.
 
 CI (`.github/workflows/ci.yml`) is one workflow for pull requests, the merge
 queue, pushes to `main`, manual runs and the weekly schedule: tests, lint,
-security, the distro matrix, the macOS smoke and the GoReleaser snapshot. A newer
+security, the distro matrix and the GoReleaser snapshot. A newer
 push to the same pull request cancels the older run; queue, main, manual and
 release runs keep separate concurrency groups.
 
 A pull request runs only the quick jobs: `web` (including `jscpd` duplication check),
 `lint` (`golangci-lint` and `./scripts/docs check`), `govulncheck`, `gosec` and `dependency-review`. The tests, coverage,
-`quality-gate`, the builds, the distro matrix, the macOS smoke and the snapshot
+`quality-gate`, the builds, the distro matrix and the snapshot
 are skipped there and run once, in the merge queue, against the `main` they will
 land on. A failure in one of them removes the pull request from the queue; run
 the tests locally before queueing. A push to `main` is the commit the queue
@@ -102,7 +102,7 @@ and the quick checks (`lint`, `govulncheck`, `gosec`, `ci`); the release looks f
 manual run of its source commit and otherwise runs the whole CI.
 
 The web job checks copy-paste duplication (`make cpd` / `jscpd`), typechecks and
-builds the bundle once; every Go job, the macOS smoke and the snapshot embed that
+builds the bundle once; every Go job and the snapshot embed that
 artifact instead of rebuilding it. Component tests run with coverage in six
 parallel shards; the first shard also lints and runs the web unit tests with
 coverage. Go tests run twice in parallel: `test-race` with the race detector, and
