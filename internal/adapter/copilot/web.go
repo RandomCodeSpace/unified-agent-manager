@@ -71,9 +71,14 @@ type webProvider struct {
 	// without mu held, and ensureStarted waits for it.
 	starting *cliStart
 	// The flags Capabilities reads are atomic so it never takes p.mu.
-	importSupported   atomic.Bool
-	forkUnsupported   atomic.Bool
-	rewindUnsupported atomic.Bool
+	// sendAll is the owner's choice to leave the CLI's own tool and skill
+	// lists as they are (SetToolsOnDemand(false)), and describedSkills
+	// whether the running CLI was started that way: it fixes its skill list
+	// when it starts.
+	sendAll, describedSkills atomic.Bool
+	importSupported          atomic.Bool
+	forkUnsupported          atomic.Bool
+	rewindUnsupported        atomic.Bool
 	// assistedRefused says why the running CLI refused assisted
 	// permissions; a new CLI is asked again. Written under p.mu.
 	assistedRefused atomic.Pointer[string]
@@ -139,7 +144,12 @@ type webProvider struct {
 
 // NewWebProvider returns the Copilot integration for the web service.
 func NewWebProvider() agentapi.Provider {
-	p := newWebProvider(newSDKClient, webPingInterval)
+	var p *webProvider
+	p = newWebProvider(func() (sdkClient, error) {
+		all := p.sendAll.Load()
+		p.describedSkills.Store(all)
+		return newSDKClientListing(!all)
+	}, webPingInterval)
 	p.installedCLI = installedCLI
 	return p
 }

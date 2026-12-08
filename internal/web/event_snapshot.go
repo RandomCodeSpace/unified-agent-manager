@@ -43,6 +43,7 @@ func snapshotSettings(settings Settings) Settings {
 	settings.GitLabHosts = slices.Clone(settings.GitLabHosts)
 	settings.UtilityDailyLimit = snapshotValue(settings.UtilityDailyLimit)
 	settings.SuggestReplies = snapshotValue(settings.SuggestReplies)
+	settings.ToolsOnDemand = snapshotValue(settings.ToolsOnDemand)
 	settings.CompactionThreshold = snapshotValue(settings.CompactionThreshold)
 	return settings
 }

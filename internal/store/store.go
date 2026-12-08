@@ -816,6 +816,10 @@ type WebSettings struct {
 	// SuggestReplies, when false, stops suggesting replies after a turn;
 	// absent means on.
 	SuggestReplies *bool `json:"suggest_replies,omitempty"`
+	// ToolsOnDemand, when false, gives every request the runtime's own lists
+	// of tool definitions and skill descriptions instead of keeping them out
+	// until the model searches for one; absent means on.
+	ToolsOnDemand *bool `json:"tools_on_demand,omitempty"`
 	// CompactionThreshold is the share of the context, in percent, at which
 	// a Task's conversation starts compacting, MinCompactionThreshold to
 	// MaxCompactionThreshold; nil means the provider default

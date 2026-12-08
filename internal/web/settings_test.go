@@ -426,6 +426,79 @@ func TestGitHubMCPSetting(t *testing.T) {
 	}
 }
 
+// toolsOnDemandProvider records each tools-on-demand switch it is given, as
+// the Copilot adapter takes them.
+type toolsOnDemandProvider struct {
+	agentapi.Provider
+	mu       sync.Mutex
+	switches []bool
+}
+
+func (p *toolsOnDemandProvider) SetToolsOnDemand(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.switches = append(p.switches, on)
+}
+
+func (p *toolsOnDemandProvider) given() []bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.switches)
+}
+
+// Tools and skills load on demand until Settings turns that off, also for a
+// store saved before the setting existed; only off is stored and returned,
+// and the setting is checked, given to the provider and kept across a
+// restart.
+func TestToolsOnDemandSetting(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	prov := &toolsOnDemandProvider{Provider: agenttest.NewProvider("fake", allCaps)}
+	m := startManager(t, st, prov)
+	if !m.Settings().toolsOnDemand() || !slices.Equal(prov.given(), []bool{true}) {
+		t.Fatalf("default = %v, provider given %v", m.Settings().toolsOnDemand(), prov.given())
+	}
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	ts := &testServer{srv: srv, m: m}
+	patch := func(body string, want int) string {
+		t.Helper()
+		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
+		if w.Code != want {
+			t.Fatalf("PATCH %s = %d %s, want %d", body, w.Code, w.Body, want)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	for _, body := range []string{`{"tools_on_demand":null}`, `{"tools_on_demand":"true"}`} {
+		if got := patch(body, http.StatusBadRequest); !strings.Contains(got, "tools_on_demand must be true or false") {
+			t.Fatalf("PATCH %s = %s", body, got)
+		}
+	}
+	// On already: nothing is stored and the provider is given nothing.
+	if got := patch(`{"tools_on_demand":true}`, http.StatusOK); strings.Contains(got, "tools_on_demand") {
+		t.Fatalf("PATCH tools_on_demand true = %s", got)
+	}
+	if got := patch(`{"tools_on_demand":false}`, http.StatusOK); !strings.Contains(got, `"tools_on_demand":false`) {
+		t.Fatalf("PATCH tools_on_demand false = %s", got)
+	}
+	if cfg, err := st.Load(); err != nil || cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand {
+		t.Fatalf("stored settings = %+v, %v", cfg.WebSettings, err)
+	}
+	if got := patch(`{"tools_on_demand":true}`, http.StatusOK); strings.Contains(got, "tools_on_demand") {
+		t.Fatalf("PATCH tools_on_demand back on = %s", got)
+	}
+	if cfg, err := st.Load(); err != nil || cfg.WebSettings.ToolsOnDemand != nil || !slices.Equal(prov.given(), []bool{true, false, true}) {
+		t.Fatalf("turned back on: stored %v, %v; provider given %v", cfg.WebSettings.ToolsOnDemand, err, prov.given())
+	}
+	patch(`{"tools_on_demand":false}`, http.StatusOK)
+	noErr(t, m.Shutdown(context.Background()))
+	again := &toolsOnDemandProvider{Provider: agenttest.NewProvider("fake", allCaps)}
+	if startManager(t, st, again).Settings().toolsOnDemand() || !slices.Equal(again.given(), []bool{false}) {
+		t.Fatalf("after a restart the provider was given %v", again.given())
+	}
+}
+
 // The output style library is checked and stored. A new Thread pins its
 // own choice, else its Project's, else the default; later changes to the
 // Project or default leave it as it is, while edits to its style's text

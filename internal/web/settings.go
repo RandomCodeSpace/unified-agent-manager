@@ -44,6 +44,7 @@ func (m *Manager) Settings() Settings {
 // CompactionThreshold works the same way, store.MinCompactionThreshold to
 // store.MaxCompactionThreshold; the default itself is stored as nil.
 // GitHubMCP reaches open Tasks too (agentapi.GitHubMCPUser).
+// ToolsOnDemand reaches the providers at once (agentapi.ToolsOnDemandUser).
 type SettingsPatch struct {
 	TokenPrices       *map[string]map[string]store.WebTokenPrice
 	SendDefault       *string
@@ -57,7 +58,9 @@ type SettingsPatch struct {
 	UtilityLimit      **int
 	UtilityUnlimited  *bool
 	// SuggestReplies turns suggested replies on or off.
-	SuggestReplies        *bool
+	SuggestReplies *bool
+	// ToolsOnDemand turns loading tools and skills on demand on or off.
+	ToolsOnDemand         *bool
 	CompactionThreshold   **int
 	GitHubMCP             *bool
 	ThreadMessages        *bool
@@ -385,6 +388,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.SuggestReplies != nil {
 		next.SuggestReplies = suggestSetting(*p.SuggestReplies)
 	}
+	if p.ToolsOnDemand != nil {
+		next.ToolsOnDemand = suggestSetting(*p.ToolsOnDemand)
+	}
 	if p.UtilityUnlimited != nil {
 		next.UtilityUnlimited = *p.UtilityUnlimited
 	}
@@ -401,7 +407,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
 	subagentsChanged := !maps.EqualFunc(next.SubagentModels, current.SubagentModels, slices.Equal)
-	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && !subagentsChanged && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && !thresholdChanged && !gitLabHostsChanged {
+	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && !subagentsChanged && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -434,6 +440,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.UtilityDailyLimit = next.UtilityDailyLimit
 		cfg.WebSettings.UtilityUnlimited = next.UtilityUnlimited
 		cfg.WebSettings.SuggestReplies = next.SuggestReplies
+		cfg.WebSettings.ToolsOnDemand = next.ToolsOnDemand
 		cfg.WebSettings.CompactionThreshold = next.CompactionThreshold
 		cfg.WebSettings.HiddenModels = withProviders(cfg.WebSettings.HiddenModels, hidden)
 		cfg.WebSettings.SubagentModels = withProviders(cfg.WebSettings.SubagentModels, subagents)
@@ -463,6 +470,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	if next.GitHubMCP != current.GitHubMCP {
 		m.setGitHubMCP(next.GitHubMCP)
+	}
+	if next.toolsOnDemand() != current.toolsOnDemand() {
+		m.setToolsOnDemand(next.toolsOnDemand())
 	}
 	m.setGitRules(next)
 	m.mu.Lock()

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
+import { systemText } from './composer-helpers';
 import { conversation, expect, startThread, test, threadState, type Project } from './harness';
 import { keepSettings, openSettings, readSettings } from './settings-helpers';
 
@@ -223,9 +224,9 @@ test('Skills: listed by source with a count and a filter; View, Disable, Enable 
     await startThread(page, project, 'which skills do you have');
     await expect(conversation(page).getByText('Listed.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    const request = JSON.stringify(model.served()[0].request);
-    expect(request).toContain('Beta skill of the pack.');
-    expect(request).not.toContain('Alpha skill of the pack.');
+    const offered = systemText(model.served()[0].request);
+    expect(offered).toContain('pack-beta');
+    expect(offered).not.toContain('pack-alpha');
 
     await openToolkit(page, 'Skills', project);
     await alpha.click();

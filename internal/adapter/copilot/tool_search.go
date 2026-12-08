@@ -13,3 +13,10 @@ func toolSearch() *copilot.ToolSearchConfig {
 	threshold := 0
 	return &copilot.ToolSearchConfig{Enabled: copilot.Bool(true), DeferThreshold: &threshold}
 }
+
+// SetToolsOnDemand turns tool search and the skill search on or off
+// (agentapi.ToolsOnDemandUser). Off, a conversation opened afterwards gets
+// the CLI's own tool list, and a CLI started afterwards describes skills
+// itself; until that start its list holds names only, so the conversations
+// on it keep skillSearch.
+func (p *webProvider) SetToolsOnDemand(on bool) { p.sendAll.Store(!on) }

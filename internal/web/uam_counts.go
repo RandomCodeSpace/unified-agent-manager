@@ -219,6 +219,7 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.utility_daily_limit", limit},
 		{"config.compaction_threshold", strconv.Itoa(st.compactionThreshold())},
 		{"config.suggest_replies", onOff(st.SuggestReplies == nil || *st.SuggestReplies)},
+		{"config.tools_on_demand", onOff(st.ToolsOnDemand == nil || *st.ToolsOnDemand)},
 		{"config.gitlab_auto_investigate", onOff(st.GitLabAutoInvestigate)},
 	}
 	m.cli.mu.Lock()

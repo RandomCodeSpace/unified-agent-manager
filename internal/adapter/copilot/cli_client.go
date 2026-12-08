@@ -18,13 +18,18 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
-// newSDKClient points the SDK at the installed CLI.
-func newSDKClient() (sdkClient, error) {
+// newSDKClient points the SDK at the installed CLI, which lists skills by
+// name only.
+func newSDKClient() (sdkClient, error) { return newSDKClientListing(true) }
+
+// newSDKClientListing is newSDKClient with the choice of skill list:
+// skillNames sets skillListBudget.
+func newSDKClientListing(skillNames bool) (sdkClient, error) {
 	path, err := resolveCopilot()
 	if err != nil {
 		return nil, err
 	}
-	return sdkClientAt(nativeCopilot(path), true), nil
+	return sdkClientAt(nativeCopilot(path), true, skillNames), nil
 }
 
 // installedCLI is the CLI binary newSDKClient starts now, and its file.
@@ -43,10 +48,13 @@ func installedCLI() (string, os.FileInfo, error) {
 // and turn on the features assisted permissions and decisions need, without changing the
 // service environment or the manual web terminal. export adds the local
 // usage export; a client that runs no model leaves it out, so it creates no
-// export file.
-func sdkClientAt(path string, export bool) sdkClient {
+// export file. skillNames sets skillListBudget.
+func sdkClientAt(path string, export, skillNames bool) sdkClient {
 	env := append(withFeatureFlag(withFeatureFlag(os.Environ(), "AUTO_APPROVAL"), "DECISIONS_API"), "HISTFILE="+os.DevNull, "HISTSIZE=0")
 	env = withDefault(env, wsMaxAge, "15")
+	if skillNames {
+		env = withDefault(env, skillListBudget, "1")
+	}
 	if owner := cliOwner(); owner != "" {
 		env = append(env, cliOwnerEnv+"="+owner)
 	}
@@ -76,6 +84,15 @@ func sdkClientAt(path string, export bool) sdkClient {
 // socket older than 15 s at reuse is replaced instead. Undocumented CLI
 // setting (1.0.103); the owner's own value wins.
 const wsMaxAge = "COPILOT_CLI_WEBSOCKET_MAX_CONNECTION_AGE_SECS"
+
+// skillListBudget is the CLI's budget, in characters, for describing skills
+// in every request (15,000 unless set). At 1 it describes none and lists
+// every skill by name, which the skill tool still invokes; the model finds
+// one by what it is for with skillSearch. The descriptions
+// filled the budget on any machine with a few dozen skills, in every call of
+// every Thread and subagent. 0 means unset to the CLI; the owner's own value
+// wins.
+const skillListBudget = "SKILL_CHAR_BUDGET"
 
 // withDefault returns env with key=value added unless env already sets key.
 func withDefault(env []string, key, value string) []string {

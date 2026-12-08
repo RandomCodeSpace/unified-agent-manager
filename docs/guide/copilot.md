@@ -262,9 +262,23 @@ record is too large to read whole lists only the loads in the part read.
 
 ## Skills
 
+However many skills are installed, a request carries only their names and
+one search tool, with nothing to set up. Copilot's own skill list describes
+skills in every request, up to 15,000 characters; UAM asks for names only,
+and Copilot stops naming them at about 5,000 characters. The agent finds a
+skill by what it does with the `skill_search` tool, which matches its words
+against the names and descriptions of the Thread's skills and answers with
+the best five. It then loads the one it wants with Copilot's skill tool, as
+before, so a loaded skill shows and counts as it always did. A skill the
+list leaves out is found and loaded the same way. The search covers the
+skills found when the conversation opened, so one installed later is
+searched from the Thread's next open. To get Copilot's described list back,
+turn off **Load tools and skills on demand** in **Settings → MCP servers**,
+which also removes the search tool, or start UAM with `SKILL_CHAR_BUDGET`
+set to the characters the list may use.
+
 A Thread can be offered only some of the skills Copilot finds
-for its folder, to save the context Copilot spends describing skills in
-every request (it fills a fixed budget, so only a short list saves much).
+for its folder; the others are neither named nor searched.
 Edit project sets the Project's list; a new Thread copies it when it
 starts, or picks its own on the Skills tab of the composer's Tools panel
 before its first message. A started Thread keeps its list, shown read-only
@@ -412,7 +426,12 @@ demand: UAM turns on Copilot's tool search for every Thread, model and
 subagent, however few tools there are, so no server's tool definitions
 are sent with each model call. The model is told the tools' names, searches
 for the one it needs, and the definitions it finds are loaded for the calls
-after that. **Tool loading** sets the
+after that. **Load tools and skills on demand**, the switch at the top of
+the page, is on unless you turn it off. Off, Copilot decides for itself
+which tool definitions each call carries, and describes skills itself
+(see [Skills](#skills)): Threads opened afterwards get its tool list, and
+its described skill list returns when the Copilot CLI next starts, until
+when they keep the skill search. **Tool loading** sets the
 server's `deferTools` in Copilot's configuration: **Default** leaves it
 unset and **On demand** (`auto`) says so outright, both loading the
 tools on demand, and

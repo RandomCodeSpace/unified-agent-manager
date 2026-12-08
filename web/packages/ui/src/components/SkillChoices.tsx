@@ -34,9 +34,9 @@ function useSkillOptions(projectId: string): Options {
 }
 
 /**
- * Which skills an agent is offered, besides uam's own: every skill, or only the ones checked. Copilot
- * describes skills within a fixed budget in every request and fills it from the rest, so only a short
- * list saves context. For a Thread (`thread`), absent `value` inherits the Project's list; picking
+ * Which skills an agent is offered, besides uam's own: every skill, or only the ones checked. A request
+ * carries a skill's name and no more, so the list is for what the agent may use, not for saving context.
+ * For a Thread (`thread`), absent `value` inherits the Project's list; picking
  * every skill while the Project has a list names every skill found now.
  */
 export function SkillChoices({
@@ -134,7 +134,7 @@ export function SkillChoices({
       )}
       <p id={`${id}-note`} className="text-caption text-muted">
         {skills && !every && `${effective.filter((n) => names.includes(n)).length} of ${names.length} offered. `}
-        uam&apos;s own skills are always offered; a short list saves the most context.
+        uam&apos;s own skills are always offered. A skill costs a request only its name.
         {thread && (reason ? ` ${reason}` : ' Fixed when the Thread starts. The Project default is in Edit project.')}
       </p>
     </div>

@@ -90,7 +90,15 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	disabled := p.disabledMCPServers()
 	rules, coauthor := p.git()
 	system := taskSystem + "\n\n" + rules
-	skillsOff := p.disabledSkills(ctx, req)
+	skills := p.discoverSkills(ctx, req)
+	skillsOff := disabledSkills(skills, req)
+	tools, search := uamTools, toolSearch()
+	if !p.describedSkills.Load() {
+		tools = slices.Concat(uamTools, skillSearch(skills, skillsOff))
+	}
+	if p.sendAll.Load() {
+		search = nil
+	}
 	if req.Instructions != "" {
 		system += "\n\n" + req.Instructions
 	}
@@ -119,7 +127,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 				Models:          models,
 			},
 			GitHub:        copilot.SessionGitHubOptions{Capi: capi},
-			Tools:         copilot.SessionToolOptions{Definitions: uamTools, LargeOutput: largeOutput(), Search: toolSearch()},
+			Tools:         copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: search},
 			SystemMessage: systemMessage(system, req.OutputStyle),
 			Git:           copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
 			Events:        copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
@@ -146,7 +154,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		sess, err = client.ResumeSession(ctx, req.ConversationID, &copilot.ResumeSessionOptions{
 			WorkingDirectory: req.Workdir,
 			Inference:        copilot.SessionInferenceOptions{Providers: providers, Models: models},
-			Tools:            copilot.SessionToolOptions{Definitions: uamTools, LargeOutput: largeOutput(), Search: toolSearch()},
+			Tools:            copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: search},
 			SystemMessage:    systemMessage(system, req.OutputStyle),
 			Git:              copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
 			Events:           copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},

@@ -206,6 +206,11 @@ type Settings struct {
 	// SuggestReplies is false when replies to send next are not offered
 	// after a turn (assist.go); omitted while they are, the default.
 	SuggestReplies *bool `json:"suggest_replies,omitempty"`
+	// ToolsOnDemand is false when every request carries the runtime's own
+	// lists of tool definitions and skill descriptions
+	// (agentapi.ToolsOnDemandUser); omitted while they are kept out until
+	// the model searches for one, the default.
+	ToolsOnDemand *bool `json:"tools_on_demand,omitempty"`
 	// CompactionThreshold is the share of the context, in percent, at which
 	// a Task's conversation starts compacting; omitted for the provider
 	// default, store.DefaultCompactionThreshold.
