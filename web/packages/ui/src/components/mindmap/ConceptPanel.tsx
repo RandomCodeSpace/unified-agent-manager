@@ -221,7 +221,7 @@ function ConceptDetail({
                 key={id}
                 variant="secondary"
                 size="sm"
-                className="max-w-full text-error"
+                className="max-w-full text-warning"
                 onClick={() => onSelect(id)}
               >
                 <Zap aria-hidden="true" className="size-3.5 shrink-0" />
@@ -342,7 +342,7 @@ function AskResults({
                   key={`${l.a}:${l.b}`}
                   className="flex items-start gap-1.5 rounded-sm bg-tint-well px-2.5 py-2 text-caption text-ink"
                 >
-                  <Zap aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-error" />
+                  <Zap aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warning" />
                   <span>
                     {normalized.byId[l.a].label} <span className="text-muted">vs</span> {normalized.byId[l.b].label}
                   </span>

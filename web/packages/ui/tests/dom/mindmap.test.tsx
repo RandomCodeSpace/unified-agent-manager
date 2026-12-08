@@ -47,22 +47,177 @@ describe('mind map', () => {
     expect(window.location.hash).toBe('#mindmap');
   });
 
-  test('the map draws every concept as a button; selecting one opens its details and selecting it again closes them', async () => {
+  test('the map opens on the heaviest concept between its three groups, and its details open only when it is selected', async () => {
     const { user } = renderMindMap();
-    const map = await screen.findByRole('group', { name: 'Concept map' });
-    const star = within(map).getByRole('button', { name: /^Keep pull requests small and focused, / });
-    expect(star.getAttribute('aria-pressed')).toBe('false');
+    const centre = within(await screen.findByRole('group', { name: 'In focus' })).getByRole('button');
+    expect(centre.textContent).toContain('Keep pull requests small and focused');
+    expect(centre.getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
 
-    await user.click(star);
-    expect(star.getAttribute('aria-pressed')).toBe('true');
+    // The oldest concept builds on nothing; the link to a later one runs towards it.
+    expect(within(screen.getByRole('group', { name: 'Builds on' })).getByText('Nothing yet.')).toBeTruthy();
+    const later = within(screen.getByRole('group', { name: 'Leads to' })).getByRole('button');
+    expect(later.textContent).toContain('Test observable behavior over implementation details');
+    expect(later.getAttribute('data-link')).toBe('related');
+    expect(later.className).not.toContain('border-dashed');
+
+    // A tension is dashed and says so in words, not only in its tone.
+    const tension = within(screen.getByRole('group', { name: 'In tension with' })).getByRole('button');
+    expect(tension.textContent).toContain('Prototype end-to-end before hardening edges');
+    expect(tension.getAttribute('data-link')).toBe('tension');
+    expect(tension.className).toContain('border-dashed');
+    expect(tension.textContent).toContain('in tension with the focus');
+    const row = within(screen.getByRole('region', { name: 'All concepts' })).getByRole('button', {
+      name: 'Prototype end-to-end before hardening edges, 2 links, in tension with the focus',
+    });
+    expect(row.getAttribute('data-link')).toBe('tension');
+    expect(row.querySelector('i')?.className).toContain('border-dashed');
+
+    await user.click(centre);
+    expect(centre.getAttribute('aria-pressed')).toBe('true');
     const details = screen.getByRole('complementary', { name: 'Details' });
     expect(within(details).getByRole('heading', { name: 'Keep pull requests small and focused' })).toBeTruthy();
 
-    star.focus();
+    // Selecting it again closes the details; the focus stays where it was.
+    centre.focus();
     await user.keyboard('{Enter}');
-    expect(star.getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
+    expect(within(screen.getByRole('group', { name: 'In focus' })).getByRole('button').textContent).toContain(
+      'Keep pull requests small and focused',
+    );
+  });
+
+  test('a neighbour or an index row moves the focus there and extends the trail, and the trail leads back', async () => {
+    const { user } = renderMindMap();
+    const inFocus = () => within(screen.getByRole('group', { name: 'In focus' })).getByRole('button').textContent;
+    const names = (group: string) =>
+      within(screen.getByRole('group', { name: group }))
+        .queryAllByRole('button')
+        .map((b) => b.querySelector('span > span:nth-of-type(1)')?.textContent);
+    const trail = () => within(screen.getByRole('navigation', { name: 'Trail' }));
+
+    await user.click(within(await screen.findByRole('group', { name: 'Leads to' })).getByRole('button'));
+    expect(inFocus()).toContain('Test observable behavior over implementation details');
+    expect(names('Builds on')).toEqual([
+      'Keep pull requests small and focused',
+      'Validate wire data at the system boundary',
+    ]);
+    expect(names('Leads to')).toEqual([
+      'Never silently retry non-idempotent writes',
+      'How much state belongs in URL fragments vs local storage?',
+    ]);
+    expect(names('In tension with')).toEqual([
+      'Prototype end-to-end before hardening edges',
+      'Defer heavy dependencies out of the startup bundle',
+    ]);
+    expect(trail().getByRole('button', { name: 'Keep pull requests small and focused' })).toBeTruthy();
+    expect(trail().getByText('Test observable behavior over implementation details').getAttribute('aria-current')).toBe(
+      'location',
+    );
+    // The details follow the focus.
+    const details = () => within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(
+      details().getByRole('heading', { name: 'Test observable behavior over implementation details' }),
+    ).toBeTruthy();
+
+    const index = within(screen.getByRole('region', { name: 'All concepts' }));
+    expect(
+      index
+        .getByRole('button', { name: 'Test observable behavior over implementation details, 6 links' })
+        .getAttribute('aria-current'),
+    ).toBe('true');
+    expect(
+      index.getByRole('button', { name: 'Keep pull requests small and focused, 2 links, linked to the focus' }),
+    ).toBeTruthy();
+    await user.click(index.getByRole('button', { name: 'Pause background canvas loops when idle, 2 links' }));
+    expect(inFocus()).toContain('Pause background canvas loops when idle');
+    expect(details().getByRole('heading', { name: 'Pause background canvas loops when idle' })).toBeTruthy();
+    expect(
+      trail()
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Keep pull requests small and focused', 'Test observable behavior over implementation details']);
+
+    await user.click(trail().getByRole('button', { name: 'Keep pull requests small and focused' }));
+    expect(inFocus()).toContain('Keep pull requests small and focused');
+    expect(trail().getByText('Keep pull requests small and focused').getAttribute('aria-current')).toBe('location');
+    expect(
+      trail()
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Test observable behavior over implementation details', 'Pause background canvas loops when idle']);
+
+    // A concept opened from the details joins the trail too.
+    await user.click(details().getByRole('button', { name: 'Prototype end-to-end before hardening edges' }));
+    expect(inFocus()).toContain('Prototype end-to-end before hardening edges');
+    expect(trail().getAllByRole('button')).toHaveLength(3);
+  });
+
+  test('a single concept stands in focus with three empty groups', async () => {
+    vi.spyOn(api, 'mindMapGraph').mockResolvedValueOnce({
+      themes: [{ id: 'work', label: 'How I work' }],
+      concepts: [
+        {
+          id: 'only',
+          label: 'Write the test first',
+          theme: 'work',
+          kind: 'principle',
+          scope: 'global',
+          weight: 2,
+          first_seen: '2026-09-05',
+          last_seen: '2026-09-06',
+          evidence_count: 2,
+          evolution: null,
+          evidence: null,
+        },
+      ],
+      links: null,
+      range: { start: '2026-09-05', end: '2026-09-06' },
+    });
+    const { user } = renderMindMap();
+    const centre = within(await screen.findByRole('group', { name: 'In focus' })).getByRole('button');
+    expect(centre.textContent).toContain('Write the test first');
+    expect(screen.getAllByText('Nothing yet.')).toHaveLength(2);
+    expect(screen.getByText('No tensions.')).toBeTruthy();
+    expect(screen.getByText('1 concept')).toBeTruthy();
+    expect(screen.getByText('0 links')).toBeTruthy();
+    expect(within(screen.getByRole('navigation', { name: 'Trail' })).queryByRole('button')).toBeNull();
+
+    await user.click(centre);
+    expect(
+      within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', {
+        name: 'Write the test first',
+      }),
+    ).toBeTruthy();
+  });
+
+  test('the day slider shows the map as of that day, and Ask the map lists its results beside the focus', async () => {
+    const { user } = renderMindMap();
+    const index = within(await screen.findByRole('region', { name: 'All concepts' }));
+    expect(screen.getByText('9 concepts')).toBeTruthy();
+    expect(index.getAllByRole('button')).toHaveLength(9);
+
+    // Day 0: only the concept first seen on the first day, with no later concept to lead to.
+    fireEvent.change(screen.getByRole('slider', { name: 'Show the map as of a day' }), { target: { value: '0' } });
+    expect(screen.getByText('1 concept')).toBeTruthy();
+    expect(index.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getAllByText('Nothing yet.')).toHaveLength(2);
+    fireEvent.change(screen.getByRole('slider', { name: 'Show the map as of a day' }), { target: { value: '92' } });
+    expect(index.getAllByRole('button')).toHaveLength(9);
+
+    await user.type(screen.getByRole('searchbox', { name: 'Ask the map' }), 'canvas{Enter}');
+    const details = within(await screen.findByRole('complementary', { name: 'Details' }));
+    expect(details.getByRole('button', { name: /Pause background canvas loops when idle/ })).toBeTruthy();
+    // The focus stays; in the index the results stand out from the rest.
+    expect(within(screen.getByRole('group', { name: 'In focus' })).getByRole('button').textContent).toContain(
+      'Keep pull requests small and focused',
+    );
+    expect(index.getByRole('button', { name: /^Pause background canvas loops when idle/ }).className).toContain(
+      'text-ink',
+    );
+    expect(index.getByRole('button', { name: /^Keep pull requests small and focused/ }).className).toContain(
+      'text-muted',
+    );
   });
 
   test('answering an inbox card posts the option, updates state, and supports undo', async () => {
