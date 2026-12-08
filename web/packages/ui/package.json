@@ -31,11 +31,7 @@
     "remark-parse": "11.0.0",
     "remark-rehype": "11.1.2",
     "tailwind-merge": "3.7.0",
-    "three": "0.187.0",
     "unified": "11.0.5"
-  },
-  "devDependencies": {
-    "@types/three": "0.187.0"
   },
   "peerDependencies": {
     "react": "19.3.1",

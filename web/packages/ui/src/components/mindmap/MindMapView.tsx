@@ -15,10 +15,10 @@ import { BAR_BOX, Note, Skeleton, Spinner, VIEW_BAR, WorkingMark } from '../comm
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { InboxView } from './InboxView';
+import { MapView } from './MapView';
 import { RunNowDialog } from './RunNowDialog';
 import { RulesView } from './RulesView';
 import { RunsView } from './RunsView';
-import { SphereView } from './SphereView';
 import { TimelineView } from './TimelineView';
 import { normalizeGraph, type NormalizedGraph } from './graph';
 import type { MindMapFocus, MindMapResource, MindMapTab, MindMapToast } from './types';
@@ -381,9 +381,8 @@ export function MindMapView({
         ) : (
           <>
             <section aria-label="Map" className={cn('min-h-0 flex-1 flex-col', tab === 'map' ? 'flex' : 'hidden')}>
-              <SphereView
+              <MapView
                 normalized={normalized}
-                active={tab === 'map'}
                 focus={focus}
                 rules={rulesData.rules}
                 onFocus={setFocus}

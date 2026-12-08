@@ -7,7 +7,7 @@ import type {
   MindMapWireGraph,
 } from '../../api';
 
-/** The map's own theme colours — kept exclusively for the 3D map and its legend; all chrome stays neutral. */
+/** The map's own theme colours, for its dots and legends; all chrome stays neutral. */
 export const THEME_COLORS: Readonly<Record<string, string>> = {
   work: '#6ea8ff',
   values: '#3ddc97',
