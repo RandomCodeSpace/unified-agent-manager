@@ -21,7 +21,6 @@ builds:
       - -s -w -X github.com/RandomCodeSpace/unified-agent-manager/internal/version.Override={{ .Version }}
     goos:
       - linux
-      - darwin
     goarch:
       - amd64
       - arm64

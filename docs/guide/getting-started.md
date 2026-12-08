@@ -103,7 +103,7 @@ the unit's service finds the single-instance lock taken, so it gives up
 that way; a service stopped with `uam web stop` is not restarted.
 `uam web` while the unit's service runs shows that service, and `uam web
 stop` stops either one. uam never changes a `uam-web.service` it did not
-write. Without a systemd user manager (WSL, containers, macOS) nothing is
+write. Without a systemd user manager (WSL, containers) nothing is
 installed and `uam web` starts as before.
 
 `uam web status` shows the boot service: unavailable on this host (no

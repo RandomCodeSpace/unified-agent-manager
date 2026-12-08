@@ -155,9 +155,7 @@ UAM_WEB_TEST_BIN=/absolute/path/to/uam go test ./internal/cli -run '^TestWebServ
 
 The PTY fixture here tests daemon detachment and the token prompt; it does not
 implement a UAM terminal harness. Linux distro CI runs the same static binary
-and CLI tests. macOS CI checks the runtime directory, process identity, web
-startup failure paths, and CLI behavior. The `/proc` launcher-detachment test
-is Linux-only.
+and CLI tests. The `/proc` launcher-detachment test is Linux-only.
 
 ## Environment sensitivities
 

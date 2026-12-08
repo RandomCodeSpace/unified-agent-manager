@@ -92,7 +92,7 @@ from `@github/copilot` on npm when npm installed the CLI, and from the
 published GitHub releases otherwise. UAM updates a CLI that npm installed
 globally, with an npm whose global folder the service user can write, and a
 standalone `copilot` binary (the install script, a Homebrew cask, or one
-placed by hand) in a folder the service user can write, on Linux and macOS;
+placed by hand) in a folder the service user can write;
 otherwise Settings says why, and the CLI is updated the way it was installed.
 An update first stages the release in a temporary folder, with npm or from the
 release archive for this platform checked against the release's

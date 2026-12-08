@@ -626,9 +626,9 @@ jobs:
         shell: bash
         run: |
           mapfile -t archives < <(find dist -maxdepth 1 -type f -name 'uam_*.tar.gz' -print | sort)
-          test "${#archives[@]}" -eq 4
+          test "${#archives[@]}" -eq 2
           for archive in "${archives[@]}"; do
-            basename "${archive}" | grep -Eq '^uam_.+_(linux|darwin)_(amd64|arm64)\.tar\.gz$'
+            basename "${archive}" | grep -Eq '^uam_.+_linux_(amd64|arm64)\.tar\.gz$'
             tar -tzf "${archive}" | grep -Eq '(^|/)uam$'
           done
           linux_archive="$(find dist -maxdepth 1 -type f -name 'uam_*_linux_amd64.tar.gz' -print -quit)"
@@ -638,45 +638,6 @@ jobs:
           binary="$(find /tmp/uam-release-smoke -type f -name uam -print -quit)"
           test -n "${binary}"
           "${binary}" version | grep -E '.+'
-
-      - name: Save Go caches
-        if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.go.outputs.cache-path }}
-          key: ${{ steps.go.outputs.cache-key }}
-
-  darwin-native:
-    name: Darwin-native lifecycle and version smoke
-    if: github.ref_type != 'tag' && github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: web
-    runs-on: macos-26
-    timeout-minutes: 8
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        id: go
-        uses: ./.github/actions/go
-        with:
-          cache: darwin
-
-      - name: Download web assets
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ci-web-assets
-          path: internal/web/dist
-
-      - name: Run web runtime and lifecycle tests
-        run: go test -race -count=1 -timeout=4m ./internal/daemonruntime ./internal/cli ./internal/web -run 'Test(Web|Main|RunDefaults|OnlyCopilot|TerminalCommands|Acceptance.*(Daemon|Spawn)|VerifyDir|EnsureDir|DefaultDir|ProcStartTime)'
-
-      - name: Build and run version command
-        env:
-          CGO_ENABLED: "0"
-        run: |
-          go build -tags copilot_no_inprocess -o "${RUNNER_TEMP}/uam" ./cmd/uam
-          "${RUNNER_TEMP}/uam" version | grep -E '.+'
 
       - name: Save Go caches
         if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
@@ -753,7 +714,7 @@ jobs:
   ci:
     name: ci
     if: ${{ always() }}
-    needs: [web, web-tests, lint, test-race, test-aimock, test-ui, coverage, quality-gate, build-artifacts, distros, snapshot, darwin-native, govulncheck, gosec, dependency-review]
+    needs: [web, web-tests, lint, test-race, test-aimock, test-ui, coverage, quality-gate, build-artifacts, distros, snapshot, govulncheck, gosec, dependency-review]
     runs-on: ubuntu-latest
     steps:
       - name: Require every job to pass
