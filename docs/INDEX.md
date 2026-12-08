@@ -70,7 +70,7 @@ Query or fetch sections with `./scripts/docs`:
 
 | WikiLink | File | Lines | Status | Summary | Topics |
 |---|---|---:|---|---|---|
-| [[testing/overview]] | [docs/testing/overview.md](testing/overview.md) | 184 | current | Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack. | testing, e2e, playwright, aimock, coverage, vitest |
+| [[testing/overview]] | [docs/testing/overview.md](testing/overview.md) | 187 | current | Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack. | testing, e2e, playwright, aimock, coverage, vitest |
 | [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | 349 | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
 
 ## Contributing & Releases

@@ -54,7 +54,10 @@ model replaced by aimock (`@copilotkit/aimock`, pinned in `web/package.json`),
 a local mock of the OpenAI API. Each test gets an empty `HOME` and no GitHub
 tokens, so it uses no Copilot account. Without
 `UAM_AIMOCK_E2E=1` the tests skip; with it, a missing `copilot`, `node` or
-aimock fails them. `UAM_AIMOCK_CLI` overrides the path of aimock's `cli.js`.
+aimock fails them. `UAM_AIMOCK_CLI` overrides the path of aimock's `cli.js`. The suite serves its fixtures through
+`internal/adapter/copilot/testdata/aimock-serve.mjs`, not aimock's own CLI:
+the Copilot CLI ends each request with a reminder naming the tools behind
+tool search, and the script matches a fixture's prompt and tool result past it.
 
 ## Browser regression pack
 
