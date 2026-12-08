@@ -66,7 +66,11 @@ test('the Map puts the heaviest concept in focus between what it builds on and l
   await expect(tension).toContainText(RIVAL);
   await expect(page.getByRole('complementary', { name: 'Details' })).toBeHidden();
 
-  // Wide: earlier concept on the left, later one on the right, the tension below.
+  // Wide: earlier concept on the left, later one on the right, the tension below. With the sidebar open (it opens
+  // by itself once the pack has Threads) a 1280px window leaves the map too narrow for columns, so it is closed.
+  const hide = page.getByRole('button', { name: 'Hide sidebar' });
+  if (await hide.isVisible()) await hide.click();
+  await expect(hide).toBeHidden();
   let [c, l, r, t] = [await box(centre), await box(on), await box(to), await box(tension)];
   expect(l.x + l.width).toBeLessThan(c.x);
   expect(r.x).toBeGreaterThan(c.x + c.width);
