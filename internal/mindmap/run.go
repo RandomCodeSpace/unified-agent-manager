@@ -650,7 +650,7 @@ func (s *Store) Accept(ids []int64, undo bool) (int64, error) {
 		return 0, nil
 	}
 	ph, args := in(ids)
-	query := "update cards set answer = recommended where locked = 0 and answer is null and id in (" + ph + ")"
+	query := "update cards set answer = recommended where locked = 0 and answer is null and id in (" + ph + ")" // #nosec G202 -- only "?" placeholders are joined in; the values are bound.
 	if undo {
 		query = "update cards set answer = null where locked = 0 and answer = recommended and id in (" + ph + ")"
 	}
@@ -984,7 +984,7 @@ func storeBatch(tx *sql.Tx, runID int64, bid string, ids []string, out batchOut,
 	}
 	prompts := map[string]pr{}
 	ph, args := in(ids)
-	rows, err := tx.Query("select id, text, project from prompts where id in ("+ph+")", args...)
+	rows, err := tx.Query("select id, text, project from prompts where id in ("+ph+")", args...) // #nosec G202 -- only "?" placeholders are joined in; the values are bound.
 	if err != nil {
 		return err
 	}

@@ -53,9 +53,6 @@ func Mask(ctx context.Context, texts []string) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	if err := os.Chmod(tmp, 0o700); err != nil {
-		return nil, err
-	}
 
 	src := filepath.Join(tmp, "in")
 	if err := os.Mkdir(src, 0o700); err != nil {

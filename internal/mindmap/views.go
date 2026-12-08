@@ -454,7 +454,7 @@ func (s *Store) Inbox() ([]InboxCard, error) {
 			ph, args := in(units)
 			rows, err := s.db.Query(`select `+evidenceCols+`, u.id, u.kind, p.context,
 				coalesce(nullif(p.thread_title, ''), nullif(p.project, ''), 'Untitled')
-				from units u join prompts p on p.id = u.prompt_id where u.id in (`+ph+`) order by p.ts, u.id`, args...)
+				from units u join prompts p on p.id = u.prompt_id where u.id in (`+ph+`) order by p.ts, u.id`, args...) // #nosec G202 -- only "?" placeholders are joined in; the values are bound.
 			if err != nil {
 				return nil, err
 			}
