@@ -11,6 +11,7 @@ import {
   recallSnapshot,
   snapshotFacts,
   snapshotSections,
+  stampAt,
   tallyWords,
   todoCue,
   todoDetail,
@@ -313,6 +314,11 @@ test("a ledger row's stamp: its state and time, the turn that changed it; the se
   assert.equal(stamp('pending', 'x', 1), 'added 13:58 · turn 1');
   assert.equal(stamp('in_progress', 'x'), 'in progress since 13:58');
   assert.equal(stamp('pending'), 'added');
+  // A row to do stamps when the agent added it, when the provider says; any other state, and a row without it, when uam saw the change.
+  const born = (status, created_at) => stampAt({ todo: row('a', status, { created_at }), at: 'seen', removed: false });
+  assert.equal(born('pending', 'T0'), 'T0');
+  assert.equal(born('pending'), 'seen');
+  assert.equal(born('done', 'T0'), 'seen');
   const at = (m) => `2026-10-22T13:${String(m).padStart(2, '0')}:00Z`;
   const ledger = (id, status, at, turn) => ({ todo: row(id, status), at, turn, removed: false });
   const sections = ledgerSections([
@@ -381,6 +387,23 @@ test("rails: one lane per row waited on, loops beside the rows, a blocked row's 
   assert.equal(r.lanes, Math.max(...all.map((s) => s.lane)) + 1);
 });
 
+test('rails: a row to do that waits on an open row has a plain link, whatever that row is at; only a blocked row waits in its own kind', () => {
+  const kinds = (status, ...deps) =>
+    todoLinks([row('a', deps[0]), row('b', deps[1]), row('c', status, { depends_on: ['a', 'b'] })])
+      .links.sort((x, y) => x.from - y.from)
+      .map((l) => l.kind);
+  assert.deepEqual(kinds('pending', 'in_progress', 'blocked'), ['link', 'link']);
+  assert.deepEqual(kinds('pending', 'pending', 'done'), ['link', 'link']);
+  assert.deepEqual(kinds('blocked', 'in_progress', 'done'), ['wait', 'link']);
+  // Among the open rows a reader puts on rails, a ready row to do (all it depends on done) has no link at all.
+  const open = [
+    row('b', 'in_progress'),
+    row('w', 'pending', { depends_on: ['b'] }),
+    row('r', 'pending', { depends_on: ['a'] }),
+  ];
+  assert.deepEqual(todoLinks(open).links, [{ from: 0, to: 1, lane: 0, kind: 'link' }]);
+});
+
 test('rails: a ring through three rows is one loop; links past the lanes are counted, not drawn', () => {
   const ring = todoLinks([
     row('a', 'pending', { depends_on: ['c'] }),
@@ -397,6 +420,22 @@ test('rails: a ring through three rows is one loop; links past the lanes are cou
   assert.equal(r.lanes, MAX_LANES);
   assert.equal(r.links.length + r.hidden, MAX_LANES + 2);
   assert.equal(r.hidden, 2);
+});
+
+test('the ledger says which turn first held each row, whatever changed it since', () => {
+  const rec = (id, todos) => ({ timing_id: id, ended_at: '2026-10-27T10:00:00Z', todos, counts: {} });
+  const timings = [{ id: 't1' }, { id: 't2' }];
+  const history = {
+    live: {
+      known: true,
+      touched: true,
+      todos: [row('a', 'done'), row('b', 'in_progress'), row('c', 'pending')],
+      counts: {},
+    },
+    turns: [rec('t1', [row('a', 'pending')]), rec('t2', [row('a', 'done'), row('b', 'pending')])],
+  };
+  const added = Object.fromEntries(todoLedger(history, timings).map((r) => [r.todo.id, r.added]));
+  assert.deepEqual(added, { a: 1, b: 2, c: undefined });
 });
 
 test('the ledger counts a row seen done in one turn and open in a later one as reopened, unless uam counted more', () => {
@@ -505,6 +544,15 @@ test("a row's detail: the rows it waits on and unblocks, and its history from th
   ]);
   // Without records, the row's own state.
   assert.deepEqual(todoDetail(rows[2], rows).history, [{ word: 'added', at: undefined }]);
+  // "added" is when the agent added the row, when the provider says, over when uam first saw it.
+  const born = { ...rows[1], created_at: 'T0' };
+  assert.deepEqual(
+    todoDetail(born, rows, history).history.map((s) => s.at),
+    ['T0', 'T1b', 'T3', 'T4'],
+  );
+  assert.deepEqual(todoDetail({ ...rows[2], created_at: 'T0', changed_at: 'T9' }, rows).history, [
+    { word: 'added', at: 'T0' },
+  ]);
   assert.equal(firstLine('  Review the edge cases\nwith two reviewers'), 'Review the edge cases');
   assert.equal(firstLine(' \n'), undefined);
 });

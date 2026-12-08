@@ -122,7 +122,7 @@ const LOOKS = [
   [
     'components/Todos.tsx',
     /const RAIL: Record<TodoLink\['kind'\], string> = \{ loop: 'text-accent'/,
-    "a loop's rail on the todo board is in accent",
+    "a loop's rail beside the todo list is in accent",
   ],
   ['components/Plan.tsx', /\bborder-[bt]\b/, 'the plan reader has no hairlines', false],
   ['components/ui/panel.tsx', /\bborder-[bt]\b/, "the anchored reader's parts have no hairlines", false],
@@ -332,11 +332,6 @@ const LOOKS = [
     'components/Todos.tsx',
     /\{now && <span className="[^"]*\btext-accent">now<\/span>\}/,
     'the row the work is at is marked "now" in accent',
-  ],
-  [
-    'components/Todos.tsx',
-    /const CARD: Record<TodoStatus, string> = \{[^}]*\bblocked: 'border-warning'/,
-    'a blocked card on the board takes the warning border',
   ],
   [
     'components/Changes.tsx',

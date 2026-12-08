@@ -196,7 +196,7 @@ approvals, WSP workspace (changes, git, terminal, GitLab), SET settings.
 | ACT-20 | `/plan` → "Plan ready" above composer, Thread Needs answer; Read plan; Approve plan sends the staged action; typed… | none | spec: activity-agents.spec.ts (revise, approve, leave planning) |
 | ACT-21 | The live todo list on the status line: one sentence, "1 of 3 done · 1 in progress · 1 blocked", the reader by In progress/Blocked/To do/Done | todos.test.mjs, status-line.test.tsx | spec: activity-agents.spec.ts |
 | ACT-22 | A turn that changed the list keeps it on its outcome bar; "N turns" opens the todo history; both survive a reload | todos.test.mjs | spec: activity-agents.spec.ts (outcome bar; history and reload planned) |
-| ACT-23 | Dependency rails and the graph/board view built from `todo_deps` | todo-graph.test.mjs | spec: act-thread-tools.spec.ts |
+| ACT-23 | Dependency rails built from `todo_deps`: a row to do that waits on an open row has a rail and says what it waits on, a ready one has neither; a row opens to read its description and when it was added | todos.test.mjs, status-line.test.tsx | spec: act-thread-tools.spec.ts |
 | ACT-24 | Subagents: chip on the turn line, live rows at the foot, a row opens the subagent's own transcript at… | subagents.test.mjs, subagent-transcript.test.mjs, state.test.mjs | spec: activity-agents.spec.ts |
 | ACT-25 | A subagent waiting on permission reads "Needs permission: <tool>" and is answered like the Thread; yolo covers it | none | spec: act-subagents.spec.ts |
 | ACT-26 | A subagent's stalled model request is cancelled after 3 min; a stopped subagent's tool time ends | Go adapter tests | spec: act-subagents.spec.ts (stopped subagent); the stalled request planned (needs a clock: the bound is 3 min) |

@@ -72,6 +72,7 @@ import { fusionStep, reviews } from '../lib/fusion';
 import {
   ledgerSections,
   ledgerStamp,
+  stampAt,
   tallyWords,
   todoLedger,
   todoLine,
@@ -592,10 +593,11 @@ export const StatusLine = memo(
       name: (t) => byId.get(t.id)?.todo.agent ?? names.get(t.agent_id ?? ''),
       stamp: (t) => {
         const r = byId.get(t.id);
+        const at = r && stampAt(r);
         return (
           r && (
             <>
-              {ledgerStamp(r, r.at ? clockTime(r.at) : '')}
+              {ledgerStamp(r, at ? clockTime(at) : '')}
               {r.removed && <span className="text-muted"> · removed from the list since</span>}
             </>
           )

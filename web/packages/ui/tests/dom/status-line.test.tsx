@@ -477,6 +477,49 @@ test('open rows that wait on others are one list by stage with rails beside it, 
   expect([...rails].map((g) => g.getAttribute('data-kind'))).toEqual(['loop', 'loop']);
 });
 
+test('a row to do that waits on an open row has a plain rail and one whose dependencies are done has none; a row opens to read its description and when the agent added it', async () => {
+  const user = userEvent.setup();
+  const todos: Todo[] = [
+    { id: 'a', title: 'Plan the pages', status: 'done' },
+    { id: 'b', title: 'Build the index page', status: 'in_progress' },
+    { id: 'w', title: 'Write the tests', status: 'pending', depends_on: ['b'] },
+    { id: 'r', title: 'Draft the README', status: 'pending', depends_on: ['a'] },
+    {
+      id: 'n',
+      title: 'Tag the release',
+      status: 'pending',
+      note: 'Sign the tag',
+      created_at: at(7),
+      changed_at: at(2),
+    },
+  ];
+  render(draw(withTodos(listOf(todos))));
+  await user.click(screen.getByRole('button', { name: /Show the list$/ }));
+  const reader = await screen.findByRole('dialog', { name: 'Todo' });
+  expect(
+    within(reader)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent),
+  ).toEqual([
+    'Build the index pagenow, In progress',
+    'Tag the release, To do',
+    'Draft the README, To do',
+    'Write the tests, To do, waits on Build the index page',
+    'Plan the pages, Done',
+  ]);
+  // Only the wait on a row not done is drawn, as a plain link: the warning kind is a blocked row's.
+  const rails = reader.querySelectorAll('svg[aria-hidden] > g');
+  expect([...rails].map((g) => g.getAttribute('data-kind'))).toEqual(['link']);
+  // A row with a description alone opens: no dependencies, its description, then when it was added.
+  const tag = within(reader).getByRole('button', { name: /^Tag the release/ });
+  expect(tag.closest('li')!.textContent).not.toContain('Sign the tag');
+  await user.click(tag);
+  const detail = tag.closest('li')!;
+  expect(within(detail).getByText('Sign the tag')).toBeTruthy();
+  expect([...detail.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['History']);
+  expect(detail.querySelector('dd')!.textContent).toBe(`added ${clock(at(7))}`);
+});
+
 test('Done shows its newest rows first and only the newest few until Show all', async () => {
   const user = userEvent.setup();
   const done = Array.from({ length: 10 }, (_, i): Todo => ({ id: `d${i}`, title: `Done ${i}`, status: 'done' }));
@@ -489,74 +532,6 @@ test('Done shows its newest rows first and only the newest few until Show all', 
   );
   await user.click(section.getByRole('button', { name: 'Show all 10' }));
   expect(section.getAllByRole('listitem')).toHaveLength(10);
-});
-
-test('with the Board setting the reader draws the rows on a board: turns across from the kept records, agents down, a card opening its row', async () => {
-  localStorage.setItem('uam.todoGraph', 'graph');
-  try {
-    const user = userEvent.setup();
-    const first = {
-      id: 'turn-0',
-      user_item_id: 'u0',
-      state: 'completed',
-      started_at: new Date(start - 600_000).toISOString(),
-      ended_at: new Date(start - 300_000).toISOString(),
-    } as TurnTiming;
-    const todos = rows([{}, { depends_on: ['a'] }, { depends_on: ['a', 'd'] }, { depends_on: ['c'] }]);
-    const turns: TodoHistory['turns'] = [
-      {
-        timing_id: 'turn-0',
-        ended_at: first.ended_at!,
-        intent: 'Planning the pages',
-        todos: [todos[0], todos[1]],
-        counts: {},
-      },
-    ];
-    const todoHistory = vi.fn(async () => ({ live: listOf(todos), turns }));
-    render(draw(withTodos(listOf(todos), 'Working on the site', { turn_timings: [first, timing] }), { todoHistory }));
-    await user.click(screen.getByRole('button', { name: /Show the list$/ }));
-    const reader = await screen.findByRole('dialog', { name: 'Todo' });
-    expect(todoHistory).toHaveBeenCalledTimes(1);
-    const board = await within(reader).findByRole('group', { name: 'Todo board' });
-    await waitFor(() => expect(within(board).getByText(`Turn 1 · ${clock(first.started_at)}`)).toBeTruthy());
-    expect(within(board).getByText('“Planning the pages”')).toBeTruthy();
-    expect(within(board).getByText(`Turn 2 · ${clock(timing.started_at)}`)).toBeTruthy();
-    // The grid in reading order after the arrows and the corner: the turn heads, then per lane its name and one cell per turn.
-    const cells = [...board.children]
-      .slice(2)
-      .map(
-        (c) =>
-          [...c.querySelectorAll('[data-card]')].map((card) => card.getAttribute('data-card')).join(',') ||
-          c.textContent,
-      );
-    expect(cells).toEqual([
-      `Turn 1 · ${clock(first.started_at)}“Planning the pages”`,
-      `Turn 2 · ${clock(timing.started_at)}`,
-      'Main agent',
-      'a',
-      'c,d',
-      'Index page writersubagent',
-      'b',
-      '',
-    ]);
-    expect(within(reader).getByText('2 turns · 4 links')).toBeTruthy();
-    // No rails, no sections; each card names what it waits on.
-    expect(within(reader).queryAllByRole('region')).toEqual([]);
-    const card = within(board).getByRole('button', { name: /^Sign in to the registry/ });
-    expect(card.textContent).toContain(', Blocked, waits on Build the about page');
-    await user.click(card);
-    expect(card.getAttribute('aria-expanded')).toBe('true');
-    expect([...reader.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['Waits on', 'Unblocks', 'History']);
-    // A link in the detail picks that card.
-    await user.click(within(reader.querySelector('dd')!).getByRole('button', { name: /^Build the about page/ }));
-    expect(
-      within(board)
-        .getByRole('button', { name: /^Build the about page/ })
-        .getAttribute('aria-expanded'),
-    ).toBe('true');
-  } finally {
-    localStorage.removeItem('uam.todoGraph');
-  }
 });
 
 test('a phone gets the list as a sheet that repeats the blocks, with a close button and no key hints', async () => {

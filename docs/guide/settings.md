@@ -68,4 +68,3 @@ Stored in `localStorage` for this browser only:
 - **Notifications**: browser push notifications when a Thread needs you or finishes (see [[guide/running-the-service#Notifications]]).
 - **Theme**: `Light`, `Dark`, or `Match system` (default; see [[design/foundations#Theme]]).
 - **Motion**: `Always on` (desktop default) or `Match system` (touch default; see [[design/motion-accessibility-csp#Motion]]).
-- **Todo dependencies**: `Rails` (default) or `Board` view in the todo reader (see [[design/controls-and-status#Strip sheet and todo reader]]).

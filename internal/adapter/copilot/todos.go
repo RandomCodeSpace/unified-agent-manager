@@ -205,21 +205,32 @@ func (t *todoReads) apply(rows []rpc.PlanSQLTodosRow, deps []rpc.PlanSQLTodoDepe
 }
 
 // todoOf maps a row: a missing or unknown status is pending, the column's
-// default; only a blocked row keeps its description, as the reason.
+// default; its description is its note, a blocked row's the reason.
 func todoOf(row rpc.PlanSQLTodosRow) agentapi.Todo {
 	todo := agentapi.Todo{
-		ID:     clipRuneCount(orEmpty(row.ID), maxTodoTitleRunes),
-		Title:  clipRuneCount(strings.TrimSpace(displaytext.Sanitize(orEmpty(row.Title))), maxTodoTitleRunes),
-		Status: agentapi.TodoPending,
+		ID:        clipRuneCount(orEmpty(row.ID), maxTodoTitleRunes),
+		Title:     clipRuneCount(strings.TrimSpace(displaytext.Sanitize(orEmpty(row.Title))), maxTodoTitleRunes),
+		Status:    agentapi.TodoPending,
+		Note:      clipRuneCount(strings.TrimSpace(displaytext.Sanitize(orEmpty(row.Description))), maxTodoNoteRunes),
+		CreatedAt: todoTime(orEmpty(row.CreatedAt)),
 	}
 	switch status := orEmpty(row.Status); status {
 	case agentapi.TodoInProgress, agentapi.TodoDone, agentapi.TodoBlocked:
 		todo.Status = status
 	}
-	if todo.Status == agentapi.TodoBlocked {
-		todo.Note = clipRuneCount(strings.TrimSpace(displaytext.Sanitize(orEmpty(row.Description))), maxTodoNoteRunes)
-	}
 	return todo
+}
+
+// todoTime reads a row's creation time: the session schema's default,
+// SQLite's `YYYY-MM-DD HH:MM:SS` in UTC, or RFC 3339. Anything else is zero.
+func todoTime(s string) time.Time {
+	s = strings.TrimSpace(s)
+	for _, layout := range []string{time.DateTime, time.RFC3339} {
+		if at, err := time.Parse(layout, s); err == nil {
+			return at.UTC()
+		}
+	}
+	return time.Time{}
 }
 
 // emitTodosLocked emits list unless it is the one last emitted.

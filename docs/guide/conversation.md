@@ -120,7 +120,12 @@ says how far the agents got in one sentence, "3 of 6 done · 1 in progress ·
 phone reads "3 of 6 · 1 blocked"), and the row the work is at, or, while the turn has not touched the list yet, the same counts
 from the last turn; clicking it then opens the list, by sections In
 progress, Blocked, To do and Done, with the subagent that wrote each row
-when uam could tell. The list stays on the line while the Thread is idle
+when uam could tell. A row opens to show its description (a blocked row's
+already stands under its title as the reason), the rows it waits on and
+unblocks, and its history, where "added" is when the agent added it. When
+rows wait on others the waits are drawn beside the list, a blocked row's in
+the warning colour: a row to do with an arrow into it still waits on a row
+not done, and one without is ready to start. The list stays on the line while the Thread is idle
 (a closed Thread shows the last list uam kept), beside a "3 turns" button
 that opens the todo history: every row the turns ever kept, by stage, each
 stamped with when its state changed and in which turn, the rows the agents
@@ -170,7 +175,9 @@ events; they are live only and never saved. So is the todo list
 (`turn_activity.todos`): uam asks the agents, subagents included, to keep
 one in Copilot's session `todos` table for work of more than two steps,
 reads it when it changes and when the Thread's conversation reopens, and
-sends at most 100 rows with the counts of all: `done`, `total`,
+sends at most 100 rows, each with its description as `note` (at most 300
+characters) and Copilot's creation time as `created_at` when it gives one,
+with the counts of all: `done`, `total`,
 `in_progress`, `pending` and `blocked`, a stage with no rows left out, and
 `open`, `in_progress` plus `pending`.
 

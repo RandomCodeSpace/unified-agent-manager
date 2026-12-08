@@ -2005,7 +2005,8 @@ type Todo struct {
 	Title string `json:"title"`
 	// Status is pending, in_progress, done or blocked.
 	Status string `json:"status"`
-	// Note says why a blocked row is blocked; "" for the others.
+	// Note is the row's description: why a blocked row is blocked, what
+	// any other row is about.
 	Note string `json:"note,omitempty"`
 	// AgentID is the subagent that first wrote the row; "" for the main
 	// agent or when that is not known.
@@ -2018,12 +2019,15 @@ type Todo struct {
 	DependsOn []string `json:"depends_on,omitempty"`
 	// Reopened counts the times uam saw it leave done.
 	Reopened int `json:"reopened,omitempty"`
+	// CreatedAt is when the provider says the row was added; zero when it
+	// does not say.
+	CreatedAt time.Time `json:"created_at,omitzero"`
 }
 
 // Equal reports whether t and o are the same row in the same state.
 func (t Todo) Equal(o Todo) bool {
 	return t.ID == o.ID && t.Title == o.Title && t.Status == o.Status && t.Note == o.Note && t.AgentID == o.AgentID &&
-		t.ChangedAt.Equal(o.ChangedAt) && t.Reopened == o.Reopened && slices.Equal(t.DependsOn, o.DependsOn)
+		t.ChangedAt.Equal(o.ChangedAt) && t.Reopened == o.Reopened && slices.Equal(t.DependsOn, o.DependsOn) && t.CreatedAt.Equal(o.CreatedAt)
 }
 
 // Todo statuses.
