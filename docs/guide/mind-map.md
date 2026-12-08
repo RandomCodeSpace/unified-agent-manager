@@ -28,7 +28,8 @@ characters. The same text is counted once.
 
 Secrets are masked before a prompt is stored or sent to a model, with the
 [gitleaks](https://github.com/gitleaks/gitleaks) program, which must be
-installed in a system directory such as `/usr/local/bin`. Masking fails
+installed in a system directory such as `/usr/local/bin` or in a folder on
+the `PATH` UAM runs with. Masking fails
 closed: a text that cannot be checked is not stored, and without gitleaks no
 run starts.
 
