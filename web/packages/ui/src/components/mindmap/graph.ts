@@ -7,17 +7,17 @@ import type {
   MindMapWireGraph,
 } from '../../api';
 
-/** The map's own theme colours, for its dots and legends; all chrome stays neutral. */
+/** Each theme's identity mark: a badge tone, so it reads on the light and the dark theme alike. */
 export const THEME_COLORS: Readonly<Record<string, string>> = {
-  work: '#6ea8ff',
-  values: '#3ddc97',
-  taste: '#ffb454',
-  build: '#c792ea',
-  limits: '#ff6b8b',
-  questions: '#7fdbff',
+  work: 'var(--color-badge-blue)',
+  values: 'var(--color-badge-green)',
+  taste: 'var(--color-badge-amber)',
+  build: 'var(--color-badge-violet)',
+  limits: 'var(--color-badge-pink)',
+  questions: 'var(--color-badge-cyan)',
 };
 
-const FALLBACK_THEME_COLOR = '#8f9bb6';
+const FALLBACK_THEME_COLOR = 'var(--color-muted)';
 const DAY_MS = 86_400_000;
 
 export interface NormalizedGraph {

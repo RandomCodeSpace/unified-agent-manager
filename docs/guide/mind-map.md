@@ -3,10 +3,11 @@ id: guide/mind-map
 kind: guide
 summary: "Build a map of how you think from the messages you typed in your Threads: runs, the inbox, rules and the models each step uses."
 status: current
-topics: [mind map, decision model, runs, inbox, rules]
+topics: [mind map, focus view, decision model, runs, inbox, rules]
 covers:
   - internal/web/mindmap.go
   - "internal/mindmap/*.go"
+  - "web/packages/ui/src/components/mindmap/*"
 ---
 
 # Mind map
@@ -17,6 +18,25 @@ messages you typed, grouped into concepts under a few themes.
 
 Open it with the Mind map button in the sidebar header, beside Routines.
 It has five tabs: Map, Inbox, Rules, Timeline and Runs.
+
+## The map
+
+The Map tab is a focus view: one concept in the centre, the concepts it
+builds on to its left, the ones it leads to on its right, and the ones it is
+in tension with below, joined by a dashed line. It opens on the heaviest
+concept (then the one with most links, then by label). Selecting a neighbour,
+a row of the index of all concepts under it, or a result of **Ask the map**
+moves the focus there and opens that concept's details beside the map; the
+trail above keeps the last few concepts you came through, each a way back.
+With less than 620px of room the three groups stack under one another. The
+day slider shows the map as of a day, and its play button replays how the
+map grew.
+
+A link is stored without a direction. The arrows are derived, not recorded:
+a related link runs from the concept seen first to the one seen later (on the
+same day from the heavier concept, then by id), so "builds on" and "leads to"
+say which thought came first, not that one caused the other. A tension has no
+direction.
 
 ## What it reads
 
