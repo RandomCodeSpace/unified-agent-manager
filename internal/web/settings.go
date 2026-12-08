@@ -30,7 +30,9 @@ func (m *Manager) Settings() Settings {
 // limit. TitleModel
 // sets the Utility model of each provider it names: a model ID, or
 // store.WebTitleModelNone to opt out; an empty ID unsets it, so the provider
-// uses its cheapest priced model again.
+// uses its cheapest priced model again. MindMapDecisionModel sets the Mind
+// map's decision model of each provider it names, one of its
+// Capabilities.DecisionModels; an empty ID unsets it.
 //
 // CustomModels, when not nil, replaces every custom model; an empty list
 // removes them all. TaskDefaults replaces the settings a new Task starts
@@ -62,6 +64,7 @@ type SettingsPatch struct {
 	Autopilot             *bool
 	ReviewHeld            *bool
 	GitLabAutoInvestigate *bool
+	MindMapDecisionModel  map[string]string
 	// GitLabMRPrompt sets the merge request description prompt; "" or the
 	// default itself puts the default back.
 	GitLabMRPrompt *string
@@ -167,6 +170,11 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			return Settings{}, newError(http.StatusBadRequest, "at most %d subagent models of a provider can be allowed", store.MaxHiddenModels)
 		}
 		subagents[provider] = ids
+	}
+	for provider := range p.MindMapDecisionModel {
+		if m.providers[provider] == nil {
+			return Settings{}, newError(http.StatusBadRequest, msgUnknownProvider, clipRunes(displaytext.Sanitize(provider), maxDetailRunes))
+		}
 	}
 	for provider := range p.TitleModel {
 		if m.providers[provider] == nil {
@@ -284,6 +292,12 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			return Settings{}, newError(http.StatusBadRequest, "%s does not offer model %q", info.DisplayName, clipRunes(displaytext.Sanitize(model), maxDetailRunes))
 		}
 	}
+	for provider, model := range p.MindMapDecisionModel {
+		if model != "" && !hasDecisionModel(m.infos[provider].Capabilities, model) {
+			m.mu.Unlock()
+			return Settings{}, newError(http.StatusBadRequest, "%s does not offer decision model %q", m.infos[provider].DisplayName, clipRunes(displaytext.Sanitize(model), maxDetailRunes))
+		}
+	}
 	m.mu.Unlock()
 	titles := p.TitleModel
 	if p.CustomModels != nil {
@@ -360,6 +374,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if len(titles) > 0 {
 		next.TitleModel = withProviders(current.TitleModel, titles)
 	}
+	if len(p.MindMapDecisionModel) > 0 {
+		next.MindMapDecisionModel = withProviders(current.MindMapDecisionModel, p.MindMapDecisionModel)
+	}
 	if p.CustomModels != nil {
 		next.CustomModels = customModelsView(*p.CustomModels)
 	}
@@ -388,7 +405,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
 	subagentsChanged := !maps.EqualFunc(next.SubagentModels, current.SubagentModels, slices.Equal)
-	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.reviewOn() == current.reviewOn() && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && !subagentsChanged && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && !thresholdChanged && !gitLabHostsChanged {
+	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.reviewOn() == current.reviewOn() && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && !subagentsChanged && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && !thresholdChanged && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -426,6 +443,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.HiddenModels = withProviders(cfg.WebSettings.HiddenModels, hidden)
 		cfg.WebSettings.SubagentModels = withProviders(cfg.WebSettings.SubagentModels, subagents)
 		cfg.WebSettings.TitleModel = withProviders(cfg.WebSettings.TitleModel, titles)
+		cfg.WebSettings.MindMapDecisionModel = withProviders(cfg.WebSettings.MindMapDecisionModel, p.MindMapDecisionModel)
 		if p.CustomModels != nil {
 			cfg.WebSettings.CustomModels = slices.Clone(*p.CustomModels)
 		}

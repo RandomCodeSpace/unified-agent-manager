@@ -3,6 +3,7 @@ import { decodePath } from './markdown';
 
 export const HASH_PREFIX = '#task=';
 export const SETTINGS_HASH = '#settings';
+export const MINDMAP_HASH = '#mindmap';
 /** Every Project's routines: `#routines` (or `#routines=all`); one Project's: `#routines=<project id>`. */
 export const ROUTINES_HASH = '#routines';
 export const ROUTINES_PREFIX = '#routines=';
@@ -37,9 +38,11 @@ export function useHashRoute({
   shownAgent,
   settingsOpen,
   routinesFor,
+  mindMapOpen,
   select,
   showSettings,
   showRoutines,
+  showMindMap,
   setAgentView,
 }: {
   /** Set by a move between views; named as a ref inside, which is what lets the lint rules allow writing it. */
@@ -48,14 +51,17 @@ export function useHashRoute({
   shownAgent: string | null;
   settingsOpen: boolean;
   routinesFor: string | null;
+  mindMapOpen: boolean;
   select: (id: string | null) => void;
   showSettings: () => void;
   showRoutines: (projectId: string) => void;
+  showMindMap: () => void;
   setAgentView: Dispatch<SetStateAction<{ task: string; agent: string } | null>>;
 }) {
-  // Keep the view in the URL fragment so a reload lands on it: `#settings`, `#routines…`, else the selected task.
+  // Keep the view in the URL fragment so a reload lands on it: `#settings`, `#mindmap`, `#routines…`, else the selected task.
   let viewHash = '';
   if (settingsOpen) viewHash = SETTINGS_HASH;
+  else if (mindMapOpen) viewHash = MINDMAP_HASH;
   else if (routinesFor)
     viewHash = routinesFor === ALL_ROUTINES ? ROUTINES_HASH : `${ROUTINES_PREFIX}${encodeURIComponent(routinesFor)}`;
   else if (selectedId)
@@ -81,11 +87,12 @@ export function useHashRoute({
     if (!force && h === viewHash) return;
     const routines = hashRoutines(h);
     if (h === SETTINGS_HASH) showSettings();
+    else if (h === MINDMAP_HASH) showMindMap();
     else if (routines) showRoutines(routines);
     else {
       // Back from a subagent to its Thread (or Forward again) keeps the Thread selected.
       const id = hashSelection(h);
-      if (id !== selectedId || settingsOpen || routinesFor) select(id);
+      if (id !== selectedId || settingsOpen || routinesFor || mindMapOpen) select(id);
       setAgentView(hashAgent(h));
     }
     // The entry is already in history.

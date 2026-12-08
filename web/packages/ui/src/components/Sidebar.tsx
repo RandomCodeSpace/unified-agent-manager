@@ -6,6 +6,7 @@ import {
   CloudOff,
   FolderPlus,
   GitBranch,
+  Orbit,
   RefreshCw,
   Settings as SettingsIcon,
   Search,
@@ -78,6 +79,9 @@ export interface WorkspaceActions {
   /** Whether Routines is showing; the sidebar's Routines button opens every Project's, or closes the view. */
   routinesOpen: boolean;
   onAllRoutines: () => void;
+  /** Whether Mind map is showing; the sidebar's Mind map button opens or closes the view. */
+  mindMapOpen: boolean;
+  onMindMap: () => void;
   /** The Project the sidebar is filtered to; null shows every Project. Remembered per browser. */
   filter: string | null;
   onFilter: (id: string | null) => void;
@@ -235,6 +239,22 @@ function RoutinesButton({ actions, side }: Readonly<{ actions: WorkspaceActions;
   );
 }
 
+function MindMapButton({ actions, side }: Readonly<{ actions: WorkspaceActions; side?: TipSide }>) {
+  return (
+    <Tip label="Mind map" side={side}>
+      <Button
+        size="icon"
+        aria-label="Mind map"
+        aria-pressed={actions.mindMapOpen}
+        className="text-muted"
+        onClick={actions.onMindMap}
+      >
+        <Orbit />
+      </Button>
+    </Tip>
+  );
+}
+
 /**
  * An icon with its name in a tip: the rail's and the sidebar footer's. A `notice` (something waiting there) is an
  * amber dot on the icon's corner, its sentence in the tip and the button's description; the name stays the same.
@@ -380,6 +400,7 @@ export function SidebarRail({
       <div className="flex flex-col items-center gap-1.5 pointer-coarse:gap-4">
         {anyProject && <FilterButton projects={projects} actions={actions} side="right" />}
         {projects.length > 0 && <RoutinesButton actions={actions} side="right" />}
+        <MindMapButton actions={actions} side="right" />
         <AddProjectButton actions={actions} side="right" />
         {anyProject && <NewTaskButton actions={actions} side="right" />}
       </div>
@@ -1123,8 +1144,8 @@ export const Sidebar = memo(function Sidebar({
   const { active, settled } = useSidebarGroups(rows, list);
   // Latest activity first, whatever their state; only the shelf placement waits for a quiet list.
   const unsettled = active;
-  // While Settings covers the pane, no Thread row is highlighted as the active view.
-  const selectedKey = actions.settingsOpen ? null : selectedId;
+  // While Settings or Mind map covers the pane, no Thread row is highlighted as the active view.
+  const selectedKey = actions.settingsOpen || actions.mindMapOpen ? null : selectedId;
   const shelfScope = chosen ? chosen.id : 'all';
   const settledOpen = !!shelves[`${shelfScope}:settled`];
   const [settledAll, setSettledAll] = useState(false);
@@ -1283,6 +1304,7 @@ export const Sidebar = memo(function Sidebar({
           </Tip>
           {anyProject && <FilterButton projects={projects} actions={actions} />}
           {projects.length > 0 && <RoutinesButton actions={actions} />}
+          <MindMapButton actions={actions} />
           <AddProjectButton actions={actions} />
           {anyProject && <NewTaskButton actions={actions} id="new-task" tonal />}
         </div>

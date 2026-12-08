@@ -337,6 +337,7 @@ func (s *Server) routes() {
 	s.routineRoutes(mux)
 	s.assistRoutes(mux)
 	s.mcpRoutes(mux)
+	s.mindMapRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
@@ -744,6 +745,11 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		case "title_model":
 			if json.Unmarshal(raw, &patch.TitleModel) != nil || patch.TitleModel == nil {
 				writeError(w, http.StatusBadRequest, "title_model must map providers to model IDs")
+				return
+			}
+		case "mind_map_decision_model":
+			if json.Unmarshal(raw, &patch.MindMapDecisionModel) != nil || patch.MindMapDecisionModel == nil {
+				writeError(w, http.StatusBadRequest, "mind_map_decision_model must map providers to decision model IDs")
 				return
 			}
 		case "custom_models":

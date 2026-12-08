@@ -163,6 +163,8 @@ type UtilityCall struct {
 	Valid        *bool     `json:"valid,omitempty"`
 	Retry        bool      `json:"retry,omitempty"`
 	Fallback     bool      `json:"fallback,omitempty"`
+	// Uncounted marks a call the daily limit neither refuses nor counts.
+	Uncounted bool `json:"uncounted,omitempty"`
 }
 
 // UtilityToday is today's use against the limit. ResetsAt is local midnight.
@@ -275,7 +277,7 @@ func (m *Manager) runUtilityChecked(ctx context.Context, call UtilityCall, promp
 	limit, unlimited := m.utilityLimitLocked(), m.settings.UtilityUnlimited
 	m.mu.Unlock()
 	call.At = m.now()
-	if reason := m.utility.reserve(call.At, call.Purpose, limit, unlimited); reason != "" {
+	if reason := m.utility.reserve(call.At, call.Purpose, limit, unlimited, call.Uncounted); reason != "" {
 		if check != nil {
 			call.Fallback = true
 		}
@@ -324,20 +326,24 @@ func (m *Manager) runUtilityRequest(ctx context.Context, call UtilityCall, runne
 }
 
 // reserve counts a call starting at now, or says why it may not start.
-// unlimited lifts total.
-func (l *utilityLog) reserve(now time.Time, purpose string, total int, unlimited bool) string {
+// unlimited lifts total; an uncounted call is neither checked against total
+// nor counted.
+func (l *utilityLog) reserve(now time.Time, purpose string, total int, unlimited, uncounted bool) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.rollLocked(now)
+	limited := !unlimited && !uncounted
 	switch {
-	case !unlimited && total <= 0:
+	case limited && total <= 0:
 		return skippedOff
-	case !unlimited && l.started >= total:
+	case limited && l.started >= total:
 		return skippedLimit
 	case l.paused[purpose]:
 		return skippedInvalid
 	}
-	l.started++
+	if !uncounted {
+		l.started++
+	}
 	return ""
 }
 
@@ -459,7 +465,9 @@ func (m *Manager) loadUtilityLog() {
 		switch {
 		case dayOf(c.At) != l.day:
 		case c.Outcome != utilitySkipped:
-			l.started++
+			if !c.Uncounted {
+				l.started++
+			}
 			l.recordAnswerLocked(c)
 		case c.Reason == skippedInvalid:
 			l.pauseLogged[c.Purpose] = true

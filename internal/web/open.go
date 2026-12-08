@@ -104,6 +104,10 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	s.compactAt = m.settings.compactionThreshold()
 	if m.hostTools != nil {
 		req.Tools, req.CallTool = m.hostTools(req.SessionID, s.spawnedBy != "" || s.routineID != "")
+		// By s, not its ID: a new Thread is opened before it is registered.
+		if s.projectID != "" && s.projectID == m.mindMapProjectLocked() {
+			req.Tools = append(req.Tools, mindMapTool)
+		}
 	}
 	return req
 }

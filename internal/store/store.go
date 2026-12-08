@@ -797,6 +797,9 @@ type WebSettings struct {
 	// first name, title_model. A provider without an entry uses its cheapest
 	// priced model; WebTitleModelNone opts it out (it keeps its own title).
 	TitleModel map[string]string `json:"title_model,omitempty"`
+	// MindMapDecisionModel maps a provider to the decision model the Mind
+	// map asks; a provider without an entry uses the account default.
+	MindMapDecisionModel map[string]string `json:"mind_map_decision_model,omitempty"`
 	// CustomModels are the OpenAI-compatible models the owner brought
 	// (BYOM), valid as ValidCustomModels checks. Direct keys are kept in this
 	// private store, encrypted with the key file beside it; environment-backed
@@ -1084,15 +1087,21 @@ func UniqueModelIDs(ids []string) []string {
 // cleanTitleModels drops loaded title models whose provider or model ID is
 // empty, too long or holds a control character.
 func cleanTitleModels(w *WebSettings) {
-	for provider, model := range w.TitleModel {
+	w.TitleModel = cleanProviderModels(w.TitleModel, "title model")
+	w.MindMapDecisionModel = cleanProviderModels(w.MindMapDecisionModel, "mind map decision model")
+}
+
+func cleanProviderModels(models map[string]string, what string) map[string]string {
+	for provider, model := range models {
 		if provider == "" || hasControlChar(provider) || len(provider) > maxWebModelBytes || model == "" || hasControlChar(model) || len(model) > maxWebModelBytes {
-			log.Warn("clearing invalid stored title model", "provider", provider)
-			delete(w.TitleModel, provider)
+			log.Warn("clearing invalid stored "+what, "provider", provider)
+			delete(models, provider)
 		}
 	}
-	if len(w.TitleModel) == 0 {
-		w.TitleModel = nil
+	if len(models) == 0 {
+		return nil
 	}
+	return models
 }
 
 // WebTitleModelNone is the WebSettings.TitleModel value that opts a provider

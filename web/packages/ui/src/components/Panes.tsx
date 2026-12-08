@@ -156,10 +156,12 @@ export function usePaneLoad({
   state,
   settingsOpen,
   routinesFor,
+  mindMapOpen,
 }: {
   state: State;
   settingsOpen: boolean;
   routinesFor: string | null;
+  mindMapOpen: boolean;
 }) {
   // Opening a Task reopens the stream: a load that lasts veils the pane with a spinner; only a disconnect that lasts is shown as one.
   const late = useLate(state.connection !== 'connected', QUIET_MS);
@@ -178,7 +180,11 @@ export function usePaneLoad({
   else if (held.detail && arrivedId && arrivedId === mountedId) setHeld({ id: held.id, detail: null });
 
   const lateLoad = useLate(
-    !!state.selectedId && (!state.detail || state.detail.id !== mountedId) && !settingsOpen && !routinesFor,
+    !!state.selectedId &&
+      (!state.detail || state.detail.id !== mountedId) &&
+      !settingsOpen &&
+      !routinesFor &&
+      !mindMapOpen,
     QUIET_MS,
   );
 

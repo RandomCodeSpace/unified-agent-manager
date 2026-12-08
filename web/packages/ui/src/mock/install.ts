@@ -35,6 +35,7 @@ import { worktreesMock } from './worktrees';
 import { chartMock } from './charts';
 import { surfaceMock } from './surfaces';
 import { routinesMock } from './routines';
+import { mindMapMock } from './mindmap';
 import { accountMock } from './account';
 import { cliMock } from './cli';
 import { serviceMock } from './service';
@@ -379,6 +380,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
   const customModel = (id: unknown) => !!st.settings.custom_models?.some((c) => `${c.name}/${c.model_id}` === id);
   const busy = (t: MockTask) => LIVE.includes(t.state);
   const routines = routinesMock((id) => st.projects.some((p) => p.id === id));
+  const mindMap = mindMapMock(new URLSearchParams(window.location.search), () => st.tasks[0]?.id ?? 't1');
   const account = accountMock(st.meta);
   const cli = cliMock(st.meta);
   const service = serviceMock(st.meta);
@@ -1158,6 +1160,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     if (surfaced) return surfaced;
     const routined = routines.route(method, path, body);
     if (routined) return routined;
+    const mindMapped = mindMap.route(method, url, body);
+    if (mindMapped) return mindMapped;
     const configured = configuration.route(method, url, body);
     if (configured) return configured;
     const mcped = mcp.route(method, path, body);

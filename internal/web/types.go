@@ -187,6 +187,10 @@ type Settings struct {
 	// provider without an entry uses ProviderInfo.CheapestModel. Omitted when
 	// no provider has an entry.
 	TitleModel map[string]string `json:"title_model,omitempty"`
+	// MindMapDecisionModel maps a provider to the decision model the Mind
+	// map asks, one of its Capabilities.DecisionModels; a provider without
+	// an entry uses the account default. Omitted when no provider has one.
+	MindMapDecisionModel map[string]string `json:"mind_map_decision_model,omitempty"`
 	// CustomModels are the OpenAI-compatible models the owner brought;
 	// omitted when there are none. Their model IDs are name/model_id.
 	CustomModels []CustomModel `json:"custom_models,omitempty"`

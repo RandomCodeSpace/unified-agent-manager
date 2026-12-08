@@ -10,6 +10,7 @@ import {
 } from '../api';
 import { loggedIn, type Action, type Auth } from '../state';
 import { keepAside, rereadAsides } from '../components/AskAside';
+import { notifyMindMap } from './mindmapEvents';
 import { staleDraftKeys, sweepsStale } from './drafts';
 import { openEventStream } from './eventStream';
 import { forgetArchive, retainArchive } from './historyArchive';
@@ -235,6 +236,10 @@ export function useEventStream({
     // A Task needs you or finished: a notification, when this browser asked for them (lib/notify.ts).
     es.addEventListener('notify', (e) => {
       if (alive) void handleNotice(JSON.parse((e as MessageEvent).data) as Notice);
+    });
+    // Mind Map data changed on the server: any mounted Mind Map view refetches.
+    es.addEventListener('mindmap', () => {
+      if (alive) notifyMindMap();
     });
     for (const name of UPDATE_EVENTS) {
       es.addEventListener(name, (e) => {

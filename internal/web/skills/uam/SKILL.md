@@ -46,6 +46,8 @@ needs, all in one step when it needs several:
   at the limit).
 - `references/commands.md`: the slash commands the owner can run, plan mode
   and autopilot.
+- `references/mind-map.md`: running the owner's mind map (`uam_mindmap`),
+  only in a Thread of the Mind map Project.
 
 ## Vocabulary
 

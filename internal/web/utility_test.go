@@ -274,12 +274,12 @@ func TestUtilityInvalidPauseRebuilt(t *testing.T) {
 	m := startManager(t, st)
 	now := time.Now()
 	for i := 0; i < 4; i++ {
-		m.utility.reserve(now, purposeMRDescription, 400, false)
+		m.utility.reserve(now, purposeMRDescription, 400, false, false)
 		m.utility.add(UtilityCall{At: now, Purpose: purposeMRDescription, Outcome: utilityOK, Valid: new(false), Fallback: true})
 	}
 	noErr(t, m.Shutdown(context.Background()))
 	again := startManager(t, st)
-	if reason := again.utility.reserve(now, purposeMRDescription, 400, false); reason != skippedInvalid {
+	if reason := again.utility.reserve(now, purposeMRDescription, 400, false, false); reason != skippedInvalid {
 		t.Fatalf("reason=%q", reason)
 	}
 }
@@ -293,7 +293,7 @@ func TestUtilityInvalidPauseShownAndLoggedOnce(t *testing.T) {
 	m := startManager(t, st)
 	now := time.Now()
 	for i := 0; i < 4; i++ {
-		m.utility.reserve(now, purposeMRDescription, 400, false)
+		m.utility.reserve(now, purposeMRDescription, 400, false, false)
 		m.utility.add(UtilityCall{At: now, Purpose: purposeMRDescription, Outcome: utilityOK, Valid: new(false), Fallback: true})
 	}
 	run := func(m *Manager) {

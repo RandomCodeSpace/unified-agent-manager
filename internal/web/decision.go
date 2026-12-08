@@ -3,8 +3,11 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -53,21 +56,27 @@ type DecisionResult struct {
 }
 
 func validateDecisionRequest(req DecisionRequest) error {
-	textOK := func(s string, max int) bool {
-		return strings.TrimSpace(s) != "" && len(s) <= max && utf8.ValidString(s)
-	}
+	textOK := decisionTextOK
 	if !decisionPurposeID.MatchString(req.Purpose) {
 		return newError(http.StatusBadRequest, "decision purpose must be 1 to 48 lowercase letters, digits or hyphens, starting with a letter")
 	}
 	if !textOK(req.Instructions, 4096) || !textOK(req.Input, 16384) {
 		return newError(http.StatusBadRequest, "decision requires nonempty UTF-8 instructions (up to 4096 bytes) and evidence (up to 16384 bytes)")
 	}
-	if len(req.Options) < 2 || len(req.Options) > maxDecisionOptions {
+	return validateDecisionOptions(req.Options)
+}
+
+func decisionTextOK(s string, max int) bool {
+	return strings.TrimSpace(s) != "" && len(s) <= max && utf8.ValidString(s)
+}
+
+func validateDecisionOptions(options []DecisionOption) error {
+	if len(options) < 2 || len(options) > maxDecisionOptions {
 		return newError(http.StatusBadRequest, "decision requires 2 to 10 options")
 	}
-	seen := make(map[string]bool, len(req.Options))
-	for _, option := range req.Options {
-		if !decisionOptionID.MatchString(option.ID) || seen[option.ID] || !textOK(option.Description, 512) {
+	seen := make(map[string]bool, len(options))
+	for _, option := range options {
+		if !decisionOptionID.MatchString(option.ID) || seen[option.ID] || !decisionTextOK(option.Description, 512) {
 			return newError(http.StatusBadRequest, "decision options require unique 1 to 64 character IDs (letters, digits, underscores or hyphens, starting with a letter or digit) and UTF-8 descriptions of 1 to 512 bytes")
 		}
 		seen[option.ID] = true
@@ -92,19 +101,21 @@ func checkDecision(answer agentapi.DecisionAnswer, options []DecisionOption) (De
 }
 
 // startDecisionLocked claims the first available provider, in order, that
-// has a decision model, counted in titles so Shutdown waits for the call; the
-// caller calls titles.Done when it ends. The caller holds mu.
-func (m *Manager) startDecisionLocked() (agentapi.DecisionRunner, string, error) {
+// implements R (a decision model runner), counted in titles so Shutdown
+// waits for the call; the caller calls titles.Done when it ends. The caller
+// holds mu.
+func startDecisionLocked[R any](m *Manager) (R, string, error) {
+	var none R
 	if m.closed {
-		return nil, "", errShuttingDown
+		return none, "", errShuttingDown
 	}
 	for _, name := range m.order {
-		if runner, ok := m.providers[name].(agentapi.DecisionRunner); ok && m.infos[name].Available {
+		if runner, ok := m.providers[name].(R); ok && m.infos[name].Available {
 			m.titles.Add(1)
 			return runner, name, nil
 		}
 	}
-	return nil, "", errDecisionUnavailable
+	return none, "", errDecisionUnavailable
 }
 
 // Decide makes one call to a provider's decision model, with no retry and no
@@ -122,7 +133,7 @@ func (m *Manager) Decide(ctx context.Context, input DecisionRequest) (DecisionRe
 		return DecisionResult{}, err
 	}
 	m.mu.Lock()
-	runner, provider, err := m.startDecisionLocked()
+	runner, provider, err := startDecisionLocked[agentapi.DecisionRunner](m)
 	call := UtilityCall{Provider: provider, Purpose: "decision-" + input.Purpose}
 	if s := m.sessions[input.TaskID]; s != nil {
 		call.TaskID, call.ProjectID = s.id, s.projectID
@@ -184,4 +195,166 @@ func logDecision(call *UtilityCall, result DecisionResult, err error) {
 	} else {
 		call.Answer = result.Choice
 	}
+}
+
+// maxChoiceQuestions is the most questions DecideChoices asks in one call.
+const maxChoiceQuestions = 4
+
+type ChoiceQuestion = agentapi.ChoiceQuestion
+
+// ChoicesRequest asks a provider's decision model several choice questions
+// about one Input, as DecisionRequest does. Model is a decision model ID the
+// provider lists; "" asks the account default. Uncounted calls are logged but
+// neither refused by nor counted against the daily Background AI limit.
+type ChoicesRequest struct {
+	Purpose, Model, Input string
+	Questions             []ChoiceQuestion
+	TaskID                string
+	Uncounted             bool
+}
+
+// ChoicesResult maps question name to option ID to probability; a question
+// the model refused is absent. Model is the decision model that answered.
+type ChoicesResult struct {
+	Model         string
+	Probabilities map[string]map[string]float64
+}
+
+func validateChoicesRequest(req ChoicesRequest) error {
+	if !decisionPurposeID.MatchString(req.Purpose) {
+		return newError(http.StatusBadRequest, "decision purpose must be 1 to 48 lowercase letters, digits or hyphens, starting with a letter")
+	}
+	if !decisionTextOK(req.Input, 16384) {
+		return newError(http.StatusBadRequest, "decision requires nonempty UTF-8 evidence (up to 16384 bytes)")
+	}
+	if len(req.Questions) < 1 || len(req.Questions) > maxChoiceQuestions {
+		return newError(http.StatusBadRequest, "decision requires 1 to 4 questions")
+	}
+	seen := make(map[string]bool, len(req.Questions))
+	for _, q := range req.Questions {
+		if !decisionOptionID.MatchString(q.Name) || seen[q.Name] || !decisionTextOK(q.Instructions, 4096) {
+			return newError(http.StatusBadRequest, "decision questions require unique 1 to 64 character names (letters, digits, underscores or hyphens, starting with a letter or digit) and UTF-8 instructions of 1 to 4096 bytes")
+		}
+		seen[q.Name] = true
+		if err := validateDecisionOptions(q.Options); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkChoicesAnswer accepts an answer whose every question is one asked and has
+// the probability of exactly its options.
+func checkChoicesAnswer(answer agentapi.ChoicesAnswer, questions []ChoiceQuestion) (ChoicesResult, error) {
+	result := ChoicesResult{Model: answer.Model, Probabilities: map[string]map[string]float64{}}
+	for name, probs := range answer.Probabilities {
+		i := slices.IndexFunc(questions, func(q ChoiceQuestion) bool { return q.Name == name })
+		if i < 0 || len(probs) != len(questions[i].Options) {
+			return ChoicesResult{}, ErrInvalidDecision
+		}
+		for _, option := range questions[i].Options {
+			if _, ok := probs[option.ID]; !ok {
+				return ChoicesResult{}, ErrInvalidDecision
+			}
+		}
+		result.Probabilities[name] = maps.Clone(probs)
+	}
+	return result, nil
+}
+
+// DecideChoices makes one call to a provider's decision model asking every
+// question of req, bounded, queued and logged as Decide is.
+func (m *Manager) DecideChoices(ctx context.Context, req ChoicesRequest) (ChoicesResult, error) {
+	if err := validateChoicesRequest(req); err != nil {
+		return ChoicesResult{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return ChoicesResult{}, err
+	}
+	m.mu.Lock()
+	runner, provider, err := startDecisionLocked[agentapi.ChoicesRunner](m)
+	call := UtilityCall{Provider: provider, Purpose: "decision-" + req.Purpose, Uncounted: req.Uncounted}
+	if s := m.sessions[req.TaskID]; s != nil {
+		call.TaskID, call.ProjectID = s.id, s.projectID
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return ChoicesResult{}, err
+	}
+	defer m.titles.Done()
+	ctx, stop := m.bound(ctx)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, decisionTimeout)
+	defer cancel()
+	select {
+	case m.titleSlots <- struct{}{}:
+		defer func() { <-m.titleSlots }()
+	case <-ctx.Done():
+		return ChoicesResult{}, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return ChoicesResult{}, err
+	}
+	prompt := req.Input
+	for _, q := range req.Questions {
+		prompt += q.Instructions
+	}
+	var result ChoicesResult
+	var answer agentapi.ChoicesAnswer
+	_, err = m.runUtilityChecked(ctx, call, prompt,
+		func(ctx context.Context, usage func(agentapi.UtilityUsage)) (string, error) {
+			var err error
+			answer, err = runner.RunChoices(ctx, agentapi.ChoicesRequest{Purpose: req.Purpose, Model: req.Model, Input: req.Input, Questions: req.Questions, OnUsage: usage})
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			if err == nil {
+				result, err = checkChoicesAnswer(answer, req.Questions)
+			}
+			return "", err
+		}, func(call *UtilityCall, _ string, err error) {
+			call.Model = answer.Model
+			logDecision(call, DecisionResult{}, err)
+			if err == nil {
+				call.Answer = choicesSummary(result, req.Questions)
+			}
+		})
+	if err != nil {
+		return ChoicesResult{}, err
+	}
+	return result, nil
+}
+
+// choicesSummary is the log's line of an answer: each question's likeliest
+// option and its probability, in the order asked. Option IDs only, so no
+// text of the options reaches the log.
+func choicesSummary(result ChoicesResult, questions []ChoiceQuestion) string {
+	var parts []string
+	for _, q := range questions {
+		best, top := "", -1.0
+		for _, o := range q.Options {
+			if p, ok := result.Probabilities[q.Name][o.ID]; ok && p > top {
+				best, top = o.ID, p
+			}
+		}
+		if best != "" {
+			parts = append(parts, fmt.Sprintf("%s=%s %.2f", q.Name, best, top))
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+// mindMapDecisionModelLocked is the decision model Settings name for the
+// Mind map on provider while the provider still lists it, else "" (the
+// account default). The caller holds mu.
+func (m *Manager) mindMapDecisionModelLocked(provider string) string {
+	id := m.settings.MindMapDecisionModel[provider]
+	if id != "" && hasDecisionModel(m.infos[provider].Capabilities, id) {
+		return id
+	}
+	return ""
+}
+
+func hasDecisionModel(caps agentapi.Capabilities, id string) bool {
+	return caps.DecisionModels != nil && slices.ContainsFunc(*caps.DecisionModels, func(d agentapi.DecisionModelChoice) bool { return d.ID == id })
 }

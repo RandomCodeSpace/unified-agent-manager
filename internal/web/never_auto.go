@@ -173,6 +173,10 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	if m.store != nil {
 		private = append(private, filepath.Dir(m.store.Path()))
 		open, readable = append(open, m.taskUploadDir(s.id)), slices.Clone(m.skillDirs)
+		// A mind map run works in a folder of uam's own (mindmap.go).
+		if s.projectID != "" && s.projectID == m.mindMapProjectLocked() {
+			open = append(open, m.mindMapWorkdir())
+		}
 	}
 	if scope, err := m.configurationScope(""); err == nil {
 		private = append(private, scope.base)

@@ -389,6 +389,11 @@ names the paused purpose and when it resumes, its rail entry and, for
 suggested replies, Settings → Conversation carry a dot and a note, and the
 log keeps one skipped entry ("repeated unusable answers") per pause, not
 one per Thread opened meanwhile.
+The Mind map's decision calls are logged like any other (`decision-<purpose>`,
+model, tokens, outcome) but marked `uncounted`: the daily limit neither
+pauses them nor counts them in today's calls, also after a restart reloads
+the log. They still count in each day's totals, and four unusable answers
+of the last ten still pause their purpose until tomorrow.
 `GET /api/utility` returns `{"today": {"day", "calls", "limit",
 "unlimited", "paused", "paused_purposes"?, "resets_at"}, "days": [totals per day, newest first], "calls":
 [newest first], "next"}`; pass `next` as `?before=` for the following
