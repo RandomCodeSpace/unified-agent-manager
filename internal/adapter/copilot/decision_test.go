@@ -93,7 +93,7 @@ func TestRunDecisionRequestAndUsage(t *testing.T) {
 	if text == nil || text.Text != req.Input || asked.Model != nil || deref(asked.Purpose) != "uam.reply-kind" || asked.TimeoutMs == nil || *asked.TimeoutMs != decisionTimeoutMS {
 		t.Fatalf("request = %+v", asked)
 	}
-	if pick == nil || pick.Instructions != req.Instructions || len(pick.Options) != 2 || pick.Options[1] != (rpc.DecisionOption{Value: "changed", Description: "Changed something"}) {
+	if pick == nil || pick.Instructions != req.Instructions || len(pick.Options) != 2 || pick.Options[1].Value != "changed" || deref(pick.Options[1].Description) != "Changed something" {
 		t.Fatalf("choice question = %+v", pick)
 	}
 	if fit == nil || !strings.Contains(fit.Instructions, req.Instructions) || !strings.Contains(fit.Instructions, "- changed: Changed something") || strings.Contains(fit.Instructions, req.Input) {
@@ -204,7 +204,7 @@ func TestRunChoices(t *testing.T) {
 	if len(f.asked) != 1 || deref(f.asked[0].Model) != "d2" || deref(f.asked[0].Purpose) != "uam.mind-map" || len(f.asked[0].Questions) != 2 {
 		t.Fatalf("asked = %+v", f.asked)
 	}
-	if q, _ := f.asked[0].Questions[1].(*rpc.DecisionQuestionChoice); q == nil || q.Name != "tone" || q.Instructions != "Classify the tone." || len(q.Options) != 2 || q.Options[1] != (rpc.DecisionOption{Value: "urgent", Description: "Urgent"}) {
+	if q, _ := f.asked[0].Questions[1].(*rpc.DecisionQuestionChoice); q == nil || q.Name != "tone" || q.Instructions != "Classify the tone." || len(q.Options) != 2 || q.Options[1].Value != "urgent" || deref(q.Options[1].Description) != "Urgent" {
 		t.Fatalf("second question = %+v", f.asked[0].Questions[1])
 	}
 	if usage.InputTokens != 300 || usage.OutputTokens != 2 || len(usage.Tokens) != 1 || usage.Tokens[0].Model != "d2" {

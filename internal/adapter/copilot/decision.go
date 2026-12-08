@@ -53,7 +53,7 @@ func (p *webProvider) RunDecision(ctx context.Context, req agentapi.DecisionRequ
 	options := make([]rpc.DecisionOption, len(req.Options))
 	var listed strings.Builder
 	for i, o := range req.Options {
-		options[i] = rpc.DecisionOption{Value: o.ID, Description: o.Description}
+		options[i] = rpc.DecisionOption{Value: o.ID, Description: &o.Description}
 		listed.WriteString("\n- " + o.ID + ": " + o.Description)
 	}
 	res, err := asker.AskDecision(ctx, &rpc.DecisionsAskRequest{
@@ -142,7 +142,7 @@ func (p *webProvider) RunChoices(ctx context.Context, req agentapi.ChoicesReques
 	for i, q := range req.Questions {
 		options := make([]rpc.DecisionOption, len(q.Options))
 		for j, o := range q.Options {
-			options[j] = rpc.DecisionOption{Value: o.ID, Description: o.Description}
+			options[j] = rpc.DecisionOption{Value: o.ID, Description: &o.Description}
 		}
 		questions[i] = &rpc.DecisionQuestionChoice{Name: q.Name, Instructions: q.Instructions, Options: options}
 	}
