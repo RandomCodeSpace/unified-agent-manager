@@ -64,9 +64,29 @@ const textOf = (content: unknown): string =>
 const isAgentIn = (req: ChatCompletionRequest, dir: string) =>
   (req.tools?.length ?? 0) > 0 && req.messages.some((m) => m.role === 'system' && textOf(m.content).includes(dir));
 
-/** The text of the last user message, which carries the prompt. */
-export const lastUserText = (req: ChatCompletionRequest) =>
-  textOf([...req.messages].reverse().find((m) => m.role === 'user')?.content);
+/**
+ * The CLI ends each request with a user message naming the tools it keeps
+ * behind tool search (uam routes MCP tools through it); the prompt, or the
+ * tool result, is the message before that reminder.
+ */
+const isReminder = (m: ChatCompletionRequest['messages'][number]) =>
+  m.role === 'user' && textOf(m.content).startsWith('<system_reminder>');
+const withoutReminders = (req: ChatCompletionRequest) => req.messages.filter((m) => !isReminder(m));
+
+/** The last user message, which carries the prompt and what is attached to it. */
+export const lastUserMessage = (req: ChatCompletionRequest) =>
+  withoutReminders(req)
+    .reverse()
+    .find((m) => m.role === 'user');
+
+/** The text of the last user message. */
+export const lastUserText = (req: ChatCompletionRequest) => textOf(lastUserMessage(req)?.content);
+
+/** The reminder that ends a request, naming the tools the model can search for; "" without one. */
+export const searchableTools = (req: ChatCompletionRequest) => {
+  const last = req.messages.at(-1);
+  return last && isReminder(last) ? textOf(last.content) : '';
+};
 
 /**
  * Scripts the model for one test. Every reply answers only the main agent of a
@@ -80,8 +100,21 @@ export class Model {
   /** Answers a request matching `match` (plus this test's directory) with `response`. */
   on(match: FixtureMatch, response: FixtureResponse, opts: FixtureOpts = {}, label = JSON.stringify(match)): this {
     const dir = this.svc.dir;
-    const own = match.predicate;
-    return this.add({ ...match, predicate: (req) => isAgentIn(req, dir) && (!own || own(req)) }, response, opts, label);
+    // The prompt and the tool result are matched here, not by aimock: it reads the last message, which is the reminder.
+    const { userMessage, toolCallId, predicate: own, ...rest } = match;
+    const prompt = (req: ChatCompletionRequest) =>
+      userMessage === undefined ||
+      (typeof userMessage === 'string' ? lastUserText(req).includes(userMessage) : userMessage.test(lastUserText(req)));
+    const result = (req: ChatCompletionRequest) => {
+      const last = withoutReminders(req).at(-1);
+      return toolCallId === undefined || (last?.role === 'tool' && last.tool_call_id === toolCallId);
+    };
+    return this.add(
+      { ...rest, predicate: (req) => isAgentIn(req, dir) && prompt(req) && result(req) && (!own || own(req)) },
+      response,
+      opts,
+      label,
+    );
   }
 
   /**

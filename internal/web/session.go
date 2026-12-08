@@ -147,10 +147,8 @@ type webSession struct {
 	interactions []*interaction
 	ixIdx        map[string]*interaction
 	// askedCalls are the tool calls preToolUse made ask; their requests
-	// wait for the owner until answered; not persisted. askedUnread are
-	// those of them it made ask only because it could not read the command
-	// in full (held_review.go); an ID no longer in askedCalls means nothing.
-	askedCalls, askedUnread []string
+	// wait for the owner until answered; not persisted.
+	askedCalls []string
 	// ask is the summary's Ask, kept while unchanged (pendingAsk).
 	ask *Ask
 	// budgetView is the summary's Budget, kept while unchanged
@@ -433,11 +431,7 @@ type interaction struct {
 	// assisted is also set, claimed the interaction; it no longer waits for
 	// the user.
 	yolo, assisted bool
-	// reviewed is set with yolo when an approving review of a held request
-	// claimed it (held_review.go), and heldReview once that review started:
-	// a request is reviewed at most once.
-	reviewed, heldReview bool
-	autoRetried          bool
+	autoRetried    bool
 	// told is set once the creator of a started Thread was told the owner
 	// has this request (childAskLocked).
 	told bool

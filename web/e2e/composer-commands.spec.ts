@@ -11,7 +11,7 @@ import {
   useMockUtility,
   useSecondModel,
 } from './composer-helpers';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { conversation, expect, lastUserText, send, startThread, test, threadState } from './harness';
 
 /** The message box: a combobox while one of its lists is open. */
 const messageBox = (page: Page) =>
@@ -217,7 +217,7 @@ test("@ lists the repository's files and directories, untracked included and ign
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(chip).toHaveCount(0);
   const sent = model.served().find((s) => s.fixture === 'reply please read')!.request;
-  expect(JSON.stringify(sent.messages.at(-1))).toContain('src/deep/widget.ts');
+  expect(lastUserText(sent)).toContain('src/deep/widget.ts');
 });
 
 test("$ lists skills only, the Project's among them; Esc closes the list", async ({

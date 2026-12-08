@@ -23,7 +23,7 @@ covers:
 The service never answers a user question automatically, and approves permission requests only according to the Task's permission mode (`safe`, `assisted`, or `yolo` — labelled **Allow all** in the UI).
 Opt-in Autopilot execution mode (`internal/web/autopilot.go`) is separate from permission policy; see [[guide/approvals-and-safety#Execution mode]] and [[reference/web-commands#Autopilot and Stop]].
 
-- **Mode.** Each Task has a mode, `safe` (the default), `assisted` (auto-approves routine requests while holding risky ones via `held_review.go` / `never_auto.go` / `git_guard.go` / `edit_scope.go`), or `yolo` (**Allow all**), stored in the record's `mode` field. The store reads an unknown value as `safe`. The mode can change at any time, even while a turn runs.
+- **Mode.** Each Task has a mode, `safe` (the default), `assisted` (auto-approves routine requests while holding risky ones via `never_auto.go` / `git_guard.go` / `edit_scope.go`), or `yolo` (**Allow all**, which holds none), stored in the record's `mode` field. The store reads an unknown value as `safe`. The mode can change at any time, even while a turn runs.
 - **Approvals.** On an Allow all (`yolo`) Task, the service answers each eligible permission request with the option the adapter marked `AllowOnce`, which allows that one request only. It never picks "allow for this session" or any other option. Requests from subagents arrive on the Task and are answered the same way.
 - **Exceptions.** Questions always wait for the user. So does a permission
   request that has no `AllowOnce` option: Copilot leaves the mark off when its

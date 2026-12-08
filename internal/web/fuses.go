@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // fetchFusesFile keeps the web_fetch refusals beside the store, so a host the
@@ -63,13 +64,19 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	if s.place == nil || s.place.Worktree == "" {
 		folder = s.workdir
 	}
-	keys := m.neverAutoKeysLocked(s, use)
+	// A yolo Thread holds nothing for the owner (autoAllowLocked), so it
+	// neither refuses keys nor raises a request.
+	holds := s.mode != store.ModeYolo || s.modeUnknown
+	keys := ""
+	if holds {
+		keys = m.neverAutoKeysLocked(s, use)
+	}
 	// The CLI runs some shell commands without a request; a never-automatic
 	// one must raise one, which autoAllowLocked then holds for the owner
 	// without judging it again. No folder is passed: the hook's is the
 	// session's, and a shell can stand anywhere.
 	command, _ := use.Args["command"].(string)
-	if permissionToolKind(use.Tool) == "shell" {
+	if holds && permissionToolKind(use.Tool) == "shell" {
 		out.AskReason = m.neverAutoWhyLocked(s, &interaction{Interaction: agentapi.Interaction{Command: command}})
 		out.Ask = out.AskReason != ""
 	}
@@ -113,10 +120,6 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 			out.Deny = "uam: too many commands already wait for the owner; wait for an answer before running another"
 		default:
 			s.askedCalls = append(s.askedCalls, id)
-			s.askedUnread = slices.DeleteFunc(s.askedUnread, func(id string) bool { return !slices.Contains(s.askedCalls, id) })
-			if out.AskReason == neverAutoUnread {
-				s.askedUnread = append(s.askedUnread, id)
-			}
 		}
 		m.mu.Unlock()
 	}

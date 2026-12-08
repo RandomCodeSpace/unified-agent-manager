@@ -54,7 +54,10 @@ model replaced by aimock (`@copilotkit/aimock`, pinned in `web/package.json`),
 a local mock of the OpenAI API. Each test gets an empty `HOME` and no GitHub
 tokens, so it uses no Copilot account. Without
 `UAM_AIMOCK_E2E=1` the tests skip; with it, a missing `copilot`, `node` or
-aimock fails them. `UAM_AIMOCK_CLI` overrides the path of aimock's `cli.js`.
+aimock fails them. `UAM_AIMOCK_CLI` overrides the path of aimock's `cli.js`. The suite serves its fixtures through
+`internal/adapter/copilot/testdata/aimock-serve.mjs`, not aimock's own CLI:
+the Copilot CLI ends each request with a reminder naming the tools behind
+tool search, and the script matches a fixture's prompt and tool result past it.
 
 ## Browser regression pack
 
@@ -121,6 +124,10 @@ test('the agent says hello', async ({ page, project, model }) => {
 - `model.toolRound(prompt, calls, final)` answers with tool calls, then the
   result of the last call with `final`. It registers the result's script first:
   the prompt is still the last user message when the results come back.
+- The CLI ends each request with a `<system_reminder>` user message naming the
+  tools behind tool search. The harness matches the prompt and the tool result
+  itself and skips that message; use `lastUserText` for the prompt, never the
+  last message of a request.
 - `model.fail(prompt, status, message)` answers with an upstream error. The CLI
   retries five times: a 429 fails the turn in 5 to 9 s, a 500 in 16 to 20 s.
 - `model.title(prompt, title)` answers uam's background title request.

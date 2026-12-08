@@ -407,10 +407,15 @@ built into Copilot are read-only, except the built-in GitHub server's
 switch, `github-mcp-server` (below). **Add
 server** and **Edit** take a name, a type, and then either a command,
 arguments (one per line, passed as typed with no shell) and an optional
-absolute working folder, or an address. **Tool loading** sets the
+absolute working folder, or an address. A Thread loads MCP tools on
+demand: UAM turns on Copilot's tool search for every Thread, model and
+subagent, however few tools there are, so no server's tool definitions
+are sent with each model call. The model is told the tools' names, searches
+for the one it needs, and the definitions it finds are loaded for the calls
+after that. **Tool loading** sets the
 server's `deferTools` in Copilot's configuration: **Default** leaves it
-unset (the runtime decides), **On demand** (`auto`) lets the runtime keep
-the tools behind tool search until needed, which saves context, and
+unset and **On demand** (`auto`) says so outright, both loading the
+tools on demand, and
 **Always loaded** (`never`) puts them in every turn's tool list. Environment variable and header
 values are write-only: no response carries them, an edit shows a stored
 value as `•••• set`, leaving it empty keeps it and typing replaces it. Put

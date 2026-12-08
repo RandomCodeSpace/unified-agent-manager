@@ -2,7 +2,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
+import { conversation, expect, lastUserMessage, newThread, openHome, send, test, threadState } from './harness';
 import { binaryWith, keepSettings, openSettings, pickModel, readSettings, tag } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
@@ -350,9 +350,7 @@ test('Enable vision is offered for checked models only and saved per model: the 
     await expect(threadState(page, 'Finished')).toBeVisible();
     const [served] = model.served();
     expect(served.request.model).toBe('see-1');
-    expect(JSON.stringify([...served.request.messages].reverse().find((m) => m.role === 'user')!.content)).toContain(
-      'image_url',
-    );
+    expect(JSON.stringify(lastUserMessage(served.request)!.content)).toContain('image_url');
   } finally {
     await restore();
   }

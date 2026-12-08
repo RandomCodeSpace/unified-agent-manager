@@ -234,20 +234,14 @@ test('Assisted is refused with the reason while its reviewer model is not offere
   expect(fs.existsSync(path.join(workdir, 'assisted.txt'))).toBe(false);
 });
 
-test('in Allow all a shell read of a credential file waits on a card; an everyday read runs with none', async ({
+test('a held shell request waits on a card that says why; Allow all holds none', async ({
   page,
   project,
   model,
   workdir,
 }) => {
   fs.writeFileSync(path.join(workdir, '.env'), 'SECRET_MARKER=1\n');
-  fs.writeFileSync(path.join(workdir, 'README.md'), 'readme marker\n');
-  model.reply('warm allow all', 'Warm.');
-  model.toolRound(
-    'read the readme',
-    [{ id: 'call_readme', name: 'bash', arguments: { command: 'cat README.md', description: 'Read the readme' } }],
-    'Readme read.',
-  );
+  model.reply('warm for the env', 'Warm.');
   model.toolRound(
     'read the env',
     [{ id: 'call_env', name: 'bash', arguments: { command: 'cat .env', description: 'Read the env' } }],
@@ -258,23 +252,24 @@ test('in Allow all a shell read of a credential file waits on a card; an everyda
     [{ id: 'call_env_again', name: 'bash', arguments: { command: 'cat .env', description: 'Read the env again' } }],
     'Env not read.',
   );
-  await startThread(page, project, 'warm allow all');
+  model.toolRound(
+    'read it in allow all',
+    [{ id: 'call_env_yolo', name: 'bash', arguments: { command: 'cat .env', description: 'Read the env' } }],
+    'Env read in Allow all.',
+  );
+  model.toolRound(
+    'run the computed command',
+    [
+      {
+        id: 'call_computed',
+        name: 'bash',
+        arguments: { command: 'X=\'printf "held\\n" > held.txt\'; eval "$X"', description: 'Write a computed line' },
+      },
+    ],
+    'Computed ran.',
+  );
+  await startThread(page, project, 'warm for the env');
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await pickMode(page, 'Allow all');
-
-  // Counts every change of the page that leaves a permission card's button in it.
-  await page.evaluate(() => {
-    const w = window as unknown as { cardsSeen: number };
-    w.cardsSeen = 0;
-    new MutationObserver(() => {
-      if ([...document.querySelectorAll('button')].some((b) => b.textContent === 'Allow once')) w.cardsSeen++;
-    }).observe(document.body, { childList: true, subtree: true });
-  });
-  await send(page, 'read the readme');
-  await expect(conversation(page).getByText('Readme read.')).toBeVisible();
-  await expect(threadState(page, 'Finished')).toBeVisible();
-  expect(toolResult(model, 'call_readme')).toContain('readme marker');
-  expect(await page.evaluate(() => (window as unknown as { cardsSeen: number }).cardsSeen)).toBe(0);
 
   // The CLI runs a plain read without asking; uam makes it ask, and holds the request.
   await send(page, 'read the env');
@@ -300,62 +295,24 @@ test('in Allow all a shell read of a credential file waits on a card; an everyda
   await expect(conversation(page).getByText('Env not read.')).toBeVisible();
   expect(toolResult(model, 'call_env_again')).toContain(why);
   expect(toolResult(model, 'call_env_again')).not.toContain('SECRET_MARKER');
-});
 
-test('in Allow all a command uam cannot read gets a review, and without a decision model its card keeps waiting', async ({
-  page,
-  project,
-  model,
-  workdir,
-  uam,
-}) => {
-  // uam's own counts, read through a fresh scan; this worker's service keeps them across tests.
-  const count = async (key: string) => {
-    type Stats = { stats: { key: string; value: string }[]; scanning: boolean };
-    let stats = (await uam.api('GET', '/api/session-stats?scan=1')) as Stats;
-    while (stats.scanning) {
-      await new Promise((r) => setTimeout(r, 100));
-      stats = (await uam.api('GET', '/api/session-stats')) as Stats;
-    }
-    return Number(stats.stats.find((s) => s.key === `uam.${key}`)?.value ?? 0);
-  };
-  const outcomes = async () => {
-    const all = await Promise.all(
-      ['approved', 'asked_owner', 'abstained', 'failed'].map((o) => count(`held_review_unreadable_${o}`)),
-    );
-    return all.reduce((a, b) => a + b, 0);
-  };
-  const reviewed = await count('held_review_unreadable');
-  const ended = await outcomes();
-  const approved = await count('held_review_unreadable_approved');
-  model.reply('warm allow all for a review', 'Warm.');
-  model.toolRound(
-    'run the computed command',
-    [
-      {
-        id: 'call_computed',
-        name: 'bash',
-        arguments: { command: 'X=\'printf "held\\n" > held.txt\'; eval "$X"', description: 'Write a computed line' },
-      },
-    ],
-    'Computed ran.',
-  );
-  await startThread(page, project, 'warm allow all for a review');
+  // Allow all holds nothing for the owner: both requests run with no card.
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Allow all');
-
+  // Counts every change of the page that leaves a permission card's button in it, from here on.
+  await page.evaluate(() => {
+    const w = window as unknown as { cardsSeen: number };
+    w.cardsSeen = 0;
+    new MutationObserver(() => {
+      if ([...document.querySelectorAll('button')].some((b) => b.textContent === 'Allow once')) w.cardsSeen++;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await send(page, 'read it in allow all');
+  await expect(conversation(page).getByText('Env read in Allow all.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  expect(toolResult(model, 'call_env_yolo')).toContain('SECRET_MARKER');
   await send(page, 'run the computed command');
-  const card = conversation(page).getByRole('group', { name: 'Run shell command' }).filter({ hasText: 'held.txt' });
-  await expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible();
-  await expect(card).toContainText('UAM cannot read all of this command');
-  // The review ran once and ended without an approval: this pack has no decision model.
-  await expect.poll(() => count('held_review_unreadable')).toBe(reviewed + 1);
-  await expect.poll(outcomes).toBe(ended + 1);
-  expect(await count('held_review_unreadable_approved')).toBe(approved);
-  await expect(threadState(page, 'Needs permission')).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible();
-  expect(fs.existsSync(path.join(workdir, 'held.txt'))).toBe(false);
-  await card.getByRole('button', { name: 'Allow once' }).click();
   await expect(conversation(page).getByText('Computed ran.')).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'held.txt'), 'utf8')).toBe('held\n');
+  expect(await page.evaluate(() => (window as unknown as { cardsSeen: number }).cardsSeen)).toBe(0);
 });

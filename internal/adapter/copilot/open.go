@@ -119,7 +119,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 				Models:          models,
 			},
 			GitHub:        copilot.SessionGitHubOptions{Capi: capi},
-			Tools:         copilot.SessionToolOptions{Definitions: uamTools, LargeOutput: largeOutput()},
+			Tools:         copilot.SessionToolOptions{Definitions: uamTools, LargeOutput: largeOutput(), Search: toolSearch()},
 			SystemMessage: systemMessage(system, req.OutputStyle),
 			Git:           copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
 			Events:        copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
@@ -146,7 +146,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		sess, err = client.ResumeSession(ctx, req.ConversationID, &copilot.ResumeSessionOptions{
 			WorkingDirectory: req.Workdir,
 			Inference:        copilot.SessionInferenceOptions{Providers: providers, Models: models},
-			Tools:            copilot.SessionToolOptions{Definitions: uamTools, LargeOutput: largeOutput()},
+			Tools:            copilot.SessionToolOptions{Definitions: uamTools, LargeOutput: largeOutput(), Search: toolSearch()},
 			SystemMessage:    systemMessage(system, req.OutputStyle),
 			Git:              copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
 			Events:           copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},

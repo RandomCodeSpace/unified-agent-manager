@@ -4,11 +4,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, send, test, threadState } from './harness';
+import { conversation, expect, newThread, searchableTools, send, test, threadState } from './harness';
 import { keepSettings, mockMcpServer, openSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
-const TOOL = 'packtools-pack_echo';
+// MCP tools are loaded on demand: a request names the tool for the model to search for, and carries no definition of it.
+const TOOL = '"pack_echo"';
 
 /** Opens the open Thread's MCP servers dialog and returns the row of `name`. */
 async function openMcp(page: Page) {
@@ -46,10 +47,7 @@ test("a Thread's MCP servers: a connected one lists its tools, a failed one says
     );
     for (const turn of ['one', 'two', 'three']) model.reply(`mcp turn ${turn}`, `Reply ${turn}.`);
     const tools = (turn: string) =>
-      model
-        .served()
-        .find((s) => s.fixture === `reply mcp turn ${turn}`)!
-        .request.tools!.map((t) => t.function.name);
+      searchableTools(model.served().find((s) => s.fixture === `reply mcp turn ${turn}`)!.request);
     const api = async (method: string, route: string, data?: unknown) =>
       (await own.context.request.fetch(own.url + route, { method, data })).json() as Promise<Record<string, unknown>>;
     const { page } = own;

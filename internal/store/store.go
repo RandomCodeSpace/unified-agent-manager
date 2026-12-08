@@ -830,10 +830,6 @@ type WebSettings struct {
 	// Autopilot lets the owner turn autopilot on in a Thread. Off when
 	// absent; a routine's own choice does not depend on it.
 	Autopilot bool `json:"autopilot,omitempty"`
-	// ReviewHeld, when false, stops the decision model reviewing the
-	// permission requests an Allow all Thread holds for the owner; absent
-	// means on.
-	ReviewHeld *bool `json:"review_held,omitempty"`
 	// GitLabAutoInvestigate starts an investigation when a Task's own
 	// GitLab pipeline fails. Off when absent.
 	GitLabAutoInvestigate bool `json:"gitlab_auto_investigate,omitempty"`
