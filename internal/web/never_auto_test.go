@@ -639,10 +639,22 @@ func TestMachineAddrsAreReadAgain(t *testing.T) {
 func TestNeverAutomaticKeysSentToARunningShell(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
-	s, _, _ := neverAutoThread(t, m, "yolo", func(mode string) SessionSummary {
+	s, _, _ := neverAutoThread(t, m, "safe", func(mode string) SessionSummary {
 		sum, _ := createTask(t, m, prov, mode)
 		return sum
 	})
+	// Allow all holds nothing: it refuses no keys and raises no request.
+	yolo, _ := createTask(t, m, prov, "yolo")
+	ys := budgetSession(t, m, yolo.ID)
+	for _, use := range []agentapi.ToolUse{
+		{Tool: "write_bash", Args: map[string]any{"shellId": "1", "input": "cat ~/.ssh/id_rsa{enter}"}},
+		{Tool: "bash", Args: map[string]any{"command": "cat .env"}, ToolCallID: "call_env"},
+		{Tool: "bash", Args: map[string]any{"command": "bash -i"}, ToolCallID: "call_sh"},
+	} {
+		if got := m.preToolUse(t.Context(), ys, use); got.Deny != "" || got.Ask {
+			t.Errorf("Allow all %v: refused %q, ask %v", use.Args, got.Deny, got.Ask)
+		}
+	}
 	for input, refused := range map[string]bool{
 		"cat ~/.ssh/id_rsa{enter}":                  true,
 		"source .env\n":                             true,
@@ -714,9 +726,9 @@ func TestNeverAutomaticInAThreadStartedInTheHomeFolder(t *testing.T) {
 	}
 }
 
-// Allow all and an approving Assisted review both leave a never-automatic
-// request with the owner, and still answer the others.
-func TestNeverAutomaticRequestsWaitInEveryMode(t *testing.T) {
+// An approving Assisted review leaves a never-automatic request with the
+// owner and still answers the others; Allow all answers them all.
+func TestNeverAutomaticRequestsWaitOutsideAllowAll(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"yolo", "assisted"} {
 		t.Run(mode, func(t *testing.T) {
@@ -750,8 +762,15 @@ func TestNeverAutomaticRequestsWaitInEveryMode(t *testing.T) {
 			for _, id := range []string{"ls", "read"} {
 				waitUntil(t, id+" allowed", func() bool { return interactionOf(t, m, s.id, id).State == agentapi.InteractionAnswered })
 			}
+			held := []string{"key", "env", "write-config", "api", "fetch"}
+			if mode == "yolo" {
+				for _, id := range held {
+					waitUntil(t, id+" allowed", func() bool { return interactionOf(t, m, s.id, id).State == agentapi.InteractionAnswered })
+				}
+				return
+			}
 			time.Sleep(30 * time.Millisecond)
-			for _, id := range []string{"key", "env", "write-config", "api", "fetch"} {
+			for _, id := range held {
 				if ix := interactionOf(t, m, s.id, id); ix.State != agentapi.InteractionPending || ix.Auto {
 					t.Errorf("%s = %+v, want waiting for the owner", id, ix)
 				}
@@ -761,10 +780,11 @@ func TestNeverAutomaticRequestsWaitInEveryMode(t *testing.T) {
 }
 
 // The request the CLI raises for a call preToolUse made ask waits for the
-// owner, even where judging it again would let it run.
-func TestAskedShellCallsWaitInEveryMode(t *testing.T) {
+// owner, even where judging it again would let it run. Allow all asks for
+// none (TestNeverAutomaticKeysSentToARunningShell).
+func TestAskedShellCallsWaitForTheOwner(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"yolo", "assisted"} {
+	for _, mode := range []string{"assisted"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			m, prov, _ := assistedManager(t)

@@ -320,9 +320,7 @@ and failed, compactions per session, stalled requests uam retried). Lines
 `uam.*` are uam's own counts, kept in `uam-counts.json` beside the config
 (written within ten seconds of a change, so a crash can lose the last few):
 prompts steered and queued, your permission answers by decision, assisted
-reviews approved and escalated, Allow all held-request reviews by kind
-(`held_review_unreadable`, `held_review_outside_worktree`) and by kind and
-outcome (`_approved`, `_asked_owner`, `_abstained`, `_failed`), turns given up after a second stall,
+reviews approved and escalated, turns given up after a second stall,
 prompt cache breaks by the provider's primary reason
 (`cache_breaks_*`) and the tokens that were cached before them
 (`cache_break_frontier_tokens`), fuse trips, web_fetch hosts blocked, tool calls uam refused, Auto fallback
@@ -338,7 +336,7 @@ invalid Decide answers too) over the days it keeps, and routine runs by
 outcome. Lines `config.*` are a snapshot: uam and CLI versions, Threads by
 mode, in worktrees and active, custom model
 counts, the Utility daily limit, the compaction threshold, whether
-suggested replies, held-request review and GitLab auto-investigate are on, the folders
+suggested replies and GitLab auto-investigate are on, the folders
 where glab is ready, and the skills Copilot lists and those switched on.
 The file holds only counts, durations, percentages, tool names
 and model IDs: never a prompt, reply, command, path, URL, key, skill, MCP
@@ -349,16 +347,15 @@ hash, and the cache holds those hashes and no text of them.
 
 Every call UAM makes on the Utility model (Thread titles, subagent names,
 suggested replies, memory notes, diagram graphs, and configuration drafts;
-plus Decision API calls for CI failure kinds and Assisted held-request reviews) counts
+plus Decision API calls for CI failure kinds) counts
 against a daily limit and is logged. Settings → Models & AI → **Background AI** shows
 today's calls against the limit, the limit itself, and the log behind
 **Show log** (collapsed until opened, and read only while
 open), newest first and grouped by day with each day's totals: calls, failures,
 skipped calls, tokens in and out, and AI credits. Each entry has the time,
 what it was for ("Thread title", "Subagent name", "Suggested replies",
-"Memory notes", "Diagram graph", "Configuration draft", "CI failure kind",
-"Held request review";
-older versions also logged "Merge request description", "Subagent summary",
+"Memory notes", "Diagram graph", "Configuration draft", "CI failure kind";
+older versions also logged "Held request review", "Merge request description", "Subagent summary",
 "Thread done check", "Outcome line", and `decision-suggest-reply`), the
 Thread (a click opens
 it) or Project, the model

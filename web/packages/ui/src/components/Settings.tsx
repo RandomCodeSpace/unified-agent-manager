@@ -1547,20 +1547,6 @@ export function SettingsView({
               onCheckedChange={(autopilot) => void save({ autopilot })}
             />
           </Row>
-          <Row
-            id="review-held"
-            label="Review held requests in Allow all"
-            helpVisible
-            help="In Allow all, a few requests still wait for you: commands UAM cannot read in full and, in a Thread with its own worktree, requests outside that worktree. While on, a reviewer model approves the routine ones; the rest wait for you as before. Requests that name a credential file or UAM's own API always wait for you. Each review is a Background AI call."
-          >
-            <Switch
-              aria-label="Review held requests in Allow all"
-              aria-describedby="review-held-help"
-              checked={settings.review_held !== false}
-              disabled={saving}
-              onCheckedChange={(review_held) => void save({ review_held })}
-            />
-          </Row>
         </Section>
       </>
     ) : (

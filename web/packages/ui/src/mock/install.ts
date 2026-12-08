@@ -1222,7 +1222,6 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'github_mcp' &&
           key !== 'thread_messages' &&
           key !== 'autopilot' &&
-          key !== 'review_held' &&
           key !== 'gitlab_auto_investigate' &&
           key !== 'gitlab_hosts' &&
           key !== 'gitlab_mr_prompt' &&
@@ -1296,11 +1295,6 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       if (body.autopilot !== undefined) {
         if (typeof body.autopilot !== 'boolean') return fail(400, 'autopilot must be true or false');
         st.settings = { ...st.settings, autopilot: body.autopilot };
-      }
-      if (body.review_held !== undefined) {
-        if (typeof body.review_held !== 'boolean') return fail(400, 'review_held must be true or false');
-        const { review_held: _, ...rest } = st.settings;
-        st.settings = body.review_held ? rest : { ...rest, review_held: false };
       }
       if (body.github_mcp !== undefined) {
         if (typeof body.github_mcp !== 'boolean') return fail(400, 'github_mcp must be true or false');

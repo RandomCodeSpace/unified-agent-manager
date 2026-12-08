@@ -339,12 +339,19 @@ func TestYoloModeSurvivesARestart(t *testing.T) {
 	waitAllowed(t, m2, yolo.ID, "p1")
 }
 
-// In its own worktree, a yolo Thread's request to write outside it, or to
-// run a shell command on the Project's folder, waits for the owner; reads,
-// paths inside and shell paths elsewhere (/dev/zero) are still answered.
-func TestYoloLeavesPathsOutsideTheWorktreeToTheOwner(t *testing.T) {
-	m, prov, _ := newTestManager(t)
-	sum, conv := createTask(t, m, prov, "yolo")
+// In its own worktree, an Assisted Thread's request to write outside it, or
+// to run a shell command on the Project's folder, waits for the owner;
+// reads, paths inside and shell paths elsewhere (/dev/zero) are still
+// answered. Allow all answers them all.
+func TestPathsOutsideTheWorktree(t *testing.T) {
+	for _, mode := range []string{"yolo", "assisted"} {
+		t.Run(mode, func(t *testing.T) { testPathsOutsideTheWorktree(t, mode) })
+	}
+}
+
+func testPathsOutsideTheWorktree(t *testing.T, mode string) {
+	m, prov, _ := assistedManager(t)
+	sum, conv := createTask(t, m, prov, mode)
 	s := budgetSession(t, m, sum.ID)
 	main := s.workdir
 	m.mu.Lock()
@@ -356,18 +363,27 @@ func TestYoloLeavesPathsOutsideTheWorktreeToTheOwner(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	outside := filepath.Join(main, "a.go")
 	path := func(id, access, p string) agentapi.Interaction {
-		ix := onceRequest(id, "")
+		ix := reviewed(id, "approve", assistedApprovalModel)
 		ix.PathAccess, ix.Paths = access, []string{p}
 		return ix
+	}
+	allowed := func(id string) {
+		t.Helper()
+		waitUntil(t, id+" allowed", func() bool { return interactionOf(t, m, sum.ID, id).State == agentapi.InteractionAnswered })
 	}
 	conv.EmitInteraction(path("shell-out", "shell", outside))
 	conv.EmitInteraction(path("write-out", "write", outside))
 	conv.EmitInteraction(path("read-out", "read", outside))
 	conv.EmitInteraction(path("shell-in", "shell", "sub/b.go"))
 	conv.EmitInteraction(path("shell-dev", "shell", "/dev/zero"))
-	waitAllowed(t, m, sum.ID, "read-out")
-	waitAllowed(t, m, sum.ID, "shell-in")
-	waitAllowed(t, m, sum.ID, "shell-dev")
+	allowed("read-out")
+	allowed("shell-in")
+	allowed("shell-dev")
+	if mode == "yolo" {
+		allowed("shell-out")
+		allowed("write-out")
+		return
+	}
 	time.Sleep(30 * time.Millisecond)
 	for _, id := range []string{"shell-out", "write-out"} {
 		if ix := interactionOf(t, m, sum.ID, id); ix.State != agentapi.InteractionPending || ix.Auto {

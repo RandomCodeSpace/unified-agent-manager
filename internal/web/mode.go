@@ -12,14 +12,11 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// yoloResolution, assistedResolution and reviewedResolution are the
-// recorded resolutions of a permission request that yolo mode, an approving
-// assisted review or an approving review of a held request (held_review.go)
-// allowed.
+// yoloResolution and assistedResolution are the recorded resolutions of a
+// permission request that yolo mode or an approving assisted review allowed.
 const (
 	yoloResolution     = "allowed (yolo)"
 	assistedResolution = "allowed (assisted review)"
-	reviewedResolution = "allowed (reviewed)"
 )
 
 // assistedApprovalModel is the only reviewer assisted Tasks use. A
@@ -27,11 +24,8 @@ const (
 const assistedApprovalModel = "gpt-6-luna"
 
 func autoResolution(ix *interaction) string {
-	switch {
-	case ix.assisted:
+	if ix.assisted {
 		return assistedResolution
-	case ix.reviewed:
-		return reviewedResolution
 	}
 	return yoloResolution
 }
@@ -84,21 +78,20 @@ func (m *Manager) syncAssisted(provider string) {
 // autoAllowLocked answers a pending permission request with the provider's
 // single-use allow option, through the same claim as a browser's answer:
 // any request of a yolo Task, and a request of an assisted Task that
-// assistedApprovalModel reviewed and approved. Questions, requests without
-// that option (the provider's policy says a person must decide) and the
-// never-automatic ones (neverAutoLocked, and those for a call preToolUse made
-// ask) stay with the user; in yolo, some of those held ones get a review
-// (reviewHeldLocked). It reports whether it claimed ix.
+// assistedApprovalModel reviewed and approved. Questions and requests without
+// that option (the provider's policy says a person must decide) stay with
+// the user, and so do an assisted Task's never-automatic ones
+// (neverAutoLocked, a path outside its worktree, and those for a call
+// preToolUse made ask): yolo holds nothing. It reports whether it claimed ix.
 func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
 	if s.mode != store.ModeYolo && !assisted || !m.autoAnswerableLocked(s, ix) {
 		return false
 	}
-	if why, outside := m.neverAutoWhyLocked(s, ix), m.pathOutsideWorktreeLocked(s, ix); why != "" || outside || s.askedLocked(ix) {
-		m.reviewHeldLocked(s, ix, why, outside)
+	if s.mode != store.ModeYolo && (m.neverAutoLocked(s, ix) || m.pathOutsideWorktreeLocked(s, ix) || s.askedLocked(ix)) {
 		return false
 	}
-	return m.allowOnceLocked(s, ix, assisted, false)
+	return m.allowOnceLocked(s, ix, assisted)
 }
 
 // autoAnswerableLocked reports whether uam may answer ix on its own at all:
@@ -122,17 +115,16 @@ func allowOnceOption(ix *interaction) int {
 }
 
 // allowOnceLocked claims ix and answers it with its single-use allow
-// option, recorded as allowed by an assisted review, a review of a held
-// request or yolo. It reports whether ix had that option. The caller holds
-// m.mu.
-func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, assisted, reviewed bool) bool {
+// option, recorded as allowed by an assisted review or yolo. It reports
+// whether ix had that option. The caller holds m.mu.
+func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, assisted bool) bool {
 	i := allowOnceOption(ix)
 	if i < 0 {
 		return false
 	}
 	conv, id, answer := s.conv, ix.ID, agentapi.Answer{Decision: ix.Options[i].ID, Auto: true}
 	mode, stopSeq, retried := s.mode, s.stopSeq, ix.autoRetried
-	ix.answering, ix.yolo, ix.assisted, ix.reviewed = true, true, assisted, reviewed
+	ix.answering, ix.yolo, ix.assisted = true, true, assisted
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("automatic approval", &m.mu)
