@@ -1,6 +1,5 @@
-// Settings → Models: which models the menus offer, the ones subagents may use, token prices, and a refused save.
+// Settings → Models: which models the menus offer, token prices, and a refused save.
 import { type Page } from '@playwright/test';
-import { script, subagentAsked } from './activity-helpers';
 import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
 import {
   addMockModels,
@@ -20,8 +19,6 @@ type Meta = { providers: { name: string; models: { id: string }[] }[] };
 const showAll = (uam: Api) => uam.api('PATCH', '/api/settings', { hidden_models: { copilot: [] } });
 const hidden = async (uam: Api) =>
   ((await readSettings(uam)).hidden_models as Record<string, string[]> | undefined)?.copilot ?? [];
-const subagentModels = async (uam: Api) =>
-  ((await readSettings(uam)).subagent_models as Record<string, string[]> | undefined)?.copilot ?? [];
 const settingsError = (page: Page) =>
   page.getByRole('main').getByRole('alert').filter({ hasText: 'Could not save the setting:' });
 
@@ -112,93 +109,6 @@ test('a model hidden in Settings leaves the model menu; a Thread already on it k
     await page.keyboard.press('Escape');
   } finally {
     await showAll(uam);
-    await restore();
-  }
-});
-
-test('Subagent models: add, Make fallback and Remove are saved, and a subagent started outside the list runs on the fallback', async ({
-  page,
-  uam,
-  project,
-  model,
-}) => {
-  const restore = await keepSettings(uam, ['custom_models']);
-  try {
-    const t = tag();
-    const [two, three] = [
-      { model_id: `sub2-${t}`, display_name: `Sub Two ${t}` },
-      { model_id: `sub3-${t}`, display_name: `Sub Three ${t}` },
-    ];
-    await addMockModels(uam, [two, three]);
-    script(
-      model,
-      { userMessage: 'delegate under the limit' },
-      [
-        [
-          {
-            id: 'call_limited',
-            name: 'task',
-            arguments: {
-              name: 'limited',
-              description: 'Report',
-              prompt: 'Report the limit',
-              agent_type: 'general-purpose',
-            },
-          },
-        ],
-        'The subagent reported.',
-      ],
-      {},
-      'main',
-    );
-    model.on(subagentAsked('Report the limit'), { content: 'Reporting from the subagent.' }, {}, 'subagent');
-
-    await openSettings(page, 'Models');
-    const section = page.getByRole('region', { name: 'Subagent models' });
-    const add = section.getByRole('combobox', { name: 'Add a GitHub Copilot subagent model' });
-    await expect(section.getByText('Any model', { exact: true })).toBeVisible();
-    for (const m of [two, three]) {
-      await add.click();
-      await page.getByRole('option', { name: m.display_name }).click();
-      await expect(
-        section.getByRole('button', { name: `Remove ${m.display_name} from subagent models` }),
-      ).toBeVisible();
-    }
-    await expect(section.getByText('Any model', { exact: true })).toHaveCount(0);
-    await expect.poll(() => subagentModels(uam)).toEqual([`mock/${two.model_id}`, `mock/${three.model_id}`]);
-    // The first is the fallback: it has the chip and no Make fallback of its own.
-    await expect(section.getByText('Fallback', { exact: true })).toHaveCount(1);
-    await expect(section.getByRole('button', { name: `Make ${two.display_name} the fallback` })).toHaveCount(0);
-
-    await section.getByRole('button', { name: `Make ${three.display_name} the fallback` }).click();
-    await expect.poll(() => subagentModels(uam)).toEqual([`mock/${three.model_id}`, `mock/${two.model_id}`]);
-    await expect(section.getByRole('button', { name: `Make ${two.display_name} the fallback` })).toBeVisible();
-    await section.getByRole('button', { name: `Remove ${two.display_name} from subagent models` }).click();
-    await expect.poll(() => subagentModels(uam)).toEqual([`mock/${three.model_id}`]);
-    await expect(section.getByRole('button', { name: `Remove ${two.display_name} from subagent models` })).toHaveCount(
-      0,
-    );
-    await page.reload();
-    await openSettings(page, 'Models');
-    await expect(
-      section.getByRole('button', { name: `Remove ${three.display_name} from subagent models` }),
-    ).toBeVisible();
-    await expect(section.getByText('Fallback', { exact: true })).toHaveCount(1);
-
-    // The Thread runs on the mock, which the list leaves out, and the agent names no model: the subagent gets the fallback.
-    await openHome(page);
-    await newThread(page, project);
-    await send(page, 'delegate under the limit');
-    await expect(conversation(page).getByText('The subagent reported.')).toBeVisible();
-    await expect(threadState(page, 'Finished')).toBeVisible();
-    const served = model.served();
-    expect(served.filter((s) => s.fixture.startsWith('main')).map((s) => s.request.model)).toEqual([
-      'mock-1',
-      'mock-1',
-    ]);
-    expect(served.filter((s) => s.fixture === 'subagent').map((s) => s.request.model)).toEqual([three.model_id]);
-  } finally {
-    await uam.api('PATCH', '/api/settings', { subagent_models: { copilot: [] } });
     await restore();
   }
 });

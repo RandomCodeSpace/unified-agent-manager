@@ -213,17 +213,17 @@ func TestWebTaskDefaultsRoundTripAndLoadClean(t *testing.T) {
 	}
 }
 
-// The removed planner's switch and draw.io editor setting of earlier versions
-// are no longer settings: a file that has them still loads, and the next save
-// drops the keys.
+// The removed planner's switch, draw.io editor setting and subagent model
+// allowlist of earlier versions are no longer settings: a file that has them
+// still loads, and the next save drops the keys.
 func TestRetiredWebSettingsDropOnSave(t *testing.T) {
 	s := openTestStore(t)
-	writeLegacyV4State(t, s, `,"web_settings":{"planner":true,"drawio":{"origin":"https://embed.diagrams.net","enabled":true}}`)
+	writeLegacyV4State(t, s, `,"web_settings":{"planner":true,"drawio":{"origin":"https://embed.diagrams.net","enabled":true},"subagent_models":{"copilot":["a"]}}`)
 	_, err := s.Load()
 	ok(t, err)
 	ok(t, s.Update(func(cfg *Config) error { cfg.WebSettings.SendDefault = WebSendQueue; return nil }))
 	data, err := os.ReadFile(s.Path())
-	if err != nil || strings.Contains(string(data), `"planner"`) || strings.Contains(string(data), `"drawio"`) || string(webSettingsMap(t, s.Path())["send_default"]) != `"queue"` {
+	if err != nil || strings.Contains(string(data), `"planner"`) || strings.Contains(string(data), `"drawio"`) || strings.Contains(string(data), `"subagent_models"`) || string(webSettingsMap(t, s.Path())["send_default"]) != `"queue"` {
 		t.Fatalf("settings after save: %s, %v", data, err)
 	}
 }
@@ -331,14 +331,11 @@ func TestWebSettingsRoundTrip(t *testing.T) {
 // dropped) and round-trip alongside keys a newer uam wrote.
 func TestWebModelSettingsLoadClean(t *testing.T) {
 	manyAsc := make([]string, MaxHiddenModels+5)
-	manyDesc := make([]string, MaxHiddenModels+5)
 	for i := range manyAsc {
 		manyAsc[i] = strconv.Quote(fmt.Sprintf("m%03d", i))
-		manyDesc[i] = strconv.Quote(fmt.Sprintf("m%03d", len(manyDesc)-i))
 	}
 	longID := strconv.Quote(strings.Repeat("x", MaxHiddenModelBytes+1))
 	longModel := strconv.Quote(strings.Repeat("x", maxWebModelBytes+1))
-	longProvider := strconv.Quote(strings.Repeat("p", maxWebModelBytes+1))
 
 	t.Run("hidden models", func(t *testing.T) {
 		s := openTestStore(t)
@@ -357,26 +354,6 @@ func TestWebModelSettingsLoadClean(t *testing.T) {
 		var hidden map[string][]string
 		if err := json.Unmarshal(got["hidden_models"], &hidden); err != nil || string(got["later_setting"]) != `"t"` || len(hidden) != 2 || strings.Join(hidden["copilot"], ",") != "c" || len(hidden["many"]) != MaxHiddenModels {
 			t.Fatalf("saved web_settings = %s, %v", got, err)
-		}
-	})
-
-	t.Run("subagent models", func(t *testing.T) {
-		s := openTestStore(t)
-		writeLegacyV4State(t, s, `,"web_settings":{"later_setting":"t","subagent_models":{`+
-			`"copilot":["b","a","b","","bad\u0007",`+longID+`,"c"],"empty":["",`+longID+`],"":["a"],"bad\u0007":["a"],`+longProvider+`:["a"],"many":["m000",`+strings.Join(manyDesc, ",")+`]}}`)
-		cfg, err := s.Load()
-		ok(t, err)
-		if sub := cfg.WebSettings.SubagentModels; len(sub) != 2 || strings.Join(sub["copilot"], ",") != "b,a,c" || len(sub["many"]) != MaxHiddenModels || sub["many"][0] != "m000" || sub["many"][1] != fmt.Sprintf("m%03d", len(manyDesc)) {
-			t.Fatalf("loaded subagent models = %v", sub)
-		}
-		ok(t, s.Update(func(cfg *Config) error { cfg.DefaultAgent = "claude"; return nil }))
-		got := webSettingsMap(t, s.Path())
-		var sub map[string][]string
-		if err := json.Unmarshal(got["subagent_models"], &sub); err != nil || string(got["later_setting"]) != `"t"` || len(sub) != 2 || strings.Join(sub["copilot"], ",") != "b,a,c" || len(sub["many"]) != MaxHiddenModels {
-			t.Fatalf("saved web_settings = %s, %v", got, err)
-		}
-		if again, err := s.Load(); err != nil || strings.Join(again.WebSettings.SubagentModels["copilot"], ",") != "b,a,c" {
-			t.Fatalf("reloaded subagent models = %v, %v", again.WebSettings.SubagentModels, err)
 		}
 	})
 
@@ -441,15 +418,6 @@ func TestWebModelSettingsLoadClean(t *testing.T) {
 			t.Fatalf("saved web_settings = %s, %v", got, err)
 		}
 	})
-}
-
-func TestUniqueModelIDsKeepsFirstOrder(t *testing.T) {
-	if got := UniqueModelIDs([]string{"b", "a", "b", "c", "a"}); strings.Join(got, ",") != "b,a,c" {
-		t.Fatalf("UniqueModelIDs = %v", got)
-	}
-	if got := UniqueModelIDs(nil); len(got) != 0 {
-		t.Fatalf("UniqueModelIDs(nil) = %v", got)
-	}
 }
 
 func TestValidCustomModels(t *testing.T) {

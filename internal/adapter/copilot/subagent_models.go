@@ -21,26 +21,11 @@ import (
 // definition, the runtime policy or the session.
 const taskTool = "task"
 
-// SetSubagentModels limits the models subagents start on to models, in order
-// of preference; an empty list lifts the limit. Open conversations apply it
-// from their next subagent.
-func (p *webProvider) SetSubagentModels(models []string) {
-	p.customMu.Lock()
-	defer p.customMu.Unlock()
-	p.subagent = slices.Clone(models)
-}
-
-func (p *webProvider) subagentModels() []string {
-	p.customMu.Lock()
-	defer p.customMu.Unlock()
-	return slices.Clone(p.subagent)
-}
-
 // preToolUse runs uam's checks on every call, a subagent-starting task call
 // included, so a refusal (a reached budget, a fuse) also stops new
-// subagents. A task call it lets through then always leaves with an allowed
+// subagents. Signed out, a task call it lets through leaves with a custom
 // model argument, because the model the CLI would otherwise pick is not known
-// here; the call is refused when no allowed model is usable.
+// here; the call is refused when no custom model is usable.
 func (c *conversation) preToolUse(in copilot.PreToolUseHookInput, _ copilot.HookInvocation) (*copilot.PreToolUseHookOutput, error) {
 	var (
 		out *copilot.PreToolUseHookOutput
@@ -94,7 +79,6 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 	if skillRead {
 		return &copilot.PreToolUseHookOutput{PermissionDecision: "allow"}, nil
 	}
-	allowed := c.p.subagentModels()
 	if in.ToolName != taskTool {
 		return nil, nil
 	}
@@ -103,28 +87,23 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 	c.mu.Lock()
 	task := cmp.Or(c.selected, c.turnModel)
 	c.mu.Unlock()
-	why := "the owner's settings let subagents use only"
-	// Signed out, only custom models run: the subagents of a Task on one
-	// keep to the allowed custom models, else to any custom model.
-	if _, custom := c.p.customModel(task); custom && c.p.signedOut(context.Background()) {
-		allowed = slices.DeleteFunc(allowed, func(id string) bool { _, ok := c.p.customModel(id); return !ok })
-		if len(allowed) == 0 {
-			for _, m := range c.p.customModels() {
-				allowed = append(allowed, m.SelectionID())
-			}
-		}
-		why = "Copilot is signed out, so subagents can use only the custom models"
-	}
-	if len(allowed) == 0 {
+	// Signed out, only custom models run: the subagents of a Thread on one
+	// keep to the custom models. Otherwise the CLI picks the model.
+	if _, custom := c.p.customModel(task); !custom || !c.p.signedOut(context.Background()) {
 		return contextOnly(note), nil
 	}
+	var allowed []string
+	for _, m := range c.p.customModels() {
+		allowed = append(allowed, m.SelectionID())
+	}
+	why := "Copilot is signed out, so subagents can use only the custom models"
 	model := c.p.subagentModel(allowed, requested, task)
 	if model == "" {
-		return &copilot.PreToolUseHookOutput{PermissionDecision: "deny", PermissionDecisionReason: "No model allowed for subagents in UAM Settings is usable: a custom model's API key is missing. Do the work without a subagent.", AdditionalContext: note}, nil
+		return &copilot.PreToolUseHookOutput{PermissionDecision: "deny", PermissionDecisionReason: "No custom model is usable for subagents while Copilot is signed out: a custom model's API key is missing. Do the work without a subagent.", AdditionalContext: note}, nil
 	}
 	if c.hooks.SubagentModel != nil {
 		usable := slices.DeleteFunc(slices.Clone(allowed), func(id string) bool { return c.p.customKeyErr(id) != nil })
-		// The host only picks among the allowed models; any other answer is ignored.
+		// The host only picks among the usable models; any other answer is ignored.
 		if alt := c.hooks.SubagentModel(model, usable); alt != model && slices.Contains(usable, alt) {
 			model, why = alt, model+"'s recent model calls failed and "+why
 		}

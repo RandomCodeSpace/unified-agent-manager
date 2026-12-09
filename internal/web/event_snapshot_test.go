@@ -21,7 +21,6 @@ func snapshotFixture(t *testing.T) (*Manager, string, func()) {
 	price, credits, exit, limit, enabled := 1.0, 2.0, 0, 3, true
 	m.settings.TokenPrices = map[string]map[string]store.WebTokenPrice{"fake": {"model": {Input: &price, Output: &price, CacheRead: &price, CacheWrite: &price}}}
 	m.settings.HiddenModels = map[string][]string{"fake": {"old"}}
-	m.settings.SubagentModels = map[string][]string{"fake": {"old"}}
 	m.settings.TitleModel = map[string]string{"fake": "old"}
 	m.settings.CustomModels = []CustomModel{{Name: "old"}}
 	m.settings.UtilityDailyLimit, m.settings.SuggestReplies, m.settings.CompactionThreshold = &limit, &enabled, &limit
@@ -54,7 +53,7 @@ func snapshotFixture(t *testing.T) (*Manager, string, func()) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		price, credits, exit, limit, enabled = 9, 9, 9, 9, false
-		m.settings.HiddenModels["fake"][0], m.settings.SubagentModels["fake"][0] = "changed", "changed"
+		m.settings.HiddenModels["fake"][0] = "changed"
 		m.settings.TitleModel["fake"], m.settings.CustomModels[0].Name = "changed", "changed"
 		s.context.Used, s.usage.AIUnits, s.execution.Objective.Objective = 9, 9, "changed"
 		s.items[0].Tool.Tail[0].Text, s.items[0].Tool.Declaration.Path, s.items[0].Tool.FileEdits[0].Path = "changed", "changed", "/changed"

@@ -318,7 +318,6 @@ mind map.
 | SET-15 | A saved custom model appears in the composer's model menu under its provider name and a Thread can switch to it… | settings.test.tsx | spec: settings.spec.ts |
 | SET-16 | The service refuses invalid custom models (provider name outside letters/digits/`.`/`_`/`-`, base URL with… | none (server-side; no DOM test of this t | spec: settings-saving.spec.ts (provider name), settings-providers.spec.ts (base URL, variable name) |
 | SET-17 | Models: the "Show <model>" switch hides a model from the pickers; a Thread already on it keeps it and shows "hidden… | settings.test.tsx | spec: settings-models.spec.ts |
-| SET-18 | Subagent models: add, Make fallback, Remove; a subagent the agent launches on a model outside the list is moved to… | settings.test.tsx | spec: settings-models.spec.ts |
 | SET-19 | Utility model: Cheapest / None / a model; with no priced model a Thread's title runs on the Thread's own model; None… | background-ai.test.tsx, settings.test.tsx | spec: settings-background-ai.spec.ts |
 | SET-20 | Background AI: today's calls against the daily limit, limit edit, No daily limit, 0 turns it off; Show log lists… | background-ai.test.tsx | spec: settings-background-ai.spec.ts |
 | SET-21 | Skills: list by source with filter and count, View, Disable (renames to `.uam-disabled`) / Enable, Remove; changes… | configuration.test.tsx | spec: settings-toolkit.spec.ts |

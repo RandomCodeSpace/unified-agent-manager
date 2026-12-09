@@ -116,8 +116,6 @@ type Capabilities struct {
 	MCP bool `json:"mcp,omitempty"`
 	// CLIUpdate is true when the provider implements CLIUpdater.
 	CLIUpdate bool `json:"cli_update,omitempty"`
-	// SubagentModels is true when the provider implements SubagentModelUser.
-	SubagentModels bool `json:"subagent_models,omitempty"`
 	// GitHubMCP is true when the provider implements GitHubMCPUser.
 	GitHubMCP bool `json:"github_mcp,omitempty"`
 	// AssistedPermissions is true when the provider honours
@@ -366,15 +364,6 @@ type UsageSessionRecorder interface {
 // and conversations opened or switched afterwards can select them.
 type CustomModelUser interface {
 	SetCustomModels([]CustomModel)
-}
-
-// SubagentModelUser is implemented by a provider whose agents start
-// subagents on a model they choose. SetSubagentModels limits every subagent
-// started afterwards, in open conversations too, to the model IDs in models;
-// the first is the fallback when the Task's own model is not among them. An
-// empty list lifts the limit.
-type SubagentModelUser interface {
-	SetSubagentModels(models []string)
 }
 
 // GitHubMCPUser is implemented by a provider whose runtime has a built-in
@@ -767,8 +756,8 @@ type ToolHooks struct {
 	// conversation: for what the owner already sees elsewhere.
 	PromptQuiet func(context.Context) string
 	// SubagentModel may move a subagent off picked, the model it is about to
-	// start on, to another of usable: the models it may start on, in the
-	// owner's order. Any other answer keeps picked.
+	// start on, to another of usable: the models it may start on. Any other
+	// answer keeps picked.
 	SubagentModel func(picked string, usable []string) string
 }
 

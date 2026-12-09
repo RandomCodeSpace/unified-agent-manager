@@ -66,7 +66,7 @@ import { SessionStatsSettings } from './SessionStatsSettings';
 import { BranchPrefixField, WorktreesSettings } from './WorktreesSettings';
 import { diskLowText, percentFree, sizeText } from '../lib/worktrees';
 import { purposeLabel, resumeText } from '../lib/utility';
-import { byModelName, cheapestLabel, effortLabel, modelChoices, UTILITY_NONE, visibleModels } from '../lib/models';
+import { byModelName, cheapestLabel, effortLabel, modelChoices, UTILITY_NONE } from '../lib/models';
 import { MOTION_NOTICE, loadMotion, markMotionNoticed, motionNoticeDue, saveMotion, type Motion } from '../lib/motion';
 import { loadTheme, saveTheme, type Theme } from '../lib/theme';
 import { disableNotifications, enableNotifications, loadNotifyMode, notifySupport } from '../lib/notify';
@@ -216,85 +216,6 @@ function UtilitySelect({
       ]}
       onValueChange={(id) => onSave({ title_model: { ...settings.title_model, [p.name]: id } })}
     />
-  );
-}
-
-const SUBAGENT_HELP =
-  "Subagents run only on the models listed. The first is the fallback, used when neither the requested model nor the thread's model is listed. An empty list allows any model.";
-
-/**
- * The models one provider's subagents may use, the fallback first, and a menu adding its visible models not listed yet.
- * An ID the catalog no longer lists keeps its row, so it can be removed.
- */
-function SubagentModels({
-  provider: p,
-  settings,
-  saving,
-  onSave,
-}: Readonly<{
-  provider: ProviderInfo;
-  settings: Settings;
-  saving: boolean;
-  onSave: (patch: Partial<Settings>) => void;
-}>) {
-  const allowed = settings.subagent_models?.[p.name] ?? [];
-  const change = (next: string[]) => onSave({ subagent_models: { ...settings.subagent_models, [p.name]: next } });
-  const addable = visibleModels(p.models, settings.hidden_models?.[p.name])
-    .filter((m) => !allowed.includes(m.id))
-    .sort(byModelName);
-  return (
-    <div className="flex flex-col gap-1">
-      {allowed.length === 0 && <Note>Any model</Note>}
-      {allowed.map((id, index) => {
-        const listed = p.models.find((m) => m.id === id);
-        const name = listed?.name || id;
-        return (
-          <div key={id} className="flex min-h-12 items-center gap-3 py-2">
-            <div className="flex min-w-0 flex-1 flex-col">
-              <span className="flex items-center gap-2 text-ui font-medium text-ink">
-                {name}
-                {index === 0 && <Chip tone="accent">Fallback</Chip>}
-              </span>
-              {(!listed || name !== id) && (
-                <span className="min-w-0 break-all text-meta text-muted">{listed ? id : 'Not offered now'}</span>
-              )}
-            </div>
-            {index > 0 && (
-              <Button
-                size="sm"
-                disabled={saving}
-                aria-label={`Make ${name} the fallback`}
-                onClick={() => change([id, ...allowed.filter((a) => a !== id)])}
-              >
-                Make fallback
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="danger"
-              disabled={saving}
-              aria-label={`Remove ${name} from subagent models`}
-              onClick={() => change(allowed.filter((a) => a !== id))}
-            >
-              Remove
-            </Button>
-          </div>
-        );
-      })}
-      <Select
-        aria-label={`Add a ${p.display_name} subagent model`}
-        value=""
-        disabled={saving || addable.length === 0}
-        className="mt-1 sm:w-72"
-        items={[
-          { value: '', label: 'Add a model', hidden: true },
-          ...addable.map((m) => ({ value: m.id, label: m.name || m.id })),
-        ]}
-        onValueChange={(id) => {
-          if (id) change([...allowed, id]);
-        }}
-      />
-    </div>
   );
 }
 
@@ -1240,8 +1161,6 @@ export function SettingsView({
 
   const other = settings.send_default === 'steer' ? 'After this turn' : 'Send now';
   const titled = (meta?.providers ?? []).filter((p) => p.capabilities.titles);
-  // A provider that does not report the subagent limit gets no section, rather than a form that fails.
-  const limited = (meta?.providers ?? []).filter((p) => p.capabilities.subagent_models);
   // What New task uses today: the setting checked against the live catalog, or the provider's own defaults until it is set.
   const taskDefaults = resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
   const configured = customProviders(settings.custom_models ?? []);
@@ -1667,41 +1586,6 @@ export function SettingsView({
                 </div>
               );
             })}
-          </Section>
-        )}
-        {/* As Utility model: one provider is the card's secondary line; several get a group each, named by provider. */}
-        {loaded && !catalogPending && limited.length > 0 && (
-          <Section
-            id="subagent-models"
-            title="Subagent models"
-            help={SUBAGENT_HELP}
-            subtitle={limited.length === 1 ? limited[0].display_name : undefined}
-          >
-            {limited.length === 1 ? (
-              <SubagentModels
-                provider={limited[0]}
-                settings={settings}
-                saving={saving}
-                onSave={(patch) => void save(patch)}
-              />
-            ) : (
-              limited.map((p) => (
-                <div
-                  key={p.name}
-                  role="group"
-                  aria-label={`${p.display_name} subagent models`}
-                  className="flex flex-col gap-1"
-                >
-                  <h3 className="mb-1 text-ui font-medium">{p.display_name}</h3>
-                  <SubagentModels
-                    provider={p}
-                    settings={settings}
-                    saving={saving}
-                    onSave={(patch) => void save(patch)}
-                  />
-                </div>
-              ))
-            )}
           </Section>
         )}
         {loaded && visible.has('models') && (

@@ -405,7 +405,6 @@ func (m *Manager) Start(ctx context.Context) error {
 	}()
 	// The catalogs include the custom models, so providers get them first.
 	m.setCustomModels(cfg.WebSettings.CustomModels)
-	m.setSubagentModels(cfg.WebSettings.SubagentModels)
 	m.setGitHubMCP(cfg.WebSettings.GitHubMCP)
 	m.setToolsOnDemand(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand)
 	m.mu.Lock()
@@ -456,7 +455,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	for id, p := range cfg.WebProjects {
 		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, "")}
 	}
-	m.settings = Settings{TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, SubagentModels: cfg.WebSettings.SubagentModels, TitleModel: cfg.WebSettings.TitleModel, MindMapDecisionModel: cfg.WebSettings.MindMapDecisionModel,
+	m.settings = Settings{TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, TitleModel: cfg.WebSettings.TitleModel, MindMapDecisionModel: cfg.WebSettings.MindMapDecisionModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
 		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, GitHubMCP: cfg.WebSettings.GitHubMCP, ThreadMessages: cfg.WebSettings.ThreadMessages, Autopilot: cfg.WebSettings.Autopilot, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,

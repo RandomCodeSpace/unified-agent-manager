@@ -13,9 +13,9 @@ import (
 
 // withoutRemovedCustom extends a settings change that sets the custom models
 // to list: a custom model it removes is no longer hidden (hidden gains the
-// provider's list without it), nor a subagent model (likewise in subagents),
-// nor a title model (the returned title change clears it).
-func withoutRemovedCustom(current Settings, list []store.WebCustomModel, hidden, subagents map[string][]string, titles map[string]string) map[string]string {
+// provider's list without it), nor a title model (the returned title change
+// clears it).
+func withoutRemovedCustom(current Settings, list []store.WebCustomModel, hidden map[string][]string, titles map[string]string) map[string]string {
 	removed := func(id string) bool {
 		return slices.ContainsFunc(current.CustomModels, func(c CustomModel) bool { return c.Name+"/"+c.ModelID == id }) &&
 			!slices.ContainsFunc(list, func(c store.WebCustomModel) bool { return c.Name+"/"+c.ModelID == id })
@@ -31,7 +31,6 @@ func withoutRemovedCustom(current Settings, list []store.WebCustomModel, hidden,
 		}
 	}
 	prune(current.HiddenModels, hidden)
-	prune(current.SubagentModels, subagents)
 	out := maps.Clone(titles)
 	if out == nil {
 		out = map[string]string{}
@@ -85,16 +84,6 @@ func (m *Manager) setCustomModels(list []store.WebCustomModel) {
 	for _, name := range m.order {
 		if u, ok := m.providers[name].(agentapi.CustomModelUser); ok {
 			u.SetCustomModels(models)
-		}
-	}
-}
-
-// setSubagentModels gives each provider that can limit its subagents' models
-// its list; a provider without one is not limited.
-func (m *Manager) setSubagentModels(byProvider map[string][]string) {
-	for _, name := range m.order {
-		if u, ok := m.providers[name].(agentapi.SubagentModelUser); ok {
-			u.SetSubagentModels(byProvider[name])
 		}
 	}
 }

@@ -99,7 +99,6 @@ func cloneWebSettings(s *WebSettings) {
 		})
 	})
 	s.HiddenModels = cloneMap(s.HiddenModels, cloneStrings)
-	s.SubagentModels = cloneMap(s.SubagentModels, cloneStrings)
 	s.TitleModel = maps.Clone(s.TitleModel)
 	s.MindMapDecisionModel = maps.Clone(s.MindMapDecisionModel)
 	s.CustomModels = slices.Clone(s.CustomModels)

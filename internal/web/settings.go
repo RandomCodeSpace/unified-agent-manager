@@ -25,9 +25,7 @@ func (m *Manager) Settings() Settings {
 // SettingsPatch is a settings change; a nil field changes nothing.
 // HiddenModels replaces the hidden model IDs of each provider it names, and
 // only those; an empty list hides none of that provider's models.
-// SubagentModels works the same way for the models a provider's subagents
-// may use, in order, each one the provider lists now; an empty list lifts the
-// limit. TitleModel
+// TitleModel
 // sets the Utility model of each provider it names: a model ID, or
 // store.WebTitleModelNone to opt out; an empty ID unsets it, so the provider
 // uses its cheapest priced model again. MindMapDecisionModel sets the Mind
@@ -51,7 +49,6 @@ type SettingsPatch struct {
 	DefaultProjectDir *string
 	Terminal          *bool
 	HiddenModels      map[string][]string
-	SubagentModels    map[string][]string
 	TitleModel        map[string]string
 	CustomModels      *[]store.WebCustomModel
 	TaskDefaults      *TaskDefaults
@@ -157,22 +154,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		}
 		hidden[provider] = ids
 	}
-	subagents := make(map[string][]string, len(p.SubagentModels))
-	for provider, ids := range p.SubagentModels {
-		if m.providers[provider] == nil {
-			return Settings{}, newError(http.StatusBadRequest, msgUnknownProvider, clipRunes(displaytext.Sanitize(provider), maxDetailRunes))
-		}
-		if _, ok := m.providers[provider].(agentapi.SubagentModelUser); !ok {
-			return Settings{}, newError(http.StatusBadRequest, "%s cannot limit subagent models", m.providers[provider].DisplayName())
-		}
-		if slices.ContainsFunc(ids, func(id string) bool { return !store.ValidHiddenModel(id) }) {
-			return Settings{}, newError(http.StatusBadRequest, "a subagent model ID must be 1 to %d bytes without control characters", store.MaxHiddenModelBytes)
-		}
-		if ids = store.UniqueModelIDs(ids); len(ids) > store.MaxHiddenModels {
-			return Settings{}, newError(http.StatusBadRequest, "at most %d subagent models of a provider can be allowed", store.MaxHiddenModels)
-		}
-		subagents[provider] = ids
-	}
 	for provider := range p.MindMapDecisionModel {
 		if m.providers[provider] == nil {
 			return Settings{}, newError(http.StatusBadRequest, msgUnknownProvider, clipRunes(displaytext.Sanitize(provider), maxDetailRunes))
@@ -273,15 +254,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			return Settings{}, newError(http.StatusBadRequest, "at least one %s model must stay visible", info.DisplayName)
 		}
 	}
-	for provider, ids := range subagents {
-		info := m.infos[provider]
-		for _, id := range ids {
-			if !slices.ContainsFunc(info.Models, func(mo agentapi.Model) bool { return mo.ID == id }) {
-				m.mu.Unlock()
-				return Settings{}, newError(http.StatusBadRequest, "%s does not offer model %q", info.DisplayName, clipRunes(displaytext.Sanitize(id), maxDetailRunes))
-			}
-		}
-	}
 	for provider, model := range p.TitleModel {
 		info := m.infos[provider]
 		switch {
@@ -303,13 +275,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	m.mu.Unlock()
 	titles := p.TitleModel
 	if p.CustomModels != nil {
-		titles = withoutRemovedCustom(current, *p.CustomModels, hidden, subagents, titles)
-		// Removing the last allowed models must not lift the limit unasked.
-		for provider, ids := range subagents {
-			if _, asked := p.SubagentModels[provider]; !asked && len(ids) == 0 {
-				return Settings{}, newError(http.StatusBadRequest, "removing these custom models leaves %s subagents no allowed model; change Subagent models first", m.providers[provider].DisplayName())
-			}
-		}
+		titles = withoutRemovedCustom(current, *p.CustomModels, hidden, titles)
 	}
 	next := current
 	if p.TokenPrices != nil {
@@ -367,9 +333,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if len(hidden) > 0 {
 		next.HiddenModels = withProviders(current.HiddenModels, hidden)
 	}
-	if len(subagents) > 0 {
-		next.SubagentModels = withProviders(current.SubagentModels, subagents)
-	}
 	if len(titles) > 0 {
 		next.TitleModel = withProviders(current.TitleModel, titles)
 	}
@@ -406,8 +369,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !slices.Equal(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	subagentsChanged := !maps.EqualFunc(next.SubagentModels, current.SubagentModels, slices.Equal)
-	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && !subagentsChanged && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && !gitLabHostsChanged {
+	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -443,7 +405,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.ToolsOnDemand = next.ToolsOnDemand
 		cfg.WebSettings.CompactionThreshold = next.CompactionThreshold
 		cfg.WebSettings.HiddenModels = withProviders(cfg.WebSettings.HiddenModels, hidden)
-		cfg.WebSettings.SubagentModels = withProviders(cfg.WebSettings.SubagentModels, subagents)
 		cfg.WebSettings.TitleModel = withProviders(cfg.WebSettings.TitleModel, titles)
 		cfg.WebSettings.MindMapDecisionModel = withProviders(cfg.WebSettings.MindMapDecisionModel, p.MindMapDecisionModel)
 		if p.CustomModels != nil {
@@ -459,9 +420,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if customChanged {
 		m.setCustomModels(*p.CustomModels)
 		m.reloadCustomCatalogs()
-	}
-	if subagentsChanged {
-		m.setSubagentModels(next.SubagentModels)
 	}
 	if gitLabHostsChanged || p.GitLabHosts != nil {
 		m.glab.forget()

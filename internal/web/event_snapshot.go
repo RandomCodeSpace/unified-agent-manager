@@ -33,10 +33,6 @@ func snapshotSettings(settings Settings) Settings {
 	for provider, models := range settings.HiddenModels {
 		settings.HiddenModels[provider] = slices.Clone(models)
 	}
-	settings.SubagentModels = maps.Clone(settings.SubagentModels)
-	for provider, models := range settings.SubagentModels {
-		settings.SubagentModels[provider] = slices.Clone(models)
-	}
 	settings.TitleModel = maps.Clone(settings.TitleModel)
 	settings.MindMapDecisionModel = maps.Clone(settings.MindMapDecisionModel)
 	settings.CustomModels = slices.Clone(settings.CustomModels)

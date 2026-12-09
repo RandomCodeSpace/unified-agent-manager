@@ -47,7 +47,7 @@ restarting UAM.
   only on a custom model: the Utility model when it is one, else a Thread's
   own; the decision API and Assisted permissions, whose reviewer is a Copilot
   model, are unavailable. A subagent of a Thread on a custom model starts on a
-  custom model: an allowed one, else the Thread's.
+  custom model: the one the agent names, else the Thread's.
 
 **Sign in with GitHub.** Offered while Copilot is signed out and no
 environment token is set. Choose **Sign in with GitHub**: Settings gets a
