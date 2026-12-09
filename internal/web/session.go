@@ -353,8 +353,11 @@ type webSession struct {
 	// what it left.
 	budget                       store.Budget
 	budgetWarned, budgetStopping bool
-	wrap                         *budgetWrap
-	handoff                      *store.WebHandoff
+	// accountTold is the account state (accountFact) the agent was last
+	// told, so each is said once.
+	accountTold string
+	wrap        *budgetWrap
+	handoff     *store.WebHandoff
 
 	// memoryNotes are the notes uam re-pins after a compaction (memory.go);
 	// memoryThrough is the newest item the last note job read, memoryRun

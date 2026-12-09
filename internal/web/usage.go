@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -30,6 +31,74 @@ type quotaCache struct {
 	// earlier and ends later does not replace it.
 	from  time.Time
 	stale bool
+}
+
+// The account states an agent is told about, and the share of a quota used
+// from which it counts as low.
+const (
+	accountLow        = "low"
+	accountAhead      = "ahead"
+	accountLowPercent = 90
+)
+
+// workingDays counts Monday to Friday from from to to in loc: each weekday
+// by the share of it inside the span, a Saturday or Sunday adds nothing.
+func workingDays(from, to time.Time, loc *time.Location) float64 {
+	y, mo, d := from.In(loc).Date()
+	total := 0.0
+	for begin := time.Date(y, mo, d, 0, 0, 0, 0, loc); begin.Before(to); {
+		d++
+		end := time.Date(y, mo, d, 0, 0, 0, 0, loc)
+		if wd := begin.Weekday(); wd != time.Saturday && wd != time.Sunday {
+			lo, hi := begin, end
+			if from.After(lo) {
+				lo = from
+			}
+			if to.Before(hi) {
+				hi = to
+			}
+			total += float64(hi.Sub(lo)) / float64(end.Sub(begin))
+		}
+		begin = end
+	}
+	return total
+}
+
+// accountFact says what an agent should know about quota q, read at read:
+// that it is nearly used up (accountLow), or used faster than the month's
+// working days pass (accountAhead, by the pace rule of the Usage panel,
+// quotaPace in web/packages/ui/src/lib/cost.ts: Copilot's calendar month,
+// 5% allowed). It is "" while there is nothing to act on, and for a reading
+// from before the month began.
+func accountFact(q Quota, read, now time.Time, loc *time.Location) (state, note string) {
+	y, mo, _ := now.UTC().Date()
+	start := time.Date(y, mo, 1, 0, 0, 0, 0, time.UTC)
+	next := start.AddDate(0, 1, 0)
+	if q.Unlimited || read.Before(start) {
+		return "", ""
+	}
+	used := 100 - min(100, max(0, q.RemainingPercent))
+	reset := q.ResetAt
+	if reset.IsZero() && q.Provider == "copilot" {
+		reset = next
+	}
+	resets := ""
+	if days := math.Ceil(reset.Sub(now).Hours() / 24); days > 1 {
+		resets = fmt.Sprintf(", resets in %.0f days", days)
+	} else if reset.After(now) {
+		resets = ", resets within a day"
+	}
+	if used >= accountLowPercent {
+		return accountLow, fmt.Sprintf("uam account: %.0f%% of the account quota used%s.", used, resets)
+	}
+	if q.Provider != "copilot" || !reset.Equal(next) {
+		return "", ""
+	}
+	gone := workingDays(start, now, loc) / workingDays(start, next, loc)
+	if gone <= 0 || used/100/gone <= 1.05 {
+		return "", ""
+	}
+	return accountAhead, fmt.Sprintf("uam account: ahead of pace, %.0f%% of the account quota used with %.0f%% of the month's working days gone%s.", used, gone*100, resets)
 }
 
 // usageProviderLocked reports whether an available provider has the usage
