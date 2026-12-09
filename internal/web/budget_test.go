@@ -261,6 +261,34 @@ func TestBudgetQuotaLimitWrapsUpAfterAQuotaRead(t *testing.T) {
 	}
 }
 
+// Each turn of a Thread with a budget tells the agent what is used; a Thread
+// without one, and one at its limit, are told nothing.
+func TestBudgetTurnNoteSaysWhatIsUsed(t *testing.T) {
+	t.Parallel()
+	m, prov := startUsageManager(t, []agentapi.Quota{premium(600)}, nil) // 40% used
+	sum, conv := createSession(t, m, prov)
+	s := budgetSession(t, m, sum.ID)
+	if got := m.budgetTurnNote(s); got != "" {
+		t.Fatalf("no budget = %q", got)
+	}
+	reportUnits(conv, 5)
+	if _, err := m.SetBudget(sum.ID, 4, 80); err != nil {
+		t.Fatal(err)
+	}
+	reportUnits(conv, 6.5)
+	want := "uam budget: 1.5 of 4.0 AI credits used; account quota 40% used, limit 80%. At the limit uam denies tools and asks for a handoff."
+	if got := m.budgetTurnNote(s); got != want {
+		t.Fatalf("note = %q", got)
+	}
+	reportUnits(conv, 9)
+	if sum := mustSummary(t, m, sum.ID); sum.Budget == nil || !sum.Budget.Reached {
+		t.Fatalf("budget = %+v", sum.Budget)
+	}
+	if got := m.budgetTurnNote(s); got != "" {
+		t.Fatalf("at the limit = %q", got)
+	}
+}
+
 func TestBudgetRaisedDuringTheWrapUpLetsTheTurnGoOn(t *testing.T) {
 	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)

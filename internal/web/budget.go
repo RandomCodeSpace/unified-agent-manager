@@ -205,6 +205,30 @@ func (m *Manager) budgetToolLocked(s *webSession) (deny, note string) {
 	return "", "uam budget: this Thread is close to the spending limit its owner set. At the limit uam denies tools and asks for a handoff. Wrap up: finish the current step and report."
 }
 
+// budgetTurnNote tells the agent, as each turn starts, how much of s's
+// budget is used, so it can plan around the limit before the note to wrap
+// up. It is no notice in the conversation: the composer shows the owner the
+// same figures. The wrap-up's own turn gets none.
+func (m *Manager) budgetTurnNote(s *webSession) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b := s.budget
+	if b.Reached || s.wrap != nil {
+		return ""
+	}
+	var parts []string
+	if b.Credits > 0 {
+		parts = append(parts, fmt.Sprintf("%s of %s AI credits used", creditText(s.budgetSpent()), creditText(b.Credits)))
+	}
+	if used, ok := m.quotaUsedLocked(s.provider); ok && b.QuotaPercent > 0 {
+		parts = append(parts, fmt.Sprintf("account quota %s%% used, limit %s%%", creditText(used), creditText(b.QuotaPercent)))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "uam budget: " + strings.Join(parts, "; ") + ". At the limit uam denies tools and asks for a handoff."
+}
+
 // SetBudget sets the Thread's budget, running or not: credits more AI
 // units from now and the account quota used up to quotaPercent; zero is no
 // limit, both zero remove it. Setting it again starts its credits afresh,

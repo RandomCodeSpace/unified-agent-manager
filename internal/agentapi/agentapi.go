@@ -763,6 +763,9 @@ type ToolHooks struct {
 	Failed func(context.Context, ToolUse, string) string
 	// Prompt adds host context to a prompt as its turn starts.
 	Prompt func(context.Context) string
+	// PromptQuiet adds host context the same way, without a notice in the
+	// conversation: for what the owner already sees elsewhere.
+	PromptQuiet func(context.Context) string
 	// SubagentModel may move a subagent off picked, the model it is about to
 	// start on, to another of usable: the models it may start on, in the
 	// owner's order. Any other answer keeps picked.

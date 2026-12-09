@@ -98,6 +98,27 @@ func TestTrailContextSurvivesLogFailure(t *testing.T) {
 	}
 }
 
+// A quiet note reaches the model with the turn's other notes and leaves no
+// notice in the transcript.
+func TestQuietPromptNoteLeavesNoNotice(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	c := h.conv.(*conversation)
+	c.hooks.PromptQuiet = func(context.Context) string { return "uam budget: 1 of 4" }
+	out, err := c.userPromptSubmitted(copilot.UserPromptSubmittedHookInput{}, copilot.HookInvocation{})
+	if err != nil || out == nil || out.AdditionalContext != "uam budget: 1 of 4" || len(h.fs.events) != 0 {
+		t.Fatalf("quiet alone=%+v error=%v recorded=%+v", out, err, h.fs.events)
+	}
+	c.hooks.Prompt = func(context.Context) string { return "uam thread: done" }
+	out, _ = c.userPromptSubmitted(copilot.UserPromptSubmittedHookInput{}, copilot.HookInvocation{})
+	if out == nil || out.AdditionalContext != "uam thread: done\n\nuam budget: 1 of 4" {
+		t.Fatalf("both=%+v", out)
+	}
+	if len(h.fs.events) != 1 || h.fs.events[0].Data.(*rpc.SessionInfoData).Message != "uam thread: done" {
+		t.Fatalf("recorded=%+v", h.fs.events)
+	}
+}
+
 // A note the turn's prompt carries reaches the model as context and the
 // transcript as a notice; a subagent's tool call names its agent.
 func TestPromptNoteAndSubagentCalls(t *testing.T) {
