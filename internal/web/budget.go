@@ -205,6 +205,56 @@ func (m *Manager) budgetToolLocked(s *webSession) (deny, note string) {
 	return "", "uam budget: this Thread is close to the spending limit its owner set. At the limit uam denies tools and asks for a handoff. Wrap up: finish the current step and report."
 }
 
+// budgetTurnNote tells the agent, as each turn starts, how much of s's
+// budget is used, so it can plan around the limit before the note to wrap
+// up, and, once per state, that the account's quota is low or being used
+// ahead of pace (accountFact). It is no notice in the conversation: the
+// composer shows the owner the same figures. The wrap-up's own turn gets none.
+func (m *Manager) budgetTurnNote(s *webSession) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.budget.Reached || s.wrap != nil {
+		return ""
+	}
+	return strings.TrimSpace(m.budgetNoteLocked(s) + "\n\n" + m.accountNoteLocked(s))
+}
+
+// accountNoteLocked is the account's part of a turn's note. A Thread on a
+// custom model spends none of the account's quota, and one with a quota
+// budget reads the quota in its budget's note.
+func (m *Manager) accountNoteLocked(s *webSession) string {
+	c := m.quota[s.provider]
+	if c == nil || c.stale || s.budget.QuotaPercent > 0 || m.customModelLocked(s.model) {
+		return ""
+	}
+	state, note := "", ""
+	for _, q := range c.quotas {
+		if st, n := accountFact(q, c.at, m.now(), time.Local); st != "" && (state == "" || st == accountLow) {
+			state, note = st, n
+		}
+	}
+	if state == s.accountTold {
+		return ""
+	}
+	s.accountTold = state
+	return note
+}
+
+func (m *Manager) budgetNoteLocked(s *webSession) string {
+	b := s.budget
+	var parts []string
+	if b.Credits > 0 {
+		parts = append(parts, fmt.Sprintf("%s of %s AI credits used", creditText(s.budgetSpent()), creditText(b.Credits)))
+	}
+	if used, ok := m.quotaUsedLocked(s.provider); ok && b.QuotaPercent > 0 {
+		parts = append(parts, fmt.Sprintf("account quota %s%% used, limit %s%%", creditText(used), creditText(b.QuotaPercent)))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "uam budget: " + strings.Join(parts, "; ") + ". At the limit uam denies tools and asks for a handoff."
+}
+
 // SetBudget sets the Thread's budget, running or not: credits more AI
 // units from now and the account quota used up to quotaPercent; zero is no
 // limit, both zero remove it. Setting it again starts its credits afresh,

@@ -181,14 +181,19 @@ func (c *conversation) logNotice(text string) {
 
 // userPromptSubmitted adds uam's notes for the turn a prompt starts.
 func (c *conversation) userPromptSubmitted(copilot.UserPromptSubmittedHookInput, copilot.HookInvocation) (*copilot.UserPromptSubmittedHookOutput, error) {
-	if c.hooks.Prompt == nil {
+	note, quiet := "", ""
+	if c.hooks.Prompt != nil {
+		note = c.hooks.Prompt(context.Background())
+	}
+	if c.hooks.PromptQuiet != nil {
+		quiet = c.hooks.PromptQuiet(context.Background())
+	}
+	if note != "" {
+		c.logNotice(note)
+	}
+	if note = strings.TrimSpace(note + "\n\n" + quiet); note == "" {
 		return nil, nil
 	}
-	note := c.hooks.Prompt(context.Background())
-	if note == "" {
-		return nil, nil
-	}
-	c.logNotice(note)
 	return &copilot.UserPromptSubmittedHookOutput{AdditionalContext: note}, nil
 }
 

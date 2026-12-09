@@ -141,8 +141,15 @@ quotas), or both. `PATCH /api/sessions/{id}` with `{"budget":
 counts AI credits afresh. The summary's `budget` carries `credits`, `spent`,
 `left` (AI credits left, with a credit budget), `quota_percent`,
 `quota_used`, `reached` and `wrapping_up`, and is saved
-with the Thread. Near the limit (80% of the credits, or 5 points short of
-the quota limit) the agent's next tool call carries a note to wrap up.
+with the Thread. While a budget is set, each prompt tells the agent what is
+used so far ("12 of 40 AI credits used"), so it can plan around the limit;
+the conversation shows no notice for it. Without a quota budget, a Thread on
+a provider model is also told, once per state and as silently, when the
+account quota is 90% used or is being used ahead of pace (the Usage panel's
+pace rule, counted in the service's time zone); a healthy account adds
+nothing. Near the limit (80% of the credits,
+or 5 points short of the quota limit) the agent's next tool call carries a
+note to wrap up.
 At the limit a running turn is not cut off; it **wraps up** (`wrapping_up`,
 the Thread stays Working, "wrapping up" on hover): a tool already running
 finishes (tools cost no AI credits, model calls do), the model call in

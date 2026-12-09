@@ -261,6 +261,101 @@ func TestBudgetQuotaLimitWrapsUpAfterAQuotaRead(t *testing.T) {
 	}
 }
 
+// Each turn of a Thread with a budget tells the agent what is used; a Thread
+// without one, and one at its limit, are told nothing.
+func TestBudgetTurnNoteSaysWhatIsUsed(t *testing.T) {
+	t.Parallel()
+	m, prov := startUsageManager(t, []agentapi.Quota{premium(600)}, nil) // 40% used
+	sum, conv := createSession(t, m, prov)
+	s := budgetSession(t, m, sum.ID)
+	if got := m.budgetTurnNote(s); got != "" {
+		t.Fatalf("no budget = %q", got)
+	}
+	reportUnits(conv, 5)
+	if _, err := m.SetBudget(sum.ID, 4, 80); err != nil {
+		t.Fatal(err)
+	}
+	reportUnits(conv, 6.5)
+	want := "uam budget: 1.5 of 4.0 AI credits used; account quota 40% used, limit 80%. At the limit uam denies tools and asks for a handoff."
+	if got := m.budgetTurnNote(s); got != want {
+		t.Fatalf("note = %q", got)
+	}
+	reportUnits(conv, 9)
+	if sum := mustSummary(t, m, sum.ID); sum.Budget == nil || !sum.Budget.Reached {
+		t.Fatalf("budget = %+v", sum.Budget)
+	}
+	if got := m.budgetTurnNote(s); got != "" {
+		t.Fatalf("at the limit = %q", got)
+	}
+}
+
+// The pace rule is the Usage panel's (cost.test.mjs): on Friday 16 October
+// 2026, 11 of the month's 22 working days are gone.
+func TestAccountFactFollowsThePanelsPace(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
+	q := Quota{Provider: "copilot", Entitlement: 1500}
+	for remaining, want := range map[float64]string{70: "", 47.5: "", 45: accountAhead, 30: accountAhead, 10: accountLow} {
+		q.RemainingPercent = remaining
+		if got, _ := accountFact(q, now, now, time.UTC); got != want {
+			t.Errorf("%v%% left = %q, want %q", remaining, got, want)
+		}
+	}
+	q.RemainingPercent = 45
+	if _, note := accountFact(q, now, now, time.UTC); note != "uam account: ahead of pace, 55% of the account quota used with 50% of the month's working days gone, resets in 16 days." {
+		t.Errorf("ahead = %q", note)
+	}
+	q.RemainingPercent = 8
+	if _, note := accountFact(q, now, now, time.UTC); note != "uam account: 92% of the account quota used, resets in 16 days." {
+		t.Errorf("low = %q", note)
+	}
+	// Last month's reading, an unlimited quota and another provider's cycle say nothing.
+	if got, _ := accountFact(q, now.AddDate(0, 0, -20), now, time.UTC); got != "" {
+		t.Errorf("old reading = %q", got)
+	}
+	if got, _ := accountFact(Quota{Provider: "copilot", Unlimited: true}, now, now, time.UTC); got != "" {
+		t.Errorf("unlimited = %q", got)
+	}
+	if got, _ := accountFact(Quota{Provider: "other", RemainingPercent: 45}, now, now, time.UTC); got != "" {
+		t.Errorf("other provider = %q", got)
+	}
+}
+
+// A Thread is told the account's state once, and again only when it changes.
+func TestAccountNoteIsSaidOncePerState(t *testing.T) {
+	t.Parallel()
+	m, prov := startUsageManager(t, []agentapi.Quota{premium(600)}, nil) // 40% used
+	sum, _ := createSession(t, m, prov)
+	s := budgetSession(t, m, sum.ID)
+	if got := m.budgetTurnNote(s); got != "" {
+		t.Fatalf("healthy account = %q", got)
+	}
+	prov.SetQuota([]agentapi.Quota{premium(1410)}, nil) // 94% used
+	m.refreshQuota()
+	// A custom model spends none of the account's quota.
+	m.mu.Lock()
+	model := s.model
+	m.settings.CustomModels, s.model = []CustomModel{{Name: "own", ModelID: "x"}}, "own/x"
+	m.mu.Unlock()
+	if got := m.budgetTurnNote(s); got != "" {
+		t.Fatalf("custom model = %q", got)
+	}
+	m.mu.Lock()
+	s.model = model
+	m.mu.Unlock()
+	if got := m.budgetTurnNote(s); got != "uam account: 94% of the account quota used, resets within a day." {
+		t.Fatalf("low account = %q", got)
+	}
+	if got := m.budgetTurnNote(s); got != "" {
+		t.Fatalf("said twice = %q", got)
+	}
+	prov.SetQuota([]agentapi.Quota{premium(600)}, nil)
+	m.refreshQuota()
+	if got := m.budgetTurnNote(s); got != "" || s.accountTold != "" {
+		t.Fatalf("recovered = %q, told %q", got, s.accountTold)
+	}
+}
+
 func TestBudgetRaisedDuringTheWrapUpLetsTheTurnGoOn(t *testing.T) {
 	t.Parallel()
 	m, prov := startUsageManager(t, nil, nil)
