@@ -142,6 +142,9 @@ func TestWebNoticesFromInfoAndWarnings(t *testing.T) {
 		ev("w2", &rpc.SessionWarningData{WarningType: "policy", Message: "Blocked by policy.", URL: option("http://example.com/policy")}),
 		ev("w3", &rpc.SessionWarningData{WarningType: "policy", Message: "Odd link", URL: option("https://user@evil.example/")}),
 		agentEv("w4", "child", &rpc.SessionWarningData{WarningType: "mcp", Message: "MCP server slow"}),
+		// uam sets the 1-character budget itself, so that warning is noise; another budget's is not.
+		ev("w5", &rpc.SessionWarningData{WarningType: "skill_budget", Message: "42 of 42 skills exceeded the 1-character skill prompt budget and were partially or completely redacted. Set SKILL_CHAR_BUDGET to adjust (too many skills can degrade model performance)."}),
+		ev("w6", &rpc.SessionWarningData{WarningType: "skill_budget", Message: "3 of 42 skills exceeded the 15000-character skill prompt budget and were partially or completely redacted."}),
 		ev("i1", &rpc.SessionInfoData{InfoType: "mcp", Message: "MCP server ready", Tip: option("Run /mcp to list it")}),
 		ev("i2", &rpc.SessionInfoData{InfoType: "timing", Message: "Took 3s"}),
 		ev("i3", &rpc.SessionInfoData{InfoType: "tip", Message: "Press Ctrl+C"}),
@@ -152,6 +155,7 @@ func TestWebNoticesFromInfoAndWarnings(t *testing.T) {
 		"|w2|Warning: Blocked by policy.",
 		"|w3|Warning: Odd link",
 		"child|w4|Warning: MCP server slow",
+		"|w6|Warning: 3 of 42 skills exceeded the 15000-character skill prompt budget and were partially or completely redacted.",
 		"|i1|MCP server ready. Run /mcp to list it",
 	}
 	notices := func(items []agentapi.Item) string {
