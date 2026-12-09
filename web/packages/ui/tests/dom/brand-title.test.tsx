@@ -71,4 +71,16 @@ describe('UAM named in the conversation', () => {
     rerender(<Markdown text={text} />);
     expect(container.querySelectorAll('svg')).toHaveLength(0);
   });
+
+  test('lower-case uam gets the mark too, except inside a command, path, file or tool name', () => {
+    const text =
+      'Ask uam, then **uam** again. Run uam-deploy-web, read ~/.config/uam and uam.log, call uam_send, `uam` [uam](https://example.dev) uamx.';
+    const { container } = render(<Markdown text={text} uam />);
+    expect(container.querySelectorAll('svg')).toHaveLength(2);
+    expect(container.textContent).toBe(
+      'Ask uam, then uam again. Run uam-deploy-web, read ~/.config/uam and uam.log, call uam_send, uam uam uamx.',
+    );
+    // A one-line reply takes the fast path; the name ends its sentence.
+    expect(render(<Markdown text="This is uam." uam />).container.querySelectorAll('svg')).toHaveLength(1);
+  });
 });
