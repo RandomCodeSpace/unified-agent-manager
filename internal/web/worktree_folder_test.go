@@ -190,30 +190,54 @@ func TestKeptWorktreeRoots(t *testing.T) {
 	}
 }
 
-// The worktrees folder inside a folder is not part of it: a Thread in the
-// repository's own folder does not work in, write to or wait on the
-// worktrees made inside it, while each worktree holds its own files.
-func TestWorktreesFolderIsNotPartOfItsFolder(t *testing.T) {
+// The worktrees folder inside a Thread's folder is not its own: a Thread in
+// the repository's folder does not work in, write to or wait on the
+// worktrees made inside it, while each worktree holds its own files. A
+// folder that must not be touched keeps everything inside it.
+func TestWorktreesFolderIsNotAThreadsOwn(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		dir, path string
-		want      bool
+		dir, path   string
+		own, within bool
 	}{
-		{"/repo", "/repo", true},
-		{"/repo", "/repo/src/a.go", true},
-		{"/repo", "/repo/.worktrees", false},
-		{"/repo", "/repo/.worktrees/uam-x/src/a.go", false},
-		{"/repo", "/repo/src/.worktrees/a.go", true},
-		{"/repo", "/repo/.worktree/a.go", true},
-		{"/repo/.worktrees/uam-x", "/repo/.worktrees/uam-x/src/a.go", true},
-		{"/repo/.worktrees/uam-x", "/repo/src/a.go", false},
-		{"/repo/.worktrees/uam-x", "/repo/.worktrees/uam-y/a.go", false},
+		{"/repo", "/repo", true, true},
+		{"/repo", "/repo/src/a.go", true, true},
+		{"/repo", "/repo/.worktrees", false, true},
+		{"/repo", "/repo/.worktrees/uam-x/src/a.go", false, true},
+		{"/repo", "/repo/src/.worktrees/a.go", true, true},
+		{"/repo", "/repo/.worktree/a.go", true, true},
+		{"/repo", "/other/a.go", false, false},
+		{"/repo/.worktrees/uam-x", "/repo/.worktrees/uam-x/src/a.go", true, true},
+		{"/repo/.worktrees/uam-x", "/repo/src/a.go", false, false},
+		{"/repo/.worktrees/uam-x", "/repo/.worktrees/uam-y/a.go", false, false},
 	} {
-		if got := withinDir(tc.dir, tc.path); got != tc.want {
-			t.Errorf("withinDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.want)
+		if got := withinOwnDir(tc.dir, tc.path); got != tc.own {
+			t.Errorf("withinOwnDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.own)
 		}
-		if got := inDir(tc.dir, tc.path); got != tc.want {
-			t.Errorf("inDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.want)
+		if got := inDir(tc.dir, tc.path); got != tc.own {
+			t.Errorf("inDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.own)
 		}
+		if got := withinDir(tc.dir, tc.path); got != tc.within {
+			t.Errorf("withinDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.within)
+		}
+	}
+}
+
+// A link at the worktrees folder's name, which a repository can carry, is
+// not followed: no worktree is made and nothing is written where it points.
+func TestWorktreesFolderMustBeARealFolder(t *testing.T) {
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	ts.m.worktreeRoot = t.TempDir()
+	t.Setenv("COPILOT_HOME", t.TempDir())
+	project := addProject(t, ts.m, repo)
+	elsewhere := t.TempDir()
+	noErr(t, os.Symlink(elsewhere, filepath.Join(repo, ".worktrees")))
+	_, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Linked", Place: &PlaceRequest{Mode: placeWorktree}})
+	if err == nil || !strings.Contains(err.Error(), "is not a folder") {
+		t.Fatalf("create under a linked worktrees folder = %v", err)
+	}
+	if entries, err := os.ReadDir(elsewhere); err != nil || len(entries) != 0 {
+		t.Fatalf("the link's target holds %v, %v", entries, err)
 	}
 }

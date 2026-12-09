@@ -20,7 +20,7 @@ const (
 	worktreeFolderPrefix = "uam-"
 	// worktreesFolder is the folder inside a repository that holds the
 	// worktrees uam makes of it. It is not part of the folder it is in
-	// (inDir, withinDir): a Thread there does not work in its worktrees.
+	// (inDir, withinOwnDir): a Thread there does not work in its worktrees.
 	worktreesFolder = ".worktrees"
 	// maxBranchPrefixBytes caps the branch prefix setting.
 	maxBranchPrefixBytes = 40

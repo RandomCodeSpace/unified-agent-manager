@@ -618,11 +618,12 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 	if err != nil {
 		return "", nil, none, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return "", nil, none, newError(http.StatusConflict, "could not make the worktrees folder: %s", shortError(err))
-	}
 	if pathTemplate == "" {
-		ignoreWorktreesFolder(filepath.Dir(path))
+		if err := makeWorktreesFolder(filepath.Dir(path)); err != nil {
+			return "", nil, none, err
+		}
+	} else if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", nil, none, newError(http.StatusConflict, "could not make the worktrees folder: %s", shortError(err))
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return "", nil, none, newError(http.StatusConflict, "the worktree folder %s already exists", path)
@@ -1152,9 +1153,26 @@ func worktreeStart(ctx context.Context, repo *gitRepo, base, baseRef string) (st
 	return "HEAD", current
 }
 
+// makeWorktreesFolder makes dir, the worktrees folder inside a repository,
+// and has the repository ignore it. The repository's content or an agent
+// can put anything at that name, so only a real folder is used: a link
+// there would place the worktree, and what uam later removes, wherever it
+// points.
+func makeWorktreesFolder(dir string) error {
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return newError(http.StatusConflict, "could not make the worktrees folder: %s", shortError(err))
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return newError(http.StatusConflict, "%s is not a folder, so no worktree goes there. Remove it, or set worktreePathTemplate in Copilot's settings", dir)
+	}
+	ignoreWorktreesFolder(dir)
+	return nil
+}
+
 // ignoreWorktreesFolder keeps the repository's own git from listing dir, the
 // worktrees folder inside it, as untracked: a .gitignore of its own that
-// ignores everything in it, written once and never over the owner's.
+// ignores everything in it, written once and never over the owner's. The
+// exclusive create follows no link left at that name.
 func ignoreWorktreesFolder(dir string) {
 	f, err := os.OpenFile(filepath.Join(dir, ".gitignore"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the worktrees folder uam just made
 	if err != nil {

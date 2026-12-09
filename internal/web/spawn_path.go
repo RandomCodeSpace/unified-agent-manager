@@ -105,7 +105,7 @@ func (m *Manager) projectOf(path string) (id, dir string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, p := range m.projects {
-		if withinDir(p.Dir, path) && len(p.Dir) > len(dir) {
+		if withinOwnDir(p.Dir, path) && len(p.Dir) > len(dir) {
 			id, dir = p.ID, p.Dir
 		}
 	}

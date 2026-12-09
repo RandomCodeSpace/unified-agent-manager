@@ -422,7 +422,7 @@ func gitScopeCall(words []string, assigns []*syntax.Assign, dir, scope string) s
 		}
 		target := value
 		if !strings.HasPrefix(value, "~") {
-			if target = resolvedPath(rawJoin(dir, target)); withinDir(scope, target) {
+			if target = resolvedPath(rawJoin(dir, target)); withinOwnDir(scope, target) {
 				return ""
 			}
 		}
