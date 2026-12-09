@@ -124,7 +124,6 @@ type webProvider struct {
 	// coauthor (git_rules.go); it is never held with mu.
 	customMu  sync.Mutex
 	custom    []agentapi.CustomModel
-	subagent  []string
 	githubMCP bool
 	gitRules  string
 	coauthor  bool
@@ -173,7 +172,7 @@ func (p *webProvider) Capabilities() agentapi.Capabilities {
 	} else if d := p.decisions.Load(); d != nil {
 		decisionModel, decisionWhy, decisionModels = d.model, d.why, d.models
 	}
-	return agentapi.Capabilities{DecisionModel: decisionModel, DecisionUnavailable: decisionWhy, DecisionModels: decisionModels, Cancel: true, ExecutionModes: true, Permissions: true, Questions: true, Plan: true, History: true, Fork: !p.forkUnsupported.Load(), Rewind: !p.rewindUnsupported.Load(), SessionDiff: true, SessionDiffNeedsTracking: true, ContextSize: true, ContextBreakdown: true, Usage: true, Aside: true, UsageMetrics: true, Titles: true, Import: p.importSupported.Load(), HostTools: true, Account: true, DeviceSignIn: true, MCP: true, CLIUpdate: true, SubagentModels: true, GitHubMCP: true, CustomAgents: true, AssistedPermissions: refused == "", AssistedUnavailable: refused}
+	return agentapi.Capabilities{DecisionModel: decisionModel, DecisionUnavailable: decisionWhy, DecisionModels: decisionModels, Cancel: true, ExecutionModes: true, Permissions: true, Questions: true, Plan: true, History: true, Fork: !p.forkUnsupported.Load(), Rewind: !p.rewindUnsupported.Load(), SessionDiff: true, SessionDiffNeedsTracking: true, ContextSize: true, ContextBreakdown: true, Usage: true, Aside: true, UsageMetrics: true, Titles: true, Import: p.importSupported.Load(), HostTools: true, Account: true, DeviceSignIn: true, MCP: true, CLIUpdate: true, GitHubMCP: true, CustomAgents: true, AssistedPermissions: refused == "", AssistedUnavailable: refused}
 }
 
 func (p *webProvider) Check(ctx context.Context) error {

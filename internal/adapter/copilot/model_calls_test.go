@@ -1,6 +1,7 @@
 package copilot
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"reflect"
@@ -83,24 +84,27 @@ func TestModelCallStartsAreBounded(t *testing.T) {
 	}
 }
 
-// The host may move a subagent to another allowed model; an answer outside
-// the allowed models is ignored, and the agent is told why the model changed.
+// Signed out, the host may move a subagent to another usable custom model;
+// any other answer is ignored, and the agent is told why the model changed.
 func TestPreToolUseTakesTheHostsHealthyModel(t *testing.T) {
 	t.Setenv("UAM_TEST_SUBAGENT_UNSET_KEY", "")
-	h := openWeb(t)
-	c := h.conv.(*conversation)
-	h.p.SetCustomModels(subagentCustom)
-	allowed := []string{"gpt-6-luna", "nokey/m", "deepseek-v4.1-flash"}
-	h.p.SetSubagentModels(allowed)
+	p, _ := accountProvider(t, nil)
+	custom := append(slices.Clone(subagentCustom), agentapi.CustomModel{Name: "second", BaseURL: "https://llm.example/v1", ModelID: "m", APIKey: "fixture-key"})
+	p.SetCustomModels(custom)
+	conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", Workdir: "/w", Model: "keyed/m", Events: &recSink{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := conv.(*conversation)
 	for _, tc := range []struct {
 		name, requested, answer, want string
 	}{
-		{"moved off the requested model", "gpt-6-luna", "deepseek-v4.1-flash", "deepseek-v4.1-flash"},
-		{"moved off the fallback", "other", "deepseek-v4.1-flash", "deepseek-v4.1-flash"},
-		{"kept", "gpt-6-luna", "gpt-6-luna", ""},
-		{"no answer", "gpt-6-luna", "", ""},
-		{"outside the allowlist", "gpt-6-luna", "other", ""},
-		{"allowed but not usable", "gpt-6-luna", "nokey/m", ""},
+		{"moved off the requested model", "keyed/m", "second/m", "second/m"},
+		{"moved off the fallback", "other", "second/m", "second/m"},
+		{"kept", "keyed/m", "keyed/m", ""},
+		{"no answer", "keyed/m", "", ""},
+		{"not a custom model", "keyed/m", "other", ""},
+		{"custom but not usable", "keyed/m", "nokey/m", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var picked string
@@ -114,10 +118,10 @@ func TestPreToolUseTakesTheHostsHealthyModel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if picked != "gpt-6-luna" || !slices.Equal(usable, []string{"gpt-6-luna", "deepseek-v4.1-flash"}) {
+			if picked != "keyed/m" || !slices.Equal(usable, []string{"keyed/m", "second/m"}) {
 				t.Fatalf("host asked about %q among %v", picked, usable)
 			}
-			if tc.want == "" && tc.requested == "gpt-6-luna" {
+			if tc.want == "" && tc.requested == "keyed/m" {
 				if out != nil {
 					t.Fatalf("output = %+v, want the call left alone", out)
 				}
@@ -127,7 +131,7 @@ func TestPreToolUseTakesTheHostsHealthyModel(t *testing.T) {
 			if !maps.Equal(got, map[string]any{"prompt": "look", "model": tc.want}) || out.PermissionDecision != "" {
 				t.Fatalf("output = %+v, want model %s", out, tc.want)
 			}
-			for _, part := range []string{"gpt-6-luna's recent model calls failed", "do not start it again", strings.Join(allowed, ", ")} {
+			for _, part := range []string{"keyed/m's recent model calls failed", "do not start it again", "nokey/m, keyed/m, second/m"} {
 				if !strings.Contains(out.AdditionalContext, part) {
 					t.Fatalf("context %q lacks %q", out.AdditionalContext, part)
 				}
@@ -136,8 +140,8 @@ func TestPreToolUseTakesTheHostsHealthyModel(t *testing.T) {
 	}
 }
 
-// Without a subagent model list nothing is limited, so nothing is moved.
-func TestPreToolUseAsksNoHealthWithoutAnAllowlist(t *testing.T) {
+// Signed in, the CLI picks the model, so nothing is moved.
+func TestPreToolUseAsksNoHealthSignedIn(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)

@@ -107,11 +107,10 @@ with buttons, use `uam_form` instead (see its reference file).
 - Subagents receive neither uam's system instructions nor this skill. uam
   passes them the todo and git rules when they start; put any other rule
   a subagent needs in its prompt.
-- The owner can limit the models subagents run on in Settings. uam then
-  moves a subagent you start to an allowed model and tells you so: that is
-  final, so do not start it again. If no allowed model is usable, the launch
-  is refused: do the work yourself. uam also moves a subagent off an allowed
-  model whose recent calls kept failing, to the next allowed one.
+- While Copilot is signed out, only custom models run. uam then moves a
+  subagent you start to a custom model and tells you so: that is final, so
+  do not start it again. If no custom model is usable, the launch is
+  refused: do the work yourself.
 - A subagent that uam cancelled after a model stall can be started again once.
 
 ## Attachments

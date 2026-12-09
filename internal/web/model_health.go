@@ -111,7 +111,7 @@ func (m *Manager) recordModelCall(c agentapi.ModelCall) {
 }
 
 // subagentModel moves a subagent about to start on an unhealthy model to the
-// first healthy one of usable, the allowed models in the owner's order. With
+// first healthy one of usable, the models it may start on. With
 // none it keeps picked: a model that may work beats no subagent.
 func (m *Manager) subagentModel(picked string, usable []string) string {
 	now := m.now()

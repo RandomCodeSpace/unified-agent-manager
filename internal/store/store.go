@@ -788,10 +788,6 @@ type WebSettings struct {
 	// offer: sorted, without duplicates, at most MaxHiddenModels each. It is
 	// a display preference, never a check on requests.
 	HiddenModels map[string][]string `json:"hidden_models,omitempty"`
-	// SubagentModels lists, by provider, the model IDs its subagents may use,
-	// the fallback first: without duplicates, valid as hidden model IDs are,
-	// at most MaxHiddenModels each. A provider without an entry is not limited.
-	SubagentModels map[string][]string `json:"subagent_models,omitempty"`
 	// TitleModel maps a provider to its Utility model: the model UAM uses for
 	// its own small AI jobs, such as titling new Tasks. The key keeps its
 	// first name, title_model. A provider without an entry uses its cheapest
@@ -1051,39 +1047,6 @@ func cleanHiddenModels(w *WebSettings) {
 	}
 }
 
-// cleanSubagentModels keeps the valid entries of loaded subagent models as
-// cleanHiddenModels does, in their stored order.
-func cleanSubagentModels(w *WebSettings) {
-	for provider, ids := range w.SubagentModels {
-		clean := UniqueModelIDs(slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !ValidHiddenModel(id) }))
-		if len(clean) > MaxHiddenModels {
-			clean = clean[:MaxHiddenModels]
-		}
-		if len(clean) != len(ids) {
-			log.Warn("cleaning stored subagent models", "provider", provider)
-		}
-		if provider == "" || hasControlChar(provider) || len(provider) > maxWebModelBytes || len(clean) == 0 {
-			delete(w.SubagentModels, provider)
-			continue
-		}
-		w.SubagentModels[provider] = clean
-	}
-	if len(w.SubagentModels) == 0 {
-		w.SubagentModels = nil
-	}
-}
-
-// UniqueModelIDs returns ids in order, each once.
-func UniqueModelIDs(ids []string) []string {
-	var out []string
-	for _, id := range ids {
-		if !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	return out
-}
-
 // cleanTitleModels drops loaded title models whose provider or model ID is
 // empty, too long or holds a control character.
 func cleanTitleModels(w *WebSettings) {
@@ -1117,9 +1080,10 @@ const (
 type webSettingsAlias WebSettings
 
 var knownWebSettingsFields = knownKeys[WebSettings](
-	// The per-purpose Utility limits, the removed planner's switch (ADR 0007)
-	// and the removed draw.io editor's setting.
-	"utility_purpose_limits", "planner", "drawio",
+	// The per-purpose Utility limits, the removed planner's switch (ADR 0007),
+	// the removed draw.io editor's setting and the removed subagent model
+	// allowlist.
+	"utility_purpose_limits", "planner", "drawio", "subagent_models",
 )
 
 func (w WebSettings) MarshalJSON() ([]byte, error) {
@@ -1371,7 +1335,6 @@ func (s *Store) clean(cfg *Config) (dropped []string, plainKeys bool) {
 	dropInvalidMessagePairs(cfg)
 	dropInvalidBranches(cfg)
 	cleanHiddenModels(&cfg.WebSettings)
-	cleanSubagentModels(&cfg.WebSettings)
 	cleanTitleModels(&cfg.WebSettings)
 	plainKeys = s.openCustomKeys(&cfg.WebSettings)
 	cleanCustomModels(&cfg.WebSettings)
