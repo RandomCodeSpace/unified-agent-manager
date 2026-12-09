@@ -17,7 +17,7 @@ import { commandsOf, outlineOf, remarkRich } from '../../lib/richMarkdown';
 import { useFileDemand } from '../FileReferences';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { MdCite, useCites } from '../ReferenceCite';
-import { remarkUam } from '../ui/uam';
+import { remarkUam, UAM_NAME } from '../ui/uam';
 import {
   CodeBlock,
   CommandRows,
@@ -287,7 +287,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
     !cited &&
     !rehypePlugins &&
     !origin &&
-    (!uam || !/\bUAM\b/.test(text)) &&
+    (!uam || !UAM_NAME.test(text)) &&
     (streaming || !tally || !TALLY_WORD.test(text));
   const simple = canFast ? parseSimpleParagraph(text) : null;
   let content: ReactNode;
@@ -336,7 +336,7 @@ export function Markdown({
   streaming?: boolean;
   breaks?: boolean;
   tally?: boolean;
-  /** The conversation's prose: each "UAM" gets the mark. */ uam?: boolean;
+  /** The conversation's prose: each "UAM" or "uam" gets the mark. */ uam?: boolean;
   rehypePlugins?: Options['rehypePlugins'];
   className?: string;
   /** Inline content after the last block, on its last line when that block is a paragraph (a turn's sign-off). */ after?: ReactNode;

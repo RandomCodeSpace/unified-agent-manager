@@ -77,6 +77,20 @@ test('unsafe HTML in a reply stays inert text', async ({ page, project, model })
   expect(errors).toEqual([]);
 });
 
+test('a reply draws the UAM mark for UAM and for uam, not inside a command, path or code', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('name it', 'UAM keeps the Thread. Ask uam again, run uam-deploy-web, read ~/.config/uam, or type `uam`.');
+  await startThread(page, project, 'name it');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const reply = conversation(page).locator('[data-reply]');
+  await expect(reply).toContainText('UAM keeps the Thread. Ask uam again, run uam-deploy-web, read ~/.config/uam');
+  // The mark stands for the first letter, which stays in the text for copying and screen readers.
+  await expect(reply.locator('span.whitespace-nowrap > svg[aria-hidden="true"]')).toHaveCount(2);
+});
+
 test('a wide table scrolls in its own box, and a long table sorts, pages and filters', async ({
   page,
   project,
