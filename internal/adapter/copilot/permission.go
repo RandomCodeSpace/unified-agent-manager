@@ -50,6 +50,7 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	switch r := d.PromptRequest.(type) {
 	case *rpc.PermissionPromptRequestPath:
 		in.PathAccess, in.Paths = string(r.AccessKind), r.Paths
+		in.Command = cmp.Or(in.Command, deref(r.FullCommandText))
 	case *rpc.PermissionPromptRequestCommands:
 		in.Command = cmp.Or(in.Command, r.FullCommandText)
 	case *rpc.PermissionPromptRequestRead:
@@ -181,7 +182,12 @@ func describePermission(d *rpc.PermissionRequestedData) (title, detail string) {
 	case *rpc.PermissionPromptRequestRead:
 		return "Read file", r.Path
 	case *rpc.PermissionPromptRequestPath:
-		return "Access paths outside the workspace", strings.Join(r.Paths, "\n")
+		// The command is set only by a runtime that reports it (CLI 1.0.123).
+		detail = strings.Join(r.Paths, "\n")
+		if cmd := deref(r.FullCommandText); cmd != "" {
+			detail += "\n\n" + cmd
+		}
+		return "Access paths outside the workspace", detail
 	case *rpc.PermissionPromptRequestURL:
 		return "Fetch URL", r.URL + sandboxBypass(r.RequestSandboxBypass, r.RequestSandboxBypassReason)
 	case *rpc.PermissionPromptRequestMCP:

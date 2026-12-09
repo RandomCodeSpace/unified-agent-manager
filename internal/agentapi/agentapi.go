@@ -1707,6 +1707,11 @@ type Turn struct {
 	// CacheBreakTokens totals the tokens that were cached before each.
 	CacheBreaks      map[string]int `json:"-"`
 	CacheBreakTokens int            `json:"-"`
+	// Reconnects counts the times the provider re-opened its connection to
+	// the model since the last turn ended; Stalled is set when a model
+	// request of the turn stalled. Only uam's own counts read them.
+	Reconnects int  `json:"-"`
+	Stalled    bool `json:"-"`
 }
 
 // InteractionKind separates permission requests from questions.

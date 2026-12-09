@@ -78,6 +78,9 @@ type conversation struct {
 	// by primary reason; cacheBreakTokens totals their prior cached tokens.
 	cacheBreaks      map[string]int
 	cacheBreakTokens int
+	// reconnects counts the CLI's confirmed model WebSocket reconnects since
+	// the last turn ended (session.info transport_reconnect, CLI 1.0.122).
+	reconnects int
 	// turnAt is when the running turn started. sending counts prompts on
 	// their way to the CLI, which Stop treats as a running turn.
 	turnAt  time.Time

@@ -99,6 +99,9 @@ func (c *conversation) observeActivityLocked(ev copilot.SessionEvent, agentID st
 			c.emitActivityLocked()
 		}
 	case *rpc.SessionInfoData:
+		if d.InfoType == "transport_reconnect" {
+			c.reconnects++
+		}
 		log.Debug("copilot session info", "session", c.id, "agent", agentID, "type", d.InfoType, "shown", shownInfo[d.InfoType])
 	case *rpc.SessionWarningData:
 		log.Debug("copilot session warning", "session", c.id, "agent", agentID, "type", d.WarningType, "remediation", orEmpty((*string)(d.Remediation)))

@@ -113,6 +113,12 @@ func (m *Manager) countTurn(t agentapi.Turn) {
 		m.countN("cache_breaks_"+strings.NewReplacer("=", "_", "\n", "_").Replace(reason), n)
 	}
 	m.countN("cache_break_frontier_tokens", t.CacheBreakTokens)
+	// Reconnects in the turns that stalled tell a drop the provider saw
+	// and repaired from one it never noticed.
+	m.countN("transport_reconnects", t.Reconnects)
+	if t.Stalled {
+		m.countN("stall_turn_reconnects", t.Reconnects)
+	}
 }
 
 // autoFallbackTitle is the title of the Copilot adapter's question before a

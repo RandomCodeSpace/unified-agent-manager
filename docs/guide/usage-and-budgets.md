@@ -330,6 +330,9 @@ and failed, compactions per session, stalled requests uam retried). Lines
 (written within ten seconds of a change, so a crash can lose the last few):
 prompts steered and queued, your permission answers by decision, assisted
 reviews approved and escalated, turns given up after a second stall,
+the times Copilot re-opened its connection to the model
+(`transport_reconnects`) and how many of those fell in a turn that stalled
+(`stall_turn_reconnects`),
 prompt cache breaks by the provider's primary reason
 (`cache_breaks_*`) and the tokens that were cached before them
 (`cache_break_frontier_tokens`), fuse trips, web_fetch hosts blocked, tool calls uam refused, Auto fallback
