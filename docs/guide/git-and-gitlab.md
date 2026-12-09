@@ -94,8 +94,9 @@ so an abandoned draft leaves nothing behind.
   (`defaultBranch`: the remote's default branch; otherwise the current
   `HEAD`). The worktree goes where the CLI puts its own: the owner's
   `worktreePathTemplate` (`{repoPath}`, `{repo}`, `{branch}`,
-  `{branchSlug}`, leading `~`), else `<repository>.worktrees/<branch slug>`
-  beside the repository. For a branch uam made, the branch slug is
+  `{branchSlug}`, leading `~`), else `<repository>/.worktrees/<branch slug>`
+  inside the repository, in a folder that ignores itself so the
+  repository's own status stays clean. For a branch uam made, the branch slug is
   `uam-` and the branch name without a leading `uam/`, `/` made `-`, so
   `feat/fix-login` goes in `uam-feat-fix-login` and `uam/fix-login` in
   `uam-fix-login`, whatever the prefix. `worktreeBaseRef` is read from the repository's

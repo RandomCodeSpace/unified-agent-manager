@@ -621,6 +621,9 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", nil, none, newError(http.StatusConflict, "could not make the worktrees folder: %s", shortError(err))
 	}
+	if pathTemplate == "" {
+		ignoreWorktreesFolder(filepath.Dir(path))
+	}
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return "", nil, none, newError(http.StatusConflict, "the worktree folder %s already exists", path)
 	}
@@ -1149,10 +1152,27 @@ func worktreeStart(ctx context.Context, repo *gitRepo, base, baseRef string) (st
 	return "HEAD", current
 }
 
+// ignoreWorktreesFolder keeps the repository's own git from listing dir, the
+// worktrees folder inside it, as untracked: a .gitignore of its own that
+// ignores everything in it, written once and never over the owner's.
+func ignoreWorktreesFolder(dir string) {
+	f, err := os.OpenFile(filepath.Join(dir, ".gitignore"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the worktrees folder uam just made
+	if err != nil {
+		if !errors.Is(err, fs.ErrExist) {
+			log.Warn("worktrees folder not ignored", "error", err)
+		}
+		return
+	}
+	_, err = f.WriteString("*\n")
+	if cerr := f.Close(); err != nil || cerr != nil {
+		log.Warn("worktrees folder not ignored", "error", cmp.Or(err, cerr))
+	}
+}
+
 // worktreePath is where the worktree of branch goes, as the Copilot CLI
 // places its own: by the owner's worktreePathTemplate ({repoPath},
 // {repo}, {branch}, {branchSlug}, leading ~), else
-// <repository>.worktrees/<branchSlug> beside the repository. For a branch
+// <repository>/.worktrees/<branchSlug> inside the repository. For a branch
 // uam made (made), branchSlug is worktreeFolderPrefix and the branch without
 // legacyBranchPrefix, whatever the branch prefix, so uam/x keeps uam-x and
 // worktreeDirs finds every one.
@@ -1162,7 +1182,7 @@ func worktreePath(template, top, branch string, made bool) (string, error) {
 		branchSlug = worktreeFolderPrefix + strings.ReplaceAll(strings.TrimPrefix(branch, legacyBranchPrefix), "/", "-")
 	}
 	if template == "" {
-		return filepath.Join(top+".worktrees", branchSlug), nil
+		return filepath.Join(top, worktreesFolder, branchSlug), nil
 	}
 	path := template
 	if rest, ok := strings.CutPrefix(path, "~"); ok && (rest == "" || rest[0] == '/') {

@@ -266,7 +266,7 @@ mind map.
 | WSP-21 | Rewind is offered only while the Thread is idle, with nothing queued, waiting or running in the background | none | spec: workspace-rewind.spec.ts |
 | WSP-22 | A lost rewind result holds the Thread ("Reread conversation", then "Release thread" after a failed reread) and… | dom/rewind (4 tests) | planned (needs fault injection: a rewind whose result is lost between Copilot and uam) |
 | WSP-23 | **Edit and resend** rewinds to before the prompt, then sends the edited text once | none | spec: workspace-rewind.spec.ts |
-| WSP-24 | A new Thread placed in **New worktree** gets `git worktree add -b uam/<slug>` at `<repo>.worktrees/<branch slug>` | routines.test.mjs | spec: workspace-worktrees.spec.ts |
+| WSP-24 | A new Thread placed in **New worktree** gets `git worktree add -b uam/<slug>` at `<repo>/.worktrees/<branch slug>` | routines.test.mjs | spec: workspace-worktrees.spec.ts |
 | WSP-25 | `worktreeBaseRef` (repository `.github/copilot/settings*.json`, then the user's) and `worktreePathTemplate` (user… | none | spec: workspace-worktrees.spec.ts |
 | WSP-26 | **New branch** (`uam/<8 hex>`) and **Switch** in the Project folder | none | spec: workspace-git-place.spec.ts |
 | WSP-27 | Settle or Archive of a Thread with its own unsaved git work asks first ("Settle…", counts, first 3 files, **Open… | none | spec: workspace-worktrees.spec.ts |

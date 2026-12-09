@@ -87,11 +87,11 @@ func (m *Manager) sessionStateDirLocked(s *webSession) string {
 	return resolvedPath(filepath.Join(scope.base, "session-state", s.convID))
 }
 
-// withinDir reports whether path is dir or below it; both are absolute and
-// clean.
+// withinDir reports whether path is dir or below it, dir's worktrees folder
+// left out (inWorktreesFolder); both are absolute and clean.
 func withinDir(dir, path string) bool {
 	rel, err := filepath.Rel(dir, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) && !inWorktreesFolder(rel)
 }
 
 // rawJoin is path read from dir, its ".." left for resolvedPath: cleaned

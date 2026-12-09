@@ -260,7 +260,7 @@ func searchFolder(ctx context.Context, workdir string, names []string) (map[stri
 			return errStop
 		}
 		if d.IsDir() {
-			if p != root && (d.Name() == ".git" || d.Name() == "node_modules") {
+			if p != root && (d.Name() == ".git" || d.Name() == "node_modules" || d.Name() == worktreesFolder) {
 				return filepath.SkipDir
 			}
 			return nil
