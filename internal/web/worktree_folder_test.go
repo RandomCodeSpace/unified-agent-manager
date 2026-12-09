@@ -62,14 +62,14 @@ func TestWorktreesDirSettingIsChecked(t *testing.T) {
 	}
 }
 
-// New worktrees go where the Copilot CLI puts its own: beside the
-// repository as <repository>.worktrees/<branch slug> when the owner set no
-// worktreePathTemplate. A repository's own Copilot settings choose the base
+// New worktrees go inside the repository, as
+// <repository>/.worktrees/<branch slug>, when the owner set no
+// worktreePathTemplate; the folder ignores itself, so the repository's own
+// status stays clean. A repository's own Copilot settings choose the base
 // (worktreeBaseRef) but never the folder. A worktree an earlier version made
 // in a uam worktrees folder is still listed and removable.
 func TestNewWorktreesGoWhereTheCopilotCLIPutsThem(t *testing.T) {
 	repo := worktreeRepo(t)
-	t.Cleanup(func() { _ = os.RemoveAll(repo + ".worktrees") })
 	ts := newTestServer(t, ServerConfig{})
 	ts.m.worktreeRoot = t.TempDir()
 	t.Setenv("COPILOT_HOME", t.TempDir())
@@ -78,8 +78,14 @@ func TestNewWorktreesGoWhereTheCopilotCLIPutsThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(repo+".worktrees", "uam-first"); first.Worktree.Path != want {
+	if want := filepath.Join(repo, ".worktrees", "uam-first"); first.Worktree.Path != want {
 		t.Fatalf("worktree at %q, want %q", first.Worktree.Path, want)
+	}
+	if ignore, err := os.ReadFile(filepath.Join(repo, ".worktrees", ".gitignore")); err != nil || string(ignore) != "*\n" {
+		t.Fatalf("worktrees folder .gitignore = %q, %v", ignore, err)
+	}
+	if status := gitOutput(t, repo, "status", "--porcelain"); status != "" {
+		t.Fatalf("repository status with a worktree inside = %q", status)
 	}
 
 	// The repository picks the remote's default branch as the base; its
@@ -91,7 +97,7 @@ func TestNewWorktreesGoWhereTheCopilotCLIPutsThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(repo+".worktrees", "uam-second"); second.Worktree.Path != want {
+	if want := filepath.Join(repo, ".worktrees", "uam-second"); second.Worktree.Path != want {
 		t.Fatalf("second worktree at %q, want %q", second.Worktree.Path, want)
 	}
 	if _, err := os.Stat(filepath.Join(second.Worktree.Path, "feature-only.go")); err != nil {
@@ -124,7 +130,7 @@ func TestNewWorktreesGoWhereTheCopilotCLIPutsThem(t *testing.T) {
 	slices.Sort(paths)
 	want := []string{old, first.Worktree.Path, second.Worktree.Path}
 	slices.Sort(want)
-	if !slices.Equal(paths, want) || list.Root != "<repository>.worktrees/<branch>" {
+	if !slices.Equal(paths, want) || list.Root != "<repository>/.worktrees/<branch>" {
 		t.Fatalf("listed %q under %q, want %q", paths, list.Root, want)
 	}
 	body, _ := json.Marshal(map[string]any{"path": old})
@@ -181,5 +187,57 @@ func TestKeptWorktreeRoots(t *testing.T) {
 	}
 	if len(many) != maxWorktreeRoots || many[len(many)-1] != "/r"+strings.Repeat("x", maxWorktreeRoots+2) {
 		t.Fatalf("capped = %d, newest %q", len(many), many[len(many)-1])
+	}
+}
+
+// The worktrees folder inside a Thread's folder is not its own: a Thread in
+// the repository's folder does not work in, write to or wait on the
+// worktrees made inside it, while each worktree holds its own files. A
+// folder that must not be touched keeps everything inside it.
+func TestWorktreesFolderIsNotAThreadsOwn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		dir, path   string
+		own, within bool
+	}{
+		{"/repo", "/repo", true, true},
+		{"/repo", "/repo/src/a.go", true, true},
+		{"/repo", "/repo/.worktrees", false, true},
+		{"/repo", "/repo/.worktrees/uam-x/src/a.go", false, true},
+		{"/repo", "/repo/src/.worktrees/a.go", true, true},
+		{"/repo", "/repo/.worktree/a.go", true, true},
+		{"/repo", "/other/a.go", false, false},
+		{"/repo/.worktrees/uam-x", "/repo/.worktrees/uam-x/src/a.go", true, true},
+		{"/repo/.worktrees/uam-x", "/repo/src/a.go", false, false},
+		{"/repo/.worktrees/uam-x", "/repo/.worktrees/uam-y/a.go", false, false},
+	} {
+		if got := withinOwnDir(tc.dir, tc.path); got != tc.own {
+			t.Errorf("withinOwnDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.own)
+		}
+		if got := inDir(tc.dir, tc.path); got != tc.own {
+			t.Errorf("inDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.own)
+		}
+		if got := withinDir(tc.dir, tc.path); got != tc.within {
+			t.Errorf("withinDir(%q, %q) = %v, want %v", tc.dir, tc.path, got, tc.within)
+		}
+	}
+}
+
+// A link at the worktrees folder's name, which a repository can carry, is
+// not followed: no worktree is made and nothing is written where it points.
+func TestWorktreesFolderMustBeARealFolder(t *testing.T) {
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	ts.m.worktreeRoot = t.TempDir()
+	t.Setenv("COPILOT_HOME", t.TempDir())
+	project := addProject(t, ts.m, repo)
+	elsewhere := t.TempDir()
+	noErr(t, os.Symlink(elsewhere, filepath.Join(repo, ".worktrees")))
+	_, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Linked", Place: &PlaceRequest{Mode: placeWorktree}})
+	if err == nil || !strings.Contains(err.Error(), "is not a folder") {
+		t.Fatalf("create under a linked worktrees folder = %v", err)
+	}
+	if entries, err := os.ReadDir(elsewhere); err != nil || len(entries) != 0 {
+		t.Fatalf("the link's target holds %v, %v", entries, err)
 	}
 }

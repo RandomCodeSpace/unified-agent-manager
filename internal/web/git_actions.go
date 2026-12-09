@@ -273,10 +273,19 @@ func realPath(path string) string {
 	return path
 }
 
-// inDir reports whether dir is top or inside it.
+// inDir reports whether dir is top or inside it, top's worktrees folder
+// left out.
 func inDir(top, dir string) bool {
 	rel, err := filepath.Rel(top, dir)
-	return err == nil && filepath.IsLocal(rel)
+	return err == nil && filepath.IsLocal(rel) && !inWorktreesFolder(rel)
+}
+
+// inWorktreesFolder reports whether rel, a path relative to a folder, is in
+// that folder's worktrees folder: the worktrees uam makes inside a
+// repository are other Threads' folders, not part of the repository's own.
+func inWorktreesFolder(rel string) bool {
+	first, _, _ := strings.Cut(rel, string(filepath.Separator))
+	return first == worktreesFolder
 }
 
 // gitWriteLocked is the end of the git write action running in the

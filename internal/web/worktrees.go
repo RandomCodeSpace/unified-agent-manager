@@ -618,7 +618,11 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 	if err != nil {
 		return "", nil, none, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if pathTemplate == "" {
+		if err := makeWorktreesFolder(filepath.Dir(path)); err != nil {
+			return "", nil, none, err
+		}
+	} else if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", nil, none, newError(http.StatusConflict, "could not make the worktrees folder: %s", shortError(err))
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
@@ -1149,10 +1153,44 @@ func worktreeStart(ctx context.Context, repo *gitRepo, base, baseRef string) (st
 	return "HEAD", current
 }
 
+// makeWorktreesFolder makes dir, the worktrees folder inside a repository,
+// and has the repository ignore it. The repository's content or an agent
+// can put anything at that name, so only a real folder is used: a link
+// there would place the worktree, and what uam later removes, wherever it
+// points.
+func makeWorktreesFolder(dir string) error {
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return newError(http.StatusConflict, "could not make the worktrees folder: %s", shortError(err))
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return newError(http.StatusConflict, "%s is not a folder, so no worktree goes there. Remove it, or set worktreePathTemplate in Copilot's settings", dir)
+	}
+	ignoreWorktreesFolder(dir)
+	return nil
+}
+
+// ignoreWorktreesFolder keeps the repository's own git from listing dir, the
+// worktrees folder inside it, as untracked: a .gitignore of its own that
+// ignores everything in it, written once and never over the owner's. The
+// exclusive create follows no link left at that name.
+func ignoreWorktreesFolder(dir string) {
+	f, err := os.OpenFile(filepath.Join(dir, ".gitignore"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the worktrees folder uam just made
+	if err != nil {
+		if !errors.Is(err, fs.ErrExist) {
+			log.Warn("worktrees folder not ignored", "error", err)
+		}
+		return
+	}
+	_, err = f.WriteString("*\n")
+	if cerr := f.Close(); err != nil || cerr != nil {
+		log.Warn("worktrees folder not ignored", "error", cmp.Or(err, cerr))
+	}
+}
+
 // worktreePath is where the worktree of branch goes, as the Copilot CLI
 // places its own: by the owner's worktreePathTemplate ({repoPath},
 // {repo}, {branch}, {branchSlug}, leading ~), else
-// <repository>.worktrees/<branchSlug> beside the repository. For a branch
+// <repository>/.worktrees/<branchSlug> inside the repository. For a branch
 // uam made (made), branchSlug is worktreeFolderPrefix and the branch without
 // legacyBranchPrefix, whatever the branch prefix, so uam/x keeps uam-x and
 // worktreeDirs finds every one.
@@ -1162,7 +1200,7 @@ func worktreePath(template, top, branch string, made bool) (string, error) {
 		branchSlug = worktreeFolderPrefix + strings.ReplaceAll(strings.TrimPrefix(branch, legacyBranchPrefix), "/", "-")
 	}
 	if template == "" {
-		return filepath.Join(top+".worktrees", branchSlug), nil
+		return filepath.Join(top, worktreesFolder, branchSlug), nil
 	}
 	path := template
 	if rest, ok := strings.CutPrefix(path, "~"); ok && (rest == "" || rest[0] == '/') {

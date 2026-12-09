@@ -35,7 +35,7 @@ func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) strin
 // caller holds m.mu.
 func (m *Manager) writableLocked(s *webSession, path string) bool {
 	// path is resolved, so the folder must be too: a worktree under a linked home or worktrees folder.
-	if s.isPlanPath(path) || withinDir(resolvedPath(s.workdir), path) || withinDir(resolvedPath(cmp.Or(m.tempDir, os.TempDir())), path) {
+	if s.isPlanPath(path) || withinOwnDir(resolvedPath(s.workdir), path) || withinDir(resolvedPath(cmp.Or(m.tempDir, os.TempDir())), path) {
 		return true
 	}
 	dir := m.sessionStateDirLocked(s)
@@ -88,10 +88,19 @@ func (m *Manager) sessionStateDirLocked(s *webSession) string {
 }
 
 // withinDir reports whether path is dir or below it; both are absolute and
-// clean.
+// clean. It is the check for a folder that must not be touched.
 func withinDir(dir, path string) bool {
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// withinOwnDir reports whether path is in dir as a Thread's own folder:
+// within it, its worktrees folder left out (inWorktreesFolder). It is the
+// check for what a Thread may treat as its own, never for what it must not
+// touch.
+func withinOwnDir(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && withinDir(dir, path) && !inWorktreesFolder(rel)
 }
 
 // rawJoin is path read from dir, its ".." left for resolvedPath: cleaned

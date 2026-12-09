@@ -8,7 +8,7 @@ instructions, which the owner sets in Settings. The owner may instead start
 a conversation on a new branch (named with the owner's branch prefix, `uam/`
 by default), or in its own git worktree, placed
 as the Copilot CLI places its own (its `worktreePathTemplate` setting, else
-`<repository>.worktrees/<branch>`). Other conversations do not share that
+`<repository>/.worktrees/<branch>`). Other conversations do not share that
 worktree. The branch is named once and never renamed; your instructions
 (`uam place:`) name it and its base. Commit there; when asked to push, run
 `git push -u origin HEAD` in a worktree (or `git push -u origin <branch>` in a

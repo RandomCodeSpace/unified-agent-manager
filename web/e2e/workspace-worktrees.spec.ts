@@ -29,7 +29,7 @@ test("a Thread in a new worktree works on its own uam/ branch, and the Project f
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   expect(tree.branch).toMatch(/^uam\//);
-  expect(path.dirname(tree.path)).toBe(`${workdir}.worktrees`);
+  expect(path.dirname(tree.path)).toBe(`${workdir}/.worktrees`);
   expect(fs.readFileSync(path.join(tree.path, 'where.txt'), 'utf8').trim()).toBe(tree.path);
   expect(fs.readFileSync(path.join(tree.path, 'b.txt'), 'utf8')).toBe('w\n');
   expect(fs.existsSync(path.join(workdir, 'b.txt'))).toBe(false);
@@ -99,7 +99,7 @@ test('New worktree on an existing branch checks that branch out: its commits lan
   await expect(conversation(page).getByText('Committed on feature x.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  expect(worktrees(workdir)).toEqual([{ path: `${workdir}.worktrees/feature-x`, branch: 'feature/x' }]);
+  expect(worktrees(workdir)).toEqual([{ path: `${workdir}/.worktrees/feature-x`, branch: 'feature/x' }]);
   expect(git(workdir, 'log', '-1', '--format=%s', 'feature/x')).toBe('feat: x');
   expect(git(workdir, 'branch', '--list', 'uam/*')).toBe('');
   expect(git(workdir, 'branch', '--show-current')).toBe('main');

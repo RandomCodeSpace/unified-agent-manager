@@ -267,7 +267,7 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 			// matches there, links followed: a name it could match and does
 			// not is no file. Elsewhere the names it could match count too.
 			// A listing that is not whole says nothing, so the request waits.
-			here := canDiskMatch && withinDir(root, pattern) && !strings.Contains(raw, "**")
+			here := canDiskMatch && withinOwnDir(root, pattern) && !strings.Contains(raw, "**")
 			if !here && names() {
 				return true
 			}
@@ -359,9 +359,9 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 		unread, scriptUnknown, folders = true, true, folders[:32]
 	}
 	unknown := scriptUnknown || (in.startDir == "" && !filepath.IsAbs(ix.Cwd))
-	cwdSafe := in.startDir != "" || ix.Cwd == "" || withinDir(root, resolvedPath(ix.Cwd))
+	cwdSafe := in.startDir != "" || ix.Cwd == "" || withinOwnDir(root, resolvedPath(ix.Cwd))
 	canDiskMatch = s.workdir != "" && !in.globChanged && !scriptUnknown && cwdSafe &&
-		!slices.ContainsFunc(folders, func(dir string) bool { return !withinDir(root, resolvedPath(dir)) })
+		!slices.ContainsFunc(folders, func(dir string) bool { return !withinOwnDir(root, resolvedPath(dir)) })
 	// A word that starts with a computed part can start anywhere, so it
 	// counts by how it goes on: the last names of a private folder, then a
 	// name in it.
