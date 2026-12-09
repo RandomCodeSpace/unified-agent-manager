@@ -120,7 +120,8 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 	c.turnErr, c.turnModel = "", ""
 	c.act = activity{}
 	c.endBackgroundCompactionLocked()
-	turn.StallGaveUp = c.stall.retries > 1
+	turn.StallGaveUp, turn.Stalled = c.stall.retries > 1, c.stall.retries > 0
+	turn.Reconnects, c.reconnects = c.reconnects, 0
 	turn.CacheBreaks, turn.CacheBreakTokens = c.cacheBreaks, c.cacheBreakTokens
 	c.cacheBreaks, c.cacheBreakTokens = nil, 0
 	// Subagents still running go on between turns: their phase follows the

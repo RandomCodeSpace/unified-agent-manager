@@ -113,10 +113,15 @@ func TestWebStalledModelRequestIsRetriedInTheSameTurn(t *testing.T) {
 			t.Fatalf("the turn's message became %q", user)
 		}
 		h.fs.onEvent(ev("ts-2", &rpc.AssistantTurnStartData{TurnID: "1"}))
+		h.fs.onEvent(ev("info-1", &rpc.SessionInfoData{InfoType: "transport_reconnect"}))
 		h.fs.onEvent(ev("msg-1", &rpc.AssistantMessageData{Content: "done", MessageID: "m-1"}))
 		h.fs.onEvent(ev("idle-2", &rpc.AssistantIdleData{}))
 		if got := turnStates(h.sink); len(got) != 2 || got[0] != agentapi.TurnWorking || got[1] != agentapi.TurnCompleted {
 			t.Fatalf("turn states = %v", got)
+		}
+		// The turn reports its stall and the reconnect the CLI confirmed.
+		if turn := lastTurn(h.sink); !turn.Stalled || turn.StallGaveUp || turn.Reconnects != 1 {
+			t.Fatalf("turn = %+v", turn)
 		}
 		var note *agentapi.Item
 		for _, e := range h.sink.all() {
