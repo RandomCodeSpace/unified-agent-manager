@@ -31,6 +31,7 @@ import { shownState, taskNeed } from '../../lib/tasks';
 import { FileRef, Markdown, Summary, clockTime, dateTime } from '../common';
 import { TaskList, useTaskActions } from '../taskActions';
 import { Button, rowClass } from '../ui/button';
+import { Uam } from '../ui/uam';
 import { Chip } from '../ui/chip';
 import { CardedThreads, type Wake } from './shared';
 import { STEP_GRID, StepFrame, StepGap, edgeOf, type Edge } from './stepFrame';
@@ -552,7 +553,7 @@ export function WakeCaption({ timing, className }: Readonly<{ timing: Wake; clas
     <div role="note" className={cn('flex min-h-7 items-start gap-1.5 text-caption text-muted', className)}>
       <Zap aria-hidden="true" className="mt-1.5 size-3 shrink-0 text-faint" />
       <span className="py-1">
-        uam woke this Thread:{' '}
+        <Uam /> woke this Thread:{' '}
         {(timing.woke ?? []).map((w, i) => {
           const live = sessions.find((s) => s.id === w.thread);
           const name = live?.name || live?.title || w.name || 'a thread it started';

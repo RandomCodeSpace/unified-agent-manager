@@ -26,7 +26,7 @@ test('a model request with no answer is cancelled and retried once, and the tran
 
     await send(page, 'hang the model');
     const conv = conversation(page);
-    await expect(conv.getByText(/^No answer from the model for 20 s; uam retried the request\.$/)).toBeVisible({
+    await expect(conv.getByText(/^No answer from the model for 20 s; UAM retried the request\.$/)).toBeVisible({
       timeout: 60_000,
     });
     await expect(conv.getByText('Recovered after the stall.')).toBeVisible();

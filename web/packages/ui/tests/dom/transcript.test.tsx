@@ -23,7 +23,7 @@ import { VisualBoundary } from '../../src/components/VisualBoundary';
 import { composer, fill, log, openMenu, openSubagentIndex, openTask, renderApp } from './render';
 
 /** Opens a <details> as a click on its summary does (jsdom fires no toggle of its own). */
-/** A uam note's line: it opens with the mark, so its text spans elements. */
+/** A uam note's line: it opens with the mark and reads UAM, so its text spans elements. */
 const noteLine = (text: RegExp) => (_: string, node: Element | null) =>
   node?.tagName === 'P' && text.test(node.textContent ?? '');
 
@@ -82,7 +82,7 @@ describe('messages', () => {
     expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe(
       'Thread Docs edited a.go 3 min ago and is still running.',
     );
-    expect(view.getByText(noteLine(/^uam budget: this Thread is close/)).querySelector('svg')).toBeTruthy();
+    expect(view.getByText(noteLine(/^UAM budget: this Thread is close/)).querySelector('svg')).toBeTruthy();
     expect(view.getByText('You edited', { exact: false }).textContent).toBe('You edited docs/b.drawio (v1 → v2).');
     expect(view.getByText('You selected', { exact: false }).textContent).toBe(
       'You selected "Gateway", edge "Gateway" → "DB" (id e1) in docs/b.drawio.',
@@ -124,7 +124,7 @@ describe('messages', () => {
     );
     expect(summary.tagName).toBe('SUMMARY');
     expect(summary.closest('details')!.textContent).toContain('constraint: "Never touch the vendored folder"');
-    expect(view.getByText(noteLine(/^uam budget: this Thread is close/))).toBeTruthy();
+    expect(view.getByText(noteLine(/^UAM budget: this Thread is close/))).toBeTruthy();
   });
 
   test("the CLI's resume warning folds to one line that opens to its whole text", () => {
@@ -1114,7 +1114,7 @@ describe('started threads', () => {
   test("a carded thread's notes are no lines; other notes of the notice stay", () => {
     const { view } = show();
     expect(view.queryByText(/got the owner's answer|ended its turn|Raw child reply/)).toBeNull();
-    expect(view.getByText(noteLine(/^uam place: this folder is now on branch main\.$/))).toBeTruthy();
+    expect(view.getByText(noteLine(/^UAM place: this folder is now on branch main\.$/))).toBeTruthy();
     expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe(
       'Thread Other edited a.go 3 min ago and is still running.',
     );
@@ -1357,7 +1357,7 @@ describe('started threads', () => {
         },
       ],
     });
-    expect(view.getByRole('note').textContent).toMatch(/^uam woke this Thread: Tokens finished · \d{1,2}:36/);
+    expect(view.getByRole('note').textContent).toMatch(/^UAM woke this Thread: Tokens finished · \d{1,2}:36/);
     expect(view.queryByText(/^\[uam\] A thread you started/)).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
   });
@@ -1365,14 +1365,14 @@ describe('started threads', () => {
   test('a thread that was not created wakes with plain words, no link', () => {
     const { view } = show({ turnTimings: [timings[0], { ...timings[1], woke: [{ thread: '', end: 'not created' }] }] });
     const caption = view.getByRole('note');
-    expect(caption.textContent).toMatch(/^uam woke this Thread: a thread it started was not created · /);
+    expect(caption.textContent).toMatch(/^UAM woke this Thread: a thread it started was not created · /);
     expect(within(caption).queryByRole('button')).toBeNull();
   });
 
   test("the wake turn is a uam caption, not the owner's message", () => {
     const { view, select } = show();
     const caption = view.getByRole('note');
-    expect(caption.textContent).toMatch(/^uam woke this Thread: Tokens finished · \d{1,2}:36/);
+    expect(caption.textContent).toMatch(/^UAM woke this Thread: Tokens finished · \d{1,2}:36/);
     expect(view.queryByText(/^\[uam\] A thread you started/)).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
     expect(view.getAllByText('You:', { exact: false })).toHaveLength(1);
