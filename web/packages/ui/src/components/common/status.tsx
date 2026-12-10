@@ -19,6 +19,7 @@ import { COMPACT_FROM, formatCount, fullNumber } from '../../lib/cost';
 import type { BlockTone } from '../ui/blocks';
 import { chipVariants } from '../ui/chip';
 import { Spinner } from '../ui/spinner';
+import { useApp } from './primitives';
 
 export const STATE_LABELS: Record<SessionState, string> = {
   idle: 'Idle',
@@ -315,9 +316,12 @@ export function GitHubMark({ className }: Readonly<{ className?: string }>) {
   );
 }
 
-/** The mark of the host a web link opens: GitHub's or GitLab's by its address (GitLab's tree paths have `/-/`), a plain external link otherwise. */
+/** The mark of the host a web link opens: GitHub's; GitLab's for a host Settings → GitLab names, or by its address (GitLab's tree paths have `/-/`); a plain external link otherwise. */
 export function HostMark({ href }: Readonly<{ href: string }>) {
+  const hosts = useApp().settings.gitlab_hosts;
   if (href.startsWith('https://github.com/')) return <GitHubMark />;
-  if (/^https:\/\/[^/]*gitlab/i.test(href) || href.includes('/-/')) return <GitLabMark />;
+  const host = /^https:\/\/([^/?#]+)/i.exec(href)?.[1].toLowerCase() ?? '';
+  const named = hosts?.some((h) => [host, host.replace(/:\d+$/, '')].includes(h.host.toLowerCase()));
+  if (named || /^https:\/\/[^/]*gitlab/i.test(href) || href.includes('/-/')) return <GitLabMark />;
   return <ExternalLink />;
 }
