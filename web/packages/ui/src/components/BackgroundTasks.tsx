@@ -16,6 +16,7 @@ import { Tip } from './ui/tooltip';
  * terminal glyph, `accent` and how many run while any runs (else the glyph alone), and on a
  * click an anchored reader (a bottom sheet on a phone) listing each with its status in words, command, Output
  * (its output, in the command output panel; only on a shell whose output can be read) and Stop.
+ * A shell its agent waits on (`sync`) is not one: it is neither counted nor listed.
  * A shell the provider refused to stop is not counted and has no Stop: its row says so.
  */
 /** The provider's task statuses in words; another reported word shows as it came. */
@@ -52,15 +53,17 @@ export function BackgroundTasks({
   );
   // A newer SSE observation wins over a cancellation response started from an older snapshot.
   const shown = response && response.source === snapshot ? response.snapshot : snapshot;
+  // A shell its agent waits on is a step of the turn (its tool row), not a background task.
+  const tasks = shown?.tasks.filter((task) => !task.sync) ?? [];
   // A shell the provider refused to stop is not counted: nothing here can act on it.
-  const running = shown?.tasks.filter((task) => task.status === 'running' && !task.stop_refused).length ?? 0;
+  const running = tasks.filter((task) => task.status === 'running' && !task.stop_refused).length;
   // A stop kills the shell, so it is confirmed first (DESIGN.md Confirmations).
   const stopConfirm = useConfirm<{ id: string; description: string; command: string }>();
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [reader, setReader] = useState<{ open: boolean; phone: boolean } | null>(null);
-  if (!shown?.tasks.length) return null;
+  if (!shown || !tasks.length) return null;
   async function stop(id: string) {
     if (requests[id]?.pending || locked || !shown?.known) return;
     setRequests((r) => ({ ...r, [id]: { pending: true } }));
@@ -73,7 +76,7 @@ export function BackgroundTasks({
     }
   }
   const active = shown.known && running > 0;
-  const refused = shown.tasks.filter((task) => task.status === 'running' && task.stop_refused).length;
+  const refused = tasks.filter((task) => task.status === 'running' && task.stop_refused).length;
   const status = shown.known
     ? `${running} running${refused ? ` · ${refused} UAM cannot stop` : ''}`
     : 'Status unavailable';
@@ -137,7 +140,7 @@ export function BackgroundTasks({
                 </p>
               </PanelHead>
               <ul className="max-h-64 min-h-0 space-y-2 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-1 pb-3 text-caption text-muted">
-                {shown.tasks.map((task) => (
+                {tasks.map((task) => (
                   <li key={task.id} className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="min-w-0 flex-1 truncate text-body" title={task.description || task.command}>

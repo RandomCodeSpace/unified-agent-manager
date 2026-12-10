@@ -338,6 +338,28 @@ describe('background tasks', () => {
     expect(document.activeElement).toBe(chip);
     expect(chip.textContent).not.toMatch(/\d/);
   });
+
+  test('a shell its agent waits on is not a background task: neither counted nor listed', async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't1')!;
+    task.background_tasks = {
+      known: true,
+      tasks: [
+        ...task.background_tasks!.tasks,
+        { id: 'fg-step', description: 'Run the unit tests', command: 'go test ./...', status: 'running', sync: true },
+      ],
+    };
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user } = await openTask('t1');
+    const chip = await screen.findByRole('button', { name: 'Background tasks: 1 running' });
+    expect(chip.textContent).toBe('1 shell');
+    await user.click(chip);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Background tasks' }));
+    expect(dialog.getByText('Repeat the redraw tests')).toBeTruthy();
+    expect(dialog.queryByText('Run the unit tests')).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Stop background task: Run the unit tests' })).toBeNull();
+  });
 });
 
 describe('stopping', () => {

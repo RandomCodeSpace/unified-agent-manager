@@ -25,6 +25,7 @@ import {
 } from '../../api';
 import { cn } from '../../lib/cn';
 import { failureWords } from '../../lib/failure';
+import { commandsLeft } from '../../lib/tasks';
 import type { GitLabRef } from '../../lib/gitlabRefs';
 import { stopWords } from '../../lib/stop';
 import { askShown } from '../../lib/transcript';
@@ -151,8 +152,8 @@ function headerState(
     detail = 'Branched; starts with your first message';
   } else if (state !== session.state) {
     detail = `${session.subagents_running} ${session.subagents_running === 1 ? 'subagent' : 'subagents'} running`;
-  } else if (state === 'completed' && failures) {
-    detail = failures;
+  } else if (state === 'completed' && (failures || commandsLeft(session))) {
+    detail = [failures, commandsLeft(session)].filter(Boolean).join(' · ');
   } else if (state === 'completed' && session.settle_suggestion) {
     // The Thread list's settle suggestion, in the same word.
     word = 'Can settle';

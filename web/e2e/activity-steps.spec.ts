@@ -110,6 +110,8 @@ test("a background shell is counted on the toolbar and shown as a row at the con
   await send(page, 'start the ticker');
   await expect(conversation(page).getByText('Ticker started.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
+  // The turn ended and the shell runs on: the strip says so, in words.
+  await expect(page.getByText('In the background: 1 command', { exact: true })).toBeVisible();
 
   // The conversation's foot shows it while it runs, and opens its output.
   const live = conversation(page).getByRole('button', { name: 'Background command Ticker, running: show its output' });
@@ -141,12 +143,63 @@ test("a background shell is counted on the toolbar and shown as a row at the con
   await expect(page.getByRole('button', { name: /^Background tasks/ })).toHaveAccessibleName(
     'Background tasks: 0 running',
   );
-  // Stopped, it leaves the foot with nothing else at work.
+  // Stopped, it leaves the foot with nothing else at work, and the strip says how it ended.
   await expect(conversation(page).getByRole('region', { name: 'Background commands at work' })).toHaveCount(0);
+  await expect(page.getByText('In the background: 1 command', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/^Ticker stopped/).first()).toBeVisible();
 
   await send(page, 'still there');
   await expect(conversation(page).getByText('Still here.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
+  // The owner's next message ends the line.
+  await expect(page.getByText(/^Ticker stopped/)).toHaveCount(0);
+});
+
+test('the command an agent waits on is not a background task: the toolbar neither counts nor lists it', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  script(model, { userMessage: 'start the sleeper then wait' }, [
+    [
+      {
+        id: 'call_detached',
+        name: 'bash',
+        arguments: { command: 'sleep 40', description: 'Sleeper', mode: 'async', detach: true },
+      },
+    ],
+    [{ id: 'call_waited', name: 'bash', arguments: { command: 'sleep 12', description: 'Wait here' } }],
+    'Waited.',
+  ]);
+  await openHome(page);
+  await newThread(page, project);
+  await pickMode(page, 'Allow all');
+  await send(page, 'start the sleeper then wait');
+  await expect(conversation(page).getByRole('button', { name: 'bash sleep 12 , running' })).toBeVisible();
+  // The provider lists both shells, the waited one marked `sync`: wait until the service says so.
+  const id = new URL(page.url()).hash.replace('#task=', '');
+  type Shells = { background_tasks?: { tasks: { command: string; sync?: boolean; status: string }[] } };
+  await expect
+    .poll(async () =>
+      ((await uam.api('GET', `/api/sessions/${id}`)) as Shells).background_tasks?.tasks
+        .filter((t) => t.status === 'running')
+        .map((t) => `${t.command}${t.sync ? ' sync' : ''}`)
+        .sort(),
+    )
+    .toEqual(['sleep 12 sync', 'sleep 40']);
+
+  const shells = page.getByRole('button', { name: /^Background tasks/ });
+  await expect(shells).toHaveAccessibleName('Background tasks: 1 running');
+  await expect(shells).toHaveText('1 shell');
+  await shells.click();
+  const tasks = page.getByRole('dialog', { name: 'Background tasks' });
+  await expect(tasks.getByRole('listitem')).toHaveCount(1);
+  await expect(tasks.getByRole('listitem')).toContainText('Sleeper');
+  await expect(tasks.getByRole('button', { name: /^Stop background task/ })).toHaveCount(1);
+  await tasks.getByRole('button', { name: 'Close' }).click();
+  await expect(tasks).toBeHidden();
+  await expect(conversation(page).getByText('Waited.')).toBeVisible();
 });
 
 test('a rate-limited model call shows the retry on the status line, and the turn goes through', async ({

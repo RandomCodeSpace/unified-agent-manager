@@ -15,7 +15,7 @@ Query or fetch sections with `./scripts/docs`:
 |---|---|---:|---|---|---|
 | [[design/tokens]] | [DESIGN.md](../DESIGN.md) | 542 | current | Canonical YAML design tokens for uam web (@theme) and top-level index of all UI design specs under docs/design/. | design, tokens, colors, typography, shadows, ui |
 | [[design/composer-and-review]] | [docs/design/composer-and-review.md](design/composer-and-review.md) | 177 | current | Composer layout, toolbar folding, answer mode, background tasks, and Since you left / evidence review design. | design, composer, answer-mode, background-tasks, evidence-review, since-you-left |
-| [[design/controls-and-status]] | [docs/design/controls-and-status.md](design/controls-and-status.md) | 315 | current | Shared UI primitives, menus, dialogs, scrolling, floating panels, confirmations, folder picker, state marks, status line, todo reader, and Usage allowance. | design, menus, dialogs, scrolling, confirmations, folder-picker, buttons, status-line, todo-reader, state-marks, usage |
+| [[design/controls-and-status]] | [docs/design/controls-and-status.md](design/controls-and-status.md) | 316 | current | Shared UI primitives, menus, dialogs, scrolling, floating panels, confirmations, folder picker, state marks, status line, todo reader, and Usage allowance. | design, menus, dialogs, scrolling, confirmations, folder-picker, buttons, status-line, todo-reader, state-marks, usage |
 | [[design/foundations]] | [docs/design/foundations.md](design/foundations.md) | 283 | current | Core visual principles, Light/Dark color system, typography scale, shell/side-panel layout, elevation, and shapes. | design, colors, typography, layout, elevation, shapes, badges, breakpoints |
 | [[design/motion-accessibility-csp]] | [docs/design/motion-accessibility-csp.md](design/motion-accessibility-csp.md) | 164 | current | Motion timings/springs, accessibility rules, CSP constraints, Do/Don't checklist, and iteration guide. | design, motion, accessibility, csp, do-dont, iteration |
 | [[design/shell-and-navigation]] | [docs/design/shell-and-navigation.md](design/shell-and-navigation.md) | 295 | current | Component specs for Sidebar, Home/loading states, Settings view, Thread header, and docked Terminal. | design, sidebar, home, settings, thread-header, terminal, navigation |
@@ -71,7 +71,7 @@ Query or fetch sections with `./scripts/docs`:
 | WikiLink | File | Lines | Status | Summary | Topics |
 |---|---|---:|---|---|---|
 | [[testing/overview]] | [docs/testing/overview.md](testing/overview.md) | 187 | current | Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack. | testing, e2e, playwright, aimock, coverage, vitest |
-| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | 357 | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
+| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | 359 | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
 
 ## Contributing & Releases
 
