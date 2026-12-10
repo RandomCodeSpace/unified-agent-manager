@@ -211,7 +211,13 @@ so an abandoned draft leaves nothing behind.
   and its branch, unless the branch has commits since the fork.
 - Settling, archiving or deleting a Thread removes its worktree with
   `git worktree remove`; the branch stays, so its commits do too, and the
-  Thread still shows it. A worktree with changed or untracked files is
+  Thread still shows it. Deleting a Thread, which can never use its
+  branch again, also deletes the branch uam made for it when git takes it
+  as fully merged (`git branch -d`: every commit is in its upstream, or
+  in the repository's `HEAD` when it has none), whether the worktree goes
+  then or went when the Thread settled; a branch with a commit found
+  nowhere else stays, and so does one you chose yourself. **Remove** in
+  Settings does the same for a worktree no Thread has. A worktree with changed or untracked files is
   kept, and so is one another active Thread runs in. So is one holding
   git-ignored files or folders outside the ones an install, a build or a
   test run makes again (any path with a part named `node_modules`, `dist`,

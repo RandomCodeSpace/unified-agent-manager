@@ -29,7 +29,8 @@ import (
 // removes it in Settings → Worktrees. Using the Thread again recreates it
 // from the branch. A Thread settled because its work landed on the default
 // branch (settleMerged) loses its branch too; using it again starts the
-// branch from the default branch.
+// branch from the default branch. A deleted Thread loses the branch uam
+// made for it when git takes it as fully merged (deleteMergedBranch).
 const (
 	// removedLogFile keeps the last worktrees removed on settling.
 	removedLogFile = "web-worktrees-removed.json"
@@ -596,17 +597,22 @@ func removeWorktree(ctx context.Context, path, branch string, force bool) error 
 
 // kickWorktreeRemoveLocked removes s's worktree in the background, as its
 // Thread settled, was archived or deleted. One with changes, or not on the
-// Thread's branch (offBranch), is kept. The branch goes with it only for a
+// Thread's branch (offBranch), is kept. The branch goes with it for a
 // Thread the merged-work sweep is settling, while the branch is still at the
-// commit that sweep proved merged.
+// commit that sweep proved merged, and for a deleted Thread, which can never
+// use it again, when git takes it as fully merged (removeThreadBranch).
 func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 	if m.closed || s.place == nil || s.place.Worktree == "" {
 		return
 	}
 	path, branch, project, id := s.place.Worktree, s.place.Branch, s.projectID, s.id
 	var merged, dir string
-	if p := m.projects[project]; p != nil && s.stage == StageSettled && s.settledBy == settledByMerged && !s.place.Existing {
-		merged, dir = m.worktrees.merged[path], p.Dir
+	deleted := false
+	if p := m.projects[project]; p != nil && !s.place.Existing {
+		dir, deleted = p.Dir, s.removed
+		if s.stage == StageSettled && s.settledBy == settledByMerged {
+			merged = m.worktrees.merged[path]
+		}
 	}
 	thread := clipRunes(displaytext.Sanitize(firstNonEmpty(s.name, s.title)), maxNameRunes)
 	size, known := m.worktrees.sizes[path]
@@ -617,6 +623,10 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 		m.worktrees.ops.Lock()
 		defer m.worktrees.ops.Unlock()
 		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+			// Settling removed the worktree earlier; the branch is all that is left.
+			if deleted && errors.Is(err, fs.ErrNotExist) {
+				m.removeThreadBranch(dir, path, branch)
+			}
 			return
 		}
 		m.mu.Lock()
@@ -637,7 +647,9 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 		delete(m.worktrees.sizes, path)
 		m.mu.Unlock()
 		gone := merged != "" && m.removeMergedBranch(m.ctx, dir, branch, merged)
-		if gone {
+		if !gone && deleted {
+			gone = m.removeThreadBranch(dir, path, branch)
+		} else if gone {
 			m.count("merged_removed")
 			if repo, _, err := openRepo(m.ctx, dir); err == nil && repo != nil {
 				m.markBranchRemoved(repo.top, branch)
@@ -645,6 +657,56 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 		}
 		m.logRemoved(RemovedWorktree{Path: path, Branch: branch, BranchRemoved: gone, ProjectID: project, TaskID: id, Thread: thread, SizeBytes: size.bytes, At: m.now()})
 	}()
+}
+
+// removeThreadBranch deletes branch, which uam made for a Thread now deleted,
+// in the repository of the Project in dir, once the Thread's worktree at
+// path is gone and no other Thread has it (deleteMergedBranch), and says
+// whether it did.
+func (m *Manager) removeThreadBranch(dir, path, branch string) bool {
+	m.mu.Lock()
+	shared := len(m.worktreeThreadsLocked()[path]) > 0 || m.worktrees.keep[path] > 0
+	m.mu.Unlock()
+	common := repoOf(m.ctx, dir)
+	if shared || common == "" {
+		return false
+	}
+	// A folder deleted by hand is still registered until pruned, and holds the branch.
+	_, _ = runGitWrite(m.ctx, common, nil, "worktree", "prune")
+	return m.deleteMergedBranch(m.ctx, common, branch)
+}
+
+// deleteMergedBranch deletes branch in the repository whose common git
+// directory is common, when uam made it (madeBranch) and git itself takes it
+// as fully merged (git branch -d: in its upstream, else in the repository's
+// HEAD), drops its record and says whether it did. git refuses one with
+// commits found nowhere else, and one checked out in a worktree: both stay.
+func (m *Manager) deleteMergedBranch(ctx context.Context, common, branch string) bool {
+	if !m.madeBranch(common, branch) {
+		return false
+	}
+	if _, err := runGitWrite(ctx, common, nil, "branch", "-d", branch); err != nil {
+		log.Info("branch kept: git does not take it as merged", "branch", branch)
+		return false
+	}
+	m.forgetBranch(common, branch)
+	m.count("merged_removed")
+	log.Info("merged branch removed", "branch", branch)
+	return true
+}
+
+// headBranch is the branch checked out in the worktree at path, "" for none
+// or when git cannot tell. Unlike readBranch it waits as long as ctx does.
+func headBranch(ctx context.Context, path string) string {
+	git, err := lookGit()
+	if err != nil {
+		return ""
+	}
+	out, code, _, err := runGit(ctx, git, path, 4096, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil || code != 0 {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // markBranchRemoved records on the Threads of the repository at top whose
@@ -1014,6 +1076,7 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 	}
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
+	var common, left string
 	if !force {
 		// Before the files: forcing past those must not take commits too.
 		if err := offBranch(ctx, path, branch); err != nil {
@@ -1023,9 +1086,16 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 			return &Error{Status: http.StatusConflict, Code: codeWorktreeUnsaved, Refs: []string{strconv.Itoa(uncommitted)},
 				Message: strconv.Itoa(uncommitted) + " " + plural(uncommitted, "file is", "files are") + " not committed and would be lost."}
 		}
+		// A worktree no Thread has leaves a branch nothing will use again.
+		if len(users) == 0 {
+			common, left = repoOf(ctx, path), headBranch(ctx, path)
+		}
 	}
 	if err := removeWorktree(ctx, path, branch, force); err != nil {
 		return err
+	}
+	if common != "" && left != "" {
+		m.deleteMergedBranch(ctx, common, left)
 	}
 	m.mu.Lock()
 	delete(m.worktrees.sizes, path)

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { type Page } from '@playwright/test';
 import { conversation, expect, newThread, openHome, test, threadState, type Project } from './harness';
 import { openSettings } from './settings-helpers';
-import { allowEach, bash, git, startWorktreeThread } from './workspace-helpers';
+import { allowEach, bash, git, startWorktreeThread, worktrees } from './workspace-helpers';
 
 const place = (page: Page) => page.getByRole('radiogroup', { name: 'Where this Thread runs' });
 const branchButton = (page: Page) => page.getByRole('button', { name: /^Branch / });
@@ -91,13 +91,16 @@ test('each branch menu lists only the branches it can use: none checked out in a
   }
 });
 
-test('Settings shows no Remove for a worktree whose Thread is working or that git has locked, and no "not pushed" without a remote', async ({
+test('Settings shows no Remove for a worktree whose Thread is working or that git has locked, and no "not pushed" without a remote; deleting the Thread takes its merged branch', async ({
   page,
+  uam,
   project,
   model,
+  workdir,
 }) => {
   model.toolRound('wait for me', [bash('call_wait', 'echo w > w.txt')], 'Wrote it.');
   const tree = await startWorktreeThread(page, project, 'wait for me');
+  const id = /#task=([0-9a-f-]{36})$/.exec(page.url())![1];
   const thread = page.url();
   // Safe mode asks before the shell runs: the Thread is working.
   await expect(conversation(page).getByRole('button', { name: 'Allow once' }).first()).toBeVisible();
@@ -121,4 +124,12 @@ test('Settings shows no Remove for a worktree whose Thread is working or that gi
   await page.reload();
   await openSettings(page, 'Projects & worktrees');
   await expect(remove).toBeVisible();
+
+  // Nothing was committed on the branch, so git takes it as merged: it goes with the Thread.
+  fs.rmSync(path.join(tree.path, 'w.txt'));
+  await uam.api('POST', `/api/sessions/${id}/archive`, {});
+  await uam.api('DELETE', `/api/sessions/${id}`);
+  await expect.poll(() => worktrees(workdir)).toEqual([]);
+  await expect.poll(() => git(workdir, 'branch', '--list', tree.branch)).toBe('');
+  expect(git(workdir, 'branch', '--show-current')).toBe('main');
 });

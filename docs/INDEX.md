@@ -41,7 +41,7 @@ Query or fetch sections with `./scripts/docs`:
 | [[guide/conversation]] | [docs/guide/conversation.md](guide/conversation.md) | 832 | current | Composer, replies, diagrams, file previews, attachments, commands, /btw, queueing, branch, rewind, edit, export, and receipts. | conversation, composer, btw, queue, rewind, edit, receipts, evidence |
 | [[guide/copilot]] | [docs/guide/copilot.md](guide/copilot.md) | 500 | current | GitHub Copilot sign-in, models, effort, agents, skills, configuration, custom models (BYOM), and MCP servers. | copilot, models, effort, skills, byom, mcp, configuration |
 | [[guide/getting-started]] | [docs/guide/getting-started.md](guide/getting-started.md) | 227 | current | Requirements, starting uam web, connecting over SSH/LAN, signing in, boot service, and installing as an app. | getting-started, install, sign-in, boot-service, pwa |
-| [[guide/git-and-gitlab]] | [docs/guide/git-and-gitlab.md](guide/git-and-gitlab.md) | 372 | current | Git branches and worktrees, Changes panel, revert safety, No Git handling, and GitLab integration. | git, worktrees, changes, revert, gitlab |
+| [[guide/git-and-gitlab]] | [docs/guide/git-and-gitlab.md](guide/git-and-gitlab.md) | 378 | current | Git branches and worktrees, Changes panel, revert safety, No Git handling, and GitLab integration. | git, worktrees, changes, revert, gitlab |
 | [[guide/limitations]] | [docs/guide/limitations.md](guide/limitations.md) | 100 | current | Known limitations and out-of-scope behaviours of uam web. | limitations, caveats |
 | [[guide/mind-map]] | [docs/guide/mind-map.md](guide/mind-map.md) | 101 | current | Build a map of how you think from the messages you typed in your Threads: runs, the inbox, rules and the models each step uses. | mind map, focus view, decision model, runs, inbox, rules |
 | [[guide/running-the-service]] | [docs/guide/running-the-service.md](guide/running-the-service.md) | 256 | current | Browser notifications, reconnecting, stopping/restarting uam web, listening beyond loopback, and reverse proxy setup. | service, notifications, reconnect, reverse-proxy, loopback, daemon |
@@ -71,7 +71,7 @@ Query or fetch sections with `./scripts/docs`:
 | WikiLink | File | Lines | Status | Summary | Topics |
 |---|---|---:|---|---|---|
 | [[testing/overview]] | [docs/testing/overview.md](testing/overview.md) | 187 | current | Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack. | testing, e2e, playwright, aimock, coverage, vitest |
-| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | 362 | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
+| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | 363 | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
 
 ## Contributing & Releases
 
