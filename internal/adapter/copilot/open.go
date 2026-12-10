@@ -56,6 +56,15 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		seen: map[string]bool{}, watch: map[string]time.Time{},
 		reportEmptyTasks: req.ConversationID != "",
 	}
+	// Without the tool search nothing would load an on-demand tool, and the
+	// CLI left to itself still defers past 30 tools.
+	sendAll := p.sendAll.Load()
+	if sendAll {
+		req.Tools = slices.Clone(req.Tools)
+		for i := range req.Tools {
+			req.Tools[i].OnDemand = false
+		}
+	}
 	gate, uamTools, err := sessionTools(req.SessionID, req.ValidateFile, req.Tools, req.CallTool)
 	if err != nil {
 		return nil, err
@@ -96,7 +105,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	if !p.describedSkills.Load() {
 		tools = slices.Concat(uamTools, skillSearch(skills, skillsOff))
 	}
-	if p.sendAll.Load() {
+	if sendAll {
 		search = nil
 	}
 	if req.Instructions != "" {

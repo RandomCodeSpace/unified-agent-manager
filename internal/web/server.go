@@ -865,6 +865,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "check_digest must be true or false")
 				return
 			}
+		case "uam_tools_on_demand":
+			patch.UAMToolsOnDemand = new(bool)
+			if json.Unmarshal(raw, patch.UAMToolsOnDemand) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "uam_tools_on_demand must be true or false")
+				return
+			}
 		case "tools_on_demand":
 			patch.ToolsOnDemand = new(bool)
 			if json.Unmarshal(raw, patch.ToolsOnDemand) != nil || string(raw) == "null" {

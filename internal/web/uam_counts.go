@@ -241,6 +241,7 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.failure_retry", onOff(st.FailureRetry)},
 		{"config.repo_tool", onOff(st.RepoTool)},
 		{"config.check_digest", onOff(st.CheckDigest)},
+		{"config.uam_tools_on_demand", onOff(st.UAMToolsOnDemand)},
 		{"config.gitlab_auto_investigate", onOff(st.GitLabAutoInvestigate)},
 	}
 	m.cli.mu.Lock()

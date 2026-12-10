@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"testing"
+	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 
@@ -53,4 +54,38 @@ func TestToolProgramsOnCreateAndResume(t *testing.T) {
 	h.p.SetToolPrograms(false)
 	open("s-7", "s-1")
 	check("resume, off again", h.fc.resume[len(h.fc.resume)-1].Tools.ProgrammaticToolCalling, false)
+}
+
+// A host tool marked OnDemand is left to the tool search; the others stay
+// in every request. With the tool search off nothing would load it, so it
+// stays in every request too.
+func TestOnDemandHostTools(t *testing.T) {
+	t.Parallel()
+	fc := &fakeClient{}
+	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	defers := func() map[string]copilot.ToolDefer {
+		t.Helper()
+		req := agentapi.OpenRequest{SessionID: "s", Workdir: "/work", Events: &recSink{},
+			Tools:    []agentapi.HostTool{{Name: "uam_rare", OnDemand: true}, {Name: "uam_often"}},
+			CallTool: func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult { return agentapi.HostToolResult{} }}
+		if _, err := p.Open(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		if !req.Tools[0].OnDemand {
+			t.Fatal("Open changed the caller's tools")
+		}
+		got := map[string]copilot.ToolDefer{}
+		for _, tool := range fc.create[len(fc.create)-1].Tools.Definitions {
+			got[tool.Name] = tool.Defer
+		}
+		return got
+	}
+	if got := defers(); got["uam_rare"] != copilot.ToolDeferAuto || got["uam_often"] != copilot.ToolDeferNever {
+		t.Fatalf("tool search on: %v", got)
+	}
+	p.SetToolsOnDemand(false)
+	if got := defers(); got["uam_rare"] != copilot.ToolDeferNever || got["uam_often"] != copilot.ToolDeferNever {
+		t.Fatalf("tool search off: %v", got)
+	}
 }

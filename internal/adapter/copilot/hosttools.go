@@ -74,9 +74,15 @@ func sessionTools(task string, validate func(context.Context, string) (string, e
 			}
 			gate.mainOnly[name] = true
 		}
+		// The main agent and subagents both find an on-demand tool with the
+		// tool search and can then call it (probed with aimock on CLI 1.0.124).
+		deferred := copilot.ToolDeferNever
+		if tool.OnDemand {
+			deferred = copilot.ToolDeferAuto
+		}
 		out = append(out, copilot.Tool{
 			Name: name, Description: tool.Description, Parameters: parameters[i],
-			SkipPermission: true, Defer: copilot.ToolDeferNever,
+			SkipPermission: true, Defer: deferred,
 			Handler: modelVisible(func(inv copilot.ToolInvocation) (copilot.ToolResult, error) { return h.invoke(name, inv) }),
 		})
 	}

@@ -124,7 +124,7 @@ export const SETTINGS_GROUPS = [
         label: 'MCP servers',
         blurb: 'Tools agents call from other programs and services.',
         keywords:
-          'mcp server servers tools skills load loading on demand search program programs repository repo git branch checks tests http sse command github check test digest summary failing output',
+          'mcp server servers tools skills load loading on demand search program programs repository repo git branch checks tests uam defer deferred rarely used form publish surface thread http sse command github check test digest summary failing output',
       },
     ],
   },

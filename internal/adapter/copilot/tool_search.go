@@ -13,7 +13,8 @@ import (
 // model loads one by searching for it. Left to itself the CLI defers them
 // only past 30 tools, and not at all for a custom model, so each installed
 // MCP server grew every request of the Thread and of its subagents. uam's
-// own tools stay loaded (ToolDeferNever).
+// own tools stay loaded (ToolDeferNever), except those the host marks
+// HostTool.OnDemand.
 func toolSearch() *copilot.ToolSearchConfig {
 	threshold := 0
 	return &copilot.ToolSearchConfig{Enabled: copilot.Bool(true), DeferThreshold: &threshold}

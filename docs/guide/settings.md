@@ -50,7 +50,7 @@ Server-side settings are persisted in `sessions.json` via `GET /api/settings` an
 ## Agent toolkit
 
 - **Agents, Skills, Hooks, Instructions**: manage native Copilot configuration files globally or per Project, plus UAM's **Commits & pull requests** instructions (see [[reference/settings-management]] and [[guide/copilot#Copilot configuration]]).
-- **MCP servers**: configure global HTTP, SSE, and Command MCP servers, toggle built-in `github-mcp-server`, turn **Load tools and skills on demand** off to get Copilot's own tool and skill lists back, and turn **Let agents run tool programs**, **Give agents the repository tool** and **Summarise large check output** on (see [[guide/copilot#MCP servers]]).
+- **MCP servers**: configure global HTTP, SSE, and Command MCP servers, toggle built-in `github-mcp-server`, turn **Load tools and skills on demand** off to get Copilot's own tool and skill lists back, and turn **Let agents run tool programs**, **Give agents the repository tool**, **Summarise large check output** and **Load rarely used UAM tools on demand** on (see [[guide/copilot#MCP servers]]).
 
 ## Replies
 

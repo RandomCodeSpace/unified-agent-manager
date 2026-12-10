@@ -906,7 +906,7 @@ function pageSummary({
       : undefined,
     'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
     copilot: accountSummary(accounts, cliUpdate),
-    mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'} · Tool programs ${settings.tool_programs ? 'on' : 'off'} · Repository tool ${settings.repo_tool ? 'on' : 'off'} · Check digest ${settings.check_digest ? 'on' : 'off'}`,
+    mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'} · Tool programs ${settings.tool_programs ? 'on' : 'off'} · Repository tool ${settings.repo_tool ? 'on' : 'off'} · Check digest ${settings.check_digest ? 'on' : 'off'} · UAM tools on demand ${settings.uam_tools_on_demand ? 'on' : 'off'}`,
     providers: configured.length
       ? `${configured.map((p) => p.name).join(', ')} · ${customCount} ${customNoun}`
       : 'None added',
@@ -1836,6 +1836,19 @@ export function SettingsView({
             checked={!!settings.check_digest}
             disabled={saving}
             onCheckedChange={(check_digest) => void save({ check_digest })}
+          />
+        </Row>
+        <Row
+          id="uam-tools-on-demand"
+          label="Load rarely used UAM tools on demand"
+          help="uam_create_task, uam_form, uam_publish, uam_surface and uam_mindmap stay out of every request until the agent searches for one, as MCP tools do. Saves about 2,400 tokens on each request. Until it searches, the agent sees only their names, so it may reach for them less readily. Needs Load tools and skills on demand. Applies to Threads opened or reopened afterwards."
+        >
+          <Switch
+            aria-label="Load rarely used UAM tools on demand"
+            aria-describedby="uam-tools-on-demand-help"
+            checked={!!settings.uam_tools_on_demand}
+            disabled={saving}
+            onCheckedChange={(uam_tools_on_demand) => void save({ uam_tools_on_demand })}
           />
         </Row>
         <McpServersSettings
