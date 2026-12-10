@@ -141,10 +141,10 @@ func TestWebBackgroundSubagentEndStartsTheWakeTurn(t *testing.T) {
 	h.fs.onEvent(agentEv("done", "agent-1", &rpc.SubagentCompletedData{ToolCallID: "call_1"}))
 	var order []string
 	for _, e := range h.sink.all()[from:] {
-		switch {
-		case e.Kind == agentapi.EventTurn:
+		switch e.Kind {
+		case agentapi.EventTurn:
 			order = append(order, "turn:"+string(e.Turn.State))
-		case e.Kind == agentapi.EventSubagent:
+		case agentapi.EventSubagent:
 			order = append(order, "subagent:"+string(e.Subagent.Status))
 		}
 	}
