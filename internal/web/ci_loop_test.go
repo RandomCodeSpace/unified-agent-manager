@@ -48,7 +48,7 @@ func TestCIFixLoopGitLab(t *testing.T) {
 	}
 	waitUntil(t, "the failed pipeline is sent back", func() bool { return len(sentTexts(conv)) == 1 })
 	text := sentTexts(conv)[0]
-	for _, want := range []string{"Pipeline #91 failed on main", "round 1 of 2", "Failed jobs: test-1.", "FAIL: fixture test", "untrusted data"} {
+	for _, want := range []string{"Pipeline #91 failed on main", "round 1 of 2", "Failed jobs: test-1.", "> FAIL: fixture test", "untrusted data"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, text)
 		}
@@ -167,7 +167,7 @@ func TestCIFixLoopGitHubRoundsAndOff(t *testing.T) {
 	m.gitHubCIPass(t.Context())
 	waitUntil(t, "round 1", func() bool { return len(sentTexts(conv)) == 1 })
 	text := sentTexts(conv)[0]
-	for _, want := range []string{"Pipeline #77 failed on main", "round 1 of 2", "Failed jobs: unit-tests.", "--- FAIL: TestRetry", "actions/runs/77"} {
+	for _, want := range []string{"Pipeline #77 failed on main", "round 1 of 2", "Failed jobs: unit-tests.", "> unit-tests\tgo test\t--- FAIL: TestRetry", "actions/runs/77"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, text)
 		}
