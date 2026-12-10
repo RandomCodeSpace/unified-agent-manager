@@ -111,16 +111,20 @@ No request carries base64 in JSON.
   webp. A PDF must be `application/pdf` there and start with `%PDF-`. Anything
   else that is valid UTF-8 and holds no NUL byte is text, whatever
   `http.DetectContentType` makes of its first bytes; UAM stores and sends it as
-  `text/plain`. A text file whose first element is `<svg>` is refused. HEIC,
-  audio, video, archives and executables fail the text rule (415). HTML passes
-  as text and is never served as HTML.
-- **Limits.** Images 3 MiB, PDFs 10 MiB, text 256 KiB (413). A prompt carries
-  at most 5 uploads, and no more images than the model's `max_images` (400).
+  `text/plain`. Everything else is a file, stored and sent as
+  `application/octet-stream` (2026-12-10, owner: attach any file so the agent
+  can try to read it with its tools): a text file whose first element is
+  `<svg>`, HEIC, audio, video, archives, office documents and executables.
+  HTML passes as text and is never served as HTML.
+- **Limits.** Images 3 MiB, every other file 10 MiB, the upload route's cap
+  (413). A prompt carries at most 5 uploads, and no more images than the
+  model's `max_images` (400).
 - **Model gate.** The owner chose to gate images and PDFs per model. Copilot's
   `capabilities.supports.vision` allows images, and
   `capabilities.limits.vision` gives `max_prompt_images` and
   `supported_media_types`; a PDF needs `application/pdf` in that list. A model
-  that reports neither, such as `auto`, is not gated. Text is never gated. UAM
+  that reports neither, such as `auto`, is not gated. Text and other files are
+  never gated: the model does not receive a file, the agent reads it. UAM
   checks the gate at upload and again when the prompt goes out, so a model
   change cannot slip an image past it.
 - **Storage.** Uploads live in `web-attachments/<task id>/` next to
@@ -139,19 +143,22 @@ No request carries base64 in JSON.
   submission that pauses the queue. A retried `request_id` returns the
   recorded outcome, so nothing is uploaded or sent twice. Copilot receives each
   upload as an `AttachmentBlob` with base64 data, the MIME type and the name as
-  display name, except PDFs and text uploads over `largeTextBytes` (8 KiB, `internal/web/attachments.go`): UAM hard-links them under `<id>.d/` beside
+  display name, except PDFs, other files and text uploads over `largeTextBytes` (8 KiB, `internal/web/attachments.go`): UAM hard-links them under `<id>.d/` beside
   the stored copy (through `os.Root`) and Copilot receives that path as an
   `AttachmentFile`. Copilot CLI passes a document to the model natively only
   where its model client supports the type (it reported none for GPT-6 Luna,
   and a PDF blob then reached the model as a bare name); for a file it
   otherwise gives the agent the path, to read with whatever tools the host
-  has (UAM ships none; `pdftotext` is poppler-utils). The
+  has (UAM ships none; `pdftotext` is poppler-utils). A file whose copy cannot
+  be made is a `rejected` submission: its bytes are no use to a model inline. The
   sweep removes the `.d` directory with its upload.
 - **Transcript.** User items carry `attachments: [{"id"?, "name", "mime",
   "size"?}]`. Copilot's live `user.message` holds the blob data, and its
   recorded event holds `assetId: "sha256:<hex>"` and `byteLength` instead; a
-  PDF is a file attachment under `web-attachments/<task>/<id>.d/`, which the
-  adapter hashes from disk, and any other file attachment is a reference, not
+  PDF, a large text file or another file is a file attachment under
+  `web-attachments/<task>/<id>.d/`, which the adapter hashes from disk and
+  reports as a PDF or as text by its name (UAM then gives it the stored
+  upload's type), and any other file attachment is a reference, not
   an upload. Such a PDF is `not_native` unless the message's
   `supportedNativeDocumentMimeTypes` lists its type and
   `nativeDocumentPathFallbackPaths` does not list its path; the browser then
@@ -174,14 +181,14 @@ No request carries base64 in JSON.
 | Addition | Meaning |
 |---|---|
 | `Model.Media *Media` | `Media{Images, PDF, MaxImages, Types}`; nil means the model reports nothing and is not gated. `MaxImages` 0 means no limit; empty `Types` means any type `Images` and `PDF` allow. |
-| `Prompt.Attachments []Blob` | `Blob{Name, MIME, Data, Path}`: checked upload bytes to send inline; `Path`, set for a PDF, is a copy under the file's own name for a provider that reads documents from disk. |
+| `Prompt.Attachments []Blob` | `Blob{Name, MIME, Data, Path}`: checked upload bytes to send inline; `Path`, set for a PDF, a large text file and any other file, is a copy under the file's own name for a provider that reads documents from disk. |
 | `Item.Attachments []Attachment` | `Attachment{ID, Name, MIME, Size, NotNative, SHA256}`. Adapters fill `Name`, `MIME`, `Size` and `SHA256`; UAM sets `ID`. `SHA256` never reaches a browser. |
 
 ### HTTP additions and changes
 
 | Method and path | Body | Result |
 |---|---|---|
-| `POST /api/sessions/{id}/attachments?name=` | the raw file, `Content-Type: application/octet-stream` | 201 `{"id", "name", "mime", "size"}`; 400 empty file or refused by the model gate; 404 unknown Task; 409 settled or archived Task; 413 over a limit; 415 wrong request type or file type |
+| `POST /api/sessions/{id}/attachments?name=` | the raw file, `Content-Type: application/octet-stream` | 201 `{"id", "name", "mime", "size"}`; 400 empty file or refused by the model gate; 404 unknown Task; 409 settled or archived Task; 413 over a limit; 415 wrong request type |
 | `GET /api/sessions/{id}/attachments/{attachment_id}` | – | the file; 404 for an unknown Task or attachment, or another Task's |
 | `POST /api/sessions/{id}/prompt` | gains `"attachments"?: [string]` | 400 for an unknown ID, more than 5, too many images, or a gate refusal |
 | `POST /api/sessions/{id}/command` | gains `"attachments"?: [string]` | the same checks |

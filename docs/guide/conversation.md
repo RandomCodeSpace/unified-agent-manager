@@ -405,15 +405,18 @@ no list.
 
 The paper-clip button, pasting, and dropping files onto the
 composer upload them at once. A chip shows the upload's progress, then its
-size and type, or why it was refused. Allowed: png, jpeg, gif and webp
-images up to 3 MiB, PDF up to 10 MiB, and UTF-8 text up to 256 KiB, at most
+size and type, or why it was refused. Any file can be attached: png, jpeg,
+gif and webp images up to 3 MiB and every other file up to 10 MiB, at most
 5 per message; the type is taken from the file's bytes, not its name.
 Until a file has uploaded (in a new Thread, until its first Send), its chip
-and the model's image and PDF checks go by the name. SVG, HEIC, audio, video,
-archives and everything else are refused. Images and
+and the model's image and PDF checks go by the name. A file that is not an
+image, a PDF or UTF-8 text (SVG, HEIC, audio, video, archives, office
+documents and everything else) shows as **File**: the model does not receive
+it, the agent gets its path and reads it with whatever tools the host has.
+Images and
 PDFs need a model that accepts them: Copilot reports this per model, `auto`
-is not checked, and the button says so when the Thread's model takes text
-only. Attachments go with the message, whether it is sent, queued or
+is not checked, and the button says so when the Thread's model refuses
+either. Attachments go with the message, whether it is sent, queued or
 steered. A message can be only attachments (or, through the API, only
 file references), with no text; blank text beside them is not sent. A
 message with no text and nothing attached cannot be sent. In the

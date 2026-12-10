@@ -139,7 +139,7 @@ The textarea's accessible description carries it; the visible copy is `aria-hidd
   Each chip has a remove button.
   Queued prompts repeat these as 20px caption chips.
 - **Attach:** a subtle `Paperclip` icon button opens the control row at the left.
-  Its tooltip gives the model's media gate and the limits (images 3 MiB, PDF 10 MiB, text 256 KiB, 5 per message).
+  Its tooltip gives the model's media gate and the limits (images 3 MiB, any other file 10 MiB, 5 per message).
   It never disables for the model, since text is always allowed: the gate narrows the file picker and the tooltip names it.
   Once a message holds the most uploads it can carry, the button stays visible, dimmed, `aria-disabled`, and says why.
   Read-only Threads show no composer controls, so no Attach button.
@@ -147,6 +147,7 @@ The textarea's accessible description carries it; the visible copy is `aria-hidd
 - **Transcript attachments:** a user turn's images render as thumbnails up to 160px high; hover lifts the shadow and scales the image to 1.02.
   Clicking one opens the lightbox: a `raised` surface (`lg` corners, `modal` shadow, 12px padding) on the see-through `scrim` holding the image (max 94vw by 1400px, 78dvh, `sunken` fill for transparent images), its name and details above with the close button, **Open original** below; a press outside the surface closes it, and it scales from 0.98 and fades (`slow`).
   Other files are 32px chips with glyph, name, and size that open the stored copy; without a stored copy the chip is inert.
+  A file that is not an image, a PDF or text (owner pick C, 2026-12-10) shows its type mark by name, the Files panel's `FileIcon`, in place of the glyph, in the composer chip (labelled "File") and here.
   A PDF the provider did not pass to the model as a document (`not_native`, from the provider's own record of the message) adds one `caption` `warning` line with `TriangleAlert` under the chips: the agent got the file to read with the tools on this machine instead, which can miss scanned pages, images and layout, or fail without a PDF text tool.
   Images, text files and a PDF the model received get no line.
 - Phone: the control row stays one row (More menu, glyph faces); controls have 44px coarse-pointer targets and the textarea is 16px.

@@ -27,7 +27,6 @@ import {
   type Settings,
   type Subagent,
 } from '../../api';
-import { acceptFor } from '../../lib/attachments';
 import { cn } from '../../lib/cn';
 import { effortLabel } from '../../lib/composer';
 import { estimateTurnCost, formatCount, formatCredits, modelCostLine } from '../../lib/cost';
@@ -91,7 +90,6 @@ export function ComposerToolbar({
   onReopen,
   fileInput,
   answerImages,
-  media,
   attachReason,
   gateNote,
   onAddFiles,
@@ -159,7 +157,6 @@ export function ComposerToolbar({
   onReopen: () => void;
   fileInput: RefObject<HTMLInputElement | null>;
   answerImages: Question['images'] | undefined;
-  media: Model['media'] | undefined;
   attachReason: string;
   gateNote: string;
   onAddFiles: (list: File[]) => void;
@@ -464,7 +461,7 @@ export function ComposerToolbar({
             type="file"
             multiple
             hidden
-            accept={answerImages ? answerImages.mime_types.join(',') : acceptFor(media)}
+            accept={answerImages?.mime_types.join(',')}
             onChange={(e) => {
               onAddFiles(Array.from(e.target.files ?? []));
               e.target.value = '';

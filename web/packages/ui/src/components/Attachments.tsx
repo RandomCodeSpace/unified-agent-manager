@@ -17,6 +17,7 @@ import { formatSize, kindOf, type Kind } from '../lib/attachments';
 import { cn } from '../lib/cn';
 import { previewClick } from '../lib/preview';
 import { usePreview } from '../lib/previewContext';
+import { FileIcon } from './FileIcon';
 import { Button, buttonVariants } from './ui/button';
 import { Chip } from './ui/chip';
 import { ViewerDialog } from './ui/dialog';
@@ -41,10 +42,12 @@ export interface Pending {
   text?: string;
 }
 
-const KIND_LABEL: Record<Kind, string> = { image: 'Image', pdf: 'PDF', text: 'Text' };
-const KIND_ICON: Record<Kind, LucideIcon> = { image: ImageIcon, pdf: FileType, text: FileText };
+const KIND_LABEL: Record<Kind, string> = { image: 'Image', pdf: 'PDF', text: 'Text', file: 'File' };
+const KIND_ICON: Record<Exclude<Kind, 'file'>, LucideIcon> = { image: ImageIcon, pdf: FileType, text: FileText };
 
-function KindIcon({ kind, className }: Readonly<{ kind: Kind; className?: string }>) {
+/** The kind's glyph; any other file shows its type mark by name, as the Files panel does. */
+function KindIcon({ kind, name, className }: Readonly<{ kind: Kind; name: string; className?: string }>) {
+  if (kind === 'file') return <FileIcon path={name} className={className} />;
   const Icon = KIND_ICON[kind];
   return <Icon aria-hidden="true" className={className} />;
 }
@@ -63,7 +66,7 @@ function Thumb({
       {src ? (
         <img src={src} alt="" className="size-full object-cover" />
       ) : (
-        <KindIcon kind={kind} className="size-4 text-muted" />
+        <KindIcon kind={kind} name={name} className="size-4 text-muted" />
       )}
       <span className="sr-only">{name}</span>
     </span>
@@ -195,7 +198,7 @@ export function QueuedExtras({
       ))}
       {attachments.map((a, i) => (
         <Chip key={`a-${a.id ?? i}`} fill="well" className="gap-1">
-          <KindIcon kind={kindOf(a.mime)} className="size-3" />
+          <KindIcon kind={kindOf(a.mime)} name={a.name} className="size-3" />
           <span className="max-w-40 truncate" title={a.name}>
             {a.name}
           </span>
@@ -389,7 +392,7 @@ function FileChip({ sessionId, attachment: a }: Readonly<{ sessionId: string; at
   const kind = kindOf(a.mime);
   const body: ReactNode = (
     <>
-      <KindIcon kind={kind} className="size-4 shrink-0 text-muted" />
+      <KindIcon kind={kind} name={a.name} className="size-4 shrink-0 text-muted" />
       <span className="min-w-0 truncate" title={a.name}>
         {a.name}
       </span>

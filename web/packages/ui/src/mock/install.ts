@@ -903,20 +903,17 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     if (mime.startsWith('image/'))
       return b.length > 3 << 20 ? { status: 413, error: 'images can be at most 3 MiB' } : { mime };
     if (mime) return b.length > 10 << 20 ? { status: 413, error: 'PDF files can be at most 10 MiB' } : { mime };
-    const refused = {
-      status: 415,
-      error: 'only png, jpeg, gif and webp images, PDF files and UTF-8 text files can be attached',
-    };
-    if (b.includes(0)) return refused;
+    if (b.length > 10 << 20) return { status: 413, error: 'attachments can be at most 10 MiB' };
+    // Anything that is not text, SVG included, is a file the agent reads by path.
+    const file = { mime: 'application/octet-stream' };
+    if (b.includes(0)) return file;
     let text: string;
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(b);
     } catch {
-      return refused;
+      return file;
     }
-    if (svgRoot(text)) return { status: 415, error: 'SVG images cannot be attached' };
-    if (b.length > 256 << 10) return { status: 413, error: 'text files can be at most 256 KiB' };
-    return { mime: 'text/plain' };
+    return svgRoot(text) ? file : { mime: 'text/plain' };
   }
 
   // Folders for Add project → Browse: a small tree under the mock home. String checks only, no regular expressions.

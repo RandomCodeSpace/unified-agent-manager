@@ -102,6 +102,16 @@ func TestUploadSniffsTheBytesAndAppliesLimits(t *testing.T) {
 		{"tags.txt", []byte("ID3 tags are read first"), "text/plain"},
 		{"print.txt", []byte("%!PS-Adobe-3.0 is a PostScript header"), "text/plain"},
 		{"term.log", []byte("\x1b[31mred\x1b[0m\n"), "text/plain"},
+		// Anything else is a file the agent reads by path, whatever its name says.
+		{"logo.png", []byte(`<?xml version="1.0"?><!-- x --><svg xmlns="http://www.w3.org/2000/svg"></svg>`), mimeFile},
+		{"logo.svg", []byte("\xef\xbb\xbf <SVG></SVG>"), mimeFile},
+		{"archive.png", []byte("PK\x03\x04\x14\x00\x00\x00\x08\x00fake zip"), mimeFile},
+		{"photo.heic", []byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"), mimeFile},
+		{"song.txt", []byte("ID3\x03\x00\x00\x00\x00\x00\x00mp3"), mimeFile},
+		{"prog.png", []byte("MZ\x90\x00\x03\x00\x00\x00"), mimeFile},
+		{"nul.txt", []byte("text\x00with a NUL"), mimeFile},
+		{"utf16.txt", []byte("\xff\xfeh\x00i\x00"), mimeFile},
+		{"latin1.txt", []byte("caf\xe9"), mimeFile},
 	} {
 		att, err := m.Upload(sum.ID, tc.name, tc.data)
 		if err != nil || att.MIME != tc.mime || att.Size != int64(len(tc.data)) || !validRequestID(att.ID) {
@@ -117,15 +127,6 @@ func TestUploadSniffsTheBytesAndAppliesLimits(t *testing.T) {
 		status int
 	}{
 		{"empty.txt", nil, http.StatusBadRequest},
-		{"logo.png", []byte(`<?xml version="1.0"?><!-- x --><svg xmlns="http://www.w3.org/2000/svg"></svg>`), http.StatusUnsupportedMediaType},
-		{"logo.svg", []byte("\xef\xbb\xbf <SVG></SVG>"), http.StatusUnsupportedMediaType},
-		{"archive.png", []byte("PK\x03\x04\x14\x00\x00\x00\x08\x00fake zip"), http.StatusUnsupportedMediaType},
-		{"photo.heic", []byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"), http.StatusUnsupportedMediaType},
-		{"song.txt", []byte("ID3\x03\x00\x00\x00\x00\x00\x00mp3"), http.StatusUnsupportedMediaType},
-		{"prog.png", []byte("MZ\x90\x00\x03\x00\x00\x00"), http.StatusUnsupportedMediaType},
-		{"nul.txt", []byte("text\x00with a NUL"), http.StatusUnsupportedMediaType},
-		{"utf16.txt", []byte("\xff\xfeh\x00i\x00"), http.StatusUnsupportedMediaType},
-		{"latin1.txt", []byte("caf\xe9"), http.StatusUnsupportedMediaType},
 		{"huge.png", append(pngBytes(t), make([]byte, maxImageBytes)...), http.StatusRequestEntityTooLarge},
 		{"huge.pdf", append(append([]byte{}, pdfBytes...), make([]byte, maxPDFBytes)...), http.StatusRequestEntityTooLarge},
 		{"huge.txt", bytes.Repeat([]byte("a"), maxTextBytes+1), http.StatusRequestEntityTooLarge},
@@ -142,8 +143,8 @@ func TestUploadSniffsTheBytesAndAppliesLimits(t *testing.T) {
 		}
 	}
 	files, _ := os.ReadDir(dirs.task(sum.ID))
-	if len(files) != 24 {
-		t.Fatalf("stored %d files, want 12 uploads and 12 records", len(files))
+	if len(files) != 42 {
+		t.Fatalf("stored %d files, want 21 uploads and 21 records", len(files))
 	}
 	for _, f := range files {
 		if info, _ := f.Info(); info.Mode().Perm() != 0o600 {
@@ -369,6 +370,35 @@ func TestPromptPDFCarriesANamedCopy(t *testing.T) {
 	}
 }
 
+// A file that is not an image, a PDF or text goes as a named copy the agent
+// reads by path, whatever the model's gate, and downloads as bytes.
+func TestPromptOtherFileCarriesANamedCopy(t *testing.T) {
+	t.Parallel()
+	// "vision" lists png and jpeg only: a file passes a gate that names types.
+	m, _, sum, conv, dirs := uploadTask(t, "vision")
+	zip := []byte("PK\x03\x04\x14\x00\x00\x00\x08\x00fake zip")
+	a := mustUpload(t, m, sum.ID, "bundle.zip", zip)
+	if _, err := m.Submit(sum.ID, PromptRequest{Text: "unpack it", RequestID: mustUUID(t), Attachments: []string{a.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "prompt sent", func() bool { return len(conv.Prompts()) == 1 })
+	want := filepath.Join(dirs.task(sum.ID), a.ID+".d", "bundle.zip")
+	if p := conv.Prompts()[0]; len(p.Attachments) != 1 || p.Attachments[0].MIME != mimeFile || p.Attachments[0].Path != want {
+		t.Fatalf("sent %+v, want path %q", p.Attachments, want)
+	}
+	if data, err := os.ReadFile(want); err != nil || !bytes.Equal(data, zip) {
+		t.Fatalf("named copy = %d bytes, %v", len(data), err)
+	}
+	// The provider reports the named copy as text by its name; the stored type wins.
+	it := agentapi.Item{Attachments: []agentapi.Attachment{{Name: "bundle.zip", MIME: mimeText, SHA256: sha(zip)}}}
+	m.mu.Lock()
+	m.sessions[sum.ID].linkUploadsLocked(&it)
+	m.mu.Unlock()
+	if got := it.Attachments[0]; got.ID != a.ID || got.MIME != mimeFile {
+		t.Fatalf("linked %+v, want the stored file", got)
+	}
+}
+
 // Text over 8 KiB goes as a named copy the agent reads by path, never named
 // as a PDF; smaller text stays inline. Both are counted, as is long prompt
 // text sent inline.
@@ -560,7 +590,10 @@ func TestAttachmentRoutes(t *testing.T) {
 	if w := ts.do(http.MethodPost, base, strings.Repeat("a", maxUploadBytes+1), auth, octet); w.Code != http.StatusRequestEntityTooLarge || !strings.Contains(w.Body.String(), "at most 10 MiB") {
 		t.Fatalf("oversized upload = %d %s", w.Code, w.Body)
 	}
-	ts.want(t, http.StatusUnsupportedMediaType, http.MethodPost, base, `<svg xmlns="http://www.w3.org/2000/svg"/>`, auth, octet)
+	// An SVG is stored as a file for the agent, never as an image or text.
+	if w := ts.do(http.MethodPost, base, `<svg xmlns="http://www.w3.org/2000/svg"/>`, auth, octet); w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), mimeFile) {
+		t.Fatalf("svg upload = %d %s", w.Code, w.Body)
+	}
 	// Only the upload route takes a non-JSON body, and the others keep the
 	// 1 MiB cap.
 	ts.want(t, http.StatusUnsupportedMediaType, http.MethodPost, "/api/sessions/"+sum.ID+"/prompt", `{"text":"x"}`, auth, octet)

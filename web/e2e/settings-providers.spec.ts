@@ -289,7 +289,7 @@ test('Edit keeps the saved models checked; unchecking one asks before it is remo
   }
 });
 
-test('Enable vision is offered for checked models only and saved per model: the model with it takes an image, the one without takes text files only', async ({
+test('Enable vision is offered for checked models only and saved per model: the model with it takes an image, the one without refuses images', async ({
   page,
   uam,
   project,
@@ -337,7 +337,9 @@ test('Enable vision is offered for checked models only and saved per model: the 
     await openHome(page);
     await newThread(page, project);
     await pickModel(page, 'blind-1', name);
-    await expect(page.getByRole('button', { name: /^Attach files.*blind-1 takes text files only/ })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /^Attach files.*blind-1 does not accept images or PDF files/ }),
+    ).toBeVisible();
     await pickModel(page, 'see-1', name);
     const attach = page.getByRole('button', { name: /^Attach files/ });
     await expect(attach).not.toHaveAccessibleName(/text files only/);
