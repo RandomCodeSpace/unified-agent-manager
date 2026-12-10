@@ -262,10 +262,18 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 	if err != nil || branch == "" {
 		return
 	}
+	// A shared default branch carries other people's commits: not the Thread's
+	// to fix. Main when origin does not record its default branch.
+	def, _ := glabGit(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+	if branch == cmp.Or(strings.TrimPrefix(strings.TrimSpace(def), "origin/"), "main") {
+		return
+	}
 	// The pushed commit is the upstream's: a branch never pushed has none.
+	// HEAD must be it, so the Thread pushed what failed.
 	sha, err := glabGit(ctx, dir, "rev-parse", "--verify", "--quiet", "@{upstream}")
 	sha = strings.TrimSpace(sha)
-	if err != nil || !validGitLabSHA(sha) {
+	head, _ := glabGit(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD")
+	if err != nil || !validGitLabSHA(sha) || strings.TrimSpace(head) != sha {
 		return
 	}
 	done := dir + "\n" + sha
@@ -278,7 +286,12 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 		log.Debug("ci loop: gh run list failed", "session", id, "error", err)
 		return
 	}
-	if len(runs) == 0 || slices.ContainsFunc(runs, func(r gitHubRun) bool { return r.Status != "completed" }) {
+	if len(runs) == 0 {
+		// No Actions for this commit: ask again after the settle interval only.
+		m.ciMarkDone(done, true)
+		return
+	}
+	if slices.ContainsFunc(runs, func(r gitHubRun) bool { return r.Status != "completed" }) {
 		return
 	}
 	var failed []gitHubRun

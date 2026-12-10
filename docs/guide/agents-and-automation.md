@@ -736,7 +736,10 @@ the branch is not the cause. GitHub Actions is read with `gh` every
 minute for the commit the branch's upstream points at (`gh run list
 --branch <b> --commit <sha>`, then `gh run view --json jobs` and `gh run
 view --log-failed`), once every run of that commit has finished, on
-github.com only; GitLab pipelines come from the pipeline monitor
+github.com only, and only when the Thread's HEAD is that commit (the
+Thread pushed it) and the branch is not origin's default branch (main
+when origin does not name one); a commit with no runs is asked about
+again only every 10 minutes; GitLab pipelines come from the pipeline monitor
 ([[guide/git-and-gitlab#GitLab links and pipelines]]), which already
 reads them, and a pipeline that failed only on its runners is not sent.
 Each failed pipeline is sent once, kept with the Thread across a restart.

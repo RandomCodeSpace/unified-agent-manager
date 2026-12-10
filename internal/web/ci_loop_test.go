@@ -95,6 +95,7 @@ type fakeGH struct {
 	calls  [][]string
 	run    int64 // the failed run's ID; a new one per commit
 	status string
+	none   bool // the commit has no runs
 }
 
 func (g *fakeGH) gh(_ context.Context, _ string, args ...string) (string, error) {
@@ -102,6 +103,8 @@ func (g *fakeGH) gh(_ context.Context, _ string, args ...string) (string, error)
 	defer g.mu.Unlock()
 	g.calls = append(g.calls, slices.Clone(args))
 	switch {
+	case args[0] == "run" && args[1] == "list" && g.none:
+		return "[]", nil
 	case args[0] == "run" && args[1] == "list":
 		return fmt.Sprintf(`[{"databaseId":%d,"attempt":1,"status":%q,"conclusion":"failure","workflowName":"CI","url":"https://github.com/o/r/actions/runs/%d"},`+
 			`{"databaseId":5,"attempt":1,"status":"completed","conclusion":"success","workflowName":"Lint","url":"https://github.com/o/r/actions/runs/5"}]`, g.run, g.status, g.run), nil
@@ -130,8 +133,9 @@ func githubThread(t *testing.T) (*Manager, *agenttest.Conversation, SessionSumma
 	t.Helper()
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
-	gitIn(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-	gitIn(t, repo, "branch", "--set-upstream-to=origin/main")
+	gitIn(t, repo, "switch", "-q", "-c", "feat")
+	gitIn(t, repo, "update-ref", "refs/remotes/origin/feat", "HEAD")
+	gitIn(t, repo, "branch", "--set-upstream-to=origin/feat")
 	m, prov, _ := newTestManager(t)
 	gh := &fakeGH{run: 77, status: "completed"}
 	m.useGH(gh.gh)
@@ -144,7 +148,7 @@ func githubThread(t *testing.T) (*Manager, *agenttest.Conversation, SessionSumma
 func pushNew(t *testing.T, repo string) {
 	t.Helper()
 	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "fix")
-	gitIn(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	gitIn(t, repo, "update-ref", "refs/remotes/origin/feat", "HEAD")
 }
 
 // A failed GitHub Actions run of the pushed commit is sent back once; two
@@ -168,7 +172,7 @@ func TestCIFixLoopGitHubRoundsAndOff(t *testing.T) {
 	m.gitHubCIPass(t.Context())
 	waitUntil(t, "round 1", func() bool { return len(sentTexts(conv)) == 1 })
 	text := sentTexts(conv)[0]
-	for _, want := range []string{"Pipeline #77 failed on main", "round 1 of 2", "Failed jobs: unit-tests.", "> unit-tests\tgo test\t--- FAIL: TestRetry", "actions/runs/77"} {
+	for _, want := range []string{"Pipeline #77 failed on feat", "round 1 of 2", "Failed jobs: unit-tests.", "> unit-tests\tgo test\t--- FAIL: TestRetry", "actions/runs/77"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, text)
 		}
@@ -205,6 +209,39 @@ func TestCIFixLoopGitHubRoundsAndOff(t *testing.T) {
 	waitUntil(t, "a round after the owner's message", func() bool { return len(sentTexts(conv)) == 4 })
 	if !strings.Contains(sentTexts(conv)[3], "Pipeline #79") || !strings.Contains(sentTexts(conv)[3], "round 1 of 2") {
 		t.Fatalf("round after the owner's message = %s", sentTexts(conv)[3])
+	}
+}
+
+// Only the Thread's own pushed commit is read: not a shared default branch,
+// not an upstream HEAD differs from; a commit without runs is not read again
+// every minute.
+func TestCIFixLoopGitHubOwnCommitOnly(t *testing.T) {
+	m, conv, _, repo, gh := githubThread(t)
+	if _, err := m.UpdateSettings(SettingsPatch{CIFixLoop: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	// HEAD ahead of the upstream: the failed commit is not what HEAD holds.
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "local")
+	m.gitHubCIPass(t.Context())
+	if gh.count() != 0 {
+		t.Fatalf("HEAD != upstream: %d gh calls", gh.count())
+	}
+	// The default branch, named by origin/HEAD, is never the Thread's.
+	gitIn(t, repo, "update-ref", "refs/remotes/origin/feat", "HEAD")
+	gitIn(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feat")
+	m.gitHubCIPass(t.Context())
+	if gh.count() != 0 {
+		t.Fatalf("default branch: %d gh calls", gh.count())
+	}
+	gitIn(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	gh.set(77, "completed")
+	gh.mu.Lock()
+	gh.none = true
+	gh.mu.Unlock()
+	m.gitHubCIPass(t.Context())
+	m.gitHubCIPass(t.Context())
+	if gh.count() != 1 || len(sentTexts(conv)) != 0 {
+		t.Fatalf("no runs: %d gh calls, prompts %q", gh.count(), sentTexts(conv))
 	}
 }
 
