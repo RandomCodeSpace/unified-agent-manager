@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -188,6 +189,30 @@ func TestFusionRouteInActivity(t *testing.T) {
 	h.fs.onEvent(ev("fc", &rpc.SessionFusionCompletedData{}))
 	if last := activities(h, n); last[len(last)-1].Fusion != nil {
 		t.Fatal("the route stayed after Fusion completed")
+	}
+}
+
+// A route without phases, Standard's pick or a plan with none, still sends
+// an empty phase list: the web UI reads phases as a list.
+func TestFusionRouteWithoutPhasesSendsAList(t *testing.T) {
+	t.Parallel()
+	tier := rpc.AutoTier("balance")
+	for name, data := range map[string]rpc.SessionEventData{
+		"standard pick": &rpc.SessionAutoModeResolvedData{AutoTier: &tier, ChosenModel: "gpt-6-luna"},
+		"no plan":       &rpc.SessionFusionResolvedData{SyntheticModel: "hydrafusion", Pattern: rpc.FusionPatternSingle, PrimaryModel: "gpt-6-luna"},
+	} {
+		h := openWeb(t)
+		_ = h.conv.Send(context.Background(), agentapi.Prompt{Text: "hi"})
+		n := len(h.sink.all())
+		h.fs.onEvent(ev("r", data))
+		got := activities(h, n)
+		if len(got) == 0 || got[len(got)-1].Fusion == nil {
+			t.Fatalf("%s: no route in %d activities", name, len(got))
+		}
+		b, err := json.Marshal(got[len(got)-1].Fusion)
+		if err != nil || !strings.Contains(string(b), `"phases":[]`) {
+			t.Errorf("%s: route = %s (%v), want an empty phase list", name, b, err)
+		}
 	}
 }
 
