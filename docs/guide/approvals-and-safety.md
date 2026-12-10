@@ -169,8 +169,9 @@ folders are:
   `~/.config/glab-cli`;
 - uam's own folder (`~/.config/uam`) and the Copilot folder
   (`~/.copilot`), except the Thread's own uploads and session folder,
-  and reading the built-in skills and `~/.copilot/skills` with the file
-  tool;
+  a No Project Thread's own folder (not the `scratch` folder around it,
+  its marker or other Threads' folders), and reading the built-in skills
+  and `~/.copilot/skills` with the file tool;
 - `.env` and `.env.*` files (not `.example`, `.sample`, `.template` or
   `.dist`);
 - key and certificate files: `*.pem`, `*.key`, `*.p12`, `*.pfx`,

@@ -168,6 +168,8 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	// judged by: the private folders, and the credential folders and files
 	// of the home folder.
 	var private, open, readable, guarded []string
+	// scratch is a No Project Thread's own folder, resolved.
+	var scratch string
 	vars := map[string]string{}
 	home, _ := m.userHomeDir()
 	if m.store != nil {
@@ -176,6 +178,13 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 		// A mind map run works in a folder of uam's own (mindmap.go).
 		if s.projectID != "" && s.projectID == m.mindMapProjectLocked() {
 			open = append(open, m.mindMapWorkdir())
+		}
+		// A No Project Thread works in its own folder in the scratch root
+		// (scratch.go); the root, its marker and other Threads' folders stay
+		// private.
+		if p := m.projects[s.projectID]; p != nil && p.Scratch && m.isScratchFolder(s.workdir) {
+			scratch = resolvedPath(s.workdir)
+			open = append(open, scratch)
 		}
 	}
 	if scope, err := m.configurationScope(""); err == nil {
@@ -257,8 +266,11 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 			if !ok {
 				return true
 			}
+			// A pattern in a No Project Thread's own folder is judged as in
+			// any working folder, not by the private folder around it.
+			inScratch := scratch != "" && withinDir(scratch, filepath.Dir(pattern[:strings.IndexAny(pattern, globChars)]))
 			names := func() bool {
-				return credentialName(raw, glob) || credentialName(pattern, glob) || globWithin(guarded, pattern)
+				return credentialName(raw, glob) || credentialName(pattern, glob) || !inScratch && globWithin(guarded, pattern)
 			}
 			if part {
 				return names()
