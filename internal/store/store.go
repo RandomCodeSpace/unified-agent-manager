@@ -855,6 +855,9 @@ type WebSettings struct {
 	FailureRetry bool `json:"failure_retry,omitempty"`
 	// RepoTool gives Threads the read-only uam_repo tool. Off when absent.
 	RepoTool bool `json:"repo_tool,omitempty"`
+	// CheckDigest adds a short digest to a check command's output that was
+	// saved to a file for being too large. Off when absent.
+	CheckDigest bool `json:"check_digest,omitempty"`
 	// ThreadMessages lets Threads message each other (uam_send). Off when
 	// absent.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

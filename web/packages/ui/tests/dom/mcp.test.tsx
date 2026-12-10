@@ -421,6 +421,40 @@ describe('MCP servers', () => {
     expect((await opened()).toggle.getAttribute('aria-checked')).toBe('true');
   });
 
+  test('Summarise large check output is off by default, saves on, and shows a stored on', async () => {
+    const opened = async () => {
+      const view = renderApp('#settings');
+      await view.user.click(await screen.findByRole('button', { name: 'MCP servers', exact: true }));
+      const section = within(await screen.findByRole('region', { name: 'MCP servers' }));
+      return { ...view, toggle: section.getByRole('switch', { name: 'Summarise large check output' }) };
+    };
+    const { user, toggle, unmount } = await opened();
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
+      /the first failing lines/,
+    );
+    const fetch = vi.spyOn(window, 'fetch');
+    onTestFinished(() => fetch.mockRestore());
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(
+        fetch.mock.calls.some(
+          ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"check_digest":true}',
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    fetch.mockRestore();
+    unmount();
+
+    // A service that stored the setting on shows it on from the start.
+    const state = data.seed();
+    state.settings.check_digest = true;
+    const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    expect((await opened()).toggle.getAttribute('aria-checked')).toBe('true');
+  });
+
   test('a Task leaves the built-in GitHub server off until Settings turns it on, and can still turn it on for itself', async () => {
     const { user } = await openTask('t1');
     const menu = await openMenu(user, 'Thread actions');

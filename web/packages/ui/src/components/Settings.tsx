@@ -906,7 +906,7 @@ function pageSummary({
       : undefined,
     'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
     copilot: accountSummary(accounts, cliUpdate),
-    mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'} · Tool programs ${settings.tool_programs ? 'on' : 'off'} · Repository tool ${settings.repo_tool ? 'on' : 'off'}`,
+    mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'} · Tool programs ${settings.tool_programs ? 'on' : 'off'} · Repository tool ${settings.repo_tool ? 'on' : 'off'} · Check digest ${settings.check_digest ? 'on' : 'off'}`,
     providers: configured.length
       ? `${configured.map((p) => p.name).join(', ')} · ${customCount} ${customNoun}`
       : 'None added',
@@ -1823,6 +1823,19 @@ export function SettingsView({
             checked={!!settings.repo_tool}
             disabled={saving}
             onCheckedChange={(repo_tool) => void save({ repo_tool })}
+          />
+        </Row>
+        <Row
+          id="check-digest"
+          label="Summarise large check output"
+          help="When a test, build or lint command prints more than 8 KB, the agent gets a saved file and a short preview. On, UAM adds the exit code, the pass and fail counts and the first failing lines, so the agent need not search the file. Adds up to about 700 tokens to such a result and nothing to any other request. Applies at once, to open Threads too."
+        >
+          <Switch
+            aria-label="Summarise large check output"
+            aria-describedby="check-digest-help"
+            checked={!!settings.check_digest}
+            disabled={saving}
+            onCheckedChange={(check_digest) => void save({ check_digest })}
           />
         </Row>
         <McpServersSettings

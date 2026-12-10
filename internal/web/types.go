@@ -249,6 +249,10 @@ type Settings struct {
 	// RepoTool gives Threads the read-only uam_repo tool (uam_repo.go);
 	// omitted while off, the default.
 	RepoTool bool `json:"repo_tool,omitempty"`
+	// CheckDigest adds a short digest (exit code, counts, first failing
+	// lines) to a check command's output that was saved to a file for being
+	// too large (check_digest.go); omitted while off, the default.
+	CheckDigest bool `json:"check_digest,omitempty"`
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go); omitted while off, the default.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

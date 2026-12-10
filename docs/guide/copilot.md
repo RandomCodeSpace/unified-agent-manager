@@ -467,6 +467,26 @@ reads the branch state, the checks already run and the Go tests a change
 needs in one call each (see [[guide/agents-and-automation#Repository tool]]).
 Its description adds about 250 tokens to every request.
 
+**Summarise large check output**, the switch under it, is off unless you
+turn it on. A tool result over 8 KB is saved to a file, and the model gets
+a short note: the size, the file's path and the first 500 characters. For a
+test run that is rarely the part that matters, so the agent spends further
+calls searching the file. On, a shell command UAM recognises as a check (a
+test, build, lint, vet or type-check command, as the turn's evidence reads
+them) gets a digest appended to that note, read from the whole saved output:
+the exit code, the pass and fail counts, what it failed on when that is not
+tests, and the first failing lines, at most 12 of 200 characters each. Those
+are Go's failed tests with their messages, failed packages, panics and
+compile errors; a Vitest or Jest failed file or test; a Playwright failure;
+pytest's failed tests; TypeScript and cargo errors. It applies at once, to
+open Threads and to subagents, and to a check run inside a tool program.
+The digest adds up to about 700 tokens to such a result and nothing to any
+other request. It is not added to output under 8 KB, which the model reads
+whole; to other tools or to commands UAM does not recognise as a check; or
+to a call Copilot reports as failed rather than as a command that exited
+with an error, since Copilot lets UAM add context to such a call but not
+change its result. Output past the first 4 MB is not read.
+
 **The built-in GitHub server** has its own switch on its card, and it is
 uam's setting rather than Copilot's: the `copilot` command on this host is
 not affected. It is off by default, also on an install that never saved it.

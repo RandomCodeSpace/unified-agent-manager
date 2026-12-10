@@ -484,6 +484,58 @@ func TestAimockHostTools(t *testing.T) {
 	}
 }
 
+// A direct shell call whose output is over the cap is saved by the CLI
+// before the post-tool hook runs. The hook is given the exit code and the
+// file, so the host's digest reads the whole output, and its answer is what
+// the model gets: the CLI's note with the digest appended (digestOutput).
+func TestAimockSavedOutputGetsDigest(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	mock := startAimock(t, toolRound("run the check", "call_shell", "Check read.",
+		toolCall("call_shell", "bash", map[string]any{"command": "seq 1 3000; echo last-line; exit 3", "description": "Print numbers"})))
+	var mu sync.Mutex
+	var seen []string
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{Hooks: agentapi.ToolHooks{
+		Digest: func(_ context.Context, use agentapi.ToolUse, exit *int, output func() string) string {
+			out := output()
+			mu.Lock()
+			defer mu.Unlock()
+			seen = append(seen, fmt.Sprintf("%s %v exit=%d whole=%v", use.Tool, use.Args["command"], *exit, len(out) > int(toolOutputCap) && strings.Contains(out, "\n3000\nlast-line\n")))
+			return "digest-marker"
+		},
+	}})
+	from := len(th.sink.all())
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "run the check"}))
+	perm := th.awaitPermission(t, ctx, from)
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "approve_once"}))
+	if turn := th.turnEnd(t, ctx, from); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("turn = %+v", turn)
+	}
+	mu.Lock()
+	got := slices.Clone(seen)
+	mu.Unlock()
+	if !slices.Equal(got, []string{"bash seq 1 3000; echo last-line; exit 3 exit=3 whole=true"}) {
+		t.Fatalf("digest calls = %q", got)
+	}
+	chats := mock.chats(t)
+	if len(chats) != 2 {
+		t.Fatalf("model calls = %d, want 2", len(chats))
+	}
+	var result string
+	for _, m := range chats[1].Body.Messages {
+		if m["role"] == "tool" && m["tool_call_id"] == "call_shell" {
+			result, _ = m["content"].(string)
+		}
+	}
+	if !strings.HasPrefix(result, "Output too large to read at once") || !strings.HasSuffix(result, "\n\ndigest-marker") || len(result) > 2<<10 {
+		t.Fatalf("the model got %d bytes: %q", len(result), result)
+	}
+	if tool := th.tool("call_shell"); tool == nil || tool.ExitCode == nil || *tool.ExitCode != 3 {
+		t.Fatalf("the shell item lost its exit code: %+v", tool)
+	}
+}
+
 func TestAimockResume(t *testing.T) {
 	requireAimockE2E(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
