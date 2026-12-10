@@ -45,6 +45,8 @@ const (
 	mimeFile = "application/octet-stream"
 	// Limits for the images tools return, kept beside the uploads.
 	maxToolImageBytes = 5 << 20
+	// maxFileNameBytes is the longest file name the usual file systems take.
+	maxFileNameBytes = 255
 )
 
 // maxToolImageTotal bounds the disk the tool images of one agent take, the
@@ -72,7 +74,16 @@ type upload struct {
 	// Agent is the subagent whose tool returned it, "" for the main agent;
 	// each has its own maxToolImageTotal.
 	Agent string `json:"agent,omitempty"`
+	// sending counts the sends in flight that carry it, and unsaved marks a
+	// use its record does not show yet. Neither is stored; Manager.mu guards
+	// both.
+	sending int
+	unsaved bool
 }
+
+// kept reports whether the upload stays without a queued prompt: a tool
+// image, one a prompt used, or one a send carries right now.
+func (u *upload) kept() bool { return u.Tool || !u.UsedAt.IsZero() || u.sending > 0 }
 
 func (u *upload) info() agentapi.Attachment {
 	return agentapi.Attachment{ID: u.ID, Name: u.Name, MIME: u.MIME, Size: u.Size}
@@ -289,10 +300,17 @@ func writeUpload(root, dir string, u *upload, data []byte) error {
 	if err == nil {
 		err = f.Sync()
 	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return err
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = writeUploadRecord(dir, u)
 	}
-	return writeUploadRecord(dir, u)
+	if err != nil {
+		// Nothing lists a file without a whole record, so nothing would
+		// reclaim what is left of this one.
+		for _, name := range []string{u.ID, u.ID + ".json"} {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
+	return err
 }
 
 // privateDirs makes each of dirs, in order, an owner-only (0700) directory.
@@ -385,15 +403,20 @@ func readUploads(dir string) map[string]*upload {
 }
 
 // sweepUploads deletes uploads that no prompt used within uploadExpiry. An
-// upload a queued prompt carries is in use.
+// upload a queued prompt carries, or a send in flight, is in use. It also
+// writes again the records markUsed could not.
 func (m *Manager) sweepUploads() {
 	cutoff := m.now().Add(-uploadExpiry)
 	type expired struct{ dir, id string }
 	var gone []expired
+	unsaved := map[*webSession][]upload{}
 	m.mu.Lock()
 	for _, s := range m.sessions {
 		for id, u := range s.uploads {
-			if u.Tool || !u.UsedAt.IsZero() || !u.CreatedAt.Before(cutoff) || s.queuedUpload(id) {
+			if u.unsaved {
+				unsaved[s] = append(unsaved[s], *u)
+			}
+			if u.kept() || !u.CreatedAt.Before(cutoff) || s.queuedUpload(id) {
 				continue
 			}
 			delete(s.uploads, id)
@@ -401,6 +424,9 @@ func (m *Manager) sweepUploads() {
 		}
 	}
 	m.mu.Unlock()
+	for s, used := range unsaved {
+		m.recordUsed(s, used)
+	}
 	for _, e := range gone {
 		for _, name := range []string{e.id, e.id + ".json", e.id + ".d"} {
 			if err := os.RemoveAll(filepath.Join(e.dir, name)); err != nil {
@@ -410,10 +436,29 @@ func (m *Manager) sweepUploads() {
 	}
 }
 
+// queuedUpload reports whether a queued prompt carries the upload: one that
+// waits, or the head a drain took and has not sent yet.
 func (s *webSession) queuedUpload(id string) bool {
-	return slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool {
+	carries := func(q QueuedPrompt) bool {
 		return slices.ContainsFunc(q.Attachments, func(a agentapi.Attachment) bool { return a.ID == id })
-	})
+	}
+	return s.queueSending != nil && carries(*s.queueSending) || slices.ContainsFunc(s.queue, carries)
+}
+
+// holdUploadsLocked keeps uploads from the sweep while a send carries them:
+// from its check until markUsed, or until it fails. The returned func ends
+// the hold, and takes Manager.mu to do it.
+func (m *Manager) holdUploadsLocked(uploads []*upload) func() {
+	for _, u := range uploads {
+		u.sending++
+	}
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		for _, u := range uploads {
+			u.sending--
+		}
+	}
 }
 
 // sweepLoop expires unused uploads, settles merged and quiet Tasks, drops idle
@@ -561,6 +606,7 @@ func namedCopy(dir string, u *upload, data []byte) (string, error) {
 	case u.MIME != mimePDF && isPDF:
 		name += ".txt"
 	}
+	name = clipFileName(name)
 	sub := u.ID + ".d"
 	if err := root.MkdirAll(sub, 0o700); err != nil {
 		return "", err
@@ -578,6 +624,24 @@ func namedCopy(dir string, u *upload, data []byte) (string, error) {
 	return filepath.Join(dir, rel), nil
 }
 
+// clipFileName cuts name to maxFileNameBytes on a rune boundary and keeps its
+// extension: an upload's name is clipped in characters, which can be 4 bytes
+// each.
+func clipFileName(name string) string {
+	if len(name) <= maxFileNameBytes {
+		return name
+	}
+	ext := filepath.Ext(name)
+	if len(ext) > maxFileNameBytes/2 {
+		ext = ""
+	}
+	cut := maxFileNameBytes - len(ext)
+	for cut > 0 && !utf8.RuneStart(name[cut]) {
+		cut--
+	}
+	return name[:cut] + ext
+}
+
 // markUsed keeps uploads a prompt carried for as long as the Task exists.
 func (m *Manager) markUsed(s *webSession, uploads []*upload) {
 	now := m.now()
@@ -590,28 +654,53 @@ func (m *Manager) markUsed(s *webSession, uploads []*upload) {
 		}
 	}
 	m.mu.Unlock()
+	m.recordUsed(s, changed)
+}
+
+// recordUsed writes the records of uploads marked used, trying each twice.
+// One that still fails stays unsaved: used here but not on disk, where a
+// restart would expire it under the transcript that shows it, so each sweep
+// writes it again.
+func (m *Manager) recordUsed(s *webSession, used []upload) {
 	dir := m.taskUploadDir(s.id)
-	for i := range changed {
-		if err := writeUploadRecord(dir, &changed[i]); err != nil {
+	for i := range used {
+		u := &used[i]
+		err := writeUploadRecord(dir, u)
+		if err != nil {
+			err = writeUploadRecord(dir, u)
+		}
+		if err == nil && !u.unsaved {
+			continue
+		}
+		if err != nil {
 			log.Warn("record web attachment use failed", "session", s.id, "error", err)
 		}
+		m.mu.Lock()
+		if cur := s.uploads[u.ID]; cur != nil {
+			cur.unsaved = err != nil
+		}
+		m.mu.Unlock()
 	}
 }
 
 // linkUploadsLocked gives a user item's attachments the ID and type of the
 // stored copy with the same content, so browsers can show it after a reload.
 // The type is the sniffed one: a provider reports a named copy by its name.
+// A copy that is kept comes before an unused duplicate, which expires.
 func (s *webSession) linkUploadsLocked(it *agentapi.Item) {
 	for i := range it.Attachments {
 		a := &it.Attachments[i]
 		if a.ID != "" || a.SHA256 == "" {
 			continue
 		}
+		var match *upload
 		for _, u := range s.uploads {
-			if u.SHA256 == a.SHA256 {
-				a.ID, a.Size, a.MIME = u.ID, u.Size, u.MIME
-				break
+			if u.SHA256 == a.SHA256 && (match == nil || !match.kept() && u.kept()) {
+				match = u
 			}
+		}
+		if match != nil {
+			a.ID, a.Size, a.MIME = match.ID, match.Size, match.MIME
 		}
 	}
 }

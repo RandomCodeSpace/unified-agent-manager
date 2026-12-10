@@ -112,6 +112,7 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 	}
 	m.mu.Lock()
 	uploads, err := m.checkUploadsLocked(s, req.Attachments)
+	defer m.holdUploadsLocked(uploads)()
 	m.mu.Unlock()
 	if err != nil {
 		return Submission{}, err

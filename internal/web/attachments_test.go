@@ -1352,3 +1352,150 @@ func TestAnswerImagesFollowTheQuestionLimits(t *testing.T) {
 		t.Fatalf("responds = %+v", got)
 	}
 }
+
+// The head a resumed queue is sending still carries its upload: a sweep while
+// the conversation opens, or while the provider takes the prompt, expires
+// nothing of it, however old the upload is.
+func TestSweepKeepsTheUploadOfAQueuedPromptBeingSent(t *testing.T) {
+	t.Parallel()
+	m, prov, _, sum, a, b, queued := restartWithQueue(t)
+	att := queued[1].Attachments[0].ID
+	noErr(t, m.CancelQueued(sum.ID, a))
+	s, err := m.lookup(sum.ID)
+	noErr(t, err)
+	m.mu.Lock()
+	s.uploads[att].CreatedAt = time.Now().Add(-uploadExpiry - time.Minute)
+	m.mu.Unlock()
+	sweeps := 0
+	prov.SetOpenHook(func(c *agenttest.Conversation) {
+		// The drain has taken the head: it is in no queue now.
+		m.sweepUploads()
+		sweeps++
+		c.SetSendHook(func(context.Context, string) error {
+			// The provider has the prompt, and the upload is not marked used yet.
+			m.sweepUploads()
+			sweeps++
+			return nil
+		})
+	})
+	noErr(t, m.ResumeQueue(sum.ID))
+	if last := waitLastSubmission(t, m, sum.ID, b); last.Status != SubmissionAccepted {
+		t.Fatalf("resumed prompt = %+v", last)
+	}
+	prompts := prov.Last().Prompts()
+	if sweeps != 2 || len(prompts) != 1 || len(prompts[0].Attachments) != 1 || string(prompts[0].Attachments[0].Data) != queuedAttachmentBytes {
+		t.Fatalf("after %d sweeps the prompt went out as %+v", sweeps, prompts)
+	}
+	if _, data, _, err := m.Attachment(sum.ID, att); err != nil || string(data) != queuedAttachmentBytes {
+		t.Fatalf("the sent upload = %q, %v", data, err)
+	}
+	// Sent, it is kept like any used upload, and the send's hold on it ends
+	// once the send returns, after its outcome is recorded.
+	waitUntil(t, "the hold ended", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return !s.uploads[att].UsedAt.IsZero() && s.uploads[att].sending == 0
+	})
+}
+
+// An upload whose record cannot be written leaves no bytes behind: nothing
+// would list them, so nothing would remove them.
+func TestUploadWithoutARecordLeavesNoBytes(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dir := filepath.Join(root, "task")
+	u := &upload{ID: mustUUID(t), Name: "a.txt", MIME: mimeText, Size: 1, CreatedAt: time.Now()}
+	// A folder that is not empty where the record goes: nothing replaces it.
+	noErr(t, os.MkdirAll(filepath.Join(dir, u.ID+".json", "x"), 0o700))
+	if err := writeUpload(root, dir, u, []byte("a")); err == nil {
+		t.Fatal("an upload was stored without its record")
+	}
+	entries, err := os.ReadDir(dir)
+	noErr(t, err)
+	if len(entries) != 1 || entries[0].Name() != u.ID+".json" {
+		t.Fatalf("left behind: %v", entries)
+	}
+}
+
+// Of several stored copies with the same content, the transcript links to
+// the one a prompt carried: the others expire.
+func TestTranscriptAttachmentLinksToTheUsedDuplicate(t *testing.T) {
+	t.Parallel()
+	m, _, sum, conv, _ := uploadTask(t, "docs")
+	img := pngBytes(t)
+	// Enough unused copies that map order does not find the used one by luck.
+	for range 8 {
+		mustUpload(t, m, sum.ID, "shot.png", img)
+	}
+	used := mustUpload(t, m, sum.ID, "shot.png", img)
+	if _, err := m.Submit(sum.ID, PromptRequest{Text: "see", RequestID: mustUUID(t), Attachments: []string{used.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "see", Attachments: []agentapi.Attachment{{Name: "shot.png", MIME: "image/png", SHA256: sha(img)}}})
+	if items := detail(t, m, sum.ID).Items; len(items) != 1 || len(items[0].Attachments) != 1 || items[0].Attachments[0].ID != used.ID {
+		t.Fatalf("items = %+v, want the used upload %s", items, used.ID)
+	}
+}
+
+// A use whose record could not be written is not lost with the next start:
+// the upload stays used meanwhile, and the next sweep writes the record.
+func TestUploadUseIsRecordedByTheNextSweep(t *testing.T) {
+	t.Parallel()
+	m, _, sum, _, dirs := uploadTask(t, "docs")
+	a := mustUpload(t, m, sum.ID, "a.txt", []byte("a"))
+	record := filepath.Join(dirs.task(sum.ID), a.ID+".json")
+	// A folder that is not empty in the record's place: nothing replaces it.
+	noErr(t, os.Remove(record))
+	noErr(t, os.MkdirAll(filepath.Join(record, "x"), 0o700))
+	if sub, err := m.Submit(sum.ID, PromptRequest{Text: "x", RequestID: mustUUID(t), Attachments: []string{a.ID}}); err != nil || sub.Status != SubmissionAccepted {
+		t.Fatalf("prompt = %+v, %v", sub, err)
+	}
+	m.sweepUploads()
+	if _, err := os.Stat(filepath.Join(record, "x")); err != nil {
+		t.Fatalf("the record was written through a folder: %v", err)
+	}
+	noErr(t, os.RemoveAll(record))
+	m.sweepUploads()
+	if u := readUploads(dirs.task(sum.ID))[a.ID]; u == nil || u.UsedAt.IsZero() {
+		t.Fatalf("record after the sweep = %+v", u)
+	}
+	// Written, it is not written again.
+	noErr(t, os.Remove(record))
+	m.sweepUploads()
+	if _, err := os.Stat(record); !os.IsNotExist(err) {
+		t.Fatalf("a saved record was written again: %v", err)
+	}
+}
+
+// A named copy's file name fits a directory entry however many bytes its
+// characters take, and keeps its extension.
+func TestNamedCopyOfALongNameFits(t *testing.T) {
+	t.Parallel()
+	m, _, sum, conv, _ := uploadTask(t, "docs")
+	name := strings.Repeat("漢", maxNameRunes-4) + ".bin"
+	a := mustUpload(t, m, sum.ID, name, []byte{0, 1, 2})
+	if sub, err := m.Submit(sum.ID, PromptRequest{Text: "read it", RequestID: mustUUID(t), Attachments: []string{a.ID}}); err != nil || sub.Status != SubmissionAccepted {
+		t.Fatalf("prompt = %+v, %v", sub, err)
+	}
+	prompts := conv.Prompts()
+	if len(prompts) != 1 || len(prompts[0].Attachments) != 1 {
+		t.Fatalf("prompts = %+v", prompts)
+	}
+	path := prompts[0].Attachments[0].Path
+	// 255 bytes less ".bin" is not a whole number of 3-byte characters.
+	if base := filepath.Base(path); base != strings.Repeat("漢", 83)+".bin" {
+		t.Fatalf("named copy = %q (%d bytes)", base, len(base))
+	}
+	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, []byte{0, 1, 2}) {
+		t.Fatalf("named copy holds %v, %v", data, err)
+	}
+	// A suffix added to a full name fits too, and an "extension" that is most
+	// of the name is not kept.
+	long := strings.Repeat("a", maxFileNameBytes)
+	if got := clipFileName(long + ".pdf"); got != long[:maxFileNameBytes-4]+".pdf" {
+		t.Fatalf("clipped PDF name = %q", got)
+	}
+	if got := clipFileName("a." + long); got != "a."+long[:maxFileNameBytes-2] {
+		t.Fatalf("clipped name without a real extension = %q", got)
+	}
+}

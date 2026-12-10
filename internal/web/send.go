@@ -178,6 +178,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		m.mu.Unlock()
 		return Submission{}, err
 	}
+	defer m.holdUploadsLocked(uploads)()
 	if in.owner && (willQueue || mode == ModeSteer && turnRunning(state) || !busy(state) && s.queueSending == nil) {
 		// Here the request is new (s.op is held, and no outcome of it was
 		// found) and nothing of it has reached the provider. A message that
@@ -270,6 +271,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.mu.Lock()
 	conv, workdir := s.conv, s.workdir
 	uploads, err := m.checkUploadsLocked(s, in.attachments)
+	defer m.holdUploadsLocked(uploads)()
 	m.mu.Unlock()
 	realWorkdir := realPath(workdir)
 	if conv == nil {
