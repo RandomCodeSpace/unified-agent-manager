@@ -62,7 +62,13 @@ func bare(v *store.WebSettleVerdict) store.WebSettleVerdict {
 
 // checked runs the settle check and waits for every check it started to
 // end; want, when not -1, is how many Threads it must start on.
-func checked(t *testing.T, m *Manager, want int) error {
+func checked(t *testing.T, m *Manager, want int) {
+	t.Helper()
+	_ = checkErr(t, m, want)
+}
+
+// checkErr is checked that returns the check's error.
+func checkErr(t *testing.T, m *Manager, want int) error {
 	t.Helper()
 	got, err := m.CheckSettle()
 	if want >= 0 && got.Threads != want {
@@ -265,7 +271,7 @@ func TestSettleSuggestionAsksNothingLocalStateAnswers(t *testing.T) {
 			tc.end(t, m, sum, conv)
 			conv.EmitTitle("synced")
 			waitUntil(t, "the title", func() bool { return mustSummary(t, m, sum.ID).Title == "synced" })
-			_ = checked(t, m, -1)
+			_ = checkErr(t, m, -1)
 			if got := mustSummary(t, m, sum.ID); got.SettleSuggestion != "" || len(prov.requests()) != 0 {
 				t.Fatalf("held by %s: %q after %d calls (state %s)", name, got.SettleSuggestion, len(prov.requests()), got.State)
 			}
@@ -289,7 +295,7 @@ func TestSettleSuggestionAsksNothingLocalStateAnswers(t *testing.T) {
 		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Name: "t"})
 		noErr(t, err)
 		finished(t, m, sum.ID, prov.Last(), "do it", "Done.")
-		if err := checked(t, m, 0); !errors.Is(err, errDecisionUnavailable) {
+		if err := checkErr(t, m, 0); !errors.Is(err, errDecisionUnavailable) {
 			t.Fatalf("check without a decision model = %v", err)
 		}
 		if got := mustSummary(t, m, sum.ID); got.SettleSuggestion != "" || len(prov.requests())+len(m.UtilityLog(0, 10).Calls) != 0 {
@@ -318,7 +324,7 @@ func TestSettleSuggestionNeedsAClearVerdict(t *testing.T) {
 			m, prov, _, sum, conv := settleFixture(t)
 			prov.setAnswer(tc.answer)
 			finished(t, m, sum.ID, conv, "do it", "Done.")
-			_ = checked(t, m, 1)
+			_ = checkErr(t, m, 1)
 			if got := judged(t, m, sum.ID); bare(got) != tc.want {
 				t.Fatalf("verdict = %+v, want %+v", got, tc.want)
 			}
