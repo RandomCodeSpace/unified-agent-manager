@@ -69,6 +69,16 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     await expect(second).toHaveCount(0);
     await expect(first).toBeVisible();
 
+    // Hover keeps the suggestion: the suggested row's Settle shows its ✓✓, a plain Finished row's keeps ⊙.
+    await rows.getByRole('button', { name: / Finished Second note / }).hover();
+    const plainSettle = page.getByRole('button', { name: 'Settle Second note', exact: true });
+    await expect(plainSettle.locator('svg.lucide-circle-check')).toBeVisible();
+    await expect(plainSettle.locator('svg.lucide-check-check')).toHaveCount(0);
+    await first.hover();
+    const suggestedSettle = page.getByRole('button', { name: 'Settle First note', exact: true });
+    await expect(suggestedSettle.locator('svg.lucide-check-check')).toBeVisible();
+    await expect(suggestedSettle.locator('svg.lucide-circle-check')).toHaveCount(0);
+
     // Acting on it is the row's existing Settle.
     await first.hover();
     await page.getByRole('button', { name: 'Settle First note', exact: true }).click();
