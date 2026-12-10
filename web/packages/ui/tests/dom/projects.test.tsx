@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import { AddProjectDialog, RemoveProjectDialog } from '../../src/components/Projects';
 import { install } from '../../src/mock/install';
-import { openSearch, renderApp, sidebar, type User } from './render';
+import { openMenu, openSearch, openTask, renderApp, sidebar, type User } from './render';
 
 async function addProjectDialog(user: User) {
   const side = await sidebar();
@@ -363,6 +363,20 @@ describe('project filter', () => {
     expect(picker.getByRole('button', { name: 'Edit dotfiles' })).toBeTruthy();
     expect(picker.queryByRole('link', { name: /dotfiles/ })).toBeNull();
     expect(picker.getAllByRole('link')).toHaveLength(2);
+  });
+
+  test('the Thread menu opens the Project on the web when its address is known, and has no such item otherwise', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    onTestFinished(() => open.mockRestore());
+    const known = await openTask('t8');
+    await known.user.click(
+      (await openMenu(known.user, 'Thread actions')).getByRole('menuitem', { name: 'Open project on the web' }),
+    );
+    expect(open).toHaveBeenCalledWith('https://gitlab.example.com/web/notes-site', '_blank', 'noopener,noreferrer');
+    known.unmount();
+    const unknown = await openTask('t6');
+    const menu = await openMenu(unknown.user, 'Thread actions');
+    expect(menu.queryByRole('menuitem', { name: 'Open project on the web' })).toBeNull();
   });
 
   test('the filter list: the first row is highlighted, arrows move it, Enter chooses, Esc closes back to the badge, no match says so', async () => {

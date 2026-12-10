@@ -399,13 +399,22 @@ export const TaskHeader = memo(
       ...taskMenuItems(session, actions, 'header'),
       ...folded.map((item, i) => ({ ...item, separator: i === 0 })),
     ];
+    const projectWeb = project?.web_url;
+    if (projectWeb)
+      items.push({
+        key: 'project-web',
+        label: 'Open project on the web',
+        icon: <HostMark href={projectWeb} />,
+        separator: !folded.length,
+        onSelect: () => window.open(projectWeb, '_blank', 'noopener,noreferrer'),
+      });
     if (session.capabilities.mcp && (session.stage ?? 'active') === 'active')
       items.push({
         key: 'mcp',
         label: 'MCP servers…',
         icon: <Plug />,
         takesFocus: true,
-        separator: !folded.length,
+        separator: !folded.length && !projectWeb,
         onSelect: () => onMcp(true),
       });
     const renamable = canRename(session, actions);

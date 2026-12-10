@@ -52,9 +52,11 @@ Project with neither a link of that shape nor an `origin` remote UAM can
 read has none.
 
 The sidebar's Project filter list opens it: a Project with an address has
-**Open on the web** beside its Routines and Edit buttons, with GitHub's or
-GitLab's mark when the address tells which, and it opens in a new tab. A
-Project without an address has no such button.
+**Open on the web** beside its Routines and Edit buttons, with GitHub's
+mark, or GitLab's when the host is one Settings → GitLab names or the
+address tells, and it opens in a new tab. A Thread's actions menu has the
+same link as **Open project on the web**. A Project without an address has
+neither.
 
 ## Branches and worktrees
 
