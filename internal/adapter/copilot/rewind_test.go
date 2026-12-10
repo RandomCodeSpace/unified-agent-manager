@@ -168,7 +168,7 @@ func TestNativeRewindKeepsAllNineOutcomesAndFields(t *testing.T) {
 
 func TestNativeRewindLostResultIsUncertainAndNeverRepeated(t *testing.T) {
 	t.Parallel()
-	c, sess, p := rewindConversation(t)
+	c, sess, _ := rewindConversation(t)
 	sess.err = context.DeadlineExceeded
 	if _, err := c.Rewind(context.Background(), "event-2", agentapi.RewindConversation); !errors.Is(err, agentapi.ErrRewindUncertain) || len(sess.rewinds) != 1 {
 		t.Fatalf("lost = %v, requests %d", err, len(sess.rewinds))
@@ -189,13 +189,6 @@ func TestNativeRewindLostResultIsUncertainAndNeverRepeated(t *testing.T) {
 	got, err := c.Rewind(context.Background(), "event-2", agentapi.RewindConversation)
 	if err != nil || len(got.RestoredFiles) != agentapi.MaxRewindResultFiles || got.RestoredOmitted != 4 {
 		t.Fatalf("bounded = %d omitted %d, %v", len(got.RestoredFiles), got.RestoredOmitted, err)
-	}
-	sess.err = &copilot.RPCError{Code: -32601, Message: "Method not found"}
-	if _, err := c.Rewind(context.Background(), "event-2", agentapi.RewindConversation); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("missing method = %v", err)
-	}
-	if p.Capabilities().Rewind {
-		t.Fatal("unsupported rewind still advertised")
 	}
 	before := len(sess.rewinds)
 	for _, tc := range []struct {
