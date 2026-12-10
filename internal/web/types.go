@@ -207,6 +207,9 @@ type Settings struct {
 	// SuggestReplies is false when replies to send next are not offered
 	// after a turn (assist.go); omitted while they are, the default.
 	SuggestReplies *bool `json:"suggest_replies,omitempty"`
+	// SuggestSettle is false when Threads are not marked as ready to settle
+	// (settle_suggestion.go); omitted while they are, the default.
+	SuggestSettle *bool `json:"suggest_settle,omitempty"`
 	// ToolsOnDemand is false when every request carries the runtime's own
 	// lists of tool definitions and skill descriptions
 	// (agentapi.ToolsOnDemandUser); omitted while they are kept out until
@@ -473,6 +476,11 @@ type SessionSummary struct {
 	// turn runs, after one that did not complete, and when there is nothing
 	// to say.
 	Outcome string `json:"outcome,omitempty"`
+	// SettleSuggestion is why the Task can be settled, in a line: set while
+	// the decision model judged its last completed turn finished and nothing
+	// of it runs, waits or is unsaved (settle_suggestion.go). Omitted
+	// otherwise. It only suggests: nothing settles a Task because of it.
+	SettleSuggestion string `json:"settle_suggestion,omitempty"`
 	// Compacting is set while the open conversation is being compacted
 	// (the /compact command or the provider's automatic compaction).
 	Compacting bool `json:"compacting,omitempty"`

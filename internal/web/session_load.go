@@ -127,6 +127,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.childThreads = cloneChildThreads(web.ChildThreads[max(0, len(web.ChildThreads)-maxChildThreads):])
 		s.routineID = web.RoutineID
 		s.rerunOf, s.outcome, s.suggestions = web.RerunOf, clipRunes(displaytext.Sanitize(web.Outcome), maxOutcomeRunes), loadSuggestions(web.Suggestions)
+		s.settleVerdict = loadSettleVerdict(web.SettleVerdict)
 		s.fork = web.Fork
 		s.rewind = loadedRewind(web.Rewind)
 		s.unseenEnd, s.interruptedAt = web.UnseenEnd, web.InterruptedAt

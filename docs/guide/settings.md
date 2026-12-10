@@ -28,6 +28,7 @@ Server-side settings are persisted in `sessions.json` via `GET /api/settings` an
 - **Conversation**:
   - **Enter while a thread is running** (`send_default`): **Send now** (`steer`, default) or **After this turn** (`queue`).
   - **Suggest replies**: enables Utility-model reply suggestions in the empty composer (see [[guide/conversation#Suggested reply]]).
+  - **Suggest settling** (`suggest_settle`, on by default): marks a Thread whose last turn looks finished as ready to settle (see [[guide/threads#Settle suggestion]]).
   - **High risk → Autopilot**: off by default; enables Autopilot execution mode in Threads (see [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default]]).
 - **Projects & worktrees**: default project location for Add project, default global branch prefix (`branch_prefix`), and worktree disk usage/cleanup (see [[guide/git-and-gitlab#Branches and worktrees]]).
 - **Archived**: lists archived Threads newest first with **Unarchive** (restores as Finished without starting a turn) and **Delete** (see [[guide/threads#Settle, archive, and delete]]).

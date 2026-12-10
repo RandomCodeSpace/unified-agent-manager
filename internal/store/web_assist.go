@@ -7,3 +7,14 @@ type WebSuggestions struct {
 	ItemID  string   `json:"item_id"`
 	Replies []string `json:"replies"`
 }
+
+// WebSettleVerdict is the decision model's answer on how the Task's last
+// completed turn left the work, asked once when its main transcript ended
+// with the item ItemID. Choice is the option it picked, "" when two options
+// tied or it answered none, and Score that option's probability. It is kept
+// so the same turn is never judged again.
+type WebSettleVerdict struct {
+	ItemID string  `json:"item_id"`
+	Choice string  `json:"choice,omitempty"`
+	Score  float64 `json:"score,omitempty"`
+}

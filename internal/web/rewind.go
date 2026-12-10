@@ -568,7 +568,7 @@ func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	m.dropHistoryLocked(s)
 	m.expireOwnLocked(s, "the conversation was rewound")
 	s.interactions, s.ixIdx, s.ask = nil, map[string]*interaction{}, nil
-	s.outcome, s.suggestions = "", nil
+	s.outcome, s.suggestions, s.settleVerdict = "", nil, nil
 	s.turnActivity, s.todoBase, s.turnIntent = TurnActivity{}, TodoView{}, ""
 	s.edits, s.created, s.editsKnown, s.turnStart, s.activity, s.diff = nil, nil, false, time.Time{}, nil, nil
 	s.invalidateNativeDiff()

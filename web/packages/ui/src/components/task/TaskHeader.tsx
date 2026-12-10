@@ -2,6 +2,7 @@ import {
   AppWindow,
   ChartLine,
   ChevronRight,
+  CheckCheck,
   CircleStop,
   Ellipsis,
   Pencil,
@@ -152,6 +153,11 @@ function headerState(
     detail = `${session.subagents_running} ${session.subagents_running === 1 ? 'subagent' : 'subagents'} running`;
   } else if (state === 'completed' && failures) {
     detail = failures;
+  } else if (state === 'completed' && session.settle_suggestion) {
+    // The Thread list's settle suggestion, in the same word.
+    word = 'Can settle';
+    detail = session.settle_suggestion;
+    icon = <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-success" />;
   } else if (state === 'failed') {
     // Why it failed, when known (lib/failure); its own text stays in the conversation.
     detail = failureCause ?? failureWords(session)?.cause;

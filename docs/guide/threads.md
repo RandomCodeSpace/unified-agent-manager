@@ -6,9 +6,11 @@ status: current
 topics: [projects, threads, sidebar, settle, archive, history, since-you-left]
 covers:
   - internal/web/git_pending.go
+  - internal/web/settle_suggestion.go
   - web/e2e/nav-sidebar.spec.ts
   - web/e2e/nav-projects.spec.ts
   - web/e2e/shell-stage.spec.ts
+  - web/e2e/shell-settle-suggestion.spec.ts
   - web/e2e/transcript-history.spec.ts
 ---
 
@@ -384,6 +386,48 @@ says why and stays as it was. UAM keeps a conversation read this way in
 memory for up to 10 idle minutes, with a total memory budget that can evict
 older views sooner. Large histories show their newest retained part and a
 truncation note.
+
+## Settle suggestion
+
+UAM can suggest that a Thread is ready to settle. It only suggests: nothing
+is settled because of it, and Settle still asks first about unsaved work.
+
+When a turn completes and the Thread goes quiet, UAM asks the provider's
+decision model one question: how did the turn leave the work you asked for?
+The model picks one of four endings: done (everything asked for is finished
+and nothing is left for you to answer, choose, approve or decide), asks,
+unfinished, or failed. It reads only the start of your last request, the end
+of the last reply, the todo counts and how the turn ended. The suggestion
+needs "done" with a probability of at least 0.7 and no other ending as
+likely; a reply that offers a follow-up counts as asking.
+
+What UAM already knows is never asked: a turn that failed or was stopped, a
+turn with no reply, a question or permission request that waits, queued
+messages, a running subagent or background task, an unreconciled rewind, a
+settled or archived Thread. Work that outlives the turn is judged once it
+ends. Unsaved git work is Settle's rule, not the model's: the turn is still
+judged, but the suggestion stays hidden while the Thread has changed files
+of its own (in its own worktree, any uncommitted or unpushed work there) and
+shows by itself once that work is saved.
+
+At most one call is made per finished turn. The verdict is kept with the
+Thread (`settle_verdict` in `sessions.json`), so a reload or a restart asks
+nothing; a new turn or a rewind clears it. The call counts against the
+Background AI daily limit and is logged as "Settle suggestion"
+(`decision-settle`, see [[guide/usage-and-budgets#Background AI]]). A
+failed, refused or tied answer shows nothing and no error. Without a
+decision model (Copilot signed out, or a Copilot CLI without the decision
+API) no call is made.
+
+A suggested Thread's row says "Can settle", with a double tick, where it
+said "Finished"; an unread one keeps its eye. The row's tip adds "Can
+settle:" and the reason, and the open Thread's header state says the same.
+Nothing else on the row changes, and hovering it still turns the word into
+its Settle button.
+
+Settings → Conversation → **Suggest settling** turns it off
+(`{"suggest_settle": false}`); it is on by default. A Thread's summary
+carries the suggestion's line as `settle_suggestion`.
 
 ## Archived
 

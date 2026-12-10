@@ -823,6 +823,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "suggest_replies must be true or false")
 				return
 			}
+		case "suggest_settle":
+			patch.SuggestSettle = new(bool)
+			if json.Unmarshal(raw, patch.SuggestSettle) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "suggest_settle must be true or false")
+				return
+			}
 		case "tools_on_demand":
 			patch.ToolsOnDemand = new(bool)
 			if json.Unmarshal(raw, patch.ToolsOnDemand) != nil || string(raw) == "null" {
