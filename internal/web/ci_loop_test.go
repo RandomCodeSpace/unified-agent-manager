@@ -34,6 +34,7 @@ func endTurn(c *agenttest.Conversation) {
 // sends nothing, a second read and a restart send it again never.
 func TestCIFixLoopGitLab(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
+	f.record(t)
 	conv := f.prov.Last()
 	if _, err := f.m.gitLabStateRefresh(t.Context(), f.source.ID, true, true); err != nil {
 		t.Fatal(err)
@@ -86,6 +87,34 @@ func TestCIFixLoopGitLab(t *testing.T) {
 			t.Fatalf("a restart sent the pipeline again: %q", got)
 		}
 	}
+}
+
+// A failed pipeline of a branch HEAD UAM did not commit is not sent back: the
+// commit may be someone else's. The same pipeline of UAM's own commit is.
+func TestCIFixLoopGitLabOwnCommitOnly(t *testing.T) {
+	f := newGitLabWorkflowFixture(t)
+	conv := f.prov.Last()
+	f.record(t)
+	// Read with the switch off, so the read itself sends nothing.
+	state, err := f.m.gitLabState(t.Context(), f.source.ID, true)
+	noErr(t, err)
+	if state.head {
+		t.Fatal("a recorded UAM commit read as a followed HEAD")
+	}
+	if _, err := f.m.UpdateSettings(SettingsPatch{CIFixLoop: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	state.head = true
+	f.m.sendGitLabFailure(t.Context(), f.source.ID, f.gate, state)
+	f.m.mu.Lock()
+	loop := f.m.sessions[f.source.ID].ciLoop
+	f.m.mu.Unlock()
+	if loop != nil && len(loop.Sent) > 0 {
+		t.Fatalf("a followed HEAD's pipeline was sent: %+v", loop)
+	}
+	state.head = false
+	f.m.sendGitLabFailure(t.Context(), f.source.ID, f.gate, state)
+	waitUntil(t, "UAM's own commit's pipeline is sent back", func() bool { return len(sentTexts(conv)) == 1 })
 }
 
 // fakeGH answers gh like GitHub would for one branch's pushed commit, whose
