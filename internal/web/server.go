@@ -218,6 +218,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/glab", s.handleGlabStatus)
 	mux.HandleFunc("PATCH /api/settings", s.handleUpdateSettings)
 	mux.HandleFunc("POST /api/settings/custom-models/discover", s.handleDiscoverModels)
+	mux.HandleFunc("POST /api/settle-check", s.handleSettleCheck)
 	mux.HandleFunc("GET /api/configuration", s.handleConfiguration)
 	mux.HandleFunc("GET /api/configuration/{kind}/{name}", s.handleConfigurationFile)
 	mux.HandleFunc("POST /api/configuration/{kind}/draft", s.handleDraftConfiguration)
@@ -300,6 +301,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/sessions/{id}/settle", s.handlePutAway((*Manager).Settle))
 	mux.HandleFunc("POST /api/sessions/{id}/reopen", s.handleStage((*Manager).Reopen))
 	mux.HandleFunc("POST /api/sessions/{id}/title", s.handleStage((*Manager).RegenerateTitle))
+	mux.HandleFunc("POST /api/sessions/{id}/settle-check", s.handleStage((*Manager).CheckThreadSettle))
 	mux.HandleFunc("POST /api/sessions/{id}/archive", s.handlePutAway((*Manager).Archive))
 	mux.HandleFunc("GET /api/sessions/{id}/archive", s.handleArchiveCheck)
 	mux.HandleFunc("POST /api/sessions/{id}/unarchive", s.handleStage((*Manager).Unarchive))
@@ -858,6 +860,13 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			patch.UtilityLimit = new(*int)
 			if json.Unmarshal(raw, patch.UtilityLimit) != nil {
 				writeError(w, http.StatusBadRequest, "utility_daily_limit must be a whole number or null")
+				return
+			}
+		case "settle_check_minutes":
+			// null puts the default back.
+			patch.SettleCheckMinutes = new(*int)
+			if json.Unmarshal(raw, patch.SettleCheckMinutes) != nil {
+				writeError(w, http.StatusBadRequest, "settle_check_minutes must be a whole number or null")
 				return
 			}
 		case "compact_threshold":

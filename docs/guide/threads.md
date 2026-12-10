@@ -118,13 +118,19 @@ Thread is read only while the page is visible: what it does while the tab is
 in the background stays unread until you come back. Marks of deleted
 Threads are dropped.
 The header keeps its buttons in one row of icons, each named in its tip:
-Search, the Project filter, Routines, Add project and New thread.
+Search, the Project filter, Routines, Add project and New thread. After
+the Needs you count, a muted "N can settle" with the rows' double tick
+counts the Threads the settle check marked (see [[#Settle suggestion]]);
+it opens their list, each name opening its Thread and each with Settle,
+and it is gone at zero. A phone shows the tick and the number.
 A row first shows the Project badge, the Project name in muted text, the
 Thread's branch where it is not its Project folder's, the files this Thread
 changed, and a short status with an icon. The files are a pen glyph with
 the count from the Thread's own changes (`diff.files` on the summary),
 left out at zero; screen readers hear "4 files changed by this thread".
 It is the Thread's own count, never the folder's git counts.
+A Thread a Routine started has a small violet repeat glyph before its
+title, and its tip says "Started by a routine".
 The folder's unsaved git work (changed tracked files not committed,
 untracked files left out, and commits on no remote; a repository without
 a remote counts no unpushed commits) is read once per repository along with the Projects'
@@ -392,14 +398,22 @@ truncation note.
 UAM can suggest that a Thread is ready to settle. It only suggests: nothing
 is settled because of it, and Settle still asks first about unsaved work.
 
-When a turn completes and the Thread goes quiet, UAM asks the provider's
-decision model one question: how did the turn leave the work you asked for?
-The model picks one of four endings: done (everything asked for is finished
-and nothing is left for you to answer, choose, approve or decide), asks,
-unfinished, or failed. It reads only the start of your last request, the end
-of the last reply, the todo counts and how the turn ended. The suggestion
-needs "done" with a probability of at least 0.7 and no other ending as
-likely; a reply that offers a follow-up counts as asking.
+The settle check runs every 15 minutes (Settings → Conversation, under
+**Suggest settling**: 5, 15, 30 or 60), once a minute after UAM starts,
+and on demand. For each quiet Thread whose last completed turn has not been
+checked, UAM asks the provider's decision model one question: how did the
+turn leave the work you asked for? The model picks one of four endings:
+done (everything asked for is finished and nothing is left for you to
+answer, choose, approve or decide; telling you the work can be settled, or
+an optional cleanup note, still counts as done), asks, unfinished, or
+failed. It reads three messages: the agent's reply before your last
+request, that request, and the turn's final reply (the start of your
+request and the end of each reply, at most 4,000 characters each), plus the
+todo counts and how the turn ended. A Thread whose transcript is not in
+memory (after a restart) is read from its record without opening the
+conversation. The suggestion needs "done" with a probability of at least
+0.7 and no other ending as likely; a reply that offers more work counts as
+asking.
 
 What UAM already knows is never asked: a turn that failed or was stopped, a
 turn with no reply, a question or permission request that waits, queued
@@ -407,17 +421,29 @@ messages, a running subagent or background task, an unreconciled rewind, a
 settled or archived Thread. Work that outlives the turn is judged once it
 ends. Unsaved git work is Settle's rule, not the model's: the turn is still
 judged, but the suggestion stays hidden while the Thread has changed files
-of its own (in its own worktree, any uncommitted or unpushed work there) and
-shows by itself once that work is saved.
+of its own not committed yet (in its own worktree, any uncommitted or
+unpushed work there) and shows by itself once that work is saved. Files the
+Thread changed and committed do not hide it.
 
-At most one call is made per finished turn. The verdict is kept with the
-Thread (`settle_verdict` in `sessions.json`), so a reload or a restart asks
-nothing; a new turn or a rewind clears it. The call counts against the
-Background AI daily limit and is logged as "Settle suggestion"
-(`decision-settle`, see [[guide/usage-and-budgets#Background AI]]). A
-failed, refused or tied answer shows nothing and no error. Without a
-decision model (Copilot signed out, or a Copilot CLI without the decision
-API) no call is made.
+A turn is checked once: without a new turn the check asks nothing again.
+The verdict is kept with the Thread (`settle_verdict` in `sessions.json`,
+with when it was made), so a reload or a restart asks nothing; a new turn or
+a rewind clears it. A refused, tied or unusable answer still checks the
+turn and shows nothing. A call that failed, or one never made (Background
+AI paused, no decision model: Copilot signed out, or a Copilot CLI without
+the decision API), leaves the turn unchecked; the check stops there and the
+next one tries again. Each call counts against the Background AI daily
+limit and is logged as "Settle suggestion" (`decision-settle`, see
+[[guide/usage-and-budgets#Background AI]]).
+
+Two ways to check now. Right-click (or long-press) the UAM logo for
+**Suggest auto settle**: it runs the check over every Thread not checked
+yet, and a line under the logo says how many it checks. A Thread's
+right-click menu has **Check if it can settle**, which forces a fresh check
+of that finished Thread even when its turn was checked already, at one call;
+its second line shows the last result ("Last: asks you something · 2h
+ago"). A Thread's summary carries the last check as `settle_check {choice,
+at}`.
 
 A suggested Thread's row says "Can settle", with a double tick, where it
 said "Finished"; an unread one keeps its eye. The row's tip adds "Can
@@ -426,7 +452,8 @@ Nothing else on the row changes, and hovering it still turns the word into
 its Settle button.
 
 Settings → Conversation → **Suggest settling** turns it off
-(`{"suggest_settle": false}`); it is on by default. A Thread's summary
+(`{"suggest_settle": false}`); it is on by default. The interval under it is
+`settle_check_minutes` (`null` for the default, 15). A Thread's summary
 carries the suggestion's line as `settle_suggestion`.
 
 ## Archived

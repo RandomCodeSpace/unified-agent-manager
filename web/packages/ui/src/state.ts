@@ -985,6 +985,7 @@ export const SUMMARY_KEYS = Object.keys({
   rewind: 1,
   outcome: 1,
   settle_suggestion: 1,
+  settle_check: 1,
   compacting: 1,
   compacting_background: 1,
   compact_threshold: 1,

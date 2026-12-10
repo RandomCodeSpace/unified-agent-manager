@@ -2,9 +2,11 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -51,27 +53,71 @@ func judged(t *testing.T, m *Manager, id string) *store.WebSettleVerdict {
 	return v
 }
 
-// The decision model is asked once per finished turn, on the least context;
-// the verdict survives a restart and a repeated turn end, and a new turn
-// clears it.
-func TestSettleSuggestionIsAskedOncePerFinishedTurn(t *testing.T) {
+// bare is v without its time.
+func bare(v *store.WebSettleVerdict) store.WebSettleVerdict {
+	c := *v
+	c.At = time.Time{}
+	return c
+}
+
+// checked runs the settle check and waits for every check it started to
+// end; want, when not -1, is how many Threads it must start on.
+func checked(t *testing.T, m *Manager, want int) error {
+	t.Helper()
+	got, err := m.CheckSettle()
+	if want >= 0 && got.Threads != want {
+		t.Fatalf("the settle check started on %d threads, want %d (%v)", got.Threads, want, err)
+	}
+	waitUntil(t, "the settle check", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		for _, s := range m.sessions {
+			if s.settleChecking != 0 {
+				return false
+			}
+		}
+		return true
+	})
+	return err
+}
+
+// finished plays a completed turn and waits for its end.
+func finished(t *testing.T, m *Manager, id string, conv *agenttest.Conversation, user, reply string) {
+	t.Helper()
+	finishTurn(conv, user, reply)
+	waitUntil(t, "the turn's end", func() bool {
+		ended := false
+		setSession(m, id, func(s *webSession) {
+			ended = s.state() == StateCompleted && len(s.items) > 0 && s.items[len(s.items)-1].ID == "a-"+user
+		})
+		return ended
+	})
+}
+
+// The settle check asks once per finished turn; the verdict survives a
+// restart, a check with no new turn asks nothing, and a new turn clears the
+// verdict and is judged with the reply before it.
+func TestSettleCheckJudgesEachFinishedTurnOnce(t *testing.T) {
 	t.Parallel()
 	m, prov, st, sum, conv := settleFixture(t)
 
 	conv.EmitTurn(agentapi.TurnWorking, "")
+	waitUntil(t, "the turn", func() bool { return mustSummary(t, m, sum.ID).State == StateWorking })
+	checked(t, m, 0)
+	finished(t, m, sum.ID, conv, "fix the test", "Fixed and pushed.")
 	if got := mustSummary(t, m, sum.ID); got.SettleSuggestion != "" || len(prov.requests()) != 0 {
-		t.Fatalf("while working: %q after %d calls", got.SettleSuggestion, len(prov.requests()))
+		t.Fatalf("before the check: %q after %d calls", got.SettleSuggestion, len(prov.requests()))
 	}
-	finishTurn(conv, "fix the test", "Fixed and pushed.")
-	if v := judged(t, m, sum.ID); *v != (store.WebSettleVerdict{ItemID: "a-fix the test", Choice: settleDone, Score: 1}) {
+	checked(t, m, 1)
+	if v := judged(t, m, sum.ID); bare(v) != (store.WebSettleVerdict{ItemID: "a-fix the test", Choice: settleDone, Score: 1}) || v.At.IsZero() {
 		t.Fatalf("verdict = %+v", v)
 	}
-	if got := mustSummary(t, m, sum.ID); got.SettleSuggestion != settleReason || got.Stage != StageActive {
-		t.Fatalf("summary = %q, stage %q", got.SettleSuggestion, got.Stage)
+	if got := mustSummary(t, m, sum.ID); got.SettleSuggestion != settleReason || got.Stage != StageActive || got.SettleCheck.Choice != settleDone || got.SettleCheck.At.IsZero() {
+		t.Fatalf("summary = %q, stage %q, check %+v", got.SettleSuggestion, got.Stage, got.SettleCheck)
 	}
 	asked := prov.requests()
 	if len(asked) != 1 || asked[0].Purpose != purposeSettle || asked[0].Model != "" || len(asked[0].Questions) != 1 ||
-		asked[0].Input != "<owner_request>\nfix the test\n</owner_request>\n<agent_reply_end>\nFixed and pushed.\n</agent_reply_end>\nTurn ended: completed (Answered)" {
+		asked[0].Input != "<owner_request>\nfix the test\n</owner_request>\n<agent_reply>\nFixed and pushed.\n</agent_reply>\nTurn ended: completed (Answered)" {
 		t.Fatalf("asked = %+v", asked)
 	}
 	// Counted and logged like any other Utility call.
@@ -80,13 +126,8 @@ func TestSettleSuggestionIsAskedOncePerFinishedTurn(t *testing.T) {
 		t.Fatalf("utility log = %+v, today %+v", log.Calls, log.Today)
 	}
 
-	// The same turn ending again asks nothing.
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	conv.EmitTitle("synced")
-	waitUntil(t, "the title", func() bool { return mustSummary(t, m, sum.ID).Title == "synced" })
-	if n := len(prov.requests()); n != 1 {
-		t.Fatalf("%d calls after the turn ended twice", n)
-	}
+	// With no new turn the next check asks nothing.
+	checked(t, m, 0)
 
 	// Nor does a restart, which keeps the suggestion.
 	noErr(t, m.Shutdown(context.Background()))
@@ -98,46 +139,67 @@ func TestSettleSuggestionIsAskedOncePerFinishedTurn(t *testing.T) {
 	if got := mustSummary(t, m2, sum.ID); got.SettleSuggestion != settleReason {
 		t.Fatalf("after a restart = %q", got.SettleSuggestion)
 	}
-	// A viewer reopens the conversation.
+	checked(t, m2, 0)
+
+	// A new turn clears the verdict; its end is judged with the reply before it.
 	noErr(t, m2.View(context.Background(), sum.ID))
 	waitUntil(t, "the reopened conversation", func() bool { return mustSummary(t, m2, sum.ID).Open })
 	waitHistory(t, m2, sum.ID, HistoryLoaded)
 	conv2 := prov.Last()
-	conv2.EmitTurn(agentapi.TurnCompleted, "")
-	conv2.EmitTitle("synced again")
-	waitUntil(t, "the title", func() bool { return mustSummary(t, m2, sum.ID).Title == "synced again" })
-	if got := mustSummary(t, m2, sum.ID); got.SettleSuggestion != settleReason || len(prov.requests()) != 1 {
-		t.Fatalf("after a restart and a repeated turn end = %q after %d calls", got.SettleSuggestion, len(prov.requests()))
-	}
-
-	// A new turn clears the verdict, and its own end is judged.
 	conv2.EmitTurn(agentapi.TurnWorking, "")
+	waitUntil(t, "the new turn", func() bool { return mustSummary(t, m2, sum.ID).State == StateWorking })
 	var held *store.WebSettleVerdict
 	setSession(m2, sum.ID, func(s *webSession) { held = s.settleVerdict })
 	if got := mustSummary(t, m2, sum.ID); got.SettleSuggestion != "" || held != nil {
 		t.Fatalf("in a new turn = %q, verdict %+v", got.SettleSuggestion, held)
 	}
 	prov.setAnswer(settleAnswer(0))
-	finishTurn(conv2, "now the docs", "Which page should I start with?")
+	finished(t, m2, sum.ID, conv2, "now the docs", "Which page should I start with?")
+	checked(t, m2, 1)
 	if v := judged(t, m2, sum.ID); v.ItemID != "a-now the docs" || v.Choice != "asks" || len(prov.requests()) != 2 {
 		t.Fatalf("second verdict = %+v after %d calls", v, len(prov.requests()))
+	}
+	if in := prov.requests()[1].Input; !strings.HasPrefix(in, "<previous_agent_reply>\nFixed and pushed.\n</previous_agent_reply>\n<owner_request>\nnow the docs\n</owner_request>\n") {
+		t.Fatalf("second input = %q", in)
 	}
 	if got := mustSummary(t, m2, sum.ID); got.SettleSuggestion != "" {
 		t.Fatalf("a reply that asks is suggested: %q", got.SettleSuggestion)
 	}
 }
 
+// A Thread whose finished turn was never checked, its transcript not in
+// memory after a restart, is checked from its record without opening the
+// conversation.
+func TestSettleCheckReadsTheRecord(t *testing.T) {
+	t.Parallel()
+	m, prov, st, sum, conv := settleFixture(t)
+	finished(t, m, sum.ID, conv, "fix the test", "Fixed and pushed.")
+	noErr(t, m.Shutdown(context.Background()))
+	prov.SetHistory(conv.ID(), agentapi.History{Items: []agentapi.Item{
+		{ID: "u-fix the test", Kind: agentapi.ItemUser, Text: "fix the test"},
+		{ID: "a-fix the test", Kind: agentapi.ItemAssistant, Text: "Fixed and pushed."},
+	}})
+	m2 := startManager(t, st, prov)
+	checked(t, m2, 1)
+	if v := judged(t, m2, sum.ID); v.ItemID != "a-fix the test" || v.Choice != settleDone {
+		t.Fatalf("verdict = %+v", v)
+	}
+	if got := mustSummary(t, m2, sum.ID); got.SettleSuggestion != settleReason || got.Open || len(prov.requests()) != 1 {
+		t.Fatalf("summary = %q, open %v, after %d calls", got.SettleSuggestion, got.Open, len(prov.requests()))
+	}
+}
+
 // What local state already answers is never put to the model: a turn that
 // did not complete, a waiting request, queued prompts, running subagents or
 // background tasks, the switch, a missing decision model. Work that outlives
-// the turn is judged once it ends.
+// the turn is checked once it ends.
 func TestSettleSuggestionAsksNothingLocalStateAnswers(t *testing.T) {
 	t.Parallel()
 	running := agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "server", Status: "running"}}}
 	for name, tc := range map[string]struct {
 		// end plays the end of a turn that left the Thread held.
 		end func(*testing.T, *Manager, SessionSummary, *agenttest.Conversation)
-		// lift, when set, ends what held it: the verdict is asked for then.
+		// lift, when set, ends what held it: the next check asks then.
 		lift func(*agenttest.Conversation)
 	}{
 		"failed turn": {end: func(_ *testing.T, _ *Manager, _ SessionSummary, conv *agenttest.Conversation) {
@@ -169,7 +231,7 @@ func TestSettleSuggestionAsksNothingLocalStateAnswers(t *testing.T) {
 			_, err = m.Submit(sum.ID, PromptRequest{Text: "later", RequestID: mustUUID(t), Mode: ModeQueue})
 			noErr(t, err)
 			conv.EmitTurn(agentapi.TurnCancelled, "")
-			setSession(m, sum.ID, func(s *webSession) { s.settleDue = true; s.base = StateCompleted })
+			setSession(m, sum.ID, func(s *webSession) { s.base = StateCompleted })
 			conv.EmitItem(agentapi.Item{ID: "a1", Kind: agentapi.ItemAssistant, Text: "Done."})
 		}},
 		"switch off": {end: func(t *testing.T, m *Manager, _ SessionSummary, conv *agenttest.Conversation) {
@@ -203,16 +265,17 @@ func TestSettleSuggestionAsksNothingLocalStateAnswers(t *testing.T) {
 			tc.end(t, m, sum, conv)
 			conv.EmitTitle("synced")
 			waitUntil(t, "the title", func() bool { return mustSummary(t, m, sum.ID).Title == "synced" })
-			judging := ""
-			setSession(m, sum.ID, func(s *webSession) { judging = s.settleJudging })
-			if got := mustSummary(t, m, sum.ID); got.SettleSuggestion != "" || judging != "" || len(prov.requests()) != 0 {
-				t.Fatalf("held by %s: %q, judging %q, after %d calls (state %s)", name, got.SettleSuggestion, judging, len(prov.requests()), got.State)
+			_ = checked(t, m, -1)
+			if got := mustSummary(t, m, sum.ID); got.SettleSuggestion != "" || len(prov.requests()) != 0 {
+				t.Fatalf("held by %s: %q after %d calls (state %s)", name, got.SettleSuggestion, len(prov.requests()), got.State)
 			}
 			if tc.lift == nil {
 				return
 			}
 			tc.lift(conv)
-			judged(t, m, sum.ID)
+			conv.EmitTitle("lifted")
+			waitUntil(t, "the title", func() bool { return mustSummary(t, m, sum.ID).Title == "lifted" })
+			checked(t, m, 1)
 			if got := mustSummary(t, m, sum.ID); got.SettleSuggestion != settleReason || len(prov.requests()) != 1 {
 				t.Fatalf("once quiet: %q after %d calls", got.SettleSuggestion, len(prov.requests()))
 			}
@@ -225,56 +288,132 @@ func TestSettleSuggestionAsksNothingLocalStateAnswers(t *testing.T) {
 		m := startManager(t, openTestStore(t), prov)
 		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), Name: "t"})
 		noErr(t, err)
-		finishTurn(prov.Last(), "do it", "Done.")
-		var due bool
-		setSession(m, sum.ID, func(s *webSession) { due = s.settleDue })
-		if got := mustSummary(t, m, sum.ID); due || got.SettleSuggestion != "" || len(prov.requests())+len(m.UtilityLog(0, 10).Calls) != 0 {
-			t.Fatalf("without a decision model: due %v, %q, %d calls", due, got.SettleSuggestion, len(prov.requests()))
+		finished(t, m, sum.ID, prov.Last(), "do it", "Done.")
+		if err := checked(t, m, 0); !errors.Is(err, errDecisionUnavailable) {
+			t.Fatalf("check without a decision model = %v", err)
+		}
+		if got := mustSummary(t, m, sum.ID); got.SettleSuggestion != "" || len(prov.requests())+len(m.UtilityLog(0, 10).Calls) != 0 {
+			t.Fatalf("without a decision model: %q, %d calls", got.SettleSuggestion, len(prov.requests()))
 		}
 	})
 }
 
 // A verdict that is tied, low, refused, another option's or unusable makes
-// no suggestion and shows no error; each still cost one call only.
+// no suggestion and shows no error; each still checks the turn with one
+// call, so the next check asks nothing.
 func TestSettleSuggestionNeedsAClearVerdict(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		answer agentapi.ChoicesAnswer
-		want   *store.WebSettleVerdict
+		want   store.WebSettleVerdict
 	}{
-		"tied":    {settleAnswer(0.5), &store.WebSettleVerdict{ItemID: "a-do it", Score: 0.5}},
-		"low":     {settleAnswer(0.6), &store.WebSettleVerdict{ItemID: "a-do it", Choice: settleDone, Score: 0.6}},
-		"asks":    {settleAnswer(0.1), &store.WebSettleVerdict{ItemID: "a-do it", Choice: "asks", Score: 0.9}},
-		"refused": {agentapi.ChoicesAnswer{Model: "decider", Probabilities: map[string]map[string]float64{}}, &store.WebSettleVerdict{ItemID: "a-do it"}},
-		"invalid": {agentapi.ChoicesAnswer{Model: "decider", Probabilities: map[string]map[string]float64{"other": {"x": 1}}}, nil},
+		"tied":    {settleAnswer(0.5), store.WebSettleVerdict{ItemID: "a-do it", Score: 0.5}},
+		"low":     {settleAnswer(0.6), store.WebSettleVerdict{ItemID: "a-do it", Choice: settleDone, Score: 0.6}},
+		"asks":    {settleAnswer(0.1), store.WebSettleVerdict{ItemID: "a-do it", Choice: "asks", Score: 0.9}},
+		"refused": {agentapi.ChoicesAnswer{Model: "decider", Probabilities: map[string]map[string]float64{}}, store.WebSettleVerdict{ItemID: "a-do it"}},
+		"invalid": {agentapi.ChoicesAnswer{Model: "decider", Probabilities: map[string]map[string]float64{"other": {"x": 1}}}, store.WebSettleVerdict{ItemID: "a-do it"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m, prov, _, sum, conv := settleFixture(t)
 			prov.setAnswer(tc.answer)
-			finishTurn(conv, "do it", "Done.")
-			waitUntil(t, "the call to end", func() bool {
-				judging := ""
-				setSession(m, sum.ID, func(s *webSession) { judging = s.settleJudging })
-				return len(prov.requests()) == 1 && judging == ""
-			})
-			var got *store.WebSettleVerdict
-			setSession(m, sum.ID, func(s *webSession) { got = s.settleVerdict })
-			if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+			finished(t, m, sum.ID, conv, "do it", "Done.")
+			_ = checked(t, m, 1)
+			if got := judged(t, m, sum.ID); bare(got) != tc.want {
 				t.Fatalf("verdict = %+v, want %+v", got, tc.want)
 			}
 			if s := mustSummary(t, m, sum.ID); s.SettleSuggestion != "" || s.State != StateCompleted || s.StateDetail != "" {
 				t.Fatalf("summary = %q, state %s %q", s.SettleSuggestion, s.State, s.StateDetail)
 			}
-			// Nothing asks again while the turn stays the last.
-			conv.EmitTurn(agentapi.TurnCompleted, "")
-			conv.EmitTitle("synced")
-			waitUntil(t, "the title", func() bool { return mustSummary(t, m, sum.ID).Title == "synced" })
-			if tc.want != nil && len(prov.requests()) != 1 {
-				t.Fatalf("%d calls for one turn", len(prov.requests()))
+			checked(t, m, 0)
+			if n := len(prov.requests()); n != 1 {
+				t.Fatalf("%d calls for one turn", n)
 			}
 		})
 	}
+}
+
+// A check whose call failed, or was never made with Background AI paused,
+// leaves the turn unchecked: the next check asks again.
+func TestSettleCheckRetriesWhenNoCallWasMade(t *testing.T) {
+	t.Parallel()
+	m, prov, _, sum, conv := settleFixture(t)
+	finished(t, m, sum.ID, conv, "do it", "Done.")
+	prov.mu.Lock()
+	prov.err = errors.New("the provider is down")
+	prov.mu.Unlock()
+	checked(t, m, 1)
+	var failed *store.WebSettleVerdict
+	setSession(m, sum.ID, func(s *webSession) { failed = s.settleVerdict })
+	if failed != nil || len(prov.requests()) != 1 {
+		t.Fatalf("after a failed call: verdict %+v after %d calls", failed, len(prov.requests()))
+	}
+	prov.mu.Lock()
+	prov.err = nil
+	prov.mu.Unlock()
+	zero := 0
+	paused := &zero
+	_, err := m.UpdateSettings(SettingsPatch{UtilityLimit: &paused})
+	noErr(t, err)
+	checked(t, m, 1)
+	var v *store.WebSettleVerdict
+	setSession(m, sum.ID, func(s *webSession) { v = s.settleVerdict })
+	if v != nil || len(prov.requests()) != 1 {
+		t.Fatalf("paused: verdict %+v after %d calls", v, len(prov.requests()))
+	}
+	var none *int
+	_, err = m.UpdateSettings(SettingsPatch{UtilityLimit: &none})
+	noErr(t, err)
+	checked(t, m, 1)
+	if v := judged(t, m, sum.ID); v.Choice != settleDone || len(prov.requests()) != 2 {
+		t.Fatalf("once allowed: %+v after %d calls", v, len(prov.requests()))
+	}
+}
+
+// The force check judges a checked turn again; it needs a quiet Thread.
+func TestCheckThreadSettleForces(t *testing.T) {
+	t.Parallel()
+	m, prov, _, sum, conv := settleFixture(t)
+	finished(t, m, sum.ID, conv, "do it", "Done.")
+	checked(t, m, 1)
+	judged(t, m, sum.ID)
+	prov.setAnswer(settleAnswer(0))
+	// A pass's claim does not stop it: the pass drops its own result.
+	setSession(m, sum.ID, func(s *webSession) { s.settleChecking = 999 })
+	got, err := m.CheckThreadSettle(sum.ID)
+	noErr(t, err)
+	if got.SettleSuggestion != "" || len(prov.requests()) != 2 {
+		t.Fatalf("forced = %q after %d calls", got.SettleSuggestion, len(prov.requests()))
+	}
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	waitUntil(t, "the turn", func() bool { return mustSummary(t, m, sum.ID).State == StateWorking })
+	if _, err := m.CheckThreadSettle(sum.ID); err == nil || len(prov.requests()) != 2 {
+		t.Fatalf("a working thread was checked: %v", err)
+	}
+	if _, err := m.CheckThreadSettle("missing"); err == nil {
+		t.Fatal("an unknown thread was checked")
+	}
+}
+
+// The tick runs the check once its interval passed.
+func TestSettleCheckTick(t *testing.T) {
+	t.Parallel()
+	m, prov, _, sum, conv := settleFixture(t)
+	finished(t, m, sum.ID, conv, "do it", "Done.")
+	at := time.Now()
+	m.mu.Lock()
+	m.now = func() time.Time { return at }
+	m.settleCheckedAt = at.Add(-14 * time.Minute)
+	m.mu.Unlock()
+	m.settleCheckTick()
+	if n := len(prov.requests()); n != 0 {
+		t.Fatalf("%d calls before the interval passed", n)
+	}
+	m.mu.Lock()
+	m.settleCheckedAt = at.Add(-15 * time.Minute)
+	m.mu.Unlock()
+	m.settleCheckTick()
+	judged(t, m, sum.ID)
 }
 
 // Unsaved work Settle's guard would stop on hides the suggestion without a
@@ -283,14 +422,20 @@ func TestSettleSuggestionNeedsAClearVerdict(t *testing.T) {
 func TestSettleSuggestionHidesBehindUnsavedWork(t *testing.T) {
 	t.Parallel()
 	m, prov, _, sum, conv := settleFixture(t)
-	finishTurn(conv, "do it", "Done.")
+	finished(t, m, sum.ID, conv, "do it", "Done.")
+	checked(t, m, 1)
 	judged(t, m, sum.ID)
 	shown := func() string { return mustSummary(t, m, sum.ID).SettleSuggestion }
 
-	// A shared folder's Thread: its own changed files.
-	setSession(m, sum.ID, func(s *webSession) { s.diff = &DiffStat{Files: 2} })
+	// A shared folder's Thread: its own files not committed yet.
+	setSession(m, sum.ID, func(s *webSession) { s.diff = &DiffStat{Files: 2, unsaved: 1} })
 	if got := shown(); got != "" {
 		t.Fatalf("with its own unsaved files = %q", got)
+	}
+	// Files it changed and committed are saved.
+	setSession(m, sum.ID, func(s *webSession) { s.diff = &DiffStat{Files: 2} })
+	if got := shown(); got != settleReason {
+		t.Fatalf("with its files committed = %q", got)
 	}
 	setSession(m, sum.ID, func(s *webSession) { s.diff = nil })
 	if got := shown(); got != settleReason {
@@ -326,28 +471,51 @@ func TestSettleSuggestionHidesBehindUnsavedWork(t *testing.T) {
 	}
 }
 
-func TestSettleInputIsBounded(t *testing.T) {
+// The task total counts as unsaved each file whose change is not all
+// committed.
+func TestDiffStatCountsUncommittedFiles(t *testing.T) {
 	t.Parallel()
-	s := &webSession{outcome: "2 files changed; tests pass", items: []agentapi.Item{
+	l := taskListing{repo: &gitRepo{}, task: []ChangedFile{{Committed: "committed"}, {Committed: "partly"}, {}}}
+	if d := l.stat(); d.Files != 3 || d.unsaved != 2 {
+		t.Fatalf("stat = %+v", d)
+	}
+}
+
+func TestSettleInput(t *testing.T) {
+	t.Parallel()
+	items := []agentapi.Item{
 		{ID: "u0", Kind: agentapi.ItemUser, Text: "an older request"},
-		{ID: "u1", Kind: agentapi.ItemUser, Text: "START " + strings.Repeat("r", 2*maxSettleRequestRunes)},
+		{ID: "a0", Kind: agentapi.ItemAssistant, Text: "BEFORE " + strings.Repeat("p", 2*maxSettleMessageRunes) + " PREVIOUS END"},
+		{ID: "u1", Kind: agentapi.ItemUser, Text: "START " + strings.Repeat("r", 2*maxSettleMessageRunes)},
 		{ID: "auto", Kind: agentapi.ItemUser, Text: "continue", Delivery: agentapi.DeliveryAutopilot},
-		{ID: "a1", Kind: agentapi.ItemAssistant, Text: strings.Repeat("x", 2*maxSettleReplyRunes) + " THE END"},
-	}}
-	s.turnActivity.Todos = TodoView{Known: true, Counts: TodoCounts{Done: 2, InProgress: 1, Pending: 3, Total: 6}}
-	got := s.settleInput(3)
-	for _, want := range []string{"<owner_request>\nSTART rrr", "THE END\n</agent_reply_end>", "Todo list: 2 done, 1 in progress, 3 pending, 0 blocked\n", "Turn ended: completed (2 files changed; tests pass)"} {
+		{ID: "a1", Kind: agentapi.ItemAssistant, Text: strings.Repeat("x", 2*maxSettleMessageRunes) + " THE END"},
+	}
+	todos := TodoView{Known: true, Counts: TodoCounts{Done: 2, InProgress: 1, Pending: 3, Total: 6}}
+	key, got := settleInput(items, todos, "2 files changed; tests pass")
+	if key != "a1" {
+		t.Errorf("key = %q", key)
+	}
+	for _, want := range []string{"PREVIOUS END\n</previous_agent_reply>\n<owner_request>\nSTART rrr", "THE END\n</agent_reply>", "Todo list: 2 done, 1 in progress, 3 pending, 0 blocked\n", "Turn ended: completed (2 files changed; tests pass)"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("input lacks %q:\n%s", want, got)
+			t.Errorf("input lacks %q", want)
 		}
 	}
-	if n := utf8.RuneCountInString(got); strings.Contains(got, "an older request") || strings.Contains(got, "continue") || n > maxSettleRequestRunes+maxSettleReplyRunes+200 {
-		t.Errorf("input of %d runes holds more than the last request and the reply's end", n)
+	if n := utf8.RuneCountInString(got); strings.Contains(got, "an older request") || strings.Contains(got, "BEFORE") || strings.Contains(got, "continue") || n > 3*maxSettleMessageRunes+300 {
+		t.Errorf("input of %d runes holds more than the three messages' bounded parts", n)
 	}
 	// An unknown list says nothing.
-	s.turnActivity.Todos.Known = false
-	if strings.Contains(s.settleInput(3), "Todo list") {
+	if _, got := settleInput(items, TodoView{}, ""); strings.Contains(got, "Todo list") {
 		t.Error("an unknown todo list is reported")
+	}
+	// A first turn has no previous reply; a turn that ended on no reply has no input.
+	if _, got := settleInput(items[:1:1], todos, ""); got != "" {
+		t.Errorf("a transcript ending on a request = %q", got)
+	}
+	if key, got := settleInput(append(items[2:3:3], agentapi.Item{ID: "a2", Kind: agentapi.ItemAssistant, Text: "Done."}), TodoView{}, ""); key != "a2" || strings.Contains(got, "previous_agent_reply") {
+		t.Errorf("a first turn = %q %q", key, got)
+	}
+	if key, got := settleInput(nil, todos, ""); key != "" || got != "" {
+		t.Errorf("no transcript = %q %q", key, got)
 	}
 }
 
@@ -406,5 +574,52 @@ func TestSuggestSettleSetting(t *testing.T) {
 	}
 	if cfg, err := st.Load(); err != nil || cfg.WebSettings.SuggestSettle != nil {
 		t.Fatalf("stored back on = %v, %v", cfg.WebSettings.SuggestSettle, err)
+	}
+}
+
+func TestSettleCheckMinutesSetting(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	if got := m.Settings().settleCheckMinutes(); got != store.DefaultSettleCheckMinutes {
+		t.Fatalf("default = %d", got)
+	}
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	ts := &testServer{srv: srv, m: m}
+	patch := func(body string, want int) string {
+		t.Helper()
+		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
+		if w.Code != want {
+			t.Fatalf("PATCH %s = %d %s, want %d", body, w.Code, w.Body, want)
+		}
+		return w.Body.String()
+	}
+	if got := patch(`{"settle_check_minutes":7}`, http.StatusBadRequest); !strings.Contains(got, "settle_check_minutes must be one of") {
+		t.Fatalf("PATCH 7 = %s", got)
+	}
+	if got := patch(`{"settle_check_minutes":"5"}`, http.StatusBadRequest); !strings.Contains(got, "whole number or null") {
+		t.Fatalf("PATCH \"5\" = %s", got)
+	}
+	if got := patch(`{"settle_check_minutes":30}`, http.StatusOK); !strings.Contains(got, `"settle_check_minutes":30`) {
+		t.Fatalf("PATCH 30 = %s", got)
+	}
+	if cfg, err := st.Load(); err != nil || cfg.WebSettings.SettleCheckMinutes == nil || *cfg.WebSettings.SettleCheckMinutes != 30 {
+		t.Fatalf("stored = %v, %v", cfg.WebSettings.SettleCheckMinutes, err)
+	}
+	// The default stores nothing.
+	if got := patch(`{"settle_check_minutes":15}`, http.StatusOK); strings.Contains(got, "settle_check_minutes") {
+		t.Fatalf("PATCH 15 = %s", got)
+	}
+	if cfg, err := st.Load(); err != nil || cfg.WebSettings.SettleCheckMinutes != nil {
+		t.Fatalf("stored default = %v, %v", cfg.WebSettings.SettleCheckMinutes, err)
+	}
+	// The check's routes: nothing to check here, and no decision model.
+	if w := ts.do(http.MethodPost, "/api/settle-check", "", withCookie(ts)); w.Code != http.StatusConflict {
+		t.Fatalf("POST /api/settle-check = %d %s", w.Code, w.Body)
+	}
+	if w := ts.do(http.MethodPost, "/api/sessions/missing/settle-check", "", withCookie(ts)); w.Code != http.StatusNotFound {
+		t.Fatalf("POST /api/sessions/missing/settle-check = %d %s", w.Code, w.Body)
 	}
 }

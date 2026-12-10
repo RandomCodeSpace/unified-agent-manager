@@ -41,6 +41,7 @@ func (m *Manager) Settings() Settings {
 // forgetting it.
 // CompactionThreshold works the same way, store.MinCompactionThreshold to
 // store.MaxCompactionThreshold; the default itself is stored as nil.
+// SettleCheckMinutes too, one of store.SettleCheckMinutes.
 // GitHubMCP reaches open Tasks too (agentapi.GitHubMCPUser).
 // ToolsOnDemand reaches the providers at once (agentapi.ToolsOnDemandUser),
 // and so does ToolPrograms (agentapi.ToolProgramsUser).
@@ -62,6 +63,7 @@ type SettingsPatch struct {
 	// ToolsOnDemand turns loading tools and skills on demand on or off.
 	ToolsOnDemand         *bool
 	CompactionThreshold   **int
+	SettleCheckMinutes    **int
 	GitHubMCP             *bool
 	ToolPrograms          *bool
 	ThreadMessages        *bool
@@ -173,6 +175,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	if t := p.CompactionThreshold; t != nil && *t != nil && (**t < store.MinCompactionThreshold || **t > store.MaxCompactionThreshold) {
 		return Settings{}, newError(http.StatusBadRequest, "compact_threshold must be %d to %d", store.MinCompactionThreshold, store.MaxCompactionThreshold)
+	}
+	if c := p.SettleCheckMinutes; c != nil && *c != nil && !slices.Contains(store.SettleCheckMinutes, **c) {
+		return Settings{}, newError(http.StatusBadRequest, "settle_check_minutes must be one of %v", store.SettleCheckMinutes)
 	}
 	var mrPrompt string
 	if p.GitLabMRPrompt != nil {
@@ -376,10 +381,16 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			next.CompactionThreshold = nil
 		}
 	}
+	if c := p.SettleCheckMinutes; c != nil {
+		next.SettleCheckMinutes = *c
+		if *c != nil && **c == store.DefaultSettleCheckMinutes {
+			next.SettleCheckMinutes = nil
+		}
+	}
 	customChanged := customKeysChanged || !slices.Equal(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && !gitLabHostsChanged {
+	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -416,6 +427,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.SuggestSettle = next.SuggestSettle
 		cfg.WebSettings.ToolsOnDemand = next.ToolsOnDemand
 		cfg.WebSettings.CompactionThreshold = next.CompactionThreshold
+		cfg.WebSettings.SettleCheckMinutes = next.SettleCheckMinutes
 		cfg.WebSettings.HiddenModels = withProviders(cfg.WebSettings.HiddenModels, hidden)
 		cfg.WebSettings.TitleModel = withProviders(cfg.WebSettings.TitleModel, titles)
 		cfg.WebSettings.MindMapDecisionModel = withProviders(cfg.WebSettings.MindMapDecisionModel, p.MindMapDecisionModel)

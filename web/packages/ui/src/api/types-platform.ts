@@ -711,6 +711,8 @@ export interface Settings {
   suggest_replies?: boolean;
   /** `false` when Threads are not marked as ready to settle; absent while they are (the default). */
   suggest_settle?: boolean;
+  /** How often, in minutes, finished Threads are checked for the settle suggestion: 5, 15, 30 or 60; omitted for the default, 15. PATCH null puts it back. */
+  settle_check_minutes?: number | null;
   /** `false` when every request carries the provider's own MCP tool list and described skill list; absent while the agent searches for a tool or a skill instead (the default). Tool loading changes for Tasks opened afterwards, the skill list when the provider's CLI next starts. */
   tools_on_demand?: boolean;
   /** Utility model calls a day, 0 for none; omitted for the service default (GET /api/utility reports the limit in force). */

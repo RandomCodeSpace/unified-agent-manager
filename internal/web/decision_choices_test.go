@@ -19,13 +19,14 @@ type choicesProvider struct {
 	mu     sync.Mutex
 	asked  []agentapi.ChoicesRequest
 	answer agentapi.ChoicesAnswer
+	err    error
 }
 
 func (p *choicesProvider) RunChoices(_ context.Context, req agentapi.ChoicesRequest) (agentapi.ChoicesAnswer, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.asked = append(p.asked, req)
-	return p.answer, nil
+	return p.answer, p.err
 }
 
 func (p *choicesProvider) requests() []agentapi.ChoicesRequest {

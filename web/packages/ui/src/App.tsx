@@ -582,6 +582,7 @@ export default function App() {
         await runTask(id, () => api.rename(id, name), 'rename the thread').catch(() => {});
       },
       regenerateTitle: (id) => void runTask(id, () => api.regenerateTitle(id), 'regenerate the title').catch(() => {}),
+      checkSettle: (id) => void runTask(id, () => api.checkSettle(id), 'check the thread').catch(() => {}),
       settle: (id) => void putAway(id, 'settle').catch(() => {}),
       reopen: (id) => void runTask(id, () => api.stage(id, 'reopen'), 'reopen the thread').catch(() => {}),
       unarchive: (id) =>
@@ -676,6 +677,14 @@ export default function App() {
       onFilter: applyFilter,
       sidebarOpen: narrow ? drawerOpen : sidebarOpen,
       onToggleSidebar: () => (narrow ? setDrawerOpen((o) => !o) : toggleSidebar()),
+      onSuggestSettle: () =>
+        api.suggestSettle().then(
+          (r) => r.threads,
+          (e: unknown) => {
+            setNotice(`Could not suggest auto settle: ${describeError(e)}`);
+            throw e;
+          },
+        ),
       settingsOpen,
       onSettings: (target) => {
         noteOpener();
@@ -706,6 +715,7 @@ export default function App() {
       noteOpener,
       applyFilter,
       setDrawerOpen,
+      api,
     ],
   );
 
@@ -725,9 +735,10 @@ export default function App() {
           count={needsYouTasks}
           onToggle={() => setDrawerOpen((o) => !o)}
           className="-ml-1 pointer-coarse:-ml-2.5"
+          onSuggestSettle={actions.onSuggestSettle}
         />
       ) : null,
-    [narrow, drawerOpen, needsYouTasks, setDrawerOpen],
+    [narrow, drawerOpen, needsYouTasks, setDrawerOpen, actions.onSuggestSettle],
   );
   const attention = needsYouTasks;
   // The title names what the pane shows, in the pane's own order; a new or untitled Task shows as "New task". Only real Tasks count as needing you.

@@ -221,6 +221,9 @@ function UtilitySelect({
 
 /** The compaction thresholds Settings offers, in percent. */
 const COMPACT_THRESHOLDS = [50, 55, 60, 65, 70, 75, 80, 85, 90];
+/** How often finished Threads are checked for the settle suggestion, in minutes (store.SettleCheckMinutes). */
+const SETTLE_CHECK_MINUTES = [5, 15, 30, 60];
+const DEFAULT_SETTLE_CHECK_MINUTES = 15;
 
 /** The provider being added or edited; `original` is its saved name, none for a new one. */
 interface ProviderDraft {
@@ -1434,7 +1437,7 @@ export function SettingsView({
           <Row
             id="suggest-settle"
             label="Suggest settling"
-            help="Marks a thread as ready to settle when its last turn looks finished and nothing waits on you. The decision model judges each finished turn once; nothing is settled for you."
+            help="Marks a thread as ready to settle when its last turn looks finished and nothing waits on you. The decision model checks each finished turn once, on the interval below; nothing is settled for you."
           >
             <Switch
               aria-label="Suggest settling"
@@ -1444,6 +1447,25 @@ export function SettingsView({
               onCheckedChange={(suggest_settle) => void save({ suggest_settle })}
             />
           </Row>
+          {settings.suggest_settle !== false && (
+            // Part of Suggest settling, so it sits under its switch rather than in a row of its own.
+            <div className="-mt-2 ml-1 flex items-center gap-2 border-l-2 border-hairline py-1 pl-3">
+              <span className="text-ui text-body">Check finished threads every</span>
+              <Select
+                id="settle-check-minutes"
+                aria-label="Check finished threads every"
+                value={String(settings.settle_check_minutes ?? DEFAULT_SETTLE_CHECK_MINUTES)}
+                disabled={saving}
+                items={SETTLE_CHECK_MINUTES.map((n) => ({
+                  value: String(n),
+                  label: n === DEFAULT_SETTLE_CHECK_MINUTES ? `${n} min (default)` : `${n} min`,
+                }))}
+                onValueChange={(v) =>
+                  void save({ settle_check_minutes: Number(v) === DEFAULT_SETTLE_CHECK_MINUTES ? null : Number(v) })
+                }
+              />
+            </div>
+          )}
           <Row
             id="thread-messages"
             label="Threads can message each other"

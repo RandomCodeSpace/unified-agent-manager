@@ -2,6 +2,7 @@ import {
   Archive,
   ArchiveRestore,
   Check,
+  CheckCheck,
   Cpu,
   Download,
   Pencil,
@@ -14,6 +15,7 @@ import { createContext, useContext } from 'react';
 import { LIVE, needsYou, type Project, type SessionSummary } from '../api';
 import { putAwayWork } from '../lib/tasks';
 import type { ActionItem } from './ui/menu';
+import { relTime } from './common/primitives';
 
 /** Where an in-place rename is happening: the sidebar row or the Task header. */
 export interface Renaming {
@@ -37,6 +39,8 @@ export interface TaskActions {
   /** Asks the Utility model for a new title, replacing the name; absent where the instance cannot. */
   regenerateTitle?: (id: string) => void;
   settle: (id: string) => void;
+  /** Judges now whether a finished Thread can settle, also after a check (one decision call); absent where the instance cannot. */
+  checkSettle?: (id: string) => void;
   reopen: (id: string) => void;
   /** Restores an archived Task as Finished; absent on older instances. */
   unarchive?: (id: string) => void;
@@ -103,6 +107,22 @@ export function stageBlocked(s: SessionSummary): boolean {
 /** True when a rename may start: not archived and no lifecycle request in flight. Every entry point (menu, double-click, F2, the header pencil) asks this. */
 export function canRename(s: SessionSummary, a: TaskActions): boolean {
   return s.stage !== 'archived' && !a.busy[s.id];
+}
+
+/** The decision model's picks, as the last settle check's result. */
+const SETTLE_CHECK: Record<string, string> = {
+  done: 'looks finished',
+  asks: 'asks you something',
+  unfinished: 'work left to do',
+  failed: 'failed or blocked',
+};
+
+/** "Last: asks you something · 2h ago" for a checked turn; none before its first check. */
+function settleCheckDetail(check: SessionSummary['settle_check']): string | undefined {
+  if (!check) return undefined;
+  const ago = check.at ? relTime(check.at) : '';
+  const when = ago && ` · ${ago === 'now' ? 'just now' : `${ago} ago`}`;
+  return `Last: ${SETTLE_CHECK[check.choice ?? ''] ?? 'no clear answer'}${when}`;
 }
 
 /**
@@ -177,6 +197,16 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       reason: blocked ? STAGE_REASON : undefined,
       onSelect: () => a.settle(s.id),
       separator: true,
+    });
+  const { checkSettle } = a;
+  if (checkSettle && stage === 'active' && s.state === 'completed')
+    items.push({
+      key: 'check-settle',
+      label: 'Check if it can settle',
+      icon: <CheckCheck />,
+      detail: settleCheckDetail(s.settle_check),
+      disabled: busy,
+      onSelect: () => checkSettle(s.id),
     });
   if (stage === 'settled')
     items.push({

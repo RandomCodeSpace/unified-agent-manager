@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, newThread, send, test, threadState } from './harness';
 import { ownService } from './shell-helpers';
+import { openSettings } from './settings-helpers';
 
 const REASON = 'The work you asked for looks finished, and nothing waits on you.';
 
@@ -48,6 +49,13 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     const second = rows.getByRole('button', { name: / Can settle Second note / });
     await expect(first).toBeVisible({ timeout: 30_000 });
     await expect(second).toBeVisible();
+    // The sidebar header counts them and lists them, each with its Settle.
+    await page.getByRole('button', { name: '2 can settle', exact: true }).click();
+    const list = page.getByRole('dialog', { name: 'Can settle' });
+    await expect(list.getByRole('button', { name: 'Settle First note', exact: true })).toBeVisible();
+    await expect(list.getByRole('button', { name: 'Settle Second note', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
     // The open Thread says it once, in its header's state.
     await expect(threadState(page, 'Can settle')).toBeVisible();
     await first.hover();
@@ -66,6 +74,71 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     await page.getByRole('button', { name: 'Settle First note', exact: true }).click();
     await expect(rows.getByRole('button', { name: /First note/ })).toHaveCount(0);
     await expect(rows.getByRole('button', { name: / Finished Second note / })).toHaveCount(1);
+  } finally {
+    await own.stop();
+  }
+});
+
+// Signed out there is no decision model, so both checks are refused with the reason shown; the seeded check's
+// result is what the row menu reports. The interval sits under Suggest settling and is kept.
+test("the logo's and the row's menus start the settle check, Settings keeps its interval, and a routine's Thread is flagged", async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  model.title('write the note', 'The note');
+  model.reply('write the note', 'The note is written.');
+  const own = await ownService(browser, uam.mock.url, workdir);
+  try {
+    const { page } = own;
+    const rows = page.getByRole('list', { name: 'Unsettled threads' });
+    await page.goto('/');
+    await newThread(page, own.project);
+    await send(page, 'write the note');
+    await expect(conversation(page).getByText('The note is written.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+
+    // The logo's hidden menu.
+    await page.locator('#sidebar-hide').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Suggest auto settle' }).click();
+    await expect(page.getByText(/^Could not suggest auto settle:/)).toBeVisible();
+
+    await own.restart(() => {
+      const file = path.join(own.root, 'config', 'sessions.json');
+      const state = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessions: Record<string, { web: object }> };
+      const at = new Date(Date.now() - 2 * 3_600_000).toISOString();
+      for (const record of Object.values(state.sessions))
+        Object.assign(record.web, {
+          settle_verdict: { item_id: 'seeded', choice: 'asks', score: 0.9, at },
+          routine_id: 'seeded-routine',
+        });
+      fs.writeFileSync(file, JSON.stringify(state));
+    });
+    const row = rows.getByRole('button', { name: /Started by a routine: The note/ });
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await row.hover();
+    await expect(page.getByRole('tooltip')).toContainText('Started by a routine');
+
+    // The row's force check shows the last result and is refused without a decision model.
+    await row.click({ button: 'right' });
+    const check = page.getByRole('menuitem', { name: /Check if it can settle/ });
+    await expect(check).toContainText('Last: asks you something · 2h ago');
+    await check.click();
+    await expect(page.getByText(/^Could not check the thread:/)).toBeVisible();
+
+    // The interval: under the switch, kept across a reload, gone with the switch.
+    await openSettings(page, 'Conversation');
+    const every = page.getByRole('combobox', { name: 'Check finished threads every' });
+    await expect(every).toHaveText(/15 min \(default\)/);
+    await every.click();
+    await page.getByRole('option', { name: '30 min' }).click();
+    await expect(every).toHaveText(/30 min/);
+    await page.reload();
+    await openSettings(page, 'Conversation');
+    await expect(every).toHaveText(/30 min/);
+    await page.getByRole('switch', { name: 'Suggest settling' }).click();
+    await expect(every).toHaveCount(0);
   } finally {
     await own.stop();
   }

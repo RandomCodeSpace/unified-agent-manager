@@ -422,12 +422,11 @@ type webSession struct {
 	suggestions *store.WebSuggestions
 	suggesting  *suggestionRun
 	// settleVerdict is the decision model's verdict on the last completed
-	// turn (settle_suggestion.go). settleDue is set by a turn that completed
-	// in this process until its verdict is asked for; settleJudging is the
-	// item the call in flight judges.
-	settleVerdict *store.WebSettleVerdict
-	settleDue     bool
-	settleJudging string
+	// turn (settle_suggestion.go); one with no choice marks a turn checked
+	// without one. settleChecking is the claim of the check in flight, 0 for
+	// none.
+	settleVerdict  *store.WebSettleVerdict
+	settleChecking uint64
 
 	persisted persistKey
 }

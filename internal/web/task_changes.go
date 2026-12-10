@@ -416,6 +416,9 @@ func (l taskListing) stat() *DiffStat {
 	for _, f := range l.task {
 		d.Additions += f.Additions
 		d.Deletions += f.Deletions
+		if f.Committed != "committed" {
+			d.unsaved++
+		}
 	}
 	return d
 }
