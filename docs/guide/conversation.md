@@ -103,7 +103,9 @@ the execution word, the credits, effort and context, then permissions
 become glyphs and move into the More menu, and the model's name goes
 last. Hover a glyph for its value.
 The toolbar wraps on phones, and elsewhere only when even that does not
-fit. Type `$`
+fit. Once the Thread's prompt cache has expired, a **Compact first**
+switch stands in a row above the toolbar (see
+[[guide/usage-and-budgets#Compact first]]). Type `$`
 at the start of a message to pick a skill; `/` still lists commands and
 skills, and `@` references files.
 

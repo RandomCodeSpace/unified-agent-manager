@@ -9,6 +9,7 @@ covers:
   - internal/adapter/copilot/token_usage.go
   - internal/adapter/copilot/limit_prediction.go
   - internal/web/compact_first.go
+  - web/e2e/composer-compact-first.spec.ts
   - web/e2e/settings-usage.spec.ts
   - web/e2e/settings-background-ai.spec.ts
 ---
@@ -90,7 +91,10 @@ this by itself: you choose it for each message.
 With **Compact first** on, Send first compacts the conversation, as
 `/compact` does, and then sends the message. It costs what a compaction
 costs: the summary forgets older detail, and the message waits until the
-compaction ends.
+compaction ends. The switch is a row under the message box, shown only
+while it is offered, and says so ("Prompt cache expired. Forgets older
+detail and delays this message."). It is off for every message: turning
+it on counts for the one message you send next.
 
 - **When it is offered.** The prompt cache of the Thread's last model call
   has expired, no turn is running and no message waits, and the context is
