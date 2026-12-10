@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +12,6 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -51,8 +48,6 @@ type ciJobLog struct{ name, tail string }
 type ciState struct {
 	mu   sync.Mutex
 	done map[string]time.Time
-	// gh runs the gh CLI; tests replace it (useGH).
-	gh func(ctx context.Context, dir string, args ...string) (string, error)
 }
 
 func cloneCILoop(c *store.WebCILoop) *store.WebCILoop {
@@ -365,41 +360,4 @@ func (m *Manager) ciMarkDone(key string, done bool) {
 		m.ci.done = make(map[string]time.Time)
 	}
 	m.ci.done[key] = m.now()
-}
-
-// useGH replaces the gh runner (tests).
-func (m *Manager) useGH(run func(ctx context.Context, dir string, args ...string) (string, error)) {
-	m.ci.mu.Lock()
-	defer m.ci.mu.Unlock()
-	m.ci.gh = run
-}
-
-func (m *Manager) runGH(ctx context.Context, dir string, args ...string) (string, error) {
-	m.ci.mu.Lock()
-	run := m.ci.gh
-	m.ci.mu.Unlock()
-	if run == nil {
-		run = runGH
-	}
-	return run(ctx, dir, args...)
-}
-
-// runGH runs gh without a shell or prompts, its output bounded like glab's.
-func runGH(ctx context.Context, dir string, args ...string) (string, error) {
-	bin, err := execpath.Resolve("gh")
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- resolved gh, fixed subcommands, no shell.
-	cmd.Dir, cmd.Env = dir, append(os.Environ(), "NO_COLOR=1", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
-	cmd.WaitDelay = time.Second
-	out := &tailBuffer{limit: glabOutputLimit}
-	var stderr glabOutput
-	cmd.Stdout, cmd.Stderr = out, &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("gh %s: %w: %s", args[0], err, strings.TrimSpace(clampText(stderr.buf.String(), 200)))
-	}
-	return out.String(), nil
 }

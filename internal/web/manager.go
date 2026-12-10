@@ -152,6 +152,7 @@ type Manager struct {
 	// glab owns background origin/auth refreshes outside the Manager lock.
 	glab   glabGovernor
 	gitlab gitLabMonitor
+	gh     ghCLI
 	ci     ciState
 
 	mu       sync.Mutex
