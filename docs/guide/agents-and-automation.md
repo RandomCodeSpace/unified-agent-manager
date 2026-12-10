@@ -743,7 +743,9 @@ Thread pushed it) and the branch is not origin's default branch (main
 when origin does not name one); a commit with no runs is asked about
 again only every 10 minutes; GitLab pipelines come from the pipeline monitor
 ([[guide/git-and-gitlab#GitLab links and pipelines]]), which already
-reads them, and a pipeline that failed only on its runners is not sent.
+reads them: only the pipeline of a commit UAM made for the Thread is sent,
+not one of a branch HEAD the monitor follows, and not one that failed only
+on its runners.
 Each failed pipeline is sent once, kept with the Thread across a restart.
 UAM sends at most 2 rounds before your next message, which starts the
 count again, and none while the Thread is working, waiting, stopped by

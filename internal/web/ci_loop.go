@@ -171,7 +171,9 @@ func ciTail(text string) string {
 // sendGitLabFailure sends a failed GitLab pipeline of the Thread id back to
 // it. The caller holds gitlab.work and read state just now.
 func (m *Manager) sendGitLabFailure(ctx context.Context, id string, gate glabGate, state GitLabPipelineState) {
-	if state.pipelineID > 0 || state.Pipeline == nil || state.Pipeline.Status != "failed" || state.Commit == nil || gitLabInfraOnly(state.Jobs) {
+	// head: the monitor follows a branch HEAD UAM did not commit, which may be
+	// someone else's work; like auto-investigate, only UAM's own commits.
+	if state.head || state.pipelineID > 0 || state.Pipeline == nil || state.Pipeline.Status != "failed" || state.Commit == nil || gitLabInfraOnly(state.Jobs) {
 		return
 	}
 	key := fmt.Sprintf("gitlab:%s/%s:%d", gate.Host, gate.Path, state.Pipeline.ID)
