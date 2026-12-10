@@ -257,6 +257,9 @@ type Settings struct {
 	// through the provider's tool search instead of sending their definitions
 	// with every request; omitted while off, the default.
 	UAMToolsOnDemand bool `json:"uam_tools_on_demand,omitempty"`
+	// CIFixLoop sends a Thread's failed pipeline back to it as a uam turn
+	// (ci_loop.go); omitted while off, the default.
+	CIFixLoop bool `json:"ci_fix_loop,omitempty"`
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go); omitted while off, the default.
 	ThreadMessages bool `json:"thread_messages,omitempty"`
@@ -777,6 +780,8 @@ type QueuedPrompt struct {
 	// stopMark is the owner prompt's turnInput.stopMark; not saved, so after
 	// a restart a Thread the owner stopped holds its whole queue.
 	stopMark uint64
+	// ci is the failed pipeline a ci round sends back (ci_loop.go).
+	ci *store.TurnCI
 }
 
 // PromptRequest is the POST /api/sessions/{id}/prompt body.

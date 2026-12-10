@@ -48,6 +48,9 @@ const (
 	// wakeRequestPrefix marks the turn uam starts in a creator to deliver an
 	// end note (create_task.go).
 	wakeRequestPrefix = "uam-wake-"
+	// ciRequestPrefix marks the turn uam starts to send a failed pipeline
+	// back (ci_loop.go).
+	ciRequestPrefix = "uam-ci-"
 )
 
 // Message statuses (store.WebPeerMessage).
@@ -80,11 +83,11 @@ var sendTool = agentapi.HostTool{
 
 // isPeerRequest reports a prompt uam sent for another agent, not the owner:
 // a peer message, its reply, a creator's wake turn, the check gate's
-// prompt (check_gate.go) or the continuation of a failed turn
-// (failure_retry.go).
+// prompt (check_gate.go), the continuation of a failed turn
+// (failure_retry.go) or a failed pipeline sent back (ci_loop.go).
 func isPeerRequest(reqID string) bool {
 	return strings.HasPrefix(reqID, peerRequestPrefix) || strings.HasPrefix(reqID, replyRequestPrefix) || strings.HasPrefix(reqID, wakeRequestPrefix) ||
-		strings.HasPrefix(reqID, gateRequestPrefix) || strings.HasPrefix(reqID, retryRequestPrefix)
+		strings.HasPrefix(reqID, gateRequestPrefix) || strings.HasPrefix(reqID, retryRequestPrefix) || strings.HasPrefix(reqID, ciRequestPrefix)
 }
 
 // sendCall runs a uam_send call of the Task taskID.

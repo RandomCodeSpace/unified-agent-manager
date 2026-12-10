@@ -353,6 +353,26 @@ type TurnTiming struct {
 	// Woke is set when uam started the turn to deliver the end notes of
 	// Threads this one started with wake.
 	Woke []TurnWoke `json:"woke,omitempty"`
+	// CI is set when uam started the turn to send a failed pipeline back.
+	CI *TurnCI `json:"ci,omitempty"`
+}
+
+// TurnCI names the failed pipeline a uam turn sent back to its Thread.
+type TurnCI struct {
+	Pipeline string   `json:"pipeline"` // "#4182", the host's own number
+	URL      string   `json:"url,omitempty"`
+	Branch   string   `json:"branch"`
+	Jobs     []string `json:"jobs,omitempty"`
+	Round    int      `json:"round"`
+	Of       int      `json:"of"`
+}
+
+// WebCILoop is what the failed-pipeline loop remembers of a Thread: the
+// rounds it sent since the owner's last message, and the failed pipelines it
+// sent back, so a restart never sends one again.
+type WebCILoop struct {
+	Rounds int      `json:"rounds,omitempty"`
+	Sent   []string `json:"sent,omitempty"`
 }
 
 // TurnWoke names a started Thread whose end note a uam wake turn delivered.
@@ -527,6 +547,7 @@ type WebState struct {
 	SteeredPeers []SteeredPeer    `json:"steered_peers,omitempty"`
 	ChildNotes   []WebChildNote   `json:"child_notes,omitempty"`
 	ChildThreads []WebChildThread `json:"child_threads,omitempty"`
+	CILoop       *WebCILoop       `json:"ci_loop,omitempty"`
 	// RoutineID is the routine whose run created this Task; empty
 	// otherwise.
 	RoutineID string `json:"routine_id,omitempty"`
@@ -861,6 +882,9 @@ type WebSettings struct {
 	// UAMToolsOnDemand loads the rarely used uam tools through the provider's
 	// tool search instead of sending them with every request. Off when absent.
 	UAMToolsOnDemand bool `json:"uam_tools_on_demand,omitempty"`
+	// CIFixLoop sends a Thread's failed pipeline back to it as a uam turn
+	// (ci_loop.go). Off when absent.
+	CIFixLoop bool `json:"ci_fix_loop,omitempty"`
 	// ThreadMessages lets Threads message each other (uam_send). Off when
 	// absent.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

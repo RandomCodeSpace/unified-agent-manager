@@ -22,8 +22,8 @@ func (m *Manager) observeTurnTimingLocked(s *webSession, state agentapi.TurnStat
 		if err != nil {
 			return nil
 		}
-		timing := TurnTiming{ID: id, UserItemID: s.pendingTimingUser, StartedAt: m.now(), State: StateWorking, Peer: s.peerArm, Woke: s.wokeArm}
-		s.pendingTimingUser, s.wokeArm = "", nil
+		timing := TurnTiming{ID: id, UserItemID: s.pendingTimingUser, StartedAt: m.now(), State: StateWorking, Peer: s.peerArm, Woke: s.wokeArm, CI: s.ciArm}
+		s.pendingTimingUser, s.wokeArm, s.ciArm = "", nil, nil
 		// A turn opening runs: its end is one for the creator's card, even
 		// when it opens and ends while the Thread is starting.
 		s.turnRan = !s.sendUndone

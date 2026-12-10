@@ -1369,6 +1369,26 @@ describe('started threads', () => {
     expect(within(caption).queryByRole('button')).toBeNull();
   });
 
+  test("a failed pipeline uam sent back is a process note, not the owner's message, and Show log reveals what was sent", () => {
+    const ci = {
+      pipeline: '#4182',
+      url: 'https://ci.example/p/4182',
+      branch: 'uam/fix-drain',
+      jobs: ['test-race'],
+      round: 1,
+      of: 2,
+    };
+    const { view } = show({ turnTimings: [timings[0], { ...timings[1], woke: undefined, ci }] });
+    const note = view.getByRole('note');
+    expect(note.textContent).toBe(
+      'Pipeline #4182 failed on uam/fix-drain · test-race · UAM sent the failing log back (1 of 2) Show log',
+    );
+    expect(within(note).getByRole('link', { name: '#4182' }).getAttribute('href')).toBe('https://ci.example/p/4182');
+    expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
+    fireEvent.click(within(note).getByRole('button', { name: 'Show log' }));
+    expect(note.querySelector('pre')?.textContent).toMatch(/^\[uam\] A thread you started/);
+  });
+
   test("the wake turn is a uam caption, not the owner's message", () => {
     const { view, select } = show();
     const caption = view.getByRole('note');

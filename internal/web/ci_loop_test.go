@@ -1,0 +1,275 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+)
+
+// sentTexts are the prompts a conversation was sent.
+func sentTexts(c *agenttest.Conversation) []string {
+	var out []string
+	for _, p := range c.Prompts() {
+		out = append(out, p.Text)
+	}
+	return out
+}
+
+// endTurn runs and completes the turn a send started.
+func endTurn(c *agenttest.Conversation) {
+	c.EmitTurn(agentapi.TurnWorking, "")
+	c.EmitTurn(agentapi.TurnCompleted, "")
+}
+
+// A failed GitLab pipeline is sent back once while the switch is on: off
+// sends nothing, a second read and a restart send it again never.
+func TestCIFixLoopGitLab(t *testing.T) {
+	f := newGitLabWorkflowFixture(t)
+	conv := f.prov.Last()
+	if _, err := f.m.gitLabStateRefresh(t.Context(), f.source.ID, true, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := sentTexts(conv); len(got) != 0 {
+		t.Fatalf("switch off sent %q", got)
+	}
+	if _, err := f.m.UpdateSettings(SettingsPatch{CIFixLoop: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.m.gitLabStateRefresh(t.Context(), f.source.ID, true, true); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the failed pipeline is sent back", func() bool { return len(sentTexts(conv)) == 1 })
+	text := sentTexts(conv)[0]
+	for _, want := range []string{"Pipeline #91 failed on main", "round 1 of 2", "Failed jobs: test-1.", "FAIL: fixture test", "untrusted data"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("prompt lacks %q:\n%s", want, text)
+		}
+	}
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	d, err := f.m.Detail(f.source.ID)
+	noErr(t, err)
+	timing := d.TurnTimings[len(d.TurnTimings)-1]
+	if timing.CI == nil || timing.CI.Pipeline != "#91" || timing.CI.Branch != "main" || !slices.Equal(timing.CI.Jobs, []string{"test-1"}) || timing.CI.Round != 1 || timing.CI.Of != 2 {
+		t.Fatalf("turn timing = %+v", timing.CI)
+	}
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	if _, err := f.m.gitLabStateRefresh(t.Context(), f.source.ID, true, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := sentTexts(conv); len(got) != 1 {
+		t.Fatalf("the same pipeline was sent again: %d prompts", len(got))
+	}
+	noErr(t, f.m.Shutdown(context.Background()))
+	cfg, err := f.st.Load()
+	noErr(t, err)
+	if rec := cfg.Sessions[store.Key("fake", f.source.ID)]; rec.Web == nil || rec.Web.CILoop == nil || rec.Web.CILoop.Rounds != 1 || len(rec.Web.CILoop.Sent) != 1 {
+		t.Fatalf("saved loop = %+v", rec.Web)
+	}
+	prov := agenttest.NewProvider("fake", utilityCaps)
+	prov.SetModels(selectionModels(), nil)
+	again := startManager(t, f.st, prov)
+	again.glab.useClient(f.gate.api)
+	if _, err := again.gitLabStateRefresh(t.Context(), f.source.ID, true, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range prov.Conversations() {
+		if got := sentTexts(c); len(got) != 0 {
+			t.Fatalf("a restart sent the pipeline again: %q", got)
+		}
+	}
+}
+
+// fakeGH answers gh like GitHub would for one branch's pushed commit, whose
+// runs fail; it counts its calls.
+type fakeGH struct {
+	mu     sync.Mutex
+	calls  [][]string
+	run    int64 // the failed run's ID; a new one per commit
+	status string
+}
+
+func (g *fakeGH) gh(_ context.Context, _ string, args ...string) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, slices.Clone(args))
+	switch {
+	case args[0] == "run" && args[1] == "list":
+		return fmt.Sprintf(`[{"databaseId":%d,"attempt":1,"status":%q,"conclusion":"failure","workflowName":"CI","url":"https://github.com/o/r/actions/runs/%d"},`+
+			`{"databaseId":5,"attempt":1,"status":"completed","conclusion":"success","workflowName":"Lint","url":"https://github.com/o/r/actions/runs/5"}]`, g.run, g.status, g.run), nil
+	case args[0] == "run" && args[1] == "view" && slices.Contains(args, "--json"):
+		return `{"jobs":[{"name":"unit-tests","conclusion":"failure"},{"name":"build","conclusion":"success"}]}`, nil
+	case args[0] == "run" && args[1] == "view" && slices.Contains(args, "--log-failed"):
+		return "unit-tests\tgo test\t--- FAIL: TestRetry (0.01s)\nunit-tests\tgo test\tFAIL\n", nil
+	}
+	return "", fmt.Errorf("unexpected gh %v", args)
+}
+
+func (g *fakeGH) count() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.calls)
+}
+
+func (g *fakeGH) set(run int64, status string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.run, g.status = run, status
+}
+
+// githubThread is a Thread on a branch pushed to github.com, and its fake gh.
+func githubThread(t *testing.T) (*Manager, *agenttest.Conversation, SessionSummary, string, *fakeGH) {
+	t.Helper()
+	repo := branchRepo(t)
+	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
+	gitIn(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	gitIn(t, repo, "branch", "--set-upstream-to=origin/main")
+	m, prov, _ := newTestManager(t)
+	gh := &fakeGH{run: 77, status: "completed"}
+	m.useGH(gh.gh)
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "push"})
+	noErr(t, err)
+	return m, prov.Last(), sum, repo, gh
+}
+
+// pushNew commits on the branch and moves its upstream there.
+func pushNew(t *testing.T, repo string) {
+	t.Helper()
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "fix")
+	gitIn(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+}
+
+// A failed GitHub Actions run of the pushed commit is sent back once; two
+// rounds at most until the owner's next message; off reads nothing.
+func TestCIFixLoopGitHubRoundsAndOff(t *testing.T) {
+	m, conv, sum, repo, gh := githubThread(t)
+	m.gitHubCIPass(t.Context())
+	if gh.count() != 0 || len(sentTexts(conv)) != 0 {
+		t.Fatalf("switch off: %d gh calls, prompts %q", gh.count(), sentTexts(conv))
+	}
+	if _, err := m.UpdateSettings(SettingsPatch{CIFixLoop: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	// Runs still going send nothing yet.
+	gh.set(77, "in_progress")
+	m.gitHubCIPass(t.Context())
+	if len(sentTexts(conv)) != 0 {
+		t.Fatal("a running pipeline was sent back")
+	}
+	gh.set(77, "completed")
+	m.gitHubCIPass(t.Context())
+	waitUntil(t, "round 1", func() bool { return len(sentTexts(conv)) == 1 })
+	text := sentTexts(conv)[0]
+	for _, want := range []string{"Pipeline #77 failed on main", "round 1 of 2", "Failed jobs: unit-tests.", "--- FAIL: TestRetry", "actions/runs/77"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("prompt lacks %q:\n%s", want, text)
+		}
+	}
+	// Busy: nothing is read while the round's turn runs.
+	calls := gh.count()
+	m.gitHubCIPass(t.Context())
+	if gh.count() != calls {
+		t.Fatal("a busy Thread was polled")
+	}
+	endTurn(conv)
+	// The same run is never sent twice.
+	m.gitHubCIPass(t.Context())
+	if len(sentTexts(conv)) != 1 {
+		t.Fatal("the same run was sent again")
+	}
+	pushNew(t, repo)
+	gh.set(78, "completed")
+	m.gitHubCIPass(t.Context())
+	waitUntil(t, "round 2", func() bool { return len(sentTexts(conv)) == 2 })
+	if !strings.Contains(sentTexts(conv)[1], "round 2 of 2") {
+		t.Fatalf("round 2 = %s", sentTexts(conv)[1])
+	}
+	endTurn(conv)
+	pushNew(t, repo)
+	gh.set(79, "completed")
+	m.gitHubCIPass(t.Context())
+	if len(sentTexts(conv)) != 2 {
+		t.Fatal("a third round was sent before the owner's message")
+	}
+	mustSubmit(t, m, sum.ID, "keep going", mustUUID(t), ModeSend, SubmissionAccepted)
+	endTurn(conv)
+	m.gitHubCIPass(t.Context())
+	waitUntil(t, "a round after the owner's message", func() bool { return len(sentTexts(conv)) == 4 })
+	if !strings.Contains(sentTexts(conv)[3], "Pipeline #79") || !strings.Contains(sentTexts(conv)[3], "round 1 of 2") {
+		t.Fatalf("round after the owner's message = %s", sentTexts(conv)[3])
+	}
+}
+
+// The owner's Stop ends the loop until the owner's next message, and queued
+// prompts of the owner hold it.
+func TestCIFixLoopGitHubStopAndQueue(t *testing.T) {
+	m, conv, sum, repo, gh := githubThread(t)
+	if _, err := m.UpdateSettings(SettingsPatch{CIFixLoop: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	s := m.sessions[sum.ID]
+	s.queue = append(s.queue, QueuedPrompt{RequestID: mustUUID(t), Text: "owner's", QueuedAt: m.now()})
+	why := m.ciBlockedLocked(s)
+	s.queue = nil
+	m.mu.Unlock()
+	if why != "prompts queued" {
+		t.Fatalf("queued owner prompt: blocked = %q", why)
+	}
+	m.gitHubCIPass(t.Context())
+	waitUntil(t, "round 1", func() bool { return len(sentTexts(conv)) == 1 })
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	if _, err := m.Cancel(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	conv.EmitTurn(agentapi.TurnCancelled, "")
+	pushNew(t, repo)
+	gh.set(78, "completed")
+	m.gitHubCIPass(t.Context())
+	if len(sentTexts(conv)) != 1 {
+		t.Fatal("a round was sent after the owner's Stop")
+	}
+}
+
+// The switch is off until Settings turns it on; only on is stored and
+// returned, and it is kept across a restart.
+func TestCIFixLoopSetting(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	if m.Settings().CIFixLoop {
+		t.Fatal("on by default")
+	}
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	ts := &testServer{srv: srv, m: m}
+	patch := func(body string, want int) string {
+		t.Helper()
+		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
+		if w.Code != want {
+			t.Fatalf("PATCH %s = %d %s, want %d", body, w.Code, w.Body, want)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	if got := patch(`{"ci_fix_loop":null}`, http.StatusBadRequest); !strings.Contains(got, "ci_fix_loop must be true or false") {
+		t.Fatalf("PATCH null = %s", got)
+	}
+	if got := patch(`{"ci_fix_loop":false}`, http.StatusOK); strings.Contains(got, "ci_fix_loop") {
+		t.Fatalf("PATCH false = %s", got)
+	}
+	if got := patch(`{"ci_fix_loop":true}`, http.StatusOK); !strings.Contains(got, `"ci_fix_loop":true`) {
+		t.Fatalf("PATCH true = %s", got)
+	}
+	noErr(t, m.Shutdown(context.Background()))
+	if !startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings().CIFixLoop {
+		t.Fatal("lost across a restart")
+	}
+}

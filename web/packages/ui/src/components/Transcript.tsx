@@ -16,7 +16,15 @@ import {
 import { isRealUserTurn, turnState } from '../lib/turnState';
 import { SessionContext, WorkdirContext } from './common';
 import { LiveSubagents, useLiveSubagentIds, useScope, useSubagentReplies } from './Subagents';
-import { CHECK_GATE_PROMPT, ChildCard, UAM_NOTES, WakeCaption, cardedNote, noteParts } from './transcript/childThread';
+import {
+  CHECK_GATE_PROMPT,
+  CICaption,
+  ChildCard,
+  UAM_NOTES,
+  WakeCaption,
+  cardedNote,
+  noteParts,
+} from './transcript/childThread';
 import { Thinking, Turn, UserBubble } from './transcript/messages';
 import { QuestionBlock } from './transcript/question';
 import { SettledTurn } from './transcript/settledTurn';
@@ -204,6 +212,10 @@ export const Transcript = memo(function Transcript({
           t.woke?.length && t.user_item_id ? [[t.user_item_id, t] as const] : [],
         ),
   );
+  // The turns uam started to send a failed pipeline back, by their prompt's item.
+  const ciTurns = new Map<string, TurnTiming>(
+    agentId ? [] : turnTimings.flatMap((t) => (t.ci && t.user_item_id ? [[t.user_item_id, t] as const] : [])),
+  );
   const streamingId = working ? liveItems.at(-1)?.id : undefined;
   const replyEnd = useMemo(() => replyEnds(identityItems, turnTimings, working), [identityItems, turnTimings, working]);
   const subagentOf = useCallback((item: Item) => (inline ? byParent.get(item.id) : undefined), [inline, byParent]);
@@ -323,6 +335,13 @@ export const Transcript = memo(function Transcript({
     const woke = wakes.get(entry.item.id);
     if (woke) {
       out.push(<WakeCaption key={`wake-${entry.item.id}`} timing={woke} className={arrival(entry.item.id)} />);
+      return;
+    }
+    const ci = ciTurns.get(entry.item.id);
+    if (ci) {
+      out.push(
+        <CICaption key={`ci-${entry.item.id}`} timing={ci} text={entry.item.text} className={arrival(entry.item.id)} />,
+      );
       return;
     }
     // The check gate's prompt: its note in the turn before says it was sent.

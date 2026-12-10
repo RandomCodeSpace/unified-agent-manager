@@ -361,6 +361,9 @@ func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, ba
 		m.gitlab.mu.Lock()
 		m.gitlab.cache[cacheKey] = out
 		m.gitlab.mu.Unlock()
+		if out.Error == "" && m.Settings().CIFixLoop {
+			m.sendGitLabFailure(ctx, id, gate, out)
+		}
 	}
 	return out, nil
 }
