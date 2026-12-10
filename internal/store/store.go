@@ -413,10 +413,11 @@ type TodoCounts struct {
 // WebContext is a conversation's context usage report, the fields of
 // agentapi.Context.
 type WebContext struct {
-	Used   int64 `json:"used"`
-	Limit  int64 `json:"limit"`
-	Prompt int64 `json:"prompt,omitempty"`
-	Cached int64 `json:"cached,omitempty"`
+	Used           int64     `json:"used"`
+	Limit          int64     `json:"limit"`
+	Prompt         int64     `json:"prompt,omitempty"`
+	Cached         int64     `json:"cached,omitempty"`
+	CacheExpiresAt time.Time `json:"cache_expires_at,omitzero"`
 }
 
 type WebChildNote struct {

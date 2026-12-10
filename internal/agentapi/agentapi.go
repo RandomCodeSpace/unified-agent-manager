@@ -699,12 +699,14 @@ type ContextSize struct {
 // Context is the provider's latest live usage report, not a token estimate.
 // Prompt is the input tokens of the latest main-agent model call and Cached
 // how many of them the provider read from its cache; both are 0 until a
-// call reports them.
+// call reports them. CacheExpiresAt is when the prompt cache that call left
+// expires, zero when that is not known.
 type Context struct {
-	Used   int64 `json:"used"`
-	Limit  int64 `json:"limit"`
-	Prompt int64 `json:"prompt,omitempty"`
-	Cached int64 `json:"cached,omitempty"`
+	Used           int64     `json:"used"`
+	Limit          int64     `json:"limit"`
+	Prompt         int64     `json:"prompt,omitempty"`
+	Cached         int64     `json:"cached,omitempty"`
+	CacheExpiresAt time.Time `json:"cache_expires_at,omitzero"`
 }
 
 // Usage is what a conversation consumed. AIUnits is its total so far, main

@@ -36,7 +36,7 @@ Errors are `{"error": "<message>"}` with a 4xx/5xx status.
 | `POST /api/sessions` | `{"provider", "project_id", "name"?, "model"?, "effort"?, "context_window"?, "mode"?, "place"?, "prompt"?, "request_id"?}` | 201 `SessionSummary` |
 | `GET /api/sessions/{id}` | – | `SessionDetail` |
 | `PATCH /api/sessions/{id}` | `{"name", …}` | `SessionSummary` |
-| `POST /api/sessions/{id}/prompt` | `{"text", "request_id", "files"?, "attachments"?}` | 202 `Submission` |
+| `POST /api/sessions/{id}/prompt` | `{"text", "request_id", "files"?, "attachments"?, "compact_first"?}` | 202 `Submission` |
 | `POST /api/sessions/{id}/cancel` | – | 202 `SessionSummary` |
 | `POST /api/sessions/{id}/close` | – | `SessionSummary` |
 | `POST /api/sessions/{id}/interactions/{iid}` | `Answer` | `Interaction`; 409 already resolved; 410 expired |

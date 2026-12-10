@@ -8,6 +8,7 @@ covers:
   - internal/adapter/copilot/quota.go
   - internal/adapter/copilot/token_usage.go
   - internal/adapter/copilot/limit_prediction.go
+  - internal/web/compact_first.go
   - web/e2e/settings-usage.spec.ts
   - web/e2e/settings-background-ai.spec.ts
 ---
@@ -77,6 +78,46 @@ agent does and adds a quiet "· Compacting in background" (words only, no
 ring), until the compaction completes or the turn ends. The summary then
 carries `compacting_background: true` in place of `compacting`, also live
 only.
+
+## Compact first
+
+A model keeps the start of the conversation in a prompt cache for a while
+after each call (30 minutes on the Copilot models that report it). Once
+that cache has expired, the next message sends the whole context at full
+price again, so that is the cheapest moment to compact. UAM never does
+this by itself: you choose it for each message.
+
+With **Compact first** on, Send first compacts the conversation, as
+`/compact` does, and then sends the message. It costs what a compaction
+costs: the summary forgets older detail, and the message waits until the
+compaction ends.
+
+- **When it is offered.** The prompt cache of the Thread's last model call
+  has expired, no turn is running and no message waits, and the context is
+  at or above half the model's window (a smaller one does not pay the
+  compaction back). Copilot reports the expiry with each model call; for a
+  Copilot model that reports none UAM takes the call's time plus 30
+  minutes. A custom model that reports none is never offered it. The
+  offer starts when the time comes, with no reload, also on a Thread whose
+  conversation closed while it was idle.
+- **While it compacts.** The message waits in the queue ("1 waiting · Sent
+  after compacting"), saved before the service answers, so a closed
+  browser or a reload loses nothing. The Thread reads "Compacting the
+  conversation". You can edit or remove the waiting message. Stop holds
+  it: the queue pauses with the message in it, and a compaction that has
+  started still finishes. After a restart of UAM the message is still in
+  the queue, paused.
+- **If the compaction fails**, the message is sent anyway and a notice in
+  the conversation says so.
+
+The service takes `compact_first: true` on `POST
+/api/sessions/{id}/prompt` and ignores it while a turn runs or messages
+wait: a queued or steered message cannot compact first. The Thread
+summary carries `compact_first_at`, the cache expiry, while the offer
+stands, and the expiry itself as `context.cache_expires_at`. Session
+stats count the messages sent while it was on offer
+(`uam.compact_first_offered`) and those sent with it
+(`uam.compact_first_used`).
 
 ## Memory across compactions
 
@@ -343,7 +384,8 @@ and their end notes, forks, rewinds, hunk reverts, settles (by you,
 auto-settle, merged work or review), branches removed once merged
 (`merged_removed`) and Threads whose commits were kept because no merge
 could be proven (`merged_kept`, once per Thread per run of uam), archives, budgets set and reached, handoffs,
-trail notes, suggested replies shown, manual compactions, notices by kind
+trail notes, suggested replies shown, manual compactions, messages sent
+while Compact first was on offer and with it, notices by kind
 and pushes, CLI updates, update failures and restarts, terminals
 opened, and background command outputs opened; with the Utility log's calls by purpose and outcome (abstained and
 invalid Decide answers too) over the days it keeps, and routine runs by

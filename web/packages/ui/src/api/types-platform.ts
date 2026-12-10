@@ -117,6 +117,8 @@ export interface ContextUsage {
   limit: number;
   prompt?: number;
   cached?: number;
+  /** When the prompt cache the latest main-agent call left expires; absent when that is not known. */
+  cache_expires_at?: string;
 }
 
 /** Native occupied counts and capacity; buffer overlaps the output and compaction reservations. */

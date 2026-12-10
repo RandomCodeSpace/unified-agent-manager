@@ -988,6 +988,7 @@ export const SUMMARY_KEYS = Object.keys({
   compacting: 1,
   compacting_background: 1,
   compact_threshold: 1,
+  compact_first_at: 1,
   stop_reason: 1,
   failure_kind: 1,
   queued: 1,

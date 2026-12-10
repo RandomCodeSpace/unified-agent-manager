@@ -3,8 +3,10 @@ package copilot
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
@@ -103,4 +105,25 @@ func TestUtilityTokenUsageKeepsCustomModelAndCache(t *testing.T) {
 		}
 	}
 	t.Fatal("main BYOK usage lost its custom model ID")
+}
+
+func TestCacheExpiryIsTheReportedTimeElseHalfAnHourExceptForACustomModel(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 30, 19, 54, 43, 0, time.UTC)
+	reported := at.Add(5 * time.Minute)
+	for name, tc := range map[string]struct {
+		at   time.Time
+		d    rpc.AssistantUsageData
+		want time.Time
+	}{
+		"reported":                     {at, rpc.AssistantUsageData{CacheExpiresAt: &reported}, reported},
+		"reported by a custom model":   {at, rpc.AssistantUsageData{CacheExpiresAt: &reported, IsByok: copilot.Bool(true)}, reported},
+		"not reported":                 {at, rpc.AssistantUsageData{}, at.Add(30 * time.Minute)},
+		"not reported, a custom model": {at, rpc.AssistantUsageData{IsByok: copilot.Bool(true)}, time.Time{}},
+		"an event with no time":        {time.Time{}, rpc.AssistantUsageData{}, time.Time{}},
+	} {
+		if got := cacheExpiry(tc.at, &tc.d); !got.Equal(tc.want) {
+			t.Errorf("%s: expiry %v, want %v", name, got, tc.want)
+		}
+	}
 }

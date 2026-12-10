@@ -356,7 +356,11 @@ function ComposerView({
   );
   const backgroundRunning =
     session.subagents_running > 0 || (session.background_tasks_running ?? 0) > 0 || childrenRunning;
-  const stopShown = !subagent && (live || backgroundRunning || session.execution?.objective?.status === 'active');
+  // A message waiting for its compaction (Compact first) can be stopped: it stays in the queue, paused.
+  const compactingFirst = !!queue[0]?.compact_first && !session.queue_paused;
+  const stopShown =
+    !subagent &&
+    (live || backgroundRunning || compactingFirst || session.execution?.objective?.status === 'active');
   const stopRefocus = useRef(false);
   const stopButton = useRef<HTMLButtonElement>(null);
   // The text box is disabled while the cancel request runs, so the mark waits for both the turn's end and the request.

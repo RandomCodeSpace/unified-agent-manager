@@ -123,6 +123,10 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		}
 		// The account's quotas as of this call, a subagent's included.
 		c.p.noteQuota(d.QuotaSnapshots)
+		if agentID == "" {
+			// Reported with the next context report.
+			c.usage.CacheExpiresAt = cacheExpiry(ev.Timestamp, d)
+		}
 		if agentID == "" && d.Model != "" {
 			c.turnModel = d.Model
 			if d.IsByok != nil && *d.IsByok {

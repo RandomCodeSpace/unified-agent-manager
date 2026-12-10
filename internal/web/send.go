@@ -43,6 +43,9 @@ type turnInput struct {
 	// owner marks a message Submit takes: the card of the Thread that
 	// started this one logs it (childMessageLocked).
 	owner bool
+	// compactFirst has the conversation compacted before the prompt is
+	// sent (compact_first.go).
+	compactFirst bool
 }
 
 // stopMarkOf reads s's stop sequence for an owner action, before the action
@@ -86,7 +89,7 @@ func (m *Manager) Submit(id string, req PromptRequest) (Submission, error) {
 	if err := m.refuseSignedOut(s, req.Settings); err != nil {
 		return Submission{}, err
 	}
-	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true}, req.RequestID, mode)
+	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst}, req.RequestID, mode)
 }
 
 var errTurnRunning = newError(http.StatusConflict, "a turn is already running in this session")
@@ -137,7 +140,14 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	}
 	m.mu.Lock()
 	state, conv := s.state(), s.conv
-	willQueue := mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
+	if from := s.compactFirstFrom(); in.owner && !from.IsZero() && !m.now().Before(from) {
+		m.count("compact_first_offered")
+	}
+	// A prompt that joins a running turn or waits behind another cannot
+	// compact first: only one a quiet Thread would send at once does. It
+	// waits in the queue, saved, while the drain compacts.
+	in.compactFirst = in.compactFirst && !busy(state) && s.queueSending == nil && len(s.queue) == 0
+	willQueue := in.compactFirst || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
 	current := PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}
 	selection := current
 	if in.command == "" {
@@ -183,7 +193,11 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	// Behind queued prompts that are about to be sent, a queued prompt waits
 	// its turn even when no turn is running.
 	case willQueue:
-		m.count("prompt_queued")
+		if in.compactFirst {
+			m.count("compact_first_used")
+		} else {
+			m.count("prompt_queued")
+		}
 		m.countLargeText(in.text, uploads)
 		sub, err := m.enqueueLocked(s, in, uploads, reqID)
 		m.mu.Unlock()

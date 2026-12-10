@@ -191,7 +191,10 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 			}
 		}
 	}
-	if !foreground && len(agents)+len(shells) == 0 && !stopCreator {
+	// A prompt that waits for its compaction is work to stop: the queue it
+	// waits in is paused below, and it keeps its words.
+	compactFirst := len(s.queue) > 0 && s.queue[0].CompactFirst && !s.queuePaused
+	if !foreground && len(agents)+len(shells) == 0 && !stopCreator && !compactFirst {
 		m.mu.Unlock()
 		return false, nil
 	}

@@ -137,6 +137,8 @@ export interface QueuedPrompt {
   settings?: PromptSettings;
   /** Set for another Thread's message, or the reply to this Thread's. */
   from?: TurnPeer;
+  /** Set while the message waits for the compaction its owner asked for (Compact first). */
+  compact_first?: boolean;
 }
 
 export type PeerStatus =
