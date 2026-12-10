@@ -142,21 +142,19 @@ func (s nativeErrorSession) WorkspaceDiff(context.Context) (*rpc.WorkspaceDiffRe
 	return nil, s.err
 }
 
-func TestNativeChangesMissingMethodIsUnsupportedButTransportFailureIsNot(t *testing.T) {
+func TestNativeChangesFailureIsNotUnsupported(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name        string
-		err         error
-		unsupported bool
+		name string
+		err  error
 	}{
-		{"missing RPC", &copilot.RPCError{Code: -32601, Message: "missing"}, true},
-		{"non-32601 RPC error", &copilot.RPCError{Code: -32000, Message: "Unhandled method session.workspaces.diff"}, false},
-		{"transport", errors.New("connection lost: method not found in transport log"), false},
+		{"RPC error", &copilot.RPCError{Code: -32000, Message: "Unhandled method session.workspaces.diff"}},
+		{"transport", errors.New("connection lost: method not found in transport log")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &conversation{sess: nativeErrorSession{err: tc.err}}
 			_, err := c.Diff(context.Background())
-			if errors.Is(err, agentapi.ErrUnsupported) != tc.unsupported {
+			if err == nil || errors.Is(err, agentapi.ErrUnsupported) {
 				t.Fatalf("native error = %v", err)
 			}
 		})

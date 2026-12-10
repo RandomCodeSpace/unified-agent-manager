@@ -2,7 +2,6 @@ package copilot
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -10,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
@@ -147,9 +145,6 @@ func (c *conversation) nativeDiff(ctx context.Context) ([]agentapi.FileDiff, err
 	}
 	result, err := sess.WorkspaceDiff(ctx)
 	if err != nil {
-		if rpcErr, ok := errors.AsType[*copilot.RPCError](err); ok && rpcErr.Code == -32601 {
-			return nil, fmt.Errorf("%w: this Copilot runtime does not support native session changes", agentapi.ErrUnsupported)
-		}
 		return nil, err
 	}
 	if result == nil {
