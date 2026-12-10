@@ -850,6 +850,9 @@ type WebSettings struct {
 	// CheckGate runs a Project's check command after a turn that edited
 	// files and sends a failure back to the agent. Off when absent.
 	CheckGate bool `json:"check_gate,omitempty"`
+	// FailureRetry continues a turn that failed on a rate limit or a full
+	// context by itself. Off when absent.
+	FailureRetry bool `json:"failure_retry,omitempty"`
 	// ThreadMessages lets Threads message each other (uam_send). Off when
 	// absent.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

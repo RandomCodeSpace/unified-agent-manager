@@ -1221,6 +1221,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'github_mcp' &&
           key !== 'tool_programs' &&
           key !== 'check_gate' &&
+          key !== 'failure_retry' &&
           key !== 'thread_messages' &&
           key !== 'autopilot' &&
           key !== 'gitlab_auto_investigate' &&
@@ -1316,6 +1317,12 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         if (typeof body.check_gate !== 'boolean') return fail(400, 'check_gate must be true or false');
         const { check_gate: _, ...rest } = st.settings;
         st.settings = body.check_gate ? { ...rest, check_gate: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.failure_retry !== undefined) {
+        if (typeof body.failure_retry !== 'boolean') return fail(400, 'failure_retry must be true or false');
+        const { failure_retry: _, ...rest } = st.settings;
+        st.settings = body.failure_retry ? { ...rest, failure_retry: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.tool_programs !== undefined) {

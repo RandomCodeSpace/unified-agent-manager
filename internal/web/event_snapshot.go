@@ -69,6 +69,7 @@ func snapshotSummary(summary SessionSummary) SessionSummary {
 	summary.Sandbox = snapshotValue(summary.Sandbox)
 	summary.Ask = snapshotValue(summary.Ask)
 	summary.Diff = snapshotValue(summary.Diff)
+	summary.Retry = snapshotValue(summary.Retry)
 	summary.GitPending = snapshotValue(summary.GitPending)
 	summary.Execution = snapshotValue(summary.Execution)
 	if summary.Execution != nil {
@@ -89,13 +90,13 @@ func sameSummary(a, b *SessionSummary) bool {
 	if !samePtrFunc(a.Skills, b.Skills, func(x, y *[]string) bool { return sameSlice(*x, *y) }) ||
 		!samePtr(a.Context, b.Context) || !samePtrFunc(a.Usage, b.Usage, func(x, y *agentapi.Usage) bool { return sameFloat(x.AIUnits, y.AIUnits) && *x == *y }) ||
 		!samePtrFunc(a.Budget, b.Budget, sameBudget) || !samePtr(a.Handoff, b.Handoff) || !samePtr(a.Sandbox, b.Sandbox) ||
-		!samePtr(a.Ask, b.Ask) || !samePtr(a.Diff, b.Diff) || !samePtr(a.GitPending, b.GitPending) || !samePtrFunc(a.Execution, b.Execution, sameExecution) ||
+		!samePtr(a.Ask, b.Ask) || !samePtr(a.Diff, b.Diff) || !samePtr(a.Retry, b.Retry) || !samePtr(a.GitPending, b.GitPending) || !samePtrFunc(a.Execution, b.Execution, sameExecution) ||
 		!samePtrFunc(a.Capabilities.DecisionModels, b.Capabilities.DecisionModels, func(x, y *[]agentapi.DecisionModelChoice) bool { return sameSlice(*x, *y) }) {
 		return false
 	}
 	x, y := *a, *b
-	x.Skills, x.Context, x.Usage, x.Budget, x.Handoff, x.Sandbox, x.Ask, x.Diff, x.GitPending, x.Execution = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
-	y.Skills, y.Context, y.Usage, y.Budget, y.Handoff, y.Sandbox, y.Ask, y.Diff, y.GitPending, y.Execution = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+	x.Skills, x.Context, x.Usage, x.Budget, x.Handoff, x.Sandbox, x.Ask, x.Diff, x.GitPending, x.Execution, x.Retry = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+	y.Skills, y.Context, y.Usage, y.Budget, y.Handoff, y.Sandbox, y.Ask, y.Diff, y.GitPending, y.Execution, y.Retry = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
 	x.Capabilities.DecisionModels, y.Capabilities.DecisionModels = nil, nil
 	return x == y
 }

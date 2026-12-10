@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -589,5 +590,43 @@ func TestAimockUpstreamFailure(t *testing.T) {
 				t.Fatalf("model calls after recovery = %+v", chats[len(failed):])
 			}
 		})
+	}
+}
+
+// A turn failed on a rate limit takes a continuation prompt: the failure is
+// classed rate_limit, and the next model call carries the failed turn's
+// prompt in its history with the continuation as the new last message, so
+// uam's automatic retry never needs to replay the prompt (failure_retry.go).
+func TestAimockContinueAfterRateLimit(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	limited := mockFixture{"match": map[string]any{"userMessage": "count the files"}, "response": map[string]any{"error": map[string]any{"message": "mock rate limit", "type": "rate_limit_error"}, "status": 429}}
+	mock := startAimock(t, []mockFixture{reply("Continue where you stopped", "Continued."), limited})
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
+	turn := th.send(t, ctx, "count the files")
+	if turn.State != agentapi.TurnFailed || turn.Failure == nil || turn.Failure.Kind != agentapi.ErrorRateLimit {
+		t.Fatalf("turn = %+v failure %+v, want failed as rate_limit", turn, turn.Failure)
+	}
+	failed := len(mock.chats(t))
+	if turn := th.send(t, ctx, "Continue where you stopped; the last turn failed with rate_limit."); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("continuation = %+v", turn)
+	}
+	chats := mock.chats(t)
+	if len(chats) != failed+1 {
+		t.Fatalf("model calls = %d, want %d", len(chats), failed+1)
+	}
+	var users []string
+	for _, msg := range chats[failed].Body.Messages {
+		if msg["role"] == "user" {
+			users = append(users, fmt.Sprint(msg["content"]))
+		}
+	}
+	last := users[len(users)-1]
+	if !strings.Contains(last, "Continue where you stopped") || !slices.ContainsFunc(users[:len(users)-1], func(u string) bool { return strings.Contains(u, "count the files") }) {
+		t.Fatalf("continuation call's user messages = %q", users)
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(users), func(u string) bool { return !strings.Contains(u, "count the files") })); n != 1 {
+		t.Fatalf("the failed prompt is in the history %d times, want once", n)
 	}
 }

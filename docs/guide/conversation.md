@@ -613,6 +613,25 @@ the queue. Your next message, settling or deleting the Thread cancels a
 check still running. The command runs for at most 10 minutes, without
 UAM's own environment variables.
 
+## Failure recovery
+
+With **Retry failed turns** on (Settings → Conversation, off by default),
+UAM continues a turn that failed for a reason waiting fixes:
+
+- **Rate limit**: after 30 seconds, then 2 and 5 minutes, at most 3 times
+  in a row. The failure notice counts down: "Rate limit reached. Retrying
+  in 2m (1 of 3)."
+- **Context full**: UAM compacts the conversation, then continues once.
+
+The continuation is a message from UAM, "Continue where you stopped; the
+last turn failed with rate_limit.", never your message again: the
+conversation still holds it. Messages you queued before the failure follow
+it. A completed turn or a message of yours starts the count again. Your
+next message, Stop, settling or archiving the Thread, or its budget
+reached cancels a retry that waits. Past the last retry, or with the
+setting off, the Thread stays failed with its queue paused, as before. A
+retry that waits does not survive a UAM restart.
+
 ## Suggested reply
 
 When a turn completes with a reply that asks you

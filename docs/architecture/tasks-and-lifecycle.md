@@ -10,6 +10,7 @@ covers:
   - internal/web/stage.go
   - internal/web/delete.go
   - internal/web/check_gate.go
+  - internal/web/failure_retry.go
   - internal/web/projects.go
   - internal/web/badge.go
   - internal/web/import.go
@@ -359,6 +360,37 @@ resets `gateRounds`; settling, archiving and deleting cancel it too.
 | `GET /api/check-commands` | – | `{"<project id>": {"command", "found_in"}}` for each Project (not No Project) whose folder names a check command |
 | `PATCH /api/projects/{id}` | `{"check_command"}` | `Project` with `check_command`; `""` clears it; 400 over 1024 bytes, a backtick or a control character |
 | `PATCH /api/settings` | `{"check_gate": bool}` | `Settings`; `check_gate` is omitted while off |
+
+## Failure recovery
+
+`failure_retry.go` ([[guide/conversation#Failure recovery]]). With
+`Settings.failure_retry` on, `applyTurnLocked` arms a continuation when a
+turn fails as `rate_limit` (waits 30 s, 2 m, 5 m; three in a row) or
+`context_limit` (no wait, once) while the Thread is active, with no owner
+Stop held, no budget reached and no wrap-up. `webSession.retry` is the
+pending one (`SessionSummary.retry`: `at`, `attempt`, `of`; live only),
+`retries` counts those sent in a row, reset by a completed turn or a send
+of the owner's.
+
+When the timer fires and the Thread is still failed and open, the
+continuation goes to the head of the queue with the `uam-retry-` request
+ID prefix (`isPeerRequest`: no ledger entry, not editable, dropped on
+restart) and the queue is resumed, so prompts queued before the failure
+follow it; a `context_limit` one is `compact_first`. It is the text
+`Continue where you stopped; the last turn failed with <kind>.`, never the
+failed prompt (manager.go: a turn is never resumed or replayed). A send of
+the owner's, a queued prompt of the owner's, Stop, settle and archive drop
+a pending one.
+
+`TestAimockContinueAfterRateLimit` runs the real CLI against aimock: a 429
+turn fails as `rate_limit`, and the continuation's model call carries the
+failed prompt once in its history. aimock cannot produce a `context_limit`
+failure (its 400 context errors come back as `query`), so that path is
+covered with the fake provider only.
+
+| Method and path | Body | Result |
+|---|---|---|
+| `PATCH /api/settings` | `{"failure_retry": bool}` | `Settings`; `failure_retry` is omitted while off |
 
 ## Task defaults for new Tasks
 
