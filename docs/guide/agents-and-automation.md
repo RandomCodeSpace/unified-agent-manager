@@ -207,7 +207,7 @@ created" when the start failed) with its time, not as your
 message, and has no Edit; it names every Thread whose note the turn
 delivered, also one that ended while the turn was starting, and a branch
 made through a wake turn keeps the caption. A wake turn from before this
-version still shows its prompt. Pending notes survive restart. A child interrupted by restart leaves one end note. A creator with a wake note can resume after startup, behind any owner prompts held in its paused queue. A creator the owner stopped is not woken, and a turn that is being stopped there does not take its notes: they are kept and come with the owner's next message. Settled and archived creators receive no further notes. The new Thread's header opens its trail with
+version still shows its prompt. Pending notes survive restart. A child interrupted by restart leaves one end note. A creator with a wake note can resume after startup, behind any owner prompts held in its paused queue. A creator the owner stopped is not woken, and a turn that is being stopped there does not take its notes: they are kept and come with the owner's next message. A creator stopped at a limit (a routine's time limit, a spending limit, autopilot's credit limit), by a remote command or by an MCP server is not woken either. One whose turn ended as Stopped with no such reason, as after a second stall, is woken. Settled and archived creators receive no further notes. The new Thread's header opens its trail with
 the Thread that started it (a link back to it), and
 the API lists that Thread as `spawned_by`, which survives restarts. A Thread
 started this way does not get the tool itself. An agent can start a new

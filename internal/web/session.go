@@ -386,7 +386,7 @@ type webSession struct {
 	// the whole record passed through them. diff is the cached task-scope
 	// total; diffRunning and diffDirty schedule its recount.
 	trailTurn  time.Time
-	trailPaths map[string]bool
+	trailPaths map[[2]string]bool // agent ID ("" is the main agent), path
 	edits      map[string]time.Time
 	// created are the paths among edits that a call of the Task created,
 	// as the tool gave them: the only files a revert may remove.
