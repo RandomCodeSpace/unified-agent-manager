@@ -125,7 +125,7 @@ func TestFinalAcceptanceProjectPersistenceFailureKeepsPublishedState(t *testing.
 	if _, err := m.UpdateProject(id, "unsaved rename"); err == nil {
 		t.Fatal("unsaved rename reported success")
 	}
-	if got := m.Projects(); len(got) != 1 || got[0] != original {
+	if got := m.Projects(); len(got) != 1 || !reflect.DeepEqual(got[0], original) {
 		t.Fatalf("failed persistence changed published projects: %+v", got)
 	}
 	restore()
@@ -139,7 +139,7 @@ func TestFinalAcceptanceProjectPersistenceFailureKeepsPublishedState(t *testing.
 		t.Fatalf("rename removed project = %v", err)
 	}
 	cfg, err := st.Load()
-	if err != nil || len(cfg.WebProjects) != 0 || m.Projects()[0] != original {
+	if err != nil || len(cfg.WebProjects) != 0 || !reflect.DeepEqual(m.Projects()[0], original) {
 		t.Fatalf("removed project recreated or renamed: %+v, %v", cfg.WebProjects, err)
 	}
 }
@@ -308,7 +308,7 @@ func TestFinalAcceptanceCreateInputFailureNeverOpensProvider(t *testing.T) {
 	if _, err := m.UpdateProject(project, invalidName); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("invalid project rename = %v", err)
 	}
-	if got := m.Projects(); len(got) != 1 || got[0] != original {
+	if got := m.Projects(); len(got) != 1 || !reflect.DeepEqual(got[0], original) {
 		t.Fatalf("invalid names changed projects: %+v", got)
 	}
 	for _, tc := range []struct {

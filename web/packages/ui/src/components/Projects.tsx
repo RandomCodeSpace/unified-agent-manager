@@ -4,6 +4,7 @@ import { Suspense, lazy, useEffect, useRef, useState, type SubmitEvent } from 'r
 import {
   DEFAULT_BRANCH_PREFIX,
   describeError,
+  offers,
   isStatus,
   type BranchLinkDetection,
   type Project,
@@ -368,9 +369,11 @@ export function EditProjectDialog({
               value={link}
               onChange={(e) => setLink(e.target.value)}
             />
-            <Button variant="secondary" loading={detecting} onClick={() => void detect()}>
-              Detect from git remote
-            </Button>
+            {offers(project, 'detect_link') && (
+              <Button variant="secondary" loading={detecting} onClick={() => void detect()}>
+                Detect from git remote
+              </Button>
+            )}
           </div>
         </Field>
         {styled && (

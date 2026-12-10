@@ -70,6 +70,10 @@ type WorktreeEntry struct {
 	// commits on no remote.
 	Uncommitted int `json:"uncommitted"`
 	Unpushed    int `json:"unpushed"`
+	// Unavailable holds optionRemove while RemoveWorktree would refuse
+	// whatever the owner confirms: its Thread is working, it is not on its
+	// Thread's branch, git has it locked, or it is no longer a git worktree.
+	Unavailable []string `json:"unavailable,omitempty"`
 }
 
 // RemovedWorktree is a worktree removed on its own when its Thread settled,
@@ -176,17 +180,34 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 		e := &out.Worktrees[i]
 		wg.Go(func() { e.Branch, e.Uncommitted, e.Unpushed = worktreePending(ctx, e.Path) })
 	}
+	m.mu.Lock()
+	threads := m.worktreeThreadsLocked()
+	branches := make([]string, len(out.Worktrees))
+	for i, e := range out.Worktrees {
+		if users := threads[e.Path]; len(users) > 0 && users[0].place != nil {
+			branches[i] = users[0].place.Branch
+		}
+	}
+	m.mu.Unlock()
+	held := make([]bool, len(out.Worktrees))
+	for i, e := range out.Worktrees {
+		wg.Go(func() { held[i] = worktreeHeld(ctx, e.Path, branches[i]) })
+	}
 	wg.Wait()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	threads := m.worktreeThreadsLocked()
+	threads = m.worktreeThreadsLocked()
 	var stale []string
 	for i := range out.Worktrees {
 		e := &out.Worktrees[i]
-		if users := threads[e.Path]; len(users) > 0 {
+		users := threads[e.Path]
+		if len(users) > 0 {
 			s := users[0]
 			e.TaskID, e.ProjectID, e.Stage = s.id, s.projectID, stageName(s.stage)
 			e.Thread = clipRunes(displaytext.Sanitize(firstNonEmpty(s.name, s.title)), maxNameRunes)
+		}
+		if held[i] || slices.ContainsFunc(users, func(s *webSession) bool { return s.settleableLocked() != nil }) {
+			e.Unavailable = []string{optionRemove}
 		}
 		size, ok := m.worktrees.sizes[e.Path]
 		if ok {
@@ -363,10 +384,36 @@ func worktreePending(ctx context.Context, dir string) (branch string, uncommitte
 	if n, err := ignoredToKeep(ctx, repo.git, repo.top); err == nil {
 		uncommitted += n
 	}
+	// Without a remote there is nowhere to push (readGitPending).
+	if remotes, code, _, err := runGit(ctx, repo.git, repo.top, 64<<10, "remote"); err != nil || code != 0 || len(strings.Fields(string(remotes))) == 0 {
+		return branch, uncommitted, 0
+	}
 	if out, code, _, err := runGit(ctx, repo.git, repo.top, 64, "rev-list", "--count", "HEAD", "--not", "--remotes"); err == nil && code == 0 {
 		unpushed, _ = strconv.Atoi(strings.TrimSpace(string(out)))
 	}
 	return branch, uncommitted, unpushed
+}
+
+// worktreeHeld reports what keeps the folder at path, the worktree of a
+// Thread on branch ("" for none), from being removed whatever the owner
+// confirms: git no longer reads it as a worktree (its repository moved or
+// was deleted), git has it locked, or it is not on branch (offBranch).
+func worktreeHeld(ctx context.Context, path, branch string) bool {
+	repo, _, err := openRepo(ctx, path)
+	if err != nil {
+		return false // git could not tell: Remove says why if it fails
+	}
+	// A folder inside a repository that is no worktree of its own reads as that repository.
+	if repo == nil || realPath(repo.top) != realPath(path) {
+		return true
+	}
+	lock, code, _, err := runGit(ctx, repo.git, path, 4096, "rev-parse", "--path-format=absolute", "--git-path", "locked")
+	if err == nil && code == 0 {
+		if _, err := os.Lstat(strings.TrimSpace(string(lock))); err == nil {
+			return true
+		}
+	}
+	return offBranch(ctx, path, branch) != nil
 }
 
 // measureLocked queues paths for the background size walk.

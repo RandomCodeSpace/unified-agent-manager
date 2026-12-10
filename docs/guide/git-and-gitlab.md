@@ -83,6 +83,34 @@ so an abandoned draft leaves nothing behind.
   409 `branch_dirty` ("4 files not committed"); a new branch is allowed.
   `GET /api/projects/{id}/branches` reports both: `busy` (`{id, name}`)
   and `uncommitted`.
+- An option that cannot work is not shown. The service names them
+  (`unavailable`) with the data the picker and Settings already read, and
+  still refuses each one itself:
+  - A Project (`unavailable` in its frame) names `branch` and `switch`
+    (its folder's branch cannot change), `worktree` (no worktree can be
+    made), `worktree_remote` (none can start from origin's copy) and
+    `detect_link` (Edit project's **Detect from git remote**). A folder
+    in no repository, a repository without a commit and a bare one name
+    the first four, and the draft shows no place to choose. A Project
+    folder that is not on `HEAD` (an untracked folder inside a
+    repository) names `worktree`. Without an `origin`, or on a detached
+    `HEAD`, there is no Local/Remote toggle. Without an `origin` address
+    that gives a web link there is no **Detect from git remote**.
+  - A branch (`unavailable` on its row of `/branches`) names `switch`
+    and `worktree`. One checked out in another worktree names both; the
+    folder's own branch names `worktree`; a remote branch whose name a
+    local branch has names `worktree`, and `switch` too unless that local
+    branch tracks it. Each menu lists only the branches it can use.
+  - A listed worktree (`unavailable` on its row of `/api/worktrees`)
+    names `remove` while Remove would be refused whatever you confirm:
+    its Thread is working, it is not on its Thread's branch, git has it
+    locked (`git worktree lock`), or git no longer reads it as a worktree
+    (its repository moved or was deleted). The row then has no
+    **Remove**.
+  - What needs the network is not known beforehand and stays offered: a
+    worktree from a remote that cannot be reached, or from a branch
+    origin does not have, fails at the fetch with git's reason. So does
+    an existing branch that lacks the Project's folder.
 - A started Thread in the Project's folder switches it at once with
   `POST /api/sessions/{id}/git/branch` (`{"mode": "branch"}` or
   `{"mode": "switch", "branch": …, "remote": …}`), under the same rules,
@@ -221,14 +249,16 @@ so an abandoned draft leaves nothing behind.
   Settings named (`worktrees_dir` in `PATCH /api/settings`, still
   accepted) stay where they are and are still listed, removed on settling
   and removable here; new worktrees no longer go there.
-- **Settings → Projects & worktrees** shows where new worktrees go, the disk
+- **Settings → Projects & worktrees** shows where new worktrees go (it is
+  the Copilot CLI's rule above, so nothing there changes it), the disk
   holding the home folder (free space against a 10% line), every worktree
   uam made biggest first (from `git worktree list` of each Project's
   repository, on branches uam made, and the earlier `uam-…` folders; never a folder
   holding a Project or a Thread that is not in its own worktree, each
   listed once by the path its Thread knows)
   with its Thread,
-  stage, what is not committed or not pushed, and **Remove**, and the last
+  stage, what is not committed or not pushed (commits count as not pushed
+  only in a repository with a remote), and **Remove**, and the last
   20 worktrees removed on settling (one recreated since is listed only
   with the others), each with its Thread and branch; "merged, branch
   removed" (`branch_removed`) marks one whose branch went too. Sizes are measured in the background.

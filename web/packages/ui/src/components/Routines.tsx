@@ -3,6 +3,7 @@ import { ChevronRight, Clock, Pause, Pencil, Play, Plus, Trash2, X, Zap } from '
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import {
   describeError,
+  offers,
   modelCatalog,
   resolveTaskDefaults,
   type Project,
@@ -533,15 +534,13 @@ function RoutineDialog({
   const [minutes, setMinutes] = useState(String(routine?.max_minutes ?? 30));
   const [credits, setCredits] = useState(routine?.budget?.credits ? String(routine.budget.credits) : '');
   const [chosenPlace, setPlace] = useState<ThreadPlace>(routine?.place ?? { mode: 'current' });
-  // Without Git there is no worktree to make: the choice is off, on the Project folder.
-  const noGit = target?.no_git;
-  const place: ThreadPlace = noGit ? { mode: 'current' } : chosenPlace;
-  let placeHint = 'Each run works in the Project folder, beside the threads open there.';
-  if (noGit)
-    placeHint = `${noGit === 'not_installed' ? 'Git is not installed' : 'Not a Git repository'}: a run cannot have its own worktree.`;
-  else if (place.mode === 'worktree')
-    placeHint =
-      'Each run gets its own worktree and branch. Settling its thread removes the worktree and keeps the branch.';
+  // Where no worktree can be made there is no choice to show: a run works in the Project folder.
+  const placeable = !!target && !target.no_git && offers(target, 'worktree');
+  const place: ThreadPlace = placeable ? chosenPlace : { mode: 'current' };
+  const placeHint =
+    place.mode === 'worktree'
+      ? 'Each run gets its own worktree and branch. Settling its thread removes the worktree and keeps the branch.'
+      : 'Each run works in the Project folder, beside the threads open there.';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const choices = modelChoices(catalog, settings.hidden_models?.[providerName], model);
@@ -744,7 +743,7 @@ function RoutineDialog({
             <Note id="routine-autopilot-hint">{autopilotHint(false)}</Note>
           )}
         </div>
-        {target && (
+        {target && placeable && (
           <div className="flex flex-col gap-1">
             <span className="text-caption text-muted">Runs in</span>
             <DraftPlaceFoot routine project={target} place={place} onPlace={setPlace} />

@@ -125,6 +125,10 @@ type Project struct {
 	// record it (readDefaultBranch), read with Branch and never stored. It
 	// is empty without an origin or when git cannot tell.
 	DefaultBranch string `json:"default_branch,omitempty"`
+	// Unavailable names the options that cannot work here
+	// (projectUnavailable), so the browser leaves them out. Read with Branch
+	// and never stored.
+	Unavailable []string `json:"unavailable,omitempty"`
 	// Charts counts the charts pinned to the Project (chart_pins.go).
 	Charts int `json:"charts,omitempty"`
 	// BranchLink is an https address with {branch} where a branch name goes

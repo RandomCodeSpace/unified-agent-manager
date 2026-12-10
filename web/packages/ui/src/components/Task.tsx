@@ -15,6 +15,7 @@ import { useApi } from '../ApiContext';
 import {
   LIVE,
   describeError,
+  offers,
   provider,
   type Badge,
   type Interaction,
@@ -703,7 +704,7 @@ export function NewTaskPane({
   }));
   const onSettings = useCallback((s: SessionSummary) => setSession((d) => ({ ...d, ...s })), []);
   // Where the Thread runs: chosen at the composer's foot, applied by the first message.
-  const placeable = !project.no_git;
+  const placeable = !project.no_git && (['worktree', 'branch', 'switch'] as const).some((o) => offers(project, o));
   const [place, setPlace] = useState<ThreadPlace>({ mode: 'current' });
   const placed = placeable && place.mode !== 'current';
   // The @ picker lists the branch the Thread will run on.

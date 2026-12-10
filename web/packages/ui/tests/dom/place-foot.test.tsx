@@ -2,7 +2,8 @@
 // its own worktree; the folder is on feat/web-project-defaults-and-sidebar-revamp.
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { api, type BranchList, type SessionSummary } from '../../src/api';
+import { api, type BranchList, type SessionSummary, type Unavailable } from '../../src/api';
+import * as data from '../../src/mock/data';
 import { composer, openTask, renderApp, sidebar, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -270,5 +271,67 @@ describe('a started Thread', () => {
     const menu = await openBranches(user);
     await user.click(menu.getByRole('option', { name: /^main/ }));
     expect((await menu.findByRole('alert')).textContent).toBe('2 files not committed');
+  });
+});
+
+/** The mock with what its Project p1 cannot do. */
+function projectCannot(...unavailable: Unavailable[]) {
+  const state = data.seed();
+  state.projects = state.projects.map((p) => (p.id === 'p1' ? { ...p, unavailable } : p));
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+}
+
+describe('what the service says cannot work is not shown', () => {
+  test('a Project that offers no place shows its branch as text: no choice, no menu', async () => {
+    projectCannot('branch', 'switch', 'worktree', 'worktree_remote');
+    await draft(/unified-agent-manager/);
+    expect(screen.queryByRole('radiogroup', { name: 'Where this Thread runs' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Branch / })).toBeNull();
+    expect(screen.getByTitle(FOLDER).textContent).toBe(FOLDER);
+  });
+
+  test('without a worktree to make there is no New worktree choice; the folder keeps its branch menu', async () => {
+    projectCannot('worktree', 'worktree_remote');
+    guard({});
+    const { user } = await draft(/unified-agent-manager/);
+    expect(screen.queryByRole('radio', { name: 'New worktree' })).toBeNull();
+    const menu = await openBranches(user);
+    expect(menu.getAllByRole('option')[0].textContent).toBe(`New branch from ${FOLDER}`);
+  });
+
+  test("without origin's copy to start from there is no Local/Remote", async () => {
+    projectCannot('worktree_remote');
+    const { user } = await draft(/unified-agent-manager/);
+    await user.click(screen.getByRole('radio', { name: 'New worktree' }));
+    expect(screen.getByRole('button', { name: `Branch New branch from ${FOLDER}` })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^(Local|Remote): / })).toBeNull();
+  });
+
+  test('each menu lists only the branches it can use', async () => {
+    guard({
+      branches: [
+        { name: 'free', remote: false },
+        { name: 'in-another-worktree', remote: false, unavailable: ['switch', 'worktree'] },
+        { name: FOLDER, remote: false, unavailable: ['worktree'] },
+        { name: 'origin/free', remote: true, unavailable: ['switch', 'worktree'] },
+        { name: 'origin/new', remote: true },
+      ],
+    });
+    const names = (menu: Awaited<ReturnType<typeof openBranches>>) =>
+      menu.getAllByRole('option').map((o) => o.textContent);
+    const { user } = await draft(/unified-agent-manager/);
+    let menu = await openBranches(user);
+    expect(names(menu)).toEqual([`New branch from ${FOLDER}`, 'free', FOLDER, 'origin/new']);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('radio', { name: 'New worktree' }));
+    menu = await openBranches(user);
+    expect(names(menu)).toEqual([`New branch from ${FOLDER}`, 'free', 'origin/new']);
+  });
+
+  test('a started Thread whose folder cannot change branch shows the branch as text', async () => {
+    projectCannot('branch', 'switch', 'worktree', 'worktree_remote');
+    await openTask('t3');
+    expect(screen.queryByRole('button', { name: /^Branch / })).toBeNull();
+    expect(screen.getByTitle(FOLDER).textContent).toBe(FOLDER);
   });
 });

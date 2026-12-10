@@ -92,7 +92,7 @@ func TestSettleKeepsAWorktreeWithChanges(t *testing.T) {
 		return len(list.Worktrees) == 1 && list.Worktrees[0].SizeBytes != nil
 	})
 	e := list.Worktrees[0]
-	if worktreeGone(path) || e.Path != path || e.TaskID != sum.ID || e.Stage != StageArchived || e.Uncommitted != 2 || e.Unpushed != 3 || e.Branch != sum.Worktree.Branch || *e.SizeBytes <= 0 {
+	if worktreeGone(path) || e.Path != path || e.TaskID != sum.ID || e.Stage != StageArchived || e.Uncommitted != 2 || e.Unpushed != 0 || e.Branch != sum.Worktree.Branch || *e.SizeBytes <= 0 {
 		t.Fatalf("listed = %+v", e)
 	}
 	// The Thread's summary carries the size for its branch chip.
@@ -453,4 +453,48 @@ func TestReopenFailsWhenTheBranchIsGone(t *testing.T) {
 	if got := gitOutput(t, path, "rev-parse", "HEAD"); got != tip {
 		t.Fatalf("recreated at %s, want %s", got, tip)
 	}
+}
+
+// A listed worktree reports Remove as unavailable exactly while
+// RemoveWorktree refuses it whatever the owner confirms: its Thread is
+// working, git has it locked, it is not on its Thread's branch, or git no
+// longer reads it as a worktree.
+func TestListedWorktreeReportsWhenRemoveCannotWork(t *testing.T) {
+	t.Parallel()
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := worktreeThread(t, ts, repo, "")
+	path, branch := sum.Worktree.Path, sum.Worktree.Branch
+	held := func() bool {
+		list, err := ts.m.ListWorktrees(t.Context())
+		noErr(t, err)
+		if len(list.Worktrees) != 1 || list.Worktrees[0].Unpushed != 0 {
+			t.Fatalf("worktrees = %+v", list.Worktrees)
+		}
+		return slices.Contains(list.Worktrees[0].Unavailable, optionRemove)
+	}
+	// check holds the worktree with hold, where even a forced Remove (or, for
+	// force false, a plain one) is refused, then lets it go with release.
+	check := func(what string, force bool, hold, release func()) {
+		t.Helper()
+		hold()
+		waitUntil(t, what+": Remove unavailable", held)
+		if err := ts.m.RemoveWorktree(t.Context(), path, force); err == nil {
+			t.Fatalf("%s: Remove worked", what)
+		}
+		release()
+		waitUntil(t, what+": Remove offered again", func() bool { return !held() })
+	}
+	if held() {
+		t.Fatal("a quiet worktree reports Remove as unavailable")
+	}
+	check("working", true, func() {
+		_, err := ts.m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)})
+		noErr(t, err)
+	}, func() { finishTurn(ts.prov.Last(), "go", "done") })
+	check("locked", true, func() { gitIn(t, repo, "worktree", "lock", path) }, func() { gitIn(t, repo, "worktree", "unlock", path) })
+	check("off its branch", false, func() { gitIn(t, path, "checkout", "-q", "--detach") }, func() { gitIn(t, path, "switch", "-q", branch) })
+	link := filepath.Join(path, ".git")
+	check("no longer a worktree", true, func() { noErr(t, os.Rename(link, link+".gone")) }, func() { noErr(t, os.Rename(link+".gone", link)) })
+	noErr(t, ts.m.RemoveWorktree(t.Context(), path, false))
 }

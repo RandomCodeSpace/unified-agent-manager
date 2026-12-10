@@ -380,17 +380,13 @@ describe('routines', () => {
     expect(card.getByText('Runs in').nextElementSibling?.textContent).toBe('Project folder');
   });
 
-  test('in a project without Git the choice is off, on the Project folder, and says why', async () => {
+  test('in a project without Git there is no place to choose: a run works in the Project folder', async () => {
     const create = vi.spyOn(api, 'createRoutine');
     const { user } = renderRoutines('p2');
     await user.click(await screen.findByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
-    const folder = dialog.getByRole('radio', { name: 'Project folder' });
-    expect(folder.getAttribute('aria-checked')).toBe('true');
-    expect(dialog.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-disabled')).toBe('true');
-    expect(dialog.getByText('Not a Git repository: a run cannot have its own worktree.')).toBeTruthy();
-    await user.click(dialog.getByRole('radio', { name: 'New worktree' }));
-    expect(folder.getAttribute('aria-checked')).toBe('true');
+    expect(dialog.queryByText('Runs in')).toBeNull();
+    expect(dialog.queryByRole('radio', { name: 'New worktree' })).toBeNull();
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Tidy');
     await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Tidy the dotfiles.');
     await user.click(dialog.getByRole('button', { name: 'Create routine' }));

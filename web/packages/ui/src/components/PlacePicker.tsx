@@ -17,6 +17,7 @@ import { useApi } from '../ApiContext';
 import {
   describeError,
   LIVE,
+  offers,
   readOnly,
   type BranchList,
   type Project,
@@ -38,7 +39,9 @@ type Pick = { kind: 'new' } | { kind: 'existing'; branch: Branch };
 
 /**
  * The branch menu above its button, as light as the model picker: a search field, then a New branch row, then the Local
- * and Remote branches with their last commit's age and a check on `value`. To switch, the
+ * and Remote branches with their last commit's age and a check on `value`. A branch the service says cannot be switched
+ * to, or checked out in a new worktree, is not listed (`offers`): one checked out in another worktree, or a remote one
+ * whose name a local branch has. To switch, the
  * folder's guard is mirrored from the service: a Thread that has not finished there turns every row off, with one line
  * naming it; changed tracked files turn off only the existing branches, since a new branch takes the changes along.
  */
@@ -50,6 +53,7 @@ function BranchMenu({
   from,
   switching,
   existing,
+  noNew,
   value,
   self,
   busy,
@@ -66,6 +70,8 @@ function BranchMenu({
   switching: boolean;
   /** Existing branches can be chosen (a switch needs `branch-switch-v1`; a routine's worktree never takes one). */
   existing: boolean;
+  /** No New branch row: the folder cannot get a new branch. */
+  noNew?: boolean;
   /** The checked row: 'new', or a branch (any branch of that name when `remote` is absent). */
   value: { name: string; remote?: boolean } | 'new';
   /** The started Thread that switches its own folder: it must have finished too. */
@@ -108,10 +114,14 @@ function BranchMenu({
   const existingOff = allOff || (switching && !!data?.uncommitted);
   const q = query.trim().toLowerCase();
   const shown = useMemo(() => {
-    const all = existing ? (data?.branches ?? []).filter((b) => b.name.toLowerCase().includes(q)) : [];
+    const all = existing
+      ? (data?.branches ?? []).filter(
+          (b) => offers(b, switching ? 'switch' : 'worktree') && b.name.toLowerCase().includes(q),
+        )
+      : [];
     return [...all.filter((b) => !b.remote), ...all.filter((b) => b.remote)];
-  }, [data, q, existing]);
-  const newRow = !q;
+  }, [data, q, existing, switching]);
+  const newRow = !q && !noNew;
   const rows: { key: string; off: boolean; pick: Pick }[] = [
     ...(newRow ? [{ key: '+new', off: allOff, pick: { kind: 'new' } as Pick }] : []),
     ...shown.map((b) => ({
@@ -293,8 +303,12 @@ function BranchButton({
  * new branch's own name shows only once it exists.
  *
  * A `routine` chooses the same for each of its runs, which nobody watches: the Project folder is taken as it is (no branch
- * menu there, since a run never switches the folder the other Threads share), a worktree always gets a new branch (a run
- * never takes over an existing one), and a Project without Git turns the choice off.
+ * menu there, since a run never switches the folder the other Threads share), and a worktree always gets a new branch (a
+ * run never takes over an existing one).
+ *
+ * What the Project cannot do is not shown (`offers`): no New worktree choice where none can be made, no Local/Remote
+ * where there is no origin's copy to start from, no branch menu where the folder's branch cannot change. The caller
+ * shows no place at all for a Project that offers none of it (`placeable`).
  */
 export function DraftPlaceFoot({
   project,
@@ -305,6 +319,8 @@ export function DraftPlaceFoot({
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const worktree = place.mode === 'worktree';
+  const canNew = offers(project, 'branch');
+  const canSwitch = offers(project, 'switch');
   const from = project.branch ?? 'HEAD';
   // A worktree on an existing branch checks it out; without one it makes a new branch.
   const onBranch = worktree && !!place.branch;
@@ -331,36 +347,37 @@ export function DraftPlaceFoot({
   const name = value !== 'new' ? value.name : worktree ? `New branch from ${newFrom}` : 'New branch';
   return (
     <div data-place="" className="flex min-w-0 items-center gap-1 text-caption">
-      <Segmented
-        aria-label={routine ? 'Where each run works' : 'Where this Thread runs'}
-        value={worktree ? 'worktree' : 'current'}
-        className={routine ? undefined : 'ml-1'}
-        disabled={!!project.no_git}
-        onValueChange={(v) => {
-          if ((v === 'worktree') !== worktree) onPlace({ mode: v === 'worktree' ? 'worktree' : 'current' });
-        }}
-        items={[
-          {
-            value: 'current',
-            label: (
-              <span className="flex items-center gap-1.5">
-                <Folder aria-hidden="true" className="size-3.5 shrink-0" />
-                Project folder
-              </span>
-            ),
-          },
-          {
-            value: 'worktree',
-            label: (
-              <span className="flex items-center gap-1.5">
-                <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />
-                New worktree
-              </span>
-            ),
-          },
-        ]}
-      />
-      {(worktree || !routine) && (
+      {offers(project, 'worktree') && (
+        <Segmented
+          aria-label={routine ? 'Where each run works' : 'Where this Thread runs'}
+          value={worktree ? 'worktree' : 'current'}
+          className={routine ? undefined : 'ml-1'}
+          onValueChange={(v) => {
+            if ((v === 'worktree') !== worktree) onPlace({ mode: v === 'worktree' ? 'worktree' : 'current' });
+          }}
+          items={[
+            {
+              value: 'current',
+              label: (
+                <span className="flex items-center gap-1.5">
+                  <Folder aria-hidden="true" className="size-3.5 shrink-0" />
+                  Project folder
+                </span>
+              ),
+            },
+            {
+              value: 'worktree',
+              label: (
+                <span className="flex items-center gap-1.5">
+                  <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />
+                  New worktree
+                </span>
+              ),
+            },
+          ]}
+        />
+      )}
+      {(worktree || (!routine && (canNew || canSwitch))) && (
         <>
           <BranchButton refFn={setAnchor} open={open} onClick={() => setOpen((o) => !o)} name={name}>
             {value === 'new' ? (
@@ -377,13 +394,14 @@ export function DraftPlaceFoot({
             projectId={project.id}
             from={worktree && !onBranch ? newFrom : from}
             switching={!worktree}
-            existing={!worktree || !routine}
+            existing={worktree ? !routine : canSwitch}
+            noNew={!worktree && !canNew}
             value={value}
             onPick={pick}
           />
         </>
       )}
-      {worktree && !onBranch && (
+      {worktree && !onBranch && offers(project, 'worktree_remote') && (
         <Tip
           label={
             remote
@@ -487,7 +505,9 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
         {branchText}
       </div>
     );
-  const switchable = !readOnly(session);
+  const canNew = offers(project, 'branch');
+  const canSwitch = offers(project, 'switch');
+  const switchable = !readOnly(session) && (canNew || canSwitch);
   const pick = async (p: Pick) => {
     if (p.kind === 'existing' && !p.branch.remote && p.branch.name === branch) {
       setOpen(false);
@@ -532,7 +552,8 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
             projectId={project.id}
             from={branch}
             switching
-            existing
+            existing={canSwitch}
+            noNew={!canNew}
             value={{ name: branch, remote: false }}
             self={session}
             busy={busy}
