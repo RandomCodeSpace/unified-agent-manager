@@ -174,10 +174,9 @@ reports that the subagent finished and takes a follow-up. `failed` and
 report. An accepted or uncertain UAM follow-up makes it `running`; so does
 a new subagent turn or a task-list report of reuse by the main agent. A reused
 agent keeps its ID, original parent tool call and transcript, starts a new
-active period and clears its previous end time. The task list settles it;
-background agents return to `completed`, while synchronous agents that take
-follow-ups return to `idle`. Stale running reports and duplicate end events
-do not reopen a completed run.
+active period and clears its previous end time. The task list settles it:
+an agent that takes follow-ups returns to `idle`, any other to `completed`.
+Stale running reports and duplicate end events do not reopen a completed run.
 When a conversation closes or its runtime exits, `idle` falls back to
 `completed`.
 
@@ -196,12 +195,14 @@ fields keep their meaning; a UAM follow-up still leaves `StartedAt` at the
 previous start, so its run's `StartedAt` is the send time.
 
 `Conversation.PromptSubagent(ctx, agentID, text)` sends a follow-up to the
-exact agent instance. The main agent does not see it and no Task turn starts.
+exact agent instance. The main agent does not see the message. When the
+follow-up's run ends, Copilot wakes the main agent with the result, as for
+any background subagent (see "Subagents run in the background" below).
 Ambiguous failures wrap `ErrSubmissionUncertain` and are never resent.
 
 Copilot reads `session.tasks.list`. A subagent is `idle` only when the entry
-for its exact agent ID says `idle` with execution mode `sync`; a background
-subagent never is, because a follow-up wakes the main agent. The list is read
+for its exact agent ID says `idle`, in either execution mode (until
+2026-12-10 only `sync`, when background subagents were rare). The list is read
 after a `subagent.completed` that was not cancelled, on a new turn from a
 finished subagent, and after each `session.background_tasks_changed`. These
 reads also detect completed or idle agents reused outside UAM's composer.
@@ -222,6 +223,53 @@ Task is active, its conversation is open, it runs no turn and waits for no
 answer, and the subagent is `idle`, or when the provider cannot chat with a
 subagent. It never opens a conversation. Status changes arrive through the
 existing subagent event and detail response.
+
+## Subagents run in the background
+
+- Date: 2026-12-10
+
+A `task` call in Copilot's `sync` mode holds the main agent's turn until the
+subagent returns, so the Thread takes no message in that time except as a
+steer. The SDK and the CLI (1.0.124) have no session or agent option that
+changes the default, and the CLI's own system prompt tells the model to
+prefer `sync`; a model follows an instruction to the contrary only some of
+the time. The adapter therefore rewrites the main agent's calls in its
+pre-tool hook (`backgroundArgs`):
+
+- `task`: `mode` becomes `background`, whatever the model sent. The call
+  returns at once with the agent's ID.
+- `read_agent` with `wait: true` on a subagent that still runs: `wait`
+  becomes `false` and `timeout` is dropped, and the agent is told
+  (`AdditionalContext`) that it is woken with the result. While a waiting
+  `read_agent` holds the turn the CLI delivers no steer; a waiting `task`
+  call it moves to the background instead. Without this second rewrite a
+  model that waits right after the start would make steering worse than
+  `sync` did.
+
+A subagent's own calls (`AgentID` set) are left alone: its wait holds only
+itself. `tool.execution_start` still reports the arguments the model sent;
+the subagent's `executionMode` and the task list report the real mode.
+
+When a background subagent ends while the main agent is between turns,
+Copilot emits `subagent.completed`, then a `system.notification`
+(`agent_idle`), a `read_agent` call of its own making, and a model call in
+which the agent reads the result: a turn that no message started. The
+adapter starts that turn itself (`expectWakeLocked`) just before it reports
+the subagent's end, so no reader sees the Thread finished with a result
+unread, and ends it as completed when Copilot starts none within
+`wakeGrace` (15 s). A subagent that ends during a turn is read in that
+turn, and a synchronous one (a subagent's own child) starts none. The same
+holds when a follow-up's run ends. For a subagent the owner stopped
+(`tasks.cancel`) Copilot starts no turn, and the adapter expects none.
+
+In `internal/web`, a completed turn with subagents still running is not the
+end of the work: the creator's end note (`childEndLocked`) and the answer to
+a Thread message (`peerTurnEndLocked`) wait until the subagents have ended,
+and go with the turn that follows or, when none does, when the last one
+ends. The finished notice, Settle, Archive, routines and budgets already
+read `subagents_running`. The queue is not held: a queued message is sent
+when the turn ends, while the subagents run. The summary's `state` stays
+`completed` in that time; a client shows Working from `subagents_running`.
 
 ## Tool calls, thinking and approvals in the turn
 

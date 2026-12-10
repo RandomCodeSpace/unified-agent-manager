@@ -120,6 +120,8 @@ func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
 		"Load the uam skill before you show the owner a file, image, diagram or chart, start another Thread, or start subagents.",
 		// Delegation means subagents; a new Thread only on the owner's explicit ask.
 		"When the owner says delegate, parallelize, split the work or use agents, start Copilot subagents with the task tool: they run inside this Thread.",
+		// A wait on a subagent would hold the Thread; uam wakes the agent instead.
+		"Subagents run in the background, and you are woken with each one's result when it finishes: do not wait for a subagent or poll it.",
 		"Start a new Thread with uam_create_task only when the owner explicitly asks for a new Thread.",
 		"uam turns these Markdown shapes into rich blocks",
 		"Write Markdown only, never HTML.",

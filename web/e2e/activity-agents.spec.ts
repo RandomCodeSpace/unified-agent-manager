@@ -13,7 +13,7 @@ import {
   threadState,
 } from './harness';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
-import { pickMode, script, subagentAsked } from './activity-helpers';
+import { delegate, pickMode, script, subagentAsked } from './activity-helpers';
 import { systemText, useMockUtility } from './composer-helpers';
 import { autopilotOn } from './settings-helpers';
 import { startYoloThread } from './workspace-helpers';
@@ -35,7 +35,7 @@ test('a subagent shows inline while it works, opens its own transcript, and its 
   project,
   model,
 }) => {
-  script(
+  delegate(
     model,
     { userMessage: 'delegate the count' },
     [
@@ -51,10 +51,10 @@ test('a subagent shows inline while it works, opens its own transcript, and its 
           },
         },
       ],
-      'Subagent said 3.',
+      'Counter is at work.',
     ],
-    {},
-    'main',
+    'counter',
+    'Subagent said 3.',
   );
   script(
     model,
@@ -74,7 +74,7 @@ test('a subagent shows inline while it works, opens its own transcript, and its 
   const threadUrl = page.url();
 
   const atWork = page.getByRole('region', { name: 'Subagents at work' });
-  const row = atWork.getByRole('button', { name: 'counter, running: Running: bash sleep 4; echo 3' });
+  const row = atWork.getByRole('button', { name: 'counter in the background, running: Running: bash sleep 4; echo 3' });
   await expect(row).toBeVisible();
   await expect(atWork.getByRole('button', { name: /^1 subagent · .* · 1 running$/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Subagents: 1, 1 running. Show the subagents' })).toBeVisible();
@@ -113,7 +113,7 @@ test('a subagent whose Utility name says what its own name says shows the name o
       response: () => ({ content: JSON.stringify({ name: 'Counter' }) }),
     });
     uam.apply();
-    script(
+    delegate(
       model,
       { userMessage: 'delegate the tally' },
       [
@@ -129,10 +129,10 @@ test('a subagent whose Utility name says what its own name says shows the name o
             },
           },
         ],
-        'Subagent said 3.',
+        'Counter is at work.',
       ],
-      {},
-      'main',
+      'counter',
+      'Subagent said 3.',
     );
     script(
       model,
@@ -150,7 +150,7 @@ test('a subagent whose Utility name says what its own name says shows the name o
     await send(page, 'delegate the tally');
 
     const atWork = page.getByRole('region', { name: 'Subagents at work' });
-    await expect(atWork.getByRole('button', { name: /^Counter, running/ })).toBeVisible();
+    await expect(atWork.getByRole('button', { name: /^Counter in the background, running/ })).toBeVisible();
     await expect(atWork.getByText('counter', { exact: true })).toHaveCount(0);
   } finally {
     await restore();

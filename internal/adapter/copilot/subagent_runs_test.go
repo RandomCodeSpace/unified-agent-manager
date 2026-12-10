@@ -129,7 +129,7 @@ func TestWebSubagentBackgroundReuseAddsAgentRun(t *testing.T) {
 	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusRunning, rpc.TaskExecutionModeBackground))
 	h.fs.onEvent(ev("reused", &rpc.SessionBackgroundTasksChangedData{}))
 	settleTasks(t, h, 2)
-	if got := runsOf(t, h); got != "spawn:completed,agent:running" {
+	if got := runsOf(t, h); got != "spawn:idle,agent:running" {
 		t.Fatalf("runs = %s", got)
 	}
 	// Further reports of the same active period add no run.
@@ -139,7 +139,7 @@ func TestWebSubagentBackgroundReuseAddsAgentRun(t *testing.T) {
 	h.fs.onEvent(ev("finished-again", &rpc.SessionBackgroundTasksChangedData{}))
 	settleTasks(t, h, 4)
 	sa := h.sink.subagent("agent-1")
-	if got := runsOf(t, h); got != "spawn:completed,agent:completed" || !sa.Runs[1].EndedAt.Equal(sa.EndedAt) {
+	if got := runsOf(t, h); got != "spawn:idle,agent:idle" || !sa.Runs[1].EndedAt.Equal(sa.EndedAt) {
 		t.Fatalf("runs = %s, %+v", got, sa)
 	}
 }
@@ -164,10 +164,7 @@ func TestWebSubagentReuseTurnAddsAgentRun(t *testing.T) {
 			h.fs.setTasks(task)
 			h.fs.onEvent(ev("done-again", &rpc.SessionBackgroundTasksChangedData{}))
 			settleTasks(t, h, 3)
-			want := first + ",agent:completed"
-			if mode == rpc.TaskExecutionModeSync {
-				want = first + ",agent:idle"
-			}
+			want := first + ",agent:idle"
 			if got := runsOf(t, h); got != want {
 				t.Fatalf("runs = %s, want %s", got, want)
 			}

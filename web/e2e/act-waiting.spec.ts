@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
-import { script, subagentAsked } from './activity-helpers';
+import { delegate, script, subagentAsked } from './activity-helpers';
 import { lines } from './transcript-helpers';
 
 test("a request out of view stays in the waiting line: scrolled away, in a subagent's view and on a phone; Show brings it back", async ({
@@ -12,7 +12,7 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
   workdir,
 }) => {
   model.reply('fill the conversation', lines(60));
-  script(
+  delegate(
     model,
     { userMessage: 'delegate the write' },
     [
@@ -28,10 +28,10 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
           },
         },
       ],
-      'Subagent wrote it.',
+      'Writer is at work.',
     ],
-    {},
-    'main',
+    'writer',
+    'Subagent wrote it.',
   );
   script(
     model,
@@ -71,7 +71,7 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
   // A subagent filling the pane covers the Thread's cards: the line stays above the composer and says who asked.
   await page
     .getByRole('region', { name: 'Subagents at work' })
-    .getByRole('button', { name: /^writer, running: Needs permission/ })
+    .getByRole('button', { name: /^writer in the background, running: Needs permission/ })
     .click();
   await expect(page.getByRole('navigation', { name: 'Trail' })).toBeVisible();
   await expect(line).toContainText('1 request');

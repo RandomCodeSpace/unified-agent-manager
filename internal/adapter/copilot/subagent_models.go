@@ -47,6 +47,8 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 	var note string
 	// The skill's reference files are uam's own guide, read in every mode without asking.
 	skillRead := in.ToolName == "view" && skillFile(c.skillDirs, in.ToolArgs)
+	// A call uam sends to the background leaves with these arguments (subagents.go).
+	background, backgroundNote := c.backgroundArgs(in)
 	if c.hooks.Pre != nil {
 		args, _ := in.ToolArgs.(map[string]any)
 		if patch, ok := in.ToolArgs.(string); ok && in.ToolName == "apply_patch" {
@@ -68,9 +70,10 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 			} else if skillRead {
 				out.PermissionDecision = "allow"
 			}
-			// A task call uam lets through goes on to the model check, with
-			// uam's context.
-			if in.ToolName != taskTool || verdict.Deny != "" {
+			// A task call uam lets through goes on to the model check, and a
+			// call uam sends to the background to its arguments, with uam's
+			// context.
+			if verdict.Deny != "" || in.ToolName != taskTool && background == nil {
 				return out, nil
 			}
 			note = verdict.Context
@@ -79,8 +82,9 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 	if skillRead {
 		return &copilot.PreToolUseHookOutput{PermissionDecision: "allow"}, nil
 	}
+	note = strings.TrimSpace(note + "\n" + backgroundNote)
 	if in.ToolName != taskTool {
-		return nil, nil
+		return hookAnswer(background, note), nil
 	}
 	args, _ := in.ToolArgs.(map[string]any)
 	requested, _ := args["model"].(string)
@@ -90,7 +94,7 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 	// Signed out, only custom models run: the subagents of a Thread on one
 	// keep to the custom models. Otherwise the CLI picks the model.
 	if _, custom := c.p.customModel(task); !custom || !c.p.signedOut(context.Background()) {
-		return contextOnly(note), nil
+		return hookAnswer(background, note), nil
 	}
 	var allowed []string
 	for _, m := range c.p.customModels() {
@@ -109,9 +113,12 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 		}
 	}
 	if model == requested {
-		return contextOnly(note), nil
+		return hookAnswer(background, note), nil
 	}
-	out := maps.Clone(args)
+	out := maps.Clone(background)
+	if out == nil {
+		out = maps.Clone(args)
+	}
 	if out == nil {
 		out = map[string]any{}
 	}
@@ -176,12 +183,17 @@ func (c *conversation) userPromptSubmitted(copilot.UserPromptSubmittedHookInput,
 	return &copilot.UserPromptSubmittedHookOutput{AdditionalContext: note}, nil
 }
 
-// contextOnly is a hook answer that only adds note; nil without one.
-func contextOnly(note string) *copilot.PreToolUseHookOutput {
-	if note == "" {
+// hookAnswer is a hook answer that replaces the call's arguments with args,
+// when it has any, and adds note; nil with neither.
+func hookAnswer(args map[string]any, note string) *copilot.PreToolUseHookOutput {
+	if args == nil && note == "" {
 		return nil
 	}
-	return &copilot.PreToolUseHookOutput{AdditionalContext: note}
+	out := &copilot.PreToolUseHookOutput{AdditionalContext: note}
+	if args != nil {
+		out.ModifiedArgs = args
+	}
+	return out
 }
 
 // subagentModel is the model a subagent runs on: the requested one, else the

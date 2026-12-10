@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { after, script, subagentAsked } from './activity-helpers';
+import { after, delegate, script, subagentAsked } from './activity-helpers';
 import { systemText } from './composer-helpers';
 import {
   conversation,
@@ -216,7 +216,7 @@ test('MCP tools are loaded on demand, not sent with every call; a server set to 
     await closeTools(page);
 
     // A subagent's calls leave them out too.
-    script(
+    delegate(
       model,
       { userMessage: 'delegate a look' },
       [
@@ -232,10 +232,10 @@ test('MCP tools are loaded on demand, not sent with every call; a server set to 
             },
           },
         ],
-        'Looked.',
+        'Looker is at work.',
       ],
-      {},
-      'main',
+      'looker',
+      'Looked.',
     );
     script(model, subagentAsked('Look at the pack'), ['Nothing to see.'], {}, 'subagent');
     await send(page, 'delegate a look');

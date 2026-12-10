@@ -1,7 +1,7 @@
 // The launch card every uam_create_task call shows the owner, and the refusal a subagent gets from it.
 import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
 import path from 'node:path';
-import { pickMode, row, script, spawn, subagentAsked } from './activity-helpers';
+import { delegate, pickMode, row, script, spawn, subagentAsked } from './activity-helpers';
 
 test('starting a Thread waits on the launch card, naming the Project and its folder, mode, model and prompt; Start thread starts it', async ({
   page,
@@ -61,7 +61,7 @@ test('a subagent calling uam_create_task is refused before it runs, with no laun
   project,
   model,
 }) => {
-  script(
+  delegate(
     model,
     { userMessage: 'delegate the helper' },
     [
@@ -77,10 +77,10 @@ test('a subagent calling uam_create_task is refused before it runs, with no laun
           },
         },
       ],
-      'Subagent reported back.',
+      'Spawner is at work.',
     ],
-    {},
-    'main',
+    'spawner',
+    'Subagent reported back.',
   );
   script(
     model,

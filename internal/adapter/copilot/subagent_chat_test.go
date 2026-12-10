@@ -75,7 +75,7 @@ func finish(t *testing.T, h webHarness, tasks ...rpc.TaskInfo) {
 	settleTasks(t, h, 1)
 }
 
-func TestWebSubagentIdleOnlyFromTheExactSyncTaskListEntry(t *testing.T) {
+func TestWebSubagentIdleOnlyFromTheExactTaskListEntry(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name  string
@@ -83,8 +83,8 @@ func TestWebSubagentIdleOnlyFromTheExactSyncTaskListEntry(t *testing.T) {
 		want  agentapi.SubagentStatus
 	}{
 		{"idle sync", []rpc.TaskInfo{agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync)}, agentapi.SubagentIdle},
-		{"idle background", []rpc.TaskInfo{agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeBackground)}, agentapi.SubagentCompleted},
-		{"idle without mode", []rpc.TaskInfo{&rpc.TaskAgentInfo{ID: "agent-1", Status: rpc.TaskStatusIdle}}, agentapi.SubagentCompleted},
+		{"idle background", []rpc.TaskInfo{agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeBackground)}, agentapi.SubagentIdle},
+		{"idle without mode", []rpc.TaskInfo{&rpc.TaskAgentInfo{ID: "agent-1", Status: rpc.TaskStatusIdle}}, agentapi.SubagentIdle},
 		{"completed", []rpc.TaskInfo{agentTaskInfo("agent-1", rpc.TaskStatusCompleted, rpc.TaskExecutionModeSync)}, agentapi.SubagentCompleted},
 		{"another agent idle", []rpc.TaskInfo{agentTaskInfo("agent-2", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync)}, agentapi.SubagentCompleted},
 		{"not listed", nil, agentapi.SubagentCompleted},
@@ -238,7 +238,7 @@ func TestWebCompletedSubagentReusedInBackground(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeBackground))
-	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentCompleted {
+	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentIdle {
 		t.Fatalf("initial completion = %+v", sa)
 	}
 	// The main agent sends another message through the SDK, bypassing UAM's
@@ -252,7 +252,7 @@ func TestWebCompletedSubagentReusedInBackground(t *testing.T) {
 	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeBackground))
 	h.fs.onEvent(ev("finished-again", &rpc.SessionBackgroundTasksChangedData{}))
 	settleTasks(t, h, 3)
-	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentCompleted || sa.EndedAt.IsZero() {
+	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentIdle || sa.EndedAt.IsZero() {
 		t.Fatalf("background follow-up completion = %+v", sa)
 	}
 }
@@ -276,12 +276,8 @@ func TestWebSubagentReuseTurnStartsBeforeTaskListCatchesUp(t *testing.T) {
 			h.fs.setTasks(task)
 			h.fs.onEvent(ev("done-again", &rpc.SessionBackgroundTasksChangedData{}))
 			settleTasks(t, h, 3)
-			want := agentapi.SubagentCompleted
-			if mode == rpc.TaskExecutionModeSync {
-				want = agentapi.SubagentIdle
-			}
-			if sa := h.sink.subagent("agent-1"); sa.Status != want || !sa.EndedAt.After(sa.StartedAt) {
-				t.Fatalf("reused subagent completion = %+v, want %s", sa, want)
+			if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentIdle || !sa.EndedAt.After(sa.StartedAt) {
+				t.Fatalf("reused subagent completion = %+v, want idle", sa)
 			}
 		})
 	}
@@ -397,7 +393,7 @@ func TestWebReopenRestoresIdleOnlyFromOneTaskListRead(t *testing.T) {
 		want  agentapi.SubagentStatus
 	}{
 		{"listed idle sync", []rpc.TaskInfo{agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync)}, agentapi.SubagentIdle},
-		{"listed idle background", []rpc.TaskInfo{agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeBackground)}, agentapi.SubagentCompleted},
+		{"listed idle background", []rpc.TaskInfo{agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeBackground)}, agentapi.SubagentIdle},
 		{"not listed", nil, agentapi.SubagentCompleted},
 	} {
 		t.Run(c.name, func(t *testing.T) {

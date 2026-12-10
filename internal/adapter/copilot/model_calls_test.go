@@ -113,7 +113,7 @@ func TestPreToolUseTakesTheHostsHealthyModel(t *testing.T) {
 				picked, usable = p, slices.Clone(u)
 				return tc.answer
 			}
-			args := map[string]any{"prompt": "look", "model": tc.requested}
+			args := map[string]any{"prompt": "look", "mode": "background", "model": tc.requested}
 			out, err := c.preToolUse(taskCall(args), copilot.HookInvocation{})
 			if err != nil {
 				t.Fatal(err)
@@ -128,7 +128,7 @@ func TestPreToolUseTakesTheHostsHealthyModel(t *testing.T) {
 				return
 			}
 			got, _ := out.ModifiedArgs.(map[string]any)
-			if !maps.Equal(got, map[string]any{"prompt": "look", "model": tc.want}) || out.PermissionDecision != "" {
+			if !maps.Equal(got, map[string]any{"prompt": "look", "mode": "background", "model": tc.want}) || out.PermissionDecision != "" {
 				t.Fatalf("output = %+v, want model %s", out, tc.want)
 			}
 			for _, part := range []string{"keyed/m's recent model calls failed", "do not start it again", "nokey/m, keyed/m, second/m"} {
@@ -146,7 +146,7 @@ func TestPreToolUseAsksNoHealthSignedIn(t *testing.T) {
 	h := openWeb(t)
 	c := h.conv.(*conversation)
 	c.hooks.SubagentModel = func(string, []string) string { t.Error("host asked"); return "x" }
-	if out, err := c.preToolUse(taskCall(map[string]any{"model": "any"}), copilot.HookInvocation{}); out != nil || err != nil {
+	if out, err := c.preToolUse(taskCall(map[string]any{"mode": "background", "model": "any"}), copilot.HookInvocation{}); out != nil || err != nil {
 		t.Fatalf("preToolUse = %+v, %v", out, err)
 	}
 }

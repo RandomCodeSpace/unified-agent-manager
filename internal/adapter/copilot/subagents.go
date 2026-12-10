@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -39,6 +40,54 @@ const (
 	stopCauseUser  = "Stopped by you."
 	stopCauseStall = "No answer from the model for %s; uam stopped it."
 )
+
+// readAgentTool is the CLI tool the main agent reads a subagent's result with.
+const readAgentTool = "read_agent"
+
+// waitNote is what the main agent is told when uam turns its wait on a
+// running subagent into a plain read.
+const waitNote = "uam: this subagent runs in the background, and you are woken with its result when it finishes. Do not wait for it and do not poll it. If nothing else is left to do now, tell the owner in one line what is running and end your reply."
+
+// backgroundArgs returns the arguments a call of the main agent leaves with
+// so that the Thread stays free while its subagents work, and what the agent
+// is told about it; nil for a call that stays as it is. A task call starts
+// its subagent in the background: the call returns at once, the turn can
+// end, and Copilot wakes the main agent with the result. A read_agent call
+// that would wait on a running subagent reads without waiting: while that
+// call waits the CLI delivers no steer (CLI 1.0.124), which a waiting task
+// call does. A subagent's own calls stay: its wait holds only itself.
+func (c *conversation) backgroundArgs(in copilot.PreToolUseHookInput) (map[string]any, string) {
+	args, _ := in.ToolArgs.(map[string]any)
+	if in.AgentID != "" {
+		return nil, ""
+	}
+	switch in.ToolName {
+	case taskTool:
+		if mode, _ := args["mode"].(string); mode == "background" {
+			return nil, ""
+		}
+		out := maps.Clone(args)
+		if out == nil {
+			out = map[string]any{}
+		}
+		out["mode"] = "background"
+		return out, ""
+	case readAgentTool:
+		id, _ := args["agent_id"].(string)
+		wait, _ := args["wait"].(bool)
+		c.mu.Lock()
+		running := c.subagentRunsLocked(id)
+		c.mu.Unlock()
+		if !wait || !running {
+			return nil, ""
+		}
+		out := maps.Clone(args)
+		out["wait"] = false
+		delete(out, "timeout")
+		return out, waitNote
+	}
+	return nil, ""
+}
 
 func newSubagentLog() *subagentLog {
 	return &subagentLog{byID: map[string]*agentapi.Subagent{}, byCall: map[string]string{}, asked: map[string]string{}, prompt: map[string]string{}, tools: map[string]map[string]bool{}, callErr: map[string]string{}, cause: map[string]string{}}

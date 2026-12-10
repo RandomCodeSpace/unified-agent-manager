@@ -58,6 +58,22 @@ export const subagentAsked = (prompt: string): FixtureMatch => ({
   },
 });
 
+/**
+ * Copilot's notice to the main agent that its background subagent `name` has ended, as the last user message: in
+ * the turn Copilot wakes the agent with, or in one still running.
+ */
+export const subagentEnded = (name: string): FixtureMatch => ({ userMessage: `Agent "${name}" (` });
+
+/**
+ * Scripts a delegation. uam starts every subagent in the background, so its task call returns at once: `steps`
+ * answer `match` and end with what the main agent says while the subagent `name` works, and `done` is its reply
+ * once Copilot has told it that the subagent ended. `done` comes first: the subagent may end before the turn does.
+ */
+export function delegate(model: Model, match: FixtureMatch, steps: Step[], name: string, done: string, label = 'main') {
+  model.on(subagentEnded(name), { content: done }, {}, `${label} woken`);
+  script(model, match, steps, {}, label);
+}
+
 /** Picks an item of the composer's Permissions and execution menu ("Yolo", "Autopilot", ...). */
 export async function pickMode(page: Page, item: string) {
   await page.getByRole('button', { name: /^Permissions and execution/ }).click();
