@@ -97,8 +97,12 @@ A UAM tool's calls skip Copilot's permission prompts, so the tool runs
 nothing of the project's: only read-only `git` commands, with hooks and
 external diff programs off, and `go list -mod=readonly`, which reads source
 without building or running it and gets 20 seconds. `go list` runs with the
-service's environment and may download a module or toolchain your Go
-settings allow. Every result stays under 7 KB, shortening its lists to fit,
+service's environment but never downloads (`GOPROXY=off`): while a module or
+Go toolchain the project needs is missing from the module cache, `affected`
+may name fewer packages, or no command and the reason. The `git`
+commands are the ones UAM already runs to show Changes, so a clean filter
+or other program set in the repository's own git configuration runs as it
+does there. Every result stays under 7 KB, shortening its lists to fit,
 so it is never saved to a file. The tool's description adds about 250
 tokens to every request.
 
