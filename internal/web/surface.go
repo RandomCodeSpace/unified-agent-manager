@@ -539,16 +539,6 @@ func (m *Manager) drawSurface(ctx context.Context, taskID string, call agentapi.
 	if err != nil {
 		return "", err
 	}
-	if !m.publishSurfaces(taskID, s, changed) {
-		return "", newError(http.StatusNotFound, msgSessionNotFound)
-	}
-	return strings.Join(lines, "\n"), nil
-}
-
-// publishSurfaces sends a surface event for each changed surface of the
-// Thread s. It is false when the Thread was deleted meanwhile, and then
-// takes the surfaces file written after its removal.
-func (m *Manager) publishSurfaces(taskID string, s *webSession, changed []*surface) bool {
 	m.mu.Lock()
 	removed := s.removed
 	if !removed {
@@ -559,9 +549,11 @@ func (m *Manager) publishSurfaces(taskID string, s *webSession, changed []*surfa
 	}
 	m.mu.Unlock()
 	if removed {
+		// The Thread was deleted meanwhile; take the file written after its removal.
 		removeUploads(m.taskUploadDir(taskID))
+		return "", newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	return !removed
+	return strings.Join(lines, "\n"), nil
 }
 
 // TaskSurface returns the surface the Task id's call callID created, live
@@ -741,16 +733,18 @@ func (m *Manager) surfaceAction(taskID string, a SurfaceAction) (Submission, err
 	}
 	sub, err := m.Submit(taskID, PromptRequest{Text: surfaceActionPrefix + string(line), RequestID: reqID, Mode: ModeQueue})
 	if err == nil && len(keep) > 0 && (sub.Status == SubmissionAccepted || sub.Status == SubmissionQueued) {
-		m.keepSurfaceValues(taskID, ws, a, keep)
+		m.keepSurfaceValues(taskID, a, keep)
 	}
 	return sub, err
 }
 
 // keepSurfaceValues writes the input values a taken press sent into its
 // card's data model at their paths, so the card shows them after a reload.
-// A card the agent changed since the press keeps the agent's values; a
-// failure is logged, as the press itself is already queued.
-func (m *Manager) keepSurfaceValues(taskID string, ws *webSession, a SurfaceAction, keep map[string]any) {
+// The version stays: the page that pressed already shows these values, and a
+// bump would refuse its next press until it refetched. A card the agent
+// changed since the press keeps the agent's values; a failure is logged, as
+// the press itself is already queued.
+func (m *Manager) keepSurfaceValues(taskID string, a SurfaceAction, keep map[string]any) {
 	m.surfaceMu.Lock()
 	t, err := m.readSurfaces(taskID)
 	var s *surface
@@ -771,7 +765,6 @@ func (m *Manager) keepSurfaceValues(taskID string, ws *webSession, a SurfaceActi
 		}
 		s.DataModel = model
 	}
-	s.Version++
 	checkSurface(&errs, s)
 	if len(errs) == 0 {
 		err = writePrivateJSON(m.uploadRoot(), m.surfacesPath(taskID), t)
@@ -781,9 +774,7 @@ func (m *Manager) keepSurfaceValues(taskID string, ws *webSession, a SurfaceActi
 	m.surfaceMu.Unlock()
 	if err != nil {
 		log.Warn("keep the card's sent values failed", "session", taskID, "surface", a.SurfaceID, "error", err)
-		return
 	}
-	m.publishSurfaces(taskID, ws, []*surface{s})
 }
 
 func (s *Server) surfaceRoutes(mux *http.ServeMux) {

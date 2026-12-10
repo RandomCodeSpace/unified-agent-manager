@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -609,20 +608,22 @@ func TestSurfaceActionKeepsSentValues(t *testing.T) {
 	after, err := m.TaskSurface(sum.ID, "c1")
 	noErr(t, err)
 	got, _ := json.Marshal(after.DataModel)
-	if after.Version != before.Version+1 || string(got) != `{"done":10,"form":{"users":"250"},"traces":true}` {
+	if after.Version != before.Version || string(got) != `{"done":10,"form":{"users":"250"},"traces":true}` {
 		t.Fatalf("stored v%d %s, was v%d", after.Version, got, before.Version)
 	}
-	f := frameOf(t, sub, "surface")
-	if v := string(f.data["version"]); v != strconv.Itoa(after.Version) || string(f.data["surface_id"]) != `"load"` {
-		t.Fatalf("surface event = %+v", f.data)
+	// The page that pressed already shows the values: no surface event, and
+	// its next press on the same version is still taken.
+	for len(sub.ch) > 0 {
+		if f := nextFrame(t, sub); f.event == "surface" {
+			t.Fatalf("a press sent a surface event: %+v", f.data)
+		}
 	}
-	// A press on the old version is refused and writes nothing.
 	if _, err := m.surfaceAction(sum.ID, SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: before.Version,
-		Context: json.RawMessage(`{"users":"1"}`)}); err == nil {
-		t.Fatal("a stale press was taken")
+		Context: json.RawMessage(`{"users":"1"}`)}); err != nil {
+		t.Fatalf("a second press on the same version: %v", err)
 	}
-	if again, _ := m.TaskSurface(sum.ID, "c1"); again.Version != after.Version {
-		t.Fatalf("a refused press changed the card to v%d", again.Version)
+	if again, _ := m.TaskSurface(sum.ID, "c1"); again.Version != before.Version || again.DataModel["form"].(map[string]any)["users"] != "1" {
+		t.Fatalf("second press stored v%d %v", again.Version, again.DataModel)
 	}
 }
 

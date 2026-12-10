@@ -942,7 +942,7 @@ describe('the card in the transcript', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('ab');
   });
 
-  test('a taken press shows the values it sent after the refetch and after a reload, as the server keeps them', async () => {
+  test('a taken press keeps the values it sent, and a reload shows them as the server keeps them', async () => {
     const user = userEvent.setup();
     const components = [
       { id: 'root', component: 'Column', children: ['name', 'go'] },
@@ -955,21 +955,18 @@ describe('the card in the transcript', () => {
       },
       text('go-label', 'Go'),
     ];
-    const stored = [surfaceOf(components, { name: 'a' }, 1), surfaceOf(components, { name: 'ab' }, 2)];
-    const api = client(() => Promise.resolve(stored.shift() ?? surfaceOf(components, { name: 'ab' }, 2)));
+    // The server keeps the sent value without a new version, so the page that pressed sends its next press as it is.
+    const stored = [surfaceOf(components, { name: 'a' }, 1)];
+    const api = client(() => Promise.resolve(stored.shift() ?? surfaceOf(components, { name: 'ab' }, 1)));
     vi.mocked(api.surfaceAction).mockResolvedValue({ request_id: 'r', status: 'queued', time: '' });
-    const { rerender, unmount } = render(mount(api, 1));
+    const { unmount } = render(mount(api, 1));
     await user.type(await screen.findByLabelText('Name'), 'b');
     await user.click(screen.getByRole('button', { name: 'Go' }));
     expect(vi.mocked(api.surfaceAction).mock.calls[0][1]).toMatchObject({ version: 1, context: { name: 'ab' } });
     await screen.findByText('Sent to the agent');
-    // The press's surface event: the refetch carries the stored value, which is no agent change.
-    rerender(mount(api, 2));
-    await waitFor(() => expect(stored).toHaveLength(0));
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('ab');
-    expect(screen.queryByText('Updated by the agent')).toBeNull();
     unmount();
-    render(mount(api, 2));
+    render(mount(api, 1));
     await waitFor(() => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('ab'));
   });
 

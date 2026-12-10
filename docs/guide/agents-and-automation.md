@@ -505,9 +505,9 @@ buttons queues a one-line message to the agent, `[uam_surface action]`
 and the action as JSON with the button's text and the card's title,
 which the conversation shows as a short chip. Once the Thread takes the
 press, uam writes the values it sent from the card's inputs back into the
-card's data model at their paths and bumps the card's version, so the card
-still shows them after a reload; a card the agent changed meanwhile keeps
-the agent's values.
+card's data model at their paths, without a new card version, so the card
+still shows them after a reload and the next press is taken as it is; a
+card the agent changed meanwhile keeps the agent's values.
 Cards are kept in uam's store beside `sessions.json`, never in the
 project: one `surfaces.json` in the Thread's upload folder, owner-only and
 written atomically, so they survive a restart and go when the Thread is
