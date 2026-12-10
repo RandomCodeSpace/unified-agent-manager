@@ -1223,6 +1223,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'check_gate' &&
           key !== 'failure_retry' &&
           key !== 'repo_tool' &&
+          key !== 'check_digest' &&
           key !== 'thread_messages' &&
           key !== 'autopilot' &&
           key !== 'gitlab_auto_investigate' &&
@@ -1336,6 +1337,12 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         if (typeof body.repo_tool !== 'boolean') return fail(400, 'repo_tool must be true or false');
         const { repo_tool: _, ...rest } = st.settings;
         st.settings = body.repo_tool ? { ...rest, repo_tool: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.check_digest !== undefined) {
+        if (typeof body.check_digest !== 'boolean') return fail(400, 'check_digest must be true or false');
+        const { check_digest: _, ...rest } = st.settings;
+        st.settings = body.check_digest ? { ...rest, check_digest: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.gitlab_auto_investigate !== undefined) {

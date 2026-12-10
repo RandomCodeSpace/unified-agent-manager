@@ -69,6 +69,7 @@ type SettingsPatch struct {
 	CheckGate             *bool
 	FailureRetry          *bool
 	RepoTool              *bool
+	CheckDigest           *bool
 	ThreadMessages        *bool
 	Autopilot             *bool
 	GitLabAutoInvestigate *bool
@@ -348,6 +349,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.RepoTool != nil {
 		next.RepoTool = *p.RepoTool
 	}
+	if p.CheckDigest != nil {
+		next.CheckDigest = *p.CheckDigest
+	}
 	if p.ThreadMessages != nil {
 		next.ThreadMessages = *p.ThreadMessages
 	}
@@ -402,7 +406,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !slices.Equal(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
+	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -427,6 +431,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.CheckGate = next.CheckGate
 		cfg.WebSettings.FailureRetry = next.FailureRetry
 		cfg.WebSettings.RepoTool = next.RepoTool
+		cfg.WebSettings.CheckDigest = next.CheckDigest
 		cfg.WebSettings.ThreadMessages = next.ThreadMessages
 		cfg.WebSettings.Autopilot = next.Autopilot
 		cfg.WebSettings.GitLabAutoInvestigate = next.GitLabAutoInvestigate

@@ -81,6 +81,8 @@ Part of [[guide/index]].
   change the result. Successful results inside a program are cut at 8 KB,
   and what the model reads is the program's own result, which is cut too
   (see [[guide/copilot]]). To fix when a CLI lets that hook change the result.
+  Rechecked for the check digest (Copilot SDK 2.0.11, CLI 1.0.124): the
+  failure hook's answer still has no place for a changed result.
 - **Detached shells (Copilot).** UAM reads detached shells via the typed
   `tasks.list` RPC (`copilot-sdk/go/v2`, requiring Copilot CLI 1.0.121+).
   Once a turn is stopped while a detached shell is running, Copilot CLI 1.0.117+

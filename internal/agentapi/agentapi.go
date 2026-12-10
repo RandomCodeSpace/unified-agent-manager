@@ -761,6 +761,11 @@ type ToolHooks struct {
 	Succeeded func(context.Context, ToolUse)
 	// Failed also receives native automatic permission denials, with PermissionKind.
 	Failed func(context.Context, ToolUse, string) string
+	// Digest returns a short summary to append to a tool result that was
+	// saved to a file for being too large to give the model whole, "" for
+	// none. exit is the command's exit code, nil when unknown; output reads
+	// the saved output and is only called when a digest is wanted.
+	Digest func(ctx context.Context, use ToolUse, exit *int, output func() string) string
 	// Prompt adds host context to a prompt as its turn starts.
 	Prompt func(context.Context) string
 	// PromptQuiet adds host context the same way, without a notice in the

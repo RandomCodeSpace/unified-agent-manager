@@ -216,7 +216,7 @@ func (c *conversation) succeededToolUse(in copilot.PostToolUseHookInput, _ copil
 		args, _ := in.ToolArgs.(map[string]any)
 		c.hooks.Succeeded(context.Background(), agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory, PermissionKind: c.tools.permissionKind(in.ToolName)})
 	}
-	return c.capProgramOutput(in), nil
+	return c.digestOutput(in, c.capProgramOutput(in)), nil
 }
 
 // failedToolUse receives native execution failures, including subagent calls.

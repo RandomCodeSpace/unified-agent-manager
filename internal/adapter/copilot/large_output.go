@@ -1,15 +1,20 @@
 package copilot
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -60,6 +65,67 @@ func (c *conversation) capProgramOutput(in copilot.PostToolUseHookInput) *copilo
 	return &copilot.PostToolUseHookOutput{ModifiedResult: copilot.ToolResult{TextResultForLLM: fmt.Sprintf(
 		"Output too large to read at once (%.1f KB). Saved to: %s\nConsider using tools like grep (for searching), head/tail (for viewing start/end), view with view_range (for specific sections), or jq (for JSON) to examine portions of the output.\n\nPreview (first 500 chars):\n%s",
 		float64(len(text))/1024, f.Name(), clipRuneCount(text, 500))}}
+}
+
+// maxDigestRead bounds how much of a saved output a digest reads.
+const maxDigestRead = 4 << 20
+
+// spillName matches the files the CLI and capProgramOutput save.
+var spillName = regexp.MustCompile(`^\d+-copilot-tool-output-[\w-]+\.txt$`)
+
+// digestOutput appends the host's digest (ToolHooks.Digest) to a result
+// that was saved to a file, so the model need not search the file for how a
+// check came out. capped is capProgramOutput's answer: for a call inside a
+// program the digest reads the result the hook was given whole. A direct
+// call's result is saved by the CLI before the hook runs; the hook then gets
+// the note, the shell's exit code and the file's path, and its answer
+// replaces the note (probed with aimock on CLI 1.0.124). Only a file the CLI
+// names in the temp folder is read, at most maxDigestRead of it.
+func (c *conversation) digestOutput(in copilot.PostToolUseHookInput, capped *copilot.PostToolUseHookOutput) *copilot.PostToolUseHookOutput {
+	if c.hooks.Digest == nil {
+		return capped
+	}
+	result, _ := in.ToolResult.(map[string]any)
+	text, _ := result["textResultForLlm"].(string)
+	path, exit := "", (*int)(nil)
+	contents, _ := result["contents"].([]any)
+	for _, part := range contents {
+		if shell, _ := part.(map[string]any); shell["type"] == "shell_exit" {
+			if code, ok := shell["exitCode"].(float64); ok {
+				n := int(code)
+				exit = &n
+			}
+			if cut, _ := shell["outputTruncated"].(bool); cut {
+				path, _ = shell["outputFilePath"].(string)
+			}
+		}
+	}
+	args, _ := in.ToolArgs.(map[string]any)
+	use := agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory, AgentID: in.AgentID, ToolCallID: in.ToolCallID}
+	if capped != nil {
+		note, _ := capped.ModifiedResult.(copilot.ToolResult)
+		if digest := c.hooks.Digest(context.Background(), use, exit, func() string { return text }); digest != "" {
+			note.TextResultForLLM += "\n\n" + digest
+			capped.ModifiedResult = note
+		}
+		return capped
+	}
+	if !spillName.MatchString(filepath.Base(path)) || filepath.Dir(path) != filepath.Clean(os.TempDir()) {
+		return nil
+	}
+	digest := c.hooks.Digest(context.Background(), use, exit, func() string {
+		f, err := os.Open(path) // #nosec G304 -- the CLI's own saved output: a name of its pattern in the temp folder.
+		if err != nil {
+			return ""
+		}
+		defer func() { _ = f.Close() }()
+		data, _ := io.ReadAll(io.LimitReader(f, maxDigestRead))
+		return string(data)
+	})
+	if digest == "" {
+		return nil
+	}
+	return &copilot.PostToolUseHookOutput{ModifiedResult: copilot.ToolResult{TextResultForLLM: text + "\n\n" + digest}}
 }
 
 // removeSpills deletes the files capProgramOutput saved.

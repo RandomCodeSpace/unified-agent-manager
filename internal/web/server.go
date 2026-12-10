@@ -859,6 +859,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "repo_tool must be true or false")
 				return
 			}
+		case "check_digest":
+			patch.CheckDigest = new(bool)
+			if json.Unmarshal(raw, patch.CheckDigest) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "check_digest must be true or false")
+				return
+			}
 		case "tools_on_demand":
 			patch.ToolsOnDemand = new(bool)
 			if json.Unmarshal(raw, patch.ToolsOnDemand) != nil || string(raw) == "null" {
