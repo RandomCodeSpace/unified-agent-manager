@@ -104,10 +104,8 @@ func TestOpenAppliesAssistedPermissionsWithTheExplicitReviewer(t *testing.T) {
 	}
 }
 
-// A CLI without session.permissions.configure cannot give the reviewer
-// uam's rules: the session goes back to manual and Assisted is withdrawn
-// while that CLI runs. Any other refusal fails like a mode refusal.
-func TestAssistedRulesUnsupportedCLIRefusesAssisted(t *testing.T) {
+// A CLI that refuses uam's rules for the reviewer fails like a mode refusal.
+func TestAssistedRulesRefusedFailsAssisted(t *testing.T) {
 	t.Parallel()
 	fc := &fakeClient{}
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
@@ -116,18 +114,6 @@ func TestAssistedRulesUnsupportedCLIRefusesAssisted(t *testing.T) {
 	mustOK(t, err)
 	fs := fc.sessions[0]
 	setter := conv.(agentapi.AssistedPermissionSetter)
-	fs.configure = func(*rpc.PermissionsConfigureParams) (*rpc.PermissionsConfigureResult, error) {
-		return nil, &copilot.RPCError{Code: -32601}
-	}
-	if err := setter.SetAssistedPermissions(context.Background(), "gpt-6-luna"); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("unsupported configure = %v", err)
-	}
-	if on, err := setter.AssistedPermissionsOn(context.Background()); err != nil || on {
-		t.Fatalf("assisted after unsupported configure = %v, %v", on, err)
-	}
-	if caps := p.Capabilities(); caps.AssistedPermissions || !strings.Contains(caps.AssistedUnavailable, "approval rules") {
-		t.Fatalf("after unsupported configure: assisted %t, reason %q", caps.AssistedPermissions, caps.AssistedUnavailable)
-	}
 	fs.configure = func(*rpc.PermissionsConfigureParams) (*rpc.PermissionsConfigureResult, error) {
 		return nil, errors.New("invalid instructions")
 	}
@@ -141,9 +127,6 @@ func TestOpenFailsWhenTheRuntimeDoesNotApplyAssistedPermissions(t *testing.T) {
 	for name, hook := range map[string]func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error){
 		"error": func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error) {
 			return nil, errors.New("unknown model")
-		},
-		"unsupported": func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error) {
-			return nil, &copilot.RPCError{Code: -32601}
 		},
 		"other mode": func(*rpc.PermissionsSetModeRequest) (*rpc.PermissionsSetModeResult, error) {
 			return &rpc.PermissionsSetModeResult{Mode: rpc.PermissionModeManual, Success: true}, nil
@@ -276,12 +259,11 @@ func TestAssistedPermissionsOnReadsTheRuntimeModeBack(t *testing.T) {
 		on      bool
 		failure string
 	}{
-		"assisted":    {res: &rpc.PermissionsGetModeResult{Mode: rpc.PermissionModeAssisted}, on: true},
-		"manual":      {res: &rpc.PermissionsGetModeResult{Mode: rpc.PermissionModeManual}},
-		"allow-all":   {res: &rpc.PermissionsGetModeResult{Mode: rpc.PermissionModeAllowAll}, failure: "allow-all"},
-		"no result":   {failure: "no permission mode"},
-		"error":       {err: errors.New("down"), failure: "get permission mode"},
-		"unsupported": {err: &copilot.RPCError{Code: -32601}, failure: agentapi.ErrUnsupported.Error()},
+		"assisted":  {res: &rpc.PermissionsGetModeResult{Mode: rpc.PermissionModeAssisted}, on: true},
+		"manual":    {res: &rpc.PermissionsGetModeResult{Mode: rpc.PermissionModeManual}},
+		"allow-all": {res: &rpc.PermissionsGetModeResult{Mode: rpc.PermissionModeAllowAll}, failure: "allow-all"},
+		"no result": {failure: "no permission mode"},
+		"error":     {err: errors.New("down"), failure: "get permission mode"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fs.mu.Lock()
@@ -376,18 +358,14 @@ func TestPermissionCapabilitiesInformTheAssistedOffer(t *testing.T) {
 		t.Fatalf("after an applied mode: assisted %t, reason %q", caps.AssistedPermissions, caps.AssistedUnavailable)
 	}
 
-	for name, read := range map[string]func() (*rpc.PermissionsCapabilities, error){
-		"old CLI":     func() (*rpc.PermissionsCapabilities, error) { return nil, &copilot.RPCError{Code: -32601} },
-		"failed read": func() (*rpc.PermissionsCapabilities, error) { return nil, errors.New("timeout") },
-	} {
-		other := &fakeClient{permCaps: read}
-		op := newWebProvider(func() (sdkClient, error) { return other, nil }, time.Hour)
-		t.Cleanup(func() { _ = op.Shutdown(context.Background()) })
-		if _, err := op.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", Workdir: "/work", Events: &recSink{}}); err != nil {
-			t.Fatalf("%s: open = %v", name, err)
-		}
-		if caps := op.Capabilities(); !caps.AssistedPermissions {
-			t.Fatalf("%s withdrew assisted: %q", name, caps.AssistedUnavailable)
-		}
+	// A failed read leaves the offer to setMode.
+	other := &fakeClient{permCaps: func() (*rpc.PermissionsCapabilities, error) { return nil, errors.New("timeout") }}
+	op := newWebProvider(func() (sdkClient, error) { return other, nil }, time.Hour)
+	t.Cleanup(func() { _ = op.Shutdown(context.Background()) })
+	if _, err := op.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", Workdir: "/work", Events: &recSink{}}); err != nil {
+		t.Fatalf("failed read: open = %v", err)
+	}
+	if caps := op.Capabilities(); !caps.AssistedPermissions {
+		t.Fatalf("failed read withdrew assisted: %q", caps.AssistedUnavailable)
 	}
 }
