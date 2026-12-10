@@ -16,12 +16,14 @@ import {
 import { cn } from '../lib/cn';
 import { modelChoices } from '../lib/models';
 import {
+  EVENT_KINDS,
   ROUTINE_MODES,
   SCHEDULE_KINDS,
   TRIGGER_LABEL,
   WEEKDAYS,
   clockText,
   describeSchedule,
+  isEvent,
   outcomeLabel,
   outcomeTone,
   placeLabel,
@@ -313,7 +315,7 @@ function RoutineCard({
   onOpenTask: (id: string) => void;
 }>) {
   const api = useApi();
-  const { meta } = useApp();
+  const { meta, settings } = useApp();
   useMinuteTick();
   const [busy, setBusy] = useState<'run' | 'pause' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -357,7 +359,17 @@ function RoutineCard({
         <dt className="text-muted">When</dt>
         <dd className="text-ink">
           {describeSchedule(r.schedule)}
-          {r.enabled && r.next_run ? (
+          {isEvent(r.schedule.kind) ? (
+            <span className="text-muted">
+              {' '}
+              ·{' '}
+              {!settings.routine_events
+                ? 'off: turn on Event triggers for routines in Settings'
+                : r.enabled
+                  ? 'checked every 5 minutes'
+                  : 'paused'}
+            </span>
+          ) : r.enabled && r.next_run ? (
             <span className="text-muted">
               {' '}
               · next {runTime(r.next_run)} ({untilText(r.next_run)})
@@ -452,7 +464,21 @@ function RoutineCard({
                 <span className="col-span-full row-start-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1">
                   <RunLine run={run} sessions={sessions} onOpenTask={onOpenTask} time={false} />
                 </span>
-                <span className="text-right text-caption text-muted">{TRIGGER_LABEL[run.trigger]}</span>
+                <span className="text-right text-caption text-muted">
+                  {run.event?.url ? (
+                    <a
+                      href={run.event.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={run.event.title}
+                      className="underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+                    >
+                      {run.event.ref}
+                    </a>
+                  ) : (
+                    (run.event?.ref ?? TRIGGER_LABEL[run.trigger])
+                  )}
+                </span>
               </li>
             ))}
           </ol>
@@ -524,7 +550,9 @@ function RoutineDialog({
   const [prompt, setPrompt] = useState(routine?.prompt ?? '');
   const [model, setModel] = useState(routine?.model ?? defaults?.model ?? '');
   const [kind, setKind] = useState<ScheduleKind>(s?.kind ?? 'weekdays');
-  const [time, setTime] = useState(s && s.kind !== 'hours' ? s.time : '09:00');
+  const [time, setTime] = useState(s && 'time' in s ? s.time : '09:00');
+  const [label, setLabel] = useState(s?.kind === 'issue_label' ? s.label : '');
+  const event = isEvent(kind);
   const [weekday, setWeekday] = useState(s?.kind === 'weekly' ? s.weekday : 1);
   const [hours, setHours] = useState(String(s?.kind === 'hours' ? s.hours : 6));
   const [mode, setMode] = useState<RoutineMode>(routine?.mode ?? 'yolo');
@@ -553,7 +581,7 @@ function RoutineDialog({
       name: name.trim(),
       prompt,
       model,
-      schedule: scheduleOf(kind, time, weekday, Number(hours)),
+      schedule: scheduleOf(kind, time, weekday, Number(hours), label),
       mode,
       autopilot,
       max_runs_per_day: Number(perDay),
@@ -603,7 +631,7 @@ function RoutineDialog({
             form="routine-form"
             variant="primary"
             loading={busy}
-            disabled={!name.trim() || !prompt.trim() || !model || !target}
+            disabled={!name.trim() || !prompt.trim() || !model || !target || (kind === 'issue_label' && !label.trim())}
           >
             {routine ? 'Save' : 'Create routine'}
           </Button>
@@ -651,17 +679,37 @@ function RoutineDialog({
             <Field
               id="routine-when"
               label="When"
-              hint="In the local time of the host UAM runs on. A run is skipped while the previous one is still running."
+              hint={
+                event
+                  ? "Checked every 5 minutes with gh or glab for this Project's repository."
+                  : 'In the local time of the host UAM runs on. A run is skipped while the previous one is still running.'
+              }
             >
               <Select
                 id="routine-when"
                 aria-describedby="routine-when-hint"
                 value={kind}
-                items={SCHEDULE_KINDS}
+                // Off in Settings, the events are not offered; a stored one still shows as chosen.
+                items={[...SCHEDULE_KINDS, ...EVENT_KINDS.map((k) => ({ ...k, hidden: !settings.routine_events }))]}
                 onValueChange={(k) => setKind(k as ScheduleKind)}
               />
             </Field>
           </div>
+          {kind === 'issue_label' && (
+            <div className="sm:col-span-2">
+              <Field id="routine-label" label="Label">
+                <Input
+                  id="routine-label"
+                  required
+                  maxLength={100}
+                  spellCheck={false}
+                  placeholder="bug"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                />
+              </Field>
+            </div>
+          )}
           {kind === 'weekly' && (
             <Field id="routine-day" label="Day">
               <Select
@@ -672,7 +720,7 @@ function RoutineDialog({
               />
             </Field>
           )}
-          {kind === 'hours' ? (
+          {event ? null : kind === 'hours' ? (
             <Field id="routine-hours" label="Every how many hours (1 to 24)">
               <Input
                 id="routine-hours"

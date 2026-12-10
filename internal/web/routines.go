@@ -177,6 +177,13 @@ func routinePlaceText(p *PlaceRequest) string {
 // prev, the firing just due, or from now when there is none; the other kinds
 // take the next clock time on a day they allow, in now's location.
 func nextRun(s store.RoutineSchedule, prev, now time.Time) time.Time {
+	if s.Event() {
+		// An event routine polls at once, then every routineEventPoll.
+		if prev.IsZero() {
+			return now
+		}
+		return now.Add(routineEventPoll)
+	}
 	if s.Kind == store.ScheduleHours {
 		step := time.Duration(s.Hours) * time.Hour
 		if prev.IsZero() {
@@ -333,6 +340,7 @@ func (m *Manager) checkRoutines() {
 	// cancels maps each Task over its run's time limit to its stop reason.
 	cancels := map[string]string{}
 	var starts []routineStart
+	var polls []store.WebRoutine
 	rs.mu.Lock()
 	if len(rs.list) == 0 {
 		rs.mu.Unlock()
@@ -366,6 +374,16 @@ func (m *Manager) checkRoutines() {
 			trigger = TriggerMissed
 		}
 		r.NextRun = nextRun(r.Schedule, r.NextRun, now)
+		changed[id] = true
+		if r.Schedule.Event() {
+			if m.Settings().RoutineEvents {
+				polls = append(polls, *r)
+			} else {
+				// Off, it reads nothing; turned on again, it starts from what is there then.
+				r.Events = nil
+			}
+			continue
+		}
 		if start, ok := m.fireLocked(r, trigger, now); ok {
 			starts = append(starts, start)
 		}
@@ -380,6 +398,14 @@ func (m *Manager) checkRoutines() {
 	}
 	for _, start := range starts {
 		m.goRun(start)
+	}
+	for _, r := range polls {
+		m.mu.Lock()
+		if !m.closed {
+			m.wg.Add(1)
+			go m.pollRoutineEvents(r)
+		}
+		m.mu.Unlock()
 	}
 }
 
@@ -549,7 +575,7 @@ func (m *Manager) startRun(start routineStart) {
 	defer log.Recover("routine run", &m.mu)
 	defer m.wg.Done()
 	r := start.routine
-	req := CreateRequest{ProjectID: r.ProjectID, Provider: r.Provider, Model: r.Model, Name: routineTaskName(r.Name, start.run.At), Prompt: r.Prompt, Mode: string(r.Mode), Place: routinePlace(r.Place), routineID: r.ID, autopilot: r.Autopilot}
+	req := CreateRequest{ProjectID: r.ProjectID, Provider: r.Provider, Model: r.Model, Name: routineTaskName(r.Name, start.run.At), Prompt: m.routineRunPrompt(r, start.run), Mode: string(r.Mode), Place: routinePlace(r.Place), routineID: r.ID, autopilot: r.Autopilot}
 	if r.Budget != nil {
 		req.budget = *r.Budget
 	}
@@ -693,6 +719,9 @@ func (m *Manager) applyRoutine(r *store.WebRoutine, in RoutineInput, create bool
 	if in.Schedule != nil {
 		if err := in.Schedule.Validate(); err != nil {
 			return newError(http.StatusBadRequest, "%s", err.Error())
+		}
+		if in.Schedule.Event() && !m.Settings().RoutineEvents {
+			return newError(http.StatusBadRequest, "turn on Event triggers for routines in Settings first")
 		}
 		r.Schedule = *in.Schedule
 	}
@@ -875,6 +904,8 @@ func (m *Manager) UpdateRoutine(id string, in RoutineInput) (Routine, error) {
 		next.NextRun = time.Time{}
 	case !held.Enabled || next.Schedule != held.Schedule:
 		next.NextRun = nextRun(next.Schedule, time.Time{}, m.now())
+		// An event routine starts from the events there now.
+		next.Events = nil
 	}
 	*held = next
 	m.saveRoutinesLocked(id)

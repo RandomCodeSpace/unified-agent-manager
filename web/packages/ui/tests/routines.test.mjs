@@ -23,12 +23,16 @@ test('a schedule reads in plain words', () => {
   assert.equal(clockText('bad', 'en-GB'), 'bad');
   assert.equal(describeSchedule({ kind: 'hours', hours: 1 }), 'Every hour');
   assert.equal(describeSchedule({ kind: 'hours', hours: 6 }), 'Every 6 hours');
+  assert.equal(describeSchedule({ kind: 'issue_label', label: 'bug' }), 'When an issue gets the label bug');
+  assert.equal(describeSchedule({ kind: 'pipeline_failed' }), 'When a pipeline fails on the default branch');
 });
 
 test('the form sends only the fields its kind takes', () => {
   assert.deepEqual(scheduleOf('hours', '09:00', 3, 6), { kind: 'hours', hours: 6 });
   assert.deepEqual(scheduleOf('weekly', '09:00', 3, 6), { kind: 'weekly', time: '09:00', weekday: 3 });
   assert.deepEqual(scheduleOf('weekdays', '07:15', 3, 6), { kind: 'weekdays', time: '07:15' });
+  assert.deepEqual(scheduleOf('issue_label', '07:15', 3, 6, ' bug '), { kind: 'issue_label', label: 'bug' });
+  assert.deepEqual(scheduleOf('request_opened', '07:15', 3, 6, 'bug'), { kind: 'request_opened' });
 });
 
 test('a routine’s mode and its autopilot choice read together; the form offers the mode alone', () => {

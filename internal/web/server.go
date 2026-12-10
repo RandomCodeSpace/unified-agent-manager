@@ -865,6 +865,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "ci_fix_loop must be true or false")
 				return
 			}
+		case "routine_events":
+			patch.RoutineEvents = new(bool)
+			if json.Unmarshal(raw, patch.RoutineEvents) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "routine_events must be true or false")
+				return
+			}
 		case "tool_programs":
 			patch.ToolPrograms = new(bool)
 			if json.Unmarshal(raw, patch.ToolPrograms) != nil || string(raw) == "null" {

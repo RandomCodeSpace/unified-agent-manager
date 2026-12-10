@@ -44,7 +44,7 @@ Server-side settings are persisted in `sessions.json` via `GET /api/settings` an
 
 ## Accounts
 
-- **GitHub Copilot**: Copilot sign-in (device code or PAT), CLI updates, and **Restart Copilot runtime** (see [[guide/copilot#GitHub Copilot sign-in]]). Its **Pipelines and reviews** card holds **Send failed pipelines back to the Thread**, **Send review comments back to the Thread** and **Merge when green**, each off by default (see [[guide/agents-and-automation#Failed pipelines]] and [[guide/agents-and-automation#Review comments and merging]]).
+- **GitHub Copilot**: Copilot sign-in (device code or PAT), CLI updates, and **Restart Copilot runtime** (see [[guide/copilot#GitHub Copilot sign-in]]). Its **Pipelines and reviews** card holds **Send failed pipelines back to the Thread**, **Send review comments back to the Thread**, **Merge when green** and **Event triggers for routines**, each off by default (see [[guide/agents-and-automation#Failed pipelines]], [[guide/agents-and-automation#Review comments and merging]] and [[guide/agents-and-automation#Event routines]]).
 - **GitLab**: per-host authentication (`auto`, saved encrypted PAT, `env`, `gcm`, `glab`), access check, and automatic pipeline investigation (see [[guide/git-and-gitlab]]).
 
 ## Agent toolkit

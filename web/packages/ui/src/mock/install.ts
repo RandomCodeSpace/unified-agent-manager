@@ -1228,6 +1228,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'ci_fix_loop' &&
           key !== 'review_feedback' &&
           key !== 'merge_when_green' &&
+          key !== 'routine_events' &&
           key !== 'thread_messages' &&
           key !== 'autopilot' &&
           key !== 'gitlab_auto_investigate' &&
@@ -1342,6 +1343,12 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         if (typeof body.ci_fix_loop !== 'boolean') return fail(400, 'ci_fix_loop must be true or false');
         const { ci_fix_loop: _, ...rest } = st.settings;
         st.settings = body.ci_fix_loop ? { ...rest, ci_fix_loop: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.routine_events !== undefined) {
+        if (typeof body.routine_events !== 'boolean') return fail(400, 'routine_events must be true or false');
+        const { routine_events: _, ...rest } = st.settings;
+        st.settings = body.routine_events ? { ...rest, routine_events: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.tool_programs !== undefined) {

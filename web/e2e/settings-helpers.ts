@@ -28,6 +28,7 @@ const UNSET: Record<string, unknown> = {
   terminal: false,
   autopilot: false,
   check_gate: false,
+  routine_events: false,
   compact_threshold: null,
   utility_daily_limit: null,
   utility_unlimited: false,

@@ -1,5 +1,6 @@
 // Routines: a saved first message that starts its own Thread (Routines.tsx, internal/web/routines.go).
 import { conversation, expect, openHome, test } from './harness';
+import { keepSettings } from './settings-helpers';
 
 test('a routine created in Routines starts a Thread with Run now; past its daily limit Run now is skipped with the reason', async ({
   page,
@@ -144,5 +145,58 @@ test("a routine's budget for each run is on its card and in its form, and the Th
   } finally {
     const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string }[] };
     for (const r of routines.filter((x) => x.name === name)) await uam.api('DELETE', `/api/routines/${r.id}`);
+  }
+});
+
+test('with Event triggers for routines on, When offers the repository events: an issue label routine shows its label and how it is checked; off, the choice is hidden and its card says so', async ({
+  page,
+  uam,
+  project,
+}) => {
+  const restore = await keepSettings(uam, ['routine_events']);
+  const name = `Triage ${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    await openHome(page);
+    await page.getByRole('button', { name: 'Routines', exact: true }).click();
+    await page.getByRole('button', { name: 'New routine', exact: true }).click();
+    let dialog = page.getByRole('dialog');
+    await dialog.getByRole('combobox', { name: 'When' }).click();
+    await expect(page.getByRole('option', { name: 'Every few hours' })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'When an issue gets a label' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+
+    await uam.api('PATCH', '/api/settings', { routine_events: true });
+    await page.reload();
+    await page.getByRole('button', { name: 'New routine', exact: true }).click();
+    dialog = page.getByRole('dialog');
+    const pick = dialog.getByRole('combobox', { name: 'Project' });
+    if (await pick.count()) {
+      await pick.click();
+      await page.getByRole('option', { name: project.name, exact: true }).click();
+    }
+    await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
+    await dialog.getByRole('textbox', { name: 'What the agent should do' }).fill('Reproduce the issue.');
+    await dialog.getByRole('combobox', { name: 'When' }).click();
+    await page.getByRole('option', { name: 'When an issue gets a label' }).click();
+    await expect(
+      dialog.getByText("Checked every 5 minutes with gh or glab for this Project's repository."),
+    ).toBeVisible();
+    await dialog.getByRole('textbox', { name: 'Label' }).fill('bug');
+    await dialog.getByRole('button', { name: 'Create routine' }).click();
+    await expect(dialog).toBeHidden();
+    const card = page.getByRole('region', { name });
+    await expect(card).toContainText('When an issue gets the label bug · checked every 5 minutes');
+
+    await uam.api('PATCH', '/api/settings', { routine_events: false });
+    await page.reload();
+    await expect(page.getByRole('region', { name })).toContainText(
+      'off: turn on Event triggers for routines in Settings',
+    );
+  } finally {
+    const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string }[] };
+    for (const r of routines.filter((x) => x.name === name)) await uam.api('DELETE', `/api/routines/${r.id}`);
+    await restore();
   }
 });

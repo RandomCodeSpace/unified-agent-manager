@@ -122,6 +122,7 @@ func cloneWebRoutine(r *WebRoutine) {
 	r.Place = clonePtr(r.Place)
 	r.Budget = clonePtr(r.Budget)
 	r.Runs = slices.Clone(r.Runs)
+	r.Events = cloneDeep(r.Events, func(e *WebRoutineEvents) { e.Seen = slices.Clone(e.Seen) })
 }
 
 func cloneWebFork(f *WebFork) {

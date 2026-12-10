@@ -10,14 +10,14 @@ import { install } from '../../src/mock/install';
 import { renderApp, sidebar } from './render';
 
 /** The Routines view alone over the mock service, filtered to one Project or (null) listing every one. */
-function Routines({ scope: initial }: Readonly<{ scope: string | null }>) {
+function Routines({ scope: initial, events }: Readonly<{ scope: string | null; events?: boolean }>) {
   const [fixture] = useState(seed);
   const [scope, setScope] = useState(initial);
   const context: AppContextValue = {
     meta: fixture.meta,
     metaError: null,
     loaded: true,
-    settings: fixture.settings,
+    settings: events ? { ...fixture.settings, routine_events: true } : fixture.settings,
     dispatch: () => {},
     narrow: false,
     usage: null,
@@ -37,9 +37,9 @@ function Routines({ scope: initial }: Readonly<{ scope: string | null }>) {
   );
 }
 
-function renderRoutines(scope: string | null) {
+function renderRoutines(scope: string | null, events = false) {
   install();
-  return { user: userEvent.setup(), ...render(<Routines scope={scope} />) };
+  return { user: userEvent.setup(), ...render(<Routines scope={scope} events={events} />) };
 }
 
 describe('routines', () => {
@@ -291,6 +291,47 @@ describe('routines', () => {
     expect(
       await within(screen.getByRole('region', { name: 'notes-site' })).findByRole('region', { name: 'Spell check' }),
     ).toBeTruthy();
+  });
+
+  test('with Event triggers on, When offers the events; an issue label routine sends its label and says how it is checked', async () => {
+    const { user } = renderRoutines(null, true);
+    await screen.findByRole('region', { name: 'notes-site' });
+    await user.click(screen.getByRole('button', { name: 'New routine in notes-site' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Triage new bugs');
+    await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Reproduce the issue.');
+    await user.click(dialog.getByRole('combobox', { name: 'When' }));
+    for (const name of ['When a pull request or merge request opens', 'When a pipeline fails on the default branch'])
+      expect(screen.getByRole('option', { name })).toBeTruthy();
+    await user.click(screen.getByRole('option', { name: 'When an issue gets a label' }));
+    expect(dialog.getByText("Checked every 5 minutes with gh or glab for this Project's repository.")).toBeTruthy();
+    expect(dialog.queryByLabelText('At')).toBeNull();
+    const create = dialog.getByRole('button', { name: 'Create routine' });
+    expect((create as HTMLButtonElement).disabled).toBe(true);
+    await user.type(dialog.getByRole('textbox', { name: 'Label' }), 'bug');
+    const sent = vi.spyOn(api, 'createRoutine');
+    await user.click(create);
+    await waitFor(() => expect(sent).toHaveBeenCalled());
+    expect(sent.mock.calls[0][1].schedule).toEqual({ kind: 'issue_label', label: 'bug' });
+    sent.mockRestore();
+    const card = within(
+      await within(screen.getByRole('region', { name: 'notes-site' })).findByRole('region', {
+        name: 'Triage new bugs',
+      }),
+    );
+    expect(card.getByText('When').nextElementSibling?.textContent).toBe(
+      'When an issue gets the label bug · checked every 5 minutes',
+    );
+  });
+
+  test('with Event triggers off, When offers only the clock', async () => {
+    const { user } = renderRoutines(null);
+    await screen.findByRole('region', { name: 'notes-site' });
+    await user.click(screen.getByRole('button', { name: 'New routine in notes-site' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+    await user.click(dialog.getByRole('combobox', { name: 'When' }));
+    expect(screen.getByRole('option', { name: 'Every few hours' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /When an issue gets a label/ })).toBeNull();
   });
 
   test('with no routines anywhere, the view says what one is and New routine asks for the project', async () => {

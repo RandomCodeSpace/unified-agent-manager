@@ -264,6 +264,9 @@ type Settings struct {
 	MergeWhenGreen bool `json:"merge_when_green,omitempty"`
 	// ReviewFeedback sends new review comments back to the Thread (review_loop.go); omitted while off, the default.
 	ReviewFeedback bool `json:"review_feedback,omitempty"`
+	// RoutineEvents lets routines fire on repository events
+	// (routine_events.go); omitted while off, the default.
+	RoutineEvents bool `json:"routine_events,omitempty"`
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go); omitted while off, the default.
 	ThreadMessages bool `json:"thread_messages,omitempty"`
