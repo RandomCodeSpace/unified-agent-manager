@@ -118,7 +118,8 @@ func fusionRecorded(ev copilot.SessionEvent) bool {
 
 // newFusion is a route as Fusion resolved it: its phases planned.
 func newFusion(ev copilot.SessionEvent, d *rpc.SessionFusionResolvedData) *agentapi.Fusion {
-	f := &agentapi.Fusion{ID: d.FusionID, StartedAt: ev.Timestamp, Level: syntheticLevels[d.SyntheticModel], Pattern: string(d.Pattern), Hint: orEmpty(d.Hint)}
+	// Phases is a list even when Fusion plans none: the web UI reads it as one.
+	f := &agentapi.Fusion{ID: d.FusionID, StartedAt: ev.Timestamp, Level: syntheticLevels[d.SyntheticModel], Pattern: string(d.Pattern), Hint: orEmpty(d.Hint), Phases: []agentapi.FusionPhase{}}
 	models := []string{d.PrimaryModel, orEmpty(d.SecondaryModel), orEmpty(d.JudgeModel), orEmpty(d.RepairModel)}
 	for _, critic := range d.Critics {
 		models = append(models, critic.Model)
@@ -174,7 +175,7 @@ func (p *webProvider) readStandardPick(ctx context.Context, client sdkClient, co
 // autoRoute is the one model Fusion Standard picked and why; Standard reports
 // no route or phases.
 func autoRoute(ev copilot.SessionEvent, d *rpc.SessionAutoModeResolvedData) *agentapi.Fusion {
-	f := &agentapi.Fusion{ID: ev.ID, StartedAt: ev.Timestamp, Level: "standard", Pattern: "single", Models: []string{d.ChosenModel}, Hint: orEmpty(d.SelectionReason)}
+	f := &agentapi.Fusion{ID: ev.ID, StartedAt: ev.Timestamp, Level: "standard", Pattern: "single", Models: []string{d.ChosenModel}, Hint: orEmpty(d.SelectionReason), Phases: []agentapi.FusionPhase{}}
 	if d.AutoTier != nil {
 		f.Level = cmp.Or(syntheticLevels[string(*d.AutoTier)], f.Level)
 	}
