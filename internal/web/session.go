@@ -343,6 +343,9 @@ type webSession struct {
 	// routineID is the routine whose run created this Task. It never
 	// changes, and such a Task does not get uam_create_task either.
 	routineID string
+	// pinned keeps the active Task in the sidebar's Pinned section. Setting
+	// it is not activity, so it is not part of persistKey.
+	pinned bool
 
 	// fuses are transient Task-local refusals shared with subagents.
 	fuses map[fuseKey]*fuseEntry

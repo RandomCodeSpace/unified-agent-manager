@@ -977,6 +977,7 @@ export const SUMMARY_KEYS = Object.keys({
   settled_by: 1,
   spawned_by: 1,
   routine_id: 1,
+  pinned: 1,
   diff: 1,
   rerun_of: 1,
   fork_of: 1,

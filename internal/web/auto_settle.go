@@ -300,9 +300,9 @@ func (m *Manager) autoSettleableLocked(s *webSession) bool {
 
 // unattendedLocked reports whether s is an active Task a sweep may settle:
 // Settle would allow it and nothing waits on it, no turn, answer, queue,
-// rewind, unseen failure or open page.
+// rewind, unseen failure or open page. No sweep settles a pinned Task.
 func (m *Manager) unattendedLocked(s *webSession) bool {
-	if s.removed || s.stage != StageActive || s.opening != nil {
+	if s.removed || s.pinned || s.stage != StageActive || s.opening != nil {
 		return false
 	}
 	if s.runsOrWaitsLocked() || s.pendingAsk() != nil || s.rewindHoldLocked() != nil || s.unseenEnd {

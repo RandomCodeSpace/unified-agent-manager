@@ -112,6 +112,17 @@ Archived. Open, its rows scroll on their own within 40% of the screen
 height, so the Thread list always keeps the rest. Settled lists the newest
 settled first: the newest ten, then **Show all**.
 
+Pinning: **Pin**, the first item of a Thread's menu (the row's right-click
+or long-press menu and the Thread header's ⋯ menu), moves an active Thread
+into a "Pinned N" section at the top of the list, above a divider and the
+rest of the list; the item reads **Unpin** on a pinned Thread. Pinned rows
+are the normal rows, sorted by latest activity, with no extra mark. The
+section shows only while a pinned, unsettled Thread is in the Project
+filter's view. Pinning is not activity, so the Thread keeps its last
+activity time. A pinned Thread never settles itself, after 7 quiet days or
+once its work has merged; settling or archiving it unpins it, and Reopen or Unarchive does not pin it
+again.
+
 "Opened since" is tracked per browser: a Thread you never opened in this
 browser counts as unread once it changes after your first visit. The open
 Thread is read only while the page is visible: what it does while the tab is
@@ -188,7 +199,7 @@ read-only; uam builds no index and runs nothing between searches. One search
 runs at a time, for at most 2 seconds, and returns at most 30 Threads. Tool
 output is not in that index, so it is not searched.
 Right-click a row, press Shift+F10 or the Menu key, or long-press on touch
-for Rename, Close conversation (while one is open), Run again, Try with
+for Pin (Unpin on a pinned Thread), Rename, Close conversation (while one is open), Run again, Try with
 another model…, Export as Markdown, Settle (or Reopen for a settled Thread)
 and Archive. Delete is offered only for archived Threads, in Settings →
 Archived.
@@ -347,7 +358,7 @@ Each confirmation says how to undo it: Reopen for Settle, Unarchive for
 Archive; Delete says it cannot be undone.
 
 A Thread with no activity for 7 days settles itself. The check runs every
-hour and skips any Thread that Settle would refuse, that has an unanswered
+hour and skips a pinned Thread, any Thread that Settle would refuse, that has an unanswered
 request, an unreconciled rewind or an unseen failure, that a page has
 open, or that has unsaved git work of its own by Settle's rule or its
 own worktree off its branch, read

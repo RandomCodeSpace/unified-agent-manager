@@ -6,6 +6,8 @@ import {
   Cpu,
   Download,
   Pencil,
+  Pin,
+  PinOff,
   PowerOff,
   RotateCw,
   Sparkles,
@@ -42,6 +44,8 @@ export interface TaskActions {
   /** Judges now whether a finished Thread can settle, also after a check (one decision call); absent where the instance cannot. */
   checkSettle?: (id: string) => void;
   reopen: (id: string) => void;
+  /** Pins or unpins an active Thread (the sidebar's Pinned section); absent where the instance cannot. */
+  pin?: (id: string, pinned: boolean) => void;
   /** Restores an archived Task as Finished; absent on older instances. */
   unarchive?: (id: string) => void;
   /** Opens the archive confirmation. */
@@ -126,7 +130,7 @@ function settleCheckDetail(check: SessionSummary['settle_check']): string | unde
 }
 
 /**
- * The same items everywhere (T3 Code): Rename, Regenerate title when App provides it, Settle or Reopen, Archive, Delete; Close
+ * The same items everywhere (T3 Code): Pin or Unpin for an active Task when App provides it, Rename, Regenerate title when App provides it, Settle or Reopen, Archive, Delete; Close
  * for an open conversation; Run again, Try with another model and Export as Markdown when
  * App provides them. Unarchive and Delete appear only for archived Tasks.
  */
@@ -134,16 +138,25 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
   const stage = s.stage ?? 'active';
   const blocked = stageBlocked(s);
   const busy = !!a.busy[s.id];
-  const items: ActionItem[] = [
-    {
-      key: 'rename',
-      label: 'Rename',
-      icon: <Pencil />,
-      disabled: !canRename(s, a),
-      takesFocus: true,
-      onSelect: () => a.startRename(s.id, place),
-    },
-  ];
+  const items: ActionItem[] = [];
+  const { pin } = a;
+  if (pin && stage === 'active')
+    items.push({
+      key: 'pin',
+      label: s.pinned ? 'Unpin' : 'Pin',
+      icon: s.pinned ? <PinOff /> : <Pin />,
+      disabled: busy,
+      onSelect: () => pin(s.id, !s.pinned),
+    });
+  items.push({
+    key: 'rename',
+    label: 'Rename',
+    icon: <Pencil />,
+    disabled: !canRename(s, a),
+    takesFocus: true,
+    onSelect: () => a.startRename(s.id, place),
+    separator: items.length > 0,
+  });
   const { regenerateTitle } = a;
   if (regenerateTitle)
     items.push({

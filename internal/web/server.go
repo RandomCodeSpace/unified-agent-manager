@@ -302,6 +302,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/sessions/{id}/reopen", s.handleStage((*Manager).Reopen))
 	mux.HandleFunc("POST /api/sessions/{id}/title", s.handleStage((*Manager).RegenerateTitle))
 	mux.HandleFunc("POST /api/sessions/{id}/settle-check", s.handleStage((*Manager).CheckThreadSettle))
+	mux.HandleFunc("POST /api/sessions/{id}/pin", s.handleStage((*Manager).Pin))
+	mux.HandleFunc("POST /api/sessions/{id}/unpin", s.handleStage((*Manager).Unpin))
 	mux.HandleFunc("POST /api/sessions/{id}/archive", s.handlePutAway((*Manager).Archive))
 	mux.HandleFunc("GET /api/sessions/{id}/archive", s.handleArchiveCheck)
 	mux.HandleFunc("POST /api/sessions/{id}/unarchive", s.handleStage((*Manager).Unarchive))

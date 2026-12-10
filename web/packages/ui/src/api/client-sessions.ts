@@ -144,9 +144,12 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
         budget?: { credits: number; quota_percent: number };
       },
     ) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, body),
-    /** `force`: settle or archive even though the Thread has unsaved git work (otherwise a 409 `unsaved_work`, see `unsavedRefusal`). */
-    stage: (id: string, action: 'settle' | 'reopen' | 'archive' | 'unarchive', body?: { force: true }) =>
-      slow<SessionSummary>(`/api/sessions/${enc(id)}/${action}`, body),
+    /** `force`: settle or archive even though the Thread has unsaved git work (otherwise a 409 `unsaved_work`, see `unsavedRefusal`). Pin and unpin set `pinned` on an active Thread. */
+    stage: (
+      id: string,
+      action: 'settle' | 'reopen' | 'archive' | 'unarchive' | 'pin' | 'unpin',
+      body?: { force: true },
+    ) => slow<SessionSummary>(`/api/sessions/${enc(id)}/${action}`, body),
     /** Archive's dry run: the 409 `unsaved_work` an unforced Archive would meet now (see `unsavedRefusal`), else nothing; nothing moves. */
     archiveCheck: (id: string) => call<void>('GET', `/api/sessions/${enc(id)}/archive`),
     /** Sends a queued prompt into the running turn now, as a steer. */
