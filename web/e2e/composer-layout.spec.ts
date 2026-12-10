@@ -18,9 +18,10 @@ test('the toolbar folds its labels as the window narrows, never overflows, and m
   const run = form.getByRole('button', { name: /^Permissions and execution:/ });
   const more = form.getByRole('button', { name: 'More settings: effort, context, permissions and execution' });
   const sendButton = form.getByRole('button', { name: 'Send', exact: true });
+  // Polled: the toolbar refolds after a resize, so a single read can land before it settles.
   const fits = async () => {
-    expect(await form.evaluate((f) => f.scrollWidth <= f.clientWidth)).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect.poll(() => form.evaluate((f) => f.scrollWidth <= f.clientWidth)).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     for (const b of [attach, modelButton, sendButton]) await expect(b).toBeInViewport({ ratio: 1 });
   };
 
