@@ -452,9 +452,11 @@ checks can refuse it (see [[guide/approvals-and-safety]]). A call a check
 refuses tells the program so, and the program goes on; a call you deny
 stops the program and the turn. The program itself asks once as well, and
 its request shows the code as JSON text. Each call has its own row in the
-turn's steps, and the files it changes are tracked. A shell command's output over 8 KB is
-saved to a file as usual, an MCP tool's result reaches the program whole,
-and the program's own result is cut at 8 KB. A program cannot search for
+turn's steps, and the files it changes are tracked. A result over 8 KB is
+saved to a file as it is for a direct call: the program gets a short note
+with the file's path and a preview, and the model gets the same for the
+program's own result. Only a failed call's result reaches the program
+whole. A program cannot search for
 tools, start a subagent, ask you a question or run another program. The
 tool's description adds about 1,000 tokens to every request, so leave the
 switch off unless your model uses programs.

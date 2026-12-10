@@ -14,6 +14,7 @@ import {
   startThread,
   test,
   threadState,
+  toolResult,
 } from './harness';
 import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
@@ -373,7 +374,12 @@ test('Let agents run tool programs is off until Settings turns it on: a Thread o
   model,
 }) => {
   const made = path.join(workdir, 'made.txt');
-  const code = `const r = await tools.call("create", ${JSON.stringify({ path: made, file_text: 'made by a program\n' })}); return r.resultType;`;
+  // 400 rows are about 20 KB, over the 8 KB a tool result may have.
+  const rows =
+    "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<400) SELECT x, printf('%040d', x) AS pad FROM c";
+  const code = `const r = await tools.call("create", ${JSON.stringify({ path: made, file_text: 'made by a program\n' })});
+const big = await tools.call("sql", ${JSON.stringify({ description: 'Many rows', query: rows })});
+return r.resultType + ' ' + big.content.split(' Saved to: ')[0];`;
   model.reply('programs off', 'No programs.');
   script(
     model,
@@ -422,6 +428,8 @@ test('Let agents run tool programs is off until Settings turns it on: a Thread o
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(fs.readFileSync(made, 'utf8')).toBe('made by a program\n');
     expect(offered('program step 0')).toBe(true);
+    // The program got the note about the saved file, not the 20 KB.
+    expect(toolResult(model, 'call_program')).toBe('success Output too large to read at once (19.9 KB).');
     await conv.getByRole('button', { name: /Show the activity of this turn$/ }).click();
     const steps = conv.getByRole('list', { name: 'Steps' });
     await expect(steps.getByRole('button', { name: /^run_program / })).toBeVisible();
