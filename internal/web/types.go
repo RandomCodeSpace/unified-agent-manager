@@ -145,6 +145,9 @@ type Project struct {
 	// BranchPrefix starts the names of the branches uam makes for the
 	// Project's Threads; "" uses Settings.BranchPrefix.
 	BranchPrefix string `json:"branch_prefix,omitempty"`
+	// CheckCommand is the owner's check command for the check gate
+	// (check_gate.go); "" uses the one found in the Thread's folder.
+	CheckCommand string `json:"check_command,omitempty"`
 	// Scratch marks No Project (scratch.go): each Thread gets a folder of
 	// its own under Dir and is deleted when that folder is.
 	Scratch bool `json:"scratch,omitempty"`
@@ -237,6 +240,9 @@ type Settings struct {
 	// ToolPrograms lets agents call tools from a short program
 	// (agentapi.ToolProgramsUser); omitted while off, the default.
 	ToolPrograms bool `json:"tool_programs,omitempty"`
+	// CheckGate runs a Project's check command after a turn that edited
+	// files (check_gate.go); omitted while off, the default.
+	CheckGate bool `json:"check_gate,omitempty"`
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go); omitted while off, the default.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

@@ -93,6 +93,66 @@ export function ResumeWarning({ text, className }: Readonly<{ text: string; clas
   );
 }
 
+/** The check gate's note after a turn's sign-off (check_gate.go): "UAM ran `make test` · 2 failed · …", then the output fenced. */
+export const CHECK_GATE = /^UAM ran `([^`\n]+)` · ([^\n]+)/;
+
+/** The prompt the check gate sent: the note before it says so, so it has no bubble. */
+export const CHECK_GATE_PROMPT = '[uam] check gate: ';
+
+/**
+ * The check gate's note (mock 2B): one line on a 2px rule, `error` for a failure and `success` for a pass, the result
+ * words in that tone, and Show output opening the output UAM captured, failures first.
+ */
+export function CheckGateNote({ text, className }: Readonly<{ text: string; className?: string }>) {
+  const [open, setOpen] = useState(false);
+  const [, command = '', rest = ''] = CHECK_GATE.exec(text) ?? [];
+  const passed = rest.startsWith('passed');
+  const [result = '', ...after] = passed ? ['passed', rest.slice('passed'.length).trim()] : rest.split(' · ');
+  // The output is the fenced block after the line: its fence lines go.
+  const fenced = text.includes('\n\n') ? text.slice(text.indexOf('\n\n') + 2).split('\n') : [];
+  const output = fenced.slice(1, -1).join('\n');
+  const dot = (
+    <span aria-hidden="true" className="text-faint">
+      ·
+    </span>
+  );
+  return (
+    <div className={cn('flex flex-col text-caption', className)}>
+      <div
+        className={cn(
+          'flex min-h-6 flex-wrap items-center gap-x-1.5 border-l-2 pl-3 text-muted',
+          passed ? 'border-success' : 'border-error',
+        )}
+      >
+        <span>UAM ran</span>
+        <code className="font-mono text-code-sm text-body">{command}</code>
+        {dot}
+        <span className={cn('font-medium', passed ? 'text-success' : 'text-error')}>{result}</span>
+        {after.filter(Boolean).map((part) =>
+          passed ? (
+            <span key={part}>{part}</span>
+          ) : (
+            <span key={part} className="contents">
+              {dot}
+              <span>{part}</span>
+            </span>
+          ),
+        )}
+        {output && (
+          <Button variant="link" className="ml-1.5" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide output' : 'Show output'}
+          </Button>
+        )}
+      </div>
+      {open && (
+        <pre className="mt-1 ml-3.5 max-h-80 overflow-auto rounded-md bg-sunken p-3 font-mono text-code-sm whitespace-pre-wrap text-body">
+          {output}
+        </pre>
+      )}
+    </div>
+  );
+}
+
 /** A Go-quoted name as written, when it is not also a JSON string. */
 function unquote(raw: string): string {
   try {

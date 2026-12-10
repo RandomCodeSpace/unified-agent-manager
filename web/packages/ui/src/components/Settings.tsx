@@ -914,7 +914,12 @@ function pageSummary({
       .filter(Boolean)
       .join(' · '),
     browser: `Theme: ${{ light: 'Light', dark: 'Dark', system: 'Match system' }[theme]}`,
-    worktrees: meta?.disk && `${sizeText(meta.disk.free_bytes)} free · ${percentFree(meta.disk)}%`,
+    worktrees: [
+      meta?.disk && `${sizeText(meta.disk.free_bytes)} free · ${percentFree(meta.disk)}%`,
+      `Check gate ${settings.check_gate ? 'on' : 'off'}`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
   };
 }
 
@@ -1505,7 +1510,17 @@ export function SettingsView({
     ) : (
       <PendingSection id="composer" title="Composer" label="Loading settings…" />
     ),
-    worktrees: <WorktreesSettings projectFolder={projectFolder} branchPrefix={branchPrefix} />,
+    worktrees: (
+      <WorktreesSettings
+        projectFolder={projectFolder}
+        branchPrefix={branchPrefix}
+        checkGate={
+          loaded
+            ? { on: !!settings.check_gate, saving, onChange: (check_gate) => void save({ check_gate }) }
+            : undefined
+        }
+      />
+    ),
     archived: loaded ? (
       <Section
         id="archived"

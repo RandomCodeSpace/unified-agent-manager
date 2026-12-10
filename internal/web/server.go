@@ -214,6 +214,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("PATCH /api/projects/{id}", s.handleUpdateProject)
 	mux.HandleFunc("DELETE /api/projects/{id}", s.handleRemoveProject)
 	mux.HandleFunc("POST /api/projects/{id}/branch-link/detect", s.handleDetectBranchLink)
+	mux.HandleFunc("GET /api/check-commands", s.handleCheckCommands)
 	mux.HandleFunc("GET /api/settings", s.handleSettings)
 	mux.HandleFunc("GET /api/glab", s.handleGlabStatus)
 	mux.HandleFunc("PATCH /api/settings", s.handleUpdateSettings)
@@ -662,12 +663,13 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		// Skills is a list of skill names, or null for every skill.
 		Skills       json.RawMessage `json:"skills"`
 		BranchPrefix *string         `json:"branch_prefix"`
+		CheckCommand *string         `json:"check_command"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil {
-		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills or branch_prefix is required")
+	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil && body.CheckCommand == nil {
+		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills, branch_prefix or check_command is required")
 		return
 	}
 	var skills *skillsPatch
@@ -678,7 +680,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	respond(w, http.StatusOK)(s.m.patchProject(r.PathValue("id"), body.Name, body.BranchLink, body.OutputStyle, skills, body.BranchPrefix))
+	respond(w, http.StatusOK)(s.m.patchProject(r.PathValue("id"), body.Name, body.BranchLink, body.OutputStyle, skills, body.BranchPrefix, body.CheckCommand))
 }
 
 func (s *Server) handleRemoveProject(w http.ResponseWriter, r *http.Request) {
@@ -831,6 +833,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			patch.SuggestSettle = new(bool)
 			if json.Unmarshal(raw, patch.SuggestSettle) != nil || string(raw) == "null" {
 				writeError(w, http.StatusBadRequest, "suggest_settle must be true or false")
+				return
+			}
+		case "check_gate":
+			patch.CheckGate = new(bool)
+			if json.Unmarshal(raw, patch.CheckGate) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "check_gate must be true or false")
 				return
 			}
 		case "tool_programs":

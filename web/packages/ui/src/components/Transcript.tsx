@@ -16,7 +16,7 @@ import {
 import { isRealUserTurn, turnState } from '../lib/turnState';
 import { SessionContext, WorkdirContext } from './common';
 import { LiveSubagents, useLiveSubagentIds, useScope, useSubagentReplies } from './Subagents';
-import { ChildCard, UAM_NOTES, WakeCaption, cardedNote, noteParts } from './transcript/childThread';
+import { CHECK_GATE_PROMPT, ChildCard, UAM_NOTES, WakeCaption, cardedNote, noteParts } from './transcript/childThread';
 import { Thinking, Turn, UserBubble } from './transcript/messages';
 import { QuestionBlock } from './transcript/question';
 import { SettledTurn } from './transcript/settledTurn';
@@ -325,6 +325,8 @@ export const Transcript = memo(function Transcript({
       out.push(<WakeCaption key={`wake-${entry.item.id}`} timing={woke} className={arrival(entry.item.id)} />);
       return;
     }
+    // The check gate's prompt: its note in the turn before says it was sent.
+    if (entry.item.text?.startsWith(CHECK_GATE_PROMPT)) return;
     out.push(
       contained(
         entry.item,

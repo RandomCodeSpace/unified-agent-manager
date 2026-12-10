@@ -1220,6 +1220,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'compact_threshold' &&
           key !== 'github_mcp' &&
           key !== 'tool_programs' &&
+          key !== 'check_gate' &&
           key !== 'thread_messages' &&
           key !== 'autopilot' &&
           key !== 'gitlab_auto_investigate' &&
@@ -1309,6 +1310,12 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       if (body.github_mcp !== undefined) {
         if (typeof body.github_mcp !== 'boolean') return fail(400, 'github_mcp must be true or false');
         st.settings = { ...st.settings, github_mcp: body.github_mcp };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.check_gate !== undefined) {
+        if (typeof body.check_gate !== 'boolean') return fail(400, 'check_gate must be true or false');
+        const { check_gate: _, ...rest } = st.settings;
+        st.settings = body.check_gate ? { ...rest, check_gate: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.tool_programs !== undefined) {
@@ -1474,6 +1481,22 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
     }
 
     if (path === '/api/projects' && method === 'GET') return json(200, { projects: st.projects });
+    // The mock has no files to read: its first Project has a Makefile test target, its second a pnpm test script.
+    if (path === '/api/check-commands' && method === 'GET')
+      return json(
+        200,
+        Object.fromEntries(
+          st.projects
+            .filter((p) => !p.scratch)
+            .slice(0, 2)
+            .map((p, i) => [
+              p.id,
+              i === 0
+                ? { command: 'make test', found_in: 'Makefile' }
+                : { command: 'pnpm test', found_in: 'package.json' },
+            ]),
+        ),
+      );
     if (path === '/api/projects' && method === 'POST') {
       const dir = String(body.dir ?? '').trim();
       if (!dir.startsWith('/')) return fail(400, 'dir must be an absolute path to a directory');
@@ -1511,9 +1534,16 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           body.branch_link === undefined &&
           body.output_style === undefined &&
           body.skills === undefined &&
-          body.branch_prefix === undefined
+          body.branch_prefix === undefined &&
+          body.check_command === undefined
         )
-          return fail(400, 'name, branch_link, output_style, skills or branch_prefix is required');
+          return fail(400, 'name, branch_link, output_style, skills, branch_prefix or check_command is required');
+        if (body.check_command !== undefined) {
+          const command = String(body.check_command).trim();
+          if (command.includes('`') || command.includes('\n'))
+            return fail(400, 'check_command must be one line of at most 1024 bytes, without backticks');
+          p.check_command = command || undefined;
+        }
         const prefix =
           body.branch_prefix === undefined
             ? (p.branch_prefix ?? '')

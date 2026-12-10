@@ -127,13 +127,13 @@ func projectExists(id string) *Error {
 // UpdateProject renames a Project. An empty name resets it to the
 // directory's base name.
 func (m *Manager) UpdateProject(id, name string) (Project, error) {
-	return m.patchProject(id, &name, nil, nil, nil, nil)
+	return m.patchProject(id, &name, nil, nil, nil, nil, nil)
 }
 
 // patchProject sets the Project's name, branch link, output style, skill
 // list and branch prefix, each when given. An empty branch link turns the
 // link off; an empty branch prefix uses the global one.
-func (m *Manager) patchProject(id string, name, branchLink, outputStyle *string, skills *skillsPatch, branchPrefix *string) (Project, error) {
+func (m *Manager) patchProject(id string, name, branchLink, outputStyle *string, skills *skillsPatch, branchPrefix, checkCommand *string) (Project, error) {
 	m.projectMu.Lock()
 	defer m.projectMu.Unlock()
 	m.mu.Lock()
@@ -181,12 +181,17 @@ func (m *Manager) patchProject(id string, name, branchLink, outputStyle *string,
 			return Project{}, err
 		}
 	}
+	if checkCommand != nil {
+		if next.CheckCommand, err = cleanCheckCommand(*checkCommand); err != nil {
+			return Project{}, err
+		}
+	}
 	if err := m.store.Update(func(cfg *store.Config) error {
 		stored, ok := cfg.WebProjects[id]
 		if !ok {
 			return errProjectNotFound
 		}
-		stored.Name, stored.BranchLink, stored.OutputStyle, stored.Skills, stored.BranchPrefix = next.Name, next.BranchLink, next.OutputStyle, next.Skills, next.BranchPrefix
+		stored.Name, stored.BranchLink, stored.OutputStyle, stored.Skills, stored.BranchPrefix, stored.CheckCommand = next.Name, next.BranchLink, next.OutputStyle, next.Skills, next.BranchPrefix, next.CheckCommand
 		cfg.WebProjects[id] = stored
 		return nil
 	}); err != nil {
