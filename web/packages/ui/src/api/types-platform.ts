@@ -741,6 +741,8 @@ export interface Settings {
   review_feedback?: boolean;
   /** Whether a Thread's pull or merge request is squash-merged once it is mergeable with its checks passed, no review thread is unresolved and the Thread is idle on its head; absent while off, the default. */
   merge_when_green?: boolean;
+  /** Whether routines can fire on repository events (an issue gets a label, a pull or merge request opens, a pipeline fails on the default branch), checked every 5 minutes with gh or glab; absent while off, the default. Off hides the choices and stored event routines do not fire. */
+  routine_events?: boolean;
   /** Whether Threads can message each other with `uam_send`; absent while off, the default. A Thread gets the tool when its conversation next opens. */
   thread_messages?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */

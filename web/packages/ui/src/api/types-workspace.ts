@@ -473,19 +473,22 @@ export interface McpSignIn {
   callback?: boolean;
 }
 
-/** When a routine runs, in the service's local time: `time` is HH:MM, `weekday` 0 (Sunday) to 6. */
+/** When a routine runs, in the service's local time: `time` is HH:MM, `weekday` 0 (Sunday) to 6. The event kinds (`routine_events` in Settings) fire on the Project repository's events, checked every 5 minutes: an open issue gets `label`, a pull or merge request opens, a pipeline fails on the default branch. */
 export type RoutineSchedule =
   | { kind: 'daily' | 'weekdays'; time: string }
   | { kind: 'weekly'; time: string; weekday: number }
-  | { kind: 'hours'; hours: number };
+  | { kind: 'hours'; hours: number }
+  | { kind: 'issue_label'; label: string }
+  | { kind: 'request_opened' | 'pipeline_failed' };
 
 export type RoutineOutcome = 'running' | 'finished' | 'failed' | 'cancelled' | 'time_limit' | 'skipped';
 
-/** One firing of a routine: the schedule's, one missed while the service was down, or Run now. */
+/** One firing of a routine: the schedule's, one missed while the service was down, Run now, or a repository event (`event`: its reference such as "issue #12", title and web address). */
 export interface RoutineRun {
   id: string;
   at: string;
-  trigger: 'schedule' | 'missed' | 'manual';
+  trigger: 'schedule' | 'missed' | 'manual' | 'event';
+  event?: { ref: string; title?: string; url?: string };
   task_id?: string;
   outcome: RoutineOutcome;
   reason?: string;

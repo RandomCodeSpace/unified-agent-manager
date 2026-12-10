@@ -16,6 +16,7 @@ covers:
   - internal/web/routines.go
   - internal/web/ci_loop.go
   - internal/web/review_loop.go
+  - internal/web/routine_events.go
   - web/e2e/act-subagents.spec.ts
   - web/e2e/act-thread-*.spec.ts
   - web/e2e/composer-routines.spec.ts
@@ -634,7 +635,9 @@ first. Each routine has a name, the first message its runs send, a
 model (New thread's model unless you choose one), a schedule, a mode,
 two limits and an optional budget. A schedule is every day at a time, every weekday
 (Monday to Friday) at a time, every 1 to 24 hours, or once a week on a
-day at a time, in the local time of the host the service runs on. Nobody
+day at a time, in the local time of the host the service runs on; with
+**Event triggers for routines** on, it can be a repository event instead
+(see [[#Event routines]]). Nobody
 watches a run, so a new routine is **Allow all**: every permission
 request is allowed. **Safe** makes each permission request wait for you,
 and the Thread shows as Needs permission. The form explains the chosen
@@ -703,7 +706,9 @@ account is already past sends no first message and is recorded as Failed,
 and a run whose quota cannot be read does not start, with that as its
 reason. Each run starts a normal Thread in the Project,
 named "<routine name> · <date and time>", with the routine's prompt as
-its first message. It shows in the sidebar and Needs you like any Thread,
+its first message, followed by a `[uam]` line with the previous run's
+outcome (its time, how it ended and why, and its Thread's outcome line,
+quoted) once the routine has one. It shows in the sidebar and Needs you like any Thread,
 begins with "Started by a routine.", and the API lists the routine as
 `routine_id`. Like a Thread started by an agent, it does not get
 `uam_create_task`. A firing is skipped, with the reason "still running",
@@ -724,6 +729,39 @@ its Thread fails and sends the usual failure notification. That run is not
 run again, and the next scheduled run fires on time. Pausing clears the
 next run; resuming, or changing the schedule, sets it from then. Removing
 the Project removes its routines.
+
+### Event routines
+
+With **Event triggers for routines** on (Settings → Accounts → GitHub
+Copilot → Pipelines and reviews, off by default), the routine form's
+**When** also offers **When an issue gets a label** (with its **Label**
+field), **When a pull request or merge request opens** and **When a
+pipeline fails on the default branch**, under the hint "Checked every 5
+minutes with gh or glab for this Project's repository." The Project
+folder's `origin` decides the host: github.com is read with `gh` (`gh
+issue list --label`, `gh pr list`, `gh run list --branch <default>
+--status failure`), any other host through the GitLab client that
+glab's credentials feed (open issues with the label, open merge
+requests, failed pipelines on the default branch), at most 50 a read.
+Each enabled event routine is read once when it is created, edited to
+another event or resumed, which takes what is there as seen and starts
+nothing, then every 5 minutes. A new event starts one run, the oldest
+first; others wait for the next reads, and none starts while the
+routine's previous run is still running. The daily run limit, time
+limit, budget and worktree cap apply as for the clock; a firing they
+skip still counts its event as seen. The events seen (the newest 500)
+are kept with the routine in `sessions.json`, so a restart starts
+nothing again. The run's first message adds a `[uam]` line naming the
+event (for example "issue #12" with its address), its title quoted as
+data. History names the event, linked, where a clock run says "On
+schedule", and the card says "checked every 5 minutes". The API takes
+the schedule as `{"kind": "issue_label", "label": "bug"}`, `{"kind":
+"request_opened"}` or `{"kind": "pipeline_failed"}`, lists the run's
+trigger as `event` with `event` (`ref`, `title`, `url`), and refuses an
+event schedule while the switch is off. Off, the choices are hidden, a
+stored event routine reads nothing and starts nothing, its card says it
+is off, and turning the switch on again starts from the events there
+then. Run now still runs it once, without an event.
 
 ## Failed pipelines
 

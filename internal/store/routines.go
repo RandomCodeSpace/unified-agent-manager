@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -10,11 +11,18 @@ import (
 
 // Routine schedule kinds: daily at a time, Monday to Friday at a time, every
 // N hours, or weekly on one day at a time. Times are the service's local time.
+// The event kinds fire on the Project repository's events, polled with gh or
+// glab: an open issue gets Label, a pull or merge request opens, or a
+// pipeline fails on the default branch.
 const (
 	ScheduleDaily    = "daily"
 	ScheduleWeekdays = "weekdays"
 	ScheduleHours    = "hours"
 	ScheduleWeekly   = "weekly"
+
+	ScheduleIssueLabel     = "issue_label"
+	ScheduleRequestOpened  = "request_opened"
+	SchedulePipelineFailed = "pipeline_failed"
 )
 
 // Routine bounds: every N hours takes 1 to MaxRoutineHours; a day allows 1 to
@@ -25,6 +33,10 @@ const (
 	MaxRoutineRunsPerDay = 100
 	MaxRoutineMinutes    = 720
 	MaxRoutineRuns       = 100
+	// MaxRoutineLabelBytes bounds an issue label; MaxRoutineSeen the events
+	// a routine remembers as seen, newest last.
+	MaxRoutineLabelBytes = 100
+	MaxRoutineSeen       = 500
 )
 
 // RoutineSchedule is when a routine runs. Time is "HH:MM" (24-hour) for every
@@ -35,6 +47,17 @@ type RoutineSchedule struct {
 	Time    string `json:"time,omitempty"`
 	Hours   int    `json:"hours,omitempty"`
 	Weekday int    `json:"weekday"`
+	// Label is the issue label of an issue_label schedule.
+	Label string `json:"label,omitempty"`
+}
+
+// Event reports whether s fires on a repository event, not the clock.
+func (s RoutineSchedule) Event() bool {
+	switch s.Kind {
+	case ScheduleIssueLabel, ScheduleRequestOpened, SchedulePipelineFailed:
+		return true
+	}
+	return false
 }
 
 // Clock returns the schedule's hour and minute.
@@ -48,6 +71,20 @@ func (s RoutineSchedule) Clock() (hour, minute int, err error) {
 
 // Validate reports why s is not a schedule a routine can have.
 func (s RoutineSchedule) Validate() error {
+	if s.Event() {
+		switch {
+		case s.Time != "" || s.Hours != 0 || s.Weekday != 0:
+			return fmt.Errorf("an event takes no time, hours or day")
+		case s.Kind == ScheduleIssueLabel && (strings.TrimSpace(s.Label) != s.Label || s.Label == "" || len(s.Label) > MaxRoutineLabelBytes || hasControlChar(s.Label)):
+			return fmt.Errorf("a label is 1 to %d bytes without control characters or surrounding spaces", MaxRoutineLabelBytes)
+		case s.Kind != ScheduleIssueLabel && s.Label != "":
+			return fmt.Errorf("only an issue label event takes a label")
+		}
+		return nil
+	}
+	if s.Label != "" {
+		return fmt.Errorf("only an issue label event takes a label")
+	}
 	switch s.Kind {
 	case ScheduleHours:
 		if s.Hours < 1 || s.Hours > MaxRoutineHours {
@@ -59,7 +96,7 @@ func (s RoutineSchedule) Validate() error {
 		return nil
 	case ScheduleDaily, ScheduleWeekdays, ScheduleWeekly:
 	default:
-		return fmt.Errorf("schedule must be daily, weekdays, hours or weekly")
+		return fmt.Errorf("schedule must be daily, weekdays, hours, weekly, issue_label, request_opened or pipeline_failed")
 	}
 	if _, _, err := s.Clock(); err != nil {
 		return err
@@ -84,6 +121,24 @@ type WebRoutineRun struct {
 	Outcome string    `json:"outcome"`
 	Reason  string    `json:"reason,omitempty"`
 	EndedAt time.Time `json:"ended_at,omitzero"`
+	// Event is the repository event that fired an event run.
+	Event RoutineEvent `json:"event,omitzero"`
+}
+
+// RoutineEvent is a repository event a routine fired on: its reference
+// ("issue #12", "pull request #7", "merge request !7", "pipeline #4182"),
+// title and web address, as the host gave them.
+type RoutineEvent struct {
+	Ref   string `json:"ref"`
+	Title string `json:"title,omitempty"`
+	URL   string `json:"url,omitempty"`
+}
+
+// WebRoutineEvents is what an event routine has already seen: the keys of
+// the events, newest last, at most MaxRoutineSeen. A nil one has not polled
+// yet: its first poll takes what is there as seen and fires nothing.
+type WebRoutineEvents struct {
+	Seen []string `json:"seen"`
 }
 
 // WebRoutine is recurring work in a Project: on its schedule, the web service
@@ -114,6 +169,8 @@ type WebRoutine struct {
 	CreatedAt     time.Time       `json:"created_at"`
 	NextRun       time.Time       `json:"next_run,omitzero"`
 	Runs          []WebRoutineRun `json:"runs,omitempty"`
+	// Events is what an event routine has seen; nil for a clock routine.
+	Events *WebRoutineEvents `json:"events,omitempty"`
 
 	unknown map[string]json.RawMessage
 }

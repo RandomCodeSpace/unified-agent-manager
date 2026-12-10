@@ -910,6 +910,7 @@ function pageSummary({
       `Failed pipelines sent back ${settings.ci_fix_loop ? 'on' : 'off'}`,
       `Review comments sent back ${settings.review_feedback ? 'on' : 'off'}`,
       `Merge when green ${settings.merge_when_green ? 'on' : 'off'}`,
+      `Event triggers for routines ${settings.routine_events ? 'on' : 'off'}`,
     ]
       .filter(Boolean)
       .join(' · '),
@@ -1784,6 +1785,23 @@ export function SettingsView({
                 checked={!!settings.merge_when_green}
                 disabled={saving}
                 onCheckedChange={(merge_when_green) => void save({ merge_when_green })}
+              />
+            </Row>
+          </Section>
+        )}
+        {loaded && (
+          <Section id="pipelines" title="Pipelines and reviews">
+            <Row
+              id="routine-events"
+              label="Event triggers for routines"
+              help="Routines can also start when an issue gets a label, a pull request or merge request opens, or a pipeline fails on the default branch. Each such routine is checked every 5 minutes with gh or glab for its Project's repository, and runs once for each new event. Off, the choices are hidden and stored event routines do not run."
+            >
+              <Switch
+                aria-label="Event triggers for routines"
+                aria-describedby="routine-events-help"
+                checked={!!settings.routine_events}
+                disabled={saving}
+                onCheckedChange={(routine_events) => void save({ routine_events })}
               />
             </Row>
           </Section>

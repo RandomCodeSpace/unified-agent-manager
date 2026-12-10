@@ -13,6 +13,18 @@ export const SCHEDULE_KINDS: { value: ScheduleKind; label: string }[] = [
   { value: 'weekly', label: 'Once a week' },
 ];
 
+/** The repository events a routine can fire on (Settings › Event triggers for routines). */
+export const EVENT_KINDS: { value: ScheduleKind; label: string }[] = [
+  { value: 'issue_label', label: 'When an issue gets a label' },
+  { value: 'request_opened', label: 'When a pull request or merge request opens' },
+  { value: 'pipeline_failed', label: 'When a pipeline fails on the default branch' },
+];
+
+/** Whether a schedule kind fires on a repository event, not the clock. */
+export function isEvent(kind: ScheduleKind): boolean {
+  return EVENT_KINDS.some((k) => k.value === kind);
+}
+
 /** A schedule's "HH:MM" as this browser's locale writes a time, like the form's time field: "09:00", or "09:00 AM". */
 export function clockText(time: string, locale?: string): string {
   const [h, m] = time.split(':').map(Number);
@@ -31,11 +43,25 @@ export function describeSchedule(s: RoutineSchedule, locale?: string): string {
       return `Every ${WEEKDAYS[s.weekday] ?? 'week'} at ${clockText(s.time, locale)}`;
     case 'hours':
       return s.hours === 1 ? 'Every hour' : `Every ${s.hours} hours`;
+    case 'issue_label':
+      return `When an issue gets the label ${s.label}`;
+    case 'request_opened':
+      return 'When a pull request or merge request opens';
+    case 'pipeline_failed':
+      return 'When a pipeline fails on the default branch';
   }
 }
 
 /** A schedule for the form's choice of kind, keeping the time, day and hours already entered. */
-export function scheduleOf(kind: ScheduleKind, time: string, weekday: number, hours: number): RoutineSchedule {
+export function scheduleOf(
+  kind: ScheduleKind,
+  time: string,
+  weekday: number,
+  hours: number,
+  label = '',
+): RoutineSchedule {
+  if (kind === 'issue_label') return { kind, label: label.trim() };
+  if (kind === 'request_opened' || kind === 'pipeline_failed') return { kind };
   if (kind === 'hours') return { kind, hours };
   if (kind === 'weekly') return { kind, time, weekday };
   return { kind, time };
@@ -103,6 +129,7 @@ export const TRIGGER_LABEL: Record<RoutineRun['trigger'], string> = {
   schedule: 'On schedule',
   missed: 'Missed while uam was stopped',
   manual: 'Run now',
+  event: 'Event',
 };
 
 /** A run's moment: "Thu 1 Oct, 09:00" in this browser's locale and zone. */

@@ -907,6 +907,9 @@ type WebSettings struct {
 	// (review_loop.go). Off when absent.
 	ReviewFeedback bool `json:"review_feedback,omitempty"`
 	MergeWhenGreen bool `json:"merge_when_green,omitempty"`
+	// RoutineEvents lets routines fire on repository events
+	// (routine_events.go). Off when absent.
+	RoutineEvents bool `json:"routine_events,omitempty"`
 	// ThreadMessages lets Threads message each other (uam_send). Off when
 	// absent.
 	ThreadMessages bool `json:"thread_messages,omitempty"`
