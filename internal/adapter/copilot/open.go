@@ -92,7 +92,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	system := taskSystem + "\n\n" + rules
 	skills := p.discoverSkills(ctx, req)
 	skillsOff := disabledSkills(skills, req)
-	tools, search := uamTools, toolSearch()
+	tools, search, programs := uamTools, toolSearch(), p.toolPrograms(ctx, client)
 	if !p.describedSkills.Load() {
 		tools = slices.Concat(uamTools, skillSearch(skills, skillsOff))
 	}
@@ -127,7 +127,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 				Models:          models,
 			},
 			GitHub:        copilot.SessionGitHubOptions{Capi: capi},
-			Tools:         copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: search},
+			Tools:         copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: search, ProgrammaticToolCalling: programs},
 			SystemMessage: systemMessage(system, req.OutputStyle),
 			Git:           copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
 			Events:        copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
@@ -154,7 +154,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		sess, err = client.ResumeSession(ctx, req.ConversationID, &copilot.ResumeSessionOptions{
 			WorkingDirectory: req.Workdir,
 			Inference:        copilot.SessionInferenceOptions{Providers: providers, Models: models},
-			Tools:            copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: search},
+			Tools:            copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: search, ProgrammaticToolCalling: programs},
 			SystemMessage:    systemMessage(system, req.OutputStyle),
 			Git:              copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
 			Events:           copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},

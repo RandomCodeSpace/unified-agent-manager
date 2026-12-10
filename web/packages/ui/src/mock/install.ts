@@ -1222,6 +1222,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'tools_on_demand' &&
           key !== 'compact_threshold' &&
           key !== 'github_mcp' &&
+          key !== 'tool_programs' &&
           key !== 'thread_messages' &&
           key !== 'autopilot' &&
           key !== 'gitlab_auto_investigate' &&
@@ -1311,6 +1312,12 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       if (body.github_mcp !== undefined) {
         if (typeof body.github_mcp !== 'boolean') return fail(400, 'github_mcp must be true or false');
         st.settings = { ...st.settings, github_mcp: body.github_mcp };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.tool_programs !== undefined) {
+        if (typeof body.tool_programs !== 'boolean') return fail(400, 'tool_programs must be true or false');
+        const { tool_programs: _, ...rest } = st.settings;
+        st.settings = body.tool_programs ? { ...rest, tool_programs: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.gitlab_auto_investigate !== undefined) {

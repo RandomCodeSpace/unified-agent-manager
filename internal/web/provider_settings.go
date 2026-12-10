@@ -118,6 +118,15 @@ func (m *Manager) setToolsOnDemand(on bool) {
 	}
 }
 
+// setToolPrograms tells each provider that can run tool programs whether to.
+func (m *Manager) setToolPrograms(on bool) {
+	for _, name := range m.order {
+		if u, ok := m.providers[name].(agentapi.ToolProgramsUser); ok {
+			u.SetToolPrograms(on)
+		}
+	}
+}
+
 // reloadCustomCatalogs reloads the catalog of each available provider that
 // offers custom models, so a change is selectable at once. A failed load
 // keeps the old catalog and marks it stale for the next /api/meta.
