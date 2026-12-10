@@ -489,9 +489,8 @@ change its result. Output past the first 4 MB is not read.
 
 **Load rarely used UAM tools on demand**, the switch under it, is off
 unless you turn it on. UAM's own tools are otherwise sent with every model
-call. On, the five that few turns call (`uam_create_task`, `uam_form`,
-`uam_publish`, `uam_surface` and, in the Mind map Project, `uam_mindmap`)
-load like MCP tools: the model is told their names, searches for the one it
+call. On, the four that few turns call (`uam_create_task`, `uam_form`,
+`uam_publish` and `uam_surface`) load like MCP tools: the model is told their names, searches for the one it
 needs, and its definition is sent from then on. That takes about 2,400
 tokens off every request of an ordinary Thread (their definitions are 9,886
 bytes; a Thread another one started has no `uam_create_task` and saves

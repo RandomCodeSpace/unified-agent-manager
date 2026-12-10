@@ -1841,7 +1841,7 @@ export function SettingsView({
         <Row
           id="uam-tools-on-demand"
           label="Load rarely used UAM tools on demand"
-          help="uam_create_task, uam_form, uam_publish, uam_surface and uam_mindmap stay out of every request until the agent searches for one, as MCP tools do. Saves about 2,400 tokens on each request. Until it searches, the agent sees only their names, so it may reach for them less readily. Needs Load tools and skills on demand. Applies to Threads opened or reopened afterwards."
+          help="uam_create_task, uam_form, uam_publish and uam_surface stay out of every request until the agent searches for one, as MCP tools do. Saves about 2,400 tokens on each request. Until it searches, the agent sees only their names, so it may reach for them less readily. Needs Load tools and skills on demand. Applies to Threads opened or reopened afterwards."
         >
           <Switch
             aria-label="Load rarely used UAM tools on demand"
