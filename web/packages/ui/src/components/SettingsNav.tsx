@@ -123,7 +123,8 @@ export const SETTINGS_GROUPS = [
         id: 'mcp',
         label: 'MCP servers',
         blurb: 'Tools agents call from other programs and services.',
-        keywords: 'mcp server servers tools skills load loading on demand search http sse command github',
+        keywords:
+          'mcp server servers tools skills load loading on demand search program programs http sse command github',
       },
     ],
   },

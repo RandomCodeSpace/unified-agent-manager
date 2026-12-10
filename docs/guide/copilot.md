@@ -441,6 +441,24 @@ value as `•••• set`, leaving it empty keeps it and typing replaces it. P
 keys in a header, not in the address: the address is shown to anyone signed
 in, and one with a user name or password in it is refused.
 
+**Let agents run tool programs**, the switch under it, is off unless you
+turn it on. On, Threads opened or reopened afterwards get Copilot's
+`run_program` tool: the agent can write a short program that calls several
+tools in one step, with no model call between them. It needs Copilot CLI
+1.0.123 or newer; on an older one the switch changes nothing. Each call a program
+makes is checked like a call the agent makes directly: in Safe it asks for
+its own permission, in Assisted it is reviewed, and the git and folder
+checks can refuse it (see [[guide/approvals-and-safety]]). A call a check
+refuses tells the program so, and the program goes on; a call you deny
+stops the program and the turn. The program itself asks once as well, and
+its request shows the code as JSON text. Each call has its own row in the
+turn's steps, and the files it changes are tracked. A shell command's output over 8 KB is
+saved to a file as usual, an MCP tool's result reaches the program whole,
+and the program's own result is cut at 8 KB. A program cannot search for
+tools, start a subagent, ask you a question or run another program. The
+tool's description adds about 1,000 tokens to every request, so leave the
+switch off unless your model uses programs.
+
 **The built-in GitHub server** has its own switch on its card, and it is
 uam's setting rather than Copilot's: the `copilot` command on this host is
 not affected. It is off by default, also on an install that never saved it.
