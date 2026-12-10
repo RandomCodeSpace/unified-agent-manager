@@ -243,6 +243,8 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.check_digest", onOff(st.CheckDigest)},
 		{"config.uam_tools_on_demand", onOff(st.UAMToolsOnDemand)},
 		{"config.ci_fix_loop", onOff(st.CIFixLoop)},
+		{"config.merge_when_green", onOff(st.MergeWhenGreen)},
+		{"config.review_feedback", onOff(st.ReviewFeedback)},
 		{"config.gitlab_auto_investigate", onOff(st.GitLabAutoInvestigate)},
 	}
 	m.cli.mu.Lock()

@@ -1226,6 +1226,8 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'check_digest' &&
           key !== 'uam_tools_on_demand' &&
           key !== 'ci_fix_loop' &&
+          key !== 'review_feedback' &&
+          key !== 'merge_when_green' &&
           key !== 'thread_messages' &&
           key !== 'autopilot' &&
           key !== 'gitlab_auto_investigate' &&
@@ -1327,6 +1329,13 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         if (typeof body.failure_retry !== 'boolean') return fail(400, 'failure_retry must be true or false');
         const { failure_retry: _, ...rest } = st.settings;
         st.settings = body.failure_retry ? { ...rest, failure_retry: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      for (const key of ['review_feedback', 'merge_when_green'] as const) {
+        if (body[key] === undefined) continue;
+        if (typeof body[key] !== 'boolean') return fail(400, `${key} must be true or false`);
+        const { [key]: _, ...rest } = st.settings;
+        st.settings = body[key] ? { ...rest, [key]: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.ci_fix_loop !== undefined) {

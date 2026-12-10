@@ -43,4 +43,31 @@ describe('Pipelines and reviews', () => {
         .getAttribute('aria-checked'),
     ).toBe('true');
   });
+
+  test('Send review comments back and Merge when green are off by default and save on, each alone', async () => {
+    const { user, section } = await opened();
+    const fetch = vi.spyOn(window, 'fetch');
+    onTestFinished(() => fetch.mockRestore());
+    for (const [name, body] of [
+      ['Send review comments back to the Thread', '{"review_feedback":true}'],
+      ['Merge when green', '{"merge_when_green":true}'],
+    ]) {
+      const toggle = section.getByRole('switch', { name });
+      expect(toggle.getAttribute('aria-checked')).toBe('false');
+      await user.click(toggle);
+      await waitFor(() =>
+        expect(
+          fetch.mock.calls.some(
+            ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === body,
+          ),
+        ).toBe(true),
+      );
+      await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    }
+    expect(
+      document.getElementById(
+        section.getByRole('switch', { name: 'Merge when green' }).getAttribute('aria-describedby')!,
+      )?.textContent,
+    ).toMatch(/never forced, never as an admin, never past a rule/);
+  });
 });

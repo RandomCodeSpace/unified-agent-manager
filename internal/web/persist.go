@@ -196,7 +196,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 				Stage: key.stage, SettledAt: key.settledAt, SettledBy: key.settledBy, ArchivedAt: key.archivedAt, TerminalSession: s.terminalID, Imported: s.imported,
 				SpawnedBy: s.spawnedBy, ModeInherited: key.modeInherited, WakeCreator: s.wakeCreator, RoutineID: s.routineID, Pinned: s.pinned, RerunOf: s.rerunOf, Fork: s.fork, Rewind: s.rewind.Clone(), Outcome: s.outcome, Suggestions: s.suggestions, SettleVerdict: s.settleVerdict, UnseenEnd: s.unseenEnd, InterruptedAt: s.interruptedAt,
 				StopReason: key.stopReason, OwnerStop: &ownerStop, FailureKind: string(key.failKind), NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(key.budget), Handoff: handoffRecord(key.handoff), Context: (*store.WebContext)(s.context),
-				ChildNotes: slices.Clone(s.childNotes), CILoop: cloneCILoop(s.ciLoop), ChildThreads: cloneChildThreads(s.childThreads), SteeredPeers: slices.Clone(s.steeredPeers),
+				ChildNotes: slices.Clone(s.childNotes), CILoop: cloneCILoop(s.ciLoop), Review: cloneReviewLoop(s.review), ChildThreads: cloneChildThreads(s.childThreads), SteeredPeers: slices.Clone(s.steeredPeers),
 				MemoryNotes: slices.Clone(s.memoryNotes), SubagentLabels: maps.Clone(s.subagentLabels), NativePaths: nativePathsRecord(s), MessageOutcomes: slices.Clone(s.messageOutcomes),
 			},
 		})

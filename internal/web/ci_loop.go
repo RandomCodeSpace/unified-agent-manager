@@ -63,6 +63,17 @@ func (m *Manager) ciBlockedLocked(s *webSession) string {
 	switch {
 	case !m.settings.CIFixLoop:
 		return "off"
+	case s != nil && s.ciLoop != nil && s.ciLoop.Rounds >= maxCIRounds:
+		return "rounds used"
+	}
+	return idleBlockedLocked(s)
+}
+
+// idleBlockedLocked says why uam may not start a turn of its own in s now,
+// or "": s is not active, works, was stopped by the owner, reached its
+// budget or holds the owner's queued prompts. The caller holds mu.
+func idleBlockedLocked(s *webSession) string {
+	switch {
 	case s == nil || s.removed || s.stage != StageActive:
 		// Settled and archived Threads are read-only.
 		return "not active"
@@ -74,8 +85,6 @@ func (m *Manager) ciBlockedLocked(s *webSession) string {
 		return "budget reached"
 	case len(s.queue) > 0:
 		return "prompts queued"
-	case s.ciLoop != nil && s.ciLoop.Rounds >= maxCIRounds:
-		return "rounds used"
 	}
 	return ""
 }
@@ -189,7 +198,11 @@ func (m *Manager) sendGitLabFailure(ctx context.Context, id string, gate glabGat
 	m.queueCIRound(id, f)
 }
 
+// githubLoop reads GitHub Actions every minute (gitHubCIPass), and every
+// other minute the review comments and merge state of both hosts' pull and
+// merge requests (reviewPass).
 func (m *Manager) githubLoop() {
+	pass := 0
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
 	for {
@@ -199,6 +212,9 @@ func (m *Manager) githubLoop() {
 		case <-timer.C:
 		}
 		m.gitHubCIPass(m.ctx)
+		if pass++; pass%2 == 1 {
+			m.reviewPass(m.ctx)
+		}
 		timer.Reset(time.Minute)
 	}
 }

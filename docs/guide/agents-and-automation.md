@@ -15,6 +15,7 @@ covers:
   - internal/web/artifact_bundle.go
   - internal/web/routines.go
   - internal/web/ci_loop.go
+  - internal/web/review_loop.go
   - web/e2e/act-subagents.spec.ts
   - web/e2e/act-thread-*.spec.ts
   - web/e2e/composer-routines.spec.ts
@@ -756,3 +757,41 @@ reveals what was sent. The API lists the round on the turn's timing as
 `ci` (`pipeline`, `url`, `branch`, `jobs`, `round`, `of`), and the
 setting as `ci_fix_loop`. Off, nothing is read with `gh` and nothing is
 sent.
+
+## Review comments and merging
+
+Two more switches sit beside it, both off by default. Each Thread is
+read every 2 minutes, once per folder, while it is idle: not working,
+waiting, stopped by you, settled or archived, at its budget, or holding
+your queued messages. A branch with no open pull or merge request is not
+read again for 10 minutes. GitHub is read with `gh` (`gh pr list
+--head <branch>`, the review threads through `gh api graphql`, `gh pr
+view --json mergeStateStatus`); GitLab through the GitLab client that
+glab's credentials feed (the merge request of the source branch, its
+discussions, the signed-in user).
+
+- **Send review comments back to the Thread** sends the comments of
+  unresolved review threads that UAM has not sent before as a new turn,
+  each with its author, file and line, quoted as data, at most 20 a
+  round and about 1.5 KB each. Your own comments (the account gh or
+  glab reads as) and resolved threads are left out. Sent comments are
+  kept with the Thread across a restart, so none is sent twice. The
+  round shows as a process note: "pull request #12 · 2 new review
+  comments · UAM sent them back · Show comments".
+- **Merge when green** squash-merges the request once it is mergeable
+  with every required check passed (GitHub's `CLEAN` merge state;
+  GitLab's `mergeable` status with a successful head pipeline), no review
+  thread is unresolved, it is not a draft, and the Thread is idle with
+  the request's head checked out. It runs `gh pr merge <n> --squash
+  --match-head-commit <sha>` or `glab mr merge <iid> --squash --sha <sha>
+  --when-pipeline-succeeds --yes`: never forced, never as an admin, never
+  past a branch rule, and once per head commit, kept across a restart. The
+  conversation gets a note line, "uam merged pull request #12 (squash,
+  <sha>): its checks passed and no review thread was open.", or why it did
+  not merge.
+
+gh and glab run without a shell, with a timeout and bounded output. Where
+no session bus runs, they run with `DBUS_SESSION_BUS_ADDRESS=disabled:`
+so their keyring lookup cannot leave a `dbus-daemon` behind on every run.
+The API lists the settings as `review_feedback` and `merge_when_green`,
+and a review round's turn timing as `ci` with `ref` and `comments`.

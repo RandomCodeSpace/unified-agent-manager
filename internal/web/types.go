@@ -260,6 +260,10 @@ type Settings struct {
 	// CIFixLoop sends a Thread's failed pipeline back to it as a uam turn
 	// (ci_loop.go); omitted while off, the default.
 	CIFixLoop bool `json:"ci_fix_loop,omitempty"`
+	// MergeWhenGreen merges a Thread's green pull or merge request (review_loop.go); omitted while off, the default.
+	MergeWhenGreen bool `json:"merge_when_green,omitempty"`
+	// ReviewFeedback sends new review comments back to the Thread (review_loop.go); omitted while off, the default.
+	ReviewFeedback bool `json:"review_feedback,omitempty"`
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go); omitted while off, the default.
 	ThreadMessages bool `json:"thread_messages,omitempty"`
