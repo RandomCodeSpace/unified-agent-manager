@@ -11,7 +11,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
@@ -55,14 +54,6 @@ func (c *conversation) contextReader() (contextSession, error) {
 	return reader, nil
 }
 
-func contextReadError(err error) error {
-	var rpcErr *copilot.RPCError
-	if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-		return agentapi.ErrUnsupported
-	}
-	return err
-}
-
 func (c *conversation) ContextInfo(ctx context.Context) (*agentapi.ContextInfo, error) {
 	reader, err := c.contextReader()
 	if err != nil {
@@ -72,7 +63,7 @@ func (c *conversation) ContextInfo(ctx context.Context) (*agentapi.ContextInfo, 
 	// context tier and requested output allowance, including Auto's resolution.
 	res, err := reader.ContextInfo(ctx, &rpc.MetadataContextInfoRequest{})
 	if err != nil {
-		return nil, contextReadError(err)
+		return nil, err
 	}
 	if res == nil {
 		return nil, errors.New("copilot returned no context result")
@@ -94,7 +85,7 @@ func (c *conversation) ContextAttribution(ctx context.Context) (*agentapi.Contex
 	}
 	res, err := reader.ContextAttribution(ctx)
 	if err != nil {
-		return nil, contextReadError(err)
+		return nil, err
 	}
 	if res == nil {
 		return nil, errors.New("copilot returned no context attribution result")
@@ -135,7 +126,7 @@ func (c *conversation) ContextHeaviestMessages(ctx context.Context) (*agentapi.C
 	limit := int64(maxContextHeavy)
 	res, err := reader.ContextHeaviestMessages(ctx, &rpc.MetadataContextHeaviestMessagesRequest{Limit: &limit})
 	if err != nil {
-		return nil, contextReadError(err)
+		return nil, err
 	}
 	if res == nil {
 		return nil, errors.New("copilot returned no heaviest messages result")
@@ -170,8 +161,6 @@ func (a sdkSessionAdapter) InstructionSources(ctx context.Context) (*rpc.Instruc
 	return a.s.RPC.Instructions.GetSources(ctx)
 }
 
-// ContextPrefix reads both halves independently: a CLI that lacks one method
-// still reports the other, and one that lacks both is unsupported.
 func (c *conversation) ContextPrefix(ctx context.Context) (*agentapi.ContextPrefix, error) {
 	if c.isClosed() {
 		return nil, agentapi.ErrClosed
@@ -182,58 +171,51 @@ func (c *conversation) ContextPrefix(ctx context.Context) (*agentapi.ContextPref
 	}
 	out := &agentapi.ContextPrefix{}
 	tools, err := reader.MCPToolTokenBreakdown(ctx)
-	if err = contextReadError(err); err != nil && !errors.Is(err, agentapi.ErrUnsupported) {
+	if err != nil {
 		return nil, err
 	}
-	if err == nil {
-		if tools == nil {
-			return nil, errors.New("copilot returned no MCP tool token result")
+	if tools == nil {
+		return nil, errors.New("copilot returned no MCP tool token result")
+	}
+	out.MCPServers = []agentapi.ContextMCPServer{}
+	for _, server := range tools.Servers {
+		if server.TotalTokens < 0 {
+			out.Truncated = true
+			continue
 		}
-		out.MCPServers = []agentapi.ContextMCPServer{}
-		for _, server := range tools.Servers {
-			if server.TotalTokens < 0 {
+		row := agentapi.ContextMCPServer{Name: contextLabel(server.ServerName), Tokens: server.TotalTokens, Tools: []agentapi.ContextMCPTool{}}
+		for _, tool := range server.Tools {
+			if tool.Tokens < 0 {
 				out.Truncated = true
 				continue
 			}
-			row := agentapi.ContextMCPServer{Name: contextLabel(server.ServerName), Tokens: server.TotalTokens, Tools: []agentapi.ContextMCPTool{}}
-			for _, tool := range server.Tools {
-				if tool.Tokens < 0 {
-					out.Truncated = true
-					continue
-				}
-				row.Tools = append(row.Tools, agentapi.ContextMCPTool{Name: contextLabel(cmp.Or(tool.MCPToolName, tool.Name)), Tokens: tool.Tokens, Deferred: tool.Deferred})
-			}
-			slices.SortStableFunc(row.Tools, func(a, b agentapi.ContextMCPTool) int { return cmp.Compare(b.Tokens, a.Tokens) })
-			if len(row.Tools) > maxContextSources {
-				row.Tools, out.Truncated = row.Tools[:maxContextSources], true
-			}
-			out.MCPServers = append(out.MCPServers, row)
+			row.Tools = append(row.Tools, agentapi.ContextMCPTool{Name: contextLabel(cmp.Or(tool.MCPToolName, tool.Name)), Tokens: tool.Tokens, Deferred: tool.Deferred})
 		}
-		slices.SortStableFunc(out.MCPServers, func(a, b agentapi.ContextMCPServer) int { return cmp.Compare(b.Tokens, a.Tokens) })
-		if len(out.MCPServers) > maxContextSources {
-			out.MCPServers, out.Truncated = out.MCPServers[:maxContextSources], true
+		slices.SortStableFunc(row.Tools, func(a, b agentapi.ContextMCPTool) int { return cmp.Compare(b.Tokens, a.Tokens) })
+		if len(row.Tools) > maxContextSources {
+			row.Tools, out.Truncated = row.Tools[:maxContextSources], true
 		}
+		out.MCPServers = append(out.MCPServers, row)
+	}
+	slices.SortStableFunc(out.MCPServers, func(a, b agentapi.ContextMCPServer) int { return cmp.Compare(b.Tokens, a.Tokens) })
+	if len(out.MCPServers) > maxContextSources {
+		out.MCPServers, out.Truncated = out.MCPServers[:maxContextSources], true
 	}
 	sources, err := reader.InstructionSources(ctx)
-	if err = contextReadError(err); err != nil && !errors.Is(err, agentapi.ErrUnsupported) {
+	if err != nil {
 		return nil, err
 	}
-	if err == nil {
-		if sources == nil {
-			return nil, errors.New("copilot returned no instruction sources result")
-		}
-		out.Instructions = []agentapi.ContextInstruction{}
-		for _, source := range sources.Sources {
-			if len(out.Instructions) == maxContextSources {
-				out.Truncated = true
-				break
-			}
-			// The file's content stays in the adapter; only its size leaves.
-			out.Instructions = append(out.Instructions, agentapi.ContextInstruction{Label: contextLabel(source.Label), Path: contextLabel(source.SourcePath), Location: contextLabel(string(source.Location)), Chars: int64(utf8.RuneCountInString(source.Content)), Conditional: len(source.ApplyTo) > 0})
-		}
+	if sources == nil {
+		return nil, errors.New("copilot returned no instruction sources result")
 	}
-	if out.MCPServers == nil && out.Instructions == nil {
-		return nil, agentapi.ErrUnsupported
+	out.Instructions = []agentapi.ContextInstruction{}
+	for _, source := range sources.Sources {
+		if len(out.Instructions) == maxContextSources {
+			out.Truncated = true
+			break
+		}
+		// The file's content stays in the adapter; only its size leaves.
+		out.Instructions = append(out.Instructions, agentapi.ContextInstruction{Label: contextLabel(source.Label), Path: contextLabel(source.SourcePath), Location: contextLabel(string(source.Location)), Chars: int64(utf8.RuneCountInString(source.Content)), Conditional: len(source.ApplyTo) > 0})
 	}
 	return out, nil
 }

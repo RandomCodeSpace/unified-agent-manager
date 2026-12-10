@@ -334,14 +334,6 @@ func TestSDKClientAdapterRequests(t *testing.T) {
 		t.Fatalf("ReadEvents = %+v, %v", res, err)
 	}
 
-	// Import is not probed: minCLIVersion guarantees both methods, so a
-	// failing one neither costs a request nor turns Import off.
-	rt.fail("sessions.readPersistedEvents", "unknown method")
-	rt.fail("sessions.checkInUse", "unknown method")
-	if _, err := a.CheckInUse(ctx, nil); err == nil || !a.ImportSupported(ctx) {
-		t.Fatalf("CheckInUse err %v; ImportSupported probed the CLI", err)
-	}
-
 	rt.set("session.create", `{"sessionId":"s-1"}`)
 	if s, err := a.CreateSession(ctx, &copilot.CreateSessionOptions{SessionID: "s-1", Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}}); err != nil || s.ID() != "s-1" {
 		t.Fatalf("CreateSession = %v, %v", s, err)

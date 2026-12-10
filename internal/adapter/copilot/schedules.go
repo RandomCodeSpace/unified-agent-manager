@@ -10,7 +10,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
@@ -117,12 +116,7 @@ func (c *conversation) stopSchedulesLocked() {
 func scheduleSnapshot(entries []rpc.ScheduleEntry, err error) agentapi.ScheduleSnapshot {
 	out := agentapi.ScheduleSnapshot{Supported: true, Known: err == nil, Entries: []agentapi.ScheduleEntry{}}
 	if err != nil {
-		var response *copilot.RPCError
-		if errors.As(err, &response) && response.Code == -32601 {
-			out.Supported, out.Reason = false, "unsupported"
-		} else {
-			out.Reason = "unavailable"
-		}
+		out.Reason = "unavailable"
 		return out
 	}
 	seen := map[int64]bool{}

@@ -39,8 +39,8 @@ func (a sdkSessionAdapter) PermissionCapabilities(ctx context.Context) (*rpc.Per
 // at its first open, and withdraws Assisted when the session's feature or
 // managed policy does not enable it, before any Task asks for the mode. The
 // answer is per session, but the policy is the CLI's, so one read stands for
-// the CLI. A setMode refusal still decides: a CLI without the method, or a
-// failed read, leaves the offer to it.
+// the CLI. A setMode refusal still decides: a failed read leaves the offer
+// to it.
 func (c *conversation) readAssistedPolicy(ctx context.Context) {
 	reader, ok := c.sess.(permissionCapabilitiesSession)
 	c.p.mu.Lock()
@@ -50,7 +50,7 @@ func (c *conversation) readAssistedPolicy(ctx context.Context) {
 		return
 	}
 	res, err := reader.PermissionCapabilities(ctx)
-	if rpcErr, isRPC := errors.AsType[*copilot.RPCError](err); err != nil && (!isRPC || rpcErr.Code != -32601) {
+	if err != nil {
 		log.Warn("read copilot permission capabilities failed", "error", errText(err))
 		return
 	}
@@ -59,7 +59,7 @@ func (c *conversation) readAssistedPolicy(ctx context.Context) {
 		c.p.assistedProbed = true
 	}
 	c.p.mu.Unlock()
-	if err == nil && res != nil && !res.AssistedApproval {
+	if res != nil && !res.AssistedApproval {
 		_ = c.refuseAssisted("the Copilot CLI's policy does not enable assisted approval" + autoApprovalHint)
 	}
 }
@@ -94,13 +94,6 @@ func (c *conversation) SetAssistedPermissions(ctx context.Context, approvalModel
 	}
 	res, err := setter.SetPermissionMode(ctx, req)
 	if err != nil {
-		var rpcErr *copilot.RPCError
-		if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-			if approvalModel != "" {
-				return c.refuseAssisted("the Copilot CLI has no assisted permission mode" + autoApprovalHint)
-			}
-			return agentapi.ErrUnsupported
-		}
 		return fmt.Errorf("set permission mode: %s", errText(err))
 	}
 	if approvalModel != "" && res != nil && res.Mode != "" && res.Mode != req.Mode {
@@ -122,16 +115,6 @@ func (c *conversation) SetAssistedPermissions(ctx context.Context, approvalModel
 	// The CLI forgets the instructions on resume, so every assisted open sends them.
 	cres, err := setter.ConfigurePermissions(ctx, &rpc.PermissionsConfigureParams{AssistedApprovalInstructions: copilot.String(assistedRules)})
 	if err != nil {
-		var rpcErr *copilot.RPCError
-		if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-			// Assisted without uam's rules is not offered: the session goes
-			// back to manual and Assisted is withdrawn while this CLI runs.
-			refused := c.refuseAssisted("the Copilot CLI cannot give the Assisted reviewer uam's approval rules; update the Copilot CLI")
-			if _, err := setter.SetPermissionMode(ctx, &rpc.PermissionsSetModeRequest{Mode: rpc.PermissionModeManual}); err != nil {
-				return fmt.Errorf("return to manual permissions: %s", errText(err))
-			}
-			return refused
-		}
 		return fmt.Errorf("configure assisted approval instructions: %s", errText(err))
 	}
 	if cres == nil || !cres.Success {
@@ -174,10 +157,6 @@ func (c *conversation) AssistedPermissionsOn(ctx context.Context) (bool, error) 
 	}
 	res, err := getter.GetPermissionMode(ctx)
 	if err != nil {
-		var rpcErr *copilot.RPCError
-		if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-			return false, agentapi.ErrUnsupported
-		}
 		return false, fmt.Errorf("get permission mode: %s", errText(err))
 	}
 	switch {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -68,27 +67,5 @@ func TestInUseAsksTheCLI(t *testing.T) {
 	}
 	if !p.Capabilities().Import {
 		t.Fatal("Copilot imports")
-	}
-}
-
-func TestImportCapabilityIsProbedOnceAndCached(t *testing.T) {
-	t.Parallel()
-	for _, supported := range []bool{false, true} {
-		t.Run(fmt.Sprint(supported), func(t *testing.T) {
-			fc := &fakeClient{importSupport: &supported}
-			p := readerProvider(fc)
-			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-			if p.Capabilities().Import {
-				t.Fatal("import advertised before probe")
-			}
-			for range 2 {
-				if _, err := p.Models(context.Background()); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if p.Capabilities().Import != supported || fc.importProbes != 1 {
-				t.Fatalf("import %v; probes %d", p.Capabilities().Import, fc.importProbes)
-			}
-		})
 	}
 }

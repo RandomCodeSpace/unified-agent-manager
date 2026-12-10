@@ -46,10 +46,6 @@ func TestConfigurationSkillGlobalSetting(t *testing.T) {
 	if !slices.Equal(client.toggles, []string{"review=true", "review=false"}) {
 		t.Fatalf("native toggles = %v", client.toggles)
 	}
-	client.err = &copilot.RPCError{Code: -32601, Message: "private detail"}
-	if err := provider.SetSkillGloballyDisabled(context.Background(), "review", true); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("absent method = %v", err)
-	}
 	client.err = &copilot.RPCError{Code: -32000, Message: "private detail"}
 	if err := provider.SetSkillGloballyDisabled(context.Background(), "review", true); err == nil || errors.Is(err, agentapi.ErrUnsupported) || strings.Contains(err.Error(), "private detail") {
 		t.Fatalf("native failure = %v", err)
@@ -167,33 +163,30 @@ func TestConfigurationDiscoveryMetadata(t *testing.T) {
 func TestConfigurationDiscoveryErrors(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name        string
-		err         error
-		unsupported bool
+		name string
+		err  error
 	}{
-		{"method absent", &copilot.RPCError{Code: -32601, Message: "private detail"}, true},
-		{"wrapped absent", fmt.Errorf("wrapped: %w", &copilot.RPCError{Code: -32601}), true},
-		{"real failure", &copilot.RPCError{Code: -32000, Message: "Method not found private detail"}, false},
-		{"nil result", nil, false},
+		{"real failure", &copilot.RPCError{Code: -32000, Message: "Method not found private detail"}},
+		{"nil result", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &configurationFakeClient{fakeClient: &fakeClient{}, err: tc.err}
 			provider := newWebProvider(func() (sdkClient, error) { return client, nil }, time.Hour)
 			t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 			_, err := provider.DiscoverSkills(context.Background(), nil, nil)
-			if err == nil || errors.Is(err, agentapi.ErrUnsupported) != tc.unsupported || strings.Contains(err.Error(), "private detail") {
+			if err == nil || errors.Is(err, agentapi.ErrUnsupported) || strings.Contains(err.Error(), "private detail") {
 				t.Fatalf("skills error = %v", err)
 			}
 			_, err = provider.DiscoverAgents(context.Background(), nil)
-			if err == nil || errors.Is(err, agentapi.ErrUnsupported) != tc.unsupported || strings.Contains(err.Error(), "private detail") {
+			if err == nil || errors.Is(err, agentapi.ErrUnsupported) || strings.Contains(err.Error(), "private detail") {
 				t.Fatalf("agents error = %v", err)
 			}
 			_, err = provider.DiscoverHooks(context.Background(), nil)
-			if err == nil || errors.Is(err, agentapi.ErrUnsupported) != tc.unsupported || strings.Contains(err.Error(), "private detail") {
+			if err == nil || errors.Is(err, agentapi.ErrUnsupported) || strings.Contains(err.Error(), "private detail") {
 				t.Fatalf("hooks error = %v", err)
 			}
 			_, err = provider.DiscoverInstructions(context.Background(), nil)
-			if err == nil || errors.Is(err, agentapi.ErrUnsupported) != tc.unsupported || strings.Contains(err.Error(), "private detail") {
+			if err == nil || errors.Is(err, agentapi.ErrUnsupported) || strings.Contains(err.Error(), "private detail") {
 				t.Fatalf("instructions error = %v", err)
 			}
 		})

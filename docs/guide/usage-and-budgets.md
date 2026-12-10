@@ -39,8 +39,7 @@ is set to Always loaded or the model already searched for it, see
 instruction files loaded for the Thread with their location and size in
 characters; "only for matching files" marks one that applies to some paths
 only. Turn off an MCP server for the Thread (… → MCP servers…) or trim a file
-to make the prefix smaller. An older CLI that reports neither shows neither
-section.
+to make the prefix smaller.
 A tick on the bar, and a line
 on the Context tab ("Compacts at 80% (218K tokens)"), show where Copilot starts
 compacting the conversation: the threshold it opened with, reported as

@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
@@ -119,10 +118,6 @@ func TestContextReaderUninitializedUnsupportedAndClosedAreDistinct(t *testing.T)
 	if attr, err := c.ContextAttribution(context.Background()); attr != nil || err != nil {
 		t.Fatalf("uninitialized attribution = %+v, %v", attr, err)
 	}
-	reader.err = &copilot.RPCError{Code: -32601, Message: "method missing"}
-	if _, err := c.ContextInfo(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("typed unsupported = %v", err)
-	}
 	reader.err = errors.New("method not found while loading one source")
 	if _, err := c.ContextAttribution(context.Background()); errors.Is(err, agentapi.ErrUnsupported) || err == nil {
 		t.Fatalf("partial failure disguised as unsupported: %v", err)
@@ -170,10 +165,6 @@ func TestContextHeaviestMessagesBoundsRowsAndLabels(t *testing.T) {
 	}
 	if len(h.fs.sent) != 0 || len(h.sink.all()) != 0 {
 		t.Fatal("metadata read ran a turn or emitted transcript data")
-	}
-	reader.err = &copilot.RPCError{Code: -32601}
-	if _, err := c.ContextHeaviestMessages(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("missing method = %v", err)
 	}
 	c.sess = h.fs
 	if _, err := c.ContextHeaviestMessages(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {
@@ -236,20 +227,6 @@ func TestContextPrefixOrdersToolCostsAndKeepsInstructionContentOut(t *testing.T)
 		t.Fatal("metadata read ran a turn or emitted transcript data")
 	}
 
-	// An older CLI lacks a method: that half is nil, and with neither the read is unsupported.
-	missing := &copilot.RPCError{Code: -32601}
-	reader.toolsErr = missing
-	if got, err = c.ContextPrefix(context.Background()); err != nil || got.MCPServers != nil || len(got.Instructions) != 2 {
-		t.Fatalf("without tool breakdown = %+v, %v", got, err)
-	}
-	reader.toolsErr, reader.sourcesErr = nil, missing
-	if got, err = c.ContextPrefix(context.Background()); err != nil || len(got.MCPServers) != 2 || got.Instructions != nil {
-		t.Fatalf("without sources = %+v, %v", got, err)
-	}
-	reader.toolsErr = missing
-	if _, err = c.ContextPrefix(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("missing methods = %v", err)
-	}
 	reader.sourcesErr = errors.New("boom")
 	if _, err = c.ContextPrefix(context.Background()); err == nil || errors.Is(err, agentapi.ErrUnsupported) {
 		t.Fatalf("provider failure = %v", err)

@@ -60,13 +60,12 @@ type webProvider struct {
 	pingEvery time.Duration
 	kick      chan struct{}
 
-	mu           sync.Mutex
-	client       sdkClient
-	stop         chan struct{} // closed to end the current watchdog
-	convs        map[*conversation]struct{}
-	detaching    map[string][]*detachWait // by session ID, the detaches in flight (awaitDetach)
-	shut         bool
-	importProbed bool
+	mu        sync.Mutex
+	client    sdkClient
+	stop      chan struct{} // closed to end the current watchdog
+	convs     map[*conversation]struct{}
+	detaching map[string][]*detachWait // by session ID, the detaches in flight (awaitDetach)
+	shut      bool
 	// starting is the CLI start in flight, nil when none is: it runs
 	// without mu held, and ensureStarted waits for it.
 	starting *cliStart
@@ -76,9 +75,6 @@ type webProvider struct {
 	// whether the running CLI was started that way: it fixes its skill list
 	// when it starts.
 	sendAll, describedSkills atomic.Bool
-	importSupported          atomic.Bool
-	forkUnsupported          atomic.Bool
-	rewindUnsupported        atomic.Bool
 	// assistedRefused says why the running CLI refused assisted
 	// permissions; a new CLI is asked again. Written under p.mu.
 	assistedRefused atomic.Pointer[string]
@@ -86,10 +82,8 @@ type webProvider struct {
 	// (readAssistedPolicy). Guarded by mu.
 	assistedProbed bool
 	// decisions is what the latest models.list said of the decision
-	// models; decisionRefused says why the running CLI refused
-	// decisions.ask, and outranks it until a new CLI starts.
-	decisions       atomic.Pointer[decisionStatus]
-	decisionRefused atomic.Pointer[string]
+	// models.
+	decisions atomic.Pointer[decisionStatus]
 	// updating is closed when a CLI update releases the install; starts
 	// wait for it meanwhile. nil while no update holds it.
 	updating chan struct{}
@@ -167,12 +161,10 @@ func (p *webProvider) Capabilities() agentapi.Capabilities {
 	}
 	decisionModel, decisionWhy := "", ""
 	var decisionModels *[]agentapi.DecisionModelChoice
-	if r := p.decisionRefused.Load(); r != nil {
-		decisionWhy = *r
-	} else if d := p.decisions.Load(); d != nil {
+	if d := p.decisions.Load(); d != nil {
 		decisionModel, decisionWhy, decisionModels = d.model, d.why, d.models
 	}
-	return agentapi.Capabilities{DecisionModel: decisionModel, DecisionUnavailable: decisionWhy, DecisionModels: decisionModels, Cancel: true, ExecutionModes: true, Permissions: true, Questions: true, Plan: true, History: true, Fork: !p.forkUnsupported.Load(), Rewind: !p.rewindUnsupported.Load(), SessionDiff: true, SessionDiffNeedsTracking: true, ContextSize: true, ContextBreakdown: true, Usage: true, Aside: true, UsageMetrics: true, Titles: true, Import: p.importSupported.Load(), HostTools: true, Account: true, DeviceSignIn: true, MCP: true, CLIUpdate: true, GitHubMCP: true, CustomAgents: true, AssistedPermissions: refused == "", AssistedUnavailable: refused}
+	return agentapi.Capabilities{DecisionModel: decisionModel, DecisionUnavailable: decisionWhy, DecisionModels: decisionModels, Cancel: true, ExecutionModes: true, Permissions: true, Questions: true, Plan: true, History: true, Fork: true, Rewind: true, SessionDiff: true, SessionDiffNeedsTracking: true, ContextSize: true, ContextBreakdown: true, Usage: true, Aside: true, UsageMetrics: true, Titles: true, Import: true, HostTools: true, Account: true, DeviceSignIn: true, MCP: true, CLIUpdate: true, GitHubMCP: true, CustomAgents: true, AssistedPermissions: refused == "", AssistedUnavailable: refused}
 }
 
 func (p *webProvider) Check(ctx context.Context) error {

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -449,10 +448,6 @@ func (c *conversation) ReloadCustomizations(ctx context.Context) error {
 		return agentapi.ErrUnsupported
 	}
 	res, err := r.ReloadCustomizations(ctx)
-	var rpcErr *copilot.RPCError
-	if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-		return agentapi.ErrUnsupported
-	}
 	// The reload read the agent definitions again, even if it failed: the
 	// Task's custom agent is selected again or the reload fails.
 	agentErr := c.reselectAgent(ctx)
@@ -587,10 +582,6 @@ func (c *conversation) MCPSignInCallback(ctx context.Context, name string, again
 		req.ForceReauth = &again
 	}
 	res, err := ms.MCPLogin(ctx, req)
-	var rpcErr *copilot.RPCError
-	if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-		return agentapi.MCPCallbackSignIn{}, agentapi.ErrUnsupported
-	}
 	if err != nil {
 		// RPC diagnostics may contain the authorization URL or callback query.
 		return agentapi.MCPCallbackSignIn{}, errors.New("the provider could not start MCP sign-in through the public callback; authorization may already have started")

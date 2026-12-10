@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -152,8 +151,8 @@ func (c *conversation) previewRewindOnce(ctx context.Context, user string) (agen
 }
 
 // Rewind sends exactly one native request. Only a refusal before it was sent
-// or a missing method is definite; everything else may have restored files
-// or truncated history, so it is reported as uncertain and never repeated.
+// is definite; everything else may have restored files or truncated history,
+// so it is reported as uncertain and never repeated.
 func (c *conversation) Rewind(ctx context.Context, event, mode string) (agentapi.RewindResult, error) {
 	if event == "" || len(event) > 256 || mode != agentapi.RewindConversation && mode != agentapi.RewindConversationAndFiles {
 		return agentapi.RewindResult{}, errors.New("invalid rewind boundary or mode")
@@ -164,11 +163,6 @@ func (c *conversation) Rewind(ctx context.Context, event, mode string) (agentapi
 		return agentapi.RewindResult{}, err
 	}
 	res, err := sess.Rewind(ctx, &rpc.HistoryRewindRequest{EventID: event, Mode: rpc.HistoryRewindMode(mode)})
-	var rpcErr *copilot.RPCError
-	if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-		c.p.rewindUnsupported.Store(true)
-		return agentapi.RewindResult{}, agentapi.ErrUnsupported
-	}
 	if err != nil {
 		return agentapi.RewindResult{}, fmt.Errorf("%w: %s", agentapi.ErrRewindUncertain, errText(err))
 	}

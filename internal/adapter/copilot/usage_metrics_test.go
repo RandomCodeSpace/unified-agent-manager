@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
@@ -130,10 +129,6 @@ func TestUsageMetricsReaderUnavailableInvalidAndClosedAreDistinct(t *testing.T) 
 		if got, err := c.UsageMetrics(context.Background()); got != nil || err == nil {
 			t.Fatalf("%s became valid zero snapshot: %+v %v", bad, got, err)
 		}
-	}
-	f.err = &copilot.RPCError{Code: -32601, Message: "missing"}
-	if _, err := c.UsageMetrics(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("typed unsupported=%v", err)
 	}
 	f.err = errors.New("method not found inside partial native data")
 	if _, err := c.UsageMetrics(context.Background()); err == nil || errors.Is(err, agentapi.ErrUnsupported) {

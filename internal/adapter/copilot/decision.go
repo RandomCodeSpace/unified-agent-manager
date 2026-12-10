@@ -71,7 +71,7 @@ func (p *webProvider) RunDecision(ctx context.Context, req agentapi.DecisionRequ
 				WhenFalse:    copilot.String("None of the options is a reasonable answer, or the context is unrelated to the task.")},
 		},
 	})
-	if err = p.decisionResult(client, res, err, req.OnUsage); err != nil {
+	if err = decisionResult(res, err, req.OnUsage); err != nil {
 		return agentapi.DecisionAnswer{}, err
 	}
 	// A refused question has neither answer type, so it abstains too.
@@ -93,20 +93,9 @@ func (p *webProvider) RunDecision(ctx context.Context, req agentapi.DecisionRequ
 }
 
 // decisionResult turns a decisions.ask error or empty result into the error
-// to return, and reports res's usage to onUsage. A CLI without the decisions
-// API withdraws the decision model while it runs, as a refused Assisted mode
-// is.
-func (p *webProvider) decisionResult(client sdkClient, res *rpc.DecisionsAskResult, err error, onUsage func(agentapi.UtilityUsage)) error {
+// to return, and reports res's usage to onUsage.
+func decisionResult(res *rpc.DecisionsAskResult, err error, onUsage func(agentapi.UtilityUsage)) error {
 	if err != nil {
-		if rpcErr, ok := errors.AsType[*copilot.RPCError](err); ok && rpcErr.Code == -32601 {
-			reason := "this Copilot CLI has no decisions API; update the Copilot CLI"
-			p.mu.Lock()
-			if p.client == client {
-				p.decisionRefused.Store(&reason)
-			}
-			p.mu.Unlock()
-			return fmt.Errorf("%w: %s", agentapi.ErrUnsupported, reason)
-		}
 		return fmt.Errorf("ask the decision model: %s", errText(err))
 	}
 	if res == nil {
@@ -156,7 +145,7 @@ func (p *webProvider) RunChoices(ctx context.Context, req agentapi.ChoicesReques
 		ask.Model = copilot.String(req.Model)
 	}
 	res, err := asker.AskDecision(ctx, ask)
-	if err = p.decisionResult(client, res, err, req.OnUsage); err != nil {
+	if err = decisionResult(res, err, req.OnUsage); err != nil {
 		return agentapi.ChoicesAnswer{}, err
 	}
 	answer := agentapi.ChoicesAnswer{Model: res.Model, Probabilities: map[string]map[string]float64{}}

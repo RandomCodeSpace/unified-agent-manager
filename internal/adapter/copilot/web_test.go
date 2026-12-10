@@ -60,22 +60,20 @@ type fakeClient struct {
 	deleteErr error
 	// journal is served by ReadEvents, backward in pages of pageSize (all
 	// at once when 0); reads records every request.
-	journal       []copilot.SessionEvent
-	pageSize      int
-	readErr       error
-	reads         []rpc.SessionsReadPersistedEventsRequest
-	listed        []copilot.SessionMetadata
-	listErr       error
-	listDirs      []string
-	inUse         []string
-	inUseErr      error
-	checked       [][]string
-	importSupport *bool
-	importProbes  int
-	catalog       []rpc.CurrentToolMetadata
-	catalogErr    error
-	catalogHook   func(read int)
-	toolCatalogs  []fakeToolCatalog
+	journal      []copilot.SessionEvent
+	pageSize     int
+	readErr      error
+	reads        []rpc.SessionsReadPersistedEventsRequest
+	listed       []copilot.SessionMetadata
+	listErr      error
+	listDirs     []string
+	inUse        []string
+	inUseErr     error
+	checked      [][]string
+	catalog      []rpc.CurrentToolMetadata
+	catalogErr   error
+	catalogHook  func(read int)
+	toolCatalogs []fakeToolCatalog
 	// expireRead makes the read with that number (from 1) append grow to
 	// the journal and report its cursor expired, as when the CLI replaced
 	// the journal a read had pinned.
@@ -97,13 +95,6 @@ type fakeClient struct {
 	// switchErr their model switches' error.
 	agents    []rpc.AgentInfo
 	switchErr error
-}
-
-func (f *fakeClient) ImportSupported(context.Context) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.importProbes++
-	return f.importSupport == nil || *f.importSupport
 }
 
 // ReadEvents serves journal newest page first, as the CLI does for a

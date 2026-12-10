@@ -33,7 +33,7 @@ func (c *conversation) PredictTurnCredits(ctx context.Context) (float64, error) 
 	client := rpc.SessionLimitPredictionClientTypeCLIPrompt
 	res, err := p.PredictLimit(ctx, &rpc.SessionLimitPredictionPredictRequest{ClientType: &client})
 	if err != nil {
-		return 0, contextReadError(err)
+		return 0, err
 	}
 	got, ok := res.(*rpc.SessionLimitPredictionResultAvailable)
 	if !ok {

@@ -122,13 +122,6 @@ func TestNativeForkRetriesOnlyTheReadAndPreservesUncertainRPC(t *testing.T) {
 	if !reflect.DeepEqual(before, f.journal) {
 		t.Fatal("source journal changed")
 	}
-	f.err = &copilot.RPCError{Code: -32601, Message: "Method not found"}
-	if _, err := p.Fork(context.Background(), agentapi.ForkRequest{ForkBoundaryRequest: req, Boundary: b}); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("unsupported = %v", err)
-	}
-	if p.Capabilities().Fork {
-		t.Fatal("unsupported fork still advertised")
-	}
 }
 
 // The CLI journal records no session.idle: a finished latest turn ends with

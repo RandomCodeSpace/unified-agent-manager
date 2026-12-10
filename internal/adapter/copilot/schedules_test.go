@@ -249,22 +249,18 @@ func TestWebSchedulesCloseCancelsReadAndReleases(t *testing.T) {
 	}
 }
 
-func TestScheduleSnapshotUnsupportedUnknownAndPartial(t *testing.T) {
+func TestScheduleSnapshotUnknownAndPartial(t *testing.T) {
 	t.Parallel()
-	missing := &copilot.RPCError{Code: -32601, Message: "Method not found"}
 	for _, tc := range []struct {
-		name      string
-		err       error
-		supported bool
+		name string
+		err  error
 	}{
-		{"method absent", missing, false},
-		{"wrapped method absent", fmt.Errorf("list: %w", missing), false},
-		{"other RPC error", &copilot.RPCError{Code: -32000, Message: "boom"}, true},
-		{"transport", context.DeadlineExceeded, true},
+		{"RPC error", &copilot.RPCError{Code: -32000, Message: "boom"}},
+		{"transport", context.DeadlineExceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := scheduleSnapshot(nil, tc.err)
-			if got.Supported != tc.supported || got.Known || len(got.Entries) != 0 || got.Entries == nil || got.Reason == "" || strings.Contains(got.Reason, "boom") {
+			if !got.Supported || got.Known || len(got.Entries) != 0 || got.Entries == nil || got.Reason == "" || strings.Contains(got.Reason, "boom") {
 				t.Fatalf("snapshot = %+v", got)
 			}
 		})

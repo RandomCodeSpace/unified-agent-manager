@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
@@ -50,9 +49,5 @@ func TestPredictTurnCreditsReadsThePromptRunsRecommendedTier(t *testing.T) {
 	f.res = &rpc.SessionLimitPredictionResultUnavailable{Reason: rpc.SessionLimitPredictionUnavailableReasonAutoUnresolved}
 	if _, err := c.PredictTurnCredits(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {
 		t.Fatalf("unavailable = %v", err)
-	}
-	f.res, f.err = nil, &copilot.RPCError{Code: -32601}
-	if _, err := c.PredictTurnCredits(context.Background()); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("old CLI = %v", err)
 	}
 }
