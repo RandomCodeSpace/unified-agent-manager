@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
-import { pickMode, script, subagentAsked } from './activity-helpers';
+import { delegate, pickMode, script, subagentAsked } from './activity-helpers';
 import { systemText, useMockUtility } from './composer-helpers';
 
 test('todo dependencies draw as rails beside the list: a row to do with a rail waits on an open row, one without is ready, and a row opens to read its description', async ({
@@ -194,7 +194,7 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
       response: () => ({ content: JSON.stringify({ name: 'Tallier' }) }),
     });
     uam.apply();
-    script(
+    delegate(
       model,
       { userMessage: 'delegate the tally for the log' },
       [
@@ -210,10 +210,10 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
             },
           },
         ],
-        'Tally back.',
+        'Counter is at work.',
       ],
-      {},
-      'main',
+      'counter',
+      'Tally back.',
     );
     script(
       model,
@@ -233,7 +233,7 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
     await expect(
       page
         .getByRole('region', { name: 'Subagents at work' })
-        .getByRole('button', { name: /^Tallier \(counter\), running/ }),
+        .getByRole('button', { name: /^Tallier \(counter\) in the background, running/ }),
     ).toBeVisible();
     await expect(conversation(page).getByText('Tally back.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();

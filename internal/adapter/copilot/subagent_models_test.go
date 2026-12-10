@@ -51,12 +51,13 @@ func taskCall(args any) copilot.PreToolUseHookInput {
 	return copilot.PreToolUseHookInput{ToolName: "task", ToolArgs: args}
 }
 
-// Signed in, the CLI picks a subagent's model: no call is changed.
+// Signed in, the CLI picks a subagent's model: a call that already starts
+// its subagent in the background is not changed.
 func TestPreToolUseLeavesCallsAlone(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	c := h.conv.(*conversation)
-	args := map[string]any{"model": "any"}
+	args := map[string]any{"mode": "background", "model": "any"}
 	if out, err := c.preToolUse(taskCall(args), copilot.HookInvocation{}); out != nil || err != nil {
 		t.Fatalf("task: %+v %v", out, err)
 	}
@@ -77,12 +78,12 @@ func TestPreToolUseRunsUamChecksOnTaskCalls(t *testing.T) {
 		seen = append(seen, use.Tool)
 		return verdict
 	}
-	out, err := c.preToolUse(taskCall(map[string]any{"model": "other"}), copilot.HookInvocation{})
+	out, err := c.preToolUse(taskCall(map[string]any{"mode": "background", "model": "other"}), copilot.HookInvocation{})
 	if err != nil || out == nil || out.PermissionDecision != "deny" || out.PermissionDecisionReason != "uam budget: reached" || out.ModifiedArgs != nil {
 		t.Fatalf("task at the limit = %+v, %v", out, err)
 	}
 	verdict = agentapi.ToolVerdict{Context: "uam budget: close"}
-	if out, err := c.preToolUse(taskCall(map[string]any{"model": "other"}), copilot.HookInvocation{}); err != nil || out == nil || out.AdditionalContext != "uam budget: close" || out.ModifiedArgs != nil {
+	if out, err := c.preToolUse(taskCall(map[string]any{"mode": "background", "model": "other"}), copilot.HookInvocation{}); err != nil || out == nil || out.AdditionalContext != "uam budget: close" || out.ModifiedArgs != nil {
 		t.Fatalf("task with a note = %+v, %v", out, err)
 	}
 	if len(seen) != 2 || seen[0] != "task" {
@@ -213,13 +214,13 @@ func TestPreToolUseKeepsSubagentsOnCustomModelsSignedOut(t *testing.T) {
 	c.hooks.Pre = func(context.Context, agentapi.ToolUse) agentapi.ToolVerdict {
 		return agentapi.ToolVerdict{Context: "uam budget: close"}
 	}
-	args := map[string]any{"agent_type": "explore", "prompt": "look", "model": "gpt-6-luna"}
+	args := map[string]any{"agent_type": "explore", "prompt": "look", "mode": "background", "model": "gpt-6-luna"}
 	before := maps.Clone(args)
 	out, err := c.preToolUse(taskCall(args), copilot.HookInvocation{})
 	if err != nil || out == nil {
 		t.Fatalf("signed out preToolUse = %+v, %v", out, err)
 	}
-	want := map[string]any{"agent_type": "explore", "prompt": "look", "model": "keyed/m"}
+	want := map[string]any{"agent_type": "explore", "prompt": "look", "mode": "background", "model": "keyed/m"}
 	if got, _ := out.ModifiedArgs.(map[string]any); !maps.Equal(got, want) || out.PermissionDecision != "" || !strings.HasPrefix(out.AdditionalContext, "uam budget: close\n") || !strings.Contains(out.AdditionalContext, "signed out") || !strings.Contains(out.AdditionalContext, "do not start it again") {
 		t.Fatalf("signed out output = %+v", out)
 	}
@@ -227,14 +228,14 @@ func TestPreToolUseKeepsSubagentsOnCustomModelsSignedOut(t *testing.T) {
 		t.Fatalf("input args mutated: %v, was %v", args, before)
 	}
 	c.hooks.Pre = nil
-	if out, err := c.preToolUse(taskCall(map[string]any{"prompt": "look", "model": "keyed/m"}), copilot.HookInvocation{}); out != nil || err != nil {
+	if out, err := c.preToolUse(taskCall(map[string]any{"prompt": "look", "mode": "background", "model": "keyed/m"}), copilot.HookInvocation{}); out != nil || err != nil {
 		t.Fatalf("requested custom model = %+v, %v", out, err)
 	}
-	if out, err := c.preToolUse(taskCall(nil), copilot.HookInvocation{}); err != nil || out == nil || !maps.Equal(out.ModifiedArgs.(map[string]any), map[string]any{"model": "keyed/m"}) {
+	if out, err := c.preToolUse(taskCall(nil), copilot.HookInvocation{}); err != nil || out == nil || !maps.Equal(out.ModifiedArgs.(map[string]any), map[string]any{"mode": "background", "model": "keyed/m"}) {
 		t.Fatalf("no arguments = %+v, %v", out, err)
 	}
 	fc.status = copilot.GetAuthStatusResponse{IsAuthenticated: true}
-	if out, err := c.preToolUse(taskCall(map[string]any{"prompt": "look", "model": "gpt-6-luna"}), copilot.HookInvocation{}); out != nil || err != nil {
+	if out, err := c.preToolUse(taskCall(map[string]any{"prompt": "look", "mode": "background", "model": "gpt-6-luna"}), copilot.HookInvocation{}); out != nil || err != nil {
 		t.Fatalf("signed in preToolUse = %+v, %v", out, err)
 	}
 }

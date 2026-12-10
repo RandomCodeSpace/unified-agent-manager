@@ -672,6 +672,39 @@ func TestChildEndNoteGoesToCreator(t *testing.T) {
 	}
 }
 
+// A turn that ends while its subagents still run leaves no note: the reply
+// only says what it waits for. The note goes when they have ended, with the
+// reply of the turn Copilot then starts.
+func TestChildEndNoteWaitsForRunningSubagents(t *testing.T) {
+	t.Parallel()
+	parent := &webSession{id: "parent"}
+	child := &webSession{id: "child", name: "Fix login", spawnedBy: parent.id, items: []agentapi.Item{{ID: "w", Kind: agentapi.ItemAssistant, Text: "Waiting for the subagent."}}}
+	m := &Manager{now: time.Now, dirty: map[string]struct{}{}, sessions: map[string]*webSession{parent.id: parent, child.id: child}}
+	waiting := SessionSummary{State: StateCompleted, SubagentsRunning: 1}
+	m.childEndLocked(child, SessionSummary{State: StateWorking}, waiting)
+	if got := m.takeChildNotes(parent); got != "" {
+		t.Fatalf("note while a subagent runs = %q", got)
+	}
+	// The subagent ends and Copilot starts the turn with its result.
+	working := SessionSummary{State: StateWorking}
+	m.childEndLocked(child, waiting, working)
+	child.items = append(child.items, agentapi.Item{ID: "r", Kind: agentapi.ItemAssistant, Text: "Fixed it."})
+	m.childEndLocked(child, working, SessionSummary{State: StateCompleted})
+	want := `uam thread: Thread "Fix login" (child), which you started, ended its turn: completed. Its last reply:` + "\nFixed it."
+	if got := m.takeChildNotes(parent); got != want {
+		t.Fatalf("note = %q\nwant %q", got, want)
+	}
+
+	// A subagent that ends with no turn after it (stopped by the owner) ends the wait too.
+	child2 := &webSession{id: "child2", name: "Fix logout", spawnedBy: parent.id}
+	m.sessions[child2.id] = child2
+	m.childEndLocked(child2, SessionSummary{State: StateWorking}, waiting)
+	m.childEndLocked(child2, waiting, SessionSummary{State: StateCompleted})
+	if got := m.takeChildNotes(parent); !strings.Contains(got, `"Fix logout" (child2), which you started, ended its turn: completed.`) {
+		t.Fatalf("note after the subagent ended alone = %q", got)
+	}
+}
+
 // The end note bounds the reply, waits for an idle creator's next turn, and
 // is not made for other Threads, other changes or an inactive creator.
 func TestChildEndNoteBoundsAndScope(t *testing.T) {

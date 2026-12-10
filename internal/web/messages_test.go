@@ -153,6 +153,50 @@ func TestMessageRoundTrip(t *testing.T) {
 	}
 }
 
+// A turn that completes while its subagents still run does not answer the
+// message: the answer is the reply of the turn that follows their end, or the
+// last reply when they end and no turn follows.
+func TestReplyWaitsForRunningSubagents(t *testing.T) {
+	t.Parallel()
+	for _, wake := range []bool{true, false} {
+		t.Run(fmt.Sprintf("wake=%v", wake), func(t *testing.T) {
+			m, _, _, _, ca, b, cb := twoThreads(t)
+			sendTo(t, ca, "c1", b.ID, "count the files")
+			if _, err := m.MessagePairAction(onlyPair(t, m).ID, "allow", false, nil); err != nil {
+				t.Fatal(err)
+			}
+			waitSends(t, cb, 1)
+			cb.EmitTurn(agentapi.TurnWorking, "")
+			cb.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentRunning, Background: true})
+			cb.EmitItem(agentapi.Item{ID: "w", Kind: agentapi.ItemAssistant, Text: "A subagent is counting."})
+			cb.EmitTurn(agentapi.TurnCompleted, "")
+			waitUntil(t, "the turn's end", func() bool { s, _ := m.Summary(b.ID); return s.State == StateCompleted })
+			time.Sleep(20 * time.Millisecond)
+			if len(ca.Sends()) != 0 {
+				t.Fatalf("answered while a subagent runs: %q", ca.Sends())
+			}
+			want := "A subagent is counting."
+			if wake {
+				// As the adapter reports it: the turn starts before the subagent's end.
+				cb.EmitTurn(agentapi.TurnWorking, "")
+				cb.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentCompleted, Background: true})
+				cb.EmitItem(agentapi.Item{ID: "r", Kind: agentapi.ItemAssistant, Text: "There are 7 files."})
+				cb.EmitTurn(agentapi.TurnCompleted, "")
+				want = "There are 7 files."
+			} else {
+				cb.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentCancelled, Background: true})
+			}
+			if reply := waitSends(t, ca, 1)[0]; !strings.HasSuffix(reply, "\n\n> "+want) {
+				t.Fatalf("reply = %q, want %q", reply, want)
+			}
+			time.Sleep(20 * time.Millisecond)
+			if len(ca.Sends()) != 1 {
+				t.Fatalf("answered twice: %q", ca.Sends())
+			}
+		})
+	}
+}
+
 // A repeated call ID returns the recorded result and queues nothing.
 func TestSendIsIdempotentPerCall(t *testing.T) {
 	t.Parallel()

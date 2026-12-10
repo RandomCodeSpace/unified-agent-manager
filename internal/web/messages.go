@@ -492,8 +492,14 @@ func (m *Manager) peerStartedLocked(s *webSession) {
 }
 
 // peerTurnEndLocked answers the message that started s's turn, which just
-// ended in state. The caller holds mu.
+// ended in state. A turn that completed with subagents still running has no
+// answer yet, only what it waits for: the message is answered when the turn
+// Copilot starts with their results ends, or when they end without one
+// (changedLocked). The caller holds mu.
 func (m *Manager) peerTurnEndLocked(s *webSession, state agentapi.TurnState) {
+	if state == agentapi.TurnCompleted && s.runningSubagents() > 0 {
+		return
+	}
 	m.peerSteeredEndLocked(s)
 	t := cmp.Or(s.peerTurn, s.peerArm)
 	s.peerTurn, s.peerArm = nil, nil

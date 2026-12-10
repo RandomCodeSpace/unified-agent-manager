@@ -190,6 +190,9 @@ type conversation struct {
 	listing, relist bool
 	// retryTasks reads the list again webTasksRetry after a failed read.
 	retryTasks *time.Timer
+	// wake ends the turn uam started for a background subagent's result if
+	// Copilot does not start it (expectWakeLocked).
+	wake *time.Timer
 	// taskRPC orders task-list reads and follow-up sends, so a list read from
 	// before a send never overwrites the follow-up it started.
 	taskRPC sync.Mutex

@@ -297,6 +297,25 @@ active, is at its spending limit, has a full queue, already runs or queues
 
 ## Subagents
 
+Subagents run in the background. UAM starts each one that way, whatever
+mode the agent asked for, so the agent's turn does not wait for it: the
+agent goes on with other work, or says what is running and ends its turn.
+The Thread reads Working while a subagent runs, and it takes your next
+message in that time: the agent answers it in a turn of its own, and the
+subagents go on. When a subagent finishes, Copilot wakes the agent with the
+result and the agent replies in a new turn that no message of yours
+started; a subagent that finishes while a turn runs is read in that turn.
+A subagent you stop wakes nobody: with nothing else running, the Thread
+reads Finished.
+An agent that asks to wait for a running subagent gets what the subagent
+has so far and a note that it will be woken, since Copilot delivers no
+message to an agent that waits that way. Only the Thread's own agent is
+treated so: what a subagent starts or waits for is left as it asked.
+Another Thread that started this one, or that waits for its answer to a
+message, hears from it when its subagents have ended, not at the end of the
+turn that started them. A queued message is sent when the turn ends, while
+the subagents still run.
+
 When the agent delegates work to a subagent, the reply that
 started it gets a chip on its turn line ("3 subagents · 1.2M tokens · 2
 done · 1 running") that opens the reply's subagents as one-line rows: state,

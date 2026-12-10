@@ -10,7 +10,42 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 )
 
+// wakeGrace is how long the turn uam starts when a background subagent ends
+// waits for Copilot to start it. Tests shorten it.
+var wakeGrace = 15 * time.Second
+
+// expectWakeLocked starts the turn in which Copilot hands the main agent the
+// result of a background subagent that ended between turns. Copilot starts
+// that turn itself a moment after the subagent's end; started here, before
+// that end is reported, the Thread never reads finished with the result
+// unread. A turn Copilot does not start within wakeGrace ends completed.
+func (c *conversation) expectWakeLocked() {
+	if c.closed || c.turnRunning || c.sending > 0 {
+		return
+	}
+	c.startTurnLocked()
+	var wake *time.Timer
+	wake = time.AfterFunc(wakeGrace, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.wake == wake && !c.closed {
+			c.finishTurnLocked(nil, time.Now())
+		}
+	})
+	c.wake = wake
+}
+
+// stopWakeLocked drops the wait for Copilot's start of a turn uam started:
+// it started, or the turn ended.
+func (c *conversation) stopWakeLocked() {
+	if c.wake != nil {
+		c.wake.Stop()
+		c.wake = nil
+	}
+}
+
 func (c *conversation) startTurnLocked() {
+	c.stopWakeLocked()
 	c.releaseTurnLocked()
 	if !c.turnRunning {
 		c.planEpoch++
@@ -97,6 +132,7 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 	if aborted != nil && *aborted && c.continueStalledLocked() {
 		return
 	}
+	c.stopWakeLocked()
 	c.foregroundIdle, c.turnRunning = true, false
 	c.planStopped = true
 	c.expirePlansLocked()

@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
-import { pickMode, script, subagentAsked } from './activity-helpers';
+import { delegate, pickMode, script, subagentAsked, subagentEnded } from './activity-helpers';
 
 const task = (id: string, name: string, prompt: string) => [
   { id, name: 'task', arguments: { name, description: `Run ${name}`, prompt, agent_type: 'general-purpose' } },
@@ -14,12 +14,12 @@ test('a subagent waiting on permission says so on its row and is answered from t
   model,
   workdir,
 }) => {
-  script(
+  delegate(
     model,
     { userMessage: 'delegate the write' },
-    [task('call_task', 'writer', 'Write the sub file'), 'Subagent wrote it.'],
-    {},
-    'main',
+    [task('call_task', 'writer', 'Write the sub file'), 'Writer is at work.'],
+    'writer',
+    'Subagent wrote it.',
   );
   script(
     model,
@@ -31,11 +31,12 @@ test('a subagent waiting on permission says so on its row and is answered from t
     {},
     'subagent',
   );
-  script(
+  delegate(
     model,
     { userMessage: 'delegate again' },
-    [task('call_task2', 'second', 'Write the second file'), 'Second subagent wrote it.'],
-    {},
+    [task('call_task2', 'second', 'Write the second file'), 'Second is at work.'],
+    'second',
+    'Second subagent wrote it.',
     'main2',
   );
   script(
@@ -59,7 +60,7 @@ test('a subagent waiting on permission says so on its row and is answered from t
   await expect(
     page
       .getByRole('region', { name: 'Subagents at work' })
-      .getByRole('button', { name: 'writer, running: Needs permission: Run shell command' }),
+      .getByRole('button', { name: 'writer in the background, running: Needs permission: Run shell command' }),
   ).toBeVisible();
   await expect(threadState(page, 'Needs permission')).toBeVisible();
   expect(fs.existsSync(path.join(workdir, 'sub.txt'))).toBe(false);
@@ -84,10 +85,13 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
   project,
   model,
 }) => {
+  // The sleeper is started first: the quick one's end, which may come within the turn, then finds both started.
+  model.on(subagentEnded('sleeper'), { content: 'Both back.' }, {}, 'sleeper back');
+  model.on(subagentEnded('quick'), { content: 'Quick is back.' }, {}, 'quick back');
   script(
     model,
     { userMessage: 'delegate two jobs' },
-    [task('call_quick', 'quick', 'Answer at once'), task('call_slow', 'sleeper', 'Sleep a while'), 'Both back.'],
+    [task('call_slow', 'sleeper', 'Sleep a while'), task('call_quick', 'quick', 'Answer at once'), 'Both started.'],
     {},
     'main',
   );
@@ -109,27 +113,29 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
   await page.getByRole('button', { name: /^Subagents: 2, 1 running/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Agents and commands' });
   const group = sheet.getByRole('region', { name: '“delegate two jobs”' });
-  await expect(group.getByRole('button', { name: /^quick, / })).toBeVisible();
-  await expect(group.getByRole('button', { name: /^sleeper, running/ })).toBeVisible();
+  await expect(group.getByRole('button', { name: /^quick in the background, / })).toBeVisible();
+  await expect(group.getByRole('button', { name: /^sleeper in the background, running/ })).toBeVisible();
 
   const filters = sheet.getByRole('group', { name: 'Show by status' });
   await expect(filters.getByRole('button', { name: 'All 2' })).toHaveAttribute('aria-pressed', 'true');
   await filters.getByRole('button', { name: 'Running 1' }).click();
-  await expect(group.getByRole('button', { name: /^sleeper, running/ })).toBeVisible();
-  await expect(group.getByRole('button', { name: /^quick, / })).toHaveCount(0);
+  await expect(group.getByRole('button', { name: /^sleeper in the background, running/ })).toBeVisible();
+  await expect(group.getByRole('button', { name: /^quick in the background, / })).toHaveCount(0);
   await filters.getByRole('button', { name: 'Done 1' }).click();
-  await expect(group.getByRole('button', { name: /^quick, / })).toBeVisible();
-  await expect(group.getByRole('button', { name: /^sleeper, / })).toHaveCount(0);
+  await expect(group.getByRole('button', { name: /^quick in the background, / })).toBeVisible();
+  await expect(group.getByRole('button', { name: /^sleeper in the background, / })).toHaveCount(0);
   await filters.getByRole('button', { name: 'All 2' }).click();
 
   // Wide: the reader stands beside the list, which stays.
-  await group.getByRole('button', { name: /^quick, / }).click();
+  await group.getByRole('button', { name: /^quick in the background, / }).click();
   const reader = page.getByRole('dialog', { name: 'quick' });
   await expect(reader).toContainText('Quick result here.');
   await expect(reader.getByRole('button', { name: 'Open as conversation' })).toBeVisible();
   // The reader holds the focus, so the sheet behind it is found as a hidden dialog: still drawn, and not covered.
   const behind = page.getByRole('dialog', { name: 'Agents and commands', includeHidden: true });
-  await expect(behind.getByText('sleeper', { exact: true })).toBeVisible();
+  await expect(
+    behind.getByRole('button', { name: /^sleeper in the background, running/, includeHidden: true }),
+  ).toBeVisible();
   const [list, beside] = [(await behind.boundingBox())!, (await reader.boundingBox())!];
   expect(beside.x >= list.x + list.width || beside.x + beside.width <= list.x).toBe(true);
   await reader.getByRole('button', { name: 'Close' }).click();
@@ -137,12 +143,12 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
 
   // Narrow: it takes the list's place, behind Back.
   await page.setViewportSize({ width: 600, height: 900 });
-  await group.getByRole('button', { name: /^quick, / }).click();
+  await group.getByRole('button', { name: /^quick in the background, / }).click();
   const inPlace = sheet.getByRole('region', { name: 'quick' });
   await expect(inPlace).toContainText('Quick result here.');
   await expect(group).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Back to the list' }).click();
-  await expect(group.getByRole('button', { name: /^quick, / })).toBeVisible();
+  await expect(group.getByRole('button', { name: /^quick in the background, / })).toBeVisible();
   await expect(inPlace).toHaveCount(0);
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -151,11 +157,15 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
   await expect(threadState(page, 'Finished')).toBeVisible();
 });
 
-test('stopping a subagent ends its running tool call, and the Thread goes on', async ({ page, project, model }) => {
+test('stopping a subagent ends its running tool call, and the Thread is finished: nothing wakes the agent', async ({
+  page,
+  project,
+  model,
+}) => {
   script(
     model,
     { userMessage: 'delegate a long sleep' },
-    [task('call_task', 'napper', 'Sleep for long'), 'Napper was stopped.'],
+    [task('call_task', 'napper', 'Sleep for long'), 'Napper is at work.'],
     {},
     'main',
   );
@@ -175,7 +185,7 @@ test('stopping a subagent ends its running tool call, and the Thread goes on', a
   await send(page, 'delegate a long sleep');
   await page
     .getByRole('region', { name: 'Subagents at work' })
-    .getByRole('button', { name: /^napper, running/ })
+    .getByRole('button', { name: /^napper in the background, running/ })
     .click();
   const transcript = page.getByRole('region', { name: /^Transcript of / });
   await expect(transcript.getByRole('button', { name: 'bash sleep 90 , running' })).toBeVisible();
@@ -191,10 +201,12 @@ test('stopping a subagent ends its running tool call, and the Thread goes on', a
   await expect(transcript.getByRole('button', { name: /sleep 90 , no result(?: , auto-approved)?$/ })).toBeVisible();
   await expect(transcript.getByRole('button', { name: /, running$/ })).toHaveCount(0);
 
+  // The turn that started it had ended, and Copilot starts none for a subagent the owner stopped.
   await page.goBack();
   const conv = conversation(page);
-  await expect(conv.getByText('Napper was stopped.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(conv.getByText('Napper is at work.')).toBeVisible();
+  await expect(conv.getByRole('button', { name: /^1 subagent · .* · 1 stopped$/ })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Subagents at work' })).toHaveCount(0);
 });
 
@@ -204,15 +216,12 @@ test('a subagent named in a reply wraps with the words around it and opens the s
   model,
 }) => {
   const name = 'reviewer of every accessibility linter finding in the templates folder';
-  script(
+  delegate(
     model,
     { userMessage: 'delegate the review' },
-    [
-      task('call_review', name, 'Review the findings'),
-      `Done. The subagent **${name}** reported nothing worth fixing in any template.`,
-    ],
-    {},
-    'main',
+    [task('call_review', name, 'Review the findings'), 'The review runs.'],
+    name,
+    `Done. The subagent **${name}** reported nothing worth fixing in any template.`,
   );
   model.on(subagentAsked('Review the findings'), { content: 'Nothing to fix.' }, {}, 'reviewer');
   await openHome(page);
@@ -232,4 +241,59 @@ test('a subagent named in a reply wraps with the words around it and opens the s
   expect(rects.startsInLine).toBe(true);
   await tag.click();
   await expect(page).toHaveURL(/&agent=/);
+});
+
+test('a subagent runs in the background: the Thread reads Working after its turn, answers a message meanwhile, and is woken with the result', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  // The model asks for no mode, which is Copilot's sync: uam starts the subagent in the background.
+  delegate(
+    model,
+    { userMessage: 'delegate the count' },
+    [task('call_task', 'counter', 'Count slowly'), 'Counter is at work.'],
+    'counter',
+    'Counter said 3.',
+  );
+  script(
+    model,
+    subagentAsked('Count slowly'),
+    [
+      [{ id: 'call_sub_count', name: 'bash', arguments: { command: 'sleep 10; echo 3', description: 'Count' } }],
+      'There are 3 files.',
+    ],
+    {},
+    'subagent',
+  );
+  model.reply('what runs now', 'The counter runs.');
+  await openHome(page);
+  await newThread(page, project);
+  await pickMode(page, 'Allow all');
+  await send(page, 'delegate the count');
+  const conv = conversation(page);
+  const atWork = page.getByRole('region', { name: 'Subagents at work' });
+  await expect(conv.getByText('Counter is at work.')).toBeVisible();
+  const id = page.url().split('#task=')[1];
+  type Detail = { state: string; subagents_running: number; subagents: { background?: boolean }[] };
+  const detail = async () => (await uam.api('GET', `/api/sessions/${id}`)) as Detail;
+  // The turn ended with the subagent at work: the Thread still reads Working.
+  await expect
+    .poll(async () => (({ state, subagents_running }) => [state, subagents_running])(await detail()))
+    .toEqual(['completed', 1]);
+  expect((await detail()).subagents[0].background).toBe(true);
+  await expect(threadState(page, 'Working')).toBeVisible();
+  await expect(atWork.getByRole('button', { name: /^counter in the background, running/ })).toBeVisible();
+
+  // It takes a message in that time, and the subagent goes on.
+  await send(page, 'what runs now');
+  await expect(conv.getByText('The counter runs.')).toBeVisible();
+  await expect(atWork.getByRole('button', { name: /^counter in the background, running/ })).toBeVisible();
+  await expect(threadState(page, 'Working')).toBeVisible();
+
+  // Copilot wakes the agent with the result: a reply no message started.
+  await expect(conv.getByText('Counter said 3.')).toBeVisible({ timeout: 30_000 });
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(atWork).toHaveCount(0);
 });

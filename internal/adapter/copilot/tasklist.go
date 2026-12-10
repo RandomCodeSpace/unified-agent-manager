@@ -187,10 +187,10 @@ func (c *conversation) applyShellTasksLocked(tasks []rpc.TaskInfo) {
 }
 
 // applyTasksLocked discovers reused agents and settles watched follow-ups. Only
-// the entry for the exact agent counts. It is idle only when the list says
-// idle with a synchronous wait: a follow-up to a background agent wakes the
-// main agent. A finished agent is otherwise left completed; a follow-up ends
-// with the status the list reports.
+// the entry for the exact agent counts. It is idle when the list says idle;
+// a finished agent is otherwise left completed, and a follow-up ends with the
+// status the list reports. The end of a background agent's follow-up wakes
+// the main agent, as the end of its first run does (expectWakeLocked).
 func (c *conversation) applyTasksLocked(tasks []rpc.TaskInfo) {
 	for _, task := range tasks {
 		t, ok := task.(*rpc.TaskAgentInfo)
@@ -242,6 +242,9 @@ func (c *conversation) applyTasksLocked(tasks []rpc.TaskInfo) {
 			c.expireSubagentLocked(id)
 		}
 		sa.Status = status
+		if followUp && sa.Background && (status == agentapi.SubagentIdle || status == agentapi.SubagentCompleted) {
+			c.expectWakeLocked()
+		}
 		c.endAgentPhaseLocked(id)
 		if sa.EndedAt.IsZero() {
 			sa.EndedAt = time.Now()
@@ -279,8 +282,9 @@ func taskEndedBefore(t *rpc.TaskAgentInfo, sent time.Time) bool {
 	return t.CompletedAt != nil && !t.CompletedAt.After(sent)
 }
 
-// takesFollowUps reports a task-list entry that waits for a follow-up the
-// main agent never sees: idle, and started for a synchronous wait.
+// takesFollowUps reports a task-list entry that waits for a follow-up: an
+// idle one, in either execution mode. Copilot tells the main agent how a
+// background agent's follow-up ended, not a synchronous one's.
 func takesFollowUps(t *rpc.TaskAgentInfo) bool {
-	return t != nil && t.Status == rpc.TaskStatusIdle && t.ExecutionMode != nil && *t.ExecutionMode == rpc.TaskExecutionModeSync
+	return t != nil && t.Status == rpc.TaskStatusIdle
 }

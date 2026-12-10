@@ -180,6 +180,9 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			if sa.Status == agentapi.SubagentCancelled {
 				c.expireSubagentLocked(sa.ID)
 			}
+			if sa.Status == agentapi.SubagentCompleted && sa.Background {
+				c.expectWakeLocked()
+			}
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
 			if sa.Status == agentapi.SubagentCompleted {
 				c.watchLocked(sa.ID, time.Time{})

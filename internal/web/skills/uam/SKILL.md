@@ -102,6 +102,12 @@ with buttons, use `uam_form` instead (see its reference file).
   start subagents with the task tool: they run inside this Thread. Start a
   new Thread (`uam_create_task`) only when the owner explicitly asks for a
   new Thread; delegate, parallel and agents never mean one.
+- Subagents run in the background, whatever `mode` you pass: the task call
+  returns at once with the agent's ID, and you are woken with the result
+  when the subagent finishes. Do not wait for a subagent or poll it
+  (`read_agent` with `wait` reads without waiting while it runs). Go on with
+  other work, or say in one line what is running and end your reply: the
+  owner can then send you a message while the subagents work.
 - The owner sees each subagent as a row in your turn, with its description;
   its work stays folded, so report what it found in your reply.
 - Subagents receive neither uam's system instructions nor this skill. uam

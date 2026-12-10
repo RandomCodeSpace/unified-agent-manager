@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -61,6 +62,10 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	m.broadcastLocked("session", "", func(seq uint64) any { return sessionEvent{Seq: seq, Session: summary} })
 	m.noticeLocked(s, before, summary)
 	m.childEndLocked(s, before, summary)
+	if before.SubagentsRunning > 0 && summary.SubagentsRunning == 0 && summary.State == StateCompleted {
+		// The subagents a completed turn waited for ended and no turn followed.
+		m.peerTurnEndLocked(s, agentapi.TurnCompleted)
+	}
 	if busy(before.State) && !busy(summary.State) {
 		m.wakeCreatorLocked(s)
 	}
