@@ -765,26 +765,38 @@ read every 2 minutes, once per folder, while it is idle: not working,
 waiting, stopped by you, settled or archived, at its budget, or holding
 your queued messages. A branch with no open pull or merge request is not
 read again for 10 minutes. GitHub is read with `gh` (`gh pr list
---head <branch>`, the review threads through `gh api graphql`, `gh pr
-view --json mergeStateStatus`); GitLab through the GitLab client that
-glab's credentials feed (the merge request of the source branch, its
-discussions, the signed-in user).
+--repo <owner/name> --head <branch>`, the review threads and latest
+reviews through `gh api graphql`, `gh pr view --json mergeStateStatus`),
+every call pinned to origin's repository; GitLab through the GitLab
+client that glab's credentials feed (the merge request of the source
+branch, its discussions, the signed-in user, the commenters' project
+access). Only a request from the repository itself counts: a fork's pull
+or merge request with the same branch name is never read or merged.
 
 - **Send review comments back to the Thread** sends the comments of
   unresolved review threads that UAM has not sent before as a new turn,
   each with its author, file and line, quoted as data, at most 20 a
-  round and about 1.5 KB each. Your own comments (the account gh or
-  glab reads as) and resolved threads are left out. Sent comments are
+  round, about 1.5 KB each and 16 KB in all; the rest go in a later
+  round. Only comments of people with write access count: on GitHub an
+  owner, member or collaborator, on GitLab a member with Developer
+  access or more (when that cannot be read, the round waits). Anyone
+  else's comments, bots without that access among them, are never sent;
+  on a public repository anyone can comment. A collaborator's Request
+  changes review is sent too, its summary like a comment. Your own
+  comments (the account gh or glab reads as) and resolved threads are
+  left out. Review rounds count with the failed-pipeline rounds: at most
+  2 before your next message. Sent comments are
   kept with the Thread across a restart, so none is sent twice. The
   round shows as a process note: "pull request #12 · 2 new review
   comments · UAM sent them back · Show comments".
 - **Merge when green** squash-merges the request once it is mergeable
   with every required check passed (GitHub's `CLEAN` merge state;
   GitLab's `mergeable` status with a successful head pipeline), no review
-  thread is unresolved, it is not a draft, and the Thread is idle with
-  the request's head checked out. It runs `gh pr merge <n> --squash
-  --match-head-commit <sha>` or `glab mr merge <iid> --squash --sha <sha>
-  --when-pipeline-succeeds --yes`: never forced, never as an admin, never
+  thread is unresolved, no collaborator's latest review requests changes,
+  it is not a draft, it merges into origin's default branch, and the
+  Thread is idle with the request's head checked out. It runs `gh pr
+  merge <n> --repo <owner/name> --squash --match-head-commit <sha>` or
+  `glab mr merge <iid> --squash --sha <sha> --auto-merge --yes`: never forced, never as an admin, never
   past a branch rule, and once per head commit, kept across a restart. The
   conversation gets a note line, "uam merged pull request #12 (squash,
   <sha>): its checks passed and no review thread was open.", or why it did

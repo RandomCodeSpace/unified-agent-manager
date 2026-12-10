@@ -279,9 +279,8 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 		return
 	}
 	// A shared default branch carries other people's commits: not the Thread's
-	// to fix. Main when origin does not record its default branch.
-	def, _ := glabGit(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-	if branch == cmp.Or(strings.TrimPrefix(strings.TrimSpace(def), "origin/"), "main") {
+	// to fix.
+	if branch == originDefaultBranch(ctx, dir) {
 		return
 	}
 	// The pushed commit is the upstream's: a branch never pushed has none.
@@ -340,6 +339,13 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 	if m.queueCIRound(id, f) {
 		m.ciMarkDone(done, true)
 	}
+}
+
+// originDefaultBranch is origin's default branch as the local refs record
+// it, main when they do not.
+func originDefaultBranch(ctx context.Context, dir string) string {
+	def, _ := glabGit(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+	return cmp.Or(strings.TrimPrefix(strings.TrimSpace(def), "origin/"), "main")
 }
 
 // gitHubFailedJobs names a run's failed jobs, or the workflow when they
