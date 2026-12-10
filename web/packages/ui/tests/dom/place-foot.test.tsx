@@ -66,13 +66,12 @@ describe('a draft Thread', () => {
     expect(strip().textContent).toBe(`Project folderNew worktree${FOLDER}`);
     const menu = await openBranches(user);
     expect(menu.getByText('Fix re-attach redraw regression').closest('p')!.textContent).toBe(
-      'Fix re-attach redraw regression is working',
+      'Fix re-attach redraw regression is working. The branch can change when it finishes.',
     );
-    const options = menu.getAllByRole('option');
-    expect(options[0].textContent).toBe(`New branch from ${FOLDER}`);
-    expect(options.every(off)).toBe(true);
-    expect(menu.getByText('Local')).toBeTruthy();
-    expect(menu.getByText('Remote')).toBeTruthy();
+    // No branch can be chosen while it works, so none is listed.
+    expect(menu.queryAllByRole('option')).toEqual([]);
+    expect(menu.queryByText('Local')).toBeNull();
+    expect(menu.queryByText('Remote')).toBeNull();
   });
 
   test('every composer chip has an accessible name and a visible name or tooltip; Tab reaches the branch chip and shows its tooltip', async () => {
@@ -94,15 +93,17 @@ describe('a draft Thread', () => {
     await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toMatch(/^Branch: /));
   });
 
-  test('uncommitted files turn off only the existing branches; New branch is sent with the first message', async () => {
+  test('uncommitted files leave only New branch, which is sent with the first message', async () => {
     guard({ uncommitted: 4 });
     const create = vi.spyOn(api, 'createSession');
     const { user } = await draft(/unified-agent-manager/);
     const menu = await openBranches(user);
-    expect(menu.getByText('4 files not committed')).toBeTruthy();
+    expect(menu.getByText('4 files not committed. Commit them to switch to another branch.')).toBeTruthy();
+    // Only a new branch takes the changes along, so it is the only row.
     const [fresh, ...existing] = menu.getAllByRole('option');
+    expect(fresh.textContent).toBe(`New branch from ${FOLDER}`);
     expect(off(fresh)).toBe(false);
-    expect(existing.every(off)).toBe(true);
+    expect(existing).toEqual([]);
     await user.click(fresh);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Switch the branch' })).toBeNull());
     expect(screen.getByRole('button', { name: 'Branch New branch' })).toBeTruthy();
@@ -245,8 +246,10 @@ describe('a started Thread', () => {
     expect(strip().textContent).toBe(FOLDER);
     expect(screen.queryByText('Current branch')).toBeNull();
     const menu = await openBranches(user);
-    expect(menu.getByText(/is working/).textContent).toBe('Fix re-attach redraw regression is working');
-    expect(menu.getAllByRole('option').every(off)).toBe(true);
+    expect(menu.getByText(/is working/).textContent).toBe(
+      'Fix re-attach redraw regression is working. The branch can change when it finishes.',
+    );
+    expect(menu.queryAllByRole('option')).toEqual([]);
   });
 
   test('switches at once when the folder is free', async () => {
@@ -266,8 +269,8 @@ describe('a started Thread', () => {
     guard({});
     const { user } = await openTask('t1');
     const menu = await openBranches(user);
-    expect(menu.getByText('This Thread is working')).toBeTruthy();
-    expect(menu.getAllByRole('option').every(off)).toBe(true);
+    expect(menu.getByText('This Thread is working. The branch can change when it finishes.')).toBeTruthy();
+    expect(menu.queryAllByRole('option')).toEqual([]);
   });
 
   test('a refused switch says why in the menu', async () => {

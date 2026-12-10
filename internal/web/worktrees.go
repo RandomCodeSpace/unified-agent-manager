@@ -599,7 +599,7 @@ func (m *Manager) makeWorktree(ctx context.Context, project Project, repo *gitRe
 			return "", nil, none, newError(http.StatusBadRequest, "a worktree from the remote needs a base branch")
 		}
 		if _, err := runGitWrite(ctx, repo.top, nil, "fetch", "--no-tags", "origin", "+refs/heads/"+base+":refs/remotes/origin/"+base); err != nil {
-			return "", nil, none, gitFailed("Could not fetch origin/"+base, err)
+			return "", nil, none, gitFailed("Could not fetch origin/"+base+", so no worktree was made. Pick Local to start from "+base+" as it is here, or fix what git reports and send again", err)
 		}
 		start = "refs/remotes/origin/" + base
 	}
@@ -634,7 +634,7 @@ func (m *Manager) existingWorktree(ctx context.Context, project Project, repo *g
 	}
 	remoteName := strings.TrimSuffix(name, "/"+local)
 	if _, err := runGitWrite(ctx, repo.top, nil, "fetch", "--no-tags", remoteName, "+refs/heads/"+local+":refs/remotes/"+name); err != nil {
-		return "", nil, none, gitFailed("Could not fetch "+shown, err)
+		return "", nil, none, gitFailed("Could not fetch "+shown+", so no worktree was made. Pick another branch, or fix what git reports and send again", err)
 	}
 	return m.addWorktree(ctx, project, repo, store.WebPlace{Mode: placeWorktree, Branch: local, Existing: true}, []string{"--track", "-b", local}, "refs/remotes/"+name)
 }
@@ -708,7 +708,7 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 	// The Project's folder may be untracked, or not on the branch at all.
 	if _, err := os.Stat(workdir); err != nil {
 		undo()
-		return "", nil, none, newError(http.StatusConflict, "the folder %s is not on %s", strings.TrimSuffix(strings.TrimSpace(string(prefix)), "/"), clipRunes(displaytext.Sanitize(cmp.Or(place.Base, branch, start)), maxDetailRunes))
+		return "", nil, none, newError(http.StatusConflict, "the folder %s is not on %s, so no worktree was made. Pick a branch that has the folder", strings.TrimSuffix(strings.TrimSpace(string(prefix)), "/"), clipRunes(displaytext.Sanitize(cmp.Or(place.Base, branch, start)), maxDetailRunes))
 	}
 	place.Worktree = path
 	return workdir, &place, undo, nil

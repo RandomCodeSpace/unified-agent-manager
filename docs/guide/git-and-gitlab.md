@@ -83,7 +83,9 @@ so an abandoned draft leaves nothing behind.
   (untracked ones do not count) refuse a switch to an existing branch with
   409 `branch_dirty` ("4 files not committed"); a new branch is allowed.
   `GET /api/projects/{id}/branches` reports both: `busy` (`{id, name}`)
-  and `uncommitted`.
+  and `uncommitted`. The branch menu follows them: while a Thread there
+  has not finished it lists no branch and names the Thread; over changed
+  files it lists only **New branch** and says how many files to commit.
 - An option that cannot work is not shown. The service names them
   (`unavailable`) with the data the picker and Settings already read, and
   still refuses each one itself:
@@ -110,8 +112,12 @@ so an abandoned draft leaves nothing behind.
     **Remove**.
   - What needs the network is not known beforehand and stays offered: a
     worktree from a remote that cannot be reached, or from a branch
-    origin does not have, fails at the fetch with git's reason. So does
-    an existing branch that lacks the Project's folder.
+    origin does not have, fails at the fetch. The answer says what to do
+    ("Pick Local to start from main as it is here, or fix what git
+    reports and send again") before git's reason, and the message stays
+    in the composer. An existing branch that lacks the Project's folder
+    is found only once it is checked out; the answer says to pick a
+    branch that has the folder.
 - A started Thread in the Project's folder switches it at once with
   `POST /api/sessions/{id}/git/branch` (`{"mode": "branch"}` or
   `{"mode": "switch", "branch": …, "remote": …}`), under the same rules,

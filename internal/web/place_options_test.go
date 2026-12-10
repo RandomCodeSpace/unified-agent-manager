@@ -242,8 +242,10 @@ func TestUnavailableOptionsAreTheOnesRefused(t *testing.T) {
 				t.Logf("MATRIX | %s | %s | offered=%t | %d %s", st.name, what, offered, code, no.Error)
 				switch {
 				case st.offline && needsFetch:
-					if worked {
-						t.Errorf("%s worked without its remote", what)
+					// Offered, since nothing local knows the remote is gone:
+					// the answer says what to do instead.
+					if worked || offered && !strings.Contains(no.Error, "so no worktree was made. Pick ") {
+						t.Errorf("%s without its remote answered %d %s", what, code, no.Error)
 					}
 				case worked != offered:
 					t.Errorf("%s: offered=%t, but the service answered %d %s", what, offered, code, no.Error)

@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, test, threadState, type Project } from './harness';
+import { conversation, expect, newThread, openHome, send, test, threadState, type Project } from './harness';
 import { openSettings } from './settings-helpers';
 import { allowEach, bash, git, startWorktreeThread, worktrees } from './workspace-helpers';
 
@@ -89,6 +89,45 @@ test('each branch menu lists only the branches it can use: none checked out in a
   } finally {
     git(workdir, 'worktree', 'remove', '--force', other);
   }
+});
+
+test('with changed files the folder offers only a new branch, and a worktree from a remote that cannot be reached says what to do', async ({
+  page,
+  uam,
+  project,
+  workdir,
+}) => {
+  git(workdir, 'branch', 'other');
+  fs.writeFileSync(path.join(workdir, 'README.md'), '# changed\n');
+  // An origin that is not there: nothing local knows, so its copy stays on offer.
+  git(workdir, 'remote', 'add', 'origin', `${workdir}-gone.git`);
+  await expect
+    .poll(async () => {
+      const list = (await uam.api('GET', '/api/projects')) as { projects: (Project & { unavailable?: string[] })[] };
+      return list.projects.find((p) => p.id === project.id)?.unavailable ?? [];
+    })
+    .not.toContain('worktree_remote');
+  await openHome(page);
+  await newThread(page, project);
+
+  // An existing branch cannot be switched to over changed files, so none is listed; a new branch takes them along.
+  await branchButton(page).click();
+  const menu = page.getByRole('dialog', { name: 'Switch the branch' });
+  await expect(menu).toContainText('1 file not committed. Commit it to switch to another branch.');
+  await expect(menu.getByRole('option')).toHaveText([/^New branch from main/]);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+
+  await place(page).getByRole('radio', { name: 'New worktree' }).click();
+  await toggle(page).click();
+  await expect(toggle(page)).toHaveAccessibleName(/^Remote: /);
+  await send(page, 'start from the remote');
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not fetch origin/main' })).toContainText(
+    'Could not fetch origin/main, so no worktree was made. Pick Local to start from main as it is here, or fix what git reports and send again:',
+  );
+  // Nothing was made, and the message is still there to send again.
+  expect(worktrees(workdir)).toEqual([]);
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('start from the remote');
 });
 
 test('Settings shows no Remove for a worktree whose Thread is working or that git has locked, and no "not pushed" without a remote; deleting the Thread takes its merged branch', async ({
