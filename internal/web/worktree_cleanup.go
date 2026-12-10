@@ -184,15 +184,17 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 	m.mu.Lock()
 	threads := m.worktreeThreadsLocked()
 	branches := make([]string, len(out.Worktrees))
-	for i, e := range out.Worktrees {
-		if users := threads[e.Path]; len(users) > 0 && users[0].place != nil {
+	// Path only: the goroutines above are writing the entries' other fields.
+	for i := range out.Worktrees {
+		if users := threads[out.Worktrees[i].Path]; len(users) > 0 && users[0].place != nil {
 			branches[i] = users[0].place.Branch
 		}
 	}
 	m.mu.Unlock()
 	held := make([]bool, len(out.Worktrees))
-	for i, e := range out.Worktrees {
-		wg.Go(func() { held[i] = worktreeHeld(ctx, e.Path, branches[i]) })
+	for i := range out.Worktrees {
+		path := out.Worktrees[i].Path
+		wg.Go(func() { held[i] = worktreeHeld(ctx, path, branches[i]) })
 	}
 	wg.Wait()
 	m.mu.Lock()
