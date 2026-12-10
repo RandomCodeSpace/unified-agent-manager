@@ -426,7 +426,6 @@ func (m *Manager) sweepLoop() {
 			return
 		case <-t.C:
 			m.sweepUploads()
-			m.sweepScratch()
 			// Merged work first: its branch goes too, which the quiet-week
 			// settle would keep.
 			m.settleMerged()
@@ -436,6 +435,8 @@ func (m *Manager) sweepLoop() {
 			m.evictHistories()
 			m.closeIdleConversations()
 			m.settleCheckTick()
+			// Only stats each No Project Thread's folder, so it runs every minute.
+			m.sweepScratch()
 		}
 	}
 }

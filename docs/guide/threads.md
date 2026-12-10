@@ -54,7 +54,7 @@ empty folder of its own in the `scratch` folder beside UAM's config file
 (mode 0700, kept across reboots), and has no branch or worktree choices.
 Run again, a branch from a turn, and a Thread one of its Threads starts
 work in the same folder; once that folder is deleted, Run again is
-refused. Delete the folder and, within a minute, its Threads are deleted
+refused. Delete the folder and, within about a minute, its Threads are deleted
 from UAM too, unless one is still running or waiting for you (it goes once
 it is done). That holds only for Threads made since the `scratch` folder
 itself was made: if it is deleted, or made again, older Threads whose
