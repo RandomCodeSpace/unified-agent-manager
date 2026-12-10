@@ -109,6 +109,8 @@ export interface SessionSummary {
   spawned_by?: string;
   /** The routine whose run started this Task; absent otherwise. */
   routine_id?: string;
+  /** Shown in the sidebar's Pinned section; only an active Thread is pinned, and settling or archiving unpins it. */
+  pinned?: boolean;
   /** This Task's own changes (the Changes "This task" scope) once known; absent while it has none. */
   diff?: DiffStat;
   /** The Task whose last message this one runs again (Run again, Try with another model); absent otherwise. */

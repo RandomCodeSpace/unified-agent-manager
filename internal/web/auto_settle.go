@@ -293,9 +293,10 @@ func (m *Manager) settleOne(s *webSession, by string, settleable func(*webSessio
 	return true
 }
 
-// autoSettleableLocked reports whether the quiet-Task sweep may settle s now.
+// autoSettleableLocked reports whether the quiet-Task sweep may settle s now;
+// it never settles a pinned Task.
 func (m *Manager) autoSettleableLocked(s *webSession) bool {
-	return m.now().Sub(s.updatedAt) >= autoSettleAfter && m.unattendedLocked(s)
+	return !s.pinned && m.now().Sub(s.updatedAt) >= autoSettleAfter && m.unattendedLocked(s)
 }
 
 // unattendedLocked reports whether s is an active Task a sweep may settle:

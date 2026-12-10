@@ -585,6 +585,10 @@ export default function App() {
       checkSettle: (id) => void runTask(id, () => api.checkSettle(id), 'check the thread').catch(() => {}),
       settle: (id) => void putAway(id, 'settle').catch(() => {}),
       reopen: (id) => void runTask(id, () => api.stage(id, 'reopen'), 'reopen the thread').catch(() => {}),
+      pin: (id, pinned) =>
+        void runTask(id, () => api.stage(id, pinned ? 'pin' : 'unpin'), `${pinned ? 'pin' : 'unpin'} the thread`).catch(
+          () => {},
+        ),
       unarchive: (id) =>
         void runTask(
           id,

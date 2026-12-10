@@ -530,6 +530,9 @@ type WebState struct {
 	// RoutineID is the routine whose run created this Task; empty
 	// otherwise.
 	RoutineID string `json:"routine_id,omitempty"`
+	// Pinned keeps an active Task at the top of the sidebar; leaving the
+	// active stage clears it.
+	Pinned bool `json:"pinned,omitempty"`
 	// RerunOf is the ID of the Task whose last message this one runs again
 	// (Run again, Try with another model); empty otherwise.
 	RerunOf string `json:"rerun_of,omitempty"`

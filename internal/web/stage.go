@@ -46,6 +46,38 @@ func (m *Manager) Archive(id string) (SessionSummary, error) {
 	return summary, err
 }
 
+// Pin keeps an active Task in the sidebar's Pinned section until it is
+// unpinned or leaves the active stage. It is not Task activity.
+func (m *Manager) Pin(id string) (SessionSummary, error) {
+	return m.setPinned(id, true)
+}
+
+// Unpin puts a pinned Task back in the sidebar's list.
+func (m *Manager) Unpin(id string) (SessionSummary, error) {
+	return m.setPinned(id, false)
+}
+
+func (m *Manager) setPinned(id string, pinned bool) (SessionSummary, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	if s == nil {
+		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
+	}
+	if pinned {
+		if err := s.readOnlyLocked(); err != nil {
+			return SessionSummary{}, err
+		}
+	}
+	if s.pinned != pinned {
+		before := m.summaryLocked(s)
+		s.pinned = pinned
+		m.changedLocked(s, before)
+		m.persistLocked(s)
+	}
+	return m.summaryLocked(s), nil
+}
+
 // moveStage moves a Task from one of the stages in from to stage to. Leaving
 // the active stage closes the conversation. Holding s.op keeps prompts, drains
 // and opens out while the preconditions are checked.
@@ -116,6 +148,8 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 	}
 	s.stage = to
 	if to != StageActive {
+		// Pinning is for active Tasks; Reopen and Unarchive do not pin again.
+		s.pinned = false
 		m.releaseClosedHistoryLocked(s)
 		m.kickWorktreeRemoveLocked(s)
 		// Settling or archiving ends the owner's allowance; a denial stays.

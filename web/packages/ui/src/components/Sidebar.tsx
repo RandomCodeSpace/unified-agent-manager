@@ -1266,8 +1266,9 @@ export const Sidebar = memo(function Sidebar({
   const searching = !!query.trim();
   const matches = useMemo(() => (spotlight && searching ? rowsFor(query) : []), [spotlight, searching, rowsFor, query]);
   const { active, settled } = useSidebarGroups(rows, list);
-  // Latest activity first, whatever their state; only the shelf placement waits for a quiet list.
-  const unsettled = active;
+  // Latest activity first, whatever their state, the pinned ones on top (a stable sort); only the shelf placement waits for a quiet list.
+  const unsettled = [...active].sort((a, b) => Number(!!b.task.pinned) - Number(!!a.task.pinned));
+  const pinnedCount = unsettled.filter((r) => r.task.pinned).length;
   // While Settings or Mind map covers the pane, no Thread row is highlighted as the active view.
   const selectedKey = actions.settingsOpen || actions.mindMapOpen ? null : selectedId;
   const shelfScope = chosen ? chosen.id : 'all';
@@ -1358,8 +1359,23 @@ export const Sidebar = memo(function Sidebar({
   } else {
     body = (
       <>
+        {pinnedCount > 0 && (
+          <>
+            {/* The Settled header's shape, not a control: the list's label says it to screen readers. */}
+            <p aria-hidden="true" className="flex h-7 items-center gap-2 px-2 text-caption text-muted">
+              <span className="whitespace-nowrap">
+                Pinned <span className="tabular-nums">{pinnedCount}</span>
+              </span>
+              <span className="fade-rule flex-1" />
+            </p>
+            <ul aria-label="Pinned threads" className="flex flex-col gap-0.5 animate-fade-in">
+              {unsettled.slice(0, Math.min(pinnedCount, mountedRows)).map((r) => renderRow(r))}
+            </ul>
+            {pinnedCount < unsettled.length && <div className="fade-rule mx-1 my-1.5" aria-hidden="true" />}
+          </>
+        )}
         <ul aria-label="Unsettled threads" className="flex flex-col gap-0.5 animate-fade-in">
-          {unsettled.slice(0, mountedRows).map((r) => renderRow(r))}
+          {unsettled.slice(pinnedCount, mountedRows).map((r) => renderRow(r))}
         </ul>
         {active.length === 0 && <p className="px-2 py-3 text-caption text-muted">No active threads.</p>}
       </>

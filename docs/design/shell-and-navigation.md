@@ -109,6 +109,7 @@ The Search box shows the 2px `focus` ring while focused.
 
 **Shelf.**
 The **Settled** shelf header (28px): the word and count in `caption` `muted`, a fading rule, a chevron.
+The **Pinned** section header at the top of the Thread list has the same shape without the chevron, and is not a control (the list's label names it to screen readers); full rows follow, then a fading rule above the rest of the list. Pinned rows carry no mark of their own.
 Settled sits at the foot of the sidebar, under the Thread list's own scroller, so the active list keeps its place however long it is; open, its rows scroll on their own within 40% of the screen height (`40dvh`), and it shows its newest ten (newest settled first) with **Show all N** / **Show fewer**.
 A shelf row is one 32px line holding the Project badge and the Thread title, its title `muted` at rest and in the row's normal ink when hovered, focused or selected (colour, never opacity, so it keeps AA).
 Its tip (to the right) carries the full title, the badge with the Project name, the directory in `on-primary/70`, and the created and settled times (local date and time; a time the Thread lacks is left out); a Thread the service settled says so ("Settled automatically after 7 quiet days", "Settled after you reviewed it").

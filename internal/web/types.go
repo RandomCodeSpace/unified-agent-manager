@@ -452,6 +452,8 @@ type SessionSummary struct {
 	// RoutineID is the ID of the routine whose run created this Task;
 	// omitted otherwise.
 	RoutineID string `json:"routine_id,omitempty"`
+	// Pinned keeps an active Thread in the sidebar's Pinned section.
+	Pinned bool `json:"pinned,omitempty"`
 	// Diff totals the Task's own changes (the task scope of Changes); omitted
 	// while it has none or they are not known yet.
 	Diff *DiffStat `json:"diff,omitempty"`
