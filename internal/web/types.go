@@ -270,6 +270,10 @@ type Settings struct {
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go); omitted while off, the default.
 	ThreadMessages bool `json:"thread_messages,omitempty"`
+	// HandoffEvidence adds a child Thread's outcome, failed or unverified
+	// checks, commits ahead and merge check to its creator's end notes
+	// (handoff.go); omitted while off, the default.
+	HandoffEvidence bool `json:"handoff_evidence,omitempty"`
 	// Autopilot lets the owner turn autopilot on in a Thread
 	// (autopilot.go); omitted while off, the default.
 	Autopilot bool `json:"autopilot,omitempty"`

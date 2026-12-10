@@ -913,6 +913,10 @@ type WebSettings struct {
 	// ThreadMessages lets Threads message each other (uam_send). Off when
 	// absent.
 	ThreadMessages bool `json:"thread_messages,omitempty"`
+	// HandoffEvidence adds a child Thread's outcome, failed or unverified
+	// checks, commits ahead and merge check to its creator's end notes. Off
+	// when absent.
+	HandoffEvidence bool `json:"handoff_evidence,omitempty"`
 	// Autopilot lets the owner turn autopilot on in a Thread. Off when
 	// absent; a routine's own choice does not depend on it.
 	Autopilot bool `json:"autopilot,omitempty"`

@@ -566,6 +566,47 @@ func TestToolProgramsSetting(t *testing.T) {
 	}
 }
 
+// Hand-off evidence is off until Settings turns it on; only on is stored and
+// returned, non-bool PATCH values are rejected, and on is kept across restart.
+func TestHandoffEvidenceSetting(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	if m.Settings().HandoffEvidence {
+		t.Fatalf("default = %v, want false", m.Settings().HandoffEvidence)
+	}
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	ts := &testServer{srv: srv, m: m}
+	patch := func(body string, want int) string {
+		t.Helper()
+		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
+		if w.Code != want {
+			t.Fatalf("PATCH %s = %d %s, want %d", body, w.Code, w.Body, want)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	for _, body := range []string{`{"handoff_evidence":null}`, `{"handoff_evidence":"true"}`} {
+		if got := patch(body, http.StatusBadRequest); !strings.Contains(got, "handoff_evidence must be true or false") {
+			t.Fatalf("PATCH %s = %s", body, got)
+		}
+	}
+	if got := patch(`{"handoff_evidence":false}`, http.StatusOK); strings.Contains(got, "handoff_evidence") {
+		t.Fatalf("PATCH handoff_evidence false = %s", got)
+	}
+	if got := patch(`{"handoff_evidence":true}`, http.StatusOK); !strings.Contains(got, `"handoff_evidence":true`) {
+		t.Fatalf("PATCH handoff_evidence true = %s", got)
+	}
+	if cfg, err := st.Load(); err != nil || !cfg.WebSettings.HandoffEvidence {
+		t.Fatalf("turned on: stored %v, %v", cfg.WebSettings.HandoffEvidence, err)
+	}
+	noErr(t, m.Shutdown(context.Background()))
+	if !startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings().HandoffEvidence {
+		t.Fatal("after a restart handoff_evidence was lost")
+	}
+}
+
 // The output style library is checked and stored. A new Thread pins its
 // own choice, else its Project's, else the default; later changes to the
 // Project or default leave it as it is, while edits to its style's text

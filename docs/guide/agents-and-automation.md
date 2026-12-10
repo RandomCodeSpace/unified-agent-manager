@@ -7,6 +7,7 @@ topics: [agents, subagents, messages, charts, forms, cards, publish, routines, p
 covers:
   - internal/web/create_task.go
   - internal/web/uam_repo.go
+  - internal/web/handoff.go
   - internal/web/messages.go
   - internal/web/charts.go
   - internal/web/chart_pins.go
@@ -217,6 +218,19 @@ started Thread you stopped: its "stopped by the owner" note waits for the
 creator's next tool call or turn, and replaces an end note of that Thread
 that had not woken the creator yet. A completed, failed, settled or archived
 Thread still wakes it.
+When **Report child Threads' checks and merge conflicts** (`handoff_evidence`,
+off by default, in Settings → Threads → Conversation) is on, each end note
+also carries a short, capped block marked as data rather than instructions:
+the child's outcome line, its failed and unverified checks (and any unverified
+claims in its final reply), how many commits its branch is ahead of the
+creator's branch, and—for a child on its own worktree branch—a read-only
+`git merge-tree --write-tree --name-only` check showing either `clean` or the
+conflicting files (leaving every work tree untouched). When several ended
+children of the same creator have unmerged branches, the block adds a
+suggested merge order, clean merges first and fewest changed files first. If
+either branch is unknown, the folder is not a git repository, or git is older
+than 2.38, the note reports `merge check unavailable` and still wakes the
+creator. While the switch is off, end notes are unchanged.
 The creator's conversation shows one card for each Thread it started, after
 the turn that started it, updated in place: the Thread's name (it opens the
 Thread), its state (Working, Waiting for you, or how it ended: Completed,
