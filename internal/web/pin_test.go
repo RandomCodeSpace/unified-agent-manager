@@ -78,7 +78,7 @@ func TestSettleUnpinsAndPinSurvivesRestart(t *testing.T) {
 	}
 }
 
-// The quiet-Task sweep never settles a pinned Thread.
+// Neither sweep, the quiet week nor merged work, settles a pinned Thread.
 func TestAutoSettleSparesAPinnedThread(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
@@ -93,9 +93,10 @@ func TestAutoSettleSparesAPinnedThread(t *testing.T) {
 	setNow(m, mustSummary(t, m, sum.ID).UpdatedAt.Add(autoSettleAfter))
 	m.mu.Lock()
 	due := m.autoSettleableLocked(m.sessions[sum.ID])
+	unattended := m.unattendedLocked(m.sessions[sum.ID])
 	m.mu.Unlock()
-	if due {
-		t.Fatal("a pinned thread is due to auto-settle")
+	if due || unattended {
+		t.Fatalf("a pinned thread is due to a sweep: quiet week %v, merged work %v", due, unattended)
 	}
 	m.autoSettle()
 	if got := mustSummary(t, m, sum.ID); got.Stage != StageActive || !got.Pinned {

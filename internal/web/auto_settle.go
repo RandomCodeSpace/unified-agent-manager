@@ -293,17 +293,16 @@ func (m *Manager) settleOne(s *webSession, by string, settleable func(*webSessio
 	return true
 }
 
-// autoSettleableLocked reports whether the quiet-Task sweep may settle s now;
-// it never settles a pinned Task.
+// autoSettleableLocked reports whether the quiet-Task sweep may settle s now.
 func (m *Manager) autoSettleableLocked(s *webSession) bool {
-	return !s.pinned && m.now().Sub(s.updatedAt) >= autoSettleAfter && m.unattendedLocked(s)
+	return m.now().Sub(s.updatedAt) >= autoSettleAfter && m.unattendedLocked(s)
 }
 
 // unattendedLocked reports whether s is an active Task a sweep may settle:
 // Settle would allow it and nothing waits on it, no turn, answer, queue,
-// rewind, unseen failure or open page.
+// rewind, unseen failure or open page. No sweep settles a pinned Task.
 func (m *Manager) unattendedLocked(s *webSession) bool {
-	if s.removed || s.stage != StageActive || s.opening != nil {
+	if s.removed || s.pinned || s.stage != StageActive || s.opening != nil {
 		return false
 	}
 	if s.runsOrWaitsLocked() || s.pendingAsk() != nil || s.rewindHoldLocked() != nil || s.unseenEnd {

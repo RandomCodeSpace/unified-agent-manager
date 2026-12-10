@@ -119,8 +119,8 @@ rest of the list; the item reads **Unpin** on a pinned Thread. Pinned rows
 are the normal rows, sorted by latest activity, with no extra mark. The
 section shows only while a pinned, unsettled Thread is in the Project
 filter's view. Pinning is not activity, so the Thread keeps its last
-activity time. A pinned Thread never settles itself after 7 quiet days;
-settling or archiving it unpins it, and Reopen or Unarchive does not pin it
+activity time. A pinned Thread never settles itself, after 7 quiet days or
+once its work has merged; settling or archiving it unpins it, and Reopen or Unarchive does not pin it
 again.
 
 "Opened since" is tracked per browser: a Thread you never opened in this
