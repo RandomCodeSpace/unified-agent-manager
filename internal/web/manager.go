@@ -152,6 +152,8 @@ type Manager struct {
 	// glab owns background origin/auth refreshes outside the Manager lock.
 	glab   glabGovernor
 	gitlab gitLabMonitor
+	gh     ghCLI
+	ci     ciState
 
 	mu       sync.Mutex
 	infos    map[string]ProviderInfo
@@ -480,7 +482,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	m.settings = Settings{TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, TitleModel: cfg.WebSettings.TitleModel, MindMapDecisionModel: cfg.WebSettings.MindMapDecisionModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
-		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, UAMToolsOnDemand: cfg.WebSettings.UAMToolsOnDemand, CheckDigest: cfg.WebSettings.CheckDigest, RepoTool: cfg.WebSettings.RepoTool, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, ThreadMessages: cfg.WebSettings.ThreadMessages, Autopilot: cfg.WebSettings.Autopilot, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
+		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, CIFixLoop: cfg.WebSettings.CIFixLoop, UAMToolsOnDemand: cfg.WebSettings.UAMToolsOnDemand, CheckDigest: cfg.WebSettings.CheckDigest, RepoTool: cfg.WebSettings.RepoTool, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, ThreadMessages: cfg.WebSettings.ThreadMessages, Autopilot: cfg.WebSettings.Autopilot, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
 		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts)}
 	if p := cfg.WebSettings.BranchPrefix; p != nil {
@@ -564,8 +566,9 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.wakeCreatorLocked(s)
 	}
 	m.mu.Unlock()
-	m.wg.Add(5)
+	m.wg.Add(6)
 	go m.supervise("gitlab loop", m.gitlabLoop)
+	go m.supervise("github loop", m.githubLoop)
 	go m.supervise("persist loop", m.persistLoop)
 	go m.supervise("sweep loop", m.sweepLoop)
 	go m.supervise("routine loop", m.routineLoop)

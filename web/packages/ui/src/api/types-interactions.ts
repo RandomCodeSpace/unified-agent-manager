@@ -282,6 +282,15 @@ export interface TurnWoke {
   name?: string;
   end: 'finished' | 'settled' | 'archived' | 'not created';
 }
+/** The failed pipeline a uam turn sent back to its Thread (store.TurnCI): `pipeline` is the host's number ("#4182"); `round` of `of` counts the rounds since the owner's last message. */
+export interface TurnCI {
+  pipeline: string;
+  url?: string;
+  branch: string;
+  jobs?: string[];
+  round: number;
+  of: number;
+}
 /** A wake turn a branch inherited from its source: the branch has its prompt and no timing of it (store.ForkWake). */
 export interface ForkWake {
   user_item_id: string;
@@ -345,6 +354,8 @@ export interface TurnTiming {
   id: string;
   /** Set when uam started the turn to deliver the end notes of Threads this one started with wake. */
   woke?: TurnWoke[];
+  /** Set when uam started the turn to send a failed pipeline back. */
+  ci?: TurnCI;
   user_item_id?: string;
   started_at: string;
   ended_at?: string;

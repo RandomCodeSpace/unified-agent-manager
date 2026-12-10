@@ -52,6 +52,7 @@ func cloneWebState(w *WebState) {
 		}
 		t.Peer = cloneDeep(t.Peer, cloneTurnPeer)
 		t.Woke = slices.Clone(t.Woke)
+		t.CI = cloneDeep(t.CI, func(c *TurnCI) { c.Jobs = slices.Clone(c.Jobs) })
 	})
 	w.CommandResult = slices.Clone(w.CommandResult)
 	w.CommandSubmissions = slices.Clone(w.CommandSubmissions)
@@ -59,6 +60,7 @@ func cloneWebState(w *WebState) {
 	w.SteeredPeers = cloneSlice(w.SteeredPeers, func(p *SteeredPeer) { cloneTurnPeer(&p.Peer) })
 	w.ChildNotes = cloneSlice(w.ChildNotes, func(n *WebChildNote) { n.Answers = slices.Clone(n.Answers) })
 	w.ChildThreads = cloneSlice(w.ChildThreads, func(c *WebChildThread) { c.Events = slices.Clone(c.Events) })
+	w.CILoop = cloneDeep(w.CILoop, func(c *WebCILoop) { c.Sent = slices.Clone(c.Sent) })
 	w.Fork = cloneDeep(w.Fork, cloneForkLineage)
 	w.Rewind = cloneDeep(w.Rewind, func(r *WebRewind) {
 		r.Discarded = slices.Clone(r.Discarded)

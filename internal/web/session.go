@@ -338,6 +338,10 @@ type webSession struct {
 	// wokeArm names the started Threads a wake turn's send delivers the
 	// notes of, until that turn starts (turn_timing.go).
 	wokeArm []store.TurnWoke
+	// ciArm is the failed pipeline a ci send is starting a turn with, until
+	// that turn starts; ciLoop is what the loop remembers (ci_loop.go).
+	ciArm  *store.TurnCI
+	ciLoop *store.WebCILoop
 	// wokeTook is set once a delivery replaced wokeArm with the Threads it
 	// delivered: later ones before the turn starts add theirs.
 	wokeTook bool

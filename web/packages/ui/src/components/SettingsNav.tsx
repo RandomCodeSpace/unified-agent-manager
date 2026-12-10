@@ -79,7 +79,8 @@ export const SETTINGS_GROUPS = [
         id: 'copilot',
         label: 'GitHub Copilot',
         blurb: 'Sign-in and the Copilot CLI on the server.',
-        keywords: 'sign in sign out login token account link unlink cli update version',
+        keywords:
+          'sign in sign out login token account link unlink cli update version pipeline pipelines ci actions failed fix loop gh',
       },
       {
         id: 'gitlab',

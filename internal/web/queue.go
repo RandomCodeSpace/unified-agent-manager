@@ -178,7 +178,7 @@ func (m *Manager) drain(s *webSession) {
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	// Not held now. A Stop from here on holds it: send checks again.
-	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke}
+	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke, ci: head.ci}
 	for _, a := range head.Attachments {
 		in.attachments = append(in.attachments, a.ID)
 	}

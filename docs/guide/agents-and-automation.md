@@ -3,7 +3,7 @@ id: guide/agents-and-automation
 kind: guide
 summary: Agent tools in UAM: spawned Threads, inter-thread messages, subagents, charts, forms, cards, published pages, and routines.
 status: current
-topics: [agents, subagents, messages, charts, forms, cards, publish, routines]
+topics: [agents, subagents, messages, charts, forms, cards, publish, routines, pipelines]
 covers:
   - internal/web/create_task.go
   - internal/web/uam_repo.go
@@ -14,6 +14,7 @@ covers:
   - internal/web/artifacts.go
   - internal/web/artifact_bundle.go
   - internal/web/routines.go
+  - internal/web/ci_loop.go
   - web/e2e/act-subagents.spec.ts
   - web/e2e/act-thread-*.spec.ts
   - web/e2e/composer-routines.spec.ts
@@ -721,3 +722,36 @@ its Thread fails and sends the usual failure notification. That run is not
 run again, and the next scheduled run fires on time. Pausing clears the
 next run; resuming, or changing the schedule, sets it from then. Removing
 the Project removes its routines.
+
+## Failed pipelines
+
+With **Send failed pipelines back to the Thread** on (Settings →
+Accounts → GitHub Copilot → Pipelines and reviews, off by default), a
+Thread whose pushed branch fails its pipeline gets the failure back as a
+new turn that UAM sends by itself: the failed jobs' names and the end of
+their logs (at most 3 jobs, about 6 KB each, credentials and control
+characters removed), quoted as data with the instruction to find the
+cause, fix it and push the fix to the branch, or to say so and stop when
+the branch is not the cause. GitHub Actions is read with `gh` every
+minute for the commit the branch's upstream points at (`gh run list
+--branch <b> --commit <sha>`, then `gh run view --json jobs` and `gh run
+view --log-failed`), once every run of that commit has finished, on
+github.com only, and only when the Thread's HEAD is that commit (the
+Thread pushed it) and the branch is not origin's default branch (main
+when origin does not name one); a commit with no runs is asked about
+again only every 10 minutes; GitLab pipelines come from the pipeline monitor
+([[guide/git-and-gitlab#GitLab links and pipelines]]), which already
+reads them, and a pipeline that failed only on its runners is not sent.
+Each failed pipeline is sent once, kept with the Thread across a restart.
+UAM sends at most 2 rounds before your next message, which starts the
+count again, and none while the Thread is working, waiting, stopped by
+you (until your next message), settled or archived, at its budget, or
+has your messages queued. A Project folder shared by several Threads
+sends its failures to the one most recently active. Stop cancels a round
+like any turn. The round shows in the conversation as a process note,
+not as your message: "Pipeline #4182 failed on uam/fix-drain · test-race
+· UAM sent the failing log back (1 of 2) · Show log", where Show log
+reveals what was sent. The API lists the round on the turn's timing as
+`ci` (`pipeline`, `url`, `branch`, `jobs`, `round`, `of`), and the
+setting as `ci_fix_loop`. Off, nothing is read with `gh` and nothing is
+sent.

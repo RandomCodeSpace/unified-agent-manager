@@ -905,7 +905,9 @@ function pageSummary({
       ? `${menuModels.filter((m) => !settings.hidden_models?.[m.owner]?.includes(m.id)).length} of ${menuModels.length} in the menus`
       : undefined,
     'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
-    copilot: accountSummary(accounts, cliUpdate),
+    copilot: [accountSummary(accounts, cliUpdate), `Failed pipelines sent back ${settings.ci_fix_loop ? 'on' : 'off'}`]
+      .filter(Boolean)
+      .join(' · '),
     mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'} · Tool programs ${settings.tool_programs ? 'on' : 'off'} · Repository tool ${settings.repo_tool ? 'on' : 'off'} · Check digest ${settings.check_digest ? 'on' : 'off'} · UAM tools on demand ${settings.uam_tools_on_demand ? 'on' : 'off'}`,
     providers: configured.length
       ? `${configured.map((p) => p.name).join(', ')} · ${customCount} ${customNoun}`
@@ -1738,6 +1740,23 @@ export function SettingsView({
             {p.capabilities.cli_update && <CopilotCli provider={p} />}
           </Section>
         ))}
+        {loaded && (
+          <Section id="pipelines" title="Pipelines and reviews">
+            <Row
+              id="ci-fix-loop"
+              label="Send failed pipelines back to the Thread"
+              help="When the pipeline of a branch a Thread pushed fails, UAM sends the failed jobs and the end of their logs to that Thread as a new turn. GitHub Actions is checked with gh every minute, GitLab by the pipeline monitor. At most 2 rounds before your next message; none while the Thread is working, stopped, settled, over its budget or has your messages queued."
+            >
+              <Switch
+                aria-label="Send failed pipelines back to the Thread"
+                aria-describedby="ci-fix-loop-help"
+                checked={!!settings.ci_fix_loop}
+                disabled={saving}
+                onCheckedChange={(ci_fix_loop) => void save({ ci_fix_loop })}
+              />
+            </Row>
+          </Section>
+        )}
       </>
     ),
     providers: loaded ? (

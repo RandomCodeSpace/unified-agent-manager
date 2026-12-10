@@ -1225,6 +1225,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'repo_tool' &&
           key !== 'check_digest' &&
           key !== 'uam_tools_on_demand' &&
+          key !== 'ci_fix_loop' &&
           key !== 'thread_messages' &&
           key !== 'autopilot' &&
           key !== 'gitlab_auto_investigate' &&
@@ -1326,6 +1327,12 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
         if (typeof body.failure_retry !== 'boolean') return fail(400, 'failure_retry must be true or false');
         const { failure_retry: _, ...rest } = st.settings;
         st.settings = body.failure_retry ? { ...rest, failure_retry: true } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.ci_fix_loop !== undefined) {
+        if (typeof body.ci_fix_loop !== 'boolean') return fail(400, 'ci_fix_loop must be true or false');
+        const { ci_fix_loop: _, ...rest } = st.settings;
+        st.settings = body.ci_fix_loop ? { ...rest, ci_fix_loop: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.tool_programs !== undefined) {

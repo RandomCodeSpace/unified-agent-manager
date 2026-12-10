@@ -847,6 +847,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "failure_retry must be true or false")
 				return
 			}
+		case "ci_fix_loop":
+			patch.CIFixLoop = new(bool)
+			if json.Unmarshal(raw, patch.CIFixLoop) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "ci_fix_loop must be true or false")
+				return
+			}
 		case "tool_programs":
 			patch.ToolPrograms = new(bool)
 			if json.Unmarshal(raw, patch.ToolPrograms) != nil || string(raw) == "null" {

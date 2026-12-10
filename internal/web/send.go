@@ -28,6 +28,8 @@ type turnInput struct {
 	peer *store.TurnPeer
 	// woke names the started Threads whose notes a wake turn delivers.
 	woke []store.TurnWoke
+	// ci names the failed pipeline a ci turn sends back (ci_loop.go).
+	ci *store.TurnCI
 	// wrap marks the wrap-up prompt, the one send a reached budget takes.
 	wrap bool
 	// routine marks a routine run's first message, which keeps the
@@ -377,6 +379,11 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	s.wokeArm, s.wokeTook = in.woke, false
 	m.endCheckGateLocked(s, reqID)
 	m.cancelRetryLocked(s, reqID)
+	s.ciArm = in.ci
+	if !isPeerRequest(reqID) && s.ciLoop != nil {
+		// The owner's message starts the failed-pipeline rounds again.
+		s.ciLoop.Rounds = 0
+	}
 	s.setBase(StateWorking, "")
 	// Only an owner's action newer than the Stop gets here while it holds,
 	// and lifts it. What uam sends by itself lifts nothing.
@@ -441,6 +448,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	if in.woke != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.wokeArm = nil
+	}
+	if in.ci != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		s.ciArm = nil
 	}
 	if plan != nil && s.titleWait == plan {
 		s.titleWait = nil
