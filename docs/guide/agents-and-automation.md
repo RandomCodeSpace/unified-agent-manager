@@ -201,7 +201,7 @@ and are not drawn as lines while the Thread's card is on the page; a Thread
 started before this version, one past the 10 kept cards, or one whose starting
 call is not in the loaded part of the conversation has no card and keeps its notes
 as one-line uam notices linking the Thread (an end note without its reply).
-The turn uam starts shows as a caption, "uam woke this Thread: <Thread>
+The turn uam starts shows as a caption, "UAM woke this Thread: <Thread>
 finished" (or "was settled", "was archived"; "a thread it started was not
 created" when the start failed) with its time, not as your
 message, and has no Edit; it names every Thread whose note the turn

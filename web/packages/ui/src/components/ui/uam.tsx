@@ -3,16 +3,16 @@ import { Children, type ReactNode } from 'react';
 const MARK_CLASS = 'inline-block size-[1em] shrink-0 align-[-0.15em]';
 const STEM = 'M6 5.4V10.4A4 4 0 0 0 14 10.4V9.4';
 
-/** UAM named in the conversation: the u mark stands for the U (kept for screen readers and copying), then AM, sized by the text around it. `lower` is the name as agents often write it, "uam". */
-export function Uam({ lower = false }: Readonly<{ lower?: boolean }>) {
+/** UAM named in the conversation: the u mark stands for the U (kept for screen readers and copying), then AM, sized by the text around it. "uam" reads the same: the name is always in capitals. */
+export function Uam() {
   return (
     <span className="whitespace-nowrap">
       <svg aria-hidden="true" viewBox="3 3 14 14" className={MARK_CLASS}>
         <path d={STEM} fill="none" strokeWidth="2.6" strokeLinecap="round" className="stroke-current" />
         <circle cx="14" cy="5.4" r="1.9" className="fill-accent" />
       </svg>
-      <span className="sr-only">{lower ? 'u' : 'U'}</span>
-      {lower ? 'am' : 'AM'}
+      <span className="sr-only">U</span>
+      AM
     </span>
   );
 }
@@ -24,7 +24,7 @@ export const UAM_NAME = /(\bUAM\b|(?<![\w./~@-])uam(?![\w/@-]|\.\w))/;
 export function uamText(node: ReactNode): ReactNode {
   return Children.map(node, (child) =>
     typeof child === 'string' && UAM_NAME.test(child)
-      ? child.split(UAM_NAME).map((part, i) => (i % 2 ? <Uam key={i} lower={part === 'uam'} /> : part))
+      ? child.split(UAM_NAME).map((part, i) => (i % 2 ? <Uam key={i} /> : part))
       : child,
   );
 }
@@ -37,7 +37,7 @@ interface MdNode {
 }
 
 /** The mark and name as Markdown renders them: what Uam draws. */
-const uamNode = (lower: boolean): MdNode => ({
+const uamNode = (): MdNode => ({
   type: 'uamName',
   data: {
     hName: 'span',
@@ -72,9 +72,9 @@ const uamNode = (lower: boolean): MdNode => ({
         type: 'element',
         tagName: 'span',
         properties: { className: ['sr-only'] },
-        children: [{ type: 'text', value: lower ? 'u' : 'U' }],
+        children: [{ type: 'text', value: 'U' }],
       },
-      { type: 'text', value: lower ? 'am' : 'AM' },
+      { type: 'text', value: 'AM' },
     ],
   },
 });
@@ -90,9 +90,7 @@ export function remarkUam() {
       }
       return child.value
         .split(UAM_NAME)
-        .flatMap((part, i): MdNode[] =>
-          i % 2 ? [uamNode(part === 'uam')] : part ? [{ type: 'text', value: part }] : [],
-        );
+        .flatMap((part, i): MdNode[] => (i % 2 ? [uamNode()] : part ? [{ type: 'text', value: part }] : []));
     });
   };
   return (tree: MdNode) => visit(tree);

@@ -139,6 +139,7 @@ const modules = {
   },
   './ui/menu': { ContextMenu: menu, Menu: menu, useLazyContextMenu: () => ({ shell: {}, menu: () => null }) },
   './ui/tooltip': { Tip: shell },
+  './ui/uam': { Uam: () => 'UAM' },
   './taskActions': { useTaskActions: () => ({ select: () => {} }) },
 };
 const transcriptParts = [
