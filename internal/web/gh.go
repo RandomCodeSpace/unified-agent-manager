@@ -47,7 +47,7 @@ func runGH(ctx context.Context, dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- resolved gh, fixed subcommands, no shell.
-	cmd.Dir, cmd.Env = dir, append(os.Environ(), "NO_COLOR=1", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
+	cmd.Dir, cmd.Env = dir, append(append(os.Environ(), "NO_COLOR=1", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1"), keyringEnv()...)
 	cmd.WaitDelay = time.Second
 	out := &tailBuffer{limit: glabOutputLimit}
 	var stderr glabOutput
@@ -56,4 +56,20 @@ func runGH(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("gh %s: %w: %s", args[0], err, strings.TrimSpace(clampText(stderr.buf.String(), 200)))
 	}
 	return out.String(), nil
+}
+
+// keyringEnv keeps a CLI that reads its token from the keyring (gh, glab)
+// from starting a session bus of its own where none runs: godbus would run
+// dbus-launch, whose daemon outlives the call, once for every run. Without
+// a bus there is no keyring to read either, so nothing is lost.
+func keyringEnv() []string {
+	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" {
+		return nil
+	}
+	for _, name := range []string{"bus", "dbus-session"} {
+		if _, err := os.Stat(fmt.Sprintf("/run/user/%d/%s", os.Getuid(), name)); err == nil {
+			return nil
+		}
+	}
+	return []string{"DBUS_SESSION_BUS_ADDRESS=disabled:"}
 }

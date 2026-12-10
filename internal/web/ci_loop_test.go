@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -271,5 +272,19 @@ func TestCIFixLoopSetting(t *testing.T) {
 	noErr(t, m.Shutdown(context.Background()))
 	if !startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings().CIFixLoop {
 		t.Fatal("lost across a restart")
+	}
+}
+
+// Where no session bus runs, gh is told not to start one.
+func TestKeyringEnv(t *testing.T) {
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/x")
+	if got := keyringEnv(); got != nil {
+		t.Fatalf("with a bus address: %q", got)
+	}
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	_, bus := os.Stat(fmt.Sprintf("/run/user/%d/bus", os.Getuid()))
+	_, session := os.Stat(fmt.Sprintf("/run/user/%d/dbus-session", os.Getuid()))
+	if got := keyringEnv(); (bus != nil && session != nil) != slices.Equal(got, []string{"DBUS_SESSION_BUS_ADDRESS=disabled:"}) {
+		t.Fatalf("keyringEnv() = %q with bus %v, session %v", got, bus, session)
 	}
 }
