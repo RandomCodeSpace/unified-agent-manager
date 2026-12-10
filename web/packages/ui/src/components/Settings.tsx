@@ -905,7 +905,12 @@ function pageSummary({
       ? `${menuModels.filter((m) => !settings.hidden_models?.[m.owner]?.includes(m.id)).length} of ${menuModels.length} in the menus`
       : undefined,
     'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
-    copilot: [accountSummary(accounts, cliUpdate), `Failed pipelines sent back ${settings.ci_fix_loop ? 'on' : 'off'}`]
+    copilot: [
+      accountSummary(accounts, cliUpdate),
+      `Failed pipelines sent back ${settings.ci_fix_loop ? 'on' : 'off'}`,
+      `Review comments sent back ${settings.review_feedback ? 'on' : 'off'}`,
+      `Merge when green ${settings.merge_when_green ? 'on' : 'off'}`,
+    ]
       .filter(Boolean)
       .join(' · '),
     mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'} · Tool programs ${settings.tool_programs ? 'on' : 'off'} · Repository tool ${settings.repo_tool ? 'on' : 'off'} · Check digest ${settings.check_digest ? 'on' : 'off'} · UAM tools on demand ${settings.uam_tools_on_demand ? 'on' : 'off'}`,
@@ -1753,6 +1758,32 @@ export function SettingsView({
                 checked={!!settings.ci_fix_loop}
                 disabled={saving}
                 onCheckedChange={(ci_fix_loop) => void save({ ci_fix_loop })}
+              />
+            </Row>
+            <Row
+              id="review-feedback"
+              label="Send review comments back to the Thread"
+              help="When a Thread's branch has an open pull request or merge request, UAM sends new comments of its unresolved review threads to that Thread as a new turn, each comment once; your own comments are left out. Checked every 2 minutes with gh or glab; none while the Thread is working, stopped, settled, over its budget or has your messages queued."
+            >
+              <Switch
+                aria-label="Send review comments back to the Thread"
+                aria-describedby="review-feedback-help"
+                checked={!!settings.review_feedback}
+                disabled={saving}
+                onCheckedChange={(review_feedback) => void save({ review_feedback })}
+              />
+            </Row>
+            <Row
+              id="merge-when-green"
+              label="Merge when green"
+              help="UAM squash-merges a Thread's pull request or merge request once it is mergeable with its required checks passed, no review thread is unresolved, and the Thread is idle with the request's head checked out. It merges as you would, pinned to that head: never forced, never as an admin, never past a rule. The conversation notes the merge."
+            >
+              <Switch
+                aria-label="Merge when green"
+                aria-describedby="merge-when-green-help"
+                checked={!!settings.merge_when_green}
+                disabled={saving}
+                onCheckedChange={(merge_when_green) => void save({ merge_when_green })}
               />
             </Row>
           </Section>

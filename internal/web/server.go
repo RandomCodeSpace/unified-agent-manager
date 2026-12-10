@@ -847,6 +847,18 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "failure_retry must be true or false")
 				return
 			}
+		case "review_feedback":
+			patch.ReviewFeedback = new(bool)
+			if json.Unmarshal(raw, patch.ReviewFeedback) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "review_feedback must be true or false")
+				return
+			}
+		case "merge_when_green":
+			patch.MergeWhenGreen = new(bool)
+			if json.Unmarshal(raw, patch.MergeWhenGreen) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "merge_when_green must be true or false")
+				return
+			}
 		case "ci_fix_loop":
 			patch.CIFixLoop = new(bool)
 			if json.Unmarshal(raw, patch.CIFixLoop) != nil || string(raw) == "null" {

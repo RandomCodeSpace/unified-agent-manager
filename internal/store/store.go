@@ -357,15 +357,31 @@ type TurnTiming struct {
 	CI *TurnCI `json:"ci,omitempty"`
 }
 
-// TurnCI names the failed pipeline a uam turn sent back to its Thread.
+// TurnCI names the failed pipeline a uam turn sent back to its Thread. A
+// review round sets Ref (the pull or merge request, "pull request #12") and
+// Comments, the review comments it sent, instead of Pipeline, Jobs and the
+// rounds.
 type TurnCI struct {
-	Pipeline string   `json:"pipeline"` // "#4182", the host's own number
+	Pipeline string   `json:"pipeline,omitempty"` // "#4182", the host's own number
 	URL      string   `json:"url,omitempty"`
 	Branch   string   `json:"branch"`
 	Jobs     []string `json:"jobs,omitempty"`
-	Round    int      `json:"round"`
-	Of       int      `json:"of"`
+	Round    int      `json:"round,omitempty"`
+	Of       int      `json:"of,omitempty"`
+	Ref      string   `json:"ref,omitempty"`
+	Comments int      `json:"comments,omitempty"`
 }
+
+// WebReviewLoop is what the review loop remembers of a Thread: the review
+// comments it sent back (the newest MaxReviewSeen), and the head commit it
+// last tried to merge, so neither happens twice.
+type WebReviewLoop struct {
+	Seen       []string `json:"seen,omitempty"`
+	MergeTried string   `json:"merge_tried,omitempty"`
+}
+
+// MaxReviewSeen bounds the review comments a Thread remembers.
+const MaxReviewSeen = 500
 
 // WebCILoop is what the failed-pipeline loop remembers of a Thread: the
 // rounds it sent since the owner's last message, and the failed pipelines it
@@ -548,6 +564,7 @@ type WebState struct {
 	ChildNotes   []WebChildNote   `json:"child_notes,omitempty"`
 	ChildThreads []WebChildThread `json:"child_threads,omitempty"`
 	CILoop       *WebCILoop       `json:"ci_loop,omitempty"`
+	Review       *WebReviewLoop   `json:"review,omitempty"`
 	// RoutineID is the routine whose run created this Task; empty
 	// otherwise.
 	RoutineID string `json:"routine_id,omitempty"`
@@ -885,6 +902,11 @@ type WebSettings struct {
 	// CIFixLoop sends a Thread's failed pipeline back to it as a uam turn
 	// (ci_loop.go). Off when absent.
 	CIFixLoop bool `json:"ci_fix_loop,omitempty"`
+	// ReviewFeedback sends new review comments on a Thread's pull or merge
+	// request back to it, and MergeWhenGreen merges it once green
+	// (review_loop.go). Off when absent.
+	ReviewFeedback bool `json:"review_feedback,omitempty"`
+	MergeWhenGreen bool `json:"merge_when_green,omitempty"`
 	// ThreadMessages lets Threads message each other (uam_send). Off when
 	// absent.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

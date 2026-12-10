@@ -61,6 +61,7 @@ func cloneWebState(w *WebState) {
 	w.ChildNotes = cloneSlice(w.ChildNotes, func(n *WebChildNote) { n.Answers = slices.Clone(n.Answers) })
 	w.ChildThreads = cloneSlice(w.ChildThreads, func(c *WebChildThread) { c.Events = slices.Clone(c.Events) })
 	w.CILoop = cloneDeep(w.CILoop, func(c *WebCILoop) { c.Sent = slices.Clone(c.Sent) })
+	w.Review = cloneDeep(w.Review, func(r *WebReviewLoop) { r.Seen = slices.Clone(r.Seen) })
 	w.Fork = cloneDeep(w.Fork, cloneForkLineage)
 	w.Rewind = cloneDeep(w.Rewind, func(r *WebRewind) {
 		r.Discarded = slices.Clone(r.Discarded)

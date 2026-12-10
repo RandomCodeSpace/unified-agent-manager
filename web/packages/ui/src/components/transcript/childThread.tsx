@@ -644,7 +644,7 @@ export function WakeCaption({ timing, className }: Readonly<{ timing: Wake; clas
   );
 }
 
-/** The turn uam started to send a failed pipeline back (process note): a caption, not the owner's message, so it has no Edit; Show log reveals what was sent. */
+/** The turn uam started to send a failed pipeline or new review comments back (process note): a caption, not the owner's message, so it has no Edit; Show log or Show comments reveals what was sent. */
 export function CICaption({
   timing,
   text,
@@ -653,31 +653,44 @@ export function CICaption({
   const [open, setOpen] = useState(false);
   const logId = useId();
   const ci = timing.ci!;
+  const review = !!ci.comments;
+  const label = review ? ci.ref : ci.pipeline;
+  const link = ci.url ? (
+    <a
+      href={ci.url}
+      target="_blank"
+      rel="noreferrer"
+      className="text-body underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+    >
+      {label}
+    </a>
+  ) : (
+    label
+  );
   return (
     <div role="note" className={cn('flex flex-col gap-1 text-caption text-muted', className)}>
-      <span className="border-l-2 border-error py-0.5 pl-2">
-        Pipeline{' '}
-        {ci.url ? (
-          <a
-            href={ci.url}
-            target="_blank"
-            rel="noreferrer"
-            className="text-body underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-          >
-            {ci.pipeline}
-          </a>
-        ) : (
-          ci.pipeline
-        )}{' '}
-        failed on <code className="font-mono text-body">{ci.branch}</code>
-        {!!ci.jobs?.length && (
+      <span className={cn('border-l-2 py-0.5 pl-2', review ? 'border-hairline-strong' : 'border-error')}>
+        {review ? (
           <>
+            {link}
             <span className="text-faint"> · </span>
-            <span className="font-medium text-error">{ci.jobs.join(', ')}</span>
+            {ci.comments} new review {ci.comments === 1 ? 'comment' : 'comments'}
+            <span className="text-faint"> · </span>
+            <Uam /> sent {ci.comments === 1 ? 'it' : 'them'} back
+          </>
+        ) : (
+          <>
+            Pipeline {link} failed on <code className="font-mono text-body">{ci.branch}</code>
+            {!!ci.jobs?.length && (
+              <>
+                <span className="text-faint"> · </span>
+                <span className="font-medium text-error">{ci.jobs.join(', ')}</span>
+              </>
+            )}
+            <span className="text-faint"> · </span>
+            <Uam /> sent the failing log back ({ci.round} of {ci.of})
           </>
         )}
-        <span className="text-faint"> · </span>
-        <Uam /> sent the failing log back ({ci.round} of {ci.of})
         {text && (
           <>
             {' '}
@@ -688,7 +701,7 @@ export function CICaption({
               className="text-accent underline-offset-2 hover:underline"
               onClick={() => setOpen(!open)}
             >
-              {open ? 'Hide log' : 'Show log'}
+              {open ? 'Hide' : 'Show'} {review ? 'comments' : 'log'}
             </button>
           </>
         )}

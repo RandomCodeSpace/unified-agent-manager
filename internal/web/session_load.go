@@ -133,6 +133,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.steeredPeers = slices.Clone(web.SteeredPeers[max(0, len(web.SteeredPeers)-maxItems):])
 		s.childNotes = loadChildNotes(web.ChildNotes)
 		s.ciLoop = cloneCILoop(web.CILoop)
+		s.review = cloneReviewLoop(web.Review)
 		s.childThreads = cloneChildThreads(web.ChildThreads[max(0, len(web.ChildThreads)-maxChildThreads):])
 		s.routineID, s.pinned = web.RoutineID, web.Pinned
 		s.rerunOf, s.outcome, s.suggestions = web.RerunOf, clipRunes(displaytext.Sanitize(web.Outcome), maxOutcomeRunes), loadSuggestions(web.Suggestions)

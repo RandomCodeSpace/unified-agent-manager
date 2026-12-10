@@ -19,7 +19,7 @@ Query or fetch sections with `./scripts/docs`:
 | [[design/foundations]] | [docs/design/foundations.md](design/foundations.md) | 284 | current | Core visual principles, Light/Dark color system, typography scale, shell/side-panel layout, elevation, and shapes. | design, colors, typography, layout, elevation, shapes, badges, breakpoints |
 | [[design/motion-accessibility-csp]] | [docs/design/motion-accessibility-csp.md](design/motion-accessibility-csp.md) | 164 | current | Motion timings/springs, accessibility rules, CSP constraints, Do/Don't checklist, and iteration guide. | design, motion, accessibility, csp, do-dont, iteration |
 | [[design/shell-and-navigation]] | [docs/design/shell-and-navigation.md](design/shell-and-navigation.md) | 296 | current | Component specs for Sidebar, Home/loading states, Settings view, Thread header, and docked Terminal. | design, sidebar, home, settings, thread-header, terminal, navigation |
-| [[design/transcript]] | [docs/design/transcript.md](design/transcript.md) | 373 | current | Transcript design spec covering turns, rich replies, process notes, subagents, cards, receipts, and activity rows. | design, transcript, subagents, cards, receipts, rich-replies, activity |
+| [[design/transcript]] | [docs/design/transcript.md](design/transcript.md) | 374 | current | Transcript design spec covering turns, rich replies, process notes, subagents, cards, receipts, and activity rows. | design, transcript, subagents, cards, receipts, rich-replies, activity |
 
 ## Architecture (`docs/architecture/`)
 
@@ -36,7 +36,7 @@ Query or fetch sections with `./scripts/docs`:
 | WikiLink | File | Lines | Status | Summary | Topics |
 |---|---|---:|---|---|---|
 | [[guide/index]] | [docs/guide/index.md](guide/index.md) | 42 | current | Entry point and topic map for the uam web user guide. | web, guide, overview |
-| [[guide/agents-and-automation]] | [docs/guide/agents-and-automation.md](guide/agents-and-automation.md) | 758 | current | Agent tools in UAM: spawned Threads, inter-thread messages, subagents, charts, forms, cards, published pages, and routines. | agents, subagents, messages, charts, forms, cards, publish, routines, pipelines |
+| [[guide/agents-and-automation]] | [docs/guide/agents-and-automation.md](guide/agents-and-automation.md) | 809 | current | Agent tools in UAM: spawned Threads, inter-thread messages, subagents, charts, forms, cards, published pages, and routines. | agents, subagents, messages, charts, forms, cards, publish, routines, pipelines |
 | [[guide/approvals-and-safety]] | [docs/guide/approvals-and-safety.md](guide/approvals-and-safety.md) | 319 | current | Approvals, questions, Allow all, Assisted, Autopilot, execution modes, git guard, and docked Terminal. | approvals, safety, allow-all, assisted, autopilot, git-guard, terminal |
 | [[guide/conversation]] | [docs/guide/conversation.md](guide/conversation.md) | 889 | current | Composer, replies, diagrams, file previews, attachments, commands, /btw, queueing, branch, rewind, edit, export, and receipts. | conversation, composer, btw, queue, rewind, edit, receipts, evidence |
 | [[guide/copilot]] | [docs/guide/copilot.md](guide/copilot.md) | 561 | current | GitHub Copilot sign-in, models, effort, agents, skills, configuration, custom models (BYOM), and MCP servers. | copilot, models, effort, skills, byom, mcp, configuration |

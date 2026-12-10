@@ -1389,6 +1389,18 @@ describe('started threads', () => {
     expect(note.querySelector('pre')?.textContent).toMatch(/^\[uam\] A thread you started/);
   });
 
+  test('review comments uam sent back are a process note with the request and the count; Show comments reveals them', () => {
+    const ci = { ref: 'pull request #12', url: 'https://github.com/o/r/pull/12', branch: 'main', comments: 2 };
+    const { view } = show({ turnTimings: [timings[0], { ...timings[1], woke: undefined, ci }] });
+    const note = view.getByRole('note');
+    expect(note.textContent).toBe('pull request #12 · 2 new review comments · UAM sent them back Show comments');
+    expect(within(note).getByRole('link', { name: 'pull request #12' }).getAttribute('href')).toBe(
+      'https://github.com/o/r/pull/12',
+    );
+    fireEvent.click(within(note).getByRole('button', { name: 'Show comments' }));
+    expect(note.querySelector('pre')).toBeTruthy();
+  });
+
   test("the wake turn is a uam caption, not the owner's message", () => {
     const { view, select } = show();
     const caption = view.getByRole('note');

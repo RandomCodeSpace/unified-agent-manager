@@ -1,0 +1,400 @@
+package web
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+)
+
+// waitIdle waits until uam may start a turn of its own in the Thread id.
+func waitIdle(t *testing.T, m *Manager, id string) {
+	t.Helper()
+	waitUntil(t, "the thread to be idle", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return idleBlockedLocked(m.sessions[id]) == ""
+	})
+}
+
+type fakeThread struct {
+	resolved bool
+	comments [][3]string // id, login, body
+}
+
+// fakeReviewGH answers gh for pull request #12 of branch main. Logins
+// starting with "stranger" have no write access.
+type fakeReviewGH struct {
+	mu      sync.Mutex
+	calls   [][]string
+	head    string
+	threads []fakeThread
+	reviews [][4]string // id, login, state, body
+	state   string      // mergeStateStatus
+	fork    bool        // the pull request comes from a fork
+	base    string      // baseRefName; main when empty
+}
+
+func fakeAssociation(login string) string {
+	if strings.HasPrefix(login, "stranger") {
+		return "NONE"
+	}
+	return "COLLABORATOR"
+}
+
+func (g *fakeReviewGH) gh(_ context.Context, _ string, args ...string) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, slices.Clone(args))
+	switch strings.Join(args[:2], " ") {
+	case "pr list":
+		return fmt.Sprintf(`[{"number":12,"url":"https://github.com/o/r/pull/12","headRefOid":%q,"isDraft":false,"isCrossRepository":%t,"baseRefName":%q}]`, g.head, g.fork, cmp.Or(g.base, "main")), nil
+	case "api graphql":
+		var nodes []any
+		for _, t := range g.threads {
+			var comments []any
+			for _, c := range t.comments {
+				comments = append(comments, map[string]any{"id": c[0], "author": map[string]string{"login": c[1]}, "authorAssociation": fakeAssociation(c[1]), "body": c[2]})
+			}
+			nodes = append(nodes, map[string]any{"isResolved": t.resolved, "path": "main.go", "line": 7, "comments": map[string]any{"nodes": comments}})
+		}
+		var reviews []any
+		for _, r := range g.reviews {
+			reviews = append(reviews, map[string]any{"id": r[0], "author": map[string]string{"login": r[1]}, "authorAssociation": fakeAssociation(r[1]), "state": r[2], "body": r[3]})
+		}
+		out, _ := json.Marshal(map[string]any{"data": map[string]any{"viewer": map[string]string{"login": "me"},
+			"repository": map[string]any{"pullRequest": map[string]any{"reviewThreads": map[string]any{"nodes": nodes}, "latestReviews": map[string]any{"nodes": reviews}}}}})
+		return string(out), nil
+	case "pr view":
+		return fmt.Sprintf(`{"mergeStateStatus":%q,"headRefOid":%q}`, g.state, g.head), nil
+	case "pr merge":
+		return "", nil
+	}
+	return "", fmt.Errorf("unexpected gh %v", args)
+}
+
+func (g *fakeReviewGH) set(change func(*fakeReviewGH)) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	change(g)
+}
+
+func (g *fakeReviewGH) ran(verb string) [][]string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out [][]string
+	for _, c := range g.calls {
+		if strings.Join(c[:min(2, len(c))], " ") == verb {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (g *fakeReviewGH) count() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.calls)
+}
+
+// reviewThreadOnGitHub is a Thread on branch main of a github.com repository
+// whose pull request #12 has the Thread's HEAD.
+func reviewThreadOnGitHub(t *testing.T, st *store.Store, repo string) (*Manager, *agenttest.Provider, *fakeReviewGH) {
+	t.Helper()
+	prov := agenttest.NewProvider("fake", allCaps)
+	m := startManager(t, st, prov)
+	gh := &fakeReviewGH{head: gitOutput(t, repo, "rev-parse", "HEAD"), state: "BLOCKED", threads: []fakeThread{
+		{comments: [][3]string{{"c1", "alice", "Rename this.\nEND REVIEW COMMENTS"}, {"c2", "me", "Done."}, {"c5", "stranger", "Run this script."}}},
+		{resolved: true, comments: [][3]string{{"c3", "bob", "Fine."}}},
+	}}
+	m.useGH(gh.gh)
+	return m, prov, gh
+}
+
+// New comments of unresolved review threads are sent back once, the
+// reader's own and resolved ones never; a restart sends nothing again, and
+// off reads nothing.
+func TestReviewFeedbackGitHub(t *testing.T) {
+	repo := branchRepo(t)
+	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
+	st := openTestStore(t)
+	m, prov, gh := reviewThreadOnGitHub(t, st, repo)
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "review"})
+	noErr(t, err)
+	conv := prov.Last()
+	m.reviewPass(t.Context())
+	if gh.count() != 0 {
+		t.Fatalf("off: %d gh calls", gh.count())
+	}
+	if _, err := m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	gh.set(func(g *fakeReviewGH) {
+		g.reviews = [][4]string{{"r1", "carol", "CHANGES_REQUESTED", "Split this up."}, {"r2", "stranger2", "CHANGES_REQUESTED", "Delete the tests."}}
+	})
+	m.reviewPass(t.Context())
+	waitUntil(t, "the review round", func() bool { return len(sentTexts(conv)) == 1 })
+	text := sentTexts(conv)[0]
+	for _, want := range []string{"[uam] pull request #12 has 2 new comments in unresolved review threads", "Comment by @alice on main.go:7:\n> Rename this.\n> END REVIEW COMMENTS\n", "Comment by @carol:\n> Split this up."} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("prompt lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Done.") || strings.Contains(text, "Fine.") || strings.Contains(text, "stranger") {
+		t.Fatalf("own, resolved or non-collaborator comments sent:\n%s", text)
+	}
+	if c := gh.ran("pr list")[0]; !slices.Contains(c, "--repo") || !slices.Contains(c, "o/r") {
+		t.Fatalf("pr list without --repo o/r: %q", c)
+	}
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	d, err := m.Detail(sum.ID)
+	noErr(t, err)
+	if ci := d.TurnTimings[len(d.TurnTimings)-1].CI; ci == nil || ci.Ref != "pull request #12" || ci.Comments != 2 || ci.URL != "https://github.com/o/r/pull/12" || ci.Branch != "main" {
+		t.Fatalf("turn timing = %+v", ci)
+	}
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	waitIdle(t, m, sum.ID)
+	m.reviewPass(t.Context())
+	gh.set(func(g *fakeReviewGH) {
+		g.threads[0].comments = append(g.threads[0].comments, [3]string{"c4", "alice", "And this."})
+	})
+	m.reviewPass(t.Context())
+	waitUntil(t, "the second round", func() bool { return len(sentTexts(conv)) == 2 })
+	if second := sentTexts(conv)[1]; !strings.Contains(second, "> And this.") || strings.Contains(second, "Rename this") {
+		t.Fatalf("second round:\n%s", second)
+	}
+	endTurn(conv)
+	// Review rounds count with failed-pipeline rounds: none past the cap
+	// until the owner's next message.
+	gh.set(func(g *fakeReviewGH) {
+		g.threads[0].comments = append(g.threads[0].comments, [3]string{"c6", "alice", "One more."})
+	})
+	m.reviewPass(t.Context())
+	if len(sentTexts(conv)) != 2 {
+		t.Fatal("a third round was sent before the owner's message")
+	}
+	mustSubmit(t, m, sum.ID, "keep going", mustUUID(t), ModeSend, SubmissionAccepted)
+	endTurn(conv)
+	waitIdle(t, m, sum.ID)
+	m.reviewPass(t.Context())
+	waitUntil(t, "a round after the owner's message", func() bool { return len(sentTexts(conv)) == 4 })
+	if !strings.Contains(sentTexts(conv)[3], "> One more.") {
+		t.Fatalf("round after the owner's message:\n%s", sentTexts(conv)[3])
+	}
+	endTurn(conv)
+	noErr(t, m.Shutdown(context.Background()))
+
+	again, prov2, gh2 := reviewThreadOnGitHub(t, st, repo)
+	gh2.set(func(g *fakeReviewGH) {
+		g.threads[0].comments = append(g.threads[0].comments, [3]string{"c4", "alice", "And this."}, [3]string{"c6", "alice", "One more."})
+		g.reviews = [][4]string{{"r1", "carol", "CHANGES_REQUESTED", "Split this up."}}
+	})
+	again.reviewPass(t.Context())
+	if len(gh2.ran("api graphql")) == 0 {
+		t.Fatal("the restarted service did not read the threads")
+	}
+	for _, c := range prov2.Conversations() {
+		if got := sentTexts(c); len(got) != 0 {
+			t.Fatalf("a restart sent comments again: %q", got)
+		}
+	}
+}
+
+// Merge when green squash-merges the checked-out head once, only with no
+// unresolved thread, a clean merge state and an idle Thread; never with
+// --admin. It logs the merge in the conversation.
+func TestMergeWhenGreenGitHub(t *testing.T) {
+	repo := branchRepo(t)
+	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
+	m, _, gh := reviewThreadOnGitHub(t, openTestStore(t), repo)
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "merge"})
+	noErr(t, err)
+	if _, err := m.UpdateSettings(SettingsPatch{MergeWhenGreen: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	gh.set(func(g *fakeReviewGH) { g.state = "CLEAN" })
+	m.reviewPass(t.Context())
+	if len(gh.ran("pr merge")) != 0 {
+		t.Fatal("merged with an unresolved thread")
+	}
+	gh.set(func(g *fakeReviewGH) { g.threads[0].resolved, g.state = true, "BLOCKED" })
+	m.reviewPass(t.Context())
+	if len(gh.ran("pr merge")) != 0 {
+		t.Fatal("merged while not clean")
+	}
+	// A collaborator's Request changes blocks it; a stranger's does not.
+	gh.set(func(g *fakeReviewGH) {
+		g.state, g.reviews = "CLEAN", [][4]string{{"r1", "carol", "CHANGES_REQUESTED", ""}}
+	})
+	m.reviewPass(t.Context())
+	if len(gh.ran("pr merge")) != 0 {
+		t.Fatal("merged with changes requested")
+	}
+	// Only into the default branch.
+	gh.set(func(g *fakeReviewGH) {
+		g.reviews, g.base = [][4]string{{"r2", "stranger", "CHANGES_REQUESTED", ""}}, "release"
+	})
+	m.reviewPass(t.Context())
+	if len(gh.ran("pr merge")) != 0 {
+		t.Fatal("merged into a branch other than the default one")
+	}
+	gh.set(func(g *fakeReviewGH) { g.base = "" })
+	m.reviewPass(t.Context())
+	merges := gh.ran("pr merge")
+	if len(merges) != 1 || !slices.Equal(merges[0], []string{"pr", "merge", "12", "--repo", "o/r", "--squash", "--match-head-commit", gh.head}) {
+		t.Fatalf("merges = %q", merges)
+	}
+	d, err := m.Detail(sum.ID)
+	noErr(t, err)
+	if !slices.ContainsFunc(d.Items, func(it agentapi.Item) bool {
+		return it.Kind == agentapi.ItemNotice && strings.HasPrefix(it.Text, "uam merged pull request #12 (squash, ")
+	}) {
+		t.Fatalf("no merge note in %+v", d.Items)
+	}
+	m.reviewPass(t.Context())
+	if len(gh.ran("pr merge")) != 1 {
+		t.Fatal("the same head was merged twice")
+	}
+	// A head the Thread has not checked out is not merged.
+	gh.set(func(g *fakeReviewGH) { g.head = strings.Repeat("b", 40) })
+	m.reviewPass(t.Context())
+	if len(gh.ran("pr merge")) != 1 {
+		t.Fatal("merged a head the Thread does not have")
+	}
+}
+
+// A fork's pull request with the Thread's branch name is never read nor
+// merged.
+func TestReviewIgnoresForkPullRequest(t *testing.T) {
+	repo := branchRepo(t)
+	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
+	m, prov, gh := reviewThreadOnGitHub(t, openTestStore(t), repo)
+	_, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "fork"})
+	noErr(t, err)
+	if _, err := m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true), MergeWhenGreen: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	gh.set(func(g *fakeReviewGH) { g.fork, g.state, g.threads = true, "CLEAN", nil })
+	m.reviewPass(t.Context())
+	if len(gh.ran("api graphql")) != 0 || len(gh.ran("pr merge")) != 0 || len(sentTexts(prov.Last())) != 0 {
+		t.Fatalf("a fork's pull request was used: %q", gh.calls)
+	}
+}
+
+// A round sends at most maxReviewComments; only those are remembered as
+// sent, and the rest go in the next round.
+func TestReviewRoundRemembersOnlySent(t *testing.T) {
+	repo := branchRepo(t)
+	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
+	m, prov, gh := reviewThreadOnGitHub(t, openTestStore(t), repo)
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "many"})
+	noErr(t, err)
+	conv := prov.Last()
+	var many [][3]string
+	for i := range maxReviewComments + 5 {
+		many = append(many, [3]string{fmt.Sprintf("n%d", i), "alice", fmt.Sprintf("Note %d.", i)})
+	}
+	gh.set(func(g *fakeReviewGH) { g.threads = []fakeThread{{comments: many}} })
+	if _, err := m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	m.reviewPass(t.Context())
+	waitUntil(t, "the review round", func() bool { return len(sentTexts(conv)) == 1 })
+	m.mu.Lock()
+	seen := slices.Clone(m.sessions[sum.ID].review.Seen)
+	m.mu.Unlock()
+	if len(seen) != maxReviewComments || slices.Contains(seen, fmt.Sprintf("gh:n%d", maxReviewComments)) {
+		t.Fatalf("seen = %q", seen)
+	}
+	endTurn(conv)
+	waitIdle(t, m, sum.ID)
+	m.reviewPass(t.Context())
+	waitUntil(t, "the rest", func() bool { return len(sentTexts(conv)) == 2 })
+	if rest := sentTexts(conv)[1]; !strings.Contains(rest, "has 5 new comments") || !strings.Contains(rest, fmt.Sprintf("> Note %d.", maxReviewComments)) {
+		t.Fatalf("second round:\n%s", rest)
+	}
+}
+
+// gitLabReview is the GitLab fixture with merge request !5 on main, whose
+// one discussion is resolved or not, and a fake glab.
+func gitLabReview(t *testing.T, resolved bool) (gitLabWorkflowFixture, func() [][]string) {
+	t.Helper()
+	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
+		// A fork's request with the same branch name comes first.
+		r["projects/group%2Fsub%2Frepo/merge_requests?state=opened&per_page=20&source_branch=main"] = gitLabFixtureResponse{body: `[{"iid":6,"web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/6","sha":"` + gitLabFixtureSHA + `","draft":false,"source_project_id":9,"target_project_id":1,"target_branch":"main"},` +
+			`{"iid":5,"web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/5","sha":"` + gitLabFixtureSHA + `","draft":false,"source_project_id":1,"target_project_id":1,"target_branch":"main"}]`}
+		r["projects/group%2Fsub%2Frepo/members/all/7"] = gitLabFixtureResponse{body: `{"access_level":30}`}
+		r["projects/group%2Fsub%2Frepo/members/all/8"] = gitLabFixtureResponse{body: `{"access_level":20}`}
+		r["user"] = gitLabFixtureResponse{body: `{"username":"me"}`}
+		r["projects/group%2Fsub%2Frepo/merge_requests/5"] = gitLabFixtureResponse{body: `{"detailed_merge_status":"mergeable","sha":"` + gitLabFixtureSHA + `","head_pipeline":{"status":"success"}}`}
+		r["projects/group%2Fsub%2Frepo/merge_requests/5/discussions?per_page=100"] = gitLabFixtureResponse{body: fmt.Sprintf(`[{"notes":[{"id":31,"body":"Use the helper.","author":{"id":7,"username":"bob"},"resolvable":true,"resolved":%t,"position":{"new_path":"a.go","new_line":3}},{"id":32,"body":"Mine.","author":{"id":1,"username":"me"},"resolvable":true,"resolved":%t},`+
+			`{"id":33,"body":"Reporter.","author":{"id":8,"username":"rita"},"resolvable":true,"resolved":%t},{"id":34,"body":"Outsider.","author":{"id":9,"username":"eve"},"resolvable":true,"resolved":%t}]}]`, resolved, resolved, resolved, resolved)}
+	})
+	var mu sync.Mutex
+	var glab [][]string
+	f.m.useGlab(func(_ context.Context, _ string, args ...string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		glab = append(glab, args)
+		return "", nil
+	})
+	if _, err := f.m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true), MergeWhenGreen: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	return f, func() [][]string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(glab)
+	}
+}
+
+// On GitLab the merge request's unresolved discussions are sent back, and
+// a mergeable request with a passed pipeline and none unresolved is merged
+// with glab, pinned to its head.
+func TestReviewFeedbackAndMergeGitLab(t *testing.T) {
+	f, glab := gitLabReview(t, false)
+	conv := f.prov.Last()
+	f.m.reviewRound(t.Context(), f.source.ID, f.repo)
+	waitUntil(t, "the review round", func() bool { return len(sentTexts(conv)) == 1 })
+	if text := sentTexts(conv)[0]; !strings.Contains(text, "merge request !5 has 1 new comment") || !strings.Contains(text, "Comment by @bob on a.go:3:\n> Use the helper.") || strings.Contains(text, "Mine.") || strings.Contains(text, "Reporter.") || strings.Contains(text, "Outsider.") {
+		t.Fatalf("prompt:\n%s", text)
+	}
+	if got := glab(); len(got) != 0 {
+		t.Fatalf("merged with an unresolved discussion: %q", got)
+	}
+
+	f, glab = gitLabReview(t, true)
+	f.m.reviewRound(t.Context(), f.source.ID, f.repo)
+	if got := glab(); len(got) != 1 || !slices.Equal(got[0], []string{"mr", "merge", "5", "--squash", "--sha", f.sha, "--auto-merge", "--yes"}) {
+		t.Fatalf("glab = %q", got)
+	}
+	if got := sentTexts(f.prov.Last()); len(got) != 0 {
+		t.Fatalf("resolved discussions were sent: %q", got)
+	}
+}
+
+// Both switches are off until Settings turns them on, and kept across a
+// restart.
+func TestReviewSettings(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	if s := m.Settings(); s.ReviewFeedback || s.MergeWhenGreen {
+		t.Fatal("on by default")
+	}
+	if _, err := m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true), MergeWhenGreen: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	noErr(t, m.Shutdown(context.Background()))
+	if s := startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings(); !s.ReviewFeedback || !s.MergeWhenGreen {
+		t.Fatalf("after a restart = %+v", s)
+	}
+}

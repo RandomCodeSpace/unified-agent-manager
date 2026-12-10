@@ -342,6 +342,8 @@ type webSession struct {
 	// that turn starts; ciLoop is what the loop remembers (ci_loop.go).
 	ciArm  *store.TurnCI
 	ciLoop *store.WebCILoop
+	// review is what the review loop remembers (review_loop.go).
+	review *store.WebReviewLoop
 	// wokeTook is set once a delivery replaced wokeArm with the Threads it
 	// delivered: later ones before the turn starts add theirs.
 	wokeTook bool
