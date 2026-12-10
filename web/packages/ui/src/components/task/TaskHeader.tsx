@@ -4,7 +4,6 @@ import {
   ChevronRight,
   CircleStop,
   Ellipsis,
-  ExternalLink,
   Pencil,
   Plug,
   SquareTerminal,
@@ -46,8 +45,7 @@ import {
   BAR_ROW,
   DOT_TONE,
   Dot,
-  GitHubMark,
-  GitLabMark,
+  HostMark,
   InlineName,
   ProjectBadge,
   STATE_LABELS,
@@ -216,13 +214,6 @@ function ParentCrumb({
   );
 }
 
-/** The branch link's mark: GitHub's or GitLab's by its address (GitLab's tree paths have `/-/`), a plain external link otherwise. */
-function BranchLinkIcon({ href }: Readonly<{ href: string }>) {
-  if (href.startsWith('https://github.com/')) return <GitHubMark />;
-  if (/^https:\/\/[^/]*gitlab/i.test(href) || href.includes('/-/')) return <GitLabMark />;
-  return <ExternalLink />;
-}
-
 /**
  * The branch link's place once GitLab knows the branch's work: its merge request (the newest open one, with "+N" for the
  * others; all merged or closed: the newest) as a link to it in GitLab, and the branch's pipeline chip, which opens its jobs;
@@ -378,7 +369,7 @@ export const TaskHeader = memo(
       folded.push({
         key: 'branch-link',
         label: branchLabel,
-        icon: <BranchLinkIcon href={branchHref} />,
+        icon: <HostMark href={branchHref} />,
         onSelect: () => window.open(branchHref, '_blank', 'noopener,noreferrer'),
       });
     if (fold && pinned > 0)
@@ -526,7 +517,7 @@ export const TaskHeader = memo(
                   aria-label={branchLabel}
                   className={buttonVariants({ size: 'icon-md', className: 'text-muted' })}
                 >
-                  <BranchLinkIcon href={branchHref} />
+                  <HostMark href={branchHref} />
                 </a>
               </Tip>
             )

@@ -51,6 +51,11 @@ user name or password), is never saved and never reads the network. A
 Project with neither a link of that shape nor an `origin` remote UAM can
 read has none.
 
+The sidebar's Project filter list opens it: a Project with an address has
+**Open on the web** beside its Routines and Edit buttons, with GitHub's or
+GitLab's mark when the address tells which, and it opens in a new tab. A
+Project without an address has no such button.
+
 ## Branches and worktrees
 
 A new Thread runs in the Project's folder, on

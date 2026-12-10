@@ -5,9 +5,9 @@ import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from
 import type { Project, SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { filteredProject, newTaskProject, searchProjects } from '../lib/tasks';
-import { ProjectBadge, Skeleton, useApp } from './common';
+import { HostMark, ProjectBadge, Skeleton, useApp } from './common';
 import { Key } from './InlinePicker';
-import { Button } from './ui/button';
+import { Button, buttonVariants } from './ui/button';
 import { CommandDialog } from './ui/dialog';
 import { itemClass, labelClass } from './ui/menu';
 import { Popover } from './ui/popover';
@@ -28,7 +28,8 @@ const inputClass = 'h-8 min-w-0 flex-1 bg-transparent text-ui text-ink outline-n
  * The header's Project button is the filter: the filtered Project's badge, or a layers glyph
  * for all of them, with the choice in words beside it in the sidebar (the collapsed rail keeps the glyph alone).
  * It opens a searchable list with All projects first; each Project row
- * carries a gear that opens Edit project once the list has closed, so focus returns to the button.
+ * carries a gear that opens Edit project once the list has closed, so focus returns to the button,
+ * and a link to the Project's page on the web when the server knows its address (`web_url`).
  */
 export function ProjectFilterPicker({
   projects,
@@ -91,7 +92,7 @@ export function ProjectFilterPicker({
           {chosen ? <ProjectBadge badge={chosen.badge} /> : <Layers />}
         </Popover.Trigger>
       </Tip>
-      {/* Wider than the Routines picker's list: each row also carries its Routines and Edit buttons. */}
+      {/* Wider than the Routines picker's list: each row also carries its Routines, web link and Edit buttons. */}
       <Popover.Content
         aria-label="Project filter"
         side={side}
@@ -176,7 +177,7 @@ interface ShownRow extends FilterRow {
 
 /**
  * The searchable Project list, headed by All projects. The sidebar filter gives each
- * Project its Routines and gear buttons.
+ * Project its Routines, web link and gear buttons.
  */
 function FilterList({
   projects,
@@ -261,6 +262,20 @@ function FilterList({
             >
               <Clock />
             </Button>
+          </Tip>
+        )}
+        {p?.web_url && row.onEdit && (
+          <Tip label="Open on the web">
+            <a
+              href={p.web_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open ${p.name} on the web`}
+              className={buttonVariants({ size: 'icon-sm', className: 'text-muted' })}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <HostMark href={p.web_url} />
+            </a>
           </Tip>
         )}
         {p && row.onEdit && (

@@ -351,6 +351,20 @@ describe('project filter', () => {
     expect(localStorage.getItem('uam.projectFilter')).toBe('"p3"');
   });
 
+  test('a Project whose web address is known has Open on the web in the filter list; one without has no link', async () => {
+    const { user } = renderApp();
+    await user.click((await sidebar()).getByRole('button', { name: 'Project filter: all projects' }));
+    const picker = within(await screen.findByRole('dialog'));
+    const link = picker.getByRole('link', { name: 'Open notes-site on the web' });
+    expect(link.getAttribute('href')).toBe('https://gitlab.example.com/web/notes-site');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    // dotfiles has no address: its row keeps its other buttons and gets no link, not a disabled one.
+    expect(picker.getByRole('button', { name: 'Edit dotfiles' })).toBeTruthy();
+    expect(picker.queryByRole('link', { name: /dotfiles/ })).toBeNull();
+    expect(picker.getAllByRole('link')).toHaveLength(2);
+  });
+
   test('the filter list: the first row is highlighted, arrows move it, Enter chooses, Esc closes back to the badge, no match says so', async () => {
     const { user } = renderApp();
     const side = await sidebar();
