@@ -51,6 +51,10 @@ needs, all in one step when it needs several:
 - `references/mind-map.md`: running the owner's mind map (`uam_mindmap`),
   only in a Thread of the Mind map Project.
 
+A `uam_*` tool you were told only the name of is loaded on demand: before
+you call it, search for it by name with the tool search (`tool_search_tool`),
+then call it. Its reference file above still says when to use it.
+
 ## Vocabulary
 
 - **Project**: a named working directory. A **Thread** is one Copilot

@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -533,6 +534,107 @@ func TestAimockSavedOutputGetsDigest(t *testing.T) {
 	}
 	if tool := th.tool("call_shell"); tool == nil || tool.ExitCode == nil || *tool.ExitCode != 3 {
 		t.Fatalf("the shell item lost its exit code: %+v", tool)
+	}
+}
+
+// An on-demand host tool stays out of the requests until the model searches
+// for it: the CLI names it in its reminder, tool_search_tool loads it, and
+// the call reaches CallTool. A subagent finds and calls it the same way.
+func TestAimockOnDemandHostTool(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	echo := func(id string) map[string]any { return toolCall(id, "uam_rare", map[string]any{"word": id}) }
+	search := func(id string) map[string]any {
+		return toolCall(id, "tool_search_tool", map[string]any{"query": "uam_rare"})
+	}
+	fixture := func(key, value string, response map[string]any) mockFixture {
+		return mockFixture{"match": map[string]any{key: value}, "response": response}
+	}
+	calls := func(c ...map[string]any) map[string]any { return map[string]any{"toolCalls": c} }
+	mock := startAimock(t, []mockFixture{
+		// The subagent: search, call, done.
+		fixture("toolCallId", "call_sub_rare", map[string]any{"content": "Sub done."}),
+		fixture("toolCallId", "call_sub_search", calls(echo("call_sub_rare"))),
+		fixture("userMessage", "subagent: use the rare tool", calls(search("call_sub_search"))),
+		// The main agent: search, call, start the subagent, done.
+		fixture("toolCallId", "call_task", map[string]any{"content": "Main done."}),
+		fixture("toolCallId", "call_rare", calls(toolCall("call_task", "task", map[string]any{
+			"name": "looker", "description": "Run looker", "prompt": "subagent: use the rare tool", "agent_type": "general-purpose"}))),
+		fixture("toolCallId", "call_search", calls(echo("call_rare"))),
+		fixture("userMessage", "use the rare tool", calls(search("call_search"))),
+		// The background subagent's completion and anything after it.
+		fixture("userMessage", "", map[string]any{"content": "Ok."}),
+	})
+	var mu sync.Mutex
+	agents := map[string]string{}
+	tool := func(name string, onDemand bool) agentapi.HostTool {
+		return agentapi.HostTool{Name: name, Description: "Echo a word back.", OnDemand: onDemand, Parameters: map[string]any{
+			"type": "object", "properties": map[string]any{"word": map[string]any{"type": "string"}}, "required": []string{"word"}}}
+	}
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{
+		Tools: []agentapi.HostTool{tool("uam_rare", true), tool("uam_often", false)},
+		CallTool: func(_ context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
+			mu.Lock()
+			agents[call.CallID] = call.Name + " by " + cmp.Or(call.AgentID, "main")
+			mu.Unlock()
+			return agentapi.HostToolResult{Text: "echo-result"}
+		},
+	})
+	if turn := th.send(t, ctx, "use the rare tool"); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("turn = %+v", turn)
+	}
+	// The subagent runs in the background: wait for its call.
+	awaitEvent(t, ctx, th.sink, 0, "the subagent's call", func(e agentapi.Event) bool {
+		return e.Kind == agentapi.EventItem && e.Item.ID == "call_sub_rare" && e.Item.Tool != nil && e.Item.Tool.Status == agentapi.ToolCompleted
+	})
+	mu.Lock()
+	main, sub := agents["call_rare"], agents["call_sub_rare"]
+	mu.Unlock()
+	if main != "uam_rare by main" || !strings.HasPrefix(sub, "uam_rare by ") || sub == main {
+		t.Fatalf("CallTool calls: main %q, subagent %q", main, sub)
+	}
+	// What each request offered: the first of the main agent and of the
+	// subagent name the tool without its definition; the one after each
+	// search carries it.
+	var journal []struct {
+		Path string `json:"path"`
+		Body struct {
+			Messages []map[string]any `json:"messages"`
+			Tools    []struct {
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
+		} `json:"body"`
+	}
+	mustOK(t, json.Unmarshal([]byte(mock.rawJournal()), &journal))
+	offered := map[string][]bool{} // by the last tool result's call ID, "" for a first request
+	for _, r := range journal {
+		if r.Path != "/v1/chat/completions" {
+			continue
+		}
+		has := map[string]bool{}
+		for _, tl := range r.Body.Tools {
+			has[tl.Function.Name] = true
+		}
+		if !has["uam_often"] || !has["tool_search_tool"] {
+			t.Fatalf("a request lacks uam_often or the tool search: %v", has)
+		}
+		last := ""
+		for _, m := range r.Body.Messages {
+			if m["role"] == "tool" {
+				last, _ = m["tool_call_id"].(string)
+			}
+		}
+		named, _ := json.Marshal(r.Body.Messages)
+		offered[last] = append(offered[last], has["uam_rare"], strings.Contains(string(named), `uam_rare`))
+	}
+	for id, want := range map[string]bool{"": false, "call_search": true, "call_sub_search": true} {
+		got := offered[id]
+		if len(got) < 2 || got[0] != want || !got[1] {
+			t.Errorf("request after %q: uam_rare defined and named = %v, want defined %v and named", id, got, want)
+		}
 	}
 }
 

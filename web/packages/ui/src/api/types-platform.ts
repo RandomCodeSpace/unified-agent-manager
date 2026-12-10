@@ -733,6 +733,8 @@ export interface Settings {
   repo_tool?: boolean;
   /** Whether a test, build or lint command's output that was saved to a file for being over 8 KB gets a short digest (exit code, counts, first failing lines); absent while off, the default. It applies at once, to open Threads too. */
   check_digest?: boolean;
+  /** Whether the rarely used uam tools (`uam_create_task`, `uam_form`, `uam_publish`, `uam_surface`) load through tool search instead of being sent with every request; absent while off, the default. It needs `tools_on_demand` and changes for Tasks opened or reopened afterwards. */
+  uam_tools_on_demand?: boolean;
   /** Whether Threads can message each other with `uam_send`; absent while off, the default. A Thread gets the tool when its conversation next opens. */
   thread_messages?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */

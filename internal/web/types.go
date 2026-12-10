@@ -253,6 +253,10 @@ type Settings struct {
 	// lines) to a check command's output that was saved to a file for being
 	// too large (check_digest.go); omitted while off, the default.
 	CheckDigest bool `json:"check_digest,omitempty"`
+	// UAMToolsOnDemand loads the rarely used uam tools (onDemandTools)
+	// through the provider's tool search instead of sending their definitions
+	// with every request; omitted while off, the default.
+	UAMToolsOnDemand bool `json:"uam_tools_on_demand,omitempty"`
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go); omitted while off, the default.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

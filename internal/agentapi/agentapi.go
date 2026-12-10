@@ -872,6 +872,10 @@ type HostTool struct {
 	// MainAgentOnly refuses, before CallTool, a call a subagent made and a
 	// call the adapter cannot attribute to the main agent.
 	MainAgentOnly bool
+	// OnDemand lets a provider with a tool search keep the definition out of
+	// each request: the model is told the name and loads the tool by
+	// searching for it. A provider without one sends it as any other.
+	OnDemand bool
 }
 
 // HostToolCall is one call of a HostTool.

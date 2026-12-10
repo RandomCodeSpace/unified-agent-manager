@@ -858,6 +858,9 @@ type WebSettings struct {
 	// CheckDigest adds a short digest to a check command's output that was
 	// saved to a file for being too large. Off when absent.
 	CheckDigest bool `json:"check_digest,omitempty"`
+	// UAMToolsOnDemand loads the rarely used uam tools through the provider's
+	// tool search instead of sending them with every request. Off when absent.
+	UAMToolsOnDemand bool `json:"uam_tools_on_demand,omitempty"`
 	// ThreadMessages lets Threads message each other (uam_send). Off when
 	// absent.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

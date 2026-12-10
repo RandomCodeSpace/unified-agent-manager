@@ -487,6 +487,21 @@ to a call Copilot reports as failed rather than as a command that exited
 with an error, since Copilot lets UAM add context to such a call but not
 change its result. Output past the first 4 MB is not read.
 
+**Load rarely used UAM tools on demand**, the switch under it, is off
+unless you turn it on. UAM's own tools are otherwise sent with every model
+call. On, the four that few turns call (`uam_create_task`, `uam_form`,
+`uam_publish` and `uam_surface`) load like MCP tools: the model is told their names, searches for the one it
+needs, and its definition is sent from then on. That takes about 2,400
+tokens off every request of an ordinary Thread (their definitions are 9,886
+bytes; a Thread another one started has no `uam_create_task` and saves
+about 1,500). The main agent and subagents both find and call such a tool
+after a search. The cost is that the model sees only a tool's name until it
+searches, so it may reach for these tools less readily; the `uam` skill
+tells it to search first. `uam`, `uam_chart`, `uam_show_file` and
+`uam_send` stay in every request. The switch needs **Load tools and skills
+on demand**: while that is off, these tools are sent as before. It applies
+to Threads opened or reopened afterwards.
+
 **The built-in GitHub server** has its own switch on its card, and it is
 uam's setting rather than Copilot's: the `copilot` command on this host is
 not affected. It is off by default, also on an install that never saved it.
