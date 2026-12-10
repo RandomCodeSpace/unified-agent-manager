@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -82,12 +81,7 @@ func (p *webProvider) SetSkillGloballyDisabled(ctx context.Context, name string,
 	if !ok {
 		return agentapi.ErrUnsupported
 	}
-	err = c.SetSkillDisabled(ctx, name, disabled)
-	var rpcErr *copilot.RPCError
-	if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-		return agentapi.ErrUnsupported
-	}
-	if err != nil {
+	if err = c.SetSkillDisabled(ctx, name, disabled); err != nil {
 		// Native errors can contain provider details.
 		return errors.New("native skill setting failed")
 	}
@@ -107,10 +101,6 @@ func (p *webProvider) configurationClient(ctx context.Context) (configurationDis
 }
 
 func configurationDiscoveryError(err error, kind string) error {
-	var rpcErr *copilot.RPCError
-	if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-		return agentapi.ErrUnsupported
-	}
 	if err != nil {
 		// Native errors can contain authored content or provider details.
 		return fmt.Errorf("native %s discovery failed", kind)
