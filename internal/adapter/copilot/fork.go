@@ -13,8 +13,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
-// ForkSession is optional on the client seam so older runtimes and the
-// existing non-fork fixtures retain their ordinary conversation behavior.
+// ForkSession is optional on the client seam so the existing non-fork
+// fixtures retain their ordinary conversation behavior.
 func (a sdkClientAdapter) ForkSession(ctx context.Context, req *rpc.SessionsForkRequest) (*rpc.SessionsForkResult, error) {
 	server, err := a.server()
 	if err != nil {
@@ -229,11 +229,6 @@ func (p *webProvider) Fork(ctx context.Context, req agentapi.ForkRequest) (strin
 		params.ToEventID = &current.ToEventID
 	}
 	res, err := forker.ForkSession(ctx, params)
-	var rpcErr *copilot.RPCError
-	if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-		p.forkUnsupported.Store(true)
-		return "", agentapi.ErrUnsupported
-	}
 	if err != nil {
 		return "", fmt.Errorf("%w: %s", agentapi.ErrForkUncertain, errText(err))
 	}
