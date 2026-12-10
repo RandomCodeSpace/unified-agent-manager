@@ -50,7 +50,7 @@ Nothing animates but transform, opacity, and colour (see [[design/motion-accessi
 2. **Typographic hierarchy before boxes.**
    Weight (400/500/600), then colour step (`ink`/`body`/`muted`), then indent, then a fading rule.
    A raised card is the last resort, and a drawn border never.
-3. **One accent, one alarm.** `accent` is indigo blue: the chrome stays neutral, and colour appears on labels for state and identity. `attention` is the only warm one and the only one that may fill (a chip wash).
+3. **One accent, one alarm.** `accent` is blue (`#0469b5` in Light, `#89c3fe` in Dark): the chrome stays neutral, and colour appears on labels for state and identity. `attention` is the only warm one and the only one that may fill (a chip wash).
    The badge tones are identity, not state: they never mean anything but "this Project".
 4. **Surfaces step and float, they do not stack.**
    Depth = one shade lighter and one level up the elevation ladder; the ladder's 1px ring is the only edge a surface has.
@@ -67,12 +67,11 @@ Nothing animates but transform, opacity, and colour (see [[design/motion-accessi
 
 ### Theme
 Two schemes on one token set.
-**Light** (Paper, the values in this file's tables): a warm paper canvas (#f3f1ec), a one-step-darker paper rail and user bubbles, white raised controls, stone selection, graphite ink, an indigo accent, colour on labels only (state and identity). Its roles follow a ten-colour reference palette: Paper canvas, Stone surface, Graphite ink, Indigo primary, Coral `attention`, Amber `warning`, Sage `success`, Crimson `error`, each taken at the ramp step that holds AA here. `info` stays ink (one blue).
-**Dark** ("pure black, no extra colour"): `#000` canvas and rail, near-black raised controls (`raised` #161618, `float` #232326), the monochrome ink ladder inverted, a light indigo accent (#a5bbff), a deeper indigo `accent-fill` under the primary button's white text and no accent stripes; its values are the `:root[data-theme='dark']` block in `index.css`.
-Every token has both values; every text pair keeps AA and `faint` keeps 3:1 in both schemes (`tests/theme.test.mjs` checks them).
+**Light** (neutral grey surfaces, the values in this file's tables): grown from the owner's sample colours (`#444444` body text, `#498100` green for `badge-green` and `#427504` `success`, `#c81219` red for `error` and `badge-red`, `#1c1c1c` `ink` and `primary` button, `#ffffff` `raised` / `on-primary`), with neutral grey surfaces (`canvas` `#f5f5f5`, one-step-darker `#ededed` rail and `surface`, `#e9e9e9` sunken wells and user bubbles, `#d9d9d9` selection), an "Even" family of added hues, and a blue accent (`#0469b5`) for links, focus, and accent buttons. `info` stays `ink` (`#1c1c1c`).
+**Dark** ("pure black, no extra colour"): `#000000` canvas and rail, neutral near-black surfaces (`raised` `#161616`, `surface`/`sunken`/`bubble` `#1c1c1c`, `float` `#232323`), the monochrome ink ladder inverted (`ink` `#f5f5f5`, `body` `#d4d4d4`, `muted` `#a8a8a8`, `faint` `#8a8a8a`), a light blue accent (`#89c3fe`), `#0469b5` `accent-fill` under the primary button's white text, and the Even family dark signal tones (`success` `#97d269`, `warning` `#dfb867`, `attention` `#fea66e`, `error` `#ffa195`); its values are the `:root[data-theme='dark']` block in `index.css`.
+Every token has both values (`tests/theme.test.mjs` checks token parity and contrast).
 Semantic status colors retain their meaning in both.
-The blue is indigo (OKLCH hue 270), one value for `accent`, `link` and `badge-blue`.
-In Dark the signal tones (`success` #70e093, `warning` #f0bb3b, `attention` #fe8f5b, `error` #ff8780) share one chroma (OKLCH 0.15) inside lightness 0.75–0.82, so none glares and none sits back; a new dark tone keeps both.
+The accent blue is `#0469b5` in Light (`#89c3fe` in Dark), shared by `accent`, `link`, and `focus` (and `accent-fill` `#0469b5` in both schemes).
 The scheme is Settings → This browser → **Theme** (`Light` | `Dark` | `Match system`, Match system the default, kept per browser as `uam.theme`).
 It is `data-theme="light|dark"` on `<html>`, set before the first paint by `src/theme.js` (a file, for the CSP; the build names it by its content hash) and kept current by `lib/theme.ts`, which follows the OS while Match system is chosen, sets `color-scheme` so native controls follow, and points `theme-color` at the canvas.
 Views that draw with resolved token values (charts, diagrams, the terminal) redraw when the scheme changes.
@@ -83,37 +82,39 @@ Tailwind's own palette is removed (`--color-*: initial`), so nothing outside thi
 ### Surfaces
 | Role | Value | Use |
 |---|---|---|
-| `rail` | #edebe6 | Sidebar and drawer floor |
-| `canvas` | #f3f1ec | Main pane: header, transcript, panels, login, empty states; the loading veil at 70% |
-| `surface` | #edebe6 | Hover step on raised controls; a subagent's read-only composer |
+| `rail` | #ededed | Sidebar and drawer floor |
+| `canvas` | #f5f5f5 | Main pane: header, transcript, panels, login, empty states; the loading veil at 70% |
+| `surface` | #ededed | Hover step on raised controls; a subagent's read-only composer |
 | `raised` | #ffffff | Composer, interaction cards, menus, dialogs, inputs |
-| `sunken` | #e9e6e0 | Wells: code blocks, thinking body, inline code, meter track |
-| `bubble` | #e9e6e0 | User message bubble |
-| `tint-well` | #f8f7f4 | One step below `canvas`: activity and tool-row pills, chips and uploads on the well, the settled question block and the finish card (`muted` text 5.84:1, `faint` glyphs 4.66:1) |
-| `code-bg` | #edebe6 | Neutral background for code |
-| `selection` | #dad6cd | `::selection` |
+| `sunken` | #e9e9e9 | Wells: code blocks, thinking body, inline code, meter track |
+| `bubble` | #e9e9e9 | User message bubble |
+| `tint-well` | #fafafa | One step above `canvas`: activity and tool-row pills, chips and uploads on the well, the settled question block and the finish card (`muted` text 6.61:1, `faint` glyphs 5.34:1) |
+| `tint-hover` | #e8e8e8 | Opaque hover surface on `rail`, `canvas`, and `raised` |
+| `tint-selected` | #e2e2e2 | Selected row on the rail |
+| `code-bg` | #ededed | Neutral background for code |
+| `selection` | #d9d9d9 | `::selection` |
 | `backdrop` | rgba(17,17,17,.35) | Behind dialogs, the drawer and overlay panels |
 | `scrim` | rgba(10,10,10,.8) | Behind the image lightbox |
-| `float` | #ffffff (dark #232326) | What floats: menus, popovers, selects' lists, dialogs |
-| `fill-hover` / `fill` / `fill-strong` / `fill-press` | rgba(120,113,98, .08 / .12 / .18 / .26) (dark .18 / .24 / .32 / .42) | The tonal ramp of a control: hover, at rest, selected, pressed. Translucent, so one value reads on `rail`, `canvas` and `raised`; never under a sticky head, where the opaque tints stay |
-| `accent-tint` (`-hover`, `-press`) | rgba(58,79,209, .10 / .16 / .22) (dark rgba(120,145,245, .16 / .22 / .30)) | A tinted button and a question block's fill |
-| `error-tint` (`-hover`, `-press`) | rgba(194,59,59, .10 / .16 / .22) (dark rgba(255,132,125, .15 / .22 / .30)) | A destructive button at rest, hover and pressed |
-| `warning-tint` | rgba(224,162,58,.14) (dark rgba(240,187,59,.14)) | A warning block's fill |
-| `track` | #878683 (dark #737378) | A switch's off track, 3:1 on every surface |
+| `float` | #ffffff (dark #232323) | What floats: menus, popovers, selects' lists, dialogs |
+| `fill-hover` / `fill` / `fill-strong` / `fill-press` | rgba(110,110,110, .08 / .12 / .18 / .26) (dark rgba(120,120,120, .18 / .24 / .32 / .42)) | The tonal ramp of a control: hover, at rest, selected, pressed. Translucent, so one value reads on `rail`, `canvas` and `raised`; never under a sticky head, where the opaque tints stay |
+| `accent-tint` (`-hover`, `-press`) | rgba(4,105,181, .10 / .16 / .22) (dark rgba(137,195,254, .16 / .22 / .30)) | A tinted button and a question block's fill |
+| `error-tint` (`-hover`, `-press`) | rgba(200,18,25, .10 / .16 / .22) (dark rgba(255,161,149, .15 / .22 / .30)) | A destructive button at rest, hover and pressed |
+| `warning-tint` | rgba(134,99,2,.14) (dark rgba(223,184,103,.14)) | A warning block's fill |
+| `track` | #878787 (dark #737373) | A switch's off track, 3:1 on every surface |
 
 ### Text
 | Role | Value | Use |
 |---|---|---|
-| `ink` | #1f1e1c | Titles, selected and needs-you rows, user bubble text, code |
-| `body` | #3b3a38 | Assistant prose, default UI text, rows at rest |
-| `muted` | #535250 | Meta, captions, times, ledger rows, shelf headers, placeholders, thinking text |
-| `faint` | #6d6c69 | Glyphs only: chevrons, idle and closed marks, separators, version (≥3:1) |
+| `ink` | #1c1c1c | Titles, selected and needs-you rows, user bubble text, code |
+| `body` | #444444 | Assistant prose, default UI text, rows at rest |
+| `muted` | #5a5a5a | Meta, captions, times, ledger rows, shelf headers, placeholders, thinking text |
+| `faint` | #686868 | Glyphs only: chevrons, idle and closed marks, separators, version (≥3:1) |
 
 ### Lines
 | Role | Value | Use |
 |---|---|---|
-| `hairline` | #d9d7d2 | The sidebar's seam (`rail-edge`), markdown table rules and `hr` inside provider prose |
-| `hairline-strong` | #bfbdb9 | The centre of every fading rule (`fade-rule`, `fade-rule-y`), the scrollbar thumb |
+| `hairline` | #dcdcdc | The sidebar's seam (`rail-edge`), markdown table rules and `hr` inside provider prose |
+| `hairline-strong` | #c2c2c2 | The centre of every fading rule (`fade-rule`, `fade-rule-y`), the scrollbar thumb |
 
 No chrome draws a full-width or full-height line, with one exception: the sidebar's seam (`rail-edge`) is a full-height 1px `hairline`.
 Where a seam still needs a rule (menu groups, the shelf headers, the answer under a question block, the tool rows' indent, the thinking text's left edge, the Changes list's foot, a dialog's secondary actions, the panel handle) it is a 1px gradient that fades out over its first and last 18% (`.fade-rule` horizontal, `.fade-rule-y` vertical, in `index.css`).
@@ -122,52 +123,52 @@ Everywhere else separation is spacing, a surface step or an elevation level.
 ### Action and signal
 | Role | Value | Use |
 |---|---|---|
-| `primary` / `on-primary` | #1f1e1c / #ffffff (dark #f5f5f7 / #000000) | The ink fill: the `ink` button (the composer's Stop), tooltips, step marks. |
-| `accent-fill` / `on-accent-fill` | #3a4fd1 / #ffffff (dark #4a5ed8 / #ffffff) | The primary button. Hover #4458d6 (dark #5266dc), pressed #3245ac (dark #4357d2); white text keeps AA on all three in both schemes. |
-| `accent` / `on-accent` | #3a4fd1 / #ffffff (dark #a5bbff / #000000) | Working dot and word, spinners, meters, switches when on, selected radio check, panel handle when active, caret |
-| `link` | #3a4fd1 (dark #a5bbff) | Web links in prose, the same blue as `accent` and `badge-blue` (one blue; links and file references must read apart from the text and from each other) |
-| `file-link` | #0f6c62 (dark #4fd1bf) | A resolved file reference in prose: the file chip's name and glyph, on its `tint-well` chip |
-| `accent-wash` | #e4ebfe (dark #10175f) | Locate flash in the transcript, the Settled shelf header's flash |
-| `attention` / `attention-wash` | #8d2e1a / #ffe4de | "Needs you": permission and question states, the Needs permission / Needs answer row words, the glyph on a pending card's title, the composer question's chip, the yolo mode icon |
-| `success` / `success-wash` | #445941 / #def2db | Completed mark and "Finished" row word, connected dot, diff `+` counts |
-| `warning` / `warning-wash` | #6f4a03 / #ffe7c7 | Interrupted state, reconnecting banner, context meter at ≥90% |
-| `error` / `error-wash` | #912727 / #ffe4e1 | Failed state, Deny and Delete, error lines, offline banner, diff `−` counts |
+| `primary` / `on-primary` | #1c1c1c / #ffffff (dark #ffffff / #1c1c1c) | The ink fill: the `ink` button (the composer's Stop), tooltips, step marks. |
+| `accent-fill` / `on-accent-fill` | #0469b5 / #ffffff (dark #0469b5 / #ffffff) | The primary button. Hover #1974c1 (dark #1772bf), pressed #005b9e (dark #065ea1); white text keeps AA on all three in both schemes. |
+| `accent` / `on-accent` | #0469b5 / #ffffff (dark #89c3fe / #000000) | Working dot and word, spinners, meters, switches when on, selected radio check, panel handle when active, caret |
+| `link` | #0469b5 (dark #89c3fe) | Web links in prose, the same blue as `accent` and `focus` (links and file references must read apart from the text and from each other) |
+| `file-link` | #00756b (dark #73d1c5) | A resolved file reference in prose: the file chip's name and glyph, on its `tint-well` chip |
+| `accent-wash` | #e3f0ff (dark #0f253b) | Locate flash in the transcript, the Settled shelf header's flash |
+| `attention` / `attention-wash` | #a75104 / #ffeade (dark #fea66e / #371c0b) | "Needs you": permission and question states, the Needs permission / Needs answer row words, the glyph on a pending card's title, the composer question's chip, the yolo mode icon |
+| `success` / `success-wash` | #427504 / #e3f6d6 (dark #97d269 / #1a290e) | Completed mark and "Finished" row word, connected dot, diff `+` counts |
+| `warning` / `warning-wash` | #866302 / #f9edd6 (dark #dfb867 / #2f2203) | Interrupted state, reconnecting banner, context meter at ≥90% |
+| `error` / `error-wash` | #c81219 / #ffe9e6 (dark #ffa195 / #391a16) | Failed state, Deny and Delete, error lines, offline banner, diff `−` counts |
+| `info` / `info-wash` | #1c1c1c / #e9e9e9 (dark #f5f5f5 / #262626) | Neutral informational tone (`ink` on `sunken`) |
 
 ### Diff
 | Role | Value |
 |---|---|
-| `diff-add-bg` / `diff-add-text` | #def2db / #2e402c |
-| `diff-del-bg` / `diff-del-text` | #ffe4e1 / #6d1216 |
+| `diff-add-bg` / `diff-add-text` | #e3f6d6 / #2e5403 (dark #1a290e / #bee6a2) |
+| `diff-del-bg` / `diff-del-text` | #ffe9e6 / #85030a (dark #391a16 / #ffc8c1) |
 
 ### Badges
 Each Project has a badge: an 8px dot in one of ten tones, in a 16px slot (the dot replaced two letters on a filled square, which were too small to read and outshouted the state pill). The service still picks two characters from the name (unique among Projects, kept across renames) and stores them with the palette key; the UI shows only the tone.
-The tones are tuned to the same depth as the semantic tones so they sit quietly on paper. The dot is decorative (`aria-hidden`): the Project name beside it carries the meaning, so colour is never the only cue.
+The tones belong to the Even family grown from the owner's `#c81219` (`badge-red`) and `#498100` (`badge-green`) anchors. The dot is decorative (`aria-hidden`): the Project name beside it carries the meaning, so colour is never the only cue.
 They appear in sidebar Thread metadata (the Project name beside the badge is `muted`), Home, the Project filter, the Thread header and the Edit and Remove project dialogs; the Add project dialog says the colour is assigned when added, since available colours can change before creation.
 
 | Token | Value | On `on-primary` text | Against `rail` | Against `canvas` |
 |---|---|---|---|---|
-| `badge-red` | #b42d2d | 6.26 | 5.26 | 5.55 |
-| `badge-orange` | #9f480d | 6.16 | 5.17 | 5.46 |
-| `badge-amber` | #7f5b00 | 6.18 | 5.19 | 5.47 |
-| `badge-lime` | #46680f | 6.47 | 5.43 | 5.73 |
-| `badge-green` | #206f3b | 6.18 | 5.19 | 5.47 |
-| `badge-teal` | #0f6d63 | 6.20 | 5.20 | 5.49 |
-| `badge-cyan` | #0c677e | 6.45 | 5.41 | 5.71 |
-| `badge-blue` | #3a4fd1 | 6.52 | 5.48 | 5.78 |
-| `badge-violet` | #674cba | 6.33 | 5.31 | 5.60 |
-| `badge-pink` | #a63274 | 6.31 | 5.29 | 5.59 |
+| `badge-red` | #c81219 | 5.90 | 5.04 | 5.42 |
+| `badge-orange` | #ac5300 | 5.26 | 4.49 | 4.83 |
+| `badge-amber` | #8d6905 | 5.05 | 4.32 | 4.64 |
+| `badge-lime` | #6f7304 | 5.08 | 4.34 | 4.66 |
+| `badge-green` | #498100 | 4.75 | 4.06 | 4.35 |
+| `badge-teal` | #0c7e74 | 4.94 | 4.22 | 4.53 |
+| `badge-cyan` | #077a91 | 5.00 | 4.27 | 4.58 |
+| `badge-blue` | #0172c4 | 4.99 | 4.27 | 4.58 |
+| `badge-violet` | #7e56ba | 5.35 | 4.57 | 4.90 |
+| `badge-pink` | #b04174 | 5.45 | 4.65 | 5.00 |
 
-Every tone clears AA for the text on it (≥4.5:1; the tightest is `orange` at 6.16) and the 3:1 non-text minimum against the sidebar and the canvas.
+Every tone clears AA for white (`on-primary`) text on it (≥4.5:1; the tightest is `badge-green` at 4.75) and the 3:1 non-text minimum against the sidebar (`rail`, tightest 4.06) and the canvas (`canvas`, tightest 4.35).
 A new tone must keep both.
 
 ### Contrast (WCAG 2.x, computed)
-Every text colour clears AA (≥4.5:1) on every ground it can sit on; `faint` is glyph-only and held at ≥3:1.
-Both schemes are verified by `tests/theme.test.mjs`; the tightest opaque pairs are `file-link`, `accent` and `link` on `tint-selected` (4.72, 4.90, 4.90) and `faint` on `tint-selected` (3.95; in Dark 4.00).
-The translucent fills are checked blended over `rail`, `canvas`, `surface`, `raised`, `float` and `sunken`: `ink`, `body` and `muted` on `fill-hover`, `fill` and `fill-strong`, `error` on `error-tint` and `error-tint-hover`, and every coloured word and badge tone on a hovered or selected row (`fill-hover`, `fill`; not over `sunken`), all at 4.5:1; `faint` and `focus` at 3:1.
-The tightest are `badge-orange` on `fill` over `rail` (4.52) and, in Dark, `error` on `error-tint-hover` and `muted` on `fill-strong` over `float` (4.51, 4.52).
+The neutral text ladder (`ink`, `body`, `muted`) clears AA (≥4.5:1) on every opaque surface in both schemes (`muted` on `tint-selected` is 5.36 in Light and 5.87 in Dark); `faint` is glyph-only and held at ≥3:1 (4.30 on `tint-selected` in Light, 4.05 in Dark).
+`accent`, `link`, `file-link`, `attention`, `success`, `warning`, and `error` all clear AA on `raised`, `tint-well`, `canvas`, and `rail` in Light and on every opaque surface in Dark; `on-primary` on `primary`, `on-accent` on `accent`, `on-accent-fill` on `accent-fill`/`-hover`/`-press`, and both diff pairs clear AA in both schemes.
+`tests/theme.test.mjs` checks opaque and translucent combinations across `rail`, `canvas`, `surface`, `raised`, `float`, and `sunken`.
 A pressed step (`fill-press`, `error-tint-press`) lasts only while the pointer is down and is held at 3:1.
 `accent-tint` and `warning-tint` have no caller and are not checked; the test fails when one gains a caller, and its pairs are added then.
-Do not lighten them and do not darken the grounds.
+Do not lighten text tokens or darken the light grounds carelessly.
 The badge tones have their own table above.
 
 ## Typography
