@@ -57,6 +57,9 @@ type transcript struct {
 	// live holds when each message and tool event of a Copilot Fusion turn
 	// arrived, until Fusion records that event again at its commit.
 	live map[string]time.Time
+	// ownSkillCut is whether the CLI last cut skills to fit a budget of 1
+	// character: skillListBudget as uam sets it, to list skills by name.
+	ownSkillCut bool
 }
 
 func (t *transcript) isHidden(id string) bool {
@@ -360,7 +363,16 @@ func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 		}
 		it.ID, it.Kind, it.Tool, it.Clipped = d.ToolCallID, agentapi.ItemTool, tc, cut || t.clippedInput[d.ToolCallID]
 		delete(t.clippedInput, d.ToolCallID)
+	case *rpc.SessionSkillsLoadedData:
+		t.ownSkillCut = d.Truncation != nil && d.Truncation.CharBudget == 1
+		return it, false
 	case *rpc.SessionInfoData, *rpc.SessionWarningData:
+		// The CLI warns of a cut right after the skill load that reports it
+		// (1.0.123, 1.0.124). A cut to uam's own budget is no news; any other
+		// budget is the owner's or the CLI's own, and its warning shows.
+		if w, ok := d.(*rpc.SessionWarningData); ok && w.WarningType == "skill_budget" && t.ownSkillCut {
+			return it, false
+		}
 		text, shown := noticeText(d)
 		if !shown {
 			return it, false

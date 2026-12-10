@@ -1701,6 +1701,9 @@ type Turn struct {
 	// request of the turn stalled. Only uam's own counts read them.
 	Reconnects int  `json:"-"`
 	Stalled    bool `json:"-"`
+	// ModelRetries counts the provider's own retries of a model call since
+	// the last turn ended, by reason.
+	ModelRetries map[string]int `json:"-"`
 }
 
 // InteractionKind separates permission requests from questions.

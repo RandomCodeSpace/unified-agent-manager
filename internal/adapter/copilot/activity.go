@@ -84,6 +84,12 @@ func (c *conversation) observeActivityLocked(ev copilot.SessionEvent, agentID st
 		return true
 	case *rpc.AssistantTurnRetryData:
 		log.Debug("copilot turn retry", "session", c.id, "agent", agentID, "reason", orEmpty(d.Reason))
+		// Counted here and not from session.info model_retry, which the CLI
+		// leaves out for a rate limit; a subagent's retry counts too.
+		if c.modelRetries == nil {
+			c.modelRetries = map[string]int{}
+		}
+		c.modelRetries[cacheBreakReason(orEmpty(d.Reason), c.modelRetries)]++
 		c.retryLocked(agentID, d.Reason, ev.Timestamp)
 		return true
 	case *rpc.AssistantUsageData:
@@ -178,9 +184,6 @@ func noticeText(data rpc.SessionEventData) (string, bool) {
 		}
 		return text + noticeLink(d.URL), true
 	case *rpc.SessionWarningData:
-		if ownSkillBudget(d) {
-			return "", false
-		}
 		text := "Warning: " + displaytext.Sanitize(d.Message)
 		if d.Remediation != nil && remedies[*d.Remediation] != "" {
 			text = sentence(text) + " " + remedies[*d.Remediation]
@@ -188,15 +191,6 @@ func noticeText(data rpc.SessionEventData) (string, bool) {
 		return text + noticeLink(d.URL), true
 	}
 	return "", false
-}
-
-// ownSkillBudget reports the CLI's warning that skills were cut to fit a
-// budget of 1 character: skillListBudget as uam sets it, to list skills by
-// name. Any other budget is the owner's or the CLI's own, and its warning
-// shows.
-// shortcut: told by the CLI's wording (1.0.123), so a reworded warning shows again; read the budget from the event if it gains one.
-func ownSkillBudget(d *rpc.SessionWarningData) bool {
-	return d.WarningType == "skill_budget" && strings.Contains(d.Message, " the 1-character ")
 }
 
 // sentence ends s with a full stop unless it already ends a sentence.
