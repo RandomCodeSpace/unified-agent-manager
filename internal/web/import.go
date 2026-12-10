@@ -145,7 +145,9 @@ func (m *Manager) PreviousCounts(ctx context.Context) (map[string]int, error) {
 	names := m.importersLocked()
 	projects := make(map[string]string, len(m.projects))
 	for id, p := range m.projects {
-		projects[id] = p.Dir
+		if !p.Scratch { // No Project refuses imports.
+			projects[id] = p.Dir
+		}
 	}
 	m.mu.Unlock()
 	out := make(map[string]int, len(projects))
@@ -248,6 +250,8 @@ func (m *Manager) Import(ctx context.Context, projectID, convID string) (Session
 		return SessionSummary{}, errShuttingDown
 	case project == nil:
 		return SessionSummary{}, errProjectNotFound
+	case p.Scratch:
+		return SessionSummary{}, newError(http.StatusBadRequest, "a conversation cannot be imported into No Project: its threads each get a new folder")
 	case linked:
 		return SessionSummary{}, errAlreadyTask
 	}

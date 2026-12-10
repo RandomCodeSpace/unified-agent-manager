@@ -59,7 +59,7 @@ func TestProjectInABlankNamedDirectory(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := startManager(t, st).Projects(); len(got) != 1 || got[0].ID != p.ID || got[0].Name != p.Dir {
+	if got := userProjects(startManager(t, st).Projects()); len(got) != 1 || got[0].ID != p.ID || got[0].Name != p.Dir {
 		t.Fatalf("loaded projects = %+v, want the name %q", got, p.Dir)
 	}
 }

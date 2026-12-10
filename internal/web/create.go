@@ -59,6 +59,7 @@ type CreateRequest struct {
 	rerunOf string
 	// samePlace and sameWorkdir are the worktree place and folder of that
 	// Task when it has one; the new Task runs there, not in a new place.
+	// sameWorkdir alone is a No Project Thread's folder, shared the same way.
 	samePlace   *store.WebPlace
 	sameWorkdir string
 	// gitlabRegister binds the reserved investigation atomically with its Task.
@@ -87,8 +88,9 @@ func (m *Manager) checkCreate(req *CreateRequest) (agentapi.Provider, string, st
 	m.mu.Lock()
 	project := m.projects[req.ProjectID]
 	var workdir string
+	scratch := false
 	if project != nil {
-		workdir = project.Dir
+		workdir, scratch = project.Dir, project.Scratch
 	}
 	req.ContextSize = cmp.Or(req.ContextSize, "default")
 	selectionErr := m.validateSelectionLocked(prov.Name(), req.Model, req.Effort, req.ContextSize)
@@ -120,7 +122,8 @@ func (m *Manager) checkCreate(req *CreateRequest) (agentapi.Provider, string, st
 			return nil, "", "", err
 		}
 	}
-	if info, err := os.Stat(workdir); err != nil || !info.IsDir() {
+	// No Project's root is made with a Thread's folder (scratchFolder).
+	if info, err := os.Stat(workdir); !scratch && (err != nil || !info.IsDir()) {
 		return nil, "", "", newError(http.StatusConflict, "the project directory %s no longer exists", workdir)
 	}
 	if strings.TrimSpace(req.Prompt) != "" && len(req.Prompt) > maxPromptBytes {
@@ -185,6 +188,12 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 		}
 		defer release()
 		workdir, place = req.sameWorkdir, req.samePlace
+	} else if req.sameWorkdir != "" {
+		// A No Project Thread's folder; once deleted, its Thread is deleted too.
+		if _, err := os.Lstat(req.sameWorkdir); err != nil {
+			return SessionSummary{}, newError(http.StatusConflict, "the thread's folder %s no longer exists", req.sameWorkdir)
+		}
+		workdir = req.sameWorkdir
 	} else if workdir, place, undoPlace, err = m.makePlace(m.ctx, project, req.Place, firstNonEmpty(req.Name, req.Prompt), req.Name != ""); err != nil {
 		return SessionSummary{}, err
 	}

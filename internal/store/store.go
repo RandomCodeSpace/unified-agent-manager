@@ -721,6 +721,9 @@ type WebProject struct {
 	// BranchPrefix starts the names of the branches uam makes for the
 	// Project's Threads; "" uses WebSettings.BranchPrefix.
 	BranchPrefix string `json:"branch_prefix,omitempty"`
+	// Scratch marks No Project: each of its Threads runs in a folder of its
+	// own under UAM's config folder, and is deleted with that folder.
+	Scratch bool `json:"scratch,omitempty"`
 
 	unknown map[string]json.RawMessage
 }

@@ -48,6 +48,24 @@ no other Project uses while one is left. UAM picks it when you add the
 Project and keeps it when you rename it; Projects from before badges
 existed get one when the service starts.
 
+**No Project** is always there, listed first: pick it for work that needs
+no repository. Each new Thread in it, and each routine run, gets a new
+empty folder of its own in the `scratch` folder beside UAM's config file
+(mode 0700, kept across reboots), and has no branch or worktree choices.
+Run again, a branch from a turn, and a Thread one of its Threads starts
+work in the same folder; once that folder is deleted, Run again is
+refused. Delete the folder and, within a minute, its Threads are deleted
+from UAM too, unless one is still running or waiting for you (it goes once
+it is done). That holds only for Threads made since the `scratch` folder
+itself was made: if it is deleted, or made again, older Threads whose
+folders are gone stay listed until you delete them. Deleting a Thread there
+deletes its folder as well, once no other Thread, or branch still being
+made, works in it; settling or archiving keeps it. Git never looks above
+UAM's config folder from these folders, so a repository holding that
+folder is never theirs. No Project cannot be renamed or removed, takes no
+imported conversation, and its folder cannot be added as a Project; Edit
+project sets only its output style and skills.
+
 ## Threads
 
 "New thread" (the button at the top of the sidebar, or Alt+N) opens a list of
@@ -235,8 +253,7 @@ filter below shows one Project's Threads.
   show: **Needs you**, the active Threads waiting for you,
   and **Budgets**, the active Threads with a budget and what they
   have spent of it; latest update first, click one to open it. With nothing
-  waiting it says "Nothing needs you." Without a Project it says
-  "Start with a project" and offers **Add project**. Settings → This browser →
+  waiting it says "Nothing needs you." Settings → This browser →
   Theme picks Light, Dark or Match system (the default, which follows the
   OS as it changes); the choice is kept per browser.
 

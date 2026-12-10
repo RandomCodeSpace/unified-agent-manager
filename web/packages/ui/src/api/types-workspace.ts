@@ -107,6 +107,8 @@ export interface Project {
   skills?: string[];
   /** What the names of its new Thread branches start with (`branch-prefix-v1`); absent uses `Settings.branch_prefix`. */
   branch_prefix?: string;
+  /** No Project: each Thread runs in a new folder of its own under `dir` and is deleted with it. It cannot be renamed or removed; absent elsewhere. */
+  scratch?: boolean;
 }
 
 /** One component of a surface: its `id`, its catalog name and the catalog's props for it. */

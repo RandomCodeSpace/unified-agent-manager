@@ -87,6 +87,11 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 	key, gen, stop, sequence := s.key(), s.gen, s.stopSeq, s.turnSeq
 	convID, external := s.convID, s.conv == nil || s.imported || s.terminalID != ""
 	sourcePlace, hint := s.clonedPlace(), firstNonEmpty(s.name, s.title)
+	// A No Project Thread's branch runs in its folder.
+	scratchDir := ""
+	if p := m.projects[s.projectID]; p != nil && p.Scratch {
+		scratchDir = s.workdir
+	}
 	m.mu.Unlock()
 	prov, workdir, mode, err := m.checkCreate(&create)
 	if err != nil {
@@ -118,7 +123,7 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 		}
 	}
 	var place *store.WebPlace
-	folder, start, undoPlace := "", "", func() {}
+	folder, start, undoPlace := scratchDir, "", func() {}
 	if sourcePlace != nil && sourcePlace.Worktree != "" {
 		if folder, place, start, undoPlace, err = m.branchWorktree(m.ctx, Project{ID: create.ProjectID, Dir: workdir}, *sourcePlace, hint); err != nil {
 			return SessionSummary{}, err
@@ -314,7 +319,8 @@ func forkSourcePresent(cfg *store.Config, fork store.WebFork) bool {
 	if !exists || source.Web == nil {
 		return false
 	}
-	sameFolder := source.Workdir == fork.Workdir
+	// Folder without a place is a No Project Thread's folder.
+	sameFolder := source.Workdir == cmp.Or(fork.Folder, fork.Workdir)
 	if fork.Place != nil { // the source runs in its own worktree, not the Project's folder
 		sameFolder = source.Web.Place != nil && source.Web.Place.Worktree != ""
 	}

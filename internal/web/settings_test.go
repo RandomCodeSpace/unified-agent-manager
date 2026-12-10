@@ -24,6 +24,8 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 	if got := m.Settings(); got.SendDefault != "steer" {
 		t.Fatalf("default settings = %+v", got)
 	}
+	started, err := os.ReadFile(st.Path())
+	noErr(t, err)
 	sub, snap, err := m.Subscribe("")
 	noErr(t, err)
 	if f := parseFrame(t, snap); string(f.data["settings"]) != `{"send_default":"steer","terminal":false}` {
@@ -33,7 +35,7 @@ func TestSettingsDefaultStoredAndStreamed(t *testing.T) {
 	if _, err := m.UpdateSettings(SettingsPatch{SendDefault: setting("interrupt")}); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("unknown value = %v, want 400", err)
 	}
-	if _, err := os.Stat(st.Path()); !os.IsNotExist(err) {
+	if now, err := os.ReadFile(st.Path()); err != nil || string(now) != string(started) {
 		t.Fatalf("a refused change wrote the store: %v", err)
 	}
 	got, err := m.UpdateSettings(SettingsPatch{SendDefault: setting("queue")})

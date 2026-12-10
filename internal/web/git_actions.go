@@ -433,7 +433,7 @@ func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []stri
 	cmd := exec.CommandContext(ctx, git, argv...) // #nosec G204 G702 -- resolved git binary, fixed commands, user paths after --, no shell.
 	cmd.Stdin = stdin
 	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_EDITOR=true", "GIT_SEQUENCE_EDITOR=true",
-		"LC_ALL=C", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1", "SSH_ASKPASS_REQUIRE=never"), env...)
+		"LC_ALL=C", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1", "SSH_ASKPASS_REQUIRE=never"), append(gitCeiling(dir), env...)...)
 	tail := &tailBuffer{limit: maxGitOutput}
 	cmd.Stdout, cmd.Stderr = tail, tail
 	cmd.WaitDelay = time.Second

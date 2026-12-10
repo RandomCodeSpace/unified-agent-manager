@@ -727,6 +727,13 @@ func (m *Manager) applyRoutine(r *store.WebRoutine, in RoutineInput, create bool
 			if in.Place.Branch != "" {
 				return newError(http.StatusBadRequest, "a routine's runs work on a new branch, never an existing one")
 			}
+			m.mu.Lock()
+			p := m.projects[r.ProjectID]
+			scratch := p != nil && p.Scratch
+			m.mu.Unlock()
+			if scratch {
+				return newError(http.StatusBadRequest, "No Project has no worktrees: each run gets a new folder of its own")
+			}
 			r.Place = &store.WebPlace{Mode: placeWorktree, Base: in.Place.Base, Remote: in.Place.Remote}
 		case "", placeCurrent:
 			r.Place = nil

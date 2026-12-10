@@ -150,7 +150,7 @@ func TestGitInitOnlyOutsideARepository(t *testing.T) {
 	if !st.Repo || st.CanInit || st.HasCommits {
 		t.Fatalf("state after init = %+v", st)
 	}
-	if p := g.m.Projects()[0]; p.NoGit != "" {
+	if p := userProjects(g.m.Projects())[0]; p.NoGit != "" {
 		t.Fatalf("project after init = %+v", p)
 	}
 	if reply := g.call(http.MethodPost, "/init", "", http.StatusConflict, nil); !strings.Contains(reply["error"].(string), "already in a Git repository") {
@@ -176,7 +176,7 @@ func TestGitStateOwnershipFromEditRecords(t *testing.T) {
 	repo := gitRepoFixture(t)
 	writeRepoFile(t, repo, "theirs.txt", "b\n")
 	g := newGitTask(t, repo)
-	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: g.m.Projects()[0].ID})
+	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: userProjects(g.m.Projects())[0].ID})
 	noErr(t, err)
 	setEdits(g.m, g.id, true, filepath.Join(repo, "tracked.txt"))
 	setEdits(g.m, other.ID, true, "theirs.txt")
@@ -202,7 +202,7 @@ func TestGitWritesWaitForBackgroundJobsAndStartingTasks(t *testing.T) {
 	t.Parallel()
 	repo := gitRepoFixture(t)
 	g := newGitTask(t, repo)
-	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: g.m.Projects()[0].ID, Name: "Build it"})
+	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: userProjects(g.m.Projects())[0].ID, Name: "Build it"})
 	noErr(t, err)
 	conv := g.prov.Last()
 	conv.Emit(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "sleep", Status: "running"}}}})
@@ -228,7 +228,7 @@ func TestGitWriteHoldsTurnStarts(t *testing.T) {
 	t.Parallel()
 	repo := gitRepoFixture(t)
 	g := newGitTask(t, repo)
-	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: g.m.Projects()[0].ID})
+	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: userProjects(g.m.Projects())[0].ID})
 	noErr(t, err)
 	conv := g.prov.Last()
 	// The repository's write lock, as a revert or a set-up holds it.

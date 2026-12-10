@@ -299,7 +299,10 @@ export function newTaskProject(
   return mostRecentProject(visibleProjects(projects, filter), sessions, selectedId);
 }
 
-/** The Project with the newest activity: the open Task's, else the one whose Task updated last (or that was created last). */
+/**
+ * The Project with the newest activity: the open Task's, else the one whose Task updated last (or that was created last).
+ * No Project counts only its Threads, never its own creation, which an upgrade sets to the upgrade's time.
+ */
 export function mostRecentProject(
   projects: Project[],
   sessions: SessionSummary[],
@@ -312,7 +315,7 @@ export function mostRecentProject(
   for (const p of projects) {
     const at = sessions
       .filter((s) => s.project_id === p.id)
-      .reduce((m, s) => (s.updated_at > m ? s.updated_at : m), p.created_at);
+      .reduce((m, s) => (s.updated_at > m ? s.updated_at : m), p.scratch ? '' : p.created_at);
     if (at > bestAt) {
       best = p;
       bestAt = at;

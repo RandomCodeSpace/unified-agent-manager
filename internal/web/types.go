@@ -145,6 +145,9 @@ type Project struct {
 	// BranchPrefix starts the names of the branches uam makes for the
 	// Project's Threads; "" uses Settings.BranchPrefix.
 	BranchPrefix string `json:"branch_prefix,omitempty"`
+	// Scratch marks No Project (scratch.go): each Thread gets a folder of
+	// its own under Dir and is deleted when that folder is.
+	Scratch bool `json:"scratch,omitempty"`
 	// linkTried is set once this run tried to detect a nil BranchLink.
 	linkTried bool
 	// originWeb is the web address Dir's origin remote gives (originWebURL),

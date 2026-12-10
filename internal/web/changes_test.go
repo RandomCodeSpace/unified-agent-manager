@@ -321,7 +321,7 @@ func TestProjectBranchFromGit(t *testing.T) {
 		NoGit  *string `json:"no_git"`
 	}
 	decodeField(t, parseFrame(t, snapRaw), "projects", &listed)
-	if len(listed) != len(want) {
+	if len(listed) != len(want)+1 { // and No Project
 		t.Fatalf("snapshot projects = %+v", listed)
 	}
 	for _, p := range listed {
@@ -342,7 +342,7 @@ func TestProjectDefaultBranchFollowsOriginHead(t *testing.T) {
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q", "-b", "work")
 	project := addProject(t, m, dir)
-	if p := m.Projects()[0]; p.DefaultBranch != "" {
+	if p := userProjects(m.Projects())[0]; p.DefaultBranch != "" {
 		t.Fatalf("no origin: default_branch = %q, want none", p.DefaultBranch)
 	}
 	sub, _, err := m.Subscribe("")
@@ -362,7 +362,7 @@ func TestProjectNoGitClearsOnceInitialised(t *testing.T) {
 	m, _, _ := newTestManager(t)
 	dir := t.TempDir()
 	project := addProject(t, m, dir)
-	if p := m.Projects()[0]; p.NoGit != noGitRepository {
+	if p := userProjects(m.Projects())[0]; p.NoGit != noGitRepository {
 		t.Fatalf("plain folder = %+v, want no_git %q", p, noGitRepository)
 	}
 	sub, _, err := m.Subscribe("")
@@ -410,13 +410,13 @@ func TestProjectBranchRereadAtTurnEndChangesAndListing(t *testing.T) {
 	m.mu.Lock()
 	m.branchAt[project] = time.Now()
 	m.mu.Unlock()
-	if got := m.Projects()[0].Branch; got != "" {
+	if got := userProjects(m.Projects())[0].Branch; got != "" {
 		t.Fatalf("listing re-read a fresh branch: %q", got)
 	}
 	m.mu.Lock()
 	m.branchAt[project] = time.Time{}
 	m.mu.Unlock()
-	if got := m.Projects()[0].Branch; got != "main" {
+	if got := userProjects(m.Projects())[0].Branch; got != "main" {
 		t.Fatalf("listing kept a stale branch: %q", got)
 	}
 	expect("main")

@@ -778,6 +778,7 @@ export default function App() {
   const dialogTask = taskDialog ? state.sessions.find((s) => s.id === taskDialog.id) : undefined;
   const dialogBusy = !!taskDialog && !!busyTasks[taskDialog.id];
   const dialogTaskName = dialogTask ? `“${dialogTask.name || dialogTask.title || 'this thread'}”` : 'this thread';
+  const dialogScratch = state.projects.some((p) => p.scratch && p.id === dialogTask?.project_id);
   const newTaskProject = newTask ? state.projects.find((p) => p.id === newTask.projectId) : undefined;
   // A removed Project, or a `#routines=` link to none, lands on the usual view.
   const routinesKnown = routinesFor === ALL_ROUTINES || state.projects.some((p) => p.id === routinesFor);
@@ -1220,7 +1221,11 @@ export default function App() {
                       onOpenChange={(o) => !o && setTaskDialogOpen(false)}
                       onClosed={() => setTaskDialog(null)}
                       title={`Delete ${dialogTaskName}?`}
-                      description="This removes the thread from UAM and cannot be undone; the provider conversation on the host is untouched."
+                      description={
+                        dialogScratch
+                          ? 'This removes the thread from UAM, with its folder unless another thread works there, and cannot be undone; the provider conversation on the host is untouched.'
+                          : 'This removes the thread from UAM and cannot be undone; the provider conversation on the host is untouched.'
+                      }
                       confirmLabel="Delete thread"
                       busy={dialogBusy}
                       onConfirm={() => void confirmTaskDialog()}

@@ -313,10 +313,14 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		(caller.place.Mode == placeWorktree || caller.place.Mode == placeBranch && caller.branch == caller.place.Branch) {
 		callerBranch = caller.place.Branch
 	}
+	scratch := false
 	if p := m.projects[req.ProjectID]; p != nil {
-		projectDir = p.Dir
+		projectDir, scratch = p.Dir, p.Scratch
 	}
 	otherProject := caller == nil || caller.projectID != req.ProjectID
+	if scratch && !otherProject {
+		req.sameWorkdir = caller.workdir // a No Project caller shares its folder
+	}
 	var model string
 	req.Provider, model = m.newTaskSelectionLocked()
 	defaultModel := m.settings.TaskDefaults.Model
@@ -327,7 +331,11 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	}
 	// A Thread gets its own worktree unless the call says not to; a Project
 	// outside git cannot have one, so without a word it runs in the folder.
-	worktree := in.Worktree == nil && inGitRepo(ctx, projectDir) || in.Worktree != nil && *in.Worktree
+	// No Project never has one.
+	if scratch && in.Worktree != nil && *in.Worktree {
+		return "", errors.New("a thread in No Project cannot have a worktree")
+	}
+	worktree := !scratch && (in.Worktree == nil && inGitRepo(ctx, projectDir) || in.Worktree != nil && *in.Worktree)
 	if in.Base != "" && !worktree {
 		return "", errors.New("base is only for a worktree")
 	}

@@ -1,0 +1,434 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+)
+
+// userProjects leaves No Project, which every Manager has, out of ps.
+func userProjects(ps []Project) []Project {
+	return slices.DeleteFunc(slices.Clone(ps), func(p Project) bool { return p.Scratch })
+}
+
+// scratchOf is m's No Project, which is listed first.
+func scratchOf(t *testing.T, m *Manager) Project {
+	t.Helper()
+	ps := m.Projects()
+	if len(ps) == 0 || !ps[0].Scratch {
+		t.Fatalf("No Project is not listed first: %+v", ps)
+	}
+	return ps[0]
+}
+
+func newScratchThread(t *testing.T, m *Manager, prov *agenttest.Provider) SessionSummary {
+	t.Helper()
+	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: scratchOf(t, m).ID})
+	noErr(t, err)
+	return sum
+}
+
+func threadListed(m *Manager, id string) bool {
+	_, err := m.Detail(id)
+	return err == nil
+}
+
+func TestNoProjectIsMadeOnceAndKeptAcrossRestarts(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	m := startManager(t, st)
+	p := scratchOf(t, m)
+	root := filepath.Join(filepath.Dir(st.Path()), "scratch")
+	if p.Name != scratchName || p.Dir != root || !slices.Equal(p.Unavailable, scratchUnavailable) {
+		t.Fatalf("No Project = %+v, want its folder %s", p, root)
+	}
+	if _, err := os.Lstat(root); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Start made the root: %v", err)
+	}
+	addProject(t, m, t.TempDir())
+	noErr(t, m.Shutdown(context.Background()))
+	before, err := os.ReadFile(st.Path())
+	noErr(t, err)
+	again := startManager(t, st)
+	after, err := os.ReadFile(st.Path())
+	noErr(t, err)
+	if string(before) != string(after) || scratchOf(t, again).ID != p.ID {
+		t.Fatal("a restart made No Project again or rewrote the store")
+	}
+	cfg, err := st.Load()
+	noErr(t, err)
+	n := 0
+	for _, w := range cfg.WebProjects {
+		if w.Scratch {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("stored No Projects = %d", n)
+	}
+}
+
+func TestNoProjectThreadsGetFoldersOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	root := scratchOf(t, m).Dir
+	a, b := newScratchThread(t, m, prov), newScratchThread(t, m, prov)
+	for _, sum := range []SessionSummary{a, b} {
+		info, err := os.Lstat(sum.Workdir)
+		if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 || filepath.Dir(sum.Workdir) != root {
+			t.Fatalf("thread folder %s = %v, %v", sum.Workdir, info, err)
+		}
+	}
+	if a.Workdir == b.Workdir {
+		t.Fatal("two threads share a folder")
+	}
+	if info, err := os.Lstat(root); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("root = %v, %v", info, err)
+	}
+	if _, ok := scratchMade(root); !ok {
+		t.Fatal("the root has no marker")
+	}
+	entries, _ := os.ReadDir(root)
+	for _, mode := range []string{placeWorktree, placeBranch, placeSwitch} {
+		_, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: scratchOf(t, m).ID, Place: &PlaceRequest{Mode: mode, Branch: "x"}})
+		if statusOf(err) != http.StatusBadRequest {
+			t.Fatalf("place %s = %v, want 400", mode, err)
+		}
+	}
+	if after, _ := os.ReadDir(root); len(after) != len(entries) {
+		t.Fatal("a refused thread left a folder")
+	}
+}
+
+func TestNoProjectCannotBeRemovedRenamedOrAddedAgain(t *testing.T) {
+	t.Parallel()
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.SetModels(routineModels, nil)
+	m := startManager(t, openTestStore(t), prov)
+	p := scratchOf(t, m)
+	if err := m.RemoveProject(p.ID); statusOf(err) != http.StatusBadRequest {
+		t.Fatalf("remove = %v, want 400", err)
+	}
+	if _, err := m.UpdateProject(p.ID, "Mine"); statusOf(err) != http.StatusBadRequest {
+		t.Fatalf("rename = %v, want 400", err)
+	}
+	if _, err := m.UpdateProject(p.ID, scratchName); err != nil {
+		t.Fatalf("saving the same name = %v", err)
+	}
+	inside := filepath.Join(p.Dir, "inside")
+	noErr(t, os.MkdirAll(inside, 0o700))
+	for _, dir := range []string{p.Dir, inside} {
+		if _, err := m.AddProject(dir, ""); statusOf(err) != http.StatusBadRequest {
+			t.Fatalf("AddProject(%s) = %v, want 400", dir, err)
+		}
+	}
+	in := hourly("In a worktree")
+	in.Place = &PlaceRequest{Mode: placeWorktree}
+	if _, err := m.CreateRoutine(p.ID, in); statusOf(err) != http.StatusBadRequest {
+		t.Fatalf("worktree routine = %v, want 400", err)
+	}
+	if got := scratchOf(t, m); got.Name != scratchName {
+		t.Fatalf("No Project after refusals = %+v", got)
+	}
+}
+
+func TestNoProjectSweepDeletesThreadsWhoseFolderIsGone(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	root := scratchOf(t, m).Dir
+	gone, busy, kept := newScratchThread(t, m, prov), newScratchThread(t, m, prov), newScratchThread(t, m, prov)
+	setSession(m, busy.ID, func(s *webSession) { s.base = StateWorking })
+	noErr(t, os.Remove(gone.Workdir))
+	noErr(t, os.Remove(busy.Workdir))
+	sub, _, err := m.Subscribe("")
+	noErr(t, err)
+	m.sweepScratch()
+	var removed string
+	decodeField(t, frameOf(t, sub, "session_removed"), "session_id", &removed)
+	if _, ok := loadRecord(t, st, "fake", gone.ID); ok || threadListed(m, gone.ID) || removed != gone.ID {
+		t.Fatal("a thread whose folder was deleted is still there")
+	}
+	if !threadListed(m, busy.ID) || !threadListed(m, kept.ID) {
+		t.Fatal("a busy thread, or one with its folder, was deleted")
+	}
+
+	// A folder that cannot be read is no evidence it was deleted.
+	if os.Geteuid() != 0 {
+		noErr(t, os.Chmod(root, 0))
+		m.sweepScratch()
+		noErr(t, os.Chmod(root, 0o700))
+		if !threadListed(m, kept.ID) {
+			t.Fatal("a thread whose folder could not be read was deleted")
+		}
+	}
+
+	// The sweep never waits on a Thread another operation holds.
+	setSession(m, busy.ID, func(s *webSession) { s.base = StateIdle })
+	held, err := m.lookup(busy.ID)
+	noErr(t, err)
+	held.op.Lock()
+	m.sweepScratch()
+	held.op.Unlock()
+	if !threadListed(m, busy.ID) {
+		t.Fatal("a held thread was deleted")
+	}
+
+	// Without the marker, or without the root, nothing is judged.
+	noErr(t, os.Remove(filepath.Join(root, scratchMarker)))
+	m.sweepScratch()
+	noErr(t, os.RemoveAll(root))
+	m.sweepScratch()
+	if !threadListed(m, busy.ID) || !threadListed(m, kept.ID) {
+		t.Fatal("a missing marker or root deleted threads")
+	}
+
+	// A root made again by a new Thread keeps the Threads made before it;
+	// a Thread made in it goes once its folder does.
+	for _, id := range []string{busy.ID, kept.ID} {
+		setSession(m, id, func(s *webSession) { s.createdAt = s.createdAt.Add(-time.Hour) })
+	}
+	fresh := newScratchThread(t, m, prov)
+	noErr(t, os.Remove(fresh.Workdir))
+	m.sweepScratch()
+	if !threadListed(m, busy.ID) || !threadListed(m, kept.ID) {
+		t.Fatal("threads older than the root were deleted")
+	}
+	if threadListed(m, fresh.ID) {
+		t.Fatal("a thread made in the new root was kept after its folder went")
+	}
+}
+
+func TestNoProjectHalfWrittenMarkerIsReplaced(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	root := scratchOf(t, m).Dir
+	old := newScratchThread(t, m, prov)
+	noErr(t, os.WriteFile(filepath.Join(root, scratchMarker), []byte("2026-"), 0o600))
+	noErr(t, os.Remove(old.Workdir))
+	m.sweepScratch()
+	if !threadListed(m, old.ID) {
+		t.Fatal("a half-written marker judged a thread")
+	}
+	fresh := newScratchThread(t, m, prov)
+	if _, ok := scratchMade(root); !ok {
+		t.Fatal("a new thread kept the half-written marker")
+	}
+	noErr(t, os.Remove(fresh.Workdir))
+	m.sweepScratch()
+	if threadListed(m, fresh.ID) {
+		t.Fatal("the sweep stayed blocked after the marker was replaced")
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 1 || entries[0].Name() != scratchMarker {
+		t.Fatalf("root holds %v, want only the marker", entries)
+	}
+}
+
+func TestNoProjectDeleteRemovesOnlyItsOwnFolder(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	root := scratchOf(t, m).Dir
+	del := func(id string) {
+		t.Helper()
+		_, err := m.Archive(id)
+		noErr(t, err)
+		noErr(t, m.Delete(id))
+	}
+	exists := func(path string) bool {
+		_, err := os.Lstat(path)
+		return err == nil
+	}
+
+	own := newScratchThread(t, m, prov)
+	del(own.ID)
+	if exists(own.Workdir) {
+		t.Fatal("a deleted thread's own folder was kept")
+	}
+
+	// Run again shares the folder: it stays until its last Thread goes.
+	first := newScratchThread(t, m, prov)
+	finishTurn(taskConv(t, prov, first.ID), "hello", "hi")
+	again, err := m.Rerun(t.Context(), first.ID, RerunRequest{RequestID: mustUUID(t)})
+	noErr(t, err)
+	if again.Workdir != first.Workdir {
+		t.Fatalf("run again works in %s, want %s", again.Workdir, first.Workdir)
+	}
+	del(first.ID)
+	if !exists(first.Workdir) {
+		t.Fatal("a folder another thread runs in was removed")
+	}
+	taskConv(t, prov, again.ID).EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the rerun's turn to end", func() bool { return detail(t, m, again.ID).State == StateCompleted })
+	del(again.ID)
+	if exists(first.Workdir) {
+		t.Fatal("the shared folder outlived its last thread")
+	}
+
+	// A link, a folder deeper in the root and the root itself are never removed.
+	outside := t.TempDir()
+	noErr(t, os.WriteFile(filepath.Join(outside, "keep"), nil, 0o600))
+	linked := newScratchThread(t, m, prov)
+	noErr(t, os.Remove(linked.Workdir))
+	noErr(t, os.Symlink(outside, linked.Workdir))
+	del(linked.ID)
+	deep := filepath.Join(root, "a", "b")
+	noErr(t, os.MkdirAll(deep, 0o700))
+	for _, dir := range []string{deep, root} {
+		sum := newScratchThread(t, m, prov)
+		setSession(m, sum.ID, func(s *webSession) { s.workdir = dir })
+		del(sum.ID)
+	}
+	if !exists(linked.Workdir) || !exists(filepath.Join(outside, "keep")) || !exists(deep) || !exists(root) {
+		t.Fatal("a folder that is not a thread's own was removed")
+	}
+}
+
+func TestNoProjectRoutineRunsGetFreshFolders(t *testing.T) {
+	t.Parallel()
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.SetModels(routineModels, nil)
+	m := startManager(t, openTestStore(t), prov)
+	p := scratchOf(t, m)
+	r := mustRoutine(t, m, p.ID, hourly("Scratch check"))
+	first := runNow(t, m, p.ID, r.ID)
+	taskConv(t, prov, first.TaskID).EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the first run to finish", func() bool {
+		return routine(t, m, p.ID, r.ID).Runs[0].Outcome == RunFinished
+	})
+	second := runNow(t, m, p.ID, r.ID)
+	a, err := m.Summary(first.TaskID)
+	noErr(t, err)
+	b, err := m.Summary(second.TaskID)
+	noErr(t, err)
+	if a.Workdir == b.Workdir || filepath.Dir(a.Workdir) != p.Dir || filepath.Dir(b.Workdir) != p.Dir {
+		t.Fatalf("run folders = %s, %s, want two new ones in %s", a.Workdir, b.Workdir, p.Dir)
+	}
+}
+
+func TestNoProjectBranchRunsInItsSourceFolder(t *testing.T) {
+	t.Parallel()
+	caps := allCaps
+	caps.Fork, caps.Import, caps.ContextSize = true, true, true
+	p := &taskForkProvider{Pager: agenttest.NewPager("fake", caps)}
+	p.SetModels(selectionModels(), nil)
+	st := openTestStore(t)
+	m := startManager(t, st, p)
+	source, err := m.Create(CreateRequest{ProjectID: scratchOf(t, m).ID, Provider: "fake", Model: "a"})
+	noErr(t, err)
+	finishTurn(p.Last(), "original", "original reply")
+	noErr(t, m.flush())
+	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
+	if err != nil || branch.Workdir != source.Workdir {
+		t.Fatalf("branch = %s, %v; want it in %s", branch.Workdir, err, source.Workdir)
+	}
+	noErr(t, m.Shutdown(context.Background()))
+	if again, err := startManager(t, st, p).Summary(branch.ID); err != nil || again.Workdir != source.Workdir {
+		t.Fatalf("after restart = %s, %v", again.Workdir, err)
+	}
+}
+
+func TestNoProjectGitStopsAtTheConfigFolder(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	glabTestGit(t, repo, "init", "-q")
+	st, err := store.Open(filepath.Join(repo, "config", "sessions.json"))
+	noErr(t, err)
+	prov := agenttest.NewProvider("fake", allCaps)
+	m := startManager(t, st, prov)
+	sum := newScratchThread(t, m, prov)
+	if loc := m.locateCheckout(t.Context(), sum.Workdir); loc != (checkoutLocation{}) {
+		t.Fatalf("checkout = %+v, want none", loc)
+	}
+	if r, _, err := openRepo(t.Context(), sum.Workdir); r != nil || err != nil {
+		t.Fatalf("repo = %+v, %v, want none", r, err)
+	}
+}
+
+func TestNoProjectLostRecordKeepsItsThreads(t *testing.T) {
+	t.Parallel()
+	prov := agenttest.NewProvider("fake", allCaps)
+	st := openTestStore(t)
+	m := startManager(t, st, prov)
+	sum := newScratchThread(t, m, prov)
+	noErr(t, m.Shutdown(context.Background()))
+	noErr(t, st.Update(func(cfg *store.Config) error {
+		for id, p := range cfg.WebProjects {
+			if p.Scratch {
+				delete(cfg.WebProjects, id)
+			}
+		}
+		return nil
+	}))
+	again := startManager(t, st, prov)
+	got, err := again.Summary(sum.ID)
+	noErr(t, err)
+	if p := scratchOf(t, again); got.ProjectID != p.ID || len(userProjects(again.Projects())) != 0 {
+		t.Fatalf("thread in %s, projects %+v; want it in No Project %s", got.ProjectID, again.Projects(), p.ID)
+	}
+}
+
+func TestNoProjectDeleteKeepsAFolderStillInUse(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	del := func(id string) {
+		t.Helper()
+		_, err := m.Archive(id)
+		noErr(t, err)
+		noErr(t, m.Delete(id))
+	}
+	exists := func(path string) bool {
+		_, err := os.Lstat(path)
+		return err == nil
+	}
+
+	// A branch still being made in the folder keeps it.
+	forked := newScratchThread(t, m, prov)
+	noErr(t, st.Update(func(cfg *store.Config) error {
+		cfg.WebForks = map[string]store.WebFork{mustUUID(t): {Provider: "fake", Folder: forked.Workdir, Lineage: store.ForkLineage{SourceTaskID: "other"}}}
+		return nil
+	}))
+	del(forked.ID)
+	if !exists(forked.Workdir) {
+		t.Fatal("a folder a pending branch runs in was removed")
+	}
+
+	// Another Thread naming the folder by a link keeps it too.
+	a, b := newScratchThread(t, m, prov), newScratchThread(t, m, prov)
+	link := filepath.Join(t.TempDir(), "link")
+	noErr(t, os.Symlink(a.Workdir, link))
+	noErr(t, st.Update(func(cfg *store.Config) error {
+		rec := cfg.Sessions[store.Key("fake", b.ID)]
+		rec.Workdir = link
+		cfg.Sessions[store.Key("fake", b.ID)] = rec
+		return nil
+	}))
+	del(a.ID)
+	if !exists(a.Workdir) {
+		t.Fatal("a folder another thread names by a link was removed")
+	}
+
+	// Run again in a folder that is gone is refused.
+	gone := newScratchThread(t, m, prov)
+	finishTurn(taskConv(t, prov, gone.ID), "hello", "hi")
+	noErr(t, os.Remove(gone.Workdir))
+	if _, err := m.Rerun(t.Context(), gone.ID, RerunRequest{RequestID: mustUUID(t)}); statusOf(err) != http.StatusConflict {
+		t.Fatalf("rerun in a deleted folder = %v, want 409", err)
+	}
+}
+
+func TestNoProjectRefusesImport(t *testing.T) {
+	t.Parallel()
+	m, _, _ := newTestManager(t)
+	if _, err := m.Import(t.Context(), scratchOf(t, m).ID, mustUUID(t)); statusOf(err) != http.StatusBadRequest {
+		t.Fatalf("import = %v, want 400", err)
+	}
+}

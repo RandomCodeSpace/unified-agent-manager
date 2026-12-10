@@ -54,7 +54,7 @@ func (m *Manager) pendingDirsLocked(ids []string) []string {
 		}
 	}
 	for id := range projects {
-		if p := m.projects[id]; p != nil {
+		if p := m.projects[id]; p != nil && !p.Scratch { // No Project's root is in no repository
 			add(p.Dir)
 		}
 	}

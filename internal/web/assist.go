@@ -506,6 +506,8 @@ func (m *Manager) Rerun(ctx context.Context, id string, req RerunRequest) (Sessi
 		// It runs in the same worktree, on the same branch.
 		place := *s.place
 		create.samePlace, create.sameWorkdir = &place, s.workdir
+	} else if p := m.projects[s.projectID]; p != nil && p.Scratch {
+		create.sameWorkdir = s.workdir // the same No Project folder
 	}
 	text := ""
 	for i := len(s.items) - 1; i >= 0 && text == ""; i-- {
