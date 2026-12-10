@@ -122,7 +122,7 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir string, s store.Rout
 	case store.ScheduleIssueLabel:
 		args = []string{"issue", "list", "--state", "open", "--label", s.Label, "--limit", limit, "--json", "number,title,url"}
 	case store.ScheduleRequestOpened:
-		args = []string{"pr", "list", "--state", "open", "--limit", limit, "--json", "number,title,url"}
+		args = []string{"pr", "list", "--state", "open", "--limit", limit, "--json", "number,title,url,isCrossRepository"}
 	default:
 		out, err := m.runGH(ctx, dir, "repo", "view", "--json", "defaultBranchRef")
 		var repo struct {
@@ -156,6 +156,7 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir string, s store.Rout
 		Number int    `json:"number"`
 		Title  string `json:"title"`
 		URL    string `json:"url"`
+		Fork   bool   `json:"isCrossRepository"`
 	}
 	if err != nil || json.Unmarshal([]byte(out), &items) != nil {
 		return nil, fmt.Errorf("%s list not read: %v", args[0], err)
@@ -166,6 +167,10 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir string, s store.Rout
 	}
 	var events []repoEvent
 	for _, it := range items {
+		if it.Fork {
+			// Anyone can open one from a fork; a branch here needs write access.
+			continue
+		}
 		events = append(events, repoEvent{key: key + strconv.Itoa(it.Number), ev: store.RoutineEvent{Ref: fmt.Sprintf("%s #%d", noun, it.Number), Title: eventTitle(it.Title), URL: gitHubURL(it.URL)}})
 	}
 	return events, nil
@@ -195,6 +200,8 @@ func (m *Manager) readGitLabEvents(ctx context.Context, dir string, s store.Rout
 		IID    int64  `json:"iid"`
 		Title  string `json:"title"`
 		WebURL string `json:"web_url"`
+		Source int64  `json:"source_project_id"`
+		Target int64  `json:"target_project_id"`
 	}
 	var err error
 	noun, key, sigil, branch := "issue", "issue:", "#", ""
@@ -219,6 +226,10 @@ func (m *Manager) readGitLabEvents(ctx context.Context, dir string, s store.Rout
 	}
 	var events []repoEvent
 	for _, it := range items {
+		if it.Source != it.Target {
+			// A merge request from a fork; see readGitHubEvents.
+			continue
+		}
 		n, title := it.IID, eventTitle(it.Title)
 		if branch != "" {
 			n, title = it.ID, "failed on "+branch

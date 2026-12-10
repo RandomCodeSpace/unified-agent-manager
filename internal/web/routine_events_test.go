@@ -193,11 +193,11 @@ func TestRoutineEventScheduleValidation(t *testing.T) {
 }
 
 // GitLab merge requests and failed default-branch pipelines are read through
-// the GitLab client, oldest first.
+// the GitLab client, oldest first; a merge request from a fork is not an event.
 func TestRoutineGitLabEvents(t *testing.T) {
 	t.Parallel()
 	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
-		r["projects/group%2Fsub%2Frepo/merge_requests?state=opened&order_by=created_at&sort=desc&per_page=50"] = gitLabFixtureResponse{body: `[{"iid":8,"title":"Second","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/8"},{"iid":7,"title":"First","web_url":"https://evil.example/x"}]`}
+		r["projects/group%2Fsub%2Frepo/merge_requests?state=opened&order_by=created_at&sort=desc&per_page=50"] = gitLabFixtureResponse{body: `[{"iid":9,"title":"Fork","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/9","source_project_id":77,"target_project_id":42},{"iid":8,"title":"Second","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/8","source_project_id":42,"target_project_id":42},{"iid":7,"title":"First","web_url":"https://evil.example/x","source_project_id":42,"target_project_id":42}]`}
 		r["projects/group%2Fsub%2Frepo"] = gitLabFixtureResponse{body: `{"id":42,"path_with_namespace":"group/sub/repo","default_branch":"main"}`}
 		r["projects/group%2Fsub%2Frepo/pipelines?status=failed&order_by=id&sort=desc&ref=main&per_page=50"] = gitLabFixtureResponse{body: `[{"id":4182,"web_url":"https://gitlab.example.com/group/sub/repo/-/pipelines/4182"}]`}
 	})
@@ -246,5 +246,19 @@ func TestRoutineEventsSetting(t *testing.T) {
 	noErr(t, m.Shutdown(context.Background()))
 	if !startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings().RoutineEvents {
 		t.Fatal("lost across a restart")
+	}
+}
+
+// A pull request from a fork, which anyone can open, is not an event.
+func TestRoutineGitHubPullRequestsSkipForks(t *testing.T) {
+	t.Parallel()
+	m, _, _, _ := newRoutineManager(t)
+	m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
+		return `[{"number":9,"title":"From a fork","url":"https://github.com/o/r/pull/9","isCrossRepository":true},{"number":8,"title":"Here","url":"https://github.com/o/r/pull/8","isCrossRepository":false}]`, nil
+	})
+	got, err := m.readGitHubEvents(t.Context(), t.TempDir(), store.RoutineSchedule{Kind: store.ScheduleRequestOpened})
+	noErr(t, err)
+	if len(got) != 1 || got[0].key != "pr:8" || got[0].ev.Ref != "pull request #8" {
+		t.Fatalf("events = %+v", got)
 	}
 }

@@ -743,6 +743,11 @@ issue list --label`, `gh pr list`, `gh run list --branch <default>
 --status failure`), any other host through the GitLab client that
 glab's credentials feed (open issues with the label, open merge
 requests, failed pipelines on the default branch), at most 50 a read.
+A pull or merge request from a fork is not an event: anyone can open
+one, while a branch in the repository needs write access. An issue is
+an event whoever opened it, and an issue template can add a label by
+itself, so on a public repository give such a routine **Safe**: its run
+reads text from people outside the Project.
 Each enabled event routine is read once when it is created, edited to
 another event or resumed, which takes what is there as seen and starts
 nothing, then every 5 minutes. A new event starts one run, the oldest
