@@ -162,8 +162,8 @@ func TestSignOutRemovesOnlyAStoredSignIn(t *testing.T) {
 	if err != nil || acct.SignedIn || len(fc.logouts) != 1 {
 		t.Fatalf("SignOut = %+v, %v, logouts %d", acct, err, len(fc.logouts))
 	}
-	user, ok := fc.logouts[0].AuthInfo.(*rpc.UserAuthInfo)
-	if !ok || user.Login != "octo" || user.Host != githubHost {
+	user := fc.logouts[0].AuthInfo
+	if user == nil || user.Type != rpc.AuthInfoTypeUser || deref(user.Login) != "octo" || user.Host != githubHost {
 		t.Fatalf("logout request = %#v", fc.logouts[0].AuthInfo)
 	}
 }
