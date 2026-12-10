@@ -72,6 +72,13 @@ func (m *Manager) repoRead(ctx context.Context, taskID string, call agentapi.Hos
 	if call.TaskID != taskID {
 		return "", errors.New("the call does not belong to this thread")
 	}
+	// A Thread opened while the setting was on keeps the tool in its list.
+	m.mu.Lock()
+	on := m.settings.RepoTool
+	m.mu.Unlock()
+	if !on {
+		return "", errors.New("the owner turned the repository tool off in Settings")
+	}
 	var in uamRequest
 	if err := uamDecode(call.Arguments, &in); err != nil {
 		return "", err

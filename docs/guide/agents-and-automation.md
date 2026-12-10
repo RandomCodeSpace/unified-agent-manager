@@ -67,7 +67,8 @@ agent op nor a listed reason to stay the owner's.
 ## Repository tool
 
 **Settings → MCP servers → Give agents the repository tool** is off unless
-you turn it on. On, Threads opened or reopened afterwards get `uam_repo`, a
+you turn it on. On, Threads opened or reopened afterwards get `uam_repo`; off
+again, an open Thread's calls to it are refused. It is a
 read-only tool that answers in one call what an agent otherwise asks `git`
 and `go` for over several model calls. It takes no path: it reads the
 Thread's working folder and nothing else. It has three operations:

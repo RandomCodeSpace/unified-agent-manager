@@ -86,6 +86,13 @@ func TestRepoToolSetting(t *testing.T) {
 	if !slices.Contains(toolNames(conv.Request().Tools), repoToolName) {
 		t.Fatalf("on: tools %v", toolNames(conv.Request().Tools))
 	}
+	// A Thread opened while it was on keeps the tool in its list; its calls
+	// are refused once the setting is off.
+	patch(`{"repo_tool":false}`, http.StatusOK)
+	if res := repoCallTool(t, conv, `{"op":"checks"}`); !res.Failed || !strings.Contains(res.Text, "repository tool off") {
+		t.Fatalf("call after turning off = %+v", res)
+	}
+	patch(`{"repo_tool":true}`, http.StatusOK)
 	noErr(t, m.Shutdown(context.Background()))
 	if !startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings().RepoTool {
 		t.Fatal("the setting was lost across a restart")
