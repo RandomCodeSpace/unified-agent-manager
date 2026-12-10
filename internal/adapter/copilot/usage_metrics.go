@@ -12,7 +12,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
@@ -43,10 +42,6 @@ func (c *conversation) UsageMetrics(ctx context.Context) (*agentapi.TaskUsageMet
 	}
 	res, err := reader.UsageMetrics(ctx)
 	if err != nil {
-		var rpcErr *copilot.RPCError
-		if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-			return nil, agentapi.ErrUnsupported
-		}
 		return nil, err
 	}
 	// The required map and session boundary distinguish an initialized zero-usage
