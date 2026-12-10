@@ -620,7 +620,8 @@ UAM continues a turn that failed for a reason waiting fixes:
 
 - **Rate limit**: after 30 seconds, then 2 and 5 minutes, at most 3 times
   in a row. The failure notice counts down: "Rate limit reached. Retrying
-  in 2m (1 of 3)."
+  in 2m (1 of 3)." A weekly rate limit is not retried: it does not lift
+  within these waits.
 - **Context full**: UAM compacts the conversation, then continues once.
 
 The continuation is a message from UAM, "Continue where you stopped; the

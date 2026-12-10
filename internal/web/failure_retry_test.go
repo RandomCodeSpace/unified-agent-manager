@@ -17,10 +17,10 @@ func retryOn(t *testing.T, m *Manager, on bool) {
 	}
 }
 
-// failTurn runs a turn that fails with kind.
-func failTurn(conv *agenttest.Conversation, kind agentapi.ErrorKind) {
+// failTurn runs a turn that fails with kind and, when given, the provider's code.
+func failTurn(conv *agenttest.Conversation, kind agentapi.ErrorKind, code ...string) {
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	conv.Emit(agentapi.Event{Kind: agentapi.EventTurn, Turn: &agentapi.Turn{State: agentapi.TurnFailed, Error: "upstream said no", Failure: &agentapi.TurnFailure{Kind: kind}}})
+	conv.Emit(agentapi.Event{Kind: agentapi.EventTurn, Turn: &agentapi.Turn{State: agentapi.TurnFailed, Error: "upstream said no", Failure: &agentapi.TurnFailure{Kind: kind, Code: strings.Join(code, "")}}})
 }
 
 func pendingRetry(m *Manager, id string) *FailureRetry {
@@ -102,19 +102,22 @@ func TestFailureRetrySkips(t *testing.T) {
 	for name, c := range map[string]struct {
 		on   bool
 		kind agentapi.ErrorKind
+		code string
 	}{
-		"switch off": {false, agentapi.ErrorRateLimit},
-		"quota":      {true, agentapi.ErrorQuota},
-		"query":      {true, agentapi.ErrorQuery},
-		"auth":       {true, agentapi.ErrorAuthentication},
-		"other":      {true, agentapi.ErrorOther},
+		"switch off": {false, agentapi.ErrorRateLimit, ""},
+		"quota":      {true, agentapi.ErrorQuota, ""},
+		"query":      {true, agentapi.ErrorQuery, ""},
+		"auth":       {true, agentapi.ErrorAuthentication, ""},
+		"other":      {true, agentapi.ErrorOther, ""},
+		// A weekly limit does not lift within the waits.
+		"weekly rate limit": {true, agentapi.ErrorRateLimit, "user_weekly_rate_limited"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m, prov, _ := newTestManager(t)
 			sum, conv := createSession(t, m, prov)
 			retryOn(t, m, c.on)
-			failTurn(conv, c.kind)
+			failTurn(conv, c.kind, c.code)
 			waitUntil(t, "the failure", func() bool { return mustSummary(t, m, sum.ID).State == StateFailed })
 			if r := mustSummary(t, m, sum.ID).Retry; r != nil {
 				t.Fatalf("retry = %+v", r)
