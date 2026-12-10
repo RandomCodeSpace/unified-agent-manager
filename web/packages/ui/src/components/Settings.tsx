@@ -906,7 +906,7 @@ function pageSummary({
       : undefined,
     'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
     copilot: accountSummary(accounts, cliUpdate),
-    mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'} · Tool programs ${settings.tool_programs ? 'on' : 'off'}`,
+    mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'} · Tool programs ${settings.tool_programs ? 'on' : 'off'} · Repository tool ${settings.repo_tool ? 'on' : 'off'}`,
     providers: configured.length
       ? `${configured.map((p) => p.name).join(', ')} · ${customCount} ${customNoun}`
       : 'None added',
@@ -1810,6 +1810,19 @@ export function SettingsView({
             checked={!!settings.tool_programs}
             disabled={saving}
             onCheckedChange={(tool_programs) => void save({ tool_programs })}
+          />
+        </Row>
+        <Row
+          id="repo-tool"
+          label="Give agents the repository tool"
+          help="Adds uam_repo: one call returns the branch state, the checks already run, or the Go tests a change needs, in place of several git and go commands. It only reads, and runs git and go list without asking. The tool adds about 250 tokens to each request. Applies to Threads opened or reopened afterwards."
+        >
+          <Switch
+            aria-label="Give agents the repository tool"
+            aria-describedby="repo-tool-help"
+            checked={!!settings.repo_tool}
+            disabled={saving}
+            onCheckedChange={(repo_tool) => void save({ repo_tool })}
           />
         </Row>
         <McpServersSettings

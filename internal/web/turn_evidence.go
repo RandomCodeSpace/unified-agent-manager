@@ -587,6 +587,38 @@ func (s *webSession) sortedActivity(keep func(activity) bool) []string {
 	return ids
 }
 
+// evidenceCheck is the check row of a, a command that runs checks, kept
+// under key.
+func (s *webSession) evidenceCheck(key string, a activity) EvidenceCheck {
+	// The key less its itemKey prefix is the item's own ID.
+	c := EvidenceCheck{ItemID: strings.TrimPrefix(key, itemKey(a.agent, "")), AgentID: a.agent, Command: a.command, Exit: a.exit, HasOutput: a.output, at: a.at, outcomes: map[string]string{}}
+	if sa := s.subIdx[a.agent]; sa != nil {
+		c.AgentName = sa.Name
+	}
+	if a.counts != nil && slices.ContainsFunc(a.checks, func(r checkRun) bool { return r.kind == checkTest }) {
+		c.Counts = a.counts.label
+	}
+	if !a.ended.IsZero() && !a.ended.Before(a.at) {
+		ms := a.ended.Sub(a.at).Milliseconds()
+		c.TookMS = &ms
+	}
+	rank := map[string]int{outcomePass: 0, outcomeUnclear: 1, outcomeRunning: 2, outcomeFail: 3}
+	c.Outcome = outcomePass
+	for _, run := range a.checks {
+		outcome, note := a.result(run)
+		if prev, seen := c.outcomes[run.kind]; !seen || rank[outcome] > rank[prev] {
+			c.outcomes[run.kind] = outcome
+		}
+		if !slices.Contains(c.Kinds, run.kind) {
+			c.Kinds = append(c.Kinds, run.kind)
+		}
+		if rank[outcome] > rank[c.Outcome] || c.Note == "" && outcome == c.Outcome {
+			c.Outcome, c.Note = outcome, note
+		}
+	}
+	return c
+}
+
 // turnFacts gathers the evidence of s's latest turn; ok is false before
 // any turn began.
 func (s *webSession) turnFacts() (f turnFacts, ok bool) {
@@ -614,33 +646,7 @@ func (s *webSession) turnFacts() (f turnFacts, ok bool) {
 		if a.checks == nil {
 			continue
 		}
-		// The key less its itemKey prefix is the item's own ID.
-		c := EvidenceCheck{ItemID: strings.TrimPrefix(key, itemKey(a.agent, "")), AgentID: a.agent, Command: a.command, Exit: a.exit, HasOutput: a.output, at: a.at, outcomes: map[string]string{}}
-		if sa := s.subIdx[a.agent]; sa != nil {
-			c.AgentName = sa.Name
-		}
-		if a.counts != nil && slices.ContainsFunc(a.checks, func(r checkRun) bool { return r.kind == checkTest }) {
-			c.Counts = a.counts.label
-		}
-		if !a.ended.IsZero() && !a.ended.Before(a.at) {
-			ms := a.ended.Sub(a.at).Milliseconds()
-			c.TookMS = &ms
-		}
-		rank := map[string]int{outcomePass: 0, outcomeUnclear: 1, outcomeRunning: 2, outcomeFail: 3}
-		c.Outcome = outcomePass
-		for _, run := range a.checks {
-			outcome, note := a.result(run)
-			if prev, seen := c.outcomes[run.kind]; !seen || rank[outcome] > rank[prev] {
-				c.outcomes[run.kind] = outcome
-			}
-			if !slices.Contains(c.Kinds, run.kind) {
-				c.Kinds = append(c.Kinds, run.kind)
-			}
-			if rank[outcome] > rank[c.Outcome] || c.Note == "" && outcome == c.Outcome {
-				c.Outcome, c.Note = outcome, note
-			}
-		}
-		f.checks = append(f.checks, c)
+		f.checks = append(f.checks, s.evidenceCheck(key, a))
 	}
 	if i, held := s.itemIdx[itemKey("", finalID)]; finalID != "" && held {
 		f.final = s.items[i].Text

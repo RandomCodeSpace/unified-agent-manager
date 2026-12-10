@@ -246,6 +246,9 @@ type Settings struct {
 	// FailureRetry continues a turn that failed on a rate limit or a full
 	// context by itself (failure_retry.go); omitted while off, the default.
 	FailureRetry bool `json:"failure_retry,omitempty"`
+	// RepoTool gives Threads the read-only uam_repo tool (uam_repo.go);
+	// omitted while off, the default.
+	RepoTool bool `json:"repo_tool,omitempty"`
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go); omitted while off, the default.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

@@ -239,6 +239,7 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.tool_programs", onOff(st.ToolPrograms)},
 		{"config.check_gate", onOff(st.CheckGate)},
 		{"config.failure_retry", onOff(st.FailureRetry)},
+		{"config.repo_tool", onOff(st.RepoTool)},
 		{"config.gitlab_auto_investigate", onOff(st.GitLabAutoInvestigate)},
 	}
 	m.cli.mu.Lock()

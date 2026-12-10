@@ -6,6 +6,7 @@ status: current
 topics: [agents, subagents, messages, charts, forms, cards, publish, routines]
 covers:
   - internal/web/create_task.go
+  - internal/web/uam_repo.go
   - internal/web/messages.go
   - internal/web/charts.go
   - internal/web/chart_pins.go
@@ -23,7 +24,7 @@ covers:
 Part of [[guide/index]].
 
 Topics on this page:
-- **Orchestration**: [[#Reading uam]], [[#Acting through uam]], [[#Threads started by an agent]], [[#Messages between Threads]], [[#Subagents]], [[#Background tasks]]
+- **Orchestration**: [[#Reading uam]], [[#Acting through uam]], [[#Repository tool]], [[#Threads started by an agent]], [[#Messages between Threads]], [[#Subagents]], [[#Background tasks]]
 - **Interactive outputs**: [[#Charts]], [[#Forms]], [[#Cards (uam_surface)]], [[#Published pages]]
 - **Scheduled work**: [[#Routines]]
 
@@ -62,6 +63,44 @@ own (only the owner can force past that). Running a routine stays the
 owner's, because a run uses the routine's daily limit.
 `uam_ops_routes_test.go` fails when an owner write route has neither an
 agent op nor a listed reason to stay the owner's.
+
+## Repository tool
+
+**Settings → MCP servers → Give agents the repository tool** is off unless
+you turn it on. On, Threads opened or reopened afterwards get `uam_repo`, a
+read-only tool that answers in one call what an agent otherwise asks `git`
+and `go` for over several model calls. It takes no path: it reads the
+Thread's working folder and nothing else. It has three operations:
+
+- `state {since?}`: the branch with its upstream and how far ahead or behind
+  it is, origin's default branch and the merge-base with it, the status and
+  the diffstat of the working folder, the last 8 commits, the commits no
+  remote has, and the edits other Threads of the Project made to the files
+  this one changed (their edit-tool records, as `who_touched` reads them).
+- `checks {}`: the test, build, lint, vet and type-check commands this Thread
+  and the Project's other Threads ran, newest first, at most 20, each with
+  its outcome, exit status, duration and counts. This is the evidence UAM
+  keeps in memory per Thread, so a Thread whose record UAM has not read
+  since it started adds nothing.
+- `affected {since?}`: the changed files, the Go packages they are in, and
+  the narrowest `go test` command: the packages with tests that depend on a
+  changed package, a test's own imports included. A changed `go.mod` or
+  `go.sum` counts as every package; past 20 packages the command is
+  `go test ./...`. Only `.go` files map to packages. Other languages get the
+  changed files and no command.
+
+`since` is a commit, branch or tag. Without it, changes are read from the
+merge-base with origin's default branch, or from HEAD when the repository
+has none; uncommitted and untracked files always count.
+
+A UAM tool's calls skip Copilot's permission prompts, so the tool runs
+nothing of the project's: only read-only `git` commands, with hooks and
+external diff programs off, and `go list -mod=readonly`, which reads source
+without building or running it and gets 20 seconds. `go list` runs with the
+service's environment and may download a module or toolchain your Go
+settings allow. Every result stays under 7 KB, shortening its lists to fit,
+so it is never saved to a file. The tool's description adds about 250
+tokens to every request.
 
 ## Threads started by an agent
 
