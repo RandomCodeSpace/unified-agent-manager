@@ -248,6 +248,7 @@ function ComposerView({
     setFiles,
     uploads: attachments.uploads,
     setUploads: attachments.setUploads,
+    restoreUploads: attachments.restoreUploads,
     setBrowsing,
     setDismissed,
     textarea,
@@ -436,6 +437,7 @@ function ComposerView({
     if (atBudget && !answering && (!cmd || (cmd.name === ASIDE_COMMAND && !!cmd.args))) return 'The budget is reached';
     if (attachments.uploading) return 'Wait for the upload to finish';
     if (attachments.refused) return 'Remove the attachment that was refused';
+    if (attachments.modelRefusal) return attachments.modelRefusal;
     if (pickers.pendingCommand) return 'Wait for the command list to load';
     if (pickers.shapedCommand && pickers.commandsError && cmd?.name !== ASIDE_COMMAND)
       return 'Commands could not be loaded. Retry the command list.';

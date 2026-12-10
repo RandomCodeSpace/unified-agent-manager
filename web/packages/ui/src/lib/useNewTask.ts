@@ -133,22 +133,38 @@ export function useNewTask({
         refreshMeta();
       }
       sessionsUpdate(() => dispatch({ type: 'upsert_session', session: s }));
+      // Every file goes up, so one that fails costs none of the others; the stored ones wait in the draft.
+      const ups = await Promise.allSettled(first.uploads.map((u) => api.upload(s.id, u.file, () => {}).done));
       const sent: DraftAttachment[] = [];
+      const lost: string[] = [];
       let failed = '';
-      try {
-        for (const u of first.uploads) {
-          const a = await api.upload(s.id, u.file, () => {}).done;
+      ups.forEach((r, i) => {
+        const file = first.uploads[i].file;
+        if (r.status === 'fulfilled') {
           // The kind the service sniffed, not the name's: a draft kept after a failed Send shows it.
-          sent.push({ id: a.id, name: a.name, size: a.size ?? u.file.size, kind: kindOf(a.mime) });
+          sent.push({
+            id: r.value.id,
+            name: r.value.name,
+            size: r.value.size ?? file.size,
+            kind: kindOf(r.value.mime),
+          });
+          return;
         }
-        const extras = {
-          ...(first.files.length ? { files: first.files } : {}),
-          ...(sent.length ? { attachments: sent.map((a) => a.id) } : {}),
-        };
-        const sub = await api.prompt(s.id, first.text, newRequestId(), 'send', extras);
-        if (sub.status !== 'accepted' && sub.status !== 'queued') failed = sub.error || `the message was ${sub.status}`;
-      } catch (e) {
-        failed = describeError(e);
+        lost.push(file.name);
+        failed ||= `${file.name} did not upload: ${describeError(r.reason)}`;
+      });
+      if (!failed) {
+        try {
+          const extras = {
+            ...(first.files.length ? { files: first.files } : {}),
+            ...(sent.length ? { attachments: sent.map((a) => a.id) } : {}),
+          };
+          const sub = await api.prompt(s.id, first.text, newRequestId(), 'send', extras);
+          if (sub.status !== 'accepted' && sub.status !== 'queued')
+            failed = sub.error || `the message was ${sub.status}`;
+        } catch (e) {
+          failed = describeError(e);
+        }
       }
       if (failed) {
         try {
@@ -159,9 +175,12 @@ export function useNewTask({
         }
       }
       select(s.id);
+      // A browser file cannot be kept past this page, so the notice names each one to attach again.
       if (failed)
         setNotice(
-          `The thread was created, but its first message was not sent: ${failed}. The message is in its composer.`,
+          `The thread was created, but its first message was not sent: ${failed}. The message is in its composer${
+            lost.length ? `; attach ${lost.join(', ')} again` : ''
+          }.`,
         );
     },
     [select, meta, api, refreshMeta, dispatch, setNotice],

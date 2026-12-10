@@ -416,7 +416,9 @@ it, the agent gets its path and reads it with whatever tools the host has.
 Images and
 PDFs need a model that accepts them: Copilot reports this per model, `auto`
 is not checked, and the button says so when the Thread's model refuses
-either. Attachments go with the message, whether it is sent, queued or
+either; choosing such a model after attaching keeps the chips and Send says
+why. Pasting a spreadsheet range or a document selection pastes its text and
+attaches the files that came with it. Attachments go with the message, whether it is sent, queued or
 steered. A message can be only attachments (or, through the API, only
 file references), with no text; blank text beside them is not sent. A
 message with no text and nothing attached cannot be sent. In the

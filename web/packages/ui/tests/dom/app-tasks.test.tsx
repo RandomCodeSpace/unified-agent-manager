@@ -45,6 +45,37 @@ describe('new task', () => {
     expect(sent[0].body.attachments).toHaveLength(1);
   });
 
+  test('a first Send whose upload fails keeps the stored files in the draft and names the lost one', async () => {
+    const { user, mock } = renderApp();
+    onTestFinished(() => vi.restoreAllMocks());
+    const real = api.upload;
+    vi.spyOn(api, 'upload').mockImplementation((id, file, progress, model) =>
+      file.name === 'b.log'
+        ? { done: Promise.reject(new ApiError(507, 'disk full')), abort: () => {} }
+        : real(id, file, progress, model),
+    );
+    const side = await sidebar();
+    await user.click(side.getByRole('button', { name: 'New thread' }));
+    const palette = await screen.findByRole('dialog');
+    await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
+    await waitFor(() => expect(header().textContent).toBe('New thread'));
+    const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
+    await user.upload(input, [
+      new File(['first\n'], 'a.log', { type: 'text/plain' }),
+      new File(['second\n'], 'b.log', { type: 'text/plain' }),
+      new File(['third\n'], 'c.log', { type: 'text/plain' }),
+    ]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
+    expect(await screen.findByText(/b\.log did not upload: .*attach b\.log again\./)).toBeTruthy();
+    // The files that did upload, before and after the failed one, wait in the composer.
+    expect(await screen.findByRole('button', { name: 'Remove a.log' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove c.log' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove b.log' })).toBeNull();
+    expect(mock.received.filter((r) => r.route === 'prompt')).toHaveLength(0);
+  });
+
   test('Alt+N opens the palette; Escape closes it', async () => {
     const { user } = renderApp();
     await sidebar();

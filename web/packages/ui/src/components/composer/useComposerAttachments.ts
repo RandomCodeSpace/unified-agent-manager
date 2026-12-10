@@ -18,7 +18,7 @@ import {
   type Question,
   type SessionDetail,
 } from '../../api';
-import { LIMITS, checkUpload, fileKind, kindOf, mediaNote, type Kind } from '../../lib/attachments';
+import { LIMITS, checkUpload, fileKind, kindOf, mediaNote, mediaRefusal, type Kind } from '../../lib/attachments';
 import { type Draft } from '../../lib/drafts';
 import { type Pending } from '../Attachments';
 import { IMAGES_ONLY, hasFiles, sentence, storedUpload, type Answering, type NewTask } from './shared';
@@ -70,6 +70,15 @@ export function useComposerAttachments({
   const activeKinds = uploads.filter((u) => u.status !== 'error').map((u) => u.kind);
   const patch = (key: string, p: Partial<Pending>) =>
     setUploads((u) => u.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  // How each upload ended, by chip key: a chip parked while it uploaded (a question or Edit took the composer) comes back finished.
+  const [settled, setSettled] = useState<ReadonlyMap<string, (x: Pending) => Pending>>(() => new Map());
+  const settle = (key: string, end: (x: Pending) => Pending) => {
+    setSettled((m) => new Map(m).set(key, end));
+    setUploads((u) => u.map((x) => (x.key === key ? end(x) : x)));
+  };
+  /** Parked chips as their uploads ended meanwhile; one still running is patched live once it is back. */
+  const restoreUploads = (list: Pending[]) =>
+    list.map((x) => (x.status === 'uploading' ? (settled.get(x.key)?.(x) ?? x) : x));
   // Uploads still in flight; leaving the Task (this composer unmounts) cancels them.
   const inflight = useRef(new Set<() => void>());
   // A new Task's attachments wait here, by chip key, until its first Send uploads them; leaving it drops them.
@@ -126,27 +135,22 @@ export function useComposerAttachments({
           // The service sniffs the bytes: what it stored is the kind, whatever the name said (a text file named .png is text).
           // An image the name did not reveal has no thumbnail of its own yet; it shows the stored copy.
           const stored = kindOf(a.mime);
-          setUploads((u) =>
-            u.map((x) =>
-              x.key === key
-                ? {
-                    ...x,
-                    status: 'done',
-                    id: a.id,
-                    progress: 1,
-                    name: a.name,
-                    size: a.size ?? file.size,
-                    kind: stored,
-                    preview: stored === 'image' ? (x.preview ?? api.attachmentUrl(session.id, a.id)) : undefined,
-                    abort: undefined,
-                  }
-                : x,
-            ),
-          );
+          settle(key, (x) => ({
+            ...x,
+            status: 'done',
+            id: a.id,
+            progress: 1,
+            name: a.name,
+            size: a.size ?? file.size,
+            kind: stored,
+            preview: stored === 'image' ? (x.preview ?? api.attachmentUrl(session.id, a.id)) : undefined,
+            abort: undefined,
+          }));
         })
         .catch((e) => {
           if (isStatus(e, 0) && e.message === 'Upload cancelled') return;
-          patch(key, { status: 'error', error: sentence(describeError(e)), abort: undefined });
+          const error = sentence(describeError(e));
+          settle(key, (x) => ({ ...x, status: 'error', error, abort: undefined }));
         });
     }
     setUploads((u) => [...u, ...(pastedText === undefined ? next : next.map((n) => ({ ...n, text: pastedText })))]);
@@ -194,7 +198,8 @@ export function useComposerAttachments({
     if (locked) return;
     const pasted = Array.from(e.clipboardData.files);
     if (pasted.length) {
-      e.preventDefault();
+      // A spreadsheet range or a document selection carries its text beside an image of it: the text pastes too.
+      if (!e.clipboardData.types.includes('text/plain')) e.preventDefault();
       addFiles(pasted);
       return;
     }
@@ -211,6 +216,14 @@ export function useComposerAttachments({
   const attachReason = answering && !answerImages ? answerFirst : fullReason;
   const uploading = uploads.some((u) => u.status === 'uploading');
   const refused = uploads.some((u) => u.status === 'error');
+  // A model chosen after the chips finished may refuse them: Send says why, and the chips stay.
+  let modelRefusal = '';
+  let images = 0;
+  for (const u of uploads) {
+    if (u.status !== 'done') continue;
+    modelRefusal ||= mediaRefusal(u.kind, media, images, modelLabel) ?? '';
+    if (u.kind === 'image') images++;
+  }
   const attachmentIds = uploads.flatMap((u) => (u.status === 'done' && u.id ? [u.id] : []));
   const extras = {
     ...(files.length ? { files } : {}),
@@ -221,6 +234,7 @@ export function useComposerAttachments({
     fileInput,
     uploads,
     setUploads,
+    restoreUploads,
     dragging,
     gateNote,
     held,
@@ -232,6 +246,7 @@ export function useComposerAttachments({
     attachReason,
     uploading,
     refused,
+    modelRefusal,
     attachmentIds,
     extras,
   };
