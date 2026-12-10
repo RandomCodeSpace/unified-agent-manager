@@ -1,16 +1,26 @@
 import { ArrowUp, Check, CircleDot, TriangleAlert } from 'lucide-react';
-import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
-import { ApiError, describeError, offers, type DiskInfo, type WorktreeEntry, type Worktrees } from '../api';
+import {
+  ApiError,
+  describeError,
+  offers,
+  type CheckCommandFound,
+  type DiskInfo,
+  type Project,
+  type WorktreeEntry,
+  type Worktrees,
+} from '../api';
 import { cn } from '../lib/cn';
 import { percentFree, sizeText } from '../lib/worktrees';
 import { Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from './common';
-import { Field } from './TaskDefaults';
+import { Field, Row } from './TaskDefaults';
 import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { Chip } from './ui/chip';
 import { AlertDialog, useConfirm } from './ui/dialog';
 import { Input } from './ui/input';
+import { Switch } from './ui/switch';
 import { HelpTip } from './ui/tooltip';
 
 const RULE =
@@ -36,12 +46,13 @@ function worktreeSizeText(bytes: number): string {
  * Settings → Projects & worktrees (mock C, "storage first"): the folders new projects and worktrees go in, the disk
  * with its 10% line, the Thread worktrees biggest first with what removing each would lose, and the ones settling
  * removed on its own. `projectFolder` is the default project location's field, shown first in Folders; `branchPrefix` is
- * the branch prefix field (BranchPrefixField), shown in Branches.
+ * the branch prefix field (BranchPrefixField), shown in Branches; `checkGate` is the Check gate switch (CheckGateCard).
  */
 export function WorktreesSettings({
   projectFolder,
   branchPrefix,
-}: Readonly<{ projectFolder?: ReactNode; branchPrefix?: ReactNode }>) {
+  checkGate,
+}: Readonly<{ projectFolder?: ReactNode; branchPrefix?: ReactNode; checkGate?: CheckGateSwitch }>) {
   const api = useApi();
   const [list, setList] = useState<Worktrees | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +96,7 @@ export function WorktreesSettings({
           {branchPrefix}
         </section>
       )}
+      {checkGate && <CheckGateCard {...checkGate} />}
       {list.disk && <DiskCard disk={list.disk} worktrees={total} />}
       <WorktreeList list={list} total={total} measuring={measuring} onChanged={load} />
       {list.removed.length > 0 && <RemovedCard list={list} />}
@@ -94,6 +106,159 @@ export function WorktreesSettings({
         </Note>
       )}
     </>
+  );
+}
+
+type CheckGateSwitch = Readonly<{ on: boolean; saving: boolean; onChange: (on: boolean) => void }>;
+
+/**
+ * The Check gate card (mock 1B): its switch, then, while on, each Project's check command, found in its files or set
+ * here with Change or Set (empty goes back to the one found).
+ */
+export function CheckGateCard({ on, saving, onChange }: CheckGateSwitch) {
+  const api = useApi();
+  const { projects } = useContext(TaskList);
+  const [found, setFound] = useState<Record<string, CheckCommandFound> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Read again each time it is turned on: a Project's files may have changed.
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    api.checkCommands().then(
+      (f) => live && (setFound(f), setError(null)),
+      (e: unknown) => live && setError(describeError(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, on]);
+  return (
+    <section aria-label="Check gate" className={card}>
+      <Row
+        id="check-gate"
+        label="Check gate"
+        helpVisible
+        help="After a turn that edited files, UAM runs the Project's check command in the Thread's folder and sends the failures back to the agent, at most twice per message. Off by default."
+      >
+        <Switch
+          aria-label="Check gate"
+          aria-describedby="check-gate-help"
+          checked={on}
+          disabled={saving}
+          onCheckedChange={onChange}
+        />
+      </Row>
+      {on && error && (
+        <Note tone="error" role="alert">
+          Could not look for the check commands: {error}
+        </Note>
+      )}
+      {on && !error && (
+        <ul aria-label="Check commands">
+          {projects
+            .filter((p) => !p.scratch)
+            .map((p) => (
+              <CheckCommandRow key={p.id} project={p} found={found?.[p.id]} looking={!found} />
+            ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** One Project's check command: the one set here, else the one found and where, with Change or Set opening its field. */
+function CheckCommandRow({
+  project,
+  found,
+  looking,
+}: Readonly<{ project: Project; found?: CheckCommandFound; looking: boolean }>) {
+  const api = useApi();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const own = project.check_command;
+  const command = own ?? found?.command;
+  let where = 'No check command found; the gate skips this Project.';
+  if (own) where = 'Set here';
+  else if (found) where = `Found in ${found.found_in}`;
+  else if (looking) where = 'Looking for a check command…';
+  const save = (value: string) => {
+    // The found command typed back is no override: it keeps following the Project's files.
+    const next = !own && value === found?.command ? '' : value;
+    if (next === (own ?? '')) {
+      setDraft(null);
+      return;
+    }
+    setSaving(true);
+    api
+      .updateProject(project.id, { check_command: next })
+      .then(
+        () => {
+          setDraft(null);
+          setError(null);
+        },
+        (e: unknown) => setError(describeError(e)),
+      )
+      .finally(() => setSaving(false));
+  };
+  const fieldId = `check-command-${project.id}`;
+  const input = useRef<HTMLInputElement>(null);
+  const editing = draft !== null;
+  // Change or Set opened the field to type in.
+  useEffect(() => {
+    if (editing) input.current?.focus();
+  }, [editing]);
+  return (
+    <li className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-hairline py-3 last:pb-0">
+      <div className="flex min-w-0 flex-1 basis-48 flex-col">
+        <span className="truncate text-ui text-ink">{project.name}</span>
+        <span className="text-caption text-muted">{where}</span>
+      </div>
+      {draft === null ? (
+        <div className="flex min-w-0 items-center gap-2">
+          {command && <code className="truncate font-mono text-code-sm text-ink">{command}</code>}
+          <Button
+            variant="link"
+            aria-label={`${command ? 'Change' : 'Set'} the check command of ${project.name}`}
+            onClick={() => setDraft(command ?? '')}
+          >
+            {command ? 'Change' : 'Set'}
+          </Button>
+        </div>
+      ) : (
+        <form
+          className="flex min-w-0 flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!saving) save(draft.trim());
+          }}
+        >
+          <Input
+            id={fieldId}
+            aria-label={`Check command of ${project.name}`}
+            className="w-64 min-w-0 font-mono text-code-sm"
+            spellCheck={false}
+            autoComplete="off"
+            ref={input}
+            placeholder={found?.command ?? 'e.g. go test ./...'}
+            value={draft}
+            readOnly={saving}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <Button type="submit" variant="secondary" size="sm" disabled={saving}>
+            Save
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(null)}>
+            Cancel
+          </Button>
+        </form>
+      )}
+      {error && (
+        <Note tone="error" role="alert" className="basis-full">
+          {error}
+        </Note>
+      )}
+    </li>
   );
 }
 

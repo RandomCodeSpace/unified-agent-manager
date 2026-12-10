@@ -9,6 +9,7 @@ covers:
   - internal/web/create.go
   - internal/web/stage.go
   - internal/web/delete.go
+  - internal/web/check_gate.go
   - internal/web/projects.go
   - internal/web/badge.go
   - internal/web/import.go
@@ -145,7 +146,7 @@ history replay; the meter changes only when a fresh usage report arrives.
 |---|---|---|
 | `GET /api/projects` | – | `{"projects": [Project]}` |
 | `POST /api/projects` | `{"dir", "name"?}` | 201 `Project`; 400 not an absolute, existing directory; 409 `{"error", "project_id"}` when the directory has a Project |
-| `PATCH /api/projects/{id}` | `{"name"?, "branch_link"?, "output_style"?, "skills"?, "branch_prefix"?}` | `Project` (empty name resets to the directory's base name); 404 |
+| `PATCH /api/projects/{id}` | `{"name"?, "branch_link"?, "output_style"?, "skills"?, "branch_prefix"?, "check_command"?}` | `Project` (empty name resets to the directory's base name); 404 |
 | `DELETE /api/projects/{id}` | – | 204; 404; 409 while any of its Tasks is busy |
 | `POST /api/sessions` | `{"project_id", "provider", "model"?, "effort"?, "context_size"?, "name"?, "prompt"?, "request_id"?}` | 201 `SessionSummary`; 400 unknown project or invalid selection; 409 when the directory no longer exists. `workdir` is no longer accepted. |
 | `PATCH /api/sessions/{id}` | `{"name"?, "model"?, "effort"?, "context_size"?}` | `SessionSummary`; empty `name` shows the title again; 400 nothing to change or invalid selection; 409 selection change while a turn runs; 502 provider refused or did not confirm the selection |
@@ -322,6 +323,39 @@ written to `sessions.json`, and sends a `session` frame.
 | Method and path | Body | Result |
 |---|---|---|
 | `GET /api/sessions/{id}` | – | `SessionDetail` gains `seq`, `history` and `history_reason`; a Task whose conversation is not open answers `loading` at once, and a `history` event follows |
+
+## Check gate
+
+`check_gate.go` ([[guide/conversation#Check gate]]). With
+`Settings.check_gate` on, `applyTurnLocked` starts the gate when a turn
+ends completed, its timing finalized, and `turnFacts` holds an edit. The
+gate is open only while the Thread is active and completed, with no owner
+Stop held, no budget reached or wrap-up running, and an empty queue; it is
+checked again when the run ends. One run per Thread (`webSession.gate`).
+
+The command is `Project.check_command`, else `detectCheckCommand` in the
+Thread's folder (file reads only: Makefile `test` target, `package.json`
+test script with the lockfile's package manager, `go.mod`). It runs like a
+chart command: the owner's shell in its own process group, no input,
+`chartEnv` (no `UAM_*` variables), `checkGateTimeout` (10 minutes), the last
+256 KB of stdout and stderr kept. The note and the prompt carry
+`checkGateTail` (failing lines first, at most 4 KB); the failure words come
+from `gitLabFailureOf` and the counts from `countsOf`.
+
+The result is a `notice` item (``UAM ran `<command>` · …``), held in memory
+like UAM's other notices, timed 1 ms before the turn's end so it stays in
+that turn. A failure, while `gateRounds` is under `checkGateRounds` (2),
+queues a prompt with the `uam-gate-` request ID prefix (`isPeerRequest`:
+no ledger entry, not editable, dropped on restart) through the normal drain;
+its text starts `[uam] check gate: `, which the transcript shows no bubble
+for. A send of any other request ID cancels the run, and one not from UAM
+resets `gateRounds`; settling, archiving and deleting cancel it too.
+
+| Method and path | Body | Result |
+|---|---|---|
+| `GET /api/check-commands` | – | `{"<project id>": {"command", "found_in"}}` for each Project (not No Project) whose folder names a check command |
+| `PATCH /api/projects/{id}` | `{"check_command"}` | `Project` with `check_command`; `""` clears it; 400 over 1024 bytes, a backtick or a control character |
+| `PATCH /api/settings` | `{"check_gate": bool}` | `Settings`; `check_gate` is omitted while off |
 
 ## Task defaults for new Tasks
 

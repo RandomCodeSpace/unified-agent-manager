@@ -721,6 +721,9 @@ type WebProject struct {
 	// BranchPrefix starts the names of the branches uam makes for the
 	// Project's Threads; "" uses WebSettings.BranchPrefix.
 	BranchPrefix string `json:"branch_prefix,omitempty"`
+	// CheckCommand is the owner's check command for the check gate; ""
+	// uses the one found in the Project's files.
+	CheckCommand string `json:"check_command,omitempty"`
 	// Scratch marks No Project: each of its Threads runs in a folder of its
 	// own under UAM's config folder, and is deleted with that folder.
 	Scratch bool `json:"scratch,omitempty"`
@@ -844,6 +847,9 @@ type WebSettings struct {
 	// ToolPrograms lets agents call tools from a short program (the
 	// provider's programmatic tool calling). Off when absent.
 	ToolPrograms bool `json:"tool_programs,omitempty"`
+	// CheckGate runs a Project's check command after a turn that edited
+	// files and sends a failure back to the agent. Off when absent.
+	CheckGate bool `json:"check_gate,omitempty"`
 	// ThreadMessages lets Threads message each other (uam_send). Off when
 	// absent.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

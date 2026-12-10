@@ -375,6 +375,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	// A wake send no turn started from leaves nothing armed for this one.
 	s.wokeArm, s.wokeTook = in.woke, false
+	m.endCheckGateLocked(s, reqID)
 	s.setBase(StateWorking, "")
 	// Only an owner's action newer than the Stop gets here while it holds,
 	// and lifts it. What uam sends by itself lifts nothing.

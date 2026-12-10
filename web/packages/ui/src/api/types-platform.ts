@@ -725,6 +725,8 @@ export interface Settings {
   github_mcp?: boolean;
   /** Whether agents may call tools from a short program (the provider's programmatic tool calling); absent while off, the default. It changes for Tasks opened or reopened afterwards, and needs Copilot CLI 1.0.123 or newer. */
   tool_programs?: boolean;
+  /** Whether a turn that edited files has its Project's check command run, a failure going back to the agent up to twice per message (`check-gate-v1`); absent while off, the default. */
+  check_gate?: boolean;
   /** Whether Threads can message each other with `uam_send`; absent while off, the default. A Thread gets the tool when its conversation next opens. */
   thread_messages?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */

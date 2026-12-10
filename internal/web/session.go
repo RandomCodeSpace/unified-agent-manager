@@ -326,6 +326,10 @@ type webSession struct {
 	// childThreads is what this Thread's page shows of each Thread it
 	// started: the log childEventLocked keeps.
 	childThreads []store.WebChildThread
+	// gate is the check gate's running check, and gateRounds the failures
+	// it sent back since the owner's last message (check_gate.go).
+	gate       *checkGateRun
+	gateRounds int
 	// wokeArm names the started Threads a wake turn's send delivers the
 	// notes of, until that turn starts (turn_timing.go).
 	wokeArm []store.TurnWoke

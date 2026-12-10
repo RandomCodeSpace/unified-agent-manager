@@ -79,9 +79,11 @@ var sendTool = agentapi.HostTool{
 }
 
 // isPeerRequest reports a prompt uam sent for another agent, not the owner:
-// a peer message, its reply, or a creator's wake turn.
+// a peer message, its reply, a creator's wake turn, or the check gate's
+// prompt (check_gate.go).
 func isPeerRequest(reqID string) bool {
-	return strings.HasPrefix(reqID, peerRequestPrefix) || strings.HasPrefix(reqID, replyRequestPrefix) || strings.HasPrefix(reqID, wakeRequestPrefix)
+	return strings.HasPrefix(reqID, peerRequestPrefix) || strings.HasPrefix(reqID, replyRequestPrefix) || strings.HasPrefix(reqID, wakeRequestPrefix) ||
+		strings.HasPrefix(reqID, gateRequestPrefix)
 }
 
 // sendCall runs a uam_send call of the Task taskID.

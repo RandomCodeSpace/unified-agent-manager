@@ -1,0 +1,95 @@
+// The check gate (check_gate.go): its Settings card in Projects & worktrees, and its note in the transcript.
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { Item } from '../../src/api';
+import { Transcript } from '../../src/components/Transcript';
+import { renderApp } from './render';
+
+afterEach(() => vi.restoreAllMocks());
+
+const patched = (calls: Parameters<typeof window.fetch>[], url: string, body: string) =>
+  calls.some(([u, init]) => u === url && init?.method === 'PATCH' && init.body === body);
+
+describe('Check gate', () => {
+  test('is off by default; on, each Project shows its found command, and Set saves one', async () => {
+    const { user } = renderApp('#settings');
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await user.click(screen.getByRole('button', { name: 'Projects & worktrees', exact: true }));
+    const card = within(await screen.findByRole('region', { name: 'Check gate' }));
+    const toggle = card.getByRole('switch', { name: 'Check gate' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(card.queryByRole('list', { name: 'Check commands' })).toBeNull();
+    const fetch = vi.spyOn(window, 'fetch');
+    await user.click(toggle);
+    await waitFor(() => expect(patched(fetch.mock.calls, '/api/settings', '{"check_gate":true}')).toBe(true));
+    const rows = within(await card.findByRole('list', { name: 'Check commands' }));
+    await waitFor(() => expect(rows.getAllByRole('listitem')[0].textContent).toMatch(/Found in Makefile/));
+    const [first, second, third] = rows.getAllByRole('listitem').map((li) => within(li));
+    expect(first.getByText('make test')).toBeTruthy();
+    expect(first.getByRole('button', { name: 'Change the check command of unified-agent-manager' })).toBeTruthy();
+    expect(second.getByText('Found in package.json')).toBeTruthy();
+    expect(second.getByText('pnpm test')).toBeTruthy();
+    expect(third.getByText('No check command found; the gate skips this Project.')).toBeTruthy();
+    await user.click(third.getByRole('button', { name: 'Set the check command of notes-site' }));
+    const field = third.getByRole('textbox', { name: 'Check command of notes-site' });
+    expect(document.activeElement).toBe(field);
+    await user.type(field, 'go test ./...{Enter}');
+    await waitFor(() =>
+      expect(patched(fetch.mock.calls, '/api/projects/p3', '{"check_command":"go test ./..."}')).toBe(true),
+    );
+    await waitFor(() => expect(third.getByText('Set here')).toBeTruthy());
+    expect(third.getByText('go test ./...')).toBeTruthy();
+  });
+
+  test('a failed check is a note in the error tone with its output a click away; a pass is one line; the prompt has no bubble', async () => {
+    const prompt =
+      "[uam] check gate: uam ran `make test` in this thread's folder after your last turn, and it failed (exit 2; 3 passed, 2 failed).";
+    const items: Item[] = [
+      { id: 'u', kind: 'user', time: '2026-12-10T00:00:00Z', text: 'Add the retry to the queue drain.' },
+      { id: 'a', kind: 'assistant', time: '2026-12-10T00:00:05Z', text: 'Added a bounded retry and a test.' },
+      {
+        id: 'n1',
+        kind: 'notice',
+        time: '2026-12-10T00:00:06Z',
+        text: 'UAM ran `make test` · 2 failed · sent the failures back (1 of 2)\n\n```text\n--- FAIL: TestDrainRetry (0.01s)\n    queue_test.go:88: retries = 3, want 2\n```',
+      },
+      { id: 'u2', kind: 'user', time: '2026-12-10T00:00:10Z', text: prompt },
+      {
+        id: 'a2',
+        kind: 'assistant',
+        time: '2026-12-10T00:00:20Z',
+        text: 'Fixed the off-by-one; the check passes now.',
+      },
+      { id: 'n2', kind: 'notice', time: '2026-12-10T00:00:21Z', text: 'UAM ran `make test` · passed in 41s' },
+    ];
+    const view = render(
+      <Transcript
+        sessionId="s"
+        items={items}
+        interactions={[]}
+        subagents={[]}
+        live={false}
+        working={false}
+        provider="copilot"
+        workdir="/w"
+      />,
+    );
+    expect(view.queryByText(/\[uam\] check gate/)).toBeNull();
+    const failed = view.getByText('2 failed');
+    expect(failed.className).toMatch(/text-error/);
+    const line = failed.parentElement!;
+    expect(line.className).toMatch(/border-error/);
+    expect(line.textContent).toBe('UAM ranmake test·2 failed·sent the failures back (1 of 2)Show output');
+    const show = within(line).getByRole('button', { name: 'Show output' });
+    expect(show.getAttribute('aria-expanded')).toBe('false');
+    expect(view.queryByText(/retries = 3/)).toBeNull();
+    await userEvent.setup().click(show);
+    expect(view.getByText(/retries = 3, want 2/).tagName).toBe('PRE');
+    expect(view.getByText(/retries = 3, want 2/).textContent).not.toContain('```');
+    const passed = view.getByText('passed');
+    expect(passed.className).toMatch(/text-success/);
+    expect(passed.parentElement!.className).toMatch(/border-success/);
+    expect(passed.parentElement!.textContent).toBe('UAM ranmake test·passedin 41s');
+  });
+});

@@ -30,7 +30,7 @@ Server-side settings are persisted in `sessions.json` via `GET /api/settings` an
   - **Suggest replies**: enables Utility-model reply suggestions in the empty composer (see [[guide/conversation#Suggested reply]]).
   - **Suggest settling** (`suggest_settle`, on by default): marks a Thread whose last turn looks finished as ready to settle (see [[guide/threads#Settle suggestion]]). Under it, **Check finished threads every** (`settle_check_minutes`: 5, 15, 30 or 60 minutes, default 15) sets how often finished Threads are checked.
   - **High risk → Autopilot**: off by default; enables Autopilot execution mode in Threads (see [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default]]).
-- **Projects & worktrees**: default project location for Add project, default global branch prefix (`branch_prefix`), and worktree disk usage/cleanup (see [[guide/git-and-gitlab#Branches and worktrees]]).
+- **Projects & worktrees**: default project location for Add project, default global branch prefix (`branch_prefix`), and worktree disk usage/cleanup (see [[guide/git-and-gitlab#Branches and worktrees]]). **Check gate** (`check_gate`, off by default) runs a Project's check command after a turn that edited files and sends a failure back to the agent; while it is on, each Project shows its command and where it was found, with **Change** or **Set** to type one (empty goes back to the one found; see [[guide/conversation#Check gate]]).
 - **Archived**: lists archived Threads newest first with **Unarchive** (restores as Finished without starting a turn) and **Delete** (see [[guide/threads#Settle, archive, and delete]]).
 
 ## Models & AI

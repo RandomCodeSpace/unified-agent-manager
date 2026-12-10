@@ -22,6 +22,7 @@ import type { SessionSummary } from './types-session.ts';
 import type {
   BranchLinkDetection,
   BranchList,
+  CheckCommandFound,
   Configuration,
   ConfigurationDefinition,
   ConfigurationDraft,
@@ -78,13 +79,16 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
     updateProject: (
       id: string,
       body: {
-        name: string;
+        name?: string;
         branch_link?: string;
         output_style?: string;
         skills?: string[] | null;
         branch_prefix?: string;
+        check_command?: string;
       },
     ) => call<Project>('PATCH', `/api/projects/${enc(id)}`, body),
+    /** The check command found in each Project's folder, by Project ID; a Project with none is absent. */
+    checkCommands: () => call<Record<string, CheckCommandFound>>('GET', '/api/check-commands'),
     detectBranchLink: (id: string) => call<BranchLinkDetection>('POST', `/api/projects/${enc(id)}/branch-link/detect`),
     deleteProject: (id: string) => call<void>('DELETE', `/api/projects/${enc(id)}`),
     /** Subdirectories of an absolute directory; the service user's home without `path`. Dot-folders only with `hidden`; the 1,000 cap counts what is listed. */

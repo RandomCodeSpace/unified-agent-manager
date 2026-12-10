@@ -107,6 +107,8 @@ export interface Project {
   skills?: string[];
   /** What the names of its new Thread branches start with (`branch-prefix-v1`); absent uses `Settings.branch_prefix`. */
   branch_prefix?: string;
+  /** The check gate's command the owner set (`check-gate-v1`); absent uses the one found in the Thread's folder (`CheckCommandFound`). */
+  check_command?: string;
   /** No Project: each Thread runs in a new folder of its own under `dir` and is deleted with it. It cannot be renamed or removed; absent elsewhere. */
   scratch?: boolean;
 }
@@ -592,4 +594,10 @@ export interface Reference {
   source?: { item_id: string; time?: string };
   /** An ambiguous number's matches. */
   candidates?: { title: string; noun?: string; item_id?: string }[];
+}
+
+/** The check command found in a Project's folder (`GET /api/check-commands`), and the file that names it. */
+export interface CheckCommandFound {
+  command: string;
+  found_in: string;
 }

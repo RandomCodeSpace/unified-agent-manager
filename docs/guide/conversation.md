@@ -583,6 +583,31 @@ turn and pauses queued follow-ups. A paused queue
 sends nothing until you act on it. Resume sends the next message, at once
 if no turn is running. Removing a prompt or clearing the queue saves the cancellation before returning success.
 
+## Check gate
+
+With **Check gate** on (Settings → Projects & worktrees, off by default),
+a turn that completed and edited files has its Project's check command run
+in the Thread's folder. The command is the one set for the Project in
+Settings, else the one UAM finds there: a Makefile `test` target
+(`make test`), a `package.json` test script run by the package manager its
+lockfile names (`pnpm test`, `yarn test`, `bun run test`, else `npm test`),
+or a Go module (`go test ./...`). A Project with neither has no gate.
+
+The result is one line after the turn's sign-off: "UAM ran `make test` ·
+passed in 41s" on a green rule, or "UAM ran `make test` · 2 failed · sent
+the failures back (1 of 2)" on a red one, with **Show output** opening what
+the command printed (the failing lines first, at most 4 KB). A failure goes
+back to the agent as a message from UAM that starts the next turn; the note
+says so, and the message has no bubble of its own. Each of your messages
+gets at most two of them; a third failure is shown, not sent. A pass ends
+the gate.
+
+The gate does not run when the turn was stopped or failed, the Thread is
+settled or archived, its budget is reached, or a message of yours waits in
+the queue. Your next message, settling or deleting the Thread cancels a
+check still running. The command runs for at most 10 minutes, without
+UAM's own environment variables.
+
 ## Suggested reply
 
 When a turn completes with a reply that asks you

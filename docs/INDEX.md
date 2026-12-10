@@ -19,7 +19,7 @@ Query or fetch sections with `./scripts/docs`:
 | [[design/foundations]] | [docs/design/foundations.md](design/foundations.md) | 284 | current | Core visual principles, Light/Dark color system, typography scale, shell/side-panel layout, elevation, and shapes. | design, colors, typography, layout, elevation, shapes, badges, breakpoints |
 | [[design/motion-accessibility-csp]] | [docs/design/motion-accessibility-csp.md](design/motion-accessibility-csp.md) | 164 | current | Motion timings/springs, accessibility rules, CSP constraints, Do/Don't checklist, and iteration guide. | design, motion, accessibility, csp, do-dont, iteration |
 | [[design/shell-and-navigation]] | [docs/design/shell-and-navigation.md](design/shell-and-navigation.md) | 296 | current | Component specs for Sidebar, Home/loading states, Settings view, Thread header, and docked Terminal. | design, sidebar, home, settings, thread-header, terminal, navigation |
-| [[design/transcript]] | [docs/design/transcript.md](design/transcript.md) | 370 | current | Transcript design spec covering turns, rich replies, process notes, subagents, cards, receipts, and activity rows. | design, transcript, subagents, cards, receipts, rich-replies, activity |
+| [[design/transcript]] | [docs/design/transcript.md](design/transcript.md) | 371 | current | Transcript design spec covering turns, rich replies, process notes, subagents, cards, receipts, and activity rows. | design, transcript, subagents, cards, receipts, rich-replies, activity |
 
 ## Architecture (`docs/architecture/`)
 
@@ -28,7 +28,7 @@ Query or fetch sections with `./scripts/docs`:
 | [[architecture/composer-and-media]] | [docs/architecture/composer-and-media.md](architecture/composer-and-media.md) | 414 | current | Architecture notes for slash commands, file references, Copilot discovery, browser attachments, sandboxed Mermaid diagrams, and tool images. | architecture, slash-commands, attachments, diagrams, sandbox, csp, images |
 | [[architecture/safety-and-workspace]] | [docs/architecture/safety-and-workspace.md](architecture/safety-and-workspace.md) | 281 | current | Architecture notes for Allow all / Assisted permission modes, Project branch, listening beyond loopback, folder browsing, and opt-in web terminal. | architecture, permissions, allow-all, assisted, safety, git-branch, loopback, folders, terminal |
 | [[architecture/settings-and-usage]] | [docs/architecture/settings-and-usage.md](architecture/settings-and-usage.md) | 250 | current | Architecture notes for Settings persistence/events, Utility/Background AI titling, and usage/credits accounting. | architecture, settings, utility-model, usage, credits |
-| [[architecture/tasks-and-lifecycle]] | [docs/architecture/tasks-and-lifecycle.md](architecture/tasks-and-lifecycle.md) | 443 | current | Architecture notes for Projects, Project badges, Tasks, models, effort/context, task lifecycle, defaults, and importing previous sessions. | architecture, tasks, projects, badges, lifecycle, models, defaults, import |
+| [[architecture/tasks-and-lifecycle]] | [docs/architecture/tasks-and-lifecycle.md](architecture/tasks-and-lifecycle.md) | 477 | current | Architecture notes for Projects, Project badges, Tasks, models, effort/context, task lifecycle, defaults, and importing previous sessions. | architecture, tasks, projects, badges, lifecycle, models, defaults, import |
 | [[architecture/turns-and-subagents]] | [docs/architecture/turns-and-subagents.md](architecture/turns-and-subagents.md) | 380 | current | Architecture notes for steering/queueing messages, subagent stop/chat, tool calls/thinking/approvals in turns, and step times. | architecture, steer, queue, subagents, turns, tool-calls, approvals |
 
 ## Guides (`docs/guide/`)
@@ -38,7 +38,7 @@ Query or fetch sections with `./scripts/docs`:
 | [[guide/index]] | [docs/guide/index.md](guide/index.md) | 42 | current | Entry point and topic map for the uam web user guide. | web, guide, overview |
 | [[guide/agents-and-automation]] | [docs/guide/agents-and-automation.md](guide/agents-and-automation.md) | 679 | current | Agent tools in UAM: spawned Threads, inter-thread messages, subagents, charts, forms, cards, published pages, and routines. | agents, subagents, messages, charts, forms, cards, publish, routines |
 | [[guide/approvals-and-safety]] | [docs/guide/approvals-and-safety.md](guide/approvals-and-safety.md) | 319 | current | Approvals, questions, Allow all, Assisted, Autopilot, execution modes, git guard, and docked Terminal. | approvals, safety, allow-all, assisted, autopilot, git-guard, terminal |
-| [[guide/conversation]] | [docs/guide/conversation.md](guide/conversation.md) | 839 | current | Composer, replies, diagrams, file previews, attachments, commands, /btw, queueing, branch, rewind, edit, export, and receipts. | conversation, composer, btw, queue, rewind, edit, receipts, evidence |
+| [[guide/conversation]] | [docs/guide/conversation.md](guide/conversation.md) | 864 | current | Composer, replies, diagrams, file previews, attachments, commands, /btw, queueing, branch, rewind, edit, export, and receipts. | conversation, composer, btw, queue, rewind, edit, receipts, evidence |
 | [[guide/copilot]] | [docs/guide/copilot.md](guide/copilot.md) | 520 | current | GitHub Copilot sign-in, models, effort, agents, skills, configuration, custom models (BYOM), and MCP servers. | copilot, models, effort, skills, byom, mcp, configuration |
 | [[guide/getting-started]] | [docs/guide/getting-started.md](guide/getting-started.md) | 227 | current | Requirements, starting uam web, connecting over SSH/LAN, signing in, boot service, and installing as an app. | getting-started, install, sign-in, boot-service, pwa |
 | [[guide/git-and-gitlab]] | [docs/guide/git-and-gitlab.md](guide/git-and-gitlab.md) | 410 | current | Git branches and worktrees, Changes panel, revert safety, No Git handling, and GitLab integration. | git, worktrees, changes, revert, gitlab |
@@ -71,7 +71,7 @@ Query or fetch sections with `./scripts/docs`:
 | WikiLink | File | Lines | Status | Summary | Topics |
 |---|---|---:|---|---|---|
 | [[testing/overview]] | [docs/testing/overview.md](testing/overview.md) | 187 | current | Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack. | testing, e2e, playwright, aimock, coverage, vitest |
-| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | 370 | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
+| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | 372 | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
 
 ## Contributing & Releases
 

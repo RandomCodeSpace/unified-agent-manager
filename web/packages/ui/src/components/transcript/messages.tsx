@@ -16,7 +16,7 @@ import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import { Tip } from '../ui/tooltip';
-import { RESUME_WARNING, ResumeWarning, UAM_NOTES, UamNotes } from './childThread';
+import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UAM_NOTES, UamNotes } from './childThread';
 import { Copyable, SignOffSlotRef, type BranchReply } from './shared';
 import { ToolRow } from './tools';
 
@@ -352,6 +352,8 @@ export const Turn = memo(function Turn({
       if (item.clipped) return <ClippedMessage item={item} streaming={streaming} className={className} />;
       if (item.kind === 'notice' && UAM_NOTES.test(item.text ?? ''))
         return <UamNotes text={item.text ?? ''} className={className} />;
+      if (item.kind === 'notice' && CHECK_GATE.test(item.text ?? ''))
+        return <CheckGateNote text={item.text ?? ''} className={className} />;
       if (item.kind === 'notice' && RESUME_WARNING.test(item.text ?? ''))
         return <ResumeWarning text={item.text ?? ''} className={className} />;
       return item.kind === 'assistant'

@@ -106,7 +106,7 @@ func TestFreeBranchUsesTheGlobalAndTheProjectPrefix(t *testing.T) {
 		t.Fatalf("global prefix: branch %q, folder %q", global.Worktree.Branch, global.Worktree.Path)
 	}
 	own := "team-"
-	if _, err := ts.m.patchProject(project, nil, nil, nil, nil, &own); err != nil {
+	if _, err := ts.m.patchProject(project, nil, nil, nil, nil, &own, nil); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := ts.m.store.Load(); p.WebProjects[project].BranchPrefix != "team-" {
