@@ -1,9 +1,10 @@
 # uam: Surfaces: uam_surface
 
 `uam_surface` draws a live card in the conversation from A2UI v1.0 messages
-and returns at once. Use it for a card the owner acts on or one you update as
-work goes on, such as a build board or a review queue. Never for a static
-report: write Markdown. To ask and wait for answers, use `uam_form`.
+and returns at once. Prefer it to Markdown for structured data that changes
+or takes input: a multi-step job's progress, a table that fills in, a status
+board, a review queue, a choice with inputs. Keep Markdown for prose. To ask
+and wait for answers, use `uam_form`.
 
 Pass `messages`, applied in order, all or none. Each is
 `{"version":"1.0", <kind>: {...}}`:

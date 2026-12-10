@@ -61,7 +61,7 @@ const (
 var surfaceTool = agentapi.HostTool{
 	Name: surfaceToolName,
 	Description: "Draw or update an interactive card in this conversation from A2UI v1.0 messages (catalog " + surfaceCatalogID + "); it returns at once. " +
-		"Use it for a card the owner acts on or that you will keep updating, never for a static report (write Markdown). " +
+		"Prefer it to Markdown for structured data that changes or takes input: a multi-step job's progress, a table that fills in, a status board, a choice with inputs. Keep Markdown for prose. " +
 		"Read the uam skill's references/surfaces.md before the first call. A Button press comes back later as a prompt starting " + strings.TrimSpace(surfaceActionPrefix) + ". " +
 		"Once drawn, change values with updateDataModel at a path rather than redrawing.",
 	Parameters: toolSchema([]string{"messages"}, map[string]any{
