@@ -540,6 +540,9 @@ type WebState struct {
 	Outcome string `json:"outcome,omitempty"`
 	// Suggestions are the replies suggested after the last completed turn.
 	Suggestions *WebSuggestions `json:"suggestions,omitempty"`
+	// SettleVerdict is the decision model's verdict on the last completed
+	// turn, behind the "can be settled" suggestion.
+	SettleVerdict *WebSettleVerdict `json:"settle_verdict,omitempty"`
 	// SubagentLabels are the Utility model's short names of the Thread's
 	// subagents, by agent ID.
 	SubagentLabels map[string]string `json:"subagent_labels,omitempty"`
@@ -812,6 +815,9 @@ type WebSettings struct {
 	// SuggestReplies, when false, stops suggesting replies after a turn;
 	// absent means on.
 	SuggestReplies *bool `json:"suggest_replies,omitempty"`
+	// SuggestSettle, when false, stops suggesting that a Thread can be
+	// settled; absent means on.
+	SuggestSettle *bool `json:"suggest_settle,omitempty"`
 	// ToolsOnDemand, when false, gives every request the runtime's own lists
 	// of tool definitions and skill descriptions instead of keeping them out
 	// until the model searches for one; absent means on.

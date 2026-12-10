@@ -56,6 +56,8 @@ type SettingsPatch struct {
 	UtilityUnlimited  *bool
 	// SuggestReplies turns suggested replies on or off.
 	SuggestReplies *bool
+	// SuggestSettle turns the "can be settled" suggestion on or off.
+	SuggestSettle *bool
 	// ToolsOnDemand turns loading tools and skills on demand on or off.
 	ToolsOnDemand         *bool
 	CompactionThreshold   **int
@@ -351,6 +353,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.SuggestReplies != nil {
 		next.SuggestReplies = suggestSetting(*p.SuggestReplies)
 	}
+	if p.SuggestSettle != nil {
+		next.SuggestSettle = suggestSetting(*p.SuggestSettle)
+	}
 	if p.ToolsOnDemand != nil {
 		next.ToolsOnDemand = suggestSetting(*p.ToolsOnDemand)
 	}
@@ -369,7 +374,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !slices.Equal(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && !gitLabHostsChanged {
+	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -402,6 +407,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.UtilityDailyLimit = next.UtilityDailyLimit
 		cfg.WebSettings.UtilityUnlimited = next.UtilityUnlimited
 		cfg.WebSettings.SuggestReplies = next.SuggestReplies
+		cfg.WebSettings.SuggestSettle = next.SuggestSettle
 		cfg.WebSettings.ToolsOnDemand = next.ToolsOnDemand
 		cfg.WebSettings.CompactionThreshold = next.CompactionThreshold
 		cfg.WebSettings.HiddenModels = withProviders(cfg.WebSettings.HiddenModels, hidden)

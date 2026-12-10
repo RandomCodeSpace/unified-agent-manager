@@ -361,14 +361,14 @@ hash, and the cache holds those hashes and no text of them.
 
 Every call UAM makes on the Utility model (Thread titles, subagent names,
 suggested replies, memory notes, diagram graphs, and configuration drafts;
-plus Decision API calls for CI failure kinds) counts
+plus Decision API calls for CI failure kinds and settle suggestions) counts
 against a daily limit and is logged. Settings → Models & AI → **Background AI** shows
 today's calls against the limit, the limit itself, and the log behind
 **Show log** (collapsed until opened, and read only while
 open), newest first and grouped by day with each day's totals: calls, failures,
 skipped calls, tokens in and out, and AI credits. Each entry has the time,
 what it was for ("Thread title", "Subagent name", "Suggested replies",
-"Memory notes", "Diagram graph", "Configuration draft", "CI failure kind";
+"Memory notes", "Diagram graph", "Configuration draft", "CI failure kind", "Settle suggestion";
 older versions also logged "Held request review", "Merge request description", "Subagent summary",
 "Thread done check", "Outcome line", and `decision-suggest-reply`), the
 Thread (a click opens

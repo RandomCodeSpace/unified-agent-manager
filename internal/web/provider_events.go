@@ -242,6 +242,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		})
 	}
 	m.outcomeTurnLocked(s, turn.State, turn.Completion)
+	s.settleTurn(turn.State)
 	if turn.State != agentapi.TurnWorking {
 		s.provRunning = false
 	} else if !s.provRunning || s.provGen != s.gen {

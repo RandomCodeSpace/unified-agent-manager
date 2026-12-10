@@ -1432,6 +1432,19 @@ export function SettingsView({
             />
           </Row>
           <Row
+            id="suggest-settle"
+            label="Suggest settling"
+            help="Marks a thread as ready to settle when its last turn looks finished and nothing waits on you. The decision model judges each finished turn once; nothing is settled for you."
+          >
+            <Switch
+              aria-label="Suggest settling"
+              aria-describedby="suggest-settle-help"
+              checked={settings.suggest_settle !== false}
+              disabled={saving}
+              onCheckedChange={(suggest_settle) => void save({ suggest_settle })}
+            />
+          </Row>
+          <Row
             id="thread-messages"
             label="Threads can message each other"
             help="Threads get a tool to message another thread; its final reply comes back the same way. You allow the first message of each pair, link pairs with an unattended thread, and allow more after 6 deliveries. An open thread gets the tool only after its conversation reopens."
