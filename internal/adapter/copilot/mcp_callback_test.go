@@ -53,17 +53,15 @@ func TestMCPCallbackDelegatesLoginAndCompletionToSDK(t *testing.T) {
 	}
 }
 
-func TestMCPCallbackUnsupportedIsEffectFreeAndExact(t *testing.T) {
+func TestMCPCallbackFailureIsEffectFreeAndSanitized(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name        string
-		err         error
-		unsupported bool
+		name string
+		err  error
 	}{
-		{"method absent", &copilot.RPCError{Code: -32601, Message: "Method not found"}, true},
-		{"ordinary failure", &copilot.RPCError{Code: -32000, Message: "Method not found in configuration; code=private-code&state=private-state"}, false},
-		{"lookalike text", errors.New("Method not found code=private-code&state=private-state"), false},
-		{"timeout", context.DeadlineExceeded, false},
+		{"RPC failure", &copilot.RPCError{Code: -32000, Message: "Method not found in configuration; code=private-code&state=private-state"}},
+		{"lookalike text", errors.New("Method not found code=private-code&state=private-state")},
+		{"timeout", context.DeadlineExceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := openWeb(t)
@@ -71,7 +69,7 @@ func TestMCPCallbackUnsupportedIsEffectFreeAndExact(t *testing.T) {
 			s := &callbackSession{mcpSwitchSession: &mcpSwitchSession{fakeSession: h.fs}, loginError: tc.err}
 			c.sess = s
 			_, err := c.MCPSignInCallback(context.Background(), "notes", false, "https://uam.example/api/mcp/oauth/callback")
-			if err == nil || errors.Is(err, agentapi.ErrUnsupported) != tc.unsupported || strings.Contains(err.Error(), "private-code") || strings.Contains(err.Error(), "private-state") || s.completeRequest != nil {
+			if err == nil || errors.Is(err, agentapi.ErrUnsupported) || strings.Contains(err.Error(), "private-code") || strings.Contains(err.Error(), "private-state") || s.completeRequest != nil {
 				t.Fatalf("login classification/sanitization=%v", err)
 			}
 		})

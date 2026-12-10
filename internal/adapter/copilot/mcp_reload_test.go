@@ -3,7 +3,6 @@ package copilot
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -28,18 +27,15 @@ func (s *reloadSession) ReloadCustomizations(context.Context) (*rpc.Customizatio
 func TestMCPReloadCustomizationsReportsFailuresWithoutDisconnect(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name        string
-		result      *rpc.CustomizationsReloadResult
-		err         error
-		want        string
-		unsupported bool
+		name   string
+		result *rpc.CustomizationsReloadResult
+		err    error
+		want   string
 	}{
 		{name: "success", result: &rpc.CustomizationsReloadResult{}},
 		{name: "warnings", result: &rpc.CustomizationsReloadResult{Warnings: []string{"optional skill omitted"}}},
 		{name: "partial component errors", result: &rpc.CustomizationsReloadResult{Errors: []string{"MCP could not reload"}}, want: "MCP could not reload"},
 		{name: "failed outcome", result: &rpc.CustomizationsReloadResult{Outcomes: []rpc.CustomizationReloadOutcome{{Subsystem: "mcp", Status: "failed"}}}, want: "mcp"},
-		{name: "method absent", err: &copilot.RPCError{Code: -32601, Message: "Method not found"}, unsupported: true},
-		{name: "wrapped method absent", err: fmt.Errorf("RPC: %w", &copilot.RPCError{Code: -32601, Message: "Method not found"}), unsupported: true},
 		{name: "ordinary RPC failure", err: &copilot.RPCError{Code: -32000, Message: "Method not found in MCP config"}, want: "Method not found in MCP config"},
 		{name: "untyped lookalike", err: errors.New("Method not found"), want: "Method not found"},
 		{name: "nil result", want: "empty"},
@@ -54,8 +50,8 @@ func TestMCPReloadCustomizationsReportsFailuresWithoutDisconnect(t *testing.T) {
 				t.Fatal("conversation does not support customization reload")
 			}
 			err := r.ReloadCustomizations(context.Background())
-			if errors.Is(err, agentapi.ErrUnsupported) != tc.unsupported || (tc.want == "" && !tc.unsupported && err != nil) || (tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want))) {
-				t.Fatalf("reload=%v want=%q unsupported=%t", err, tc.want, tc.unsupported)
+			if errors.Is(err, agentapi.ErrUnsupported) || (tc.want == "" && err != nil) || (tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want))) {
+				t.Fatalf("reload=%v want=%q", err, tc.want)
 			}
 			if fs.calls != 1 || fs.disconnected || len(h.fc.resume) != 0 {
 				t.Fatalf("calls=%d disconnected=%t resumes=%d", fs.calls, fs.disconnected, len(h.fc.resume))
@@ -67,13 +63,11 @@ func TestMCPReloadCustomizationsReportsFailuresWithoutDisconnect(t *testing.T) {
 func TestMCPReloadCustomizationsReprovesHostToolsOnTheNextTurn(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name        string
-		err         error
-		unsupported bool
+		name string
+		err  error
 	}{
 		{name: "success"},
 		{name: "partial failure", err: errors.New("MCP failed after skills reloaded")},
-		{name: "unsupported", err: &copilot.RPCError{Code: -32601, Message: "Method not found"}, unsupported: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conv, fs, tools := openProved(t, &fakeClient{})
@@ -83,8 +77,8 @@ func TestMCPReloadCustomizationsReprovesHostToolsOnTheNextTurn(t *testing.T) {
 			c := conv.(*conversation)
 			c.sess = &reloadSession{fakeSession: fs, result: &rpc.CustomizationsReloadResult{}, err: tc.err}
 			_ = c.ReloadCustomizations(context.Background())
-			if ready := toolsAnswer(t, tools, "after reload"); ready != tc.unsupported {
-				t.Fatalf("host tools ready=%t after reload, unsupported=%t", ready, tc.unsupported)
+			if toolsAnswer(t, tools, "after reload") {
+				t.Fatal("host tools ready after reload")
 			}
 			if err := c.Send(context.Background(), agentapi.Prompt{Text: "next turn"}); err != nil || !toolsAnswer(t, tools, "after next turn") {
 				t.Fatalf("next turn did not reprove host tools: %v", err)
