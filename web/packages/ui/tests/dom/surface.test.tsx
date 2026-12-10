@@ -942,6 +942,34 @@ describe('the card in the transcript', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('ab');
   });
 
+  test('a taken press keeps the values it sent, and a reload shows them as the server keeps them', async () => {
+    const user = userEvent.setup();
+    const components = [
+      { id: 'root', component: 'Column', children: ['name', 'go'] },
+      { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/name' } },
+      {
+        id: 'go',
+        component: 'Button',
+        child: 'go-label',
+        action: { event: { name: 'go', context: { name: { '@path': '/name' } } } },
+      },
+      text('go-label', 'Go'),
+    ];
+    // The server keeps the sent value without a new version, so the page that pressed sends its next press as it is.
+    const stored = [surfaceOf(components, { name: 'a' }, 1)];
+    const api = client(() => Promise.resolve(stored.shift() ?? surfaceOf(components, { name: 'ab' }, 1)));
+    vi.mocked(api.surfaceAction).mockResolvedValue({ request_id: 'r', status: 'queued', time: '' });
+    const { unmount } = render(mount(api, 1));
+    await user.type(await screen.findByLabelText('Name'), 'b');
+    await user.click(screen.getByRole('button', { name: 'Go' }));
+    expect(vi.mocked(api.surfaceAction).mock.calls[0][1]).toMatchObject({ version: 1, context: { name: 'ab' } });
+    await screen.findByText('Sent to the agent');
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('ab');
+    unmount();
+    render(mount(api, 1));
+    await waitFor(() => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('ab'));
+  });
+
   test('an unsent edit survives a failed refresh and the one after it', async () => {
     const user = userEvent.setup();
     const components = [{ id: 'root', component: 'TextField', label: 'Name', value: { '@path': '/name' } }];

@@ -576,6 +576,57 @@ func TestSurfaceActionFieldLabels(t *testing.T) {
 	}
 }
 
+// A taken press writes the values its card's inputs sent into the stored
+// data model, bumps the version and sends a surface event, so a reload
+// shows them; a literal or a value not bound to an input is not written.
+func TestSurfaceActionKeepsSentValues(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	card := surfaceCreate("load", `{"id":"root","component":"Column","children":["users","traces","done","run"]},
+ {"id":"users","component":"TextField","label":"Concurrent users","value":{"@path":"/form/users"}},
+ {"id":"traces","component":"CheckBox","label":"Record traces","value":{"@path":"/traces"}},
+ {"id":"done","component":"Progress","value":{"@path":"/done"}},
+ {"id":"run","component":"Button","child":"run_label","action":{"event":{"name":"run","context":{"users":{"@path":"/form/users"},"traces":{"@path":"/traces"},"done":{"@path":"/done"},"env":"staging"}}}},
+ {"id":"run_label","component":"Text","text":"Run"}`)
+	data := `{"version":"1.0","updateDataModel":{"surfaceId":"load","value":{"traces":false,"done":10}}}`
+	if res := callSurface(t, conv, "c1", string(surfaceArgs(card, data))); res.Failed {
+		t.Fatal(res.Text)
+	}
+	before, err := m.TaskSurface(sum.ID, "c1")
+	noErr(t, err)
+	sub, _, err := m.Subscribe(sum.ID)
+	noErr(t, err)
+	defer m.Unsubscribe(sub)
+	for len(sub.ch) > 0 {
+		<-sub.ch
+	}
+	if _, err := m.surfaceAction(sum.ID, SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: before.Version,
+		Context: json.RawMessage(`{"users":"250","traces":true,"done":99,"env":"staging"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := m.TaskSurface(sum.ID, "c1")
+	noErr(t, err)
+	got, _ := json.Marshal(after.DataModel)
+	if after.Version != before.Version || string(got) != `{"done":10,"form":{"users":"250"},"traces":true}` {
+		t.Fatalf("stored v%d %s, was v%d", after.Version, got, before.Version)
+	}
+	// The page that pressed already shows the values: no surface event, and
+	// its next press on the same version is still taken.
+	for len(sub.ch) > 0 {
+		if f := nextFrame(t, sub); f.event == "surface" {
+			t.Fatalf("a press sent a surface event: %+v", f.data)
+		}
+	}
+	if _, err := m.surfaceAction(sum.ID, SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: before.Version,
+		Context: json.RawMessage(`{"users":"1"}`)}); err != nil {
+		t.Fatalf("a second press on the same version: %v", err)
+	}
+	if again, _ := m.TaskSurface(sum.ID, "c1"); again.Version != before.Version || again.DataModel["form"].(map[string]any)["users"] != "1" {
+		t.Fatalf("second press stored v%d %v", again.Version, again.DataModel)
+	}
+}
+
 // releaseCard is the mock's release notes card, which uses the six media,
 // icon, modal and date components, so the validator and the React mock agree.
 func releaseCard(t *testing.T) json.RawMessage {

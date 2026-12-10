@@ -174,6 +174,56 @@ test('a uam_surface press keeps what was asked and answered in view after the ag
   expect(sent).toContain('"fields":{"users":"Concurrent users"}');
 });
 
+test('a card press keeps the values it sent on the card after a reload', async ({ page, project, model }) => {
+  const surface = (...messages: object[]) => ({ messages: messages.map((m) => ({ version: '1.0', ...m })) });
+  model.toolRound(
+    'draw the settings card',
+    [
+      {
+        id: 'call_settings',
+        name: 'uam_surface',
+        arguments: surface(
+          { createSurface: { surfaceId: 'settings', catalogId: 'urn:uam:catalog:v1', dataModel: { traces: false } } },
+          {
+            updateComponents: {
+              surfaceId: 'settings',
+              components: [
+                { id: 'root', component: 'Column', children: ['title', 'users', 'traces', 'run'] },
+                { id: 'title', component: 'Text', text: 'Load test settings', variant: 'title' },
+                { id: 'users', component: 'TextField', label: 'Concurrent users', value: { '@path': '/users' } },
+                { id: 'traces', component: 'CheckBox', label: 'Record traces', value: { '@path': '/traces' } },
+                {
+                  id: 'run',
+                  component: 'Button',
+                  child: 'run_label',
+                  variant: 'primary',
+                  action: {
+                    event: { name: 'run', context: { users: { '@path': '/users' }, traces: { '@path': '/traces' } } },
+                  },
+                },
+                { id: 'run_label', component: 'Text', text: 'Run' },
+              ],
+            },
+          },
+        ),
+      },
+    ],
+    'Card drawn.',
+  );
+  model.reply('[uam_surface action]', 'Running it.');
+
+  await startThread(page, project, 'draw the settings card');
+  const conv = conversation(page);
+  const card = conv.getByRole('region', { name: 'Load test settings' });
+  await card.getByRole('textbox', { name: /^Concurrent users/ }).fill('250');
+  await card.getByRole('checkbox', { name: 'Record traces' }).check();
+  await card.getByRole('button', { name: 'Run' }).click();
+  await expect(conv.getByText('Running it.')).toBeVisible();
+  await page.reload();
+  await expect(card.getByRole('textbox', { name: /^Concurrent users/ })).toHaveValue('250');
+  await expect(card.getByRole('checkbox', { name: 'Record traces' })).toBeChecked();
+});
+
 test('an invalid uam_form shows nothing, and the agent is told why', async ({ page, project, model }) => {
   model.toolRound(
     'show a broken form',

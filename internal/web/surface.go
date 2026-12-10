@@ -61,7 +61,7 @@ const (
 var surfaceTool = agentapi.HostTool{
 	Name: surfaceToolName,
 	Description: "Draw or update an interactive card in this conversation from A2UI v1.0 messages (catalog " + surfaceCatalogID + "); it returns at once. " +
-		"Use it for a card the owner acts on or that you will keep updating, never for a static report (write Markdown). " +
+		"Prefer it to Markdown for structured data that changes or takes input: a multi-step job's progress, a table that fills in, a status board, a choice with inputs. Keep Markdown for prose. " +
 		"Read the uam skill's references/surfaces.md before the first call. A Button press comes back later as a prompt starting " + strings.TrimSpace(surfaceActionPrefix) + ". " +
 		"Once drawn, change values with updateDataModel at a path rather than redrawing.",
 	Parameters: toolSchema([]string{"messages"}, map[string]any{
@@ -692,7 +692,9 @@ func (m *Manager) surfaceAction(taskID string, a SurfaceAction) (Submission, err
 		return ""
 	}
 	var fields map[string]string
-	for k := range ctx {
+	// keep is each sent value an input of the card shows, by its path.
+	keep := map[string]any{}
+	for k, v := range ctx {
 		p := bound(declared[k])
 		if p == "" {
 			continue
@@ -701,6 +703,10 @@ func (m *Manager) surfaceAction(taskID string, a SurfaceAction) (Submission, err
 		for _, c := range s.Components {
 			if bound(c["value"]) != p {
 				continue
+			}
+			switch c["component"] {
+			case "TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput":
+				keep[p] = v
 			}
 			if l := strings.TrimSpace(surfaceString(s.DataModel, c["label"], a.BasePath)); l != "" {
 				if fields == nil {
@@ -725,7 +731,50 @@ func (m *Manager) surfaceAction(taskID string, a SurfaceAction) (Submission, err
 			return Submission{}, err
 		}
 	}
-	return m.Submit(taskID, PromptRequest{Text: surfaceActionPrefix + string(line), RequestID: reqID, Mode: ModeQueue})
+	sub, err := m.Submit(taskID, PromptRequest{Text: surfaceActionPrefix + string(line), RequestID: reqID, Mode: ModeQueue})
+	if err == nil && len(keep) > 0 && (sub.Status == SubmissionAccepted || sub.Status == SubmissionQueued) {
+		m.keepSurfaceValues(taskID, a, keep)
+	}
+	return sub, err
+}
+
+// keepSurfaceValues writes the input values a taken press sent into its
+// card's data model at their paths, so the card shows them after a reload.
+// The version stays: the page that pressed already shows these values, and a
+// bump would refuse its next press until it refetched. A card the agent
+// changed since the press keeps the agent's values; a failure is logged, as
+// the press itself is already queued.
+func (m *Manager) keepSurfaceValues(taskID string, a SurfaceAction, keep map[string]any) {
+	m.surfaceMu.Lock()
+	t, err := m.readSurfaces(taskID)
+	var s *surface
+	if err == nil {
+		s = t.byID(a.SurfaceID)
+	}
+	if s == nil || s.Deleted || s.Version != a.Version {
+		m.surfaceMu.Unlock()
+		return
+	}
+	var errs surfaceErrs
+	for p, v := range keep {
+		data, err := setPointer(s.DataModel, p, v)
+		model, ok := data.(map[string]any)
+		if err != nil || !ok {
+			errs.add("set %q: %v", p, err)
+			continue
+		}
+		s.DataModel = model
+	}
+	checkSurface(&errs, s)
+	if len(errs) == 0 {
+		err = writePrivateJSON(m.uploadRoot(), m.surfacesPath(taskID), t)
+	} else {
+		err = errors.New(strings.Join(errs, "; "))
+	}
+	m.surfaceMu.Unlock()
+	if err != nil {
+		log.Warn("keep the card's sent values failed", "session", taskID, "surface", a.SurfaceID, "error", err)
+	}
 }
 
 func (s *Server) surfaceRoutes(mux *http.ServeMux) {
