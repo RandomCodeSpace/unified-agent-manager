@@ -625,7 +625,7 @@ func readDefaultBranch(ctx context.Context, dir string) string {
 
 // refreshBranches re-reads the branch of each Project in ids, or of every
 // Project when there are none, and publishes each Project whose branch,
-// origin's default branch, or whether it has git views, changed; the Threads of those Projects get the
+// origin's default branch or web address, or whether it has git views, changed; the Threads of those Projects get the
 // branch of their own folder, a worktree's included. Unless force, a branch
 // read within branchTTL is kept. Git runs outside mu, for all folders at
 // once, so a listing waits at most about branchTimeout however many there
@@ -663,6 +663,7 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 	}
 	branches := make(map[string]read, len(folders))
 	defaults := make(map[string]string, len(dirs))
+	origins := make(map[string]string, len(dirs))
 	var (
 		wg sync.WaitGroup
 		mu sync.Mutex
@@ -672,6 +673,12 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 			name := readDefaultBranch(ctx, dir)
 			mu.Lock()
 			defaults[dir] = name
+			mu.Unlock()
+		})
+		wg.Go(func() {
+			web := originWebURL(ctx, dir)
+			mu.Lock()
+			origins[dir] = web
 			mu.Unlock()
 		})
 	}
@@ -699,8 +706,8 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 		}
 		r := branches[dir]
 		m.branchAt[id] = time.Now()
-		if p.Branch != r.branch || p.NoGit != r.noGit || p.DefaultBranch != defaults[dir] {
-			p.Branch, p.NoGit, p.DefaultBranch = r.branch, r.noGit, defaults[dir]
+		if p.Branch != r.branch || p.NoGit != r.noGit || p.DefaultBranch != defaults[dir] || p.originWeb != origins[dir] {
+			p.Branch, p.NoGit, p.DefaultBranch, p.originWeb = r.branch, r.noGit, defaults[dir], origins[dir]
 			m.publishProjectLocked(*p)
 		}
 	}

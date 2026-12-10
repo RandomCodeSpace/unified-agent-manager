@@ -85,6 +85,8 @@ export interface Project {
   charts?: number;
   /** An https address with `{branch}` where the branch name goes, detected from origin or set in Edit project; '' once cleared (no link), absent until detected. */
   branch_link?: string;
+  /** The Project's page on the web (https), from its branch link, else its origin remote; absent when the server knows neither, and from older servers. */
+  web_url?: string;
   /** The output style its Threads use (`output-style-v1`): a library name or `PROVIDER_STYLE`; absent uses the default. */
   output_style?: string;
   /** The skills its new Threads are offered (`thread-skills-v1`), besides uam's own; absent offers every skill. */
