@@ -23,6 +23,15 @@ func TestTrailSiblingAndTurnScope(t *testing.T) {
 	if got := m.preToolUse(t.Context(), caller, use).Context; got != "" {
 		t.Fatalf("repeat=%q", got)
 	}
+	// A subagent has not seen the note the main agent got.
+	sub := use
+	sub.AgentID = "agent-1"
+	if got := m.preToolUse(t.Context(), caller, sub).Context; got != want {
+		t.Fatalf("subagent=%q", got)
+	}
+	if got := m.preToolUse(t.Context(), caller, sub).Context; got != "" {
+		t.Fatalf("subagent repeat=%q", got)
+	}
 	caller.turnStart = now.Add(time.Second)
 	if got := m.preToolUse(t.Context(), caller, use).Context; got != want {
 		t.Fatalf("next turn=%q", got)

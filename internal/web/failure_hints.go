@@ -90,7 +90,7 @@ func (m *Manager) patchHint(s *webSession, use agentapi.ToolUse, failure string)
 	}
 	now := m.now()
 	for _, p := range trailPaths(use) {
-		if !strings.Contains(failure, p) || s.trailTurn.Equal(s.turnStart) && s.trailPaths[p] {
+		if !strings.Contains(failure, p) || s.trailTurn.Equal(s.turnStart) && s.trailPaths[[2]string{use.AgentID, p}] {
 			continue
 		}
 		since := s.turnStart
