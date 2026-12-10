@@ -1,5 +1,7 @@
 import {
   Suspense,
+  useEffect,
+  useState,
   lazy,
   type KeyboardEvent,
   type MouseEvent,
@@ -18,7 +20,7 @@ import {
   type SessionDetail,
   type SessionSummary,
 } from '../../api';
-import { UNKNOWN_FAILURE_SENTENCE, type FailureWords } from '../../lib/failure';
+import { UNKNOWN_FAILURE_SENTENCE, retryText, type FailureWords } from '../../lib/failure';
 import { SurfaceVersions } from '../../lib/surface';
 import { rerunRequest, type InterruptedCall } from '../../lib/transcript';
 import { type HistoryRequest } from '../../state';
@@ -420,9 +422,17 @@ export function TaskConversation({
         )}
         {session.state === 'failed' && (
           <div className="flex flex-col gap-1">
-            <Note tone="error" role="alert">
-              {why?.sentence ?? UNKNOWN_FAILURE_SENTENCE}
-            </Note>
+            {/* While UAM waits to continue the turn, the notice counts down instead of asking you to send again; it is no alert then, so the count is not read out each second. */}
+            {session.retry ? (
+              <Note tone="error">
+                {`${why?.cause ?? 'Stopped with an error'}. `}
+                <RetryCountdown retry={session.retry} />
+              </Note>
+            ) : (
+              <Note tone="error" role="alert">
+                {why?.sentence ?? UNKNOWN_FAILURE_SENTENCE}
+              </Note>
+            )}
             {failureDetail && (
               <details className="text-caption text-muted">
                 <Summary>Details</Summary>
@@ -434,4 +444,14 @@ export function TaskConversation({
       </div>
     </section>
   );
+}
+
+/** "Retrying in 28s (1 of 3)", counted down each second. */
+function RetryCountdown({ retry }: Readonly<{ retry: NonNullable<SessionDetail['retry']> }>) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return <>{retryText(retry, now)}.</>;
 }

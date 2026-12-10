@@ -243,6 +243,9 @@ type Settings struct {
 	// CheckGate runs a Project's check command after a turn that edited
 	// files (check_gate.go); omitted while off, the default.
 	CheckGate bool `json:"check_gate,omitempty"`
+	// FailureRetry continues a turn that failed on a rate limit or a full
+	// context by itself (failure_retry.go); omitted while off, the default.
+	FailureRetry bool `json:"failure_retry,omitempty"`
 	// ThreadMessages lets Threads message each other with uam_send
 	// (messages.go); omitted while off, the default.
 	ThreadMessages bool `json:"thread_messages,omitempty"`
@@ -534,6 +537,9 @@ type SessionSummary struct {
 	// authorization, policy, quota, rate_limit, context_limit or query), or
 	// other. Omitted when the failure has none, as when it could not open.
 	FailureKind string `json:"failure_kind,omitempty"`
+	// Retry is the continuation uam will send to the failed turn
+	// (failure_retry.go); omitted when none is pending.
+	Retry *FailureRetry `json:"retry,omitempty"`
 }
 
 // TurnActivity is the open conversation's live activity in its running

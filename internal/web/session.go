@@ -330,6 +330,11 @@ type webSession struct {
 	// it sent back since the owner's last message (check_gate.go).
 	gate       *checkGateRun
 	gateRounds int
+	// retry is the pending continuation of the failed turn, retryTimer
+	// sends it, and retries counts those sent in a row (failure_retry.go).
+	retry      *FailureRetry
+	retryTimer *time.Timer
+	retries    int
 	// wokeArm names the started Threads a wake turn's send delivers the
 	// notes of, until that turn starts (turn_timing.go).
 	wokeArm []store.TurnWoke

@@ -112,3 +112,12 @@ export function failureNoticeItem(
   }
   return null;
 }
+
+/** A pending continuation of the failed turn as the failure notice says it: "Retrying in 2m (1 of 3)". */
+export function retryText(retry: NonNullable<SessionSummary['retry']>, now: number): string {
+  const secs = Math.ceil((Date.parse(retry.at) - now) / 1000);
+  let when = 'now';
+  if (secs >= 60) when = `in ${Math.ceil(secs / 60)}m`;
+  else if (secs > 0) when = `in ${secs}s`;
+  return `Retrying ${when} (${retry.attempt} of ${retry.of})`;
+}

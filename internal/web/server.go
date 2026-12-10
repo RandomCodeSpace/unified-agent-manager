@@ -841,6 +841,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "check_gate must be true or false")
 				return
 			}
+		case "failure_retry":
+			patch.FailureRetry = new(bool)
+			if json.Unmarshal(raw, patch.FailureRetry) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "failure_retry must be true or false")
+				return
+			}
 		case "tool_programs":
 			patch.ToolPrograms = new(bool)
 			if json.Unmarshal(raw, patch.ToolPrograms) != nil || string(raw) == "null" {

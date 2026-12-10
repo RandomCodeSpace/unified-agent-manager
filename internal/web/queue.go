@@ -62,6 +62,8 @@ func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, 
 		return Submission{}, newError(http.StatusConflict, "the queue is full (%d prompts)", maxQueue)
 	}
 	before := m.summaryLocked(s)
+	// The owner's new message replaces a pending continuation.
+	m.cancelRetryLocked(s, reqID)
 	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, stopMark: in.stopMark}
 	s.queue = append(s.queue, q)
 	s.queueChanged = true

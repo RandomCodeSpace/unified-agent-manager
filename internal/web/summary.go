@@ -43,7 +43,7 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 		Ask: s.pendingAsk(), EventAt: s.eventAt, Compacting: s.compacting && s.conv != nil, CompactingBackground: s.compactingBackground && s.conv != nil, CompactThreshold: s.openCompactAt(), CompactFirstAt: s.compactFirstFrom(),
 		Diff:       s.diff,
 		GitPending: m.gitPending[m.pendingTop[s.workdir]],
-		RerunOf:    s.rerunOf, Outcome: s.outcome, SettleSuggestion: m.settleSuggestionLocked(s), SettleCheck: s.settleCheckResult(), StopReason: s.shownStopReason(), FailureKind: string(s.failKind),
+		RerunOf:    s.rerunOf, Outcome: s.outcome, SettleSuggestion: m.settleSuggestionLocked(s), SettleCheck: s.settleCheckResult(), StopReason: s.shownStopReason(), FailureKind: string(s.failKind), Retry: s.retry,
 		ForkOf: forkOf, ForkUserItemID: forkUser, NotStarted: s.fork != nil && s.base == StateClosed && len(s.turnTimings) == 0, Rewind: s.rewindSummary(),
 		Branch:            s.branch,
 		TitlePending:      s.titling || s.titleWait != nil,

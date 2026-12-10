@@ -286,6 +286,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		s.stopReason, s.stopBy = "", ""
 		// The whole turn is over, steers included: the queue may go on.
 		m.kickDrainLocked(s)
+		s.retries = 0
 	case agentapi.TurnCancelled:
 		code, detail := s.stopCause(turn.Reason)
 		if detail == "" && turn.Error != "" {
@@ -308,6 +309,10 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		s.stopReason, s.stopBy = "", ""
 		m.pauseQueueLocked(s)
 		m.kickSignedOutLocked(s, detail)
+		// A weekly limit does not lift within the retries' waits.
+		if turn.Failure == nil || !strings.Contains(turn.Failure.Code, "weekly") {
+			m.scheduleRetryLocked(s)
+		}
 	}
 	if finalizedTiming != nil {
 		m.kickTurnChangesLocked(s, *finalizedTiming)

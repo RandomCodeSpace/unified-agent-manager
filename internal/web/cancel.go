@@ -57,6 +57,7 @@ func (m *Manager) cancelBecause(id, by, reason string) (SessionSummary, error) {
 	tree := &stopBranch{session: root}
 	if by == stopOwner {
 		tree = m.ownerStopTreeLocked(root)
+		m.cancelRetryLocked(root, "")
 	}
 	m.mu.Unlock()
 	stopped, err := m.stopBranch(tree, by, reason)

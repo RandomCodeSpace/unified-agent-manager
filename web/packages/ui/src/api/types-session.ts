@@ -148,6 +148,8 @@ export interface SessionSummary {
     | 'context_limit'
     | 'query'
     | 'other';
+  /** The continuation UAM sends the failed turn at `at`, the `attempt`-th of `of` in a row (`failure-retry-v1`); absent when none is pending. */
+  retry?: { at: string; attempt: number; of: number };
   queued?: number;
   state: SessionState;
   state_detail?: string;

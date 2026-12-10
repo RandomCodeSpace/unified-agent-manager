@@ -28,7 +28,7 @@ export const SETTINGS_GROUPS = [
         label: 'Conversation',
         blurb: 'What Enter does while a thread runs, suggested replies, messages between threads, and Autopilot.',
         keywords:
-          'composer enter send now after this turn queue steer suggest suggested replies message messages messaging uam_send threads each other peer link allow deny keyboard autopilot high risk unattended execution mode goal',
+          'composer enter send now after this turn queue steer suggest suggested replies message messages messaging uam_send threads each other peer link allow deny keyboard autopilot high risk unattended execution mode goal retry failed turns rate limit context full',
       },
       {
         id: 'worktrees',

@@ -900,7 +900,7 @@ function pageSummary({
   const customNoun = customCount === 1 ? 'model' : 'models';
   return {
     'new-tasks': newThreadsSummary(taskDefaults, defaultModel),
-    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'} · Autopilot ${settings.autopilot ? 'on' : 'off'}`,
+    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'} · Autopilot ${settings.autopilot ? 'on' : 'off'} · Retry failed turns ${settings.failure_retry ? 'on' : 'off'}`,
     models: meta
       ? `${menuModels.filter((m) => !settings.hidden_models?.[m.owner]?.includes(m.id)).length} of ${menuModels.length} in the menus`
       : undefined,
@@ -1482,6 +1482,19 @@ export function SettingsView({
               checked={!!settings.thread_messages}
               disabled={saving}
               onCheckedChange={(thread_messages) => void save({ thread_messages })}
+            />
+          </Row>
+          <Row
+            id="failure-retry"
+            label="Retry failed turns"
+            help="When a turn fails on a rate limit, UAM tells the agent to continue after 30 seconds, then 2 and 5 minutes, at most 3 times in a row; when the context is full, it compacts and continues once. It never sends your message again. Your next message, Stop or settling cancels a retry that waits."
+          >
+            <Switch
+              aria-label="Retry failed turns"
+              aria-describedby="failure-retry-help"
+              checked={!!settings.failure_retry}
+              disabled={saving}
+              onCheckedChange={(failure_retry) => void save({ failure_retry })}
             />
           </Row>
           {repliesPaused && (

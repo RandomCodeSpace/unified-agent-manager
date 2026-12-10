@@ -993,6 +993,7 @@ export const SUMMARY_KEYS = Object.keys({
   compact_first_at: 1,
   stop_reason: 1,
   failure_kind: 1,
+  retry: 1,
   queued: 1,
   state: 1,
   state_detail: 1,

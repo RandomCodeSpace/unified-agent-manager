@@ -2,8 +2,9 @@
 // uses "Error" consistently, and offers the real fix before Resend for known causes.
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { retryText } from '../../src/lib/failure';
 import * as data from '../../src/mock/data';
-import { log, openTask } from './render';
+import { log, openTask, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -89,4 +90,48 @@ test('a failure with no known cause uses the Error vocabulary, folds detail into
   expect(within(details).getByText('Provider process exited (code 1)')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Sign in again|Check account/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'Resend last prompt' })).toBeTruthy();
+});
+
+test('a pending retry counts down in the failure notice instead of asking to send again', async () => {
+  withFailed((t) => {
+    t.failure_kind = 'rate_limit';
+    t.state_detail = '429 too many requests';
+    t.items = t.items.filter((i) => i.kind !== 'notice');
+    t.retry = { at: new Date(Date.now() + 90_000).toISOString(), attempt: 1, of: 3 };
+  });
+  await openTask('t4');
+  const notice = await log().findByText(/^Rate limit reached\. Retrying in 2m \(1 of 3\)\.$/);
+  // No alert while it counts: the count is not read out each second.
+  expect(notice.closest('[role="alert"]')).toBeNull();
+  expect(screen.queryByText(/send your message again/)).toBeNull();
+});
+
+test('Retry failed turns is off by default and saves on', async () => {
+  const { user } = renderApp('#settings');
+  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
+  const toggle = await screen.findByRole('switch', { name: 'Retry failed turns' });
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
+    /never sends your message again/,
+  );
+  const fetch = vi.spyOn(window, 'fetch');
+  await user.click(toggle);
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(
+        ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"failure_retry":true}',
+      ),
+    ).toBe(true),
+  );
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+});
+
+test('retryText counts seconds under a minute, whole minutes above, and "now" once due', () => {
+  const at = Date.parse('2026-12-10T09:00:00Z');
+  const retry = { at: new Date(at).toISOString(), attempt: 2, of: 3 };
+  expect(retryText(retry, at - 28_500)).toBe('Retrying in 29s (2 of 3)');
+  expect(retryText(retry, at - 120_000)).toBe('Retrying in 2m (2 of 3)');
+  expect(retryText(retry, at - 61_000)).toBe('Retrying in 2m (2 of 3)');
+  expect(retryText(retry, at + 1)).toBe('Retrying now (2 of 3)');
 });
