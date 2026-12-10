@@ -107,7 +107,7 @@ describe('a draft Thread', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Switch the branch' })).toBeNull());
     expect(screen.getByRole('button', { name: 'Branch New branch' })).toBeTruthy();
     await sendRefused(user, create, 'Start the parser work');
-    expect(create.mock.calls[0][0].place).toEqual({ mode: 'branch' });
+    expect(create.mock.calls[0][0].place).toEqual({ mode: 'branch', about: 'Start the parser work' });
   });
 
   test('an existing local or remote branch is switched to by the first message, and the @ picker lists it', async () => {
@@ -161,7 +161,12 @@ describe('a draft Thread', () => {
       `origin/${FOLDER}`,
     );
     await send(user, 'Try the new parser');
-    expect(create.mock.calls[0][0].place).toEqual({ mode: 'worktree', base: FOLDER, remote: true });
+    expect(create.mock.calls[0][0].place).toEqual({
+      mode: 'worktree',
+      base: FOLDER,
+      remote: true,
+      about: 'Try the new parser',
+    });
     // Once it exists: the worktree icon and the branch it started from; its own branch is in the name and tip.
     const wt = await screen.findByLabelText(new RegExp(`^Worktree from ${FOLDER}, branch uam/[0-9a-f]{8}$`));
     expect(wt.textContent).toBe(FOLDER);
@@ -201,6 +206,7 @@ describe('a draft Thread', () => {
       mode: 'worktree',
       base: shown.slice('origin/'.length),
       remote: true,
+      about: 'Fetch and branch',
     });
   });
 

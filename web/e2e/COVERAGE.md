@@ -274,7 +274,7 @@ mind map.
 | WSP-23 | **Edit and resend** rewinds to before the prompt, then sends the edited text once | none | spec: workspace-rewind.spec.ts |
 | WSP-24 | A new Thread placed in **New worktree** gets `git worktree add -b uam/<slug>` at `<repo>/.worktrees/<branch slug>` | routines.test.mjs | spec: workspace-worktrees.spec.ts |
 | WSP-25 | `worktreeBaseRef` (repository `.github/copilot/settings*.json`, then the user's) and `worktreePathTemplate` (user… | none | spec: workspace-worktrees.spec.ts |
-| WSP-26 | **New branch** (`uam/<8 hex>`) and **Switch** in the Project folder | none | spec: workspace-git-place.spec.ts |
+| WSP-26 | **New branch** (`uam/<key words of the first message>`) and **Switch** in the Project folder | none | spec: workspace-git-place.spec.ts |
 | WSP-27 | Settle or Archive of a Thread with its own unsaved git work asks first ("Settle…", counts, first 3 files, **Open… | none | spec: workspace-worktrees.spec.ts |
 | WSP-28 | Using a settled worktree Thread again (Reopen + message, or Run again) brings the worktree back from its branch,… | none | spec: workspace-worktrees.spec.ts |
 | WSP-29 | Branch from here on a worktree Thread makes a new worktree on a new branch at the source's commit, carrying its… | none | spec: workspace-worktrees.spec.ts |
@@ -311,6 +311,7 @@ mind map.
 | WSP-67 | Each branch menu lists only the branches it can use: none checked out in another worktree, not the folder's own branch for a new worktree, no remote branch whose name a local branch has | place-foot.test.tsx, place_options_test.go | spec: workspace-place-options.spec.ts |
 | WSP-68 | Settings → Projects & worktrees shows no **Remove** for a worktree whose Thread is working, that is off its Thread's branch, that git has locked or no longer reads; counts commits as not pushed only in a repository with a remote; and shows the folder for new worktrees with nothing to change it | worktrees-settings.test.tsx, worktree_cleanup_test.go | spec: workspace-place-options.spec.ts |
 | WSP-69 | Deleting a worktree Thread deletes the branch UAM made for it when git takes it as fully merged (`git branch -d`), whether the worktree goes then or went on settling; a branch with a commit found nowhere else stays; **Remove** does the same for a worktree no Thread has | branch_cleanup_test.go | spec: workspace-place-options.spec.ts |
+| WSP-70 | UAM names a new branch and its worktree folder itself, from the first message: its key words at once, or the Utility model's 2 to 4 word name within 3 seconds when the message holds more; a taken name gets `-2`; the name never changes afterwards | branch_name_test.go, place-foot.test.tsx | spec: workspace-worktrees.spec.ts, workspace-git-place.spec.ts |
 | SET-01 | The sidebar gear opens Settings over the main pane with `#settings` in the URL; × or Esc closes it and the Thread… | settings.test.tsx | spec: nav-shell.spec.ts, shell-nav.spec.ts |
 | SET-02 | The rail lists the pages by group; Find a setting filters pages by words and Enter opens the first; a page mounts on… | settings.test.tsx, settings-groups.test.tsx | spec: settings-nav.spec.ts |
 | SET-03 | At phone width the rail is a list showing each page's current values; opening a page moves focus to its back button… | settings.test.tsx | spec: settings-nav.spec.ts |

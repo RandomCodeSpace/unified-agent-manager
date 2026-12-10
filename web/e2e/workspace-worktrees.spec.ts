@@ -28,8 +28,8 @@ test("a Thread in a new worktree works on its own uam/ branch, and the Project f
   await expect(conversation(page).getByText('Worked in the worktree.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  expect(tree.branch).toMatch(/^uam\//);
-  expect(path.dirname(tree.path)).toBe(`${workdir}/.worktrees`);
+  // The branch and its folder share the name made from the first message's key words.
+  expect(tree).toEqual({ path: `${workdir}/.worktrees/uam-work-worktree`, branch: 'uam/work-worktree' });
   expect(fs.readFileSync(path.join(tree.path, 'where.txt'), 'utf8').trim()).toBe(tree.path);
   expect(fs.readFileSync(path.join(tree.path, 'b.txt'), 'utf8')).toBe('w\n');
   expect(fs.existsSync(path.join(workdir, 'b.txt'))).toBe(false);

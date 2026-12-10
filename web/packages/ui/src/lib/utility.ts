@@ -13,6 +13,7 @@ const PURPOSES: Record<string, string> = {
   'mr-description': 'Merge request description',
   'memory-notes': 'Memory notes',
   'subagent-label': 'Subagent name',
+  'branch-name': 'Branch name',
   'suggest-replies': 'Suggested replies',
   // Made only by older versions; their calls stay in the 30-day log.
   'decision-suggest-reply': 'Suggested replies',

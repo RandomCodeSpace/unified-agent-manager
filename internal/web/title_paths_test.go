@@ -279,7 +279,7 @@ func TestWorktreeBranchKeepsItsNameWhenTheTitleArrives(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum.Worktree.Branch != "uam/please-look-at-the-parser-crash" {
+	if sum.Worktree.Branch != "uam/parser-crash" {
 		t.Fatalf("branch = %q", sum.Worktree.Branch)
 	}
 	waitUntil(t, "the model's title", func() bool { return summaryOf(t, m, sum.ID).Title == "Fix the parser" })

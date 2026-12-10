@@ -246,7 +246,7 @@ func TestStartedThreadSwitchesTheFolder(t *testing.T) {
 	}
 	waitUntil(t, "branch named", func() bool {
 		got, _ := ts.m.Summary(sum.ID)
-		return got.Branch == "uam/fix-the-parser" && headOf(t, repo) == "uam/fix-the-parser"
+		return got.Branch == "uam/fix-parser" && headOf(t, repo) == "uam/fix-parser"
 	})
 	for _, bad := range []string{`{"mode":"worktree"}`, `{"mode":"current"}`, `{"mode":"switch"}`} {
 		if code, _, no := post(sum.ID, bad); code != http.StatusBadRequest {

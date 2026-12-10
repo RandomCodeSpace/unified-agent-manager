@@ -33,8 +33,6 @@ const (
 	placeWorktree = "worktree"
 	// placeSwitch checks out an existing branch in the Project's folder.
 	placeSwitch = "switch"
-	// maxSlugBytes caps the title part of a branch name and a folder name.
-	maxSlugBytes = 48
 	// maxBranchRefs caps GET /api/projects/{id}/branches.
 	maxBranchRefs    = 500
 	codeBranchBusy   = "branch_busy"
@@ -58,6 +56,10 @@ type PlaceRequest struct {
 	// new branch from origin's copy of its base branch, fetched first.
 	Branch string `json:"branch,omitempty"`
 	Remote bool   `json:"remote,omitempty"`
+	// About is what the Thread is for, in the owner's words: the first
+	// message of a Thread the browser creates before it sends that message.
+	// It only names the branch a place makes (workName).
+	About string `json:"about,omitempty"`
 }
 
 // WorktreeInfo is the worktree a Thread runs in and the branch made for it,
@@ -188,28 +190,6 @@ func validBase(base string) bool {
 		strings.IndexFunc(base, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
 }
 
-// slug is text as lower-case letters, digits and single hyphens, at most
-// maxSlugBytes long; "" when nothing of it is left.
-func slug(text string) string {
-	var b strings.Builder
-	hyphen := false
-	for _, r := range strings.ToLower(text) {
-		if r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
-			if hyphen && b.Len() > 0 {
-				b.WriteByte('-')
-			}
-			hyphen = false
-			b.WriteRune(r)
-			if b.Len() >= maxSlugBytes {
-				break
-			}
-			continue
-		}
-		hyphen = true
-	}
-	return strings.TrimRight(b.String(), "-")
-}
-
 // maxWorktreeRoots caps the earlier worktrees folders kept listed.
 const maxWorktreeRoots = 20
 
@@ -319,8 +299,9 @@ func inGitRepo(ctx context.Context, dir string) bool {
 // makePlace makes the branch, or the branch and the worktree, a new Thread
 // of the Project in dir asked for, and returns the Thread's folder, its
 // place, and the function that takes them back if the Thread is not made.
-// Without a place the Thread runs in dir as it is.
-func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequest, hint string) (string, *store.WebPlace, func(), error) {
+// Without a place the Thread runs in dir as it is. A branch it makes is
+// named from text (workName).
+func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequest, text string, typed bool) (string, *store.WebPlace, func(), error) {
 	none := func() {}
 	if req == nil || req.Mode == "" || req.Mode == placeCurrent {
 		return project.Dir, nil, none, nil
@@ -345,10 +326,15 @@ func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequ
 	if req.Mode == placeWorktree && req.Branch != "" {
 		return m.existingWorktree(ctx, project, repo, req.Branch, req.Remote)
 	}
-	if req.Mode == placeWorktree {
-		return m.makeNewWorktree(ctx, project, repo, hint, req.Base, req.Remote)
+	// Named before any lock is taken: the Utility model may be asked.
+	if !typed && req.About != "" {
+		text = req.About
 	}
-	branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), hint)
+	name := m.workName(ctx, project.ID, text, typed)
+	if req.Mode == placeWorktree {
+		return m.makeNewWorktree(ctx, project, repo, name, req.Base, req.Remote)
+	}
+	branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), name)
 	if err != nil {
 		return "", nil, none, err
 	}
@@ -363,13 +349,13 @@ var beforeMakeWorktree func(branch string)
 // worktrees.ops (taken before mu, never under it), so concurrent Threads
 // cannot pick the same name. If git still reports the branch exists (another
 // process), it retries once with a fresh name.
-func (m *Manager) makeNewWorktree(ctx context.Context, project Project, repo *gitRepo, hint, base string, remote bool) (string, *store.WebPlace, func(), error) {
+func (m *Manager) makeNewWorktree(ctx context.Context, project Project, repo *gitRepo, name, base string, remote bool) (string, *store.WebPlace, func(), error) {
 	none := func() {}
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
 	prefix := m.branchPrefix(project.ID)
 	for attempt := range 2 {
-		branch, err := freeBranch(ctx, repo, prefix, hint)
+		branch, err := freeBranch(ctx, repo, prefix, name)
 		if err != nil {
 			return "", nil, none, err
 		}
@@ -393,23 +379,31 @@ func isBranchExistsError(err error) bool {
 }
 
 // freeBranch is a new branch name no local or remote branch has yet:
-// <prefix><slug of hint>, with random hex digits added when that is taken
-// or hint leaves no slug. The name is final: uam never renames it, as the
+// <prefix><name>, then <prefix><name>-2 to -9 while that is taken, then
+// with random hex digits; unnamedWork and hex digits when name is "" (the
+// text named nothing). The name is final: uam never renames it, as the
 // Copilot CLI never renames the branches it makes for worktrees, and a new
-// prefix setting leaves it as it is.
-func freeBranch(ctx context.Context, repo *gitRepo, prefix, hint string) (string, error) {
-	want := slug(hint)
-	if want != "" && branchFree(ctx, repo, prefix+want) {
-		return prefix + want, nil
+// prefix setting or a renamed Thread leaves it as it is.
+func freeBranch(ctx context.Context, repo *gitRepo, prefix, name string) (string, error) {
+	if name != "" {
+		for n := 1; n <= maxNameTail; n++ {
+			branch := prefix + name
+			if n > 1 {
+				branch += "-" + strconv.Itoa(n)
+			}
+			if branchFree(ctx, repo, branch) {
+				return branch, nil
+			}
+		}
 	}
 	for range 4 {
-		var b [4]byte
+		var b [2]byte
 		if _, err := rand.Read(b[:]); err != nil {
 			return "", fmt.Errorf("generate branch name: %w", err)
 		}
-		name := prefix + strings.TrimPrefix(want+"-"+hex.EncodeToString(b[:]), "-")
-		if branchFree(ctx, repo, name) {
-			return name, nil
+		branch := prefix + cmp.Or(name, unnamedWork) + "-" + hex.EncodeToString(b[:])
+		if branchFree(ctx, repo, branch) {
+			return branch, nil
 		}
 	}
 	return "", newError(http.StatusConflict, "could not find a free branch name")
@@ -770,7 +764,7 @@ func (m *Manager) branchWorktree(ctx context.Context, project Project, source st
 			return "", nil, "", none, newError(http.StatusConflict, "Branch from here can't carry changes inside submodules or nested repositories: %s", clipRunes(displaytext.Sanitize(strings.Join(paths, ", ")), maxDetailRunes))
 		}
 	}
-	folder, place, undo, err := m.makeNewWorktree(ctx, project, repo, hint, start, false)
+	folder, place, undo, err := m.makeNewWorktree(ctx, project, repo, givenName(hint), start, false)
 	if err != nil {
 		return "", nil, "", none, err
 	}
@@ -1306,8 +1300,8 @@ func (s *webSession) holdsFolderLocked() bool {
 }
 
 // SwitchBranch switches the branch of the folder the started Thread id runs
-// in, which every Thread there shares: to a new branch uam/<8 hex digits>
-// that takes the Thread's title (mode branch), or to an existing branch
+// in, which every Thread there shares: to a new branch named from the key
+// words of the Thread's name or title (mode branch), or to an existing branch
 // (mode switch). The rules of checkSwitch hold, the Thread itself included.
 func (m *Manager) SwitchBranch(ctx context.Context, id string, req PlaceRequest) (SessionSummary, error) {
 	if req.Mode != placeBranch && req.Mode != placeSwitch {
@@ -1348,7 +1342,7 @@ func (m *Manager) SwitchBranch(ctx context.Context, id string, req PlaceRequest)
 			return SessionSummary{}, err
 		}
 	} else {
-		branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), hint)
+		branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), givenName(hint))
 		if err != nil {
 			return SessionSummary{}, err
 		}

@@ -63,7 +63,7 @@ func TestCreateInNewWorktree(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	sum, _ := worktreeThread(t, ts, repo, "feature")
 	branch := sum.Worktree.Branch
-	if !strings.HasPrefix(branch, "uam/") || len(branch) != len("uam/")+8 || sum.Branch != branch {
+	if !strings.HasPrefix(branch, "uam/thread-") || len(branch) != len("uam/thread-")+4 || sum.Branch != branch {
 		t.Fatalf("branch = %q, summary branch %q", branch, sum.Branch)
 	}
 	want := filepath.Join(ts.m.worktreeRoot, filepath.Base(repo), strings.ReplaceAll(branch, "/", "-"))
@@ -354,25 +354,25 @@ func TestWorktreeBranchIsNamedOnceFromTheThread(t *testing.T) {
 	project := addProject(t, ts.m, repo)
 	sum, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Fix the parser!", Place: &PlaceRequest{Mode: placeWorktree}})
 	noErr(t, err)
-	if sum.Branch != "uam/fix-the-parser" || sum.Worktree.Branch != sum.Branch || filepath.Base(sum.Worktree.Path) != "uam-fix-the-parser" {
+	if sum.Branch != "uam/fix-parser" || sum.Worktree.Branch != sum.Branch || filepath.Base(sum.Worktree.Path) != "uam-fix-parser" {
 		t.Fatalf("summary = %+v", sum)
 	}
 	if _, err := ts.m.Rename(sum.ID, "Something else"); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(100 * time.Millisecond)
-	if got, _ := ts.m.Summary(sum.ID); got.Worktree.Branch != "uam/fix-the-parser" {
+	if got, _ := ts.m.Summary(sum.ID); got.Worktree.Branch != "uam/fix-parser" {
 		t.Fatalf("renamed: %+v", got.Worktree)
 	}
-	if out := gitOutput(t, sum.Workdir, "symbolic-ref", "--short", "HEAD"); out != "uam/fix-the-parser" {
+	if out := gitOutput(t, sum.Workdir, "symbolic-ref", "--short", "HEAD"); out != "uam/fix-parser" {
 		t.Fatalf("HEAD = %q", out)
 	}
-	// A name a local or a remote branch has gets random digits, so a push
-	// never lands on an older branch.
+	// A name a local or a remote branch has gets a number, so a push never
+	// lands on an older branch.
 	gitIn(t, repo, "update-ref", "refs/remotes/origin/uam/add-tests", "main")
 	again, err := ts.m.Create(CreateRequest{Provider: ts.prov.Name(), ProjectID: project, Name: "Add tests", Place: &PlaceRequest{Mode: placeWorktree}})
 	noErr(t, err)
-	if b := again.Worktree.Branch; !strings.HasPrefix(b, "uam/add-tests-") || len(b) != len("uam/add-tests-")+8 {
+	if b := again.Worktree.Branch; b != "uam/add-tests-2" {
 		t.Fatalf("branch = %q", b)
 	}
 }
@@ -544,7 +544,7 @@ func TestShutdownUndoRemovesWorktreeAndBranch(t *testing.T) {
 	useWorktreeRoot(t, ts.m)
 	project := addProject(t, ts.m, repo)
 
-	_, place, undo, err := ts.m.makePlace(t.Context(), Project{ID: project, Dir: repo}, &PlaceRequest{Mode: placeWorktree}, "Shutdown undo")
+	_, place, undo, err := ts.m.makePlace(t.Context(), Project{ID: project, Dir: repo}, &PlaceRequest{Mode: placeWorktree}, "Shutdown undo", true)
 	noErr(t, err)
 	ts.m.cancel()
 	undo()

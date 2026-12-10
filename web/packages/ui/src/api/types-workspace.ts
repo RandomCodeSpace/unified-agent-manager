@@ -207,6 +207,8 @@ export interface ThreadPlace {
   /** The existing branch a switch or a new worktree checks out ("origin/x" with `remote`). */
   branch?: string;
   remote?: boolean;
+  /** The Thread's first message, sent with a new Thread's place: the service names the new branch from it. */
+  about?: string;
 }
 
 /** GET /api/projects/{id}/branches. */
