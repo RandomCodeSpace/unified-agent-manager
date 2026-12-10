@@ -1,4 +1,5 @@
 import {
+  CheckCheck,
   ChevronRight,
   CircleCheck,
   Clock,
@@ -558,6 +559,7 @@ function rowTip(s: SessionSummary, project: Project, status: string, diff?: Diff
       </span>
       <span className="mt-1 block text-on-primary/70">
         <span className="block">{status}</span>
+        {s.settle_suggestion && <span className="block">Can settle: {s.settle_suggestion}</span>}
         {taskBranch(s, project) && (
           <span className="flex items-center gap-1">
             <GitBranch aria-hidden="true" className="size-3 shrink-0" />
@@ -593,6 +595,8 @@ export function TaskRowContent({
   const branch = own === (project?.branch ?? project?.default_branch) ? undefined : own;
   // Working is plain words beside its ring: the row's one filled label is a waiting state's.
   const live = status.label === 'Working' || status.label === 'Starting';
+  // The settle suggestion is the state word itself: "Can settle" where the row said Finished. Hover still turns it into Settle.
+  const suggested = status.label === 'Finished' && !!session.settle_suggestion;
   return (
     <>
       <span className="flex w-full min-w-0 items-center gap-1.5">
@@ -626,6 +630,12 @@ export function TaskRowContent({
         <StateLabel
           status={status.label}
           unread={unread}
+          text={suggested ? 'Can settle' : undefined}
+          icon={
+            suggested && !unread ? (
+              <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-success" />
+            ) : undefined
+          }
           className={cn(
             'justify-end',
             live && 'text-body',

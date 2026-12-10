@@ -10,6 +10,7 @@ covers:
   - web/e2e/nav-sidebar.spec.ts
   - web/e2e/nav-projects.spec.ts
   - web/e2e/shell-stage.spec.ts
+  - web/e2e/shell-settle-suggestion.spec.ts
   - web/e2e/transcript-history.spec.ts
 ---
 
@@ -417,6 +418,12 @@ Background AI daily limit and is logged as "Settle suggestion"
 failed, refused or tied answer shows nothing and no error. Without a
 decision model (Copilot signed out, or a Copilot CLI without the decision
 API) no call is made.
+
+A suggested Thread's row says "Can settle", with a double tick, where it
+said "Finished"; an unread one keeps its eye. The row's tip adds "Can
+settle:" and the reason, and the open Thread's header state says the same.
+Nothing else on the row changes, and hovering it still turns the word into
+its Settle button.
 
 Settings → Conversation → **Suggest settling** turns it off
 (`{"suggest_settle": false}`); it is on by default. A Thread's summary

@@ -18,7 +18,7 @@ Query or fetch sections with `./scripts/docs`:
 | [[design/controls-and-status]] | [docs/design/controls-and-status.md](design/controls-and-status.md) | 315 | current | Shared UI primitives, menus, dialogs, scrolling, floating panels, confirmations, folder picker, state marks, status line, todo reader, and Usage allowance. | design, menus, dialogs, scrolling, confirmations, folder-picker, buttons, status-line, todo-reader, state-marks, usage |
 | [[design/foundations]] | [docs/design/foundations.md](design/foundations.md) | 283 | current | Core visual principles, Light/Dark color system, typography scale, shell/side-panel layout, elevation, and shapes. | design, colors, typography, layout, elevation, shapes, badges, breakpoints |
 | [[design/motion-accessibility-csp]] | [docs/design/motion-accessibility-csp.md](design/motion-accessibility-csp.md) | 164 | current | Motion timings/springs, accessibility rules, CSP constraints, Do/Don't checklist, and iteration guide. | design, motion, accessibility, csp, do-dont, iteration |
-| [[design/shell-and-navigation]] | [docs/design/shell-and-navigation.md](design/shell-and-navigation.md) | 294 | current | Component specs for Sidebar, Home/loading states, Settings view, Thread header, and docked Terminal. | design, sidebar, home, settings, thread-header, terminal, navigation |
+| [[design/shell-and-navigation]] | [docs/design/shell-and-navigation.md](design/shell-and-navigation.md) | 295 | current | Component specs for Sidebar, Home/loading states, Settings view, Thread header, and docked Terminal. | design, sidebar, home, settings, thread-header, terminal, navigation |
 | [[design/transcript]] | [docs/design/transcript.md](design/transcript.md) | 370 | current | Transcript design spec covering turns, rich replies, process notes, subagents, cards, receipts, and activity rows. | design, transcript, subagents, cards, receipts, rich-replies, activity |
 
 ## Architecture (`docs/architecture/`)
@@ -46,7 +46,7 @@ Query or fetch sections with `./scripts/docs`:
 | [[guide/mind-map]] | [docs/guide/mind-map.md](guide/mind-map.md) | 101 | current | Build a map of how you think from the messages you typed in your Threads: runs, the inbox, rules and the models each step uses. | mind map, focus view, decision model, runs, inbox, rules |
 | [[guide/running-the-service]] | [docs/guide/running-the-service.md](guide/running-the-service.md) | 256 | current | Browser notifications, reconnecting, stopping/restarting uam web, listening beyond loopback, and reverse proxy setup. | service, notifications, reconnect, reverse-proxy, loopback, daemon |
 | [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | 71 | current | Settings view navigation rail and options across Threads, Models & AI, Accounts, Agent toolkit, Replies (Output styles), Server, and This browser. | settings, preferences, output-styles, task-defaults, configuration |
-| [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | 492 | current | Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, settle, archive, history, since-you-left |
+| [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | 499 | current | Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, settle, archive, history, since-you-left |
 | [[guide/usage-and-budgets]] | [docs/guide/usage-and-budgets.md](guide/usage-and-budgets.md) | 481 | current | Context usage, compacting, Copilot credits, thread budgets, stats, Background AI, and token cost tracking. | usage, budgets, credits, context, background-ai, tokens, cost |
 
 ## Reference (`docs/reference/`, `CONTEXT.md`)
@@ -71,7 +71,7 @@ Query or fetch sections with `./scripts/docs`:
 | WikiLink | File | Lines | Status | Summary | Topics |
 |---|---|---:|---|---|---|
 | [[testing/overview]] | [docs/testing/overview.md](testing/overview.md) | 187 | current | Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack. | testing, e2e, playwright, aimock, coverage, vitest |
-| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | 355 | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
+| [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | 356 | current | Behavior-by-behavior coverage matrix mapping every user-visible uam web behaviour to component and Playwright E2E specs. | testing, e2e, coverage, playwright, matrix |
 
 ## Contributing & Releases
 

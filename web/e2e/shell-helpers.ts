@@ -20,7 +20,8 @@ export type OwnService = {
   context: BrowserContext;
   page: Page;
   project: Project;
-  restart: () => Promise<void>;
+  /** `stopped` runs while the service is down, on the state it left. */
+  restart: (stopped?: () => void) => Promise<void>;
   stop: () => Promise<void>;
 };
 
@@ -66,8 +67,9 @@ export async function ownService(
     const project = (await api('POST', '/api/projects', { dir })) as Project;
     const page = await context.newPage();
     // Stops the service and starts it again on the same address with the same state.
-    const restart = async () => {
+    const restart = async (stopped?: () => void) => {
       await stopService(proc!);
+      stopped?.();
       proc = (await startService(bin, root, new URL(url).host, env)).proc;
     };
     return { url, root, context, page, project, restart, stop };

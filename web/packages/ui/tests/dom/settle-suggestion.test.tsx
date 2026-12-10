@@ -1,0 +1,59 @@
+import { screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
+import { api } from '../../src/api';
+import { renderApp, sidebar } from './render';
+
+afterEach(() => vi.restoreAllMocks());
+
+const REASON = 'The work you asked for looks finished, and nothing waits on you.';
+// t21, "Sign the release archives": a finished Thread in the mock.
+const ID = 't21';
+const row = () => document.querySelector<HTMLElement>(`nav [data-task-row="${ID}"]`)!;
+const label = () => row().querySelector<HTMLElement>('[data-rung]')!;
+
+test('a Thread the service suggests settling says "Can settle" where it said Finished, with the reason in its tip, and its Settle settles it', async () => {
+  const { user, mock } = renderApp();
+  const side = await sidebar();
+  const summary = (await api.sessions()).find((s) => s.id === ID)!;
+  // Absent: a finished Thread says Finished.
+  expect(label().textContent).toBe('Finished');
+  const height = row().getBoundingClientRect().height;
+
+  // Present: the state word is the mark, in the same label, so the row keeps its lines.
+  mock.broadcast('session', { session: { ...summary, settle_suggestion: REASON } });
+  await waitFor(() => expect(label().textContent).toBe('Can settle'));
+  expect(label().dataset.rung).toBe('done');
+  expect(row().querySelectorAll('[data-rung]')).toHaveLength(1);
+  expect(row().querySelector('.animate-spin')).toBeNull();
+  expect(row().getBoundingClientRect().height).toBe(height);
+
+  // Tooltip: the row's own tip gives the reason.
+  await user.hover(side.getByRole('button', { name: /Can settle Sign the release archives/ }));
+  expect((await screen.findByRole('tooltip')).textContent).toContain(`Can settle: ${REASON}`);
+  await user.unhover(row());
+
+  // Acting on it is the row's existing Settle.
+  const stage = vi.spyOn(api, 'stage');
+  await user.click(side.getByRole('button', { name: 'Settle Sign the release archives' }));
+  await waitFor(() => expect(stage.mock.calls).toEqual([[ID, 'settle']]));
+});
+
+test('the suggestion leaves the row when the service drops it, and the open Thread says it once in its header state', async () => {
+  const { mock } = renderApp(`#task=${ID}`);
+  await sidebar();
+  const summary = (await api.sessions()).find((s) => s.id === ID)!;
+  const header = () => document.querySelector('main [role="group"][aria-label^="State: "]');
+  await waitFor(() => expect(header()?.getAttribute('aria-label')).toBe('State: Finished'));
+
+  mock.broadcast('session', { session: { ...summary, settle_suggestion: REASON } });
+  await waitFor(() => expect(label().textContent).toBe('Can settle'));
+  await waitFor(() => expect(header()?.getAttribute('aria-label')).toBe('State: Can settle'));
+  expect(header()!.querySelector('[data-rung]')?.getAttribute('title')).toBe(REASON);
+
+  // A new turn clears the verdict: the service sends the summary without it.
+  mock.broadcast('session', { session: { ...summary, state: 'working' } });
+  await waitFor(() => expect(label().textContent).toBe('Working'));
+  mock.broadcast('session', { session: summary });
+  await waitFor(() => expect(label().textContent).toBe('Finished'));
+  expect(header()?.getAttribute('aria-label')).toBe('State: Finished');
+});
