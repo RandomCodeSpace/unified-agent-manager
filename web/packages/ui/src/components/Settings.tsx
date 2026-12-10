@@ -1764,7 +1764,7 @@ export function SettingsView({
             <Row
               id="review-feedback"
               label="Send review comments back to the Thread"
-              help="When a Thread's branch has an open pull request or merge request, UAM sends new comments of its unresolved review threads to that Thread as a new turn, each comment once; your own comments are left out. Checked every 2 minutes with gh or glab; none while the Thread is working, stopped, settled, over its budget or has your messages queued."
+              help="When a Thread's branch has an open pull request or merge request, UAM sends new comments of its unresolved review threads, from people with write access to the repository, to that Thread as a new turn, each comment once; your own comments and pull requests from forks are left out. Checked every 2 minutes with gh or glab; none while the Thread is working, stopped, settled, over its budget or has your messages queued."
             >
               <Switch
                 aria-label="Send review comments back to the Thread"
@@ -1777,7 +1777,7 @@ export function SettingsView({
             <Row
               id="merge-when-green"
               label="Merge when green"
-              help="UAM squash-merges a Thread's pull request or merge request once it is mergeable with its required checks passed, no review thread is unresolved, and the Thread is idle with the request's head checked out. It merges as you would, pinned to that head: never forced, never as an admin, never past a rule. The conversation notes the merge."
+              help="UAM squash-merges a Thread's pull request or merge request into the default branch once it is mergeable with its required checks passed, no review thread is unresolved, no collaborator requested changes, and the Thread is idle with the request's head checked out. It merges as you would, pinned to that head: never forced, never as an admin, never past a rule. The conversation notes the merge."
             >
               <Switch
                 aria-label="Merge when green"
@@ -1787,10 +1787,6 @@ export function SettingsView({
                 onCheckedChange={(merge_when_green) => void save({ merge_when_green })}
               />
             </Row>
-          </Section>
-        )}
-        {loaded && (
-          <Section id="pipelines" title="Pipelines and reviews">
             <Row
               id="routine-events"
               label="Event triggers for routines"
