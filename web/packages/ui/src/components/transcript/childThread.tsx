@@ -42,7 +42,7 @@ import { STEP_GRID, StepFrame, StepGap, edgeOf, type Edge } from './stepFrame';
  * spaces, so the reply is cut at that marker, not at a line break.
  */
 const THREAD_NOTE =
-  /^uam thread: Thread "((?:[^"\\]|\\.)*)" \(([^)]+)\), which you started, (.*?)(?: Its last reply:[\s\S]*|\n[\s\S]*)?$/;
+  /^uam thread: Thread "((?:[^"\\]|\\.)*)" \(([^)]+)\), which you started, (.*?)(?: Its last reply:[\s\S]*| uam data \([\s\S]*|\n[\s\S]*)?$/;
 
 /** A `uam trail:` note (trails.go): the running Thread's quoted name and ID, the file it edited and when; the agent's instruction after it is not shown. */
 const TRAIL_NOTE =

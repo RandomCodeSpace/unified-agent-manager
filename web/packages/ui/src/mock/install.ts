@@ -1230,6 +1230,7 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
           key !== 'merge_when_green' &&
           key !== 'routine_events' &&
           key !== 'thread_messages' &&
+          key !== 'handoff_evidence' &&
           key !== 'autopilot' &&
           key !== 'gitlab_auto_investigate' &&
           key !== 'gitlab_hosts' &&
@@ -1310,6 +1311,12 @@ export function install(): { received: Received[]; broadcast: (name: string, pay
       if (body.thread_messages !== undefined) {
         if (typeof body.thread_messages !== 'boolean') return fail(400, 'thread_messages must be true or false');
         st.settings = { ...st.settings, thread_messages: body.thread_messages };
+      }
+      if (body.handoff_evidence !== undefined) {
+        if (typeof body.handoff_evidence !== 'boolean') return fail(400, 'handoff_evidence must be true or false');
+        const { handoff_evidence: _, ...rest } = st.settings;
+        st.settings = body.handoff_evidence ? { ...rest, handoff_evidence: true } : rest;
+        broadcast('settings', { settings: st.settings });
       }
       if (body.autopilot !== undefined) {
         if (typeof body.autopilot !== 'boolean') return fail(400, 'autopilot must be true or false');
