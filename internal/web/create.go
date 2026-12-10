@@ -207,14 +207,15 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	s := newSession(id, prov.Name(), name, workdir, "", now)
 	s.checkout = m.locateCheckout(m.ctx, s.workdir)
 	s.projectID, s.model, s.mode = req.ProjectID, req.Model, mode
-	s.place, s.branch = place, project.Branch
+	s.place = place
 	if place != nil {
 		s.branch = place.Branch
-	}
-	switched := req.Place != nil && req.samePlace == nil && (req.Place.Mode == placeSwitch || req.Place.Mode == placeBranch)
-	if switched && place == nil {
+	} else {
+		// Read, not the Project's cached branch: a Thread that just switched
+		// the shared folder updates that cache in the background.
 		s.branch, _ = readBranch(m.ctx, workdir)
 	}
+	switched := req.Place != nil && req.samePlace == nil && (req.Place.Mode == placeSwitch || req.Place.Mode == placeBranch)
 	s.effort, s.contextSize, s.agent, s.style, s.skillChoice = req.Effort, req.ContextSize, req.Agent, req.OutputStyle, req.Skills
 	m.mu.Lock()
 	m.pinOutputStyleLocked(s, req.ProjectID)
