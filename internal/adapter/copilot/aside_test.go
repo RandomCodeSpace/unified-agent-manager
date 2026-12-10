@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
@@ -79,10 +78,6 @@ func TestAskAsideErrors(t *testing.T) {
 	c.sess = f
 	if _, err := c.AskAside(context.Background(), "q"); err == nil {
 		t.Fatal("missing result accepted")
-	}
-	f.err = &copilot.RPCError{Code: -32601, Message: "method not found"}
-	if _, err := c.AskAside(context.Background(), "q"); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("unknown method = %v", err)
 	}
 	c.sess = h.fs
 	if _, err := c.AskAside(context.Background(), "q"); !errors.Is(err, agentapi.ErrUnsupported) {

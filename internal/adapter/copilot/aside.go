@@ -8,7 +8,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
@@ -59,10 +58,6 @@ func (c *conversation) AskAside(ctx context.Context, question string) (*agentapi
 	case closed:
 		return nil, agentapi.ErrClosed
 	case err != nil:
-		var rpcErr *copilot.RPCError
-		if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-			return nil, agentapi.ErrUnsupported
-		}
 		return nil, err
 	case res == nil:
 		return nil, errors.New("copilot returned no aside answer")
