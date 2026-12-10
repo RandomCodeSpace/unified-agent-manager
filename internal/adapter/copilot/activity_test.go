@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 
@@ -132,6 +133,18 @@ func TestWebRetryGoesToTheMainTurnOrTheSubagent(t *testing.T) {
 	}
 	if sub == nil || sub.Retry != nil || sub.Tokens != 10 {
 		t.Fatalf("subagent after a call went through = %+v", sub)
+	}
+	// The turn reports every retry by reason, a subagent's too, and once:
+	// the notice the CLI raises beside a retry is not a second one.
+	h.fs.onEvent(ev("info-1", &rpc.SessionInfoData{InfoType: "model_retry"}))
+	h.fs.onEvent(ev("i1", &rpc.SessionIdleData{}))
+	if got, want := lastTurn(h.sink).ModelRetries, map[string]int{"rate_limited": 1, "unknown": 1, "network_error": 1}; !maps.Equal(got, want) {
+		t.Fatalf("model retries = %v, want %v", got, want)
+	}
+	_ = h.conv.Send(ctx, agentapi.Prompt{Text: "again"})
+	h.fs.onEvent(ev("i2", &rpc.SessionIdleData{}))
+	if got := lastTurn(h.sink).ModelRetries; got != nil {
+		t.Fatalf("the next turn's model retries = %v", got)
 	}
 }
 

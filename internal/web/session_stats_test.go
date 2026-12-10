@@ -305,11 +305,11 @@ func TestUAMCountsCacheBreaks(t *testing.T) {
 	m, _ := newStatsManager(t)
 	m.countTurn(agentapi.Turn{State: agentapi.TurnCompleted, CacheBreaks: map[string]int{"tools_changed": 2, "ttl=expired\n": 1}, CacheBreakTokens: 1230})
 	m.countTurn(agentapi.Turn{State: agentapi.TurnCompleted, CacheBreaks: map[string]int{"tools_changed": 1}, CacheBreakTokens: 70})
-	m.countTurn(agentapi.Turn{State: agentapi.TurnCompleted, Reconnects: 2})
-	m.countTurn(agentapi.Turn{State: agentapi.TurnCompleted, Reconnects: 1, Stalled: true})
+	m.countTurn(agentapi.Turn{State: agentapi.TurnCompleted, Reconnects: 2, ModelRetries: map[string]int{"streaming_error": 2}})
+	m.countTurn(agentapi.Turn{State: agentapi.TurnCompleted, Reconnects: 1, Stalled: true, ModelRetries: map[string]int{"streaming_error": 1, "rate=limit\n": 1}})
 	got, err := m.SessionStats(context.Background())
 	noErr(t, err)
-	for _, want := range []SessionStat{{"uam.cache_breaks_tools_changed", "3"}, {"uam.cache_breaks_ttl_expired_", "1"}, {"uam.cache_break_frontier_tokens", "1300"}, {"uam.transport_reconnects", "3"}, {"uam.stall_turn_reconnects", "1"}} {
+	for _, want := range []SessionStat{{"uam.cache_breaks_tools_changed", "3"}, {"uam.cache_breaks_ttl_expired_", "1"}, {"uam.cache_break_frontier_tokens", "1300"}, {"uam.transport_reconnects", "3"}, {"uam.stall_turn_reconnects", "1"}, {"uam.model_retries_streaming_error", "3"}, {"uam.model_retries_rate_limit_", "1"}, {"uam.stall_turn_model_retries", "2"}} {
 		if !slices.Contains(got.Stats, want) {
 			t.Errorf("stats lack %v: %v", want, got.Stats)
 		}

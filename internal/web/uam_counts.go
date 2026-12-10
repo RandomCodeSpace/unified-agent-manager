@@ -109,8 +109,9 @@ func (m *Manager) countTurn(t agentapi.Turn) {
 		m.count("stall_gave_up")
 	}
 	// The reason is the provider's text; the stats file is key=value lines.
+	safe := strings.NewReplacer("=", "_", "\n", "_")
 	for reason, n := range t.CacheBreaks {
-		m.countN("cache_breaks_"+strings.NewReplacer("=", "_", "\n", "_").Replace(reason), n)
+		m.countN("cache_breaks_"+safe.Replace(reason), n)
 	}
 	m.countN("cache_break_frontier_tokens", t.CacheBreakTokens)
 	// Reconnects in the turns that stalled tell a drop the provider saw
@@ -118,6 +119,14 @@ func (m *Manager) countTurn(t agentapi.Turn) {
 	m.countN("transport_reconnects", t.Reconnects)
 	if t.Stalled {
 		m.countN("stall_turn_reconnects", t.Reconnects)
+	}
+	// A reconnect is rarely reported: the provider answers a dropped
+	// connection by retrying the model call, which is counted here.
+	for reason, n := range t.ModelRetries {
+		m.countN("model_retries_"+safe.Replace(reason), n)
+		if t.Stalled {
+			m.countN("stall_turn_model_retries", n)
+		}
 	}
 }
 

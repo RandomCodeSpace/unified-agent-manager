@@ -84,6 +84,12 @@ func (c *conversation) observeActivityLocked(ev copilot.SessionEvent, agentID st
 		return true
 	case *rpc.AssistantTurnRetryData:
 		log.Debug("copilot turn retry", "session", c.id, "agent", agentID, "reason", orEmpty(d.Reason))
+		// Counted here and not from session.info model_retry, which the CLI
+		// leaves out for a rate limit; a subagent's retry counts too.
+		if c.modelRetries == nil {
+			c.modelRetries = map[string]int{}
+		}
+		c.modelRetries[cacheBreakReason(orEmpty(d.Reason), c.modelRetries)]++
 		c.retryLocked(agentID, d.Reason, ev.Timestamp)
 		return true
 	case *rpc.AssistantUsageData:
