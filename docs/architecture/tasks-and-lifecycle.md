@@ -338,10 +338,10 @@ Thread's folder (file reads only: Makefile `test` target, `package.json`
 test script with the lockfile's package manager, `go.mod`). It runs like a
 chart command: the owner's shell in its own process group, no input,
 `chartEnv` (no `UAM_*` variables), `checkGateTimeout` (10 minutes), the last
-256 KB of stdout and stderr kept. It asks for no permission in any mode,
-so in Safe and Assisted it runs code and build files the agent edited
-without an approval of its own: the owner's switch is that approval, and
-the guide and the Settings help say so. The note and the prompt carry
+256 KB of stdout and stderr kept. It asks for no permission, so it runs
+only in Allow all Threads (`checkGateOpenLocked`): in Safe and Assisted the
+code and build files the agent edited would otherwise run without the
+approval those modes require. The note and the prompt carry
 `checkGateTail` (failing lines first, at most 4 KB); the failure words come
 from `gitLabFailureOf` and the counts from `countsOf`.
 

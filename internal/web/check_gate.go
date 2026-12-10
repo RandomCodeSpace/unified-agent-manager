@@ -20,6 +20,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // The check gate (docs/guide/conversation.md "Check gate"): with the setting on,
@@ -157,11 +158,12 @@ func (s *Server) handleCheckCommands(w http.ResponseWriter, _ *http.Request) {
 }
 
 // checkGateOpenLocked reports whether the gate may run, or send, in s now:
-// the setting is on, the Thread is active and idle after a completed turn,
-// with nothing of the owner's waiting, no Stop holding it and no budget
-// reached. The caller holds mu.
+// the setting is on, the Thread runs in Allow all (the check runs code the
+// agent wrote without asking, which Safe and Assisted never allow), it is
+// active and idle after a completed turn, with nothing of the owner's
+// waiting, no Stop holding it and no budget reached. The caller holds mu.
 func (m *Manager) checkGateOpenLocked(s *webSession) bool {
-	return m.settings.CheckGate && !m.closed && !s.removed && s.stage == StageActive && s.state() == StateCompleted &&
+	return m.settings.CheckGate && s.mode == store.ModeYolo && !s.modeUnknown && !m.closed && !s.removed && s.stage == StageActive && s.state() == StateCompleted &&
 		s.ownerStop == 0 && !s.budget.Reached && s.wrap == nil && len(s.queue) == 0
 }
 

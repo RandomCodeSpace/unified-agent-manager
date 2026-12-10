@@ -138,7 +138,7 @@ export function CheckGateCard({ on, saving, onChange }: CheckGateSwitch) {
         id="check-gate"
         label="Check gate"
         helpVisible
-        help="After a turn that edited files, UAM runs the Project's check command in the Thread's folder and sends the failures back to the agent, at most twice per message. It runs without asking, in every permission mode, so it runs the code and the Makefile or package.json the agent just wrote. Off by default."
+        help="After a turn that edited files, UAM runs the Project's check command in the Thread's folder and sends the failures back to the agent, at most twice per message. It runs without asking, so only in Allow all Threads. Off by default."
       >
         <Switch
           aria-label="Check gate"

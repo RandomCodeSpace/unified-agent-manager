@@ -10,6 +10,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // gateCommand prints the file out and exits with the code in the file code,
@@ -18,7 +19,13 @@ const gateCommand = `cat out; exit "$(cat code)"`
 
 // gateThread is a Thread whose Project's check command is gateCommand,
 // with the check gate on unless off.
+// gateThread is an Allow all Thread, the only mode the gate runs in.
 func gateThread(t *testing.T, on bool) (*Manager, SessionSummary, *agenttest.Conversation, string) {
+	t.Helper()
+	return gateThreadIn(t, on, store.ModeYolo)
+}
+
+func gateThreadIn(t *testing.T, on bool, mode store.Mode) (*Manager, SessionSummary, *agenttest.Conversation, string) {
 	t.Helper()
 	m, prov, _ := newTestManager(t)
 	dir := t.TempDir()
@@ -32,9 +39,28 @@ func gateThread(t *testing.T, on bool) (*Manager, SessionSummary, *agenttest.Con
 			t.Fatal(err)
 		}
 	}
-	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: project, Name: "task"})
+	sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: project, Name: "task", Mode: string(mode)})
 	noErr(t, err)
 	return m, sum, prov.Last(), dir
+}
+
+// Safe and Assisted Threads never run the gate: it would run code the agent
+// edited without the approval those modes require.
+func TestCheckGateRunsOnlyInAllowAll(t *testing.T) {
+	t.Parallel()
+	// The fake provider has no Assisted mode; Assisted takes the same path.
+	for _, mode := range []store.Mode{store.ModeSafe} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			m, sum, conv, dir := gateThreadIn(t, true, mode)
+			setCheck(t, dir, "FAIL\n", 1)
+			ownerPrompt(t, m, sum, conv, "fix", editItem("e1"))
+			waitUntil(t, "the turn's end", func() bool { return !busy(mustSummary(t, m, sum.ID).State) })
+			if gateRunning(m, sum.ID) || countOf(m, "check_gate_runs") != 0 || len(gateNotes(t, m, sum.ID)) != 0 {
+				t.Fatalf("the gate ran in %s: notes %q", mode, gateNotes(t, m, sum.ID))
+			}
+		})
+	}
 }
 
 func setCheck(t *testing.T, dir, out string, code int) {
