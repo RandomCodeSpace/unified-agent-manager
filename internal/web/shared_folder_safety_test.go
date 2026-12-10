@@ -644,6 +644,33 @@ func TestDetachedHeadKeepsBranchInstructionsNeutral(t *testing.T) {
 	}
 }
 
+// A Thread made in the shared folder while another Thread's new branch is
+// still being read in the background starts on the branch the folder is on,
+// not the Project's older one.
+func TestCreateReadsTheSharedFolderBranch(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	_, project := switchProject(t, ts)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	ts.m.mu.Lock()
+	ts.m.branchReadHook = func() { <-release }
+	ts.m.mu.Unlock()
+	a, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Feature A", Place: &PlaceRequest{Mode: placeBranch}})
+	noErr(t, err)
+	b, err := ts.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "Thread B"})
+	noErr(t, err)
+	ts.m.mu.Lock()
+	cached := ts.m.projects[project].Branch
+	ts.m.mu.Unlock()
+	if cached == a.Branch {
+		t.Fatalf("the Project's branch %q was read before B was made", cached)
+	}
+	if b.Branch != a.Branch {
+		t.Fatalf("B branch = %q, want the folder's %q", b.Branch, a.Branch)
+	}
+}
+
 // A branch read that started before the Thread switched branch does not
 // undo the switch when it lands afterwards.
 func TestOlderBranchReadKeepsNewerPlace(t *testing.T) {
