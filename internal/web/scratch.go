@@ -141,16 +141,23 @@ func scratchMade(root string) (time.Time, bool) {
 	return made, err == nil
 }
 
-// removeScratchFolder deletes a deleted No Project Thread's folder dir, but
-// only a real folder made directly in the root: never a link, never the
-// root itself. The caller checked no other Thread record runs in it.
-func (m *Manager) removeScratchFolder(dir string) {
+// isScratchFolder reports whether dir is a real folder made directly in the
+// root, as a No Project Thread's folder is: never a link, never the root
+// itself, links above it resolved.
+func (m *Manager) isScratchFolder(dir string) bool {
 	root, err := m.scratchRoot()
 	if err != nil {
-		return
+		return false
 	}
 	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || filepath.Dir(resolvedPath(dir)) != resolvedPath(root) {
+	return err == nil && info.IsDir() && filepath.Dir(resolvedPath(dir)) == resolvedPath(root)
+}
+
+// removeScratchFolder deletes a deleted No Project Thread's folder dir, but
+// only one isScratchFolder accepts. The caller checked no other Thread
+// record runs in it.
+func (m *Manager) removeScratchFolder(dir string) {
+	if !m.isScratchFolder(dir) {
 		return
 	}
 	if err := os.RemoveAll(dir); err != nil {

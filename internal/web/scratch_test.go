@@ -432,3 +432,102 @@ func TestNoProjectRefusesImport(t *testing.T) {
 		t.Fatalf("import = %v, want 400", err)
 	}
 }
+
+// A No Project Thread's own folder is an ordinary working folder: Safe and
+// Assisted judge what is in it by the usual rules. The root, its marker,
+// other Threads' folders and the rest of the config folder still wait for
+// the owner, however a path reaches them, and a Project Thread is unchanged.
+func TestNoProjectThreadsOwnFolderIsNotPrivate(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := assistedManager(t)
+	var conv *agenttest.Conversation
+	s, _, config := neverAutoThread(t, m, "assisted", func(mode string) SessionSummary {
+		sum, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: scratchOf(t, m).ID, Mode: mode})
+		noErr(t, err)
+		conv = prov.Last()
+		return sum
+	})
+	safe := newScratchThread(t, m, prov)
+	project, _ := createTask(t, m, prov, "safe")
+	own, root := s.workdir, scratchOf(t, m).Dir
+	sibling := filepath.Base(safe.Workdir)
+	noErr(t, os.WriteFile(filepath.Join(own, "notes.md"), nil, 0o600))
+	for link, target := range map[string]string{"cfg": config, "sib": safe.Workdir, "up": root} {
+		noErr(t, os.Symlink(target, filepath.Join(own, link)))
+	}
+	asks := func(id string, ix agentapi.Interaction) bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.neverAutoLocked(m.sessions[id], &interaction{Interaction: ix})
+	}
+	for what, ix := range map[string]agentapi.Interaction{
+		"read a file":           {Files: []string{"notes.md"}},
+		"write a file":          {Files: []string{filepath.Join(own, "src", "main.go")}, FileWrite: true},
+		"a write path":          {PathAccess: "write", Paths: []string{filepath.Join(own, "out.txt")}},
+		"everyday commands":     {Command: "ls -la && cat notes.md > copy.md && mkdir -p src && cd src && touch a.go"},
+		"its absolute folder":   {Command: "cd " + own + " && python3 main.py"},
+		"a pattern in it":       {Command: "cat *.md"},
+		"a loop over its files": {Command: `for f in *.md; do wc -l "$f"; done`},
+		"a computed name in it": {Command: `for f in *.md; do mv "$f" "${f%.md}.txt"; done`},
+	} {
+		if asks(s.id, ix) {
+			t.Errorf("%s in its own folder waits for the owner", what)
+		}
+	}
+	for what, ix := range map[string]agentapi.Interaction{
+		"the token by ..":             {Files: []string{"../../web-token"}},
+		"the token by an abs ..":      {Files: []string{own + "/../../web-token"}},
+		"a write by ..":               {PathAccess: "write", Paths: []string{own + "/../../sessions.json"}},
+		"the token by a link":         {Files: []string{"cfg/web-token"}},
+		"the marker":                  {Files: []string{"../" + scratchMarker}},
+		"the marker by a link":        {Files: []string{"up/" + scratchMarker}},
+		"the root":                    {PathAccess: "read", Paths: []string{".."}},
+		"another Thread's folder":     {Files: []string{"../" + sibling + "/a.txt"}},
+		"another Thread's by a link":  {Files: []string{"sib/a.txt"}},
+		"another Thread's absolute":   {Files: []string{filepath.Join(safe.Workdir, "a.txt")}},
+		"a command on the token":      {Command: "cat ../../web-token"},
+		"a command through a link":    {Command: "cat cfg/web-token"},
+		"a command in the root":       {Command: "cd .. && ls"},
+		"a pattern over the root":     {Command: "cat ../*/notes.md"},
+		"a removal of another's":      {Command: "rm -rf ../" + sibling},
+		"a computed name in the root": {Command: `cat ../"$f".md`},
+		"a computed name then ..":     {Command: `cat "$f"/../../web-token`},
+	} {
+		if !asks(s.id, ix) {
+			t.Errorf("%s was answered automatically", what)
+		}
+	}
+
+	// A Project Thread: its own folder as before, the scratch folder private.
+	if asks(project.ID, agentapi.Interaction{Command: "ls -la && cat notes.md"}) || !asks(project.ID, agentapi.Interaction{Files: []string{filepath.Join(own, "notes.md")}}) {
+		t.Error("a Project Thread's requests changed")
+	}
+
+	// Safe: the shell hook raises no request for its own folder.
+	ss := budgetSession(t, m, safe.ID)
+	for command, want := range map[string]bool{"cat notes.md > copy.md": false, "cat ../../web-token": true} {
+		if got := m.preToolUse(t.Context(), ss, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}, ToolCallID: "call_" + command}); got.Ask != want {
+			t.Errorf("safe %q ask = %v, want %v", command, got.Ask, want)
+		}
+	}
+
+	// Assisted: an approved request in its own folder is answered.
+	mustSubmit(t, m, s.id, "work", mustUUID(t), ModeSend, SubmissionAccepted)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	for id, file := range map[string]string{"own": "notes.md", "token": "../../web-token"} {
+		ix := reviewed(id, "approve", assistedApprovalModel)
+		ix.Files = []string{file}
+		conv.EmitInteraction(ix)
+	}
+	waitUntil(t, "own allowed", func() bool { return interactionOf(t, m, s.id, "own").State == agentapi.InteractionAnswered })
+	if ix := interactionOf(t, m, s.id, "token"); ix.State != agentapi.InteractionPending || ix.Auto {
+		t.Errorf("token = %+v, want waiting for the owner", ix)
+	}
+
+	// A Thread whose folder was swapped for a link to another's gets none.
+	noErr(t, os.RemoveAll(safe.Workdir))
+	noErr(t, os.Symlink(own, safe.Workdir))
+	if !asks(safe.ID, agentapi.Interaction{Files: []string{"notes.md"}}) {
+		t.Error("a linked folder counts as the Thread's own")
+	}
+}
