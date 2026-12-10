@@ -155,9 +155,18 @@ func TestWebNoticesFromInfoAndWarnings(t *testing.T) {
 		ev("w2", &rpc.SessionWarningData{WarningType: "policy", Message: "Blocked by policy.", URL: option("http://example.com/policy")}),
 		ev("w3", &rpc.SessionWarningData{WarningType: "policy", Message: "Odd link", URL: option("https://user@evil.example/")}),
 		agentEv("w4", "child", &rpc.SessionWarningData{WarningType: "mcp", Message: "MCP server slow"}),
-		// uam sets the 1-character budget itself, so that warning is noise; another budget's is not.
-		ev("w5", &rpc.SessionWarningData{WarningType: "skill_budget", Message: "42 of 42 skills exceeded the 1-character skill prompt budget and were partially or completely redacted. Set SKILL_CHAR_BUDGET to adjust (too many skills can degrade model performance)."}),
-		ev("w6", &rpc.SessionWarningData{WarningType: "skill_budget", Message: "3 of 42 skills exceeded the 15000-character skill prompt budget and were partially or completely redacted."}),
+		// uam sets the 1-character budget itself, so the warning after a cut to it is noise.
+		// Told by the skill load before the warning, not by the warning's words: another
+		// budget's shows, and so does one that no cut came before.
+		ev("w5", &rpc.SessionWarningData{WarningType: "skill_budget", Message: "No cut reported"}),
+		ev("k1", &rpc.SessionSkillsLoadedData{Truncation: &rpc.SkillsTruncation{CharBudget: 1, TotalChars: 4288, TruncatedCount: 9}}),
+		ev("w6", &rpc.SessionWarningData{WarningType: "skill_budget", Message: "Cut to the budget uam set"}),
+		ev("w7", &rpc.SessionWarningData{WarningType: "policy", Message: "Not about skills"}),
+		ev("k2", &rpc.SessionSkillsLoadedData{Truncation: &rpc.SkillsTruncation{CharBudget: 15000, TotalChars: 24724, TruncatedCount: 20}}),
+		ev("w8", &rpc.SessionWarningData{WarningType: "skill_budget", Message: "Cut to another budget"}),
+		ev("k3", &rpc.SessionSkillsLoadedData{Truncation: &rpc.SkillsTruncation{CharBudget: 1, TotalChars: 4288, TruncatedCount: 9}}),
+		ev("k4", &rpc.SessionSkillsLoadedData{}),
+		ev("w9", &rpc.SessionWarningData{WarningType: "skill_budget", Message: "After a load that cut nothing"}),
 		ev("i1", &rpc.SessionInfoData{InfoType: "mcp", Message: "MCP server ready", Tip: option("Run /mcp to list it")}),
 		ev("i2", &rpc.SessionInfoData{InfoType: "timing", Message: "Took 3s"}),
 		ev("i3", &rpc.SessionInfoData{InfoType: "tip", Message: "Press Ctrl+C"}),
@@ -168,7 +177,10 @@ func TestWebNoticesFromInfoAndWarnings(t *testing.T) {
 		"|w2|Warning: Blocked by policy.",
 		"|w3|Warning: Odd link",
 		"child|w4|Warning: MCP server slow",
-		"|w6|Warning: 3 of 42 skills exceeded the 15000-character skill prompt budget and were partially or completely redacted.",
+		"|w5|Warning: No cut reported",
+		"|w7|Warning: Not about skills",
+		"|w8|Warning: Cut to another budget",
+		"|w9|Warning: After a load that cut nothing",
 		"|i1|MCP server ready. Run /mcp to list it",
 	}
 	notices := func(items []agentapi.Item) string {

@@ -292,7 +292,8 @@ test('skills cost a request their names and one search tool, however many are in
   await startThread(page, project, 'count skills');
   await expect(threadState(page, 'Finished')).toBeVisible();
   // The budget that leaves the descriptions out is uam's own, so the CLI's warning about it (1.0.123) is not shown.
-  await expect(conversation(page).getByText(/skill prompt budget/)).toHaveCount(0);
+  // "Warning:" is how uam starts every CLI warning, whatever the CLI words it as.
+  await expect(conversation(page).getByText(/^Warning:/)).toHaveCount(0);
 
   // The list names skills and describes none; past about 5,000 characters the CLI stops naming them.
   const first = model.served().find((s) => s.fixture === 'reply count skills')!.request;
