@@ -75,6 +75,9 @@ type webProvider struct {
 	// whether the running CLI was started that way: it fixes its skill list
 	// when it starts.
 	sendAll, describedSkills atomic.Bool
+	// programs is the owner's choice to let the model call tools from a
+	// program (SetToolPrograms).
+	programs atomic.Bool
 	// assistedRefused says why the running CLI refused assisted
 	// permissions; a new CLI is asked again. Written under p.mu.
 	assistedRefused atomic.Pointer[string]

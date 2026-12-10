@@ -53,6 +53,7 @@ type fakeClient struct {
 	sessions   []*fakeSession
 	create     []*copilot.CreateSessionOptions
 	resume     []*copilot.ResumeSessionOptions
+	version    string // the CLI release the fake reports; "" is an unknown one
 	// reply answers SendAndWait on the sessions created afterwards.
 	reply     func(context.Context, copilot.MessageOptions) (string, error)
 	deleted   []string
@@ -202,6 +203,12 @@ func (f *fakeClient) CreateSession(_ context.Context, cfg *copilot.CreateSession
 		return f.wrap(s), nil
 	}
 	return s, nil
+}
+
+func (f *fakeClient) Version(context.Context) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.version, nil
 }
 
 func (f *fakeClient) ResumeSession(_ context.Context, id string, cfg *copilot.ResumeSessionOptions) (sdkSession, error) {

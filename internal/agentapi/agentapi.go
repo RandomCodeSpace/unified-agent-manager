@@ -383,6 +383,15 @@ type ToolsOnDemandUser interface {
 	SetToolsOnDemand(on bool)
 }
 
+// ToolProgramsUser is implemented by a provider whose runtime lets the
+// model call tools from a short program instead of one model call per tool.
+// SetToolPrograms turns it on or off for every conversation opened or
+// reopened afterwards, where the runtime is new enough to have it. It is off
+// until the first call.
+type ToolProgramsUser interface {
+	SetToolPrograms(on bool)
+}
+
 // GitRulesUser is implemented by a provider whose agents commit and open
 // pull or merge requests. SetGitRules gives conversations opened or reopened
 // afterwards, and the subagents they start, the owner's rules for them;

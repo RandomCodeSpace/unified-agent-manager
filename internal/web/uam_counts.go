@@ -236,6 +236,7 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.suggest_replies", onOff(st.SuggestReplies == nil || *st.SuggestReplies)},
 		{"config.suggest_settle", onOff(st.suggestSettle())},
 		{"config.tools_on_demand", onOff(st.ToolsOnDemand == nil || *st.ToolsOnDemand)},
+		{"config.tool_programs", onOff(st.ToolPrograms)},
 		{"config.gitlab_auto_investigate", onOff(st.GitLabAutoInvestigate)},
 	}
 	m.cli.mu.Lock()

@@ -831,6 +831,9 @@ type WebSettings struct {
 	// GitHubMCP lets Tasks start the provider's built-in GitHub MCP server.
 	// Off when absent.
 	GitHubMCP bool `json:"github_mcp,omitempty"`
+	// ToolPrograms lets agents call tools from a short program (the
+	// provider's programmatic tool calling). Off when absent.
+	ToolPrograms bool `json:"tool_programs,omitempty"`
 	// ThreadMessages lets Threads message each other (uam_send). Off when
 	// absent.
 	ThreadMessages bool `json:"thread_messages,omitempty"`

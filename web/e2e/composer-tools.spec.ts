@@ -14,6 +14,7 @@ import {
   startThread,
   test,
   threadState,
+  toolResult,
 } from './harness';
 import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
@@ -361,6 +362,89 @@ test("Load tools and skills on demand is turned off in Settings: a Thread opened
     expect(await ask('switched off')).toEqual({ search: false, skillSearch: true, described: false });
     await own.restart();
     expect(await ask('restarted')).toEqual({ search: false, skillSearch: false, described: true });
+  } finally {
+    await own.stop();
+  }
+});
+
+test('Let agents run tool programs is off until Settings turns it on: a Thread opened afterwards is offered run_program, each call of a program asks for its own permission and has its own row, and a restart keeps it', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  const made = path.join(workdir, 'made.txt');
+  // 400 rows are about 20 KB, over the 8 KB a tool result may have.
+  const rows =
+    "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<400) SELECT x, printf('%040d', x) AS pad FROM c";
+  const code = `const r = await tools.call("create", ${JSON.stringify({ path: made, file_text: 'made by a program\n' })});
+const big = await tools.call("sql", ${JSON.stringify({ description: 'Many rows', query: rows })});
+return r.resultType + ' ' + big.content.split(' Saved to: ')[0];`;
+  model.reply('programs off', 'No programs.');
+  script(
+    model,
+    { userMessage: 'run a program' },
+    [[{ id: 'call_program', name: 'run_program', arguments: { code } }], 'Program ran.'],
+    {},
+    'program',
+  );
+  model.reply('after the restart', 'Still on.');
+  const own = await ownService(browser, uam.mock.url, workdir);
+  try {
+    const { page } = own;
+    const open = async (prompt: string) => {
+      await page.goto('/');
+      await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+      await newThread(page, own.project);
+      await send(page, prompt);
+    };
+    const offered = (fixture: string) =>
+      model
+        .served()
+        .find((s) => s.fixture === fixture)!
+        .request.tools!.some((t) => t.function.name === 'run_program');
+    await open('programs off');
+    await expect(conversation(page).getByText('No programs.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    expect(offered('reply programs off')).toBe(false);
+
+    await openSettings(page, 'MCP servers');
+    const toggle = page.getByRole('switch', { name: 'Let agents run tool programs' });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    const stored = async () => (await (await own.context.request.get(`${own.url}/api/settings`)).json()).tool_programs;
+    await expect.poll(stored).toBe(true);
+
+    // Safe mode asks for the program, then for the write the program makes.
+    await open('run a program');
+    const conv = conversation(page);
+    await conv.getByRole('group', { name: 'Run tool run_program' }).getByRole('button', { name: 'Allow once' }).click();
+    const write = conv.getByRole('group', { name: 'Write file' });
+    await expect(write.getByRole('cell', { name: '+made by a program' })).toBeVisible();
+    expect(fs.existsSync(made)).toBe(false);
+    await write.getByRole('button', { name: 'Allow once' }).click();
+    await expect(conv.getByText('Program ran.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    expect(fs.readFileSync(made, 'utf8')).toBe('made by a program\n');
+    expect(offered('program step 0')).toBe(true);
+    // The program got the note about the saved file, not the 20 KB.
+    expect(toolResult(model, 'call_program')).toBe('success Output too large to read at once (19.9 KB).');
+    await conv.getByRole('button', { name: /Show the activity of this turn$/ }).click();
+    const steps = conv.getByRole('list', { name: 'Steps' });
+    await expect(steps.getByRole('button', { name: /^run_program / })).toBeVisible();
+    await expect(steps.getByRole('button', { name: /^Created made\.txt/ })).toBeVisible();
+
+    // The CLI forgets the option on a resume, so the reopened conversation is given it again.
+    const status = page.getByRole('status').filter({ hasText: 'Connection lost, reconnecting.' });
+    const restarted = own.restart();
+    await expect(status).toBeAttached();
+    await restarted;
+    await expect(status).toHaveCount(0, { timeout: 30_000 });
+    await send(page, 'after the restart');
+    await expect(conv.getByText('Still on.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    expect(offered('reply after the restart')).toBe(true);
   } finally {
     await own.stop();
   }

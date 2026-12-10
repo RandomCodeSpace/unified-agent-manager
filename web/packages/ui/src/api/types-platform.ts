@@ -721,6 +721,8 @@ export interface Settings {
   compact_threshold?: number | null;
   /** Whether Tasks, open ones included, start the provider's built-in GitHub MCP server; absent while off, the default. */
   github_mcp?: boolean;
+  /** Whether agents may call tools from a short program (the provider's programmatic tool calling); absent while off, the default. It changes for Tasks opened or reopened afterwards, and needs Copilot CLI 1.0.123 or newer. */
+  tool_programs?: boolean;
   /** Whether Threads can message each other with `uam_send`; absent while off, the default. A Thread gets the tool when its conversation next opens. */
   thread_messages?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */

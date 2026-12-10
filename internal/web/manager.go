@@ -407,6 +407,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.setCustomModels(cfg.WebSettings.CustomModels)
 	m.setGitHubMCP(cfg.WebSettings.GitHubMCP)
 	m.setToolsOnDemand(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand)
+	m.setToolPrograms(cfg.WebSettings.ToolPrograms)
 	m.mu.Lock()
 	maps.Copy(m.links, cfg.WebAccountLinks)
 	m.mu.Unlock()
@@ -457,7 +458,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	m.settings = Settings{TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, TitleModel: cfg.WebSettings.TitleModel, MindMapDecisionModel: cfg.WebSettings.MindMapDecisionModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
-		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, GitHubMCP: cfg.WebSettings.GitHubMCP, ThreadMessages: cfg.WebSettings.ThreadMessages, Autopilot: cfg.WebSettings.Autopilot, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
+		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, ThreadMessages: cfg.WebSettings.ThreadMessages, Autopilot: cfg.WebSettings.Autopilot, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
 		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts)}
 	if p := cfg.WebSettings.BranchPrefix; p != nil {

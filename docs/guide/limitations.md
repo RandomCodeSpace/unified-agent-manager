@@ -73,6 +73,14 @@ Part of [[guide/index]].
   the conversation. The provider may have partly changed; UAM does not claim
   the selection succeeded or try to roll it back. The next explicit send
   must first restore the recorded settings successfully.
+- **Tool programs: a failed result is not cut (Copilot).** With **Let agents
+  run tool programs** on, a call made inside a program whose result is an
+  error longer than 8 KB reaches the program whole; a direct call gets the
+  short note and a saved file. For a failed call inside a program, Copilot
+  CLI 1.0.124 runs only the failure hook, which can add context but cannot
+  change the result. Successful results inside a program are cut at 8 KB,
+  and what the model reads is the program's own result, which is cut too
+  (see [[guide/copilot]]). To fix when a CLI lets that hook change the result.
 - **Detached shells (Copilot).** UAM reads detached shells via the typed
   `tasks.list` RPC (`copilot-sdk/go/v2`, requiring Copilot CLI 1.0.121+).
   Once a turn is stopped while a detached shell is running, Copilot CLI 1.0.117+

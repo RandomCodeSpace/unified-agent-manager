@@ -903,7 +903,7 @@ function pageSummary({
       : undefined,
     'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
     copilot: accountSummary(accounts, cliUpdate),
-    mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'}`,
+    mcp: `Tools and skills on demand ${settings.tools_on_demand === false ? 'off' : 'on'} · Tool programs ${settings.tool_programs ? 'on' : 'off'}`,
     providers: configured.length
       ? `${configured.map((p) => p.name).join(', ')} · ${customCount} ${customNoun}`
       : 'None added',
@@ -1747,6 +1747,19 @@ export function SettingsView({
             checked={settings.tools_on_demand !== false}
             disabled={saving}
             onCheckedChange={(tools_on_demand) => void save({ tools_on_demand })}
+          />
+        </Row>
+        <Row
+          id="tool-programs"
+          label="Let agents run tool programs"
+          help="The agent can write a short program that calls several tools in one step, with no model call between them. Every call in a program still asks for its own permission and passes the same checks. The tool adds about 1,000 tokens to each request. Applies to Threads opened or reopened afterwards, on Copilot CLI 1.0.123 or newer."
+        >
+          <Switch
+            aria-label="Let agents run tool programs"
+            aria-describedby="tool-programs-help"
+            checked={!!settings.tool_programs}
+            disabled={saving}
+            onCheckedChange={(tool_programs) => void save({ tool_programs })}
           />
         </Row>
         <McpServersSettings

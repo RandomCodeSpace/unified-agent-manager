@@ -247,6 +247,7 @@ func TestSessionStatsRoadmapCounts(t *testing.T) {
 		"config.threads":                 "0",
 		"config.suggest_replies":         "on",
 		"config.tools_on_demand":         "on",
+		"config.tool_programs":           "off",
 		"uam.routines":                   "0",
 	})
 	assertStatsFileExcludes(t, got.Path, "secret", "gh run")

@@ -112,6 +112,15 @@ func (a sdkClientAdapter) Start(ctx context.Context) error {
 	return nil
 }
 
+// Version is the running CLI's release.
+func (a sdkClientAdapter) Version(ctx context.Context) (string, error) {
+	status, err := a.c.GetStatus(ctx)
+	if err != nil {
+		return "", err
+	}
+	return status.Version, nil
+}
+
 func (a sdkClientAdapter) Stop() error {
 	err := a.c.Stop()
 	if err == nil {

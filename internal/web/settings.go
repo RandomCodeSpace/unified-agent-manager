@@ -42,7 +42,8 @@ func (m *Manager) Settings() Settings {
 // CompactionThreshold works the same way, store.MinCompactionThreshold to
 // store.MaxCompactionThreshold; the default itself is stored as nil.
 // GitHubMCP reaches open Tasks too (agentapi.GitHubMCPUser).
-// ToolsOnDemand reaches the providers at once (agentapi.ToolsOnDemandUser).
+// ToolsOnDemand reaches the providers at once (agentapi.ToolsOnDemandUser),
+// and so does ToolPrograms (agentapi.ToolProgramsUser).
 type SettingsPatch struct {
 	TokenPrices       *map[string]map[string]store.WebTokenPrice
 	SendDefault       *string
@@ -62,6 +63,7 @@ type SettingsPatch struct {
 	ToolsOnDemand         *bool
 	CompactionThreshold   **int
 	GitHubMCP             *bool
+	ToolPrograms          *bool
 	ThreadMessages        *bool
 	Autopilot             *bool
 	GitLabAutoInvestigate *bool
@@ -326,6 +328,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.GitHubMCP != nil {
 		next.GitHubMCP = *p.GitHubMCP
 	}
+	if p.ToolPrograms != nil {
+		next.ToolPrograms = *p.ToolPrograms
+	}
 	if p.ThreadMessages != nil {
 		next.ThreadMessages = *p.ThreadMessages
 	}
@@ -374,7 +379,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !slices.Equal(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && !gitLabHostsChanged {
+	if p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.ThreadMessages == current.ThreadMessages && next.Autopilot == current.Autopilot && next.branchPrefix() == current.branchPrefix() && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && maps.Equal(next.MindMapDecisionModel, current.MindMapDecisionModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -395,6 +400,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.BranchPrefix = next.BranchPrefix
 		cfg.WebSettings.Terminal = next.Terminal
 		cfg.WebSettings.GitHubMCP = next.GitHubMCP
+		cfg.WebSettings.ToolPrograms = next.ToolPrograms
 		cfg.WebSettings.ThreadMessages = next.ThreadMessages
 		cfg.WebSettings.Autopilot = next.Autopilot
 		cfg.WebSettings.GitLabAutoInvestigate = next.GitLabAutoInvestigate
@@ -437,6 +443,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	if next.toolsOnDemand() != current.toolsOnDemand() {
 		m.setToolsOnDemand(next.toolsOnDemand())
+	}
+	if next.ToolPrograms != current.ToolPrograms {
+		m.setToolPrograms(next.ToolPrograms)
 	}
 	m.setGitRules(next)
 	m.mu.Lock()

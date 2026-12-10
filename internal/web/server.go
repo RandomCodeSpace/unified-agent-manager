@@ -829,6 +829,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "suggest_settle must be true or false")
 				return
 			}
+		case "tool_programs":
+			patch.ToolPrograms = new(bool)
+			if json.Unmarshal(raw, patch.ToolPrograms) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "tool_programs must be true or false")
+				return
+			}
 		case "tools_on_demand":
 			patch.ToolsOnDemand = new(bool)
 			if json.Unmarshal(raw, patch.ToolsOnDemand) != nil || string(raw) == "null" {
