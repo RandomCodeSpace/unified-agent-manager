@@ -184,8 +184,9 @@ func projectItem(it agentapi.Item) compactItem {
 				projected.Tests = &compactTestCounts{Passed: counts.passed, Failed: counts.failed}
 			}
 		}
-		// Question text and its recorded answer are semantic UI, including after reload.
-		if tool.Name != "ask_user" {
+		// Question text and its recorded answer are semantic UI, including after reload:
+		// a form's answered row names the values the owner submitted.
+		if tool.Name != "ask_user" && tool.Name != formToolName {
 			tool.Input, tool.Output = "", ""
 		}
 		projected.ToolCall = tool

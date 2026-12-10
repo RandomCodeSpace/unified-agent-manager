@@ -1027,7 +1027,6 @@ function ComposerView({
         onReopen={reopen}
         fileInput={attachments.fileInput}
         answerImages={answerImages}
-        media={attachments.media}
         attachReason={attachments.attachReason}
         gateNote={attachments.gateNote}
         onAddFiles={attachments.addFiles}

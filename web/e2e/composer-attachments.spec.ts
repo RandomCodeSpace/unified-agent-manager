@@ -42,7 +42,7 @@ const userParts = (req: ChatCompletionRequest) => {
   return parts.filter((p) => p !== '' && !p.startsWith('<current_datetime>'));
 };
 
-test('the service types an upload by its bytes; SVG, archives, oversized files and a sixth file are refused with the reason', async ({
+test('the service types an upload by its bytes; SVG and archives go as files for the agent; an oversized image and a sixth file are refused with the reason', async ({
   page,
   uam,
   project,
@@ -68,7 +68,7 @@ test('the service types an upload by its bytes; SVG, archives, oversized files a
     await drop('words.png');
     await drop('pixels.txt');
 
-    // A zip named .txt passes the browser's check by name; the service reads its bytes and refuses it.
+    // A zip named .txt is text by name; the service reads its bytes and stores it as a file, as it does a zip, an SVG and SVG text.
     const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 0, 0, 8, 0]), Buffer.alloc(64, 0xff)]);
     await attach(page, [
       { name: 'archive.txt', mimeType: 'text/plain', buffer: zip },
@@ -82,16 +82,10 @@ test('the service types an upload by its bytes; SVG, archives, oversized files a
       { name: 'vector.txt', mimeType: 'text/plain', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
       { name: 'huge.txt', mimeType: 'text/plain', buffer: Buffer.alloc(256 * 1024 + 1, 'a') },
     ]);
-    await expect(refusal(page, 'archive.txt')).toContainText(
-      /only png, jpeg, gif and webp images, PDF files and UTF-8 text files can be attached/i,
-    );
-    await expect(refusal(page, 'bundle.zip')).toContainText(
-      'Only png, jpeg, gif and webp images, PDF files and text files can be attached',
-    );
-    await expect(refusal(page, 'drawing.svg')).toContainText('SVG images cannot be attached');
+    await expect(form(page).getByText('74 B · File', { exact: true })).toHaveCount(2);
+    await expect(form(page).getByText('41 B · File', { exact: true })).toHaveCount(2);
     await expect(refusal(page, 'huge.png')).toContainText('Images can be at most 3 MiB');
-    await expect(refusal(page, 'vector.txt')).toContainText('SVG images cannot be attached');
-    await expect(refusal(page, 'huge.txt')).toContainText('Text files can be at most 256 KiB');
+    await expect(form(page).getByText('256 KB · Text', { exact: true })).toBeVisible();
     // A refused file blocks Send until it is removed.
     await page.getByRole('textbox', { name: 'Message' }).fill('would not go');
     await expect(page.getByRole('button', { name: 'Send. Remove the attachment that was refused' })).toHaveAttribute(
@@ -185,7 +179,7 @@ test('dragging files over the composer shows what can be attached; dropping uplo
     await form(page).dispatchEvent('dragenter', { dataTransfer: dt });
     await expect(page.getByText('Drop to attach', { exact: true })).toBeVisible();
     // The overlay's second line is the model's gate when it narrows the kinds, else the limits (the paper clip's tip has those).
-    await expect(page.getByText('Mock takes images and text files, not PDF', { exact: true })).toBeVisible();
+    await expect(page.getByText('Mock does not accept PDF files', { exact: true })).toBeVisible();
     await form(page).dispatchEvent('dragover', { dataTransfer: dt });
     await form(page).dispatchEvent('drop', { dataTransfer: dt });
     await expect(page.getByText('Drop to attach', { exact: true })).toHaveCount(0);
@@ -286,4 +280,31 @@ test('Edit and resend fills the past prompt and its upload under the editing str
   // The rewound prompt and its reply are gone from what the model reads; the upload went again.
   expect(JSON.stringify(revised.messages)).not.toContain('Second answer.');
   expect(userParts(revised).join('\n')).toContain('context.txt body');
+});
+
+test('a file that is not an image, a PDF or text is sent as a path for the agent to read, and the conversation keeps its chip', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('opening question', 'Opening answer.');
+  model.reply('look at the bundle', 'Looked.');
+  await startThread(page, project, 'opening question');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const conv = conversation(page);
+  const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 0, 0, 8, 0]), Buffer.alloc(64, 0xff)]);
+  await attach(page, [{ name: 'bundle.zip', mimeType: 'application/zip', buffer: zip }]);
+  await expect(form(page).getByText('74 B · File', { exact: true })).toBeVisible();
+  const box = page.getByRole('textbox', { name: 'Message' });
+  await box.fill('look at the bundle');
+  await box.press('Enter');
+  await expect(conv.getByText('Looked.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  // The stored copy is found again by its content, so the chip opens it.
+  await expect(conv.getByRole('link', { name: /bundle\.zip/ })).toHaveAttribute('href', /\/attachments\//);
+
+  // The model gets the file's path under the upload store, never its bytes.
+  const sent = JSON.stringify(model.served()[1].request.messages);
+  expect(sent).toMatch(/\.d[/\\]+bundle\.zip/);
+  expect(sent).not.toContain(zip.toString('base64'));
 });

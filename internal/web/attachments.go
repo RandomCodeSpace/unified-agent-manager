@@ -26,7 +26,7 @@ const (
 	maxAttachments = 5
 	maxImageBytes  = 3 << 20
 	maxPDFBytes    = 10 << 20
-	maxTextBytes   = maxPromptBytes
+	maxTextBytes   = maxUploadBytes
 	// largeTextBytes is the text upload size above which the agent gets the
 	// file's path to read in parts instead of the text inline: the same 8 KiB
 	// as the tool output cap.
@@ -40,6 +40,9 @@ const (
 	uploadsDir    = agentapi.UploadsDir
 	mimePDF       = "application/pdf"
 	mimeText      = "text/plain"
+	// mimeFile is any upload that is not an image, a PDF or text: the agent
+	// gets its path, to read with whatever tools the host has.
+	mimeFile = "application/octet-stream"
 	// Limits for the images tools return, kept beside the uploads.
 	maxToolImageBytes = 5 << 20
 )
@@ -97,7 +100,7 @@ var threadFiles = []string{surfacesFile, chartsDir, asidesFile, todosFile, turnT
 
 // sniff returns the MIME type UAM stores and sends for data, from the bytes
 // alone: png, jpeg, gif, webp, PDF, or UTF-8 text without a NUL byte, sent
-// as text/plain. Everything else, SVG included, is refused.
+// as text/plain. Everything else, SVG included, is mimeFile.
 func sniff(data []byte) (string, error) {
 	if len(data) == 0 {
 		return "", newError(http.StatusBadRequest, "the file is empty")
@@ -116,16 +119,16 @@ func sniff(data []byte) (string, error) {
 		return mimePDF, nil
 	// Any other UTF-8 without a NUL is text, whatever DetectContentType makes
 	// of its first bytes (a note starting "BM" or "ID3", or one with an escape).
-	case bytes.IndexByte(data, 0) < 0 && utf8.Valid(data):
-		if svgRoot(data) {
-			return "", newError(http.StatusUnsupportedMediaType, "SVG images cannot be attached")
-		}
+	case bytes.IndexByte(data, 0) < 0 && utf8.Valid(data) && !svgRoot(data):
 		if len(data) > maxTextBytes {
-			return "", newError(http.StatusRequestEntityTooLarge, "text files can be at most 256 KiB")
+			return "", newError(http.StatusRequestEntityTooLarge, "text files can be at most 10 MiB")
 		}
 		return mimeText, nil
 	}
-	return "", newError(http.StatusUnsupportedMediaType, "only png, jpeg, gif and webp images, PDF files and UTF-8 text files can be attached")
+	if len(data) > maxUploadBytes {
+		return "", newError(http.StatusRequestEntityTooLarge, "attachments can be at most 10 MiB")
+	}
+	return mimeFile, nil
 }
 
 // svgRoot reports whether the document's first element is <svg>, after an
@@ -166,9 +169,10 @@ func cleanUploadName(name string) string {
 }
 
 // mediaAllowed applies the model's gate to one upload. A model without a
-// reported gate accepts every type UAM accepts.
+// reported gate accepts every type UAM accepts. Text and other files are
+// never gated: the model does not receive the latter, the agent reads them.
 func mediaAllowed(model string, media *agentapi.Media, mime string) error {
-	if media == nil || mime == mimeText {
+	if media == nil || mime == mimeText || mime == mimeFile {
 		return nil
 	}
 	label := cmpName(model)
@@ -506,9 +510,13 @@ func (m *Manager) readBlobs(taskID string, uploads []*upload) ([]agentapi.Blob, 
 			return nil, newError(http.StatusConflict, "attachment %s is no longer stored", u.Name)
 		}
 		b := agentapi.Blob{Name: u.Name, MIME: u.MIME, Data: data}
-		if u.MIME == mimePDF || (u.MIME == mimeText && u.Size > largeTextBytes) {
+		if u.MIME == mimePDF || u.MIME == mimeFile || (u.MIME == mimeText && u.Size > largeTextBytes) {
 			if b.Path, err = namedCopy(m.taskUploadDir(taskID), u, data); err != nil {
 				log.Warn("name web attachment failed", "session", taskID, "error", err)
+				// Without its path the agent has nothing to read, and the bytes are no use to a model inline.
+				if u.MIME == mimeFile {
+					return nil, newError(http.StatusConflict, "attachment %s could not be prepared for the agent", u.Name)
+				}
 			}
 		}
 		out = append(out, b)
@@ -535,7 +543,7 @@ func (m *Manager) countLargeText(text string, uploads []*upload) {
 // Copilot passes a PDF to the model only as a file it reads, recognised by
 // its name, or failing that gives the agent the path, which inline bytes do
 // not have. A text file it lists by path and line count, for the agent to
-// read in parts.
+// read in parts. Any other file keeps its name, for the agent's tools.
 func namedCopy(dir string, u *upload, data []byte) (string, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -590,8 +598,9 @@ func (m *Manager) markUsed(s *webSession, uploads []*upload) {
 	}
 }
 
-// linkUploadsLocked gives a user item's attachments the ID of the stored
-// copy with the same content, so browsers can show it after a reload.
+// linkUploadsLocked gives a user item's attachments the ID and type of the
+// stored copy with the same content, so browsers can show it after a reload.
+// The type is the sniffed one: a provider reports a named copy by its name.
 func (s *webSession) linkUploadsLocked(it *agentapi.Item) {
 	for i := range it.Attachments {
 		a := &it.Attachments[i]
@@ -600,7 +609,7 @@ func (s *webSession) linkUploadsLocked(it *agentapi.Item) {
 		}
 		for _, u := range s.uploads {
 			if u.SHA256 == a.SHA256 {
-				a.ID, a.Size = u.ID, u.Size
+				a.ID, a.Size, a.MIME = u.ID, u.Size, u.MIME
 				break
 			}
 		}

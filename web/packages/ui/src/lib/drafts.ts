@@ -26,7 +26,7 @@ export interface Draft {
   settings?: PromptSettings;
 }
 
-const KINDS: ReadonlySet<string> = new Set(['image', 'pdf', 'text']);
+const KINDS: ReadonlySet<string> = new Set(['image', 'pdf', 'text', 'file']);
 
 export const draftEmpty = (d: Draft): boolean =>
   !d.text.trim() && d.files.length === 0 && d.attachments.length === 0 && !d.settings;

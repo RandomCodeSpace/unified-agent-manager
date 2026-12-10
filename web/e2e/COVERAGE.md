@@ -96,7 +96,7 @@ mind map.
 | CMP-18 | Permissions and execution menu: Safe/Allow all × Interactive/Autopilot; Allow all · Autopilot asks to confirm | composer.test.tsx, assisted-mode.test.tsx | spec: composer-models.spec.ts |
 | CMP-19 | A narrow toolbar folds labels in priority order (execution word, credits, effort/context, permissions → glyphs in… | composer.test.tsx | spec: composer-layout.spec.ts |
 | CMP-20 | Attach files (paper clip): chip shows progress then size/type; the file goes with the message; the transcript shows… | composer.test.tsx, app.test.tsx, attachments.test.mjs | spec: composer-drafts.spec.ts |
-| CMP-21 | The service types an upload by its bytes; SVG/archives refused; image > 3 MiB, PDF > 10 MiB, text > 256 KiB, > 5 per… | attachments.test.mjs, composer.test.tsx | spec: composer-attachments.spec.ts (the PDF limit through the API: a custom model takes no PDF) |
+| CMP-21 | The service types an upload by its bytes; SVG/archives go as files for the agent; image > 3 MiB, other file > 10 MiB, > 5 per… | attachments.test.mjs, composer.test.tsx | spec: composer-attachments.spec.ts (the PDF limit through the API: a custom model takes no PDF) |
 | CMP-22 | Pasting an image uploads it; pasting text > 8 KiB becomes `pasted-text.txt` with "Keep pasted-text.txt as text";… | composer.test.tsx | spec: composer-attachments.spec.ts |
 | CMP-23 | Dragging files over the composer shows a "Drop to attach" overlay with what the model takes (the limits line when it takes every kind); dropping uploads them | none | spec: composer-attachments.spec.ts |
 | CMP-24 | A message of only attachments sends, steers and queues; blank text beside them is not sent | composer.test.tsx, app.test.tsx | spec: composer-attachment-only.spec.ts |

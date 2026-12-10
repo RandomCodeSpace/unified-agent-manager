@@ -10,12 +10,14 @@ export const LIMITS = {
   count: 5,
   image: 3 * 1024 * 1024,
   pdf: 10 * 1024 * 1024,
-  text: 256 * 1024,
+  /** Text and every other file: the upload route's cap. */
+  file: 10 * 1024 * 1024,
   /** A paste larger than this becomes a text attachment; the service hands text this large to the agent as a path. */
   pasteFile: 8 * 1024,
 } as const;
 
-export type Kind = 'image' | 'pdf' | 'text';
+/** `file` is anything that is not an image, a PDF or text: the agent gets its path and reads it with its tools. */
+export type Kind = 'image' | 'pdf' | 'text' | 'file';
 
 export interface FileLike {
   name: string;
@@ -63,31 +65,30 @@ function extensionOf(name: string): string {
 }
 
 /**
- * The kind UAM would store this file as, or why it cannot: `svg` (refused by name) or
- * `unknown` (audio, video, archives, other images). The name decides first; the browser's
- * type counts only when the extension says nothing, since browsers report `.ts` as
- * `video/mp2t` and the server sniffs the bytes anyway.
+ * The kind UAM would store this file as; `file` covers SVG, audio, video, archives and
+ * other images. The name decides first; the browser's type counts only when the extension
+ * says nothing, since browsers report `.ts` as `video/mp2t` and the server sniffs the
+ * bytes anyway.
  */
-export function fileKind(f: Pick<FileLike, 'name' | 'type'>): Kind | 'svg' | 'unknown' {
+export function fileKind(f: Pick<FileLike, 'name' | 'type'>): Kind {
   const type = f.type.toLowerCase();
   const name = f.name.toLowerCase();
-  if (type === 'image/svg+xml' || name.endsWith('.svg') || name.endsWith('.svgz')) return 'svg';
+  if (type === 'image/svg+xml' || name.endsWith('.svg') || name.endsWith('.svgz')) return 'file';
   if (name.endsWith('.pdf')) return 'pdf';
   if (TEXT_EXT.has(extensionOf(name))) return 'text';
   if (IMAGE_TYPES.has(type)) return 'image';
   if (type === 'application/pdf') return 'pdf';
-  if (type.startsWith('image/') || type.startsWith('audio/') || type.startsWith('video/') || type.startsWith('font/'))
-    return 'unknown';
   if (type.startsWith('text/') || TEXT_APP_TYPES.test(type)) return 'text';
   // No type, or one the OS made up: let the server sniff it.
   if (!type || type === 'application/octet-stream') return 'text';
-  return 'unknown';
+  return 'file';
 }
 
 /** The kind of a stored upload, from the MIME type the server reported. */
 export function kindOf(mime: string): Kind {
   if (mime.startsWith('image/')) return 'image';
   if (mime === 'application/pdf') return 'pdf';
+  if (mime === 'application/octet-stream') return 'file';
   return 'text';
 }
 
@@ -103,12 +104,7 @@ export function checkUpload(
 ): string | null {
   if (existing.length >= LIMITS.count) return `A prompt carries at most ${LIMITS.count} attachments`;
   if (file.size === 0) return 'The file is empty';
-  const kind = fileKind(file);
-  switch (kind) {
-    case 'svg':
-      return 'SVG images cannot be attached';
-    case 'unknown':
-      return 'Only png, jpeg, gif and webp images, PDF files and text files can be attached';
+  switch (fileKind(file)) {
     case 'image': {
       if (media && !media.images) return `${modelName} does not accept images`;
       if (file.size > LIMITS.image) return 'Images can be at most 3 MiB';
@@ -123,45 +119,18 @@ export function checkUpload(
       if (file.size > LIMITS.pdf) return 'PDF files can be at most 10 MiB';
       return null;
     case 'text':
-      if (file.size > LIMITS.text) return 'Text files can be at most 256 KiB';
+    case 'file':
+      if (file.size > LIMITS.file) return 'Files can be at most 10 MiB';
       return null;
   }
 }
 
-/** What the attach control adds to its name when the model narrows the kinds; empty when it takes everything. */
+/** What the attach control adds to its name when the model refuses a kind; empty when it takes everything. */
 export function mediaNote(media: Media | undefined, modelName: string): string {
   if (!media || (media.images && media.pdf)) return '';
-  if (!media.images && !media.pdf) return `${modelName} takes text files only`;
-  if (!media.images) return `${modelName} takes PDF and text files, not images`;
-  return `${modelName} takes images and text files, not PDF`;
-}
-
-/** `accept` for the file input: narrowed by the gate; unset when text is the only kind, so the OS picker hides nothing the sniffer might take. */
-export function acceptFor(media: Media | undefined): string | undefined {
-  if (!media || (!media.images && !media.pdf)) return undefined;
-  const parts = [
-    'text/*',
-    '.md',
-    '.txt',
-    '.json',
-    '.yaml',
-    '.yml',
-    '.toml',
-    '.csv',
-    '.log',
-    '.go',
-    '.ts',
-    '.tsx',
-    '.js',
-    '.py',
-    '.rs',
-    '.sh',
-    '.diff',
-    '.patch',
-  ];
-  if (media.images) parts.unshift(...IMAGE_TYPES);
-  if (media.pdf) parts.push('application/pdf', '.pdf');
-  return parts.join(',');
+  if (!media.images && !media.pdf) return `${modelName} does not accept images or PDF files`;
+  if (!media.images) return `${modelName} does not accept images`;
+  return `${modelName} does not accept PDF files`;
 }
 
 export function formatSize(bytes: number): string {

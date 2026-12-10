@@ -95,8 +95,7 @@ export function useComposerAttachments({
     const next: Pending[] = [];
     for (const file of picked) {
       const key = newRequestId();
-      const sniffed = fileKind(file);
-      const kind: Kind = sniffed === 'image' || sniffed === 'pdf' ? sniffed : 'text';
+      const kind = fileKind(file);
       const reason = checkUpload(file, media, kinds, modelLabel);
       if (reason) {
         next.push({ key, name: file.name, size: file.size, kind, progress: 0, status: 'error', error: reason });
@@ -223,7 +222,6 @@ export function useComposerAttachments({
     uploads,
     setUploads,
     dragging,
-    media,
     gateNote,
     held,
     addFiles,
