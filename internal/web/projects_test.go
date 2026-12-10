@@ -59,8 +59,9 @@ func TestProjectsAddRenameAndOnePerDirectory(t *testing.T) {
 	m, _, st := newTestManager(t)
 	sub, snapRaw, err := m.Subscribe("")
 	noErr(t, err)
-	if snap := parseFrame(t, snapRaw); string(snap.data["projects"]) != "[]" {
-		t.Fatalf("snapshot projects = %s", snap.data["projects"])
+	var listed []Project
+	if snap := parseFrame(t, snapRaw); json.Unmarshal(snap.data["projects"], &listed) != nil || len(listed) != 1 || !listed[0].Scratch {
+		t.Fatalf("snapshot projects = %s, want No Project alone", snap.data["projects"])
 	}
 	dir := t.TempDir()
 	p, err := m.AddProject(dir, "")
@@ -93,7 +94,7 @@ func TestProjectsAddRenameAndOnePerDirectory(t *testing.T) {
 	}
 	cfg, err := st.Load()
 	noErr(t, err)
-	if stored := cfg.WebProjects[p.ID]; stored.Dir != dir || stored.Name != filepath.Base(dir) || len(cfg.WebProjects) != 1 {
+	if stored := cfg.WebProjects[p.ID]; stored.Dir != dir || stored.Name != filepath.Base(dir) || len(cfg.WebProjects) != 2 {
 		t.Fatalf("stored projects = %+v", cfg.WebProjects)
 	}
 }
@@ -111,6 +112,8 @@ func TestTaskDefaultsSettingValidatedStoredAndLoaded(t *testing.T) {
 	if got := m.Settings(); got.TaskDefaults != (TaskDefaults{}) {
 		t.Fatalf("task defaults before any = %+v", got.TaskDefaults)
 	}
+	started, err := os.ReadFile(st.Path())
+	noErr(t, err)
 	for _, d := range []TaskDefaults{
 		{Provider: "missing", Mode: "safe"},
 		{Provider: "fake", Model: "gpt-9", Mode: "safe"},
@@ -125,7 +128,7 @@ func TestTaskDefaultsSettingValidatedStoredAndLoaded(t *testing.T) {
 			t.Fatalf("UpdateSettings with task defaults %+v = %v, want 400", d, err)
 		}
 	}
-	if _, err := os.Stat(st.Path()); !os.IsNotExist(err) {
+	if now, err := os.ReadFile(st.Path()); err != nil || string(now) != string(started) {
 		t.Fatalf("a refused change wrote the store: %v", err)
 	}
 	sub, _, err := m.Subscribe("")
@@ -291,7 +294,7 @@ func TestRemoveProjectRefusedUntilEveryTaskArchivedThenRemovesTasksOnly(t *testi
 	if _, ok := loadRecord(t, st, "fake", kept.ID); !ok || len(m.List()) != 1 {
 		t.Fatal("a task of another project was removed")
 	}
-	if projects := m.Projects(); len(projects) != 1 || projects[0].ID != other {
+	if projects := userProjects(m.Projects()); len(projects) != 1 || projects[0].ID != other {
 		t.Fatalf("projects = %+v", projects)
 	}
 	if err := m.RemoveProject(project); statusOf(err) != http.StatusNotFound {
@@ -390,8 +393,8 @@ func TestStartAssignsLegacyTasksToProjectsOnce(t *testing.T) {
 	m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	cfg, err := st.Load()
 	noErr(t, err)
-	if len(cfg.WebProjects) != 4 {
-		t.Fatalf("projects = %+v, want one per directory", cfg.WebProjects)
+	if len(cfg.WebProjects) != 5 {
+		t.Fatalf("projects = %+v, want one per directory and No Project", cfg.WebProjects)
 	}
 	byDir := map[string]store.WebProject{}
 	for _, p := range cfg.WebProjects {
@@ -418,7 +421,7 @@ func TestStartAssignsLegacyTasksToProjectsOnce(t *testing.T) {
 	if cfg.Sessions["claude:term0001"].Web != nil {
 		t.Fatal("a terminal record was touched")
 	}
-	if n := len(m.Projects()); n != 4 {
+	if n := len(m.Projects()); n != 5 {
 		t.Fatalf("manager projects = %d", n)
 	}
 
@@ -436,7 +439,7 @@ func TestStartAssignsLegacyTasksToProjectsOnce(t *testing.T) {
 	m2 := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	after, err := os.ReadFile(st.Path())
 	noErr(t, err)
-	if string(before) != string(after) || len(m2.Projects()) != 3 {
+	if string(before) != string(after) || len(m2.Projects()) != 4 {
 		t.Fatalf("second start changed the store or projects (%d)", len(m2.Projects()))
 	}
 }
@@ -945,8 +948,9 @@ func TestProjectAndTaskRoutes(t *testing.T) {
 		t.Fatalf("meta = %d %s", w.Code, w.Body)
 	}
 
-	if w := ts.do(http.MethodGet, "/api/projects", "", auth); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"projects":[]}` {
-		t.Fatalf("empty projects = %d %s", w.Code, w.Body)
+	var listed struct{ Projects []Project }
+	if w := ts.do(http.MethodGet, "/api/projects", "", auth); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &listed) != nil || len(listed.Projects) != 1 || !listed.Projects[0].Scratch {
+		t.Fatalf("projects before any added = %d %s, want No Project alone", w.Code, w.Body)
 	}
 	file := filepath.Join(t.TempDir(), "file")
 	noErr(t, os.WriteFile(file, nil, 0o600))

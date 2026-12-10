@@ -642,7 +642,8 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 	dirs := map[string]string{}
 	folders := map[string]bool{}
 	for _, id := range ids {
-		if p := m.projects[id]; p != nil && (force || time.Since(m.branchAt[id]) >= branchTTL) {
+		// No Project's root is in no repository of its own: git is not asked.
+		if p := m.projects[id]; p != nil && !p.Scratch && (force || time.Since(m.branchAt[id]) >= branchTTL) {
 			dirs[id] = p.Dir
 			folders[p.Dir] = true
 		}
@@ -764,7 +765,7 @@ func runGitInput(ctx context.Context, git, dir string, stdin io.Reader, limit in
 	cmd := exec.CommandContext(ctx, git, argv...) // #nosec G204 G702 -- resolved git binary, fixed commands, user paths after --, no shell.
 	cmd.Stdin = stdin
 	// Optional locks off keeps `git status` from rewriting the index.
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "GIT_PAGER=cat")
+	cmd.Env = append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "GIT_PAGER=cat"), gitCeiling(dir)...)
 	stdout := &cappedBuffer{limit: limit}
 	stderr := &cappedBuffer{limit: 4096}
 	cmd.Stdout, cmd.Stderr = stdout, stderr

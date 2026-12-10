@@ -196,7 +196,7 @@ func (m *Manager) gitLabProjectForHost(ctx context.Context, host string) (glabGa
 	m.mu.Lock()
 	dirs := make([]string, 0, len(m.projects))
 	for _, p := range m.projects {
-		if p.Dir != "" {
+		if p.Dir != "" && !p.Scratch { // No Project's root is in no repository
 			dirs = append(dirs, p.Dir)
 		}
 	}

@@ -117,7 +117,7 @@ func TestFinalAcceptanceProjectPersistenceFailureKeepsPublishedState(t *testing.
 	t.Parallel()
 	m, _, st := newTestManager(t)
 	id := addProject(t, m, t.TempDir())
-	original := m.Projects()[0]
+	original := userProjects(m.Projects())[0]
 	restore := blockAcceptanceStore(t, st)
 	if _, err := m.AddProject(t.TempDir(), "unsaved"); err == nil {
 		t.Fatal("unsaved project reported success")
@@ -125,7 +125,7 @@ func TestFinalAcceptanceProjectPersistenceFailureKeepsPublishedState(t *testing.
 	if _, err := m.UpdateProject(id, "unsaved rename"); err == nil {
 		t.Fatal("unsaved rename reported success")
 	}
-	if got := m.Projects(); len(got) != 1 || !reflect.DeepEqual(got[0], original) {
+	if got := userProjects(m.Projects()); len(got) != 1 || !reflect.DeepEqual(got[0], original) {
 		t.Fatalf("failed persistence changed published projects: %+v", got)
 	}
 	restore()
@@ -139,7 +139,7 @@ func TestFinalAcceptanceProjectPersistenceFailureKeepsPublishedState(t *testing.
 		t.Fatalf("rename removed project = %v", err)
 	}
 	cfg, err := st.Load()
-	if err != nil || len(cfg.WebProjects) != 0 || !reflect.DeepEqual(m.Projects()[0], original) {
+	if err != nil || len(cfg.WebProjects) != 1 || !reflect.DeepEqual(userProjects(m.Projects())[0], original) {
 		t.Fatalf("removed project recreated or renamed: %+v, %v", cfg.WebProjects, err)
 	}
 }
@@ -159,7 +159,7 @@ func TestFinalAcceptanceProjectCreatedByAnotherManagerIsNotDuplicated(t *testing
 		t.Fatalf("concurrent project identity = %v", err)
 	}
 	cfg, err := st.Load()
-	if err != nil || len(cfg.WebProjects) != 1 || cfg.WebProjects[p.ID].Name != "existing" || len(second.Projects()) != 0 {
+	if err != nil || len(cfg.WebProjects) != 2 || cfg.WebProjects[p.ID].Name != "existing" || len(userProjects(second.Projects())) != 0 {
 		t.Fatalf("duplicate project changed state: %+v, %v", cfg.WebProjects, err)
 	}
 }
@@ -300,7 +300,7 @@ func TestFinalAcceptanceCreateInputFailureNeverOpensProvider(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	project := addProject(t, m, t.TempDir())
-	original := m.Projects()[0]
+	original := userProjects(m.Projects())[0]
 	invalidName := strings.Repeat("n", maxNameRunes+1)
 	if _, err := m.AddProject(t.TempDir(), invalidName); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("invalid project name = %v", err)
@@ -308,7 +308,7 @@ func TestFinalAcceptanceCreateInputFailureNeverOpensProvider(t *testing.T) {
 	if _, err := m.UpdateProject(project, invalidName); statusOf(err) != http.StatusBadRequest {
 		t.Fatalf("invalid project rename = %v", err)
 	}
-	if got := m.Projects(); len(got) != 1 || !reflect.DeepEqual(got[0], original) {
+	if got := userProjects(m.Projects()); len(got) != 1 || !reflect.DeepEqual(got[0], original) {
 		t.Fatalf("invalid names changed projects: %+v", got)
 	}
 	for _, tc := range []struct {

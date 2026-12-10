@@ -22,6 +22,9 @@ func (m *Manager) projectsLocked() []Project {
 		out = append(out, *p)
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].Scratch != out[j].Scratch {
+			return out[i].Scratch
+		}
 		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
 			return out[i].CreatedAt.Before(out[j].CreatedAt)
 		}
@@ -30,7 +33,7 @@ func (m *Manager) projectsLocked() []Project {
 	return out
 }
 
-// Projects returns every Project, oldest first.
+// Projects returns every Project: No Project first, then oldest first.
 func (m *Manager) Projects() []Project {
 	m.refreshBranches(m.ctx, false)
 	m.mu.Lock()
@@ -44,11 +47,14 @@ func (m *Manager) publishProjectLocked(p Project) {
 
 // AddProject adds the directory dir as a Project and gives it a badge. A
 // directory has at most one Project; adding it again reports the existing
-// one with 409.
+// one with 409. No Project's folder, and any folder in it, is refused.
 func (m *Manager) AddProject(dir, name string) (Project, error) {
 	canonical, err := canonicalWorkdir(dir)
 	if err != nil {
 		return Project{}, err
+	}
+	if root, err := m.scratchRoot(); err != nil || withinDir(resolvedPath(root), canonical) {
+		return Project{}, newError(http.StatusBadRequest, "this folder belongs to No Project; start a thread in No Project instead")
 	}
 	clean, err := cleanName(name, filepath.Base(canonical))
 	if err != nil {
@@ -140,6 +146,9 @@ func (m *Manager) patchProject(id string, name, branchLink, outputStyle *string,
 	if p == nil {
 		return Project{}, errProjectNotFound
 	}
+	if name != nil && next.Scratch && *name != next.Name {
+		return Project{}, newError(http.StatusBadRequest, "No Project cannot be renamed")
+	}
 	var err error
 	if name != nil {
 		if next.Name, err = cleanName(*name, filepath.Base(next.Dir)); err != nil {
@@ -216,8 +225,8 @@ func (m *Manager) taskDefaults(d TaskDefaults) (TaskDefaults, error) {
 var errProjectNotFound = newError(http.StatusNotFound, "project not found")
 
 // RemoveProject deletes a Project and its Task records. It is refused unless
-// every Task in it is archived. Conversations are never deleted at the
-// provider, and the directory is not touched.
+// every Task in it is archived, and always for No Project. Conversations are
+// never deleted at the provider, and the directory is not touched.
 func (m *Manager) RemoveProject(id string) error {
 	return m.removeProject(id)
 }
@@ -267,6 +276,10 @@ func (m *Manager) removeProject(id string) error {
 	if m.projects[id] == nil {
 		m.mu.Unlock()
 		return errProjectNotFound
+	}
+	if m.projects[id].Scratch {
+		m.mu.Unlock()
+		return newError(http.StatusBadRequest, "No Project cannot be removed")
 	}
 	var tasks []*webSession
 	for _, s := range m.sessions {

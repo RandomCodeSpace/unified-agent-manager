@@ -617,7 +617,9 @@ another branch, are not offered: a run nobody watches never switches the
 folder the Project's other Threads share. In a Project where no worktree
 can be made (no Git, no commit yet, see
 [[guide/git-and-gitlab#Branches and worktrees]]) the choice is not shown
-and a run works in the Project folder. A run whose worktree cannot be made (the
+and a run works in the Project folder. In No Project
+([[guide/threads#Projects]]) each run gets a new folder of its own, and a
+worktree place is refused. A run whose worktree cannot be made (the
 source branch is gone, or the folder is no longer a repository) is
 recorded as Failed with the reason and starts no Thread; it never moves
 to the Project folder. While 10 worktrees of a routine's earlier runs are

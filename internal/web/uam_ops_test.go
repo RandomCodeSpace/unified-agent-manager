@@ -69,7 +69,7 @@ func TestUAMReadProjectScope(t *testing.T) {
 	}
 	setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeYolo })
 	uamReadJSON(t, conv, `{"op":"projects"}`, &page)
-	if len(page.Rows) != 2 {
+	if len(page.Rows) != 3 { // and No Project
 		t.Fatalf("Yolo projects: %+v", page)
 	}
 	var row uamTaskRow

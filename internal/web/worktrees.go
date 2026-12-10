@@ -300,9 +300,20 @@ func inGitRepo(ctx context.Context, dir string) bool {
 // of the Project in dir asked for, and returns the Thread's folder, its
 // place, and the function that takes them back if the Thread is not made.
 // Without a place the Thread runs in dir as it is. A branch it makes is
-// named from text (workName).
+// named from text (workName). A No Project Thread runs in a new folder of
+// its own (scratchFolder), never on a branch or in a worktree.
 func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequest, text string, typed bool) (string, *store.WebPlace, func(), error) {
 	none := func() {}
+	if project.Scratch {
+		if req != nil && req.Mode != "" && req.Mode != placeCurrent {
+			return "", nil, none, newError(http.StatusBadRequest, "No Project has no branches or worktrees")
+		}
+		dir, undo, err := m.scratchFolder()
+		if err != nil {
+			return "", nil, none, err
+		}
+		return dir, nil, undo, nil
+	}
 	if req == nil || req.Mode == "" || req.Mode == placeCurrent {
 		return project.Dir, nil, none, nil
 	}

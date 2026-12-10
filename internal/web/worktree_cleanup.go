@@ -259,7 +259,9 @@ func (m *Manager) allWorktreeDirs(ctx context.Context) []string {
 		}
 	}
 	for _, p := range m.projects {
-		dirs = append(dirs, p.Dir)
+		if !p.Scratch { // No Project's root is in no repository
+			dirs = append(dirs, p.Dir)
+		}
 	}
 	m.mu.Unlock()
 	kept = append(kept, dirs...)
@@ -776,7 +778,9 @@ func (m *Manager) removeLandedBranches() {
 	keep := map[string]bool{}
 	m.mu.Lock()
 	for _, p := range m.projects {
-		dirs = append(dirs, p.Dir)
+		if !p.Scratch { // No Project's root is in no repository
+			dirs = append(dirs, p.Dir)
+		}
 	}
 	for _, s := range m.sessions {
 		switch {

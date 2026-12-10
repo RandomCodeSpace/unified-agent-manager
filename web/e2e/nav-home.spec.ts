@@ -6,7 +6,7 @@ import { ownService } from './shell-helpers';
 const MOCK_MODEL_ID = 'mock/mock-1';
 
 // Its own service: the Needs you count and Home's lists cover every Thread of the service.
-test('Home and the Needs you count: no Project, nothing needs you with New thread in the header, Budgets, then two Threads that need you grouped under Permissions, in the title, the toggle, the app badge and Alt+J / Alt+K', async ({
+test('Home and the Needs you count: only No Project, nothing needs you with New thread in the header, Budgets, then two Threads that need you grouped under Permissions, in the title, the toggle, the app badge and Alt+J / Alt+K', async ({
   browser,
   uam,
   workdir,
@@ -54,15 +54,13 @@ test('Home and the Needs you count: no Project, nothing needs you with New threa
     const home = page.getByRole('region', { name: 'Home' });
     const heading = (name: string) => home.getByRole('heading', { level: 1, name });
 
-    // No Project yet.
+    // Only No Project, which is always there: Home offers New thread, never "Start with a project".
     await api('DELETE', `/api/projects/${own.project.id}`);
     await page.goto('/');
-    await expect(heading('Start with a project')).toBeVisible();
-    await expect(home.getByRole('button', { name: 'New thread' })).toHaveCount(0);
+    await expect(heading('Needs you')).toBeVisible();
+    await expect(home.getByRole('button', { name: 'New thread' })).toBeVisible();
+    await expect(heading('Start with a project')).toHaveCount(0);
     await expect(home.getByRole('region', { name: 'Needs you' })).toHaveCount(0);
-    await home.getByRole('button', { name: 'Add project' }).click();
-    await expect(page.getByRole('dialog', { name: 'Choose a project folder' })).toBeVisible();
-    await page.keyboard.press('Escape');
 
     // A Project with a budgeted Thread, and nothing that needs you.
     const project = (await api('POST', '/api/projects', { dir: workdir })) as Project;
@@ -79,6 +77,10 @@ test('Home and the Needs you count: no Project, nothing needs you with New threa
     await expect(home.getByText('What are you working on?')).toHaveCount(0);
     await expect(home.getByText('Nothing needs you.')).toBeVisible();
     await home.getByRole('button', { name: 'New thread' }).click();
+    // With No Project there are two Projects, so New thread asks which one.
+    const palette = page.getByRole('dialog', { name: 'New thread' });
+    await palette.getByRole('combobox', { name: 'Search projects' }).fill(project.name);
+    await palette.getByRole('option', { name: new RegExp(`^${project.name} `) }).click();
     await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
     await page.goto('/');

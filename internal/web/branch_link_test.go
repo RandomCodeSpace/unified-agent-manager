@@ -212,7 +212,7 @@ func TestDetectBranchLinkRoute(t *testing.T) {
 		t.Fatalf("detect = %d %s", w.Code, w.Body)
 	}
 	// Detecting only suggests: the cleared link stays cleared.
-	if got := ts.m.Projects(); len(got) != 2 || (got[0].ID == p && *got[0].BranchLink != "") || (got[1].ID == p && *got[1].BranchLink != "") {
+	if got := userProjects(ts.m.Projects()); len(got) != 2 || (got[0].ID == p && *got[0].BranchLink != "") || (got[1].ID == p && *got[1].BranchLink != "") {
 		t.Fatalf("projects after detect = %+v", got)
 	}
 	if w := ts.do(http.MethodPost, "/api/projects/"+none+"/branch-link/detect", "", auth); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "origin") {

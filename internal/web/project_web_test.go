@@ -71,10 +71,10 @@ func TestProjectJSONCarriesWebURL(t *testing.T) {
 		var out struct {
 			Projects []map[string]any `json:"projects"`
 		}
-		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Projects) != 1 || out.Projects[0]["id"] != p.ID {
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Projects) != 2 || out.Projects[1]["id"] != p.ID {
 			t.Fatalf("projects = %d %s", w.Code, w.Body)
 		}
-		return out.Projects[0]["web_url"]
+		return out.Projects[1]["web_url"]
 	}
 	patch := func(link, want string) {
 		t.Helper()

@@ -416,9 +416,24 @@ func (m *Manager) Start(ctx context.Context) error {
 	maps.Copy(m.links, cfg.WebAccountLinks)
 	m.mu.Unlock()
 	infos := m.checkProviders(ctx)
-	if needsProject(cfg) || len(badgeless(cfg.WebProjects)) > 0 {
-		now := m.now()
+	// No Project is made before records are given Projects, so its Threads
+	// keep it rather than becoming Projects of their own.
+	root, err := m.scratchRoot()
+	if err != nil {
+		return fmt.Errorf("locate the no project folder: %w", err)
+	}
+	// The root itself is made with its first Thread folder (scratchFolder).
+	scratchRoots.Store(root, struct{}{})
+	now := m.now()
+	scratchChanged, err := ensureScratch(&cfg, root, now)
+	if err != nil {
+		return err
+	}
+	if scratchChanged || needsProject(cfg) || len(badgeless(cfg.WebProjects)) > 0 {
 		err := m.store.Update(func(c *store.Config) error {
+			if _, err := ensureScratch(c, root, now); err != nil {
+				return err
+			}
 			if err := assignProjects(c, now); err != nil {
 				return err
 			}
@@ -458,7 +473,10 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	for id, p := range cfg.WebProjects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, "")}
+		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), Scratch: p.Scratch}
+		if p.Scratch {
+			m.projects[id].Unavailable = scratchUnavailable
+		}
 	}
 	m.settings = Settings{TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, TitleModel: cfg.WebSettings.TitleModel, MindMapDecisionModel: cfg.WebSettings.MindMapDecisionModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,

@@ -41,17 +41,25 @@ func needsProject(cfg store.Config) bool {
 // its workdir, creating one named after the directory when needed. Only such
 // records are touched, so running it again changes nothing. A removed
 // Project does not come back: removing it deleted its Tasks in the same
-// update. The directory need not exist any more.
+// update. The directory need not exist any more. A record in a folder of No
+// Project's root goes to No Project, never to a Project of its own.
 func assignProjects(cfg *store.Config, now time.Time) error {
 	byDir := map[string]string{}
+	scratchID, scratchDir := "", ""
 	for id, p := range cfg.WebProjects {
 		byDir[p.Dir] = id
+		if p.Scratch {
+			scratchID, scratchDir = id, p.Dir
+		}
 	}
 	for key, rec := range cfg.Sessions {
 		if !lacksProject(cfg, rec) {
 			continue
 		}
 		id, ok := byDir[rec.Workdir]
+		if !ok && scratchID != "" && filepath.Dir(rec.Workdir) == scratchDir {
+			id, ok = scratchID, true
+		}
 		if !ok {
 			var err error
 			if id, err = newUUID(); err != nil {

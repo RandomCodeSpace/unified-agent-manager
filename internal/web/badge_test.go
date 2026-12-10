@@ -84,14 +84,15 @@ func TestReadOnlyStoreBadgeFallbackIsStableAcrossRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := startManager(t, st)
-	first := m.Projects()
+	// A store this version cannot write keeps No Project for the run only.
+	first := userProjects(m.Projects())
 	if len(first) != 2 || !validBadge(store.WebBadge(first[0].Badge)) || first[0].Badge.Text == first[1].Badge.Text {
 		t.Fatalf("fallback badges = %+v", first)
 	}
 	if err := m.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	second := startManager(t, st).Projects()
+	second := userProjects(startManager(t, st).Projects())
 	for i := range first {
 		if first[i].ID != second[i].ID || first[i].Badge != second[i].Badge {
 			t.Fatalf("restart changed fallback badges: %+v -> %+v", first, second)
@@ -210,7 +211,7 @@ func TestProjectBadgeAssignedAndKeptOnRenameAndRestart(t *testing.T) {
 	if err := m.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := startManager(t, st).Projects(); len(got) != 1 || got[0].Badge != p.Badge || got[0].Name != "zz top" {
+	if got := userProjects(startManager(t, st).Projects()); len(got) != 1 || got[0].Badge != p.Badge || got[0].Name != "zz top" {
 		t.Fatalf("projects after restart = %+v", got)
 	}
 }
@@ -246,7 +247,7 @@ func TestStartReplacesMissingAndInvalidBadgesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	projects := m.Projects()
-	if len(projects) != 8 || len(cfg.WebProjects) != 8 {
+	if len(projects) != 9 || len(cfg.WebProjects) != 9 {
 		t.Fatalf("projects = %+v, stored %+v", projects, cfg.WebProjects)
 	}
 	seen := map[string]bool{}
@@ -259,7 +260,7 @@ func TestStartReplacesMissingAndInvalidBadgesOnce(t *testing.T) {
 		switch {
 		case p.ID == "kept" && b != kept:
 			t.Fatalf("a valid badge was replaced: %+v", b)
-		case p.Dir != legacyDir && b.Text[0] != 'C':
+		case p.Dir != legacyDir && !p.Scratch && b.Text[0] != 'C':
 			t.Fatalf("project %s badge = %+v, want C first", p.ID, b)
 		}
 	}

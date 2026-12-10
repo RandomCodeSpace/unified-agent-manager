@@ -36,7 +36,7 @@ Query or fetch sections with `./scripts/docs`:
 | WikiLink | File | Lines | Status | Summary | Topics |
 |---|---|---:|---|---|---|
 | [[guide/index]] | [docs/guide/index.md](guide/index.md) | 42 | current | Entry point and topic map for the uam web user guide. | web, guide, overview |
-| [[guide/agents-and-automation]] | [docs/guide/agents-and-automation.md](guide/agents-and-automation.md) | 673 | current | Agent tools in UAM: spawned Threads, inter-thread messages, subagents, charts, forms, cards, published pages, and routines. | agents, subagents, messages, charts, forms, cards, publish, routines |
+| [[guide/agents-and-automation]] | [docs/guide/agents-and-automation.md](guide/agents-and-automation.md) | 675 | current | Agent tools in UAM: spawned Threads, inter-thread messages, subagents, charts, forms, cards, published pages, and routines. | agents, subagents, messages, charts, forms, cards, publish, routines |
 | [[guide/approvals-and-safety]] | [docs/guide/approvals-and-safety.md](guide/approvals-and-safety.md) | 318 | current | Approvals, questions, Allow all, Assisted, Autopilot, execution modes, git guard, and docked Terminal. | approvals, safety, allow-all, assisted, autopilot, git-guard, terminal |
 | [[guide/conversation]] | [docs/guide/conversation.md](guide/conversation.md) | 834 | current | Composer, replies, diagrams, file previews, attachments, commands, /btw, queueing, branch, rewind, edit, export, and receipts. | conversation, composer, btw, queue, rewind, edit, receipts, evidence |
 | [[guide/copilot]] | [docs/guide/copilot.md](guide/copilot.md) | 520 | current | GitHub Copilot sign-in, models, effort, agents, skills, configuration, custom models (BYOM), and MCP servers. | copilot, models, effort, skills, byom, mcp, configuration |
@@ -46,7 +46,7 @@ Query or fetch sections with `./scripts/docs`:
 | [[guide/mind-map]] | [docs/guide/mind-map.md](guide/mind-map.md) | 101 | current | Build a map of how you think from the messages you typed in your Threads: runs, the inbox, rules and the models each step uses. | mind map, focus view, decision model, runs, inbox, rules |
 | [[guide/running-the-service]] | [docs/guide/running-the-service.md](guide/running-the-service.md) | 256 | current | Browser notifications, reconnecting, stopping/restarting uam web, listening beyond loopback, and reverse proxy setup. | service, notifications, reconnect, reverse-proxy, loopback, daemon |
 | [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | 71 | current | Settings view navigation rail and options across Threads, Models & AI, Accounts, Agent toolkit, Replies (Output styles), Server, and This browser. | settings, preferences, output-styles, task-defaults, configuration |
-| [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | 538 | current | Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, settle, archive, history, since-you-left |
+| [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | 555 | current | Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, settle, archive, history, since-you-left |
 | [[guide/usage-and-budgets]] | [docs/guide/usage-and-budgets.md](guide/usage-and-budgets.md) | 527 | current | Context usage, compacting, Copilot credits, thread budgets, stats, Background AI, and token cost tracking. | usage, budgets, credits, context, background-ai, tokens, cost |
 
 ## Reference (`docs/reference/`, `CONTEXT.md`)
@@ -55,7 +55,7 @@ Query or fetch sections with `./scripts/docs`:
 |---|---|---:|---|---|---|
 | [[reference/web-design-notes]] | [docs/reference/web-design-notes.md](reference/web-design-notes.md) | 27 | current | Index of architecture and design notes for features built on ADR 0004 (split into focused docs under docs/architecture/). | architecture, web, design-notes |
 | [[reference/terminology]] | [CONTEXT.md](../CONTEXT.md) | 30 | current | Core UAM domain terminology (Provider, Workspace, Project, Task, Active, Settled, Archived, Spawned Task, Routine). | terminology, glossary, tasks, projects, routines |
-| [[reference/http-api]] | [docs/reference/http-api.md](reference/http-api.md) | 382 | current | HTTP routes, authentication, SSE event stream, and JSON payloads of the uam web service. | http, api, sse, endpoints, payloads |
+| [[reference/http-api]] | [docs/reference/http-api.md](reference/http-api.md) | 383 | current | HTTP routes, authentication, SSE event stream, and JSON payloads of the uam web service. | http, api, sse, endpoints, payloads |
 | [[reference/settings-management]] | [docs/reference/settings-management.md](reference/settings-management.md) | 194 | current | Reference for managing Copilot agents, skills, hooks, and instruction files from UAM. | settings, agents, skills, hooks, instructions |
 | [[reference/web-commands]] | [docs/reference/web-commands.md](reference/web-commands.md) | 134 | current | Reference of slash commands and built-in commands accepted by a Thread in uam web. | commands, slash-commands, reference |
 

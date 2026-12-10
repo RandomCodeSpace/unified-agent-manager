@@ -426,6 +426,7 @@ func (m *Manager) sweepLoop() {
 			return
 		case <-t.C:
 			m.sweepUploads()
+			m.sweepScratch()
 			// Merged work first: its branch goes too, which the quiet-week
 			// settle would keep.
 			m.settleMerged()

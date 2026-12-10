@@ -67,6 +67,7 @@ Shapes (fields in `snake_case`):
 - `Item`, `ToolCall`, `Interaction`, `Option`, `Question`, `Answer`, `FileDiff`: the JSON forms in `internal/agentapi`.
 - `Submission`: `request_id`, `status` (`accepted`, `rejected`, `uncertain`), `error`, `time`.
 - `Changes`: `scope`, `label` (plain statement of what the scope includes), `supported`, `reason`, `files: [{path, status, additions, deletions}]`.
+- `Project`: `scratch: true` marks No Project, always present and listed first ([[guide/threads#Projects]]). `POST /api/sessions` in it makes the Thread a new folder under `dir`, and any `place` but `current` is 400, as is a worktree `place` for its routines. Deleting one of its Threads also deletes that folder unless another Thread works in it; a Thread made since the `scratch` folder was made, whose folder is then deleted, is deleted (`session_removed`); Run again in a deleted folder is 409, and importing a conversation into it is 400. `DELETE /api/projects/{id}` and a `PATCH` that changes its name are 400, and so is `POST /api/projects` for its folder or any folder in it.
 
 ### Event stream
 

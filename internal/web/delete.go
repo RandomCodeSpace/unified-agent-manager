@@ -9,32 +9,47 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// Delete deletes an archived Task's record and its stored attachments. It
-// is refused for any other stage. The conversation is never deleted at the
-// provider.
+// Delete deletes an archived Task's record and its stored attachments, and
+// a No Project Thread's folder no other Thread runs in. It is refused for
+// any other stage. The conversation is never deleted at the provider.
 func (m *Manager) Delete(id string) error {
-	return m.deleteTask(id)
+	return m.deleteTask(id, false)
 }
 
-func (m *Manager) deleteTask(id string) error {
+// deleteTask is Delete; folderGone is the No Project sweep's delete of a
+// Thread whose folder was deleted, in any stage but never while it is busy.
+func (m *Manager) deleteTask(id string, folderGone bool) error {
 	s, err := m.lookup(id)
 	if err != nil {
 		return err
 	}
-	s.op.Lock()
+	if !folderGone {
+		s.op.Lock()
+	} else if !s.op.TryLock() {
+		// The sweep never waits: it tries again in a minute.
+		return newError(http.StatusConflict, "the thread is busy")
+	}
 	defer s.op.Unlock()
 	m.mu.Lock()
-	gone, closed, archived := s.removed, m.closed, s.stage == StageArchived
+	gone, closed, archived, busy := s.removed, m.closed, s.stage == StageArchived, s.runsOrWaitsLocked()
+	p := m.projects[s.projectID]
+	scratch := p != nil && p.Scratch
 	m.mu.Unlock()
 	switch {
 	case gone:
 		return newError(http.StatusNotFound, msgSessionNotFound)
 	case closed:
 		return errShuttingDown
-	case !archived:
+	case folderGone && busy:
+		return newError(http.StatusConflict, "the thread is running or waiting for input")
+	case !folderGone && !archived:
 		return newError(http.StatusConflict, "only an archived thread can be deleted; archive it first")
 	}
 	var dropped []store.WebFork
+	shared, dir := false, ""
+	if scratch {
+		dir = resolvedPath(s.workdir) // as removeScratchFolder judges it
+	}
 	if err := m.store.Update(func(cfg *store.Config) error {
 		dropped = nil
 		key := store.Key(s.provider, s.id)
@@ -48,6 +63,15 @@ func (m *Manager) deleteTask(id string) error {
 				delete(cfg.WebForks, requestID)
 			}
 		}
+		// A No Project folder stays while another Thread record, or a
+		// branch still being made, runs in it.
+		shared = false
+		for _, rec := range cfg.Sessions {
+			shared = shared || scratch && resolvedPath(rec.Workdir) == dir
+		}
+		for _, pending := range cfg.WebForks {
+			shared = shared || scratch && pending.Folder != "" && resolvedPath(pending.Folder) == dir
+		}
 		pruneGitLabCommits(cfg)
 		return nil
 	}); err != nil {
@@ -60,6 +84,9 @@ func (m *Manager) deleteTask(id string) error {
 	m.mu.Unlock()
 	if conv != nil {
 		m.closeConversation(conv)
+	}
+	if scratch && !shared {
+		m.removeScratchFolder(s.workdir)
 	}
 	removeUploads(m.taskUploadDir(s.id))
 	log.Info("web session deleted", "session", id)

@@ -72,6 +72,8 @@ func TestCustomModelsStoredListedAndRedacted(t *testing.T) {
 	if got := modelIDs(m, "fake"); !slices.Equal(got, []string{"own"}) {
 		t.Fatalf("models before = %v", got)
 	}
+	started, err := os.ReadFile(st.Path())
+	noErr(t, err)
 	for name, bad := range map[string]store.WebCustomModel{
 		"slash name": {Name: "a/b", BaseURL: acme.BaseURL, ModelID: "m", APIKeyEnv: "UAM_BYOM_K"},
 		"file url":   {Name: "a", BaseURL: "file:///etc/passwd", ModelID: "m", APIKeyEnv: "UAM_BYOM_K"},
@@ -82,7 +84,7 @@ func TestCustomModelsStoredListedAndRedacted(t *testing.T) {
 			t.Fatalf("%s: %v, want 400", name, err)
 		}
 	}
-	if _, err := os.Stat(st.Path()); !os.IsNotExist(err) {
+	if now, err := os.ReadFile(st.Path()); err != nil || string(now) != string(started) {
 		t.Fatalf("a refused change wrote the store: %v", err)
 	}
 	unset := store.WebCustomModel{Name: "local", BaseURL: "http://127.0.0.1:9/v1", ModelID: "m", WireAPI: "responses", APIKeyEnv: "UAM_BYOM_TEST_UNSET"}

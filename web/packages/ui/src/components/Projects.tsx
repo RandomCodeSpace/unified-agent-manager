@@ -350,32 +350,41 @@ export function EditProjectDialog({
       }
     >
       <form id="edit-project" className="flex flex-col gap-4" onSubmit={submit}>
+        {/* No Project keeps its name, and has no branches, remote or previous sessions to offer. */}
         <Field id="edit-name" label="Name">
-          <Input id="edit-name" ref={first} value={name} onChange={(e) => setName(e.target.value)} />
+          <Input
+            id="edit-name"
+            ref={first}
+            value={name}
+            disabled={project.scratch}
+            onChange={(e) => setName(e.target.value)}
+          />
         </Field>
-        <Field
-          id="edit-branch-link"
-          label="Branch link"
-          hint={`An https address with {branch} where the branch name goes.${detectedFrom(detected)}`}
-          hintVisible
-        >
-          <div className="flex items-center gap-2">
-            <Input
-              id="edit-branch-link"
-              className="min-w-0 flex-1"
-              spellCheck={false}
-              aria-describedby="edit-branch-link-hint"
-              placeholder="https://github.com/org/repo/tree/{branch}"
-              value={link}
-              onChange={(e) => setLink(e.target.value)}
-            />
-            {offers(project, 'detect_link') && (
-              <Button variant="secondary" loading={detecting} onClick={() => void detect()}>
-                Detect from git remote
-              </Button>
-            )}
-          </div>
-        </Field>
+        {!project.scratch && (
+          <Field
+            id="edit-branch-link"
+            label="Branch link"
+            hint={`An https address with {branch} where the branch name goes.${detectedFrom(detected)}`}
+            hintVisible
+          >
+            <div className="flex items-center gap-2">
+              <Input
+                id="edit-branch-link"
+                className="min-w-0 flex-1"
+                spellCheck={false}
+                aria-describedby="edit-branch-link-hint"
+                placeholder="https://github.com/org/repo/tree/{branch}"
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+              />
+              {offers(project, 'detect_link') && (
+                <Button variant="secondary" loading={detecting} onClick={() => void detect()}>
+                  Detect from git remote
+                </Button>
+              )}
+            </div>
+          </Field>
+        )}
         {styled && (
           <Field
             id="edit-output-style"
@@ -392,23 +401,25 @@ export function EditProjectDialog({
             />
           </Field>
         )}
-        <Field
-          id="edit-branch-prefix"
-          label="Branch prefix"
-          hint={`What this Project's new Thread branches start with. Leave empty to use the one in Settings${globalPrefix ? ` (${globalPrefix})` : ', no prefix'}.`}
-          hintVisible
-        >
-          <Input
+        {!project.scratch && (
+          <Field
             id="edit-branch-prefix"
-            className="font-mono text-code-sm"
-            spellCheck={false}
-            autoComplete="off"
-            aria-describedby="edit-branch-prefix-hint"
-            placeholder={globalPrefix || 'No prefix'}
-            value={prefix}
-            onChange={(e) => setPrefix(e.target.value)}
-          />
-        </Field>
+            label="Branch prefix"
+            hint={`What this Project's new Thread branches start with. Leave empty to use the one in Settings${globalPrefix ? ` (${globalPrefix})` : ', no prefix'}.`}
+            hintVisible
+          >
+            <Input
+              id="edit-branch-prefix"
+              className="font-mono text-code-sm"
+              spellCheck={false}
+              autoComplete="off"
+              aria-describedby="edit-branch-prefix-hint"
+              placeholder={globalPrefix || 'No prefix'}
+              value={prefix}
+              onChange={(e) => setPrefix(e.target.value)}
+            />
+          </Field>
+        )}
         <section aria-labelledby="edit-skills" className="flex min-w-0 flex-col gap-1">
           <h3 id="edit-skills" className="text-caption text-muted">
             Skills for new Threads
@@ -437,22 +448,24 @@ export function EditProjectDialog({
               Routines
             </Button>
           )}
-          {canImport(meta) && (
+          {canImport(meta) && !project.scratch && (
             <Button variant="secondary" onClick={() => setPrevious(true)}>
               <History />
               Previous sessions
             </Button>
           )}
-          <Button
-            variant="danger"
-            onClick={() => {
-              setRemoving(true);
-              setRemoveOpen(true);
-            }}
-          >
-            <FolderMinus />
-            Remove project
-          </Button>
+          {!project.scratch && (
+            <Button
+              variant="danger"
+              onClick={() => {
+                setRemoving(true);
+                setRemoveOpen(true);
+              }}
+            >
+              <FolderMinus />
+              Remove project
+            </Button>
+          )}
         </div>
       </form>
       {previousPresence.mounted && (
