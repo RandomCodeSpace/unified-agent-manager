@@ -73,7 +73,8 @@ test('Compact first appears when the prompt cache expires, with no reload; on, S
     await page.reload();
     await expect(page.getByText('1 waiting', { exact: true })).toBeVisible();
     await expect(page.getByTitle('after the break', { exact: true })).toBeVisible();
-    await expect(status).toBeVisible();
+    // The strip says so again; its live region speaks a change, not what the page loads with.
+    await expect(page.getByRole('main').getByText('Compacting the conversation', { exact: true })).toBeVisible();
     expect(model.served().map((s) => s.fixture)).not.toContain('reply after the break');
 
     const conv = conversation(page);
