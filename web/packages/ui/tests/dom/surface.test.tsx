@@ -942,6 +942,37 @@ describe('the card in the transcript', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('ab');
   });
 
+  test('a taken press shows the values it sent after the refetch and after a reload, as the server keeps them', async () => {
+    const user = userEvent.setup();
+    const components = [
+      { id: 'root', component: 'Column', children: ['name', 'go'] },
+      { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/name' } },
+      {
+        id: 'go',
+        component: 'Button',
+        child: 'go-label',
+        action: { event: { name: 'go', context: { name: { '@path': '/name' } } } },
+      },
+      text('go-label', 'Go'),
+    ];
+    const stored = [surfaceOf(components, { name: 'a' }, 1), surfaceOf(components, { name: 'ab' }, 2)];
+    const api = client(() => Promise.resolve(stored.shift() ?? surfaceOf(components, { name: 'ab' }, 2)));
+    vi.mocked(api.surfaceAction).mockResolvedValue({ request_id: 'r', status: 'queued', time: '' });
+    const { rerender, unmount } = render(mount(api, 1));
+    await user.type(await screen.findByLabelText('Name'), 'b');
+    await user.click(screen.getByRole('button', { name: 'Go' }));
+    expect(vi.mocked(api.surfaceAction).mock.calls[0][1]).toMatchObject({ version: 1, context: { name: 'ab' } });
+    await screen.findByText('Sent to the agent');
+    // The press's surface event: the refetch carries the stored value, which is no agent change.
+    rerender(mount(api, 2));
+    await waitFor(() => expect(stored).toHaveLength(0));
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('ab');
+    expect(screen.queryByText('Updated by the agent')).toBeNull();
+    unmount();
+    render(mount(api, 2));
+    await waitFor(() => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('ab'));
+  });
+
   test('an unsent edit survives a failed refresh and the one after it', async () => {
     const user = userEvent.setup();
     const components = [{ id: 'root', component: 'TextField', label: 'Name', value: { '@path': '/name' } }];

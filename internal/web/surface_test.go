@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -573,6 +574,55 @@ func TestSurfaceActionFieldLabels(t *testing.T) {
 	queue := detail(t, m, sum.ID).Queue
 	if len(queue) != 1 || !strings.Contains(queue[0].Text, `"fields":{"traces":"Record traces","users":"Concurrent users"}`) {
 		t.Fatalf("queued = %+v", queue)
+	}
+}
+
+// A taken press writes the values its card's inputs sent into the stored
+// data model, bumps the version and sends a surface event, so a reload
+// shows them; a literal or a value not bound to an input is not written.
+func TestSurfaceActionKeepsSentValues(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	card := surfaceCreate("load", `{"id":"root","component":"Column","children":["users","traces","done","run"]},
+ {"id":"users","component":"TextField","label":"Concurrent users","value":{"@path":"/form/users"}},
+ {"id":"traces","component":"CheckBox","label":"Record traces","value":{"@path":"/traces"}},
+ {"id":"done","component":"Progress","value":{"@path":"/done"}},
+ {"id":"run","component":"Button","child":"run_label","action":{"event":{"name":"run","context":{"users":{"@path":"/form/users"},"traces":{"@path":"/traces"},"done":{"@path":"/done"},"env":"staging"}}}},
+ {"id":"run_label","component":"Text","text":"Run"}`)
+	data := `{"version":"1.0","updateDataModel":{"surfaceId":"load","value":{"traces":false,"done":10}}}`
+	if res := callSurface(t, conv, "c1", string(surfaceArgs(card, data))); res.Failed {
+		t.Fatal(res.Text)
+	}
+	before, err := m.TaskSurface(sum.ID, "c1")
+	noErr(t, err)
+	sub, _, err := m.Subscribe(sum.ID)
+	noErr(t, err)
+	defer m.Unsubscribe(sub)
+	for len(sub.ch) > 0 {
+		<-sub.ch
+	}
+	if _, err := m.surfaceAction(sum.ID, SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: before.Version,
+		Context: json.RawMessage(`{"users":"250","traces":true,"done":99,"env":"staging"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := m.TaskSurface(sum.ID, "c1")
+	noErr(t, err)
+	got, _ := json.Marshal(after.DataModel)
+	if after.Version != before.Version+1 || string(got) != `{"done":10,"form":{"users":"250"},"traces":true}` {
+		t.Fatalf("stored v%d %s, was v%d", after.Version, got, before.Version)
+	}
+	f := frameOf(t, sub, "surface")
+	if v := string(f.data["version"]); v != strconv.Itoa(after.Version) || string(f.data["surface_id"]) != `"load"` {
+		t.Fatalf("surface event = %+v", f.data)
+	}
+	// A press on the old version is refused and writes nothing.
+	if _, err := m.surfaceAction(sum.ID, SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: before.Version,
+		Context: json.RawMessage(`{"users":"1"}`)}); err == nil {
+		t.Fatal("a stale press was taken")
+	}
+	if again, _ := m.TaskSurface(sum.ID, "c1"); again.Version != after.Version {
+		t.Fatalf("a refused press changed the card to v%d", again.Version)
 	}
 }
 
