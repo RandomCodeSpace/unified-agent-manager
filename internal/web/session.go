@@ -395,6 +395,7 @@ type webSession struct {
 	activity      map[string]activity
 	editsKnown    bool
 	diff          *DiffStat
+	diffUnsaved   int // diff's files not all committed (taskListing.unsaved)
 	nativeChanges bool
 	// An on-demand native read started before later activity cannot restore
 	// the now-unknown total after that activity invalidates it.

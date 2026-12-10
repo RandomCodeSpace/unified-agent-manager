@@ -190,16 +190,14 @@ export function SidebarToggle({
     <span {...context.shell} className="relative inline-flex">
       {toggle}
       {context.menu(<ContextMenu.Actions items={items} />)}
-      <span
-        role="status"
-        className={
-          started
-            ? 'absolute top-full left-0 z-40 mt-1 rounded-md bg-float px-2.5 py-1.5 text-caption whitespace-nowrap text-body shadow-float transition-opacity duration-150 starting:opacity-0'
-            : 'sr-only'
-        }
-      >
-        {started}
-      </span>
+      {started && (
+        <span
+          role="status"
+          className="absolute top-full left-0 z-40 mt-1 rounded-md bg-float px-2.5 py-1.5 text-caption whitespace-nowrap text-body shadow-float transition-opacity duration-150 starting:opacity-0"
+        >
+          {started}
+        </span>
+      )}
     </span>
   );
 }

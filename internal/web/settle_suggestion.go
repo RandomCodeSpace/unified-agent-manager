@@ -382,7 +382,7 @@ func (m *Manager) settleSuggestionLocked(s *webSession) string {
 		if p := m.gitPending[m.pendingTop[s.workdir]]; p != nil && *p != (GitPending{}) {
 			return ""
 		}
-	} else if s.diff != nil && s.diff.unsaved > 0 {
+	} else if s.diff != nil && s.diffUnsaved > 0 {
 		return ""
 	}
 	return settleReason

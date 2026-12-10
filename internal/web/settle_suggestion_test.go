@@ -434,12 +434,12 @@ func TestSettleSuggestionHidesBehindUnsavedWork(t *testing.T) {
 	shown := func() string { return mustSummary(t, m, sum.ID).SettleSuggestion }
 
 	// A shared folder's Thread: its own files not committed yet.
-	setSession(m, sum.ID, func(s *webSession) { s.diff = &DiffStat{Files: 2, unsaved: 1} })
+	setSession(m, sum.ID, func(s *webSession) { s.diff, s.diffUnsaved = &DiffStat{Files: 2}, 1 })
 	if got := shown(); got != "" {
 		t.Fatalf("with its own unsaved files = %q", got)
 	}
 	// Files it changed and committed are saved.
-	setSession(m, sum.ID, func(s *webSession) { s.diff = &DiffStat{Files: 2} })
+	setSession(m, sum.ID, func(s *webSession) { s.diff, s.diffUnsaved = &DiffStat{Files: 2}, 0 })
 	if got := shown(); got != settleReason {
 		t.Fatalf("with its files committed = %q", got)
 	}
@@ -482,8 +482,8 @@ func TestSettleSuggestionHidesBehindUnsavedWork(t *testing.T) {
 func TestDiffStatCountsUncommittedFiles(t *testing.T) {
 	t.Parallel()
 	l := taskListing{repo: &gitRepo{}, task: []ChangedFile{{Committed: "committed"}, {Committed: "partly"}, {}}}
-	if d := l.stat(); d.Files != 3 || d.unsaved != 2 {
-		t.Fatalf("stat = %+v", d)
+	if d := l.stat(); d.Files != 3 || l.unsaved() != 2 {
+		t.Fatalf("stat = %+v, unsaved %d", d, l.unsaved())
 	}
 }
 

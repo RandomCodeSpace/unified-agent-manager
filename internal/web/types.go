@@ -662,9 +662,6 @@ type DiffStat struct {
 	Files     int `json:"files"`
 	Additions int `json:"additions"`
 	Deletions int `json:"deletions"`
-	// unsaved counts the files whose change is not all committed, which
-	// Settle's guard stops on (settleSuggestionLocked).
-	unsaved int
 }
 
 // SessionDetail is a summary plus the retained main-agent transcript,

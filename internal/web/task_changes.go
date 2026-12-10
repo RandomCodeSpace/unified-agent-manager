@@ -200,7 +200,7 @@ func (m *Manager) recountDiff(s *webSession) {
 		l, err := listTaskChanges(m.ctx, workdir, edits, tracked, start, since)
 		m.mu.Lock()
 		if err == nil {
-			m.setDiffLocked(s, l.stat())
+			m.setDiffLocked(s, l.stat(), l.unsaved())
 		}
 		if !s.diffDirty || m.closed || s.removed {
 			s.diffRunning = false
@@ -212,14 +212,15 @@ func (m *Manager) recountDiff(s *webSession) {
 	}
 }
 
-// setDiffLocked caches s's total and publishes the summary when it changed.
-func (m *Manager) setDiffLocked(s *webSession, d *DiffStat) {
+// setDiffLocked caches s's total and unsaved count and publishes the
+// summary when either changed.
+func (m *Manager) setDiffLocked(s *webSession, d *DiffStat, unsaved int) {
 	if s.removed {
 		return
 	}
-	if (d == nil) != (s.diff == nil) || d != nil && *d != *s.diff {
+	if (d == nil) != (s.diff == nil) || d != nil && *d != *s.diff || unsaved != s.diffUnsaved {
 		before := m.summaryLocked(s)
-		s.diff = d
+		s.diff, s.diffUnsaved = d, unsaved
 		m.changedLocked(s, before)
 	}
 	// Also when the total is unchanged: after a restart the card keeps a
@@ -416,11 +417,20 @@ func (l taskListing) stat() *DiffStat {
 	for _, f := range l.task {
 		d.Additions += f.Additions
 		d.Deletions += f.Deletions
-		if f.Committed != "committed" {
-			d.unsaved++
-		}
 	}
 	return d
+}
+
+// unsaved counts the task files whose change is not all committed, which
+// Settle's guard stops on (settleSuggestionLocked).
+func (l taskListing) unsaved() int {
+	n := 0
+	for _, f := range l.task {
+		if f.Committed != "committed" {
+			n++
+		}
+	}
+	return n
 }
 
 // gitChanges lists the workspace, task or turn scope, with the counts of
@@ -457,7 +467,7 @@ func (m *Manager) gitChanges(ctx context.Context, id, scope string) (Changes, er
 		return out, nil
 	}
 	m.mu.Lock()
-	m.setDiffLocked(s, l.stat())
+	m.setDiffLocked(s, l.stat(), l.unsaved())
 	m.mu.Unlock()
 	out.Counts = &ScopeCounts{Task: len(l.task), Turn: len(l.turn), Workspace: len(l.all.Files)}
 	if scope != ScopeWorkspace {
