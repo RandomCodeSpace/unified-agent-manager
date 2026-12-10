@@ -59,7 +59,7 @@ func (c *conversation) readSandbox(ctx context.Context, runtime sandboxSession) 
 		return
 	}
 	if err != nil || res == nil {
-		// Older CLIs lack the method: the state is unknown, so nothing shows.
+		// A failed read leaves the state unknown, so nothing shows.
 		if !c.sandbox.known {
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventSandbox})
 		}
