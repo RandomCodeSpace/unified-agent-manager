@@ -729,6 +729,8 @@ export interface Settings {
   check_gate?: boolean;
   /** Whether a turn that failed on a rate limit is continued after 30 s, 2 min and 5 min, and one that filled the context compacted and continued once (`failure-retry-v1`); absent while off, the default. */
   failure_retry?: boolean;
+  /** Whether Threads get the read-only `uam_repo` tool (branch state, checks already run, affected Go tests); absent while off, the default. A Thread gets the tool when its conversation next opens. */
+  repo_tool?: boolean;
   /** Whether Threads can message each other with `uam_send`; absent while off, the default. A Thread gets the tool when its conversation next opens. */
   thread_messages?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */

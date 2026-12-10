@@ -32,6 +32,8 @@ needs, all in one step when it needs several:
   Threads' conversations or reading one, renaming your Thread, its budget,
   pinning a chart, settling or archiving a Thread you
   started (`uam`).
+- `references/repo.md`: branch state, checks already run and the tests a
+  change needs in one call each (`uam_repo`, only when you have the tool).
 - `references/threads.md`: starting another Thread (`uam_create_task`) when
   the owner asks for one; the owner confirms each on a card, and subagents
   cannot call it.

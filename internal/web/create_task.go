@@ -108,8 +108,9 @@ type createTaskArgs struct {
 
 // taskToolsLocked is the Manager's hostTools: uam_create_task unless
 // spawned (that tool or a routine's run created the Task), uam_chart
-// (charts.go), uam_publish (artifacts.go), uam_form (form.go), uam_surface (surface.go) and the uam
-// read tool; a Thread of the Mind map Project also gets uam_mindmap
+// (charts.go), uam_publish (artifacts.go), uam_form (form.go), uam_surface (surface.go), the uam
+// read tool and, while the owner's setting is on, uam_repo (uam_repo.go);
+// a Thread of the Mind map Project also gets uam_mindmap
 // (withHostToolsLocked), which is dispatched here. Its
 // CallTool dispatches by tool name. The caller holds mu.
 func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
@@ -120,10 +121,16 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 	if m.settings.ThreadMessages {
 		tools = append(tools, sendTool)
 	}
-	return append(tools, chartTool, publishTool, formTool, surfaceTool, uamTool), func(ctx context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
+	tools = append(tools, chartTool, publishTool, formTool, surfaceTool, uamTool)
+	if m.settings.RepoTool {
+		tools = append(tools, repoTool)
+	}
+	return tools, func(ctx context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
 		switch {
 		case call.Name == uamToolName:
 			return m.uamCall(ctx, taskID, call)
+		case call.Name == repoToolName:
+			return m.repoCall(ctx, taskID, call)
 		case call.Name == chartToolName:
 			return m.chartCall(ctx, taskID, call)
 		case call.Name == publishToolName:

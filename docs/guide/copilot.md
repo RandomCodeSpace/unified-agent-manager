@@ -461,6 +461,12 @@ tools, start a subagent, ask you a question or run another program. The
 tool's description adds about 1,000 tokens to every request, so leave the
 switch off unless your model uses programs.
 
+**Give agents the repository tool**, the next switch, is off unless you
+turn it on. On, Threads opened or reopened afterwards get `uam_repo`, which
+reads the branch state, the checks already run and the Go tests a change
+needs in one call each (see [[guide/agents-and-automation#Repository tool]]).
+Its description adds about 250 tokens to every request.
+
 **The built-in GitHub server** has its own switch on its card, and it is
 uam's setting rather than Copilot's: the `copilot` command on this host is
 not affected. It is off by default, also on an install that never saved it.
