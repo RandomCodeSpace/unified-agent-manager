@@ -346,7 +346,10 @@ type goPackage struct {
 // source and the module cache and runs none of the project's code;
 // -mod=readonly keeps it from editing go.mod, and GOPROXY=off from
 // downloading: a go.mod the agent edited must not reach the network on a
-// call nobody approved. It otherwise runs with the service's environment.
+// call nobody approved. GOTOOLCHAIN=local keeps its go or toolchain line
+// from running another go binary, such as one planted in the module cache,
+// and an empty GOFLAGS drops flags set for the owner's own go commands. It
+// otherwise runs with the service's environment.
 func goPackages(ctx context.Context, root string) ([]goPackage, error) {
 	bin, err := exec.LookPath("go")
 	if err != nil {
@@ -356,7 +359,7 @@ func goPackages(ctx context.Context, root string) ([]goPackage, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "list", "-e", "-mod=readonly", "-json=ImportPath,Dir,Deps,TestImports,XTestImports,TestGoFiles,XTestGoFiles", "./...") // #nosec G204 -- the go binary on PATH with fixed arguments, no shell.
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "PWD="+root, "GOPROXY=off")
+	cmd.Env = append(os.Environ(), "PWD="+root, "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=")
 	stdout, stderr := &cappedBuffer{limit: repoGoOutput}, &cappedBuffer{limit: 4096}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = time.Second

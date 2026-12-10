@@ -227,6 +227,23 @@ func TestRepoAffected(t *testing.T) {
 	}
 }
 
+// A go.mod the agent edited cannot switch go list to another toolchain:
+// with the service's GOTOOLCHAIN=auto it would run go1.999.0 from the module
+// cache, or try to download it.
+func TestRepoGoListKeepsTheLocalToolchain(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not on PATH")
+	}
+	t.Setenv("GOTOOLCHAIN", "auto")
+	root := t.TempDir()
+	noErr(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/m\n\ngo 1.999.0\n"), 0o644))
+	noErr(t, os.WriteFile(filepath.Join(root, "a.go"), []byte("package m\n"), 0o644))
+	_, err := goPackages(t.Context(), root)
+	if err == nil || !strings.Contains(err.Error(), "GOTOOLCHAIN=local") {
+		t.Fatalf("go list = %v, want it refused under GOTOOLCHAIN=local", err)
+	}
+}
+
 // A bad call fails with the shape it should have had, and nothing reads
 // outside a git work tree.
 func TestRepoBadCalls(t *testing.T) {
