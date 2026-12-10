@@ -165,8 +165,8 @@ func readAccount(ctx context.Context, ac accountClient) (agentapi.Account, error
 	// The current auth names the variable a token came from and says why a
 	// sign-in failed; its credential fields are never read.
 	if cur, err := ac.CurrentAuth(ctx); err == nil && cur != nil {
-		if env, ok := cur.AuthInfo.(*rpc.EnvAuthInfo); ok && env.EnvVar != "" {
-			out.EnvVar = cleanText(env.EnvVar)
+		if cur.AuthInfo != nil && deref(cur.AuthInfo.EnvVar) != "" {
+			out.EnvVar = cleanText(*cur.AuthInfo.EnvVar)
 		}
 		if !st.IsAuthenticated && len(cur.AuthErrors) > 0 {
 			out.Message = cleanText(strings.Join(cur.AuthErrors, "; "))
@@ -233,7 +233,7 @@ func (p *webProvider) SignOut(ctx context.Context) (agentapi.Account, error) {
 		return agentapi.Account{}, fmt.Errorf("%w: only a sign-in stored by Copilot can be signed out here", agentapi.ErrSignInRejected)
 	}
 	lctx, cancel := context.WithTimeout(ctx, webLoginTimeout)
-	err = ac.Logout(lctx, &rpc.AccountLogoutRequest{AuthInfo: &rpc.UserAuthInfo{Host: cmp.Or(cur.Host, githubHost), Login: cur.Login}})
+	err = ac.Logout(lctx, &rpc.AccountLogoutRequest{AuthInfo: &rpc.AuthIdentity{Type: rpc.AuthInfoTypeUser, Host: cmp.Or(cur.Host, githubHost), Login: &cur.Login}})
 	cancel()
 	if err != nil {
 		if isRPCError(err) {
