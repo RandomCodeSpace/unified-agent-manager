@@ -602,6 +602,11 @@ says so, and the message has no bubble of its own. Each of your messages
 gets at most two of them; a third failure is shown, not sent. A pass ends
 the gate.
 
+The check runs without asking, whatever the Thread's permission mode: in
+Safe and Assisted too, it runs the tests, Makefile or `package.json` the
+agent just changed, as your own shell user. Turn it on only for Projects
+whose agents you would let run their tests.
+
 The gate does not run when the turn was stopped or failed, the Thread is
 settled or archived, its budget is reached, or a message of yours waits in
 the queue. Your next message, settling or deleting the Thread cancels a
