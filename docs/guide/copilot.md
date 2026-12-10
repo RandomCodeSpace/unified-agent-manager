@@ -466,6 +466,7 @@ turn it on. On, Threads opened or reopened afterwards get `uam_repo`, which
 reads the branch state, the checks already run and the Go tests a change
 needs in one call each (see [[guide/agents-and-automation#Repository tool]]).
 Its description adds about 250 tokens to every request.
+
 **Summarise large check output**, the switch under it, is off unless you
 turn it on. A tool result over 8 KB is saved to a file, and the model gets
 a short note: the size, the file's path and the first 500 characters. For a
