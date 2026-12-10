@@ -60,13 +60,12 @@ type webProvider struct {
 	pingEvery time.Duration
 	kick      chan struct{}
 
-	mu           sync.Mutex
-	client       sdkClient
-	stop         chan struct{} // closed to end the current watchdog
-	convs        map[*conversation]struct{}
-	detaching    map[string][]*detachWait // by session ID, the detaches in flight (awaitDetach)
-	shut         bool
-	importProbed bool
+	mu        sync.Mutex
+	client    sdkClient
+	stop      chan struct{} // closed to end the current watchdog
+	convs     map[*conversation]struct{}
+	detaching map[string][]*detachWait // by session ID, the detaches in flight (awaitDetach)
+	shut      bool
 	// starting is the CLI start in flight, nil when none is: it runs
 	// without mu held, and ensureStarted waits for it.
 	starting *cliStart
@@ -76,7 +75,6 @@ type webProvider struct {
 	// whether the running CLI was started that way: it fixes its skill list
 	// when it starts.
 	sendAll, describedSkills atomic.Bool
-	importSupported          atomic.Bool
 	// assistedRefused says why the running CLI refused assisted
 	// permissions; a new CLI is asked again. Written under p.mu.
 	assistedRefused atomic.Pointer[string]
@@ -166,7 +164,7 @@ func (p *webProvider) Capabilities() agentapi.Capabilities {
 	if d := p.decisions.Load(); d != nil {
 		decisionModel, decisionWhy, decisionModels = d.model, d.why, d.models
 	}
-	return agentapi.Capabilities{DecisionModel: decisionModel, DecisionUnavailable: decisionWhy, DecisionModels: decisionModels, Cancel: true, ExecutionModes: true, Permissions: true, Questions: true, Plan: true, History: true, Fork: true, Rewind: true, SessionDiff: true, SessionDiffNeedsTracking: true, ContextSize: true, ContextBreakdown: true, Usage: true, Aside: true, UsageMetrics: true, Titles: true, Import: p.importSupported.Load(), HostTools: true, Account: true, DeviceSignIn: true, MCP: true, CLIUpdate: true, GitHubMCP: true, CustomAgents: true, AssistedPermissions: refused == "", AssistedUnavailable: refused}
+	return agentapi.Capabilities{DecisionModel: decisionModel, DecisionUnavailable: decisionWhy, DecisionModels: decisionModels, Cancel: true, ExecutionModes: true, Permissions: true, Questions: true, Plan: true, History: true, Fork: true, Rewind: true, SessionDiff: true, SessionDiffNeedsTracking: true, ContextSize: true, ContextBreakdown: true, Usage: true, Aside: true, UsageMetrics: true, Titles: true, Import: true, HostTools: true, Account: true, DeviceSignIn: true, MCP: true, CLIUpdate: true, GitHubMCP: true, CustomAgents: true, AssistedPermissions: refused == "", AssistedUnavailable: refused}
 }
 
 func (p *webProvider) Check(ctx context.Context) error {

@@ -74,16 +74,16 @@ func (p *webProvider) startLocked() *cliStart {
 	ctx, cancel := context.WithCancel(context.Background())
 	st := &cliStart{done: make(chan struct{}), cancel: cancel}
 	p.starting = st
-	sweep, probe := !p.swept, !p.importProbed
+	sweep := !p.swept
 	p.swept = true
-	go p.runStart(ctx, st, sweep, probe)
+	go p.runStart(ctx, st, sweep)
 	return st
 }
 
 // runStart starts a CLI and, under mu, makes it the running client, unless
 // the start failed or the provider shut down meanwhile: then no CLI is left
 // running.
-func (p *webProvider) runStart(ctx context.Context, st *cliStart, sweep, probe bool) {
+func (p *webProvider) runStart(ctx context.Context, st *cliStart, sweep bool) {
 	defer log.Recover("copilot CLI start", &p.mu)
 	var (
 		c    sdkClient
@@ -99,7 +99,7 @@ func (p *webProvider) runStart(ctx context.Context, st *cliStart, sweep, probe b
 			err = agentapi.ErrClosed
 		}
 		if err == nil {
-			p.cliPath, p.cliFile, p.importProbed = path, file, true
+			p.cliPath, p.cliFile = path, file
 			p.client, p.stop = c, make(chan struct{})
 			p.assistedRefused.Store(nil)
 			p.assistedProbed = false
@@ -130,13 +130,12 @@ func (p *webProvider) runStart(ctx context.Context, st *cliStart, sweep, probe b
 			path, file = now, info
 		}
 	}
-	c, err = p.startClient(ctx, probe)
+	c, err = p.startClient(ctx)
 }
 
-// startClient starts a CLI within webStartTimeout and returns its client;
-// probe also asks it whether it imports sessions. A CLI that fails to start
-// is stopped.
-func (p *webProvider) startClient(ctx context.Context, probe bool) (sdkClient, error) {
+// startClient starts a CLI within webStartTimeout and returns its client. A
+// CLI that fails to start is stopped.
+func (p *webProvider) startClient(ctx context.Context) (sdkClient, error) {
 	c, err := p.newClient()
 	if err != nil {
 		return nil, err
@@ -149,13 +148,6 @@ func (p *webProvider) startClient(ctx context.Context, probe bool) (sdkClient, e
 			return nil, old
 		}
 		return nil, fmt.Errorf("start copilot CLI: %s", errText(err))
-	}
-	if probe {
-		if probe, ok := c.(interface{ ImportSupported(context.Context) bool }); ok {
-			probeCtx, probeCancel := context.WithTimeout(ctx, 5*time.Second)
-			p.importSupported.Store(probe.ImportSupported(probeCtx))
-			probeCancel()
-		}
 	}
 	return c, nil
 }

@@ -100,11 +100,6 @@ type sdkClientAdapter struct {
 	export string
 }
 
-// ImportSupported needs no probe: Start refuses a CLI below minCLIVersion, and
-// every CLI from there on has sessions.checkInUse and
-// sessions.readPersistedEvents.
-func (sdkClientAdapter) ImportSupported(context.Context) bool { return true }
-
 // GetStatus starts the CLI and checks its release even when the protocol handshake succeeds.
 func (a sdkClientAdapter) Start(ctx context.Context) error {
 	status, err := a.c.GetStatus(ctx)
