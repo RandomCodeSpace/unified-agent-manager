@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LIMITS, checkUpload, fileKind, formatSize, kindOf, mediaNote } from '../src/lib/attachments.ts';
+import { LIMITS, checkUpload, fileKind, formatSize, kindOf, mediaNote, mediaRefusal } from '../src/lib/attachments.ts';
 
 const png = (size = 1000) => ({ name: 'shot.png', type: 'image/png', size });
 const pdf = (size = 1000) => ({ name: 'spec.pdf', type: 'application/pdf', size });
@@ -58,6 +58,12 @@ test('the model gate refuses images and PDFs per model and counts images', () =>
     'Mini accepts at most 1 image per prompt',
   );
   assert.equal(checkUpload(pdf(), { images: true, pdf: false }, [], 'Mini'), 'Mini does not accept PDF files');
+  // Finished chips are checked by their stored kind alone when the model changes: no size, so a stored copy of unknown size passes.
+  assert.equal(mediaRefusal('image', textOnly, 0, 'Kimi K3'), 'Kimi K3 does not accept images');
+  assert.equal(mediaRefusal('pdf', textOnly, 0, 'Kimi K3'), 'Kimi K3 does not accept PDF files');
+  assert.equal(mediaRefusal('image', vision, 2, 'Haiku'), 'Haiku accepts at most 2 images per prompt');
+  assert.equal(mediaRefusal('file', textOnly, 0, 'Kimi K3'), null);
+  assert.equal(mediaRefusal('image', undefined, 9, 'Auto'), null);
 });
 
 test('the attach control explains a narrowed gate', () => {

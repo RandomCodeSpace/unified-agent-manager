@@ -104,25 +104,28 @@ export function checkUpload(
 ): string | null {
   if (existing.length >= LIMITS.count) return `A prompt carries at most ${LIMITS.count} attachments`;
   if (file.size === 0) return 'The file is empty';
-  switch (fileKind(file)) {
-    case 'image': {
-      if (media && !media.images) return `${modelName} does not accept images`;
-      if (file.size > LIMITS.image) return 'Images can be at most 3 MiB';
-      const max = media?.max_images ?? 0;
-      const images = existing.filter((k) => k === 'image').length;
-      if (max > 0 && images + 1 > max)
-        return `${modelName} accepts at most ${max} image${max === 1 ? '' : 's'} per prompt`;
-      return null;
-    }
-    case 'pdf':
-      if (media && !media.pdf) return `${modelName} does not accept PDF files`;
-      if (file.size > LIMITS.pdf) return 'PDF files can be at most 10 MiB';
-      return null;
-    case 'text':
-    case 'file':
-      if (file.size > LIMITS.file) return 'Files can be at most 10 MiB';
-      return null;
+  const kind = fileKind(file);
+  const refusal = mediaRefusal(kind, media, existing.filter((k) => k === 'image').length, modelName);
+  if (refusal) return refusal;
+  if (kind === 'image' && file.size > LIMITS.image) return 'Images can be at most 3 MiB';
+  if (kind === 'pdf' && file.size > LIMITS.pdf) return 'PDF files can be at most 10 MiB';
+  if (file.size > LIMITS.file) return 'Files can be at most 10 MiB';
+  return null;
+}
+
+/**
+ * Why the model refuses one more attachment of `kind` beside `images` images, or null. Also
+ * re-checks finished chips when the model changes; their sizes were checked at the upload.
+ */
+export function mediaRefusal(kind: Kind, media: Media | undefined, images: number, modelName: string): string | null {
+  if (kind === 'image') {
+    if (media && !media.images) return `${modelName} does not accept images`;
+    const max = media?.max_images ?? 0;
+    if (max > 0 && images + 1 > max)
+      return `${modelName} accepts at most ${max} image${max === 1 ? '' : 's'} per prompt`;
   }
+  if (kind === 'pdf' && media && !media.pdf) return `${modelName} does not accept PDF files`;
+  return null;
 }
 
 /** What the attach control adds to its name when the model refuses a kind; empty when it takes everything. */

@@ -49,6 +49,7 @@ export function useComposerModes({
   setFiles,
   uploads,
   setUploads,
+  restoreUploads,
   setBrowsing,
   setDismissed,
   textarea,
@@ -83,6 +84,7 @@ export function useComposerModes({
   setFiles: Dispatch<SetStateAction<string[]>>;
   uploads: Pending[];
   setUploads: Dispatch<SetStateAction<Pending[]>>;
+  restoreUploads: (list: Pending[]) => Pending[];
   setBrowsing: Dispatch<SetStateAction<Browsing | null>>;
   setDismissed: Dispatch<SetStateAction<string | null>>;
   textarea: RefObject<HTMLTextAreaElement | null>;
@@ -193,7 +195,7 @@ export function useComposerModes({
       setText(parked.text);
       setCaret(parked.text.length);
       setFiles(parked.files);
-      setUploads(parked.uploads);
+      setUploads(restoreUploads(parked.uploads));
     }
   }
   // The edit strip's preview: read-only, again whenever it went stale.

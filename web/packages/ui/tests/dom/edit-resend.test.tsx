@@ -70,6 +70,29 @@ async function startEdit() {
 }
 
 describe('edit and resend', () => {
+  test('an upload still running when Edit opens comes back finished when editing stops', async () => {
+    fixture();
+    onTestFinished(() => vi.restoreAllMocks());
+    let finish!: (a: { id: string; name: string; mime: string; size: number }) => void;
+    vi.spyOn(api, 'upload').mockImplementation(() => ({
+      done: new Promise((resolve) => (finish = resolve)),
+      abort: () => {},
+    }));
+    const { user } = await openTask('t3');
+    const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
+    await user.upload(input, new File(['hello from a log\n'], 'build.log', { type: 'text/plain' }));
+    await screen.findByRole('button', { name: 'Send. Wait for the upload to finish' });
+    await user.click(editButton());
+    const strip = within(await screen.findByRole('group', { name: 'Editing a past prompt' }));
+    // The upload ends while its chip is parked.
+    act(() => finish({ id: 'att-txt-9', name: 'build.log', mime: 'text/plain', size: 17 }));
+    await user.click(strip.getByRole('button', { name: 'Stop editing' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Editing a past prompt' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'Remove build.log' })).toBeTruthy();
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send.getAttribute('aria-disabled')).toBeNull();
+  });
+
   test('opening parks the draft, prefills the whole prompt and stored attachments; stopping changes nothing', async () => {
     fixture();
     const resend = vi.spyOn(api, 'resend');

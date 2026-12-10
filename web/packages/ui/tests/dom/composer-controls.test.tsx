@@ -309,6 +309,33 @@ describe('attachments', () => {
     expect(screen.queryByRole('button', { name: 'Remove pasted-text.txt' })).toBeNull();
   });
 
+  test('a paste with text beside its files keeps the text and attaches only the files', async () => {
+    await openTask('t3');
+    const clip = (types: string[]) => ({
+      clipboardData: {
+        files: [png()],
+        types,
+        getData: (t: string) => (t === 'text/plain' ? 'A1\tB1' : ''),
+      },
+    });
+    // A spreadsheet range: the browser pastes its text; only the image becomes a chip.
+    expect(fireEvent.paste(composer(), clip(['text/plain', 'Files']))).toBe(true);
+    expect(await box().findByRole('button', { name: 'Remove shot.png' })).toBeTruthy();
+    // A copied image alone has no text to paste.
+    expect(fireEvent.paste(composer(), clip(['Files']))).toBe(false);
+  });
+
+  test('choosing a model that refuses a finished image blocks Send with its reason and keeps the chip', async () => {
+    const { user } = await openTask('t3');
+    const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
+    await user.upload(input, png());
+    await waitFor(() => expect(sendButton('Send').getAttribute('aria-disabled')).toBeNull(), { timeout: 3000 });
+    await choose(user, /^Model: /, /Kimi K3/);
+    const send = await box().findByRole('button', { name: 'Send. Kimi K3 does not accept images' });
+    expect(send.getAttribute('aria-disabled')).toBe('true');
+    expect(box().getByRole('button', { name: 'Remove shot.png' })).toBeTruthy();
+  });
+
   test('a model without image input refuses an image before it uploads', async () => {
     const { user } = await openTask('t9');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
