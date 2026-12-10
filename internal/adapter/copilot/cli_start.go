@@ -103,7 +103,6 @@ func (p *webProvider) runStart(ctx context.Context, st *cliStart, sweep, probe b
 			p.client, p.stop = c, make(chan struct{})
 			p.assistedRefused.Store(nil)
 			p.assistedProbed = false
-			p.decisionRefused.Store(nil)
 			p.stalls.Store(0)
 			// This CLI's sign-in read is newer than any call of the one before.
 			p.quotaMu.Lock()

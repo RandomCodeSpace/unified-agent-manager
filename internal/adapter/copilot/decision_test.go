@@ -107,33 +107,11 @@ func TestRunDecisionRequestAndUsage(t *testing.T) {
 
 func TestRunDecisionFailures(t *testing.T) {
 	t.Parallel()
-	// A client with no decisions API, and a CLI that does not know the method.
+	// A client with no decisions API.
 	if _, err := decisionProvider(t, &fakeClient{}).RunDecision(context.Background(), decisionRequest()); !errors.Is(err, agentapi.ErrUnsupported) {
 		t.Fatalf("no decision client = %v", err)
 	}
-	f := &decisionFake{fakeClient: &fakeClient{decisionModels: []rpc.DecisionModelInfo{{ID: "d1", Name: "Decisions", IsDefault: true}}}, err: &copilot.RPCError{Code: -32601, Message: "method not found"}}
-	old := decisionProvider(t, f)
-	if _, err := old.Models(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.RunDecision(context.Background(), decisionRequest()); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("old CLI = %v", err)
-	}
-	// A listed decision model does not outrank the CLI's refusal, until a new CLI starts.
-	if caps := old.Capabilities(); caps.DecisionModel != "" || !strings.Contains(caps.DecisionUnavailable, "no decisions API") {
-		t.Fatalf("after a refusal: model %q, reason %q", caps.DecisionModel, caps.DecisionUnavailable)
-	}
-	old.mu.Lock()
-	running := old.client
-	old.mu.Unlock()
-	old.fail(running, "restart")
-	if _, err := old.ensureStarted(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if caps := old.Capabilities(); caps.DecisionModel != "Decisions" || caps.DecisionUnavailable != "" {
-		t.Fatalf("after a restart: model %q, reason %q", caps.DecisionModel, caps.DecisionUnavailable)
-	}
-	f.err = &copilot.RPCError{Code: -32603, Message: "decisions are not enabled"}
+	f := &decisionFake{fakeClient: &fakeClient{decisionModels: []rpc.DecisionModelInfo{{ID: "d1", Name: "Decisions", IsDefault: true}}}, err: &copilot.RPCError{Code: -32603, Message: "decisions are not enabled"}}
 	if got, err := decisionProvider(t, f).RunDecision(context.Background(), decisionRequest()); err == nil || errors.Is(err, agentapi.ErrUnsupported) || !strings.Contains(err.Error(), "decisions are not enabled") || got != (agentapi.DecisionAnswer{}) {
 		t.Fatalf("provider error = %+v, %v", got, err)
 	}
@@ -213,14 +191,6 @@ func TestRunChoices(t *testing.T) {
 	req.Model = ""
 	if _, err := decisionProvider(t, f).RunChoices(context.Background(), req); err != nil || f.asked[1].Model != nil {
 		t.Fatalf("default model request = %+v, %v", f.asked[1], err)
-	}
-	f.err = &copilot.RPCError{Code: -32601, Message: "method not found"}
-	p := decisionProvider(t, f)
-	if _, err := p.RunChoices(context.Background(), req); !errors.Is(err, agentapi.ErrUnsupported) {
-		t.Fatalf("old CLI = %v", err)
-	}
-	if caps := p.Capabilities(); !strings.Contains(caps.DecisionUnavailable, "no decisions API") || caps.DecisionModels != nil {
-		t.Fatalf("after a refusal: %+v", caps)
 	}
 }
 

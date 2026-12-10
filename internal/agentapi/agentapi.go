@@ -129,9 +129,9 @@ type Capabilities struct {
 	// DecisionModel names the decision model DecisionRunner asks: the
 	// account's default one. Empty while unknown or unavailable.
 	DecisionModel string `json:"decision_model,omitempty"`
-	// DecisionUnavailable says why DecisionRunner cannot run: the runtime
-	// has no decisions API, the account offers no decision model, or it is
-	// signed out. Empty while unknown or available.
+	// DecisionUnavailable says why DecisionRunner cannot run: the account
+	// offers no decision model, or it is signed out. Empty while unknown or
+	// available.
 	DecisionUnavailable string `json:"decision_unavailable,omitempty"`
 	// DecisionModels lists the decision models the account offers, for
 	// ChoicesRequest.Model; nil while unknown or unavailable. A pointer keeps
