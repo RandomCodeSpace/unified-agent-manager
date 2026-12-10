@@ -811,22 +811,46 @@ func TestChildWakesIdleCreator(t *testing.T) {
 			t.Fatalf("wake turn note = %q", note)
 		}
 	})
-	t.Run("stopped creator", func(t *testing.T) {
+	t.Run("stalled creator", func(t *testing.T) {
 		m, prov, _ := newTestManager(t)
-		caller, conv := busySession(t, m, prov)
+		_, conv := busySession(t, m, prov)
 		target := namedProject(t, m, "Target")
 		_, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true}`, target))
-		conv.EmitTurn(agentapi.TurnCancelled, "")
+		// A second stall ends the turn as cancelled: nobody stopped it.
+		conv.Emit(agentapi.Event{Kind: agentapi.EventTurn, Turn: &agentapi.Turn{State: agentapi.TurnCancelled, Error: "No answer from the model for 60 s, again after a retry.", Stalled: true, StallGaveUp: true}})
 		child.EmitTurn(agentapi.TurnCompleted, "")
-		waitUntil(t, "the end note", func() bool {
-			m.mu.Lock()
-			defer m.mu.Unlock()
-			return len(m.sessions[caller.ID].childNotes) == 1
-		})
-		if d := detail(t, m, caller.ID); len(d.Queue) != 0 || len(conv.Sends()) != 1 {
-			t.Fatalf("a stopped creator was woken: queue %q, sends %q", queueTexts(d), conv.Sends())
+		if sends := waitSends(t, conv, 2); sends[1] != wakePrompt {
+			t.Fatalf("creator sends = %q", sends)
 		}
 	})
+	for name, stop := range map[string]func(*Manager, string) error{
+		"creator the owner stopped": func(m *Manager, id string) error { _, err := m.Cancel(id); return err },
+		"creator stopped at a limit": func(m *Manager, id string) error {
+			_, err := m.cancelBecause(id, stopTimeLimit, "Stopped at the routine's time limit (1 min)")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, prov, _ := newTestManager(t)
+			caller, conv := busySession(t, m, prov)
+			target := namedProject(t, m, "Target")
+			_, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true}`, target))
+			if err := stop(m, caller.ID); err != nil {
+				t.Fatal(err)
+			}
+			conv.EmitTurn(agentapi.TurnCancelled, "")
+			child.EmitTurn(agentapi.TurnCompleted, "")
+			waitUntil(t, "the end note", func() bool {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				notes := m.sessions[caller.ID].childNotes
+				return len(notes) == 1 && notes[0].Wake
+			})
+			if d := detail(t, m, caller.ID); len(d.Queue) != 0 || len(conv.Sends()) != 1 {
+				t.Fatalf("a stopped creator was woken: queue %q, sends %q", queueTexts(d), conv.Sends())
+			}
+		})
+	}
 	t.Run("without wake", func(t *testing.T) {
 		m, prov, _ := newTestManager(t)
 		caller, conv := createSession(t, m, prov)

@@ -1242,8 +1242,11 @@ func hasWakeNote(s *webSession) bool {
 // its next tool call, or this check again when its turn ends. The drain drops
 // the turn if another turn took the notes first. The caller holds mu.
 func (m *Manager) wakeCreatorLocked(s *webSession) {
-	// A creator the owner stopped stays stopped: its notes wait for the owner's next message.
-	if s == nil || s.removed || s.stage != StageActive || busy(s.state()) || s.state() == StateCancelled || s.ownerStop != 0 || !hasWakeNote(s) || len(s.queue) >= maxQueue ||
+	// A creator stopped on purpose stays stopped, by the owner or with a
+	// stop reason (a limit, a remote command, an MCP server): its notes wait
+	// for the owner's next message. A turn cancelled with no reason, as one
+	// that stalled twice, was not stopped by anyone and does not hold them.
+	if s == nil || s.removed || s.stage != StageActive || busy(s.state()) || s.state() == StateCancelled && s.stopCode != "" || s.ownerStop != 0 || !hasWakeNote(s) || len(s.queue) >= maxQueue ||
 		slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return strings.HasPrefix(q.RequestID, wakeRequestPrefix) }) {
 		return
 	}
