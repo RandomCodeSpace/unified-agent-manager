@@ -407,10 +407,83 @@ describe('the live line at the strip', () => {
     ['t8', /^Waiting for the model, /],
     ['t6', /^Waiting on you, /],
     ['t7', /^Compacting the conversation, /],
-    ['t22', /^Waiting on 4 subagents, /],
+    ['t22', /^In the background: 4 subagents, /],
   ])('mock Thread %s says its own phase on the strip', async (id, words) => {
     await openTask(id);
     await waitFor(() => expect(screen.getByText(words, { selector: '.sr-only' })).toBeTruthy());
+  });
+});
+
+describe('background work once the turn ended', () => {
+  const idle = (extra: Partial<SessionDetail>) => task(undefined, { state: 'completed', ...extra });
+  const scout = [{ id: 'a', name: 'scout', status: 'running', started_at: ago(31) }] as SessionDetail['subagents'];
+  const watcher = {
+    id: 'x',
+    description: 'Build watcher',
+    command: 'make watch',
+    status: 'running',
+    started_at: ago(61),
+  };
+  const commands = (...tasks: NonNullable<SessionDetail['background_tasks']>['tasks']) => ({ known: true, tasks });
+  const drawn = (session: SessionDetail, left: boolean) => (
+    <StatusLine
+      line={statusLine(session, left, false)}
+      session={session}
+      hidden={false}
+      jump={false}
+      onJump={() => {}}
+    />
+  );
+
+  test('the live line names what the turn left running: nothing waits on it', () => {
+    expect(liveLine(idle({ subagents: scout, background_tasks: commands(watcher) }), false)).toEqual({
+      mark: 'subagents',
+      phase: 'In the background: 1 subagent · 1 command',
+    });
+    expect(liveLine(idle({ background_tasks: commands(watcher) }), false)?.phase).toBe('In the background: 1 command');
+    // A shell its agent waits on is no background command, and an ended one is not running.
+    expect(liveLine(idle({ background_tasks: commands({ ...watcher, sync: true }) }), false)).toBeNull();
+    expect(liveLine(idle({ background_tasks: commands({ ...watcher, status: 'completed' }) }), false)).toBeNull();
+    // Mid-turn the main agent does wait on its subagents.
+    const turn = task({ kind: 'model', since: ago(5), calls: 1, subagents: 1 }, { subagents: scout });
+    expect(liveLine(turn, false)?.phase).toBe('Waiting on 1 subagent');
+  });
+
+  test('work that ends in the background is said where its line stood, until the next message of the owner', () => {
+    const running = idle({ background_tasks: commands(watcher) });
+    const view = render(drawn(running, true));
+    expect(shown()).toContain('In the background: 1 command');
+    // The provider reports no exit code: a completed command "ended".
+    const done = idle({ background_tasks: commands({ ...watcher, status: 'completed', ended_at: ago(0) }) });
+    view.rerender(drawn(done, false));
+    expect(shown()).toBe('Build watcher ended·1m 1s');
+    expect(screen.getByText('Build watcher ended, took 1m 1s', { selector: '.sr-only' })).toBeTruthy();
+    // The turn Copilot starts by itself to report it takes the line, which comes back after it.
+    view.rerender(drawn({ ...done, state: 'working' }, true));
+    expect(shown()).not.toContain('ended');
+    view.rerender(drawn(done, false));
+    expect(shown()).toBe('Build watcher ended·1m 1s');
+    // The owner's next message ends it.
+    const asked = { ...done, items: [{ id: 'u2', kind: 'user', time: ago(0), text: 'thanks' } as Item] };
+    view.rerender(drawn({ ...asked, state: 'working' }, true));
+    view.rerender(drawn(asked, false));
+    expect(shown()).toBeNull();
+  });
+
+  test('a subagent that ends between turns says how: finished, failed or stopped; nothing for one this page never saw running', () => {
+    const one = (status: string) =>
+      idle({ subagents: [{ ...scout[0], status, ended_at: ago(0) }] as SessionDetail['subagents'] });
+    const view = render(drawn(one('completed'), false));
+    expect(shown()).toBeNull();
+    view.rerender(drawn(idle({ subagents: scout }), true));
+    view.rerender(drawn(one('failed'), false));
+    expect(shown()).toBe('scout failed·31s');
+    view.rerender(drawn(idle({ subagents: scout }), true));
+    view.rerender(drawn(one('cancelled'), false));
+    expect(shown()).toBe('scout stopped·31s');
+    view.rerender(drawn(idle({ subagents: scout }), true));
+    view.rerender(drawn(one('completed'), false));
+    expect(shown()).toBe('scout finished·31s');
   });
 });
 

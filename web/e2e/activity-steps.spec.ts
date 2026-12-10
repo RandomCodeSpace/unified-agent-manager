@@ -110,6 +110,8 @@ test("a background shell is counted on the toolbar and shown as a row at the con
   await send(page, 'start the ticker');
   await expect(conversation(page).getByText('Ticker started.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
+  // The turn ended and the shell runs on: the strip says so, in words.
+  await expect(page.getByText('In the background: 1 command', { exact: true })).toBeVisible();
 
   // The conversation's foot shows it while it runs, and opens its output.
   const live = conversation(page).getByRole('button', { name: 'Background command Ticker, running: show its output' });
@@ -141,12 +143,16 @@ test("a background shell is counted on the toolbar and shown as a row at the con
   await expect(page.getByRole('button', { name: /^Background tasks/ })).toHaveAccessibleName(
     'Background tasks: 0 running',
   );
-  // Stopped, it leaves the foot with nothing else at work.
+  // Stopped, it leaves the foot with nothing else at work, and the strip says how it ended.
   await expect(conversation(page).getByRole('region', { name: 'Background commands at work' })).toHaveCount(0);
+  await expect(page.getByText('In the background: 1 command', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/^Ticker stopped/).first()).toBeVisible();
 
   await send(page, 'still there');
   await expect(conversation(page).getByText('Still here.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
+  // The owner's next message ends the line.
+  await expect(page.getByText(/^Ticker stopped/)).toHaveCount(0);
 });
 
 test('the command an agent waits on is not a background task: the toolbar neither counts nor lists it', async ({

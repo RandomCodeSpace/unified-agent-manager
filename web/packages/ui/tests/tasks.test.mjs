@@ -365,6 +365,12 @@ test('a Task row says in plain words what it needs or how it stands', async () =
     'Sign-in needed',
   );
   assert.equal(status({ state: 'completed', failure_kind: 'rate_limit' }), 'Finished');
+  // A background command that outlived the turn does not make it Working: the detail says it still runs.
+  assert.equal(status({ state: 'completed', background_tasks_running: 1 }), 'Finished · 1 background command running');
+  assert.equal(
+    status({ state: 'completed', background_tasks_running: 2 }, true),
+    'Finished, unread · 2 background commands running',
+  );
   // No reason is not proof it was you: Copilot reports uam's own Stop and any other as user_initiated.
   assert.equal(status({ state: 'cancelled' }), 'Stopped');
   assert.equal(status({ state: 'cancelled', stop_reason: 'owner' }), 'You stopped it');

@@ -153,7 +153,7 @@ Expanded groups retain their state across paging, and Jump to latest returns to 
   How it ended is a notice row in the transcript.
   Streamed content lands below it, so nothing on screen moves when a turn starts or ends.
   The turn this page saw running is over when its timing ends, which the service sends a moment before the Thread's state turns: "Took" lands with no Working row under it, and the foot folds once (`turnOver` in `Task.tsx`); at a turn's start, until its own timing comes, the Working row holds the slot.
-  Background shells remain independently visible in the composer toolbar and never drive foreground timing.
+  Background shells remain independently visible in the composer toolbar and never drive foreground timing: one that outlived its turn leaves the Thread Finished, the strip's line says it runs ("In the background: 1 command"), and the row's hover text and the header chip's tooltip add "1 background command running" (`commandsLeft` in `lib/tasks.ts`).
 
 - **Approval mark:** a decided permission request sits on its tool row, right-aligned: a 12px shield (`ShieldCheck`, `ShieldX` for denied, `Shield` for expired) in `faint` and one `caption` word in `muted`, "auto" for Allow all (or Assisted auto-approval), "allowed" or "denied" for a person, "expired".
   When several requests name one call the mark shows the latest word and "+n" in `faint`; the Base UI tooltip and the accessible name carry every request's full "title · state · resolution", latest first.

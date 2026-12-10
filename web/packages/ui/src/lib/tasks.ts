@@ -132,18 +132,27 @@ type TaskStatus = {
  * what finished, in the detail only: what the turn found is no state.
  */
 function finishedStatus(s: SessionSummary, unread: boolean): TaskStatus {
+  // A background command still running does not make the Thread Working (it may be a server): the detail says it runs.
+  const left = commandsLeft(s);
+  const tail = left ? ` · ${left}` : '';
   if (unread)
     return {
       label: 'Finished',
-      text: s.outcome ? `Finished, unread · ${s.outcome}` : 'Finished, unread',
+      text: (s.outcome ? `Finished, unread · ${s.outcome}` : 'Finished, unread') + tail,
       tone: 'success',
     };
   // "Answered" is how the turn ended, not a state: the Thread is Finished.
   return {
     label: 'Finished',
-    text: s.outcome && s.outcome !== 'Answered' ? `Finished · ${s.outcome}` : 'Finished',
+    text: (s.outcome && s.outcome !== 'Answered' ? `Finished · ${s.outcome}` : 'Finished') + tail,
     tone: 'muted',
   };
+}
+
+/** "2 background commands running" for a Thread whose background shells outlived its turn; '' with none. */
+export function commandsLeft(s: Pick<SessionSummary, 'background_tasks_running'>): string {
+  const n = s.background_tasks_running ?? 0;
+  return n > 0 ? `${n} background ${n === 1 ? 'command' : 'commands'} running` : '';
 }
 
 /**

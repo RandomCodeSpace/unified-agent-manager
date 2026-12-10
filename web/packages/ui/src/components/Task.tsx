@@ -32,6 +32,7 @@ import { byCodeUnit } from '../lib/order';
 import { ArtifactsContext, ArtifactsRevisionContext, PreviewContext, TempRootContext } from '../lib/previewContext';
 import { lastTurnContradicted } from '../lib/receipts';
 import { planKey } from '../lib/richMarkdown';
+import { backgroundCommands, commandRunning } from '../lib/subagents';
 import { outcomeFailures, showsFinish, shownState } from '../lib/tasks';
 import { awaitsUser, interruptedCall } from '../lib/transcript';
 import { isRealUserTurn, turnBusy } from '../lib/turnState';
@@ -344,12 +345,12 @@ export const Task = memo(
     const failures = [outcomeFailures(session.outcome), contradicted ? 'a claim contradicted' : '']
       .filter(Boolean)
       .join(', ');
-    // Then the status line stays up too, timed from the first of them to start.
-    const labelled = working || state === 'working';
+    // Then the status line stays up too, and for a background command still running, timed from the first of them to start.
+    const commandsLeft = live ? [] : backgroundCommands(session.background_tasks).filter(commandRunning);
+    const labelled = working || state === 'working' || commandsLeft.length > 0;
     const agentsSince = working
       ? undefined
-      : session.subagents
-          .filter((s) => s.status === 'running')
+      : [...session.subagents.filter((s) => s.status === 'running'), ...commandsLeft]
           .map((s) => s.started_at ?? '')
           .filter(Boolean)
           .sort(byCodeUnit)[0];

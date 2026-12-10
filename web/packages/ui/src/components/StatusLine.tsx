@@ -67,7 +67,7 @@ import {
 import { useApi } from '../ApiContext';
 import { cn } from '../lib/cn';
 import { retryWords, stopWords } from '../lib/stop';
-import { backgroundCommands, commandRunning, countSubagents } from '../lib/subagents';
+import { backgroundCommands, commandRunning, countSubagents, subagentName } from '../lib/subagents';
 import { fusionStep, reviews } from '../lib/fusion';
 import {
   ledgerSections,
@@ -82,8 +82,8 @@ import {
   type TodoLine,
   type TodoTally,
 } from '../lib/todos';
-import { askShown, awaitsUser, elapsedSince, isSubagentCall, toolKind } from '../lib/transcript';
-import { openCall, turnState } from '../lib/turnState';
+import { askShown, awaitsUser, duration, elapsedSince, isSubagentCall, toolKind } from '../lib/transcript';
+import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { BreathingDot, Markdown, STATE_LABELS, WorkingMark, clockTime } from './common';
 import { useItemBody } from './Details';
 import { Key } from './InlinePicker';
@@ -115,7 +115,9 @@ export type Line =
       /** What happens now, in place of the slot's "Now:" (`liveLine`). */ live?: Live | null;
     }
   | { kind: 'stopped'; short: string; long: string; notYours: boolean }
-  | { kind: 'paused'; text: string };
+  | { kind: 'paused'; text: string }
+  /** Background work that ended while no turn ran (`useEnded`): its name, how it ended, how long it took. */
+  | { kind: 'ended'; id: string; name: string; how: 'finished' | 'ended' | 'failed' | 'stopped'; took?: string };
 
 /**
  * The line for a Thread, or null when it has nothing to say. `working`: a turn runs, or subagents
@@ -194,7 +196,8 @@ const READS = new Set(['view', 'read', 'list']);
 /**
  * The live line from what the service says the turn waits on (`turn_activity.phase`) and the main agent's newest
  * items: compaction, you, subagents with the main agent idle, a local tool, the model thinking, writing or not
- * answering yet. Null when none holds, so the slot's "Now:" (or the intent) comes back.
+ * answering yet; once the turn ended, the subagents and commands it left running ("In the background: 1 subagent ·
+ * 1 command"). Null when none holds, so the slot's "Now:" (or the intent) comes back.
  */
 export function liveLine(session: SessionDetail, compacting: boolean): Live | null {
   const phase = session.turn_activity?.phase;
@@ -221,6 +224,17 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
   if (review) return { mark: 'dot', phase: `${fusionStep(review.kind)} reviewing`, since: review.started_at };
   const running = session.subagents.filter((s) => s.status === 'running').length;
   const commands = backgroundCommands(session.background_tasks).filter(commandRunning).length;
+  // The turn ended: what still runs was left in the background, and nothing waits on it.
+  if (!LIVE.includes(session.state) && (running || commands))
+    return {
+      mark: 'subagents',
+      phase: `In the background: ${[
+        running ? plural(running, 'subagent') : '',
+        commands ? plural(commands, 'command') : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')}`,
+    };
   const waiting = `Waiting on ${plural(running, 'subagent')}${commands ? ` · ${plural(commands, 'command')} running` : ''}`;
   if (running && phase && (phase.by === 'subagent' || (!!phase.calls && phase.calls === phase.subagents)))
     return { mark: 'subagents', phase: waiting };
@@ -415,7 +429,8 @@ export const StatusLine = memo(
     // the strip is never blank while a turn works. Subagents that outlived the turn (`since`) also count their time.
     // Between a tool's end and the next model call nothing is live for a moment: the last live line holds for LIVE_HOLD_MS, so the strip does not blink.
     const held = useHeld(given?.kind === 'working' ? given.live : null, given?.kind === 'working', LIVE_HOLD_MS);
-    const line = given?.kind === 'working' && !given.live && held ? { ...given, live: held } : given;
+    const ended = useEnded(session);
+    const line = given?.kind === 'working' && !given.live && held ? { ...given, live: held } : (given ?? ended);
     const shownLine = hidden ? null : line;
     const index = useSubagentIndex();
     const any = !!index?.subagents.length;
@@ -948,6 +963,8 @@ function Progress({ line, since }: Readonly<{ line: Line; since?: string }>) {
           <Working line={line} since={since} />
         ) : line.kind === 'stopped' ? (
           <Stopped line={line} />
+        ) : line.kind === 'ended' ? (
+          <Ended line={line} />
         ) : (
           <Paused text={line.text} />
         )}
@@ -962,6 +979,8 @@ function Progress({ line, since }: Readonly<{ line: Line; since?: string }>) {
           </>
         ) : line.kind === 'stopped' ? (
           line.long.replaceAll(' · ', ', ')
+        ) : line.kind === 'ended' ? (
+          endedWords(line)
         ) : (
           line.text
         )}
@@ -1100,6 +1119,87 @@ function Stopped({ line }: Readonly<{ line: Extract<Line, { kind: 'stopped' }> }
       </span>
     </>
   );
+}
+
+const endedWords = (line: Extract<Line, { kind: 'ended' }>) =>
+  `${line.name} ${line.how}${line.took ? `, took ${line.took}` : ''}`;
+
+/** Background work that ended with no turn running: its state glyph, still, its name, how it ended and how long it took. */
+function Ended({ line }: Readonly<{ line: Extract<Line, { kind: 'ended' }> }>) {
+  return (
+    <>
+      {line.how === 'failed' ? (
+        <X className="size-3.5 shrink-0 text-error" strokeWidth={2.5} />
+      ) : line.how === 'stopped' ? (
+        <Minus className="size-3.5 shrink-0 text-muted" strokeWidth={2.5} />
+      ) : (
+        <Check className="size-3.5 shrink-0 text-success" strokeWidth={2.5} />
+      )}
+      <span className="min-w-0 truncate text-ui">
+        <span className="text-body">{line.name}</span> {line.how}
+      </span>
+      {line.took && (
+        <>
+          <Sep />
+          <span className="shrink-0 tabular-nums">{line.took}</span>
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * The background work that last ended (a background command, a subagent launched in the background or ending with
+ * no turn running), for the strip to say so where its "In the background" line stood, whenever nothing else is
+ * live there: kept through the turn Copilot starts by itself to report it, until the owner's next message or
+ * another Thread, and only from what this page saw end (nothing after a reload). A command's exit code is not
+ * known, so a completed one "ended".
+ */
+function useEnded(session: SessionDetail): Extract<Line, { kind: 'ended' }> | null {
+  const work = [
+    ...session.subagents.map((a) => ({
+      id: `agent ${a.id}`,
+      name: subagentName(a),
+      running: a.status === 'running',
+      background: !!a.background,
+      how:
+        a.status === 'failed'
+          ? ('failed' as const)
+          : a.status === 'cancelled'
+            ? ('stopped' as const)
+            : ('finished' as const),
+      took: (a.started_at && a.ended_at && duration(a.started_at, a.ended_at)) || undefined,
+    })),
+    ...backgroundCommands(session.background_tasks).map((c) => ({
+      id: `command ${c.id}`,
+      name: c.description || c.command,
+      running: commandRunning(c),
+      background: true,
+      how:
+        c.status === 'failed'
+          ? ('failed' as const)
+          : c.status === 'cancelled'
+            ? ('stopped' as const)
+            : ('ended' as const),
+      took: (c.started_at && c.ended_at && duration(c.started_at, c.ended_at)) || undefined,
+    })),
+  ];
+  const running = work
+    .filter((w) => w.running)
+    .map((w) => w.id)
+    .join('\n');
+  const busy = LIVE.includes(session.state);
+  const asked = `${session.id} ${(session.recent_items ?? session.items).filter(isRealUserTurn).at(-1)?.id ?? ''}`;
+  const [seen, setSeen] = useState({ asked, running, ended: '' });
+  if (seen.asked !== asked) setSeen({ asked, running, ended: '' });
+  else if (seen.running !== running) {
+    const was = seen.running.split('\n');
+    // A subagent the turn waits on is a step of it, not background work.
+    const done = work.filter((w) => !w.running && was.includes(w.id) && (w.background || !busy)).at(-1);
+    setSeen({ asked, running, ended: done?.id ?? seen.ended });
+  }
+  const last = seen.asked === asked ? work.find((w) => w.id === seen.ended && !w.running) : undefined;
+  return last ? { kind: 'ended', id: last.id, name: last.name, how: last.how, took: last.took } : null;
 }
 
 function Paused({ text }: Readonly<{ text: string }>) {
@@ -1271,6 +1371,7 @@ function cueOf(line: Line | null, turnId: string): [key: string, words: string] 
     return [`turn ${turnId}`, 'Working'];
   }
   if (line?.kind === 'stopped') return [`stop ${turnId}`, line.short];
+  if (line?.kind === 'ended') return [`ended ${line.id}`, `${line.name} ${line.how}`];
   return ['', ''];
 }
 
