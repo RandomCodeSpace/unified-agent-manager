@@ -8,6 +8,7 @@ export {
   Dot,
   GitHubMark,
   GitLabMark,
+  HostMark,
   INTERRUPTED_TEXT,
   LineCounts,
   Num,

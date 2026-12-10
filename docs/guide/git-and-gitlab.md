@@ -6,6 +6,7 @@ status: current
 topics: [git, worktrees, changes, revert, gitlab]
 covers:
   - internal/web/worktrees.go
+  - internal/web/project_web.go
   - internal/web/gitlab_*.go
   - web/e2e/workspace-worktrees.spec.ts
   - web/e2e/workspace-changes*.spec.ts
@@ -38,6 +39,24 @@ the Thread's branch on the web. A branch with no `origin/<branch>`
 remote-tracking ref (not pushed yet) links origin's default branch
 (`origin/HEAD`, else `main`) and says so; UAM reads this from local refs
 when the Thread is opened, never from the network.
+
+## Project web link
+
+A Project carries the address of its page on the web (`web_url` in its
+JSON) when UAM knows it: what its [[#Branch link]] holds before GitHub's
+`/tree/{branch}` or GitLab's `/-/tree/{branch}`, else `https` on the host of
+its `origin` remote, read from the local git configuration with the
+Project's branch. It follows the branch link's rules (https, a host, no
+user name or password), is never saved and never reads the network. A
+Project with neither a link of that shape nor an `origin` remote UAM can
+read has none.
+
+The sidebar's Project filter list opens it: a Project with an address has
+**Open on the web** beside its Routines and Edit buttons, with GitHub's
+mark, or GitLab's when the host is one Settings → GitLab names or the
+address tells, and it opens in a new tab. A Thread's actions menu has the
+same link as **Open project on the web**. A Project without an address has
+neither.
 
 ## Branches and worktrees
 

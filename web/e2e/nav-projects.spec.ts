@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, openHome, test, type Project } from './harness';
+import { git } from './workspace-helpers';
 
 /** The mock model as the provider lists it. */
 const MOCK_MODEL_ID = 'mock/mock-1';
@@ -76,6 +77,31 @@ test('adding a folder that already has a Project opens that Project; a relative 
   ).toBeVisible();
   await expect(again.getByRole('button', { name: 'Open folder path' })).toBeDisabled();
   await expect(again.getByRole('button', { name: 'Continue' })).toBeDisabled();
+});
+
+test('the Project filter opens a Project on the web in a new tab; a Project without an origin has no link', async ({
+  page,
+  context,
+  uam,
+  workdir,
+}) => {
+  const plain = `${workdir}-plain`;
+  fs.cpSync(uam.templateRepo, plain, { recursive: true });
+  git(workdir, 'remote', 'add', 'origin', 'git@github.com:example/site.git');
+  const linked = (await uam.api('POST', '/api/projects', { dir: workdir })) as Project;
+  const bare = (await uam.api('POST', '/api/projects', { dir: plain })) as Project;
+  // The new tab is answered here: the test never reaches the real host.
+  await context.route('https://github.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'site' }));
+  await openHome(page);
+  await page.getByRole('button', { name: /^Project filter: / }).click();
+  const list = page.getByRole('dialog', { name: 'Project filter' });
+  await expect(list.getByRole('button', { name: `Edit ${bare.name}`, exact: true })).toBeVisible();
+  await expect(list.getByRole('link', { name: `Open ${bare.name} on the web`, exact: true })).toHaveCount(0);
+  const link = list.getByRole('link', { name: `Open ${linked.name} on the web`, exact: true });
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  const opened = context.waitForEvent('page');
+  await link.click();
+  await expect(await opened).toHaveURL('https://github.com/example/site');
 });
 
 test('Edit project renames it everywhere, kept after a reload; Remove waits until every Thread is archived', async ({

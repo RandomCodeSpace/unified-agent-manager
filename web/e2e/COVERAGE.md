@@ -72,6 +72,7 @@ mind map.
 | NAV-48 | A Thread another Thread started shows its parent as the header's first crumb; in a narrow header the crumb shrinks and truncates instead of drawing over the title | css.test.mjs | spec: shell-nav.spec.ts |
 | NAV-49 | Sidebar header names its buttons in words: New thread in the bar; the Project filter (All projects or the chosen Project), Routines and Add project in one row under it, also in the phone's drawer | needs-you.test.tsx | spec: nav-sidebar.spec.ts |
 | NAV-50 | Regenerate title (row or header menu) asks the Utility model again from the first message and last reply; the new title replaces a typed name and survives reload; the item waits while a title is made, a refusal is the notice line | app.test.tsx, titles_test.go | spec: first-thread.spec.ts |
+| NAV-51 | The Project filter list has Open on the web for a Project whose web address UAM knows (branch link, else origin remote): it opens the address in a new tab; a Project without one has no link | projects.test.tsx, project_web_test.go | spec: nav-projects.spec.ts |
 | CMP-01 | New thread: the first Send creates the Thread (sidebar row appears only then) and its reply streams in | app.test.tsx | spec: first-thread.spec.ts |
 | CMP-02 | Enter sends on an idle Thread and clears the box; Shift+Enter adds a line; one Send button when idle | composer.test.tsx | spec: composer-send.spec.ts |
 | CMP-03 | A long multi-line message grows the box up to a cap (max-h 40dvh), then scrolls inside it; Send and the toolbar stay… | none | spec: composer-box.spec.ts |

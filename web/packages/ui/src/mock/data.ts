@@ -691,6 +691,7 @@ export function seed(): MockState {
       branch: 'feat/web-project-defaults-and-sidebar-revamp',
       default_branch: 'main',
       branch_link: 'https://github.com/RandomCodeSpace/unified-agent-manager/tree/{branch}',
+      web_url: 'https://github.com/RandomCodeSpace/unified-agent-manager',
     },
     {
       id: 'p2',
@@ -709,6 +710,7 @@ export function seed(): MockState {
       branch: 'main',
       default_branch: 'main',
       branch_link: 'https://gitlab.example.com/web/notes-site/-/tree/{branch}',
+      web_url: 'https://gitlab.example.com/web/notes-site',
     },
   ];
 

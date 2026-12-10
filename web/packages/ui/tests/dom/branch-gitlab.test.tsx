@@ -226,7 +226,7 @@ test("in the header the merge request chip takes the branch link's place and the
   );
   expect(header.querySelector('#branch-link')).toBeNull();
   const menu = await openMenu(user, 'Thread actions');
-  expect(menu.getByRole('menuitem', { name: /on the web|is not pushed/ })).toBeTruthy();
+  expect(menu.getByRole('menuitem', { name: /^Open (?!project on).+ on the web$|is not pushed/ })).toBeTruthy();
 });
 
 test('in the header with no merge request and no pipeline the branch link stays as it is', async () => {

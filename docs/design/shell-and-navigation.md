@@ -48,7 +48,8 @@ No backend search or PR lookups.
 
 **Project filter.**
 The header's filter icon is the filtered Project's badge, or a `Layers` glyph for all Projects; its tip says "All projects", or "Project filter" with the chosen Project's name.
-It opens a 352px Base UI popover below it, the level 2 surface: a "Search projects…" box that takes focus (name and directory, every word), an **All projects** row, then one 30px row per Project: the option (its badge and name, named by the Project alone) and, beside it at the right, the Routines and gear ("Edit <project>") buttons, separate controls the Tab key reaches, each acting once the popover has closed, so focus lands back on the button.
+It opens a 352px Base UI popover below it, the level 2 surface: a "Search projects…" box that takes focus (name and directory, every word), an **All projects** row, then one 30px row per Project: the option (its badge and name, named by the Project alone) and, beside it at the right, the Routines, web link and gear ("Edit <project>") buttons, separate controls the Tab key reaches; Routines and the gear act once the popover has closed, so focus lands back on the button.
+The web link ("Open <project> on the web", tip "Open on the web") is the host's mark (GitHub's, GitLab's, else an external-link glyph); it opens the Project's `web_url` in a new tab, leaves the popover open, and is absent, not disabled, for a Project without one ([[guide/git-and-gitlab#Project web link]]).
 The current choice carries an `accent` check.
 The box keeps focus: arrows move the highlight (`aria-activedescendant` over `role="option"` rows), Enter chooses, Esc closes, a pointer over a row takes the highlight.
 Choosing a row closes the popover.

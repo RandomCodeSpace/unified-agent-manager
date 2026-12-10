@@ -143,6 +143,10 @@ type Project struct {
 	BranchPrefix string `json:"branch_prefix,omitempty"`
 	// linkTried is set once this run tried to detect a nil BranchLink.
 	linkTried bool
+	// originWeb is the web address Dir's origin remote gives (originWebURL),
+	// read with Branch and never stored. MarshalJSON sends it as web_url
+	// when BranchLink gives none.
+	originWeb string
 }
 
 // TaskDefaults are the settings a new Task starts with (Settings). The
