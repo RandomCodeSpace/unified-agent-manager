@@ -44,6 +44,7 @@ import { EditStrip } from './EditResend';
 import { InlinePicker } from './InlinePicker';
 import { ComposerPlan, ComposerQuestion } from './Interactions';
 import { useApp } from './common';
+import { CompactFirst, usePassed } from './composer/CompactFirst';
 import { ComposerNotices } from './composer/ComposerNotices';
 import { ComposerQueue } from './composer/ComposerQueue';
 import { ComposerToolbar } from './composer/ComposerToolbar';
@@ -178,6 +179,9 @@ function ComposerView({
       ? modelName(meta, session.provider, session.last_model)
       : null;
   const queue = session.queue ?? [];
+  // "Compact first" is off for every message: the owner chooses it each time.
+  const [compactFirst, setCompactFirst] = useState(false);
+  const cacheExpired = usePassed(session.compact_first_at);
   const riskConfirm = useConfirm<{ run: () => void }>();
   const settingsLocked = !!busy || locked;
   const autopilot = session.execution?.mode === 'autopilot' || session.execution?.objective?.status === 'active';
@@ -356,7 +360,10 @@ function ComposerView({
   );
   const backgroundRunning =
     session.subagents_running > 0 || (session.background_tasks_running ?? 0) > 0 || childrenRunning;
-  const stopShown = !subagent && (live || backgroundRunning || session.execution?.objective?.status === 'active');
+  // A message waiting for its compaction (Compact first) can be stopped: it stays in the queue, paused.
+  const compactingFirst = !!queue[0]?.compact_first && !session.queue_paused;
+  const stopShown =
+    !subagent && (live || backgroundRunning || compactingFirst || session.execution?.objective?.status === 'active');
   const stopRefocus = useRef(false);
   const stopButton = useRef<HTMLButtonElement>(null);
   // The text box is disabled while the cancel request runs, so the mark waits for both the turn's end and the request.
@@ -454,6 +461,9 @@ function ComposerView({
     empty ||
     !!blocked ||
     (!!modes.editing && !modes.shownPreview.preview);
+  // Offered once the prompt cache has expired, for a plain message to a quiet Thread (the service leaves the time out otherwise).
+  const compactOffered = cacheExpired && !live && !newTask && !answering && !cmd && !modes.editing && !locked;
+  const compacts = compactOffered && compactFirst;
   // Enter does the setting's action, Ctrl/Cmd+Enter the other (issue #183); when a steer is impossible both queue.
   const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);
   // While a turn runs a message has one Send for Enter's action, named and drawn for it, and a menu beside it with the other.
@@ -526,7 +536,7 @@ function ComposerView({
       setError(steerBlocked);
       return;
     }
-    const key = JSON.stringify([t, files, attachmentIds, cmd?.name ?? '', cmd ? null : selection]);
+    const key = JSON.stringify([t, files, attachmentIds, cmd?.name ?? '', cmd ? null : selection, compacts]);
     if (pending.current?.key !== key) pending.current = { key, id: newRequestId() };
     const id = pending.current.id;
     refocus.current = true;
@@ -535,7 +545,11 @@ function ComposerView({
     try {
       const sub = cmd
         ? await api.command(session.id, cmd.name, cmd.args, id, extras)
-        : await api.prompt(session.id, t, id, promptMode, { ...extras, settings: selection });
+        : await api.prompt(session.id, t, id, promptMode, {
+            ...extras,
+            settings: selection,
+            ...(compacts && { compact_first: true }),
+          });
       setOutcome(sub);
       if (sub.status === 'accepted' || sub.status === 'queued') {
         pending.current = null;
@@ -551,6 +565,7 @@ function ComposerView({
           pickers.setCommandVersion((v) => v + 1);
         }
         setPromptSettings(null);
+        setCompactFirst(false);
         // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back.
         writeDraft(storageKey, { text: prefill, files: [], attachments: [] });
       }
@@ -980,6 +995,7 @@ function ComposerView({
         </>
       )}
 
+      {compactOffered && <CompactFirst on={compactFirst} onChange={setCompactFirst} disabled={!!busy} />}
       {/* One control row (DESIGN.md D3): Attach and the pickers at left, the actions at right. On a phone the effort,
           context, permissions and execution pickers fold into a More menu; a narrow row folds its labels in priority order
           (lib/toolbarFold), the model's last. The actions are glyphs, named for screen readers and in their tooltips;

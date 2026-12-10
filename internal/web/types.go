@@ -497,6 +497,10 @@ type SessionSummary struct {
 	// opened, which a later change reaches only when it reopens. Omitted
 	// while no conversation is open.
 	CompactThreshold int `json:"compact_threshold,omitempty"`
+	// CompactFirstAt is when the Thread's prompt cache expires, from which
+	// a prompt may be sent with compact_first; omitted while that is not on
+	// offer (compactFirstFrom).
+	CompactFirstAt time.Time `json:"compact_first_at,omitzero"`
 	// StopReason says why the last turn was cancelled, while the Task is:
 	// owner (Stop), time_limit (a routine's), credit_limit (autopilot's),
 	// budget (the Thread's), remote (a remote command) or mcp (an MCP server). Omitted otherwise,
@@ -727,6 +731,9 @@ type QueuedPrompt struct {
 	// body is a peer message's own text, to wrap it again when it is steered.
 	// It is not saved, so a message queued before a restart is not steered.
 	body string
+	// CompactFirst is set while the prompt waits for the compaction its
+	// owner asked for (compact_first.go); it is sent once that ended.
+	CompactFirst bool `json:"compact_first,omitempty"`
 	// stopMark is the owner prompt's turnInput.stopMark; not saved, so after
 	// a restart a Thread the owner stopped holds its whole queue.
 	stopMark uint64
@@ -745,6 +752,10 @@ type PromptRequest struct {
 	// Omitted settings snapshot the Task's current selection. A running steer
 	// may only use that same selection; new settings require a queued turn.
 	Settings *PromptSettings `json:"settings,omitempty"`
+	// CompactFirst compacts the conversation before the prompt is sent, on
+	// a Thread with no turn running and nothing queued; otherwise it is
+	// ignored (docs/guide/usage-and-budgets.md "Compact first").
+	CompactFirst bool `json:"compact_first,omitempty"`
 }
 
 // CommandRequest is the POST /api/sessions/{id}/command body. Name is a

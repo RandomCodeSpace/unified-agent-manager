@@ -75,7 +75,13 @@ export function ComposerQueue({
               <ListEnd aria-hidden="true" className="size-3.5" />
               <span className="tabular-nums">{shownQueue.length} waiting</span>
               <span aria-hidden="true">·</span>
-              <span>{session.queue_paused ? 'Paused' : 'Sent after this turn'}</span>
+              <span>
+                {session.queue_paused
+                  ? 'Paused'
+                  : shownQueue[0]?.compact_first
+                    ? 'Sent after compacting'
+                    : 'Sent after this turn'}
+              </span>
               <span className="flex-1" />
               {session.queue_paused && (
                 <Button

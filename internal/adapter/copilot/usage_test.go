@@ -310,11 +310,16 @@ func TestWebModelPrices(t *testing.T) {
 func TestWebContextCarriesTheCachedShare(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
+	var expiries []time.Time
 	contexts := func() []agentapi.Context {
 		var out []agentapi.Context
+		expiries = nil
 		for _, e := range h.sink.all() {
 			if e.Kind == agentapi.EventContext {
-				out = append(out, *e.Context)
+				c := *e.Context
+				// Compared apart, below.
+				expiries, c.CacheExpiresAt = append(expiries, c.CacheExpiresAt), time.Time{}
+				out = append(out, c)
 			}
 		}
 		return out
@@ -324,6 +329,11 @@ func TestWebContextCarriesTheCachedShare(t *testing.T) {
 	h.fs.onEvent(ev("early", &rpc.AssistantUsageData{Model: "m", InputTokens: option(int64(9))}))
 	for _, e := range decodeEvents(t, recordedTurns) {
 		h.fs.onEvent(e)
+	}
+	// Each report says when the cache of the latest main-agent call expires:
+	// these calls report none, so their time plus the assumed lifetime.
+	if contexts(); len(expiries) != 2 || !expiries[0].Equal(time.Unix(100, 0).Add(cacheTTL)) || !expiries[1].After(expiries[0]) {
+		t.Fatalf("cache expiries = %v", expiries)
 	}
 	// The subagent's call does not describe the main context.
 	want := []agentapi.Context{{Used: 11006, Limit: 128000, Prompt: 9}, {Used: 11006, Limit: 128000, Prompt: 13336}}

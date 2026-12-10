@@ -134,6 +134,11 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			if usage.Cached < 0 || usage.Cached > usage.Prompt {
 				usage.Prompt, usage.Cached = 0, 0
 			}
+			if usage.CacheExpiresAt.IsZero() && s.context != nil {
+				// A reopened conversation reports before its first model
+				// call: the cache its last call left still stands.
+				usage.CacheExpiresAt = s.context.CacheExpiresAt
+			}
 			if s.context == nil || *s.context != usage {
 				s.context = &usage
 				// Not part of persistKey: without this the report is saved only
@@ -165,6 +170,10 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		}
 		if ev.Compacted {
 			m.kickMemoryPinLocked(s, ev.CompactionSummary)
+		}
+		if !s.compacting && !busy(s.state()) {
+			// The drain waited for it (drain).
+			m.kickDrainLocked(s)
 		}
 	case agentapi.EventActivity:
 		if ev.Activity != nil {

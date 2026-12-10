@@ -130,6 +130,8 @@ export interface SessionSummary {
   compacting_background?: boolean;
   /** The open conversation's compaction threshold in percent: Settings' value when it opened; absent while none is open. */
   compact_threshold?: number;
+  /** When the Thread's prompt cache expires, from which a message may be sent with `compact_first`; absent while that is not on offer (a turn runs, messages wait, the context is small or the expiry is not known). */
+  compact_first_at?: string;
   /** Why the last turn was cancelled, while the Task is (lib/stop): your Stop, a routine's time limit, autopilot's credit limit, a remote command or an MCP server; absent otherwise, also when the provider gave no reason. */
   stop_reason?: 'owner' | 'time_limit' | 'credit_limit' | 'budget' | 'remote' | 'mcp';
   /** Why the last turn failed, while the Task is Failed (lib/failure): the provider's category for the error in `state_detail`, `other` for one it does not name; absent when the failure has none. */

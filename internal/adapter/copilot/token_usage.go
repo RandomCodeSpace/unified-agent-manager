@@ -33,6 +33,36 @@ func modelTokens(ev copilot.SessionEvent, d *rpc.AssistantUsageData) *agentapi.T
 	return tokens
 }
 
+// cacheTTL is the prompt cache lifetime taken for a Copilot model whose calls
+// report no expiry; the models that report one give this lifetime.
+const cacheTTL = 30 * time.Minute
+
+// cacheTTLEnv gives every call's cache this lifetime, a custom model's too,
+// for the browser regression pack (web/e2e/composer-compact-first.spec.ts):
+// its mock model is a custom one, and it cannot wait half an hour. It takes
+// a Go duration; it is not a setting.
+const cacheTTLEnv = "UAM_E2E_CACHE_TTL"
+
+var e2eCacheTTL, _ = time.ParseDuration(os.Getenv(cacheTTLEnv))
+
+// cacheExpiry is when the prompt cache left by the model call d, made at at,
+// expires: the time the call reports, else at plus cacheTTL. It is zero, not
+// known, for a custom model that reports none
+// (docs/guide/usage-and-budgets.md "Compact first").
+func cacheExpiry(at time.Time, d *rpc.AssistantUsageData) time.Time {
+	switch {
+	case at.IsZero():
+		return time.Time{}
+	case e2eCacheTTL > 0:
+		return at.Add(e2eCacheTTL)
+	case d.CacheExpiresAt != nil:
+		return *d.CacheExpiresAt
+	case d.IsByok != nil && *d.IsByok:
+		return time.Time{}
+	}
+	return at.Add(cacheTTL)
+}
+
 // SetUsageSessionRecorder installs the host's durable ownership recorder.
 func (p *webProvider) SetUsageSessionRecorder(record func(string, bool) error) {
 	p.mu.Lock()

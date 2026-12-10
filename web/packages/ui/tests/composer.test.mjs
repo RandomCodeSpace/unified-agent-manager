@@ -75,32 +75,41 @@ test('the active composer permits draft settings and retains settings in prompt 
     ),
     { enter: 'steer', modified: 'queue' },
   );
-  const input = { t: 'follow up', files: ['notes.md'], attachmentIds: ['image-id'], cmd: null, selection: current };
+  const input = {
+    t: 'follow up',
+    files: ['notes.md'],
+    attachmentIds: ['image-id'],
+    cmd: null,
+    selection: current,
+    compacts: false,
+  };
   const key = init('key', input);
+  // Compact first is another request: the same words sent with it are not a repeat of the plain send.
+  assert.notEqual(init('key', { ...input, compacts: true }), key);
   assert.equal(init('key', { ...input, selection: { ...current } }), key);
   for (const change of [{ model: 'b' }, { effort: 'high' }, { context_size: 'long_context' }])
     assert.notEqual(init('key', { ...input, selection: { ...current, ...change } }), key);
   let sent;
-  evaluate(promptCall, {
-    api: {
-      prompt: (...args) => {
-        sent = args;
+  const call = (compacts) =>
+    evaluate(promptCall, {
+      api: {
+        prompt: (...args) => {
+          sent = args;
+        },
       },
-    },
-    session: { id: 'task' },
-    t: input.t,
-    id: 'same-request',
-    promptMode: 'queue',
-    extras: { files: input.files, attachments: input.attachmentIds },
-    selection: current,
-  });
-  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [
-    'task',
-    'follow up',
-    'same-request',
-    'queue',
-    { files: ['notes.md'], attachments: ['image-id'], settings: current },
-  ]);
+      session: { id: 'task' },
+      t: input.t,
+      id: 'same-request',
+      promptMode: 'queue',
+      extras: { files: input.files, attachments: input.attachmentIds },
+      selection: current,
+      compacts,
+    });
+  const payload = { files: ['notes.md'], attachments: ['image-id'], settings: current };
+  call(false);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), ['task', 'follow up', 'same-request', 'queue', payload]);
+  call(true);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)).at(-1), { ...payload, compact_first: true });
 });
 
 const commands = [

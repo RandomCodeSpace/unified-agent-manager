@@ -208,13 +208,15 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     /**
      * A send that has no answer in PROMPT_TIMEOUT_MS fails, so the composer shows it instead of waiting for good. The service
      * may still take it; sending again with the same `request_id` returns that outcome instead of a second message.
+     * `compact_first` compacts the conversation before the message is sent; the service ignores it while a turn runs or
+     * messages wait.
      */
     prompt: async (
       id: string,
       text: string,
       request_id: string,
       mode: PromptMode = 'send',
-      extras: PromptExtras & { settings?: PromptSettings } = {},
+      extras: PromptExtras & { settings?: PromptSettings; compact_first?: boolean } = {},
     ) => {
       const late = new AbortController();
       const timer = setTimeout(() => late.abort(), PROMPT_TIMEOUT_MS);

@@ -24,6 +24,11 @@ func (m *Manager) executeCommand(s *webSession, req CommandRequest) (Submission,
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
+	return m.executeCommandLocked(s, req, stopMark)
+}
+
+// executeCommandLocked is executeCommand for a caller that holds s.op.
+func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMark uint64) (Submission, error) {
 	m.mu.Lock()
 	if sub, ok := s.findRequest(req.RequestID); ok {
 		m.mu.Unlock()

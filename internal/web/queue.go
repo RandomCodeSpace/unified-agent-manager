@@ -62,7 +62,7 @@ func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, 
 		return Submission{}, newError(http.StatusConflict, "the queue is full (%d prompts)", maxQueue)
 	}
 	before := m.summaryLocked(s)
-	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, stopMark: in.stopMark}
+	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, stopMark: in.stopMark}
 	s.queue = append(s.queue, q)
 	s.queueChanged = true
 	m.changedLocked(s, before)
@@ -135,7 +135,9 @@ func (m *Manager) drain(s *webSession) {
 		}
 		return
 	}
-	if m.closed || s.removed || len(s.queue) == 0 || s.queuePaused || s.queueSending != nil || busy(s.state()) || s.budget.Reached {
+	// A compaction that holds the conversation holds the queue: its end
+	// kicks the drain again.
+	if m.closed || s.removed || len(s.queue) == 0 || s.queuePaused || s.queueSending != nil || busy(s.state()) || s.budget.Reached || s.compacting && s.conv != nil {
 		m.mu.Unlock()
 		return
 	}
@@ -159,6 +161,11 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	head := s.queue[0]
+	if head.CompactFirst {
+		m.mu.Unlock()
+		m.compactFirst(s, head)
+		return
+	}
 	var woke []store.TurnWoke
 	if strings.HasPrefix(head.RequestID, wakeRequestPrefix) {
 		woke = m.wokeLocked(s)
