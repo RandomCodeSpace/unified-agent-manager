@@ -1,7 +1,10 @@
 // Settings → Worktrees (src/mock/worktrees.ts): the disk, the Thread worktrees biggest first, and the removal log.
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { api } from '../../src/api';
 import { renderApp } from './render';
+
+afterEach(() => vi.restoreAllMocks());
 
 async function openWorktrees(search = '') {
   const rendered = renderApp(`${search}#settings`);
@@ -60,22 +63,28 @@ describe('Settings → Worktrees', () => {
     await waitFor(() => expect(list.queryByText('Fix re-attach redraw regression')).toBeNull());
   });
 
-  test('the folder for new worktrees changes with the folder picker and resets to the default', async () => {
-    const { user } = await openWorktrees();
+  test('the folder for new worktrees is shown, with nothing to change it: the setting no longer moves them', async () => {
+    await openWorktrees();
     const card = within(screen.getByRole('region', { name: 'Folders' }));
     expect(card.getByText('~/.uam/worktrees')).toBeTruthy();
-    expect(card.getByText('Existing worktrees stay where they are.')).toBeTruthy();
-    const reset = card.getByRole('button', { name: 'Reset to default' }) as HTMLButtonElement;
-    expect(reset.disabled).toBe(true);
-    await user.click(card.getByRole('button', { name: 'Change…' }));
-    const folders = within(await card.findByRole('listbox', { name: 'Folders' }));
-    await user.click(await folders.findByRole('option', { name: /^projects/ }));
-    await user.click(card.getByRole('button', { name: 'Use this folder' }));
-    await card.findByText('~/projects');
-    await waitFor(() => expect(document.getElementById('worktrees-folder-picker')).toBeNull());
-    expect(reset.disabled).toBe(false);
-    await user.click(reset);
-    await card.findByText('~/.uam/worktrees');
+    expect(card.queryByRole('button', { name: 'Change…' })).toBeNull();
+    expect(card.queryByRole('button', { name: 'Reset to default' })).toBeNull();
+  });
+
+  test('a worktree the service would not remove has no Remove', async () => {
+    const real = api.worktrees.bind(api);
+    vi.spyOn(api, 'worktrees').mockImplementation(async () => {
+      const list = await real();
+      return {
+        ...list,
+        worktrees: list.worktrees.map((w) =>
+          w.branch === 'uam/doctor-terminal-line' ? { ...w, unavailable: ['remove' as const] } : w,
+        ),
+      };
+    });
+    const { list } = await openWorktrees();
+    expect(rowOf(list, /Doctor/).queryByRole('button', { name: /^Remove worktree/ })).toBeNull();
+    expect(rowOf(list, /Fix re-attach/).getByRole('button', { name: /^Remove worktree/ })).toBeTruthy();
   });
 
   test('under 10% free, the page, its rail row and the Settings gear warn', async () => {

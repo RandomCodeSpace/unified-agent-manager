@@ -34,7 +34,8 @@ test('New branch makes a uam/ branch in the Project folder, and Switch checks ou
   await expect(page.getByRole('button', { name: 'Branch New branch', exact: true })).toBeVisible();
   await sendAndFinish(page, model, 'start on a new branch');
   const made = git(workdir, 'branch', '--show-current');
-  expect(made).toMatch(/^uam\/[0-9a-f]{8}$/);
+  // Named from the first message's key words.
+  expect(made).toBe('uam/start-new-branch');
   await expect(page.getByRole('button', { name: `Branch ${made}`, exact: true })).toBeVisible();
 
   await newThread(page, project);

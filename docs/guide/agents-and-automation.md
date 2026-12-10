@@ -614,9 +614,10 @@ branch chosen beside it, or without one as a new Thread's worktree is,
 and removed when its Thread settles like any Thread's worktree). The
 Project folder's other choices, a new branch there or a switch to
 another branch, are not offered: a run nobody watches never switches the
-folder the Project's other Threads share. In a Project without Git the
-choice is off, on Project folder, and says why ("Not a Git repository"
-or "Git is not installed"). A run whose worktree cannot be made (the
+folder the Project's other Threads share. In a Project where no worktree
+can be made (no Git, no commit yet, see
+[[guide/git-and-gitlab#Branches and worktrees]]) the choice is not shown
+and a run works in the Project folder. A run whose worktree cannot be made (the
 source branch is gone, or the folder is no longer a repository) is
 recorded as Failed with the reason and starts no Thread; it never moves
 to the Project folder. While 10 worktrees of a routine's earlier runs are

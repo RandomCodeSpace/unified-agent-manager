@@ -110,7 +110,16 @@ export function useNewTask({
           throw new Error(`${info.display_name} is unavailable: ${info.reason || 'not installed'}`);
         s = await api.createSession({
           ...createRequest(projectId, first.settings, entry.id),
-          ...(first.place && { place: first.place }),
+          // A place that makes a branch is made before the message is sent: the message goes along, to name the branch.
+          ...(first.place && {
+            place: {
+              ...first.place,
+              ...(first.text.trim() &&
+                (first.place.mode === 'branch' || (first.place.mode === 'worktree' && !first.place.branch)) && {
+                  about: first.text.slice(0, 2000),
+                }),
+            },
+          }),
         });
       } catch (e) {
         creating.current.set(projectId, { ...entry, busy: false });

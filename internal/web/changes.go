@@ -664,6 +664,11 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 	branches := make(map[string]read, len(folders))
 	defaults := make(map[string]string, len(dirs))
 	origins := make(map[string]string, len(dirs))
+	unavailable := make(map[string][]string, len(dirs))
+	projectDirs := make(map[string]bool, len(dirs))
+	for _, dir := range dirs {
+		projectDirs[dir] = true
+	}
 	var (
 		wg sync.WaitGroup
 		mu sync.Mutex
@@ -685,8 +690,13 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 	for dir := range folders {
 		wg.Go(func() {
 			branch, noGit := readBranch(ctx, dir)
+			var off []string
+			if projectDirs[dir] {
+				off = projectUnavailable(ctx, dir, branch)
+			}
 			mu.Lock()
 			branches[dir] = read{branch, noGit}
+			unavailable[dir] = off
 			mu.Unlock()
 		})
 	}
@@ -706,8 +716,8 @@ func (m *Manager) refreshBranches(ctx context.Context, force bool, ids ...string
 		}
 		r := branches[dir]
 		m.branchAt[id] = time.Now()
-		if p.Branch != r.branch || p.NoGit != r.noGit || p.DefaultBranch != defaults[dir] || p.originWeb != origins[dir] {
-			p.Branch, p.NoGit, p.DefaultBranch, p.originWeb = r.branch, r.noGit, defaults[dir], origins[dir]
+		if p.Branch != r.branch || p.NoGit != r.noGit || p.DefaultBranch != defaults[dir] || p.originWeb != origins[dir] || !slices.Equal(p.Unavailable, unavailable[dir]) {
+			p.Branch, p.NoGit, p.DefaultBranch, p.originWeb, p.Unavailable = r.branch, r.noGit, defaults[dir], origins[dir], unavailable[dir]
 			m.publishProjectLocked(*p)
 		}
 	}

@@ -2,7 +2,8 @@
 // its own worktree; the folder is on feat/web-project-defaults-and-sidebar-revamp.
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { api, type BranchList, type SessionSummary } from '../../src/api';
+import { api, type BranchList, type SessionSummary, type Unavailable } from '../../src/api';
+import * as data from '../../src/mock/data';
 import { composer, openTask, renderApp, sidebar, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -65,13 +66,12 @@ describe('a draft Thread', () => {
     expect(strip().textContent).toBe(`Project folderNew worktree${FOLDER}`);
     const menu = await openBranches(user);
     expect(menu.getByText('Fix re-attach redraw regression').closest('p')!.textContent).toBe(
-      'Fix re-attach redraw regression is working',
+      'Fix re-attach redraw regression is working. The branch can change when it finishes.',
     );
-    const options = menu.getAllByRole('option');
-    expect(options[0].textContent).toBe(`New branch from ${FOLDER}`);
-    expect(options.every(off)).toBe(true);
-    expect(menu.getByText('Local')).toBeTruthy();
-    expect(menu.getByText('Remote')).toBeTruthy();
+    // No branch can be chosen while it works, so none is listed.
+    expect(menu.queryAllByRole('option')).toEqual([]);
+    expect(menu.queryByText('Local')).toBeNull();
+    expect(menu.queryByText('Remote')).toBeNull();
   });
 
   test('every composer chip has an accessible name and a visible name or tooltip; Tab reaches the branch chip and shows its tooltip', async () => {
@@ -93,20 +93,22 @@ describe('a draft Thread', () => {
     await waitFor(() => expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toMatch(/^Branch: /));
   });
 
-  test('uncommitted files turn off only the existing branches; New branch is sent with the first message', async () => {
+  test('uncommitted files leave only New branch, which is sent with the first message', async () => {
     guard({ uncommitted: 4 });
     const create = vi.spyOn(api, 'createSession');
     const { user } = await draft(/unified-agent-manager/);
     const menu = await openBranches(user);
-    expect(menu.getByText('4 files not committed')).toBeTruthy();
+    expect(menu.getByText('4 files not committed. Commit them to switch to another branch.')).toBeTruthy();
+    // Only a new branch takes the changes along, so it is the only row.
     const [fresh, ...existing] = menu.getAllByRole('option');
+    expect(fresh.textContent).toBe(`New branch from ${FOLDER}`);
     expect(off(fresh)).toBe(false);
-    expect(existing.every(off)).toBe(true);
+    expect(existing).toEqual([]);
     await user.click(fresh);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Switch the branch' })).toBeNull());
     expect(screen.getByRole('button', { name: 'Branch New branch' })).toBeTruthy();
     await sendRefused(user, create, 'Start the parser work');
-    expect(create.mock.calls[0][0].place).toEqual({ mode: 'branch' });
+    expect(create.mock.calls[0][0].place).toEqual({ mode: 'branch', about: 'Start the parser work' });
   });
 
   test('an existing local or remote branch is switched to by the first message, and the @ picker lists it', async () => {
@@ -160,7 +162,12 @@ describe('a draft Thread', () => {
       `origin/${FOLDER}`,
     );
     await send(user, 'Try the new parser');
-    expect(create.mock.calls[0][0].place).toEqual({ mode: 'worktree', base: FOLDER, remote: true });
+    expect(create.mock.calls[0][0].place).toEqual({
+      mode: 'worktree',
+      base: FOLDER,
+      remote: true,
+      about: 'Try the new parser',
+    });
     // Once it exists: the worktree icon and the branch it started from; its own branch is in the name and tip.
     const wt = await screen.findByLabelText(new RegExp(`^Worktree from ${FOLDER}, branch uam/[0-9a-f]{8}$`));
     expect(wt.textContent).toBe(FOLDER);
@@ -200,6 +207,7 @@ describe('a draft Thread', () => {
       mode: 'worktree',
       base: shown.slice('origin/'.length),
       remote: true,
+      about: 'Fetch and branch',
     });
   });
 
@@ -238,8 +246,10 @@ describe('a started Thread', () => {
     expect(strip().textContent).toBe(FOLDER);
     expect(screen.queryByText('Current branch')).toBeNull();
     const menu = await openBranches(user);
-    expect(menu.getByText(/is working/).textContent).toBe('Fix re-attach redraw regression is working');
-    expect(menu.getAllByRole('option').every(off)).toBe(true);
+    expect(menu.getByText(/is working/).textContent).toBe(
+      'Fix re-attach redraw regression is working. The branch can change when it finishes.',
+    );
+    expect(menu.queryAllByRole('option')).toEqual([]);
   });
 
   test('switches at once when the folder is free', async () => {
@@ -259,8 +269,8 @@ describe('a started Thread', () => {
     guard({});
     const { user } = await openTask('t1');
     const menu = await openBranches(user);
-    expect(menu.getByText('This Thread is working')).toBeTruthy();
-    expect(menu.getAllByRole('option').every(off)).toBe(true);
+    expect(menu.getByText('This Thread is working. The branch can change when it finishes.')).toBeTruthy();
+    expect(menu.queryAllByRole('option')).toEqual([]);
   });
 
   test('a refused switch says why in the menu', async () => {
@@ -270,5 +280,67 @@ describe('a started Thread', () => {
     const menu = await openBranches(user);
     await user.click(menu.getByRole('option', { name: /^main/ }));
     expect((await menu.findByRole('alert')).textContent).toBe('2 files not committed');
+  });
+});
+
+/** The mock with what its Project p1 cannot do. */
+function projectCannot(...unavailable: Unavailable[]) {
+  const state = data.seed();
+  state.projects = state.projects.map((p) => (p.id === 'p1' ? { ...p, unavailable } : p));
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+}
+
+describe('what the service says cannot work is not shown', () => {
+  test('a Project that offers no place shows its branch as text: no choice, no menu', async () => {
+    projectCannot('branch', 'switch', 'worktree', 'worktree_remote');
+    await draft(/unified-agent-manager/);
+    expect(screen.queryByRole('radiogroup', { name: 'Where this Thread runs' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Branch / })).toBeNull();
+    expect(screen.getByTitle(FOLDER).textContent).toBe(FOLDER);
+  });
+
+  test('without a worktree to make there is no New worktree choice; the folder keeps its branch menu', async () => {
+    projectCannot('worktree', 'worktree_remote');
+    guard({});
+    const { user } = await draft(/unified-agent-manager/);
+    expect(screen.queryByRole('radio', { name: 'New worktree' })).toBeNull();
+    const menu = await openBranches(user);
+    expect(menu.getAllByRole('option')[0].textContent).toBe(`New branch from ${FOLDER}`);
+  });
+
+  test("without origin's copy to start from there is no Local/Remote", async () => {
+    projectCannot('worktree_remote');
+    const { user } = await draft(/unified-agent-manager/);
+    await user.click(screen.getByRole('radio', { name: 'New worktree' }));
+    expect(screen.getByRole('button', { name: `Branch New branch from ${FOLDER}` })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^(Local|Remote): / })).toBeNull();
+  });
+
+  test('each menu lists only the branches it can use', async () => {
+    guard({
+      branches: [
+        { name: 'free', remote: false },
+        { name: 'in-another-worktree', remote: false, unavailable: ['switch', 'worktree'] },
+        { name: FOLDER, remote: false, unavailable: ['worktree'] },
+        { name: 'origin/free', remote: true, unavailable: ['switch', 'worktree'] },
+        { name: 'origin/new', remote: true },
+      ],
+    });
+    const names = (menu: Awaited<ReturnType<typeof openBranches>>) =>
+      menu.getAllByRole('option').map((o) => o.textContent);
+    const { user } = await draft(/unified-agent-manager/);
+    let menu = await openBranches(user);
+    expect(names(menu)).toEqual([`New branch from ${FOLDER}`, 'free', FOLDER, 'origin/new']);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('radio', { name: 'New worktree' }));
+    menu = await openBranches(user);
+    expect(names(menu)).toEqual([`New branch from ${FOLDER}`, 'free', 'origin/new']);
+  });
+
+  test('a started Thread whose folder cannot change branch shows the branch as text', async () => {
+    projectCannot('branch', 'switch', 'worktree', 'worktree_remote');
+    await openTask('t3');
+    expect(screen.queryByRole('button', { name: /^Branch / })).toBeNull();
+    expect(screen.getByTitle(FOLDER).textContent).toBe(FOLDER);
   });
 });

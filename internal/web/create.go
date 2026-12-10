@@ -185,7 +185,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 		}
 		defer release()
 		workdir, place = req.sameWorkdir, req.samePlace
-	} else if workdir, place, undoPlace, err = m.makePlace(m.ctx, project, req.Place, firstNonEmpty(req.Name, req.Prompt)); err != nil {
+	} else if workdir, place, undoPlace, err = m.makePlace(m.ctx, project, req.Place, firstNonEmpty(req.Name, req.Prompt), req.Name != ""); err != nil {
 		return SessionSummary{}, err
 	}
 	registered := false

@@ -64,9 +64,10 @@ A new Thread runs in the Project's folder, on
 its current branch, on a new branch or on another existing branch, or in a
 new git worktree. The choice is made with the first message (`place` in
 `POST /api/sessions`: `{"mode": "current" | "branch" | "switch" |
-"worktree", "base": "<branch>", "branch": "<branch>", "remote": true}`),
+"worktree", "base": "<branch>", "branch": "<branch>", "remote": true,
+"about": "<first message>"}`),
 so an abandoned draft leaves nothing behind.
-- **New branch** runs `git switch -c <prefix><slug>` in the Project's
+- **New branch** runs `git switch -c <prefix><name>` in the Project's
   folder (see the branch prefix below); changes not committed move along
   to it.
 - **Switch** (`"mode": "switch"`) checks out an existing local branch
@@ -82,13 +83,47 @@ so an abandoned draft leaves nothing behind.
   (untracked ones do not count) refuse a switch to an existing branch with
   409 `branch_dirty` ("4 files not committed"); a new branch is allowed.
   `GET /api/projects/{id}/branches` reports both: `busy` (`{id, name}`)
-  and `uncommitted`.
+  and `uncommitted`. The branch menu follows them: while a Thread there
+  has not finished it lists no branch and names the Thread; over changed
+  files it lists only **New branch** and says how many files to commit.
+- An option that cannot work is not shown. The service names them
+  (`unavailable`) with the data the picker and Settings already read, and
+  still refuses each one itself:
+  - A Project (`unavailable` in its frame) names `branch` and `switch`
+    (its folder's branch cannot change), `worktree` (no worktree can be
+    made), `worktree_remote` (none can start from origin's copy) and
+    `detect_link` (Edit project's **Detect from git remote**). A folder
+    in no repository, a repository without a commit and a bare one name
+    the first four, and the draft shows no place to choose. A Project
+    folder that is not on `HEAD` (an untracked folder inside a
+    repository) names `worktree`. Without an `origin`, or on a detached
+    `HEAD`, there is no Local/Remote toggle. Without an `origin` address
+    that gives a web link there is no **Detect from git remote**.
+  - A branch (`unavailable` on its row of `/branches`) names `switch`
+    and `worktree`. One checked out in another worktree names both; the
+    folder's own branch names `worktree`; a remote branch whose name a
+    local branch has names `worktree`, and `switch` too unless that local
+    branch tracks it. Each menu lists only the branches it can use.
+  - A listed worktree (`unavailable` on its row of `/api/worktrees`)
+    names `remove` while Remove would be refused whatever you confirm:
+    its Thread is working, it is not on its Thread's branch, git has it
+    locked (`git worktree lock`), or git no longer reads it as a worktree
+    (its repository moved or was deleted). The row then has no
+    **Remove**.
+  - What needs the network is not known beforehand and stays offered: a
+    worktree from a remote that cannot be reached, or from a branch
+    origin does not have, fails at the fetch. The answer says what to do
+    ("Pick Local to start from main as it is here, or fix what git
+    reports and send again") before git's reason, and the message stays
+    in the composer. An existing branch that lacks the Project's folder
+    is found only once it is checked out; the answer says to pick a
+    branch that has the folder.
 - A started Thread in the Project's folder switches it at once with
   `POST /api/sessions/{id}/git/branch` (`{"mode": "branch"}` or
   `{"mode": "switch", "branch": …, "remote": …}`), under the same rules,
   the Thread itself included; a Thread in its own worktree keeps its
   branch. A new branch made this way is named from the Thread's name or
-  title like any other.
+  title.
 - **New worktree** follows the Copilot CLI's own worktrees, whose
   worktree commands the SDK does not expose. Its branch menu offers
   **New branch from <current branch>** on top (the default), then the
@@ -115,20 +150,45 @@ so an abandoned draft leaves nothing behind.
   `worktreePathTemplate` (`{repoPath}`, `{repo}`, `{branch}`,
   `{branchSlug}`, leading `~`), else `<repository>/.worktrees/<branch slug>`
   inside the repository, in a folder that ignores itself so the
-  repository's own status stays clean. For a branch uam made, the branch slug is
+  repository's own status stays clean. The folder shares the branch's name:
+  for a branch uam made, the branch slug is
   `uam-` and the branch name without a leading `uam/`, `/` made `-`, so
-  `feat/fix-login` goes in `uam-feat-fix-login` and `uam/fix-login` in
-  `uam-fix-login`, whatever the prefix. `worktreeBaseRef` is read from the repository's
+  `uam/fix-login` goes in `uam-fix-login` and `feat/fix-login` in
+  `uam-feat-fix-login`, whatever the prefix. `worktreeBaseRef` is read from the repository's
   `.github/copilot/settings.local.json`, its `settings.json`, then the
   user's `settings.json` in `COPILOT_HOME`; `worktreePathTemplate` from
   the user's file only, so a repository cannot choose where it is checked
   out. For a Project in a folder of its repository, the Thread runs in the
   same folder of the worktree. Other Threads keep working in the Project's
   folder.
-- Neither new branch tracks an upstream. The branch is named once, when it is
-  made, as `<prefix><slug of the Thread's name or first message>` (random
-  hex digits added when a local or remote branch has that name, or the text
-  leaves no slug) and never renamed.
+- Neither new branch tracks an upstream. uam names the branch itself,
+  once, when it is made: `<prefix><name>`, the name lower-case letters,
+  digits and hyphens. Nobody is asked to type one.
+  - The name comes from the first message, which the browser sends with
+    the place (`about`), unless the Thread was given a name (`name` in
+    `POST /api/sessions`, `uam_create_task`, a routine's run).
+  - A message's key words name it at once: its first four words, 32
+    characters at most, that are no filler ("please", "the", "can you")
+    and no part of a web address, never cut mid-word. `Add dark mode` is
+    `uam/add-dark-mode`.
+  - A given name keeps every key word that fits 48 characters and asks no
+    model, so a routine's runs differ by their date and time
+    (`uam/dependency-check-2026-12-10-09-00`). So does the name or title
+    of a Thread that is branched, or whose folder gets a new branch.
+  - A first message that holds more than its key words, or has no ASCII
+    words, is named by the Utility model: one Utility call (**Branch
+    name** in the Utility log) that waits at most 3 seconds. `can you
+    look at why the nightly build is failing on arm64 and fix it` came
+    back as `fix-arm64-nightly-build`. With Background AI off, a failed
+    call, a reply that is no name or a late one, the key words name the
+    branch (`uam/nightly-build-failing-arm64`), so a create never fails
+    or waits longer for its name. Text that names nothing gets `thread-`
+    and four hex digits.
+  - A name a local or remote branch already has gets `-2` to `-9`, then
+    four hex digits.
+  - The name is final: a renamed Thread, a later title and a new prefix
+    leave the branch and its folder as they are, and branches and
+    worktrees made before keep their names.
 - **The branch prefix** is `uam/` unless **Settings → Projects &
   worktrees → Branch prefix** (`branch_prefix` in `PATCH /api/settings`)
   sets another; **Edit project → Branch prefix** (`branch_prefix` in
@@ -183,7 +243,13 @@ so an abandoned draft leaves nothing behind.
   and its branch, unless the branch has commits since the fork.
 - Settling, archiving or deleting a Thread removes its worktree with
   `git worktree remove`; the branch stays, so its commits do too, and the
-  Thread still shows it. A worktree with changed or untracked files is
+  Thread still shows it. Deleting a Thread, which can never use its
+  branch again, also deletes the branch uam made for it when git takes it
+  as fully merged (`git branch -d`: every commit is in its upstream, or
+  in the repository's `HEAD` when it has none), whether the worktree goes
+  then or went when the Thread settled; a branch with a commit found
+  nowhere else stays, and so does one you chose yourself. **Remove** in
+  Settings does the same for a worktree no Thread has. A worktree with changed or untracked files is
   kept, and so is one another active Thread runs in. So is one holding
   git-ignored files or folders outside the ones an install, a build or a
   test run makes again (any path with a part named `node_modules`, `dist`,
@@ -221,14 +287,16 @@ so an abandoned draft leaves nothing behind.
   Settings named (`worktrees_dir` in `PATCH /api/settings`, still
   accepted) stay where they are and are still listed, removed on settling
   and removable here; new worktrees no longer go there.
-- **Settings → Projects & worktrees** shows where new worktrees go, the disk
+- **Settings → Projects & worktrees** shows where new worktrees go (it is
+  the Copilot CLI's rule above, so nothing there changes it), the disk
   holding the home folder (free space against a 10% line), every worktree
   uam made biggest first (from `git worktree list` of each Project's
   repository, on branches uam made, and the earlier `uam-…` folders; never a folder
   holding a Project or a Thread that is not in its own worktree, each
   listed once by the path its Thread knows)
   with its Thread,
-  stage, what is not committed or not pushed, and **Remove**, and the last
+  stage, what is not committed or not pushed (commits count as not pushed
+  only in a repository with a remote), and **Remove**, and the last
   20 worktrees removed on settling (one recreated since is listed only
   with the others), each with its Thread and branch; "merged, branch
   removed" (`branch_removed`) marks one whose branch went too. Sizes are measured in the background.

@@ -1,7 +1,7 @@
 import { ArrowUp, Check, CircleDot, TriangleAlert } from 'lucide-react';
-import { lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useApi } from '../ApiContext';
-import { ApiError, describeError, type DiskInfo, type WorktreeEntry, type Worktrees } from '../api';
+import { ApiError, describeError, offers, type DiskInfo, type WorktreeEntry, type Worktrees } from '../api';
 import { cn } from '../lib/cn';
 import { percentFree, sizeText } from '../lib/worktrees';
 import { Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from './common';
@@ -13,10 +13,8 @@ import { AlertDialog, useConfirm } from './ui/dialog';
 import { Input } from './ui/input';
 import { HelpTip } from './ui/tooltip';
 
-const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
-
 const RULE =
-  'Settling, archiving or deleting a Thread removes its worktree; the branch stays. A Thread whose branch is merged into the default branch settles by itself, and that branch is removed too. A worktree with changes not committed is kept until you remove it here. Using the Thread again brings it back.';
+  'Settling, archiving or deleting a Thread removes its worktree. The branch UAM made for it stays until it is merged: then deleting the Thread removes it, and so does the hourly check once the work is on the default branch, which settles the Thread too. A worktree with changes not committed is kept until you remove it here. Using the Thread again brings it back.';
 const STAGE = { active: 'Active', settled: 'Settled', archived: 'Archived' } as const;
 const card = 'flex flex-col gap-2 rounded-lg bg-raised p-5 shadow-raised';
 /** While a size is still being measured, the list is read again this often. */
@@ -78,7 +76,7 @@ export function WorktreesSettings({
   const total = list.worktrees.reduce((n, w) => n + (w.size_bytes ?? 0), 0);
   return (
     <>
-      <FolderCard list={list} onChanged={load} projectFolder={projectFolder} />
+      <FolderCard list={list} projectFolder={projectFolder} />
       {branchPrefix && (
         <section aria-labelledby="worktrees-branches-title" className={cn(card, 'gap-4')}>
           <h2 id="worktrees-branches-title" className="text-title text-ink">
@@ -299,16 +297,19 @@ function WorktreeList({
                 </div>
                 <div className="ml-auto flex shrink-0 items-center justify-between gap-3 max-sm:w-full">
                   <Pending w={w} />
-                  <Button
-                    size="sm"
-                    variant={loses ? 'danger' : 'subtle'}
-                    data-tone={loses ? 'error' : undefined}
-                    aria-label={`Remove worktree ${w.branch || w.path}`}
-                    disabled={busy !== null}
-                    onClick={() => (loses ? confirm.ask(w) : void remove(w, false))}
-                  >
-                    Remove
-                  </Button>
+                  {/* Not shown while the service would refuse it whatever is confirmed (`unavailable`). */}
+                  {offers(w, 'remove') && (
+                    <Button
+                      size="sm"
+                      variant={loses ? 'danger' : 'subtle'}
+                      data-tone={loses ? 'error' : undefined}
+                      aria-label={`Remove worktree ${w.branch || w.path}`}
+                      disabled={busy !== null}
+                      onClick={() => (loses ? confirm.ask(w) : void remove(w, false))}
+                    >
+                      Remove
+                    </Button>
+                  )}
                 </div>
               </li>
             );
@@ -439,30 +440,11 @@ function homePath(path: string, defaultRoot?: string): string {
   return home && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
 }
 
-/** Folders: where Add project starts, then where new worktrees go with Change… (the folder picker) and Reset to default. */
-function FolderCard({
-  list,
-  onChanged,
-  projectFolder,
-}: Readonly<{ list: Worktrees; onChanged: () => Promise<void>; projectFolder?: ReactNode }>) {
-  const api = useApi();
-  const [browsing, setBrowsing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const save = async (worktrees_dir: string) => {
-    setSaving(true);
-    setError(null);
-    try {
-      await api.updateWebSettings({ worktrees_dir });
-      setBrowsing(false);
-      await onChanged();
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-  const isDefault = !list.default_root || list.root === list.default_root;
+/**
+ * Folders: where Add project starts, then where new worktrees go. That place is the Copilot CLI's own rule
+ * (`worktreePathTemplate`, else inside the repository), so it is shown, not set here.
+ */
+function FolderCard({ list, projectFolder }: Readonly<{ list: Worktrees; projectFolder?: ReactNode }>) {
   return (
     <section aria-labelledby="worktrees-folder-title" className={cn(card, 'gap-4')}>
       <h2 id="worktrees-folder-title" className="text-title text-ink">
@@ -477,36 +459,7 @@ function FolderCard({
         <code className="min-w-0 truncate font-mono text-code-sm text-body" title={list.root}>
           {homePath(list.root, list.default_root)}
         </code>
-        <div className="flex shrink-0 gap-2">
-          <Button
-            variant="secondary"
-            disabled={saving}
-            aria-expanded={browsing}
-            aria-controls={browsing ? 'worktrees-folder-picker' : undefined}
-            onClick={() => setBrowsing(!browsing)}
-          >
-            Change…
-          </Button>
-          <Button disabled={saving || isDefault} onClick={() => void save('')}>
-            Reset to default
-          </Button>
-        </div>
       </div>
-      {browsing && (
-        <Suspense fallback={null}>
-          <FolderPicker
-            id="worktrees-folder-picker"
-            start={list.root}
-            onUse={(path) => void save(path)}
-            onClose={() => setBrowsing(false)}
-          />
-        </Suspense>
-      )}
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
     </section>
   );
 }

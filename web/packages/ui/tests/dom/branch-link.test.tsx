@@ -1,6 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import * as data from '../../src/mock/data';
 import { openTask, sidebar, type User } from './render';
+
+afterEach(() => vi.restoreAllMocks());
 
 const GITHUB_PATH = 'M9 19c';
 const GITLAB_PATH = 'M21 14l';
@@ -80,6 +83,16 @@ test('Edit project detects, refuses and saves the branch link, and the header fo
   await user.click(dialog.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.queryByRole('link', { name: /on the web/ })).toBeNull());
   requests.mockRestore();
+});
+
+test('a Project whose remote gives no link has no Detect from git remote', async () => {
+  const state = data.seed();
+  state.projects = state.projects.map((p) => (p.id === 'p3' ? { ...p, unavailable: ['detect_link'] } : p));
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  const { user } = await openTask('t8');
+  const dialog = await editProject(user, 'notes-site');
+  expect(dialog.getByRole('textbox', { name: 'Branch link' })).toBeTruthy();
+  expect(dialog.queryByRole('button', { name: 'Detect from git remote' })).toBeNull();
 });
 
 test('Detect from git remote says why when there is no remote', async () => {

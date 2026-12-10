@@ -90,8 +90,8 @@ starts from the local branch or origin's copy, fetched first; an
 existing branch is checked out in the worktree, and the toggle hides.
 The new branch's name shows only once the first message made it. While a Thread in the folder
 has not finished, the branch menu says which one ("… is working") and
-turns every row off; while changed files are not committed it says how
-many and turns off the existing branches only. The choice applies with
+lists no branch; while changed files are not committed it says how many
+and lists only New branch. The choice applies with
 the first message. A started Thread in the Project folder shows **Current
 branch** and the same branch menu, which switches the folder at once; a
 Thread in its own worktree shows the worktree icon and the branch it

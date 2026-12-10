@@ -1,3 +1,5 @@
+import type { Unavailable } from './types-workspace.ts';
+
 export type SessionState =
   | 'idle'
   | 'starting'
@@ -551,6 +553,8 @@ export interface WorktreeEntry {
   /** Changed files, untracked ones included, that removing it loses; commits on no remote. */
   uncommitted: number;
   unpushed: number;
+  /** `remove` while Remove would be refused whatever is confirmed: its Thread is working, it is off its Thread's branch, git has it locked, or it is no longer a git worktree. */
+  unavailable?: Unavailable[];
 }
 
 /** A worktree removed on its own when its Thread settled, was archived or deleted. */

@@ -69,6 +69,18 @@ export interface BranchLinkDetection {
   gitlab_url?: string;
 }
 
+/**
+ * An option the service says cannot work, so it is not shown: for a Project a new `branch` in its folder, a `switch` of
+ * the folder to an existing branch, a new `worktree`, one started from origin's copy (`worktree_remote`) and Edit
+ * project's Detect from git remote (`detect_link`); for a branch a `switch` to it and a `worktree` on it; for a listed
+ * worktree its `remove`. The service still refuses each one itself.
+ */
+export type Unavailable = 'branch' | 'switch' | 'worktree' | 'worktree_remote' | 'detect_link' | 'remove';
+
+/** Whether `what` offers `option`. A service that names nothing as unavailable (an older one too) offers everything. */
+export const offers = (what: { unavailable?: Unavailable[] } | undefined, option: Unavailable) =>
+  !what?.unavailable?.includes(option);
+
 export interface Project {
   id: string;
   name: string;
@@ -81,6 +93,8 @@ export interface Project {
   no_git?: 'not_installed' | 'not_repository';
   /** The default branch of the directory's origin, from its local refs; absent without an origin, when git cannot tell, and from older servers. */
   default_branch?: string;
+  /** The options that cannot work here, which are then not shown (`offers`); absent when all can be tried, and from older servers. */
+  unavailable?: Unavailable[];
   /** How many charts are pinned to the Project; absent when none. */
   charts?: number;
   /** An https address with `{branch}` where the branch name goes, detected from origin or set in Edit project; '' once cleared (no link), absent until detected. */
@@ -193,11 +207,13 @@ export interface ThreadPlace {
   /** The existing branch a switch or a new worktree checks out ("origin/x" with `remote`). */
   branch?: string;
   remote?: boolean;
+  /** The Thread's first message, sent with a new Thread's place: the service names the new branch from it. */
+  about?: string;
 }
 
 /** GET /api/projects/{id}/branches. */
 export interface BranchList {
-  branches: { name: string; remote: boolean; updated_at?: string }[];
+  branches: { name: string; remote: boolean; updated_at?: string; unavailable?: Unavailable[] }[];
   /** Why the list is empty or cut short. */
   reason?: string;
   /** What keeps the Project folder on its branch now: the first Thread there that has not finished, and its changed tracked files. Absent from older servers. */

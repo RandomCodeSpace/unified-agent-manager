@@ -33,8 +33,6 @@ const (
 	placeWorktree = "worktree"
 	// placeSwitch checks out an existing branch in the Project's folder.
 	placeSwitch = "switch"
-	// maxSlugBytes caps the title part of a branch name and a folder name.
-	maxSlugBytes = 48
 	// maxBranchRefs caps GET /api/projects/{id}/branches.
 	maxBranchRefs    = 500
 	codeBranchBusy   = "branch_busy"
@@ -58,6 +56,10 @@ type PlaceRequest struct {
 	// new branch from origin's copy of its base branch, fetched first.
 	Branch string `json:"branch,omitempty"`
 	Remote bool   `json:"remote,omitempty"`
+	// About is what the Thread is for, in the owner's words: the first
+	// message of a Thread the browser creates before it sends that message.
+	// It only names the branch a place makes (workName).
+	About string `json:"about,omitempty"`
 }
 
 // WorktreeInfo is the worktree a Thread runs in and the branch made for it,
@@ -78,6 +80,60 @@ type BranchEntry struct {
 	Name      string    `json:"name"`
 	Remote    bool      `json:"remote"`
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
+	// Unavailable names what cannot be done with the branch now, so no menu
+	// lists it for that: optionSwitch (the Project's folder cannot switch to
+	// it) and optionWorktree (a new worktree cannot check it out).
+	Unavailable []string `json:"unavailable,omitempty"`
+}
+
+// What a Project, a branch or a worktree can report as unavailable: the
+// options the browser then leaves out. The service still refuses each one
+// itself when asked.
+const (
+	// A new branch in the Project's folder, and the folder switched to an
+	// existing branch.
+	optionBranch = placeBranch
+	optionSwitch = placeSwitch
+	// A new worktree, and one started from origin's copy of the branch.
+	optionWorktree       = placeWorktree
+	optionWorktreeRemote = "worktree_remote"
+	// Edit project's Detect from git remote.
+	optionDetectLink = "detect_link"
+	// Settings → Worktrees → Remove.
+	optionRemove = "remove"
+)
+
+// projectUnavailable lists the options that cannot work for the Project in
+// dir, whose folder is on branch ("" for none): without a repository with a
+// work tree and a commit there is no branch to make or switch to and no
+// worktree; a folder that is not on HEAD has no place in a new worktree;
+// origin's copy needs an origin and a named branch; a branch link is read
+// from an origin uam can parse. nil when git could not tell: everything is
+// then offered, and the option itself says why it fails.
+func projectUnavailable(ctx context.Context, dir, branch string) []string {
+	ctx, cancel := context.WithTimeout(ctx, branchTimeout)
+	defer cancel()
+	repo, _, err := openRepo(ctx, dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	remote, origin := "", false
+	if repo == nil || !repo.hasHead {
+		out = []string{optionBranch, optionSwitch, optionWorktree, optionWorktreeRemote}
+	} else {
+		remote, origin = originRemoteURL(ctx, dir)
+		// HEAD:./ is the Project's folder as HEAD has it.
+		if _, code, _, err := runGit(ctx, repo.git, dir, 4096, "rev-parse", "--verify", "--quiet", "HEAD:./"); err == nil && code != 0 {
+			out = append(out, optionWorktree, optionWorktreeRemote)
+		} else if !origin || branch == "" {
+			out = append(out, optionWorktreeRemote)
+		}
+	}
+	if _, ok := branchLinkFromRemote(remote); !origin || !ok {
+		out = append(out, optionDetectLink)
+	}
+	return out
 }
 
 // BranchList answers GET /api/projects/{id}/branches, most recently
@@ -132,28 +188,6 @@ func checkPlace(p *PlaceRequest) error {
 func validBase(base string) bool {
 	return base != "" && len(base) <= 255 && utf8.ValidString(base) && !strings.HasPrefix(base, "-") &&
 		strings.IndexFunc(base, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
-}
-
-// slug is text as lower-case letters, digits and single hyphens, at most
-// maxSlugBytes long; "" when nothing of it is left.
-func slug(text string) string {
-	var b strings.Builder
-	hyphen := false
-	for _, r := range strings.ToLower(text) {
-		if r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
-			if hyphen && b.Len() > 0 {
-				b.WriteByte('-')
-			}
-			hyphen = false
-			b.WriteRune(r)
-			if b.Len() >= maxSlugBytes {
-				break
-			}
-			continue
-		}
-		hyphen = true
-	}
-	return strings.TrimRight(b.String(), "-")
 }
 
 // maxWorktreeRoots caps the earlier worktrees folders kept listed.
@@ -265,8 +299,9 @@ func inGitRepo(ctx context.Context, dir string) bool {
 // makePlace makes the branch, or the branch and the worktree, a new Thread
 // of the Project in dir asked for, and returns the Thread's folder, its
 // place, and the function that takes them back if the Thread is not made.
-// Without a place the Thread runs in dir as it is.
-func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequest, hint string) (string, *store.WebPlace, func(), error) {
+// Without a place the Thread runs in dir as it is. A branch it makes is
+// named from text (workName).
+func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequest, text string, typed bool) (string, *store.WebPlace, func(), error) {
 	none := func() {}
 	if req == nil || req.Mode == "" || req.Mode == placeCurrent {
 		return project.Dir, nil, none, nil
@@ -291,10 +326,15 @@ func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequ
 	if req.Mode == placeWorktree && req.Branch != "" {
 		return m.existingWorktree(ctx, project, repo, req.Branch, req.Remote)
 	}
-	if req.Mode == placeWorktree {
-		return m.makeNewWorktree(ctx, project, repo, hint, req.Base, req.Remote)
+	// Named before any lock is taken: the Utility model may be asked.
+	if !typed && req.About != "" {
+		text = req.About
 	}
-	branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), hint)
+	name := m.workName(ctx, project.ID, text, typed)
+	if req.Mode == placeWorktree {
+		return m.makeNewWorktree(ctx, project, repo, name, req.Base, req.Remote)
+	}
+	branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), name)
 	if err != nil {
 		return "", nil, none, err
 	}
@@ -309,13 +349,13 @@ var beforeMakeWorktree func(branch string)
 // worktrees.ops (taken before mu, never under it), so concurrent Threads
 // cannot pick the same name. If git still reports the branch exists (another
 // process), it retries once with a fresh name.
-func (m *Manager) makeNewWorktree(ctx context.Context, project Project, repo *gitRepo, hint, base string, remote bool) (string, *store.WebPlace, func(), error) {
+func (m *Manager) makeNewWorktree(ctx context.Context, project Project, repo *gitRepo, name, base string, remote bool) (string, *store.WebPlace, func(), error) {
 	none := func() {}
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
 	prefix := m.branchPrefix(project.ID)
 	for attempt := range 2 {
-		branch, err := freeBranch(ctx, repo, prefix, hint)
+		branch, err := freeBranch(ctx, repo, prefix, name)
 		if err != nil {
 			return "", nil, none, err
 		}
@@ -339,23 +379,31 @@ func isBranchExistsError(err error) bool {
 }
 
 // freeBranch is a new branch name no local or remote branch has yet:
-// <prefix><slug of hint>, with random hex digits added when that is taken
-// or hint leaves no slug. The name is final: uam never renames it, as the
+// <prefix><name>, then <prefix><name>-2 to -9 while that is taken, then
+// with random hex digits; unnamedWork and hex digits when name is "" (the
+// text named nothing). The name is final: uam never renames it, as the
 // Copilot CLI never renames the branches it makes for worktrees, and a new
-// prefix setting leaves it as it is.
-func freeBranch(ctx context.Context, repo *gitRepo, prefix, hint string) (string, error) {
-	want := slug(hint)
-	if want != "" && branchFree(ctx, repo, prefix+want) {
-		return prefix + want, nil
+// prefix setting or a renamed Thread leaves it as it is.
+func freeBranch(ctx context.Context, repo *gitRepo, prefix, name string) (string, error) {
+	if name != "" {
+		for n := 1; n <= maxNameTail; n++ {
+			branch := prefix + name
+			if n > 1 {
+				branch += "-" + strconv.Itoa(n)
+			}
+			if branchFree(ctx, repo, branch) {
+				return branch, nil
+			}
+		}
 	}
 	for range 4 {
-		var b [4]byte
+		var b [2]byte
 		if _, err := rand.Read(b[:]); err != nil {
 			return "", fmt.Errorf("generate branch name: %w", err)
 		}
-		name := prefix + strings.TrimPrefix(want+"-"+hex.EncodeToString(b[:]), "-")
-		if branchFree(ctx, repo, name) {
-			return name, nil
+		branch := prefix + cmp.Or(name, unnamedWork) + "-" + hex.EncodeToString(b[:])
+		if branchFree(ctx, repo, branch) {
+			return branch, nil
 		}
 	}
 	return "", newError(http.StatusConflict, "could not find a free branch name")
@@ -479,12 +527,22 @@ func (m *Manager) switchFolder(ctx context.Context, repo *gitRepo, name string, 
 // without its remote ("feat/x"), the longest remote name that fits; "" when
 // none does.
 func remoteBranchName(ctx context.Context, repo *gitRepo, name string) string {
+	return withoutRemote(name, remoteNames(ctx, repo))
+}
+
+// remoteNames are the remotes of repo.
+func remoteNames(ctx context.Context, repo *gitRepo) []string {
 	out, code, _, err := runGit(ctx, repo.git, repo.top, 64<<10, "remote")
 	if err != nil || code != 0 {
-		return ""
+		return nil
 	}
+	return strings.Fields(string(out))
+}
+
+// withoutRemote is remoteBranchName among remotes.
+func withoutRemote(name string, remotes []string) string {
 	best := ""
-	for r := range strings.FieldsSeq(string(out)) {
+	for _, r := range remotes {
 		if strings.HasPrefix(name, r+"/") && len(r) > len(best) {
 			best = r
 		}
@@ -541,7 +599,7 @@ func (m *Manager) makeWorktree(ctx context.Context, project Project, repo *gitRe
 			return "", nil, none, newError(http.StatusBadRequest, "a worktree from the remote needs a base branch")
 		}
 		if _, err := runGitWrite(ctx, repo.top, nil, "fetch", "--no-tags", "origin", "+refs/heads/"+base+":refs/remotes/origin/"+base); err != nil {
-			return "", nil, none, gitFailed("Could not fetch origin/"+base, err)
+			return "", nil, none, gitFailed("Could not fetch origin/"+base+", so no worktree was made. Pick Local to start from "+base+" as it is here, or fix what git reports and send again", err)
 		}
 		start = "refs/remotes/origin/" + base
 	}
@@ -576,7 +634,7 @@ func (m *Manager) existingWorktree(ctx context.Context, project Project, repo *g
 	}
 	remoteName := strings.TrimSuffix(name, "/"+local)
 	if _, err := runGitWrite(ctx, repo.top, nil, "fetch", "--no-tags", remoteName, "+refs/heads/"+local+":refs/remotes/"+name); err != nil {
-		return "", nil, none, gitFailed("Could not fetch "+shown, err)
+		return "", nil, none, gitFailed("Could not fetch "+shown+", so no worktree was made. Pick another branch, or fix what git reports and send again", err)
 	}
 	return m.addWorktree(ctx, project, repo, store.WebPlace{Mode: placeWorktree, Branch: local, Existing: true}, []string{"--track", "-b", local}, "refs/remotes/"+name)
 }
@@ -650,7 +708,7 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 	// The Project's folder may be untracked, or not on the branch at all.
 	if _, err := os.Stat(workdir); err != nil {
 		undo()
-		return "", nil, none, newError(http.StatusConflict, "the folder %s is not on %s", strings.TrimSuffix(strings.TrimSpace(string(prefix)), "/"), clipRunes(displaytext.Sanitize(cmp.Or(place.Base, branch, start)), maxDetailRunes))
+		return "", nil, none, newError(http.StatusConflict, "the folder %s is not on %s, so no worktree was made. Pick a branch that has the folder", strings.TrimSuffix(strings.TrimSpace(string(prefix)), "/"), clipRunes(displaytext.Sanitize(cmp.Or(place.Base, branch, start)), maxDetailRunes))
 	}
 	place.Worktree = path
 	return workdir, &place, undo, nil
@@ -706,7 +764,7 @@ func (m *Manager) branchWorktree(ctx context.Context, project Project, source st
 			return "", nil, "", none, newError(http.StatusConflict, "Branch from here can't carry changes inside submodules or nested repositories: %s", clipRunes(displaytext.Sanitize(strings.Join(paths, ", ")), maxDetailRunes))
 		}
 	}
-	folder, place, undo, err := m.makeNewWorktree(ctx, project, repo, hint, start, false)
+	folder, place, undo, err := m.makeNewWorktree(ctx, project, repo, givenName(hint), start, false)
 	if err != nil {
 		return "", nil, "", none, err
 	}
@@ -1242,8 +1300,8 @@ func (s *webSession) holdsFolderLocked() bool {
 }
 
 // SwitchBranch switches the branch of the folder the started Thread id runs
-// in, which every Thread there shares: to a new branch uam/<8 hex digits>
-// that takes the Thread's title (mode branch), or to an existing branch
+// in, which every Thread there shares: to a new branch named from the key
+// words of the Thread's name or title (mode branch), or to an existing branch
 // (mode switch). The rules of checkSwitch hold, the Thread itself included.
 func (m *Manager) SwitchBranch(ctx context.Context, id string, req PlaceRequest) (SessionSummary, error) {
 	if req.Mode != placeBranch && req.Mode != placeSwitch {
@@ -1284,7 +1342,7 @@ func (m *Manager) SwitchBranch(ctx context.Context, id string, req PlaceRequest)
 			return SessionSummary{}, err
 		}
 	} else {
-		branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), hint)
+		branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), givenName(hint))
 		if err != nil {
 			return SessionSummary{}, err
 		}
@@ -1372,29 +1430,59 @@ func (m *Manager) ProjectBranches(ctx context.Context, projectID string) (Branch
 	}
 	// Only a hint for the menu: the switch itself checks again.
 	out.Uncommitted, _ = folderUncommitted(ctx, repo)
-	raw, code, stderr, err := runGit(ctx, repo.git, repo.top, maxStatusBytes, "for-each-ref", "--sort=-committerdate", "--format=%(refname)%00%(committerdate:iso-strict)%00%(symref)", "refs/heads", "refs/remotes")
+	raw, code, stderr, err := runGit(ctx, repo.git, repo.top, maxStatusBytes, "for-each-ref", "--sort=-committerdate", "--format=%(refname)%00%(committerdate:iso-strict)%00%(symref)%00%(worktreepath)%00%(upstream)%00%(HEAD)", "refs/heads", "refs/remotes")
 	if err != nil {
 		return out, err
 	}
 	if code != 0 {
 		return out, newError(http.StatusBadGateway, "git for-each-ref failed: %s", gitMessage(stderr))
 	}
-	for line := range strings.SplitSeq(string(raw), "\n") {
-		ref, rest, _ := strings.Cut(line, "\x00")
-		date, symref, _ := strings.Cut(rest, "\x00")
-		if ref == "" || symref != "" { // origin/HEAD points at a branch listed anyway
+	// Each local branch: checked out in the Project's folder (here), in
+	// another worktree (elsewhere), and what it tracks.
+	type local struct {
+		here, elsewhere bool
+		upstream        string
+	}
+	const fields = 6
+	locals := map[string]local{}
+	lines := strings.Split(string(raw), "\n")
+	for _, line := range lines {
+		if f := strings.Split(line, "\x00"); len(f) == fields {
+			if name, ok := strings.CutPrefix(f[0], "refs/heads/"); ok {
+				here := f[5] == "*"
+				locals[name] = local{here: here, elsewhere: f[3] != "" && !here, upstream: f[4]}
+			}
+		}
+	}
+	remotes := remoteNames(ctx, repo)
+	for _, line := range lines {
+		f := strings.Split(line, "\x00")
+		if len(f) != fields || f[2] != "" { // origin/HEAD points at a branch listed anyway
 			continue
 		}
 		if len(out.Branches) == maxBranchRefs {
 			out.Reason = fmt.Sprintf("showing the %d most recent branches", maxBranchRefs)
 			break
 		}
-		name, local := strings.CutPrefix(ref, "refs/heads/")
-		if !local {
-			name = strings.TrimPrefix(ref, "refs/remotes/")
+		name, isLocal := strings.CutPrefix(f[0], "refs/heads/")
+		if !isLocal {
+			name = strings.TrimPrefix(f[0], "refs/remotes/")
 		}
-		entry := BranchEntry{Name: clipRunes(displaytext.Sanitize(name), maxNameRunes), Remote: !local}
-		entry.UpdatedAt, _ = time.Parse(time.RFC3339, date)
+		entry := BranchEntry{Name: clipRunes(displaytext.Sanitize(name), maxNameRunes), Remote: !isLocal}
+		entry.UpdatedAt, _ = time.Parse(time.RFC3339, f[1])
+		// The rules of existingWorktree and switchFolder. git checks a branch
+		// out in one worktree only; a remote branch gets a local one of its
+		// name, which must be new, or for a switch the one that tracks it.
+		l, has := locals[name]
+		if !isLocal {
+			l, has = locals[withoutRemote(name, remotes)]
+		}
+		switch {
+		case l.elsewhere, !isLocal && has && l.upstream != f[0]:
+			entry.Unavailable = []string{optionSwitch, optionWorktree}
+		case l.here, !isLocal && has:
+			entry.Unavailable = []string{optionWorktree}
+		}
 		out.Branches = append(out.Branches, entry)
 	}
 	return out, nil

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
 import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
+import { useMockUtility } from './composer-helpers';
 import { keepSettings, openSettings } from './settings-helpers';
 import { allowEach, bash, capturedTurn, commit, git, startWorktreeThread, worktrees } from './workspace-helpers';
 
@@ -28,8 +29,8 @@ test("a Thread in a new worktree works on its own uam/ branch, and the Project f
   await expect(conversation(page).getByText('Worked in the worktree.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  expect(tree.branch).toMatch(/^uam\//);
-  expect(path.dirname(tree.path)).toBe(`${workdir}/.worktrees`);
+  // The branch and its folder share the name made from the first message's key words.
+  expect(tree).toEqual({ path: `${workdir}/.worktrees/uam-work-worktree`, branch: 'uam/work-worktree' });
   expect(fs.readFileSync(path.join(tree.path, 'where.txt'), 'utf8').trim()).toBe(tree.path);
   expect(fs.readFileSync(path.join(tree.path, 'b.txt'), 'utf8')).toBe('w\n');
   expect(fs.existsSync(path.join(workdir, 'b.txt'))).toBe(false);
@@ -47,6 +48,44 @@ test("a Thread in a new worktree works on its own uam/ branch, and the Project f
   await expect(files).toHaveCount(2);
   await expect(files.nth(0)).toHaveAccessibleName(/^Go to b\.txt/);
   await expect(files.nth(1)).toHaveAccessibleName(/^Go to where\.txt/);
+});
+
+test('a first message that holds more than its key words gets the name the Utility model writes, for the branch and its folder', async ({
+  page,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
+  // The naming call is a background one: no tools, and a system prompt that asks for a branch name.
+  uam.scripts.push({
+    match: {
+      userMessage: 'nightly build',
+      predicate: (req) =>
+        !req.tools?.length &&
+        req.messages.some((m) => m.role === 'system' && JSON.stringify(m.content).includes('name a git branch')),
+    },
+    response: { content: 'fix-arm64-nightly-build' },
+  });
+  model.reply('nightly build', 'On it.');
+  const restore = await useMockUtility(uam);
+  try {
+    const tree = await startWorktreeThread(
+      page,
+      project,
+      'can you look at why the nightly build is failing on arm64 and fix it',
+    );
+    expect(tree).toEqual({
+      path: `${workdir}/.worktrees/uam-fix-arm64-nightly-build`,
+      branch: 'uam/fix-arm64-nightly-build',
+    });
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    // Counted as any other Utility call.
+    const log = (await uam.api('GET', '/api/utility')) as { calls: { purpose: string; outcome: string }[] };
+    expect(log.calls.find((c) => c.purpose === 'branch-name')?.outcome).toBe('ok');
+  } finally {
+    await restore();
+  }
 });
 
 test('a new worktree takes its branch prefix from Settings, and its folder keeps the uam- name', async ({
