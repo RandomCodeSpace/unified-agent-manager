@@ -358,13 +358,29 @@ func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch st
 	if err != nil || json.Unmarshal([]byte(out), &resp) != nil {
 		return nil, fmt.Errorf("review threads not read: %v", err)
 	}
+	// The association is a cheap first cut; an org member or a collaborator
+	// may still only read, so the author's role on the repository decides.
+	roles := map[string]bool{}
+	var roleErr error
+	writer := func(login, association string) bool {
+		if !slices.Contains(gitHubWriters, association) || roleErr != nil {
+			return false
+		}
+		if ok, seen := roles[login]; seen {
+			return ok
+		}
+		role, err := m.gitHubRole(ctx, dir, repoPath, login)
+		roleErr = err
+		roles[login] = err == nil && slices.Contains([]string{"admin", "maintain", "write"}, role)
+		return roles[login]
+	}
 	for _, t := range resp.Data.Repository.PullRequest.ReviewThreads.Nodes {
 		if t.IsResolved {
 			continue
 		}
 		req.unresolved++
 		for _, c := range t.Comments.Nodes {
-			if c.Author.Login != resp.Data.Viewer.Login && slices.Contains(gitHubWriters, c.Association) {
+			if c.Author.Login != resp.Data.Viewer.Login && writer(c.Author.Login, c.Association) {
 				req.comments = append(req.comments, reviewNote{id: "gh:" + c.ID, author: "@" + c.Author.Login, path: t.Path, line: t.Line, body: c.Body})
 			}
 		}
@@ -373,13 +389,17 @@ func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch st
 	// protection requires no review, and its summary is sent like a comment.
 	changes := false
 	for _, r := range resp.Data.Repository.PullRequest.LatestReviews.Nodes {
-		if r.State != "CHANGES_REQUESTED" || !slices.Contains(gitHubWriters, r.Association) {
+		if r.State != "CHANGES_REQUESTED" || !writer(r.Author.Login, r.Association) {
 			continue
 		}
 		changes = true
 		if strings.TrimSpace(r.Body) != "" && r.Author.Login != resp.Data.Viewer.Login {
 			req.comments = append(req.comments, reviewNote{id: "gh:" + r.ID, author: "@" + r.Author.Login, body: r.Body})
 		}
+	}
+	if roleErr != nil {
+		// Never act on a round whose authors could not all be checked.
+		return nil, fmt.Errorf("reviewer access not read: %v", roleErr)
 	}
 	if merge && req.unresolved == 0 && !req.draft && !changes {
 		out, err := m.runGH(ctx, dir, "pr", "view", req.number, "--repo", repoPath, "--json", "mergeStateStatus,headRefOid")

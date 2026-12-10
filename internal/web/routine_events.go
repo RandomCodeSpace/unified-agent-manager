@@ -280,20 +280,30 @@ func (m *Manager) gitHubLabelerAllowed(ctx context.Context, dir string, n int, l
 	if !gitHubLogin.MatchString(login) {
 		return false, nil // no labeled event read, or a bot
 	}
-	out, err = m.runGH(ctx, dir, "api", "repos/{owner}/{repo}/collaborators/"+login+"/permission")
+	role, err := m.gitHubRole(ctx, dir, "{owner}/{repo}", login)
+	return slices.Contains([]string{"admin", "maintain", "write", "triage"}, role), err
+}
+
+// gitHubRole is login's role on the GitHub repository repo ("owner/name", or
+// gh's "{owner}/{repo}" for dir's), "" when login is no collaborator.
+func (m *Manager) gitHubRole(ctx context.Context, dir, repo, login string) (string, error) {
+	if !gitHubLogin.MatchString(login) {
+		return "", nil
+	}
+	out, err := m.runGH(ctx, dir, "api", "repos/"+repo+"/collaborators/"+login+"/permission")
 	if err != nil {
 		if strings.Contains(err.Error(), "HTTP 404") {
-			return false, nil
+			return "", nil
 		}
-		return false, err
+		return "", err
 	}
 	var perm struct {
 		Role string `json:"role_name"`
 	}
 	if err := json.Unmarshal([]byte(out), &perm); err != nil {
-		return false, fmt.Errorf("permission not read: %w", err)
+		return "", fmt.Errorf("permission not read: %w", err)
 	}
-	return slices.Contains([]string{"admin", "maintain", "write", "triage"}, perm.Role), nil
+	return perm.Role, nil
 }
 
 // gitHubURL is raw when it is a github.com page, else "".

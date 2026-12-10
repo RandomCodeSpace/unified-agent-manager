@@ -828,10 +828,11 @@ or merge request with the same branch name is never read or merged.
   each with its author, file and line, quoted as data, at most 20 a
   round, about 1.5 KB each and 16 KB in all; the rest go in a later
   round. Only comments of people with write access count: on GitHub an
-  owner, member or collaborator, on GitLab a member with Developer
-  access or more (when that cannot be read, the round waits). Anyone
-  else's comments, bots without that access among them, are never sent;
-  on a public repository anyone can comment. A collaborator's Request
+  owner, member or collaborator whose role on the repository is write,
+  maintain or admin, on GitLab a member with Developer access or more
+  (when that cannot be read, the round waits). Anyone else's comments,
+  read-only members and bots without that access among them, are never
+  sent; on a public repository anyone can comment. A writer's Request
   changes review is sent too, its summary like a comment. Your own
   comments (the account gh or glab reads as) and resolved threads are
   left out. Review rounds count with the failed-pipeline rounds: at most
@@ -842,7 +843,7 @@ or merge request with the same branch name is never read or merged.
 - **Merge when green** squash-merges the request once it is mergeable
   with every required check passed (GitHub's `CLEAN` merge state;
   GitLab's `mergeable` status with a successful head pipeline), no review
-  thread is unresolved, no collaborator's latest review requests changes,
+  thread is unresolved, no writer's latest review requests changes,
   it is not a draft, it merges into origin's default branch, and the
   Thread is idle with the request's head checked out. It runs `gh pr
   merge <n> --repo <owner/name> --squash --match-head-commit <sha>` or
