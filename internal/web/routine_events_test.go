@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -14,17 +15,38 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// fakeIssues answers `gh issue list` with its open issues, newest first.
+// fakeIssues answers `gh issue list` with its open issues, newest first, and
+// `gh api` with who labeled each (labelers, else "maint") and their role
+// (roles, else a 404); apiErr fails every `gh api`.
 type fakeIssues struct {
-	mu     sync.Mutex
-	issues []int
-	calls  int
+	mu       sync.Mutex
+	issues   []int
+	calls    int
+	labelers map[int]string
+	roles    map[string]string
+	apiErr   bool
 }
 
 func (f *fakeIssues) gh(_ context.Context, _ string, args ...string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
+	if args[0] == "api" {
+		if f.apiErr {
+			return "", fmt.Errorf("gh api: HTTP 502")
+		}
+		var n int
+		if _, err := fmt.Sscanf(args[min(2, len(args)-1)], "repos/{owner}/{repo}/issues/%d/events", &n); err == nil {
+			login := cmp.Or(f.labelers[n], "maint")
+			return `{"label":"other","login":"maint"}` + "\n" + `{"label":"Bug","login":"` + login + `"}` + "\n", nil
+		}
+		login, ok := strings.CutPrefix(args[1], "repos/{owner}/{repo}/collaborators/")
+		role := f.roles[strings.TrimSuffix(login, "/permission")]
+		if !ok || role == "" {
+			return "", fmt.Errorf("gh api: exit status 1: gh: Not Found (HTTP 404)")
+		}
+		return `{"permission":"x","role_name":"` + role + `"}`, nil
+	}
 	if args[0] != "issue" || args[1] != "list" || !slices.Contains(args, "bug") {
 		return "", fmt.Errorf("unexpected gh %v", args)
 	}
@@ -67,7 +89,7 @@ func githubRoutineManager(t *testing.T, st *store.Store, repo string) (*Manager,
 	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels(routineModels, nil)
 	m := startManager(t, st, prov)
-	gh := &fakeIssues{issues: []int{3}}
+	gh := &fakeIssues{issues: []int{3}, roles: map[string]string{"maint": "write"}}
 	m.useGH(gh.gh)
 	return m, prov, gh, addProject(t, m, repo)
 }
@@ -260,5 +282,107 @@ func TestRoutineGitHubPullRequestsSkipForks(t *testing.T) {
 	noErr(t, err)
 	if len(got) != 1 || got[0].key != "pr:8" || got[0].ev.Ref != "pull request #8" {
 		t.Fatalf("events = %+v", got)
+	}
+}
+
+// A labeled issue fires only when whoever last applied the label has triage
+// access or more; one labeled by an outsider is taken as seen, and a failed
+// check fires nothing and is retried on the next poll.
+func TestRoutineIssueLabelNeedsTriageAccess(t *testing.T) {
+	t.Parallel()
+	repo := branchRepo(t)
+	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
+	m, _, gh, project := githubRoutineManager(t, openTestStore(t), repo)
+	if _, err := m.UpdateSettings(SettingsPatch{RoutineEvents: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	r := mustRoutine(t, m, project, labelRoutine("Triage"))
+	pollNow(m, r.ID)
+	seen := func() []string {
+		m.routines.mu.Lock()
+		defer m.routines.mu.Unlock()
+		return slices.Clone(m.routines.list[r.ID].Events.Seen)
+	}
+	gh.mu.Lock()
+	gh.issues, gh.apiErr = []int{4, 3}, true
+	gh.labelers = map[int]string{4: "outsider", 5: "tri"}
+	gh.roles["tri"] = "triage"
+	gh.mu.Unlock()
+	pollNow(m, r.ID)
+	if n := len(routine(t, m, project, r.ID).Runs); n != 0 || slices.Contains(seen(), "issue:4") {
+		t.Fatalf("a failed check: %d runs, seen %v", n, seen())
+	}
+	gh.mu.Lock()
+	gh.apiErr = false
+	gh.mu.Unlock()
+	pollNow(m, r.ID)
+	if n := len(routine(t, m, project, r.ID).Runs); n != 0 || !slices.Contains(seen(), "issue:4") {
+		t.Fatalf("an outsider's label: %d runs, seen %v", n, seen())
+	}
+	gh.set(5, 4, 3)
+	pollNow(m, r.ID)
+	if got := routine(t, m, project, r.ID).Runs; len(got) != 1 || got[0].Event.Ref != "issue #5" {
+		t.Fatalf("a triager's label: runs = %+v", got)
+	}
+}
+
+// Only failed runs a push, a schedule or a manual start began are events: a
+// fork's pull request from its own default branch matches --branch too.
+func TestRoutineGitHubPipelinesSkipPullRequestRuns(t *testing.T) {
+	t.Parallel()
+	m, _, _, _ := newRoutineManager(t)
+	m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
+		if args[0] == "repo" {
+			return `{"defaultBranchRef":{"name":"main"}}`, nil
+		}
+		return `[{"databaseId":3,"attempt":1,"displayTitle":"fork","workflowName":"CI","url":"https://github.com/o/r/actions/runs/3","event":"pull_request"},` +
+			`{"databaseId":2,"attempt":1,"displayTitle":"comment","workflowName":"Bot","url":"https://github.com/o/r/actions/runs/2","event":"issue_comment"},` +
+			`{"databaseId":1,"attempt":2,"displayTitle":"merge","workflowName":"CI","url":"https://github.com/o/r/actions/runs/1","event":"push"}]`, nil
+	})
+	got, err := m.readGitHubEvents(t.Context(), t.TempDir(), store.RoutineSchedule{Kind: store.SchedulePipelineFailed})
+	noErr(t, err)
+	if len(got) != 1 || got[0].key != "run:1.2" || got[0].ev.Ref != "pipeline #1" {
+		t.Fatalf("events = %+v", got)
+	}
+}
+
+// On GitLab a label counts when a Reporter or more added it last; a Guest's
+// or a non-member's does not.
+func TestRoutineGitLabIssueLabelNeedsReporter(t *testing.T) {
+	t.Parallel()
+	const p = "projects/group%2Fsub%2Frepo"
+	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
+		r[p+"/issues?state=opened&order_by=created_at&sort=desc&labels=bug&per_page=50"] = gitLabFixtureResponse{body: `[{"iid":3,"title":"c"},{"iid":2,"title":"b"},{"iid":1,"title":"a"}]`}
+		for iid, user := range map[int]int{1: 11, 2: 12, 3: 13} {
+			r[fmt.Sprintf("%s/issues/%d/resource_label_events?per_page=100&page=1", p, iid)] = gitLabFixtureResponse{body: fmt.Sprintf(`[{"action":"add","label":{"name":"bug"},"user":{"id":%d}},{"action":"add","label":{"name":"other"},"user":{"id":99}}]`, user)}
+		}
+		r[p+"/members/all/11"] = gitLabFixtureResponse{body: `{"access_level":20}`}
+		r[p+"/members/all/12"] = gitLabFixtureResponse{body: `{"access_level":10}`}
+	})
+	events, err := f.m.readRoutineEvents(t.Context(), f.repo, store.RoutineSchedule{Kind: store.ScheduleIssueLabel, Label: "bug"})
+	noErr(t, err)
+	var allowed []string
+	for _, e := range events {
+		ok, err := e.allowed(t.Context())
+		noErr(t, err)
+		if ok {
+			allowed = append(allowed, e.key)
+		}
+	}
+	if len(events) != 3 || !slices.Equal(allowed, []string{"issue:1"}) {
+		t.Fatalf("events %d, allowed %v", len(events), allowed)
+	}
+}
+
+// Trimming the seen keys never drops one still listed.
+func TestRoutineSeenTrimKeepsListed(t *testing.T) {
+	t.Parallel()
+	seen := []string{"issue:1"}
+	for i := range store.MaxRoutineSeen {
+		seen = append(seen, fmt.Sprintf("old:%d", i))
+	}
+	got := trimSeen(seen, []repoEvent{{key: "issue:1"}})
+	if len(got) != store.MaxRoutineSeen || got[0] != "issue:1" || slices.Contains(got, "old:0") || !slices.Contains(got, "old:1") {
+		t.Fatalf("trimmed to %d: %v", len(got), got[:3])
 	}
 }

@@ -744,18 +744,23 @@ issue list --label`, `gh pr list`, `gh run list --branch <default>
 glab's credentials feed (open issues with the label, open merge
 requests, failed pipelines on the default branch), at most 50 a read.
 A pull or merge request from a fork is not an event: anyone can open
-one, while a branch in the repository needs write access. An issue is
-an event whoever opened it, and an issue template can add a label by
-itself, so on a public repository give such a routine **Safe**: its run
-reads text from people outside the Project.
+one, while a branch in the repository needs write access. A failed
+GitHub run counts only when a push, a schedule or a manual start began
+it, never a pull request or comment run. A label counts only when the
+person who added it last has triage access or more on GitHub (Reporter
+or more on GitLab); one added otherwise, an issue template's included,
+is taken as seen and starts nothing, and a check that fails starts
+nothing and is tried again on the next read. Anyone can still write the
+issue's title, so on a public repository **Safe** is the safer mode for
+such a routine.
 Each enabled event routine is read once when it is created, edited to
 another event or resumed, which takes what is there as seen and starts
 nothing, then every 5 minutes. A new event starts one run, the oldest
 first; others wait for the next reads, and none starts while the
 routine's previous run is still running. The daily run limit, time
 limit, budget and worktree cap apply as for the clock; a firing they
-skip still counts its event as seen. The events seen (the newest 500)
-are kept with the routine in `sessions.json`, so a restart starts
+skip still counts its event as seen. The events seen (the newest 500, never dropping one still
+listed) are kept with the routine in `sessions.json`, so a restart starts
 nothing again. The run's first message adds a `[uam]` line naming the
 event (for example "issue #12" with its address), its title quoted as
 data. History names the event, linked, where a clock run says "On

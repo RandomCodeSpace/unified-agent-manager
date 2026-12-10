@@ -3,8 +3,12 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,6 +39,9 @@ const TriggerEvent = "event"
 type repoEvent struct {
 	key string
 	ev  store.RoutineEvent
+	// allowed, when set, reports whether someone who may start the run
+	// caused the event; an error means "not known yet".
+	allowed func(context.Context) (bool, error)
 }
 
 // pollRoutineEvents reads r's events in its Project's folder, then, under
@@ -59,6 +66,10 @@ func (m *Manager) pollRoutineEvents(r store.WebRoutine) {
 		log.Debug("routine events not read", "routine", r.ID, "error", err)
 		return
 	}
+	refused, ok := m.refuseRoutineEvents(r.ID, events)
+	if !ok {
+		return
+	}
 	rs := &m.routines
 	rs.mu.Lock()
 	held := rs.list[r.ID]
@@ -68,6 +79,9 @@ func (m *Manager) pollRoutineEvents(r store.WebRoutine) {
 	}
 	var start routineStart
 	fired := false
+	if held.Events != nil {
+		held.Events.Seen = append(held.Events.Seen, refused...)
+	}
 	if held.Events == nil {
 		held.Events = &store.WebRoutineEvents{Seen: []string{}}
 		for _, e := range events {
@@ -78,16 +92,69 @@ func (m *Manager) pollRoutineEvents(r store.WebRoutine) {
 		held.Runs[len(held.Runs)-1].Event, start.run.Event = events[i].ev, events[i].ev
 		start.routine.Runs = slices.Clone(held.Runs)
 		held.Events.Seen = append(held.Events.Seen, events[i].key)
-	} else {
+	} else if len(refused) == 0 {
 		rs.mu.Unlock()
 		return
 	}
-	held.Events.Seen = held.Events.Seen[max(0, len(held.Events.Seen)-store.MaxRoutineSeen):]
+	held.Events.Seen = trimSeen(held.Events.Seen, events)
 	m.saveRoutinesLocked(r.ID)
 	if fired {
 		m.goRun(start)
 	}
 	rs.mu.Unlock()
+}
+
+// refuseRoutineEvents checks who caused the events that would fire next on
+// routine id, oldest first, up to the first one allowed: it returns the keys
+// of those refused, to be taken as seen. ok is false when nothing should
+// happen this poll: the routine is busy, or a check failed and is retried
+// on the next poll, never fired on.
+func (m *Manager) refuseRoutineEvents(id string, events []repoEvent) (refused []string, ok bool) {
+	rs := &m.routines
+	rs.mu.Lock()
+	held := rs.list[id]
+	if held == nil || held.Events == nil {
+		rs.mu.Unlock()
+		return nil, true
+	}
+	seen := slices.Clone(held.Events.Seen)
+	busy := rs.active[id] != nil || m.lastRunBusy(held)
+	rs.mu.Unlock()
+	if busy {
+		return nil, false
+	}
+	for _, e := range events {
+		if slices.Contains(seen, e.key) {
+			continue
+		}
+		if e.allowed == nil {
+			break
+		}
+		allowed, err := e.allowed(m.ctx)
+		if err != nil {
+			log.Debug("routine event not checked", "routine", id, "event", e.key, "error", err)
+			return nil, false
+		}
+		if allowed {
+			break
+		}
+		log.Debug("routine event skipped: caused without access", "routine", id, "event", e.key)
+		refused = append(refused, e.key)
+	}
+	return refused, true
+}
+
+// trimSeen drops the oldest keys past store.MaxRoutineSeen, except those
+// still listed, which would otherwise fire again.
+func trimSeen(seen []string, events []repoEvent) []string {
+	drop := len(seen) - store.MaxRoutineSeen
+	return slices.DeleteFunc(seen, func(k string) bool {
+		if drop <= 0 || slices.ContainsFunc(events, func(e repoEvent) bool { return e.key == k }) {
+			return false
+		}
+		drop--
+		return true
+	})
 }
 
 // readRoutineEvents lists the events of schedule s in dir's repository,
@@ -133,19 +200,26 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir string, s store.Rout
 		if err != nil || json.Unmarshal([]byte(out), &repo) != nil || repo.Default.Name == "" {
 			return nil, fmt.Errorf("default branch not read: %v", err)
 		}
-		out, err = m.runGH(ctx, dir, "run", "list", "--branch", repo.Default.Name, "--status", "failure", "--limit", "20", "--json", "databaseId,attempt,displayTitle,workflowName,url")
+		out, err = m.runGH(ctx, dir, "run", "list", "--branch", repo.Default.Name, "--status", "failure", "--limit", "20", "--json", "databaseId,attempt,displayTitle,workflowName,url,event")
 		var runs []struct {
 			ID       int64  `json:"databaseId"`
 			Attempt  int    `json:"attempt"`
 			Title    string `json:"displayTitle"`
 			Workflow string `json:"workflowName"`
 			URL      string `json:"url"`
+			Event    string `json:"event"`
 		}
 		if err != nil || json.Unmarshal([]byte(out), &runs) != nil {
 			return nil, fmt.Errorf("runs not read: %v", err)
 		}
 		var events []repoEvent
 		for _, r := range runs {
+			// --branch matches a fork's pull request from its own default
+			// branch too; only these run the branch's own workflows and need
+			// write access to start.
+			if !slices.Contains([]string{"push", "schedule", "workflow_dispatch"}, r.Event) {
+				continue
+			}
 			events = append(events, repoEvent{key: fmt.Sprintf("run:%d.%d", r.ID, r.Attempt), ev: store.RoutineEvent{
 				Ref: fmt.Sprintf("pipeline #%d", r.ID), Title: eventTitle(r.Workflow + ": " + r.Title + " (on " + repo.Default.Name + ")"), URL: gitHubURL(r.URL)}})
 		}
@@ -171,9 +245,55 @@ func (m *Manager) readGitHubEvents(ctx context.Context, dir string, s store.Rout
 			// Anyone can open one from a fork; a branch here needs write access.
 			continue
 		}
-		events = append(events, repoEvent{key: key + strconv.Itoa(it.Number), ev: store.RoutineEvent{Ref: fmt.Sprintf("%s #%d", noun, it.Number), Title: eventTitle(it.Title), URL: gitHubURL(it.URL)}})
+		e := repoEvent{key: key + strconv.Itoa(it.Number), ev: store.RoutineEvent{Ref: fmt.Sprintf("%s #%d", noun, it.Number), Title: eventTitle(it.Title), URL: gitHubURL(it.URL)}}
+		if s.Kind == store.ScheduleIssueLabel {
+			e.allowed = func(ctx context.Context) (bool, error) { return m.gitHubLabelerAllowed(ctx, dir, it.Number, s.Label) }
+		}
+		events = append(events, e)
 	}
 	return events, nil
+}
+
+var gitHubLogin = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}$`)
+
+// gitHubLabelerAllowed reports whether whoever last applied label to issue n
+// has triage access or more: an issue template labels any author's issue.
+func (m *Manager) gitHubLabelerAllowed(ctx context.Context, dir string, n int, label string) (bool, error) {
+	out, err := m.runGH(ctx, dir, "api", "--paginate", fmt.Sprintf("repos/{owner}/{repo}/issues/%d/events?per_page=100", n),
+		"--jq", `.[] | select(.event == "labeled") | {label: .label.name, login: .actor.login}`)
+	if err != nil {
+		return false, err
+	}
+	login := ""
+	for dec := json.NewDecoder(strings.NewReader(out)); ; {
+		var e struct{ Label, Login string }
+		if err := dec.Decode(&e); err != nil {
+			if !errors.Is(err, io.EOF) {
+				return false, fmt.Errorf("issue events not read: %w", err)
+			}
+			break
+		}
+		if strings.EqualFold(e.Label, label) {
+			login = e.Login
+		}
+	}
+	if !gitHubLogin.MatchString(login) {
+		return false, nil // no labeled event read, or a bot
+	}
+	out, err = m.runGH(ctx, dir, "api", "repos/{owner}/{repo}/collaborators/"+login+"/permission")
+	if err != nil {
+		if strings.Contains(err.Error(), "HTTP 404") {
+			return false, nil
+		}
+		return false, err
+	}
+	var perm struct {
+		Role string `json:"role_name"`
+	}
+	if err := json.Unmarshal([]byte(out), &perm); err != nil {
+		return false, fmt.Errorf("permission not read: %w", err)
+	}
+	return slices.Contains([]string{"admin", "maintain", "write", "triage"}, perm.Role), nil
 }
 
 // gitHubURL is raw when it is a github.com page, else "".
@@ -234,9 +354,59 @@ func (m *Manager) readGitLabEvents(ctx context.Context, dir string, s store.Rout
 		if branch != "" {
 			n, title = it.ID, "failed on "+branch
 		}
-		events = append(events, repoEvent{key: key + strconv.FormatInt(n, 10), ev: store.RoutineEvent{Ref: fmt.Sprintf("%s %s%d", noun, sigil, n), Title: title, URL: gitLabSafeURL(gate, it.WebURL)}})
+		e := repoEvent{key: key + strconv.FormatInt(n, 10), ev: store.RoutineEvent{Ref: fmt.Sprintf("%s %s%d", noun, sigil, n), Title: title, URL: gitLabSafeURL(gate, it.WebURL)}}
+		if s.Kind == store.ScheduleIssueLabel {
+			e.allowed = func(ctx context.Context) (bool, error) { return gitLabLabelerAllowed(ctx, gate, project, n, s.Label) }
+		}
+		events = append(events, e)
 	}
 	return events, nil
+}
+
+// gitLabLabelerAllowed reports whether whoever last added label to issue
+// iid is a Reporter or more, the lowest role that can label.
+func gitLabLabelerAllowed(ctx context.Context, gate glabGate, project string, iid int64, label string) (bool, error) {
+	var user int64
+	const maxPages = 20
+	for page := 1; ; page++ {
+		if page > maxPages {
+			return false, errors.New("too many label events")
+		}
+		var batch []struct {
+			Action string `json:"action"`
+			Label  struct {
+				Name string `json:"name"`
+			} `json:"label"`
+			User struct {
+				ID int64 `json:"id"`
+			} `json:"user"`
+		}
+		if _, err := gitLabGetJSON(ctx, gate, fmt.Sprintf("%s/issues/%d/resource_label_events?per_page=100&page=%d", project, iid, page), &batch); err != nil {
+			return false, err
+		}
+		for _, e := range batch {
+			if e.Action == "add" && strings.EqualFold(e.Label.Name, label) {
+				user = e.User.ID
+			}
+		}
+		if len(batch) < 100 {
+			break
+		}
+	}
+	if user <= 0 {
+		return false, nil
+	}
+	var member struct {
+		Access int `json:"access_level"`
+	}
+	if _, err := gitLabGetJSON(ctx, gate, fmt.Sprintf("%s/members/all/%d", project, user), &member); err != nil {
+		var apiErr *gitLabAPIError
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+			return false, nil
+		}
+		return false, err
+	}
+	return member.Access >= 20, nil
 }
 
 // routineRunPrompt is a run's first message: the routine's prompt, the
