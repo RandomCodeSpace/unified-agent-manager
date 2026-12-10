@@ -214,6 +214,11 @@ type Settings struct {
 	// SuggestSettle is false when Threads are not marked as ready to settle
 	// (settle_suggestion.go); omitted while they are, the default.
 	SuggestSettle *bool `json:"suggest_settle,omitempty"`
+	// SettleCheckMinutes is how often finished Threads are checked for the
+	// settle suggestion (settle_suggestion.go), one of
+	// store.SettleCheckMinutes; omitted for the default,
+	// store.DefaultSettleCheckMinutes.
+	SettleCheckMinutes *int `json:"settle_check_minutes,omitempty"`
 	// ToolsOnDemand is false when every request carries the runtime's own
 	// lists of tool definitions and skill descriptions
 	// (agentapi.ToolsOnDemandUser); omitted while they are kept out until
@@ -488,6 +493,10 @@ type SessionSummary struct {
 	// of it runs, waits or is unsaved (settle_suggestion.go). Omitted
 	// otherwise. It only suggests: nothing settles a Task because of it.
 	SettleSuggestion string `json:"settle_suggestion,omitempty"`
+	// SettleCheck is the settle check of the last completed turn: the
+	// option the decision model picked, "" for none, and when. Omitted
+	// while the turn is not checked.
+	SettleCheck SettleCheckResult `json:"settle_check,omitzero"`
 	// Compacting is set while the open conversation is being compacted
 	// (the /compact command or the provider's automatic compaction).
 	Compacting bool `json:"compacting,omitempty"`

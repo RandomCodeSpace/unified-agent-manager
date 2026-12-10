@@ -413,8 +413,8 @@ func (s *webSession) queuedUpload(id string) bool {
 }
 
 // sweepLoop expires unused uploads, settles merged and quiet Tasks, drops idle
-// read-only transcripts and closes idle conversations while the service
-// runs.
+// read-only transcripts, closes idle conversations and runs the settle check
+// while the service runs.
 func (m *Manager) sweepLoop() {
 	t := time.NewTicker(sweepInterval)
 	defer t.Stop()
@@ -434,6 +434,7 @@ func (m *Manager) sweepLoop() {
 		case <-h.C:
 			m.evictHistories()
 			m.closeIdleConversations()
+			m.settleCheckTick()
 		}
 	}
 }

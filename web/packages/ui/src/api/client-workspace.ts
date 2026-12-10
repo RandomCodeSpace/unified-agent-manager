@@ -168,6 +168,8 @@ export function workspaceEndpoints({ call, slow, runCommand }: Transport) {
       ),
     /** The service refuses an unknown key or value with 400 and changes nothing. */
     updateWebSettings: (body: SettingsPatch) => call<Settings>('PATCH', '/api/settings', body),
+    /** Starts the settle check of every finished Thread not checked yet; `threads` is how many it checks. */
+    suggestSettle: () => call<{ threads: number }>('POST', '/api/settle-check'),
     /** The model IDs an OpenAI-compatible endpoint lists; the service fetches them with the named key variable. */
     discoverModels: (body: {
       name?: string;

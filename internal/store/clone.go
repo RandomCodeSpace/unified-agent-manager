@@ -107,6 +107,7 @@ func cloneWebSettings(s *WebSettings) {
 	s.UtilityDailyLimit = clonePtr(s.UtilityDailyLimit)
 	s.SuggestReplies = clonePtr(s.SuggestReplies)
 	s.SuggestSettle = clonePtr(s.SuggestSettle)
+	s.SettleCheckMinutes = clonePtr(s.SettleCheckMinutes)
 	s.ToolsOnDemand = clonePtr(s.ToolsOnDemand)
 	s.CompactionThreshold = clonePtr(s.CompactionThreshold)
 	s.OutputStyles = slices.Clone(s.OutputStyles)

@@ -124,6 +124,8 @@ export interface SessionSummary {
   outcome?: string;
   /** Why the Thread can be settled, in a line: set while its last turn was judged finished and nothing of it runs, waits or is unsaved. It only suggests; absent otherwise. */
   settle_suggestion?: string;
+  /** The settle check of the last completed turn: the decision model's pick (`done`, `asks`, `unfinished`, `failed`; absent for no clear answer) and when. Absent while the turn is not checked. */
+  settle_check?: { choice?: string; at?: string };
   /** Set while the conversation is being compacted (/compact or the provider's automatic compaction); absent otherwise. */
   compacting?: boolean;
   /** Set while the provider's automatic compaction runs beside the turn, which goes on meanwhile: the Task works, not compacts; absent otherwise. */

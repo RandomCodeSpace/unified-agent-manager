@@ -280,37 +280,37 @@ func TestChildCardEndTakesALaterFileCount(t *testing.T) {
 		return e[len(e)-1].Files
 	}
 	m.mu.Lock()
-	m.setDiffLocked(m.sessions[sum.ID], &DiffStat{Files: 4})
+	m.setDiffLocked(m.sessions[sum.ID], &DiffStat{Files: 4}, 0)
 	m.mu.Unlock()
 	if got := files(); got != 4 {
 		t.Fatalf("the end has %d files after the recount, want 4", got)
 	}
 	// A recount that finds nothing changed clears it, and a new count sets it again.
 	m.mu.Lock()
-	m.setDiffLocked(m.sessions[sum.ID], nil)
+	m.setDiffLocked(m.sessions[sum.ID], nil, 0)
 	m.mu.Unlock()
 	if got := files(); got != 0 {
 		t.Fatalf("the end has %d files after an empty recount, want 0", got)
 	}
 	m.mu.Lock()
-	m.setDiffLocked(m.sessions[sum.ID], &DiffStat{Files: 4})
+	m.setDiffLocked(m.sessions[sum.ID], &DiffStat{Files: 4}, 0)
 	m.mu.Unlock()
 	// After a restart the cache is empty while the card has a count: an
 	// empty recount still clears it.
 	m.mu.Lock()
 	m.sessions[sum.ID].diff = nil
-	m.setDiffLocked(m.sessions[sum.ID], nil)
+	m.setDiffLocked(m.sessions[sum.ID], nil, 0)
 	m.mu.Unlock()
 	if got := files(); got != 0 {
 		t.Fatalf("the end has %d files after an empty recount on a cold cache, want 0", got)
 	}
 	m.mu.Lock()
-	m.setDiffLocked(m.sessions[sum.ID], &DiffStat{Files: 4})
+	m.setDiffLocked(m.sessions[sum.ID], &DiffStat{Files: 4}, 0)
 	m.mu.Unlock()
 	// Not once something newer stands after it.
 	mustSubmit(t, m, sum.ID, "carry on", mustUUID(t), ModeSend, SubmissionAccepted)
 	m.mu.Lock()
-	m.setDiffLocked(m.sessions[sum.ID], &DiffStat{Files: 9})
+	m.setDiffLocked(m.sessions[sum.ID], &DiffStat{Files: 9}, 0)
 	m.mu.Unlock()
 	if e := detail(t, m, caller.ID).ChildThreads[0].Events; e[1].Files != 4 || e[2].Kind != "message" || e[2].Files != 0 {
 		t.Fatalf("a count after a newer event changed the card: %+v", e)

@@ -86,9 +86,12 @@ func (s *webSession) lastMain(kind agentapi.ItemKind, end int) int {
 
 // lastMainItem returns the index of the main agent's last item other than a
 // thought or completion receipt, or -1. Both can follow the final answer.
-func (s *webSession) lastMainItem() int {
-	for i := len(s.items) - 1; i >= 0; i-- {
-		if s.items[i].AgentID == "" && s.items[i].Kind != agentapi.ItemReasoning && s.items[i].Completion == nil {
+func (s *webSession) lastMainItem() int { return lastMainItemOf(s.items) }
+
+// lastMainItemOf is lastMainItem of items.
+func lastMainItemOf(items []agentapi.Item) int {
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].AgentID == "" && items[i].Kind != agentapi.ItemReasoning && items[i].Completion == nil {
 			return i
 		}
 	}

@@ -130,6 +130,8 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     rename: (id: string, name: string) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, { name }),
     /** Asks the Utility model for a new title from the conversation; it replaces the name too. 409 while a title is being made. */
     regenerateTitle: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/title`),
+    /** Judges whether the Thread can settle now, also when its last turn was checked already; one decision call. 409 unless it is finished and waits for nothing. */
+    checkSettle: (id: string) => slow<SessionSummary>(`/api/sessions/${enc(id)}/settle-check`),
     setModel: (id: string, model: string) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, { model }),
     settings: (
       id: string,

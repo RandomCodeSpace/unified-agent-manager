@@ -95,6 +95,8 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/sessions/{id}/unarchive":                         "brings back a Thread the owner put away",
 	"POST /api/sessions/{id}/close":                             "the owner's stop of a Thread's conversation",
 	"POST /api/sessions/{id}/cancel":                            "the owner's stop of a turn",
+	"POST /api/settle-check":                                    "the owner's request for settle suggestions, a Utility model call",
+	"POST /api/sessions/{id}/settle-check":                      "the owner's request for settle suggestions, a Utility model call",
 	"POST /api/sessions/{id}/subagents/{agent_id}/cancel":       "the owner's stop of a subagent",
 	"POST /api/sessions/{id}/background-tasks/{task_id}/cancel": "the owner's stop of a background task",
 	"POST /api/sessions/{id}/command":                           "slash commands change the Thread's mode, model and session",

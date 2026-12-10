@@ -18,7 +18,6 @@ import (
 func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	m.updateTurnTimingPauseLocked(s)
 	m.updatePhaseLocked(s)
-	m.kickSettleVerdictLocked(s)
 	after := m.summaryLocked(s)
 	after.UpdatedAt = before.UpdatedAt
 	key := s.key()

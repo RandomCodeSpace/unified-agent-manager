@@ -819,6 +819,10 @@ type WebSettings struct {
 	// SuggestSettle, when false, stops suggesting that a Thread can be
 	// settled; absent means on.
 	SuggestSettle *bool `json:"suggest_settle,omitempty"`
+	// SettleCheckMinutes is how often, in minutes, finished Threads are
+	// checked for the settle suggestion, one of SettleCheckMinutes; nil
+	// means DefaultSettleCheckMinutes.
+	SettleCheckMinutes *int `json:"settle_check_minutes,omitempty"`
 	// ToolsOnDemand, when false, gives every request the runtime's own lists
 	// of tool definitions and skill descriptions instead of keeping them out
 	// until the model searches for one; absent means on.
@@ -889,6 +893,12 @@ const (
 	MaxCompactionThreshold     = 90
 	DefaultCompactionThreshold = 80
 )
+
+// SettleCheckMinutes are the intervals WebSettings.SettleCheckMinutes may
+// take; DefaultSettleCheckMinutes is the one nil means.
+var SettleCheckMinutes = []int{5, 15, 30, 60}
+
+const DefaultSettleCheckMinutes = 15
 
 // WebGitLabHost configures direct-HTTP authentication for one GitLab host.
 // AuthSource is ""/"auto" (sealed PAT -> env -> git credential manager -> glab),
@@ -1360,6 +1370,10 @@ func (s *Store) clean(cfg *Config) (dropped []string, plainKeys bool) {
 	if t := cfg.WebSettings.CompactionThreshold; t != nil && (*t < MinCompactionThreshold || *t > MaxCompactionThreshold) {
 		log.Warn("clearing invalid stored compaction threshold")
 		cfg.WebSettings.CompactionThreshold = nil
+	}
+	if m := cfg.WebSettings.SettleCheckMinutes; m != nil && !slices.Contains(SettleCheckMinutes, *m) {
+		log.Warn("clearing invalid stored settle check interval")
+		cfg.WebSettings.SettleCheckMinutes = nil
 	}
 	migrateProjectDefaults(cfg)
 	return dropped, plainKeys

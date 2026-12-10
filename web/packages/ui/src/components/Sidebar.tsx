@@ -9,6 +9,7 @@ import {
   GitBranch,
   Orbit,
   RefreshCw,
+  Repeat,
   Settings as SettingsIcon,
   Search,
   SquarePen,
@@ -61,7 +62,8 @@ import { canRename, taskMenuItems, useTaskActions } from './taskActions';
 import { Button, rowClass as baseRowClass } from './ui/button';
 import { Collapse, FLASH_MS, usePresence } from './ui/collapse';
 import { CommandDialog } from './ui/dialog';
-import { ContextMenu, useLazyContextMenu } from './ui/menu';
+import { ContextMenu, useLazyContextMenu, type ActionItem } from './ui/menu';
+import { Popover } from './ui/popover';
 import { Tip } from './ui/tooltip';
 import { Uam } from './ui/uam';
 import { UsageButton } from './UsageButton';
@@ -92,6 +94,8 @@ export interface WorkspaceActions {
   settingsOpen: boolean;
   /** Opens Settings, or with a target on that page: Token costs' prices. */
   onSettings: (target?: 'token-prices') => void;
+  /** Starts the settle check of every finished Thread not checked yet and resolves to how many it checks; rejects once the failure is shown. From the logo's right-click menu. */
+  onSuggestSettle?: () => Promise<number>;
 }
 
 /**
@@ -108,6 +112,7 @@ export function SidebarToggle({
   count = 0,
   side,
   className,
+  onSuggestSettle,
 }: Readonly<{
   id?: string;
   open: boolean;
@@ -117,9 +122,18 @@ export function SidebarToggle({
   /** Tasks that need you, shown on the button (beside the wordmark in the sidebar header); hidden at zero. */ count?: number;
   side?: TipSide;
   className?: string;
+  /** Gives the logo a right-click (long-press) menu, with no visible hint: Suggest auto settle, then a short line on what it started. */
+  onSuggestSettle?: () => Promise<number>;
 }>) {
   const label = (open ? 'Hide sidebar' : 'Show sidebar') + (count > 0 ? `, ${count} need you` : '');
-  return (
+  const context = useLazyContextMenu();
+  const [started, setStarted] = useState('');
+  useEffect(() => {
+    if (!started) return;
+    const done = setTimeout(() => setStarted(''), 3000);
+    return () => clearTimeout(done);
+  }, [started]);
+  const toggle = (
     <Tip
       side={side}
       label={
@@ -159,9 +173,90 @@ export function SidebarToggle({
       </Button>
     </Tip>
   );
+  if (!onSuggestSettle) return toggle;
+  const items: ActionItem[] = [
+    {
+      key: 'suggest-settle',
+      label: 'Suggest auto settle',
+      icon: <CheckCheck />,
+      onSelect: () =>
+        void onSuggestSettle().then(
+          (n) => setStarted(n ? `Checking ${n} ${n === 1 ? 'thread' : 'threads'}…` : 'No finished threads to check'),
+          () => {},
+        ),
+    },
+  ];
+  return (
+    <span {...context.shell} className="relative inline-flex">
+      {toggle}
+      {context.menu(<ContextMenu.Actions items={items} />)}
+      {started && (
+        <span
+          role="status"
+          className="absolute top-full left-0 z-40 mt-1 rounded-md bg-float px-2.5 py-1.5 text-caption whitespace-nowrap text-body shadow-float transition-opacity duration-150 starting:opacity-0"
+        >
+          {started}
+        </span>
+      )}
+    </span>
+  );
 }
 
 type TipSide = 'top' | 'right';
+
+/**
+ * The header's "N can settle": the Threads the settle check marked, in the rows' own double tick. It opens their list,
+ * each with its name (opens it) and Settle; the list never filters the sidebar. Absent at zero; a phone shows the tick and number.
+ */
+function CanSettleButton({ sessions }: Readonly<{ sessions: SessionSummary[] }>) {
+  const a = useTaskActions();
+  const ready = sessions.filter((s) => (s.stage ?? 'active') === 'active' && !!s.settle_suggestion && !readOnly(s));
+  if (ready.length === 0) return null;
+  const label = `${ready.length} can settle`;
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        render={<Button size="xs" variant="ghost" aria-label={label} className="ml-1 gap-1 font-normal text-muted" />}
+      >
+        <CheckCheck aria-hidden="true" className="text-success" />
+        <span className="tabular-nums">{ready.length}</span>
+        <span className="max-sm:hidden">can settle</span>
+      </Popover.Trigger>
+      <Popover.Content
+        side="bottom"
+
+        className="w-72 max-h-(--available-height) overflow-y-auto"
+      >
+        <Popover.Title className="text-eyebrow text-muted uppercase">Can settle</Popover.Title>
+        <ul className="flex flex-col">
+          {ready.map((s) => {
+            const name = taskName(s) || 'New thread';
+            return (
+              <li key={s.id} className="flex min-h-8 items-center gap-2">
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 truncate text-left text-ui text-ink hover:underline"
+                  onClick={() => a.select(s.id)}
+                >
+                  {name}
+                </button>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  aria-label={`Settle ${name}`}
+                  loading={!!a.busy[s.id]}
+                  onClick={() => a.settle(s.id)}
+                >
+                  Settle
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </Popover.Content>
+    </Popover.Root>
+  );
+}
 
 /* ---------- Header and footer controls (the sidebar's, and the collapsed rail's) ---------- */
 
@@ -396,7 +491,14 @@ export function SidebarRail({
   return (
     <nav aria-label="Sidebar" className="flex h-full w-rail-collapsed flex-col items-center bg-rail pb-2 text-body">
       <div className="flex h-header shrink-0 items-center">
-        <SidebarToggle id="sidebar-show" open={false} count={count} onToggle={actions.onToggleSidebar} side="right" />
+        <SidebarToggle
+          id="sidebar-show"
+          open={false}
+          count={count}
+          onToggle={actions.onToggleSidebar}
+          side="right"
+          onSuggestSettle={actions.onSuggestSettle}
+        />
       </div>
       <div className="flex flex-col items-center gap-1.5 pointer-coarse:gap-4">
         {anyProject && <FilterButton projects={projects} actions={actions} side="right" />}
@@ -559,6 +661,7 @@ function rowTip(s: SessionSummary, project: Project, status: string, diff?: Diff
       </span>
       <span className="mt-1 block text-on-primary/70">
         <span className="block">{status}</span>
+        {s.routine_id && <span className="block">Started by a routine</span>}
         {s.settle_suggestion && <span className="block">Can settle: {s.settle_suggestion}</span>}
         {taskBranch(s, project) && (
           <span className="flex items-center gap-1">
@@ -644,6 +747,12 @@ export function TaskRowContent({
         />
       </span>
       <span className="flex w-full min-w-0 items-baseline gap-1.5">
+        {session.routine_id && (
+          <>
+            <Repeat aria-hidden="true" className="size-3 shrink-0 self-center text-badge-violet" />
+            <span className="sr-only">Started by a routine: </span>
+          </>
+        )}
         <TaskTitle session={session} className={cn('min-w-0 flex-1 truncate text-ui', selected && 'font-semibold')} />
         <time dateTime={session.updated_at} className="shrink-0 text-meta font-normal text-muted tabular-nums">
           {relTime(session.updated_at)}
@@ -1299,7 +1408,9 @@ export const Sidebar = memo(function Sidebar({
             open={actions.sidebarOpen}
             count={count}
             onToggle={actions.onToggleSidebar}
+            onSuggestSettle={actions.onSuggestSettle}
           />
+          <CanSettleButton sessions={sessions} />
           <span className="flex-1" />
           <Tip label="Search">
             <Button

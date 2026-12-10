@@ -57,6 +57,8 @@ export interface ActionItem {
   reason?: string;
   /** Its keyboard shortcut, shown at the row's end. */
   hint?: string;
+  /** A second line under the label (what the action last found). */
+  detail?: string;
   /** The action moves focus itself (an inline editor); the closing menu then leaves focus alone. */
   takesFocus?: boolean;
   danger?: boolean;
@@ -131,7 +133,10 @@ function renderActions(parts: MenuParts, items: ActionItem[], defer: Deferred['d
         onClick={() => defer(it.onSelect, it.takesFocus)}
       >
         {it.icon}
-        <span className="flex-1">{it.label}</span>
+        <span className="flex-1">
+          {it.label}
+          {it.detail && <span className="block text-caption text-muted">{it.detail}</span>}
+        </span>
         {it.hint && <span className="text-caption text-muted">{it.hint}</span>}
       </parts.Item>
       {reason(it) && reason(items[i + 1]) !== reason(it) && (
