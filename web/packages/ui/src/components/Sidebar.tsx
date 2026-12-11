@@ -245,7 +245,7 @@ function CanSettleButton({ sessions }: Readonly<{ sessions: SessionSummary[] }>)
                 <Button
                   size="xs"
                   variant="link"
-                  className="px-1.5 font-medium text-success"
+                  className="px-1.5 font-medium text-muted"
                   aria-label={`Settle ${name}`}
                   loading={!!a.busy[s.id]}
                   onClick={() => a.settle(s.id)}
@@ -1082,7 +1082,7 @@ const TaskRow = memo(function TaskRow({
             data-settle=""
             aria-label={`Settle ${taskName(s) || 'New thread'}`}
             variant="link"
-            className="pointer-events-none absolute right-1.5 bottom-px min-w-16 justify-end px-1 font-medium text-success opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
+            className="pointer-events-none absolute right-1.5 bottom-px min-w-16 justify-end px-1 font-medium text-muted opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
             onClick={() => settle.onSelect()}
           >
             <SettleIcon aria-hidden="true" />

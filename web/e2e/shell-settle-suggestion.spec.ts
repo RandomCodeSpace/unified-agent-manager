@@ -10,6 +10,7 @@ const REASON = 'The work you asked for looks finished, and nothing waits on you.
 async function expectSettleAction(action: Locator, icon: 'check' | 'check-check') {
   await action.hover();
   await expect(action).toHaveText('Settle');
+  await expect(action).toContainClass('text-muted');
   await expect(action.locator(`svg.lucide-${icon}`)).toBeVisible();
   await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(action).toHaveCSS('text-decoration-line', 'underline');
